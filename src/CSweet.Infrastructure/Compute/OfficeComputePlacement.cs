@@ -36,7 +36,7 @@ public static class OfficeComputePlacement
     public static bool IsOfficeProvider(string? id) => id is ProviderId or AppleProviderId;
     private const string TemplatePrefix = "office-linux-";
     internal static readonly ComputeResources WorkspaceResources = new(2, 2048, 20480);
-    private sealed record Capacity(int Slots, ComputeResources Resources);
+    private sealed record Capacity(int Slots, ComputeResources Resources, string[]? WorkloadFeatures = null);
 
     public static OfficeWorkspaceBudget? InstalledBudget(string? offer)
     {
@@ -75,6 +75,10 @@ public static class OfficeComputePlacement
             await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock({BitConverter.ToInt64(business.ToByteArray(), 0)})", token);
         var template = await db.ComputeTemplates.SingleOrDefaultAsync(x => x.OrganizationId == business &&
             x.TemplateId == offer.TemplateId, token);
+        var imageFeatures = offer.Features.ToHashSet(StringComparer.Ordinal);
+        var workloadFeatures = new[] { ComputeBuildArchive.Feature, ComputeEvidenceArchive.Feature }
+            .Where(imageFeatures.Remove).ToArray();
+        if (workloadFeatures.Length > 0 && !imageFeatures.Contains(ComputeBrowserTest.Feature)) return;
         var approvals = catalog?.ForBusiness(business).ToArray() ?? [];
         if (template is null && approvals.Length == 0 && await db.LocalOfficeSetupSessions.AsNoTracking().SingleOrDefaultAsync(x =>
                 x.ExecutionNodeId == office.Id && x.ComputeReservationBusinessId == business &&
@@ -87,7 +91,7 @@ public static class OfficeComputePlacement
         if (template is null && approvals.FirstOrDefault(x =>
             x.ImageDigest == offer.ImageDigest && x.Features is { Length: > 0 and <= 64 } &&
             x.Features.Contains("docker") && x.Features.All(ComputeSpecification.Identifier) &&
-            x.Features.ToHashSet(StringComparer.Ordinal).SetEquals(offer.Features)) is { } approval &&
+            x.Features.ToHashSet(StringComparer.Ordinal).SetEquals(imageFeatures)) is { } approval &&
             await db.CoreOrganizations.AnyAsync(x => x.Id == business, token))
         {
             var image = new ComputeTemplate(offer.TemplateId, "linux", architecture, approval.ImageDigest,
@@ -99,7 +103,7 @@ public static class OfficeComputePlacement
         if (template is not { Enabled: true } || JsonSerializer.Deserialize<ComputeTemplate>(template.TemplateJson, ComputeProtocol.Json) is not
             { OperatingSystem: "linux", Enabled: true } definition ||
             definition.Architecture != architecture || definition.Id != offer.TemplateId || definition.ImageDigest != offer.ImageDigest ||
-            !definition.Features.Contains("docker") || !definition.Features.SetEquals(offer.Features)) return;
+            !definition.Features.Contains("docker") || !definition.Features.SetEquals(imageFeatures)) return;
         using var cert = X509CertificateLoader.LoadCertificate(Convert.FromBase64String(office.IssuedCertificateBase64));
         using var key = cert.GetECDsaPublicKey();
         if (!cert.Thumbprint.Equals(office.CertificateThumbprint, StringComparison.OrdinalIgnoreCase) ||
@@ -123,7 +127,7 @@ public static class OfficeComputePlacement
         else if (!placement.Enabled || placement.OrganizationId != business) return;
         office.ComputeTemplateId = template.TemplateId;
         office.ComputeCapacityJson = JsonSerializer.Serialize(new Capacity(offer.MaximumEnvironments,
-            new(offer.CpuCount, offer.MemoryMib, offer.DiskMib)), ComputeProtocol.Json);
+            new(offer.CpuCount, offer.MemoryMib, offer.DiskMib), workloadFeatures.Length == 0 ? null : workloadFeatures), ComputeProtocol.Json);
     }
 
     public static async Task WakeWaitingAsync(CSweetDbContext db, Guid business, Guid office, long epoch,
@@ -156,15 +160,23 @@ public static class OfficeComputePlacement
         }
     }
 
-    internal static async Task<ComputeTemplateRegistration?> FindProjectTemplateAsync(CSweetDbContext db, Guid business,
-        Guid installation, Guid project, DateTimeOffset now, CancellationToken token)
+    internal static async Task<(ComputeTemplateRegistration Template, ComputeNodeRegistration Node)?> FindProjectPlacementAsync(
+        CSweetDbContext db, Guid business, Guid installation, Guid project, DateTimeOffset now, CancellationToken token)
     {
         var held = await db.ComputeEnvironments.AsNoTracking().Where(x => x.OrganizationId == business &&
                 x.InstallationId == installation && x.WorkstreamId == project && x.TeardownConfirmedAt == null &&
                 OfficeProviders.Contains(x.ProviderId))
             .OrderBy(x => x.CreatedAt).Select(x => new { x.ProviderNodeId, x.SpecificationJson }).FirstOrDefaultAsync(token);
         var heldTemplate = held is null ? null : JsonSerializer.Deserialize<ComputeSpecification>(held.SpecificationJson, ComputeProtocol.Json)?.TemplateId;
-        return (await FindAsync(db, business, now, token, heldTemplate, held?.ProviderNodeId))?.Template;
+        return await FindAsync(db, business, now, token, heldTemplate, held?.ProviderNodeId);
+    }
+
+    internal static async Task<IReadOnlyList<string>> WorkloadFeaturesAsync(CSweetDbContext db, Guid officeId, CancellationToken token)
+    {
+        var capacity = await db.ExecutionNodes.AsNoTracking().Where(node => node.Id == officeId)
+            .Select(node => node.ComputeCapacityJson).SingleOrDefaultAsync(token);
+        return capacity is null ? [] :
+            JsonSerializer.Deserialize<Capacity>(capacity, ComputeProtocol.Json)?.WorkloadFeatures ?? [];
     }
 
     public static async Task<(ComputeTemplateRegistration Template, ComputeNodeRegistration Node)?> FindAsync(

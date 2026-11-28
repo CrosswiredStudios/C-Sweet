@@ -1,8 +1,10 @@
+using System.Text.Json;
 using CSweet.Api.Compute;
 using CSweet.Application.Setup;
 using CSweet.Compute.Contracts;
 using CSweet.Contracts.Compute;
 using CSweet.Contracts.Setup;
+using CSweet.Domain.Compute;
 using CSweet.Domain.Core;
 using CSweet.Domain.Setup;
 using CSweet.Infrastructure.Persistence;
@@ -198,10 +200,15 @@ public sealed partial class ExecutionFleetServiceTests
                 TemplateId = OfficeComputePlacement.TemplateId(image), ImageDigest = image, MaximumEnvironments = 1,
                 CpuCount = 2, MemoryMib = 2048, DiskMib = 20480 };
             offer.Features.Add(features);
+            if (browserImage) offer.Features.Add([ComputeBuildArchive.Feature, ComputeEvidenceArchive.Feature]);
             await OfficeComputePlacement.ApplyOfferAsync(db, office, offer, Now, default);
             await db.SaveChangesAsync();
             Assert.Equal(offer.TemplateId, office.ComputeTemplateId);
             Assert.Equal(business, (await db.ComputeNodes.SingleAsync()).OrganizationId);
+            Assert.Equal(browserImage ? [ComputeBuildArchive.Feature, ComputeEvidenceArchive.Feature] : [],
+                await OfficeComputePlacement.WorkloadFeaturesAsync(db, office.Id, default));
+            var approvedTemplate = JsonSerializer.Deserialize<ComputeTemplate>((await db.ComputeTemplates.SingleAsync()).TemplateJson, ComputeProtocol.Json)!;
+            Assert.Equal(features.Order(StringComparer.Ordinal), approvedTemplate.Features.Order(StringComparer.Ordinal));
             var readyCapacity = await ComputeDashboardEndpoints.ReadOfficeCapacityAsync(db, business, Now, default);
             Assert.Equal("Ready", readyCapacity.State);
             Assert.True(readyCapacity.OfficeCapacity!.HasRegisteredOffice);

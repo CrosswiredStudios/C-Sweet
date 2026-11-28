@@ -132,7 +132,9 @@ public sealed partial class OverviewIssueReader
                         {
                             null => "Browser compute is ready. The existing QA assignment can continue.",
                             OfficeComputeCapacityRequest.WaitingReason => "No eligible Office can provide a Linux workspace.",
-                            "browser-testing-v1" => "The available Linux image does not support browser testing.",
+                            ComputeBrowserTest.Feature => "The available Linux image does not support browser testing.",
+                            ComputeBuildArchive.Feature => "The available Office cannot import the QA build archive.",
+                            ComputeEvidenceArchive.Feature => "The available Office cannot export browser evidence.",
                             _ => "Linux workspace preparation is incomplete."
                         }, browserError, affected));
                 }
