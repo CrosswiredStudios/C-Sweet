@@ -23,6 +23,19 @@ public sealed class WindowsSetupProgressTests
             "running", Now.AddSeconds(-31), Now, ownerAlive: false));
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ProtectedMaintenanceOwnerIsRecognizedWhenWindowsDeniesAProcessQuery(bool denyExitQuery)
+    {
+        var observed = Now.AddMinutes(-10);
+        var ownerAlive = ExecutionFleetService.IsWindowsSetupOwnerAlive(
+            () => denyExitQuery ? throw new System.ComponentModel.Win32Exception(5) : false,
+            () => throw new System.ComponentModel.Win32Exception(5), observed);
+
+        Assert.False(ExecutionFleetService.IsInterruptedWindowsSetupProgress("running", observed, Now, ownerAlive));
+    }
+
+    [Theory]
     [InlineData("running", true, -300)]
     [InlineData("running", false, -29)]
     [InlineData("completed", false, -300)]
