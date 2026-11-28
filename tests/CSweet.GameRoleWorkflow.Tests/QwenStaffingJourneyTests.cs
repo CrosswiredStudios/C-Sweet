@@ -157,7 +157,8 @@ public sealed partial class FreshTeamSprintJourneyTests
             var decisionHeld = false;
             var hireWakeCount = 0;
             queue.OnDefer = async (request, simulated) => {
-                var staffing = request.Reason.StartsWith("Sprint staffing:");
+                var staffing = request.Dependency is { Kind: WorkforceEvents.Changed } dependency &&
+                    dependency.ResourceId == platform.Team;
                 var capacity = request.Reason.Contains("source-bound planning decision");
                 if (!staffing && !capacity) return simulated;
                 Assert.True(request.NextReviewAt > DateTimeOffset.UtcNow.AddMinutes(5));
@@ -171,7 +172,10 @@ public sealed partial class FreshTeamSprintJourneyTests
                 await db.SaveChangesAsync();
                 if (staffing)
                 {
-                    Assert.Equal(platform.Team, request.Dependency?.ResourceId);
+                    var observedRevision = await db.OrganizationTeams.Where(t => t.Id == platform.Team)
+                        .Select(t => t.Revision).SingleAsync();
+                    Assert.Equal(observedRevision.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                        request.Dependency?.ObservedVersion);
                     Assert.Null(waitingCard);
                     waitingCard = row.Id;
                     if (hireBeforeDefer) await HireQa();
