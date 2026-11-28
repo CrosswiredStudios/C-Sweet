@@ -14,6 +14,9 @@ public partial class CurrentActivity
     [Parameter] public Guid OrganizationId { get; set; }
     [Parameter] public int RefreshVersion { get; set; }
     [Parameter] public RenderFragment<CurrentActivityItem>? ItemActions { get; set; }
+    [Parameter] public IReadOnlyList<OverviewIssueCard> TeamIssues { get; set; } = [];
+    [Parameter] public RenderFragment? TeamUpdates { get; set; }
+    [Parameter] public EventCallback RefreshTeamIssues { get; set; }
     private (Guid, int) _scope;
     private CurrentActivityPage? _page;
     private readonly List<CurrentActivityItem> _rows = [];
@@ -31,7 +34,18 @@ public partial class CurrentActivity
     private PeriodicTimer? _clock;
     private bool _animate = true;
 
-    private IEnumerable<CurrentActivityItem> VisibleRows => _rows.OrderBy(x => DisplayState(x) == "Executing" ? 0 : 1);
+    private IEnumerable<OverviewIssueCard> VisibleTeamIssues => TeamIssues.Where(x => !_projectsOnly || x.WorkstreamId is not null);
+    private IEnumerable<CurrentActivityItem> VisibleRows
+    {
+        get
+        {
+            var represented = VisibleTeamIssues.SelectMany(issue => issue.Work).Select(w => w.ItemId).ToHashSet();
+            return _rows.Where(x => DisplayState(x) != "Needs attention" || x.WorkItemId is not Guid id || !represented.Contains(id))
+                .OrderBy(x => DisplayState(x) == "Executing" ? 0 : 1);
+        }
+    }
+
+    private Task RefreshAllAsync() => RefreshTeamIssues.HasDelegate ? RefreshTeamIssues.InvokeAsync() : RefreshAsync();
     private IEnumerable<CurrentActivityFeedEntry> FeedRows => _feed.GroupBy(x => x.Key).Select(group =>
     {
         var first = group.OrderBy(x => x.Sequence).First();

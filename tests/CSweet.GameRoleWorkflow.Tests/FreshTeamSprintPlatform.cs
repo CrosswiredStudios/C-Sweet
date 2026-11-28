@@ -208,6 +208,11 @@ internal sealed class FreshTeamSprintPlatform(bool useSoftwareDeveloper = false,
             (r, ct) => studio.Service.ReadAsync(Organization, actor.OrganizationUserId, r, ct));
         if (actor == Gabriel)
         {
+            var issues = new WorkIssueService(Db, new ScopedActionAuthorizationService(Db), clock);
+            runtime.RegisterCapability<W.ReadWorkIssuesRequest, W.WorkIssueDirectory>(W.WorkIssueCapabilities.Read,
+                (r, ct) => issues.ReadAsync(Organization, actor.OrganizationUserId, r, ct));
+            runtime.RegisterCapability<W.ReconcileWorkIssuesRequest, W.WorkIssueDirectory>(W.WorkIssueCapabilities.Reconcile,
+                (r, ct) => issues.ReconcileAsync(Organization, actor.OrganizationUserId, r, ct));
             runtime.RegisterCapability<W.ConfigureWorkDeliveryPlanRequest, W.WorkDeliveryPlanResponse>(W.WorkDeliveryCapabilities.Configure,
                 (r, ct) => studio.Service.ConfigureAsync(Organization, actor.OrganizationUserId, r, ct));
             runtime.RegisterCapability<W.ControlWorkDeliveryPlanRequest, W.WorkDeliveryPlanResponse>(W.WorkDeliveryCapabilities.Control,
@@ -260,6 +265,20 @@ internal sealed class FreshTeamSprintPlatform(bool useSoftwareDeveloper = false,
             new(false, null, "workspace command exceeded its deadline", "workspace.command.timeout", true), default);
         await Dispatcher(inbox).PulseAsync();
         clock.Advance(TimeSpan.FromMinutes(2));
+    }
+
+    public async Task ReportPlanningEvidenceAsync(ClaimedAgentWork lease, string observation)
+    {
+        var inbox = new AgentWorkInbox(Db, protection, clock);
+        var assignment = lease.Payload.Deserialize<W.WorkExecutionAssignment>(JsonSerializerOptions.Web)!;
+        Assert.Contains("completed", assignment.PermittedOutcomes);
+        var outcome = new W.WorkExecutionOutcomeV1(assignment.StageExecutionId, assignment.AttemptId, "Completed", "completed",
+            observation, JsonSerializer.SerializeToElement(new { observation }), [], []);
+        await inbox.CompleteAsync(session, lease.WorkId, lease.Attempt, lease.LeaseToken,
+            new(true, JsonSerializer.SerializeToElement(outcome, JsonSerializerOptions.Web), null), default);
+        await Dispatcher(inbox).PulseAsync();
+        var stage = await Db.WorkStageExecutions.SingleAsync(x => x.Id == assignment.StageExecutionId);
+        Assert.Equal(observation, stage.LastSummary);
     }
 
     public ValueTask DisposeAsync() => studio.DisposeAsync();

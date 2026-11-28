@@ -1,6 +1,6 @@
 .attention-request { padding: 18px 20px; border: 1px solid var(--mud-palette-divider); border-left: 4px solid var(--mud-palette-primary); border-radius: 13px; background: var(--mud-palette-surface); box-shadow: 0 2px 8px rgba(31, 23, 48, .035); overflow-wrap: anywhere; }
 .attention-request.approval { border-left-color: var(--mud-palette-warning); }
-.attention-request.issue { border-left-color: var(--mud-palette-warning); }
+.attention-request.issue, .attention-request.blocked { border-left-color: var(--mud-palette-warning); }
 .attention-request.hiring { border-left-color: var(--mud-palette-success); }
 .attention-request.status, .attention-request.compute { border-left-color: var(--mud-palette-info); }
 .request-person { display: flex; align-items: center; gap: 12px; }
@@ -10,7 +10,7 @@
 .request-identity strong { font-size: .9rem; font-weight: 600; }
 .request-identity span, .request-footer-context > span { font-size: .78rem; color: var(--mud-palette-text-secondary); }
 .request-kind { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px; border-radius: 7px; font-size: .75rem; font-weight: 600; white-space: nowrap; color: var(--mud-palette-primary); background: var(--mud-palette-primary-hover); }
-.attention-request.approval > .request-person > .request-kind, .attention-request.issue > .request-person > .request-kind { color: var(--mud-palette-warning-darken); background: var(--mud-palette-warning-hover); }
+.attention-request.approval > .request-person > .request-kind, .attention-request.issue > .request-person > .request-kind, .attention-request.blocked > .request-person > .request-kind { color: var(--mud-palette-warning-darken); background: var(--mud-palette-warning-hover); }
 .attention-request.status > .request-person > .request-kind, .attention-request.compute > .request-person > .request-kind { color: var(--mud-palette-info-darken); background: var(--mud-palette-info-hover); }
 .attention-request.hiring > .request-person > .request-kind { color: var(--mud-palette-success-darken); background: var(--mud-palette-success-hover); }
 h3 { font-size: 1rem; line-height: 1.5; font-weight: 600; margin: 15px 0 14px; white-space: pre-wrap; }
