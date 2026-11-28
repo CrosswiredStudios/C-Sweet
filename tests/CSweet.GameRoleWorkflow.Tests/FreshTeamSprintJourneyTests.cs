@@ -36,6 +36,11 @@ public sealed partial class FreshTeamSprintJourneyTests
         Assert.Equal("AwaitingEvidence", checkCase.Phase);
         Assert.Contains(check, checkCase.Detail);
         Assert.Contains("WorkItem", checkCase.LinksJson);
+        var ownerOverview = await platform.ReadOverviewAsOwnerAsync();
+        var teamCheck = Assert.Single(ownerOverview.Team, card => card.IssueId == checkCase.Id);
+        Assert.Equal(platform.Gabriel.OrganizationUserId, teamCheck.OwnerOrganizationUserId);
+        Assert.Contains(teamCheck.AffectedWork, work => !string.IsNullOrWhiteSpace(work.Title));
+        Assert.Empty(ownerOverview.UserActions);
         Assert.Equal(2, model.PlanningCheckReviews);
         Assert.Empty(await platform.Db.WorkstreamDecisions.ToListAsync());
         await team.RestartAndRedeliverAsync();

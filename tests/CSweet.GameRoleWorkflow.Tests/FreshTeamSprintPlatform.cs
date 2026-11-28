@@ -220,6 +220,23 @@ internal sealed class FreshTeamSprintPlatform(bool useSoftwareDeveloper = false,
         }
     }
 
+    public async Task<CSweet.Contracts.Core.OverviewIssueDirectory> ReadOverviewAsOwnerAsync()
+    {
+        var viewer = new OrganizationUser { Id = Guid.NewGuid(), OrganizationId = Organization, DisplayName = "Studio owner",
+            EmployeeType = EmployeeType.Human, ApplicationUserId = Guid.NewGuid(), PermissionLevel = OrganizationPermissionLevel.Owner };
+        Db.CoreOrganizationUsers.Add(viewer);
+        Db.ScopedActionGrants.Add(new() { Id = Guid.NewGuid(), OrganizationId = Organization, SubjectKind = GrantSubjectKind.OrganizationUser,
+            SubjectId = viewer.Id, ScopeKind = GrantScopeKind.Board, ScopeId = Board, Action = C.WorkBoardActions.Read, GrantedAt = clock.GetUtcNow() });
+        await Db.SaveChangesAsync();
+        var authorization = new ScopedActionAuthorizationService(Db);
+        var todos = new PersonalTodoService(Db, clock);
+        var issues = new WorkIssueService(Db, authorization, clock);
+        var reader = new OverviewIssueReader(Db, todos, new(Db, todos, clock, new(Db, todos, authorization, issues)),
+            new CSweet.Infrastructure.Communications.ExecutiveDecisionService(Db, new ChatTurnService(Db)),
+            new(Db, new(Db, clock), clock), issues);
+        return await reader.ReadAsync(Organization, new CSweet.Application.WorkManagement.PersonalTodoActor(viewer.Id, null), false, default);
+    }
+
     public Func<Task>? BeforePreflight { get; set; }
     public List<(string Action, JsonElement Result)> SprintCommands { get; } = [];
 

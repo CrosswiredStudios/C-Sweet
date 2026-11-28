@@ -6,6 +6,8 @@
 
 `OverviewIssueReader.ReadAsync` groups records by their case, decision, collaboration, explicit dependency or source task. It follows manager recovery tasks back to their source, including earlier recovery tasks. Independent blockers in the same project retain separate cards. Only work from authorized personal views and case boards appears in the disclosure. The overview re-reads on work, incident and decision changes and reconnect.
 
+For a case backed by an approved document, Overview requires board access and permission to read the source. It honors the same human document access policy as Documents, including an owner's existing read access. Reconciliation and commissioning keep their scoped write checks.
+
 `BlockedWorkAttentionReader` uses `WorkRecoveryService` to check the failed operation against current facts. Restored access, a supported alternative or an agent update after the failure can justify a retry. The assigned user or reporting manager also needs a current requeue grant on the work item's board. A missing input, a management review or an unknown failure stays in Waiting. A pending decision takes precedence over retry controls on the same card.
 
 `BlockedWorkAttentionReader.RetryAsync` rechecks the current revision and evidence before requeuing. The accepted retry and its evidence key are recorded together. If the same attempt fails again on the same facts, the overview waits for something to change.

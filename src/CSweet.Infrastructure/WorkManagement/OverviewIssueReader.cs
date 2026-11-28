@@ -28,12 +28,30 @@ public sealed partial class OverviewIssueReader(CSweetDbContext db, IPersonalTod
         var incidents = await health.ReadAttentionAsync(org, actor.OrganizationUserId, ct, groupPlanningReports: false);
         var tasks = directory.Boards.SelectMany(b => b.Items).DistinctBy(i => i.Id).ToDictionary(i => i.Id);
         var allCases = await db.WorkIssueCases.AsNoTracking().Where(c => c.OrganizationId == org && (history || c.Status == "Open")).ToListAsync(ct);
+        var humanViewer = await db.CoreOrganizationUsers.AsNoTracking().SingleOrDefaultAsync(u => u.OrganizationId == org &&
+            u.Id == actor.OrganizationUserId && u.IsActive && u.ArchivedAt == null && u.EmployeeType == EmployeeType.Human, ct);
+        var readableSources = new Dictionary<Guid, bool>();
         var accessible = new List<CSweet.Domain.WorkManagement.WorkIssueCase>();
         foreach (var group in allCases.GroupBy(c => c.BoardId))
         {
             try {
                 _ = await issues.RequireBoardAsync(org, actor.OrganizationUserId, group.Key, false, ct);
-                foreach (var row in group) if (await issues.CanReadSourceAsync(org, actor.OrganizationUserId, WorkIssueService.Read<Wire.WorkApprovedSource>(row.SourceJson), ct)) accessible.Add(row);
+                foreach (var row in group)
+                {
+                    var source = WorkIssueService.Read<Wire.WorkApprovedSource>(row.SourceJson);
+                    if (!readableSources.TryGetValue(source.DocumentId, out var canRead))
+                    {
+                        // Overview exposes the same document evidence the signed-in viewer can read in Documents.
+                        // Board access above and the agent issue-service authorization still apply independently.
+                        canRead = await issues.CanReadSourceAsync(org, actor.OrganizationUserId, source, ct) ||
+                            humanViewer is not null &&
+                            await db.CoreArtifacts.AsNoTracking().AnyAsync(a => a.OrganizationId == org && a.Id == source.DocumentId, ct) &&
+                            await ArtifactDocumentService.CanAccessHumanDocumentAsync(db, org, humanViewer, source.DocumentId,
+                                ArtifactActions.Read, (clock ?? TimeProvider.System).GetUtcNow(), ct);
+                        readableSources.Add(source.DocumentId, canRead);
+                    }
+                    if (canRead) accessible.Add(row);
+                }
             }
             catch (UnauthorizedAccessException) { }
         }

@@ -1,5 +1,7 @@
 using CSweet.Contracts.Core;
 using CSweet.Contracts.WorkManagement;
+using CSweet.Application.WorkManagement;
+using CSweet.Domain.Core;
 using CSweet.Domain.Security;
 using CSweet.Infrastructure.Security;
 using CSweet.Infrastructure.WorkManagement;
@@ -10,6 +12,39 @@ namespace CSweet.UnitTests;
 
 public sealed class WorkIssueAuthorizationTests
 {
+    [Theory]
+    [InlineData(OrganizationPermissionLevel.Owner, true, true)]
+    [InlineData(OrganizationPermissionLevel.Manager, true, true)]
+    [InlineData(OrganizationPermissionLevel.Contributor, true, false)]
+    [InlineData(OrganizationPermissionLevel.Owner, false, false)]
+    public async Task OverviewUsesHumanDocumentVisibilityAndStillRequiresBoardAccess(
+        OrganizationPermissionLevel level, bool boardReadable, bool visible)
+    {
+        await using var f = new WorkIssueLifecycleTests.Fixture();
+        await f.SeedAsync();
+        var saved = Assert.Single((await f.Save("Check the spike results", "new-check")).Issues);
+        var viewer = new OrganizationUser { Id = Guid.NewGuid(), OrganizationId = f.Org, DisplayName = "Viewer",
+            EmployeeType = EmployeeType.Human, ApplicationUserId = Guid.NewGuid(), PermissionLevel = level };
+        f.Db.CoreOrganizations.Add(new Organization { Id = f.Org, Name = "Studio" });
+        f.Db.CoreOrganizationUsers.Add(viewer);
+        if (boardReadable)
+            f.Db.ScopedActionGrants.Add(new() { Id = Guid.NewGuid(), OrganizationId = f.Org, SubjectKind = GrantSubjectKind.OrganizationUser,
+                SubjectId = viewer.Id, Action = WorkBoardActions.Read, ScopeKind = GrantScopeKind.Board, ScopeId = f.Board.Id,
+                GrantedAt = DateTimeOffset.UtcNow });
+        await f.Db.SaveChangesAsync();
+
+        var authorization = new ScopedActionAuthorizationService(f.Db);
+        var issues = new WorkIssueService(f.Db, authorization, TimeProvider.System);
+        var todos = new PersonalTodoService(f.Db, TimeProvider.System);
+        var reader = new OverviewIssueReader(f.Db, todos, new(f.Db, todos, TimeProvider.System, new(f.Db, todos, authorization, issues)),
+            new CSweet.Infrastructure.Communications.ExecutiveDecisionService(f.Db, new CSweet.Infrastructure.Core.ChatTurnService(f.Db)),
+            new(f.Db, new(f.Db, TimeProvider.System), TimeProvider.System), issues);
+        Assert.False(await issues.CanReadSourceAsync(f.Org, viewer.Id, f.Source, default));
+        var overview = await reader.ReadAsync(f.Org, new PersonalTodoActor(viewer.Id, null), false, default);
+        Assert.Empty(overview.UserActions);
+        Assert.Equal(visible, overview.Team.Any(card => card.IssueId == saved.Id));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
