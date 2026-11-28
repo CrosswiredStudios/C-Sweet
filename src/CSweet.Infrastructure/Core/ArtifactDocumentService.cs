@@ -690,10 +690,13 @@ public sealed class ArtifactDocumentService(
 
     private static bool IsHumanAdmin(OrganizationUser member) => member.EmployeeType == EmployeeType.Human && member.PermissionLevel >= OrganizationPermissionLevel.Manager;
 
-    private async Task<bool> CanAsync(Guid organizationId, OrganizationUser member, Guid artifactId, string action, CancellationToken token)
+    private Task<bool> CanAsync(Guid organizationId, OrganizationUser member, Guid artifactId, string action, CancellationToken token) =>
+        CanAccessHumanDocumentAsync(db, organizationId, member, artifactId, action, clock.GetUtcNow(), token);
+
+    internal static async Task<bool> CanAccessHumanDocumentAsync(CSweetDbContext db, Guid organizationId, OrganizationUser member,
+        Guid artifactId, string action, DateTimeOffset now, CancellationToken token)
     {
         if (IsHumanAdmin(member)) return true;
-        var now = clock.GetUtcNow();
         return await db.ScopedActionGrants.AsNoTracking().AnyAsync(x => x.OrganizationId == organizationId &&
             x.SubjectKind == GrantSubjectKind.OrganizationUser && x.SubjectId == member.Id && x.Action == action &&
             x.ScopeKind == GrantScopeKind.Artifact && x.ScopeId == artifactId && x.RevokedAt == null &&
