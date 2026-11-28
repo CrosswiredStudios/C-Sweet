@@ -2,13 +2,15 @@
 
 ## State and authority
 
-The **Waiting** section shows one card for each open blocker the current user can see. **View affected work** opens its linked tasks and manager reports. Pending questions and useful, authorized retries move the same blocker into **Needs your attention**. The navigation badge counts that blocker once.
+**Current Activity** shows routine waits and team-owned blockers. Each grouped blocker can link to affected tasks and manager reports. Pending questions and useful, authorized retries appear under **Needs your attention**, and the navigation badge counts that blocker once.
 
 `OverviewIssueReader.ReadAsync` groups records by their case, decision, collaboration, explicit dependency or source task. It follows manager recovery tasks back to their source, including earlier recovery tasks. Independent blockers in the same project retain separate cards. Only work from authorized personal views and case boards appears in the disclosure. The overview re-reads on work, incident and decision changes and reconnect.
 
 `BlockedWorkAttentionReader` uses `WorkRecoveryService` to check the failed operation against current facts. Restored access, a supported alternative or an agent update after the failure can justify a retry. The assigned user or reporting manager also needs a current requeue grant on the work item's board. A missing input, a management review or an unknown failure stays in Waiting. A pending decision takes precedence over retry controls on the same card.
 
 `BlockedWorkAttentionReader.RetryAsync` rechecks the current revision and evidence before requeuing. The accepted retry and its evidence key are recorded together. If the same attempt fails again on the same facts, the overview waits for something to change.
+
+`PendingAgentQuestions` renders user actions. `CurrentActivity` renders team-owned issue cards, while an agent with active execution keeps its activity row. A grouped card replaces blocked work rows that it already links so the manager can inspect the underlying issue once.
 
 `AppRealtimeCoordinator` shows routine snackbars. `OverviewIssueReader` uses the current collaboration state to show execution failures to active managers in the source chat, or the owner when the source chat has no active manager. The failure and linked work share one card and one badge item. **Review collaboration** opens the transcript and its recovery controls. A durable wake refreshes the card on failure and recovery. Document reviewer reassignment appears until its review notification is resolved.
 

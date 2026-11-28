@@ -7,7 +7,7 @@
 }
 else
 {
-    <AttentionRequestCard Kind="@(Item.IsComputeBlocker ? "Compute" : Item.RequiresUserAction ? "Issue" : "Status")" Name="@Item.OwnerName" EmployeeId="Item.OwnerOrganizationUserId"
+    <AttentionRequestCard Kind="@Kind" Compact="InActivity" Name="@Item.OwnerName" EmployeeId="Item.OwnerOrganizationUserId"
         Context="@Item.ProjectName" Prompt="@Item.Title">
         <BodyContent>
             @if (!string.IsNullOrWhiteSpace(Summary)) { <p class="blocker-summary">@Summary</p> }
@@ -71,8 +71,11 @@ else
 @code {
     [Parameter] public Guid OrganizationId { get; set; }
     [Parameter, EditorRequired] public OverviewIssueCard Item { get; set; } = default!;
+    [Parameter] public bool InActivity { get; set; }
     [Parameter] public EventCallback RefreshRequested { get; set; }
     [Parameter] public EventCallback<Guid> Answered { get; set; }
+    private string Kind => Item.IsComputeBlocker ? "Compute" : Item.RequiresUserAction ? "Issue" :
+        InActivity && Item.Work.Count > 0 ? "Blocked" : "Status";
     private string? Summary => !string.IsNullOrWhiteSpace(Item.Summary) ? Item.Summary : Item.Incidents.FirstOrDefault()?.OwnerReport ?? Item.Work.FirstOrDefault()?.Reason;
     private IEnumerable<OverviewAffectedWork> AffectedWork => Item.Work.Select(w => new OverviewAffectedWork(w.ItemId, w.Title, w.ActionUri))
         .Concat(Item.AffectedWork).DistinctBy(w => w.ItemId);

@@ -11,6 +11,8 @@ internal sealed class FreshTeamPlanningQueue(Guid owner, Guid? existingBoard = n
     private readonly Dictionary<Guid, PersonalTodoItem> cards = [];
     private readonly Dictionary<Guid, Guid> claims = [];
     public Func<DeferPersonalTodoItemRequest, PersonalTodoItem, Task<PersonalTodoItem>>? OnDefer { get; set; }
+    public bool AllowBlock { get; set; }
+    public string? BlockReason => cards.Values.FirstOrDefault(c => c.Status == PersonalTodoStatuses.Blocked)?.BlockReason;
     public void Track(PersonalTodoItem item) => cards[item.Id] = item;
 
     public PersonalTodoItem Add(AddPersonalTodoItemRequest request)
@@ -67,7 +69,11 @@ internal sealed class FreshTeamPlanningQueue(Guid owner, Guid? existingBoard = n
             return cards[r.ItemId] = OnDefer is null ? deferred : await OnDefer(r, deferred);
         });
         runtime.RegisterCapability<BlockPersonalTodoItemRequest, PersonalTodoItem>(PersonalTodoCapabilities.Block, (r, _) =>
-            throw new InvalidOperationException("Unexpected blocked planning card: " + r.Reason));
+        {
+            if (!AllowBlock) throw new InvalidOperationException("Unexpected blocked planning card: " + r.Reason);
+            return Task.FromResult(cards[r.ItemId] = Finish(r.ItemId, r.EventId, r.ExpectedRevision)
+                with { Status = PersonalTodoStatuses.Blocked, BlockReason = r.Reason });
+        });
     }
 
     private PersonalTodoItem Finish(Guid id, Guid delivery, long revision)

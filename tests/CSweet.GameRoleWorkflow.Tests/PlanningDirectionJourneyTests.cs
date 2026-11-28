@@ -96,9 +96,9 @@ public sealed class PlanningDirectionJourneyTests
         public int Calls;
         public Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
         {
-            Calls++; Assert.Contains("Do not regenerate scope", string.Join("\n", messages.Select(x => x.Text)));
+            Calls++; Assert.Contains("Keep the accepted plan intact", string.Join("\n", messages.Select(x => x.Text)));
             return Task.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant,
-                """{"questions":[{"index":0,"disposition":"resolved","ownerRoleKey":"video-game-director","reason":"Recorded direction stays within the approved idle requirement."}],"amendmentRequired":false,"rationale":"No scope change."}""")));
+                """{"questions":[{"index":0,"disposition":"resolved","reason":"Recorded direction stays within the approved idle requirement.","evidenceIndexes":[0],"workIndexes":[]}]}""")));
         }
         public IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public object? GetService(Type type, object? key = null) => null;

@@ -82,8 +82,29 @@ public sealed class CompanyDashboardRenderingTests
         Assert.Contains(item.Title, html); Assert.Contains(item.Reason, html);
         Assert.Contains("View affected work", html); Assert.Contains("/affected-work", html);
         Assert.Equal(canRetry, html.Contains(">Retry<"));
-        Assert.Equal(!canRetry, html.Contains("aria-label=\"Waiting\""));
+        var activity = html[html.IndexOf("class=\"current-activity ", StringComparison.Ordinal)..];
+        Assert.Equal(!canRetry, activity.Contains(item.Title));
         Assert.Equal(canRetry, html.Contains("1 pending"));
+    }
+
+    [Fact]
+    public async Task CurrentActivityShowsRoutineWaitsAndOneGroupedTeamBlocker()
+    {
+        var owner = Guid.NewGuid();
+        var blocked = new BlockedWorkAttentionResponse(Guid.NewGuid(), owner, "Gabriel", "Marcus",
+            "Blocked technical proposal", "No accepted verification result.", 1, false, "/work");
+        var row = new CurrentActivityItem("blocked", blocked.ItemId, Guid.NewGuid(), null, null, 0, owner, "Gabriel",
+            blocked.Title, null, "Personal", "Production", "Needs attention", blocked.Reason,
+            DateTimeOffset.UtcNow, null, null, null, null, false, []);
+        var waiting = row with { Key = "routine", WorkItemId = Guid.NewGuid(), Title = "Await scheduled review", State = "Waiting" };
+        var html = await Render(false, blockedWork: [blocked], activity: new(DateTimeOffset.UtcNow, 2, [waiting, row], null));
+        var start = html.IndexOf("class=\"current-activity ", StringComparison.Ordinal);
+        Assert.DoesNotContain(blocked.Title, html[..start]);
+        Assert.DoesNotContain(waiting.Title, html[..start]);
+        Assert.Contains(waiting.Title, html[start..]);
+        Assert.Contains("aria-label=\"Blocked from Gabriel\"", html[start..]);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(html[start..], $">{blocked.Title}</h3>"));
+        Assert.DoesNotContain("aria-label=\"Needs attention\"", html[start..]);
     }
 
     [Fact]
@@ -103,13 +124,13 @@ public sealed class CompanyDashboardRenderingTests
         var decision = routine with { Id = Guid.NewGuid(), IsStatusReport = false, Reason = "Approve an external dependency", Facts = "An external dependency needs owner approval.",
             ReportConversationId = Guid.NewGuid(), ResolutionDecision = new(Guid.NewGuid(), "Approve this change?", "Pending", [], "", null, null, DateTimeOffset.UtcNow, null) };
         var html = await Render(false, incidents: [routine, decision]);
-        var attention = html[html.IndexOf("aria-label=\"Pending attention items\"", StringComparison.Ordinal)..];
-        attention = attention[..attention.IndexOf("aria-label=\"Waiting\"", StringComparison.Ordinal)];
+        var attention = html[html.IndexOf("aria-label=\"Pending attention items\"", StringComparison.Ordinal)..
+            html.IndexOf("class=\"current-activity ", StringComparison.Ordinal)];
         Assert.Contains("1 pending", attention);
         Assert.Contains("Approve an external dependency", attention);
         Assert.DoesNotContain("QA is waiting", attention);
         Assert.Contains("View affected work", html);
-        Assert.Contains("QA is waiting for an assigned Bug fix.", html);
+        Assert.Contains("QA is waiting for an assigned Bug fix.", html[html.IndexOf("class=\"current-activity ", StringComparison.Ordinal)..]);
         Assert.Contains("No action needed from you.", html);
         Assert.DoesNotContain("Prism Break: help needed", attention);
         Assert.Equal(1, OverviewAttentionItems.Count(new(Guid.NewGuid(), 0, []) { ProjectIncidents = [routine, decision] }, null, [], null));

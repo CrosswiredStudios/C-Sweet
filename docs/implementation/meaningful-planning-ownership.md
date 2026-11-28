@@ -27,6 +27,15 @@ A conditional instruction to escalate if an FPS observation proves impossible is
 it failed. The normal response is to name responsibility and retain the condition. User intervention
 is reserved for actual decisions beyond delegated authority, with evidence and actionable choices.
 
+`ReviewPlanningQuestionsAsync` binds Victor's conclusions to supplied approval and direction
+evidence, and checks the affected work selected by the model. His proposal carries the future
+checks and the evidence needed to answer each one. Story refinement assigns applicable checks to
+evidence-producing tasks. `ReconcilePlanningFollowUpsAsync` records an open issue owned by the
+Producer, links board work, and assesses recorded delivery results. If no planned work can provide
+the result, the normal additive refinement flow publishes and links the missing evidence work.
+An observed conflict can enter the existing planning decision workflow. An unresolved check
+remains visible and prevents final acceptance while independent work can advance.
+
 `PlanningFinding.StatusSummary` includes the finding, affected work names, accountable actor, next
 action and whether a user decision is requested. Protocol keys and indexes belong in diagnostics.
 Stable finding and coordination identities make replay idempotent. Advice is accepted for review only

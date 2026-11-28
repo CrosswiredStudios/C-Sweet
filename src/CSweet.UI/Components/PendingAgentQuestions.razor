@@ -102,13 +102,6 @@
                 <MudButton OnClick="() => _showAll = !_showAll" aria-expanded="@_showAll" Size="Size.Small">@(_showAll ? "Show fewer items" : $"Show all items ({PendingCount})")</MudButton>
             }
         }
-        @if (WaitingIssues.Count > 0)
-        {
-            <section class="waiting-issues" aria-label="@L["LinkedCommitments.Waiting"]">
-                <h3>@L["LinkedCommitments.Waiting"]</h3>
-                @foreach (var issue in WaitingIssues) { <IssueAttentionCard @key="issue.Key" Item="issue" OrganizationId="OrganizationId" RefreshRequested="RefreshRequested" /> }
-            </section>
-        }
     }
 </section>
 @code {
@@ -137,7 +130,6 @@
     private IReadOnlyList<ApprovalDashboardItemResponse> PendingApprovals => Approvals
         .Where(x => !_completedApprovals.Contains(x.Id) && OverviewAttentionItems.IsActionable(x)).ToList();
     private OverviewIssueDirectory CurrentIssues => Issues ?? OverviewAttentionItems.FallbackIssues(BlockedWork, _questions, ProjectIncidents);
-    private IReadOnlyList<OverviewIssueCard> WaitingIssues => CurrentIssues.Team;
     private IReadOnlyList<OverviewIssueCard> PendingIssues => CurrentIssues.UserActions.Where(item =>
         item.IssueId is not null || item.Work.Count > 0 || item.Incidents.Count > 0 || item.Actions.Count > 0 ||
         item.Questions.Count == 0 || item.Questions.Any(q => !_completedDecisions.Contains(q.Decision.Id))).ToArray();

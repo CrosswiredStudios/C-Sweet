@@ -18,6 +18,64 @@ namespace CSweet.GameRoleWorkflow.Tests;
 
 public sealed partial class FreshTeamSprintJourneyTests
 {
+    [Fact, Trait("Category", "AgentHarness")]
+    public async Task Brickstorm_conditional_scope_review_creates_one_owned_check_and_allows_engineering_pickup_after_restart()
+    {
+        const string check = "Record the spike result and whether the approved audio composition count is feasible.";
+        var model = new FirstSprintModel(false) {
+            Pitch = "Keep the approved browser stack and six distinct code-generated compositions. Run the bounded spike first.",
+            PlanningCheck = check
+        };
+        await using var platform = new FreshTeamSprintPlatform();
+        await platform.OpenAsync(model.Pitch);
+        var team = new PlanningTeam(platform, model);
+        await team.StartHostsAsync();
+        await team.PlanAsync();
+        var checkCase = Assert.Single(await platform.Db.WorkIssueCases.Where(x => x.Status == "Open").ToListAsync());
+        Assert.Equal(platform.Gabriel.OrganizationUserId, checkCase.AccountableEmployeeId);
+        Assert.Equal("AwaitingEvidence", checkCase.Phase);
+        Assert.Contains(check, checkCase.Detail);
+        Assert.Contains("WorkItem", checkCase.LinksJson);
+        Assert.Equal(2, model.PlanningCheckReviews);
+        Assert.Empty(await platform.Db.WorkstreamDecisions.ToListAsync());
+        await team.RestartAndRedeliverAsync();
+        Assert.Equal(checkCase.Id, (await platform.Db.WorkIssueCases.SingleAsync()).Id);
+        var lease = Assert.IsType<CSweet.Infrastructure.Setup.ClaimedAgentWork>(await platform.ClaimAsync());
+        var assignment = lease.Payload.Deserialize<WorkExecutionAssignment>(JsonSerializerOptions.Web)!;
+        Assert.Equal(platform.Engineer.OrganizationUserId, assignment.OrganizationUserId);
+        Assert.Contains(check, (await platform.Db.CoreWorkTasks.SingleAsync(t => t.Id == assignment.ItemId)).PlanningSpecificationJson);
+        const string observation = "The recorded spike ran in Chromium and produced six distinct code-generated compositions.";
+        await platform.ReportPlanningEvidenceAsync(lease, observation);
+        await team.DeliverPlanningRecheckAsync();
+        var resolved = await platform.Db.WorkIssueCases.SingleAsync();
+        Assert.Equal(checkCase.Id, resolved.Id);
+        Assert.Equal("Resolved", resolved.Status);
+        Assert.Contains(observation, resolved.ResolutionEvidence);
+        Assert.Equal(1, model.PlanningCheckEvidenceReviews);
+    }
+
+    [Fact, Trait("Category", "AgentHarness")]
+    public async Task Observed_incompatibility_stops_the_affected_planning_handoff()
+    {
+        var model = new FirstSprintModel(false) {
+            Pitch = "The field installation must work offline.\n\nAn approved site test confirmed the required identity verification calls an external service and fails without network access.",
+            Outcome = "Operators can verify identities offline.", PlanningCheck = "Check offline identity verification.",
+            ObservedPlanningConflict = true
+        };
+        await using var platform = new FreshTeamSprintPlatform();
+        await platform.OpenAsync(model.Pitch);
+        var team = new PlanningTeam(platform, model);
+        await team.StartHostsAsync();
+        await team.PlanAsync(reachedWait: () => team.PlanningBlock is not null);
+        Assert.NotNull(team.PlanningBlock);
+        Assert.Contains("required identity verification calls an external service", team.PlanningBlock);
+        Assert.Contains("Current planning conflict", team.PlanningBlock);
+        Assert.Equal(1, model.PlanningCheckReviews);
+        Assert.Empty(await platform.Db.WorkIssueCases.ToListAsync());
+        Assert.Empty(await platform.Db.CoreWorkTasks.ToListAsync());
+        Assert.Null(await platform.ClaimAsync());
+    }
+
     [Theory, Trait("Category", "AgentHarness")]
     [InlineData(false)]
     [InlineData(true)]
@@ -217,6 +275,7 @@ public sealed partial class FreshTeamSprintJourneyTests
         private readonly FreshTeamSprintPlatform platform;
         private readonly Guid? manager;
         private readonly FreshTeamPlanningQueue queue;
+        private readonly bool allowPlanningBlock;
         private readonly Dictionary<Guid, AgentTestRuntime> platforms = [];
         private readonly Dictionary<Guid, AgentTestHost> hosts = [];
         private readonly Dictionary<string, AgentCoordinationSession> sessions = [];
@@ -227,6 +286,7 @@ public sealed partial class FreshTeamSprintJourneyTests
         private readonly Guid provider = Guid.NewGuid();
         private readonly Dictionary<Guid, string> modelNames = [];
         public Guid ProviderId => provider;
+        public string? PlanningBlock => queue.BlockReason;
 
         public void SetModel(AgentCoordinationParticipant actor, string name, Func<JsonElement, CancellationToken, Task<object>> answer)
         {
@@ -249,7 +309,8 @@ public sealed partial class FreshTeamSprintJourneyTests
         {
             this.platform = platform;
             this.manager = manager;
-            queue = new(platform.Gabriel.OrganizationUserId, planningCard?.BoardId);
+            allowPlanningBlock = model.ObservedPlanningConflict;
+            queue = new(platform.Gabriel.OrganizationUserId, planningCard?.BoardId) { AllowBlock = allowPlanningBlock };
             var digest = FreshTeamSprintPlatform.Digest(model.Pitch);
             var now = DateTimeOffset.UtcNow;
             var fingerprint = FreshTeamSprintPlatform.Digest(platform.Project.ToString() + digest);
@@ -277,7 +338,6 @@ public sealed partial class FreshTeamSprintJourneyTests
                     Task.FromResult<IReadOnlyList<DecisionRecord>>(model.ReplaysBreakout ? [providerDecision] : []));
                 runtime.RegisterCapability<ResourceChangeReadRequest, ResourceChangeReadResponse>(PlatformCapabilities.ResourceChangeRead, (_, _) => Task.FromResult(new ResourceChangeReadResponse([])));
                 runtime.RegisterCapability<ResourceRead, IReadOnlyList<ResourceRequestState>>(ResourceCapabilities.Read, (_, _) => Task.FromResult<IReadOnlyList<ResourceRequestState>>([]));
-                runtime.RegisterCapability<ReadWorkIssuesRequest, WorkIssueDirectory>(WorkIssueCapabilities.Read, (_, _) => Task.FromResult(new WorkIssueDirectory([], [])));
                 runtime.RegisterCapability<TeamRepositoryOptionsRequest, IReadOnlyList<TeamRepositoryOption>>(SourceControlCapabilities.TeamRepositoryOptions,
                     (_, _) => Task.FromResult<IReadOnlyList<TeamRepositoryOption>>([new(platform.Repository, "Game", "InternalGit", "game", "main", "PullRequest")]));
                 runtime.RegisterCapability<ProvisionSourceControlRepositoryRequest, RepositoryProvisioningResult>(SourceControlCapabilities.ProvisionRepository,
@@ -315,6 +375,18 @@ public sealed partial class FreshTeamSprintJourneyTests
                 ProjectHealthCapabilities.Incidents, (_, _) => Task.FromResult(new ManagementIncidentPage([], null)));
             var result = await hosts[platform.Gabriel.OrganizationUserId].DeliverEventAsync(AgentAttentionEvents.ReviewDue, wake, wake.ReviewId);
             Assert.True(result.Succeeded, result.Error);
+        }
+
+        public async Task DeliverPlanningRecheckAsync()
+        {
+            var wake = queue.NextWake(card => card.CorrelationId?.StartsWith("producer-planning:", StringComparison.Ordinal) == true);
+            var eventId = Guid.NewGuid();
+            for (var delivery = 0; delivery < 2; delivery++)
+            {
+                await StartHostsAsync();
+                var result = await hosts[platform.Gabriel.OrganizationUserId].DeliverEventAsync(PersonalTodoEvents.Available, wake, eventId);
+                Assert.True(result.Succeeded, result.Error);
+            }
         }
 
         public async Task DeliverDirectionAsync(CommunicationMessageReceivedEvent direction)
@@ -399,6 +471,10 @@ public sealed partial class FreshTeamSprintJourneyTests
         {
             var (key, session) = sessions.Single(pair => pair.Value.Id == r.SessionId);
             Assert.Equal(session.Target, actor);
+            if (allowPlanningBlock && r.Disposition == "Blocked")
+                return sessions[key] = session with { Status = r.Disposition, Revision = session.Revision + 1,
+                    FinalSummary = r.Content, Turns = [.. session.Turns,
+                        new(Guid.NewGuid(), r.ExpectedTurnOrdinal, actor.OrganizationUserId, r.Disposition, r.Content, DateTimeOffset.UtcNow, null)] };
             Assert.True(r.Disposition == "Completed", $"{actor.DisplayName} {session.Subject}: {r.Content}");
             Assert.NotNull(r.Artifact);
             if (replies.TryGetValue(r.IdempotencyKey, out var prior))

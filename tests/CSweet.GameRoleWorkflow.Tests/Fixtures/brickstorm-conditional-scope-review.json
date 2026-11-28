@@ -1,0 +1,12 @@
+{
+  "questions": [
+    {
+      "index": 0,
+      "disposition": "authority",
+      "ownerRoleKey": "video-game-director",
+      "reason": "The reviewed questions contemplate future changes that could amend accepted scope."
+    }
+  ],
+  "amendmentRequired": true,
+  "rationale": "The reviewed questions contemplate future changes that could amend accepted scope: reducing spectacle or audio scope, changing the approved Chromium/code-native stack, accepting fewer than six distinct code-generated compositions, or changing an approved non-goal. None of those changes is approved by the current accepted package. The current plan proceeds with the bounded spike, audio-design composition mapping, and producer monitoring. If a spike limitation, fewer-than-six proposal, or concrete non-goal conflict is recorded, a separate game-director-approved amendment and escalation path is required before any scope reduction, stack change, content reduction, or non-goal change."
+}

@@ -17,13 +17,13 @@
         <div class="activity-filters" role="group" aria-label="@L["CurrentActivity.ScopeAriaLabel"]">
             <button type="button" aria-pressed="@(!_projectsOnly ? "true" : "false")" @onclick="() => FilterAsync(false)">@L["CurrentActivity.AllWork"]</button>
             <button type="button" aria-pressed="@(_projectsOnly ? "true" : "false")" @onclick="() => FilterAsync(true)">@L["CurrentActivity.Projects"]</button>
-            <button type="button" class="activity-refresh" aria-label="@L["CurrentActivity.RefreshAriaLabel"]" @onclick="RefreshAsync" disabled="@_loading"><MudIcon Icon="@Icons.Material.Outlined.Refresh" Size="Size.Small" /></button>
+            <button type="button" class="activity-refresh" aria-label="@L["CurrentActivity.RefreshAriaLabel"]" @onclick="RefreshAllAsync" disabled="@_loading"><MudIcon Icon="@Icons.Material.Outlined.Refresh" Size="Size.Small" /></button>
         </div>
     </div>
     <div class="activity-rows" role="region" aria-label="@L["CurrentActivity.ListAriaLabel"]" tabindex="0" aria-busy="@(_loading ? "true" : "false")">
         @if (_error is not null) { <MudAlert Severity="Severity.Warning" Dense="true">@_error</MudAlert> }
         @if (_loading && _page is null) { <MudProgressLinear Indeterminate="true" /> }
-        @if (_page is not null && _rows.Count == 0)
+        @if (_page is not null && _rows.Count == 0 && !VisibleTeamIssues.Any())
         {
             <div class="activity-empty"><MudIcon Icon="@Icons.Material.Outlined.CheckCircle" /><span>@L["CurrentActivity.Empty"]</span></div>
         }
@@ -71,6 +71,11 @@
     }
             </ActivityCard>
         }
+        @foreach (var issue in VisibleTeamIssues)
+        {
+            <IssueAttentionCard @key="issue.Key" Item="issue" OrganizationId="OrganizationId" InActivity="true" />
+        }
+        @TeamUpdates
     </div>
     <footer class="activity-footer">
         <span>@if (_page is not null) { <text>Checked @Age(_page.CheckedAt) ago · @_rows.Count of @_page.Total</text> }</span>

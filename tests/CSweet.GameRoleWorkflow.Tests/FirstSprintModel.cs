@@ -12,6 +12,10 @@ internal sealed class FirstSprintModel(bool dependencies)
     public bool SplitDelivery { get; init; }
     public bool ReviewedStoryCopy { get; private set; }
     public bool ReplaysBreakout { get; init; }
+    public string? PlanningCheck { get; init; }
+    public bool ObservedPlanningConflict { get; init; }
+    public int PlanningCheckReviews { get; private set; }
+    public int PlanningCheckEvidenceReviews { get; private set; }
     public int RecipeCorrections { get; private set; }
     public string Pitch { get; init; } = dependencies
         ? "Make a browser game where the player deflects moving obstacles using a simulated spring."
@@ -69,6 +73,14 @@ internal sealed class FirstSprintModel(bool dependencies)
         if (actor.Role == "game-producer")
         {
             var data = JsonDocument.Parse(messages[1]).RootElement;
+            if (data.TryGetProperty("observations", out var observations))
+            {
+                PlanningCheckEvidenceReviews++;
+                var observed = Assert.Single(observations.EnumerateArray(), x =>
+                    x.GetProperty("Text").GetString()!.Contains("six distinct code-generated compositions"));
+                return new { verdict = "satisfied", evidenceIndex = observed.GetProperty("index").GetInt32(),
+                    reason = "The spike recorded the approved browser and composition count." };
+            }
             if (Startup is { } incident && data.TryGetProperty("existingObligations", out var registry))
                 return new { commitments = incident.Goals.Select((statement, index) => new { statement, sources = new[] { 0 },
                     evidenceIndexes = new[] { 0 }, proposedIndexes = new[] { index },
@@ -150,6 +162,31 @@ internal sealed class FirstSprintModel(bool dependencies)
             return Stack;
         }
         string[] none = [];
+        var questionReview = messages.FirstOrDefault(m => m.Contains("Review each indexed item against the accepted requirements"));
+        if (questionReview is not null)
+        {
+            if (PlanningCheck is not { } check)
+            {
+                const string boundary = " Project data: ";
+                using var inputs = JsonDocument.Parse(questionReview[(questionReview.IndexOf(boundary, StringComparison.Ordinal) + boundary.Length)..]);
+                return new { questions = inputs.RootElement.GetProperty("questions").EnumerateArray().Select(q => new {
+                    index = q.GetProperty("index").GetInt32(), disposition = "resolved",
+                    reason = "The recorded direction stays within the accepted scope.",
+                    evidenceIndexes = Array.Empty<int>(), workIndexes = Array.Empty<int>()
+                }).ToArray() };
+            }
+            PlanningCheckReviews++;
+            if (ObservedPlanningConflict)
+                return new { questions = new[] { new { index = 0, disposition = "conflict",
+                    reason = "The required identity verification calls an external service; the accepted offline workflow cannot proceed.",
+                    evidenceIndexes = new[] { 0, 1 }, workIndexes = new[] { 0 } } } };
+            if (PlanningCheckReviews == 1)
+                return JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures",
+                    "brickstorm-conditional-scope-review.json"))).RootElement.Clone();
+            Assert.Contains(messages, message => message.Contains("Correct only this page"));
+            return new { questions = new[] { new { index = 0, disposition = "follow-up", reason = "A possible future change has no observed trigger.",
+                evidenceIndexes = new[] { 0 }, workIndexes = new[] { 0 }, check } } };
+        }
         var page = ++technicalPage;
         if (RevisionRequests == 1 && page is 7 or 8)
         {
@@ -162,7 +199,8 @@ internal sealed class FirstSprintModel(bool dependencies)
             2 => new { commitments = (Startup?.Goals ?? [Outcome]).Select(statement => new { statement, sourceIndexes = new[] { 0 }, kind = "Outcome" }) },
             3 => new { epics = new[] { new { title = "Playable interaction", outcome = Outcome, acceptanceCriteria = new[] { Outcome },
                 sourceIndexes = Enumerable.Range(0, Startup?.Goals.Length ?? 1).ToArray(), prerequisiteIndexes = Array.Empty<int>() } }, feasibilityFindings = none,
-                technicalConstraints = Startup is null ? none : [.. Startup.Constraints[..6], Startup.Goals[2]], openFeasibilityDecisions = none },
+                technicalConstraints = Startup is null ? none : [.. Startup.Constraints[..6], Startup.Goals[2]],
+                openFeasibilityDecisions = PlanningCheck is null ? none : ["Would an observed limitation require a scope amendment?"] },
             4 => new { stories = new[] { new { title = SplitDelivery ? SetupTitle : "Playable opening scene", outcome = Outcome, acceptanceCriteria = StoryCriteria, epicCriterionIndexes = new[] { 0 }, prerequisiteIndexes = Array.Empty<int>() } } },
             5 when SplitDelivery && RevisionRequests > 0 => SplitTasks(messages),
             6 when SplitDelivery && RevisionRequests > 0 => new { items = new[] { 1, 2, 3 }.Select(i => new {
@@ -170,6 +208,7 @@ internal sealed class FirstSprintModel(bool dependencies)
             5 => new { setupTaskIndex = 0, tasks = new[] { new { title = SetupTitle, description = Brief, workItemTypeKey = ReplaysBreakout ? "video-game.research-spike.v1" : "video-game.task.v1",
                 accountableRoleKey = "game-engineer", requiredSpecializationKeys = none, preferredSpecializationKeys = none, storyCriterionIndexes = Enumerable.Range(0, StoryCriteria.Length + 1).ToArray(),
                 additionalCriteria = SupersededCriterion is not null && RevisionRequests == 0 ? new[] { SupersededCriterion } : none,
+                planningCheckIndexes = PlanningCheck is null ? Array.Empty<int>() : new[] { 0 },
                 technicalConstraintIndexes = Startup is null ? Array.Empty<int>() : Enumerable.Range(0, 6).ToArray(),
                 browserVerification = Startup is null ? "none" : "canvas", interactionCriteria = Array.Empty<int>(), earlierTaskIndexes = Array.Empty<int>(), priorTaskIndexes = Array.Empty<int>() } } },
             6 => new { items = new[] { new { proposalKey = "roadmap-epic-1.story-1.task-1", description = Startup?.Requirements.Single() ?? Brief } } },
