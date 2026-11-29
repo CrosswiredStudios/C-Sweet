@@ -23,6 +23,18 @@ public sealed class AgentTicketFeedbackTests
     }
 
     [Theory]
+    [InlineData("npm run verify -- --token private-value", "npm run verify -- --token private-value")]
+    [InlineData("npm run build", "npm run verify:visual-loop")]
+    public void TimeoutFeedbackOmitsUnsafeOrUnmatchedCommandText(string command, string actualOperation)
+    {
+        var digest = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(actualOperation)));
+        var sentence = AgentTicketFeedback.FailureSentence(
+            $"agent-failure:v1;code=workspace.command.timeout;retryable=true;operation={digest};command={command}");
+        Assert.Contains("The command name is unavailable for this attempt.", sentence);
+        Assert.DoesNotContain(command, sentence);
+    }
+
+    [Theory]
     [InlineData("development.progress")]
     [InlineData("development.infrastructure")]
     public async Task Development_checkpoints_respect_bounded_platform_retry_without_repeated_issue_escalation(string code)

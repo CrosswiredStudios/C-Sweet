@@ -68,6 +68,8 @@ SDK `5.42.0` introduced the shared dispatcher, standalone host and revision-awar
 
 The Director pilot measured 3.18 seconds at p95 across 20 warm edits, within the 15-second target. Shared operating state reduced scenario setup from 69 to 52 lines, leaving 22 lines above budget. The original author was familiar with the harness. Independent onboarding, automatic discovery by Codex and Claude Code, and the required CI check are still open. [Pilot measurements](https://github.com/CrosswiredStudios/CSweet.Agent.Director.VideoGame/blob/a566461bde2c0e34eb058d11e3814b999c42856e/docs/pitch-review-harness-pilot.md)
 
+SDK `5.47.0` (2026-11-28, not yet published) adds the evaluation layer. `AgentTestRuntime.Calls` journals every attempted call, including rejections. `AgentEvaluation` checks expected platform calls with Microsoft Agent Framework's `LocalEvaluator`, and `CriterionEvaluator` judges plain-language criteria with a separately configured judge and verified quotes. `TestModelEndpoint` configures the model under test and the judge by environment, and `EvaluationTrials` separates behavioral failures from provider and judge errors. See the SDK's `docs/testing-and-release.md` and [the framework adoption notes](agent-framework-1.28-adoption.md). No scenario uses the judge yet.
+
 ## First release
 
 | Owner | Deliverable | Acceptance evidence |

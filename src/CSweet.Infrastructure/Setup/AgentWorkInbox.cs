@@ -824,46 +824,41 @@ public sealed partial class AgentWorkInbox(
         if (ticket is null || ticket.Status is CSweet.Domain.Core.WorkTaskStatus.Completed or CSweet.Domain.Core.WorkTaskStatus.Cancelled ||
             (ticket.Board?.Kind == CSweet.Domain.WorkManagement.WorkBoardKind.Personal &&
              ticket.AssignedAgentInstallationId != work.AgentInstallationId)) return;
-        if (error == "The prior runtime lease expired." || AgentWorkFailure.IsWorkspaceCommandTimeout(error))
+        var timedOut = AgentWorkFailure.IsWorkspaceCommandTimeout(error);
+        if (timedOut || error == "The prior runtime lease expired.")
         {
             var current = await db.AgentWorkAttempts.SingleOrDefaultAsync(x => x.AgentWorkItemId == work.Id && x.Attempt == attemptNumber, token);
-            if (current?.LastOperationDigest is { } operation && await db.AgentWorkAttempts.AnyAsync(x => x.Id != current.Id &&
-                x.LastOperationDigest == operation && x.FinishedAt != null &&
-                (x.Error == "lease_expired" || x.Error != null && x.Error.Contains("workspace.command.timeout")) &&
-                x.AgentWorkItem!.AgentInstallationId == work.AgentInstallationId && x.AgentWorkItem.SourceType == work.SourceType &&
-                x.AgentWorkItem.SourceId == work.SourceId, token))
+            if (current?.LastOperationDigest is { } operation)
             {
-                var timedOut = AgentWorkFailure.IsWorkspaceCommandTimeout(error);
-                error = "agent-failure:v1;code=runtime.repeated_operation;retryable=false";
-                if (timedOut && work.SourceType == "WorkStageExecution")
+                var command = timedOut ? await ReadRecoveryCommandAsync(current.Id, operation, token) : null;
+                if (await db.AgentWorkAttempts.AnyAsync(x => x.Id != current.Id &&
+                    x.LastOperationDigest == operation && x.FinishedAt != null &&
+                    (x.Error == "lease_expired" || x.Error != null && x.Error.Contains("workspace.command.timeout")) &&
+                    x.AgentWorkItem!.AgentInstallationId == work.AgentInstallationId && x.AgentWorkItem.SourceType == work.SourceType &&
+                    x.AgentWorkItem.SourceId == work.SourceId, token))
                 {
-                    var checkpoint = await db.SourceControlWorkspaces.AsNoTracking()
-                        .Where(w => w.OrganizationId == ticket.OrganizationId && w.WorkItemId == ticket.Id &&
-                            w.AgentInstallationId == work.AgentInstallationId && w.AssignmentRevision == ticket.AssignmentRevision &&
-                            w.CheckpointAt <= now && w.CheckpointDigest != null)
-                        .OrderByDescending(w => w.CheckpointAt).Select(w => w.CheckpointDigest).FirstOrDefaultAsync(token);
-                    error += ";cause=workspace.command.timeout;operation=" + operation;
-                    if (checkpoint?.Length is 40 or 64 && checkpoint.All(Uri.IsHexDigit))
+                    error = "agent-failure:v1;code=runtime.repeated_operation;retryable=false";
+                    if (timedOut && work.SourceType == "WorkStageExecution")
                     {
-                        error += ";checkpoint=" + checkpoint;
-                        var progress = await db.AgentWorkProgress.AsNoTracking().Where(p => p.AgentWorkAttemptId == current.Id)
-                            .OrderByDescending(p => p.Sequence).Take(64).Select(p => p.ProtectedValue).ToListAsync(token);
-                        foreach (var entry in progress)
-                        {
-                            try
-                            {
-                                using var record = JsonDocument.Parse(_protector.Unprotect(entry));
-                                if (AgentWorkFailure.ReadRecoveryCommand(record.RootElement, operation) is not { } command) continue;
-                                error += ";command=" + command;
-                                break;
-                            }
-                            catch (System.Security.Cryptography.CryptographicException) { /* Optional expired telemetry. */ }
-                            catch (JsonException) { /* Older progress formats may not contain a command. */ }
-                        }
+                        var checkpoint = await db.SourceControlWorkspaces.AsNoTracking()
+                            .Where(w => w.OrganizationId == ticket.OrganizationId && w.WorkItemId == ticket.Id &&
+                                w.AgentInstallationId == work.AgentInstallationId && w.AssignmentRevision == ticket.AssignmentRevision &&
+                                w.CheckpointAt <= now && w.CheckpointDigest != null)
+                            .OrderByDescending(w => w.CheckpointAt).Select(w => w.CheckpointDigest).FirstOrDefaultAsync(token);
+                        error += ";cause=workspace.command.timeout;operation=" + operation;
+                        if (checkpoint?.Length is 40 or 64 && checkpoint.All(Uri.IsHexDigit))
+                            error += ";checkpoint=" + checkpoint;
+                        if (command is not null) error += ";command=" + command;
                     }
+                    work.LastError = error;
+                    work.ResourceRecoveryState = "DiagnosisRequired";
+                    if (work.Status == AgentWorkStatus.Pending) work.Status = AgentWorkStatus.DeadLetter;
                 }
-                work.LastError = error; work.ResourceRecoveryState = "DiagnosisRequired";
-                if (work.Status == AgentWorkStatus.Pending) work.Status = AgentWorkStatus.DeadLetter;
+                else if (command is not null)
+                {
+                    error += $";operation={operation};command={command}";
+                    work.LastError = Truncate(error, 2048);
+                }
             }
         }
         var willRetry = work.Status == AgentWorkStatus.Pending;
@@ -910,6 +905,23 @@ public sealed partial class AgentWorkInbox(
             work.LastError = CSweet.Infrastructure.WorkManagement.AgentTicketFeedback.RepeatedIssueError;
             work.CompletedAt = now;
         }
+    }
+
+    private async Task<string?> ReadRecoveryCommandAsync(Guid attemptId, string operation, CancellationToken token)
+    {
+        var progress = await db.AgentWorkProgress.AsNoTracking().Where(p => p.AgentWorkAttemptId == attemptId)
+            .OrderByDescending(p => p.Sequence).Take(64).Select(p => p.ProtectedValue).ToListAsync(token);
+        foreach (var entry in progress)
+        {
+            try
+            {
+                using var record = JsonDocument.Parse(_protector.Unprotect(entry));
+                if (AgentWorkFailure.ReadRecoveryCommand(record.RootElement, operation) is { } command) return command;
+            }
+            catch (CryptographicException) { /* Optional expired telemetry. */ }
+            catch (JsonException) { /* Older progress formats may not contain a command. */ }
+        }
+        return null;
     }
 
     private void ApplyConfigurationAcknowledgement(

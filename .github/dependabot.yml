@@ -1,0 +1,27 @@
+# Weekly NuGet update checks. Microsoft Agent Framework and Microsoft.Extensions.AI
+# ship roughly weekly and are grouped into one pull request so they move together.
+# CSweet.* pins are managed by the cross-repository release process, not Dependabot.
+version: 2
+updates:
+  - package-ecosystem: "nuget"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 5
+    ignore:
+      - dependency-name: "CSweet.*"
+    groups:
+      agent-framework:
+        patterns:
+          - "Microsoft.Agents.AI*"
+          - "Microsoft.Extensions.AI*"
+      other-nuget:
+        patterns:
+          - "*"
+        exclude-patterns:
+          - "Microsoft.Agents.AI*"
+          - "Microsoft.Extensions.AI*"
+        update-types:
+          - "minor"
+          - "patch"

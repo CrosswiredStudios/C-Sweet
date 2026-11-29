@@ -8,6 +8,8 @@ public static class AgentWorkFailure
     internal static string? ReadRecoveryCommand(System.Text.Json.JsonElement progress, string digest)
     {
         return progress.ValueKind == System.Text.Json.JsonValueKind.Object &&
+            progress.TryGetProperty("kind", out var kind) && kind.ValueKind == System.Text.Json.JsonValueKind.String && kind.ValueEquals("workspace-tool") &&
+            progress.TryGetProperty("phase", out var phase) && phase.ValueKind == System.Text.Json.JsonValueKind.String && phase.ValueEquals("started") &&
             progress.TryGetProperty("scriptCommand", out var field) && field.ValueKind == System.Text.Json.JsonValueKind.String
             ? CheckedCommand(field.GetString(), digest) : null;
     }
@@ -16,11 +18,16 @@ public static class AgentWorkFailure
     {
         if (command is not { Length: > 0 and <= 180 } ||
             !System.Text.RegularExpressions.Regex.IsMatch(command,
-                @"\A(?:node|python3?|bash) (?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+\.(?:mjs|cjs|js|py|sh)(?: (?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+\.(?:json|html|md))?\z"))
+                @"\A(?:(?:npm|pnpm|yarn) run [A-Za-z0-9][A-Za-z0-9:_-]*|npm ci|(?:npm|pnpm|yarn) test|(?:node|python3?|bash) (?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+\.(?:mjs|cjs|js|py|sh)(?: (?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+\.(?:json|html|md))?)\z"))
             return null;
         var hash = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(command));
         return Convert.ToHexString(hash).Equals(digest, StringComparison.OrdinalIgnoreCase) ? command : null;
     }
+
+    internal static string WorkspaceTimeoutHeadline(string error) =>
+        CheckedCommand(FailureField(error, "command"), FailureField(error, "operation")) is { } command
+            ? $"The workspace command `{command}` exceeded its deadline."
+            : "A workspace command exceeded its deadline. The command name is unavailable for this attempt.";
 
     public static bool IsWorkspaceCommandTimeout(string? error) =>
         error?.StartsWith("agent-failure:v1;", StringComparison.Ordinal) == true &&

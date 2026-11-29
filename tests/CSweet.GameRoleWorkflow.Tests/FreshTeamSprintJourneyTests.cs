@@ -115,11 +115,12 @@ public sealed partial class FreshTeamSprintJourneyTests
     }
 
     [Theory, Trait("Category", "AgentHarness")]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task Prism_export_timeout_returns_the_failed_command_and_checkpoint_to_the_assigned_engineer(bool automatic)
+    [InlineData(true, "node scripts/export-setup-record.mjs setup.json")]
+    [InlineData(false, "node scripts/export-setup-record.mjs setup.json")]
+    [InlineData(true, "npm run verify:visual-loop")]
+    [InlineData(false, "npm run verify:visual-loop")]
+    public async Task Workspace_timeout_names_the_command_on_the_ticket_and_preserves_recovery_evidence(bool automatic, string command)
     {
-        const string command = "node scripts/export-setup-record.mjs setup.json";
         const string checkpoint = "e36ffb1ba0a4bbbc634083761688844e7ac61afb";
         var model = new FirstSprintModel(false);
         await using var platform = new FreshTeamSprintPlatform(useSoftwareDeveloper: true);
@@ -129,13 +130,17 @@ public sealed partial class FreshTeamSprintJourneyTests
         await team.PlanAsync();
         var first = Assert.IsType<CSweet.Infrastructure.Setup.ClaimedAgentWork>(await platform.ClaimAsync());
         var assignment = first.Payload.Deserialize<WorkExecutionAssignment>(JsonSerializerOptions.Web)!;
+        await platform.ReportTimeoutAsync(first, command);
+        var firstComment = await platform.Db.WorkItemComments.SingleAsync(c => c.WorkItemId == assignment.TaskItemId &&
+            c.Kind == "agent.failure");
+        Assert.Contains($"`{command}` exceeded its deadline", firstComment.Body);
+        Assert.Contains("I’ll retry from the saved work.", firstComment.Body);
         platform.Db.SourceControlWorkspaces.Add(new() { Id = Guid.NewGuid(), OrganizationId = platform.Organization,
             WorkItemId = assignment.TaskItemId, AssignmentRevision = assignment.AssignmentRevision, TeamId = platform.Team,
             RepositoryId = platform.Repository, AgentInstallationId = platform.Engineer.AgentInstallationId,
             CheckpointAt = DateTimeOffset.UnixEpoch, CheckpointDigest = checkpoint,
             Status = CSweet.Domain.Setup.SourceControlWorkspaceStatus.Ready });
         await platform.Db.SaveChangesAsync();
-        await platform.ReportTimeoutAsync(first, command);
         var second = Assert.IsType<CSweet.Infrastructure.Setup.ClaimedAgentWork>(await platform.ClaimAsync());
         await platform.ReportTimeoutAsync(second, command);
         var stage = await platform.Db.WorkStageExecutions.SingleAsync(s => s.Id == assignment.StageExecutionId);

@@ -263,7 +263,8 @@ public static class AgentTicketFeedback
         var x when x.Contains("lease expired", StringComparison.OrdinalIgnoreCase) =>
             "This execution attempt expired because C-Sweet stopped receiving its work heartbeat. A lease expiry alone does not identify the underlying cause.",
         var x when CSweet.Infrastructure.Setup.AgentWorkFailure.IsWorkspaceCommandTimeout(x) =>
-            "A workspace command exceeded its deadline. Coding stopped and C-Sweet is replacing the isolated runtime before any retry from the last saved checkpoint.",
+            CSweet.Infrastructure.Setup.AgentWorkFailure.WorkspaceTimeoutHeadline(x) +
+            " Coding stopped and C-Sweet is replacing the isolated runtime before any retry from the last saved checkpoint.",
         var x when x.Contains("code=runtime.transport", StringComparison.Ordinal) => "I couldn’t finish this attempt because the connection to the runtime failed.",
         var x when x.Split(';').Contains("code=development.progress", StringComparer.Ordinal) =>
             "The execution controller paused after repeated work without new evidence. Source and the short plan are retained for focused recovery; this is not a request to change the ticket's scope.",

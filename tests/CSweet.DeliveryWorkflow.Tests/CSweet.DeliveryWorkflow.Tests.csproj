@@ -7,7 +7,7 @@
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio" />
-    <PackageReference Include="Microsoft.Agents.AI" VersionOverride="1.15.0" />
+    <PackageReference Include="Microsoft.Agents.AI" />
     <Using Include="Xunit" />
     <ProjectReference Include="../CSweet.UnitTests/CSweet.UnitTests.csproj" />
     <ProjectReference Include="$(CSweetSourceRepositoriesRoot)/CSweet.Agent.ChiefOfStaff/src/CSweet.Agents.ChiefOfStaff/CSweet.Agents.ChiefOfStaff.csproj" />
