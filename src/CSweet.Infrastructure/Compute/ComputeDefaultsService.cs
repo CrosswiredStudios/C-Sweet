@@ -21,6 +21,7 @@ public sealed class ComputeDefaultsService(CSweetDbContext db, TimeProvider cloc
     private static readonly string[] Actions = [InfrastructureActions.Provision, InfrastructureActions.Read,
         InfrastructureActions.List, InfrastructureActions.Execute, InfrastructureActions.Start, InfrastructureActions.Stop,
         InfrastructureActions.Restart, InfrastructureActions.Destroy];
+    private static readonly string[] BrowserArchiveFeatures = [ComputeBuildArchive.Feature, ComputeEvidenceArchive.Feature];
 
     public async Task EnsureRequestedAsync(Guid installationId, CancellationToken token, bool retryFailed = false)
     {
@@ -95,6 +96,7 @@ public sealed class ComputeDefaultsService(CSweetDbContext db, TimeProvider cloc
         Guid installation, Guid project, DateTimeOffset now, bool legacy, CancellationToken token)
     {
         ComputeTemplateRegistration? template;
+        IReadOnlyList<string> workloadFeatures = BrowserArchiveFeatures;
         if (legacy)
         {
             var setup = await db.Set<ComputeLocalSetup>().AsNoTracking().SingleOrDefaultAsync(x => x.OrganizationId == organization, token);
@@ -104,12 +106,15 @@ public sealed class ComputeDefaultsService(CSweetDbContext db, TimeProvider cloc
         }
         else
         {
-            template = await OfficeComputePlacement.FindProjectTemplateAsync(db, organization, installation, project, now, token);
-            if (template is null) return OfficeComputeCapacityRequest.WaitingReason;
+            var placement = await OfficeComputePlacement.FindProjectPlacementAsync(db, organization, installation, project, now, token);
+            if (placement is not { } selected) return OfficeComputeCapacityRequest.WaitingReason;
+            template = selected.Template;
+            workloadFeatures = await OfficeComputePlacement.WorkloadFeaturesAsync(db, selected.Node.Id, token);
         }
         if (template is null || JsonSerializer.Deserialize<ComputeTemplate>(template.TemplateJson, ComputeProtocol.Json) is not
             { Features: { } features } || !features.Contains("docker")) return "docker_preparation_pending";
-        return features.Contains(ComputeBrowserTest.Feature) ? null : ComputeBrowserTest.Feature;
+        if (!features.Contains(ComputeBrowserTest.Feature)) return ComputeBrowserTest.Feature;
+        return BrowserArchiveFeatures.FirstOrDefault(feature => !workloadFeatures.Contains(feature));
     }
 
     private async Task<ComputeDefaults> ProjectDefaultsAsync(Guid organizationId, Guid installationId, Guid projectId, bool requestWorkspace, CancellationToken token)
@@ -125,15 +130,22 @@ public sealed class ComputeDefaultsService(CSweetDbContext db, TimeProvider cloc
         if (!approved.Contains(InfrastructureActions.Read)) throw new UnauthorizedAccessException();
         if (requestWorkspace && !approved.Contains(InfrastructureActions.Provision)) throw new UnauthorizedAccessException();
         ComputeTemplateRegistration? template;
+        IReadOnlyList<string> workloadFeatures = [];
         if (preparation?.LegacyInteractive == true)
         {
             var setup = await db.Set<ComputeLocalSetup>().AsNoTracking().SingleOrDefaultAsync(x => x.OrganizationId == organizationId, token);
             if (setup is not { State: "Ready", TemplateId: not null }) return new(setup?.State ?? "Pending", projectId, null, setup?.ErrorCode);
             template = await db.ComputeTemplates.AsNoTracking().SingleOrDefaultAsync(x => x.OrganizationId == organizationId && x.TemplateId == setup.TemplateId, token);
+            // The legacy managed provider implements both archive operations through the shared compute transport.
+            workloadFeatures = BrowserArchiveFeatures;
         }
         else
         {
-            template = await OfficeComputePlacement.FindProjectTemplateAsync(db, organizationId, installationId, projectId, clock.GetUtcNow(), token);
+            var placement = await OfficeComputePlacement.FindProjectPlacementAsync(db, organizationId, installationId, projectId,
+                clock.GetUtcNow(), token);
+            template = placement?.Template;
+            if (placement is { } selected)
+                workloadFeatures = await OfficeComputePlacement.WorkloadFeaturesAsync(db, selected.Node.Id, token);
             if (template is null)
             {
                 if (requestWorkspace)
@@ -177,7 +189,7 @@ public sealed class ComputeDefaultsService(CSweetDbContext db, TimeProvider cloc
         return new("Ready", projectId, template.TemplateId, null)
         {
             Architecture = definition.Architecture,
-            Features = definition.Features.Order(StringComparer.Ordinal).ToArray(),
+            Features = definition.Features.Concat(workloadFeatures).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray(),
             CachedImages = definition.Features.Contains("docker-apps-v1") ? ["csweet/python:3.12", "csweet/node:22"] : [],
             LinkReachability = OfficeComputePlacement.IsOfficeTemplate(template.TemplateId) ? "unavailable" : "local-machine",
             MaximumLifetimeSeconds = lifetime

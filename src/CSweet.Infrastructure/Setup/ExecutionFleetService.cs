@@ -2587,20 +2587,28 @@ public sealed partial class ExecutionFleetService(
         try
         {
             using var process = Process.GetProcessById(ownerProcessId);
-            if (process.HasExited) return false;
-            try
-            {
-                // A recycled PID must not keep an abandoned setup alive. Recovery can reuse the
-                // progress file with a new owner, so compare against this write, not startedAt.
-                return process.StartTime.ToUniversalTime() <= progressWrittenAt.UtcDateTime.AddSeconds(5);
-            }
-            catch (Exception exception) when (exception is InvalidOperationException or Win32Exception)
-            {
-                // Existence is still useful when Windows denies StartTime for an elevated peer.
-                return true;
-            }
+            return IsWindowsSetupOwnerAlive(() => process.HasExited, () => process.StartTime, progressWrittenAt);
         }
         catch (Exception exception) when (exception is ArgumentException or InvalidOperationException or Win32Exception)
+        {
+            return false;
+        }
+    }
+
+    internal static bool IsWindowsSetupOwnerAlive(Func<bool> hasExited, Func<DateTime> startTime,
+        DateTimeOffset progressWrittenAt)
+    {
+        try
+        {
+            // Recovery can reuse a progress file. Check the current write for PID recycling.
+            return !hasExited() && startTime().ToUniversalTime() <= progressWrittenAt.UtcDateTime.AddSeconds(5);
+        }
+        catch (Win32Exception exception) when (exception.NativeErrorCode == 5)
+        {
+            // The PID was found. Windows can deny either process query for a SYSTEM-owned installer.
+            return true;
+        }
+        catch (Exception exception) when (exception is InvalidOperationException or Win32Exception)
         {
             return false;
         }

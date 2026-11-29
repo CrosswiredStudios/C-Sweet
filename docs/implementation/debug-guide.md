@@ -448,7 +448,10 @@ ExecutionFleetService.ReadWindowsSetupProgress checks the owner PID for running 
 After a 30-second grace period, a record whose owner has exited is surfaced as
 `office_setup_interrupted`, allowing onboarding to start a new session instead of polling stale
 progress indefinitely. A matching live owner remains authoritative even when a long download or
-certification phase has not recently rewritten the file.
+certification phase has not recently rewritten the file. Headquarters can see a protected
+Office Maintenance process in the process list even when Windows denies its exit and start-time
+queries. `IsWindowsSetupOwnerAlive` preserves that installation attempt so the authenticated
+preparation receipt can advance it after certification.
 
 Verification: scripts/tests/Test-DevelopmentBuildCoordination.ps1 in CSweet.Office covers competing
 processes, a legacy progress owner, completed records, and waiting peers. ExecutionFleetServiceTests
