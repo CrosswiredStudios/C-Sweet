@@ -1,0 +1,380 @@
+{
+  "routes": [
+    {
+      "consumer": 1,
+      "inputs": [
+        0
+      ]
+    },
+    {
+      "consumer": 2,
+      "inputs": [
+        0
+      ]
+    },
+    {
+      "consumer": 3,
+      "inputs": [
+        0
+      ]
+    },
+    {
+      "consumer": 4,
+      "inputs": [
+        0,
+        3
+      ]
+    },
+    {
+      "consumer": 5,
+      "inputs": [
+        0,
+        4
+      ]
+    },
+    {
+      "consumer": 6,
+      "inputs": [
+        0
+      ]
+    },
+    {
+      "consumer": 7,
+      "inputs": [
+        0,
+        4,
+        6
+      ]
+    },
+    {
+      "consumer": 8,
+      "inputs": [
+        0,
+        7
+      ]
+    },
+    {
+      "consumer": 9,
+      "inputs": [
+        0,
+        3,
+        7
+      ]
+    },
+    {
+      "consumer": 10,
+      "inputs": [
+        0,
+        9
+      ]
+    },
+    {
+      "consumer": 11,
+      "inputs": [
+        0,
+        8,
+        9
+      ]
+    },
+    {
+      "consumer": 12,
+      "inputs": [
+        0,
+        11
+      ]
+    },
+    {
+      "consumer": 13,
+      "inputs": [
+        0,
+        4,
+        9
+      ]
+    },
+    {
+      "consumer": 14,
+      "inputs": [
+        0,
+        9
+      ]
+    },
+    {
+      "consumer": 15,
+      "inputs": [
+        0,
+        2,
+        9
+      ]
+    },
+    {
+      "consumer": 16,
+      "inputs": [
+        0
+      ]
+    },
+    {
+      "consumer": 17,
+      "inputs": [
+        0,
+        6,
+        16
+      ]
+    },
+    {
+      "consumer": 18,
+      "inputs": [
+        0,
+        17
+      ]
+    },
+    {
+      "consumer": 19,
+      "inputs": [
+        0,
+        4,
+        8,
+        17
+      ]
+    },
+    {
+      "consumer": 20,
+      "inputs": [
+        0,
+        17
+      ]
+    },
+    {
+      "consumer": 21,
+      "inputs": [
+        0,
+        17
+      ]
+    },
+    {
+      "consumer": 22,
+      "inputs": [
+        0,
+        17
+      ]
+    },
+    {
+      "consumer": 23,
+      "inputs": [
+        0,
+        2,
+        17
+      ]
+    },
+    {
+      "consumer": 24,
+      "inputs": [
+        0,
+        2,
+        17
+      ]
+    },
+    {
+      "consumer": 25,
+      "inputs": [
+        0,
+        2,
+        17
+      ]
+    },
+    {
+      "consumer": 26,
+      "inputs": [
+        0,
+        17
+      ]
+    },
+    {
+      "consumer": 27,
+      "inputs": [
+        0,
+        17
+      ]
+    },
+    {
+      "consumer": 28,
+      "inputs": [
+        0,
+        17
+      ]
+    },
+    {
+      "consumer": 29,
+      "inputs": [
+        0,
+        17,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25
+      ]
+    },
+    {
+      "consumer": 30,
+      "inputs": [
+        0,
+        4,
+        17
+      ]
+    },
+    {
+      "consumer": 31,
+      "inputs": [
+        0,
+        4,
+        7,
+        30
+      ]
+    },
+    {
+      "consumer": 32,
+      "inputs": [
+        0,
+        31
+      ]
+    },
+    {
+      "consumer": 33,
+      "inputs": [
+        0,
+        30,
+        31
+      ]
+    },
+    {
+      "consumer": 34,
+      "inputs": [
+        0,
+        7,
+        16,
+        30,
+        33
+      ]
+    },
+    {
+      "consumer": 35,
+      "inputs": [
+        0,
+        7,
+        17
+      ]
+    },
+    {
+      "consumer": 36,
+      "inputs": [
+        0,
+        16,
+        35
+      ]
+    },
+    {
+      "consumer": 37,
+      "inputs": [
+        0,
+        36
+      ]
+    },
+    {
+      "consumer": 38,
+      "inputs": [
+        0,
+        4,
+        5,
+        9,
+        13,
+        14,
+        15,
+        17,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        30,
+        31,
+        32,
+        34,
+        35,
+        36,
+        37
+      ]
+    },
+    {
+      "consumer": 39,
+      "inputs": [
+        0,
+        4,
+        7,
+        9,
+        13,
+        17,
+        19
+      ]
+    },
+    {
+      "consumer": 40,
+      "inputs": [
+        4,
+        16,
+        38,
+        39
+      ]
+    },
+    {
+      "consumer": 41,
+      "inputs": [
+        0,
+        4,
+        38,
+        40
+      ]
+    }
+  ],
+  "checkOwners": [
+    1,
+    38,
+    41,
+    0,
+    1,
+    2,
+    0,
+    13,
+    39,
+    13,
+    4,
+    10,
+    11,
+    12,
+    38,
+    29,
+    29,
+    37,
+    18,
+    29,
+    29,
+    16,
+    38,
+    41,
+    38,
+    38,
+    41,
+    38,
+    38,
+    37,
+    38,
+    34,
+    38,
+    41
+  ]
+}

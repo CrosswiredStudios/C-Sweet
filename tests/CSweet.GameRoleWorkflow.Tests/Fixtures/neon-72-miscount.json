@@ -1,0 +1,181 @@
+{
+  "groups": [
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [
+      {
+        "title": "Clamp keyboard paddle bounds",
+        "test": "Run ArrowLeft and ArrowRight fixtures past both canvas edges; pass only when every keyboard-driven paddle sample stays fully inside the canvas.",
+        "browserVerification": "canvas",
+        "observeInteraction": true
+      },
+      {
+        "title": "Clamp mouse paddle bounds",
+        "test": "Run mousemove fixtures past both canvas edges; pass only when every mouse-driven paddle sample stays fully inside the canvas.",
+        "browserVerification": "canvas",
+        "observeInteraction": true
+      }
+    ],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [
+      {
+        "title": "Reflect ball off top wall",
+        "test": "Force top-wall contact; pass only when vertical velocity reverses and speed stays inside the canvas.",
+        "browserVerification": "canvas",
+        "observeInteraction": true
+      },
+      {
+        "title": "Reflect ball off left wall",
+        "test": "Force left-wall contact; pass only when horizontal velocity reverses and speed stays inside the canvas.",
+        "browserVerification": "canvas",
+        "observeInteraction": true
+      },
+      {
+        "title": "Reflect ball off right wall",
+        "test": "Force right-wall contact; pass only when horizontal velocity reverses and speed stays inside the canvas.",
+        "browserVerification": "canvas",
+        "observeInteraction": true
+      }
+    ],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [
+      {
+        "title": "Apply brick crystalline glow",
+        "test": "Force level start; pass only when active bricks use Canvas glow state and fail on flat opaque bricks.",
+        "browserVerification": "canvas",
+        "observeInteraction": true
+      },
+      {
+        "title": "Apply brick row hue palette",
+        "test": "Force level start; pass only when row hues use the cyan, magenta, and violet family while glow remains.",
+        "browserVerification": "canvas",
+        "observeInteraction": true
+      }
+    ],
+    [],
+    [
+      {
+        "title": "Reflect ball off brick top surface",
+        "test": "Force top brick surface contact; pass only when the normal velocity reverses and the ball resolves outside the brick.",
+        "browserVerification": "canvas",
+        "observeInteraction": true
+      },
+      {
+        "title": "Reflect ball off brick bottom surface",
+        "test": "Force bottom brick surface contact; pass only when the normal velocity reverses and the ball resolves outside the brick.",
+        "browserVerification": "canvas",
+        "observeInteraction": true
+      },
+      {
+        "title": "Reflect ball off brick left surface",
+        "test": "Force left brick surface contact; pass only when the normal velocity reverses and the ball resolves outside the brick.",
+        "browserVerification": "canvas",
+        "observeInteraction": true
+      },
+      {
+        "title": "Reflect ball off brick right surface",
+        "test": "Force right brick surface contact; pass only when the normal velocity reverses and the ball resolves outside the brick.",
+        "browserVerification": "canvas",
+        "observeInteraction": true
+      }
+    ],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [
+      {
+        "title": "Wire particle variation values",
+        "test": "Run consecutive brick destructions; pass only when particle burst metadata uses the seeded count, spread angle, and hue offset.",
+        "browserVerification": "canvas",
+        "observeInteraction": true
+      },
+      {
+        "title": "Wire audio variation values",
+        "test": "Run consecutive brick destructions; pass only when oscillator frequency uses the seeded pitch value.",
+        "browserVerification": "canvas",
+        "observeInteraction": true
+      }
+    ],
+    [],
+    [],
+    [],
+    [],
+    [
+      {
+        "title": "Decrement lives on non-terminal life loss",
+        "test": "Fixture lives greater than one with the ball below the paddle; pass only when lives decrement once without game over.",
+        "browserVerification": "canvas",
+        "observeInteraction": true
+      },
+      {
+        "title": "Return ball to paddle serve after life loss",
+        "test": "Fixture lives greater than one with the ball below the paddle; pass only when the ball is paddle-attached, zero velocity, and phase is SERVE.",
+        "browserVerification": "canvas",
+        "observeInteraction": true
+      }
+    ],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    []
+  ]
+}

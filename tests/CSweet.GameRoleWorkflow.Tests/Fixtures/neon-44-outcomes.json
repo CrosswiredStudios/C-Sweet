@@ -1,0 +1,266 @@
+{
+  "groups": [
+    [
+      {
+        "title": "Clean zero-dependency Canvas boot",
+        "test": "From a clean checkout with no install step, package.json, lockfile, node_modules, media files, or CDN references, opening index.html from file:// in Chromium shows a full-viewport Canvas 2D element whose requestAnimationFrame loop keeps animating a near-black void at a stable visible 60 fps for 10 seconds without console errors or asset network requests.",
+        "browserVerification": "canvas",
+        "observeInteraction": true
+      },
+      {
+        "title": "Animated void start screen",
+        "test": "Opening the candidate in Chromium renders the start screen only with Canvas 2D: a near-black animated grid or scan-line void, a neon-glow NEON CASCADE title, and a pulsing 'Press Enter to Start' prompt, with no external image, font, audio, or asset requests.",
+        "browserVerification": "canvas",
+        "observeInteraction": true
+      },
+      {
+        "title": "Enter-gesture AudioContext initialization",
+        "test": "Before input, no running audio context is used; after a controlled Enter keypress, the running build creates or resumes one Web Audio AudioContext without loading any audio file, and the run record shows no external audio fetches.",
+        "browserVerification": "canvas",
+        "observeInteraction": true
+      }
+    ],
+    [
+      {
+        "title": "Render luminous paddle",
+        "test": "Force a scene state showing the paddle; it must render as a luminous neon bar with Canvas 2D glow, and a matte or missing paddle fails the focused visual check.",
+        "browserVerification": "canvas",
+        "observeInteraction": true
+      },
+      {
+        "title": "Control paddle by keys and mouse",
+        "test": "Held ArrowLeft and ArrowRight move the paddle continuously, mousemove updates paddle x to the cursor x, and paddle x remains clamped inside the canvas; either input failing or leaving the canvas bounds fails.",
+        "browserVerification": "canvas",
+        "observeInteraction": true
+      },
+      {
+        "title": "Paddle-move sensory response",
+        "test": "A controlled paddle movement produces at least one immediate visible glow or audio tick in the same or next frame; no feedback or delayed feedback beyond one frame fails.",
+        "browserVerification": "canvas",
+        "observeInteraction": true
+      },
+      {
+        "title": "Render ball pulse and trail",
+        "test": "A moving ball renders as a bright neon pulse with a fading trailing glow drawn only by Canvas 2D; removing the trail or pulse fails the focused visual check while unrelated input is not required.",
+        "browserVerification": "canvas",
+        "observeInteraction": true
+      },
+      {
+        "title": "Serve launch on Enter",
+        "test": "While the ball is in serve state on the paddle, a controlled Enter keypress launches it from the paddle center with non-zero upward velocity; a missing or attached ball fails.",
+        "browserVerification": "canvas",
+        "observeInteraction": true
+      },
+      {
+        "title": "Reflect ball off walls",
+        "test": "Place the ball to hit the top, left, and right walls in sequence; each collision reverses the proper velocity component and keeps the ball inside the canvas, while bricks and paddle bounce are not required.",
+        "browserVerification": "canvas",
+        "observeInteraction": true
+      },
+      {
+        "title": "Reflect ball off paddle",
+        "test": "Force a centered ball collision with the paddle; the ball must reflect upward from the paddle surface without passing through, without requiring speed increment, spin, or feedback.",
+        "browserVerification": "canvas",
+        "observeInteraction": true
+      },
+      {
+        "title": "Increment paddle-bounce speed",
+        "test": "A controlled sequence of five paddle bounces emits measured speed values where each bounce adds a small fixed delta and speed after the fifth hit is greater than after each earlier hit and than launch speed.",
+        "browserVerification": "canvas",
+        "observeInteraction": true
+      },
+      {
+        "title": "Apply off-center paddle spin",
+        "test": "After a controlled hit within the outer 25% of paddle width, the run record shows non-zero spin or angular velocity and the path curves across at least 3 subsequent wall bounces instead of reflecting at the same angle.",
+        "browserVerification": "canvas",
+        "observeInteraction": true
+      },
+      {
+        "title": "Keep ball non-rigid between bounces",
+        "test": "During at least 1 second of active ball motion, the run record shows continuous heading or speed change between discrete bounce events; any straight-line constant-velocity segment long enough to be sampled over multiple frames fails.",
+        "browserVerification": "canvas",
+        "observeInteraction": true
+      },
+      {
+        "title": "Tie trajectory to player paddle timing",
+        "test": "Run two controlled paddle-position and timing fixtures with otherwise identical states; post-bounce ball angle and speed traces must differ according to paddle contact point and timing, and any scripted override that ignores input fails.",
+        "browserVerification": "canvas",
+        "observeInteraction": true
+      },
+      {
+        "title": "Flash paddle on contact",
+        "test": "Each paddle bounce changes paddle brightness or glow for at least 1 frame and then returns; the focused visual check passes even if audio and physics changes are stubbed.",
+        "browserVerification": "canvas",
+        "observeInteraction": true
+      },
+      {
+        "title": "Play paddle-contact oscillator blip",
+        "test": "Each paddle bounce triggers a Web Audio oscillator blip event in the run record, and the audio path contains no external file fetch; visual feedback and speed changes are not required.",
+        "browserVerification": "canvas",
+        "observeInteraction": true
+      }
+    ],
+    [
+      {
+        "title": "Render 80-brick neon grid",
+        "test": "Force level start and inspect the Canvas scene: exactly 8 rows by 8 columns of translucent crystalline neon shapes render with Canvas 2D shadowBlur radius 8-16, globalCompositeOperation lighter, and cyan, magenta, or violet per-row hues; wrong count, opaque bricks, or missing glow fails.",
+        "browserVerification": "canvas",
+        "observeInteraction": true
+      },
+      {
+        "title": "Remove brick on circle-rectangle hit",
+        "test": "Force a ball into one brick using circle-vs-rectangle fixtures; that brick is removed from the active grid exactly once and the other 79 remain; particles, audio, shake, and score are not required.",
+        "browserVerification": "canvas",
+        "observeInteraction": true
+      },
+      {
+        "title": "Reflect ball off brick surface",
+        "test": "Force the ball into top, bottom, left, and right brick surfaces; each collision reflects along the surface normal and prevents pass-through, and a failure for any surface fails the focused collision check.",
+        "browserVerification": "canvas",
+        "observeInteraction": true
+      },
+      {
+        "title": "Let player control brick order",
+        "test": "Run two controlled rally fixtures with different paddle aiming states; the emitted brick destruction sequences differ according to those inputs, and any scripted destruction order that ignores ball path or paddle state fails.",
+        "browserVerification": "canvas",
+        "observeInteraction": true
+      },
+      {
+        "title": "Emit tier-one particle puff",
+        "test": "When destruction index is 1-26, a Canvas particle burst of 8-12 particles emits at the impact point; middle and final tiers may be stubbed, and a wrong count range or off-impact spawn fails.",
+        "browserVerification": "canvas",
+        "observeInteraction": true
+      },
+      {
+        "title": "Emit tier-two particle burst",
+        "test": "When destruction index is 27-53, a Canvas particle burst of 20-30 particles emits at the impact point; first and final tiers may be stubbed, and a wrong count range or off-impact spawn fails.",
+        "browserVerification": "canvas",
+        "observeInteraction": true
+      },
+      {
+        "title": "Emit tier-three particle burst",
+        "test": "When destruction index is 54-80, a Canvas particle burst of 40-60 particles emits at the impact point; first and middle tiers may be stubbed, and a wrong count range or off-impact spawn fails.",
+        "browserVerification": "canvas",
+        "observeInteraction": true
+      },
+      {
+        "title": "Play tier-one soft blip",
+        "test": "Destruction indices 1-26 each trigger a soft low-pitch Web Audio oscillator blip event; visual particles are not required, and any missing blip or external audio fetch fails.",
+        "browserVerification": "canvas",
+        "observeInteraction": true
+      },
+      {
+        "title": "Play tier-two square-wave hit",
+        "test": "Destruction indices 27-53 each trigger a mid-pitch square-wave Web Audio oscillator event distinct from tier-one audio; visual particles and shake are not required.",
+        "browserVerification": "canvas",
+        "observeInteraction": true
+      },
+      {
+        "title": "Play tier-three higher tone",
+        "test": "Destruction indices 54-80 each trigger a higher-pitch Web Audio oscillator event distinct from tier-two audio; visual particles and shake are not required.",
+        "browserVerification": "canvas",
+        "observeInteraction": true
+      },
+      {
+        "title": "Shake middle-tier destruction",
+        "test": "Destruction indices 27-53 translate the canvas scene for 2 frames and then return; final-tier chromatic effects and particle counts are not required.",
+        "browserVerification": "canvas",
+        "observeInteraction": true
+      },
+      {
+        "title": "Shake final-tier destruction",
+        "test": "Destruction indices 54-80 translate the canvas scene for 4 frames and then return; chromatic effects and particle counts are not required.",
+        "browserVerification": "canvas",
+        "observeInteraction": true
+      },
+      {
+        "title": "Flash chromatic tri-pass",
+        "test": "Destruction indices 54-80 produce a one-frame chromatic-aberration tri-pass flash with offset red, green, and blue canvas draws, and lower tiers do not; particle and shake effects may be stubbed.",
+        "browserVerification": "canvas",
+        "observeInteraction": true
+      },
+      {
+        "title": "Vary consecutive destructions",
+        "test": "Run two consecutive controlled destructions for any seed and compare particle count, spread angle, hue offset, and audio pitch; at least one field must differ, and a pair matching all four fields fails.",
+        "browserVerification": "canvas",
+        "observeInteraction": true
+      }
+    ],
+    [
+      {
+        "title": "Render score level and life HUD",
+        "test": "During controlled brick, life-lost, and level fixtures, Canvas shows visible score, level, and lives counters that update accordingly, and no narrative text, images, characters, or violence indicators appear in the game scene.",
+        "browserVerification": "canvas",
+        "observeInteraction": true
+      },
+      {
+        "title": "Transition life loss to serve",
+        "test": "When the ball falls below the paddle during rally, the lives counter decrements and the ball resets to the paddle in serve state without entering game over unless lives reached zero; the desaturate flash may be stubbed.",
+        "browserVerification": "canvas",
+        "observeInteraction": true
+      },
+      {
+        "title": "Flash life-lost desaturation",
+        "test": "During a life-lost transition, a 1-frame full-canvas desaturate flash appears while the ball resets; life counters and game over may be stubbed, and any missing or multi-frame flash fails.",
+        "browserVerification": "canvas",
+        "observeInteraction": true
+      },
+      {
+        "title": "Show game-over summary",
+        "test": "After a fixture representing 0 lives, the Canvas renders final score, level reached, and a visible Play Again button on the game-over screen; missing score, level, or button fails, and clicking is not required.",
+        "browserVerification": "canvas",
+        "observeInteraction": true
+      },
+      {
+        "title": "Reset game on Play Again",
+        "test": "With a populated game-over state, clicking the Play Again button resets score to 0, lives to 3, ball to serve on the paddle, and the brick grid to the initial 8x10 layout; any unreset state or missing click response fails.",
+        "browserVerification": "canvas",
+        "observeInteraction": true
+      },
+      {
+        "title": "Trigger level clear",
+        "test": "When the last active brick is destroyed, the game enters level-clear state and rally gameplay stops even if the ball remains active; cascade wipe and palette shift may be stubbed.",
+        "browserVerification": "canvas",
+        "observeInteraction": true
+      },
+      {
+        "title": "Play level-clear cascade wipe",
+        "test": "Upon level-clear, bricks fade and erase in a sequential wave over approximately 30 frames, and the focused run record can identify the wave order; loading the next level may be stubbed.",
+        "browserVerification": "canvas",
+        "observeInteraction": true
+      },
+      {
+        "title": "Load next level palette and pattern",
+        "test": "After the cascade wipe, a new level loads with a shifted neon palette and a fresh 8x10 brick pattern, then returns to serve state; if the prior grid persists or palette does not shift, the check fails.",
+        "browserVerification": "canvas",
+        "observeInteraction": true
+      },
+      {
+        "title": "Verify 30-second sensory session",
+        "test": "During a scripted 30-second rally, every paddle move, paddle bounce, brick destruction, life loss, and level-clear event is paired with at least one visible or audible event within 1 frame; any event with no paired response or a flat run segment fails.",
+        "browserVerification": "canvas",
+        "observeInteraction": true
+      },
+      {
+        "title": "Prevent scripted rally override",
+        "test": "During a 5-second active rally fixture with no player input, the paddle does not move and no timed event alters ball trajectory or brick state beyond physics; any automated intervention or forced sequence fails.",
+        "browserVerification": "canvas",
+        "observeInteraction": true
+      },
+      {
+        "title": "Lint non-goal source rules",
+        "test": "A standalone node assertion command scans application index and src JavaScript, excluding its own pattern list, and passes only if it finds no touchstart, touchmove, touchend, getContext('webgl'), getContext('webgl2'), XMLHttpRequest, fetch(, WebSocket, navigator.userAgent, feature-detection polyfill for non-Chromium, performance.mark, performance.measure, package.json, lockfile, or media file paths.",
+        "browserVerification": "none",
+        "observeInteraction": false
+      },
+      {
+        "title": "Runtime non-goal smoke",
+        "test": "Open the candidate page via file:// and via a local static server in Chromium; both start identically, create no WebGL context, make no asset or network requests, and accept mouse and keyboard input without any mobile or touch handlers.",
+        "browserVerification": "page",
+        "observeInteraction": true
+      }
+    ],
+    [],
+    []
+  ]
+}

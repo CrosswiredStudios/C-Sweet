@@ -1,0 +1,44 @@
+{
+  "splits": [
+    {
+      "sourceIndex": 46,
+      "parts": [
+        {
+          "title": "Decrement lives on ball loss",
+          "test": "Move the ball below the paddle in a Chromium rally fixture with lives 2 and require one life-loss event and the run record to show lives decrease from 2 to 1.",
+          "browserVerification": "canvas",
+          "observeInteraction": true
+        },
+        {
+          "title": "Serve reset after life loss",
+          "test": "After a life-loss event with remaining lives greater than zero, require the run record to show phase SERVE, ball x and y equal the paddle center, and ball velocity zero.",
+          "browserVerification": "canvas",
+          "observeInteraction": true
+        }
+      ]
+    },
+    {
+      "sourceIndex": 55,
+      "parts": [
+        {
+          "title": "Reset score on play-again intent",
+          "test": "Start a dirty game-over fixture with score 100, trigger play-again intent, and require the run record to show score 0.",
+          "browserVerification": "canvas",
+          "observeInteraction": true
+        },
+        {
+          "title": "Reset lives on play-again intent",
+          "test": "Start a dirty game-over fixture with lives 1, trigger play-again intent, and require the run record to show lives 3.",
+          "browserVerification": "canvas",
+          "observeInteraction": true
+        },
+        {
+          "title": "Reset level on play-again intent",
+          "test": "Start a dirty game-over fixture with level 2, trigger play-again intent, and require the run record to show level 1.",
+          "browserVerification": "canvas",
+          "observeInteraction": true
+        }
+      ]
+    }
+  ]
+}

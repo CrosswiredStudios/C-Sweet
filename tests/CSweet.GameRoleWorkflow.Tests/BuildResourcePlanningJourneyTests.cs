@@ -108,7 +108,11 @@ public sealed partial class FreshTeamSprintJourneyTests
                     Assert.True(await resources.ProcessNextAsync(ct));
                     changes++;
                     expectingDefer = changes == 2;
-                    return new { text = """{"disposition":"select","nextCandidate":0,"nextGoal":"Continue the baseline","draftAhead":false,"keepDraft":true,"revisitWhen":"After build certification","feelSummary":"Build capacity is changing","actions":[{"kind":"resequence","rationale":"Plan around the available build capacity","evidenceIndexes":[0]}]}""" };
+                    return new { text = JsonSerializer.Serialize(new { disposition = "select", nextCandidate = 0,
+                        nextGoal = "Continue the baseline", draftAhead = false, keepDraft = true,
+                        taskOutcomes = input.GetProperty("provisional").EnumerateArray().Select(t => new[] { t.GetProperty("Title").GetString() }),
+                        revisitWhen = "After build certification", feelSummary = "Build capacity is changing",
+                        actions = new[] { new { kind = "resequence", rationale = "Plan around the available build capacity", evidenceIndexes = new[] { 0 } } } }) };
                 }
                 return NormalAnswer();
             });

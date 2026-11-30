@@ -127,6 +127,24 @@ public sealed class AgentCoordinationServiceTests
     }
 
     [Fact]
+    public async Task Coordination_rejects_only_payloads_above_one_MiB()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        // A two-byte character in raw JSON distinguishes the wire byte count from the .NET string length.
+        static JsonElement Sized(int bytes) =>
+            JsonDocument.Parse("\"" + new string('x', bytes - 4) + "é\"").RootElement.Clone();
+        Task<CSweet.Agent.SDK.AgentCoordinationSession> Respond(int bytes) => fixture.Service.RespondAsync(
+            fixture.OrganizationId, fixture.TargetId, fixture.TargetInstallationId,
+            new RespondToAgentCoordinationRequest(fixture.SessionId, 1, 1, AgentCoordinationDispositions.Continue,
+                "Planning output is ready for review.", "size-" + bytes, new("planning.v1", "1", "scope", 0, true, Sized(bytes))));
+        int before = await fixture.Db.AgentCoordinationTurns.CountAsync();
+        await Assert.ThrowsAsync<ArgumentException>(() => Respond(1_048_577));
+        Assert.Equal(before, await fixture.Db.AgentCoordinationTurns.CountAsync());
+        var accepted = await Respond(1_048_576);
+        Assert.Equal(Sized(1_048_576).GetRawText(), accepted.Turns.Last().Artifact!.Payload.GetRawText());
+    }
+
+    [Fact]
     public async Task Coordination_retains_a_128000_character_planning_payload_with_JSON_escaping()
     {
         await using var fixture = await Fixture.CreateAsync();

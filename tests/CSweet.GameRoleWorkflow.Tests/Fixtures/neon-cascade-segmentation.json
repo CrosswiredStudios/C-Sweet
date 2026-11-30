@@ -1,0 +1,309 @@
+{
+  "story": "Playable Breakout Core Loop: Scaffold, Alive Physics, Full Loop, Engine Memo & 60 fps Feasibility",
+  "criteria": [
+    "The repository contains only index.html and .js ES-module files (no package.json, no node_modules, no lockfile, no .png/.jpg/.svg/.webp/.mp3/.ogg/.wav or other media files). Opening index.html in Chromium renders the start screen (neon title, 'Press Enter' prompt) with all visuals drawn via Canvas 2D API and all audio generated via Web Audio API oscillators; no network requests for assets appear in the DevTools Network tab during a full play session",
+    "Paddle responds to Arrow-left/Arrow-right keys and tracks mouse X within the canvas; on Enter the ball launches from the paddle; ball bounces off top, left, and right walls and the paddle; each paddle contact increments ball speed by a small fixed delta (observable acceleration over successive hits); off-center paddle contact imparts angular velocity so the ball trajectory curves rather than reflecting at a fixed angle; the ball never moves in straight-line constant-velocity segments (no rigid-projectile feel)",
+    "An 8-column × 10-row grid (80 bricks) renders per level as individually glowing crystalline neon shapes; when the ball intersects a brick the brick is removed and a particle burst emits at the impact point; when all 80 bricks are cleared a level-clear transition plays (cascade wipe animation + palette shift) and the next level's brick pattern loads; when the ball falls below the paddle the player loses a life (desaturate flash); after 3 lives are lost the game-over screen displays the final score, level reached, and a Play Again button; clicking Play Again resets score, lives, ball, and brick grid to initial state and returns to the serve state",
+    "Every discrete player action—paddle move, ball-paddle bounce, brick destruction, life lost, level clear—triggers at least one immediate sensory response (particle emission, screen-shake translate, Canvas 2D glow flash, Web Audio oscillator blip, or composite combination) with zero frame of silence or stillness between input and response; a 30-second continuous rally session produces visible and audible feedback on every interaction without a flat or unresponsive moment",
+    "Brick destruction effects escalate within a single level based on destruction order: the first third of bricks destroyed produce a small 8–12 particle puff with a soft blip; the middle third produce a 20–30 particle burst with a 2-frame screen shake and a mid-pitch square-wave hit; the final third produce a 40–60 particle burst with a 4-frame shake, a chromatic-aberration tri-pass flash, and a higher-pitched tone; no two consecutive brick destructions share identical particle count, spread angle, hue offset, and audio pitch (a seeded variation function ensures perceptible difference each time)",
+    "A platform-artifact engine-selection memo exists in the repository (e.g. docs/engine-selection.md) stating the chosen stack (Canvas 2D, JavaScript ES2022 ES modules, Web Audio API, zero external libraries) and providing explicit rationale mapped to each of the three creative pillars: (1) Feel Over Complexity—full frame-level control over acceleration curves, hit-stop timing, and screen-shake envelopes without framework abstractions; (2) Procedural Spectacle—native shadowBlur, globalCompositeOperation, and transform translate support all 10 juice effects without external assets or shader compilation; (3) Sound as Gameplay—Web Audio API oscillators (square, triangle, noise) synthesize reactive chiptune with pitch following ball speed and tempo shifting on level transitions, with zero audio files; the memo also states why frameworks (Phaser, PixiJS) were rejected (unnecessary dependency, abstraction over custom post-processing, lockfile/version-drift risk at this geometry count)",
+    "A platform-artifact feasibility analysis (e.g. docs/60fps-feasibility.md) confirms Canvas 2D sustains 60 fps on a mid-range desktop (Intel i5 10th-gen or equivalent, 8 GB RAM, integrated GPU) with the full projected load: all 10 juice effects (J1–J10) active simultaneously, 3 concurrent balls (multi-ball), level-5 neon palette with maximum particle count (~500 live particles); the analysis allocates a per-effect frame budget (e.g. particle rendering ≤ 3 ms, shadowBlur glow ≤ 2 ms, chromatic aberration tri-pass ≤ 1.5 ms, audio synthesis ≤ 0.5 ms, total scene ≤ 14 ms of the 16.7 ms frame) and identifies any single effect projected to exceed its budget with a concrete mitigation (e.g. object pooling, reducing shadowBlur radius, capping particle count)",
+    "The running game renders a neon-drenched digital void theme: background is near-black with a subtle animated grid or scan-line effect; bricks are translucent crystalline shapes with neon glow (cyan, magenta, violet family); the ball is a bright pulse with a trailing glow; the paddle is a luminous bar; overall tone is energetic, celebratory, and hypnotic; no character sprites, no violence imagery, no narrative text beyond score/level/life indicators appear in the game scene",
+    "All implemented gameplay behavior conforms to GDD v1 (Naomi Chen, accepted 2025-06) as the creative-direction baseline; the player-agency principle per §9.3 and §3.3 is observable in the running build: the player's paddle X position and timing of contact directly determine the ball's post-bounce trajectory angle and speed, brick destruction order is entirely player-controlled (no scripted sequence), and no automated or timed event overrides player input during an active rally",
+    "Non-goals are verified absent in both source code and runtime behavior: no touchstart/touchmove/touchend event listeners exist in any .js file; no WebGL context is created (no getContext('webgl') or getContext('webgl2') calls); no XMLHttpRequest, fetch, WebSocket, or network API calls appear in source; no browser-conditional branching (navigator.userAgent checks, feature-detection polyfills for non-Chromium); no profiling instrumentation (performance.mark, performance.measure, or external profiling hooks); the page functions identically when opened via file:// protocol or a local static server with no additional setup",
+    "Player moves paddle via Arrow keys or mouse X; ball launches, bounces off walls and paddle with slight acceleration per hit and spin on off-center contact; never a rigid projectile",
+    "8×10 brick grid renders per level; ball destroys bricks on contact; clearing all bricks triggers level transition; losing all lives triggers game over with score summary and Play Again button",
+    "Every player action produces an immediate, disproportionate sensory reward; a 30-second session spikes satisfaction",
+    "No two consecutive brick destructions feel identical; escalation within a level from small puff to medium burst to larger burst",
+    "Engine selection memo (Canvas 2D, ES2022, zero libraries) documented with rationale against the three creative pillars (Feel Over Complexity, Procedural Spectacle, Sound as Gameplay)",
+    "60 fps feasibility confirmed on a mid-range desktop with the full juice load projected (all 10 effects, multi-ball, level-5 palette)",
+    "All in-game visuals and audio generated in code at runtime; zero external image, audio, sprite, texture, .png, .jpg, .svg, .webp, pre-rendered video, or animation files",
+    "Platform: desktop web, Chromium-based browser for verification; single-page app, no install step",
+    "Non-goals enforced: no mobile/touch, no 3D rendering, no multiplayer or online leaderboards, no cross-browser certification beyond Chromium, no profiling or stress-testing",
+    "Theme: neon-drenched digital void; bricks are crystalline data fragments; ball is a pulse of light; energetic, celebratory, hypnotic; no violence, no characters",
+    "GDD v1 (Naomi Chen, accepted 2025-06) creative-direction baseline and player-agency principle (§9.3, §3.3) bind all design choices",
+    "Engine and library selection owned by Technical Director; no external framework introduced"
+  ],
+  "technicalConstraints": [
+    "No external dependencies; all code is hand-written JavaScript ES2022 ES modules. No package.json, no lockfile, no build step.",
+    "Verification target: Chromium-based browsers on desktop only. No cross-browser, mobile, or real-device certification.",
+    "All in-game visuals and audio generated procedurally at runtime; zero external image, audio, sprite, texture, or animation files permitted in the build.",
+    "Non-goals: mobile/touch support, 3D rendering, multiplayer or online leaderboards, cross-browser certification beyond Chromium, profiling or stress-testing.",
+    "Juice effects locked at J1–J10; any addition requires Director approval. Performance-pressure cut order: J4 → J9 → J10. Non-negotiable: J1, J2, J5, J8.",
+    "No additions beyond 4 power-ups, 5 levels, 10 juice effects, or screens beyond Start/Pause/GameOver without Director approval.",
+    "No external deadline. No budget constraint recorded.",
+    "GDD v1 (Naomi Chen, accepted 2025-06) is the creative-direction baseline; creative review gates and player-agency principle apply per GDD §9.3 and §3.3.",
+    "Repository status is Pending (no RepositoryId provisioned). This is an operational prerequisite for engineering commits but does not block planning or the producer's outline request.",
+    "Asset strategy is procedural (Director decision c48d37ba rev 2): reproducible code-native visual and audio generation; no externally authored media required. Licensing constraint: every provided or generated asset must have declared project-use rights and hash-bound provenance.",
+    "Technical Director chose Canvas 2D (framework-free) with JavaScript (ES2022, ES modules). Breakout with particle juice is a modest 2D workload: one ball, one paddle, 80 bricks, a few hundred particles. Canvas 2D handles all described effects natively—glow via shadowBlur and composite modes, chromatic aberration via a tri-pass offset render or CSS filter on the canvas element, screen shake via transform translate, hit-stop via a frame-skip timer. Web Audio API oscillators (square, triangle, noise) generate the full chiptune score and reactive SFX with zero asset files. Choosing a framework (Phaser, PixiJS) would add a dependency, a learning surface, and abstraction layers that buy nothing at this geometry count, while complicating the custom post-processing the juice system requires. Zero external packages keeps the repo to a handful of ES modules, eliminates lockfile and version-drift risk, and lets any dev open the page in Chromium with no install step. The main tradeoff: we hand-roll the game loop, state machine, and input plumbing (~120 lines of boilerplate) that a framework would supply, but that code is trivial, readable, and fully under our control for tuning feel."
+  ],
+  "draft": {
+    "tasks": [
+      {
+        "title": "Project Scaffold, Rendering Loop & Start Screen",
+        "description": "Create the zero-dependency ES module project scaffold in the repository: index.html with a full-viewport Canvas 2D element and <script type=\"module\"> entry point; src/main.js (game loop via requestAnimationFrame), src/constants.js, and src/utils.js as the initial module set. Implement the start screen: near-black background with a subtle animated grid or scan-line effect, a neon-glow title (\"NEON CASCADE\") drawn via Canvas 2D shadowBlur and fillText, and a pulsing 'Press Enter to Start' prompt. Initialize a Web Audio API AudioContext (suspended until user gesture). The loop must sustain 60 fps on the start screen. No package.json, no lockfile, no external files. Verify by opening index.html in Chromium (file:// or npx serve) and confirming: start screen renders, 60 fps holds, no network requests for assets, no media files in the repository.",
+        "workItemTypeKey": "video-game.task.v1",
+        "priorTaskIndexes": [],
+        "accountableRoleKey": "game-engineer",
+        "additionalCriteria": [
+          "Game loop uses requestAnimationFrame and sustains 60 fps on the start screen with no dropped frames over a 10-second observation window",
+          "Web Audio API AudioContext is instantiated on first user gesture (Enter keypress) and remains in 'suspended' state until gameplay begins; zero audio file fetches appear in the DevTools Network tab",
+          "All module imports in index.html use relative ES module paths (e.g., ./src/main.js); no CDN script tags, no npm references, no bundler output, no .png/.jpg/.svg/.webp/.mp3/.ogg/.wav files anywhere in the repository"
+        ],
+        "earlierTaskIndexes": [],
+        "browserVerification": "canvas",
+        "interactionCriteria": [
+          0,
+          1,
+          2,
+          4,
+          5,
+          6
+        ],
+        "planningCheckIndexes": [],
+        "storyCriterionIndexes": [
+          0,
+          7,
+          16,
+          17
+        ],
+        "requiredSpecializationKeys": [],
+        "technicalConstraintIndexes": [
+          0,
+          1,
+          2,
+          3,
+          7,
+          9,
+          10
+        ],
+        "preferredSpecializationKeys": [
+          "gameplay-programming",
+          "engine-integration"
+        ]
+      },
+      {
+        "title": "Paddle Controls & Alive Ball Physics",
+        "description": "Implement paddle and ball physics within the existing scaffold. Paddle: a luminous bar at the bottom of the canvas that responds to Arrow-left/Arrow-right keys (continuous movement) AND tracks mouse X position within the canvas bounds (clamped). On Enter (from SERVE state), the ball launches from the paddle center. Ball physics: bounces off top, left, and right walls with correct reflection; bounces off the paddle with (a) a small fixed speed increment (≈2%) per contact (observable acceleration over successive hits), (b) angular velocity imparted on off-center contact (outer 25% of paddle width) producing a curved trajectory via a Magnus-effect drift model. The ball must never move in straight-line constant-velocity segments. Add a Web Audio square-wave blip on paddle contact and a brief paddle glow flash. Verify in Chromium: paddle tracks both input methods, ball accelerates, off-center hits curve, no rigid-projectile feel.",
+        "workItemTypeKey": "video-game.task.v1",
+        "priorTaskIndexes": [],
+        "accountableRoleKey": "game-engineer",
+        "additionalCriteria": [
+          "Paddle responds to Arrow-left/Arrow-right keys AND mouse X simultaneously; paddle X is clamped to [0, canvas.width - paddle.width]",
+          "Ball velocity magnitude increases by a fixed small delta (2%) on each paddle contact; speed after 5 paddle hits is measurably greater than initial launch speed",
+          "Off-center paddle contact (ball hits within the outer 25% of paddle width) imparts angular velocity; ball trajectory visibly curves over at least 3 wall bounces after such a hit",
+          "No straight-line constant-velocity segments exist: ball speed and/or heading changes continuously between discrete bounce events (via spin drift or subtle gravity)"
+        ],
+        "earlierTaskIndexes": [
+          0
+        ],
+        "browserVerification": "canvas",
+        "interactionCriteria": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "planningCheckIndexes": [],
+        "storyCriterionIndexes": [
+          1,
+          8,
+          10
+        ],
+        "requiredSpecializationKeys": [],
+        "technicalConstraintIndexes": [
+          0,
+          1,
+          2,
+          3,
+          7,
+          10
+        ],
+        "preferredSpecializationKeys": [
+          "gameplay-programming",
+          "gameplay-systems"
+        ]
+      },
+      {
+        "title": "8×10 Brick Grid, Collision & Escalating Destruction Effects",
+        "description": "Render an 8-column × 10-row grid (80 bricks) of translucent crystalline neon shapes (cyan, magenta, violet family) with per-brick shadowBlur glow. Implement circle-vs-rectangle collision between the ball and each brick; on hit, remove the brick and emit a particle burst at the impact point. Implement three-tier escalation based on destruction order within the level: bricks 1–26 (first third) produce a small 8–12 particle puff with a soft Web Audio blip; bricks 27–53 (middle third) produce a 20–30 particle burst with a 2-frame screen-shake (canvas translate) and a mid-pitch square-wave hit; bricks 54–80 (final third) produce a 40–60 particle burst with a 4-frame shake, a chromatic-aberration tri-pass flash (three offset canvas draws in R/G/B channels), and a higher-pitched tone. A seeded pseudo-random variation function ensures no two consecutive brick destructions share identical particle count, spread angle, hue offset, AND audio pitch simultaneously. Verify in Chromium: 80 bricks render, collisions work, particles emit with correct tier, shake is visible, audio pitch escalates, no two consecutive hits look/sound identical.",
+        "workItemTypeKey": "video-game.task.v1",
+        "priorTaskIndexes": [],
+        "accountableRoleKey": "game-engineer",
+        "additionalCriteria": [
+          "Brick collision uses circle-vs-rectangle (AABB) detection; on intersection the brick is removed from the active grid array and the ball reflects along the surface normal",
+          "Escalation tiers verified: destructions 1–26 emit 8–12 particles + soft blip; 27–53 emit 20–30 particles + 2-frame shake + mid-pitch square wave; 54–80 emit 40–60 particles + 4-frame shake + chromatic-aberration tri-pass + higher-pitch tone",
+          "Seeded variation function (e.g., mulberry32 seeded by destruction index) guarantees that for any two consecutive brick destructions, at least one of {particle count, spread angle, hue offset, audio pitch} differs",
+          "Each brick renders as a translucent crystalline polygon with neon glow using Canvas 2D shadowBlur (radius 8–16) and globalCompositeOperation 'lighter'; brick colors cycle through cyan, magenta, violet per row"
+        ],
+        "earlierTaskIndexes": [
+          1
+        ],
+        "browserVerification": "canvas",
+        "interactionCriteria": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "planningCheckIndexes": [],
+        "storyCriterionIndexes": [
+          2,
+          4,
+          13,
+          19
+        ],
+        "requiredSpecializationKeys": [],
+        "technicalConstraintIndexes": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          7,
+          9,
+          10
+        ],
+        "preferredSpecializationKeys": [
+          "gameplay-programming",
+          "gameplay-systems",
+          "visual-performance"
+        ]
+      },
+      {
+        "title": "Full Game Loop, State Machine, Sensory Feedback & Non-Goal Verification",
+        "description": "Implement the complete core-loop state machine: SERVE → RALLY → (LEVEL_CLEAR | LIFE_LOST) → GAME_OVER. SERVE: ball rests on paddle, launches on Enter. RALLY: active play. LEVEL_CLEAR (all 80 bricks destroyed): cascade wipe animation (bricks fade/erase in a wave) + palette shift, then next level's 8×10 pattern loads. LIFE_LOST (ball falls below paddle): full-canvas desaturate flash (1 frame), lives decremented; at 0 lives → GAME_OVER. GAME_OVER: displays final score, level reached, and a Play Again button; clicking resets score=0, lives=3, ball→SERVE, brick grid→initial state. Every discrete player action (paddle move, ball-paddle bounce, brick destruction, life lost, level clear) triggers at least one immediate sensory response (particle, shake, glow flash, oscillator blip, or combination) within 1 frame—zero frame of silence or stillness. A 30-second continuous rally must produce visible and audible feedback on every interaction. Additionally verify non-goals are absent in source and runtime: no touchstart/touchmove/touchend listeners, no getContext('webgl')/getContext('webgl2'), no XMLHttpRequest/fetch/WebSocket, no navigator.userAgent branching, no performance.mark/performance.measure, page functions identically via file:// and static server. All behavior conforms to GDD v1 player-agency principle (§9.3, §3.3): paddle position and timing determine ball trajectory; brick destruction order is entirely player-controlled; no scripted or timed event overrides player input during rally.",
+        "workItemTypeKey": "video-game.task.v1",
+        "priorTaskIndexes": [],
+        "accountableRoleKey": "game-engineer",
+        "additionalCriteria": [
+          "State machine implements exactly SERVE, RALLY, LEVEL_CLEAR, LIFE_LOST, GAME_OVER; transitions triggered only by game events (ball below paddle, all bricks cleared, lives exhausted, Enter/Play-Again input)",
+          "Level-clear cascade wipe: bricks fade and erase in a sequential wave (left-to-right, top-to-bottom) over ~30 frames, followed by a palette hue-shift, then the next level's 8×10 pattern loads in SERVE state",
+          "Life-lost: 1-frame full-canvas desaturate flash (CSS filter or Canvas 2D compositing), lives counter decrements, ball resets to paddle in SERVE state; at 0 lives the GAME_OVER screen appears",
+          "GAME_OVER screen renders final score, level reached, and a clickable Play Again button; clicking resets score to 0, lives to 3, ball to SERVE, brick grid to initial 8×10, and returns to SERVE state",
+          "Every discrete player action triggers at least one sensory response (particle emission, screen-shake translate, Canvas 2D glow flash, Web Audio oscillator blip, or composite) within 1 frame; a 30-second continuous rally session produces visible and audible feedback on every interaction with no flat or unresponsive moment",
+          "Source code contains zero occurrences of: touchstart, touchmove, touchend, getContext('webgl'), getContext('webgl2'), XMLHttpRequest, fetch(, WebSocket, navigator.userAgent, performance.mark, performance.measure; page renders and plays identically via file:// and via a local static server (npx serve)"
+        ],
+        "earlierTaskIndexes": [
+          1,
+          2
+        ],
+        "browserVerification": "canvas",
+        "interactionCriteria": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12
+        ],
+        "planningCheckIndexes": [],
+        "storyCriterionIndexes": [
+          2,
+          3,
+          8,
+          9,
+          11,
+          12,
+          18,
+          20
+        ],
+        "requiredSpecializationKeys": [],
+        "technicalConstraintIndexes": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          7,
+          10
+        ],
+        "preferredSpecializationKeys": [
+          "gameplay-programming",
+          "gameplay-systems",
+          "runtime-architecture"
+        ]
+      },
+      {
+        "title": "Engine Selection Memo: Canvas 2D / ES2022 / Web Audio vs. Creative Pillars",
+        "description": "Author and publish the engine-selection memo as a versioned platform artifact at docs/engine-selection.md. The memo must state the chosen stack explicitly (Canvas 2D, JavaScript ES2022 ES modules, Web Audio API, zero external libraries) and provide a dedicated paragraph for each of the three creative pillars: (1) Feel Over Complexity—full frame-level control over acceleration curves, hit-stop timing, and screen-shake envelopes without framework abstractions; (2) Procedural Spectacle—native shadowBlur, globalCompositeOperation, and transform translate support all 10 juice effects without external assets or shader compilation; (3) Sound as Gameplay—Web Audio API oscillators (square, triangle, noise) synthesize reactive chiptune with pitch following ball speed and tempo shifting on level transitions, with zero audio files. Include a rejection paragraph explaining why Phaser and PixiJS were not chosen (unnecessary dependency at this geometry count, abstraction over custom post-processing, lockfile/version-drift risk, and no framework benefit for a single-canvas breakout). The memo confirms TD ownership of the engine/library decision per the project charter.",
+        "workItemTypeKey": "video-game.task.v1",
+        "priorTaskIndexes": [],
+        "accountableRoleKey": "game-technical-director",
+        "additionalCriteria": [
+          "Memo states the chosen stack explicitly: Canvas 2D, JavaScript ES2022 ES modules, Web Audio API, zero external libraries—named in the opening paragraph",
+          "Each of the three creative pillars (Feel Over Complexity, Procedural Spectacle, Sound as Gameplay) has a dedicated section mapping specific Canvas 2D / Web Audio / ES module capabilities to the pillar's requirements with concrete API examples (shadowBlur, globalCompositeOperation, OscillatorNode, etc.)",
+          "A rejection section explains why Phaser and PixiJS were not selected: unnecessary dependency at 80-brick geometry count, framework abstraction over the custom post-processing (chromatic aberration tri-pass, hit-stop) the juice system requires, and lockfile/version-drift risk eliminated by zero packages",
+          "Document is published as a versioned platform artifact at docs/engine-selection.md with the TD as author; content is reviewable at that revision"
+        ],
+        "earlierTaskIndexes": [],
+        "browserVerification": "none",
+        "interactionCriteria": [],
+        "planningCheckIndexes": [],
+        "storyCriterionIndexes": [
+          5,
+          14,
+          21
+        ],
+        "requiredSpecializationKeys": [],
+        "technicalConstraintIndexes": [
+          0,
+          10
+        ],
+        "preferredSpecializationKeys": [
+          "technical-feasibility",
+          "runtime-architecture"
+        ]
+      },
+      {
+        "title": "60 fps Feasibility Analysis: Per-Effect Frame Budget",
+        "description": "Author and publish the 60 fps feasibility analysis as a versioned platform artifact at docs/60fps-feasibility.md. The analysis must confirm that Canvas 2D sustains 60 fps on a mid-range desktop (Intel i5 10th-gen or equivalent, 8 GB RAM, integrated GPU) with the full projected juice load: all 10 effects (J1–J10) active simultaneously, 3 concurrent balls (multi-ball), level-5 neon palette, and maximum particle count (~500 live particles). Provide a per-effect frame budget table allocating millisecond slices within the 14 ms scene budget (of the 16.7 ms frame): particle rendering ≤ 3 ms, shadowBlur glow ≤ 2 ms, chromatic aberration tri-pass ≤ 1.5 ms, audio synthesis (Web Audio) ≤ 0.5 ms, remaining effects (screen shake, hit-stop, cascade wipe, desaturate, score tick, glow trail, paddle flash, power-up pop) share the remaining ~7 ms. Identify any single effect projected to exceed its allocation and specify a concrete mitigation (object pooling for particles, reducing shadowBlur radius, capping concurrent particle count, batching composite operations). Conclude with a pass/fail determination and the headroom margin.",
+        "workItemTypeKey": "video-game.task.v1",
+        "priorTaskIndexes": [],
+        "accountableRoleKey": "game-technical-director",
+        "additionalCriteria": [
+          "Per-effect frame budget table lists all 10 juice effects (J1–J10) with individual millisecond allocations summing to ≤ 14 ms of the 16.7 ms frame; specific values given for particle rendering (≤3 ms), shadowBlur glow (≤2 ms), chromatic aberration tri-pass (≤1.5 ms), and audio synthesis (≤0.5 ms)",
+          "Analysis explicitly confirms 60 fps is achievable with: all 10 effects active simultaneously, 3 concurrent balls, level-5 palette, ~500 live particles on an Intel i5 10th-gen / 8 GB RAM / integrated-GPU desktop",
+          "Any effect projected to exceed its budget allocation names the specific mitigation: object pooling (particles), shadowBlur radius reduction, particle count cap, or composite-operation batching",
+          "Document is published as a versioned platform artifact at docs/60fps-feasibility.md with the TD as author; includes a final PASS determination with stated headroom margin (e.g., 2.7 ms)"
+        ],
+        "earlierTaskIndexes": [
+          4
+        ],
+        "browserVerification": "none",
+        "interactionCriteria": [],
+        "planningCheckIndexes": [],
+        "storyCriterionIndexes": [
+          6,
+          15
+        ],
+        "requiredSpecializationKeys": [],
+        "technicalConstraintIndexes": [
+          0,
+          1,
+          4,
+          10
+        ],
+        "preferredSpecializationKeys": [
+          "performance-budgets",
+          "technical-feasibility"
+        ]
+      }
+    ],
+    "setupTaskIndex": 0
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "disposition": "select",
+  "nextGoal": "Start the Playable core draft with the smallest runnable increment: Canvas 2D / ES2022 scaffold, animated void start screen, AudioContext initialization, and Chromium/rAF verification; keep task 6 engine memo available for Victor in parallel if capacity permits.",
+  "nextCandidate": 0,
+  "draftAhead": true,
+  "keepDraft": true,
+  "revisitWhen": "After task 1 scaffold artifact is submitted and reviewed, or if repository provisioning/execution-resource status changes materially.",
+  "feelSummary": "No build exists yet, so no build link, playtest, or human observation is available. The intended next trial is a clean Chromium open of index.html after task 1: near-black animated grid/scan-line void, neon title, pulsing 'Press Enter' prompt, and a suspended AudioContext created on first Enter, with no network asset requests. Remaining hypotheses: repository provisioning may block commits but not planning; start-screen cadence and audio-context unlock need browser verification; engine and feasibility docs can be authored independently from gameplay code.",
+  "actions": [
+    {
+      "kind": "proceed",
+      "rationale": "Proceed with candidate 0 because it is the only Ready story-level candidate and the first independently acceptable result is task 1 scaffold/start screen. Adrian is the available engineer for the selected Canvas 2D/Web Audio stack, and the approved technical constraints establish Technical Director ownership and a no-framework, no-package/lockfile/media build. Repository status is pending as an operational prerequisite for commits, but that does not block selecting or planning this first increment; task 1 should surface provisioning or clean-checkout gaps in its verification notes.",
+      "capability": null,
+      "evidenceIndexes": [1]
+    }
+  ],
+  "additionalDraftCandidates": []
+}

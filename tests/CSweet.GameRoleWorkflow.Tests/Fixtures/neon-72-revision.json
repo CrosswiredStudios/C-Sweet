@@ -1,0 +1,2543 @@
+{
+  "tasks": [
+    {
+      "title": "Clean zero-dependency Canvas boot",
+      "description": "Outcome: Add the first runnable Story-branch slice: index.html plus relative ES-module JavaScript opens in desktop Chromium and animates a full-viewport Canvas 2D near-black void for 10 seconds, emitting a boot-ready signal after the first frame. Context: this is the only initial runnable setup; no package.json, lockfile, node_modules, media, CDN references, WebGL, touch handlers, profiling, paddle, ball, bricks, HUD, audio, state transitions, or asset requests. Verification: against the platform-assigned immutable candidate commit and actual Story target branch, open file:// and a local static-server copy through the shared Chromium canvas scenario, require animated near-black canvas, boot-ready after first frame, zero console errors, zero asset/network requests, and run a standalone zero-dependency assertion such as node scripts/verify-boot.mjs that fails on forbidden files or APIs.",
+      "workItemTypeKey": "video-game.task.v1",
+      "accountableRoleKey": "game-engineer",
+      "requiredSpecializationKeys": [],
+      "preferredSpecializationKeys": [
+        "engine-integration",
+        "gameplay-programming",
+        "runtime-architecture"
+      ],
+      "storyCriterionIndexes": [
+        17,
+        16
+      ],
+      "additionalCriteria": [
+        "From a clean candidate checkout with only index.html and relative ES-module .js files in the playable bundle, with no package.json, package-lock.json, yarn.lock, pnpm-lock.yaml, node_modules, media files, or CDN references, Chromium opening index.html from file:// renders a full-viewport Canvas 2D element whose requestAnimationFrame loop animates a near-black void for 10 seconds without console errors or asset/network requests.",
+        "From a clean checkout, launch the approved Story slice using Canvas 2D framework-free and JavaScript ES2022 ES modules."
+      ],
+      "browserVerification": "canvas",
+      "interactionCriteria": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "earlierTaskIndexes": [],
+      "priorTaskIndexes": [],
+      "technicalConstraintIndexes": [
+        0,
+        1,
+        2
+      ],
+      "planningCheckIndexes": []
+    },
+    {
+      "title": "Render animated void grid background",
+      "description": "Outcome: Add only the start-screen animated void background: after the boot-ready Canvas loop, draw a near-black background whose subtle grid or scan-line pattern changes over successive frames. Context: this is a component result only; it must not add title, prompt, paddle, ball, bricks, audio, HUD, or any brick fixture. Verification: force start-screen background state in the shared Chromium canvas scenario and run node scripts/verify-background.mjs against the run record; require sampled successive frames to show non-zero grid or scan-line delta over 10 seconds, failing if static, opaque, absent, or containing title, prompt, or brick content.",
+      "workItemTypeKey": "video-game.task.v1",
+      "accountableRoleKey": "game-engineer",
+      "requiredSpecializationKeys": [],
+      "preferredSpecializationKeys": [
+        "gameplay-programming",
+        "engine-integration",
+        "visual-performance"
+      ],
+      "storyCriterionIndexes": [],
+      "additionalCriteria": [
+        "Force start-screen state in the Chromium canvas harness and pass only when the near-black Canvas background shows animated grid or scan-line changes over successive frames; fail when the background is static, opaque, or absent."
+      ],
+      "browserVerification": "canvas",
+      "interactionCriteria": [
+        0
+      ],
+      "earlierTaskIndexes": [
+        0
+      ],
+      "priorTaskIndexes": [],
+      "technicalConstraintIndexes": [
+        2,
+        7
+      ],
+      "planningCheckIndexes": []
+    },
+    {
+      "title": "Draw neon NEON CASCADE title",
+      "description": "Outcome: Add Canvas-drawn NEON CASCADE title glyph text with neon glow in the start-screen state only. Context: this is a component result only; it must not implement the Press Enter prompt, animated background changes, paddle, ball, bricks, HUD, audio, DOM text, image text, or font asset requests. Verification: force start-screen state and run node scripts/verify-title.mjs against the run record; require visible NEON CASCADE glyph text drawn through Canvas 2D with neon glow and no DOM text, image, font asset request, or unrelated scene changes.",
+      "workItemTypeKey": "video-game.task.v1",
+      "accountableRoleKey": "game-engineer",
+      "requiredSpecializationKeys": [],
+      "preferredSpecializationKeys": [
+        "gameplay-programming",
+        "engine-integration",
+        "visual-performance"
+      ],
+      "storyCriterionIndexes": [],
+      "additionalCriteria": [
+        "Force start-screen state and pass only when Canvas-drawn text glyph shapes render NEON CASCADE with neon glow; fail when the title is missing, drawn with DOM text, uses an image, or uses a font asset request."
+      ],
+      "browserVerification": "canvas",
+      "interactionCriteria": [
+        0
+      ],
+      "earlierTaskIndexes": [
+        0
+      ],
+      "priorTaskIndexes": [],
+      "technicalConstraintIndexes": [
+        2,
+        7,
+        10
+      ],
+      "planningCheckIndexes": []
+    },
+    {
+      "title": "Pulse Press Enter prompt",
+      "description": "Outcome: Add only the pulsing Press Enter to Start prompt to the start-screen scene, with alpha or scale changing over at least three rendered frames while visible. Context: this is the independently acceptable prompt result after the Producer correction; it must not implement Enter transition, gameplay state changes, composed start-screen acceptance, audio, paddle, ball, bricks, or external assets. Verification: run node scripts/verify-pulse-prompt.mjs in the shared Chromium canvas scenario; force start-screen state, sample prompt alpha or scale and Canvas-visible pixels over at least three frames, require nonconstant variation and no font, image, audio, or network requests.",
+      "workItemTypeKey": "video-game.task.v1",
+      "accountableRoleKey": "game-engineer",
+      "requiredSpecializationKeys": [],
+      "preferredSpecializationKeys": [
+        "gameplay-programming",
+        "engine-integration",
+        "visual-performance"
+      ],
+      "storyCriterionIndexes": [],
+      "additionalCriteria": [
+        "Force start-screen state and pass only when the Press Enter prompt visibly changes alpha or scale over at least three frames; fail when the prompt is missing or remains constant."
+      ],
+      "browserVerification": "canvas",
+      "interactionCriteria": [
+        0
+      ],
+      "earlierTaskIndexes": [
+        0
+      ],
+      "priorTaskIndexes": [],
+      "technicalConstraintIndexes": [
+        2,
+        7
+      ],
+      "planningCheckIndexes": []
+    },
+    {
+      "title": "Compose start-screen scene",
+      "description": "Outcome: Integrate the already delivered boot, animated void background, neon title, and pulsing Press Enter prompt into one start-screen scene for the Chromium candidate. Context: this is the later composition step requested by the Producer; it must not add paddle, ball, bricks, HUD, audio, gameplay state transitions, or asset requests. Verification: force start-screen state in the shared Chromium canvas scenario and run node scripts/verify-start-screen-compose.mjs; require animated grid or scan-line void, NEON CASCADE title, and pulsing Press Enter prompt together, with no external image, font, audio, or asset requests and no gameplay entities visible.",
+      "workItemTypeKey": "video-game.task.v1",
+      "accountableRoleKey": "game-engineer",
+      "requiredSpecializationKeys": [],
+      "preferredSpecializationKeys": [
+        "gameplay-programming",
+        "engine-integration",
+        "runtime-architecture",
+        "visual-performance"
+      ],
+      "storyCriterionIndexes": [
+        0,
+        17,
+        16,
+        19
+      ],
+      "additionalCriteria": [
+        "Force start-screen state and pass only when the Canvas shows animated grid or scan-line void, NEON CASCADE title, and pulsing Press Enter prompt together, with no paddle, ball, bricks, gameplay, or asset requests."
+      ],
+      "browserVerification": "canvas",
+      "interactionCriteria": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "earlierTaskIndexes": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "priorTaskIndexes": [],
+      "technicalConstraintIndexes": [
+        0,
+        1,
+        2,
+        7,
+        10
+      ],
+      "planningCheckIndexes": []
+    },
+    {
+      "title": "Enter-gesture AudioContext initialization",
+      "description": "Outcome: Initialize exactly one Web Audio AudioContext from the first Enter keypress, expose whether it was created or resumed plus its state for later audio tasks, and keep the audio path file-free with zero audio network requests. Context: this is a browser-visible audio lifecycle result; it must not draw visible text, create gameplay oscillator sounds, or change paddle, ball, or brick behavior. Verification: run node scripts/verify-audio-init.mjs in the shared Chromium page scenario; before Enter assert no running AudioContext and no audio network entries, dispatch one Enter keypress, assert one created-or-resumed AudioContext and a stable state signal, assert no external audio fetches, and assert additional Enter events do not create another context.",
+      "workItemTypeKey": "video-game.task.v1",
+      "accountableRoleKey": "game-engineer",
+      "requiredSpecializationKeys": [],
+      "preferredSpecializationKeys": [
+        "audio-design",
+        "engine-integration",
+        "gameplay-programming"
+      ],
+      "storyCriterionIndexes": [
+        16
+      ],
+      "additionalCriteria": [
+        "Before input, no running AudioContext is used; after a controlled Enter keypress, the running build creates or resumes one Web Audio AudioContext without loading any audio file, and the run record shows no external audio fetches."
+      ],
+      "browserVerification": "page",
+      "interactionCriteria": [
+        0,
+        1
+      ],
+      "earlierTaskIndexes": [
+        0
+      ],
+      "priorTaskIndexes": [],
+      "technicalConstraintIndexes": [
+        0,
+        2
+      ],
+      "planningCheckIndexes": []
+    },
+    {
+      "title": "Draw luminous paddle bar",
+      "description": "Outcome: Draw one luminous neon paddle bar at the expected lower-canvas position when a paddle-visible state is forced. Context: this is a component result only; it must not implement arrow or mouse movement, clamping, collision, glow pass composition, ball, bricks, or audio. Verification: force paddle-visible state and run node scripts/verify-paddle-bar.mjs in the shared Chromium canvas scenario; require nontransparent Canvas pixels forming a horizontal bar inside the expected lower-canvas rectangle, with neon luminous Canvas state and no input or asset requests.",
+      "workItemTypeKey": "video-game.task.v1",
+      "accountableRoleKey": "game-engineer",
+      "requiredSpecializationKeys": [],
+      "preferredSpecializationKeys": [
+        "gameplay-programming",
+        "visual-performance"
+      ],
+      "storyCriterionIndexes": [],
+      "additionalCriteria": [
+        "Force paddle-visible state in Chromium and pass only when a neon paddle bar appears at the expected lower-canvas position; fail when the paddle is missing or outside the visible canvas."
+      ],
+      "browserVerification": "canvas",
+      "interactionCriteria": [
+        0
+      ],
+      "earlierTaskIndexes": [
+        0
+      ],
+      "priorTaskIndexes": [],
+      "technicalConstraintIndexes": [
+        2
+      ],
+      "planningCheckIndexes": []
+    },
+    {
+      "title": "Apply paddle glow pass",
+      "description": "Outcome: Add a glow-only pass to the existing luminous paddle so the rendered paddle uses Canvas shadow or lighter glow state and produces brighter edge pixels. Context: do not change paddle geometry, movement, or base matte drawing. Verification: run node scripts/verify-paddle-glow.mjs against the assigned candidate in the shared Chromium canvas scenario; force paddle-visible state and fail if no glow-state evidence, brighter edge pixels, or visible neon-glow paddle is recorded.",
+      "workItemTypeKey": "video-game.task.v1",
+      "accountableRoleKey": "game-engineer",
+      "requiredSpecializationKeys": [],
+      "preferredSpecializationKeys": [
+        "gameplay-programming",
+        "visual-performance"
+      ],
+      "storyCriterionIndexes": [],
+      "additionalCriteria": [
+        "Force paddle-visible state and pass only when the paddle render uses Canvas glow state such as shadowBlur or lighter composite and produces brighter edge pixels; fail when the paddle is a flat matte rectangle."
+      ],
+      "browserVerification": "canvas",
+      "interactionCriteria": [
+        0
+      ],
+      "earlierTaskIndexes": [
+        0,
+        6
+      ],
+      "priorTaskIndexes": [],
+      "technicalConstraintIndexes": [
+        2
+      ],
+      "planningCheckIndexes": []
+    },
+    {
+      "title": "Add Arrow-key paddle movement",
+      "description": "Outcome: Make held ArrowLeft and ArrowRight continuously move the existing paddle x by a per-frame delta while the key remains down. Context: do not add mouse input, clamping, glow, collision, or audio. Verification: run node scripts/verify-arrow-key-movement.mjs against the assigned candidate; the shared Chromium canvas scenario dispatches held ArrowRight and held ArrowLeft fixtures and fails unless paddle x changes continuously in the correct direction over multiple held frames rather than one-time jumps or ignored input.",
+      "workItemTypeKey": "video-game.task.v1",
+      "accountableRoleKey": "game-engineer",
+      "requiredSpecializationKeys": [],
+      "preferredSpecializationKeys": [
+        "gameplay-programming",
+        "gameplay-systems"
+      ],
+      "storyCriterionIndexes": [],
+      "additionalCriteria": [
+        "Dispatch held ArrowLeft and ArrowRight fixtures in Chromium and pass only when paddle x changes continuously in the correct direction while keys are held; fail when keys are ignored or produce only one-time jumps."
+      ],
+      "browserVerification": "canvas",
+      "interactionCriteria": [
+        0
+      ],
+      "earlierTaskIndexes": [
+        0,
+        6
+      ],
+      "priorTaskIndexes": [],
+      "technicalConstraintIndexes": [
+        3
+      ],
+      "planningCheckIndexes": []
+    },
+    {
+      "title": "Add mouse X paddle tracking",
+      "description": "Outcome: Make mousemove set the paddle center to the cursor canvas x so the paddle follows mouse X within the Canvas. Context: do not add keyboard movement, clamping, glow, serve, collisions, audio, or touch. Verification: run node scripts/verify-mouse-tracking.mjs against the assigned candidate; dispatch mousemove fixtures at several canvas x values and fail unless the paddle center follows each cursor x within tolerance.",
+      "workItemTypeKey": "video-game.task.v1",
+      "accountableRoleKey": "game-engineer",
+      "requiredSpecializationKeys": [],
+      "preferredSpecializationKeys": [
+        "gameplay-programming",
+        "gameplay-systems"
+      ],
+      "storyCriterionIndexes": [],
+      "additionalCriteria": [
+        "Dispatch mousemove fixtures at several canvas x values and pass only when the paddle center follows the cursor x positions; fail when mouse input is ignored or the paddle target is wrong."
+      ],
+      "browserVerification": "canvas",
+      "interactionCriteria": [
+        0
+      ],
+      "earlierTaskIndexes": [
+        0,
+        6
+      ],
+      "priorTaskIndexes": [],
+      "technicalConstraintIndexes": [
+        3
+      ],
+      "planningCheckIndexes": []
+    },
+    {
+      "title": "Clamp paddle to canvas bounds",
+      "description": "Outcome: Ensure paddle position updates from keyboard and mouse stay fully inside the canvas so both left and right paddle edges remain visible. Context: out of scope are paddle visuals beyond the existing bar, audio, serve, collisions, ball motion, or brick behavior. Verification: run node scripts/verify-paddle-clamp.mjs through the shared Chromium canvas scenario; drive held ArrowLeft, held ArrowRight, and mousemove fixtures beyond left and right edges, then assert every emitted paddle sample satisfies full-canvas bounds while continuous movement remains responsive.",
+      "workItemTypeKey": "video-game.task.v1",
+      "accountableRoleKey": "game-engineer",
+      "requiredSpecializationKeys": [],
+      "preferredSpecializationKeys": [
+        "gameplay-programming",
+        "gameplay-systems"
+      ],
+      "storyCriterionIndexes": [],
+      "additionalCriteria": [
+        "Drive key and mouse fixtures beyond the left and right canvas edges and pass only when the full paddle remains within the canvas; fail when any edge of the paddle can leave the canvas."
+      ],
+      "browserVerification": "canvas",
+      "interactionCriteria": [
+        0
+      ],
+      "earlierTaskIndexes": [
+        0,
+        6,
+        8,
+        9
+      ],
+      "priorTaskIndexes": [],
+      "technicalConstraintIndexes": [
+        3
+      ],
+      "planningCheckIndexes": []
+    },
+    {
+      "title": "Paddle-move sensory response",
+      "description": "Outcome: Make each controlled paddle movement produce an immediate visible paddle glow response through the existing glow pass, in the same or next rendered frame. Context: audio is not required and paddle physics is not changed. Verification: run node scripts/verify-paddle-move-feedback.mjs through the shared Chromium canvas scenario; dispatch a controlled ArrowLeft or ArrowRight movement, capture emitted glow events and the next rendered frame state, and assert a glow change within zero or one frames.",
+      "workItemTypeKey": "video-game.task.v1",
+      "accountableRoleKey": "game-engineer",
+      "requiredSpecializationKeys": [],
+      "preferredSpecializationKeys": [
+        "gameplay-programming",
+        "gameplay-systems",
+        "visual-performance"
+      ],
+      "storyCriterionIndexes": [
+        3
+      ],
+      "additionalCriteria": [
+        "A controlled paddle movement produces at least one immediate visible glow response in the same or next frame; no feedback or delayed feedback beyond one frame fails."
+      ],
+      "browserVerification": "canvas",
+      "interactionCriteria": [
+        0,
+        1
+      ],
+      "earlierTaskIndexes": [
+        0,
+        7,
+        8
+      ],
+      "priorTaskIndexes": [],
+      "technicalConstraintIndexes": [
+        4
+      ],
+      "planningCheckIndexes": []
+    },
+    {
+      "title": "Advance ball position each frame",
+      "description": "Outcome: Add a non-input ball position integration fixture so a ball with known velocity moves by its velocity on successive frames in the running build. Context: out of scope are ball rendering, trail, collisions, input, launch behavior, and speed changes. Verification: run node scripts/verify-ball-integration.mjs through the shared Chromium canvas scenario; start a fixture with known non-zero velocity, collect successive ball-position samples, and assert each sample advances by velocity times elapsed delta within tolerance.",
+      "workItemTypeKey": "video-game.task.v1",
+      "accountableRoleKey": "game-engineer",
+      "requiredSpecializationKeys": [],
+      "preferredSpecializationKeys": [
+        "gameplay-programming",
+        "gameplay-systems",
+        "visual-performance"
+      ],
+      "storyCriterionIndexes": [],
+      "additionalCriteria": [
+        "Start a non-input ball fixture with known velocity and pass only when emitted ball positions integrate over successive frames; fail when the ball stays fixed or teleports inconsistently with velocity."
+      ],
+      "browserVerification": "canvas",
+      "interactionCriteria": [
+        0
+      ],
+      "earlierTaskIndexes": [
+        0
+      ],
+      "priorTaskIndexes": [],
+      "technicalConstraintIndexes": [
+        10
+      ],
+      "planningCheckIndexes": []
+    },
+    {
+      "title": "Render bright ball pulse",
+      "description": "Outcome: Make one existing ball entity render as a bright neon circular Canvas 2D pulse at a forced position. Context: trail drawing, input, collisions, launch, bricks, paddle changes, and audio are out of scope. Verification: add the focused Canvas pulse case to the shared Chromium scenario harness and run node scripts/verify-ball-pulse.mjs; pass requires a bright circular pixel cluster at the forced position and an emitted pulse event, and fail occurs when the ball is invisible, outside the visible scene, or only trail pixels are present.",
+      "workItemTypeKey": "video-game.task.v1",
+      "accountableRoleKey": "game-engineer",
+      "requiredSpecializationKeys": [],
+      "preferredSpecializationKeys": [
+        "gameplay-programming",
+        "gameplay-systems",
+        "visual-performance"
+      ],
+      "storyCriterionIndexes": [],
+      "additionalCriteria": [
+        "Force a ball at a known position and pass only when Canvas shows a bright neon circular pulse; fail when the ball is invisible or only a trail is drawn."
+      ],
+      "browserVerification": "canvas",
+      "interactionCriteria": [
+        0
+      ],
+      "earlierTaskIndexes": [
+        0,
+        12
+      ],
+      "priorTaskIndexes": [],
+      "technicalConstraintIndexes": [
+        2
+      ],
+      "planningCheckIndexes": []
+    },
+    {
+      "title": "Render fading ball trail",
+      "description": "Outcome: A non-input moving-ball fixture shows a fading Canvas 2D trail behind the ball. Context: after the Producer correction this task owns only the trail fade result; input, collisions, serve launch, bricks, audio, and the compound moving-ball visual are out of scope. Verification: add the non-input moving-ball case to the shared Chromium canvas scenario and run node scripts/verify-ball-trail.mjs; pass requires several trail positions behind the moving fixture with monotonically decreasing alpha or radius, and fail occurs if the trail is absent, has no fade, or uses assets.",
+      "workItemTypeKey": "video-game.task.v1",
+      "accountableRoleKey": "game-engineer",
+      "requiredSpecializationKeys": [],
+      "preferredSpecializationKeys": [
+        "gameplay-programming",
+        "gameplay-systems",
+        "visual-performance"
+      ],
+      "storyCriterionIndexes": [],
+      "additionalCriteria": [
+        "Run a non-input moving-ball fixture and pass only when trailing positions render behind the ball with decreasing alpha or radius; fail when the trail is absent or has no fade."
+      ],
+      "browserVerification": "canvas",
+      "interactionCriteria": [
+        0
+      ],
+      "earlierTaskIndexes": [
+        0,
+        12
+      ],
+      "priorTaskIndexes": [],
+      "technicalConstraintIndexes": [
+        2
+      ],
+      "planningCheckIndexes": []
+    },
+    {
+      "title": "Compose moving ball visual",
+      "description": "Outcome: Integrate the existing bright ball pulse and fading ball trail so a moving ball renders as a bright neon pulse with a fading trailing glow. Context: this is the later composition step after the independently accepted pulse and trail results; it must not add input, collisions, serve launch, bricks, audio, or asset generation. Verification: run node scripts/verify-ball-compose.mjs through the shared Chromium canvas scenario; require the moving fixture to record both a bright pulse at the current position and a fading trail behind it drawn only by Canvas 2D.",
+      "workItemTypeKey": "video-game.task.v1",
+      "accountableRoleKey": "game-engineer",
+      "requiredSpecializationKeys": [],
+      "preferredSpecializationKeys": [
+        "gameplay-programming",
+        "gameplay-systems",
+        "visual-performance"
+      ],
+      "storyCriterionIndexes": [],
+      "additionalCriteria": [
+        "Run a moving-ball fixture and pass only when the Canvas shows a bright neon pulse at the current position and a fading trailing glow behind it; fail when the pulse or trail is missing or the compound visual uses assets."
+      ],
+      "browserVerification": "canvas",
+      "interactionCriteria": [
+        0
+      ],
+      "earlierTaskIndexes": [
+        0,
+        12,
+        13,
+        14
+      ],
+      "priorTaskIndexes": [],
+      "technicalConstraintIndexes": [
+        2
+      ],
+      "planningCheckIndexes": []
+    },
+    {
+      "title": "Attach ball to paddle in serve state",
+      "description": "Outcome: In serve state, the ball stays attached to the current paddle center with zero velocity and follows the paddle before launch input. Context: Enter launch, paddle movement implementation, collisions, bricks, HUD, and audio are out of scope. Verification: add the serve-attachment case to the shared Chromium canvas scenario and run node scripts/verify-serve-attach.mjs; initialize serve, change paddle state programmatically, require ball x and y to match the paddle center each rendered frame with zero velocity, and fail if the ball floats, moves independently, detaches, or gains velocity.",
+      "workItemTypeKey": "video-game.task.v1",
+      "accountableRoleKey": "game-engineer",
+      "requiredSpecializationKeys": [],
+      "preferredSpecializationKeys": [
+        "gameplay-programming",
+        "gameplay-systems"
+      ],
+      "storyCriterionIndexes": [],
+      "additionalCriteria": [
+        "Enter serve state and pass only when the ball x and y follows the paddle center with zero velocity before launch input; fail when the ball floats, moves independently, or is detached."
+      ],
+      "browserVerification": "canvas",
+      "interactionCriteria": [
+        0
+      ],
+      "earlierTaskIndexes": [
+        0,
+        8,
+        12
+      ],
+      "priorTaskIndexes": [],
+      "technicalConstraintIndexes": [
+        10
+      ],
+      "planningCheckIndexes": []
+    },
+    {
+      "title": "Launch ball on Enter",
+      "description": "Outcome: Implement the serve-to-rally launch transition for the attached ball so one Enter keypress starts it from the paddle center with fixed non-zero upward velocity and ends serve state. Context: movement, reflection, speed growth, audio, and scoring are out of scope. Verification: run node scripts/verify-serve-launch.mjs against the integrated candidate; force serve, dispatch one Enter, and fail unless the record shows serve state ended, ball detached, non-zero upward velocity, and no second launch.",
+      "workItemTypeKey": "video-game.task.v1",
+      "accountableRoleKey": "game-engineer",
+      "requiredSpecializationKeys": [],
+      "preferredSpecializationKeys": [
+        "gameplay-programming",
+        "gameplay-systems"
+      ],
+      "storyCriterionIndexes": [
+        1
+      ],
+      "additionalCriteria": [
+        "In serve state dispatch one Enter keypress and pass only when the ball leaves with non-zero upward velocity and serve state ends; fail when the ball remains attached or velocity is zero or downward."
+      ],
+      "browserVerification": "canvas",
+      "interactionCriteria": [
+        0,
+        1
+      ],
+      "earlierTaskIndexes": [
+        0,
+        16
+      ],
+      "priorTaskIndexes": [],
+      "technicalConstraintIndexes": [
+        10
+      ],
+      "planningCheckIndexes": []
+    },
+    {
+      "title": "Reflect ball off walls",
+      "description": "Outcome: Add reflection only for top, left, and right canvas walls so a launched ball reverses the correct velocity component and stays inside the canvas. Context: bottom loss, paddle and brick collision, speed increments, spin, audio, and particles are out of scope. Verification: run node scripts/verify-wall-reflection.mjs with fixtures forcing top, left, and right wall contacts; fail if any expected velocity sign does not flip, the other sign changes, speed magnitude changes, or the ball exits or passes through.",
+      "workItemTypeKey": "video-game.task.v1",
+      "accountableRoleKey": "game-engineer",
+      "requiredSpecializationKeys": [],
+      "preferredSpecializationKeys": [
+        "gameplay-programming",
+        "gameplay-systems"
+      ],
+      "storyCriterionIndexes": [
+        1
+      ],
+      "additionalCriteria": [
+        "Place the ball to hit the top, left, and right walls in sequence; each collision reverses the proper velocity component and keeps the ball inside the canvas, while bricks and paddle bounce are not required."
+      ],
+      "browserVerification": "canvas",
+      "interactionCriteria": [
+        0,
+        1
+      ],
+      "earlierTaskIndexes": [
+        0,
+        17
+      ],
+      "priorTaskIndexes": [],
+      "technicalConstraintIndexes": [
+        10
+      ],
+      "planningCheckIndexes": []
+    },
+    {
+      "title": "Reflect ball off paddle",
+      "description": "Outcome: Add minimal centered paddle reflection so a launched ball contacts the paddle and reverses upward without passing through. Context: speed increment, spin, flash, audio, off-center steering, bricks, and movement are out of scope. Verification: run node scripts/verify-paddle-reflection.mjs forcing a centered paddle collision; fail unless the record shows pre-hit downward velocity, post-hit upward velocity, unchanged speed magnitude, zero or absent spin, and no pass-through frame below the paddle surface.",
+      "workItemTypeKey": "video-game.task.v1",
+      "accountableRoleKey": "game-engineer",
+      "requiredSpecializationKeys": [],
+      "preferredSpecializationKeys": [
+        "gameplay-programming",
+        "gameplay-systems"
+      ],
+      "storyCriterionIndexes": [
+        1
+      ],
+      "additionalCriteria": [
+        "Force a centered ball collision with the paddle; the ball must reflect upward from the paddle surface without passing through, without requiring speed increment, spin, or feedback."
+      ],
+      "browserVerification": "canvas",
+      "interactionCriteria": [
+        0,
+        1
+      ],
+      "earlierTaskIndexes": [
+        0,
+        6,
+        17
+      ],
+      "priorTaskIndexes": [],
+      "technicalConstraintIndexes": [
+        10
+      ],
+      "planningCheckIndexes": []
+    },
+    {
+      "title": "Increment paddle-bounce speed",
+      "description": "Outcome: Add a fixed small paddle-contact speed increment to the integrated paddle reflection and emit measured ball-speed records for five controlled paddle contacts. Context: spin, feedback effects, brick behavior, audio, and speed changes from non-paddle events are out of scope. Verification: run node scripts/verify-paddle-speed.mjs through the Canvas scenario harness; the run record must emit five measured speed events for a centered rally fixture, each speed equals the previous speed multiplied by the configured fixed factor within tolerance, and the fifth speed is strictly greater than launch speed and all earlier speeds.",
+      "workItemTypeKey": "video-game.task.v1",
+      "accountableRoleKey": "game-engineer",
+      "requiredSpecializationKeys": [],
+      "preferredSpecializationKeys": [
+        "gameplay-programming",
+        "gameplay-systems"
+      ],
+      "storyCriterionIndexes": [
+        1
+      ],
+      "additionalCriteria": [
+        "A controlled sequence of five paddle bounces emits measured speed values where each bounce adds a small fixed delta and speed after the fifth hit is greater than after each earlier hit and than launch speed."
+      ],
+      "browserVerification": "canvas",
+      "interactionCriteria": [
+        0,
+        1
+      ],
+      "earlierTaskIndexes": [
+        0,
+        19
+      ],
+      "priorTaskIndexes": [],
+      "technicalConstraintIndexes": [
+        10
+      ],
+      "planningCheckIndexes": []
+    },
+    {
+      "title": "Apply off-center paddle spin",
+      "description": "Outcome: Add signed paddle spin only when the ball contacts the outer quarter of the paddle width, and make that spin curve the trajectory across at least three subsequent wall bounces. Context: fixed speed increments, brick behavior, feedback effects, audio, and non-target trajectory overrides are out of scope. Verification: run node scripts/verify-paddle-spin.mjs through the Canvas scenario harness; it records one outer-quarter hit and one centered control hit and fails unless the outer hit emits non-zero spin, each run reports at least three subsequent wall-bounce incoming samples, and the third outer-hit sample is measurably curved relative to the control.",
+      "workItemTypeKey": "video-game.task.v1",
+      "accountableRoleKey": "game-engineer",
+      "requiredSpecializationKeys": [],
+      "preferredSpecializationKeys": [
+        "gameplay-programming",
+        "gameplay-systems"
+      ],
+      "storyCriterionIndexes": [
+        1
+      ],
+      "additionalCriteria": [
+        "After a controlled hit within the outer 25% of paddle width, the run record shows non-zero spin or angular velocity and the path curves across at least 3 subsequent wall bounces instead of reflecting at the same angle."
+      ],
+      "browserVerification": "canvas",
+      "interactionCriteria": [
+        0,
+        1
+      ],
+      "earlierTaskIndexes": [
+        0,
+        18,
+        19
+      ],
+      "priorTaskIndexes": [],
+      "technicalConstraintIndexes": [
+        10
+      ],
+      "planningCheckIndexes": []
+    },
+    {
+      "title": "Keep ball non-rigid between bounces",
+      "description": "Outcome: Keep the ball non-rigid between bounces by adding continuous residual spin drift so heading or speed changes during at least 1 second of motion. Context: out of scope are brick behavior, audio, bounce-reflection behavior, scripted rally paths, and instrumentation. Verification: run node scripts/verify-ball-nonrigid.mjs through the Canvas scenario harness; the run record must sample at least one second of live motion between bounce events and fail if any multi-frame interval shows constant speed and heading within tolerance or lacks a continuous measured trace.",
+      "workItemTypeKey": "video-game.task.v1",
+      "accountableRoleKey": "game-engineer",
+      "requiredSpecializationKeys": [],
+      "preferredSpecializationKeys": [
+        "gameplay-programming",
+        "gameplay-systems"
+      ],
+      "storyCriterionIndexes": [
+        10,
+        1
+      ],
+      "additionalCriteria": [
+        "During at least 1 second of active ball motion, the run record shows continuous heading or speed change between discrete bounce events; any straight-line constant-velocity segment long enough to be sampled over multiple frames fails."
+      ],
+      "browserVerification": "canvas",
+      "interactionCriteria": [
+        0,
+        1,
+        2
+      ],
+      "earlierTaskIndexes": [
+        0,
+        21
+      ],
+      "priorTaskIndexes": [],
+      "technicalConstraintIndexes": [
+        10
+      ],
+      "planningCheckIndexes": []
+    },
+    {
+      "title": "Tie trajectory to player paddle timing",
+      "description": "Outcome: Make the paddle-contact bounce compute post-hit angle and speed from paddle contact offset and paddle motion or timing captured at collision, so two otherwise identical fixtures with different paddle motion or timing produce different measured post-bounce traces. Context: out of scope are new input handling, mouse tracking, wall or brick logic, audio, visual flash, spin or drift systems, fixed per-hit acceleration owned by sibling tasks, or scripted rally paths. Verification: add node scripts/verify-paddle-timing.mjs and run it in the shared Chromium canvas scenario; the check fails if paddle state changes are ignored, identical physics state produces different output, or scripted timers move paddle or ball.",
+      "workItemTypeKey": "video-game.task.v1",
+      "accountableRoleKey": "game-engineer",
+      "requiredSpecializationKeys": [],
+      "preferredSpecializationKeys": [
+        "gameplay-programming",
+        "gameplay-systems",
+        "runtime-architecture"
+      ],
+      "storyCriterionIndexes": [
+        8,
+        10
+      ],
+      "additionalCriteria": [
+        "Run two controlled paddle-position and timing fixtures with otherwise identical states; post-bounce ball angle and speed traces must differ according to paddle contact point and timing, and any scripted override that ignores input fails."
+      ],
+      "browserVerification": "canvas",
+      "interactionCriteria": [
+        0,
+        1,
+        2
+      ],
+      "earlierTaskIndexes": [
+        0,
+        8,
+        19
+      ],
+      "priorTaskIndexes": [],
+      "technicalConstraintIndexes": [
+        7,
+        10
+      ],
+      "planningCheckIndexes": []
+    },
+    {
+      "title": "Flash paddle on contact",
+      "description": "Outcome: Make each paddle-contact event trigger a visual paddle brightness or glow boost lasting at least one complete rendered frame before returning to normal glow. Context: audio, physics changes, reflection math, speed changes, brick effects, and base paddle glow ownership are out of scope. Verification: run node scripts/verify-paddle-flash.mjs; force one paddle bounce and require the run record to show enhanced paddle state on the contact frame and baseline state on a later frame.",
+      "workItemTypeKey": "video-game.task.v1",
+      "accountableRoleKey": "game-engineer",
+      "requiredSpecializationKeys": [],
+      "preferredSpecializationKeys": [
+        "gameplay-programming",
+        "gameplay-systems",
+        "visual-performance"
+      ],
+      "storyCriterionIndexes": [],
+      "additionalCriteria": [
+        "Each paddle bounce changes paddle brightness or glow for at least 1 frame and then returns; the focused visual check passes even if audio and physics changes are stubbed."
+      ],
+      "browserVerification": "canvas",
+      "interactionCriteria": [
+        0
+      ],
+      "earlierTaskIndexes": [
+        0,
+        7,
+        19
+      ],
+      "priorTaskIndexes": [],
+      "technicalConstraintIndexes": [
+        2
+      ],
+      "planningCheckIndexes": []
+    },
+    {
+      "title": "Play paddle-contact oscillator blip",
+      "description": "Outcome: Emit one short Web Audio oscillator blip for every paddle-contact event and record a paddle-contact-audio run event tied to that contact. Context: audio files, external audio fetches, continuous music, visual flash, physics changes, brick audio, and duplicate AudioContext instances are out of scope. Verification: run node scripts/verify-paddle-audio.mjs through the Canvas scenario; force one paddle contact and require the run record to contain one paddle-contact-audio event tied to that contact with no external file or asset requests.",
+      "workItemTypeKey": "video-game.task.v1",
+      "accountableRoleKey": "game-engineer",
+      "requiredSpecializationKeys": [],
+      "preferredSpecializationKeys": [
+        "audio-design",
+        "gameplay-programming",
+        "gameplay-systems"
+      ],
+      "storyCriterionIndexes": [
+        3
+      ],
+      "additionalCriteria": [
+        "Each paddle bounce triggers a Web Audio oscillator blip event in the run record, and the audio path contains no external file fetch; visual feedback and speed changes are not required."
+      ],
+      "browserVerification": "canvas",
+      "interactionCriteria": [
+        0,
+        1
+      ],
+      "earlierTaskIndexes": [
+        0,
+        5,
+        19
+      ],
+      "priorTaskIndexes": [],
+      "technicalConstraintIndexes": [
+        2
+      ],
+      "planningCheckIndexes": []
+    },
+    {
+      "title": "Build 8-column by 10-row brick grid",
+      "description": "Outcome: Provide a runnable level-start hook that creates and enumerates the canonical 8-column by 10-row 80-brick grid as active data for the Canvas scene. Context: no visual styling, collision, destruction, particles, audio, score, or level progression. Verification: force level start in the shared Chromium canvas scenario and assert the active model reports 8 columns, 10 rows, activeCount 80, and unique enumerable brick ids; fail on any other count.",
+      "workItemTypeKey": "video-game.task.v1",
+      "accountableRoleKey": "game-engineer",
+      "requiredSpecializationKeys": [],
+      "preferredSpecializationKeys": [
+        "gameplay-programming",
+        "gameplay-systems",
+        "visual-performance"
+      ],
+      "storyCriterionIndexes": [
+        2
+      ],
+      "additionalCriteria": [
+        "Force level start and pass only when the active brick model contains exactly 8 columns, 10 rows, and 80 bricks; fail when the grid is any other shape or cannot be enumerated."
+      ],
+      "browserVerification": "canvas",
+      "interactionCriteria": [
+        0,
+        1
+      ],
+      "earlierTaskIndexes": [
+        0
+      ],
+      "priorTaskIndexes": [],
+      "technicalConstraintIndexes": [
+        10
+      ],
+      "planningCheckIndexes": []
+    },
+    {
+      "title": "Apply neon crystalline glow and row palette",
+      "description": "Outcome: Replace placeholder bricks with the accepted neon visual pass so 80 active bricks render as translucent crystalline shapes with Canvas 2D glow and cyan magenta or violet row families. Context: collision, removal, particles, audio, shake, score, and level progression are out of scope. Verification: run the shared Chromium canvas scenario for forced level start and assert 80 drawn crystalline neon bricks with glow metadata and row hue families, failing on opaque rectangles, missing glow, wrong palette, or wrong count.",
+      "workItemTypeKey": "video-game.task.v1",
+      "accountableRoleKey": "game-engineer",
+      "requiredSpecializationKeys": [],
+      "preferredSpecializationKeys": [
+        "gameplay-programming",
+        "gameplay-systems",
+        "visual-performance"
+      ],
+      "storyCriterionIndexes": [
+        2
+      ],
+      "additionalCriteria": [
+        "Force level start and inspect the Canvas scene; pass only when 8 columns by 10 rows of translucent crystalline neon shapes render with Canvas 2D glow and cyan, magenta, or violet row hues."
+      ],
+      "browserVerification": "canvas",
+      "interactionCriteria": [
+        0,
+        1
+      ],
+      "earlierTaskIndexes": [
+        0,
+        26
+      ],
+      "priorTaskIndexes": [],
+      "technicalConstraintIndexes": [
+        2
+      ],
+      "planningCheckIndexes": []
+    },
+    {
+      "title": "Remove brick on circle-rectangle hit",
+      "description": "Outcome: Add circle-versus-rectangle brick collision removal so one forced ball-into-brick contact deactivates exactly one brick from the active 80-brick grid and leaves 79 active. Context: reflection, particles, audio, shake, score, HUD changes, and level progression are out of scope. Verification: use the shared Chromium canvas scenario to start the 80-brick level, force the ball into a known active brick, and assert exactly one brick-destroyed event, activeCount changes from 80 to 79, the same brick remains removed, and no other effects or ball physics occur.",
+      "workItemTypeKey": "video-game.task.v1",
+      "accountableRoleKey": "game-engineer",
+      "requiredSpecializationKeys": [],
+      "preferredSpecializationKeys": [
+        "gameplay-programming",
+        "gameplay-systems",
+        "visual-performance"
+      ],
+      "storyCriterionIndexes": [
+        2
+      ],
+      "additionalCriteria": [
+        "Force a ball into one brick using circle-versus-rectangle fixtures; that brick is removed from the active 80-brick grid exactly once and the other 79 remain; particles, audio, shake, and score are not required."
+      ],
+      "browserVerification": "canvas",
+      "interactionCriteria": [
+        0,
+        1
+      ],
+      "earlierTaskIndexes": [
+        0,
+        12,
+        26
+      ],
+      "priorTaskIndexes": [],
+      "technicalConstraintIndexes": [
+        10
+      ],
+      "planningCheckIndexes": []
+    },
+    {
+      "title": "Reflect ball off brick surface",
+      "description": "Outcome: Make a live ball reflect from top, bottom, left, and right brick surfaces along the brick outward surface normal while reusing the active-grid removal result, so pass-through is prevented. Context: particles, audio, shake, and new level behavior are out of scope. Verification: run node scripts/verify-brick-reflect.mjs and the shared Chromium canvas scenario stepping a synthetic ball into each brick side; fail if any side does not reflect along its surface normal, any ball remains inside a brick rectangle, or a side case or single removal is missing.",
+      "workItemTypeKey": "video-game.task.v1",
+      "accountableRoleKey": "game-engineer",
+      "requiredSpecializationKeys": [],
+      "preferredSpecializationKeys": [
+        "gameplay-programming",
+        "gameplay-systems",
+        "visual-performance"
+      ],
+      "storyCriterionIndexes": [
+        2,
+        1
+      ],
+      "additionalCriteria": [
+        "Force the ball into top, bottom, left, and right brick surfaces; each collision reflects along the surface normal and prevents pass-through, and a failure for any surface fails the focused collision check."
+      ],
+      "browserVerification": "canvas",
+      "interactionCriteria": [
+        0,
+        1,
+        2
+      ],
+      "earlierTaskIndexes": [
+        0,
+        17,
+        28
+      ],
+      "priorTaskIndexes": [],
+      "technicalConstraintIndexes": [
+        10
+      ],
+      "planningCheckIndexes": []
+    },
+    {
+      "title": "Let player control brick order",
+      "description": "Outcome: Provide two Chromium rally fixtures that prove brick destruction order follows paddle aim and ball path using existing paddle movement, wall reflection, and active-grid removal. Context: new scoring, patterns, collision physics, scripted destruction order, and runtime instrumentation outside the shared harness are out of scope. Verification: run node scripts/run-brick-order.mjs through the shared Chromium canvas harness; require two nonidentical ordered destruction sequences whose impact order correlates with differing paddle aim states, and fail if production code selects scripted destruction order, fixtures override ball physics at runtime, or both sequences match.",
+      "workItemTypeKey": "video-game.task.v1",
+      "accountableRoleKey": "game-engineer",
+      "requiredSpecializationKeys": [],
+      "preferredSpecializationKeys": [
+        "gameplay-programming",
+        "gameplay-systems",
+        "visual-performance"
+      ],
+      "storyCriterionIndexes": [
+        8
+      ],
+      "additionalCriteria": [
+        "Run two controlled rally fixtures with different paddle aiming states; the emitted brick destruction sequences differ according to those inputs, and any scripted destruction order that ignores ball path or paddle state fails."
+      ],
+      "browserVerification": "canvas",
+      "interactionCriteria": [
+        0,
+        1
+      ],
+      "earlierTaskIndexes": [
+        0,
+        8,
+        18,
+        28
+      ],
+      "priorTaskIndexes": [],
+      "technicalConstraintIndexes": [
+        7,
+        10
+      ],
+      "planningCheckIndexes": []
+    },
+    {
+      "title": "Emit tier-one particle puff",
+      "description": "Outcome: Emit a Canvas particle puff of 8 to 12 particles at the impact point for tier-one brick destruction ordinals 1 through 26 of the accepted 80-brick level. Context: tier-two and tier-three particle branches may be stubs; audio, shake, chromatic effects, scoring, and brick collision are out of scope. Verification: run node scripts/verify-tier-one-particle.mjs and the shared Chromium canvas scenario forcing those ordinals; fail if a tier-one live burst is outside 8 to 12, spawns outside impact tolerance, is missing, or a later tier emits particles from this task.",
+      "workItemTypeKey": "video-game.task.v1",
+      "accountableRoleKey": "game-engineer",
+      "requiredSpecializationKeys": [],
+      "preferredSpecializationKeys": [
+        "gameplay-programming",
+        "gameplay-systems",
+        "visual-performance"
+      ],
+      "storyCriterionIndexes": [
+        4
+      ],
+      "additionalCriteria": [
+        "When destruction index is 1 through 26, a Canvas particle burst of 8 to 12 particles emits at the impact point; middle and final tiers may be stubbed, and a wrong count range or off-impact spawn fails."
+      ],
+      "browserVerification": "canvas",
+      "interactionCriteria": [
+        0,
+        1
+      ],
+      "earlierTaskIndexes": [
+        0,
+        28
+      ],
+      "priorTaskIndexes": [],
+      "technicalConstraintIndexes": [
+        4
+      ],
+      "planningCheckIndexes": []
+    },
+    {
+      "title": "Emit tier-two particle burst",
+      "description": "Outcome: Emit 20 to 30 Canvas 2D particle objects at the brick impact point for destruction indices 27 through 53 in the accepted 80-brick level. Context: first-tier, third-tier, audio, shake, chromatic, scoring, collision, and brick-removal changes are out of scope. Verification: use the shared Chromium canvas scenario to remove real bricks at indices 27, 40, and 53, then run node scripts/verify-tier-two-particles.mjs; fail for counts outside 20 to 30, spawns away from impact, wrong tier classification, missing burst events, or forbidden package, media, or network side effects.",
+      "workItemTypeKey": "video-game.task.v1",
+      "accountableRoleKey": "game-engineer",
+      "requiredSpecializationKeys": [],
+      "preferredSpecializationKeys": [
+        "gameplay-programming",
+        "gameplay-systems",
+        "visual-performance"
+      ],
+      "storyCriterionIndexes": [
+        4
+      ],
+      "additionalCriteria": [
+        "When destruction index is 27 through 53, a Canvas particle burst of 20 to 30 particles emits at the impact point; first and final tiers may be stubbed, and a wrong count range or off-impact spawn fails."
+      ],
+      "browserVerification": "canvas",
+      "interactionCriteria": [
+        0,
+        1
+      ],
+      "earlierTaskIndexes": [
+        0,
+        28
+      ],
+      "priorTaskIndexes": [],
+      "technicalConstraintIndexes": [
+        4
+      ],
+      "planningCheckIndexes": []
+    },
+    {
+      "title": "Emit tier-three particle burst",
+      "description": "Outcome: Emit 40 to 60 Canvas 2D particle objects at the brick impact point for destruction indices 54 through 80 in the accepted 80-brick level. Context: first-tier, second-tier, audio, shake, chromatic, scoring, collision, and brick-removal changes are out of scope. Verification: use the shared Chromium canvas scenario to remove real bricks at indices 54, 67, and 80, then run node scripts/verify-tier-three-particles.mjs; fail for counts outside 40 to 60, spawns away from impact, misclassification near tier boundaries, missing burst events, or forbidden side effects.",
+      "workItemTypeKey": "video-game.task.v1",
+      "accountableRoleKey": "game-engineer",
+      "requiredSpecializationKeys": [],
+      "preferredSpecializationKeys": [
+        "gameplay-programming",
+        "gameplay-systems",
+        "visual-performance"
+      ],
+      "storyCriterionIndexes": [
+        4
+      ],
+      "additionalCriteria": [
+        "When destruction index is 54 through 80, a Canvas particle burst of 40 to 60 particles emits at the impact point; first and middle tiers may be stubbed, and a wrong count range or off-impact spawn fails."
+      ],
+      "browserVerification": "canvas",
+      "interactionCriteria": [
+        0,
+        1
+      ],
+      "earlierTaskIndexes": [
+        0,
+        28
+      ],
+      "priorTaskIndexes": [],
+      "technicalConstraintIndexes": [
+        4
+      ],
+      "planningCheckIndexes": []
+    },
+    {
+      "title": "Play tier-one soft blip",
+      "description": "Outcome: Implement only tier-one brick-destruction audio for destruction order 1 through 26, scheduling one short soft low-pitch Web Audio oscillator blip per qualifying brick. Context: tier-two and tier-three audio, particles, shake, chromatic, scoring, collision, brick-removal changes, and AudioContext initialization changes are out of scope. Verification: destroy real bricks at indices 1, 13, and 26 in the shared Chromium canvas scenario and run node scripts/verify-tier-one-audio.mjs; require one low-pitch oscillator event per qualifying destruction and fail on missing events, out-of-range pitch, duplicate AudioContexts, or audio fetches.",
+      "workItemTypeKey": "video-game.task.v1",
+      "accountableRoleKey": "game-engineer",
+      "requiredSpecializationKeys": [],
+      "preferredSpecializationKeys": [
+        "audio-design",
+        "gameplay-programming",
+        "gameplay-systems"
+      ],
+      "storyCriterionIndexes": [
+        4
+      ],
+      "additionalCriteria": [
+        "Destruction indices 1 through 26 each trigger a soft low-pitch Web Audio oscillator blip event; visual particles are not required, and any missing blip or external audio fetch fails."
+      ],
+      "browserVerification": "canvas",
+      "interactionCriteria": [
+        0,
+        1
+      ],
+      "earlierTaskIndexes": [
+        0,
+        5,
+        28
+      ],
+      "priorTaskIndexes": [],
+      "technicalConstraintIndexes": [
+        2,
+        4
+      ],
+      "planningCheckIndexes": []
+    },
+    {
+      "title": "Play tier-two square-wave hit",
+      "description": "Outcome: Emit one short mid-pitch square-wave Web Audio oscillator for each brick-destruction event whose sequential index is 27 through 53 and ignore all other indices. Context: particles, screen shake, physics changes, and Canvas scene modifications are out of scope. Verification: run the assigned Chromium Canvas scenario runner and force destruction indices 26 through 54; require success only when 27 through 53 each emit one square oscillator event with a mid-pitch frequency distinct from tier-one while shake and particle counters attributable to this task remain unchanged; run node scripts/verify-tier-two-audio.mjs.",
+      "workItemTypeKey": "video-game.task.v1",
+      "accountableRoleKey": "game-engineer",
+      "requiredSpecializationKeys": [],
+      "preferredSpecializationKeys": [
+        "audio-design",
+        "gameplay-programming",
+        "gameplay-systems"
+      ],
+      "storyCriterionIndexes": [
+        4
+      ],
+      "additionalCriteria": [
+        "Destruction indices 27 through 53 each trigger a mid-pitch square-wave Web Audio oscillator event distinct from tier-one audio; visual particles and shake are not required."
+      ],
+      "browserVerification": "canvas",
+      "interactionCriteria": [
+        0,
+        1
+      ],
+      "earlierTaskIndexes": [
+        0,
+        5,
+        28
+      ],
+      "priorTaskIndexes": [],
+      "technicalConstraintIndexes": [
+        2,
+        4
+      ],
+      "planningCheckIndexes": []
+    },
+    {
+      "title": "Play tier-three higher tone",
+      "description": "Outcome: Emit one short higher-pitch Web Audio oscillator for each brick-destruction index 54 through 80, audibly distinct from tier-two audio, without adding particles or shake behavior. Context: particles, shake, scoring, collision, brick-removal changes, and AudioContext initialization changes are out of scope. Verification: force destruction indices 53 through 81 in the Chromium Canvas scenario and run node scripts/verify-tier-three-audio.mjs; require success only when 54 through 80 each emit one higher-pitch oscillator event distinct from tier-two while particle and shake counters attributable to this task remain unchanged.",
+      "workItemTypeKey": "video-game.task.v1",
+      "accountableRoleKey": "game-engineer",
+      "requiredSpecializationKeys": [],
+      "preferredSpecializationKeys": [
+        "audio-design",
+        "gameplay-programming",
+        "gameplay-systems"
+      ],
+      "storyCriterionIndexes": [
+        4
+      ],
+      "additionalCriteria": [
+        "Destruction indices 54 through 80 each trigger a higher-pitch Web Audio oscillator event distinct from tier-two audio; visual particles and shake are not required."
+      ],
+      "browserVerification": "canvas",
+      "interactionCriteria": [
+        0,
+        1
+      ],
+      "earlierTaskIndexes": [
+        0,
+        5,
+        28
+      ],
+      "priorTaskIndexes": [],
+      "technicalConstraintIndexes": [
+        2,
+        4
+      ],
+      "planningCheckIndexes": []
+    },
+    {
+      "title": "Shake middle-tier destruction",
+      "description": "Outcome: Translate the Canvas scene for exactly two rendered frames after each middle-tier brick-destruction index 27 through 53, then restore the identity transform. Context: final-tier chromatic flashes and particle-count behavior are out of scope. Verification: run the shared Chromium Canvas scenario, destroy a middle-tier brick, and require exactly two rendered frames using non-identity Canvas translation and the next frame restoring identity; run node scripts/verify-middle-tier-shake.mjs.",
+      "workItemTypeKey": "video-game.task.v1",
+      "accountableRoleKey": "game-engineer",
+      "requiredSpecializationKeys": [],
+      "preferredSpecializationKeys": [
+        "gameplay-programming",
+        "gameplay-systems",
+        "visual-performance"
+      ],
+      "storyCriterionIndexes": [
+        4
+      ],
+      "additionalCriteria": [
+        "Destruction indices 27 through 53 translate the canvas scene for 2 frames and then return; final-tier chromatic effects and particle counts are not required."
+      ],
+      "browserVerification": "canvas",
+      "interactionCriteria": [
+        0,
+        1
+      ],
+      "earlierTaskIndexes": [
+        0,
+        28
+      ],
+      "priorTaskIndexes": [],
+      "technicalConstraintIndexes": [
+        4
+      ],
+      "planningCheckIndexes": []
+    },
+    {
+      "title": "Shake final-tier destruction",
+      "description": "Outcome: Translate the Canvas scene for exactly four rendered frames after each final-tier brick-destruction ordinal 54 through 80, then restore normal rendering. Context: particle, audio, chromatic, physics, and level-flow behavior are out of scope. Verification: run the shared Chromium canvas scenario final-tier-shake and require exactly four non-identity transform frames plus final shake started record for a final-tier destruction, no such record for ordinal 53, and run node scripts/verify-final-tier-shake.mjs.",
+      "workItemTypeKey": "video-game.task.v1",
+      "accountableRoleKey": "game-engineer",
+      "requiredSpecializationKeys": [],
+      "preferredSpecializationKeys": [
+        "gameplay-programming",
+        "gameplay-systems",
+        "visual-performance"
+      ],
+      "storyCriterionIndexes": [
+        4
+      ],
+      "additionalCriteria": [
+        "Destruction indices 54 through 80 translate the canvas scene for 4 frames and then return; chromatic effects and particle counts are not required."
+      ],
+      "browserVerification": "canvas",
+      "interactionCriteria": [
+        0,
+        1
+      ],
+      "earlierTaskIndexes": [
+        0,
+        28
+      ],
+      "priorTaskIndexes": [],
+      "technicalConstraintIndexes": [
+        4
+      ],
+      "planningCheckIndexes": []
+    },
+    {
+      "title": "Flash chromatic tri-pass",
+      "description": "Outcome: Produce one-frame chromatic-aberration tri-pass flash only for final-tier destruction ordinals 54 through 80 by drawing offset red, green, and blue channel passes, then returning to normal rendering. Context: particles, shake, audio, and lower-tier effects are out of scope. Verification: run the shared Chromium canvas scenario chromatic-final-tier and require exactly one flash frame containing red, green, and blue channel-pass events for final-tier destructions, no such frame for ordinal 53, and run node scripts/verify-chromatic-final-tier.mjs.",
+      "workItemTypeKey": "video-game.task.v1",
+      "accountableRoleKey": "game-engineer",
+      "requiredSpecializationKeys": [],
+      "preferredSpecializationKeys": [
+        "gameplay-programming",
+        "gameplay-systems",
+        "visual-performance"
+      ],
+      "storyCriterionIndexes": [
+        4
+      ],
+      "additionalCriteria": [
+        "Destruction indices 54 through 80 produce a one-frame chromatic-aberration tri-pass flash with offset red, green, and blue canvas draws, and lower tiers do not; particle and shake effects may be stubbed."
+      ],
+      "browserVerification": "canvas",
+      "interactionCriteria": [
+        0,
+        1
+      ],
+      "earlierTaskIndexes": [
+        0,
+        28
+      ],
+      "priorTaskIndexes": [],
+      "technicalConstraintIndexes": [
+        4
+      ],
+      "planningCheckIndexes": []
+    },
+    {
+      "title": "Implement seeded four-field variation function",
+      "description": "Outcome: Implement a deterministic seeded four-field variation module and a standalone pure assertion script that selects tier-valid particle count, spread angle, hue offset, and audio pitch for destruction indices 1 through 80 while preventing identical consecutive tuples. Context: no particle, audio, shake, chromatic, or gameplay wiring is included. Verification: run node scripts/verify-destruction-variation.mjs as a pure module check and pass only when indices 1 through 80 select valid particle count, spread angle, hue offset, and pitch, and no consecutive tuple matches all four fields.",
+      "workItemTypeKey": "video-game.task.v1",
+      "accountableRoleKey": "game-engineer",
+      "requiredSpecializationKeys": [],
+      "preferredSpecializationKeys": [
+        "gameplay-programming",
+        "gameplay-systems",
+        "runtime-architecture"
+      ],
+      "storyCriterionIndexes": [],
+      "additionalCriteria": [
+        "Run node scripts/verify-destruction-variation.mjs as a pure module check and pass only when indices 1 through 80 select tier-valid particle count, spread angle, hue offset, and audio pitch, and no consecutive tuple matches all four fields; fail on any identical consecutive tuple or tier-band violation."
+      ],
+      "browserVerification": "none",
+      "interactionCriteria": [],
+      "earlierTaskIndexes": [
+        0
+      ],
+      "priorTaskIndexes": [],
+      "technicalConstraintIndexes": [
+        10
+      ],
+      "planningCheckIndexes": []
+    },
+    {
+      "title": "Wire variation values into particle and audio effects",
+      "description": "Outcome: Wire the seeded four-field destruction variation output into existing particle and Web Audio destruction responses so consecutive controlled brick removals emit different particle count, spread angle, hue offset, and pitch metadata. Context: out of scope are brick collision or grid construction, level progression, shake or chromatic branches, scoring, HUD, and new juice effects. Verification: run node scripts/verify-task-variation-wiring.mjs against the Chromium canvas scenario; force two consecutive controlled brick destructions, record particle and audio metadata, and exit nonzero unless the seeded values feed the emitters and at least one of particle count, spread angle, hue offset, or pitch differs.",
+      "workItemTypeKey": "video-game.task.v1",
+      "accountableRoleKey": "game-engineer",
+      "requiredSpecializationKeys": [],
+      "preferredSpecializationKeys": [
+        "gameplay-programming",
+        "gameplay-systems",
+        "visual-performance"
+      ],
+      "storyCriterionIndexes": [
+        4,
+        13
+      ],
+      "additionalCriteria": [
+        "Force two consecutive brick destructions in Chromium and pass only when the emitted particle and audio metadata use the seeded four-field values and the observed burst and tone differ; fail when effects use fixed values or ignore the dispatcher."
+      ],
+      "browserVerification": "canvas",
+      "interactionCriteria": [
+        0,
+        1,
+        2
+      ],
+      "earlierTaskIndexes": [
+        0,
+        28,
+        31,
+        32,
+        33,
+        34,
+        35,
+        40
+      ],
+      "priorTaskIndexes": [],
+      "technicalConstraintIndexes": [
+        4
+      ],
+      "planningCheckIndexes": []
+    },
+    {
+      "title": "Draw score HUD",
+      "description": "Outcome: Render a visible Canvas score counter that increases during a controlled brick-destruction fixture. Context: out of scope are full scoring rules, lives HUD, level progression, cascade wipe, game-over screens, and new gameplay systems. Verification: run node scripts/verify-score-hud.mjs with the Chromium canvas scenario controlled brick fixture; it must capture Canvas score state before and after destruction and exit nonzero if the counter is missing, static, hidden, or produced outside Canvas.",
+      "workItemTypeKey": "video-game.task.v1",
+      "accountableRoleKey": "game-engineer",
+      "requiredSpecializationKeys": [],
+      "preferredSpecializationKeys": [
+        "gameplay-programming",
+        "gameplay-systems",
+        "runtime-architecture"
+      ],
+      "storyCriterionIndexes": [],
+      "additionalCriteria": [
+        "Run a controlled brick fixture and pass only when a visible Canvas score counter appears and increases; fail when score is missing, static, or rendered with DOM or image assets."
+      ],
+      "browserVerification": "canvas",
+      "interactionCriteria": [
+        0
+      ],
+      "earlierTaskIndexes": [
+        0,
+        28
+      ],
+      "priorTaskIndexes": [],
+      "technicalConstraintIndexes": [
+        2
+      ],
+      "planningCheckIndexes": []
+    },
+    {
+      "title": "Draw level HUD",
+      "description": "Outcome: Render a visible Canvas level counter that increases during a controlled level fixture. Context: out of scope are production level progression, cascade wipe, palette shift, next-level grid loading, score or lives HUD, game-over, and rally physics changes. Verification: run node scripts/verify-level-hud.mjs with the Chromium canvas scenario controlled level fixture; it must record Canvas level state before and after the fixture and exit nonzero if the counter is missing, static, hidden, or rendered with DOM or image assets.",
+      "workItemTypeKey": "video-game.task.v1",
+      "accountableRoleKey": "game-engineer",
+      "requiredSpecializationKeys": [],
+      "preferredSpecializationKeys": [
+        "gameplay-programming",
+        "gameplay-systems",
+        "runtime-architecture"
+      ],
+      "storyCriterionIndexes": [],
+      "additionalCriteria": [
+        "Run a controlled level fixture and pass only when a visible Canvas level counter appears and increases; fail when level is missing, static, or rendered with DOM or image assets."
+      ],
+      "browserVerification": "canvas",
+      "interactionCriteria": [
+        0
+      ],
+      "earlierTaskIndexes": [
+        0
+      ],
+      "priorTaskIndexes": [],
+      "technicalConstraintIndexes": [
+        2
+      ],
+      "planningCheckIndexes": []
+    },
+    {
+      "title": "Draw lives HUD",
+      "description": "Outcome: Add a Canvas-only lives counter so a controlled life-lost fixture visibly decrements lives. Context: do not implement ball-loss detection, serve reset, game-over state, desaturation, score or level drawing, or DOM or image HUD. Verification: run node scripts/verify-lives-hud.mjs and the Chromium canvas scenario for a life-lost fixture; require a visible Canvas lives counter to appear and decrement, failing when lives are missing, static, DOM-rendered, image-rendered, or accompanied by narrative, character, or violence indicators.",
+      "workItemTypeKey": "video-game.task.v1",
+      "accountableRoleKey": "game-engineer",
+      "requiredSpecializationKeys": [],
+      "preferredSpecializationKeys": [
+        "gameplay-programming",
+        "gameplay-systems",
+        "runtime-architecture"
+      ],
+      "storyCriterionIndexes": [],
+      "additionalCriteria": [
+        "Run a controlled life-lost fixture and pass only when a visible Canvas lives counter appears and decrements; fail when lives are missing, static, or rendered with DOM or image assets."
+      ],
+      "browserVerification": "canvas",
+      "interactionCriteria": [
+        0
+      ],
+      "earlierTaskIndexes": [
+        0
+      ],
+      "priorTaskIndexes": [],
+      "technicalConstraintIndexes": [
+        2
+      ],
+      "planningCheckIndexes": []
+    },
+    {
+      "title": "Compose gameplay HUD",
+      "description": "Outcome: Integrate the already delivered score, level, and lives HUD components so controlled brick, life-lost, and level fixtures update all counters together. Context: this is the later HUD composition step requested by the Producer; it must not add narrative text, images, characters, violence indicators, new HUD fields, or new gameplay systems. Verification: run node scripts/verify-gameplay-hud-compose.mjs through the Chromium canvas scenario; require visible Canvas score, level, and lives counters that update accordingly without narrative, images, characters, or violence indicators.",
+      "workItemTypeKey": "video-game.task.v1",
+      "accountableRoleKey": "game-engineer",
+      "requiredSpecializationKeys": [],
+      "preferredSpecializationKeys": [
+        "gameplay-programming",
+        "gameplay-systems",
+        "runtime-architecture"
+      ],
+      "storyCriterionIndexes": [],
+      "additionalCriteria": [
+        "During controlled brick, life-lost, and level fixtures, Canvas shows visible score, level, and lives counters that update accordingly, and no narrative text, images, characters, or violence indicators appear in the game scene."
+      ],
+      "browserVerification": "canvas",
+      "interactionCriteria": [
+        0
+      ],
+      "earlierTaskIndexes": [
+        0,
+        42,
+        43,
+        44
+      ],
+      "priorTaskIndexes": [],
+      "technicalConstraintIndexes": [
+        2,
+        7
+      ],
+      "planningCheckIndexes": []
+    },
+    {
+      "title": "Reset to serve after life loss",
+      "description": "Outcome: Implement the non-terminal life-loss transition so a ball below the paddle while lives are greater than one decrements lives once and reattaches the ball to the paddle in serve state. Context: do not add zero-lives game-over handling, desaturation, score or level reset, or duplicate serve-attach mechanics. Verification: run node scripts/verify-life-serve.mjs for a controlled fixture starting with lives greater than one and a ball below the paddle, asserting lives decrement by one, phase becomes serve, ball is attached, and velocity is zero; then run the Chromium canvas scenario for observable state.",
+      "workItemTypeKey": "video-game.task.v1",
+      "accountableRoleKey": "game-engineer",
+      "requiredSpecializationKeys": [],
+      "preferredSpecializationKeys": [
+        "gameplay-programming",
+        "gameplay-systems",
+        "runtime-architecture"
+      ],
+      "storyCriterionIndexes": [
+        2,
+        11
+      ],
+      "additionalCriteria": [
+        "Start with lives greater than one and move the ball below the paddle; pass only when lives decrement by one and the ball attaches to the paddle in serve state; fail when the ball continues falling or lives are unchanged."
+      ],
+      "browserVerification": "canvas",
+      "interactionCriteria": [
+        0,
+        1,
+        2
+      ],
+      "earlierTaskIndexes": [
+        0,
+        8,
+        16,
+        44
+      ],
+      "priorTaskIndexes": [],
+      "technicalConstraintIndexes": [
+        10
+      ],
+      "planningCheckIndexes": []
+    },
+    {
+      "title": "Enter game-over state at zero lives",
+      "description": "Outcome: Convert a zero-lives life loss into a GAME_OVER state signal only, leaving rally freeze, desaturation, summary rendering, Play Again, and reset to later tickets. Context: the nonzero life-loss serve reset remains owned by the earlier life-loss task. Verification: run node scripts/verify-game-over-state.mjs for fixtures where lives equal one and the ball falls below the paddle produces GAME_OVER, while lives greater than one produces serve reset and not GAME_OVER.",
+      "workItemTypeKey": "video-game.task.v1",
+      "accountableRoleKey": "game-engineer",
+      "requiredSpecializationKeys": [],
+      "preferredSpecializationKeys": [
+        "gameplay-programming",
+        "gameplay-systems",
+        "runtime-architecture"
+      ],
+      "storyCriterionIndexes": [
+        2
+      ],
+      "additionalCriteria": [
+        "Start with lives equal to one and move the ball below the paddle; pass only when the game enters GAME_OVER state; fail when a serve reset occurs or game-over state is missing."
+      ],
+      "browserVerification": "canvas",
+      "interactionCriteria": [
+        0,
+        1
+      ],
+      "earlierTaskIndexes": [
+        0,
+        44,
+        46
+      ],
+      "priorTaskIndexes": [],
+      "technicalConstraintIndexes": [
+        10
+      ],
+      "planningCheckIndexes": []
+    },
+    {
+      "title": "Freeze rally during game-over state",
+      "description": "Outcome: Gate rally simulation after GAME_OVER so rendering continues but ball, paddle-input, collision, brick, and scoring updates stop. Context: do not implement game-over summary, Play Again, reset, or game-over visual effects. Verification: run node scripts/verify-game-over-freeze.mjs with fixtures entering GAME_OVER and require repeated updates to leave ball, paddle, brick, collision, and scoring values unchanged while rendering continues.",
+      "workItemTypeKey": "video-game.task.v1",
+      "accountableRoleKey": "game-engineer",
+      "requiredSpecializationKeys": [],
+      "preferredSpecializationKeys": [
+        "gameplay-programming",
+        "gameplay-systems",
+        "runtime-architecture"
+      ],
+      "storyCriterionIndexes": [
+        2
+      ],
+      "additionalCriteria": [
+        "After GAME_OVER enters, continue rendering frames and pass only when ball, paddle, brick, scoring, and collision updates stop; fail when rally behavior continues."
+      ],
+      "browserVerification": "canvas",
+      "interactionCriteria": [
+        0,
+        1
+      ],
+      "earlierTaskIndexes": [
+        0,
+        47
+      ],
+      "priorTaskIndexes": [],
+      "technicalConstraintIndexes": [
+        10
+      ],
+      "planningCheckIndexes": []
+    },
+    {
+      "title": "Flash life-lost desaturation",
+      "description": "Outcome: Render exactly one full-canvas desaturation flash during the life-lost to serve reset while leaving score, level, game-over UI, particles, and new gameplay systems untouched. Context: life counters and game over may be stubbed if owned elsewhere, but the flash must remain visible during the reset transition. Verification: run node scripts/verify-life-flash.mjs and the Chromium canvas scenario; require normal rally, one desaturated reset frame, then normal serve.",
+      "workItemTypeKey": "video-game.task.v1",
+      "accountableRoleKey": "game-engineer",
+      "requiredSpecializationKeys": [],
+      "preferredSpecializationKeys": [
+        "gameplay-programming",
+        "gameplay-systems",
+        "runtime-architecture"
+      ],
+      "storyCriterionIndexes": [
+        2
+      ],
+      "additionalCriteria": [
+        "During a life-lost transition, a 1-frame full-canvas desaturate flash appears while the ball resets; life counters and game over may be stubbed, and any missing or multi-frame flash fails."
+      ],
+      "browserVerification": "canvas",
+      "interactionCriteria": [
+        0,
+        1
+      ],
+      "earlierTaskIndexes": [
+        0,
+        46
+      ],
+      "priorTaskIndexes": [],
+      "technicalConstraintIndexes": [
+        2
+      ],
+      "planningCheckIndexes": []
+    },
+    {
+      "title": "Render final score on game-over",
+      "description": "Outcome: Render only the final score value on the existing game-over state so a forced zero-lives fixture shows the known score on Canvas. Context: no Play Again button, click handling, level reached text, lives display, DOM text, media, or network code. Verification: force a zero-lives fixture with a known score, run node scripts/verify-game-over-final-score.mjs, then run the Chromium canvas scenario and fail unless the game-over Canvas shows that final score value.",
+      "workItemTypeKey": "video-game.task.v1",
+      "accountableRoleKey": "game-engineer",
+      "requiredSpecializationKeys": [],
+      "preferredSpecializationKeys": [
+        "gameplay-programming",
+        "gameplay-systems",
+        "runtime-architecture"
+      ],
+      "storyCriterionIndexes": [
+        2
+      ],
+      "additionalCriteria": [
+        "Force a zero-lives fixture with known score and pass only when the game-over Canvas shows the final score value; fail when final score is missing or incorrect."
+      ],
+      "browserVerification": "canvas",
+      "interactionCriteria": [
+        0,
+        1
+      ],
+      "earlierTaskIndexes": [
+        0,
+        42,
+        47
+      ],
+      "priorTaskIndexes": [],
+      "technicalConstraintIndexes": [
+        2
+      ],
+      "planningCheckIndexes": []
+    },
+    {
+      "title": "Render level reached on game-over",
+      "description": "Outcome: Render only the level reached value on the existing game-over state so a forced zero-lives fixture shows the known level on Canvas. Context: no final score display, Play Again button, click handling, lives display, DOM text, media, or network code. Verification: force a zero-lives fixture with a known level, run node scripts/verify-game-over-level-reached.mjs, then run the Chromium canvas scenario and fail unless the game-over Canvas shows that level reached value.",
+      "workItemTypeKey": "video-game.task.v1",
+      "accountableRoleKey": "game-engineer",
+      "requiredSpecializationKeys": [],
+      "preferredSpecializationKeys": [
+        "gameplay-programming",
+        "gameplay-systems",
+        "runtime-architecture"
+      ],
+      "storyCriterionIndexes": [
+        2
+      ],
+      "additionalCriteria": [
+        "Force a zero-lives fixture with known level and pass only when the game-over Canvas shows the level reached value; fail when level reached is missing or incorrect."
+      ],
+      "browserVerification": "canvas",
+      "interactionCriteria": [
+        0,
+        1
+      ],
+      "earlierTaskIndexes": [
+        0,
+        43,
+        47
+      ],
+      "priorTaskIndexes": [],
+      "technicalConstraintIndexes": [
+        2
+      ],
+      "planningCheckIndexes": []
+    },
+    {
+      "title": "Render Play Again button",
+      "description": "Outcome: Render a Canvas-only neon Play Again button with a stable hit rect on the GAME_OVER screen for a zero-lives fixture. Context: after the Producer correction this task owns only the button result; it must not compose final score, level reached, click handling, reset, new game state transitions, or forbidden source additions. Verification: run node scripts/verify-play-again-button.mjs through the browser scenario harness and fail unless a visible neon Play Again button rect inside the Canvas viewport appears.",
+      "workItemTypeKey": "video-game.task.v1",
+      "accountableRoleKey": "game-engineer",
+      "requiredSpecializationKeys": [],
+      "preferredSpecializationKeys": [
+        "gameplay-programming",
+        "gameplay-systems",
+        "runtime-architecture"
+      ],
+      "storyCriterionIndexes": [
+        2
+      ],
+      "additionalCriteria": [
+        "Force a zero-lives fixture and pass only when a visible neon Play Again button with a Canvas rect inside the viewport appears; fail when the button is missing, invisible, or outside canvas bounds."
+      ],
+      "browserVerification": "canvas",
+      "interactionCriteria": [
+        0,
+        1
+      ],
+      "earlierTaskIndexes": [
+        0,
+        47
+      ],
+      "priorTaskIndexes": [],
+      "technicalConstraintIndexes": [
+        2
+      ],
+      "planningCheckIndexes": []
+    },
+    {
+      "title": "Compose game-over screen summary",
+      "description": "Outcome: Integrate final score, level reached, and the Play Again button on the game-over screen after the independently accepted game-over state, freeze, score, level, and button results. Context: click detection and reset remain separate; this task must not add package files, media, touch, WebGL, profiling, or network code. Verification: run node scripts/verify-game-over-compose.mjs through the shared Chromium canvas scenario; after a fixture representing zero lives, Canvas must render final score, level reached, and visible Play Again button on the game-over screen while rally remains frozen.",
+      "workItemTypeKey": "video-game.task.v1",
+      "accountableRoleKey": "game-engineer",
+      "requiredSpecializationKeys": [],
+      "preferredSpecializationKeys": [
+        "gameplay-programming",
+        "gameplay-systems",
+        "runtime-architecture"
+      ],
+      "storyCriterionIndexes": [
+        2,
+        11
+      ],
+      "additionalCriteria": [
+        "After a fixture representing 0 lives, the Canvas renders final score, level reached, and a visible Play Again button on the game-over screen; missing score, level, or button fails, and clicking is not required."
+      ],
+      "browserVerification": "canvas",
+      "interactionCriteria": [
+        0,
+        1,
+        2
+      ],
+      "earlierTaskIndexes": [
+        0,
+        47,
+        48,
+        50,
+        51,
+        52
+      ],
+      "priorTaskIndexes": [],
+      "technicalConstraintIndexes": [
+        2,
+        7
+      ],
+      "planningCheckIndexes": []
+    },
+    {
+      "title": "Detect Play Again click",
+      "description": "Outcome: Detect a mouse click inside the Play Again rect only while the game-over screen is active and emit a play-again intent event, while clicks outside the rect do nothing. Context: out of scope are resetting score, lives, ball, bricks, level, transient effects, or adding touch handling. Verification: run node scripts/verify-play-again-click.mjs through the browser scenario harness and synthesize clicks inside and outside the button rect; pass only when the inside click emits one play-again intent and the outside click emits no reset or state change.",
+      "workItemTypeKey": "video-game.task.v1",
+      "accountableRoleKey": "game-engineer",
+      "requiredSpecializationKeys": [],
+      "preferredSpecializationKeys": [
+        "gameplay-programming",
+        "gameplay-systems",
+        "runtime-architecture"
+      ],
+      "storyCriterionIndexes": [
+        2
+      ],
+      "additionalCriteria": [
+        "Synthesize clicks inside and outside the game-over Play Again rect and pass only when the inside click emits a play-again intent and the outside click does nothing; fail when inside clicks are ignored or outside clicks trigger reset."
+      ],
+      "browserVerification": "canvas",
+      "interactionCriteria": [
+        0,
+        1
+      ],
+      "earlierTaskIndexes": [
+        0,
+        52
+      ],
+      "priorTaskIndexes": [],
+      "technicalConstraintIndexes": [
+        10
+      ],
+      "planningCheckIndexes": []
+    },
+    {
+      "title": "Reset progression state from play-again intent",
+      "description": "Outcome: On play-again intent while game-over is active, reset progression values to initial state: score zero, lives three, and initial level. Context: brick grid and ball serve reset remain separate; do not add new screens or forbidden source. Verification: run node scripts/verify-reset-progression.mjs from a dirty game-over fixture with non-zero score, reduced lives, and non-initial level, trigger play-again intent, and pass only when score is zero, lives are three, and level is initial.",
+      "workItemTypeKey": "video-game.task.v1",
+      "accountableRoleKey": "game-engineer",
+      "requiredSpecializationKeys": [],
+      "preferredSpecializationKeys": [
+        "gameplay-programming",
+        "gameplay-systems",
+        "runtime-architecture"
+      ],
+      "storyCriterionIndexes": [
+        2
+      ],
+      "additionalCriteria": [
+        "Start from a dirty game-over fixture and trigger play-again intent; pass only when score is 0, lives are 3, and level is initial; fail when any progression value remains dirty."
+      ],
+      "browserVerification": "canvas",
+      "interactionCriteria": [
+        0,
+        1
+      ],
+      "earlierTaskIndexes": [
+        0,
+        42,
+        43,
+        44,
+        54
+      ],
+      "priorTaskIndexes": [],
+      "technicalConstraintIndexes": [
+        10
+      ],
+      "planningCheckIndexes": []
+    },
+    {
+      "title": "Reset brick grid from play-again intent",
+      "description": "Outcome: On play-again intent while game-over is active, rebuild the active brick grid to the initial 8-column by 10-row 80-brick layout. Context: score, lives, level, ball attachment, and full reset integration remain separate; do not add new screens or forbidden source. Verification: run node scripts/verify-reset-bricks.mjs from a dirty game-over fixture with fewer than 80 bricks, trigger play-again intent, and pass only when active bricks are 80 arranged as 8 columns by 10 rows.",
+      "workItemTypeKey": "video-game.task.v1",
+      "accountableRoleKey": "game-engineer",
+      "requiredSpecializationKeys": [],
+      "preferredSpecializationKeys": [
+        "gameplay-programming",
+        "gameplay-systems",
+        "runtime-architecture"
+      ],
+      "storyCriterionIndexes": [
+        2
+      ],
+      "additionalCriteria": [
+        "Start from a dirty game-over fixture and trigger play-again intent; pass only when the active brick grid is the initial 8-column by 10-row 80-brick layout; fail when the dirty grid persists or count is wrong."
+      ],
+      "browserVerification": "canvas",
+      "interactionCriteria": [
+        0,
+        1
+      ],
+      "earlierTaskIndexes": [
+        0,
+        26,
+        54
+      ],
+      "priorTaskIndexes": [],
+      "technicalConstraintIndexes": [
+        10
+      ],
+      "planningCheckIndexes": []
+    },
+    {
+      "title": "Reset ball to paddle serve from play-again intent",
+      "description": "Outcome: On play-again intent while game-over is active, attach the ball to the paddle with zero velocity and set phase to SERVE. Context: progression reset and brick-grid reset remain separate; do not add new screens or forbidden source. Verification: run node scripts/verify-reset-ball-serve.mjs from a dirty game-over fixture with a detached ball, trigger play-again intent, and pass only when the ball is attached to the paddle, velocity is zero, and phase is SERVE.",
+      "workItemTypeKey": "video-game.task.v1",
+      "accountableRoleKey": "game-engineer",
+      "requiredSpecializationKeys": [],
+      "preferredSpecializationKeys": [
+        "gameplay-programming",
+        "gameplay-systems",
+        "runtime-architecture"
+      ],
+      "storyCriterionIndexes": [
+        2
+      ],
+      "additionalCriteria": [
+        "Start from a dirty game-over fixture and trigger play-again intent; pass only when the ball is attached to the paddle with zero velocity and phase is SERVE; fail when the ball remains detached or phase is not SERVE."
+      ],
+      "browserVerification": "canvas",
+      "interactionCriteria": [
+        0,
+        1
+      ],
+      "earlierTaskIndexes": [
+        0,
+        16,
+        54
+      ],
+      "priorTaskIndexes": [],
+      "technicalConstraintIndexes": [
+        10
+      ],
+      "planningCheckIndexes": []
+    },
+    {
+      "title": "Compose full Play Again reset",
+      "description": "Outcome: Integrate progression reset, brick-grid reset, and ball-to-serve reset from play-again intent so a dirty game-over fixture returns to the initial playable serve state. Context: this is the final reset integration requested by the Producer; it must not duplicate button rendering, click detection, or component reset logic already accepted. Verification: run node scripts/verify-full-play-again-reset.mjs from a dirty game-over fixture and trigger inside Play Again click; fail unless score is 0, lives are 3, level is initial, active bricks are 80 in 8x10, ball is attached, and phase is SERVE.",
+      "workItemTypeKey": "video-game.task.v1",
+      "accountableRoleKey": "game-engineer",
+      "requiredSpecializationKeys": [],
+      "preferredSpecializationKeys": [
+        "gameplay-programming",
+        "gameplay-systems",
+        "runtime-architecture"
+      ],
+      "storyCriterionIndexes": [
+        2,
+        11
+      ],
+      "additionalCriteria": [
+        "With a populated game-over state, clicking Play Again resets score to 0, lives to 3, level to initial, ball to serve on the paddle, and the brick grid to initial 8x10 layout; any unreset state or missing response fails."
+      ],
+      "browserVerification": "canvas",
+      "interactionCriteria": [
+        0,
+        1,
+        2
+      ],
+      "earlierTaskIndexes": [
+        0,
+        55,
+        56,
+        57
+      ],
+      "priorTaskIndexes": [],
+      "technicalConstraintIndexes": [
+        10
+      ],
+      "planningCheckIndexes": []
+    },
+    {
+      "title": "Enter LEVEL_CLEAR at last brick",
+      "description": "Outcome: Add a game-state transition so destroying the final active brick sets phase to LEVEL_CLEAR and active brick count to zero. Context: do not freeze rally simulation, compute wipe order, load the next level, or shift palette. Verification: run node scripts/verify-level-clear.mjs against a fixture with one active brick and destroy it; require one level-clear event with activeBricks zero and fail when state is unchanged or bricks remain active.",
+      "workItemTypeKey": "video-game.task.v1",
+      "accountableRoleKey": "game-engineer",
+      "requiredSpecializationKeys": [],
+      "preferredSpecializationKeys": [
+        "gameplay-programming",
+        "gameplay-systems",
+        "runtime-architecture"
+      ],
+      "storyCriterionIndexes": [
+        2
+      ],
+      "additionalCriteria": [
+        "Use a fixture with one active brick, destroy it, and pass only when state becomes LEVEL_CLEAR and active brick count is zero; fail when state is unchanged or bricks remain active."
+      ],
+      "browserVerification": "canvas",
+      "interactionCriteria": [
+        0,
+        1
+      ],
+      "earlierTaskIndexes": [
+        0,
+        17,
+        28
+      ],
+      "priorTaskIndexes": [],
+      "technicalConstraintIndexes": [
+        10
+      ],
+      "planningCheckIndexes": []
+    },
+    {
+      "title": "Freeze rally during LEVEL_CLEAR",
+      "description": "Outcome: Gate rally simulation after LEVEL_CLEAR so the page continues rendering but ball, paddle, brick, collision, scoring, and input-driven rally updates stop. Context: cascade wipe, palette shift, next-level loading, and extra juice effects are out of scope. Verification: run node scripts/verify-level-clear-freeze.mjs for state fixtures and the shared Chromium canvas scenario with final brick on the accepted 80-brick fixture; require LEVEL_CLEAR and frozen rally behavior on subsequent frames.",
+      "workItemTypeKey": "video-game.task.v1",
+      "accountableRoleKey": "game-engineer",
+      "requiredSpecializationKeys": [],
+      "preferredSpecializationKeys": [
+        "gameplay-programming",
+        "gameplay-systems",
+        "runtime-architecture"
+      ],
+      "storyCriterionIndexes": [
+        2
+      ],
+      "additionalCriteria": [
+        "Continue rendering frames after LEVEL_CLEAR and pass only when ball, paddle, brick, scoring, and collision updates stop; fail when rally behavior continues."
+      ],
+      "browserVerification": "canvas",
+      "interactionCriteria": [
+        0,
+        1
+      ],
+      "earlierTaskIndexes": [
+        0,
+        59
+      ],
+      "priorTaskIndexes": [],
+      "technicalConstraintIndexes": [
+        10
+      ],
+      "planningCheckIndexes": []
+    },
+    {
+      "title": "Compute row-major wipe order",
+      "description": "Outcome: Compute a deterministic row-major wipe order for the accepted 8-column by 10-row brick grid when LEVEL_CLEAR is entered, and expose ordered wipe identifiers for all active bricks. Context: do not implement fade timing, cascade rendering, palette shift, or next-level loading. Verification: run node scripts/verify-wipe-order.mjs against a full grid fixture and require each wipe index to equal row times 8 plus column and total order length 80; run the shared Chromium canvas scenario forcing LEVEL_CLEAR.",
+      "workItemTypeKey": "video-game.task.v1",
+      "accountableRoleKey": "game-engineer",
+      "requiredSpecializationKeys": [],
+      "preferredSpecializationKeys": [
+        "gameplay-programming",
+        "gameplay-systems",
+        "runtime-architecture"
+      ],
+      "storyCriterionIndexes": [
+        2
+      ],
+      "additionalCriteria": [
+        "Force LEVEL_CLEAR with a full brick grid and pass only when emitted wipe events are ordered by row then column; fail when events are missing, random, or not row-major."
+      ],
+      "browserVerification": "canvas",
+      "interactionCriteria": [
+        0,
+        1
+      ],
+      "earlierTaskIndexes": [
+        0,
+        26,
+        59
+      ],
+      "priorTaskIndexes": [],
+      "technicalConstraintIndexes": [
+        10
+      ],
+      "planningCheckIndexes": []
+    },
+    {
+      "title": "Render cascade fade and erase",
+      "description": "Outcome: Render the LEVEL_CLEAR cascade by fading and erasing the existing 8-column by 10-row brick grid in the row-major wave order, then emit wipe complete. Context: next-level grid replacement and palette shift are out of scope. Verification: run the assigned Canvas scenario with a LEVEL_CLEAR fixture; require 80 ordered brick wipe completion events within the approximately 30-frame tolerance and then wipe complete; run node scripts/verify-cascade-fade.mjs.",
+      "workItemTypeKey": "video-game.task.v1",
+      "accountableRoleKey": "game-engineer",
+      "requiredSpecializationKeys": [],
+      "preferredSpecializationKeys": [
+        "gameplay-programming",
+        "gameplay-systems",
+        "runtime-architecture"
+      ],
+      "storyCriterionIndexes": [
+        2
+      ],
+      "additionalCriteria": [
+        "Upon level-clear, bricks fade and erase in a sequential wave over approximately 30 frames, and the focused run record can identify the wave order; loading the next level may be stubbed."
+      ],
+      "browserVerification": "canvas",
+      "interactionCriteria": [
+        0,
+        1
+      ],
+      "earlierTaskIndexes": [
+        0,
+        59,
+        61
+      ],
+      "priorTaskIndexes": [],
+      "technicalConstraintIndexes": [
+        2
+      ],
+      "planningCheckIndexes": []
+    },
+    {
+      "title": "Replace cleared grid with fresh next-level grid",
+      "description": "Outcome: Replace the fully erased LEVEL_CLEAR field with a fresh 8-column by 10-row 80-brick grid after wipe completion, while leaving base palette handling, score, lives, and serve return out of scope. Context: implement in the existing level or brick-grid modules rather than adding a parallel grid representation. Verification: run the assigned Canvas scenario after a completed cascade fixture; the run record must show the prior grid is gone and exactly 80 active bricks are arranged as 8 columns by 10 rows when next-level grid ready is emitted; run node scripts/verify-next-grid-replacement.mjs.",
+      "workItemTypeKey": "video-game.task.v1",
+      "accountableRoleKey": "game-engineer",
+      "requiredSpecializationKeys": [],
+      "preferredSpecializationKeys": [
+        "gameplay-programming",
+        "gameplay-systems",
+        "runtime-architecture"
+      ],
+      "storyCriterionIndexes": [
+        2
+      ],
+      "additionalCriteria": [
+        "Consume the cascade wipe completion signal and pass only when the old grid is gone and a fresh 8-column by 10-row 80-brick grid exists; fail when the prior grid persists or the new count is wrong."
+      ],
+      "browserVerification": "canvas",
+      "interactionCriteria": [
+        0,
+        1
+      ],
+      "earlierTaskIndexes": [
+        0,
+        26,
+        62
+      ],
+      "priorTaskIndexes": [],
+      "technicalConstraintIndexes": [
+        10
+      ],
+      "planningCheckIndexes": []
+    },
+    {
+      "title": "Apply shifted neon palette to next level",
+      "description": "Outcome: Apply the configured neon hue shift to the fresh next-level grid while preserving the existing crystalline glow treatment, and do not rebuild the grid, run the wipe, or alter score, lives, or serve flow. Context: this is a palette-only result after next-level grid replacement. Verification: run the assigned Canvas scenario across a level-clear fixture; compare deterministic pre-clear and post-shift per-row hue samples, verify the configured perceived shift and preserved glow metadata, and run node scripts/verify-next-level-palette.mjs.",
+      "workItemTypeKey": "video-game.task.v1",
+      "accountableRoleKey": "game-engineer",
+      "requiredSpecializationKeys": [],
+      "preferredSpecializationKeys": [
+        "gameplay-programming",
+        "gameplay-systems",
+        "runtime-architecture"
+      ],
+      "storyCriterionIndexes": [
+        2
+      ],
+      "additionalCriteria": [
+        "Compare neon hue samples before and after next-level loading and pass only when the perceived palette shifts by the configured threshold while crystalline glow remains; fail when the palette is unchanged."
+      ],
+      "browserVerification": "canvas",
+      "interactionCriteria": [
+        0,
+        1
+      ],
+      "earlierTaskIndexes": [
+        0,
+        27,
+        63
+      ],
+      "priorTaskIndexes": [],
+      "technicalConstraintIndexes": [
+        2
+      ],
+      "planningCheckIndexes": []
+    },
+    {
+      "title": "Return to serve preserving score and lives",
+      "description": "Outcome: Own the post-wipe return to SERVE for the already-loaded next level: transition to SERVE, attach the ball to the paddle, and preserve score and lives while consuming the fresh grid and shifted palette. Context: creating grid rows, computing palette shift, cascade wipe order, level progression beyond immediate next level, and game-over reset are out of scope. Verification: run node scripts/verify-return-to-serve.mjs with fixture score and lives after the wipe completion signal; pass only when phase is SERVE, ball is attached, grid is fresh 8x10 with 80 bricks, palette shift marker is true, and score and lives equal fixture values.",
+      "workItemTypeKey": "video-game.task.v1",
+      "accountableRoleKey": "game-engineer",
+      "requiredSpecializationKeys": [],
+      "preferredSpecializationKeys": [
+        "gameplay-programming",
+        "gameplay-systems",
+        "runtime-architecture"
+      ],
+      "storyCriterionIndexes": [
+        2
+      ],
+      "additionalCriteria": [
+        "Load the next level from a fixture with known score and lives and pass only when state is SERVE, the ball is at the paddle, and score and lives are unchanged; fail when state is not SERVE, the ball is detached, or score or lives change."
+      ],
+      "browserVerification": "canvas",
+      "interactionCriteria": [
+        0,
+        1
+      ],
+      "earlierTaskIndexes": [
+        0,
+        16,
+        42,
+        43,
+        44,
+        63,
+        64
+      ],
+      "priorTaskIndexes": [],
+      "technicalConstraintIndexes": [
+        10
+      ],
+      "planningCheckIndexes": []
+    },
+    {
+      "title": "Prevent scripted rally override",
+      "description": "Outcome: Enforce that active rally motion comes only from player input and physics by adding or refining a no-input Chromium scenario and removing or defecting hidden timers, tweens, forced-shot paths, or scripted brick sequences. Context: do not implement new paddle input, serve launch, collision physics, speed increments, spin, juice, brick removal, or level reset. Verification: run node scripts/verify-player-agency.mjs driving the shared Chromium canvas scenario with a five-second no-input rally fixture; require paddle constant without input, collision-only velocity and brick-hash changes, player paddle X and timing determining post-bounce trajectory, and no scripted destruction order.",
+      "workItemTypeKey": "video-game.task.v1",
+      "accountableRoleKey": "game-engineer",
+      "requiredSpecializationKeys": [],
+      "preferredSpecializationKeys": [
+        "gameplay-programming",
+        "gameplay-systems",
+        "runtime-architecture"
+      ],
+      "storyCriterionIndexes": [
+        8,
+        20
+      ],
+      "additionalCriteria": [
+        "During a 5-second active rally fixture with no player input, the paddle does not move and no timed event alters ball trajectory or brick state beyond physics; any automated intervention or forced sequence fails."
+      ],
+      "browserVerification": "canvas",
+      "interactionCriteria": [
+        0,
+        1,
+        2
+      ],
+      "earlierTaskIndexes": [
+        0,
+        8,
+        12,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        28,
+        30
+      ],
+      "priorTaskIndexes": [],
+      "technicalConstraintIndexes": [
+        7
+      ],
+      "planningCheckIndexes": []
+    },
+    {
+      "title": "Lint non-goal source rules",
+      "description": "Outcome: Add a zero-dependency Node assertion script for the Story candidate that exits 0 only when no forbidden touch, WebGL, network, browser-conditional, profiling, package, lockfile, or media files or patterns exist in application source and repository inventory. Context: this is source evidence only; runtime browser validation is owned by the runtime non-goal smoke ticket. Verification: run node scripts/verify-non-goals.mjs against the integrated candidate and require PASS exit 0; a temporary uncommitted forbidden source file must make the same command exit 1.",
+      "workItemTypeKey": "video-game.task.v1",
+      "accountableRoleKey": "game-engineer",
+      "requiredSpecializationKeys": [],
+      "preferredSpecializationKeys": [
+        "automated-testing",
+        "build-validation",
+        "runtime-architecture"
+      ],
+      "storyCriterionIndexes": [],
+      "additionalCriteria": [
+        "A standalone node assertion command scans application index and source JavaScript, excluding its own pattern list, and passes only if it finds no touchstart, touchmove, touchend, WebGL context, XMLHttpRequest, fetch, WebSocket, navigator.userAgent, feature-detection polyfill for non-Chromium, performance.mark, performance.measure, package.json, lockfile, or media file paths."
+      ],
+      "browserVerification": "none",
+      "interactionCriteria": [],
+      "earlierTaskIndexes": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        32,
+        33,
+        34,
+        35,
+        36,
+        37,
+        38,
+        39,
+        40,
+        41,
+        42,
+        43,
+        44,
+        45,
+        46,
+        47,
+        48,
+        49,
+        50,
+        51,
+        52,
+        53,
+        54,
+        55,
+        56,
+        57,
+        58,
+        59,
+        60,
+        61,
+        62,
+        63,
+        64,
+        65,
+        66
+      ],
+      "priorTaskIndexes": [],
+      "technicalConstraintIndexes": [
+        3
+      ],
+      "planningCheckIndexes": []
+    },
+    {
+      "title": "QA 30-second sensory session",
+      "description": "Outcome: Produce the required 30-second Chromium canvas sensory-session evidence for the integrated candidate by running the shared scenario harness and publishing a pass or fail run record. Context: this is cross-cutting runtime product evidence not supplied by any one focused task; it must observe paddle moves, paddle bounces, brick destruction, life loss, level clear, theme, escalation, and full loop behavior. QA does not implement production fixes; missing behavior is returned to owning tasks. Verification: run the platform browser-scenario runner for a scripted 30-second session and require frame-aligned sensory pairing for every required action, no flat segment, and all runtime criteria checks pass.",
+      "workItemTypeKey": "video-game.task.v1",
+      "accountableRoleKey": "game-quality-assurance",
+      "requiredSpecializationKeys": [],
+      "preferredSpecializationKeys": [
+        "automated-testing",
+        "regression-testing",
+        "test-planning",
+        "playtest-planning"
+      ],
+      "storyCriterionIndexes": [
+        3,
+        12,
+        7,
+        19,
+        2,
+        11
+      ],
+      "additionalCriteria": [
+        "During a scripted 30-second rally, every paddle move, paddle bounce, brick destruction, life loss, and level-clear event is paired with at least one visible or audible event within 1 frame; any event with no paired response or a flat run segment fails."
+      ],
+      "browserVerification": "canvas",
+      "interactionCriteria": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "earlierTaskIndexes": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        32,
+        33,
+        34,
+        35,
+        36,
+        37,
+        38,
+        39,
+        40,
+        41,
+        42,
+        43,
+        44,
+        45,
+        46,
+        47,
+        48,
+        49,
+        50,
+        51,
+        52,
+        53,
+        54,
+        55,
+        56,
+        57,
+        58,
+        59,
+        60,
+        61,
+        62,
+        63,
+        64,
+        65,
+        66
+      ],
+      "priorTaskIndexes": [],
+      "technicalConstraintIndexes": [
+        1,
+        2,
+        4,
+        7
+      ],
+      "planningCheckIndexes": []
+    },
+    {
+      "title": "QA runtime non-goal smoke",
+      "description": "Outcome: Produce a Chromium-only runtime non-goal smoke record showing the integrated candidate starts identically from file:// and a local static server, accepts only mouse and keyboard, renders and sounds procedurally, and shows no asset or network requests, WebGL context, touch handlers, browser branching, or profiling instrumentation. Context: this is runtime evidence distinct from the source lint ticket; QA repeats recorded runs against the assigned candidate and target branch. Verification: run the QA non-goal smoke scenario and require exit 0 only when file:// and static-server runs start identically, mouse and keyboard work, visuals and audio are code-generated, runtime forbidden behaviors are absent, and the source lint result exists as evidence.",
+      "workItemTypeKey": "video-game.task.v1",
+      "accountableRoleKey": "game-quality-assurance",
+      "requiredSpecializationKeys": [],
+      "preferredSpecializationKeys": [
+        "automated-testing",
+        "compatibility-testing",
+        "build-validation",
+        "regression-testing"
+      ],
+      "storyCriterionIndexes": [
+        9,
+        16,
+        18
+      ],
+      "additionalCriteria": [
+        "Open the candidate page via file:// and via a local static server in Chromium; both start identically, create no WebGL context, make no asset or network requests, and accept mouse and keyboard input without any mobile or touch handlers."
+      ],
+      "browserVerification": "page",
+      "interactionCriteria": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "earlierTaskIndexes": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        32,
+        33,
+        34,
+        35,
+        36,
+        37,
+        38,
+        39,
+        40,
+        41,
+        42,
+        43,
+        44,
+        45,
+        46,
+        47,
+        48,
+        49,
+        50,
+        51,
+        52,
+        53,
+        54,
+        55,
+        56,
+        57,
+        58,
+        59,
+        60,
+        61,
+        62,
+        63,
+        64,
+        65,
+        66,
+        67
+      ],
+      "priorTaskIndexes": [],
+      "technicalConstraintIndexes": [
+        1,
+        3
+      ],
+      "planningCheckIndexes": []
+    },
+    {
+      "title": "Engine selection memo",
+      "description": "Outcome: Publish docs/engine-selection.md as a Technical Director-authored versioned platform artifact recording Canvas 2D, JavaScript ES2022 ES modules, Web Audio API, zero external libraries, and rationale for rejecting Phaser and PixiJS. Context: this documents commitment 0 and the accepted 8-column by 10-row Breakout scope; implementation code, dependencies, lockfile setup, runnable prototypes, and browser verification are out of scope. Verification: review the published artifact revision against commitment 0 and accepted Story criteria for full stack naming, three creative-pillar rationale sections, framework rejection reasons, and TD authorship.",
+      "workItemTypeKey": "video-game.task.v1",
+      "accountableRoleKey": "game-technical-director",
+      "requiredSpecializationKeys": [],
+      "preferredSpecializationKeys": [
+        "technical-feasibility",
+        "runtime-architecture",
+        "visual-performance"
+      ],
+      "storyCriterionIndexes": [
+        5,
+        14,
+        21
+      ],
+      "additionalCriteria": [
+        "Document is published as a versioned platform artifact at docs/engine-selection.md with the Technical Director as author; content is reviewable at that revision."
+      ],
+      "browserVerification": "none",
+      "interactionCriteria": [],
+      "earlierTaskIndexes": [],
+      "priorTaskIndexes": [],
+      "technicalConstraintIndexes": [
+        0,
+        1,
+        2,
+        10
+      ],
+      "planningCheckIndexes": []
+    },
+    {
+      "title": "60 fps feasibility analysis",
+      "description": "Outcome: Author and publish docs/60fps-feasibility.md as a Technical Director-authored versioned platform artifact analytically confirming Canvas 2D can sustain 60 fps on a mid-range Chromium desktop with all 10 juice effects, 3 concurrent balls, level-5 palette, and about 500 live particles on the accepted 80-brick scene using total scene budget at most 14 ms of 16.7 ms. Context: runtime profiling, stress testing, browser scenarios, game code changes, and mitigation implementation are out of scope. Verification: review the published artifact for a J1 through J10 budget table, required allocation values, projected full load, concrete mitigations for any over-budget effect, PASS determination, headroom margin, and reference to docs/engine-selection.md.",
+      "workItemTypeKey": "video-game.task.v1",
+      "accountableRoleKey": "game-technical-director",
+      "requiredSpecializationKeys": [],
+      "preferredSpecializationKeys": [
+        "performance-budgets",
+        "technical-feasibility",
+        "visual-performance"
+      ],
+      "storyCriterionIndexes": [
+        6,
+        15
+      ],
+      "additionalCriteria": [
+        "Document is published as a versioned platform artifact at docs/60fps-feasibility.md with the Technical Director as author; includes a final PASS determination with stated headroom margin."
+      ],
+      "browserVerification": "none",
+      "interactionCriteria": [],
+      "earlierTaskIndexes": [
+        70
+      ],
+      "priorTaskIndexes": [],
+      "technicalConstraintIndexes": [
+        1,
+        4,
+        10
+      ],
+      "planningCheckIndexes": []
+    }
+  ],
+  "setupTaskIndex": 0
+}

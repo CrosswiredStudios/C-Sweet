@@ -297,6 +297,7 @@ public sealed partial class FreshTeamSprintJourneyTests
         private readonly Dictionary<Guid, string> modelNames = [];
         public Guid ProviderId => provider;
         public string? PlanningBlock => queue.BlockReason;
+        public string? BlockedCoordination => replies.Values.LastOrDefault(r => r.Disposition == "Blocked")?.Content;
 
         public void SetModel(AgentCoordinationParticipant actor, string name, Func<JsonElement, CancellationToken, Task<object>> answer)
         {
@@ -413,7 +414,7 @@ public sealed partial class FreshTeamSprintJourneyTests
         }
 
         public async Task PlanAsync(Func<Task<(PersonalTodoAvailableEvent, Guid)>>? nextWake = null, Func<bool>? reachedWait = null,
-            Func<AgentCoordinationSession, bool>? deliverSession = null)
+            Func<AgentCoordinationSession, bool>? deliverSession = null, bool replayStory = true)
         {
             var existingWork = await platform.Db.CoreWorkTasks.Where(t => t.BoardId == platform.Board && t.IsExecutable)
                 .Select(t => t.Id).ToListAsync();
@@ -432,7 +433,7 @@ public sealed partial class FreshTeamSprintJourneyTests
                     deliveries.Add(session.Id, (turn, eventId));
                     var answer = await hosts[session.Target.OrganizationUserId].DeliverCoordinationTurnAsync(turn, eventId);
                     Assert.True(answer.Succeeded, answer.Error);
-                    if (turn.Transcript[0].Artifact!.Payload.TryGetProperty("progressivePlanning", out var request) &&
+                    if (replayStory && turn.Transcript[0].Artifact!.Payload.TryGetProperty("progressivePlanning", out var request) &&
                         request.GetProperty("phase").GetString() == "Story")
                     {
                         // Crash after the authoritative return, before the Producer can read or publish it.

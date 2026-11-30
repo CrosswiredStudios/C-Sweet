@@ -58,7 +58,8 @@ internal sealed class CheckpointModelEndpoint(string model, AgentSession session
         runtime.TransitionTo(AgentRuntimeStatus.Starting, now);
         runtime.TransitionTo(AgentRuntimeStatus.WaitingForMcpSession, now);
         runtime.TransitionTo(AgentRuntimeStatus.Running, now);
-        db.AddRange(runtime, profile, new AgentInstallationConfiguration { Id = Guid.NewGuid(), AgentInstallationId = installation.Id,
+        if (!await db.LlmProviderProfiles.AnyAsync(p => p.Id == providerId)) db.Add(profile);
+        db.AddRange(runtime, new AgentInstallationConfiguration { Id = Guid.NewGuid(), AgentInstallationId = installation.Id,
             SettingsJson = JsonSerializer.Serialize(new { llmProviderId = providerId, llmModel = model, maxOutputTokens = budget }) });
         await db.SaveChangesAsync();
 
@@ -88,13 +89,13 @@ internal sealed class CheckpointModelEndpoint(string model, AgentSession session
         return new(model, session, handler);
     }
 
-    public async Task<string> GenerateTextAsync(JsonElement payload, CancellationToken token)
+    public async Task<string> GenerateTextAsync(JsonElement payload, CancellationToken token, TimeSpan? generationLimit = null)
     {
         Assert.Equal(Model, payload.GetProperty("model").GetString());
         var request = new RequestCapability { RequestId = Guid.NewGuid().ToString(), Capability = PlatformCapabilities.LlmChatStream,
             Payload = JsonPayload.From(JsonSerializer.SerializeToUtf8Bytes(payload)) };
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-        timeout.CancelAfter(TimeSpan.FromMinutes(3));
+        timeout.CancelAfter(generationLimit ?? TimeSpan.FromMinutes(3));
         var text = new StringBuilder();
         await foreach (var chunk in handler.StreamAsync(session, request, timeout.Token))
         {

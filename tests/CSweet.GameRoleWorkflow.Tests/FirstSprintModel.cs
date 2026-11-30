@@ -94,7 +94,9 @@ internal sealed class FirstSprintModel(bool dependencies)
             if (data.GetProperty("provisional").ValueKind == JsonValueKind.Array)
             {
                 var tasks = data.GetProperty("provisional");
-                Assert.Contains(Stack.Engine, tasks.GetRawText());
+                if (data.TryGetProperty("revisionCoverage", out var coverage) && coverage.ValueKind == JsonValueKind.Object)
+                    Assert.Contains(Stack.Engine, data.GetProperty("technicalConstraints").GetRawText());
+                else Assert.Contains(Stack.Engine, tasks.GetRawText());
                 if (IndivisibleReason != null) Assert.True(data.GetProperty("copiesWholeStory").GetBoolean());
                 if (SplitDelivery && data.GetProperty("copiesWholeStory").GetBoolean())
                 {
@@ -149,11 +151,19 @@ internal sealed class FirstSprintModel(bool dependencies)
                     draftAhead = false, keepDraft = false, revisitWhen = "When engineering finishes", feelSummary = "The increment awaits execution.",
                     actions = new[] { new { kind = "proceed", rationale = "The current Story covers the brief.", capability = (string?)null, evidenceIndexes = new[] { 0 } } } };
             return new { disposition = "select", nextGoal = "Ship the first playable interaction", nextCandidate = 0, draftAhead = false, keepDraft = true, singleDeliverableReason = IndivisibleReason,
+                taskOutcomes = data.GetProperty("provisional").ValueKind == JsonValueKind.Array ? data.GetProperty("provisional").EnumerateArray().Select(t => new[] { t.GetProperty("Title").GetString() }).ToArray() : null,
                 revisitWhen = "After the scene runs", feelSummary = "The first interaction is planned.", actions = new[] { new { kind = "proceed",
                     rationale = "The staffed team can deliver this slice.", capability = (string?)null, evidenceIndexes = new[] { 0 } } }, additionalDraftCandidates = Array.Empty<int>() };
         }
 
         Assert.Equal("game-technical-director", actor.Role);
+        if (messages.Any(m => m.StartsWith("Review the provisional task graph", StringComparison.Ordinal)))
+        {
+            if (messages.Any(m => m.Contains("Return only splits [{sourceIndex,parts}]"))) return new { splits = Array.Empty<object>() };
+            const string prefix = "Provisional task graph (project data): ";
+            var source = JsonDocument.Parse(messages.Single(m => m.StartsWith(prefix))[prefix.Length..]).RootElement;
+            return new { groups = source.EnumerateArray().Select(_ => Array.Empty<object>()) };
+        }
         if (CheckpointStack.Matches(request))
         {
             Assert.Contains(messages, text => text.Contains(Pitch));
@@ -191,7 +201,10 @@ internal sealed class FirstSprintModel(bool dependencies)
         if (RevisionRequests == 1 && page is 7 or 8)
         {
             Assert.Contains(messages, text => text.Contains(SplitDelivery ? "Separate independently testable" : "Remove the setup criterion"));
-            Assert.Contains(messages, text => text.Contains("Apply the Producer's corrections directly to the returned task briefs"));
+            if (page == 7)
+                Assert.Contains(messages, text => text.Contains("Apply the Producer's corrections directly to the returned task briefs"));
+            else
+                Assert.DoesNotContain(messages, text => text.StartsWith("Earlier provisional work for the same Story."));
             page -= 2; // Reuse the frozen Story and answer only the revised task index and brief.
         }
         return page switch
