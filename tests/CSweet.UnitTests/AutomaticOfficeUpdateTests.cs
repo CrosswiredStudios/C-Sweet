@@ -16,6 +16,28 @@ public sealed class AutomaticOfficeUpdateTests
 {
     private static readonly DateTimeOffset Now = new(2026, 10, 21, 20, 0, 0, TimeSpan.Zero);
 
+    [Theory, InlineData("0.20.1", true), InlineData("0.20.0", false)]
+    public async Task Upgrade_pins_the_target_compute_image_and_preserves_the_working_approval(string releaseVersion, bool matches)
+    {
+        var digest = "sha256:" + new string('c', 64);
+        var features = new[] { "docker", "docker-apps-v1", "browser-testing-v1", "distro-alpine" };
+        await using var f = await Fixture.Create(release: new ExecutionFleetServiceTests.OfficeReleaseFixture(digest, features, releaseVersion));
+        var original = new LocalOfficeSetupSession { Id = Guid.NewGuid(), CreatedByUserId = f.UserId, ExecutionNodeId = f.Office.Id,
+            CreatedAt = Now.AddDays(-1), UpdatedAt = Now.AddDays(-1), Status = LocalOfficeSetupSessionStatus.Ready,
+            ComputeReservationImageDigest = "sha256:" + new string('a', 64) };
+        f.Db.LocalOfficeSetupSessions.Add(original);
+        await f.Db.SaveChangesAsync();
+        var response = await f.Fleet.CreateLocalSetupSessionAsync(new("custom", 4, 8192, 20480, f.Office.Id,
+            AutomaticUpdate: true, TargetVersion: "0.20.1"), f.UserId);
+        Assert.Equal(matches, response.Succeeded);
+        Assert.Equal(LocalOfficeSetupSessionStatus.Ready, original.Status);
+        Assert.Null(f.Office.DrainingAt);
+        if (!matches) { Assert.Equal("office_compute_release_unavailable", response.ErrorCode); return; }
+        var update = await f.Db.LocalOfficeSetupSessions.SingleAsync(s => s.Id == response.Session!.Id);
+        Assert.Equal(digest, update.ComputeReservationImageDigest);
+        Assert.Equal(features, System.Text.Json.JsonSerializer.Deserialize<string[]>(update.ComputeReservationFeaturesJson!));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -459,19 +481,21 @@ public sealed class AutomaticOfficeUpdateTests
         public Guid SessionId { get; private set; }
         public RuntimeManager Runtimes { get; } = new();
         public TestAuditEventWriter Audit { get; } = new();
-        private Fixture()
+        private Fixture(HttpMessageHandler? release)
         {
             Db = new(new DbContextOptionsBuilder<CSweetDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+            var services = new ServiceCollection().AddSingleton<IAgentRuntimeManager>(Runtimes);
+            if (release != null) services.AddHttpClient(string.Empty).ConfigurePrimaryHttpMessageHandler(() => release);
             Fleet = new(Db, Audit, new FixedClock(), Options.Create(new ExecutionFleetOptions
             { PublicLaunchEnabled = true, AllowUnpinnedDevelopmentImages = true }), appConfiguration:
                 new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
                 { ["CSweet:ExecutionGateway:PublicUrl"] = "https://office.example.test", ["CSweet:ExecutionGateway:PublicCertificateSha256"] = new string('a', 64) }).Build(),
                 runtimeOptions: Options.Create(new AgentRuntimeManagerOptions { RequiredCertificationSuiteVersion = "test" }),
-                services: new ServiceCollection().AddSingleton<IAgentRuntimeManager>(Runtimes).BuildServiceProvider());
+                services: services.BuildServiceProvider());
         }
-        public static async Task<Fixture> Create(bool paused = false)
+        public static async Task<Fixture> Create(bool paused = false, HttpMessageHandler? release = null)
         {
-            var f = new Fixture(); await new SetupService(f.Db).EnsureSeededAsync(); await f.Fleet.EnsureDefaultPoolAsync();
+            var f = new Fixture(release); await new SetupService(f.Db).EnsureSeededAsync(); await f.Fleet.EnsureDefaultPoolAsync();
             f.Office = new() { Id = Guid.NewGuid(), ExecutionPoolId = (await f.Db.ExecutionPools.FirstAsync()).Id,
                 Name = "Studio", MachineName = "office-machine", OperatingSystem = "windows", Architecture = "x64", NodeVersion = "0.16.0",
                 ApprovedAt = Now, Status = paused ? ExecutionNodeStatus.Draining : ExecutionNodeStatus.Ready, DrainingAt = paused ? Now : null,

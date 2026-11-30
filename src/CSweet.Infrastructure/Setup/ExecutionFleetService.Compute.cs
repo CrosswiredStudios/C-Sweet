@@ -216,8 +216,15 @@ public sealed partial class ExecutionFleetService
 
     private async Task<string[]?> ReadHostedComputeFeaturesAsync(OfficeComputeSetupRequest request, CancellationToken token)
     {
-        if (services?.GetService<IHttpClientFactory>() is not { } factory) return null;
-        const string official = "https://github.com/CrosswiredStudios/CSweet.Office/releases/latest/download/office-bootstrap.json";
+        var image = await ReadHostedComputeImageAsync(request.OfficeVersion, token);
+        return image?.ImageDigest == request.ImageDigest ? image.Features : null;
+    }
+
+    private async Task<DevelopmentImage?> ReadHostedComputeImageAsync(string version, CancellationToken token)
+    {
+        if (services?.GetService<IHttpClientFactory>() is not { } factory ||
+            !Version.TryParse(version, out var parsed) || parsed.Build < 0 || parsed.ToString(3) != version) return null;
+        var official = $"https://github.com/CrosswiredStudios/CSweet.Office/releases/download/v{version}/office-bootstrap.json";
         using var client = factory.CreateClient();
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromSeconds(15));
@@ -230,12 +237,13 @@ public sealed partial class ExecutionFleetService
             var metadata = JsonSerializer.Deserialize<DevelopmentRelease>(await response.Content.ReadAsByteArrayAsync(timeout.Token),
                 JsonSerializerOptions.Web);
             return metadata is { Signing: "development", RequiresHostCertification: true, GuestBrokerProtocolVersion: "1.1",
-                ComputeImage.Features: { Length: >= 2 and <= 5 } features } && metadata.OfficeVersion == request.OfficeVersion &&
-                metadata.ComputeImage.ImageDigest == request.ImageDigest && HostedComputeFeatures.All(features.Contains) &&
+                ComputeImage.Features: { Length: >= 2 and <= 5 } features } && metadata.OfficeVersion == version &&
+                metadata.ComputeImage.ImageDigest is { Length: 71 } digest && digest.StartsWith("sha256:", StringComparison.Ordinal) &&
+                !digest.AsSpan(7).ContainsAnyExcept("0123456789abcdef") && HostedComputeFeatures.All(features.Contains) &&
                 features.All(feature => HostedComputeFeatures.Contains(feature) || feature == ComputeBrowserTest.Feature ||
                     ComputeSpecification.Identifier(feature) && System.Text.RegularExpressions.Regex.IsMatch(feature,
                         @"^distro-(alpine|ubuntu)(-[0-9]+-[0-9]+(-[0-9]+)?)?$"))
-                ? features : null;
+                ? metadata.ComputeImage : null;
         }
         catch (JsonException) { return null; }
     }

@@ -18,6 +18,7 @@ public sealed class OfficeComputeCatalogOptions
 {
     public OfficeComputeImageApproval[] ApprovedImages { get; set; } = [];
     public OfficeComputeImageApproval? CombinedInstallImage { get; set; }
+    public Guid? CombinedInstallEnrollmentId { get; set; }
 
     public IEnumerable<OfficeComputeImageApproval> ForBusiness(Guid business)
     {
@@ -78,17 +79,22 @@ public static class OfficeComputePlacement
         var businesses = shared ? await db.CoreOrganizations.AsNoTracking()
             .Where(x => x.Status != CSweet.Domain.Core.OrganizationStatus.Deleting && x.Status != CSweet.Domain.Core.OrganizationStatus.DeletionFailed && x.Status != CSweet.Domain.Core.OrganizationStatus.Archived)
             .OrderBy(x => x.Id).Select(x => x.Id).ToArrayAsync(token) : [legacyBusiness];
-        var reservation = shared ? await db.LocalOfficeSetupSessions.AsNoTracking().Where(s => s.ExecutionNodeId == office.Id &&
+        var reservation = shared ? await db.LocalOfficeSetupSessions.AsNoTracking().Where(s => (s.ExecutionNodeId == office.Id ||
+            s.UpgradeOfficeId == office.Id && s.AutomaticUpdate && s.TargetVersion == office.NodeVersion) &&
             s.ComputeReservationImageDigest == offer.ImageDigest &&
             (s.Status == LocalOfficeSetupSessionStatus.Ready || s.Status == LocalOfficeSetupSessionStatus.Connected))
             .OrderByDescending(s => s.UpdatedAt).FirstOrDefaultAsync(token) : null;
+        var sharedImage = shared && catalog?.CombinedInstallImage is { OrganizationId: var scope } installed && scope == Guid.Empty &&
+            catalog.CombinedInstallEnrollmentId is { } enrollment && await db.ExecutionNodeEnrollments.AsNoTracking().AnyAsync(e =>
+                e.Id == enrollment && e.ExecutionNodeId == office.Id && e.Status == ExecutionEnrollmentStatus.Approved && e.ApprovedAt != null, token)
+            ? installed : null;
         foreach (var business in businesses.Where(b => Allows(pool, b)))
-            await RegisterBusinessAsync(db, office, offer, now, token, catalog, business, shared, reservation, architecture, providerId);
+            await RegisterBusinessAsync(db, office, offer, now, token, catalog, business, shared, reservation, sharedImage, architecture, providerId);
     }
 
     private static async Task RegisterBusinessAsync(CSweetDbContext db, ExecutionNode office, OfficeComputeOffer offer,
         DateTimeOffset now, CancellationToken token, OfficeComputeCatalogOptions? catalog, Guid business, bool shared,
-        LocalOfficeSetupSession? reservation, string architecture, string providerId)
+        LocalOfficeSetupSession? reservation, OfficeComputeImageApproval? sharedImage, string architecture, string providerId)
     {
         if (!shared && await db.LocalOfficeSetupSessions.AsNoTracking().AnyAsync(s => s.ExecutionNodeId == office.Id &&
             s.ComputeReservationBusinessId != null && s.ComputeReservationBusinessId != business, token)) return;
@@ -102,6 +108,7 @@ public static class OfficeComputePlacement
         if (workloadFeatures.Any(f => f == ComputeBuildArchive.Feature || f == ComputeEvidenceArchive.Feature) && !imageFeatures.Contains(ComputeBrowserTest.Feature)) return;
         if (workloadFeatures.Any(f => f.StartsWith("office-", StringComparison.Ordinal)) && !imageFeatures.Contains("docker-apps-v1")) return;
         var approvals = catalog?.ForBusiness(business).ToArray() ?? [];
+        if (approvals.Length == 0 && sharedImage != null) approvals = [sharedImage];
         if (shared && template is null && approvals.Length == 0 && reservation != null &&
             (catalog == null || catalog.ApprovedImages.Length == 0 && catalog.CombinedInstallImage == null))
             approvals = [new(business, offer.ImageDigest, ExecutionFleetService.ReservedComputeFeatures(reservation))];

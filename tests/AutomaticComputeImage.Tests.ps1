@@ -32,6 +32,7 @@ $digest = (Get-FileHash -LiteralPath $OutputPath -Algorithm SHA256).Hash.ToLower
         $second = & $preparationScript -RepositoryRoot $repo
         $second | Should Be $first
         @(Get-ChildItem "$repo/artifacts/compute/mvp/images" -Filter '*.vhdx').Count | Should Be 1
+        [IO.Path]::GetFileName($first) | Should Match 'alpine'
     }
 
     It 'builds and reuses the VHDX, cache and VM export on the selected volume' {
@@ -76,6 +77,21 @@ $digest = (Get-FileHash -LiteralPath $OutputPath -Algorithm SHA256).Hash.ToLower
         Set-Content -LiteralPath "$repo/scripts/New-ComputeLinuxImage.ps1" -Value "throw 'fixture build failure'"
         { & $preparationScript -RepositoryRoot $repo } | Should Throw 'fixture build failure'
         (Get-Content -LiteralPath "$repo/artifacts/compute/mvp/images/current-image.json" -Raw) | Should Be $receipt
+    }
+}
+
+Describe 'Combined Office compute' {
+    It 'reserves compute before any businesses exist and retains an explicit business scope' {
+        . (Join-Path $PSScriptRoot '../scripts/release/windows/OfficeComputeProvisioning.ps1')
+        $allocation = [pscustomobject]@{ allocatableCpuCount=12; allocatableMemoryMb=16384; allocatableDiskMb=122880; maximumConcurrentWorkloads=8 }
+        $image = [pscustomobject]@{ imageDigest=('sha256:' + ('a' * 64)); features=@('docker','docker-apps-v1') }
+        $plan = Get-CombinedOfficeComputeSettings $allocation $image
+        $plan.CSweet.OfficeCompute.CombinedInstallImage.OrganizationId | Should Be ([guid]::Empty.ToString('D'))
+        $plan.reservation.maximumEnvironments | Should Be 6
+        $business = [guid]::NewGuid().ToString('D')
+        $plan.reservation.organizationId = $business
+        $allocation | Add-Member -NotePropertyName compute -NotePropertyValue $plan.reservation
+        (Get-CombinedOfficeComputeSettings $allocation $image).reservation.organizationId | Should Be $business
     }
 }
 
