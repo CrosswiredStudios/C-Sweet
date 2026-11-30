@@ -26,6 +26,8 @@ The provider fetches public-registry HTTPS tarballs and rejects redirects, proxi
 
 `ComputeReplayJournal.RunPhysicalAsync` resets the seven-minute inactivity timer when the verified byte count increases. The enrolled node reports progress to `ComputeDependencyAccess.ReportProgressAsync` for the current dispatch. A larger count renews the gateway lease for up to eight minutes, capped by the original grants and the workspace lease. Duplicate reports leave the deadline unchanged.
 
+Owners can authorize an interrupted restore from the workspace in **Compute → Instances**. `ComputeNetworkGrantEndpoints.SetRestoreAsync` derives the scope from the recorded operation, including the assigned installation, project, workspace, registry, lockfile and the complete set of package URLs and integrity hashes. Its lifetime follows the workspace lease. The owner can revoke access while work is pending. `ComputeResultReconciler` consumes the grant in the transaction that accepts the successful restore receipt. Interrupted transfers can resume with the same approval.
+
 `ComputeReplayJournal` retains its physical execution fence. Lost/unknown command outcomes cannot blindly replay. The dispatch reservation covers the bounded managed operation while its short-lived signed admission and fresh grant checks remain separate. Existing command/publication serialization stays byte-compatible when the optional dependency field is absent, preserving prior request and signature digests.
 
 ## Readiness and recovery

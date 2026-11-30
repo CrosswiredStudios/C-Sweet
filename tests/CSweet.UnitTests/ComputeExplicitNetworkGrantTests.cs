@@ -14,6 +14,52 @@ namespace CSweet.UnitTests;
 public sealed class ComputeExplicitNetworkGrantTests
 {
     [Fact]
+    public async Task Owner_approves_one_recorded_manifest_and_can_revoke_it_during_recovery()
+    {
+        await using var f = new ComputeBrokerTests.Fixture();
+        await f.SeedAsync();
+        var view = await ComputeWorkloadTests.ReadyAsync(f);
+        var env = await f.Db.ComputeEnvironments.SingleAsync();
+        env.LeaseExpiresAt = DateTimeOffset.MaxValue;
+        var pins = ComputeNodeDependencyTests.Dependencies();
+        var restore = new ComputeWorkload(new(Guid.NewGuid(), "/bin/sh", "/tmp", ["-c", "npm ci --offline"], 30, 8192), NodeDependencies: pins);
+        var interrupted = new CSweet.Domain.Compute.ComputeOperation
+        {
+            Id = Guid.NewGuid(), EnvironmentId = env.Id, OrganizationId = f.Organization, InstallationId = f.Installation,
+            Action = InfrastructureActions.Execute, Generation = ++env.Generation, Status = "Completed", Attempts = 2,
+            IdempotencyKey = "interrupted-restore", WorkloadJson = JsonSerializer.Serialize(restore, ComputeProtocol.Json),
+            ResultJson = JsonSerializer.Serialize(new ComputeWorkloadResult(ErrorCode: "outcome-unknown"), ComputeProtocol.Json)
+        };
+        f.Db.ComputeOperations.Add(interrupted);
+        var user = Guid.NewGuid();
+        var owner = new OrganizationUser { Id = Guid.NewGuid(), ApplicationUserId = user, OrganizationId = f.Organization,
+            EmployeeType = EmployeeType.Human, PermissionLevel = OrganizationPermissionLevel.Contributor, IsActive = true };
+        f.Db.CoreOrganizationUsers.Add(owner);
+        await f.Db.SaveChangesAsync();
+        var admin = new ComputeGrantAdministration(f.Db, TimeProvider.System, new AuditExecutionContextAccessor());
+        Task Set(bool enable) => ComputeNetworkGrantEndpoints.SetRestoreAsync(f.Db, admin, f.Organization, user, view.Id, interrupted.Id, enable, default);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Set(true));
+        owner.PermissionLevel = OrganizationPermissionLevel.Owner;
+        await f.Db.SaveChangesAsync();
+        await Set(true);
+        await Set(true);
+        var grant = await f.Db.ScopedActionGrants.SingleAsync(g => g.Action == InfrastructureActions.Outbound);
+        var scope = JsonSerializer.Deserialize<ComputeGrantConstraints>(grant.ConstraintsJson, ComputeProtocol.Json)!;
+        Assert.Equal((view.Id, ComputeGrantConstraints.RestoreDigest(pins, restore.Command!)), (scope.EnvironmentId!.Value, scope.DependencyManifestDigest));
+        Assert.Equal(1, grant.Revision);
+        Assert.Equal(env.LeaseExpiresAt, grant.ExpiresAt);
+        Assert.False(scope.AllowsRestore(restore with { NodeDependencies = ComputeNodeDependencyTests.Dependencies([8, 9]) }));
+        Assert.False(scope.AllowsRestore(restore with { Command = restore.Command! with { WorkingDirectory = "/different" } }));
+        env.Generation++;
+        await f.Db.SaveChangesAsync();
+        await Set(false);
+        await Set(false);
+        Assert.NotNull(grant.RevokedAt);
+        Assert.Equal(2, grant.Revision);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Set(true));
+    }
+
+    [Fact]
     public async Task Owner_can_release_compute_idempotently_but_other_callers_cannot()
     {
         await using var f = new ComputeBrokerTests.Fixture(); await f.SeedAsync(); var view = await f.Send();

@@ -16,8 +16,10 @@ namespace CSweet.DeliveryWorkflow.Tests;
 
 public sealed partial class AgentDeliveryJourneyTests
 {
-    [Fact, Trait("Category", "AgentHarness")]
-    public async Task Victor_retries_a_pinned_restore_with_a_two_hour_grant_on_an_indefinite_workspace()
+    [Theory, Trait("Category", "AgentHarness")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Victor_retries_a_pinned_restore_with_the_owners_grant_on_an_indefinite_workspace(bool untilRestored)
     {
         await using var f = new ComputeDispatchTests.Fixture();
         await f.InitializeAsync();
@@ -31,14 +33,19 @@ public sealed partial class AgentDeliveryJourneyTests
         environment.State = ComputeLifecycleState.Ready;
         (await db.ComputeOperations.SingleAsync()).Status = "Completed";
         await db.SaveChangesAsync();
+        var dependencies = ComputeNodeDependencyTests.Dependencies();
+        var restoreCommand = new ComputeGuestCommand(Guid.NewGuid(), "/bin/sh", "/tmp", ["-c", "npm ci --offline"], 30, 8192);
         foreach (var action in new[] { InfrastructureActions.Execute, InfrastructureActions.Outbound })
         {
             await ComputeWorkloadTests.GrantAsync(store, action);
             var grant = await db.ScopedActionGrants.SingleAsync(g => g.Action == action);
             var constraints = JsonSerializer.Deserialize<ComputeGrantConstraints>(grant.ConstraintsJson, ComputeProtocol.Json)!;
             var outbound = action == InfrastructureActions.Outbound;
-            grant.ExpiresAt = outbound ? f.Time.Now.AddHours(2) : DateTimeOffset.MaxValue;
+            grant.ExpiresAt = outbound && !untilRestored ? f.Time.Now.AddHours(2) : DateTimeOffset.MaxValue;
             grant.ConstraintsJson = JsonSerializer.Serialize(constraints with { EnvironmentId = environment.Id,
+                Version = outbound && untilRestored ? 2 : 1,
+                DependencyManifestDigest = outbound && untilRestored ? ComputeGrantConstraints.RestoreDigest(dependencies, restoreCommand) : null,
+                AllowedPublishedPorts = outbound ? null : constraints.AllowedPublishedPorts,
                 MaximumLifetimeSeconds = 0, AllowOutbound = outbound, AllowedDependencyRegistries = outbound ? [ComputeNodeDependencies.Registry] : null }, ComputeProtocol.Json);
             await db.SaveChangesAsync();
         }
@@ -63,7 +70,6 @@ public sealed partial class AgentDeliveryJourneyTests
         var states = new OperatingStateFixture(runtime);
         var epoch = Hash(candidate.Digest + ":initial");
         var key = $"compute-node2:{execution.Id:N}:{epoch}";
-        var dependencies = ComputeNodeDependencyTests.Dependencies();
         var pinned = new AgentCompute.ComputeNodeDependencies(dependencies.LockfileSha256,
             dependencies.Packages.Select(p => new AgentCompute.ComputeNodePackage(p.Url, p.Integrity)).ToArray());
         var pending = new AgentCompute.ExecuteComputeCommandRequest(environment.Id, environment.Generation, key + ":restore",
@@ -103,7 +109,7 @@ public sealed partial class AgentDeliveryJourneyTests
         Assert.NotNull(packet);
         Assert.Equal(dependencies.LockfileSha256, packet.Workload!.NodeDependencies!.LockfileSha256);
         var dispatch = Assert.Single(f.Signing.Claims);
-        var outboundExpiry = f.Time.Now.AddHours(2);
+        var outboundExpiry = untilRestored ? DateTimeOffset.MaxValue : f.Time.Now.AddHours(2);
         Assert.Equal(outboundExpiry, dispatch.Grants.Single(g => g.Action == InfrastructureActions.Outbound).ExpiresAt);
         using var nodeKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         var trust = new ComputeResultTests.Trust(new("node", store.Organization, dispatch.NodeId, dispatch.ProviderId,
@@ -130,6 +136,30 @@ public sealed partial class AgentDeliveryJourneyTests
         Assert.Equal(f.Time.Now.AddMinutes(8), restore.DispatchLeaseExpiresAt);
         var outboundGrant = await db.ScopedActionGrants.SingleAsync(g => g.Action == InfrastructureActions.Outbound);
         Assert.Equal(outboundExpiry, outboundGrant.ExpiresAt);
+        if (untilRestored)
+        {
+            var scope = JsonSerializer.Deserialize<ComputeGrantConstraints>(outboundGrant.ConstraintsJson, ComputeProtocol.Json)!;
+            Assert.False(scope.AllowsRestore(packet.Workload with { NodeDependencies = dependencies with { Packages = [] } }));
+            Assert.False(scope.AllowsRestore(packet.Workload with { NodeDependencies = dependencies with { LockfileSha256 = new string('c', 64) } }));
+            var result = new ComputeProviderResult(restore.Id, environment.Id, store.Organization, store.Installation,
+                dispatch.ProviderId, dispatch.NodeId, restore.Generation, restore.Action, dispatch.SpecificationDigest, 1,
+                environment.ProviderResourceId, ComputeLifecycleState.Ready, false, f.Time.Now, f.Time.Now.AddMinutes(1),
+                Workload: new(Command: new(1, Guid.NewGuid(), packet.Workload.Command!.RequestId, 0, false, [], [], false)));
+            var json = JsonSerializer.Serialize(result, ComputeProtocol.Json);
+            var envelope = new SignedComputeProviderResult("node", json, Convert.ToBase64String(nodeKey.SignData(
+                ComputeProtocol.ResultPayload(json), HashAlgorithmName.SHA256)));
+            var reconciler = new ComputeResultReconciler(db, new(trust, f.Time), f.Time, store.Ledger);
+            Assert.True(await reconciler.ApplyAsync(envelope, default));
+            var grantRevision = outboundGrant.Revision;
+            Assert.Equal(f.Time.Now, outboundGrant.RevokedAt);
+            Assert.False(await reconciler.ApplyAsync(envelope, default));
+            Assert.Equal(grantRevision, outboundGrant.Revision);
+            var receipt = await store.Broker.SubmitWorkloadAsync(store.Organization, store.Installation,
+                new(environment.Id, restore.Generation - 1, pending.IdempotencyKey, packet.Workload), default);
+            Assert.Equal(restore.Id, receipt.Id);
+            Assert.Single(await db.ComputeOperations.Where(o => o.Action == InfrastructureActions.Execute).ToListAsync());
+            return;
+        }
         outboundGrant.RevokedAt = f.Time.Now;
         await db.SaveChangesAsync();
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => access.ReportProgressAsync(Proof(54000, dispatch.DispatchId), default));

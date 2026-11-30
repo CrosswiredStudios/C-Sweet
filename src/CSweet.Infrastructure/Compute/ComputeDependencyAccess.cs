@@ -70,7 +70,8 @@ public sealed class ComputeDependencyAccess(CSweetDbContext db, ComputeProviderW
                 var constraints = value is null ? null : JsonSerializer.Deserialize<ComputeGrantConstraints>(value.ConstraintsJson, ComputeProtocol.Json);
                 if (constraints?.Allows(specification, 0) != true || value!.ExpiresAt <= clock.GetUtcNow() ||
                     constraints.EnvironmentId is { } target && target != environment.Id || grant.Action == InfrastructureActions.Outbound &&
-                    (!constraints.AllowOutbound || (constraints.AllowedDependencyRegistries is not null && !constraints.AllowedDependencyRegistries.Contains(ComputeNodeDependencies.Registry)))) return new(id, false);
+                    (!constraints.AllowOutbound || !constraints.AllowsRestore(workload) ||
+                     (constraints.AllowedDependencyRegistries is not null && !constraints.AllowedDependencyRegistries.Contains(ComputeNodeDependencies.Registry)))) return new(id, false);
             }
             return new(id, true);
         }

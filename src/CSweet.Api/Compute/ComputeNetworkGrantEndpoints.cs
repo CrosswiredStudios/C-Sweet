@@ -50,7 +50,65 @@ public static class ComputeNetworkGrantEndpoints
             catch (UnauthorizedAccessException) { return Results.Forbid(); }
             catch (InvalidOperationException) { return Results.Conflict(new { error = "The resource or its permissions changed. Refresh Compute." }); }
         }).RequireAuthorization();
+        endpoints.MapPut("/api/organizations/{organizationId:guid}/compute/{environmentId:guid}/restore-grants/{operationId:guid}", async
+            (Guid organizationId, Guid environmentId, Guid operationId, bool enabled, HttpContext http, CSweetDbContext db,
+                ComputeGrantAdministration grants, CancellationToken ct) =>
+        {
+            if (http.User.GetApplicationUserId() is not { } user) return Results.Unauthorized();
+            try { await SetRestoreAsync(db, grants, organizationId, user, environmentId, operationId, enabled, ct); return Results.NoContent(); }
+            catch (UnauthorizedAccessException) { return Results.Forbid(); }
+            catch (InvalidOperationException) { return Results.Conflict(new { error = "Refresh the workspace and check its current restore." }); }
+        }).RequireAuthorization();
         return endpoints;
+    }
+
+    internal static ComputeWorkload? RecoverableRestore(ComputeOperation? operation)
+    {
+        if (operation is not { Action: InfrastructureActions.Execute, WorkloadJson: { } json }) return null;
+        if (!ComputeBroker.WasDeniedBeforeDispatch(operation) &&
+            !(operation is { Status: "Completed", ResultJson: { } result } &&
+              JsonSerializer.Deserialize<ComputeWorkloadResult>(result, ComputeProtocol.Json) is { ErrorCode: "outcome-unknown" or "dependency-authority-denied" or "dependency-fetch-failed" or "guest-unavailable" })) return null;
+        return JsonSerializer.Deserialize<ComputeWorkload>(json, ComputeProtocol.Json) is { NodeDependencies: not null, Command: not null } workload
+            ? workload.Validate("linux") : null;
+    }
+
+    internal static async Task SetRestoreAsync(CSweetDbContext db, ComputeGrantAdministration grants, Guid business,
+        Guid user, Guid environmentId, Guid operationId, bool enabled, CancellationToken ct)
+    {
+        if (!await db.CoreOrganizationUsers.AnyAsync(x => x.OrganizationId == business && x.ApplicationUserId == user &&
+            x.EmployeeType == EmployeeType.Human && x.PermissionLevel == OrganizationPermissionLevel.Owner && x.IsActive && x.ArchivedAt == null, ct))
+            throw new UnauthorizedAccessException();
+        await using var tx = db.Database.IsRelational() ? await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, ct) : null;
+        var environment = await db.ComputeEnvironments.AsNoTracking().SingleAsync(e => e.Id == environmentId && e.OrganizationId == business &&
+            e.DesiredState == ComputeDesiredState.Running && e.TeardownConfirmedAt == null && e.LeaseExpiresAt > DateTimeOffset.UtcNow, ct);
+        var prior = await db.ScopedActionGrants.AsNoTracking().SingleOrDefaultAsync(g => g.Id == operationId, ct);
+        var recorded = prior is null ? null : JsonSerializer.Deserialize<ComputeGrantConstraints>(prior.ConstraintsJson, ComputeProtocol.Json);
+        if (prior is not null && (prior.OrganizationId != business || prior.SubjectId != environment.InstallationId ||
+            prior.ScopeId != environment.WorkstreamId || prior.Action != InfrastructureActions.Outbound ||
+            recorded is not { IsRestoreScope: true } || recorded.EnvironmentId != environment.Id))
+            throw new UnauthorizedAccessException();
+        if (!enabled)
+        {
+            if (prior is { RevokedAt: null } && recorded is not null)
+                await grants.PutAsync(business, prior.Id, new(prior.Revision, environment.InstallationId, environment.WorkstreamId,
+                    InfrastructureActions.Outbound, recorded, environment.LeaseExpiresAt, false), ct);
+            if (tx != null) await tx.CommitAsync(ct);
+            return;
+        }
+        var operation = await db.ComputeOperations.AsNoTracking().SingleAsync(o => o.Id == operationId && o.EnvironmentId == environment.Id &&
+            o.Generation == environment.Generation && o.InstallationId == environment.InstallationId && o.OrganizationId == business, ct);
+        var restore = RecoverableRestore(operation) ?? throw new InvalidOperationException("The current operation has no recoverable restore.");
+        var spec = JsonSerializer.Deserialize<ComputeSpecification>(environment.SpecificationJson, ComputeProtocol.Json)!;
+        var scope = new ComputeGrantConstraints(2, spec.Resources, 1, spec.LifetimeSeconds, [spec.OperatingSystem], [spec.Architecture],
+            [spec.TemplateId], AllowOutbound: true, EnvironmentId: environment.Id, AllowedDependencyRegistries: [ComputeNodeDependencies.Registry])
+            { DependencyManifestDigest = ComputeGrantConstraints.RestoreDigest(restore.NodeDependencies!, restore.Command!) };
+        if (!scope.Allows(spec, 0)) throw new InvalidOperationException("The workspace must be offline.");
+        if (prior is null)
+            await grants.PutAsync(business, operation.Id, new(0, environment.InstallationId, environment.WorkstreamId,
+                InfrastructureActions.Outbound, scope, environment.LeaseExpiresAt), ct);
+        else if (prior.RevokedAt is not null || recorded?.DependencyManifestDigest != scope.DependencyManifestDigest)
+            throw new InvalidOperationException("This restore authorization is closed or has changed.");
+        if (tx != null) await tx.CommitAsync(ct);
     }
 
     internal static Task ReleaseAsync(CSweetDbContext db, IComputeBroker broker, Guid business, Guid user, Guid environmentId, CancellationToken ct) =>

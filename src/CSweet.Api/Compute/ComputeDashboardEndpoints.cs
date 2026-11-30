@@ -131,6 +131,12 @@ public static class ComputeDashboardEndpoints
             x.GrantedAt <= DateTimeOffset.UtcNow && x.ExpiresAt > DateTimeOffset.UtcNow).ToListAsync(token);
         networkGrants.RemoveAll(x => ComputeLocalLinkGrants.IsHiringGrant(x) &&
             (!installedAgents.TryGetValue(x.SubjectId, out var installation) || !ComputeLocalLinkGrants.IsApproved(installation)));
+        var restoreGrants = canManage && details ? await db.ScopedActionGrants.AsNoTracking().Where(g =>
+            g.OrganizationId == organizationId && g.Action == InfrastructureActions.Outbound && installations.Contains(g.SubjectId) &&
+            g.ScopeId.HasValue && workstreams.Contains(g.ScopeId.Value) && g.RevokedAt == null && g.ExpiresAt > DateTimeOffset.UtcNow)
+            .Select(g => new { g.Id, g.ConstraintsJson }).ToListAsync(token) : [];
+        var restoreByWorkspace = restoreGrants.Select(g => (g.Id, Scope: JsonSerializer.Deserialize<CSweet.Application.Compute.ComputeGrantConstraints>(g.ConstraintsJson, CSweet.Compute.Contracts.ComputeProtocol.Json)))
+            .Where(g => g.Scope is { IsRestoreScope: true }).ToLookup(g => g.Scope!.EnvironmentId, g => (Guid?)g.Id);
         var resources = environments.Take(100).Select(x =>
         {
             ComputeSpecification? spec = null;
@@ -147,6 +153,9 @@ public static class ComputeDashboardEndpoints
                 ComputeNetworkGrantEndpoints.Actions.All(a => networkGrants.Any(g => g.Id == ComputeNetworkGrantEndpoints.GrantId(x.Id, a))))
             {
                 Generation = x.Generation,
+                ActiveRestoreGrantId = restoreByWorkspace[x.Id].FirstOrDefault(),
+                RecoverableLockfileSha256 = canManage && operation?.Generation == x.Generation && x.DesiredState == ComputeDesiredState.Running
+                    ? ComputeNetworkGrantEndpoints.RecoverableRestore(operation)?.NodeDependencies?.LockfileSha256 : null,
                 CanPowerOn = x.State == ComputeLifecycleState.Stopped && x.DesiredState == ComputeDesiredState.Stopped &&
                     approved.Contains(InfrastructureActions.Start) && x.LeaseExpiresAt > DateTimeOffset.UtcNow,
                 CanPowerOff = x.State == ComputeLifecycleState.Ready && x.DesiredState == ComputeDesiredState.Running && approved.Contains(InfrastructureActions.Stop),
