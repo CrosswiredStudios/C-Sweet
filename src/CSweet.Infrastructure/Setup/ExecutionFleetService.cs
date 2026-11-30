@@ -323,7 +323,10 @@ public sealed partial class ExecutionFleetService(
              existing.Status == LocalOfficeSetupSessionStatus.Created && existing.UpgradeOfficeId == upgradeOffice.Id &&
                  existing.RecoveryAction == "upgrade" && request.Repair && existing.AdministratorApprovalRequestedAt is null))
         {
-            existing.Status = LocalOfficeSetupSessionStatus.Revoked;
+            // Completed compute setup is the Office's image approval. Keep it usable while
+            // a replacement downloads and if the new release cannot be verified.
+            if (existing.ComputeReservationImageDigest == null || existing.Status == LocalOfficeSetupSessionStatus.Created)
+                existing.Status = LocalOfficeSetupSessionStatus.Revoked;
             existing.SetupReceiptHash = null;
             existing.UpdatedAt = now;
             await dbContext.SaveChangesAsync(cancellationToken);
@@ -454,6 +457,22 @@ public sealed partial class ExecutionFleetService(
             CreatedAt = now,
             UpdatedAt = now
         };
+        if (upgradeOffice != null && session.AutomaticUpdate && fleetOptions?.Value.AllowUnpinnedDevelopmentImages == true &&
+            Version.TryParse(session.TargetVersion, out var target) && target >= OfficeComputePlacement.SharedOfficeMinimumVersion &&
+            await dbContext.LocalOfficeSetupSessions.AnyAsync(s => s.ExecutionNodeId == upgradeOffice.Id &&
+                s.ComputeReservationImageDigest != null, cancellationToken))
+        {
+            // The tagged release independently identifies the new disk before an update drains work.
+            // Its approval takes effect only after this Office completes the matching upgrade.
+            DevelopmentImage? image;
+            try { image = await ReadHostedComputeImageAsync(session.TargetVersion!, cancellationToken); }
+            catch (HttpRequestException) { image = null; }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { image = null; }
+            if (image == null) return await LocalFailureAsync("office_compute_release_unavailable",
+                "Headquarters could not verify the compute image for this Office update. Retry when its release manifest is available.", cancellationToken);
+            session.ComputeReservationImageDigest = image.ImageDigest;
+            session.ComputeReservationFeaturesJson = JsonSerializer.Serialize(image.Features);
+        }
         if (upgradeOffice is not null && request.Repair)
         {
             // Stop dispatch before handing control to the independent local safety check.

@@ -145,11 +145,6 @@ if ($EnrollOffice) {
         . (Join-Path $PSScriptRoot 'OfficeComputeProvisioning.ps1')
         $deployment = Get-Content -Raw -LiteralPath (Join-Path $root 'office.json') | ConvertFrom-Json
         $release = Get-Content -Raw -LiteralPath $catalogPath | ConvertFrom-Json
-        # Ask the database for an automatic scope only when the install budget can support it.
-        if (!$deployment.PSObject.Properties['compute'] -and (Test-OfficeComputeBudget $deployment $null)) {
-            [IO.File]::WriteAllText((Join-Path $migration 'compute-business.id'), '')
-            Set-PrivateAcl (Join-Path $migration 'compute-business.id') @() $sids['CSweet.Migrator']
-        }
     }
 }
 $completed = Join-Path $migration 'completed'
@@ -172,14 +167,7 @@ try {
         if ([IO.File]::Exists($generated)) { Assert-ProtectedPath $generated }
         $settings = @{}
         if ([IO.File]::Exists($catalogPath)) {
-            $scope = ''
-            $scopePath = Join-Path $migration 'compute-business.id'
-            if ([IO.File]::Exists($scopePath)) {
-                $scopeFile = Get-Item -LiteralPath $scopePath
-                if ($scopeFile.Length -gt 36 -or ($scopeFile.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Invalid compute scope output.' }
-                $scope = [IO.File]::ReadAllText($scopePath)
-            }
-            $policy = Get-CombinedOfficeComputeSettings $deployment $release $scope
+            $policy = Get-CombinedOfficeComputeSettings $deployment $release
             if ($policy) { $settings = $policy }
         }
         $enrollmentFile = Get-Item -LiteralPath (Join-Path $migration 'combined-enrollment.id')
@@ -189,6 +177,9 @@ try {
             throw 'Missing combined Office enrollment identity.'
         }
         if (!$settings.ContainsKey('CSweet')) { $settings.CSweet = @{} }
+        if ($settings.CSweet.ContainsKey('OfficeCompute')) {
+            $settings.CSweet.OfficeCompute.CombinedInstallEnrollmentId = $enrollmentId.ToString('D')
+        }
         $settings.CSweet.CombinedInstallOfficeEnrollmentId = $enrollmentId.ToString('D')
         [IO.File]::WriteAllText($generated, ($settings | ConvertTo-Json -Depth 7))
         Set-PrivateAcl $generated @($sids['CSweet.ExecutionGateway']) $null

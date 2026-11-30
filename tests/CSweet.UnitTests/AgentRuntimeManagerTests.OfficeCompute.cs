@@ -286,8 +286,8 @@ public sealed partial class AgentRuntimeManagerTests
         return createEmployee == null ? Assert.Single(signer.Claims).EnvironmentId : null;
     }
 
-    [Fact, Trait("Category", "AgentHarness")]
-    public async Task Two_businesses_lease_separate_workspaces_on_one_Office_and_share_the_disk_limit()
+    [Theory, InlineData(false), InlineData(true), Trait("Category", "AgentHarness")]
+    public async Task Two_businesses_lease_separate_workspaces_on_one_Office_and_share_the_disk_limit(bool combinedInstaller)
     {
         await using var first = new ComputeBrokerTests.Fixture();
         await using var second = new ComputeBrokerTests.Fixture(first.Options);
@@ -315,6 +315,19 @@ public sealed partial class AgentRuntimeManagerTests
         offer.Features.Add("distro-alpine");
         var catalog = new OfficeComputeCatalogOptions { ApprovedImages = businesses
             .Select(b => new OfficeComputeImageApproval(b.Organization, digest, ["docker"])).ToArray() };
+        if (combinedInstaller)
+        {
+            var enrollment = new ExecutionNodeEnrollment { Id = Guid.NewGuid(), ExecutionPoolId = pool.Id,
+                ExecutionNodeId = office.Id, ApprovedAt = now, Status = ExecutionEnrollmentStatus.Approved,
+                TokenHash = Guid.NewGuid().ToString("N") };
+            db.ExecutionNodeEnrollments.Add(enrollment);
+            await db.SaveChangesAsync();
+            catalog = new() { CombinedInstallImage = new(Guid.Empty, digest, ["docker"]), CombinedInstallEnrollmentId = Guid.NewGuid() };
+            office.NodeVersion = "0.20.0";
+            await OfficeComputePlacement.ApplyOfferAsync(db, office, offer, now, default, catalog);
+            Assert.Null(office.ComputeTemplateId);
+            catalog.CombinedInstallEnrollmentId = enrollment.Id;
+        }
         office.NodeVersion = "0.19.3";
         await OfficeComputePlacement.ApplyOfferAsync(db, office, offer, now, default, catalog);
         Assert.Null(office.ComputeTemplateId);
@@ -359,6 +372,16 @@ public sealed partial class AgentRuntimeManagerTests
                 var packet = await new ComputeDispatchAuthorizer(restarted, broker, signer, TimeProvider.System)
                     .ClaimOfficeWorkAsync(office.Id, signer, default);
                 Assert.Equal(pass == 0, packet != null);
+                if (packet is not null)
+                {
+                    var certified = new ComputeTemplate(offer.TemplateId, "linux", "x64", digest, offer.Features.ToHashSet());
+                    var provider = OfficeComputePlacement.ProviderId;
+                    var verifier = new CSweet.Compute.Runtime.ComputeDispatchVerifier(
+                        new(Guid.Empty, office.Id, provider, await signer.GetIdentityAsync(default)) { SharedOffice = true },
+                        new(provider, [certified.Id], [InfrastructureActions.Provision], [ComputeNetworkMode.None], false, false),
+                        new(4, 4096, 40960), new Dictionary<string, ComputeTemplate> { [certified.Id] = certified }, TimeProvider.System);
+                    Assert.Equal(owner.Organization, verifier.Verify(packet).Authorization.OrganizationId);
+                }
             }
         }
         Assert.Equal(2, signer.Claims.Count);

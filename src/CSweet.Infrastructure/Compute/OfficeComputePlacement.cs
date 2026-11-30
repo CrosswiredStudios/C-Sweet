@@ -18,6 +18,7 @@ public sealed class OfficeComputeCatalogOptions
 {
     public OfficeComputeImageApproval[] ApprovedImages { get; set; } = [];
     public OfficeComputeImageApproval? CombinedInstallImage { get; set; }
+    public Guid? CombinedInstallEnrollmentId { get; set; }
 
     public IEnumerable<OfficeComputeImageApproval> ForBusiness(Guid business)
     {
@@ -37,7 +38,7 @@ public static class OfficeComputePlacement
     public static bool IsOfficeProvider(string? id) => id is ProviderId or AppleProviderId;
     private const string TemplatePrefix = "office-linux-";
     internal static readonly ComputeResources WorkspaceResources = new(2, 2048, 20480);
-    private sealed record Capacity(int Slots, ComputeResources Resources, string[]? WorkloadFeatures = null, Guid? ExclusiveBusiness = null, bool Shared = false);
+    private sealed record Capacity(int Slots, ComputeResources Resources, string[]? WorkloadFeatures = null, Guid? ExclusiveBusiness = null, bool Shared = false, string[]? DistributionLabels = null);
     public static bool IsSharedOffer(string? json) => json != null && JsonSerializer.Deserialize<Capacity>(json, ComputeProtocol.Json)?.Shared == true;
 
     public static OfficeWorkspaceBudget? InstalledBudget(string? offer)
@@ -63,7 +64,7 @@ public static class OfficeComputePlacement
             offer.ImageDigest.Length != 71 || !offer.ImageDigest.StartsWith("sha256:", StringComparison.Ordinal) ||
             offer.ImageDigest.AsSpan(7).ContainsAnyExcept("0123456789abcdef") || offer.TemplateId != TemplateId(offer.ImageDigest) ||
             offer.MaximumEnvironments < 1 || offer.CpuCount < 2 || offer.MemoryMib < 2048 || offer.DiskMib < 20480 ||
-            offer.Features.Count > 64) return;
+            offer.Features.Count > 64 || !offer.Features.All(ComputeSpecification.Identifier)) return;
         var apple = office.OperatingSystem == "macos";
         var providerId = apple ? AppleProviderId : ProviderId;
         var architecture = apple ? office.Architecture : "x64";
@@ -78,17 +79,22 @@ public static class OfficeComputePlacement
         var businesses = shared ? await db.CoreOrganizations.AsNoTracking()
             .Where(x => x.Status != CSweet.Domain.Core.OrganizationStatus.Deleting && x.Status != CSweet.Domain.Core.OrganizationStatus.DeletionFailed && x.Status != CSweet.Domain.Core.OrganizationStatus.Archived)
             .OrderBy(x => x.Id).Select(x => x.Id).ToArrayAsync(token) : [legacyBusiness];
-        var reservation = shared ? await db.LocalOfficeSetupSessions.AsNoTracking().Where(s => s.ExecutionNodeId == office.Id &&
+        var reservation = shared ? await db.LocalOfficeSetupSessions.AsNoTracking().Where(s => (s.ExecutionNodeId == office.Id ||
+            s.UpgradeOfficeId == office.Id && s.AutomaticUpdate && s.TargetVersion == office.NodeVersion) &&
             s.ComputeReservationImageDigest == offer.ImageDigest &&
             (s.Status == LocalOfficeSetupSessionStatus.Ready || s.Status == LocalOfficeSetupSessionStatus.Connected))
             .OrderByDescending(s => s.UpdatedAt).FirstOrDefaultAsync(token) : null;
+        var sharedImage = shared && catalog?.CombinedInstallImage is { OrganizationId: var scope } installed && scope == Guid.Empty &&
+            catalog.CombinedInstallEnrollmentId is { } enrollment && await db.ExecutionNodeEnrollments.AsNoTracking().AnyAsync(e =>
+                e.Id == enrollment && e.ExecutionNodeId == office.Id && e.Status == ExecutionEnrollmentStatus.Approved && e.ApprovedAt != null, token)
+            ? installed : null;
         foreach (var business in businesses.Where(b => Allows(pool, b)))
-            await RegisterBusinessAsync(db, office, offer, now, token, catalog, business, shared, reservation, architecture, providerId);
+            await RegisterBusinessAsync(db, office, offer, now, token, catalog, business, shared, reservation, sharedImage, architecture, providerId);
     }
 
     private static async Task RegisterBusinessAsync(CSweetDbContext db, ExecutionNode office, OfficeComputeOffer offer,
         DateTimeOffset now, CancellationToken token, OfficeComputeCatalogOptions? catalog, Guid business, bool shared,
-        LocalOfficeSetupSession? reservation, string architecture, string providerId)
+        LocalOfficeSetupSession? reservation, OfficeComputeImageApproval? sharedImage, string architecture, string providerId)
     {
         if (!shared && await db.LocalOfficeSetupSessions.AsNoTracking().AnyAsync(s => s.ExecutionNodeId == office.Id &&
             s.ComputeReservationBusinessId != null && s.ComputeReservationBusinessId != business, token)) return;
@@ -102,6 +108,7 @@ public static class OfficeComputePlacement
         if (workloadFeatures.Any(f => f == ComputeBuildArchive.Feature || f == ComputeEvidenceArchive.Feature) && !imageFeatures.Contains(ComputeBrowserTest.Feature)) return;
         if (workloadFeatures.Any(f => f.StartsWith("office-", StringComparison.Ordinal)) && !imageFeatures.Contains("docker-apps-v1")) return;
         var approvals = catalog?.ForBusiness(business).ToArray() ?? [];
+        if (approvals.Length == 0 && sharedImage != null) approvals = [sharedImage];
         if (shared && template is null && approvals.Length == 0 && reservation != null &&
             (catalog == null || catalog.ApprovedImages.Length == 0 && catalog.CombinedInstallImage == null))
             approvals = [new(business, offer.ImageDigest, ExecutionFleetService.ReservedComputeFeatures(reservation))];
@@ -151,8 +158,10 @@ public static class OfficeComputePlacement
                 TemplateRegistrationId = template.Id, NodeId = office.Id, Enabled = true, UpdatedAt = now });
         else if (!placement.Enabled || placement.OrganizationId != business) return;
         office.ComputeTemplateId = template.TemplateId;
+        var labels = imageFeatures.Where(f => f.StartsWith("distro-", StringComparison.Ordinal)).Order(StringComparer.Ordinal).ToArray();
         office.ComputeCapacityJson = JsonSerializer.Serialize(new Capacity(offer.MaximumEnvironments,
-            new(offer.CpuCount, offer.MemoryMib, offer.DiskMib), workloadFeatures.Length == 0 ? null : workloadFeatures, shared ? null : business, shared), ComputeProtocol.Json);
+            new(offer.CpuCount, offer.MemoryMib, offer.DiskMib), workloadFeatures.Length == 0 ? null : workloadFeatures, shared ? null : business, shared,
+            labels.Length == 0 ? null : labels), ComputeProtocol.Json);
     }
 
     // Older approvals identify the same image bytes without distribution metadata.
@@ -163,6 +172,18 @@ public static class OfficeComputePlacement
         if (expected.Any(feature => feature.StartsWith("distro-", StringComparison.Ordinal)))
             return expected.SetEquals(offered);
         return expected.SetEquals(offered.Where(feature => !feature.StartsWith("distro-", StringComparison.Ordinal)));
+    }
+
+    // Older approvals pin the same disk without distro labels. Placement and grants use the
+    // approved template. The receiving Office checks its full local feature set on the wire.
+    internal static async Task<ComputeTemplate> ForDispatchAsync(CSweetDbContext db, Guid officeId, ComputeTemplate approved, CancellationToken token)
+    {
+        if (approved.Features.Any(f => f.StartsWith("distro-", StringComparison.Ordinal))) return approved;
+        var json = await db.ExecutionNodes.AsNoTracking().Where(n => n.Id == officeId && n.ComputeTemplateId == approved.Id)
+            .Select(n => n.ComputeCapacityJson).SingleOrDefaultAsync(token);
+        if (json is null || JsonSerializer.Deserialize<Capacity>(json, ComputeProtocol.Json)?.DistributionLabels is not { Length: > 0 } labels)
+            return approved;
+        return approved with { Features = approved.Features.Concat(labels).Order(StringComparer.Ordinal).ToHashSet(StringComparer.Ordinal) };
     }
 
     public static async Task WakeWaitingAsync(CSweetDbContext db, Guid business, Guid office, long epoch,

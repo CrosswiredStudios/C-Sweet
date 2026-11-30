@@ -3,12 +3,44 @@ using CSweet.Domain.WorkManagement;
 using CSweet.WorkManagement.Contracts;
 using CSweet.Agent.SDK;
 using CSweet.Compute.Contracts;
+using CSweet.Domain.Compute;
+using CSweet.Domain.Setup;
+using CSweet.Infrastructure.Compute;
 using Microsoft.EntityFrameworkCore;
 
 namespace CSweet.Infrastructure.WorkManagement;
 
 public sealed partial class WorkDeliveryService
 {
+    // A null result means there is no outstanding Office request for this reviewer and project.
+    private async Task<bool?> RequestedOfficeAvailableAsync(WorkDeliveryPlan plan, WorkStageExecution stage, CancellationToken ct)
+    {
+        if (stage.AgentInstallationId is not Guid installation ||
+            !await db.Set<OfficeComputeCapacityRequest>().AnyAsync(r => r.InstallationId == installation &&
+                r.ProjectId == plan.WorkstreamId && r.OrganizationId == plan.OrganizationId, ct)) return null;
+        return await OfficeComputePlacement.FindProjectPlacementAsync(db, plan.OrganizationId, installation,
+            plan.WorkstreamId, clock.GetUtcNow(), ct) is not null;
+    }
+
+    private async Task<bool> CanResumeUnclaimedOfficeReviewAsync(WorkDeliveryPlan plan, WorkDeliveryExecution execution, CancellationToken ct)
+    {
+        if (execution.CandidateJson is null || execution.AcceptanceJson is not null || plan.Findings.Any(f => f.Status == "Open") ||
+            execution.Promotions.Count != 0) return false;
+        var current = CurrentDeliveryStage(execution);
+        var previous = execution.Stages.SingleOrDefault(s => s.StageKey == current.StageKey && s.Traversal == current.Traversal - 1);
+        if (current.Status != WorkStageExecutionStatus.Blocked ||
+            previous is not { Status: WorkStageExecutionStatus.Completed, LastOutcomeCode: "awaiting-compute" } ||
+            previous.AgentInstallationId != current.AgentInstallationId ||
+            previous.Attempts.MaxBy(a => a.Attempt)?.ResultJson is not { } json ||
+            current.Attempts.MaxBy(a => a.Attempt)?.AgentWorkItemId is not Guid workId) return false;
+        var wait = Decode<WorkExecutionOutcomeV1>(json).Output.Deserialize<WorkDeliveryComputePending>(Json);
+        if (wait is not { OperationIds.Count: 0 } || wait.CandidateDigest != Candidate(execution)!.Digest) return false;
+        // A claimed review may have produced an effect. Only revive an untouched, cancelled inbox assignment.
+        return await db.AgentWorkItems.AnyAsync(w => w.Id == workId && w.AgentInstallationId == current.AgentInstallationId &&
+            w.Status == AgentWorkStatus.Cancelled && w.AttemptCount == 0 && w.SourceType == "WorkDeliveryStage" &&
+            w.SourceId == current.Id.ToString(), ct) && await RequestedOfficeAvailableAsync(plan, current, ct) == true;
+    }
+
     private bool IsComputeTest(WorkDeliveryPlan plan, WorkDeliveryExecution execution) =>
         Branches(plan).Any(x => x.Scope == execution.Scope && x.ItemId == execution.WorkItemId) &&
         Branches(plan).Where(x => x.Scope == execution.Scope && x.ItemId == execution.WorkItemId)

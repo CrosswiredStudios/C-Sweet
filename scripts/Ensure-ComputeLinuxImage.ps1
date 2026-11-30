@@ -30,7 +30,7 @@ $report = {
     Write-CSweetSetupProgress -Path $ProgressPath -JobId $ProgressJobId -Workflow 'developer-bootstrap' `
         -State running -PhaseKey "compute-$phase" -PhaseDisplayName 'Preparing Linux test environments' `
         -Message $message -PercentComplete 88 -EstimatedRemainingMinimumSeconds 60 -EstimatedRemainingMaximumSeconds 2400
-    if ($phase -eq 'build-guest') {
+    if ($phase -eq 'build-guest' -and $null -eq $progressState.Heartbeat) {
         $progressState.Heartbeat = Start-Job -ScriptBlock {
             param($helper, $path, $jobId, $owner)
             . $helper
@@ -93,7 +93,7 @@ try {
             Write-Output $cached.ImagePath
             return
         }
-        $imagePath = Join-Path $imageRoot ("ubuntu-compute-$fingerprint-$([guid]::NewGuid().ToString('N')).vhdx")
+        $imagePath = Join-Path $imageRoot ("alpine-compute-$fingerprint-$([guid]::NewGuid().ToString('N')).vhdx")
         $buildStorage = @{}
         if ($StorageRoot) { $buildStorage.ArtifactDirectory = Join-Path $StorageRoot 'build' }
         & (Join-Path $repositoryRoot 'scripts\New-ComputeLinuxImage.ps1') @buildStorage -OutputPath $imagePath -ReportProgress $report | Out-Host

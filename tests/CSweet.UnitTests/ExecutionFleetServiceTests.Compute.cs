@@ -215,11 +215,11 @@ public sealed partial class ExecutionFleetServiceTests
         }
     }
 
-    private sealed class OfficeReleaseFixture(string image, string[] features) : HttpMessageHandler
+    internal sealed class OfficeReleaseFixture(string image, string[] features, string version = "0.17.1") : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
             Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { RequestMessage = request,
-                Content = System.Net.Http.Json.JsonContent.Create(new { officeVersion = "0.17.1", signing = "development",
+                Content = System.Net.Http.Json.JsonContent.Create(new { officeVersion = version, signing = "development",
                     requiresHostCertification = true, guestBrokerProtocolVersion = "1.1",
                     computeImage = new { imageDigest = image, features } }) });
     }

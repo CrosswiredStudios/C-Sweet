@@ -9,18 +9,19 @@ function Test-OfficeComputeBudget($Deployment, $Reservation) {
     return $true
 }
 
-function Get-CombinedOfficeComputeSettings($Deployment, $Release, [string] $SingleBusiness) {
+function Get-CombinedOfficeComputeSettings($Deployment, $Release) {
     $custom = $Deployment.PSObject.Properties['compute']
     if ($custom -and $custom.Value.enabled -isnot [bool]) { throw 'Invalid Office compute enablement.' }
     if ($custom -and !$custom.Value.enabled) { return }
-    $scope = if ($custom) { [string]$custom.Value.organizationId } else { $SingleBusiness }
-    if ([string]::IsNullOrEmpty($scope)) { return }
     $business = [guid]::Empty
-    if (![guid]::TryParseExact($scope, 'D', [ref]$business) -or $business -eq [guid]::Empty) { throw 'Invalid Office compute business.' }
+    if ($custom -and $custom.Value.PSObject.Properties['organizationId'] -and
+        ![guid]::TryParseExact([string]$custom.Value.organizationId, 'D', [ref]$business)) { throw 'Invalid Office compute business.' }
     if ($Release.imageDigest -cnotmatch '^sha256:[0-9a-f]{64}$' -or $Release.features -isnot [array] -or
         $Release.features -cnotcontains 'docker' -or $Release.features.Count -gt 64 -or
         @($Release.features | Where-Object { $_ -isnot [string] -or $_ -cnotmatch '^[a-z0-9][a-z0-9._-]{0,63}$' }).Count) { throw 'Invalid installed compute image catalog.' }
-    $policy = if ($custom) { $custom.Value } else {
+    $policy = if ($custom) {
+        $custom.Value | Select-Object enabled,maximumEnvironments,cpuCount,memoryMiB,diskMiB,@{Name='organizationId';Expression={$business.ToString('D')}}
+    } else {
         if (!(Test-OfficeComputeBudget $Deployment $null)) { return }
         $cpu = [Math]::Max(2, [int][Math]::Floor($Deployment.allocatableCpuCount / 2))
         [pscustomobject]@{
