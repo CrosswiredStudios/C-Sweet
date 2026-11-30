@@ -35,6 +35,7 @@ public sealed partial class WorkManagementCapabilityHandler(
         WorkItemActions.Create,
         WorkItemActions.ReadTypes,
         WorkItemActions.RevisePlanning,
+        WorkItemActions.ApplyChangeSet,
         WorkItemActions.DecideApproval,
         WorkItemActions.FinalizeDelivery,
         WorkItemActions.Comment,
@@ -43,6 +44,7 @@ public sealed partial class WorkManagementCapabilityHandler(
         WorkItemActions.DeleteComment,
         WorkItemActions.Estimate,
         WorkItemActions.Move,
+        WorkItemActions.Cancel,
         WorkItemActions.Transfer,
         WorkSprintActions.Read,
         WorkSprintActions.Create,
@@ -182,6 +184,10 @@ public sealed partial class WorkManagementCapabilityHandler(
                     await MoveItemAsync(
                         session, organizationId, installation,
                         Read<Wire.MoveWorkItemRequest>(request), cancellationToken)),
+                WorkItemActions.Cancel => Success(request.RequestId, await CancelBoardItemAsync(session, organizationId,
+                    installation, Read<Wire.TransitionWorkItemRequest>(request), cancellationToken)),
+                WorkItemActions.ApplyChangeSet => Success(request.RequestId, await ApplyPlanningChangeSetAsync(session, organizationId,
+                    installation, Read<Wire.ApplyPlanningChangeSet>(request), cancellationToken)),
                 WorkItemActions.Transfer => Success(
                     request.RequestId,
                     await TransferItemAsync(
@@ -612,6 +618,91 @@ public sealed partial class WorkManagementCapabilityHandler(
             organizationId, installationId, input.BoardId, WorkFlowMetricActions.Read, grant,
             new { result.WindowStart, result.WindowEnd, result.SourceRevision }, cancellationToken);
         return result;
+    }
+
+    private async Task<Wire.WorkItem> CancelBoardItemAsync(AgentSession session, Guid organizationId, AgentInstallation installation,
+        Wire.TransitionWorkItemRequest input, CancellationToken token)
+    {
+        await using var transaction = db.Database.IsRelational() && db.Database.CurrentTransaction == null
+            ? await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, token) : null;
+        await RequireForItemAsync(organizationId, installation.Id, WorkItemActions.Cancel, input.BoardId, input.ItemId, token);
+        var board = await db.WorkBoards.AsNoTracking().SingleAsync(b => b.Id == input.BoardId && b.OrganizationId == organizationId &&
+            b.ArchivedAt == null, token);
+        if (!await db.CoreOrganizationUsers.AnyAsync(u => u.Id == board.ManagerOrganizationUserId && u.IsActive &&
+            u.OrganizationId == organizationId && u.AgentInstallationId == installation.Id && u.ArchivedAt == null, token))
+            throw new UnauthorizedAccessException("Only the current board manager may retire a ticket.");
+        var replay = await ReplayAsync<Wire.WorkItem>(installation.Id, WorkItemActions.Cancel, input.IdempotencyKey, token);
+        if (replay != null && replay.Id != input.ItemId) throw new InvalidOperationException("The retirement key identifies another ticket.");
+        if (replay != null) return replay;
+        var item = await db.CoreWorkTasks.SingleAsync(i => i.Id == input.ItemId && i.BoardId == board.Id, token);
+        if (item.Status is WorkTaskStatus.Completed or WorkTaskStatus.Cancelled || item.Revision != input.ExpectedRevision)
+            throw new DbUpdateConcurrencyException("The ticket changed since the retirement was proposed.");
+        var plans = await db.WorkDeliveryPlans.AsNoTracking().Where(p => p.OrganizationId == organizationId &&
+            p.WorkstreamId == board.WorkstreamId && (p.Status == "Active" || p.Status == "Paused" || p.Status == "Promoting"))
+            .Select(p => p.ScopesJson).ToListAsync(token);
+        if (plans.SelectMany(json => JsonSerializer.Deserialize<Wire.WorkDeliveryScopeSnapshot[]>(json, JsonOptions) ?? [])
+            .Any(s => s.ItemId == item.Id || s.ChildIds.Contains(item.Id) || s.PredecessorItemIds.Contains(item.Id) || s.TicketWorkflow?.TicketId == item.Id))
+            throw new InvalidOperationException("Reconcile the activated delivery plan before retiring its ticket.");
+        if (await db.CoreWorkTasks.AnyAsync(i => i.ParentWorkTaskId == item.Id && i.ArchivedAt == null &&
+            i.Status != WorkTaskStatus.Completed && i.Status != WorkTaskStatus.Cancelled, token) ||
+            await db.WorkItemDependencies.AnyAsync(d => d.DependsOnWorkItemId == item.Id && d.WorkItem!.ArchivedAt == null &&
+                d.WorkItem.Status != WorkTaskStatus.Completed && d.WorkItem.Status != WorkTaskStatus.Cancelled, token))
+            throw new InvalidOperationException("Reconcile surviving children and dependencies before retiring their prerequisite.");
+        if (item.SprintId.HasValue) await RetireSprintAssignmentAsync(item, organizationId, token);
+        var result = await TransitionItemAsync(session, organizationId, installation, WorkItemActions.Cancel, input, token);
+        if (transaction != null) await transaction.CommitAsync(token);
+        return result;
+    }
+
+    private async Task RetireSprintAssignmentAsync(WorkTask item, Guid organizationId, CancellationToken token, bool validateOnly = false)
+    {
+        var active = await db.WorkItemExecutions.Include(e => e.SprintExecution)
+            .Include(e => e.Stages).ThenInclude(s => s.Attempts).ThenInclude(a => a.AgentWorkItem).ThenInclude(w => w!.Attempts)
+            .SingleOrDefaultAsync(e => e.WorkItemId == item.Id && e.SprintExecution!.SprintId == item.SprintId &&
+                (e.SprintExecution.Status == WorkSprintExecutionStatus.Active || e.SprintExecution.Status == WorkSprintExecutionStatus.Paused), token);
+        if (active == null) return;
+        var now = DateTimeOffset.UtcNow;
+        var attempts = active.Stages.SelectMany(s => s.Attempts).Where(a => a.Status is WorkExecutionAttemptStatus.Running or
+            WorkExecutionAttemptStatus.Pending).ToArray();
+        foreach (var attempt in attempts)
+        {
+            if (attempt.AgentWorkItem is not { } work || work.Status is AgentWorkStatus.Completed or AgentWorkStatus.DeadLetter)
+                throw new InvalidOperationException("Reconcile the outstanding execution result before retiring the ticket.");
+            if (work.Status != AgentWorkStatus.Leased) continue;
+            var lease = work.Attempts.SingleOrDefault(a => a.FinishedAt == null);
+            if (lease == null || !await db.SourceControlWorkspaces.AnyAsync(w => w.OrganizationId == organizationId &&
+                w.WorkItemId == item.Id && w.AssignmentRevision == item.AssignmentRevision && w.AgentInstallationId == work.AgentInstallationId &&
+                w.CheckpointRuntimeId == lease.RuntimeInstanceId && w.CheckpointAt >= lease.ClaimedAt && w.CheckpointDigest != null, token))
+                throw new InvalidOperationException("The assigned worker must checkpoint this lease before the ticket can be retired.");
+        }
+        if (validateOnly) return;
+        active.Status = WorkItemExecutionStatus.Cancelled;
+        active.CompletedAt = active.UpdatedAt = now;
+        foreach (var stage in active.Stages.Where(s => s.Status != WorkStageExecutionStatus.Completed))
+        {
+            stage.Status = WorkStageExecutionStatus.Cancelled;
+            stage.CompletedAt = stage.UpdatedAt = now;
+        }
+        foreach (var attempt in attempts)
+        {
+            attempt.Status = WorkExecutionAttemptStatus.Cancelled;
+            attempt.CompletedAt = now;
+            var work = attempt.AgentWorkItem!;
+            work.Status = AgentWorkStatus.Cancelled;
+            work.CompletedAt = now;
+            foreach (var lease in work.Attempts.Where(a => a.FinishedAt == null))
+            {
+                lease.FinishedAt = now;
+                lease.Error = "The board manager retired this ticket.";
+            }
+        }
+        var grants = await db.ScopedActionGrants.Where(g => g.OrganizationId == organizationId &&
+            g.GrantedBySubjectKind == GrantSubjectKind.AutomationIdentity && g.GrantedBySubjectId == active.SprintExecutionId &&
+            g.ScopeKind == GrantScopeKind.WorkItem && g.ScopeId == item.Id && g.RevokedAt == null).ToListAsync(token);
+        foreach (var grant in grants) { grant.RevokedAt = now; grant.Revision++; }
+        active.SprintExecution!.Revision++;
+        active.SprintExecution.UpdatedAt = now;
+        item.AssignmentRevision++;
     }
 
     private Task<Wire.WorkItem> MoveItemAsync(
@@ -2844,7 +2935,7 @@ public sealed partial class WorkManagementCapabilityHandler(
             x.OrganizationId == organizationId &&
             x.BoardId == input.BoardId, cancellationToken)
             ?? throw new KeyNotFoundException("Work item was not found.");
-        if (item.AssignedAgentInstallationId.HasValue &&
+        if (action != WorkItemActions.Cancel && item.AssignedAgentInstallationId.HasValue &&
             item.AssignedAgentInstallationId != installation.Id)
             throw new UnauthorizedAccessException(
                 "This work item is assigned to a different agent installation.");
@@ -2884,7 +2975,7 @@ public sealed partial class WorkManagementCapabilityHandler(
             .OrderBy(x => x.Position)
             .ToListAsync(cancellationToken);
         var target = ResolveTransitionColumn(action, input.TargetColumnId, item, columns);
-        if (target.Category == WorkBoardColumnCategory.Done)
+        if (action != WorkItemActions.Cancel && target.Category == WorkBoardColumnCategory.Done)
             await CSweet.Infrastructure.WorkManagement.WorkDeliveryTaskAuthorization.PreventManualCompletionAsync(db, item, cancellationToken);
         if (action == WorkItemActions.Move && !item.IsExecutable && target.Category == WorkBoardColumnCategory.Done)
         {
@@ -2913,7 +3004,7 @@ public sealed partial class WorkManagementCapabilityHandler(
         item.BoardRank = (await db.CoreWorkTasks
             .Where(x => x.BoardColumnId == target.Id && x.Id != item.Id)
             .MaxAsync(x => (long?)x.BoardRank, cancellationToken) ?? 0) + 1024;
-        item.Status = StatusFor(target.Category);
+        item.Status = action == WorkItemActions.Cancel ? WorkTaskStatus.Cancelled : StatusFor(target.Category);
         item.Revision++;
         item.UpdatedAt = DateTimeOffset.UtcNow;
         var result = ToAgentItem(item);
@@ -2961,7 +3052,7 @@ public sealed partial class WorkManagementCapabilityHandler(
                 WorkItemActions.Start => columns.FirstOrDefault(x =>
                     x.Category == WorkBoardColumnCategory.InProgress),
                 WorkItemActions.Cancel => columns.FirstOrDefault(x =>
-                    x.Category == WorkBoardColumnCategory.Cancelled),
+                    x.Category == WorkBoardColumnCategory.Cancelled) ?? columns.FirstOrDefault(x => x.Category == WorkBoardColumnCategory.Done),
                 WorkItemActions.Reopen => columns.FirstOrDefault(x =>
                     x.Category == WorkBoardColumnCategory.ToDo),
                 _ => null
@@ -2974,7 +3065,8 @@ public sealed partial class WorkManagementCapabilityHandler(
             WorkItemActions.Start =>
                 item.Status is WorkTaskStatus.Ready or WorkTaskStatus.Assigned &&
                 target.Category == WorkBoardColumnCategory.InProgress,
-            WorkItemActions.Cancel => target.Category == WorkBoardColumnCategory.Cancelled,
+            WorkItemActions.Cancel => target.Category == WorkBoardColumnCategory.Cancelled ||
+                target.Category == WorkBoardColumnCategory.Done && columns.All(c => c.Category != WorkBoardColumnCategory.Cancelled),
             WorkItemActions.Reopen =>
                 item.Status is WorkTaskStatus.Completed or WorkTaskStatus.Cancelled &&
                 target.Category is WorkBoardColumnCategory.ToDo or WorkBoardColumnCategory.InProgress,

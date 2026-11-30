@@ -225,6 +225,7 @@
   "ProjectResourceSection.Summary.Format": "Format",
   "ProjectResourceSection.Summary.Starts": "Starts",
   "ProjectResourceSection.RecordDetails": "Record details",
+  "ProjectResourceSection.OpenDemo": "Open playable demo",
   "ProjectResourceSection.Field.Type": "Type",
   "ProjectResourceSection.Field.Revision": "Revision",
   "ProjectResourceSection.Field.Hash": "Hash",

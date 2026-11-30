@@ -19,6 +19,33 @@ namespace CSweet.UnitTests;
 public sealed partial class CurrentActivityTests
 {
     [Theory]
+    [InlineData("roadmap-epic-1.story-3.task-2", "[roadmap-epic-1.story-3.task-2] Review feasibility", "Review feasibility", 1, 3)]
+    [InlineData(null, "[roadmap-epic-1.story-3.task-2] Review feasibility", "Review feasibility", 1, 3)]
+    [InlineData("roadmap-epic-2.story-4.renderer-review", "Review feasibility", "Review feasibility", 2, 4)]
+    [InlineData("roadmap-epic-2", "[roadmap-epic-2] First playable", "First playable", 2, null)]
+    [InlineData("feasibility", "[feasibility] Review feasibility", "Review feasibility", null, null)]
+    [InlineData("roadmap-epic-1.story-3.task-2", "[Accessibility] Review feasibility", "[Accessibility] Review feasibility", 1, 3)]
+    [InlineData(null, "[Accessibility] Review feasibility", "[Accessibility] Review feasibility", null, null)]
+    public async Task ProjectActivityShowsReadableTitlesAndRoadmapContext(string? proposalKey, string storedTitle,
+        string displayedTitle, int? epic, int? story)
+    {
+        await using var f = new Fixture();
+        await f.SeedAsync();
+        f.Ticket.Title = storedTitle;
+        f.Ticket.ProposalItemKey = proposalKey;
+        f.Ticket.Identifier = "GAME-10";
+        await f.Db.SaveChangesAsync();
+
+        var row = Assert.Single((await f.Service.ReadAsync(f.Org, f.User, projectsOnly: true)).Items);
+        Assert.Equal(displayedTitle, row.Title);
+        Assert.Equal(epic, row.RoadmapEpicNumber);
+        Assert.Equal(story, row.RoadmapStoryNumber);
+        Assert.Equal(f.Ticket.Id, row.WorkItemId);
+        Assert.Equal("GAME-10", row.Identifier);
+        Assert.Equal(storedTitle, (await f.Db.CoreWorkTasks.AsNoTracking().SingleAsync()).Title);
+    }
+
+    [Theory]
     [InlineData("chief-review")]
     [InlineData("chief-chat")]
     [InlineData("personal")]

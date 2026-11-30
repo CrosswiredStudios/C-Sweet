@@ -34,6 +34,7 @@
     <EmbeddedResource Include="$(CSweetGameDirectorRepositoryRoot)/csweet-plugin.json" LogicalName="game-director.json" />
     <EmbeddedResource Include="$(CSweetSourceRepositoriesRoot)/CSweet.Agent.TechnicalDirector.VideoGame/csweet-plugin.json" LogicalName="game-technical-director.json" />
     <EmbeddedResource Include="$(CSweetSourceRepositoriesRoot)/CSweet.Agent.Producer.VideoGame/csweet-plugin.json" LogicalName="game-producer.json" />
+    <EmbeddedResource Include="$(CSweetSourceRepositoriesRoot)/CSweet.Agent.CreativeDirector.VideoGame/csweet-plugin.json" LogicalName="creative-director.json" />
     <EmbeddedResource Include="$(CSweetSourceRepositoriesRoot)/CSweet.Agent.Engineer.VideoGame/csweet-plugin.json" LogicalName="game-engineer.json" />
     <EmbeddedResource Include="$(CSweetSourceRepositoriesRoot)/CSweet.Agent.QA.VideoGame/csweet-plugin.json" LogicalName="game-quality-assurance.json" />
     <ProjectReference Include="$(CSweetGameDirectorRepositoryRoot)/src/CSweet.Agent.Director.VideoGame/CSweet.Agent.Director.VideoGame.csproj" Aliases="Director" />

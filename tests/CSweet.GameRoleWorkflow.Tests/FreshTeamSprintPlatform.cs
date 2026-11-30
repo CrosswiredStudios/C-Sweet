@@ -24,10 +24,11 @@ namespace CSweet.GameRoleWorkflow.Tests;
 
 // An approved game project with a staffed, empty board. Board writes, readiness, dispatch and
 // the worker lease use the production services. The trusted Git remote is the existing test double.
-internal sealed class FreshTeamSprintPlatform(bool useSoftwareDeveloper = false, bool secondEngineer = false) : IAsyncDisposable
+internal sealed class FreshTeamSprintPlatform(bool useSoftwareDeveloper = false, bool secondEngineer = false, bool withCreative = false,
+    DbContextOptions<CSweetDbContext>? database = null) : IAsyncDisposable
 {
     private readonly HierarchicalDeliveryServiceTests.Fixture studio = new(false,
-        new DbContextOptionsBuilder<CSweetDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString())
+        database ?? new DbContextOptionsBuilder<CSweetDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString())
             .ConfigureWarnings(w => w.Ignore(InMemoryEventId.TransactionIgnoredWarning)).Options);
     private readonly Dictionary<Guid, AgentCoordinationParticipant> people = [];
     private readonly McpAgentSessionServiceTests.MutableTimeProvider clock = new(DateTimeOffset.UtcNow);
@@ -60,6 +61,7 @@ internal sealed class FreshTeamSprintPlatform(bool useSoftwareDeveloper = false,
     public Guid Repository => studio.Repositories.Single();
     public AgentCoordinationParticipant Gabriel => people[studio.Manager.Id];
     public AgentCoordinationParticipant Victor => people[studio.Technical.Id];
+    public AgentCoordinationParticipant? Creative => people.Values.SingleOrDefault(p => p.Role == "creative-director");
     public AgentCoordinationParticipant Engineer => people[studio.Author.Id];
     public IReadOnlyList<AgentCoordinationParticipant> Engineers => people.Values.Where(p => p.Role is "game-engineer" or "software-developer").ToArray();
     public AgentTeamContext Roster { get; private set; } = null!;
@@ -69,7 +71,7 @@ internal sealed class FreshTeamSprintPlatform(bool useSoftwareDeveloper = false,
     private static readonly string[] BoardActions = [C.WorkBoardActions.Read, C.WorkBoardActions.Configure,
         C.WorkBoardActions.ConfigureColumns, C.WorkItemActions.Read, C.WorkItemActions.Create, C.WorkItemActions.RevisePlanning,
         C.WorkItemActions.FinalizeDelivery, C.WorkItemActions.Estimate, C.WorkItemActions.Move, C.WorkItemActions.ReadComments, C.WorkItemActions.Comment,
-        C.WorkSprintActions.Read, C.WorkSprintActions.Create, C.WorkSprintActions.ManageCapacity, C.WorkSprintActions.ManageScope,
+        C.WorkSprintActions.Read, C.WorkSprintActions.ReadReports, C.WorkSprintActions.Create, C.WorkSprintActions.ManageCapacity, C.WorkSprintActions.ManageScope,
         C.WorkOrchestrationActions.ConfigureProfile, C.WorkOrchestrationActions.Preflight, C.WorkOrchestrationActions.Start,
         C.WorkOrchestrationActions.Read, C.WorkOrchestrationActions.Retry];
     private static readonly string[] ParticipantActions = [C.WorkItemActions.Read, C.WorkBoardActions.Read,
@@ -110,6 +112,14 @@ internal sealed class FreshTeamSprintPlatform(bool useSoftwareDeveloper = false,
             Db.ProjectParticipants.Add(new() { OrganizationId = Organization, WorkstreamId = Project, OrganizationUserId = person.Id, AddedByOrganizationUserId = studio.Manager.Id });
             Db.TeamMemberships.Add(new() { Id = Guid.NewGuid(), OrganizationId = Organization, OrganizationUserId = person.Id, TeamId = Team });
             participants.Add((person, person.DisplayName, "game-engineer"));
+        }
+        if (withCreative)
+        {
+            var person = new OrganizationUser { Id = Guid.NewGuid(), OrganizationId = Organization, DisplayName = "Naomi", IsActive = true };
+            Db.CoreOrganizationUsers.Add(person);
+            Db.ProjectParticipants.Add(new() { OrganizationId = Organization, WorkstreamId = Project, OrganizationUserId = person.Id, AddedByOrganizationUserId = studio.Manager.Id });
+            Db.TeamMemberships.Add(new() { Id = Guid.NewGuid(), OrganizationId = Organization, OrganizationUserId = person.Id, TeamId = Team });
+            participants.Add((person, person.DisplayName, "creative-director"));
         }
         foreach (var (person, name, role) in participants)
         {
@@ -160,13 +170,33 @@ internal sealed class FreshTeamSprintPlatform(bool useSoftwareDeveloper = false,
             runtime.RegisterCapability<JsonElement, JsonElement>(action, (input, _) => InvokeAsync(actor, action, input));
     }
 
+    public async Task ConnectBriefRevisionAsync(AgentTestRuntime runtime, AgentTestRuntime directorRuntime, AgentCoordinationParticipant director, Guid document)
+    {
+        foreach (var action in new[] { CSweet.Contracts.Core.ArtifactActions.Revise, CSweet.Contracts.Core.ArtifactActions.Submit })
+            Grant(Gabriel.AgentInstallationId, action, GrantScopeKind.Artifact, document);
+        foreach (var capability in new[] { PlatformCapabilities.ArtifactRevise, PlatformCapabilities.ArtifactSubmit,
+                     PlatformCapabilities.ArtifactPackageCreate, PlatformCapabilities.ArtifactPackageSubmit })
+            runtime.RegisterCapability<JsonElement, JsonElement>(capability, (input, _) => InvokeAsync(Gabriel, capability, input));
+        Grant(director.AgentInstallationId, CSweet.Contracts.Core.ArtifactActions.Decide, GrantScopeKind.Artifact, document);
+        directorRuntime.RegisterCapability<JsonElement, JsonElement>(PlatformCapabilities.ArtifactDecide, (input, _) =>
+            InvokeAsync(director, PlatformCapabilities.ArtifactDecide, input));
+        directorRuntime.RegisterCapability<JsonElement, JsonElement>(PlatformCapabilities.ArtifactPackageDecide, (input, _) =>
+            InvokeAsync(director, PlatformCapabilities.ArtifactPackageDecide, input));
+        Grant(Gabriel.AgentInstallationId, C.WorkItemActions.Cancel, GrantScopeKind.Team, Team);
+        Grant(Gabriel.AgentInstallationId, C.WorkItemActions.ApplyChangeSet, GrantScopeKind.Team, Team);
+        foreach (var action in new[] { C.WorkItemActions.ApplyChangeSet, C.WorkItemActions.Cancel })
+            runtime.RegisterCapability<JsonElement, JsonElement>(action, (input, _) => InvokeAsync(Gabriel, action, input));
+        await Db.SaveChangesAsync();
+    }
+
     public async Task<(Guid Document, Guid Revision)> AddProductionBriefAsync(string content, AgentCoordinationParticipant director)
     {
         var document = Guid.NewGuid(); var revision = Guid.NewGuid();
         Db.CoreArtifacts.Add(new() { Id = document, OrganizationId = Organization, WorkstreamId = Project, TeamId = Team, Title = "Production plan",
             DocumentType = "video-game.production-plan.v1", DocumentStatus = ArtifactDocumentStatus.Approved, LatestRevisionId = revision, AcceptedRevisionId = revision,
-            Revisions = [new() { Id = revision, Number = 1, OrganizationId = Organization, Content = content, ContentSha256 = Digest(content), Status = ArtifactRevisionStatus.Accepted }] });
-        foreach (var actor in new[] { director, Gabriel })
+            Revisions = [new() { Id = revision, Number = 1, OrganizationId = Organization, Content = content,
+                IdempotencyKey = $"production-brief:{document:N}", ContentSha256 = Digest(content), Status = ArtifactRevisionStatus.Accepted }] });
+        foreach (var actor in new[] { director, Gabriel, Victor, Creative }.OfType<AgentCoordinationParticipant>())
             Grant(actor.AgentInstallationId, CSweet.Contracts.Core.ArtifactActions.Read, GrantScopeKind.Artifact, document);
         await Db.SaveChangesAsync();
         return (document, revision);
@@ -191,7 +221,7 @@ internal sealed class FreshTeamSprintPlatform(bool useSoftwareDeveloper = false,
             SupervisorOrganizationUserId = director.Id, RoleKey = "video-game-director", StartsAt = DateTimeOffset.UtcNow });
         Db.WorkstreamAuthorityEnvelopes.Add(new() { Id = Guid.NewGuid(), OrganizationId = Organization, WorkstreamId = Project,
             AgentAuthorizedActionKeysJson = """["work-planning"]""", HumanRequiredActionKeysJson = """["material-strategy-change"]""" });
-        foreach (var action in new[] { C.WorkBoardActions.Read, C.WorkItemActions.Read })
+        foreach (var action in new[] { C.WorkBoardActions.Read, C.WorkItemActions.Read, C.WorkSprintActions.Read })
             Grant(director.AgentInstallationId.Value, action, GrantScopeKind.Team, Team);
         Grant(director.AgentInstallationId.Value, CSweet.Contracts.Core.ArtifactActions.Read, GrantScopeKind.Artifact, PitchId);
         await Db.SaveChangesAsync();
@@ -240,6 +270,8 @@ internal sealed class FreshTeamSprintPlatform(bool useSoftwareDeveloper = false,
     public Func<Task>? BeforePreflight { get; set; }
     public List<(string Action, JsonElement Result)> SprintCommands { get; } = [];
 
+    public bool LoseNextChangeSetReply { get; set; }
+
     private async Task<JsonElement> InvokeAsync(AgentCoordinationParticipant actor, string action, JsonElement input)
     {
         if (action == C.WorkOrchestrationActions.Preflight && BeforePreflight != null) await BeforePreflight();
@@ -249,7 +281,15 @@ internal sealed class FreshTeamSprintPlatform(bool useSoftwareDeveloper = false,
         IPlatformCapabilityHandler handler = artifacts.CanHandle(action) ? artifacts : governance.CanHandle(action) ? governance : work;
         await foreach (var response in handler.HandleAsync(session, request, default))
         {
+            if (action is C.WorkItemActions.Cancel or C.WorkItemActions.ApplyChangeSet && !response.Succeeded)
+                throw new CSweet.Agent.SDK.PlatformCapabilityException(action, CSweet.Agent.SDK.PlatformCapabilityErrorCode.Conflict,
+                    response.Error?.ToString() ?? "The platform rejected ticket retirement.");
             Assert.True(response.Succeeded, $"{actor.DisplayName} {action}: {response.Error}");
+            if (action == C.WorkItemActions.ApplyChangeSet && LoseNextChangeSetReply)
+            {
+                LoseNextChangeSetReply = false;
+                throw new IOException("Simulated lost acknowledgment after the planning change set committed.");
+            }
             var result = JsonSerializer.Deserialize<JsonElement>(response.Payload.Span);
             if (action is C.WorkOrchestrationActions.Preflight or C.WorkOrchestrationActions.Start) SprintCommands.Add((action, result));
             return result;
@@ -272,6 +312,13 @@ internal sealed class FreshTeamSprintPlatform(bool useSoftwareDeveloper = false,
         return await inbox.ClaimAsync(session, default);
     }
 
+    public async Task<ClaimedAgentWork?> ClaimDeliveryReviewAsync()
+    {
+        var inbox = new AgentWorkInbox(Db, protection, clock);
+        await new WorkDeliveryService(Db, new ScopedActionAuthorizationService(Db), studio.Client, clock, inbox).PulseAsync();
+        return await ClaimAsync(people[studio.Qa.Id]);
+    }
+
     public async Task ReportTimeoutAsync(ClaimedAgentWork lease, string command)
     {
         var inbox = new AgentWorkInbox(Db, protection, clock);
@@ -286,16 +333,22 @@ internal sealed class FreshTeamSprintPlatform(bool useSoftwareDeveloper = false,
 
     public async Task ReportPlanningEvidenceAsync(ClaimedAgentWork lease, string observation)
     {
-        var inbox = new AgentWorkInbox(Db, protection, clock);
         var assignment = lease.Payload.Deserialize<W.WorkExecutionAssignment>(JsonSerializerOptions.Web)!;
         Assert.Contains("completed", assignment.PermittedOutcomes);
         var outcome = new W.WorkExecutionOutcomeV1(assignment.StageExecutionId, assignment.AttemptId, "Completed", "completed",
             observation, JsonSerializer.SerializeToElement(new { observation }), [], []);
-        await inbox.CompleteAsync(session, lease.WorkId, lease.Attempt, lease.LeaseToken,
-            new(true, JsonSerializer.SerializeToElement(outcome, JsonSerializerOptions.Web), null), default);
-        await Dispatcher(inbox).PulseAsync();
+        await ReportExecutionAsync(lease, AgentWorkResult.Success(outcome));
         var stage = await Db.WorkStageExecutions.SingleAsync(x => x.Id == assignment.StageExecutionId);
         Assert.Equal(observation, stage.LastSummary);
+    }
+
+    public async Task ReportExecutionAsync(ClaimedAgentWork lease, AgentWorkResult result)
+    {
+        Assert.True(result.Succeeded, result.Error);
+        var inbox = new AgentWorkInbox(Db, protection, clock);
+        await inbox.CompleteAsync(session, lease.WorkId, lease.Attempt, lease.LeaseToken,
+            new(true, result.Value, null), default);
+        await Dispatcher(inbox).PulseAsync();
     }
 
     public ValueTask DisposeAsync() => studio.DisposeAsync();

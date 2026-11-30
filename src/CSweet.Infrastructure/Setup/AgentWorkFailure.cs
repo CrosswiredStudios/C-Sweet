@@ -71,15 +71,37 @@ public static class AgentWorkFailure
     public static bool IsDevelopmentBlocker(string? reason) =>
         reason?.StartsWith("Development is blocked:", StringComparison.OrdinalIgnoreCase) == true;
 
-    public static string DescribeCollaborationFailure(string? summary)
+    public static string DescribeCollaborationFailure(string? summary) => PresentCollaborationFailure(summary).Summary;
+
+    internal sealed record CollaborationFailure(string Summary, string Diagnostics);
+
+    internal static CollaborationFailure PresentCollaborationFailure(string? summary)
     {
         const string prefix = "Collaboration failed because an agent turn could not continue: ";
         var error = summary?.StartsWith(prefix, StringComparison.Ordinal) == true
-            ? summary[prefix.Length..] : null;
-        // Older sessions contain the same durable envelope. Do not display raw exception text.
-        return error?.StartsWith("agent-failure:v1;", StringComparison.Ordinal) == true
-            ? DescribeBlocker(error)
-            : "This collaboration stopped after an execution failure. Review the agent's diagnostics and resolve the cause before retrying.";
+            ? summary[prefix.Length..] : summary;
+        if (error?.StartsWith("agent-failure:v1;", StringComparison.Ordinal) != true)
+            error = null;
+
+        var exceptionType = SafeExceptionType(FailureField(error, "exceptionType"));
+        var diagnosticId = SafeDiagnosticId(FailureField(error, "diagnosticId"));
+        var code = FailureField(error, "code");
+        var description = code switch
+        {
+            "llm.context_length" => "The request was too large for the AI model to handle.",
+            "llm.dispatch_denied" or "capability.denied" or "platform.capability.denied" =>
+                "An agent lacked a permission it needed to continue.",
+            "llm.provider_unavailable" => "The AI service was unavailable when an agent tried to use it.",
+            "llm.request_failed" or "runtime.transport" =>
+                "A connection or service error interrupted an agent's work.",
+            _ when exceptionType == "AgentModelJsonException" || code == "llm.response_invalid" =>
+                "C-Sweet couldn’t use an AI reply to finish the collaboration.",
+            "agent.payload_invalid" => "C-Sweet couldn’t accept an agent’s result.",
+            _ when FailureField(error, "capability") == "platform.llm.chat-stream.v1" =>
+                "An agent couldn’t get a reply from its AI service.",
+            _ => "An agent stopped before completing its part of the collaboration."
+        };
+        return new(description, FailureDiagnostics(exceptionType, SafeHttpStatus(FailureField(error, "httpStatus")), diagnosticId));
     }
     public static string DescribeBlocker(string? error, string? runtimeLog = null)
     {
@@ -150,14 +172,20 @@ public static class AgentWorkFailure
     private static string RecoverableFailureMessage(string headline, string? exceptionType,
         string? httpStatus, string? diagnosticId, bool retryable)
     {
-        var details = new List<string>();
-        if (!string.IsNullOrWhiteSpace(exceptionType)) details.Add($"**Failure type:** `{exceptionType}`");
-        if (!string.IsNullOrWhiteSpace(httpStatus)) details.Add($"**HTTP status:** `{httpStatus}`");
-        if (!string.IsNullOrWhiteSpace(diagnosticId)) details.Add($"**Diagnostic ID:** `{diagnosticId}`");
-        var evidence = details.Count == 0 ? string.Empty : "\n\n" + string.Join("  \n", details);
+        var diagnostics = FailureDiagnostics(exceptionType, httpStatus, diagnosticId);
+        var evidence = diagnostics.Length == 0 ? string.Empty : "\n\n" + diagnostics;
         var recovery = retryable
             ? "C-Sweet will retry this task automatically within its automatic recovery limit; repeated failures use a longer backoff."
             : "This failure is not eligible for automatic retry. Resolve the reported issue before requeuing the task.";
         return $"{headline}{evidence}\n\n{recovery}";
+    }
+
+    private static string FailureDiagnostics(string? exceptionType, string? httpStatus, string? diagnosticId)
+    {
+        var details = new List<string>();
+        if (exceptionType is not null) details.Add($"**Failure type:** `{exceptionType}`");
+        if (httpStatus is not null) details.Add($"**HTTP status:** `{httpStatus}`");
+        if (diagnosticId is not null) details.Add($"**Diagnostic ID:** `{diagnosticId}`");
+        return string.Join("  \n", details);
     }
 }

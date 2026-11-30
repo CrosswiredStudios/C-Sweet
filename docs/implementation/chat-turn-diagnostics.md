@@ -190,10 +190,11 @@ stack were not retained, so truncation and the particular failed field validatio
 output default. `PlatformLlmCapabilityHandler.StreamAsync` now uses the installation's effective
 `AgentTokenBudget` for all agent inference, overriding legacy per-call caps. Deploy the platform
 correction before using manager recovery to resume the saved collaboration and pending speaker.
-This does not prove that a larger budget alone repairs invalid JSON. Separate remaining issues:
-`AgentWorkFailure.DescribeCollaborationFailure` promises automatic recovery for invalid-operation
-failures excluded by `AgentCoordinationService.RecoverTransientFailuresAsync`, and
-`RequireProgressingHandoff` repeatedly throws during attention reviews of a failed session.
+The exact cause of the rejected reply remains unknown. `AgentWorkFailure.PresentCollaborationFailure`
+describes the rejected reply and provides the diagnostic ID. Overview shows manager review as the next
+step until a current decision calls for the viewer’s input. Automatic recovery eligibility is determined
+by `AgentCoordinationService.RecoverTransientFailuresAsync`.
+`RequireProgressingHandoff` repeatedly threw during attention reviews of the failed session.
 
 The October 10 Prism Break Producer handoff failed in the Creative Director's final acknowledgement after the Producer completed and the planning package was approved. A concurrent package-submitted event advanced the project operating state from revision 4 to 5. `McpAgentRuntimeClient.InvokeAsync` previously classified every MCP tool error as `Unavailable`, so `VideoGameCreativeDirectorAgent.SaveStateAsync` could not catch the typed `Conflict` and reread/merge. SDK 3.62.2 preserves typed capability errors from legacy enum names and current `platform.capability.*` metadata; Creative Director 1.18.4 pins this fix. Deploy the updated agent runtime, then resume the existing failed coordination session through `AgentCoordinationService.ResumeForManagerAsync` (Communications recovery), preserving its transcript and approved artifacts. Routine project reviews do not resume a terminal nonretryable coordination failure.
 

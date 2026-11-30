@@ -1,5 +1,6 @@
 .decision-response { container: decision / inline-size; width: 100%; min-width: 0; }
 .decision-layout { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.25fr); gap: .7rem 1.2rem; align-items: start; }
+.decision-layout.single-option { grid-template-columns: minmax(0, 1fr); }
 .decision-picker { display: grid; min-width: 0; gap: .3rem; color: var(--mud-palette-text-secondary); font-size: .8rem; font-weight: 600; }
 .select-field { display: grid; align-items: center; position: relative; }
 .select-field select { width: 100%; min-width: 0; min-height: 44px; padding-block: .55rem; padding-inline: .7rem 2.25rem; appearance: none; cursor: pointer; background: var(--mud-palette-primary); color: var(--mud-palette-primary-text); border: 1px solid transparent; border-radius: 8px; font: inherit; font-size: .9rem; text-overflow: ellipsis; }

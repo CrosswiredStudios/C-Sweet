@@ -1,0 +1,19 @@
+@page "/organizations/{OrganizationId:guid}/projects/{ProjectId:guid}/demos/{BuildId:guid}"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@inject HttpClient Http
+
+<PageTitle>Playable demo</PageTitle>
+<MudContainer MaxWidth="MaxWidth.Small" Class="mt-6">
+    <MudText Typo="Typo.h4">Playable demo</MudText>
+    <MudText Class="my-3">Download the game and extract the ZIP. From the extracted folder, start a static web server. If you have Python installed, run <code>python -m http.server 8000 --bind 127.0.0.1</code> and open <code>http://127.0.0.1:8000</code> in your browser.</MudText>
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" Href="@DownloadUrl">Download game (.zip)</MudButton>
+    <MudText Class="mt-4">Build <code>@BuildId</code></MudText>
+</MudContainer>
+
+@code {
+    [Parameter] public Guid OrganizationId { get; set; }
+    [Parameter] public Guid ProjectId { get; set; }
+    [Parameter] public Guid BuildId { get; set; }
+    private string DownloadUrl => new Uri(Http.BaseAddress!,
+        $"api/core/organizations/{OrganizationId:D}/workstreams/{ProjectId:D}/demos/{BuildId:D}/package").AbsoluteUri;
+}

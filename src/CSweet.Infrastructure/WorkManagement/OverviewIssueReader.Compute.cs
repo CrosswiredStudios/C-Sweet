@@ -33,7 +33,8 @@ public sealed partial class OverviewIssueReader
                 IsComputeBlocker = true,
                 OwnerOrganizationUserId = request.EmployeeId,
                 AffectedWork = request.Work.Select(w => new OverviewAffectedWork(w.ItemId, w.Title, w.Uri)).ToArray(),
-                Actions = [new(request.EmployeeId, "Open Compute", $"/organizations/{org:D}/compute?tab=requests")]
+                Actions = [new(request.EmployeeId, "Open Compute", $"/organizations/{org:D}/compute?tab=requests")
+                    { Description = "Review the workspace request and available capacity." }]
             }).ToArray();
     }
 

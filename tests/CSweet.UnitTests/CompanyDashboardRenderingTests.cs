@@ -108,6 +108,25 @@ public sealed class CompanyDashboardRenderingTests
     }
 
     [Fact]
+    public async Task FailedCollaborationInFallbackDoesNotTurnRetryPermissionIntoAttention()
+    {
+        var project = Guid.NewGuid();
+        var incident = new ProjectIncidentAttentionResponse(Guid.NewGuid(), project, "Prism Breaker", "Marcus",
+            "Legacy report", "Move the task back to To Do.", "Retry now", "/report", DateTimeOffset.UtcNow)
+        {
+            Collaboration = new(Guid.NewGuid(), Guid.NewGuid(), 1, "Failed", true, "/collaboration")
+        };
+        var html = await Render(false, incidents: [incident]);
+        var activityStart = html.IndexOf("class=\"current-activity ", StringComparison.Ordinal);
+        Assert.DoesNotContain("Agent collaboration is paused", html[..activityStart]);
+        Assert.Contains("Agent collaboration is paused", html[activityStart..]);
+        Assert.Contains("Waiting for manager review", html[activityStart..]);
+        Assert.Contains("href=\"/collaboration\"", html[activityStart..]);
+        Assert.DoesNotContain("Move the task back to To Do.", html);
+        Assert.DoesNotContain("1 pending", html);
+    }
+
+    [Fact]
     public async Task FailedBlockedWorkReadCannotClaimNothingNeedsAttention()
     {
         var html = await Render(false, failBlockedWork: true);

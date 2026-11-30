@@ -17,10 +17,10 @@
 .activity-title-link .activity-title-text { flex: 1; }
 .activity-card-title ::deep .mud-icon-root { flex-shrink: 0; color: var(--activity-accent, var(--mud-palette-primary)); }
 .activity-card-metadata { display: flex; align-items: center; gap: 6px; min-width: 0; margin-top: 8px; font-size: .75rem; color: var(--activity-muted, var(--mud-palette-text-secondary)); }
-.activity-project-link, .activity-card-context, .activity-card-identifier { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.activity-project-link, .activity-card-context { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .activity-project-link { color: var(--activity-accent, var(--mud-palette-primary)); text-decoration: none; }
 .activity-project-link:hover { text-decoration: underline; text-underline-offset: 4px; }
-.activity-card-identifier { flex-shrink: 0; max-width: 55%; }
+.activity-roadmap-caption { flex-shrink: 0; white-space: nowrap; }
 .activity-card-context { font-size: .75rem; color: var(--activity-muted, var(--mud-palette-text-secondary)); }
 .activity-compute-progress { white-space: normal; overflow-wrap: anywhere; line-height: 1.6; }
 .activity-card-scope { margin-top: 5px; }

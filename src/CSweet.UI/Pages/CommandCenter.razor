@@ -82,6 +82,7 @@
                     <EmployeePortraitScope OrganizationId="OrganizationId">
                         <CurrentActivity OrganizationId="OrganizationId" RefreshVersion="_activityRefreshVersion"
                             TeamIssues="@((_issues ?? OverviewAttentionItems.FallbackIssues(_blockedWork, null, _approvals?.ProjectIncidents)).Team)"
+                            AttentionWorkIds="@(_issues?.UserActions.Where(issue => issue.IsCollaborationFailure).SelectMany(issue => issue.Work).Select(w => w.ItemId) ?? [])"
                             RefreshTeamIssues="RefreshAsync">
                             <TeamUpdates>
                                 @foreach (var correction in _hiring?.PendingCorrections ?? [])

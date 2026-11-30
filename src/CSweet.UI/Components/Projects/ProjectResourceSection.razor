@@ -30,6 +30,11 @@
             <article class="resource-row" @key="resource.Id">
                 <div class="resource-heading"><div><small>@resource.ResourceType</small><h3><a href="@resource.DeepLink">@resource.Title</a></h3></div><span class="resource-status">@resource.Status</span></div>
                 <div class="resource-summary">
+                    @if (resource.ResourceType == "Evaluation" && resource.TypeKey == "video-game.playtest.v1" &&
+                        resource.Status == "Completed" && Guid.TryParse(ProjectPresentation.Metadata(resource, "BuildId", ""), out var buildId))
+                    {
+                        <a href="@($"{resource.DeepLink.Split('?')[0]}/demos/{buildId:D}")">@L["ProjectResourceSection.OpenDemo"]</a>
+                    }
                     @foreach (var field in SummaryFields(resource)) { <span>@L[field.LabelKey] · @field.Value</span> }
                     @if (resource.OccurredAt.HasValue) { <time datetime="@resource.OccurredAt.Value.ToString("O")">@Time.Format(resource.OccurredAt.Value, "MMM d, yyyy · h:mm tt")</time> }
                 </div>

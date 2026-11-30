@@ -106,8 +106,10 @@ public sealed class OverviewIssueTests
         Assert.Equal(AgentCoordinationStatus.Failed, session.Status); Assert.Equal("Pending", decision.Status); // Projection is read-only.
     }
 
-    [Fact]
-    public async Task CurrentCollaborationFailureMovesLinkedWorkToOneActionableCardAndClearsAfterResume()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CollaborationFailureWaitsInActivityUntilTheViewerHasAPendingDecision(bool planningAdvice)
     {
         await using var f = new WorkIssueLifecycleTests.Fixture(); await f.SeedAsync();
         f.Manager.EmployeeType = EmployeeType.Human;
@@ -118,19 +120,28 @@ public sealed class OverviewIssueTests
         var membership = new ConversationParticipant { Id = Guid.NewGuid(), ConversationId = chat.Id, OrganizationUserId = f.Manager.Id };
         var session = new AgentCoordinationSession { Id = Guid.NewGuid(), OrganizationId = f.Org, ConversationId = chat.Id,
             SourceConversationId = chat.Id, WorkstreamId = f.Board.WorkstreamId, InitiatorOrganizationUserId = f.Specialist.Id,
-            Subject = "Develop creative direction and GDD" };
+            Subject = planningAdvice ? "Scoped contribution" : "Develop creative direction and GDD" };
+        if (planningAdvice)
+            session.Turns.Add(new AgentCoordinationTurn { Id = Guid.NewGuid(), Ordinal = 0,
+                SpeakerOrganizationUserId = session.InitiatorOrganizationUserId, ArtifactType = CSweet.Agent.SDK.WorkContributions.RequestType });
         f.Db.AddRange(owner, chat, membership, session);
         await f.Db.SaveChangesAsync();
 
         var task = JsonSerializer.Deserialize<Wire.PersonalTodoItem>("{}")! with { Id = Guid.NewGuid(),
-            Title = "Get the game design document", Status = Wire.PersonalTodoStatuses.Blocked,
+            Title = planningAdvice ? "Receive scoped planning advice" : "Get the game design document", Status = Wire.PersonalTodoStatuses.Blocked,
+            BlockReason = "Old instruction: Move this card back to To Do to retry.",
             WorkContext = new(WorkstreamId: f.Board.WorkstreamId, CoordinationSessionId: session.Id) };
+        var recovery = task with { Id = Guid.NewGuid(), Title = "Review blocked work",
+            CorrelationId = CSweet.Agent.SDK.ManagerWorkRecovery.Prefix + "source:1",
+            WorkContext = new(WorkstreamId: f.Board.WorkstreamId, WorkItemId: task.Id) };
         var todos = DispatchProxy.Create<IPersonalTodoService, WorkIssuePostgresTests.TestProxy>();
         ((WorkIssuePostgresTests.TestProxy)(object)todos).InvokeMethod = (method, _) => method == "ListAsync"
-            ? Task.FromResult(new Wire.PersonalTodoDirectory([new(Guid.NewGuid(), f.Specialist.Id, "Director", f.Manager.Id, "Manager", 1, [task])]))
+            ? Task.FromResult(new Wire.PersonalTodoDirectory([new(Guid.NewGuid(), f.Specialist.Id, "Director", f.Manager.Id, "Manager", 1, [task, recovery])]))
             : throw new NotSupportedException(method);
+        IReadOnlyList<PendingAgentQuestionResponse> questions = [];
         var decisions = DispatchProxy.Create<IExecutiveDecisionService, WorkIssuePostgresTests.TestProxy>();
-        ((WorkIssuePostgresTests.TestProxy)(object)decisions).InvokeMethod = (_, _) => Task.FromResult<IReadOnlyList<PendingAgentQuestionResponse>>([]);
+        ((WorkIssuePostgresTests.TestProxy)(object)decisions).InvokeMethod = (_, args) =>
+            Task.FromResult((Guid)args![1]! == f.Manager.Id ? questions : []);
         var reader = new OverviewIssueReader(f.Db, todos, new(f.Db, todos, TimeProvider.System, new(f.Db, todos,
             new CSweet.Infrastructure.Security.ScopedActionAuthorizationService(f.Db), f.Service)), decisions,
             new(f.Db, new(f.Db, TimeProvider.System), TimeProvider.System), f.Service);
@@ -140,24 +151,56 @@ public sealed class OverviewIssueTests
         Assert.Empty(before.UserActions);
 
         session.Status = AgentCoordinationStatus.Failed;
-        session.FinalSummary = "Collaboration failed because an agent turn could not continue: agent-failure:v1;code=llm.request_failed;retryable=false;capability=platform.llm.chat-stream.v1";
+        const string diagnosticId = "11111111-2222-3333-4444-555555555555";
+        session.FinalSummary = "Collaboration failed because an agent turn could not continue: agent-failure:v1;" +
+            (planningAdvice
+                ? $"code=agent.invalid_operation;retryable=false;exceptionType=AgentModelJsonException;diagnosticId={diagnosticId}"
+                : "code=llm.request_failed;retryable=false;capability=platform.llm.chat-stream.v1");
         await f.Db.SaveChangesAsync();
         var failed = await reader.ReadAsync(f.Org, manager, false, default);
-        var card = Assert.Single(failed.UserActions);
-        Assert.Empty(failed.Team);
+        var card = Assert.Single(failed.Team);
+        Assert.Empty(failed.UserActions);
         Assert.Equal(waiting.Key, card.Key);
-        Assert.Contains("Inference could not run", card.Summary);
+        Assert.True(card.IsCollaborationFailure);
+        Assert.Contains(planningAdvice ? "couldn’t use an AI reply" : "A connection or service error", card.Summary);
+        Assert.Contains(planningAdvice ? "planning advice may be delayed" : "result may be delayed", card.Impact);
+        Assert.Contains("reporting manager", card.NextAction);
+        Assert.Empty(card.Detail);
+        Assert.Empty(card.Questions);
+        Assert.Equal(2, card.Work.Count);
+        Assert.Equal(task.Id, Assert.Single(card.AffectedWork).ItemId);
+        if (planningAdvice)
+        {
+            Assert.Equal("Planning advice is paused", card.Title);
+            Assert.Contains(diagnosticId, card.TechnicalDetails);
+            Assert.DoesNotContain("AgentModelJsonException", card.Summary);
+            Assert.DoesNotContain(diagnosticId, card.Summary);
+        }
         var failure = Assert.Single(card.Actions);
         Assert.Equal(session.Id, failure.Id);
+        Assert.Equal("Open collaboration", failure.Label);
         Assert.Equal($"/organizations/{f.Org:D}/communications/{chat.Id:D}?perspective={f.Specialist.Id:D}&collaboration={session.Id:D}", failure.ActionUri);
-        Assert.Empty((await reader.ReadAsync(f.Org, new(owner.Id, null), false, default)).UserActions);
-        Assert.Empty((await reader.ReadAsync(f.Org, new(f.Specialist.Id, null), false, default)).UserActions);
+        Assert.Empty((await reader.ReadAsync(f.Org, new(owner.Id, null), false, default)).Items.SelectMany(c => c.Actions));
+        Assert.Empty((await reader.ReadAsync(f.Org, new(f.Specialist.Id, null), false, default)).Items.SelectMany(c => c.Actions));
         Assert.Equal(1, await f.Db.ApplicationRealtimeOutbox.CountAsync(x => x.EventType == AppRealtimeEvents.CoordinationFailureChanged));
 
+        var decisionId = Guid.NewGuid();
+        task = task with { WorkContext = new(WorkstreamId: f.Board.WorkstreamId, CoordinationSessionId: session.Id, DecisionId: decisionId) };
+        questions = [new(chat.Id, f.Specialist.Id, "Gabriel", new(decisionId, "Should the team proceed without this advice?",
+            "Pending", [], "", null, null, DateTimeOffset.UtcNow, null))];
+        var withDecision = await reader.ReadAsync(f.Org, manager, false, default);
+        var decisionCard = Assert.Single(withDecision.UserActions);
+        Assert.Empty(withDecision.Team);
+        Assert.Equal(card.Key, decisionCard.Key);
+        Assert.Equal(decisionId, Assert.Single(decisionCard.Questions).Decision.Id);
+        Assert.Empty(decisionCard.NextAction);
+        Assert.Empty((await reader.ReadAsync(f.Org, new(owner.Id, null), false, default)).UserActions);
+
+        questions = [];
         membership.LeftAt = DateTimeOffset.UtcNow;
         await f.Db.SaveChangesAsync();
-        Assert.Empty((await reader.ReadAsync(f.Org, manager, false, default)).UserActions);
-        Assert.Equal(card.Key, Assert.Single((await reader.ReadAsync(f.Org, new(owner.Id, null), false, default)).UserActions).Key);
+        Assert.Empty((await reader.ReadAsync(f.Org, manager, false, default)).Items.SelectMany(c => c.Actions));
+        Assert.Equal(card.Key, Assert.Single((await reader.ReadAsync(f.Org, new(owner.Id, null), false, default)).Team).Key);
 
         session.Status = AgentCoordinationStatus.Summarizing;
         await f.Db.SaveChangesAsync();

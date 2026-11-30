@@ -15,6 +15,7 @@ public partial class CurrentActivity
     [Parameter] public int RefreshVersion { get; set; }
     [Parameter] public RenderFragment<CurrentActivityItem>? ItemActions { get; set; }
     [Parameter] public IReadOnlyList<OverviewIssueCard> TeamIssues { get; set; } = [];
+    [Parameter] public IEnumerable<Guid> AttentionWorkIds { get; set; } = [];
     [Parameter] public RenderFragment? TeamUpdates { get; set; }
     [Parameter] public EventCallback RefreshTeamIssues { get; set; }
     private (Guid, int) _scope;
@@ -39,7 +40,7 @@ public partial class CurrentActivity
     {
         get
         {
-            var represented = VisibleTeamIssues.SelectMany(issue => issue.Work).Select(w => w.ItemId).ToHashSet();
+            var represented = VisibleTeamIssues.SelectMany(issue => issue.Work).Select(w => w.ItemId).Concat(AttentionWorkIds).ToHashSet();
             return _rows.Where(x => DisplayState(x) != "Needs attention" || x.WorkItemId is not Guid id || !represented.Contains(id))
                 .OrderBy(x => DisplayState(x) == "Executing" ? 0 : 1);
         }

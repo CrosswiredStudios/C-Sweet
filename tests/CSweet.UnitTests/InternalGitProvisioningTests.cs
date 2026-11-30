@@ -16,6 +16,75 @@ namespace CSweet.UnitTests;
 
 public sealed class InternalGitProvisioningTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ProducerProvisioningUsesTheProjectTitleAndReplaysAfterRename(bool legacyProducer)
+    {
+        await using var db = Database();
+        var fixture = await SeedAsync(db);
+        var auth = new Authorization();
+        var project = await db.Workstreams.SingleAsync();
+        project.Name = "Prism Breaker";
+        await db.SaveChangesAsync();
+        var key = $"producer-repository:{project.Id:N}";
+        var requestedName = legacyProducer ? $"game-{project.Id:N}" : project.Name;
+
+        Assert.True((await InvokeAsync(db, fixture, auth, key, name: requestedName)).Succeeded);
+        var host = new Host();
+        Assert.True(await Processor(db, host, auth).TryProcessNextAsync());
+        var repository = await db.SourceControlRepositories.SingleAsync();
+        Assert.Equal("prism-breaker", repository.Name);
+
+        project.Name = "Prism Breaker Deluxe";
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        Assert.True((await InvokeAsync(db, fixture, auth, key, name: project.Name)).Succeeded);
+        Assert.False((await InvokeAsync(db, fixture, auth, key, name: "Unrelated name")).Succeeded);
+        Assert.Equal(repository.Id, (await db.RepositoryProvisioningRequests.SingleAsync()).RepositoryId);
+        Assert.Equal(repository.Id, (await db.SourceControlRepositories.SingleAsync()).Id);
+        Assert.Equal("prism-breaker", (await db.SourceControlRepositories.SingleAsync()).Name);
+        Assert.Equal(1, host.Calls);
+    }
+
+    [Fact]
+    public async Task ProducerReusesAnExistingRepositoryProvisionedWithTheLegacyName()
+    {
+        await using var db = Database();
+        var fixture = await SeedAsync(db);
+        var auth = new Authorization();
+        var project = await db.Workstreams.SingleAsync();
+        var key = $"producer-repository:{project.Id:N}";
+        var legacyName = $"game-{project.Id:N}";
+        Assert.True((await InvokeAsync(db, fixture, auth, key, name: legacyName)).Succeeded);
+        var prior = await db.RepositoryProvisioningRequests.SingleAsync();
+        prior.RepositoryName = legacyName; // Name reserved by Headquarters before title-based provisioning.
+        await db.SaveChangesAsync();
+        var host = new Host();
+        Assert.True(await Processor(db, host, auth).TryProcessNextAsync());
+        db.ChangeTracker.Clear();
+
+        Assert.True((await InvokeAsync(db, fixture, auth, key, name: project.Name)).Succeeded);
+        var repository = await db.SourceControlRepositories.SingleAsync();
+        Assert.Equal(prior.Id, repository.Id);
+        Assert.Equal(legacyName, repository.Name);
+        Assert.Equal(repository.Id, (await db.RepositoryProvisioningRequests.SingleAsync()).RepositoryId);
+        Assert.Equal(1, host.Calls);
+    }
+
+    [Fact]
+    public async Task ProducerDisambiguatesAProjectTitleAlreadyReservedForAnotherRequest()
+    {
+        await using var db = Database();
+        var fixture = await SeedAsync(db);
+        var auth = new Authorization();
+        Assert.True((await InvokeAsync(db, fixture, auth)).Succeeded);
+        var key = $"producer-repository:{fixture.Workstream:N}";
+        Assert.True((await InvokeAsync(db, fixture, auth, key)).Succeeded);
+        var request = await db.RepositoryProvisioningRequests.SingleAsync(x => x.IdempotencyKey == key);
+        Assert.Equal($"product-{fixture.Workstream:N}", request.RepositoryName);
+    }
+
     [Fact]
     public async Task AnyGrantedAgentCanRequestAnInternalRepositoryAndWorkerAssignsItsTeam()
     {
@@ -187,12 +256,12 @@ public sealed class InternalGitProvisioningTests
         db.Workstreams.Add(new() { Id = fixture.Workstream, OrganizationId = fixture.Business, Name = "Product" });
         await db.SaveChangesAsync(); return fixture;
     }
-    private static async Task<CapabilityResult> InvokeAsync(CSweetDbContext db, Fixture fixture, Authorization auth, string key = "create-one", Guid? template = null)
+    private static async Task<CapabilityResult> InvokeAsync(CSweetDbContext db, Fixture fixture, Authorization auth, string key = "create-one", Guid? template = null, string name = "Product")
     {
         var session = new AgentSession("session", "com.example.any-developer", fixture.Agent.ToString(), fixture.Business.ToString(), "runtime", "tick",
             new AuthorizedAgentGrant(new HashSet<string>(), new HashSet<string>(), new HashSet<string> { SourceControlCapabilities.ProvisionRepository }, 1));
         var request = new RequestCapability { RequestId = "request", Capability = SourceControlCapabilities.ProvisionRepository,
-            Payload = JsonPayload.From(JsonSerializer.SerializeToUtf8Bytes(new ProvisionSourceControlRepositoryRequest(fixture.Workstream, "Product", null, template ?? Guid.Empty, key), new JsonSerializerOptions(JsonSerializerDefaults.Web))) };
+            Payload = JsonPayload.From(JsonSerializer.SerializeToUtf8Bytes(new ProvisionSourceControlRepositoryRequest(fixture.Workstream, name, null, template ?? Guid.Empty, key), new JsonSerializerOptions(JsonSerializerDefaults.Web))) };
         var handler = new GitWorkspaceCapabilityHandler(db, new UnavailableTrustedGitHostClient(), auth, new Signer(), WorkspaceSyncTestOptions.Value);
         var results = new List<CapabilityResult>(); await foreach (var result in handler.HandleAsync(session, request, default)) results.Add(result);
         return Assert.Single(results);

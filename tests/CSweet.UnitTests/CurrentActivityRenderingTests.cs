@@ -128,8 +128,29 @@ public sealed class CurrentActivityRenderingTests
         Assert.Contains("activity-title-text", html);
         Assert.Contains($"/projects/boards/{f.Handler.Item.BoardId}?item={f.Handler.Item.WorkItemId}", html);
         Assert.Equal(1, html.Split(">Customer portal<").Length - 1);
+        Assert.DoesNotContain("ENG-142", html);
+        Assert.DoesNotContain("activity-roadmap-caption", html);
         Assert.Equal(0, f.Handler.FeedRequests);
         Assert.Equal(state == "Executing", html.Contains("activity-agent-avatar active", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(3)]
+    [InlineData(null)]
+    public async Task ProjectCardUsesRoadmapCaptionsAndFriendlyLinks(int? story)
+    {
+        await using var f = new Fixture();
+        var project = Guid.NewGuid();
+        f.Handler.Item = f.Handler.Item with { ProjectId = project, Context = "Prism Breaker", Identifier = "VG6595B78E3B-10",
+            Title = "Produce technical feasibility report", RoadmapEpicNumber = 1, RoadmapStoryNumber = story };
+        var html = await f.RenderAsync();
+
+        Assert.Contains(">Prism Breaker</a>", html);
+        Assert.Contains(">Produce technical feasibility report</span>", html);
+        Assert.Contains(">Epic 1</span>", html);
+        Assert.Equal(story.HasValue, html.Contains(">Story 3</span>", StringComparison.Ordinal));
+        Assert.DoesNotContain("VG6595B78E3B-10", html);
+        Assert.Contains($"/projects/{project}?tab=work&amp;board={f.Handler.Item.BoardId}&amp;item={f.Handler.Item.WorkItemId}", html);
     }
 
     [Fact]

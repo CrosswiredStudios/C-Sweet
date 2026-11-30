@@ -297,6 +297,18 @@ public sealed partial class FreshTeamSprintJourneyTests
         private readonly Dictionary<Guid, string> modelNames = [];
         public Guid ProviderId => provider;
         public string? PlanningBlock => queue.BlockReason;
+        public Task PlanScheduledSprintAsync() => PlanAsync(() => Task.FromResult((queue.NextWake(card =>
+            card.CorrelationId?.StartsWith("producer-estimation:") == true || card.CorrelationId?.StartsWith("producer-readiness:") == true), Guid.NewGuid())));
+        public void ConnectFeedbackPlanning(AgentTestRuntime runtime)
+        {
+            var actor = platform.Gabriel.OrganizationUserId;
+            queue.Connect(runtime, actor);
+            var client = platforms[actor].CreateContext().Platform;
+            runtime.RegisterCapability<ReadAgentCoordinationRequest, AgentCoordinationSession>(CommunicationCapabilities.CoordinationRead,
+                (r, ct) => client.Communication.ReadCoordinationAsync(r.SessionId, ct));
+            foreach (var capability in new[] { PlatformCapabilities.AgentOperatingStateRead, PlatformCapabilities.AgentOperatingStateWrite })
+                runtime.RegisterCapability<JsonElement, JsonElement>(capability, (r, ct) => client.InvokeAsync<JsonElement, JsonElement>(capability, r, ct));
+        }
         public string? BlockedCoordination => replies.Values.LastOrDefault(r => r.Disposition == "Blocked")?.Content;
 
         public void SetModel(AgentCoordinationParticipant actor, string name, Func<JsonElement, CancellationToken, Task<object>> answer)

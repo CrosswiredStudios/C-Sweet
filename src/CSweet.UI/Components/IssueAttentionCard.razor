@@ -10,15 +10,27 @@ else
     <AttentionRequestCard Kind="@Kind" Compact="InActivity" Name="@Item.OwnerName" EmployeeId="Item.OwnerOrganizationUserId"
         Context="@Item.ProjectName" Prompt="@Item.Title">
         <BodyContent>
-            @if (!string.IsNullOrWhiteSpace(Summary)) { <p class="blocker-summary">@Summary</p> }
-            @if (!Item.RequiresUserAction) { <p>@L["PendingAgentQuestions.NoActionNeeded"]</p> }
-            else
+            @if (!string.IsNullOrWhiteSpace(Summary)) { <p class="@(Item.Impact is null ? "blocker-summary" : "issue-guidance")">@Summary</p> }
+            @if (!string.IsNullOrWhiteSpace(Item.Impact))
+            {
+                <p class="issue-guidance"><strong>@L["PendingAgentQuestions.Impact"]</strong> @Item.Impact</p>
+            }
+            @if (!string.IsNullOrWhiteSpace(Item.NextAction))
+            {
+                <p class="issue-guidance">
+                    @if (Item.RequiresUserAction) { <strong>@L["PendingAgentQuestions.NextStep"]</strong> }
+                    else if (Item.IsCollaborationFailure) { <strong>@L["PendingAgentQuestions.WaitingForManagerReview"]</strong> }
+                    @Item.NextAction
+                </p>
+            }
+            @if (!Item.RequiresUserAction && !Item.IsCollaborationFailure) { <p>@L["PendingAgentQuestions.NoActionNeeded"]</p> }
+            @if (Item.RequiresUserAction)
             {
                 @foreach (var question in Item.Questions.DistinctBy(q => q.Decision.Id))
                 {
                     <AgentQuestionCard @key="question.Decision.Id" OrganizationId="OrganizationId" Question="question" Overview="true" Embedded="true" Answered="AnsweredAsync" />
                 }
-                @foreach (var incident in Item.Incidents.Where(i => i.HasUserAction))
+                @foreach (var incident in Item.Incidents.Where(i => Item.IsCollaborationFailure ? i.HasPendingDecision : i.HasUserAction))
                 {
                     @if (incident.ResolutionDecision is { } decision && incident.ReportConversationId is { } chat)
                     {
@@ -33,7 +45,7 @@ else
                         <ProjectIncidentAttentionCard @key="incident.Id" Incident="incident" OrganizationId="OrganizationId" ActionsOnly="true" RefreshRequested="RefreshRequested" />
                     }
                 }
-                @if (Item.Questions.Count == 0 && !Item.Incidents.Any(i => i.HasUserAction))
+                @if (!Item.IsCollaborationFailure && Item.Questions.Count == 0 && !Item.Incidents.Any(i => i.HasUserAction))
                 {
                     @foreach (var work in Item.Work.Where(w => w.OffersRetry))
                     {
@@ -41,28 +53,58 @@ else
                     }
                 }
             }
-            @if (Item.Work.Count > 0 || Item.AffectedWork.Count > 0 || Item.Incidents.Count > 0 || Item.Questions.Count > 0 ||
-                !string.IsNullOrWhiteSpace(Item.Detail) || !string.IsNullOrWhiteSpace(Item.NextAction))
+            @if (AffectedWork.Any() || !Item.IsCollaborationFailure &&
+                (Item.Incidents.Count > 0 || Item.Questions.Count > 0 || !string.IsNullOrWhiteSpace(Item.Detail)))
             {
                 <details class="issue-details">
                     <summary>@L["PendingAgentQuestions.ViewAffectedWork"]</summary>
                     @foreach (var work in AffectedWork) { <p><a href="@work.ActionUri">@work.Title</a></p> }
-                    @foreach (var incident in Item.Incidents)
+                    @if (!Item.IsCollaborationFailure)
                     {
-                        <p><a href="@incident.ActionUri">@L["ProjectIncidentAttentionCard.ReadReport"] · @incident.ReporterName</a></p>
-                        @if (incident.InvestigateUri is { } uri && uri != incident.ActionUri) { <p><a href="@uri">@incident.InvestigateLabel</a></p> }
-                        <ChatMarkdown Content="@(incident.OwnerReport ?? incident.Facts)" />
+                        @foreach (var incident in Item.Incidents)
+                        {
+                            <p><a href="@incident.ActionUri">@L["ProjectIncidentAttentionCard.ReadReport"] · @incident.ReporterName</a></p>
+                            @if (incident.InvestigateUri is { } uri && uri != incident.ActionUri) { <p><a href="@uri">@incident.InvestigateLabel</a></p> }
+                            <ChatMarkdown Content="@(incident.OwnerReport ?? incident.Facts)" />
+                        }
+                        @foreach (var question in Item.Questions) { <p><a href="@($"/organizations/{OrganizationId}/communications/{question.ConversationId}?decision={question.Decision.Id}")">@question.Decision.Prompt</a></p> }
+                        @if (!string.IsNullOrWhiteSpace(Item.Detail)) { <ChatMarkdown Content="@Item.Detail" /> }
                     }
-                    @foreach (var question in Item.Questions) { <p><a href="@($"/organizations/{OrganizationId}/communications/{question.ConversationId}?decision={question.Decision.Id}")">@question.Decision.Prompt</a></p> }
-                    @if (!string.IsNullOrWhiteSpace(Item.Detail)) { <ChatMarkdown Content="@Item.Detail" /> }
-                    @if (!string.IsNullOrWhiteSpace(Item.NextAction)) { <p>@Item.NextAction</p> }
+                </details>
+            }
+            @if (!string.IsNullOrWhiteSpace(Item.TechnicalDetails))
+            {
+                <details class="issue-details">
+                    <summary>@L["PendingAgentQuestions.TechnicalDetails"]</summary>
+                    <ChatMarkdown Content="@Item.TechnicalDetails" />
                 </details>
             }
         </BodyContent>
         <ChildContent>
-            @foreach (var action in Item.Actions)
+            @if (Actions.Count == 1)
             {
+                var action = Actions[0];
                 <MudButton Href="@action.ActionUri" Variant="Variant.Outlined" Color="Color.Primary">@action.Label</MudButton>
+            }
+            else if (Actions.Count > 1)
+            {
+                <div class="issue-actions">
+                    <label class="issue-action-picker">
+                        @L["PendingAgentQuestions.ChooseAction"]
+                        <select @bind="_selectedActionUri">
+                            <option value="" disabled hidden>@L["PendingAgentQuestions.ChooseAction"]</option>
+                            @foreach (var action in Actions)
+                            {
+                                <option value="@action.ActionUri">@action.Label</option>
+                            }
+                        </select>
+                    </label>
+                    <div aria-live="polite">@SelectedAction?.Description</div>
+                    @if (SelectedAction is { } selected)
+                    {
+                        <MudButton Href="@selected.ActionUri" Variant="Variant.Filled" Color="Color.Primary">@L["Common.Continue"]</MudButton>
+                    }
+                </div>
             }
         </ChildContent>
     </AttentionRequestCard>
@@ -74,11 +116,19 @@ else
     [Parameter] public bool InActivity { get; set; }
     [Parameter] public EventCallback RefreshRequested { get; set; }
     [Parameter] public EventCallback<Guid> Answered { get; set; }
+    private string _selectedActionUri = "";
+    private IReadOnlyList<OverviewIssueAction> Actions { get; set; } = [];
+    private OverviewIssueAction? SelectedAction => Actions.FirstOrDefault(a => a.ActionUri == _selectedActionUri);
     private string Kind => Item.IsComputeBlocker ? "Compute" : Item.RequiresUserAction ? "Issue" :
         InActivity && Item.Work.Count > 0 ? "Blocked" : "Status";
     private string? Summary => !string.IsNullOrWhiteSpace(Item.Summary) ? Item.Summary : Item.Incidents.FirstOrDefault()?.OwnerReport ?? Item.Work.FirstOrDefault()?.Reason;
-    private IEnumerable<OverviewAffectedWork> AffectedWork => Item.Work.Select(w => new OverviewAffectedWork(w.ItemId, w.Title, w.ActionUri))
-        .Concat(Item.AffectedWork).DistinctBy(w => w.ItemId);
+    private IEnumerable<OverviewAffectedWork> AffectedWork => Item.IsCollaborationFailure ? Item.AffectedWork :
+        Item.Work.Select(w => new OverviewAffectedWork(w.ItemId, w.Title, w.ActionUri)).Concat(Item.AffectedWork).DistinctBy(w => w.ItemId);
+    protected override void OnParametersSet()
+    {
+        Actions = Item.Actions.Where(a => !string.IsNullOrWhiteSpace(a.ActionUri)).DistinctBy(a => a.ActionUri, StringComparer.Ordinal).ToArray();
+        if (SelectedAction is null) _selectedActionUri = "";
+    }
     private async Task AnsweredAsync(Guid decisionId)
     {
         await Answered.InvokeAsync(decisionId);

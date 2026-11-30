@@ -230,7 +230,7 @@ public sealed partial class GitWorkspaceCapabilityHandler(
         CancellationToken cancellationToken)
     {
         ValidateIdempotencyKey(input.IdempotencyKey);
-        RequireBounded(input.ProjectDisplayName, 160, "project display name");
+        var requestedName = RequireBounded(input.ProjectDisplayName, 160, "project display name");
         if (input.Description?.Length > 350)
             throw new ArgumentException("The project description is too long.");
         if (input.ProductOrWorkstreamId == Guid.Empty)
@@ -245,10 +245,19 @@ public sealed partial class GitWorkspaceCapabilityHandler(
             x.AgentInstallationId == installationId && x.IsActive,
             cancellationToken) ?? throw new UnauthorizedAccessException(
             "The installation has no active organization identity.");
-        if (!await db.Workstreams.AsNoTracking().AnyAsync(x =>
-                x.OrganizationId == organizationId && x.Id == input.ProductOrWorkstreamId,
-                cancellationToken))
-            throw new KeyNotFoundException("The requested workstream was not found.");
+        var projectName = await db.Workstreams.AsNoTracking()
+            .Where(x => x.OrganizationId == organizationId && x.Id == input.ProductOrWorkstreamId)
+            .Select(x => x.Name).SingleOrDefaultAsync(cancellationToken)
+            ?? throw new KeyNotFoundException("The requested workstream was not found.");
+        projectName = projectName.Trim();
+        var projectLabel = projectName.Length > 160
+            ? projectName[..(char.IsHighSurrogate(projectName[159]) ? 159 : 160)].TrimEnd()
+            : projectName;
+        // Producer delivery uses a single provisioning key per project. Both its legacy placeholder
+        // and the current project title can retrieve that receipt after an upgrade or a title change.
+        var usesProjectTitle = input.TemplateId == Guid.Empty &&
+            input.IdempotencyKey == $"producer-repository:{input.ProductOrWorkstreamId:N}" &&
+            (requestedName == projectLabel || requestedName == $"game-{input.ProductOrWorkstreamId:N}");
 
         var replay = await db.RepositoryProvisioningRequests.AsNoTracking().Include(r => r.Connection)
             .SingleOrDefaultAsync(x => x.OrganizationId == organizationId &&
@@ -257,7 +266,7 @@ public sealed partial class GitWorkspaceCapabilityHandler(
         if (replay is not null)
         {
             if (replay.RequestedByAgentInstallationId != installationId || replay.WorkstreamId != input.ProductOrWorkstreamId ||
-                replay.ProjectDisplayName != input.ProjectDisplayName.Trim() || replay.Description != (input.Description?.Trim() ?? "") ||
+                (replay.ProjectDisplayName != requestedName && !usesProjectTitle) || replay.Description != (input.Description?.Trim() ?? "") ||
                 (input.TemplateId != Guid.Empty && replay.TemplateId != input.TemplateId) ||
                 (replay.UsedBusinessDefault is { } usedDefault ? usedDefault != (input.TemplateId == Guid.Empty) :
                     input.TemplateId == Guid.Empty && replay.Connection?.Provider != SourceControlProvider.InternalGit))
@@ -308,12 +317,27 @@ public sealed partial class GitWorkspaceCapabilityHandler(
             if (teamId is null || !teams.Contains(teamId.Value))
                 return new RepositoryProvisioningResult(Guid.Empty, "Blocked", null, null, "Select a provisioning team assigned to this product that the requesting agent belongs to in Source Control settings.");
         }
-        var slug = Slug(input.ProjectDisplayName);
+        var slug = Slug(usesProjectTitle ? projectName : requestedName);
         var repositoryName = string.IsNullOrWhiteSpace(policy.NamePrefix)
             ? slug
             : $"{policy.NamePrefix.Trim().TrimEnd('-')}-{slug}";
         if (repositoryName.Length > 100)
             repositoryName = repositoryName[..100].TrimEnd('-');
+        if (usesProjectTitle)
+        {
+            var normalizedName = repositoryName.ToLowerInvariant();
+            var nameTaken = await db.SourceControlRepositories.AnyAsync(r => r.OrganizationId == organizationId &&
+                r.ConnectionId == policy.ConnectionId && r.Name.ToLower() == normalizedName, cancellationToken) ||
+                await db.RepositoryProvisioningRequests.AnyAsync(r => r.OrganizationId == organizationId &&
+                    r.ConnectionId == policy.ConnectionId && r.RepositoryName.ToLower() == normalizedName &&
+                    (r.Status == RepositoryProvisioningStatus.Pending || r.Status == RepositoryProvisioningStatus.Provisioning ||
+                     r.Status == RepositoryProvisioningStatus.AwaitingApproval), cancellationToken);
+            if (nameTaken)
+            {
+                var suffix = $"-{input.ProductOrWorkstreamId:N}";
+                repositoryName = repositoryName[..Math.Min(repositoryName.Length, 100 - suffix.Length)].TrimEnd('-') + suffix;
+            }
+        }
         var now = DateTimeOffset.UtcNow;
         var provisioning = new RepositoryProvisioningRequest
         {
@@ -328,7 +352,7 @@ public sealed partial class GitWorkspaceCapabilityHandler(
             TemplateId = template.Id,
             UsedBusinessDefault = input.TemplateId == Guid.Empty,
             PolicyRevision = policy.Revision,
-            ProjectDisplayName = input.ProjectDisplayName.Trim(),
+            ProjectDisplayName = requestedName,
             Description = input.Description?.Trim() ?? string.Empty,
             RepositoryName = repositoryName,
             IdempotencyKey = input.IdempotencyKey,

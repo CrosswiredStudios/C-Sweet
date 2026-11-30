@@ -122,6 +122,8 @@
   "CurrentActivity.OpenWorkItem": "Open work item",
   "CurrentActivity.EmployeeDetails": "Employee details",
   "ActivityCard.WorkspaceAriaLabel": "Recent workspace operations",
+  "ActivityCard.Roadmap.Epic": "Epic {number}",
+  "ActivityCard.Roadmap.Story": "Story {number}",
   "ActivityCard.Speed.Reported": "{rate} tok/s",
   "ActivityCard.Speed.Estimated": "~{rate} tok/s",
   "ActivityCard.Speed.ReportedLabel": "Generation speed: {rate} tokens per second",

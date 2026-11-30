@@ -91,6 +91,8 @@ The transport follows the [Git HTTP protocol](https://git-scm.com/docs/gitprotoc
 
 ## Agent repository creation
 
+The Video Game Producer submits the approved project title to `GitWorkspaceCapabilityHandler.ProvisionRepositoryAsync`. Headquarters turns it into a repository name such as `prism-breaker`, applies the business prefix, and appends the project ID if that name is already registered or reserved on the connection. The existing Producer provisioning key also accepts the legacy placeholder and returns the original receipt across an upgrade or a project title change. A manager can rename a previously created internal repository from its Settings tab while retaining its repository ID and clone URL.
+
 The existing `source-control.repository.provision.v2` capability now accepts the built-in internal empty repository when `TemplateId` is omitted/`Guid.Empty`. An explicit approved template ID continues to select its connection, including Managed GitHub. No external SDK package change is required for this existing request shape. The agent must hold both the runtime capability and the scoped organization grant; package identity no longer limits creation to two named agents.
 
 New businesses default to enabled internal creation, a quota of 100 active managed repositories, and no per-repository manager approval. These defaults do not grant the capability to agents. The business page's **Agent repository creation** panel manages enablement, quota, optional manager approval, prefix, initial branch, default team and recent request status. Existing businesses initialize this policy when the manager opens these controls or an authorized agent first requests an internal repository. An explicit opt-out is preserved.

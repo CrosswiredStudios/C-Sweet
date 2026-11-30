@@ -72,9 +72,12 @@ to the end and deduplicates row keys before replacing the displayed list. Filter
 organization changes, and disposal cancel stale page reads. The full list is always
 available by scrolling, with no Show all, Show fewer, or Load more work action.
 `ActivityCard` places the agent identity and runtime status in a compact top row,
-followed by a single-line, ellipsized ticket-title link, one project/context and
-ticket-identifier row, and the current step. The full title remains in the link's
-accessible text and native tooltip. Ticket descriptions are omitted from the card;
+followed by a single-line, ellipsized ticket-title link, a project or board caption,
+and the current step. Recognized roadmap keys add captions such as **Epic 1** and
+**Story 3**. `CurrentActivityService.TicketPresentation` removes matching proposal
+prefixes from displayed titles, including legacy roadmap prefixes on project tickets.
+The full readable title appears in the link's accessible text and native tooltip.
+Ticket identifiers remain available in the activity API. Ticket descriptions are omitted from the card;
 the linked board ticket provides the full description. `CurrentActivityItem.Description`
 remains an authorized, redacted plain-text API field, bounded to 500 characters.
 Activities without a ticket retain readable fallback headings for

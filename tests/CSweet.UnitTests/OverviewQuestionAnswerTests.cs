@@ -19,6 +19,27 @@ namespace CSweet.UnitTests;
 
 public sealed class OverviewQuestionAnswerTests
 {
+    [Fact]
+    public async Task SingleValidDecisionShowsItsEffectAndRequiresConfirmationWithoutADropdown()
+    {
+        await using var fixture = new Fixture();
+        var question = fixture.Api.Question;
+        fixture.Api.Question = question with { Decision = question.Decision with
+        {
+            AllowFreeText = false,
+            Options = [new("resume", "Resume planning", "Continue from the saved discussion.", false)]
+        } };
+        var output = await fixture.RenderAsync();
+        var html = await fixture.Renderer.Dispatcher.InvokeAsync(output.ToHtmlString);
+        Assert.DoesNotContain("<select", html);
+        Assert.Contains("Continue from the saved discussion.", html);
+        Assert.Empty(fixture.Api.Answers);
+        var confirm = Assert.Single(fixture.Activator.Buttons, x => x.Variant == Variant.Filled);
+        Assert.False(confirm.Disabled);
+        await fixture.Renderer.Dispatcher.InvokeAsync(() => confirm.OnClick.InvokeAsync(new MouseEventArgs()));
+        Assert.Equal("resume", Assert.Single(fixture.Api.Answers).OptionId);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

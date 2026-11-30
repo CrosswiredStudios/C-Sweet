@@ -11,3 +11,7 @@ QA `GameQaInputWorkspace` consumes this evidence through SDK `DeliveryCandidateW
 Regression coverage: `ArtifactRepositoryInputTests`, QA `GameQaArtifactInputTests`, `HierarchicalQaContractTests`, and the existing hierarchical delivery/runtime suites.
 
 `WorkDeliveryService.ReadEvidenceAsync` and `ReadTaskInputAsync` compute `ArchiveSha256` from the returned ZIP bytes. GitHost `TrustedWorkspaceSnapshot.ArtifactSha256` identifies the normalized file manifest and must never be passed as the ZIP digest. The SDK checks the byte digest independently before extracting.
+
+`WorkOrchestrator.CodeDependencyEvidenceAsync` binds a declared Code dependency to its publication, integration receipt and current passed QA attempt for the same commit. `DocumentWork.AuthorAsync` receives this evidence, the ticket description and any authorized retry direction. Its `read_assigned_source` tool reads bounded UTF-8 excerpts from the pinned Story snapshot. The source snapshot's commit and the independently tested integrated commit can differ.
+
+When an artifact author still needs a management decision, the Producer's `ResolveStoppedWorkAsync` reconciles the decided direction and its follow-through. `ResumeAfterEvidenceAsync` checks for fresh Producer comments that answer the blocker, rechecks the decision and current stage, and uses the existing retry command for that assignment. A decision to investigate, unanswered question or explicit hold leaves the stage blocked.

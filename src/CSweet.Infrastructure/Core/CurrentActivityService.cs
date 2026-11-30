@@ -12,6 +12,7 @@ using CSweet.Infrastructure.Setup;
 using CSweet.Infrastructure.WorkManagement;
 using Microsoft.EntityFrameworkCore;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using CSweet.WorkManagement.Contracts;
 
 namespace CSweet.Infrastructure.Core;
@@ -319,7 +320,7 @@ public sealed partial class CurrentActivityService(CSweetDbContext db, IScopedAc
                 group.FirstOrDefault(c => c.Ticket?.IsExecutable == false && HiringRole(c) == hiringRole)?.Ticket?.ResultSummary is { Length: > 0 } phase)
                 item = item with { CurrentAction = Safe(phase)! };
             rows.Add(item with { HiringRecommendationId = hiringRole, RelatedWork = group.Skip(1).Select(c => new CurrentActivityRelatedWork(c.Key,
-                c.Ticket?.Title ?? c.Coordination?.Subject ?? "Related team work", execution.GetValueOrDefault(c.Key)?.State ?? BaseState(c, now),
+                TicketPresentation(c.Ticket).Title ?? c.Coordination?.Subject ?? "Related team work", execution.GetValueOrDefault(c.Key)?.State ?? BaseState(c, now),
                 c.Employee.Id, c.Employee.DisplayName, c.Ticket?.BoardId, c.Ticket?.Id,
                 c.Ticket?.Board?.Kind == WorkBoardKind.Personal ? c.Ticket.Board.OwnerOrganizationUserId : null, c.Ticket?.Board?.WorkstreamId)).ToArray() });
         }
@@ -440,7 +441,8 @@ public sealed partial class CurrentActivityService(CSweetDbContext db, IScopedAc
             if (other is not null && EmployeeAuditAccess.CanRead(people, other.Id, actor.Id))
                 collaborator = new(other.Id, other.DisplayName, other.Role?.Name);
         }
-        var title = c.Ticket?.Title ?? (c.Delivery is { } delivery ? Safe($"{delivery.Scope}: {delivery.Name}") : null) ?? label ?? (kind switch { "Collaboration" => "Collaborating", "Review" => "Reviewing work",
+        var ticket = TicketPresentation(c.Ticket);
+        var title = ticket.Title ?? (c.Delivery is { } delivery ? Safe($"{delivery.Scope}: {delivery.Name}") : null) ?? label ?? (kind switch { "Collaboration" => "Collaborating", "Review" => "Reviewing work",
             "Chat" => "Responding in Communications", "Model" => "Generating a response", _ => "Background activity" });
         // Streaming samples can commit during the earlier awaited reads. Compare their
         // freshness with projection time, not the request-start ordering snapshot.
@@ -457,7 +459,34 @@ public sealed partial class CurrentActivityService(CSweetDbContext db, IScopedAc
             kind, c.Employee.Role?.Name, collaborator, inspect ? c.Work?.Name : null,
             c.Ticket?.Board?.Kind == WorkBoardKind.Personal ? c.Ticket.Board.OwnerOrganizationUserId : null,
             c.Delivery?.ProjectId ?? c.Ticket?.Board?.WorkstreamId, inspect ? Safe(c.Coordination?.Subject) : null, label,
-            Safe(c.Ticket?.Description), inspect ? c.Compute?.Progress : null, generation);
+            Safe(c.Ticket?.Description), inspect ? c.Compute?.Progress : null, generation)
+        {
+            RoadmapEpicNumber = ticket.Epic,
+            RoadmapStoryNumber = ticket.Story
+        };
+    }
+
+    [GeneratedRegex(@"\Aroadmap-epic-(?<epic>[1-9][0-9]*)(?:\.story-(?<story>[1-9][0-9]*)(?:\.[a-zA-Z0-9_-]+)*)?\z")]
+    private static partial Regex RoadmapProposalKey();
+
+    private static (string? Title, int? Epic, int? Story) TicketPresentation(WorkTask? ticket)
+    {
+        if (ticket is null) return default;
+
+        var title = ticket.Title;
+        var separator = title.StartsWith('[') ? title.IndexOf("] ", StringComparison.Ordinal) : -1;
+        var titleKey = separator > 1 ? title[1..separator] : null;
+        var proposalKey = ticket.ProposalItemKey;
+        var roadmap = RoadmapProposalKey().Match(proposalKey ?? (ticket.Board?.WorkstreamId is not null ? titleKey : null) ?? "");
+        if (titleKey is not null && (proposalKey == titleKey || (proposalKey is null && roadmap.Success)))
+        {
+            var friendlyTitle = title[(separator + 2)..].TrimStart();
+            if (friendlyTitle.Length > 0) title = friendlyTitle;
+        }
+
+        var epic = int.TryParse(roadmap.Groups["epic"].ValueSpan, out var epicNumber) ? epicNumber : (int?)null;
+        var story = epic.HasValue && int.TryParse(roadmap.Groups["story"].ValueSpan, out var storyNumber) ? storyNumber : (int?)null;
+        return (title, epic, story);
     }
 
     private static (string Kind, string? Label) DescribeActivity(Candidate c)
