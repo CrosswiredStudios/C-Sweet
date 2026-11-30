@@ -61,10 +61,8 @@ public sealed partial class CSweetDbContext
                 nameof(ExecutionNode.WorkspaceBudgetJson), nameof(ExecutionNode.Status), nameof(ExecutionNode.WorkPauseReason),
                 nameof(ExecutionNode.DrainingAt), nameof(ExecutionNode.RevokedAt), nameof(ExecutionNode.CertificateExpiresAt) }
                 .Any(property => !Equals(entry.OriginalValues[property], entry.CurrentValues[property])) && !recoveredHeartbeat) continue;
-            var node = ComputeNodes.Local.FirstOrDefault(n => n.Id == entry.Entity.Id) ??
-                ComputeNodes.AsNoTracking().SingleOrDefault(n => n.Id == entry.Entity.Id);
-            if (node is not null && OfficeComputePlacement.IsOfficeProvider(node.ProviderId))
-                changedOrganizations.Add(node.OrganizationId);
+            changedOrganizations.UnionWith(ComputeNodes.AsNoTracking().Where(n => n.Id == entry.Entity.Id &&
+                OfficeComputePlacement.OfficeProviders.Contains(n.ProviderId)).Select(n => n.OrganizationId));
         }
         foreach (var entry in ChangeTracker.Entries<ComputeOperation>().Where(x => x.State == EntityState.Added ||
             x.State == EntityState.Modified && (x.Property(operation => operation.Status).IsModified ||

@@ -50,6 +50,21 @@ public sealed partial class ExecutionFleetService
         await FirstOfficeBusiness.LockAsync(dbContext, token);
         var session = await sessions.Include(x => x.ExecutionNodeEnrollment!).ThenInclude(e => e.ExecutionPool).SingleOrDefaultAsync(token);
         if (session?.ExecutionNodeEnrollment?.ExecutionPool is not { IsEnabled: true } pool) return null;
+        if (version >= OfficeComputePlacement.SharedOfficeMinimumVersion)
+        {
+            if (session.ComputeReservationImageDigest is { } pinned && pinned != request.ImageDigest) return null;
+            var approvedFeatures = session.ComputeReservationImageDigest == request.ImageDigest
+                ? ReservedComputeFeatures(session) : releaseFeatures ?? catalog.ApprovedImages
+                    .Append(catalog.CombinedInstallImage).FirstOrDefault(x => x != null && x.ImageDigest == request.ImageDigest)?.Features;
+            if (approvedFeatures is not { Length: > 0 and <= 64 } || !HostedComputeFeatures.All(approvedFeatures.Contains) ||
+                !approvedFeatures.All(ComputeSpecification.Identifier))
+                return new(false, "Headquarters could not verify the Office compute image.");
+            session.ComputeReservationImageDigest = request.ImageDigest;
+            session.ComputeReservationFeaturesJson = JsonSerializer.Serialize(approvedFeatures);
+            await dbContext.SaveChangesAsync(token);
+            if (tx != null) await tx.CommitAsync(token);
+            return WorkspacePlan(session, Guid.Empty);
+        }
         if (session.ComputeReservationBusinessId is { } reserved)
         {
             if (session.ComputeReservationImageDigest != request.ImageDigest || !OfficeComputePlacement.Allows(pool, reserved)) return null;
@@ -201,8 +216,15 @@ public sealed partial class ExecutionFleetService
 
     private async Task<string[]?> ReadHostedComputeFeaturesAsync(OfficeComputeSetupRequest request, CancellationToken token)
     {
-        if (services?.GetService<IHttpClientFactory>() is not { } factory) return null;
-        const string official = "https://github.com/CrosswiredStudios/CSweet.Office/releases/latest/download/office-bootstrap.json";
+        var image = await ReadHostedComputeImageAsync(request.OfficeVersion, token);
+        return image?.ImageDigest == request.ImageDigest ? image.Features : null;
+    }
+
+    private async Task<DevelopmentImage?> ReadHostedComputeImageAsync(string version, CancellationToken token)
+    {
+        if (services?.GetService<IHttpClientFactory>() is not { } factory ||
+            !Version.TryParse(version, out var parsed) || parsed.Build < 0 || parsed.ToString(3) != version) return null;
+        var official = $"https://github.com/CrosswiredStudios/CSweet.Office/releases/download/v{version}/office-bootstrap.json";
         using var client = factory.CreateClient();
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromSeconds(15));
@@ -215,10 +237,13 @@ public sealed partial class ExecutionFleetService
             var metadata = JsonSerializer.Deserialize<DevelopmentRelease>(await response.Content.ReadAsByteArrayAsync(timeout.Token),
                 JsonSerializerOptions.Web);
             return metadata is { Signing: "development", RequiresHostCertification: true, GuestBrokerProtocolVersion: "1.1",
-                ComputeImage.Features: { Length: 2 or 3 } features } && metadata.OfficeVersion == request.OfficeVersion &&
-                metadata.ComputeImage.ImageDigest == request.ImageDigest && HostedComputeFeatures.All(features.Contains) &&
-                features.All(feature => HostedComputeFeatures.Contains(feature) || feature == ComputeBrowserTest.Feature)
-                ? features : null;
+                ComputeImage.Features: { Length: >= 2 and <= 5 } features } && metadata.OfficeVersion == version &&
+                metadata.ComputeImage.ImageDigest is { Length: 71 } digest && digest.StartsWith("sha256:", StringComparison.Ordinal) &&
+                !digest.AsSpan(7).ContainsAnyExcept("0123456789abcdef") && HostedComputeFeatures.All(features.Contains) &&
+                features.All(feature => HostedComputeFeatures.Contains(feature) || feature == ComputeBrowserTest.Feature ||
+                    ComputeSpecification.Identifier(feature) && System.Text.RegularExpressions.Regex.IsMatch(feature,
+                        @"^distro-(alpine|ubuntu)(-[0-9]+-[0-9]+(-[0-9]+)?)?$"))
+                ? metadata.ComputeImage : null;
         }
         catch (JsonException) { return null; }
     }

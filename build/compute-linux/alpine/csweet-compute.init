@@ -1,0 +1,29 @@
+#!/sbin/openrc-run
+description="C-Sweet hardware-isolated compute guest"
+command=/opt/csweet/compute-guest/CSweet.Compute.Guest
+command_args="--serve-hyperv"
+command_background=true
+pidfile=/run/csweet-compute/guest.pid
+export TMPDIR=/run/csweet-compute
+
+depend() {
+    need cgroups docker localmount
+}
+
+start_pre() {
+    modprobe hv_sock || return 1
+    checkpath -d -m 0700 /run/csweet-compute || return 1
+    mkdir -p /sys/fs/cgroup/csweet-compute || return 1
+    test -w /sys/fs/cgroup/csweet-compute/cgroup.kill || return 1
+    local attempt=0
+    until docker info >/dev/null 2>&1; do
+        attempt=$((attempt+1))
+        [ "$attempt" -lt 45 ] || return 1
+        sleep 1
+    done
+    if test -f /var/lib/csweet-image/workloads.tar; then
+        docker load -i /var/lib/csweet-image/workloads.tar || return 1
+        docker image inspect csweet/python:3.12 csweet/node:22 csweet/browser-tests:1.64.0 >/dev/null || return 1
+        rm /var/lib/csweet-image/workloads.tar || return 1
+    fi
+}

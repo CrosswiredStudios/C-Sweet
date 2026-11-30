@@ -4,3 +4,9 @@
 .issue-details > summary:focus-visible { outline: 2px solid var(--mud-palette-primary); outline-offset: 4px; border-radius: 3px; }
 .issue-details p { margin: 10px 0; }
 .blocker-summary { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; max-width: 75ch; }
+.issue-guidance { max-width: 75ch; margin: 0 0 10px; }
+.issue-guidance > strong { display: block; }
+.issue-actions { display: grid; gap: 8px; max-width: 36ch; justify-items: start; font-size: .875rem; }
+.issue-action-picker { display: grid; gap: 4px; width: 100%; font-weight: 600; }
+.issue-action-picker select { min-height: 44px; padding: 6px 10px; border: 1px solid var(--mud-palette-divider); border-radius: 8px; background: var(--mud-palette-surface); color: var(--mud-palette-text-primary); font: inherit; }
+.issue-action-picker select:focus-visible { outline: 2px solid var(--mud-palette-primary); outline-offset: 2px; }

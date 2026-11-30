@@ -130,8 +130,9 @@ public sealed record ProjectIncidentAttentionResponse(Guid Id, Guid WorkstreamId
     public Guid? BlockedCoordinationId { get; init; }
     public ProjectIncidentCollaborationResponse? Collaboration { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
-    public bool HasUserAction => !IsStatusReport &&
-        (ResolutionDecision?.Status == "Pending" && ReportConversationId.HasValue || Collaboration?.CanRetry == true && ResolutionDecision is null);
+    public bool HasPendingDecision => !IsStatusReport && ResolutionDecision?.Status == "Pending" && ReportConversationId.HasValue;
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool HasUserAction => HasPendingDecision || !IsStatusReport && Collaboration?.CanRetry == true && ResolutionDecision is null;
 }
 
 public sealed record ProjectIncidentCollaborationResponse(Guid SessionId, Guid ConversationId, long Revision,

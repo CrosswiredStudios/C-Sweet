@@ -1,4 +1,6 @@
 using System.Formats.Tar;
+using System.IO.Compression;
+using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -7,16 +9,96 @@ using CSweet.Application.Setup;
 using CSweet.Domain.Core;
 using CSweet.Domain.Setup;
 using CSweet.Infrastructure.Persistence;
+using CSweet.Infrastructure.WorkManagement;
 using CSweet.Office.Contracts.Workloads;
 using CSweet.WorkManagement.Contracts;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.AspNetCore.Http;
 
 namespace CSweet.UnitTests;
 
 public sealed class LocalWebPreviewWorkerTests
 {
+    [Theory]
+    [InlineData("available", 200)]
+    [InlineData("old invitation", 200)]
+    [InlineData("wrong project", 404)]
+    [InlineData("membership revoked", 403)]
+    [InlineData("corrupt package", 409)]
+    public async Task Private_demo_download_verifies_the_exact_immutable_package(string scenario, int status)
+    {
+        const string game = """
+            <button id="tile">Move tile</button><output id="position">0</output>
+            <script>tile.onclick = () => position.textContent = Number(position.textContent) + 1;
+            if (location.search === '?check') tile.click();</script>
+            """;
+        var bytes = Encoding.UTF8.GetBytes(game);
+        using var archive = new MemoryStream();
+        using (var tar = new TarWriter(archive, leaveOpen: true))
+        {
+            tar.WriteEntry(new PaxTarEntry(TarEntryType.RegularFile, "payload/output/index.html") { DataStream = new MemoryStream(bytes) });
+            tar.WriteEntry(new PaxTarEntry(TarEntryType.RegularFile, "provenance.json") { DataStream = new MemoryStream([1]) });
+        }
+        await using var db = new CSweetDbContext(new DbContextOptionsBuilder<CSweetDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+        var org = Guid.NewGuid(); var project = Guid.NewGuid(); var user = Guid.NewGuid(); var build = Guid.NewGuid();
+        db.CoreOrganizationUsers.Add(new() { Id = Guid.NewGuid(), OrganizationId = org, ApplicationUserId = user,
+            IsActive = scenario != "membership revoked", EmployeeType = EmployeeType.Human, PermissionLevel = OrganizationPermissionLevel.Owner });
+        db.Workstreams.Add(new() { Id = project, OrganizationId = org, Name = "Tile game", Status = WorkstreamStatus.Active });
+        var digest = scenario == "corrupt package" ? new string('f', 64) : Convert.ToHexStringLower(SHA256.HashData(bytes));
+        db.DeliveryBuilds.Add(new() { Id = build, OrganizationId = org, WorkstreamId = project, Status = "Succeeded",
+            OutputsJson = JsonSerializer.Serialize(new[] { new BuildOutputManifestEntry("index.html", digest, bytes.Length, "text/html", "web") }) });
+        db.ExecutionWorkloadAssignments.Add(new() { Id = Guid.NewGuid(), DeliveryBuildId = build,
+            WorkloadKind = ExecutionWorkloadKind.ToolchainBuild, ResultArtifactDigest = "game-archive" });
+        if (scenario == "old invitation")
+        {
+            db.PreviewSessions.Add(new() { Id = Guid.NewGuid(), OrganizationId = org, WorkstreamId = project, BuildId = build,
+                Mode = "web-static", Status = "Expired", ExpiresAt = DateTimeOffset.UtcNow.AddDays(-1) });
+            db.DeliveryBuilds.Add(new() { Id = Guid.NewGuid(), OrganizationId = org, WorkstreamId = project, Status = "Succeeded" });
+        }
+        await db.SaveChangesAsync();
+        using var services = new ServiceCollection().AddLogging().BuildServiceProvider();
+        var http = new DefaultHttpContext { RequestServices = services, User = new ClaimsPrincipal(new ClaimsIdentity(
+            [new Claim(ClaimTypes.NameIdentifier, user.ToString())], "test")) };
+        http.Request.Method = "GET";
+        var result = await GameDemoPackage.DownloadAsync(org, scenario == "wrong project" ? Guid.NewGuid() : project, build,
+            http, db, new Store(archive.ToArray()), default);
+        if (status == 403) { Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(result); return; }
+        if (status != 200) { Assert.Equal(status, Assert.IsAssignableFrom<IStatusCodeHttpResult>(result).StatusCode); return; }
+        using var output = new MemoryStream();
+        http.Response.Body = output;
+        await result.ExecuteAsync(http);
+        Assert.Contains($"demo-{build:N}.zip", http.Response.Headers.ContentDisposition.ToString());
+        output.Position = 0;
+        using var zip = new ZipArchive(output);
+        var entry = Assert.Single(zip.Entries);
+        Assert.Equal("index.html", entry.FullName);
+        using var reader = new StreamReader(entry.Open());
+        var html = await reader.ReadToEndAsync();
+        Assert.Equal(game, html);
+        if (scenario != "available" || Environment.GetEnvironmentVariable("CSWEET_DEMO_TEST_BROWSER") is not { Length: > 0 } browser) return;
+        await using var server = await LocalWebPreviewServer.StartAsync(new WebPreviewBundle(new Dictionary<string, WebPreviewFile> {
+            [entry.FullName] = new(Encoding.UTF8.GetBytes(html), "text/html") }), DateTimeOffset.UtcNow.AddMinutes(2), TimeProvider.System, default);
+        var profile = Directory.CreateTempSubdirectory("csweet-demo-browser-");
+        try
+        {
+            var start = new System.Diagnostics.ProcessStartInfo(browser) { UseShellExecute = false, RedirectStandardOutput = true, CreateNoWindow = true };
+            foreach (var arg in new[] { "--headless", "--disable-gpu", "--no-first-run", "--user-data-dir=" + profile.FullName,
+                "--dump-dom", server.AccessReference + "?check" }) start.ArgumentList.Add(arg);
+            using var process = System.Diagnostics.Process.Start(start)!;
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(40));
+            try
+            {
+                var dom = await process.StandardOutput.ReadToEndAsync(timeout.Token);
+                await process.WaitForExitAsync(timeout.Token);
+                Assert.Contains("<output id=\"position\">1</output>", dom);
+            }
+            finally { if (!process.HasExited) process.Kill(entireProcessTree: true); }
+        }
+        finally { try { profile.Delete(recursive: true); } catch (IOException) { } }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

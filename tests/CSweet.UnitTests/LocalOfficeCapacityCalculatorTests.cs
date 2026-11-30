@@ -85,6 +85,16 @@ public sealed class LocalOfficeCapacityCalculatorTests
         Assert.False(LocalOfficeCapacityCalculator.Contains(capacity, capacity.SafeCpuCount + 1, 8192, 40960));
     }
 
+    [Theory]
+    [InlineData(8, 8192, 74, 40)]
+    [InlineData(8, 8192, 60, 30)]
+    [InlineData(4, 4096, 74, 37)]
+    public void Suggested_workspace_disk_accounts_for_employee_and_workspace_capacity(int cpu, int memory, int diskGiB, int expectedGiB)
+    {
+        var budget = CSweet.Contracts.Setup.OfficeWorkspaceBudget.Suggested(cpu, memory, diskGiB * 1024);
+        Assert.Equal(expectedGiB * 1024, budget?.DiskMiB);
+    }
+
     private static (int Cpu, int Memory, int Disk) Values(
         CSweet.Contracts.Setup.LocalOfficeResourcePresetResponse preset) =>
         (preset.CpuCount, preset.MemoryMb, preset.DiskMb);

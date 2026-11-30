@@ -65,6 +65,8 @@ public sealed class ComputeRegistry(CSweetDbContext db, TimeProvider clock, IAud
         catch (Exception error) when (error is FormatException or CryptographicException)
         { throw new ArgumentException("The compute node verification key is invalid.", error); }
         await RequireOrganizationAsync(organizationId, token);
+        if (await db.ExecutionNodes.AnyAsync(x => x.Id == nodeId, token) || OfficeComputePlacement.IsOfficeProvider(providerId))
+            throw new InvalidOperationException("Office registrations are managed by the authenticated Office.");
         var node = await db.ComputeNodes.SingleOrDefaultAsync(x => x.Id == nodeId, token);
         if (node is null)
         {

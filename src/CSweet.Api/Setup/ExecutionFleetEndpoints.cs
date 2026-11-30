@@ -243,13 +243,20 @@ public static class ExecutionFleetEndpoints
             .ToListAsync(cancellationToken);
         var computeBusinesses = await db.ComputeNodes.AsNoTracking().Where(n => n.Enabled &&
             (n.ProviderId == OfficeComputePlacement.ProviderId || n.ProviderId == OfficeComputePlacement.AppleProviderId))
-            .ToDictionaryAsync(n => n.Id, n => n.OrganizationId, cancellationToken);
+            .Select(n => new { n.Id, n.OrganizationId }).ToListAsync(cancellationToken);
         var workspaces = new Dictionary<Guid, int>();
         var now = DateTimeOffset.UtcNow;
         foreach (var node in nodes)
         {
-            if (!computeBusinesses.TryGetValue(node.Id, out var business) || node.ComputeTemplateId == null ||
-                await OfficeComputePlacement.FindAsync(db, business, now, cancellationToken, node.ComputeTemplateId, node.Id) == null) continue;
+            if (node.ComputeTemplateId == null) continue;
+            var eligible = false;
+            foreach (var registration in computeBusinesses.Where(n => n.Id == node.Id))
+            {
+                if (await OfficeComputePlacement.FindAsync(db, registration.OrganizationId, now, cancellationToken, node.ComputeTemplateId, node.Id) == null) continue;
+                eligible = true;
+                break;
+            }
+            if (!eligible) continue;
             var capacity = await OfficeComputePlacement.ReadWorkspaceCapacityAsync(db, node.Id, node.ComputeCapacityJson,
                 node.WorkspaceBudgetJson, cancellationToken);
             if (capacity is { } current) workspaces.Add(node.Id, current.Free.StandardWorkspaces);

@@ -50,7 +50,10 @@ if (args is ["observe", var retainedId] && Guid.TryParseExact(retainedId, "N", o
         }, default);
     return result ? 0 : 1;
 }
-if (args is not ["run", var image, var digest] || digest.Length != 64 || !digest.All(Uri.IsHexDigit)) return 2;
+if (args.Length is < 3 or > 4 || args[0] != "run" || args.Length == 4 && args[3] != "--offline-workloads") return 2;
+var image = args[1];
+var digest = args[2];
+if (digest.Length != 64 || !digest.All(Uri.IsHexDigit)) return 2;
 var runId = Guid.NewGuid();
 var root = ProbeRoot(runId);
 var report = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), $"CSweet-Transport-{runId:N}.txt");
@@ -112,7 +115,7 @@ try
     var vm = Guid.Parse(reservation.ResourceId ?? throw new InvalidOperationException("The restarted receiver could not recover the owned VM."));
     log.WriteLine($"Recovered {vm:D} from sha256:{digest} with zero network adapters.");
     var transport = new WindowsHyperVSocketTransport(new() { LinuxVsockPort = ComputeGuestWire.Port, ConnectTimeoutSeconds = 120 });
-    using var readyDeadline = new CancellationTokenSource(TimeSpan.FromMinutes(3));
+    using var readyDeadline = new CancellationTokenSource(TimeSpan.FromMinutes(args.Length == 4 ? 8 : 3));
     while (!await ComputeGuestReadiness.ProbeAsync(ct => transport.ConnectAsync(vm, ct), "linux", "x64", readyDeadline.Token))
         await Task.Delay(1000, readyDeadline.Token);
 
@@ -140,12 +143,31 @@ try
     {
         if (decision != ComputeJournalDecision.Execute || resource != vm.ToString("D")) throw new InvalidOperationException("Invalid read admission.");
         var result = await ComputeGuestCommandClient.ExecuteAsync(ct => transport.ConnectAsync(vm, ct), read.Workload!.Command!, "linux", token);
-        if (result.ExitCode != 0) throw new IOException("Guest marker read failed.");
+        if (result.ExitCode != 0) throw new IOException($"Guest marker read failed: {result.ErrorCode}, exit {result.ExitCode}.");
         return new ComputePhysicalOutcome<string>(Encoding.UTF8.GetString(result.StandardOutput), resource);
     }, default);
     if (contents != runId.ToString("N") + "\n" || (await journal.ListReservationsAsync(null, 2, default)).Single().ResourceId != vm.ToString("D"))
         throw new InvalidDataException("Guest marker or reservation count is incorrect.");
     log.WriteLine("One provision, one retained reservation, one guest marker. Fresh receiver reported outcome-unknown.");
+    if (args.Length == 4)
+    {
+        var browser = "const { chromium } = require('/opt/browser/node_modules/playwright'); (async () => { const b = await chromium.launch(); try { const p = await b.newPage(); await p.setContent('<title>offline</title>'); console.log(await p.title()); } finally { await b.close(); } })().catch(e => {console.error(e);process.exitCode=1;});";
+        foreach (var (executable, arguments, expected) in new (string, string[], string)[]
+        {
+            ("/usr/bin/python3", ["-c", "from pathlib import Path; print(Path('/etc/os-release').read_text().splitlines().count('ID=alpine'))"], "1"),
+            ("/usr/bin/docker", ["run", "--rm", "--pull=never", "--network=none", "csweet/node:22", "node", "-p", "6*7"], "42"),
+            ("/usr/bin/docker", ["run", "--rm", "--pull=never", "--network=none", "csweet/python:3.12", "python", "-c", "print(6*7)"], "42"),
+            ("/usr/bin/docker", ["run", "--rm", "--pull=never", "--network=none", "--entrypoint", "node", "csweet/browser-tests:1.64.0", "-e", browser], "offline")
+        })
+        {
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(70));
+            var proof = await ComputeGuestCommandClient.ExecuteAsync(ct => transport.ConnectAsync(vm, ct),
+                new(Guid.NewGuid(), executable, "/tmp", arguments, 60, 4096), "linux", deadline.Token);
+            if (proof.ExitCode != 0 || Encoding.UTF8.GetString(proof.StandardOutput).Trim() != expected)
+                throw new IOException($"Offline guest check failed for {arguments[0]} ({expected}): {proof.ErrorCode}, exit {proof.ExitCode}. {Encoding.UTF8.GetString(proof.StandardError)}");
+        }
+        log.WriteLine("Verified Alpine guest identity and offline Node, Python and Chromium execution.");
+    }
     success = true;
 }
 catch (Exception ex) { log.WriteLine(ex); }

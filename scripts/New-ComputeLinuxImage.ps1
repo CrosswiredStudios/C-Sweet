@@ -1,16 +1,23 @@
 [CmdletBinding()]
 param(
     [string] $IsolationRoot = "$PSScriptRoot\..\..\CSweet.Isolation",
-    [string] $OutputPath = "$PSScriptRoot\..\artifacts\compute\mvp\images\ubuntu-compute.vhdx",
+    [string] $OutputPath,
     [string] $SwitchName = 'Default Switch',
     [string] $UbuntuVersion = '24.04.4',
     [string] $PackerVersion = '1.15.4',
     [scriptblock] $ReportProgress = { param($phase, $message) Write-Host $message },
-    [string] $ArtifactDirectory = (Join-Path $IsolationRoot 'artifacts\linux-images')
+    [string] $ArtifactDirectory = (Join-Path $IsolationRoot 'artifacts\linux-images'),
+    [ValidateSet('alpine','ubuntu')][string] $Distribution = 'alpine'
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $repositoryRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
+if ($PSBoundParameters.ContainsKey('UbuntuVersion') -and !$PSBoundParameters.ContainsKey('Distribution')) { $Distribution = 'ubuntu' }
+if (!$OutputPath) { $OutputPath = Join-Path $repositoryRoot "artifacts\compute\mvp\images\$Distribution-compute.vhdx" }
+if ($Distribution -eq 'alpine') {
+    & (Join-Path $repositoryRoot 'build\compute-linux\alpine\New-AlpineGuest.ps1') -OutputPath $OutputPath -ReportProgress $ReportProgress
+    return
+}
 Import-Module (Join-Path $IsolationRoot 'tools\LinuxImage\CSweet.LinuxImage.psd1') -Force
 $prepare = {
     param($payload)

@@ -51,11 +51,11 @@ public sealed class AgentWorkFailureTests
     [Fact]
     public void PersistedInferenceFailureExplainsReadinessWithoutExposingDiagnosticBody()
     {
-        var message = AgentWorkFailure.DescribeCollaborationFailure(
+        var failure = AgentWorkFailure.PresentCollaborationFailure(
             "Collaboration failed because an agent turn could not continue: agent-failure:v1;code=platform.capability.unavailable;retryable=false;capability=platform.llm.chat-stream.v1;private=secret");
-        Assert.Contains("model readiness", message);
-        Assert.DoesNotContain("secret", message);
-        Assert.DoesNotContain("agent-failure", message);
+        Assert.Contains("couldn’t get a reply from its AI service", failure.Summary);
+        Assert.DoesNotContain("secret", failure.ToString());
+        Assert.DoesNotContain("agent-failure", failure.ToString());
     }
 
     [Theory]
@@ -64,9 +64,10 @@ public sealed class AgentWorkFailureTests
     [InlineData("Collaboration failed because an agent turn could not continue: private exception body")]
     public void UnstructuredFailuresUseSafeFallback(string? summary)
     {
-        var message = AgentWorkFailure.DescribeCollaborationFailure(summary);
-        Assert.Contains("Review the agent's diagnostics", message);
-        Assert.DoesNotContain("private", message);
+        var failure = AgentWorkFailure.PresentCollaborationFailure(summary);
+        Assert.Contains("stopped before completing its part", failure.Summary);
+        Assert.DoesNotContain("private", failure.ToString());
+        Assert.Empty(failure.Diagnostics);
     }
 
     [Theory]

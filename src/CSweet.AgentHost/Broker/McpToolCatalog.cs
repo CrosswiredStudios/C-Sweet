@@ -283,6 +283,8 @@ public sealed class McpToolCatalog(
             "Create a catalog-typed work item on a compatible granted board; the platform derives its hierarchy kind."),
         HiddenWrite(WorkItemActions.RevisePlanning, "revise_work_item_planning",
             "Apply one architecture-relevant planning revision with optimistic concurrency."),
+        HiddenWrite(WorkItemActions.ApplyChangeSet, "apply_work_planning_change_set",
+            "Apply dependent planning revisions and retirements atomically across manager-owned project boards."),
         HiddenWrite(WorkItemActions.DecideApproval, "decide_work_item_approval",
             "Approve, request changes, or explicitly waive one current work-item approval policy."),
         Write(WorkItemActions.Comment, "comment_on_work_item",
@@ -875,6 +877,9 @@ public sealed class McpToolCatalog(
             """),
         WorkItemActions.RevisePlanning => Schema("""
             {"type":"object","required":["boardId","itemId","title","planning","expectedRevision","expectedPlanningRevision","idempotencyKey"],"properties":{"boardId":{"type":"string","format":"uuid"},"itemId":{"type":"string","format":"uuid"},"title":{"type":"string","minLength":1,"maxLength":512},"description":{"type":["string","null"]},"parentItemId":{"type":["string","null"],"format":"uuid"},"planning":{"type":"object"},"expectedRevision":{"type":"integer","minimum":1},"expectedPlanningRevision":{"type":"integer","minimum":1},"idempotencyKey":{"type":"string","minLength":1,"maxLength":160},"proposalProvenance":{"type":["object","null"]},"stageAssignments":{"type":["array","null"],"items":{"type":"object"}},"accountableOrganizationUserId":{"type":["string","null"],"format":"uuid"}},"additionalProperties":false}
+            """),
+        WorkItemActions.ApplyChangeSet => Schema("""
+            {"type":"object","required":["workstreamId","revisions","retirements","idempotencyKey"],"properties":{"workstreamId":{"type":"string","format":"uuid"},"revisions":{"type":"array","maxItems":250,"items":{"type":"object"}},"retirements":{"type":"array","maxItems":250,"items":{"type":"object"}},"idempotencyKey":{"type":"string","minLength":1,"maxLength":160}},"additionalProperties":false}
             """),
         WorkItemActions.DecideApproval => Schema("""
             {"type":"object","required":["boardId","itemId","policyKey","decision","expectedPlanningRevision","idempotencyKey"],"properties":{"boardId":{"type":"string","format":"uuid"},"itemId":{"type":"string","format":"uuid"},"policyKey":{"type":"string","enum":["software.architecture-review.v1"]},"decision":{"type":"string","enum":["Approved","ChangesRequested","Waived"]},"expectedPlanningRevision":{"type":"integer","minimum":1},"rationale":{"type":["string","null"],"maxLength":4096},"managerWaiverSource":{"type":["string","null"],"maxLength":300},"coordinationSessionId":{"type":["string","null"],"format":"uuid"},"artifactDigest":{"type":["string","null"],"maxLength":128},"idempotencyKey":{"type":"string","minLength":1,"maxLength":160}},"additionalProperties":false}

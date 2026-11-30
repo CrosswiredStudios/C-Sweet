@@ -4,23 +4,26 @@
 @inject IAppLocalizer L
 
 <div class="decision-response">
-    @if (Decision.Options.Count > 0)
+    @if (Decision.Options.Any(IsListedOption))
     {
-        <div class="decision-layout">
-            <label class="decision-picker">
-                <span>@L["Communications.Decision.YourChoice"]</span>
-                <span class="select-field">
-                    <select @bind:get="@(Selected ?? "")" @bind:set="SelectAsync" disabled="@Disabled">
-                        <option value="" disabled hidden>@L["Communications.Decision.ChooseAnswer"]</option>
-                        @foreach (var option in Decision.Options.Where(IsListedOption))
-                        {
-                            <option @key="option.Id" value="@option.Id">@(option.Recommended && option.Id != Selected ? $"{option.Label} ({L["AgentQuestionCard.Recommended"]})" : option.Label)</option>
-                        }
-                        @if (Decision.AllowFreeText) { <option value="@Other">@L["Communications.Decision.CustomAnswer"]</option> }
-                    </select>
-                    <MudIcon Icon="@Icons.Material.Outlined.ExpandMore" aria-hidden="true" />
-                </span>
-            </label>
+        <div class="decision-layout @(SingleOption(Decision) is not null ? "single-option" : "")">
+            @if (SingleOption(Decision) is null)
+            {
+                <label class="decision-picker">
+                    <span>@L["Communications.Decision.YourChoice"]</span>
+                    <span class="select-field">
+                        <select @bind:get="@(Selected ?? "")" @bind:set="SelectAsync" disabled="@Disabled">
+                            <option value="" disabled hidden>@L["Communications.Decision.ChooseAnswer"]</option>
+                            @foreach (var option in Decision.Options.Where(IsListedOption))
+                            {
+                                <option @key="option.Id" value="@option.Id">@(option.Recommended && option.Id != Selected ? $"{option.Label} ({L["AgentQuestionCard.Recommended"]})" : option.Label)</option>
+                            }
+                            @if (Decision.AllowFreeText) { <option value="@Other">@L["Communications.Decision.CustomAnswer"]</option> }
+                        </select>
+                        <MudIcon Icon="@Icons.Material.Outlined.ExpandMore" aria-hidden="true" />
+                    </span>
+                </label>
+            }
             @if (Selected == Other && Decision.AllowFreeText)
             {
                 <section class="option-detail" aria-label="@L["Communications.Decision.CustomAnswer"]">
@@ -37,22 +40,25 @@
                     <div class="detail-heading">
                         <MudIcon Icon="@Icons.Material.Outlined.Lightbulb" Size="Size.Small" aria-hidden="true" />
                         <strong>@choice.Label</strong>
-                        @if (choice.Recommended) { <small>@L["AgentQuestionCard.Recommended"]</small> }
+                        @if (choice.Recommended && SingleOption(Decision) is null) { <small>@L["AgentQuestionCard.Recommended"]</small> }
                     </div>
                     @if (!string.IsNullOrWhiteSpace(description) && description != impact)
                     {
                         <p>@description</p>
                     }
-                    <div class="choice-impact" aria-live="polite">
-                        <h4>@L["Communications.Decision.WhatThisMeans"]</h4>
-                        @if (!string.IsNullOrWhiteSpace(impact)) { <p>@impact</p> }
-                        else if (_wording.ContainsKey(choice) && !_loading.Contains(choice))
-                        {
-                            <p>@L["Communications.Decision.ExplanationFailed"]</p>
-                            <MudButton Size="Size.Small" OnClick="@(() => LoadWordingAsync(choice))">@L["Common.Retry"]</MudButton>
-                        }
-                        else { <p>@L["Communications.Decision.Asking"]</p> }
-                    </div>
+                    @if (!string.IsNullOrWhiteSpace(impact) || SingleOption(Decision) is null)
+                    {
+                        <div class="choice-impact" aria-live="polite">
+                            <h4>@L["Communications.Decision.WhatThisMeans"]</h4>
+                            @if (!string.IsNullOrWhiteSpace(impact)) { <p>@impact</p> }
+                            else if (_wording.ContainsKey(choice) && !_loading.Contains(choice))
+                            {
+                                <p>@L["Communications.Decision.ExplanationFailed"]</p>
+                                <MudButton Size="Size.Small" OnClick="@(() => LoadWordingAsync(choice))">@L["Common.Retry"]</MudButton>
+                            }
+                            else { <p>@L["Communications.Decision.Asking"]</p> }
+                        </div>
+                    }
                 </section>
             }
         </div>
@@ -78,13 +84,18 @@
     private readonly Dictionary<ExecutiveDecisionOptionResponse, DecisionWordingResponse?> _wording = [];
     private readonly HashSet<ExecutiveDecisionOptionResponse> _loading = [];
     private readonly CancellationTokenSource _lifetime = new();
-    private ExecutiveDecisionOptionResponse? SelectedOption => Decision.Options.FirstOrDefault(o => o.Id == Selected && IsListedOption(o));
+    internal static ExecutiveDecisionOptionResponse? SingleOption(ExecutiveDecisionCardResponse decision) =>
+        !decision.AllowFreeText && decision.Options.Count == 1 ? decision.Options[0] : null;
+    internal static bool FreeTextOnly(ExecutiveDecisionCardResponse decision) =>
+        decision.AllowFreeText && decision.Options.All(o => o.Id == "provide-direction");
+    private ExecutiveDecisionOptionResponse? SelectedOption => SingleOption(Decision) ??
+        Decision.Options.FirstOrDefault(o => o.Id == Selected && IsListedOption(o));
     private bool IsListedOption(ExecutiveDecisionOptionResponse option) => !Decision.AllowFreeText || option.Id != "provide-direction";
     private Task SelectAsync(string value) => SelectedChanged.InvokeAsync(value);
 
     protected override Task OnParametersSetAsync()
     {
-        if (SelectedOption is { } choice && !_wording.ContainsKey(choice))
+        if (SingleOption(Decision) is null && SelectedOption is { } choice && !_wording.ContainsKey(choice))
             return LoadWordingAsync(choice);
         return Task.CompletedTask;
     }

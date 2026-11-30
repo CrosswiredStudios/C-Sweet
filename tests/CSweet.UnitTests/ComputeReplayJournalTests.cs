@@ -136,6 +136,42 @@ public sealed class ComputeReplayJournalTests
     }
 
     [Fact]
+    public async Task Shared_office_preserves_legacy_ownership_and_fences_each_business_after_restart()
+    {
+        await using var f = new Fixture();
+        await f.InitializeAsync();
+        var original = f.Core.Signing.Claims[0] with { ProviderId = "office-hyperv" };
+        var single = f.Enrollment with { ProviderId = original.ProviderId };
+        var shared = single with { SharedOffice = true };
+        var root = Directory.CreateDirectory(Path.Combine(f.Root, "office")).FullName;
+        var capacity = new ComputeProviderCapacity(2, new(40, 81920, 409600));
+        ComputeReplayJournal Journal(ComputeProviderEnrollment owner) => new(root, owner, capacity, f.Core.Time, _ => { });
+        async Task<ComputeJournalDecision> Dispatch(ComputeProviderEnrollment owner, ComputeDispatchAuthorization claim)
+        {
+            var template = f.Packet.Template!;
+            var verifier = new ComputeDispatchVerifier(owner, new(original.ProviderId, [template.Id],
+                [InfrastructureActions.Provision], [ComputeNetworkMode.None], false, false), capacity.Resources,
+                new Dictionary<string, ComputeTemplate> { [template.Id] = template }, f.Core.Time);
+            var packet = f.Packet with { Authorization = await f.Core.Signing.SignAsync(claim, default) };
+            return await Journal(owner).RunAsync(verifier.Verify(packet), (decision, _) => Task.FromResult(decision), default);
+        }
+        await Journal(single).InitializeAsync(default);
+        Assert.Equal(ComputeJournalDecision.Execute, await Dispatch(single, original));
+        await Journal(shared).InitializeAsync(default);
+        Assert.Equal(ComputeJournalDecision.Observe, await Dispatch(shared, original));
+        var other = original with { OrganizationId = Guid.NewGuid(), DispatchId = Guid.NewGuid(),
+            OperationId = Guid.NewGuid(), EnvironmentId = Guid.NewGuid() };
+        Assert.Equal(ComputeJournalDecision.Execute, await Dispatch(shared, other));
+        await Journal(shared).InitializeAsync(default);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Dispatch(shared, original with { OrganizationId = other.OrganizationId }));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Dispatch(shared, other with { EnvironmentId = Guid.NewGuid() }));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Journal(shared).RebindRetiredEnrollmentAsync(single,
+            (_, _) => throw new InvalidOperationException("Shared history must never enter retirement."), default));
+        Assert.Equal(2, (await Journal(shared).ListReservationsAsync(null, 10, default)).Count);
+        await Assert.ThrowsAsync<InvalidDataException>(() => Journal(single).InitializeAsync(default));
+    }
+
+    [Fact]
     public async Task Only_empty_history_can_rebind_organization_while_node_identity_remains_fixed()
     {
         await using (var empty = new Fixture())

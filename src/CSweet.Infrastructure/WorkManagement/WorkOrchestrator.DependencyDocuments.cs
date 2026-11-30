@@ -10,10 +10,9 @@ namespace CSweet.Infrastructure.WorkManagement;
 
 public sealed partial class WorkOrchestrator
 {
-    // A completed, manager-accepted work product is input to its explicitly declared direct dependents.
-    // This copies only the delivered revision into the assignment; it grants no document browsing or editing.
+    // Completed work products are input to their explicitly declared direct dependents.
     internal async Task<IReadOnlyList<Shared.WorkExecutionEvidence>> DependencyDocumentsAsync(
-        Guid organizationId, WorkBoard board, WorkTask item, CancellationToken token)
+        Guid organizationId, WorkBoard board, WorkTask item, CancellationToken token, bool includeCode = false)
     {
         var dependencyIds = item.Dependencies.Select(x => x.DependsOnWorkItemId).Distinct().Order().ToArray();
         if (dependencyIds.Length > 64) throw new InvalidOperationException("Dependency evidence exceeds the bounded assignment limit.");
@@ -33,6 +32,19 @@ public sealed partial class WorkOrchestrator
             if (completed is null) continue; // Legacy/manual work has no orchestration document output.
             if (completed.Status != WorkItemExecutionStatus.Completed)
                 throw new InvalidOperationException("The dependency's current execution is not complete.");
+            if (includeCode && dependency.DeliverySpecificationJson is { } specification &&
+                JsonSerializer.Deserialize<Shared.WorkItemDeliverySpecification>(specification, JsonOptions) is
+                    { DeliveryKind: "Code", DeliveryPlanId: { } planId })
+            {
+                if (await CodeDependencyEvidenceAsync(dependency, completed, planId, token) is { } code)
+                {
+                    totalBytes += Encoding.UTF8.GetByteCount(code.Value);
+                    if (evidence.Count >= 16 || totalBytes > 262144)
+                        throw new InvalidOperationException("Dependency evidence exceeds the bounded assignment limit; split the work without dropping its requirements.");
+                    evidence.Add(code);
+                }
+                continue;
+            }
             var worker = completed.Stages.SingleOrDefault(x => (x.StageKey == "specialist-execution" || x.StageKey == "development") &&
                 x.Traversal == completed.Traversal && x.Status == WorkStageExecutionStatus.Completed);
             var attempt = worker?.Attempts.OrderByDescending(x => x.Attempt).FirstOrDefault();

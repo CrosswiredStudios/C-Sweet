@@ -44,13 +44,13 @@ internal static class ComputeConfigurations
         });
         model.Entity<ComputeNodeRegistration>(entity =>
         {
-            entity.ToTable("ComputeNodes"); entity.HasKey(x => x.Id);
+            entity.ToTable("ComputeNodes"); entity.HasKey(x => new { x.Id, x.OrganizationId });
+            entity.HasIndex(x => x.Id).IsUnique().HasFilter("\"ProviderId\" NOT IN ('office-hyperv', 'office-apple-virtualization')");
             entity.Property(x => x.Name).HasMaxLength(160).IsRequired();
             entity.Property(x => x.ProviderId).HasMaxLength(64).IsRequired();
             entity.Property(x => x.KeyId).HasMaxLength(64).IsRequired();
             entity.Property(x => x.VerificationPublicKeyBase64).HasMaxLength(1024).IsRequired();
             entity.Property(x => x.Revision).IsConcurrencyToken();
-            entity.HasAlternateKey(x => new { x.Id, x.OrganizationId });
             entity.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Restrict);
         });
         model.Entity<ComputeTemplateRegistration>(entity =>

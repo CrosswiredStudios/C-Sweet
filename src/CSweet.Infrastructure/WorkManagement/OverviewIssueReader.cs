@@ -166,15 +166,19 @@ public sealed partial class OverviewIssueReader(CSweetDbContext db, IPersonalTod
                 "Choose a current option or open the supporting evidence before responding.", q.Decision.Prompt, q.AgentOrganizationUserId);
             g.Questions.Add(q); g.Requires = true;
         }
-        foreach (var session in await ReadFailedCollaborationsAsync(org, actor.OrganizationUserId, ct))
+        foreach (var (session, isPlanningAdvice) in await ReadFailedCollaborationsAsync(org, actor.OrganizationUserId, ct))
         {
             var key = Resolve(groupFor.GetValueOrDefault(("Coordination", session.Id), "coordination:" + session.Id.ToString("N")));
             var group = Get(key, session.WorkstreamId, people.GetValueOrDefault(session.InitiatorOrganizationUserId, "Agent collaboration"),
                 session.Subject, "", "", "", session.InitiatorOrganizationUserId);
-            group.Requires = true;
-            group.CollaborationFailureSummary ??= AgentWorkFailure.DescribeCollaborationFailure(session.FinalSummary);
-            group.Actions.Add(new(session.Id, "Review collaboration",
-                $"/organizations/{org:D}/communications/{session.ConversationId:D}?perspective={session.InitiatorOrganizationUserId:D}&collaboration={session.Id:D}"));
+            if (group.CollaborationFailure is null)
+            {
+                group.CollaborationFailure = AgentWorkFailure.PresentCollaborationFailure(session.FinalSummary);
+                group.IsWaitingForPlanningAdvice = isPlanningAdvice;
+            }
+            group.Actions.Add(new(session.Id, "Open collaboration",
+                $"/organizations/{org:D}/communications/{session.ConversationId:D}?perspective={session.InitiatorOrganizationUserId:D}&collaboration={session.Id:D}")
+                { Description = $"Read the conversation about “{session.Subject}” and see where the work stopped." });
         }
         var reviewReassignments = await db.UserNotifications.AsNoTracking().Where(n => n.OrganizationId == org &&
             n.RecipientOrganizationUserId == actor.OrganizationUserId && n.DismissedAt == null && n.ActionUri != null &&
@@ -186,7 +190,8 @@ public sealed partial class OverviewIssueReader(CSweetDbContext db, IPersonalTod
         {
             var group = Get("document-review:" + notice.Id.ToString("N"), null, "Documents", notice.Title, notice.Body, "", "");
             group.Requires = true;
-            group.Actions.Add(new(notice.Id, "Open document", notice.ActionUri!));
+            group.Actions.Add(new(notice.Id, "Open document", notice.ActionUri!)
+                { Description = "Open the document to review who is assigned to it." });
         }
         // Also list visible work tracking this blocker before or after its own blocked state.
         foreach (var task in tasks.Values.Where(t => t.ArchivedAt is null))
@@ -196,10 +201,19 @@ public sealed partial class OverviewIssueReader(CSweetDbContext db, IPersonalTod
                     $"/organizations/{org}/employees/{task.OwnerOrganizationUserId}?tab=personal-board&item={task.Id}"));
         }
         var computeBlockers = await ReadComputeBlockersAsync(org, actor.OrganizationUserId, projects, ct);
+        foreach (var group in groups.Values.Where(g => g.CollaborationFailure is not null))
+        {
+            var affected = group.AffectedWork.Select(w => w.ItemId).ToHashSet();
+            group.AffectedWork.RemoveAll(w => tasks.TryGetValue(w.ItemId, out var task) &&
+                CSweet.Agent.SDK.ManagerWorkRecovery.IsCommitment(task) &&
+                task.WorkContext?.WorkItemId is Guid source && affected.Contains(source));
+        }
         return OverviewIssueDirectory.Consolidate(groups.Values.Select(g => g.Build()).Concat(computeBlockers).ToArray());
     }
 
-    private async Task<List<AgentCoordinationSession>> ReadFailedCollaborationsAsync(Guid org, Guid userId, CancellationToken ct)
+    private sealed record FailedCollaboration(AgentCoordinationSession Session, bool IsPlanningAdvice);
+
+    private async Task<List<FailedCollaboration>> ReadFailedCollaborationsAsync(Guid org, Guid userId, CancellationToken ct)
     {
         var managers = db.CoreOrganizationUsers.AsNoTracking().Where(u => u.OrganizationId == org && u.IsActive &&
             u.ArchivedAt == null && u.EmployeeType == EmployeeType.Human && u.PermissionLevel >= OrganizationPermissionLevel.Manager);
@@ -213,6 +227,9 @@ public sealed partial class OverviewIssueReader(CSweetDbContext db, IPersonalTod
             s.Status == AgentCoordinationStatus.Failed &&
             (managerMemberships.Any(p => p.ConversationId == s.SourceConversationId && p.OrganizationUserId == userId) ||
              viewer == OrganizationPermissionLevel.Owner && !managerMemberships.Any(p => p.ConversationId == s.SourceConversationId)))
+            .OrderByDescending(s => s.UpdatedAt).ThenBy(s => s.Id)
+            .Select(s => new FailedCollaboration(s, s.Turns.Any(t => t.Ordinal == 0 &&
+                t.SpeakerOrganizationUserId == s.InitiatorOrganizationUserId && t.ArtifactType == CSweet.Agent.SDK.WorkContributions.RequestType)))
             .ToListAsync(ct);
     }
 
@@ -223,16 +240,33 @@ public sealed partial class OverviewIssueReader(CSweetDbContext db, IPersonalTod
         public List<PendingAgentQuestionResponse> Questions { get; } = [];
         public List<ProjectIncidentAttentionResponse> Incidents { get; } = [];
         public List<OverviewIssueAction> Actions { get; } = [];
-        public string? CollaborationFailureSummary { get; set; }
+        public AgentWorkFailure.CollaborationFailure? CollaborationFailure { get; set; }
+        public bool IsWaitingForPlanningAdvice { get; set; }
         public bool Requires { get; set; }
         public bool Unclassified { get; set; }
-        public OverviewIssueCard Build() => new(key, id, project, projectName, title, CollaborationFailureSummary ?? summary,
-            owner, next, Requires, Unclassified, Work, Questions, Incidents,
-            string.Join("\n\n", new[] { detail }.Concat(Questions.Select(q => q.Decision.Prompt)).Concat(Work.Select(w => w.Reason)).Distinct()), status)
+        public OverviewIssueCard Build()
         {
-            OwnerOrganizationUserId = ownerId,
-            AffectedWork = AffectedWork.DistinctBy(w => w.ItemId).ToArray(),
-            Actions = Actions
-        };
+            var isCollaborationFailure = CollaborationFailure is not null;
+            var requiresDecision = Questions.Count > 0 || Incidents.Any(i => i.HasPendingDecision);
+            var nextStep = next;
+            if (isCollaborationFailure)
+                nextStep = requiresDecision ? "" : "The reporting manager needs to check what failed and whether the agents can safely retry.";
+
+            return new(key, id, project, projectName,
+                IsWaitingForPlanningAdvice && id is null ? "Planning advice is paused" : title,
+                CollaborationFailure?.Summary ?? summary, owner, nextStep,
+                isCollaborationFailure ? requiresDecision : Requires, Unclassified, Work, Questions, Incidents,
+                isCollaborationFailure ? "" : string.Join("\n\n", new[] { detail }.Concat(Questions.Select(q => q.Decision.Prompt)).Concat(Work.Select(w => w.Reason)).Distinct()), status)
+            {
+                OwnerOrganizationUserId = ownerId,
+                AffectedWork = AffectedWork.DistinctBy(w => w.ItemId).ToArray(),
+                Actions = Actions,
+                IsCollaborationFailure = isCollaborationFailure,
+                Impact = !isCollaborationFailure ? null : IsWaitingForPlanningAdvice
+                    ? "Work that depends on the planning advice may be delayed."
+                    : "Work waiting for the result may be delayed.",
+                TechnicalDetails = CollaborationFailure?.Diagnostics
+            };
+        }
     }
 }

@@ -208,8 +208,8 @@ public static class ComputeDashboardEndpoints
                 s.RecoveryAction == "repair" && s.ComputeReservationBusinessId == business &&
                 (s.Status == LocalOfficeSetupSessionStatus.Created || s.Status == LocalOfficeSetupSessionStatus.Redeemed ||
                  s.Status == LocalOfficeSetupSessionStatus.Connected), token);
-            if (!registered && (!OfficeComputePlacement.Allows(row.Pool, business) ||
-                await db.ComputeNodes.AnyAsync(n => n.Id == node.Id, token))) continue;
+            if (!OfficeComputePlacement.Allows(row.Pool, business) ||
+                !registered && await db.ComputeNodes.AnyAsync(n => n.Id == node.Id, token)) continue;
             var definition = !registered || node.ComputeTemplateId == null ? null : await db.ComputeTemplates.AsNoTracking()
                 .Where(t => t.OrganizationId == business && t.TemplateId == node.ComputeTemplateId && t.Enabled)
                 .Select(t => t.TemplateJson).SingleOrDefaultAsync(token);

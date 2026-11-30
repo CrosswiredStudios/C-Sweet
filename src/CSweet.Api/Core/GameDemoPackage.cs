@@ -1,0 +1,60 @@
+using System.IO.Compression;
+using System.Text.Json;
+using CSweet.Api.Auth;
+using CSweet.Application.Setup;
+using CSweet.Domain.Core;
+using CSweet.Domain.Setup;
+using CSweet.Infrastructure.Persistence;
+using CSweet.Infrastructure.WorkManagement;
+using CSweet.WorkManagement.Contracts;
+using Microsoft.EntityFrameworkCore;
+
+namespace CSweet.Api.Core;
+
+internal static class GameDemoPackage
+{
+    internal static async Task<IResult> DownloadAsync(Guid organizationId, Guid workstreamId, Guid buildId,
+        HttpContext http, CSweetDbContext db, IAgentArtifactStore store, CancellationToken token)
+    {
+        if (http.User.GetApplicationUserId() is not { } user) return Results.Forbid();
+        var actor = await db.CoreOrganizationUsers.AsNoTracking().SingleOrDefaultAsync(x =>
+            x.OrganizationId == organizationId && x.ApplicationUserId == user && x.IsActive, token);
+        if (actor is null) return Results.Forbid();
+        var project = await db.Workstreams.BusinessProjects().AsNoTracking().SingleOrDefaultAsync(x =>
+            x.OrganizationId == organizationId && x.Id == workstreamId, token);
+        if (project is null) return Results.NotFound();
+        if (actor.PermissionLevel < OrganizationPermissionLevel.Manager && project.AccountableManagerOrganizationUserId != actor.Id &&
+            !await db.WorkstreamSupervisionAssignments.AnyAsync(x => x.OrganizationId == organizationId &&
+                x.WorkstreamId == workstreamId && x.SupervisorOrganizationUserId == actor.Id && x.EndsAt == null, token) &&
+            !await db.WorkstreamTeamAssignments.AnyAsync(x => x.WorkstreamId == workstreamId && x.EndsAt == null &&
+                db.TeamMemberships.Any(m => m.OrganizationId == organizationId && m.OrganizationUserId == actor.Id &&
+                    m.TeamId == x.TeamId && m.EndedAt == null), token))
+            return Results.Forbid();
+        var build = await db.DeliveryBuilds.AsNoTracking().SingleOrDefaultAsync(x => x.OrganizationId == organizationId &&
+            x.WorkstreamId == workstreamId && x.Id == buildId && x.Status == DeliveryBuildStatuses.Succeeded, token);
+        if (build is null) return Results.NotFound();
+        var digest = await db.ExecutionWorkloadAssignments.AsNoTracking().Where(x => x.DeliveryBuildId == buildId &&
+            x.WorkloadKind == ExecutionWorkloadKind.ToolchainBuild && x.ResultArtifactDigest != null)
+            .Select(x => x.ResultArtifactDigest).Distinct().SingleOrDefaultAsync(token);
+        if (digest is null) return Results.NotFound();
+        try
+        {
+            var manifest = JsonSerializer.Deserialize<BuildOutputManifestEntry[]>(build.OutputsJson, JsonSerializerOptions.Web) ?? [];
+            await using var archive = await store.OpenReadAsync(digest, token);
+            var bundle = await WebPreviewBundle.ReadAsync(archive, manifest, token);
+            http.Response.Headers.CacheControl = "private, no-store";
+            return Results.Stream(async output =>
+            {
+                await using var zip = await ZipArchive.CreateAsync(output, ZipArchiveMode.Create, true, null, token);
+                foreach (var (path, file) in bundle.Files)
+                {
+                    var entry = zip.CreateEntry(path, CompressionLevel.Fastest);
+                    await using var target = await entry.OpenAsync(token);
+                    await target.WriteAsync(file.Content, token);
+                }
+            }, "application/zip", $"demo-{build.Id:N}.zip");
+        }
+        catch (InvalidDataException) { return Results.Conflict("This build has no verified static game package."); }
+        catch (FileNotFoundException) { return Results.NotFound(); }
+    }
+}

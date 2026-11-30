@@ -43,6 +43,7 @@ builder.Services.AddRateLimiter(options =>
 var app = builder.Build();
 app.UseRateLimiter();
 app.MapComputeProviderEndpoints();
+app.MapOfficeComputeAccess();
 app.MapComputeLocalSetupEndpoints();
 app.MapPost("/api/offices/{officeId:guid}/certificate/challenge", async (
     Guid officeId, HttpContext context, IExecutionFleetService fleet, CancellationToken cancellationToken) =>

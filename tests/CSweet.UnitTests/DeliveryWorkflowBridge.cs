@@ -108,6 +108,7 @@ public static class DeliveryWorkflowBridge
             ImageDigest = digest, MaximumEnvironments = 4, CpuCount = 4, MemoryMib = 4096, DiskMib = 40960
         };
         offer.Features.Add(["docker", "docker-apps-v1", ComputeBrowserTest.Feature]);
+        offer.Features.Add([ComputeBuildArchive.Feature, ComputeEvidenceArchive.Feature]);
         await OfficeComputePlacement.ApplyOfferAsync(db, office, offer, now, default);
         Assert.Null(office.ComputeTemplateId);
         Assert.Empty(await db.ComputeNodes.ToListAsync());

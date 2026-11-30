@@ -127,6 +127,8 @@ validation, durable Director waits and idempotent Producer submission recovery.
 
 [Game studio role boundaries](game-studio-role-boundaries.md) defines the Director/Creative/Producer split, exact pitch and creative review gates, SDK interaction primitives, and reproducible concept-to-demo verification.
 
+[Playable demos, CEO feedback and production revisions](game-demo-feedback-and-revision.md) plans Marcus’s demo invitations, Gabriel’s assessment of the roadmap and active sprint, and delivery of the revised game to the CEO.
+
 [Semantic GDD validation](gdd-semantic-validation.md) maps layout-independent planning
 review, optional shared GDD wire contracts, scoped failures and third-party JSON tests.
 

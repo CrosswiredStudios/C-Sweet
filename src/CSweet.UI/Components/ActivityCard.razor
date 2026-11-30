@@ -30,9 +30,13 @@
                 <a class="activity-project-link" href="@($"/organizations/{OrganizationId}/projects/{projectId}")" title="@Item.Context">@Item.Context</a>
             }
             else { <span class="activity-card-context" title="@Item.Context">@Item.Context</span> }
-            @if (HasLinkedTicket && Item.Identifier is not null)
+            @if (HasLinkedTicket && Item.RoadmapEpicNumber is int epic)
             {
-                <span aria-hidden="true">·</span><span class="activity-card-identifier" title="@Item.Identifier">@Item.Identifier</span>
+                <span aria-hidden="true">·</span><span class="activity-roadmap-caption">@L.Format("ActivityCard.Roadmap.Epic", new { number = epic })</span>
+                @if (Item.RoadmapStoryNumber is int story)
+                {
+                    <span aria-hidden="true">·</span><span class="activity-roadmap-caption">@L.Format("ActivityCard.Roadmap.Story", new { number = story })</span>
+                }
             }
         </div>
     }

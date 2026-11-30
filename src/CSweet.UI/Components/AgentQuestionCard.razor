@@ -38,7 +38,7 @@
     private RenderFragment DirectionInput => @<label class="direction-label">@L["AgentQuestionCard.YourAnswer"]
         <textarea rows="4" disabled="@_busy" @bind="_direction" @bind:event="oninput"></textarea></label>;
     private RenderFragment SubmitButton => @<MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small"
-        Disabled="@(_busy || (!OpenEnded && _selected is null) || (NeedsText && string.IsNullOrWhiteSpace(_direction)))"
+        Disabled="@(_busy || (!OpenEnded && Selection is null) || (NeedsText && string.IsNullOrWhiteSpace(_direction)))"
         OnClick="SubmitAsync">@(_busy ? L["IncidentResolutionChoices.Sending"] : OpenEnded || NeedsText ? L["IncidentResolutionChoices.SendResponse"] : L["Communications.Decision.ConfirmChoice"])</MudButton>;
     private RenderFragment ResponseForm => @<DecisionChoices @key="Question.Decision.Id" OrganizationId="OrganizationId" ConversationId="Question.ConversationId"
         Decision="Question.Decision" Selected="@_selected" SelectedChanged="Select" Disabled="_busy"
@@ -57,20 +57,21 @@
     private ElementReference _dismissalElement;
     private bool _answerConfirmed;
     private readonly string _answerKey = Guid.NewGuid().ToString("N");
-    private bool OpenEnded => Question.Decision.AllowFreeText && Question.Decision.Options.Count == 0;
+    private string? Selection => DecisionChoices.SingleOption(Question.Decision)?.Id ?? _selected;
+    private bool OpenEnded => DecisionChoices.FreeTextOnly(Question.Decision);
     private bool NeedsText => Question.Decision.AllowFreeText && (OpenEnded || _selected == Other);
     private string ConversationHref => $"/organizations/{OrganizationId}/communications/{Question.ConversationId}";
     private string DecisionHref => $"{ConversationHref}?decision={Question.Decision.Id:D}";
     private void Select(string option) { _selected = option; _error = null; }
     private async Task SubmitAsync()
     {
-        if (_busy || _submitted || _answerConfirmed || (!OpenEnded && _selected is null) || (NeedsText && string.IsNullOrWhiteSpace(_direction))) return;
+        if (_busy || _submitted || _answerConfirmed || (!OpenEnded && Selection is null) || (NeedsText && string.IsNullOrWhiteSpace(_direction))) return;
         _busy = true; _error = null;
         try
         {
             using var response = await Http.PostAsJsonAsync(
                 $"api/organizations/{OrganizationId}/communications/hub/chats/{Question.ConversationId}/decisions/{Question.Decision.Id}/respond",
-                new AnswerExecutiveDecisionRequest(NeedsText ? null : _selected, NeedsText ? _direction : null, _answerKey));
+                new AnswerExecutiveDecisionRequest(NeedsText ? null : Selection, NeedsText ? _direction : null, _answerKey));
             var result = await response.Content.ReadFromJsonAsync<AnswerExecutiveDecisionResponse>();
             if (response.IsSuccessStatusCode && result?.Succeeded == true)
             {

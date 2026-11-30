@@ -12,10 +12,14 @@ public static class LinuxComputeGuestServer
     {
         if (!OperatingSystem.IsLinux() || !(virtio ? Directory.Exists("/sys/bus/virtio") : Directory.Exists("/sys/bus/vmbus")))
             throw new PlatformNotSupportedException("The configured Linux VM socket transport is required.");
-        if (!Directory.Exists("/run/systemd/system") || !File.Exists("/usr/bin/systemd-run"))
-            throw new IOException("The Linux guest requires systemd 254 or later.");
-        var handler = new ComputeGuestConnection(new ComputeGuestExecution("linux",
-            command => new LinuxComputeGuestProcess(command, Path.GetTempPath())));
+        Func<ComputeGuestCommand, IComputeGuestProcess> create;
+        if (Directory.Exists("/run/systemd/system") && File.Exists("/usr/bin/systemd-run"))
+            create = command => new LinuxComputeGuestProcess(command, Path.GetTempPath());
+        else if (File.Exists("/etc/alpine-release") && File.Exists(OpenRcComputeGuestProcess.Supervisor)
+            && File.Exists(OpenRcComputeGuestProcess.GroupRoot + "/cgroup.kill"))
+            create = command => new OpenRcComputeGuestProcess(command);
+        else throw new IOException("The Linux guest command supervisor is unavailable.");
+        var handler = new ComputeGuestConnection(new ComputeGuestExecution("linux", create));
         var listener = Native.socket(40, 1 | 0x800 | 0x80000, 0);
         if (listener < 0) throw Failure();
         var connections = new List<Task>();

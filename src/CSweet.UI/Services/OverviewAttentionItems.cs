@@ -79,7 +79,26 @@ public static class OverviewAttentionItems
             rows.Add(new(key, null, null, "", q.Decision.Prompt, "", q.AgentName, "", true, false, [], [q], [], "")
                 { OwnerOrganizationUserId = q.AgentOrganizationUserId });
         }
-        return OverviewIssueDirectory.Consolidate(rows);
+        var directory = OverviewIssueDirectory.Consolidate(rows);
+        return new(directory.Items.Select(issue =>
+        {
+            var failed = issue.Incidents.Where(i => i.Collaboration?.Status == "Failed")
+                .Select(i => i.Collaboration!).DistinctBy(c => c.SessionId).ToArray();
+            if (failed.Length == 0) return issue;
+            var requiresDecision = issue.Questions.Count > 0 || issue.Incidents.Any(i => i.HasPendingDecision);
+            return issue with
+            {
+                Title = "Agent collaboration is paused",
+                Summary = "An agent stopped before completing its part of the collaboration.",
+                NextAction = requiresDecision ? "" : "The reporting manager needs to check what failed and whether the agents can safely retry.",
+                Impact = "Work waiting for the result may be delayed.",
+                IsCollaborationFailure = true,
+                RequiresUserAction = requiresDecision,
+                Detail = "",
+                Actions = failed.Select(c => new OverviewIssueAction(c.SessionId, "Open collaboration", c.InvestigateUri)
+                    { Description = "Read the conversation and see where the work stopped." }).ToArray()
+            };
+        }).ToArray());
     }
 
     public static IReadOnlyList<ComputeResourceStatus> ComputeRequests(ComputeDashboard? dashboard) =>

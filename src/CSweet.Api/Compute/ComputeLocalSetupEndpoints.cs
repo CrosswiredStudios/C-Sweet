@@ -31,6 +31,7 @@ public static class ComputeLocalSetupEndpoints
                 !request.Template.Id.StartsWith("linux-local-", StringComparison.Ordinal)) return Results.BadRequest();
             var nodeId = request.NodeId ?? id;
             if (nodeId == Guid.Empty) return Results.BadRequest();
+            if (await db.ExecutionNodes.AnyAsync(x => x.Id == nodeId, token)) return Results.Conflict();
             var node = await db.ComputeNodes.SingleOrDefaultAsync(x => x.Id == nodeId, token);
             if (node is not null && (node.OrganizationId != setup.OrganizationId ||
                 node.VerificationPublicKeyBase64 != request.PublicKey)) return Results.Conflict();

@@ -558,7 +558,7 @@
                                                     Selected="@_decisionSelections.GetValueOrDefault(decision.Id)" Disabled="_decisionBusy.Contains(decision.Id)"
                                                     SelectedChanged="@(id => SelectDecisionOption(decision.Id, id))">
                                                     <DirectionInput>
-                                                        @if (decision.AllowFreeText && (decision.Options.Count == 0 || SelectedDecisionOption(decision.Id, SomethingElseKey)))
+                                                        @if (DecisionSelection(decision) == SomethingElseKey)
                                                         {
                                                             <textarea aria-label="@L["Communications.Decision.YourAnswer"]" placeholder="@L["Communications.Decision.YourAnswer"]" rows="4" maxlength="4000" disabled="@_decisionBusy.Contains(decision.Id)"
                                                                       value="@DecisionOther(decision.Id)" @oninput="@(e => SetDecisionOther(decision.Id, e.Value?.ToString()))"></textarea>
@@ -567,7 +567,7 @@
                                                     <ConfirmButton>
                                                         <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small"
                                                             Disabled="@(!CanSubmitDecision(decision) || _decisionBusy.Contains(decision.Id))" OnClick="@(() => SubmitDecisionAsync(message, decision))">
-                                                            @(decision.Options.Count == 0 || SelectedDecisionOption(decision.Id, SomethingElseKey) ? L["IncidentResolutionChoices.SendResponse"] : L["Communications.Decision.ConfirmChoice"])
+                                                            @(DecisionSelection(decision) == SomethingElseKey ? L["IncidentResolutionChoices.SendResponse"] : L["Communications.Decision.ConfirmChoice"])
                                                         </MudButton>
                                                     </ConfirmButton>
                                                 </DecisionChoices>
@@ -1446,8 +1446,9 @@
         ? $"{bytes / (1024d * 1024 * 1024):0.##} GB"
         : bytes >= 1024 * 1024 ? $"{bytes / (1024d * 1024):0.##} MB" : $"{bytes / 1024d:0.##} KB";
 
-    private bool SelectedDecisionOption(Guid decisionId, string optionId) =>
-        _decisionSelections.TryGetValue(decisionId, out var selected) && selected == optionId;
+    private string? DecisionSelection(ExecutiveDecisionCardResponse decision) =>
+        DecisionChoices.FreeTextOnly(decision) ? SomethingElseKey :
+            DecisionChoices.SingleOption(decision)?.Id ?? _decisionSelections.GetValueOrDefault(decision.Id);
 
     private void SelectDecisionOption(Guid decisionId, string optionId)
     {
@@ -1472,10 +1473,8 @@
     }
 
     private bool CanSubmitDecision(ExecutiveDecisionCardResponse decision) =>
-        decision.AllowFreeText && decision.Options.Count == 0
-            ? !string.IsNullOrWhiteSpace(DecisionOther(decision.Id))
-            : _decisionSelections.TryGetValue(decision.Id, out var selected) &&
-              (selected != SomethingElseKey || !string.IsNullOrWhiteSpace(DecisionOther(decision.Id)));
+        DecisionSelection(decision) is { } selected &&
+        (selected != SomethingElseKey || !string.IsNullOrWhiteSpace(DecisionOther(decision.Id)));
 
     private async Task SubmitDecisionAsync(CommunicationHubMessageResponse message, ExecutiveDecisionCardResponse decision)
     {
@@ -1487,7 +1486,7 @@
         _decisionErrors.Remove(decision.Id);
         try
         {
-            var selection = decision.Options.Count == 0 ? SomethingElseKey : _decisionSelections[decision.Id];
+            var selection = DecisionSelection(decision);
             var request = new AnswerExecutiveDecisionRequest(
                 selection == SomethingElseKey ? null : selection,
                 selection == SomethingElseKey ? DecisionOther(decision.Id) : null,

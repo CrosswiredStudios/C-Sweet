@@ -17,6 +17,8 @@ public sealed record CurrentActivityItem(string Key, Guid? WorkItemId, Guid? Boa
 {
     public IReadOnlyList<CurrentActivityRelatedWork> RelatedWork { get; init; } = [];
     public Guid? HiringRecommendationId { get; init; }
+    public int? RoadmapEpicNumber { get; init; }
+    public int? RoadmapStoryNumber { get; init; }
 }
 public sealed record CurrentActivityRelatedWork(string Key, string Title, string State, Guid EmployeeId, string EmployeeName,
     Guid? BoardId, Guid? WorkItemId, Guid? PersonalBoardOwnerId = null, Guid? ProjectId = null);

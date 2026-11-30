@@ -23,6 +23,7 @@ public static class WorkItemActions
     public const string Create = WorkManagementCapabilityNames.ItemCreate;
     public const string ReadTypes = WorkManagementCapabilityNames.ItemTypesReadV1;
     public const string RevisePlanning = WorkManagementCapabilityNames.ItemPlanningReviseV1;
+    public const string ApplyChangeSet = WorkManagementCapabilityNames.PlanningChangeSetV1;
     public const string DecideApproval = WorkManagementCapabilityNames.ItemApprovalDecideV1;
     public const string FinalizeDelivery = WorkManagementCapabilityNames.ItemFinalizeDelivery;
     public const string Update = "work.item.update";
@@ -40,7 +41,7 @@ public static class WorkItemActions
     public const string QualitySubmit = WorkManagementCapabilityNames.ItemQualitySubmit;
 
     public static readonly IReadOnlyList<string> All =
-        [Read, Create, ReadTypes, RevisePlanning, DecideApproval, FinalizeDelivery,
+        [Read, Create, ReadTypes, RevisePlanning, ApplyChangeSet, Cancel, DecideApproval, FinalizeDelivery,
          Update, Move, Transfer, Comment, ReadComments, UpdateComment, DeleteComment, Estimate];
 }
 

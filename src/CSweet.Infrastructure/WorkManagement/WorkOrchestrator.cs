@@ -657,10 +657,14 @@ public sealed partial class WorkOrchestrator(
         var planning = string.IsNullOrWhiteSpace(item.PlanningSpecificationJson)
             ? null
             : JsonSerializer.Deserialize<Shared.WorkItemPlanningSpecification>(item.PlanningSpecificationJson, JsonOptions);
+        var deliverySpecification = string.IsNullOrWhiteSpace(item.DeliverySpecificationJson) ? null :
+            JsonSerializer.Deserialize<Shared.WorkItemDeliverySpecification>(item.DeliverySpecificationJson, JsonOptions);
         var evidence = await ValidatePlanningPackageAsync(
             execution.OrganizationId, board, planning?.ArtifactPackageDigest, cancellationToken);
-        var dependencyDocuments = await DependencyDocumentsAsync(execution.OrganizationId, board, item, cancellationToken);
-        evidence = evidence.Concat(dependencyDocuments).Concat(await ManagerDirectionsAsync(stage.Id, board.ManagerOrganizationUserId, cancellationToken)).ToArray();
+        var dependencyEvidence = await DependencyDocumentsAsync(execution.OrganizationId, board, item, cancellationToken,
+            includeCode: stage.StageKey == "specialist-execution" &&
+                (deliverySpecification?.DeliveryKind ?? planning?.DeliveryKind) == "Artifact");
+        evidence = evidence.Concat(dependencyEvidence).Concat(await ManagerDirectionsAsync(stage.Id, board.ManagerOrganizationUserId, cancellationToken)).ToArray();
         var assignmentSnapshot = JsonSerializer.Deserialize<List<AssignmentSnapshot>>(
                 execution.AssignmentSnapshotJson, JsonOptions)?.SingleOrDefault(x =>
                 x.WorkItemId == item.Id && x.StageKey == stage.StageKey)
@@ -700,8 +704,6 @@ public sealed partial class WorkOrchestrator(
                 .Select(x => x.OutcomeCode).Distinct().ToArray()
         };
         var capability = Shared.WorkManagementCapabilityNames.ExecutionRun;
-        var deliverySpecification = string.IsNullOrWhiteSpace(item.DeliverySpecificationJson) ? null :
-            JsonSerializer.Deserialize<Shared.WorkItemDeliverySpecification>(item.DeliverySpecificationJson, JsonOptions);
         if (deliverySpecification?.DeliveryPlanId.HasValue == true)
         {
             var (deliveryPlan, _) = await WorkDeliveryTaskAuthorization.RequireAsync(db, item, cancellationToken);

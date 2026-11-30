@@ -18,6 +18,7 @@ public static class WorkstreamInspectionEndpoints
         var group = endpoints.MapGroup("/api/core/organizations/{organizationId:guid}/workstreams").RequireAuthorization();
         group.MapGet("/inspection", InspectPortfolioAsync);
         group.MapGet("/{workstreamId:guid}/inspection", InspectAsync);
+        group.MapGet("/{workstreamId:guid}/demos/{buildId:guid}/package", GameDemoPackage.DownloadAsync);
         group.MapPost("/{workstreamId:guid}/gates/{gateId:guid}/decide", DecideGateAsync);
         return endpoints;
     }

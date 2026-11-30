@@ -78,14 +78,22 @@ public sealed partial class AgentRuntimeManagerTests
     }
 
     private static async Task<CSweet.Agent.SDK.Compute.ComputeDefaults> ReadFromHiredAgentAsync(
-        ComputeBrokerTests.Fixture fixture, ComputeDefaultsService defaults, Guid delivery, bool requestWorkspace = false)
+        ComputeBrokerTests.Fixture fixture, ComputeDefaultsService defaults, Guid delivery, bool requestWorkspace = false, string? requiredOs = null, string? preferredOs = null)
     {
-        var platform = new AgentTestRuntime().RegisterCapability<JsonElement, CSweet.Application.Compute.ComputeDefaults>(
-            CSweet.Agent.SDK.Compute.ComputeCapabilities.Read, (request, ct) =>
-            request.TryGetProperty("requestWorkspace", out var demand) && demand.GetBoolean()
-                ? defaults.RequestProjectWorkspaceAsync(fixture.Organization, fixture.Installation, request.GetProperty("workstreamId").GetGuid(), ct)
-                : defaults.ReadProjectAsync(fixture.Organization, fixture.Installation, request.GetProperty("workstreamId").GetGuid(), ct));
-        var employee = new ComputeStatusReader(fixture.Workstream, requestWorkspace);
+        var employee = new ComputeStatusReader(fixture.Workstream, requestWorkspace, requiredOs, preferredOs);
+        var handler = new ComputeCapabilityHandler(fixture.Broker, defaults);
+        var capabilities = new HashSet<string> { InfrastructureActions.Read, InfrastructureActions.Provision };
+        var session = new AgentSession("session", employee.AgentId, fixture.Installation.ToString("D"),
+            fixture.Organization.ToString("D"), "runtime", "tick", new(new HashSet<string>(), new HashSet<string>(), capabilities, 1));
+        var tool = new McpToolCatalog([handler]).List(capabilities).Single(x => x.Capability == InfrastructureActions.Read);
+        var platform = new AgentTestRuntime().RegisterCapability<JsonElement, JsonElement>(
+            InfrastructureActions.Read, async (request, _) =>
+            {
+                JsonSchemaValidator.Validate(request, tool.InputSchema);
+                var response = await ComputeCapabilityTests.Invoke(handler, session, tool.Capability, request);
+                Assert.True(response.Succeeded, response.Error);
+                return response.Payload.ToElement();
+            });
         var host = new AgentTestHost(employee, platform, businessId: fixture.Organization.ToString("D"),
             installationId: fixture.Installation.ToString("D"));
         var reply = await host.DeliverEventAsync("project-work-available", new { }, delivery);
@@ -93,13 +101,14 @@ public sealed partial class AgentRuntimeManagerTests
         return Assert.IsType<CSweet.Agent.SDK.Compute.ComputeDefaults>(employee.Observed);
     }
 
-    private sealed class ComputeStatusReader(Guid project, bool requestWorkspace) : ICSweetAgent
+    private sealed class ComputeStatusReader(Guid project, bool requestWorkspace, string? requiredOs = null, string? preferredOs = null) : ICSweetAgent
     {
         public string AgentId => "compute-status-reader";
         public string Version => "1.0.0";
         public CSweet.Agent.SDK.Compute.ComputeDefaults? Observed { get; private set; }
         public async Task HandleEventAsync(AgentEventEnvelope message, AgentRuntimeContext context, CancellationToken token) =>
-            Observed = requestWorkspace ? await context.Platform.Compute.RequestProjectWorkspaceAsync(project, token) : await context.Platform.Compute.GetProjectDefaultsAsync(project, token);
+            Observed = requiredOs != null || preferredOs != null ? await context.Platform.Compute.RequestProjectWorkspaceAsync(project, requiredOs, preferredOs, token) :
+                requestWorkspace ? await context.Platform.Compute.RequestProjectWorkspaceAsync(project, token) : await context.Platform.Compute.GetProjectDefaultsAsync(project, token);
         public Task<AgentWorkResult> ExecuteCapabilityAsync(AgentCapabilityRequest request, AgentRuntimeContext context, CancellationToken token) =>
             throw new NotSupportedException();
     }
@@ -275,6 +284,163 @@ public sealed partial class AgentRuntimeManagerTests
             }
         }
         return createEmployee == null ? Assert.Single(signer.Claims).EnvironmentId : null;
+    }
+
+    [Theory, InlineData(false), InlineData(true), Trait("Category", "AgentHarness")]
+    public async Task Two_businesses_lease_separate_workspaces_on_one_Office_and_share_the_disk_limit(bool combinedInstaller)
+    {
+        await using var first = new ComputeBrokerTests.Fixture();
+        await using var second = new ComputeBrokerTests.Fixture(first.Options);
+        await first.SeedAsync();
+        await second.SeedAsync();
+        var db = first.Db;
+        var now = DateTimeOffset.UtcNow;
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var cert = new CertificateRequest("CN=Shared Office", key, HashAlgorithmName.SHA256)
+            .CreateSelfSigned(now.AddDays(-1), now.AddDays(1));
+        var pool = new ExecutionPool { Id = Guid.NewGuid(), AllowedBusinessIdsJson = "[]" };
+        var office = new ExecutionNode { Id = Guid.NewGuid(), ExecutionPoolId = pool.Id, ApprovedAt = now,
+            OperatingSystem = "windows", Architecture = "x64", Status = ExecutionNodeStatus.Ready, LastHeartbeatAt = now,
+            CertificateExpiresAt = now.AddDays(1), IssuedCertificateBase64 = Convert.ToBase64String(cert.RawData),
+            CertificateThumbprint = cert.Thumbprint };
+        db.ExecutionPools.Add(pool);
+        db.ExecutionNodes.Add(office);
+        foreach (var project in await db.Workstreams.ToListAsync()) project.Status = WorkstreamStatus.Active;
+        await db.SaveChangesAsync();
+        var digest = "sha256:" + new string('a', 64);
+        var offer = new Office.Contracts.ControlPlane.OfficeComputeOffer { TemplateId = OfficeComputePlacement.TemplateId(digest),
+            ImageDigest = digest, MaximumEnvironments = 2, CpuCount = 4, MemoryMib = 4096, DiskMib = 40960 };
+        offer.Features.Add("docker");
+        var businesses = new[] { first, second };
+        offer.Features.Add("distro-alpine");
+        var catalog = new OfficeComputeCatalogOptions { ApprovedImages = businesses
+            .Select(b => new OfficeComputeImageApproval(b.Organization, digest, ["docker"])).ToArray() };
+        if (combinedInstaller)
+        {
+            var enrollment = new ExecutionNodeEnrollment { Id = Guid.NewGuid(), ExecutionPoolId = pool.Id,
+                ExecutionNodeId = office.Id, ApprovedAt = now, Status = ExecutionEnrollmentStatus.Approved,
+                TokenHash = Guid.NewGuid().ToString("N") };
+            db.ExecutionNodeEnrollments.Add(enrollment);
+            await db.SaveChangesAsync();
+            catalog = new() { CombinedInstallImage = new(Guid.Empty, digest, ["docker"]), CombinedInstallEnrollmentId = Guid.NewGuid() };
+            office.NodeVersion = "0.20.0";
+            await OfficeComputePlacement.ApplyOfferAsync(db, office, offer, now, default, catalog);
+            Assert.Null(office.ComputeTemplateId);
+            catalog.CombinedInstallEnrollmentId = enrollment.Id;
+        }
+        office.NodeVersion = "0.19.3";
+        await OfficeComputePlacement.ApplyOfferAsync(db, office, offer, now, default, catalog);
+        Assert.Null(office.ComputeTemplateId);
+        office.NodeVersion = "0.20.0";
+        await OfficeComputePlacement.ApplyOfferAsync(db, office, offer, now, default, catalog);
+        await db.SaveChangesAsync();
+        var selection = new ComputeDefaultsService(db, TimeProvider.System,
+            new ComputeGrantAdministration(db, TimeProvider.System, new AuditExecutionContextAccessor()));
+        var unavailable = await ReadFromHiredAgentAsync(first, selection, Guid.NewGuid(), true, "windows", "alpine");
+        Assert.Equal("required_os_unavailable", unavailable.ErrorCode);
+        var compatible = await ReadFromHiredAgentAsync(first, selection, Guid.NewGuid(), true, "linux", "alpine");
+        Assert.Equal(offer.TemplateId, compatible.TemplateId);
+        Assert.Equal("linux", compatible.OperatingSystem);
+        Assert.Null(compatible.Distribution);
+        using var signer = new ComputeDispatchTests.Signer();
+        foreach (var owner in businesses)
+        {
+            var eventId = Guid.NewGuid();
+            for (var pass = 0; pass < 2; pass++)
+            {
+                await using var restarted = new CSweetDbContext(first.Options);
+                var registry = new ComputeRegistry(restarted, TimeProvider.System, new AuditExecutionContextAccessor());
+                var broker = new ComputeBroker(restarted, registry, TimeProvider.System, owner.Ledger);
+                var defaults = new ComputeDefaultsService(restarted, TimeProvider.System,
+                    new ComputeGrantAdministration(restarted, TimeProvider.System, new AuditExecutionContextAccessor()));
+                var handler = new ComputeCapabilityHandler(broker, defaults);
+                var worker = new ProjectWorkspaceRequester("x64");
+                var capabilities = new HashSet<string> { InfrastructureActions.Read, InfrastructureActions.Provision };
+                var session = new AgentSession("session", worker.AgentId, owner.Installation.ToString("D"), owner.Organization.ToString("D"),
+                    "runtime", "tick", new(new HashSet<string>(), new HashSet<string>(), capabilities, 1));
+                var platform = new AgentTestRuntime();
+                foreach (var capability in capabilities)
+                    platform.RegisterCapability<JsonElement, JsonElement>(capability, async (input, _) =>
+                    {
+                        var reply = await ComputeCapabilityTests.Invoke(handler, session, capability, input);
+                        Assert.True(reply.Succeeded, reply.Error);
+                        return reply.Payload.ToElement();
+                    });
+                var host = new AgentTestHost(worker, platform, businessId: session.BusinessId, installationId: session.InstallationId);
+                var result = await host.DeliverEventAsync("com.csweet.compute.available.v1", new { workstreamId = owner.Workstream }, eventId);
+                Assert.True(result.Succeeded, result.Error);
+                var packet = await new ComputeDispatchAuthorizer(restarted, broker, signer, TimeProvider.System)
+                    .ClaimOfficeWorkAsync(office.Id, signer, default);
+                Assert.Equal(pass == 0, packet != null);
+                if (packet is not null)
+                {
+                    var certified = new ComputeTemplate(offer.TemplateId, "linux", "x64", digest, offer.Features.ToHashSet());
+                    var provider = OfficeComputePlacement.ProviderId;
+                    var verifier = new CSweet.Compute.Runtime.ComputeDispatchVerifier(
+                        new(Guid.Empty, office.Id, provider, await signer.GetIdentityAsync(default)) { SharedOffice = true },
+                        new(provider, [certified.Id], [InfrastructureActions.Provision], [ComputeNetworkMode.None], false, false),
+                        new(4, 4096, 40960), new Dictionary<string, ComputeTemplate> { [certified.Id] = certified }, TimeProvider.System);
+                    Assert.Equal(owner.Organization, verifier.Verify(packet).Authorization.OrganizationId);
+                }
+            }
+        }
+        Assert.Equal(2, signer.Claims.Count);
+        Assert.All(signer.Claims, c => Assert.Equal(office.Id, c.NodeId));
+        Assert.Equal(2, signer.Claims.Select(c => c.EnvironmentId).Distinct().Count());
+        foreach (var owner in businesses)
+        {
+            var claim = Assert.Single(signer.Claims, c => c.OrganizationId == owner.Organization);
+            Assert.Equal(owner.Installation, claim.InstallationId);
+            Assert.Null(await OfficeComputePlacement.FindAsync(db, owner.Organization, now, default));
+        }
+        var retired = await db.ComputeEnvironments.SingleAsync(x => x.OrganizationId == first.Organization);
+        retired.TeardownConfirmedAt = now;
+        await db.SaveChangesAsync();
+        Assert.NotNull(await OfficeComputePlacement.FindAsync(db, second.Organization, now, default));
+        pool.AllowedBusinessIdsJson = JsonSerializer.Serialize(new[] { first.Organization });
+        await db.SaveChangesAsync();
+        Assert.Null(await OfficeComputePlacement.FindAsync(db, second.Organization, now, default));
+        Assert.NotNull(await OfficeComputePlacement.FindAsync(db, first.Organization, now, default));
+    }
+
+    [Fact, Trait("Category", "AgentHarness")]
+    public async Task Workspace_request_prefers_verified_Alpine_and_honors_a_required_distribution()
+    {
+        await using var fixture = new ComputeBrokerTests.Fixture();
+        await fixture.SeedAsync();
+        var db = fixture.Db;
+        (await db.Workstreams.SingleAsync()).Status = WorkstreamStatus.Active;
+        var now = DateTimeOffset.UtcNow;
+        var pool = new ExecutionPool { Id = Guid.NewGuid(), AllowedBusinessIdsJson = "[]" };
+        db.ExecutionPools.Add(pool);
+        await db.SaveChangesAsync();
+        foreach (var (index, distro, version) in new[] { (1, "ubuntu", "24-04"), (2, "alpine", "3-23") })
+        {
+            using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            using var cert = new CertificateRequest("CN=Office-" + distro, key, HashAlgorithmName.SHA256)
+                .CreateSelfSigned(now.AddDays(-1), now.AddDays(1));
+            var office = new ExecutionNode { Id = new Guid(index, 0, 0, new byte[8]), ExecutionPoolId = pool.Id,
+                ApprovedAt = now, NodeVersion = "0.20.0", OperatingSystem = "windows", Architecture = "x64",
+                Status = ExecutionNodeStatus.Ready, LastHeartbeatAt = now, CertificateExpiresAt = now.AddDays(1),
+                IssuedCertificateBase64 = Convert.ToBase64String(cert.RawData), CertificateThumbprint = cert.Thumbprint };
+            db.ExecutionNodes.Add(office);
+            var digest = "sha256:" + new string((char)('a' + index), 64);
+            string[] features = ["docker", "distro-" + distro, $"distro-{distro}-{version}"];
+            var offer = new Office.Contracts.ControlPlane.OfficeComputeOffer { TemplateId = OfficeComputePlacement.TemplateId(digest),
+                ImageDigest = digest, MaximumEnvironments = 2, CpuCount = 4, MemoryMib = 4096, DiskMib = 40960 };
+            offer.Features.Add(features);
+            var catalog = new OfficeComputeCatalogOptions { ApprovedImages = [new(fixture.Organization, digest, features)] };
+            await OfficeComputePlacement.ApplyOfferAsync(db, office, offer, now, default, catalog);
+            await db.SaveChangesAsync();
+        }
+        var service = new ComputeDefaultsService(db, TimeProvider.System,
+            new ComputeGrantAdministration(db, TimeProvider.System, new AuditExecutionContextAccessor()));
+        var defaultVm = await ReadFromHiredAgentAsync(fixture, service, Guid.NewGuid(), true);
+        Assert.Equal("alpine-3-23", defaultVm.Distribution);
+        var requiredVm = await ReadFromHiredAgentAsync(fixture, service, Guid.NewGuid(), true, "ubuntu", "alpine");
+        Assert.Equal("ubuntu-24-04", requiredVm.Distribution);
+        var unavailable = await ReadFromHiredAgentAsync(fixture, service, Guid.NewGuid(), true, "macos", "ubuntu");
+        Assert.Equal("required_os_unavailable", unavailable.ErrorCode);
     }
 
     private sealed class ProjectWorkspaceRequester(string architecture) : ICSweetAgent

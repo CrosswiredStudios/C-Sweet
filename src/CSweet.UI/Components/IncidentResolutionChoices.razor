@@ -31,8 +31,8 @@ else
         </DirectionInput>
         <ConfirmButton>
             <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small"
-                Disabled="@(_busy || (NeedsText ? string.IsNullOrWhiteSpace(_direction) : _selection is null))"
-                OnClick="() => SubmitAsync(NeedsText ? null : _selection)">@(NeedsText ? L["IncidentResolutionChoices.SendResponse"] : L["Communications.Decision.ConfirmChoice"])</MudButton>
+                Disabled="@(_busy || (NeedsText ? string.IsNullOrWhiteSpace(_direction) : Selection is null))"
+                OnClick="() => SubmitAsync(NeedsText ? null : Selection)">@(NeedsText ? L["IncidentResolutionChoices.SendResponse"] : L["Communications.Decision.ConfirmChoice"])</MudButton>
         </ConfirmButton>
     </DecisionChoices>
 }
@@ -49,7 +49,8 @@ else
     private bool _busy, _confirmed;
     private string? _direction, _error;
     private string? _selection;
-    private bool NeedsText => Decision.AllowFreeText && (Decision.Options.Count == 0 || _selection == DecisionChoices.Other);
+    private string? Selection => DecisionChoices.SingleOption(Decision)?.Id ?? _selection;
+    private bool NeedsText => Decision.AllowFreeText && (DecisionChoices.FreeTextOnly(Decision) || _selection == DecisionChoices.Other);
     private async Task SubmitAsync(string? option)
     {
         if (_busy || _confirmed || ReadOnly || Decision.Status != "Pending" || (option is null && string.IsNullOrWhiteSpace(_direction))) return;
