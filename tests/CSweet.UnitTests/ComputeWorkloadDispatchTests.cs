@@ -5,12 +5,70 @@ using CSweet.Compute.Contracts;
 using CSweet.Compute.Runtime;
 using CSweet.Domain.Compute;
 using CSweet.Infrastructure.Compute;
+using CSweet.ExecutionGateway;
+using CSweet.Domain.Setup;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Options;
 using Microsoft.EntityFrameworkCore;
 
 namespace CSweet.UnitTests;
 
 public sealed class ComputeWorkloadDispatchTests
 {
+    [Fact]
+    public async Task Office_review_connections_require_a_signed_dispatch_and_current_tenant_access()
+    {
+        await using var fixture = new ComputeBrokerTests.Fixture();
+        await fixture.SeedAsync();
+        var view = await ComputeWorkloadTests.ReadyAsync(fixture);
+        await ComputeWorkloadTests.GrantAsync(fixture, InfrastructureActions.PublishPort);
+        await ComputeWorkloadTests.GrantAsync(fixture, InfrastructureActions.Inbound);
+        var op = await fixture.Broker.SubmitWorkloadAsync(fixture.Organization, fixture.Installation,
+            new(view.Id, 1, "review", new(PublishPort: 8080)), default);
+        var db = fixture.Db;
+        var env = await db.ComputeEnvironments.SingleAsync();
+        var node = env.ProviderNodeId!.Value;
+        var pool = new ExecutionPool { Id = Guid.NewGuid(), AllowedBusinessIdsJson = "[]" };
+        db.ExecutionPools.Add(pool);
+        db.ExecutionNodes.Add(new() { Id = node, ExecutionPoolId = pool.Id, ApprovedAt = DateTimeOffset.UtcNow,
+            CertificateExpiresAt = DateTimeOffset.UtcNow.AddDays(1) });
+        var registration = await db.ComputeNodes.FindAsync(node, fixture.Organization);
+        if (registration == null) db.ComputeNodes.Add(registration = new() { Id = node, OrganizationId = fixture.Organization });
+        registration.Enabled = true;
+        registration.ProviderId = env.ProviderId = OfficeComputePlacement.ProviderId;
+        (await db.ComputeOperations.SingleAsync(x => x.Id == op.Id)).Status = "Dispatching";
+        await db.SaveChangesAsync();
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var signer = new ExecutionAssignmentSigner(Options.Create(new ExecutionGatewayOptions {
+            AssignmentSigningPrivateKeyPkcs8Base64 = Convert.ToBase64String(key.ExportPkcs8PrivateKey()) }), null!);
+        var now = new ComputeBrokerTests.Clock().GetUtcNow();
+        var authorization = new ComputeDispatchAuthorization(Guid.NewGuid(), op.Id, env.Id, fixture.Organization,
+            fixture.Installation, node, registration.ProviderId, env.Generation, InfrastructureActions.PublishPort,
+            ComputeDispatchMode.Execute, "", null, env.ProviderResourceId, now, now.AddMinutes(1), env.LeaseExpiresAt, []);
+        var receipt = await ((IComputeDispatchSigner)signer).SignAsync(authorization, default);
+        var access = new ComputePublicationAccess(db, null!, fixture.Broker, new ComputeBrokerTests.Clock());
+        async Task<int?> Check(SignedComputeDispatch input)
+        {
+            var context = new DefaultHttpContext();
+            context.Request.Scheme = "https";
+            var body = JsonSerializer.SerializeToUtf8Bytes(input, ComputeProtocol.Json);
+            context.Request.Body = new MemoryStream(body);
+            context.Request.ContentType = "application/json";
+            context.Request.ContentLength = body.Length;
+            var result = await OfficeComputeAccessEndpoints.CheckAsync(context, signer, db, access, null!, default);
+            return ((IStatusCodeHttpResult)result).StatusCode;
+        }
+        Assert.Equal(204, await Check(receipt));
+        Assert.Equal(401, await Check(receipt with { PayloadJson = receipt.PayloadJson + " " }));
+        pool.AllowedBusinessIdsJson = JsonSerializer.Serialize(new[] { Guid.NewGuid() });
+        await db.SaveChangesAsync();
+        Assert.Equal(401, await Check(receipt));
+        pool.AllowedBusinessIdsJson = "[]";
+        (await db.ScopedActionGrants.SingleAsync(x => x.Action == InfrastructureActions.Inbound)).RevokedAt = now;
+        await db.SaveChangesAsync();
+        Assert.Equal(403, await Check(receipt));
+    }
+
     [Fact]
     public async Task Dispatch_binds_command_bytes_and_observation_cannot_reexecute_them()
     {

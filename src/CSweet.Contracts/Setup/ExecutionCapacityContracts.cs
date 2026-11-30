@@ -71,7 +71,12 @@ public sealed record OfficeWorkspaceBudget(int CpuCount, int MemoryMiB, int Disk
 
     public static OfficeWorkspaceBudget? Suggested(int cpu, int memory, int disk)
     {
-        var budget = new OfficeWorkspaceBudget(Math.Max(2, cpu / 2), Math.Max(2048, memory / 2), Math.Max(20480, disk / 2));
+        // Prefer two whole standard workspaces when there is also room for a separate
+        // employee workload partition (at least a Small Office's minimum disk).
+        var workspaceDisk = Math.Max(20480, disk / 2);
+        if (cpu / 2 >= 4 && memory / 2 >= 4096 && disk - 40960 >= 32768)
+            workspaceDisk = Math.Max(workspaceDisk, 40960);
+        var budget = new OfficeWorkspaceBudget(Math.Max(2, cpu / 2), Math.Max(2048, memory / 2), workspaceDisk);
         return budget.Fits(cpu - 1, memory - 128, disk - 64) ? budget : null;
     }
 }

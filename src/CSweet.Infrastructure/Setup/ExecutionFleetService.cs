@@ -1259,7 +1259,7 @@ public sealed partial class ExecutionFleetService(
                     Encoding.ASCII.GetBytes(binding)))
                 return new ClaimOfficeResponse(false, "assisted_session_mismatch",
                     "The assisted setup session does not match this Office.", null, null);
-            var reserved = assistedSession.ComputeReservationBusinessId.HasValue ? WorkspacePlan(assistedSession, assistedSession.ComputeReservationBusinessId.Value) : new OfficeComputeSetupPlan(false, null);
+            var reserved = assistedSession.ComputeReservationBusinessId.HasValue || assistedSession.ComputeReservationImageDigest != null ? WorkspacePlan(assistedSession, assistedSession.ComputeReservationBusinessId ?? Guid.Empty) : new OfficeComputeSetupPlan(false, null);
             if (request.AllocatableCpuCount != assistedSession.AllocatableCpuCount - reserved.CpuCount ||
                 request.AllocatableMemoryMb != assistedSession.AllocatableMemoryMb - reserved.MemoryMiB ||
                 request.AllocatableDiskMb != assistedSession.AllocatableDiskMb - reserved.DiskMiB ||

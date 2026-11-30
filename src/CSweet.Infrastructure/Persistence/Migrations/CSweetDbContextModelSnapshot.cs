@@ -1567,7 +1567,9 @@ namespace CSweet.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("CSweet.Domain.Compute.ComputeNodeRegistration", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("OrganizationId")
                         .HasColumnType("uuid");
 
                     b.Property<bool>("Enabled")
@@ -1582,9 +1584,6 @@ namespace CSweet.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasMaxLength(160)
                         .HasColumnType("character varying(160)");
-
-                    b.Property<Guid>("OrganizationId")
-                        .HasColumnType("uuid");
 
                     b.Property<string>("ProviderId")
                         .IsRequired()
@@ -1603,7 +1602,11 @@ namespace CSweet.Infrastructure.Persistence.Migrations
                         .HasMaxLength(1024)
                         .HasColumnType("character varying(1024)");
 
-                    b.HasKey("Id");
+                    b.HasKey("Id", "OrganizationId");
+
+                    b.HasIndex("Id")
+                        .IsUnique()
+                        .HasFilter("\"ProviderId\" NOT IN ('office-hyperv', 'office-apple-virtualization')");
 
                     b.HasIndex("OrganizationId");
 
@@ -18206,7 +18209,6 @@ namespace CSweet.Infrastructure.Persistence.Migrations
                     b.HasOne("CSweet.Domain.Compute.ComputeNodeRegistration", null)
                         .WithMany()
                         .HasForeignKey("NodeId", "OrganizationId")
-                        .HasPrincipalKey("Id", "OrganizationId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 

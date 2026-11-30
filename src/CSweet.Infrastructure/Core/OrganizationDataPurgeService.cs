@@ -104,6 +104,7 @@ public sealed class OrganizationDataPurgeService(
                     session.ComputeReservationBusinessId == organizationId)).ToListAsync(cancellationToken);
             foreach (var office in offices)
             {
+                if (CSweet.Infrastructure.Compute.OfficeComputePlacement.IsSharedOffer(office.ComputeCapacityJson)) continue;
                 office.ComputeTemplateId = null;
                 office.ComputeCapacityJson = null;
             }

@@ -92,6 +92,10 @@ public sealed class ComputeDefaultsService(CSweetDbContext db, TimeProvider cloc
     public Task<ComputeDefaults> RequestProjectWorkspaceAsync(Guid organizationId, Guid installationId, Guid projectId, CancellationToken token)
         => ProjectDefaultsAsync(organizationId, installationId, projectId, true, token);
 
+    public Task<ComputeDefaults> RequestProjectWorkspaceAsync(Guid organizationId, Guid installationId, Guid projectId,
+        string? requiredOs, string? preferredOs, CancellationToken token) =>
+        ProjectDefaultsAsync(organizationId, installationId, projectId, true, token, requiredOs, preferredOs);
+
     internal static async Task<string?> BrowserReadinessErrorAsync(CSweetDbContext db, Guid organization,
         Guid installation, Guid project, DateTimeOffset now, bool legacy, CancellationToken token)
     {
@@ -117,8 +121,11 @@ public sealed class ComputeDefaultsService(CSweetDbContext db, TimeProvider cloc
         return BrowserArchiveFeatures.FirstOrDefault(feature => !workloadFeatures.Contains(feature));
     }
 
-    private async Task<ComputeDefaults> ProjectDefaultsAsync(Guid organizationId, Guid installationId, Guid projectId, bool requestWorkspace, CancellationToken token)
+    private async Task<ComputeDefaults> ProjectDefaultsAsync(Guid organizationId, Guid installationId, Guid projectId, bool requestWorkspace, CancellationToken token,
+        string? requiredOs = null, string? preferredOs = null)
     {
+        if (requiredOs != null && !ComputeSpecification.Identifier(requiredOs) || preferredOs != null && !ComputeSpecification.Identifier(preferredOs))
+            throw new ArgumentException("Invalid guest OS selector.");
         var actor = await db.CoreOrganizationUsers.AsNoTracking().SingleOrDefaultAsync(x => x.OrganizationId == organizationId &&
             x.AgentInstallationId == installationId && x.IsActive && x.ArchivedAt == null && x.EmployeeType == EmployeeType.Agent, token)
             ?? throw new UnauthorizedAccessException();
@@ -142,7 +149,7 @@ public sealed class ComputeDefaultsService(CSweetDbContext db, TimeProvider cloc
         else
         {
             var placement = await OfficeComputePlacement.FindProjectPlacementAsync(db, organizationId, installationId, projectId,
-                clock.GetUtcNow(), token);
+                clock.GetUtcNow(), token, requiredOs, preferredOs);
             template = placement?.Template;
             if (placement is { } selected)
                 workloadFeatures = await OfficeComputePlacement.WorkloadFeaturesAsync(db, selected.Node.Id, token);
@@ -157,9 +164,11 @@ public sealed class ComputeDefaultsService(CSweetDbContext db, TimeProvider cloc
                     await db.SaveChangesAsync(token);
                     if (tx != null) await tx.CommitAsync(token);
                 }
-                return new("Pending", projectId, null, OfficeComputeCapacityRequest.WaitingReason);
+                return new("Pending", projectId, null, requiredOs == null ? OfficeComputeCapacityRequest.WaitingReason : "required_os_unavailable");
             }
         }
+        if (template != null && requiredOs != null && !OfficeComputePlacement.MatchesOs(template, requiredOs))
+            return new("Pending", projectId, null, "required_os_unavailable");
         if (template is null || JsonSerializer.Deserialize<ComputeTemplate>(template.TemplateJson, ComputeProtocol.Json) is not { } definition || !definition.Features.Contains("docker"))
             return new("Pending", projectId, null, "docker_preparation_pending");
         await using var transaction = db.Database.IsRelational() && db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(token) : null;
@@ -170,11 +179,21 @@ public sealed class ComputeDefaultsService(CSweetDbContext db, TimeProvider cloc
         // A private Office enforces the owner's shared budget at placement and again at physical admission.
         // Project-specific grants created or edited by an administrator retain their reviewed terms.
         var concurrency = OfficeComputePlacement.IsOfficeTemplate(template.TemplateId) ? int.MaxValue : 1;
-        var constraints = new ComputeGrantConstraints(1, new(2, 2048, 20480), concurrency, lifetime, ["linux"], [definition.Architecture], [template.TemplateId], AllowedPublishedPorts: [8080]);
+        var constraints = new ComputeGrantConstraints(1, new(2, 2048, 20480), concurrency, lifetime, [definition.OperatingSystem], [definition.Architecture], [template.TemplateId], AllowedPublishedPorts: [8080]);
         foreach (var action in Actions.Where(approved.Contains))
         {
             var id = StableId($"project-compute:{projectId:D}:{installationId:D}:{action}");
             var existing = await db.ScopedActionGrants.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id, token);
+            if (existing is { Revision: 1, RevokedAt: null } && existing.ExpiresAt > clock.GetUtcNow() &&
+                JsonSerializer.Deserialize<ComputeGrantConstraints>(existing.ConstraintsJson, ComputeProtocol.Json) is { Templates.Count: 1 } original &&
+                !original.Templates.Contains(template.TemplateId) && OfficeComputePlacement.IsOfficeTemplate(original.Templates.Single()) &&
+                existing.ConstraintsJson == JsonSerializer.Serialize(constraints with { Templates = original.Templates,
+                    Architectures = original.Architectures, OperatingSystems = original.OperatingSystems }, ComputeProtocol.Json))
+            {
+                // A second approved image gets independent receipts. Existing operations keep their grant revisions.
+                id = StableId($"project-compute:{projectId:D}:{installationId:D}:{action}:{template.TemplateId}");
+                existing = await db.ScopedActionGrants.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id, token);
+            }
             if (existing == null)
                 await grants.PutAsync(organizationId, id, new(0, installationId, projectId, action, constraints,
                     lifetime == 0 ? DateTimeOffset.MaxValue : clock.GetUtcNow().AddDays(30)), token);
@@ -188,10 +207,12 @@ public sealed class ComputeDefaultsService(CSweetDbContext db, TimeProvider cloc
         if (transaction is not null) await transaction.CommitAsync(token);
         return new("Ready", projectId, template.TemplateId, null)
         {
+            OperatingSystem = definition.OperatingSystem,
+            Distribution = definition.Features.Where(x => x.StartsWith("distro-", StringComparison.Ordinal)).OrderByDescending(x => x.Length).ThenBy(x => x, StringComparer.Ordinal).Select(x => x[7..]).FirstOrDefault(),
             Architecture = definition.Architecture,
-            Features = definition.Features.Concat(workloadFeatures).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray(),
+            Features = definition.Features.Concat(workloadFeatures.Contains("office-review-link-v1") ? new[] { "guest-execution", "python" } : []).Concat(workloadFeatures).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray(),
             CachedImages = definition.Features.Contains("docker-apps-v1") ? ["csweet/python:3.12", "csweet/node:22"] : [],
-            LinkReachability = OfficeComputePlacement.IsOfficeTemplate(template.TemplateId) ? "unavailable" : "local-machine",
+            LinkReachability = OfficeComputePlacement.IsOfficeTemplate(template.TemplateId) && !workloadFeatures.Contains("office-review-link-v1") ? "unavailable" : "local-machine",
             MaximumLifetimeSeconds = lifetime
         };
     }

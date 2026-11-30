@@ -50,6 +50,21 @@ public sealed partial class ExecutionFleetService
         await FirstOfficeBusiness.LockAsync(dbContext, token);
         var session = await sessions.Include(x => x.ExecutionNodeEnrollment!).ThenInclude(e => e.ExecutionPool).SingleOrDefaultAsync(token);
         if (session?.ExecutionNodeEnrollment?.ExecutionPool is not { IsEnabled: true } pool) return null;
+        if (version >= OfficeComputePlacement.SharedOfficeMinimumVersion)
+        {
+            if (session.ComputeReservationImageDigest is { } pinned && pinned != request.ImageDigest) return null;
+            var approvedFeatures = session.ComputeReservationImageDigest == request.ImageDigest
+                ? ReservedComputeFeatures(session) : releaseFeatures ?? catalog.ApprovedImages
+                    .Append(catalog.CombinedInstallImage).FirstOrDefault(x => x != null && x.ImageDigest == request.ImageDigest)?.Features;
+            if (approvedFeatures is not { Length: > 0 and <= 64 } || !HostedComputeFeatures.All(approvedFeatures.Contains) ||
+                !approvedFeatures.All(ComputeSpecification.Identifier))
+                return new(false, "Headquarters could not verify the Office compute image.");
+            session.ComputeReservationImageDigest = request.ImageDigest;
+            session.ComputeReservationFeaturesJson = JsonSerializer.Serialize(approvedFeatures);
+            await dbContext.SaveChangesAsync(token);
+            if (tx != null) await tx.CommitAsync(token);
+            return WorkspacePlan(session, Guid.Empty);
+        }
         if (session.ComputeReservationBusinessId is { } reserved)
         {
             if (session.ComputeReservationImageDigest != request.ImageDigest || !OfficeComputePlacement.Allows(pool, reserved)) return null;
@@ -215,9 +230,11 @@ public sealed partial class ExecutionFleetService
             var metadata = JsonSerializer.Deserialize<DevelopmentRelease>(await response.Content.ReadAsByteArrayAsync(timeout.Token),
                 JsonSerializerOptions.Web);
             return metadata is { Signing: "development", RequiresHostCertification: true, GuestBrokerProtocolVersion: "1.1",
-                ComputeImage.Features: { Length: 2 or 3 } features } && metadata.OfficeVersion == request.OfficeVersion &&
+                ComputeImage.Features: { Length: >= 2 and <= 5 } features } && metadata.OfficeVersion == request.OfficeVersion &&
                 metadata.ComputeImage.ImageDigest == request.ImageDigest && HostedComputeFeatures.All(features.Contains) &&
-                features.All(feature => HostedComputeFeatures.Contains(feature) || feature == ComputeBrowserTest.Feature)
+                features.All(feature => HostedComputeFeatures.Contains(feature) || feature == ComputeBrowserTest.Feature ||
+                    ComputeSpecification.Identifier(feature) && System.Text.RegularExpressions.Regex.IsMatch(feature,
+                        @"^distro-(alpine|ubuntu)(-[0-9]+-[0-9]+(-[0-9]+)?)?$"))
                 ? features : null;
         }
         catch (JsonException) { return null; }

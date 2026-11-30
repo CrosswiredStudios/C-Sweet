@@ -27,12 +27,16 @@ public sealed class ComputeCapabilityHandler(IComputeBroker broker, IComputeDefa
             else if (request.Capability == InfrastructureActions.Read)
             {
                 var input = Read<ReadInput>(request);
+                if ((input.RequiredOs != null || input.PreferredOs != null) && input.RequestWorkspace != true) throw new ArgumentException();
                 if (input.RequestWorkspace == true)
                 {
                     if (!session.Grant.RequiredCapabilities.Contains(InfrastructureActions.Provision)) throw new UnauthorizedAccessException();
                     if (input.Defaults != true || input.WorkstreamId is not { } project || project == Guid.Empty ||
                         input.OperationId != null || input.EnvironmentId != null || input.ArtifactId != null || input.Offset != null) throw new ArgumentException();
-                    response = await (defaults ?? throw new InvalidOperationException()).RequestProjectWorkspaceAsync(organizationId, installationId, project, token);
+                    var service = defaults ?? throw new InvalidOperationException();
+                    response = input.RequiredOs == null && input.PreferredOs == null
+                        ? await service.RequestProjectWorkspaceAsync(organizationId, installationId, project, token)
+                        : await service.RequestProjectWorkspaceAsync(organizationId, installationId, project, input.RequiredOs, input.PreferredOs, token);
                 }
                 else if (input.ArtifactId is { } artifactId && input.OperationId is null && input.EnvironmentId is null && input.Defaults is null && input.WorkstreamId is null)
                     response = await broker.ReadEvidencePageAsync(organizationId, installationId, artifactId, input.Offset ?? 0, token);
@@ -98,7 +102,7 @@ public sealed class ComputeCapabilityHandler(IComputeBroker broker, IComputeDefa
 
     private static T Read<T>(RequestCapability request) => JsonSerializer.Deserialize<T>(request.Payload.Span, ComputeProtocol.Json)
         ?? throw new JsonException("Compute input is missing.");
-    private sealed record ReadInput(Guid? EnvironmentId = null, Guid? OperationId = null, bool? Defaults = null, Guid? WorkstreamId = null, Guid? ArtifactId = null, int? Offset = null, bool? RequestWorkspace = null);
+    private sealed record ReadInput(Guid? EnvironmentId = null, Guid? OperationId = null, bool? Defaults = null, Guid? WorkstreamId = null, Guid? ArtifactId = null, int? Offset = null, bool? RequestWorkspace = null, string? RequiredOs = null, string? PreferredOs = null);
     private sealed record ListInput(Guid WorkstreamId, Guid? AfterId = null, int Limit = 50);
     private sealed record LifecycleInput(Guid EnvironmentId, long ExpectedGeneration, string IdempotencyKey);
 }

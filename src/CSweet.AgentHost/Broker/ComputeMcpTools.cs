@@ -6,7 +6,19 @@ namespace CSweet.AgentHost.Broker;
 internal static class ComputeMcpTools
 {
     private const string ReadSchema = """
-        {"type":"object","additionalProperties":false,"minProperties":1,"maxProperties":2,"properties":{"environmentId":{"type":"string","format":"uuid"},"operationId":{"type":"string","format":"uuid"},"artifactId":{"type":"string","format":"uuid"},"offset":{"type":"integer","minimum":0,"maximum":4194304},"defaults":{"type":"boolean","enum":[true]},"workstreamId":{"type":"string","format":"uuid","description":"Optional project scope, only valid with defaults:true."}}}
+        {"type":"object","additionalProperties":false,"properties":{
+          "environmentId":{"type":"string","format":"uuid"},"operationId":{"type":"string","format":"uuid"},
+          "artifactId":{"type":"string","format":"uuid"},"offset":{"type":"integer","minimum":0,"maximum":4194304},
+          "defaults":{"type":"boolean","enum":[true]},"workstreamId":{"type":"string","format":"uuid"},
+          "requiredOs":{"type":"string","pattern":"^[a-z][a-z0-9-]{0,63}$","description":"Guest OS family or required distribution, such as linux, ubuntu, windows or macos."},
+          "preferredOs":{"type":"string","pattern":"^[a-z][a-z0-9-]{0,63}$","description":"Preferred guest OS. A fallback must still satisfy requiredOs. The default Linux preference is alpine."},
+          "requestWorkspace":{"type":"boolean","enum":[true],"description":"Request workspace availability for assigned project work. Requires provision authority."}
+        },"oneOf":[
+          {"required":["environmentId"],"maxProperties":1},{"required":["operationId"],"maxProperties":1},
+          {"required":["artifactId"],"maxProperties":1},{"required":["artifactId","offset"],"maxProperties":2},
+          {"required":["defaults"],"maxProperties":1},{"required":["defaults","workstreamId"],"maxProperties":2},
+          {"required":["defaults","workstreamId","requestWorkspace"],"properties":{"environmentId":{"type":"null"},"operationId":{"type":"null"},"artifactId":{"type":"null"},"offset":{"type":"null"}},"maxProperties":5}
+        ]}
         """;
     private const string ListSchema = """
         {"type":"object","additionalProperties":false,"required":["workstreamId"],"properties":{"workstreamId":{"type":"string","format":"uuid"},"afterId":{"type":"string","format":"uuid"},"limit":{"type":"integer","minimum":1,"maximum":100}}}

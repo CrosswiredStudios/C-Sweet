@@ -114,10 +114,16 @@ public sealed partial class OfficeGatewayService(
                         recovery.UpdatedAt = timeProvider.GetUtcNow();
                     }
                 }
-                if (node.ComputeTemplateId is { } offered && node.Status == ExecutionNodeStatus.Ready && node.DrainingAt is null &&
-                    Guid.TryParse(message.Heartbeat.ComputeOffer.OrganizationId, out var business))
-                    await OfficeComputePlacement.WakeWaitingAsync(db, business, node.Id, sessionEpoch,
-                        offered, timeProvider.GetUtcNow(), context.CancellationToken);
+                if (node.ComputeTemplateId is { } offered && node.Status == ExecutionNodeStatus.Ready && node.DrainingAt is null)
+                {
+                    var waiters = await db.Set<CSweet.Domain.Compute.OfficeComputeCapacityRequest>().AsNoTracking()
+                        .Select(x => x.OrganizationId).Distinct().ToListAsync(context.CancellationToken);
+                    foreach (var business in waiters)
+                    {
+                        if (await OfficeComputePlacement.FindAsync(db, business, timeProvider.GetUtcNow(), context.CancellationToken, offered, node.Id) == null) continue;
+                        await OfficeComputePlacement.WakeWaitingAsync(db, business, node.Id, sessionEpoch, offered, timeProvider.GetUtcNow(), context.CancellationToken);
+                    }
+                }
                 if (node.ApprovedAt is not null)
                 {
                     var enrollment = await db.ExecutionNodeEnrollments.SingleOrDefaultAsync(
@@ -465,9 +471,9 @@ public sealed partial class OfficeGatewayService(
         LocalOfficeSetupSession? assistedSession)
     {
         if (!string.IsNullOrWhiteSpace(heartbeat.OfficeVersion)) node.NodeVersion = heartbeat.OfficeVersion;
-        if (assistedSession?.ComputeReservationBusinessId is { } business)
+        if (assistedSession != null && (assistedSession.ComputeReservationBusinessId.HasValue || assistedSession.ComputeReservationImageDigest != null))
         {
-            var reservation = ExecutionFleetService.WorkspacePlan(assistedSession, business);
+            var reservation = ExecutionFleetService.WorkspacePlan(assistedSession, assistedSession.ComputeReservationBusinessId ?? Guid.Empty);
             node.AllocatableCpuCount = assistedSession.AllocatableCpuCount - reservation.CpuCount;
             node.AllocatableMemoryMb = assistedSession.AllocatableMemoryMb - reservation.MemoryMiB;
             node.AllocatableDiskMb = assistedSession.AllocatableDiskMb - reservation.DiskMiB;

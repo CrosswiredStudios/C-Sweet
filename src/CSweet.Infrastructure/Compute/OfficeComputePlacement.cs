@@ -29,6 +29,7 @@ public sealed class OfficeComputeCatalogOptions
 
 public static class OfficeComputePlacement
 {
+    public static readonly Version SharedOfficeMinimumVersion = new(0, 20, 0);
     public const string ProviderId = "office-hyperv";
     public const string AppleProviderId = "office-apple-virtualization";
     internal static readonly string[] OfficeProviders = [ProviderId, AppleProviderId];
@@ -36,7 +37,8 @@ public static class OfficeComputePlacement
     public static bool IsOfficeProvider(string? id) => id is ProviderId or AppleProviderId;
     private const string TemplatePrefix = "office-linux-";
     internal static readonly ComputeResources WorkspaceResources = new(2, 2048, 20480);
-    private sealed record Capacity(int Slots, ComputeResources Resources, string[]? WorkloadFeatures = null);
+    private sealed record Capacity(int Slots, ComputeResources Resources, string[]? WorkloadFeatures = null, Guid? ExclusiveBusiness = null, bool Shared = false);
+    public static bool IsSharedOffer(string? json) => json != null && JsonSerializer.Deserialize<Capacity>(json, ComputeProtocol.Json)?.Shared == true;
 
     public static OfficeWorkspaceBudget? InstalledBudget(string? offer)
     {
@@ -57,7 +59,7 @@ public static class OfficeComputePlacement
         office.ComputeTemplateId = null;
         office.ComputeCapacityJson = null;
         if (offer is null || office.ApprovedAt is null || office.RevokedAt is not null || office.CertificateExpiresAt is null || office.CertificateExpiresAt <= now ||
-            office.IssuedCertificateBase64 is null || !Guid.TryParseExact(offer.OrganizationId, "D", out var business) ||
+            office.IssuedCertificateBase64 is null ||
             offer.ImageDigest.Length != 71 || !offer.ImageDigest.StartsWith("sha256:", StringComparison.Ordinal) ||
             offer.ImageDigest.AsSpan(7).ContainsAnyExcept("0123456789abcdef") || offer.TemplateId != TemplateId(offer.ImageDigest) ||
             offer.MaximumEnvironments < 1 || offer.CpuCount < 2 || offer.MemoryMib < 2048 || offer.DiskMib < 20480 ||
@@ -68,19 +70,42 @@ public static class OfficeComputePlacement
         if (apple && architecture is not ("arm64" or "x64") ||
             !apple && office.OperatingSystem is not ("windows" or "")) return;
         var pool = await db.ExecutionPools.AsNoTracking().SingleAsync(x => x.Id == office.ExecutionPoolId, token);
-        if (!Allows(pool, business)) return;
-        if (await db.LocalOfficeSetupSessions.AsNoTracking().AnyAsync(s => s.ExecutionNodeId == office.Id &&
+        // Older Offices advertise one business. A shared Office omits that field.
+        var shared = offer.OrganizationId.Length == 0;
+        if (shared && (!Version.TryParse(office.NodeVersion, out var version) || version < SharedOfficeMinimumVersion)) return;
+        Guid legacyBusiness = default;
+        if (!shared && !Guid.TryParseExact(offer.OrganizationId, "D", out legacyBusiness)) return;
+        var businesses = shared ? await db.CoreOrganizations.AsNoTracking()
+            .Where(x => x.Status != CSweet.Domain.Core.OrganizationStatus.Deleting && x.Status != CSweet.Domain.Core.OrganizationStatus.DeletionFailed && x.Status != CSweet.Domain.Core.OrganizationStatus.Archived)
+            .OrderBy(x => x.Id).Select(x => x.Id).ToArrayAsync(token) : [legacyBusiness];
+        var reservation = shared ? await db.LocalOfficeSetupSessions.AsNoTracking().Where(s => s.ExecutionNodeId == office.Id &&
+            s.ComputeReservationImageDigest == offer.ImageDigest &&
+            (s.Status == LocalOfficeSetupSessionStatus.Ready || s.Status == LocalOfficeSetupSessionStatus.Connected))
+            .OrderByDescending(s => s.UpdatedAt).FirstOrDefaultAsync(token) : null;
+        foreach (var business in businesses.Where(b => Allows(pool, b)))
+            await RegisterBusinessAsync(db, office, offer, now, token, catalog, business, shared, reservation, architecture, providerId);
+    }
+
+    private static async Task RegisterBusinessAsync(CSweetDbContext db, ExecutionNode office, OfficeComputeOffer offer,
+        DateTimeOffset now, CancellationToken token, OfficeComputeCatalogOptions? catalog, Guid business, bool shared,
+        LocalOfficeSetupSession? reservation, string architecture, string providerId)
+    {
+        if (!shared && await db.LocalOfficeSetupSessions.AsNoTracking().AnyAsync(s => s.ExecutionNodeId == office.Id &&
             s.ComputeReservationBusinessId != null && s.ComputeReservationBusinessId != business, token)) return;
         if (db.Database.IsNpgsql())
             await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock({BitConverter.ToInt64(business.ToByteArray(), 0)})", token);
         var template = await db.ComputeTemplates.SingleOrDefaultAsync(x => x.OrganizationId == business &&
             x.TemplateId == offer.TemplateId, token);
         var imageFeatures = offer.Features.ToHashSet(StringComparer.Ordinal);
-        var workloadFeatures = new[] { ComputeBuildArchive.Feature, ComputeEvidenceArchive.Feature }
+        var workloadFeatures = new[] { ComputeBuildArchive.Feature, ComputeEvidenceArchive.Feature, "office-review-link-v1", "office-npm-restore-v1" }
             .Where(imageFeatures.Remove).ToArray();
-        if (workloadFeatures.Length > 0 && !imageFeatures.Contains(ComputeBrowserTest.Feature)) return;
+        if (workloadFeatures.Any(f => f == ComputeBuildArchive.Feature || f == ComputeEvidenceArchive.Feature) && !imageFeatures.Contains(ComputeBrowserTest.Feature)) return;
+        if (workloadFeatures.Any(f => f.StartsWith("office-", StringComparison.Ordinal)) && !imageFeatures.Contains("docker-apps-v1")) return;
         var approvals = catalog?.ForBusiness(business).ToArray() ?? [];
-        if (template is null && approvals.Length == 0 && await db.LocalOfficeSetupSessions.AsNoTracking().SingleOrDefaultAsync(x =>
+        if (shared && template is null && approvals.Length == 0 && reservation != null &&
+            (catalog == null || catalog.ApprovedImages.Length == 0 && catalog.CombinedInstallImage == null))
+            approvals = [new(business, offer.ImageDigest, ExecutionFleetService.ReservedComputeFeatures(reservation))];
+        if (!shared && template is null && approvals.Length == 0 && await db.LocalOfficeSetupSessions.AsNoTracking().SingleOrDefaultAsync(x =>
                 x.ExecutionNodeId == office.Id && x.ComputeReservationBusinessId == business &&
                 x.ComputeReservationImageDigest == offer.ImageDigest &&
                 (x.Status == LocalOfficeSetupSessionStatus.Ready || x.Status == LocalOfficeSetupSessionStatus.Connected) &&
@@ -91,7 +116,7 @@ public static class OfficeComputePlacement
         if (template is null && approvals.FirstOrDefault(x =>
             x.ImageDigest == offer.ImageDigest && x.Features is { Length: > 0 and <= 64 } &&
             x.Features.Contains("docker") && x.Features.All(ComputeSpecification.Identifier) &&
-            x.Features.ToHashSet(StringComparer.Ordinal).SetEquals(imageFeatures)) is { } approval &&
+            MatchesApprovedImageFeatures(x.Features, imageFeatures)) is { } approval &&
             await db.CoreOrganizations.AnyAsync(x => x.Id == business, token))
         {
             var image = new ComputeTemplate(offer.TemplateId, "linux", architecture, approval.ImageDigest,
@@ -103,14 +128,14 @@ public static class OfficeComputePlacement
         if (template is not { Enabled: true } || JsonSerializer.Deserialize<ComputeTemplate>(template.TemplateJson, ComputeProtocol.Json) is not
             { OperatingSystem: "linux", Enabled: true } definition ||
             definition.Architecture != architecture || definition.Id != offer.TemplateId || definition.ImageDigest != offer.ImageDigest ||
-            !definition.Features.Contains("docker") || !definition.Features.SetEquals(imageFeatures)) return;
+            !definition.Features.Contains("docker") || !MatchesApprovedImageFeatures(definition.Features, imageFeatures)) return;
         using var cert = X509CertificateLoader.LoadCertificate(Convert.FromBase64String(office.IssuedCertificateBase64));
         using var key = cert.GetECDsaPublicKey();
         if (!cert.Thumbprint.Equals(office.CertificateThumbprint, StringComparison.OrdinalIgnoreCase) ||
             key is null || key.ExportParameters(false).Curve.Oid.Value != ECCurve.NamedCurves.nistP256.Oid.Value) return;
         var spki = key.ExportSubjectPublicKeyInfo();
         var keyId = "office-" + Convert.ToHexStringLower(SHA256.HashData(spki))[..40];
-        var node = await db.ComputeNodes.SingleOrDefaultAsync(x => x.Id == office.Id, token);
+        var node = await db.ComputeNodes.SingleOrDefaultAsync(x => x.Id == office.Id && x.OrganizationId == business, token);
         if (node is null)
         {
             node = new() { Id = office.Id, OrganizationId = business, Name = office.Name, ProviderId = providerId,
@@ -127,15 +152,25 @@ public static class OfficeComputePlacement
         else if (!placement.Enabled || placement.OrganizationId != business) return;
         office.ComputeTemplateId = template.TemplateId;
         office.ComputeCapacityJson = JsonSerializer.Serialize(new Capacity(offer.MaximumEnvironments,
-            new(offer.CpuCount, offer.MemoryMib, offer.DiskMib), workloadFeatures.Length == 0 ? null : workloadFeatures), ComputeProtocol.Json);
+            new(offer.CpuCount, offer.MemoryMib, offer.DiskMib), workloadFeatures.Length == 0 ? null : workloadFeatures, shared ? null : business, shared), ComputeProtocol.Json);
+    }
+
+    // Older approvals identify the same image bytes without distribution metadata.
+    // Only the independently approved features are stored and used for OS selection.
+    private static bool MatchesApprovedImageFeatures(IEnumerable<string> approved, HashSet<string> offered)
+    {
+        var expected = approved.ToHashSet(StringComparer.Ordinal);
+        if (expected.Any(feature => feature.StartsWith("distro-", StringComparison.Ordinal)))
+            return expected.SetEquals(offered);
+        return expected.SetEquals(offered.Where(feature => !feature.StartsWith("distro-", StringComparison.Ordinal)));
     }
 
     public static async Task WakeWaitingAsync(CSweetDbContext db, Guid business, Guid office, long epoch,
         string template, DateTimeOffset now, CancellationToken token)
     {
-        var released = await db.ComputeEnvironments.Where(x => x.OrganizationId == business && x.ProviderNodeId == office)
+        var released = await db.ComputeEnvironments.Where(x => x.ProviderNodeId == office)
             .MaxAsync(x => x.TeardownConfirmedAt, token);
-        var stopped = await db.ComputeOperations.Where(x => x.OrganizationId == business && x.Action == InfrastructureActions.Stop &&
+        var stopped = await db.ComputeOperations.Where(x => x.Action == InfrastructureActions.Stop &&
             db.ComputeEnvironments.Any(e => e.Id == x.EnvironmentId && e.ProviderNodeId == office && e.State == ComputeLifecycleState.Stopped))
             .MaxAsync(x => x.CompletedAt, token);
         var node = db.ExecutionNodes.Local.FirstOrDefault(x => x.Id == office) ??
@@ -161,14 +196,27 @@ public static class OfficeComputePlacement
     }
 
     internal static async Task<(ComputeTemplateRegistration Template, ComputeNodeRegistration Node)?> FindProjectPlacementAsync(
-        CSweetDbContext db, Guid business, Guid installation, Guid project, DateTimeOffset now, CancellationToken token)
+        CSweetDbContext db, Guid business, Guid installation, Guid project, DateTimeOffset now, CancellationToken token,
+        string? requiredOs = null, string? preferredOs = null)
     {
         var held = await db.ComputeEnvironments.AsNoTracking().Where(x => x.OrganizationId == business &&
                 x.InstallationId == installation && x.WorkstreamId == project && x.TeardownConfirmedAt == null &&
                 OfficeProviders.Contains(x.ProviderId))
             .OrderBy(x => x.CreatedAt).Select(x => new { x.ProviderNodeId, x.SpecificationJson }).FirstOrDefaultAsync(token);
         var heldTemplate = held is null ? null : JsonSerializer.Deserialize<ComputeSpecification>(held.SpecificationJson, ComputeProtocol.Json)?.TemplateId;
-        return await FindAsync(db, business, now, token, heldTemplate, held?.ProviderNodeId);
+        if (heldTemplate != null && await FindAsync(db, business, now, token, heldTemplate, held!.ProviderNodeId,
+            requiredOs: requiredOs) is { } retained && (preferredOs == null || MatchesOs(retained.Template, preferredOs)))
+            return retained;
+        preferredOs ??= "alpine";
+        return await FindAsync(db, business, now, token, requiredOs: requiredOs, preferredOs: preferredOs)
+            ?? await FindAsync(db, business, now, token, requiredOs: requiredOs);
+    }
+
+    internal static bool MatchesOs(ComputeTemplateRegistration registration, string os)
+    {
+        var definition = JsonSerializer.Deserialize<ComputeTemplate>(registration.TemplateJson, ComputeProtocol.Json);
+        return definition != null && (definition.OperatingSystem == os ||
+            definition.OperatingSystem == "linux" && definition.Features.Contains("distro-" + os));
     }
 
     internal static async Task<IReadOnlyList<string>> WorkloadFeaturesAsync(CSweetDbContext db, Guid officeId, CancellationToken token)
@@ -181,7 +229,8 @@ public static class OfficeComputePlacement
 
     public static async Task<(ComputeTemplateRegistration Template, ComputeNodeRegistration Node)?> FindAsync(
         CSweetDbContext db, Guid business, DateTimeOffset now, CancellationToken token, string? templateId = null,
-        Guid? officeId = null, ComputeResources? requested = null, Guid? activatingEnvironment = null)
+        Guid? officeId = null, ComputeResources? requested = null, Guid? activatingEnvironment = null,
+        string? requiredOs = null, string? preferredOs = null)
     {
         var earliest = now - MaximumHeartbeatAge;
         var query = from office in db.OfficesForPlacement(now).AsNoTracking()
@@ -203,7 +252,10 @@ public static class OfficeComputePlacement
                 .OrderBy(x => x.node.Id).Take(32).ToListAsync(token);
             foreach (var row in candidates)
             {
-                if (!IsOfficeTemplate(row.template.TemplateId) || !Allows(row.pool, business)) continue;
+                if (!IsOfficeTemplate(row.template.TemplateId) || !Allows(row.pool, business) || row.ComputeCapacityJson == null ||
+                    JsonSerializer.Deserialize<Capacity>(row.ComputeCapacityJson, ComputeProtocol.Json)?.ExclusiveBusiness is Guid exclusive && exclusive != business) continue;
+                if (requiredOs != null && !MatchesOs(row.template, requiredOs) ||
+                    preferredOs != null && !MatchesOs(row.template, preferredOs)) continue;
                 if ((officeId.HasValue && activatingEnvironment is null) ||
                     await HasRoomAsync(db, row.node.Id, row.ComputeCapacityJson, row.WorkspaceBudgetJson, requested ?? WorkspaceResources, activatingEnvironment, token))
                     return (row.template, row.node);
