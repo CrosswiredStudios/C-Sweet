@@ -1,9 +1,11 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 using CSweet.Agent.SDK;
 using CSweet.Agent.Testing;
 using CSweet.Application.Compute;
 using CSweet.Compute.Contracts;
 using CSweet.Domain.Compute;
+using CSweet.Infrastructure.Compute;
 using CSweet.UnitTests;
 using CSweet.WorkManagement.Contracts;
 using Microsoft.EntityFrameworkCore;
@@ -100,6 +102,37 @@ public sealed partial class AgentDeliveryJourneyTests
         var packet = await f.Authorizer().ClaimAsync(restore.Id, default);
         Assert.NotNull(packet);
         Assert.Equal(dependencies.LockfileSha256, packet.Workload!.NodeDependencies!.LockfileSha256);
-        Assert.Equal(f.Time.Now.AddHours(2), f.Signing.Claims.Single().Grants.Single(g => g.Action == InfrastructureActions.Outbound).ExpiresAt);
+        var dispatch = Assert.Single(f.Signing.Claims);
+        var outboundExpiry = f.Time.Now.AddHours(2);
+        Assert.Equal(outboundExpiry, dispatch.Grants.Single(g => g.Action == InfrastructureActions.Outbound).ExpiresAt);
+        using var nodeKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var trust = new ComputeResultTests.Trust(new("node", store.Organization, dispatch.NodeId, dispatch.ProviderId,
+            Convert.ToBase64String(nodeKey.ExportSubjectPublicKeyInfo())));
+        var access = new ComputeDependencyAccess(db, new(trust, f.Time), store.Broker, f.Time);
+        SignedComputeProviderWorkRequest Proof(int bytes, Guid dispatchId)
+        {
+            var request = new ComputeProviderWorkRequest(store.Organization, dispatch.NodeId, dispatch.ProviderId,
+                Guid.NewGuid(), f.Time.Now, f.Time.Now.AddMinutes(1), OperationId: restore.Id, InputOffset: bytes, DispatchId: dispatchId);
+            var json = JsonSerializer.Serialize(request, ComputeProtocol.Json);
+            var signature = nodeKey.SignData(ComputeProtocol.WorkRequestPayload(json), HashAlgorithmName.SHA256);
+            return new("node", json, Convert.ToBase64String(signature));
+        }
+
+        f.Time.Now = f.Time.Now.AddMinutes(5);
+        Assert.True((await access.ReportProgressAsync(Proof(18000, dispatch.DispatchId), default)).Allowed);
+        var renewed = restore.DispatchLeaseExpiresAt;
+        Assert.Equal(f.Time.Now.AddMinutes(8), renewed);
+        f.Time.Now = f.Time.Now.AddMinutes(5);
+        Assert.True((await access.ReportProgressAsync(Proof(18000, dispatch.DispatchId), default)).Allowed);
+        Assert.Equal(renewed, restore.DispatchLeaseExpiresAt);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => access.ReportProgressAsync(Proof(36000, Guid.NewGuid()), default));
+        Assert.True((await access.ReportProgressAsync(Proof(36000, dispatch.DispatchId), default)).Allowed);
+        Assert.Equal(f.Time.Now.AddMinutes(8), restore.DispatchLeaseExpiresAt);
+        var outboundGrant = await db.ScopedActionGrants.SingleAsync(g => g.Action == InfrastructureActions.Outbound);
+        Assert.Equal(outboundExpiry, outboundGrant.ExpiresAt);
+        outboundGrant.RevokedAt = f.Time.Now;
+        await db.SaveChangesAsync();
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => access.ReportProgressAsync(Proof(54000, dispatch.DispatchId), default));
+        Assert.Equal(36000, restore.DependencyVerifiedBytes);
     }
 }

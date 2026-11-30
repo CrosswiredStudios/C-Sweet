@@ -18,7 +18,7 @@ public sealed partial class WorkDeliveryService
         System.Text.RegularExpressions.Regex.IsMatch(reason,
             @"\ACompute validation failed or its result is unknown: FAIL: could not read/parse node_modules/(?<package>(?:@[a-z0-9_.-]+/)?[a-z0-9_-][a-z0-9_.-]*)/package\.json: /app/node_modules/\k<package>/package\.json \(ENOENT: no such file or directory, open '/app/node_modules/\k<package>/package\.json'\)\z");
     internal const string UndispatchedManagedRestore = CSweet.Contracts.WorkManagement.DeliveryProcessingFailures.UndispatchedManagedRestore;
-    internal const string InterruptedManagedRestore = "Compute validation failed or its result is unknown: outcome-unknown";
+    internal const string InterruptedManagedRestore = CSweet.Contracts.WorkManagement.DeliveryProcessingFailures.InterruptedManagedRestore;
     internal const string TruncatedComputeValidation = "Compute validation omitted exact-source and HTTP health evidence.";
     internal const string FailedProvisionCursor = "The test environment generation changed without a matching retained operation; inspect current operations before rerunning.";
     internal const string UndispatchedLocalLink = "No current provider-verified local test URL was returned.";

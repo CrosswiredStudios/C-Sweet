@@ -4,6 +4,7 @@ namespace CSweet.Contracts.WorkManagement;
 
 public static class DeliveryProcessingFailures
 {
+    public const string InterruptedManagedRestore = "Compute validation failed or its result is unknown: outcome-unknown";
     public const string UndispatchedManagedRestore = "Compute validation failed or its result is unknown: dispatch-authority-denied";
 }
 

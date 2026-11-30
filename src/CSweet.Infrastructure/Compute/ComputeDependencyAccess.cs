@@ -18,6 +18,34 @@ public sealed class ComputeDependencyAccess(CSweetDbContext db, ComputeProviderW
         return await CheckCurrentAsync(id, proof.OrganizationId, proof.NodeId, proof.ProviderId, token);
     }
 
+    public async Task<ComputePublicationPermission> ReportProgressAsync(SignedComputeProviderWorkRequest envelope, CancellationToken token)
+    {
+        await using var transaction = db.Database.IsRelational()
+            ? await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, token) : null;
+        var fence = await ComputeDispatchFence.AuthorizeAsync(db, verifier, broker, clock, envelope, evidencePart: false, token);
+        var operation = fence.Operation;
+        if (fence.Workload.NodeDependencies is null || fence.Offset <= 0 || fence.Offset > ComputeNodeDependencies.MaximumTotalBytes ||
+            operation.Attempts != 1 || !(await CheckCurrentAsync(operation.Id, operation.OrganizationId,
+                fence.Proof.NodeId, fence.Proof.ProviderId, token)).Allowed) throw ComputeDispatchFence.Denied();
+        if (fence.Offset > (operation.DependencyVerifiedBytes ?? 0))
+        {
+            var now = clock.GetUtcNow();
+            if (operation.DispatchLeaseExpiresAt <= now) throw ComputeDispatchFence.Denied();
+            var grants = JsonSerializer.Deserialize<ComputeActionAuthorization[]>(operation.AuthorityJson, ComputeProtocol.Json)!;
+            var until = new[] { now + ComputeBroker.DependencyDispatchWindow, fence.Environment.LeaseExpiresAt, grants.Min(g => g.ExpiresAt) }.Min();
+            if (until <= now) throw ComputeDispatchFence.Denied();
+            var tracked = await db.ComputeOperations.SingleAsync(o => o.Id == operation.Id, token);
+            if (tracked.Revision != operation.Revision || tracked.DispatchLeaseId != fence.DispatchId) throw ComputeDispatchFence.Denied();
+            tracked.DependencyVerifiedBytes = fence.Offset;
+            tracked.NextAttemptAt = until;
+            tracked.DispatchLeaseExpiresAt = until;
+            tracked.Revision++;
+            await db.SaveChangesAsync(token);
+        }
+        if (transaction != null) await transaction.CommitAsync(token);
+        return new(operation.Id, true);
+    }
+
     public async Task<ComputePublicationPermission> CheckCurrentAsync(Guid id, Guid organizationId, Guid nodeId, string providerId, CancellationToken token)
     {
         var operation = await db.ComputeOperations.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id && x.OrganizationId == organizationId, token);

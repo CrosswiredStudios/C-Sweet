@@ -171,14 +171,17 @@ public sealed class ComputeNodeDependencyTests
 
     [Theory]
     [InlineData("verified", true)]
-    [InlineData("partial", false)]
+    [InlineData("partial", true)]
+    [InlineData("torn", true)]
+    [InlineData("corrupt-prefix", false)]
     [InlineData("different-bytes", false)]
-    public async Task Fresh_restore_reuses_only_verified_complete_tarballs_from_interrupted_transfers(string scenario, bool reusable)
+    public async Task Fresh_restore_resumes_at_the_last_verified_chunk_of_a_pinned_tarball(string scenario, bool reusable)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         var bytes = Enumerable.Range(0, 36010).Select(i => (byte)(i % 251)).ToArray();
         var dependency = Dependencies(bytes); var file = dependency.GuestDirectory + "/packages/" + ComputeNodeDependencies.FileName(dependency.Packages[0]);
-        var guest = scenario == "verified" ? bytes.ToArray() : scenario == "partial" ? bytes[..18000] : new byte[bytes.Length];
+        var guest = scenario == "verified" ? bytes.ToArray() : scenario == "partial" ? bytes[..18000] :
+            scenario == "torn" ? bytes[..18011] : scenario == "corrupt-prefix" ? new byte[18000] : new byte[bytes.Length];
         var servers = new List<Task>(); var writes = 0; var truncations = 0; var downloads = 0; var final = 0; var checks = 0;
         async Task<Stream> Connect(CancellationToken token)
         {
@@ -187,8 +190,13 @@ public sealed class ComputeNodeDependencyTests
             servers.Add(Task.Run(async () => { await using (server) {
                 await server.WaitForConnectionAsync(timeout.Token);
                 var request = await ComputeGuestWire.ReadAsync<ComputeGuestWireRequest>(server, ComputeGuestWire.MaximumRequestBytes, timeout.Token);
-                var script = request.Command!.Arguments.Last(); var exit = 0;
-                if (script.Contains("test -f ", StringComparison.Ordinal))
+                var script = request.Command!.Arguments.Last(); var exit = 0; byte[] stdout = [];
+                if (script.Contains("prefix=$((", StringComparison.Ordinal))
+                {
+                    var prefix = guest.Length / 18000 * 18000;
+                    stdout = System.Text.Encoding.ASCII.GetBytes($"{prefix}\n{Convert.ToHexStringLower(SHA512.HashData(guest.AsSpan(0,prefix)))}  -\n");
+                }
+                else if (script.Contains("test -f ", StringComparison.Ordinal))
                 {
                     checks++;
                     Assert.Contains($"test ! -L {file}", script);
@@ -202,11 +210,14 @@ public sealed class ComputeNodeDependencyTests
                     var encoded = System.Text.RegularExpressions.Regex.Match(script, "printf '%s' '([^']+)'").Groups[1].Value;
                     var blockSize = int.Parse(System.Text.RegularExpressions.Regex.Match(script, " bs=([0-9]+) ").Groups[1].Value);
                     var offset = blockSize * int.Parse(System.Text.RegularExpressions.Regex.Match(script, " seek=([0-9]+) ").Groups[1].Value);
-                    Convert.FromBase64String(encoded).CopyTo(guest, offset); writes++;
+                    var chunk = Convert.FromBase64String(encoded);
+                    Assert.Contains(Convert.ToHexStringLower(SHA256.HashData(chunk)), script);
+                    Array.Resize(ref guest, Math.Max(guest.Length, offset + chunk.Length));
+                    chunk.CopyTo(guest, offset); writes++;
                 }
                 if (script.Contains("npm cache add", StringComparison.Ordinal)) Assert.Equal(bytes, guest);
                 if (request.Command.Executable == "/bin/echo") final++;
-                await ComputeGuestWire.WriteAsync(server, new ComputeGuestWireResult(1, request.Challenge, request.Command.RequestId, exit, false, [], [], false), ComputeGuestWire.MaximumResultBytes, timeout.Token);
+                await ComputeGuestWire.WriteAsync(server, new ComputeGuestWireResult(1, request.Challenge, request.Command.RequestId, exit, false, stdout, [], false), ComputeGuestWire.MaximumResultBytes, timeout.Token);
             } }, timeout.Token));
             var client = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous); await client.ConnectAsync(token); return client;
         }
@@ -214,7 +225,7 @@ public sealed class ComputeNodeDependencyTests
             Guid.NewGuid(), Connect, _ => Task.FromResult(true), timeout.Token, (_, _) => { downloads++; return Task.FromResult(bytes); });
         await Task.WhenAll(servers);
         Assert.Null(result.ErrorCode); Assert.Equal(1, final); Assert.Equal(1, checks); Assert.Equal(1, downloads);
-        Assert.Equal(reusable ? 0 : 1, truncations); Assert.Equal(reusable ? 0 : 3, writes); Assert.Equal(bytes, guest);
+        Assert.Equal(reusable ? 0 : 1, truncations); Assert.Equal(scenario == "verified" ? 0 : reusable ? 2 : 3, writes); Assert.Equal(bytes, guest);
     }
 
     [Theory]

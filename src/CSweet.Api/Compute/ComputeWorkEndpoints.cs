@@ -11,6 +11,9 @@ namespace CSweet.Api.Compute;
 
 public static class ComputeWorkEndpoints
 {
+    internal static Task<IResult> DependencyProgressAsync(HttpContext http, [FromServices] ComputeDependencyAccess access, CancellationToken token) =>
+        ReceiveAsync(http, async envelope => Results.Json(await access.ReportProgressAsync(envelope, token), ComputeProtocol.Json), token);
+
     internal static Task<IResult> BuildInputAsync(HttpContext http, [FromServices] ComputeBuildInputAccess access, CancellationToken token) =>
         ReceiveAsync(http, async envelope => Results.Json(await access.ReadAsync(envelope, token), ComputeProtocol.Json), token);
 

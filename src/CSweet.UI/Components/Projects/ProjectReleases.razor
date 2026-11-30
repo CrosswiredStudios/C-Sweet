@@ -90,7 +90,7 @@
                     @if (execution.Status is "WaitingForHuman" or "WaitingForApproval" && execution.Stages.LastOrDefault()?.OrganizationUserId == _currentUser)
                     { <button type="button" disabled="@_busy" @onclick="@(() => OpenDecision(plan, execution))">@L["ProjectReleases.ReviewCandidate"]</button> }
                     @if (_isOwner && execution.Status == "Blocked" && execution.CurrentStageKey == "build-readiness" &&
-                        execution.BlockedReason == DeliveryProcessingFailures.UndispatchedManagedRestore)
+                        execution.BlockedReason is DeliveryProcessingFailures.UndispatchedManagedRestore or DeliveryProcessingFailures.InterruptedManagedRestore)
                     {
                         <details class="release-recovery"><summary>@L["ProjectReleases.Recover.Summary"]</summary>
                         <label>@L["ProjectReleases.Recover.Reason"] <input @bind="_recoveryReason" /></label>

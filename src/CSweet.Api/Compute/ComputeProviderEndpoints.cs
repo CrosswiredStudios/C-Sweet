@@ -74,6 +74,9 @@ public static class ComputeProviderEndpoints
         endpoints.MapPost(ComputeWorkTransport.EvidencePartPath, ComputeWorkEndpoints.EvidencePartAsync)
             .AllowAnonymous().RequireRateLimiting(EvidenceRatePolicy)
             .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(ComputeWorkTransport.MaximumEvidencePartRequestBytes));
+        endpoints.MapPost(ComputeWorkTransport.DependencyProgressPath, ComputeWorkEndpoints.DependencyProgressAsync)
+            .AllowAnonymous().RequireRateLimiting(DependencyRatePolicy)
+            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(ComputeWorkTransport.MaximumRequestBytes));
         endpoints.MapPost(ComputeWorkTransport.DependencyAccessPath, ComputeWorkEndpoints.DependencyAccessAsync)
             .AllowAnonymous().RequireRateLimiting(DependencyRatePolicy)
             .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(ComputeWorkTransport.MaximumRequestBytes));
