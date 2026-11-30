@@ -89,6 +89,16 @@
                     @if ((execution.WorkflowTicketId ?? execution.ItemId) is { } itemId) { <a href="@ItemLink(execution.BoardId, itemId)">@L["ProjectReleases.OpenWorkItem"]</a> }
                     @if (execution.Status is "WaitingForHuman" or "WaitingForApproval" && execution.Stages.LastOrDefault()?.OrganizationUserId == _currentUser)
                     { <button type="button" disabled="@_busy" @onclick="@(() => OpenDecision(plan, execution))">@L["ProjectReleases.ReviewCandidate"]</button> }
+                    @if (_isOwner && execution.Status == "Blocked" && execution.CurrentStageKey == "build-readiness" &&
+                        execution.BlockedReason == DeliveryProcessingFailures.UndispatchedManagedRestore)
+                    {
+                        <details class="release-recovery"><summary>@L["ProjectReleases.Recover.Summary"]</summary>
+                        <label>@L["ProjectReleases.Recover.Reason"] <input @bind="_recoveryReason" /></label>
+                        <button type="button" disabled="@(_busy || string.IsNullOrWhiteSpace(_recoveryReason))"
+                            @onclick='@(() => MutateAsync("recover", new RecoverWorkDeliveryRequest(plan.Id, execution.Id, execution.Revision,
+                                OperationKey("recover-restore", execution.Id, execution.Revision), _recoveryReason)))'>@L["ProjectReleases.Recover.Button"]</button>
+                        </details>
+                    }
                     @if (execution.Status is "Blocked" or "PartiallyPromoted" && _currentUser == plan.ManagerOrganizationUserId)
                     {
                         <details class="release-recovery"><summary>@L["ProjectReleases.Recover.Summary"]</summary>
@@ -188,7 +198,7 @@
     private IReadOnlyList<ProjectSetupPerson> _people = [];
     private Guid? _currentUser;
     private (Guid, Guid)? _loadedScope;
-    private bool _loading, _busy, _canManageProjects;
+    private bool _loading, _busy, _canManageProjects, _isOwner;
     private string? _error;
     private string _recoveryReason = "", _summary = "", _findings = "";
     private WorkDeliveryPlanResponse? _decisionPlan;
@@ -217,6 +227,7 @@
             _plans = await response.Content.ReadFromJsonAsync<IReadOnlyList<WorkDeliveryPlanResponse>>() ?? [];
             var options = await Http.GetFromJsonAsync<ProjectSetupOptions>($"api/core/organizations/{OrganizationId:D}/project-setup/options");
             _people = options?.People ?? []; _currentUser = options?.CurrentUserId; _canManageProjects = options?.CanCreate == true;
+            _isOwner = options?.IsOrganizationOwner == true;
         }
         catch (Exception error) when (error is HttpRequestException or InvalidOperationException) { _error = error.Message; }
         finally { _loading = false; }

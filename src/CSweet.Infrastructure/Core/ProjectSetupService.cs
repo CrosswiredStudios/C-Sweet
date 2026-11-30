@@ -30,7 +30,8 @@ public sealed partial class ProjectSetupService(CSweetDbContext db, TimeProvider
                 person.EmployeeType == EmployeeType.Human || await HasRoleAsync(person, "software-product-manager", ct)) { AgentInstallationId = person.AgentInstallationId });
         return new(actor.Id, actor.PermissionLevel >= OrganizationPermissionLevel.Manager, result,
             await db.OrganizationTeams.Where(x => x.OrganizationId == actor.OrganizationId && x.ArchivedAt == null).Select(x => new ProjectSetupTeam(x.Id, x.Name)).ToListAsync(ct),
-            await db.SourceControlRepositories.Where(x => x.OrganizationId == actor.OrganizationId && x.ArchivedAt == null && x.Status == SourceControlRepositoryStatus.Ready).Select(x => new ProjectSetupRepository(x.Id, x.Name)).ToListAsync(ct));
+            await db.SourceControlRepositories.Where(x => x.OrganizationId == actor.OrganizationId && x.ArchivedAt == null && x.Status == SourceControlRepositoryStatus.Ready).Select(x => new ProjectSetupRepository(x.Id, x.Name)).ToListAsync(ct))
+        { IsOrganizationOwner = actor.PermissionLevel == OrganizationPermissionLevel.Owner };
     }
 
     public async Task<bool> HasRoleAsync(OrganizationUser person, string role, CancellationToken ct)

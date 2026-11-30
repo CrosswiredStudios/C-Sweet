@@ -11,6 +11,11 @@ public sealed partial class ComputeBroker
 {
     internal static readonly TimeSpan DependencyDispatchWindow = TimeSpan.FromMinutes(8);
 
+    internal static bool WasDeniedBeforeDispatch(ComputeOperation operation) =>
+        operation is { Status: "Blocked", FailureCode: "dispatch-authority-denied", Attempts: 0,
+            DispatchLeaseId: null, DispatchLeaseExpiresAt: null, CompletedAt: null, ResultJson: null,
+            LastResultSequence: 0, LastResultDigest: null };
+
     internal static bool CoversWorkload(ComputeEnvironment environment, ComputeSpecification spec, ComputeWorkload workload,
         string action, ComputeGrantConstraints constraints, DateTimeOffset? grantExpiry, DateTimeOffset now)
     {
@@ -80,8 +85,7 @@ public sealed partial class ComputeBroker
                 if (prior.RequestDigest != digest) throw new InvalidOperationException("Request key already has different terms.");
                 // Reconsider only work denied before any signed dispatch. Unknown or
                 // physically attempted effects retain their execution fence.
-                if (prior.Status == "Blocked" && prior.FailureCode == "dispatch-authority-denied" && prior.Attempts == 0 &&
-                    prior.DispatchLeaseId is null && prior.DispatchLeaseExpiresAt is null && prior.CompletedAt is null &&
+                if (WasDeniedBeforeDispatch(prior) &&
                     environment.Generation == prior.Generation && environment.State == ComputeLifecycleState.Busy &&
                     environment.DesiredState == ComputeDesiredState.Running && environment.TeardownConfirmedAt is null &&
                     environment.LeaseExpiresAt > now.AddSeconds(45) && environment.ProviderResourceId is not null)

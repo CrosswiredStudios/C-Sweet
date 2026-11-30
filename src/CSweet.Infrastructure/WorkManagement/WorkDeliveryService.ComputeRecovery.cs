@@ -2,6 +2,9 @@ using System.Text.Json;
 using CSweet.Compute.Contracts;
 using CSweet.Domain.Compute;
 using CSweet.Domain.WorkManagement;
+using CSweet.Application.Compute;
+using CSweet.Domain.Security;
+using CSweet.Infrastructure.Compute;
 using CSweet.WorkManagement.Contracts;
 using Microsoft.EntityFrameworkCore;
 
@@ -14,6 +17,7 @@ public sealed partial class WorkDeliveryService
     private static bool IsMissingPackageManifest(string? reason) => reason is { Length: < 1500 } &&
         System.Text.RegularExpressions.Regex.IsMatch(reason,
             @"\ACompute validation failed or its result is unknown: FAIL: could not read/parse node_modules/(?<package>(?:@[a-z0-9_.-]+/)?[a-z0-9_-][a-z0-9_.-]*)/package\.json: /app/node_modules/\k<package>/package\.json \(ENOENT: no such file or directory, open '/app/node_modules/\k<package>/package\.json'\)\z");
+    internal const string UndispatchedManagedRestore = CSweet.Contracts.WorkManagement.DeliveryProcessingFailures.UndispatchedManagedRestore;
     internal const string InterruptedManagedRestore = "Compute validation failed or its result is unknown: outcome-unknown";
     internal const string TruncatedComputeValidation = "Compute validation omitted exact-source and HTTP health evidence.";
     internal const string FailedProvisionCursor = "The test environment generation changed without a matching retained operation; inspect current operations before rerunning.";
@@ -117,6 +121,66 @@ public sealed partial class WorkDeliveryService
     }
     internal const string ManagedRestoreDiagnosticScript = "set -eu\nfor d in /var/lib/csweet-compute/work/npm-*; do [ -d \"$d\" ] || continue; find \"$d/packages\" -maxdepth 1 -type f -printf '%f %s bytes\\n'; if [ -d \"$d/cache\" ]; then du -sk \"$d/cache\"; fi; done\nsystemctl list-units --all 'csweet-command-*' --no-pager\ndocker ps --format '{{.Names}} {{.Status}}'\ndf -h /var/lib/csweet-compute/work\n";
 
+    private async Task<(ComputeOperation Operation, ComputeEnvironment Environment)?> FindUndispatchedRestoreAsync(
+        WorkDeliveryPlan plan, WorkDeliveryExecution execution, CancellationToken ct)
+    {
+        if (execution.ScopeRevision != plan.ScopeRevision || execution.CurrentStageKey != "build-readiness" ||
+            execution.Status != "Blocked" || execution.BlockedReason != UndispatchedManagedRestore ||
+            !IsComputeTest(plan, execution) || Candidate(execution) is not { Repositories.Count: 1 } candidate) return null;
+        var open = plan.Findings.Where(f => f.Status == "Open").ToArray();
+        if (open.Length == 0 || open.Any(f => f.ExecutionId != execution.Id || f.CandidateDigest != candidate.Digest ||
+            f.Summary != UndispatchedManagedRestore)) return null;
+        var current = CurrentDeliveryStage(execution);
+        if (current.LastOutcomeCode != "changes_requested" || current.AgentInstallationId is not { } installation) return null;
+        var prior = execution.Stages.SingleOrDefault(s => s.Traversal == current.Traversal - 1 &&
+            s.StageKey == current.StageKey && s.AgentInstallationId == installation &&
+            s.Status == WorkStageExecutionStatus.Completed && s.LastOutcomeCode == "awaiting-compute");
+        var attempt = prior?.Attempts.Where(a => a.Status == WorkExecutionAttemptStatus.Completed && a.ResultJson != null)
+            .OrderByDescending(a => a.Attempt).FirstOrDefault();
+        if (attempt is null || Decode<WorkExecutionOutcomeV1>(attempt.ResultJson!) is not { OutcomeCode: "awaiting-compute" } receipt ||
+            receipt.StageExecutionId != prior!.Id || receipt.AttemptId != attempt.Id ||
+            receipt.Output.Deserialize<WorkDeliveryComputePending>(Json) is not { OperationIds.Count: 1 } wait ||
+            wait.CandidateDigest != candidate.Digest) return null;
+        var operationId = wait.OperationIds[0];
+        var operation = await db.ComputeOperations.SingleOrDefaultAsync(o => o.Id == operationId && o.OrganizationId == plan.OrganizationId &&
+            o.InstallationId == installation && o.Action == InfrastructureActions.Execute, ct);
+        if (operation?.WorkloadJson is null || !ComputeBroker.WasDeniedBeforeDispatch(operation)) return null;
+        var now = clock.GetUtcNow();
+        var environment = await db.ComputeEnvironments.SingleOrDefaultAsync(e => e.Id == operation.EnvironmentId &&
+            e.OrganizationId == plan.OrganizationId && e.WorkstreamId == plan.WorkstreamId && e.InstallationId == installation &&
+            e.Generation == operation.Generation && e.State == ComputeLifecycleState.Busy && e.DesiredState == ComputeDesiredState.Running &&
+            e.ProviderResourceId != null && e.TeardownConfirmedAt == null && e.LeaseExpiresAt > now &&
+            e.LastFailureCode == operation.FailureCode, ct);
+        if (environment is null || await db.ComputeOperations.AnyAsync(o => o.EnvironmentId == environment.Id && o.Id != operationId &&
+            (o.Generation >= operation.Generation || o.Status == "Pending" || o.Status == "Blocked" ||
+             o.Status == "Dispatching" || o.Status == "Reconciling"), ct)) return null;
+        var spec = JsonSerializer.Deserialize<ComputeSpecification>(environment.SpecificationJson, ComputeProtocol.Json);
+        if (spec is not { OperatingSystem: "linux", NetworkPolicy: { AllowOutbound: false, PublicEndpoint: false } }) return null;
+        var workload = Decode<ComputeWorkload>(operation.WorkloadJson).Validate(spec.OperatingSystem);
+        if (workload is not { NodeDependencies: { } dependencies, Command: { } command } ||
+            operation.RequestDigest != ComputeProtocol.Digest(JsonSerializer.Serialize(new { operation.EnvironmentId,
+                ExpectedGeneration = operation.Generation - 1, workload }, ComputeProtocol.Json)) ||
+            !MatchesRestoreRecipe(execution, candidate, prior, operation, command, dependencies)) return null;
+        var authority = Decode<ComputeActionAuthorization[]>(operation.AuthorityJson);
+        if (!authority.Select(a => a.Action).Order().SequenceEqual(workload.RequiredActions.Order())) return null;
+        foreach (var evidence in authority)
+        {
+            var grant = await db.ScopedActionGrants.AsNoTracking().SingleOrDefaultAsync(g => g.Id == evidence.GrantId &&
+                g.Action == evidence.Action && g.Revision == evidence.Revision && g.OrganizationId == plan.OrganizationId &&
+                g.SubjectKind == GrantSubjectKind.AgentInstallation && g.SubjectId == installation && g.ParentGrantId == null &&
+                (g.ScopeKind == GrantScopeKind.Organization || g.ScopeKind == GrantScopeKind.Workstream && g.ScopeId == plan.WorkstreamId) &&
+                g.GrantedAt <= now && g.RevokedAt == null && g.ExpiresAt > now, ct);
+            if (grant == null || grant.ExpiresAt != evidence.ExpiresAt) return null;
+            var constraints = JsonSerializer.Deserialize<ComputeGrantConstraints>(grant.ConstraintsJson, ComputeProtocol.Json);
+            if (constraints?.Allows(spec, 0) != true || constraints.EnvironmentId is { } id && id != environment.Id ||
+                !ComputeBroker.CoversWorkload(environment, spec, workload, evidence.Action, constraints, grant.ExpiresAt, now) ||
+                evidence.Action == InfrastructureActions.Outbound && (constraints.EnvironmentId != environment.Id ||
+                    !constraints.AllowOutbound || constraints.AllowedDependencyRegistries?.SetEquals([ComputeNodeDependencies.Registry]) != true))
+                return null;
+        }
+        return (operation, environment);
+    }
+
     internal async Task<bool> IsInterruptedManagedRestoreAsync(WorkDeliveryPlan plan, WorkDeliveryExecution execution, CancellationToken ct)
     {
         // Explicit owner recovery starts a new fenced operation; it never replays the uncertain one or approves readiness.
@@ -158,6 +222,12 @@ public sealed partial class WorkDeliveryService
                 Decode<ComputeWorkloadResult>(diagnostic.ResultJson) is not { ErrorCode: null, Command: { ExitCode: 0, TimedOut: false, ErrorCode: null } inspected } ||
                 inspected.RequestId != inspection.RequestId) return false;
         }
+        return MatchesRestoreRecipe(execution, candidate, prior!, operation, command, dependencies);
+    }
+
+    private static bool MatchesRestoreRecipe(WorkDeliveryExecution execution, WorkDeliveryCandidate candidate, WorkStageExecution prior,
+        ComputeOperation operation, ComputeGuestCommand command, ComputeNodeDependencies dependencies)
+    {
         var repository = candidate.Repositories.Single();
         // A rejected review's evidence grant has closed. Recovery must not borrow that identity or fetch source.
         // Bind the trusted pending receipt to its SDK candidate/rejection epoch and exact restore-only recipe.

@@ -11,7 +11,10 @@ public sealed record ProjectSetupPerson(Guid Id, string Name, string EmployeeTyp
 public sealed record ProjectSetupTeam(Guid Id, string Name);
 public sealed record ProjectSetupRepository(Guid Id, string Name);
 public sealed record ProjectSetupOptions(Guid CurrentUserId, bool CanCreate, IReadOnlyList<ProjectSetupPerson> People,
-    IReadOnlyList<ProjectSetupTeam> Teams, IReadOnlyList<ProjectSetupRepository> Repositories);
+    IReadOnlyList<ProjectSetupTeam> Teams, IReadOnlyList<ProjectSetupRepository> Repositories)
+{
+    public bool IsOrganizationOwner { get; init; }
+}
 public sealed record ProjectSetupDraft(Guid Id, string Name, string Goal, Guid ManagerId, Guid DeveloperId,
     Guid? TeamId, Guid? ProjectId, long Revision, string Status);
 public sealed record ProjectSetupResult(Guid ProjectId, Guid BoardId, long Revision);

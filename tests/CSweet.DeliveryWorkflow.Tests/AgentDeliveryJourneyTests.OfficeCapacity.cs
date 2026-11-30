@@ -27,43 +27,7 @@ public sealed partial class AgentDeliveryJourneyTests
             .ConfigureWarnings(w => w.Ignore(Microsoft.EntityFrameworkCore.Diagnostics.InMemoryEventId.TransactionIgnoredWarning)).Options;
         await using var f = new HierarchicalDeliveryServiceTests.Fixture(false, options);
         await f.Seed();
-        var installation = new AgentInstallation { Id = Guid.NewGuid(), BusinessId = f.Org.ToString(),
-            SetupState = PluginSetupState.Ready, PackageVersion = new AgentPackageVersion { Id = Guid.NewGuid(),
-                ManifestJson = """{"manifestVersion":"2.0","protocol":{"minVersion":"2.0","maxVersion":"2.x"},"rolePolicy":{"requiresProject":true},"provides":[{"name":"work.execution.run"},{"name":"work.execution.build-readiness.v1"}]}""" } };
-        var reviewer = new OrganizationUser { Id = Guid.NewGuid(), OrganizationId = f.Org, AgentInstallationId = installation.Id,
-            EmployeeType = EmployeeType.Agent, DisplayName = "Victor Lin", IsActive = true };
-        f.Db.AddRange(installation, reviewer,
-            new ProjectParticipant { OrganizationId = f.Org, WorkstreamId = f.Project, OrganizationUserId = reviewer.Id, AddedByOrganizationUserId = f.Manager.Id },
-            new TeamMembership { Id = Guid.NewGuid(), OrganizationId = f.Org, TeamId = f.Board.TeamId!.Value, OrganizationUserId = reviewer.Id });
-        f.Db.WorkstreamTeamAssignments.Add(new() { Id = Guid.NewGuid(), OrganizationId = f.Org, WorkstreamId = f.Project, TeamId = f.Board.TeamId!.Value });
-        f.Db.ScopedActionGrants.Add(new() { Id = Guid.NewGuid(), OrganizationId = f.Org, SubjectKind = GrantSubjectKind.AgentInstallation,
-            SubjectId = installation.Id, ScopeKind = GrantScopeKind.Board, ScopeId = f.Board.Id, Action = CSweet.Contracts.WorkManagement.WorkItemActions.Read });
-        await f.Db.SaveChangesAsync();
-
-        var request = f.Request();
-        request = request with {
-            Branches = request.Branches.Select(b => b.Scope == "Release" ? b with { ReadinessMode = "compute-test" } : b).ToArray(),
-            TicketWorkflows = request.TicketWorkflows.Select(w => w.Scope == "Release" ? w with {
-                Steps = [new("build-readiness", "build-readiness", new("build-readiness", "AgentInstallation", reviewer.Id, installation.Id)), ..w.Steps] } : w).ToArray() };
-        await f.Activate(await f.Configure(request));
-        await f.CompleteTasks();
-        var inbox = new AgentWorkInbox(f.Db, new EphemeralDataProtectionProvider(), TimeProvider.System);
-        var clock = new ReviewClock();
-        var service = new WorkDeliveryService(f.Db, new ScopedActionAuthorizationService(f.Db), f.Client, clock, inbox);
-        for (var pass = 0; pass < 20; pass++)
-        {
-            await service.PulseAsync();
-            var snapshot = await f.Read();
-            if (snapshot.Executions.Any(e => e.Scope == "Release" && e.Status == "Running")) break;
-            if (snapshot.Executions.FirstOrDefault(e => e.Status == "WaitingForHuman") is { } review) await f.Approve(review);
-            if (snapshot.Executions.FirstOrDefault(e => e.Status == "WaitingForApproval") is { } acceptance) await f.Accept(acceptance);
-        }
-        var instance = new AgentRuntimeInstance { Id = Guid.NewGuid(), TickId = Guid.NewGuid(), AgentInstallationId = installation.Id,
-            QueuedAt = clock.Now, RuntimeDeadlineAt = clock.Now.AddHours(1) };
-        f.Db.Add(instance);
-        await f.Db.SaveChangesAsync();
-        var session = new McpAgentSession { Id = Guid.NewGuid(), AgentInstallationId = installation.Id, OrganizationId = installation.BusinessId,
-            RuntimeInstanceId = instance.Id, TickId = instance.TickId };
+        var (installation, inbox, clock, service, session) = await SetUpVictorReviewAsync(f);
         var first = await inbox.ClaimAsync(session, default);
         Assert.NotNull(first);
         var assignment = first.Payload.Deserialize<WorkExecutionAssignment>(Json)!;
@@ -143,6 +107,49 @@ public sealed partial class AgentDeliveryJourneyTests
         Assert.Equal(assignment.ExecutionId, next.ExecutionId);
         Assert.NotEqual(assignment.AttemptId, next.AttemptId);
         Assert.Equal(historicalTimeout ? 3 : 2, await f.Db.AgentWorkItems.CountAsync(w => w.SourceType == "WorkDeliveryStage"));
+    }
+
+    private static async Task<(AgentInstallation, AgentWorkInbox, ReviewClock, WorkDeliveryService, McpAgentSession)>
+        SetUpVictorReviewAsync(HierarchicalDeliveryServiceTests.Fixture f)
+    {
+        var installation = new AgentInstallation { Id = Guid.NewGuid(), BusinessId = f.Org.ToString(),
+            SetupState = PluginSetupState.Ready, PackageVersion = new AgentPackageVersion { Id = Guid.NewGuid(),
+                ManifestJson = """{"manifestVersion":"2.0","protocol":{"minVersion":"2.0","maxVersion":"2.x"},"rolePolicy":{"requiresProject":true},"provides":[{"name":"work.execution.run"},{"name":"work.execution.build-readiness.v1"}]}""" } };
+        var reviewer = new OrganizationUser { Id = Guid.NewGuid(), OrganizationId = f.Org, AgentInstallationId = installation.Id,
+            EmployeeType = EmployeeType.Agent, DisplayName = "Victor Lin", IsActive = true };
+        f.Db.AddRange(installation, reviewer,
+            new ProjectParticipant { OrganizationId = f.Org, WorkstreamId = f.Project, OrganizationUserId = reviewer.Id, AddedByOrganizationUserId = f.Manager.Id },
+            new TeamMembership { Id = Guid.NewGuid(), OrganizationId = f.Org, TeamId = f.Board.TeamId!.Value, OrganizationUserId = reviewer.Id });
+        f.Db.WorkstreamTeamAssignments.Add(new() { Id = Guid.NewGuid(), OrganizationId = f.Org, WorkstreamId = f.Project, TeamId = f.Board.TeamId!.Value });
+        f.Db.ScopedActionGrants.Add(new() { Id = Guid.NewGuid(), OrganizationId = f.Org, SubjectKind = GrantSubjectKind.AgentInstallation,
+            SubjectId = installation.Id, ScopeKind = GrantScopeKind.Board, ScopeId = f.Board.Id, Action = CSweet.Contracts.WorkManagement.WorkItemActions.Read });
+        await f.Db.SaveChangesAsync();
+
+        var request = f.Request();
+        request = request with {
+            Branches = request.Branches.Select(b => b.Scope == "Release" ? b with { ReadinessMode = "compute-test" } : b).ToArray(),
+            TicketWorkflows = request.TicketWorkflows.Select(w => w.Scope == "Release" ? w with {
+                Steps = [new("build-readiness", "build-readiness", new("build-readiness", "AgentInstallation", reviewer.Id, installation.Id)), ..w.Steps] } : w).ToArray() };
+        await f.Activate(await f.Configure(request));
+        await f.CompleteTasks();
+        var inbox = new AgentWorkInbox(f.Db, new EphemeralDataProtectionProvider(), TimeProvider.System);
+        var clock = new ReviewClock();
+        var service = new WorkDeliveryService(f.Db, new ScopedActionAuthorizationService(f.Db), f.Client, clock, inbox);
+        for (var pass = 0; pass < 20; pass++)
+        {
+            await service.PulseAsync();
+            var snapshot = await f.Read();
+            if (snapshot.Executions.Any(e => e.Scope == "Release" && e.Status == "Running")) break;
+            if (snapshot.Executions.FirstOrDefault(e => e.Status == "WaitingForHuman") is { } review) await f.Approve(review);
+            if (snapshot.Executions.FirstOrDefault(e => e.Status == "WaitingForApproval") is { } acceptance) await f.Accept(acceptance);
+        }
+        var instance = new AgentRuntimeInstance { Id = Guid.NewGuid(), TickId = Guid.NewGuid(), AgentInstallationId = installation.Id,
+            QueuedAt = clock.Now, RuntimeDeadlineAt = clock.Now.AddHours(1) };
+        f.Db.Add(instance);
+        await f.Db.SaveChangesAsync();
+        var session = new McpAgentSession { Id = Guid.NewGuid(), AgentInstallationId = installation.Id, OrganizationId = installation.BusinessId,
+            RuntimeInstanceId = instance.Id, TickId = instance.TickId };
+        return (installation, inbox, clock, service, session);
     }
 
     private sealed class ReviewClock : TimeProvider
