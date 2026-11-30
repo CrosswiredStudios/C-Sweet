@@ -359,6 +359,16 @@ public sealed partial class AgentRuntimeManagerTests
                 var packet = await new ComputeDispatchAuthorizer(restarted, broker, signer, TimeProvider.System)
                     .ClaimOfficeWorkAsync(office.Id, signer, default);
                 Assert.Equal(pass == 0, packet != null);
+                if (packet is not null)
+                {
+                    var certified = new ComputeTemplate(offer.TemplateId, "linux", "x64", digest, offer.Features.ToHashSet());
+                    var provider = OfficeComputePlacement.ProviderId;
+                    var verifier = new CSweet.Compute.Runtime.ComputeDispatchVerifier(
+                        new(Guid.Empty, office.Id, provider, await signer.GetIdentityAsync(default)) { SharedOffice = true },
+                        new(provider, [certified.Id], [InfrastructureActions.Provision], [ComputeNetworkMode.None], false, false),
+                        new(4, 4096, 40960), new Dictionary<string, ComputeTemplate> { [certified.Id] = certified }, TimeProvider.System);
+                    Assert.Equal(owner.Organization, verifier.Verify(packet).Authorization.OrganizationId);
+                }
             }
         }
         Assert.Equal(2, signer.Claims.Count);

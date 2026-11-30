@@ -37,7 +37,7 @@ public static class OfficeComputePlacement
     public static bool IsOfficeProvider(string? id) => id is ProviderId or AppleProviderId;
     private const string TemplatePrefix = "office-linux-";
     internal static readonly ComputeResources WorkspaceResources = new(2, 2048, 20480);
-    private sealed record Capacity(int Slots, ComputeResources Resources, string[]? WorkloadFeatures = null, Guid? ExclusiveBusiness = null, bool Shared = false);
+    private sealed record Capacity(int Slots, ComputeResources Resources, string[]? WorkloadFeatures = null, Guid? ExclusiveBusiness = null, bool Shared = false, string[]? DistributionLabels = null);
     public static bool IsSharedOffer(string? json) => json != null && JsonSerializer.Deserialize<Capacity>(json, ComputeProtocol.Json)?.Shared == true;
 
     public static OfficeWorkspaceBudget? InstalledBudget(string? offer)
@@ -63,7 +63,7 @@ public static class OfficeComputePlacement
             offer.ImageDigest.Length != 71 || !offer.ImageDigest.StartsWith("sha256:", StringComparison.Ordinal) ||
             offer.ImageDigest.AsSpan(7).ContainsAnyExcept("0123456789abcdef") || offer.TemplateId != TemplateId(offer.ImageDigest) ||
             offer.MaximumEnvironments < 1 || offer.CpuCount < 2 || offer.MemoryMib < 2048 || offer.DiskMib < 20480 ||
-            offer.Features.Count > 64) return;
+            offer.Features.Count > 64 || !offer.Features.All(ComputeSpecification.Identifier)) return;
         var apple = office.OperatingSystem == "macos";
         var providerId = apple ? AppleProviderId : ProviderId;
         var architecture = apple ? office.Architecture : "x64";
@@ -151,8 +151,10 @@ public static class OfficeComputePlacement
                 TemplateRegistrationId = template.Id, NodeId = office.Id, Enabled = true, UpdatedAt = now });
         else if (!placement.Enabled || placement.OrganizationId != business) return;
         office.ComputeTemplateId = template.TemplateId;
+        var labels = imageFeatures.Where(f => f.StartsWith("distro-", StringComparison.Ordinal)).Order(StringComparer.Ordinal).ToArray();
         office.ComputeCapacityJson = JsonSerializer.Serialize(new Capacity(offer.MaximumEnvironments,
-            new(offer.CpuCount, offer.MemoryMib, offer.DiskMib), workloadFeatures.Length == 0 ? null : workloadFeatures, shared ? null : business, shared), ComputeProtocol.Json);
+            new(offer.CpuCount, offer.MemoryMib, offer.DiskMib), workloadFeatures.Length == 0 ? null : workloadFeatures, shared ? null : business, shared,
+            labels.Length == 0 ? null : labels), ComputeProtocol.Json);
     }
 
     // Older approvals identify the same image bytes without distribution metadata.
@@ -163,6 +165,18 @@ public static class OfficeComputePlacement
         if (expected.Any(feature => feature.StartsWith("distro-", StringComparison.Ordinal)))
             return expected.SetEquals(offered);
         return expected.SetEquals(offered.Where(feature => !feature.StartsWith("distro-", StringComparison.Ordinal)));
+    }
+
+    // Older approvals pin the same disk without distro labels. Placement and grants use the
+    // approved template. The receiving Office checks its full local feature set on the wire.
+    internal static async Task<ComputeTemplate> ForDispatchAsync(CSweetDbContext db, Guid officeId, ComputeTemplate approved, CancellationToken token)
+    {
+        if (approved.Features.Any(f => f.StartsWith("distro-", StringComparison.Ordinal))) return approved;
+        var json = await db.ExecutionNodes.AsNoTracking().Where(n => n.Id == officeId && n.ComputeTemplateId == approved.Id)
+            .Select(n => n.ComputeCapacityJson).SingleOrDefaultAsync(token);
+        if (json is null || JsonSerializer.Deserialize<Capacity>(json, ComputeProtocol.Json)?.DistributionLabels is not { Length: > 0 } labels)
+            return approved;
+        return approved with { Features = approved.Features.Concat(labels).Order(StringComparer.Ordinal).ToHashSet(StringComparer.Ordinal) };
     }
 
     public static async Task WakeWaitingAsync(CSweetDbContext db, Guid business, Guid office, long epoch,

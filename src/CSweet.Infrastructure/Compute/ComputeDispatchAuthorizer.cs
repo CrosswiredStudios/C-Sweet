@@ -147,6 +147,8 @@ public sealed class ComputeDispatchAuthorizer(CSweetDbContext db, ComputeBroker 
                             if (approved.TemplateJson != operation.TemplateJson) throw new UnauthorizedAccessException();
                             template = JsonSerializer.Deserialize<ComputeTemplate>(operation.TemplateJson, ComputeBroker.Json);
                             if (template?.Matches(spec) != true) throw new UnauthorizedAccessException();
+                            if (officeSigner is not null)
+                                template = await OfficeComputePlacement.ForDispatchAsync(db, node.Id, template, token);
                         }
                         else if (environment.ProviderResourceId is null) throw new UnauthorizedAccessException();
                     }
@@ -158,7 +160,7 @@ public sealed class ComputeDispatchAuthorizer(CSweetDbContext db, ComputeBroker 
             var claimId = Guid.NewGuid();
             var authorization = new ComputeDispatchAuthorization(claimId, operation.Id, environment.Id, environment.OrganizationId,
                 environment.InstallationId, node.Id, node.ProviderId, environment.Generation, operation.Action, mode,
-                ComputeBroker.Digest(environment.SpecificationJson), template is null ? null : ComputeBroker.Digest(operation.TemplateJson),
+                ComputeBroker.Digest(environment.SpecificationJson), template is null ? null : ComputeBroker.Digest(JsonSerializer.Serialize(template, ComputeBroker.Json)),
                 environment.ProviderResourceId, now, expires, environment.LeaseExpiresAt, authority, workload is null ? null : ComputeBroker.Digest(JsonSerializer.Serialize(workload, ComputeBroker.Json)));
             var signed = await (officeSigner ?? signer).SignAsync(authorization, token);
             var dispatchLease = workload?.BuildArchive is not null ? now.AddMinutes(3) : workload?.NodeDependencies is null ? expires : now.AddMinutes(8);
