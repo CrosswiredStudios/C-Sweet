@@ -19,19 +19,13 @@
 <PageTitle>@L["Marketplace.PageTitle"]</PageTitle>
 
 <div class="aurora-page business-workspace employee-workspace employees-page marketplace-page">
-    <EmployeeWorkspaceHeader OrganizationId="OrganizationId" ActiveTab="marketplace" />
-    <MudPaper Elevation="0" Class="page-header">
-        <div>
-            <MudText Color="Color.Secondary">
-                @L["Marketplace.Lead"]
-            </MudText>
-        </div>
+    <EmployeeWorkspaceHeader OrganizationId="OrganizationId" ActiveTab="marketplace">
         <MudButton Href="@($"/organizations/{OrganizationId}/employees?tab=hiring")"
-                   Variant="Variant.Outlined" Color="Color.Primary"
+                   Variant="Variant.Outlined" Color="Color.Primary" Class="ms-auto" Size="Size.Small"
                    StartIcon="@Icons.Material.Outlined.Groups">
             @L["Marketplace.HiringRecommendations"]
         </MudButton>
-    </MudPaper>
+    </EmployeeWorkspaceHeader>
 
     @if (RecommendationId.HasValue)
     {
@@ -49,53 +43,41 @@
 
     @if (_needsChiefSetup)
     {
-        <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Class="mb-4">
-            <strong>@L["Marketplace.ChiefSetup.Title"]</strong> @L["Marketplace.ChiefSetup.Body"]
+        <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true">
+            @L["Marketplace.ChiefSetup.Body"]
         </MudAlert>
     }
 
-    <MudPaper Class="pa-4 mb-4" Elevation="0" Outlined="true">
-        <MudGrid>
-            <MudItem xs="12" md="4">
-                <MudTextField T="string" Label="@L["Marketplace.SearchLabel"]"
-                              @bind-Value="_search" Immediate="true" OnKeyDown="SearchKeyDown" Variant="Variant.Outlined"
-                              Adornment="Adornment.Start"
-                              AdornmentIcon="@Icons.Material.Outlined.Search" />
-            </MudItem>
-            <MudItem xs="12" md="3">
-                <MudTextField T="string" Label="@L["Marketplace.RoleLabel"]" @bind-Value="_role"
-                              Variant="Variant.Outlined" Placeholder="@L["Marketplace.RolePlaceholder"]" />
-            </MudItem>
-            <MudItem xs="12" md="3">
-                <MudSelect T="string" Label="@L["Marketplace.CategoryLabel"]" @bind-Value="_category"
-                           Variant="Variant.Outlined" Clearable="true">
-                    @foreach (var category in Categories)
-                    {
-                        <MudSelectItem T="string" Value="@category">@category</MudSelectItem>
-                    }
-                </MudSelect>
-            </MudItem>
-            <MudItem xs="12" md="2">
-                <MudSelect T="string" Label="@L["Marketplace.SortLabel"]" @bind-Value="_sort" Variant="Variant.Outlined">
-                    <MudSelectItem T="string" Value="@("relevance")">@L["Marketplace.Sort.Relevance"]</MudSelectItem>
-                    <MudSelectItem T="string" Value="@("rating")">@L["Marketplace.Sort.Rating"]</MudSelectItem>
-                    <MudSelectItem T="string" Value="@("price-low")">@L["Marketplace.Sort.PriceLow"]</MudSelectItem>
-                    <MudSelectItem T="string" Value="@("name")">@L["Marketplace.Sort.Name"]</MudSelectItem>
-                </MudSelect>
-            </MudItem>
-            <MudItem xs="12">
-                <MudStack Row="true" Spacing="2">
-                    <MudButton Variant="Variant.Filled" Color="Color.Primary"
-                               Disabled="_loading" OnClick="SearchAsync">
-                        @L["Marketplace.SearchCatalog"]
-                    </MudButton>
-                    <MudButton Variant="Variant.Text" Disabled="_loading" OnClick="ClearAsync">
-                        @L["Marketplace.ClearFilters"]
-                    </MudButton>
-                </MudStack>
-            </MudItem>
-        </MudGrid>
-    </MudPaper>
+    <form class="marketplace-toolbar" role="search" aria-label="@L["Marketplace.SearchCatalog"]"
+          @onsubmit="SubmitSearchAsync" @onsubmit:preventDefault>
+        <div class="marketplace-search">
+            <MudTextField T="string" Label="@L["Marketplace.SearchLabel"]" @bind-Value="_search" Immediate="true"
+                          Variant="Variant.Outlined" Margin="Margin.Dense" Adornment="Adornment.Start"
+                          AdornmentIcon="@Icons.Material.Outlined.Search" />
+            <MudIconButton ButtonType="ButtonType.Submit" Icon="@Icons.Material.Outlined.ArrowForward"
+                           Color="Color.Primary" Size="Size.Small" Class="marketplace-submit"
+                           Disabled="_loading" aria-label="@L["Marketplace.SearchCatalog"]" title="@L["Marketplace.SearchCatalog"]" />
+        </div>
+        <MudTextField T="string" Label="@L["Marketplace.RoleLabel"]" @bind-Value="_role" Immediate="true"
+                      Variant="Variant.Outlined" Margin="Margin.Dense" Placeholder="@L["Marketplace.RolePlaceholder"]" />
+        <MudSelect T="string" Label="@L["Marketplace.CategoryLabel"]" @bind-Value="_category"
+                   Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true">
+            @foreach (var category in Categories)
+            {
+                <MudSelectItem T="string" Value="@category">@category</MudSelectItem>
+            }
+        </MudSelect>
+        <MudSelect T="string" Label="@L["Marketplace.SortLabel"]" @bind-Value="_sort" Variant="Variant.Outlined" Margin="Margin.Dense">
+            <MudSelectItem T="string" Value="@("relevance")">@L["Marketplace.Sort.Relevance"]</MudSelectItem>
+            <MudSelectItem T="string" Value="@("rating")">@L["Marketplace.Sort.Rating"]</MudSelectItem>
+            <MudSelectItem T="string" Value="@("price-low")">@L["Marketplace.Sort.PriceLow"]</MudSelectItem>
+            <MudSelectItem T="string" Value="@("name")">@L["Marketplace.Sort.Name"]</MudSelectItem>
+        </MudSelect>
+        <MudButton ButtonType="ButtonType.Button" Variant="Variant.Text" Color="Color.Primary"
+                   Disabled="_loading" OnClick="ClearAsync" aria-label="@L["Marketplace.ClearFilters"]">
+            @L["AgentMarketplace.Clear"]
+        </MudButton>
+    </form>
 
     @if (_loading)
     {
@@ -108,16 +90,17 @@
     }
     else
     {
-        @foreach (var source in _result?.Sources.Where(x => !x.Available && !string.IsNullOrWhiteSpace(x.Message)) ?? [])
-        {
-            <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Class="mb-3">
-                @L.Format("Marketplace.SourceUnavailable", new { source = source.Source, message = source.Message })
-            </MudAlert>
-        }
-
-        <MudText Typo="Typo.subtitle1" Class="mb-3">
-            @L.Format("Marketplace.MatchingCount", new { count = _result?.Agents.Count ?? 0 })
-        </MudText>
+        <div class="marketplace-results-summary" role="status">
+            <MudText Typo="Typo.subtitle1">
+                @L.Format("Marketplace.MatchingCount", new { count = _result?.Agents.Count ?? 0 })
+            </MudText>
+            @foreach (var source in _result?.Sources.Where(x => !x.Available && !string.IsNullOrWhiteSpace(x.Message)) ?? [])
+            {
+                <span class="marketplace-source-status">
+                    @L.Format("Marketplace.SourceUnavailable", new { source = source.Source, message = source.Message })
+                </span>
+            }
+        </div>
         @if (_result?.Agents.Count is null or 0)
         {
             <MudPaper Class="pa-6" Elevation="0" Outlined="true">
@@ -153,7 +136,6 @@
     private string? _role;
     private string? _category;
     private string _sort = "relevance";
-    private async Task SearchKeyDown(KeyboardEventArgs args) { if (args.Key == "Enter" && !_loading) await SearchAsync(); }
     private string? _appliedRouteRole;
     private AgentHireDialog? _hireDialog;
     private HiringRecommendationResponse? _hiringContext;
@@ -195,6 +177,8 @@
             _needsChiefSetup = false;
         }
     }
+
+    private Task SubmitSearchAsync() => _loading ? Task.CompletedTask : SearchAsync();
 
     private async Task SearchAsync()
     {

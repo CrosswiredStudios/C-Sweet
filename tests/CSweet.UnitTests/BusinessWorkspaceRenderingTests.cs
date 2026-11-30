@@ -22,6 +22,32 @@ namespace CSweet.UnitTests;
 
 public sealed partial class BusinessWorkspaceRenderingTests
 {
+    [Fact]
+    public async Task MarketplaceShowsSetupAboveSearchAndUnavailableSourceAlongsideCount()
+    {
+        var html = await Render(typeof(Marketplace), "marketplace-setup", exercise: instance =>
+        {
+            Set(instance, "_needsChiefSetup", true);
+            Set(instance, "_role", "Chief of Staff");
+            var chief = new CSweet.Agent.SDK.AvailableAgent("chief", "chief", CSweet.Agent.SDK.AgentCatalogSource.LocalDirectory,
+                [], CSweet.Agent.SDK.AgentAvailabilityState.AvailableToInstall, null, "Evelyn Brooks", "Chief of Staff",
+                "C-Sweet", "Leadership", [], [], [], null, null, null, 0, null, null, 1, "FirstParty");
+            Set(instance, "_result", new CSweet.Agent.SDK.AvailableAgentSearchResult([chief],
+                [new(CSweet.Agent.SDK.AgentCatalogSource.Marketplace, false, "Online marketplace unavailable.")]));
+            return Task.CompletedTask;
+        });
+
+        var toolbar = html.IndexOf("<form", StringComparison.Ordinal);
+        var summary = html.IndexOf("marketplace-results-summary", StringComparison.Ordinal);
+        var grid = html.IndexOf("marketplace-agent-grid", StringComparison.Ordinal);
+        Assert.True(toolbar > 0 && summary > toolbar && grid > summary);
+        Assert.Contains("Hire a Chief of Staff", html[..toolbar]);
+        Assert.Contains("type=\"submit\"", html[toolbar..summary]);
+        Assert.Contains("1 matching agent", html[summary..grid]);
+        Assert.Contains("Online marketplace unavailable.", html[summary..grid]);
+        Assert.Contains("Evelyn Brooks", html[grid..]);
+    }
+
     [Theory]
     [InlineData("marketplace")]
     [InlineData("employees/marketplace")]
