@@ -9,6 +9,23 @@ namespace CSweet.Infrastructure.Compute;
 
 public sealed partial class ComputeBroker
 {
+    internal static readonly TimeSpan DependencyDispatchWindow = TimeSpan.FromMinutes(8);
+
+    internal static bool CoversWorkload(ComputeEnvironment environment, ComputeSpecification spec, ComputeWorkload workload,
+        string action, ComputeGrantConstraints constraints, DateTimeOffset? grantExpiry, DateTimeOffset now)
+    {
+        var requiredUntil = environment.LeaseExpiresAt;
+        // The Office fetches pinned packages for one command. The offline VM can outlive that permission.
+        if (action == InfrastructureActions.Outbound && workload.NodeDependencies is not null &&
+            !spec.NetworkPolicy.AllowOutbound && !spec.NetworkPolicy.PublicEndpoint &&
+            constraints.EnvironmentId == environment.Id && constraints.AllowedDependencyRegistries?.SetEquals([ComputeNodeDependencies.Registry]) == true)
+        {
+            var dispatchEnd = now + DependencyDispatchWindow;
+            if (requiredUntil > dispatchEnd) requiredUntil = dispatchEnd;
+        }
+        return grantExpiry >= requiredUntil;
+    }
+
     public async Task<ComputeOperationView> SubmitWorkloadAsync(Guid organizationId, Guid installationId,
         RequestComputeWorkload request, CancellationToken token)
     {
@@ -47,8 +64,8 @@ public sealed partial class ComputeBroker
             {
                 await RequireActorAsync(organizationId, installationId, environment.WorkstreamId, required, token, environment.Id);
                 RequireAction(grants, required, now);
-                var grant = grants.FirstOrDefault(g => g.Action == required && g.ExpiresAt >= environment.LeaseExpiresAt &&
-                    g.Id != Guid.Empty && g.Revision > 0 && Allows(g.ConstraintsJson, required))
+                var grant = grants.FirstOrDefault(g => g.Action == required && g.Id != Guid.Empty && g.Revision > 0 &&
+                    Allows(g.ConstraintsJson, required, g.ExpiresAt))
                     ?? throw new UnauthorizedAccessException("Workload exceeds current grants.");
                 authority.Add(new(grant.Id, grant.Revision, required, grant.ExpiresAt!.Value));
             }
@@ -98,12 +115,12 @@ public sealed partial class ComputeBroker
             if (transaction is not null) await transaction.CommitAsync(token);
             return OperationView(operation);
 
-            bool Allows(string constraintsJson, string required)
+            bool Allows(string constraintsJson, string required, DateTimeOffset? grantExpiry)
             {
                 try
                 {
                     var constraints = JsonSerializer.Deserialize<ComputeGrantConstraints>(constraintsJson, Json);
-                    return constraints?.Allows(spec, 0) == true &&
+                    return constraints?.Allows(spec, 0) == true && CoversWorkload(environment, spec, workload, required, constraints, grantExpiry, now) &&
                         (required != InfrastructureActions.Outbound || constraints.AllowOutbound &&
                             (constraints.AllowedDependencyRegistries is null || constraints.AllowedDependencyRegistries.Contains(ComputeNodeDependencies.Registry))) &&
                         (constraints.EnvironmentId is null || constraints.EnvironmentId == environment.Id) &&

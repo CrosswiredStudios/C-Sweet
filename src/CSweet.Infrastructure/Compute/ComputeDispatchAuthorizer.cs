@@ -125,7 +125,8 @@ public sealed class ComputeDispatchAuthorizer(CSweetDbContext db, ComputeBroker 
                                 // An instance-bound grant covers only its exact instance. Sibling
                                 // reservations still count against project-wide grants.
                                 var otherReservations = constraints?.EnvironmentId == environment.Id ? 0 : otherRunning;
-                                if (grant.ExpiresAt < environment.LeaseExpiresAt || constraints?.Allows(spec, otherReservations) != true ||
+                                if (constraints?.Allows(spec, otherReservations) != true ||
+                                    !ComputeBroker.CoversWorkload(environment, spec, workload!, action, constraints, grant.ExpiresAt, now) ||
                                     constraints.EnvironmentId is { } target && target != environment.Id ||
                                     workload!.PublishPort is { } port && action is (InfrastructureActions.Inbound or InfrastructureActions.PublishPort) && constraints.AllowedPublishedPorts?.Contains(port) != true ||
                                     action == InfrastructureActions.Outbound && (!constraints.AllowOutbound ||
@@ -163,7 +164,7 @@ public sealed class ComputeDispatchAuthorizer(CSweetDbContext db, ComputeBroker 
                 ComputeBroker.Digest(environment.SpecificationJson), template is null ? null : ComputeBroker.Digest(JsonSerializer.Serialize(template, ComputeBroker.Json)),
                 environment.ProviderResourceId, now, expires, environment.LeaseExpiresAt, authority, workload is null ? null : ComputeBroker.Digest(JsonSerializer.Serialize(workload, ComputeBroker.Json)));
             var signed = await (officeSigner ?? signer).SignAsync(authorization, token);
-            var dispatchLease = workload?.BuildArchive is not null ? now.AddMinutes(3) : workload?.NodeDependencies is null ? expires : now.AddMinutes(8);
+            var dispatchLease = workload?.BuildArchive is not null ? now.AddMinutes(3) : workload?.NodeDependencies is null ? expires : now + ComputeBroker.DependencyDispatchWindow;
             // Teardown remains authorized after the resource lease expires. Keep
             // its exclusive dispatch claim live until the signed packet expires.
             if (operation.Action is not (InfrastructureActions.Stop or InfrastructureActions.Destroy) &&

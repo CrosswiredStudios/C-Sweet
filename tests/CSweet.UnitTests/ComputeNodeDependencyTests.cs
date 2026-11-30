@@ -217,6 +217,55 @@ public sealed class ComputeNodeDependencyTests
         Assert.Equal(reusable ? 0 : 1, truncations); Assert.Equal(reusable ? 0 : 3, writes); Assert.Equal(bytes, guest);
     }
 
+    [Theory]
+    [InlineData("different-workspace")]
+    [InlineData("project-wide")]
+    [InlineData("unrestricted-registry")]
+    [InlineData("grant-too-short")]
+    [InlineData("expired-before-dispatch")]
+    public async Task Short_restore_grants_require_exact_scope_and_time_for_the_operation(string scenario)
+    {
+        await using var f = new ComputeDispatchTests.Fixture();
+        await f.InitializeAsync();
+        var db = f.Broker.Db;
+        var environment = await db.ComputeEnvironments.SingleAsync();
+        environment.State = ComputeLifecycleState.Ready;
+        environment.ProviderResourceId = Guid.NewGuid().ToString("D");
+        environment.LeaseExpiresAt = DateTimeOffset.MaxValue;
+        var spec = JsonSerializer.Deserialize<ComputeSpecification>(environment.SpecificationJson, ComputeProtocol.Json)!;
+        environment.SpecificationJson = JsonSerializer.Serialize(spec with { LifetimeSeconds = 0 }, ComputeProtocol.Json);
+        (await db.ComputeOperations.SingleAsync()).Status = "Completed";
+        await db.SaveChangesAsync();
+        await ComputeWorkloadTests.GrantAsync(f.Broker, InfrastructureActions.Execute);
+        await GrantRestore(f.Broker, ComputeNodeDependencies.Registry);
+        foreach (var grant in await db.ScopedActionGrants.Where(g => g.Action == InfrastructureActions.Execute || g.Action == InfrastructureActions.Outbound).ToListAsync())
+        {
+            var constraints = JsonSerializer.Deserialize<ComputeGrantConstraints>(grant.ConstraintsJson, ComputeProtocol.Json)!;
+            var outbound = grant.Action == InfrastructureActions.Outbound;
+            grant.ExpiresAt = !outbound ? DateTimeOffset.MaxValue : f.Time.Now.AddMinutes(scenario == "grant-too-short" ? 3 : 120);
+            grant.ConstraintsJson = JsonSerializer.Serialize(constraints with {
+                MaximumLifetimeSeconds = 0,
+                EnvironmentId = scenario switch { "different-workspace" when outbound => Guid.NewGuid(), "project-wide" when outbound => null, _ => environment.Id },
+                AllowedDependencyRegistries = outbound && scenario != "unrestricted-registry" ? [ComputeNodeDependencies.Registry] : null
+            }, ComputeProtocol.Json);
+        }
+        await db.SaveChangesAsync();
+        var request = new RequestComputeWorkload(environment.Id, environment.Generation, "restore-scoped",
+            new ComputeWorkload(new(Guid.NewGuid(), "/bin/echo", "/tmp", ["restore"], 30, 8192), NodeDependencies: Dependencies()));
+        if (scenario == "expired-before-dispatch")
+        {
+            var restore = await f.Broker.Broker.SubmitWorkloadAsync(f.Broker.Organization, f.Broker.Installation, request, default);
+            f.Time.Now = f.Time.Now.AddHours(2);
+            Assert.Null(await f.Authorizer().ClaimAsync(restore.Id, default));
+            Assert.Empty(f.Signing.Claims);
+        }
+        else
+        {
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => f.Broker.Broker.SubmitWorkloadAsync(f.Broker.Organization, f.Broker.Installation, request, default));
+            Assert.False(await db.ComputeOperations.AnyAsync(o => o.Action == InfrastructureActions.Execute));
+        }
+    }
+
     private static async Task GrantRestore(ComputeBrokerTests.Fixture f,string registry)
     {
         await ComputeWorkloadTests.GrantAsync(f,InfrastructureActions.Outbound);
