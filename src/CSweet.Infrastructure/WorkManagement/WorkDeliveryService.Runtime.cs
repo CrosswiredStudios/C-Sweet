@@ -93,7 +93,22 @@ public sealed partial class WorkDeliveryService
                 var operations = await db.Set<CSweet.Domain.Compute.ComputeOperation>().AsNoTracking()
                     .Where(x => x.OrganizationId == plan.OrganizationId && wait.OperationIds.Contains(x.Id)).ToListAsync(ct);
                 if (operations.Count != wait.OperationIds.Count) throw new InvalidOperationException("A pending compute operation is unavailable.");
-                if ((operations.Count == 0 || operations.Any(x => x.Status is "Pending" or "Dispatching")) && wait.RetryAt > clock.GetUtcNow()) return;
+                var now = clock.GetUtcNow();
+                if (operations.Count == 0)
+                {
+                    var reviewer = CurrentDeliveryStage(execution).AgentInstallationId;
+                    var awaitingOffice = await db.Set<CSweet.Domain.Compute.OfficeComputeCapacityRequest>().AnyAsync(request =>
+                        request.OrganizationId == plan.OrganizationId && request.ProjectId == plan.WorkstreamId &&
+                        request.InstallationId == reviewer, ct);
+                    if (awaitingOffice && reviewer is Guid installation)
+                    {
+                        // A timer cannot supply a missing Office. Recheck the actual allocation before leasing a reviewer.
+                        if (await CSweet.Infrastructure.Compute.OfficeComputePlacement.FindProjectPlacementAsync(
+                            db, plan.OrganizationId, installation, plan.WorkstreamId, now, ct) is null) return;
+                    }
+                    else if (wait.RetryAt > now) return;
+                }
+                else if (operations.Any(x => x.Status is "Pending" or "Dispatching") && wait.RetryAt > now) return;
                 await CreateReviewAsync(plan, execution, scope, execution.CurrentStageKey, ct);
             }
             else

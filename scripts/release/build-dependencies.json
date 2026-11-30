@@ -8,9 +8,9 @@
   },
   {
     "repository": "https://github.com/CrosswiredStudios/CSweet.Office.Contracts.git",
-    "commit": "7c37175fe078ba9fe16f9b331679547856ce60ab",
+    "commit": "b0970d43b6d5fcb411baf088c7d302b437f9fedf",
     "project": "src/CSweet.Office.Contracts/CSweet.Office.Contracts.csproj",
     "package": "CSweet.Office.Contracts",
-    "version": "0.14.1"
+    "version": "0.15.0"
   }
 ]
