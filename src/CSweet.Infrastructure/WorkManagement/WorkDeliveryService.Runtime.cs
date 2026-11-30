@@ -11,6 +11,8 @@ namespace CSweet.Infrastructure.WorkManagement;
 
 public sealed partial class WorkDeliveryService
 {
+    private const string ReviewDeadlineExpired = "The delivery review deadline expired; restore reviewer availability and request recovery.";
+
     public async Task PulseAsync(CancellationToken ct = default)
     {
         var ids = await db.WorkDeliveryPlans.AsNoTracking().Where(x => x.Status == "Active").OrderBy(x => x.CreatedAt).Select(x => x.Id).Take(100).ToListAsync(ct);
@@ -26,9 +28,15 @@ public sealed partial class WorkDeliveryService
                 await ValidatePlanAuthorityAsync(plan,ct);
                 await ValidateBranchesAsync(plan.OrganizationId,Scopes(plan),Branches(plan),ct);
                 foreach (var execution in OrderedTicketExecutions(plan).Where(x =>
-                    x.Status is not ("Completed" or "Cancelled" or "Superseded" or "Blocked" or "PartiallyPromoted")))
+                    x.Status is not ("Completed" or "Cancelled" or "Superseded" or "Blocked" or "PartiallyPromoted") ||
+                    (x.Status == "Blocked" && x.BlockedReason == ReviewDeadlineExpired)))
                 {
-                    try { await ValidateExecutionInputsAsync(plan,ScopeFor(plan,execution),ct); await ReconcileDeliveryAsync(plan, execution, runtimeHints, ct); }
+                    try
+                    {
+                        if (execution.Status == "Blocked" && !await CanResumeUnclaimedOfficeReviewAsync(plan, execution, ct)) continue;
+                        await ValidateExecutionInputsAsync(plan, ScopeFor(plan, execution), ct);
+                        await ReconcileDeliveryAsync(plan, execution, runtimeHints, ct);
+                    }
                     catch (Exception error) when (error is InvalidOperationException or UnauthorizedAccessException or JsonException or HttpRequestException)
                     { Stop(execution, error.Message); }
                 }
@@ -76,6 +84,11 @@ public sealed partial class WorkDeliveryService
         var scope = Scopes(plan).Single(x => x.Scope == execution.Scope && x.ItemId == execution.WorkItemId);
         if (execution.CandidateJson is not null && execution.Status != "WaitingForChildren")
             await RequireCandidateCurrentAsync(plan, execution, ct);
+        if (execution.Status == "Blocked")
+        {
+            await CreateReviewAsync(plan, execution, scope, execution.CurrentStageKey, ct);
+            execution.BlockedReason = null;
+        }
         if (execution.Status == "WaitingForEvidence")
         {
             await RequireCandidateCurrentAsync(plan, execution, ct);
@@ -96,17 +109,8 @@ public sealed partial class WorkDeliveryService
                 var now = clock.GetUtcNow();
                 if (operations.Count == 0)
                 {
-                    var reviewer = CurrentDeliveryStage(execution).AgentInstallationId;
-                    var awaitingOffice = await db.Set<CSweet.Domain.Compute.OfficeComputeCapacityRequest>().AnyAsync(request =>
-                        request.OrganizationId == plan.OrganizationId && request.ProjectId == plan.WorkstreamId &&
-                        request.InstallationId == reviewer, ct);
-                    if (awaitingOffice && reviewer is Guid installation)
-                    {
-                        // A timer cannot supply a missing Office. Recheck the actual allocation before leasing a reviewer.
-                        if (await CSweet.Infrastructure.Compute.OfficeComputePlacement.FindProjectPlacementAsync(
-                            db, plan.OrganizationId, installation, plan.WorkstreamId, now, ct) is null) return;
-                    }
-                    else if (wait.RetryAt > now) return;
+                    var available = await RequestedOfficeAvailableAsync(plan, CurrentDeliveryStage(execution), ct);
+                    if (available == false || (available == null && wait.RetryAt > now)) return;
                 }
                 else if (operations.Any(x => x.Status is "Pending" or "Dispatching") && wait.RetryAt > now) return;
                 await CreateReviewAsync(plan, execution, scope, execution.CurrentStageKey, ct);
@@ -153,7 +157,7 @@ public sealed partial class WorkDeliveryService
             if (attempt.AgentWorkItemId is not { } workId) throw new InvalidOperationException("The delivery attempt has no inbox work.");
             var state = await inbox.ReadStateAsync(workId, ct);
             if (state.Status is AgentWorkStatus.Pending or AgentWorkStatus.Leased && attempt.CreatedAt.AddHours(1) <= clock.GetUtcNow())
-            { Stop(execution, "The delivery review deadline expired; restore reviewer availability and request recovery."); return; }
+            { Stop(execution, ReviewDeadlineExpired); return; }
             if (state.Status is AgentWorkStatus.Pending or AgentWorkStatus.Leased) return;
             if (state.Status != AgentWorkStatus.Completed || state.Completion?.Succeeded != true || state.Completion.Value is not { } value)
             { Stop(execution, state.Error ?? state.Completion?.Error ?? "The delivery reviewer did not complete."); attempt.Status = WorkExecutionAttemptStatus.Failed; return; }

@@ -52,7 +52,7 @@ public sealed partial class AgentDeliveryJourneyTests
 
         var package = Guid.NewGuid();
         var members = new[] { new ArtifactPackageMemberDigest(Guid.NewGuid(), Guid.NewGuid(), "brief", Hash("brief")) };
-        var planning = new WorkItemPlanningSpecification([], ["The startup page displays the canvas."]) {
+        var planning = new WorkItemPlanningSpecification([], ["The startup page displays the canvas."], ["Browser verification requires separate compute."]) {
             Verifications = [new("browser-smoke") { RequireCanvas = true }],
             ArtifactPackageDigest = new(package, 1, ArtifactPackageDigestCalculator.Calculate(package, 1, members), DateTimeOffset.UtcNow, members) };
         var input = new WorkExecutionInputV1(f.Workstream, Guid.NewGuid(), 1, planning) {
@@ -205,7 +205,8 @@ public sealed partial class AgentDeliveryJourneyTests
                 var node = new ExecutionNode { Id = Guid.NewGuid(), ExecutionPool = pool, Status = ExecutionNodeStatus.Ready,
                     ApprovedAt = DateTimeOffset.UtcNow, LastHeartbeatAt = DateTimeOffset.UtcNow,
                     CertificateExpiresAt = DateTimeOffset.UtcNow.AddHours(1), ComputeTemplateId = templateId,
-                    ComputeCapacityJson = """{"slots":1,"resources":{"cpuCount":2,"memoryMiB":2048,"diskMiB":20480}}""" };
+                    ComputeCapacityJson = JsonSerializer.Serialize(new { slots = 1, resources = new { cpuCount = 2, memoryMiB = 2048, diskMiB = 20480 },
+                        workloadFeatures = new[] { ComputeBuildArchive.Feature, CSweet.Compute.Contracts.ComputeEvidenceArchive.Feature } }) };
                 recovered.ExecutionNodes.Add(node);
                 recovered.ComputeNodes.Add(new() { Id = node.Id, OrganizationId = f.Organization,
                     ProviderId = OfficeComputePlacement.ProviderId, Enabled = true });

@@ -19,8 +19,8 @@ namespace CSweet.DeliveryWorkflow.Tests;
 
 public sealed partial class AgentDeliveryJourneyTests
 {
-    [Fact, Trait("Category", "AgentHarness")]
-    public async Task Victor_waits_for_real_Office_capacity_then_claims_one_review_after_restart()
+    [Theory, InlineData(false, false), InlineData(true, false), InlineData(true, true), Trait("Category", "AgentHarness")]
+    public async Task Victor_waits_for_real_Office_capacity_then_claims_one_review_after_restart(bool historicalTimeout, bool alreadyClaimed)
     {
         var options = new DbContextOptionsBuilder<CSweet.Infrastructure.Persistence.CSweetDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString())
@@ -82,13 +82,13 @@ public sealed partial class AgentDeliveryJourneyTests
                 }
                 return new("Pending", f.Project, null, OfficeComputeCapacityRequest.WaitingReason);
             });
-        async Task<JsonElement> RunReviewer()
+        async Task<JsonElement> RunReviewer(bool stale = false)
         {
             var host = new AgentTestHost(new TechnicalAgent(), runtime, businessId: f.Org.ToString(), installationId: installation.Id.ToString());
             var reply = await host.ExecuteCapabilityAsync(WorkManagementCapabilityNames.ExecutionRun, assignment);
             Assert.True(reply.Succeeded, reply.Error);
             var outcome = reply.Value!.Value.Deserialize<WorkExecutionOutcomeV1>(Json)!;
-            Assert.True(outcome.OutcomeCode == "awaiting-compute", outcome.Summary);
+            Assert.True(outcome.OutcomeCode == (stale ? "blocked" : "awaiting-compute"), outcome.Summary);
             return reply.Value.Value;
         }
         var originalReply = await RunReviewer();
@@ -99,6 +99,22 @@ public sealed partial class AgentDeliveryJourneyTests
         Assert.Equal("WaitingForEvidence", (await f.Read()).Executions.Single(e => e.Id == assignment.ExecutionId).Status);
         Assert.Null(await inbox.ClaimAsync(session, default));
 
+        if (historicalTimeout)
+        {
+            // Reconstruct the pre-fix timed dispatch while capacity was still missing.
+            var demand = await f.Db.Set<OfficeComputeCapacityRequest>().SingleAsync();
+            f.Db.Remove(demand);
+            await f.Db.SaveChangesAsync();
+            await service.PulseAsync();
+            if (alreadyClaimed) Assert.NotNull(await inbox.ClaimAsync(session, default));
+            var expired = await f.Db.WorkExecutionAttempts.SingleAsync(a => a.AgentWorkItemId != null && a.Id != assignment.AttemptId);
+            expired.CreatedAt = clock.Now.AddHours(-2);
+            f.Db.Add(demand);
+            await f.Db.SaveChangesAsync();
+            await service.PulseAsync();
+            Assert.Equal("Blocked", (await f.Read()).Executions.Single(e => e.Id == assignment.ExecutionId).Status);
+        }
+
         var owner = Guid.NewGuid();
         f.Db.CoreOrganizationUsers.Add(new() { Id = Guid.NewGuid(), OrganizationId = f.Org, ApplicationUserId = owner,
             IsActive = true, EmployeeType = EmployeeType.Human, PermissionLevel = OrganizationPermissionLevel.Owner });
@@ -108,19 +124,25 @@ public sealed partial class AgentDeliveryJourneyTests
         (await f.Db.ExecutionNodes.SingleAsync(n => n.Id == office)).LastHeartbeatAt = clock.Now;
         await f.Db.SaveChangesAsync();
         // Redeliver the original transport receipt. A restarted agent may suggest a different next-check time.
-        var replay = (await RunReviewer()).Deserialize<WorkExecutionOutcomeV1>(Json)!;
+        var replay = (await RunReviewer(stale: historicalTimeout)).Deserialize<WorkExecutionOutcomeV1>(Json)!;
         Assert.Equal(assignment.AttemptId, replay.AttemptId);
         await inbox.CompleteAsync(session, first.WorkId, first.Attempt, first.LeaseToken, new(true, originalReply, null), default);
         await service.PulseAsync();
         await service.PulseAsync();
         var resumed = await inbox.ClaimAsync(session, default);
+        if (alreadyClaimed)
+        {
+            Assert.Null(resumed);
+            Assert.Equal("Blocked", (await f.Read()).Executions.Single(e => e.Id == assignment.ExecutionId).Status);
+            return;
+        }
         Assert.NotNull(resumed);
         var next = resumed.Payload.Deserialize<WorkExecutionAssignment>(Json)!;
         Assert.Equal(assignment.Candidate!.Digest, next.Candidate!.Digest);
         Assert.Equal(assignment.AgentInstallationId, next.AgentInstallationId);
         Assert.Equal(assignment.ExecutionId, next.ExecutionId);
         Assert.NotEqual(assignment.AttemptId, next.AttemptId);
-        Assert.Equal(2, await f.Db.AgentWorkItems.CountAsync(w => w.SourceType == "WorkDeliveryStage"));
+        Assert.Equal(historicalTimeout ? 3 : 2, await f.Db.AgentWorkItems.CountAsync(w => w.SourceType == "WorkDeliveryStage"));
     }
 
     private sealed class ReviewClock : TimeProvider
