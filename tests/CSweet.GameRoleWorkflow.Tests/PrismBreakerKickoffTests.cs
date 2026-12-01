@@ -64,7 +64,7 @@ public sealed partial class FreshTeamSprintJourneyTests
                 {
                     // The original choice displaced the spike with an independent brief review.
                     answer["nextCandidate"] = 1;
-                    answer["nextGoal"] = "Obtain Naomi Chen’s independent creative review of the revised Prism Breaker brief and Marcus Vale’s acceptance or required edits.";
+                    answer["nextGoal"] = "Obtain Naomi Chen's independent creative review of the revised Prism Breaker brief and Marcus Vale's acceptance or required edits.";
                 }
                 else
                 {
