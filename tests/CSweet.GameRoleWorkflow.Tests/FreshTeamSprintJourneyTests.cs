@@ -462,12 +462,13 @@ public sealed partial class FreshTeamSprintJourneyTests
             throw new InvalidOperationException("Sprint 1 did not start: " + queue.Describe());
         }
 
-        public async Task RestartAndRedeliverAsync(int revisionRequests = 0, int expectedEstimates = 1)
+        public async Task RestartAndRedeliverAsync(int revisionRequests = 0, int expectedEstimates = 1, int blockedSessions = 0)
         {
             var counts = (sessions.Count, replies.Count);
             Assert.Equal(expectedEstimates, sessions.Values.Count(s => s.Target == platform.Engineer));
-            Assert.Equal(2 + revisionRequests + expectedEstimates, sessions.Count); // Outline, Story, revisions and owner estimates.
-            Assert.Equal(sessions.Count, replies.Count);
+            Assert.Equal(blockedSessions, sessions.Values.Count(s => s.Status == "Blocked"));
+            Assert.Equal(2 + revisionRequests + expectedEstimates + blockedSessions, sessions.Count);
+            Assert.Equal(sessions.Count - blockedSessions, replies.Count);
             await StartHostsAsync();
             var (turn, eventId) = deliveries[StoryAnswer.SessionId];
             var answer = await hosts[turn.Self.OrganizationUserId].DeliverCoordinationTurnAsync(turn, eventId);

@@ -44,8 +44,12 @@ public sealed partial class FreshTeamSprintJourneyTests
     public Task Neon_Cascade_corrected_ticket_can_release_an_obsolete_input_only_on_its_own_behalf() =>
         RunNeonCascadeAsync(false, live: false, retireInput: true);
 
+    [Fact, Trait("Category", "AgentHarness")]
+    public Task Prism_Breaker_split_preserves_browser_evidence_through_story_publication() =>
+        RunNeonCascadeAsync(false, live: false, inheritVerification: true);
+
     private static async Task RunNeonCascadeAsync(bool omitConsumerOnFirstReview, bool live, bool largeIndex = false, bool sparseReview = false,
-        bool splitRouting = false, bool namedReturn = false, bool retireInput = false)
+        bool splitRouting = false, bool namedReturn = false, bool retireInput = false, bool inheritVerification = false)
     {
         var fixture = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "Fixtures",
             "neon-cascade-segmentation.json"))).RootElement;
@@ -412,6 +416,11 @@ public sealed partial class FreshTeamSprintJourneyTests
             return;
         }
         Assert.Equal(8, published.Count);
+        if (inheritVerification)
+            Assert.All(lastProposal.EnumerateArray().Take(3), t => {
+                Assert.NotEmpty(t.GetProperty("InteractionCriteria").EnumerateArray());
+                Assert.Equal("canvas", t.GetProperty("BrowserVerification").GetString());
+            });
         Assert.Equal(2, admissions);
         Assert.Equal(omitConsumerOnFirstReview ? 2 : 1, reviews);
         Assert.True(model.Admissions > 0);
@@ -497,6 +506,6 @@ public sealed partial class FreshTeamSprintJourneyTests
         }
         static string SystemInstruction(JsonElement request) => request.GetProperty("messages").EnumerateArray().Last(m =>
             string.Equals(m.GetProperty("role").GetString(), "system", StringComparison.OrdinalIgnoreCase)).GetProperty("text").GetString()!;
-        static object Part(string title, string test) => new { title, test, browserVerification = "canvas", observeInteraction = true };
+        object Part(string title, string test) => new { title, test, browserVerification = inheritVerification ? "none" : "canvas", observeInteraction = !inheritVerification };
     }
 }
