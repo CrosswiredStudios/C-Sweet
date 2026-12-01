@@ -148,7 +148,7 @@
     "A clean Chromium desktop session can load the project package without installation and start the game.",
     "Desktop web is the only approved PoC platform; no mobile or touch build is produced or required.",
     "Chromium desktop is the primary verification target; responsive behavior is limited to desktop viewports and no cross-browser certification is required.",
-    "From a clean checkout, launch the entry point delivered by this ticket in the approved PixiJS v7 WebGL renderer with a custom TypeScript game loop; collision and layout logic implemented directly (no full arcade engine) / TypeScript project and verify this ticket's output. Commit package-lock.json and verify a clean dependency restore."
+    "From a clean checkout, launch the entry point delivered by this ticket and verify its stated acceptance checks. Commit package-lock.json and verify a clean dependency restore."
   ],
   "constraints": [
     "Engine and language: PixiJS v7 WebGL renderer with a custom TypeScript game loop.",

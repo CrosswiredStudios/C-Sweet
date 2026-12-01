@@ -94,9 +94,7 @@ internal sealed class FirstSprintModel(bool dependencies)
             if (data.GetProperty("provisional").ValueKind == JsonValueKind.Array)
             {
                 var tasks = data.GetProperty("provisional");
-                if (data.TryGetProperty("revisionCoverage", out var coverage) && coverage.ValueKind == JsonValueKind.Object)
-                    Assert.Contains(Stack.Engine, data.GetProperty("technicalConstraints").GetRawText());
-                else Assert.Contains(Stack.Engine, tasks.GetRawText());
+                Assert.Contains(Stack.Engine, data.GetProperty("technicalConstraints").GetRawText());
                 if (IndivisibleReason != null) Assert.True(data.GetProperty("copiesWholeStory").GetBoolean());
                 if (SplitDelivery && data.GetProperty("copiesWholeStory").GetBoolean())
                 {
