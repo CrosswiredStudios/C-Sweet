@@ -48,8 +48,12 @@ public sealed partial class FreshTeamSprintJourneyTests
     public Task Prism_Breaker_split_preserves_browser_evidence_through_story_publication() =>
         RunNeonCascadeAsync(false, live: false, inheritVerification: true);
 
+    [Fact, Trait("Category", "AgentHarness")]
+    public Task Prism_Breaker_revision_assigns_the_smoke_record_to_engineering_and_scopes_setup_to_its_ticket() =>
+        RunNeonCascadeAsync(false, live: false, retireInput: true, reassignSmoke: true);
+
     private static async Task RunNeonCascadeAsync(bool omitConsumerOnFirstReview, bool live, bool largeIndex = false, bool sparseReview = false,
-        bool splitRouting = false, bool namedReturn = false, bool retireInput = false, bool inheritVerification = false)
+        bool splitRouting = false, bool namedReturn = false, bool retireInput = false, bool inheritVerification = false, bool reassignSmoke = false)
     {
         var fixture = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "Fixtures",
             "neon-cascade-segmentation.json"))).RootElement;
@@ -82,6 +86,13 @@ public sealed partial class FreshTeamSprintJourneyTests
         if (revisionOrdinal != 0) seedFile = Path.Combine(retainedTechnicalTrial!, $"{revisionOrdinal:D2}-victor-revision-reply.txt");
         if (sparseReview || splitRouting) seedFile = Path.Combine(AppContext.BaseDirectory, "Fixtures", "neon-72-revision.json");
         var seed = seedFile == null ? original : JsonDocument.Parse(await File.ReadAllTextAsync(seedFile)).RootElement;
+        if (reassignSmoke)
+        {
+            var draft = System.Text.Json.Nodes.JsonNode.Parse(seed.GetRawText())!;
+            draft["tasks"]![5]!["accountableRoleKey"] = "game-quality-assurance";
+            draft["tasks"]![5]!["additionalCriteria"]!.AsArray().Insert(0, "Obtain separate QA sign-off on the smoke record.");
+            seed = JsonSerializer.SerializeToElement(draft);
+        }
         var returnedTrial = live ? Environment.GetEnvironmentVariable(prefix + "_RETURNED_TRIAL") : null;
         if (returnedTrial != null && (seedFile is null || retainedTechnicalTrial != null))
             throw new InvalidOperationException("Supply the returned trial's seed and leave technical replay unset.");
@@ -296,7 +307,8 @@ public sealed partial class FreshTeamSprintJourneyTests
                     var reply = JsonSerializer.SerializeToNode(model.Answer(platform.Gabriel, request), JsonSerializerOptions.Web)!;
                     if (retireInput)
                     {
-                        const string correction = "Use the selected Canvas 2D stack for the feasibility analysis. It does not consume the engine selection memo.";
+                        var correction = reassignSmoke ? "Assign the observational Chromium smoke record to game-engineer. Use the selected stack, independent of the engine selection memo." :
+                            "Use the selected Canvas 2D stack for the feasibility analysis. It does not consume the engine selection memo.";
                         reply["keepDraft"] = false;
                         reply["draftRevisionReason"] = correction;
                         reply["corrections"] = JsonSerializer.SerializeToNode(new[] { new { ticketIndex = 5, reason = correction } });
@@ -410,6 +422,14 @@ public sealed partial class FreshTeamSprintJourneyTests
         {
             Assert.Equal(2, reviews);
             Assert.Equal(6, published.Count);
+            if (reassignSmoke)
+            {
+                Assert.Equal("game-engineer", lastProposal[5].GetProperty("AccountableRoleKey").GetString());
+                Assert.DoesNotContain("separate QA sign-off", lastProposal[5].GetProperty("AcceptanceCriteria").GetRawText());
+                Assert.Contains(lastProposal[0].GetProperty("AcceptanceCriteria").EnumerateArray(), c =>
+                    c.GetString()!.Contains("entry point delivered by this ticket"));
+                Assert.Equal(team.StoryAnswer.SessionId, published[5].ProposalCoordinationSessionId);
+            }
             Assert.Single(regenerated);
             Assert.Empty(JsonSerializer.Deserialize<WorkItemPlanningSpecification>(published[^1].PlanningSpecificationJson!, JsonSerializerOptions.Web)!.DependencyItemIds);
             Assert.Equal([published[0].Id], JsonSerializer.Deserialize<WorkItemPlanningSpecification>(published[1].PlanningSpecificationJson!, JsonSerializerOptions.Web)!.DependencyItemIds);
@@ -461,6 +481,9 @@ public sealed partial class FreshTeamSprintJourneyTests
             {
                 if (admissions == 0) return new { groups = Enumerable.Range(0, 6).Select(_ => Array.Empty<object>()) };
                 Assert.StartsWith("Revise only the returned tickets", phase);
+                if (reassignSmoke) return new { groups = new[] { new[] { new { title = "Record Chromium smoke observations",
+                    test = "Capture the measured frame budget from the approved Canvas 2D workload.", browserVerification = "page",
+                    observeInteraction = true, accountableRoleKey = "game-engineer", replacedAdditionalCriterionIndexes = new[] { 0 } } } } };
                 if (retireInput) return new { groups = new[] { new[] { new { title = "Assess Canvas 2D frame budget",
                     test = "Report the frame budget from the approved Canvas 2D workload.", browserVerification = "none", observeInteraction = false } } } };
                 return new { groups = new object[][] {
