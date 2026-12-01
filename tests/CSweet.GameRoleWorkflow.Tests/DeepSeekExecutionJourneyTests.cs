@@ -31,6 +31,8 @@ public sealed class DeepSeekExecutionJourneyTests(ITestOutputHelper output)
     private const string VerifyCanvas = "node verify.cjs";
     private const string VerifyControls = "node verify-controls.cjs";
     private static readonly string[] Inputs = ["old-0.txt", "old-1.txt", "old-2.txt", "old-3.txt", "old-4.txt"];
+    private const int ShorteningContextWindow = 56_000;
+    private const int EvictionContextWindow = 20_000;
 
     [Theory, Trait("Category", "AgentHarness")]
     [InlineData(false)]
@@ -39,6 +41,18 @@ public sealed class DeepSeekExecutionJourneyTests(ITestOutputHelper output)
     {
         var execution = await RunExecutionAsync(useSoftwareDeveloper, ExecutionScript(targeted: false, [VerifyCanvas]), [VerifyCanvas]);
         Assert.True(execution.Compacted, "The test must exercise the request after tool history compaction.");
+    }
+
+    [Theory, Trait("Category", "AgentHarness")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Prism_Breaker_execution_evicts_oldest_complete_tool_pairs_and_still_publishes(bool useSoftwareDeveloper)
+    {
+        var script = ExecutionScript(targeted: false, [VerifyCanvas]).ToList();
+        // Re-read the needed evidence in one bounded result after older file reads leave the window.
+        script.Insert(script.FindIndex(step => step.RequiresInspection), new("execute_workspace_command", new { command = "node inspect.cjs" }));
+        var execution = await RunExecutionAsync(useSoftwareDeveloper, script, [VerifyCanvas], EvictionContextWindow);
+        Assert.True(execution.Evicted);
     }
 
     [Theory, Trait("Category", "AgentHarness")]
@@ -60,7 +74,8 @@ public sealed class DeepSeekExecutionJourneyTests(ITestOutputHelper output)
             $"{baseline.PeakMessageCharacters:N0} → {targeted.PeakMessageCharacters:N0}. Both runs published with both executed checks.");
     }
 
-    private static async Task<ExecutionMeasurements> RunExecutionAsync(bool useSoftwareDeveloper, IReadOnlyList<ToolStep> script, string[] checks)
+    private static async Task<ExecutionMeasurements> RunExecutionAsync(bool useSoftwareDeveloper, IReadOnlyList<ToolStep> script,
+        string[] checks, int contextWindow = ShorteningContextWindow)
     {
         var workspace = Guid.NewGuid();
         var root = PlatformGitWorkspaceClient.LocalWorkspacePath(workspace);
@@ -125,7 +140,7 @@ public sealed class DeepSeekExecutionJourneyTests(ITestOutputHelper output)
                 (_, _) => Task.FromResult(new GitWorkspaceCleanupResult(workspace, false, null)));
         _ = new OperatingStateFixture(runtime);
 
-        using var endpoint = new DeepSeekStream(script);
+        using var endpoint = new DeepSeekStream(script, expectEviction: contextWindow == EvictionContextWindow);
         using var http = new HttpClient(endpoint);
         var sdk = new OpenAI.Chat.ChatClient("deepseek-flash", new ApiKeyCredential("fixture"),
             new OpenAIClientOptions { Endpoint = new Uri("https://provider.invalid/v1/"), Transport = new HttpClientPipelineTransport(http) });
@@ -137,7 +152,7 @@ public sealed class DeepSeekExecutionJourneyTests(ITestOutputHelper output)
         {
             ["llmProviderId"] = JsonSerializer.SerializeToElement(Guid.NewGuid()),
             ["llmModel"] = JsonSerializer.SerializeToElement("deepseek-flash"),
-            ["maxContextWindowTokens"] = JsonSerializer.SerializeToElement(20_000),
+            ["maxContextWindowTokens"] = JsonSerializer.SerializeToElement(contextWindow),
             ["maxOutputTokens"] = JsonSerializer.SerializeToElement(12_000)
         };
         var limits = new Dictionary<string, string>
@@ -200,7 +215,7 @@ public sealed class DeepSeekExecutionJourneyTests(ITestOutputHelper output)
         public bool RequiresInspection { get; init; }
     }
 
-    private sealed record ExecutionMeasurements(int Requests, long MessageCharacters, int PeakMessageCharacters, bool Compacted);
+    private sealed record ExecutionMeasurements(int Requests, long MessageCharacters, int PeakMessageCharacters, bool Compacted, bool Evicted);
 
     private sealed class ChatFactory(OpenAI.Chat.ChatClient client) : IAgentLlmClientFactory
     {
@@ -215,14 +230,15 @@ public sealed class DeepSeekExecutionJourneyTests(ITestOutputHelper output)
             CancellationToken cancellationToken = default) => GetStreamingResponseAsync(messages, options, cancellationToken).ToChatResponseAsync(cancellationToken);
     }
 
-    private sealed class DeepSeekStream(IReadOnlyList<ToolStep> script) : HttpMessageHandler
+    private sealed class DeepSeekStream(IReadOnlyList<ToolStep> script, bool expectEviction) : HttpMessageHandler
     {
         private int requests;
         private long messageCharacters;
         private int peakMessageCharacters;
         private bool compacted;
+        private int evictedCount;
         public string? Rejection { get; private set; }
-        public ExecutionMeasurements Measurements => new(requests, messageCharacters, peakMessageCharacters, compacted);
+        public ExecutionMeasurements Measurements => new(requests, messageCharacters, peakMessageCharacters, compacted, evictedCount > 0);
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -251,7 +267,13 @@ public sealed class DeepSeekExecutionJourneyTests(ITestOutputHelper output)
                     toolCalls.Add(callId);
                 }
             }
-            Assert.Equal(Enumerable.Range(1, requests).Select(step => $"call-{step}"), toolCalls);
+            if (expectEviction)
+            {
+                var missing = requests - toolCalls.Count;
+                Assert.InRange(missing, evictedCount, Math.Max(0, requests - 2));
+                evictedCount = missing;
+            }
+            Assert.Equal(Enumerable.Range(evictedCount + 1, requests - evictedCount).Select(step => $"call-{step}"), toolCalls);
             var toolResults = messages.Where(message => message.GetProperty("role").GetString() == "tool").ToArray();
             Assert.Equal(toolCalls, toolResults.Select(message => message.GetProperty("tool_call_id").GetString()));
             compacted |= toolResults.Any(message =>
