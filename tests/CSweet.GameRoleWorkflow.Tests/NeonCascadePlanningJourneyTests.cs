@@ -52,8 +52,13 @@ public sealed partial class FreshTeamSprintJourneyTests
     public Task Prism_Breaker_revision_assigns_the_smoke_record_to_engineering_and_scopes_setup_to_its_ticket() =>
         RunNeonCascadeAsync(false, live: false, retireInput: true, reassignSmoke: true);
 
+    [Fact, Trait("Category", "AgentHarness")]
+    public Task Prism_Breaker_returned_static_setup_publishes_its_specific_check_without_reintroducing_the_rejected_launch_binding() =>
+        RunNeonCascadeAsync(false, live: false, namedReturn: true, staticSetup: true);
+
     private static async Task RunNeonCascadeAsync(bool omitConsumerOnFirstReview, bool live, bool largeIndex = false, bool sparseReview = false,
-        bool splitRouting = false, bool namedReturn = false, bool retireInput = false, bool inheritVerification = false, bool reassignSmoke = false)
+        bool splitRouting = false, bool namedReturn = false, bool retireInput = false, bool inheritVerification = false, bool reassignSmoke = false,
+        bool staticSetup = false)
     {
         var fixture = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "Fixtures",
             "neon-cascade-segmentation.json"))).RootElement;
@@ -319,7 +324,8 @@ public sealed partial class FreshTeamSprintJourneyTests
                     reply["taskOutcomes"]![0] = new System.Text.Json.Nodes.JsonArray("Clean runnable frame", "Animated start screen", "Gesture-driven audio");
                     if (namedReturn)
                     {
-                        const string reason = "Separate the clean runnable frame, animated menu and gesture-driven audio into focused tickets.";
+                        var reason = staticSetup ? "Replace the setup launch criterion with the clean static-page test. Keep renderer and audio checks with their own tasks." :
+                            "Separate the clean runnable frame, animated menu and gesture-driven audio into focused tickets.";
                         reply["keepDraft"] = false;
                         reply["draftRevisionReason"] = reason;
                         reply["corrections"] = JsonSerializer.SerializeToNode(new[] { new { ticketIndex = 0, reason } });
@@ -462,7 +468,15 @@ public sealed partial class FreshTeamSprintJourneyTests
         var originalChecks = original.GetProperty("tasks")[0].GetProperty("additionalCriteria").Deserialize<string[]>()!;
         for (int i = 0; i < 3; i++)
             Assert.Contains(specs[new[] { 1, 2, 0 }[i]].AcceptanceCriteria, c => c.Contains(originalChecks[i], StringComparison.Ordinal));
-        Assert.Contains("Canvas", published[0].Title);
+        Assert.Contains(staticSetup ? "static shell" : "Canvas", published[0].Title);
+        if (staticSetup)
+        {
+            Assert.Contains("Verify the static page marker from a clean checkout.", specs[0].AcceptanceCriteria);
+            Assert.DoesNotContain(specs[0].AcceptanceCriteria, c => c.Contains("launch the entry point delivered by this ticket"));
+            Assert.Contains(specs[0].Constraints!, c => c.Contains("Verify the setup ticket's stated outcome from a clean checkout."));
+            Assert.DoesNotContain(lastProposal[0].GetProperty("CriterionBindings").EnumerateArray(), c =>
+                c.GetProperty("ApprovedText").GetString()!.Contains("launch the entry point delivered by this ticket"));
+        }
         Assert.Contains("start screen", published[1].Title);
         Assert.Contains("audio", published[2].Title);
 
@@ -488,7 +502,7 @@ public sealed partial class FreshTeamSprintJourneyTests
                 if (retireInput) return new { groups = new[] { new[] { new { title = "Assess Canvas 2D frame budget",
                     test = "Report the frame budget from the approved Canvas 2D workload.", browserVerification = "none", observeInteraction = false } } } };
                 return new { groups = new object[][] {
-                    [Part("Boot a Canvas frame", "Launch the game and present the first frame."),
+                    [staticSetup ? Part("Build a static shell", "Verify the static page marker from a clean checkout.") : Part("Boot a Canvas frame", "Launch the game and present the first frame."),
                      Part("Render the animated start screen", "Observe the animated title."),
                      Part("Initialize gesture-driven audio", "Observe the AudioContext on the first Enter gesture.")] } };
             }
