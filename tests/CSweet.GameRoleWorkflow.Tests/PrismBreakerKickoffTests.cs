@@ -14,7 +14,7 @@ public sealed partial class FreshTeamSprintJourneyTests
     public Task Prism_Breaker_kickoff_keeps_setup_on_the_runnable_spike(bool reviewIsPrerequisite) =>
         RunPrismKickoffAsync(reviewIsPrerequisite, recover: false);
 
-    private static async Task RunPrismKickoffAsync(bool reviewIsPrerequisite, bool recover)
+    private static async Task RunPrismKickoffAsync(bool reviewIsPrerequisite, bool recover, bool reopened = false)
     {
         const string review = "Publish the revised brief for Naomi's independent creative review.";
         var model = new FirstSprintModel(true) {
@@ -118,7 +118,7 @@ public sealed partial class FreshTeamSprintJourneyTests
         await team.StartHostsAsync();
         if (recover)
         {
-            await team.RestoreExhaustedKickoffAsync();
+            await team.RestoreExhaustedKickoffAsync(reopened);
             Assert.Empty(hiring);
             Assert.False(await platform.Db.CoreWorkTasks.AnyAsync(t => t.IsExecutable));
             ready = false;
@@ -132,7 +132,7 @@ public sealed partial class FreshTeamSprintJourneyTests
                 ready = true;
             }
             return false;
-        });
+        }, deliverSession: s => s.Id != team.ReopenedSession);
         var proposal = team.StoryAnswer.Artifact!.Payload.GetRawText();
         if (reviewIsPrerequisite)
         {
@@ -150,7 +150,7 @@ public sealed partial class FreshTeamSprintJourneyTests
         var assignment = lease.Payload.Deserialize<WorkExecutionAssignment>(JsonSerializerOptions.Web)!;
         Assert.Equal(platform.Engineer.OrganizationUserId, assignment.OrganizationUserId);
         Assert.Equal(ticket.Id, assignment.ItemId);
-        await team.RestartAndRedeliverAsync(blockedSessions: recover ? 1 : 0);
+        await team.RestartAndRedeliverAsync(blockedSessions: recover && !reopened ? 1 : 0);
         Assert.Null(await platform.ClaimAsync());
     }
 
