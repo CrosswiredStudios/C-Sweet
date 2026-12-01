@@ -71,6 +71,16 @@ public sealed partial class FreshTeamSprintJourneyTests
             Assert.Equal(item.Id, correction.TaskItemId);
             Assert.Contains(correction.PriorOutcomes!, r => r.AttemptId == returned.AttemptId && r.Output.GetRawText() == returned.Output.GetRawText());
             Assert.Contains(platform.Db.WorkItemComments, c => c.WorkItemId == item.Id && c.Body.Contains("publish its current tip"));
+            var retained = await CSweet.UnitTests.AgentGitPushRuleTests.PublishRetainedStartupAsync();
+            var republished = submitted with { StageExecutionId = correction.StageExecutionId, AttemptId = correction.AttemptId,
+                Output = JsonSerializer.SerializeToElement(new { commitSha = retained.CommitSha }),
+                Evidence = [new("commit", "Republished source", retained.CommitSha!)] };
+            await platform.ReportExecutionAsync(pickup, AgentWorkResult.Success(republished));
+            var nextReview = Assert.IsType<CSweet.Infrastructure.Setup.ClaimedAgentWork>(await platform.ClaimAsync(platform.Victor));
+            var nextAssignment = nextReview.Payload.Deserialize<WorkExecutionAssignment>(JsonSerializerOptions.Web)!;
+            var reviewed = await team.ReviewStartupAsync(nextAssignment, item, incident, "review", retained: retained);
+            Assert.Equal("approved", reviewed.OutcomeCode);
+            Assert.Contains(reviewed.Evidence, e => e.Kind == "commit" && e.Value == retained.CommitSha);
             return;
         }
         if (scenario == "correction-loop")
@@ -122,7 +132,7 @@ public sealed partial class FreshTeamSprintJourneyTests
             platforms[platform.Gabriel.OrganizationUserId].CreateContext().Platform.Work.ReadBoardAsync(platform.Board);
 
         public async Task<WorkExecutionOutcomeV1> ReviewStartupAsync(WorkExecutionAssignment execution, WorkItem item,
-            StartupReviewIncident incident, string scenario, int round = 0)
+            StartupReviewIncident incident, string scenario, int round = 0, CSweet.Contracts.SourceControl.InternalGitSnapshotResult? retained = null)
         {
             var victor = platform.Victor;
             var runtime = platforms[victor.OrganizationUserId];
@@ -138,13 +148,14 @@ public sealed partial class FreshTeamSprintJourneyTests
             var patch = "diff --git a/src/main.ts b/src/main.ts\nnew file mode 100644\n--- /dev/null\n+++ b/src/main.ts\n@@ -0,0 +1,3 @@\n" +
                 "+import { Application } from 'pixi.js';\n+const app = new Application<HTMLCanvasElement>();\n+" +
                 (broken ? "throw new Error('startup failed');" : "document.body.appendChild(app.view);") + "\n";
+            if (retained is not null) patch = retained.DiffSummary;
             var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(patch)));
             if (scenario == "correction-loop")
             {
                 patch += $"+// review round {round}\n";
                 hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(patch)));
             }
-            var candidate = new GitMergeReview(Guid.NewGuid(), platform.Repository, item.Id, item.Title, hash[..40], null, "", [], [], "AwaitingValidation") {
+            var candidate = new GitMergeReview(Guid.NewGuid(), platform.Repository, item.Id, item.Title, retained?.CommitSha ?? hash[..40], null, "", [], [], "AwaitingValidation") {
                 ChangedFiles = ["src/main.ts"], SourceBranch = $"task/startup/r{round}", TargetBranch = item.Delivery!.BaseBranch, TargetCommitSha = new string('b', 40),
                 PatchDigest = hash, ImplementationEvidence = [new("npm ci", true, 0, "Clean restore"), new("npm run build", true, 0, "Built"),
                     new(WorkItemVerificationKinds.BrowserSmokeReceiptCommand + " dist --canvas", true, 0, "Visible canvas")]

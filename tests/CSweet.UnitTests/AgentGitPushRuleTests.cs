@@ -14,6 +14,26 @@ namespace CSweet.UnitTests;
 /// <summary>Drives the GitHost agent push rules with a native Git client over smart HTTP.</summary>
 public sealed class AgentGitPushRuleTests
 {
+    // The workflow harness uses the trusted publisher's actual patch and commit in its next review callback.
+    public static async Task<InternalGitSnapshotResult> PublishRetainedStartupAsync()
+    {
+        await using var fixture = await Fixture.StartAsync();
+        var clone = Path.Combine(fixture.Root, "clone");
+        await fixture.GitOkAsync("clone", fixture.Url, clone);
+        await fixture.GitOkAsync("-C", clone, "checkout", "-b", "work");
+        Directory.CreateDirectory(Path.Combine(clone, "src"));
+        await fixture.CommitFileAsync(clone, "src/main.ts", "document.body.appendChild(document.createElement('canvas'));");
+        await fixture.GitOkAsync("-C", clone, "push", "origin", "work:" + Fixture.Branch);
+        var head = (await fixture.GitAsync("-C", clone, "rev-parse", "HEAD")).Output.Trim();
+        var request = new InternalGitPushedPublication(fixture.Business, fixture.Repository, Guid.NewGuid(),
+            head, Fixture.Branch, "main", "submit-retained", head);
+        var published = await fixture.Store.PublishPushedAsync(request);
+        Assert.Equal(head, published.CommitSha);
+        Assert.Equal(new[] { "src/main.ts" }, published.ChangedFiles);
+        Assert.Equal(published.CommitSha, (await fixture.Store.PublishPushedAsync(request)).CommitSha);
+        return published;
+    }
+
     [Fact]
     public async Task AgentPushesOnlyItsOwnBranchWithoutRewritesLinksOrLargeFiles()
     {
