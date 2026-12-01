@@ -426,8 +426,9 @@ public sealed partial class FreshTeamSprintJourneyTests
             {
                 Assert.Equal("game-engineer", lastProposal[5].GetProperty("AccountableRoleKey").GetString());
                 Assert.DoesNotContain("separate QA sign-off", lastProposal[5].GetProperty("AcceptanceCriteria").GetRawText());
-                Assert.Contains(lastProposal[0].GetProperty("AcceptanceCriteria").EnumerateArray(), c =>
-                    c.GetString()!.Contains("entry point delivered by this ticket"));
+                var setupCheck = Assert.Single(lastProposal[0].GetProperty("AcceptanceCriteria").EnumerateArray(), c =>
+                    c.GetString()!.Contains("entry point delivered by this ticket")).GetString()!;
+                Assert.DoesNotContain(model.Stack.Engine, setupCheck);
                 Assert.Equal(team.StoryAnswer.SessionId, published[5].ProposalCoordinationSessionId);
             }
             Assert.Single(regenerated);

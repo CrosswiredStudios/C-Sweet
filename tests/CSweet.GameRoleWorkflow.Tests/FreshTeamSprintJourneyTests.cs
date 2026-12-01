@@ -234,8 +234,7 @@ public sealed partial class FreshTeamSprintJourneyTests
         Assert.All(stack.Libraries, library => Assert.Contains(library, decision));
         var delivery = JsonSerializer.Deserialize<WorkItemDeliverySpecification>(setup.DeliverySpecificationJson!, JsonSerializerOptions.Web)!;
         Assert.Equal("Code", delivery.DeliveryKind);
-        var criterion = Assert.Single(delivery.AcceptanceCriteria, c => c.Contains("clean checkout", StringComparison.OrdinalIgnoreCase) &&
-            c.Contains(stack.Engine) && c.Contains(stack.Language));
+        var criterion = Assert.Single(delivery.AcceptanceCriteria, c => c.StartsWith("From a clean checkout, launch the entry point delivered by this ticket"));
         Assert.Contains(model.Outcome, delivery.AcceptanceCriteria);
         Assert.All(model.StoryCriteria, c => Assert.Contains(c, delivery.AcceptanceCriteria));
         foreach (var feature in deferredFeatures ?? [])

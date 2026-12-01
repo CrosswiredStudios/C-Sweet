@@ -75,8 +75,7 @@ public sealed class StackCheckpointTests(ITestOutputHelper output)
         Assert.Contains(stack.Language, decision);
         Assert.All(stack.Libraries, lib => Assert.Contains(lib, decision));
         var delivery = JsonSerializer.Deserialize<WorkItemDeliverySpecification>(ticket.DeliverySpecificationJson!, JsonSerializerOptions.Web)!;
-        var setup = Assert.Single(delivery.AcceptanceCriteria, c => c.Contains("clean checkout", StringComparison.OrdinalIgnoreCase) &&
-            c.Contains(stack.Engine) && c.Contains(stack.Language));
+        var setup = Assert.Single(delivery.AcceptanceCriteria, c => c.StartsWith("From a clean checkout, launch the entry point delivered by this ticket"));
         if (!string.IsNullOrWhiteSpace(stack.Lockfile)) Assert.Contains(stack.Lockfile, setup);
         var engineer = Assert.Single(platform.Roster.Members, member => member.DeclaredRoleKeys.Contains("game-engineer"));
         Assert.Equal(Guid.Parse(engineer.EmployeeId), ticket.AccountableOrganizationUserId);
