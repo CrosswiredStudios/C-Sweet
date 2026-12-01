@@ -282,6 +282,8 @@ public sealed partial class ExecutionFleetService(
                 if (!Version.TryParse(existingNode.NodeVersion, out var installedVersion) || installedVersion < ComputeReassignmentMinimumVersion)
                     return await LocalFailureAsync("office_update_required", $"Update the Office to {ComputeReassignmentMinimumVersion} or later to reassign compute.", cancellationToken);
             }
+            if (request.AutomaticUpdate && await HasPoweredWorkspaceAsync(upgradeId, cancellationToken))
+                return await LocalFailureAsync("compute_workspace_requires_stop", WorkspacePowerMessage, cancellationToken);
             if (!(request.AutomaticUpdate ? await CanStartAutomaticUpdateAsync(upgradeId, request, cancellationToken)
                 : request.Repair ? await CanRepairOfficeAsync(upgradeId, cancellationToken)
                 : await CanUpgradeOfficeAsync(upgradeId, cancellationToken)))
@@ -2429,7 +2431,8 @@ public sealed partial class ExecutionFleetService(
         if (node is null || !string.Equals(node.OperatingSystem, "windows", StringComparison.OrdinalIgnoreCase) ||
             node.Status != ExecutionNodeStatus.Draining || node.ApprovedAt is null || node.RevokedAt is not null ||
             node.CertificateExpiresAt is null || node.CertificateExpiresAt <= now || node.LastHeartbeatAt is null || node.LastHeartbeatAt < now.AddSeconds(-30)) return false;
-        return !await HasUnsettledOfficeComputeAsync(officeId, cancellationToken) &&
+        return !await HasPoweredWorkspaceAsync(officeId, cancellationToken) &&
+            !await HasUnsettledOfficeComputeAsync(officeId, cancellationToken) &&
             !await dbContext.ExecutionAssignmentAttempts.AnyAsync(x => x.ExecutionNodeId == officeId && x.StoppedAt == null, cancellationToken) &&
             !await dbContext.ExecutionWorkloadAssignments.AnyAsync(x => x.ExecutionNodeId == officeId &&
             (x.Status == ExecutionAssignmentStatus.Pending || x.Status == ExecutionAssignmentStatus.Assigned ||

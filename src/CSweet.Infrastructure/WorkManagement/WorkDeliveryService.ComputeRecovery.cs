@@ -208,10 +208,12 @@ public sealed partial class WorkDeliveryService
             e.OrganizationId == plan.OrganizationId && e.WorkstreamId == plan.WorkstreamId && e.InstallationId == installation &&
             e.State == ComputeLifecycleState.Ready && e.TeardownConfirmedAt == null && e.LeaseExpiresAt > clock.GetUtcNow(), ct);
         if (environment is null) return false;
-        if (environment.Generation != operation.Generation)
+        if (environment.Generation != operation.Generation + 1)
         {
-            // Permit one completed, exact read-only diagnostic; any unrelated command or lifecycle drift still blocks recovery.
-            if (environment.Generation != operation.Generation + 1) return false;
+            if (environment.Generation != operation.Generation && !await HasVerifiedPowerCycleAsync(environment, operation, ct)) return false;
+        }
+        else
+        {
             var diagnostic = await db.ComputeOperations.AsNoTracking().SingleOrDefaultAsync(o => o.EnvironmentId == environment.Id &&
                 o.OrganizationId == plan.OrganizationId && o.InstallationId == installation && o.Generation == environment.Generation &&
                 o.Action == InfrastructureActions.Execute && o.Status == "Completed", ct);
@@ -223,6 +225,29 @@ public sealed partial class WorkDeliveryService
                 inspected.RequestId != inspection.RequestId) return false;
         }
         return MatchesRestoreRecipe(execution, candidate, prior!, operation, command, dependencies);
+    }
+
+    private async Task<bool> HasVerifiedPowerCycleAsync(ComputeEnvironment environment, ComputeOperation restore, CancellationToken ct)
+    {
+        if (environment.ProviderResourceId is null || environment.DesiredState != ComputeDesiredState.Running ||
+            environment.Generation - restore.Generation < 2) return false;
+
+        // The reconciler accepts terminal power receipts only for this placement and its original provider resource.
+        // Require an uninterrupted sequence of confirmed stop/start pairs. A missing receipt or a guest command
+        // leaves the old restore ineligible, even if the workspace eventually reports Ready.
+        var history = db.ComputeOperations.AsNoTracking().Where(o => o.EnvironmentId == environment.Id &&
+            o.Generation > restore.Generation && o.Generation <= environment.Generation).OrderBy(o => o.Generation);
+        var generation = restore.Generation;
+        var expected = InfrastructureActions.Stop;
+        await foreach (var power in history.AsAsyncEnumerable().WithCancellation(ct))
+        {
+            if (power.Generation != ++generation || power.Action != expected || power.OrganizationId != environment.OrganizationId ||
+                power.InstallationId != environment.InstallationId || power.Status != "Completed" || power.CompletedAt == null ||
+                power.FailureCode != null || power.LastResultSequence < 1 || string.IsNullOrEmpty(power.LastResultDigest) ||
+                power.WorkloadJson != null) return false;
+            expected = expected == InfrastructureActions.Stop ? InfrastructureActions.Start : InfrastructureActions.Stop;
+        }
+        return generation == environment.Generation && expected == InfrastructureActions.Stop;
     }
 
     private static bool MatchesRestoreRecipe(WorkDeliveryExecution execution, WorkDeliveryCandidate candidate, WorkStageExecution prior,

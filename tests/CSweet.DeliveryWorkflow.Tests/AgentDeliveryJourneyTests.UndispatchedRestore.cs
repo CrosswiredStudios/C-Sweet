@@ -28,8 +28,11 @@ public sealed partial class AgentDeliveryJourneyTests
     [InlineData("revised")]
     [InlineData("nonowner")]
     [InlineData("changed-digest")]
-    public async Task Owner_restarts_only_a_never_dispatched_restore_with_its_original_grants(string scenario)
+    [InlineData("power-cycle")]
+    [InlineData("unconfirmed-power-cycle")]
+    public async Task Owner_recovers_a_scoped_restore_after_verified_dispatch_history(string scenario)
     {
+        var powerCycle = scenario is "power-cycle" or "unconfirmed-power-cycle";
         var options = new DbContextOptionsBuilder<CSweet.Infrastructure.Persistence.CSweetDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString())
             .ConfigureWarnings(w => w.Ignore(Microsoft.EntityFrameworkCore.Diagnostics.InMemoryEventId.TransactionIgnoredWarning)).Options;
@@ -85,7 +88,8 @@ public sealed partial class AgentDeliveryJourneyTests
         runtime.RegisterCapability<JsonElement, JsonElement>(AgentCompute.ComputeCapabilities.Read, (input, ct) =>
             Task.FromResult(input.TryGetProperty("defaults", out _) ? Element(new AgentCompute.ComputeDefaults("Ready", f.Project, spec.TemplateId, null)
                 { Features = ["guest-execution", "python", "office-npm-restore-v1"], CachedImages = ["csweet/python:3.12"] })
-                : input.TryGetProperty("operationId", out _) ? Element(new AgentCompute.ComputeOperation(op.Id, env.Id, op.Generation, op.Status, op.FailureCode, null))
+                : input.TryGetProperty("operationId", out _) ? Element(new AgentCompute.ComputeOperation(op.Id, env.Id, op.Generation, op.Status, op.FailureCode,
+                    op.ResultJson is null ? null : JsonSerializer.Deserialize<AgentCompute.ComputeWorkloadResult>(op.ResultJson, Json)))
                 : Element(new AgentCompute.ComputeEnvironment(env.Id, env.Revision, env.Generation, "running", "busy", "ephemeral", clock.Now, env.LeaseExpiresAt, null))));
         async Task<JsonElement> Run(WorkExecutionAssignment work, string expected)
         {
@@ -101,6 +105,15 @@ public sealed partial class AgentDeliveryJourneyTests
         await service.PulseAsync();
         op.Status = "Blocked";
         env.LastFailureCode = op.FailureCode = "dispatch-authority-denied";
+        if (powerCycle)
+        {
+            op.Status = "Completed";
+            op.Attempts = 1;
+            op.CompletedAt = clock.Now;
+            env.LastFailureCode = op.FailureCode = null;
+            env.State = ComputeLifecycleState.Ready;
+            op.ResultJson = JsonSerializer.Serialize(new ComputeWorkloadResult(ErrorCode: "outcome-unknown"), Json);
+        }
         if (scenario == "attempted") op.Attempts = 1;
         if (scenario == "lease") op.DispatchLeaseId = Guid.NewGuid();
         if (scenario == "result") op.LastResultSequence = 1;
@@ -115,13 +128,24 @@ public sealed partial class AgentDeliveryJourneyTests
         await service.PulseAsync();
         var plan = await f.Read();
         var stopped = plan.Executions.Single(x => x.Id == assignment.ExecutionId);
-        Assert.Equal(DeliveryProcessingFailures.UndispatchedManagedRestore, stopped.BlockedReason);
-        var recovery = new RecoverWorkDeliveryRequest(plan.Id, stopped.Id, stopped.Revision, "retry-restore", "Retry the confirmed undispatched restore.");
-        if (scenario != "undispatched")
+        Assert.Equal(powerCycle ? DeliveryProcessingFailures.InterruptedManagedRestore : DeliveryProcessingFailures.UndispatchedManagedRestore, stopped.BlockedReason);
+        if (powerCycle)
+        {
+            foreach (var action in new[] { InfrastructureActions.Stop, InfrastructureActions.Start })
+            {
+                f.Db.ComputeOperations.Add(new() { Id = Guid.NewGuid(), EnvironmentId = env.Id,
+                    InstallationId = env.InstallationId, OrganizationId = env.OrganizationId, Generation = ++env.Generation,
+                    Action = action, Status = "Completed", CompletedAt = clock.Now, LastResultSequence = 1,
+                    LastResultDigest = scenario == "unconfirmed-power-cycle" ? null : Hash(action) });
+            }
+            await f.Db.SaveChangesAsync();
+        }
+        var recovery = new RecoverWorkDeliveryRequest(plan.Id, stopped.Id, stopped.Revision, "retry-restore", "Retry the pinned restore after verifying the workspace history.");
+        if (scenario is not ("undispatched" or "power-cycle"))
         {
             await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.RecoverAsync(f.Org, f.Author.Id, recovery));
-            Assert.Equal("Blocked", op.Status);
-            Assert.Equal(ComputeLifecycleState.Busy, env.State);
+            Assert.Equal(powerCycle ? "Completed" : "Blocked", op.Status);
+            Assert.Equal(powerCycle ? ComputeLifecycleState.Ready : ComputeLifecycleState.Busy, env.State);
             Assert.Contains((await f.Read()).Findings, x => x.Status == "Open");
             return;
         }
@@ -136,7 +160,7 @@ public sealed partial class AgentDeliveryJourneyTests
         Assert.Equal((review.ExecutionId, installation.Id, candidate.Digest), (retry.ExecutionId, retry.AgentInstallationId, retry.Candidate!.Digest));
         Assert.NotEqual(review.AttemptId, retry.AttemptId);
         Assert.Equal(3, await f.Db.AgentWorkItems.CountAsync(w => w.SourceType == "WorkDeliveryStage"));
-        Assert.Equal(("Superseded", 0, 2L), (op.Status, op.Attempts, op.Generation));
+        Assert.Equal((powerCycle ? "Completed" : "Superseded", powerCycle ? 1 : 0, 2L), (op.Status, op.Attempts, op.Generation));
         Assert.Equal(ComputeLifecycleState.Ready, env.State);
         Assert.Equal(JsonSerializer.Serialize(authority, ComputeProtocol.Json), op.AuthorityJson);
     }

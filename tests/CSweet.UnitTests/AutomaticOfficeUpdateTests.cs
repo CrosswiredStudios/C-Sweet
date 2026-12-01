@@ -134,6 +134,34 @@ public sealed class AutomaticOfficeUpdateTests
     }
 
     [Fact]
+    public async Task A_retained_workspace_must_be_stopped_before_Office_prepares_or_installs_an_update()
+    {
+        await using var f = await Fixture.Create(paused: true);
+        var workspace = new Domain.Compute.ComputeEnvironment { Id = Guid.NewGuid(), ProviderNodeId = f.Office.Id,
+            ProviderId = Infrastructure.Compute.OfficeComputePlacement.ProviderId, ProviderResourceId = "retained-vm",
+            State = Domain.Compute.ComputeLifecycleState.Ready };
+        f.Db.ComputeEnvironments.Add(workspace);
+        await f.Db.SaveChangesAsync();
+        var blocked = await f.Fleet.CreateLocalSetupSessionAsync(new("custom", 4, 8192, 20480, f.Office.Id,
+            AutomaticUpdate: true, TargetVersion: "0.17.0"), f.UserId);
+        Assert.False(blocked.Succeeded);
+        Assert.Equal("compute_workspace_requires_stop", blocked.ErrorCode);
+        Assert.Empty(await f.Db.LocalOfficeSetupSessions.ToListAsync());
+        Assert.False(await f.Fleet.CanUpgradeOfficeAsync(f.Office.Id));
+
+        workspace.State = Domain.Compute.ComputeLifecycleState.Stopped;
+        await f.Db.SaveChangesAsync();
+        Assert.True(await f.Fleet.CanUpgradeOfficeAsync(f.Office.Id));
+        var prepared = await f.Begin(await f.Start());
+        workspace.State = Domain.Compute.ComputeLifecycleState.Ready;
+        await f.Db.SaveChangesAsync();
+        var lateStart = await f.Progress(prepared, true);
+        Assert.False(lateStart.Succeeded);
+        Assert.Equal("compute_workspace_requires_stop", lateStart.ErrorCode);
+        Assert.Null(lateStart.LaunchUri);
+    }
+
+    [Fact]
     public async Task InstallerWaitsForPhysicalStopEvidenceEvenAfterCancellationAndLeaseExpiry()
     {
         await using var f = await Fixture.Create();
