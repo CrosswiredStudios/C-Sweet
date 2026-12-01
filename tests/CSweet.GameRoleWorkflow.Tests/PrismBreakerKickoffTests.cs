@@ -14,7 +14,7 @@ public sealed partial class FreshTeamSprintJourneyTests
     public Task Prism_Breaker_kickoff_keeps_setup_on_the_runnable_spike(bool reviewIsPrerequisite) =>
         RunPrismKickoffAsync(reviewIsPrerequisite, recover: false);
 
-    private static async Task RunPrismKickoffAsync(bool reviewIsPrerequisite, bool recover, bool reopened = false)
+    private static async Task RunPrismKickoffAsync(bool reviewIsPrerequisite, bool recover, bool reopened = false, bool supersededAttempt = false)
     {
         const string review = "Publish the revised brief for Naomi's independent creative review.";
         var model = new FirstSprintModel(true) {
@@ -118,7 +118,7 @@ public sealed partial class FreshTeamSprintJourneyTests
         await team.StartHostsAsync();
         if (recover)
         {
-            await team.RestoreExhaustedKickoffAsync(reopened);
+            await team.RestoreExhaustedKickoffAsync(reopened, supersededAttempt);
             Assert.Empty(hiring);
             Assert.False(await platform.Db.CoreWorkTasks.AnyAsync(t => t.IsExecutable));
             ready = false;
