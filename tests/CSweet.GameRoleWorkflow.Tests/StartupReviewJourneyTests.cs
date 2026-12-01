@@ -17,6 +17,7 @@ public sealed partial class FreshTeamSprintJourneyTests
     [InlineData("missing-receipt")]
     [InlineData("legacy")]
     [InlineData("broken")]
+    [InlineData("correction-loop")]
     public async Task Adrian_startup_PR_is_reviewed_against_its_six_published_criteria(string scenario)
     {
         var incident = JsonSerializer.Deserialize<StartupReviewIncident>(File.ReadAllText(Path.Combine(
@@ -51,6 +52,35 @@ public sealed partial class FreshTeamSprintJourneyTests
         }
         if (scenario == "legacy")
             item = item with { Planning = item.Planning with { Constraints = constraints.Union(incident.Goals).ToArray() } };
+        if (scenario == "correction-loop")
+        {
+            string? firstFinding = null;
+            for (var round = 0; round < 4; round++)
+            {
+                var author = lease.Payload.Deserialize<WorkExecutionAssignment>(JsonSerializerOptions.Web)!;
+                Assert.Equal(item.Id, author.TaskItemId);
+                var published = new WorkExecutionOutcomeV1(author.StageExecutionId, author.AttemptId, WorkExecutionDispositions.Completed,
+                    author.PermittedOutcomes.Contains("code-published") ? "code-published" : "completed", "Published startup correction",
+                    JsonSerializer.SerializeToElement(new { commitSha = (round + 1).ToString("x40") }), [], []);
+                await platform.ReportExecutionAsync(lease, AgentWorkResult.Success(published));
+                var reviewLease = Assert.IsType<CSweet.Infrastructure.Setup.ClaimedAgentWork>(await platform.ClaimAsync(platform.Victor));
+                var assignedReview = reviewLease.Payload.Deserialize<WorkExecutionAssignment>(JsonSerializerOptions.Web)!;
+                var review = await team.ReviewStartupAsync(assignedReview, item, incident, scenario, round);
+                Assert.Equal("rejected", review.OutcomeCode);
+                firstFinding ??= Assert.Single(review.Output.GetProperty("openFindingIds").EnumerateArray()).GetString();
+                if (round == 3)
+                    Assert.Contains(review.Output.GetProperty("resolutions").EnumerateArray(), r =>
+                        r.GetProperty("findingId").GetString() == firstFinding && r.GetProperty("disposition").GetString() == "resolved");
+                await platform.ReportExecutionAsync(reviewLease, AgentWorkResult.Success(review));
+                lease = Assert.IsType<CSweet.Infrastructure.Setup.ClaimedAgentWork>(await platform.ClaimAsync(platform.Engineer));
+                var correction = lease.Payload.Deserialize<WorkExecutionAssignment>(JsonSerializerOptions.Web)!;
+                Assert.Contains(correction.PriorOutcomes!, r => r.AttemptId == review.AttemptId &&
+                    r.Output.GetRawText() == review.Output.GetRawText());
+                Assert.Contains(platform.Db.WorkItemComments, c => c.WorkItemId == item.Id &&
+                    c.CausationId == review.AttemptId.ToString("D") && c.Body.Contains(round == 3 ? "Resolved" : "startup"));
+            }
+            return;
+        }
         var result = await team.ReviewStartupAsync(execution, item, incident, scenario);
         if (scenario == "missing-receipt")
         {
@@ -71,7 +101,7 @@ public sealed partial class FreshTeamSprintJourneyTests
             platforms[platform.Gabriel.OrganizationUserId].CreateContext().Platform.Work.ReadBoardAsync(platform.Board);
 
         public async Task<WorkExecutionOutcomeV1> ReviewStartupAsync(WorkExecutionAssignment execution, WorkItem item,
-            StartupReviewIncident incident, string scenario)
+            StartupReviewIncident incident, string scenario, int round = 0)
         {
             var victor = platform.Victor;
             var runtime = platforms[victor.OrganizationUserId];
@@ -80,7 +110,7 @@ public sealed partial class FreshTeamSprintJourneyTests
             var input = execution.Input.Deserialize<WorkExecutionInputV1>(web)!;
             var stage = item.StageAssignments.Single(a => a.StageKey == "technical-review");
             Assert.Equal(victor.AgentInstallationId, stage.AgentInstallationId);
-            var assignment = execution with { StageKey = stage.StageKey, StageExecutionId = Guid.NewGuid(), AttemptId = Guid.NewGuid(),
+            var assignment = execution.StageKey == stage.StageKey ? execution : execution with { StageKey = stage.StageKey, StageExecutionId = Guid.NewGuid(), AttemptId = Guid.NewGuid(),
                 Input = JsonSerializer.SerializeToElement(input with { Planning = item.Planning, AssignmentRequirements = stage.Requirements,
                     AssignmentSelection = stage.SelectionEvidence }, web) };
             runtime.RegisterCapability<WorkItemReference, WorkItem>(WorkManagementCapabilityNames.ItemRead, (_, _) => Task.FromResult(item));
@@ -88,8 +118,13 @@ public sealed partial class FreshTeamSprintJourneyTests
                 "+import { Application } from 'pixi.js';\n+const app = new Application<HTMLCanvasElement>();\n+" +
                 (broken ? "throw new Error('startup failed');" : "document.body.appendChild(app.view);") + "\n";
             var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(patch)));
+            if (scenario == "correction-loop")
+            {
+                patch += $"+// review round {round}\n";
+                hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(patch)));
+            }
             var candidate = new GitMergeReview(Guid.NewGuid(), platform.Repository, item.Id, item.Title, hash[..40], null, "", [], [], "AwaitingValidation") {
-                ChangedFiles = ["src/main.ts"], TargetBranch = item.Delivery!.BaseBranch, TargetCommitSha = new string('b', 40),
+                ChangedFiles = ["src/main.ts"], SourceBranch = $"task/startup/r{round}", TargetBranch = item.Delivery!.BaseBranch, TargetCommitSha = new string('b', 40),
                 PatchDigest = hash, ImplementationEvidence = [new("npm ci", true, 0, "Clean restore"), new("npm run build", true, 0, "Built"),
                     new(WorkItemVerificationKinds.BrowserSmokeReceiptCommand + " dist --canvas", true, 0, "Visible canvas")]
             };
@@ -101,7 +136,20 @@ public sealed partial class FreshTeamSprintJourneyTests
                 var messages = request.GetProperty("messages");
                 var data = JsonDocument.Parse(messages[1].GetProperty("text").GetString()!).RootElement;
                 object answer;
-                if (data.TryGetProperty("page", out _))
+                if (scenario == "correction-loop" && data.TryGetProperty("page", out _))
+                    answer = new { summary = "Checked startup behavior.", observations = Array.Empty<string>(), questions = Array.Empty<string>(),
+                        blockingFindings = new[] { new { path = "src/main.ts", problem = round < 3 ? "Missing startup title" : "Incorrect startup label",
+                            evidence = round < 3 ? "The title is absent." : "The label is misspelled.", correction = round < 3 ? "Set the title." : "Correct the label." } } };
+                else if (scenario == "correction-loop")
+                {
+                    decisions++;
+                    answer = new { summary = "A startup correction is required.", additionalFindings = Array.Empty<object>(),
+                        resolutions = data.GetProperty("findings").EnumerateArray().Select(f => new {
+                            resolved = round == 3 && f.GetProperty("finding").GetProperty("problem").GetString() == "Missing startup title",
+                            reason = "Compared the title and label with the revised source.", evidenceOffsets = new[] { 0 } }),
+                        criteria = incident.Criteria.Select(_ => new { satisfied = true, evidence = "Existing startup checks pass.", evidenceOffsets = new[] { 0 } }) };
+                }
+                else if (data.TryGetProperty("page", out _))
                     answer = new { summary = broken ? "Startup throws." : "Startup mounts a canvas.", blockingFindings = Array.Empty<object>(),
                         observations = Array.Empty<string>(), questions = Array.Empty<string>() };
                 else

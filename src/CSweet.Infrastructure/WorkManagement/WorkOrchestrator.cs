@@ -380,12 +380,23 @@ public sealed partial class WorkOrchestrator(
         var authorKind = integrationRework ? GrantSubjectKind.AutomationIdentity : GrantSubjectKind.AgentInstallation;
         var key = $"review-result:{attempt.Id:N}";
         if (await db.WorkItemComments.AnyAsync(c => c.WorkItemId == stage.ItemExecution!.WorkItemId && c.IdempotencyKey == key, token)) return;
-        var body = $"{stage.StageKey}: {outcome.OutcomeCode}\n\n{outcome.Summary}";
+        static string Preview(string value, int limit) => value.Length <= limit ? value :
+            value[..(char.IsHighSurrogate(value[limit - 1]) ? limit - 1 : limit)].TrimEnd() + "…";
+        var body = $"{stage.StageKey}: {outcome.OutcomeCode}\n\n{Preview(outcome.Summary, 500)}";
+        if (stage.StageKey == "technical-review" && outcome.Output.ValueKind == JsonValueKind.Object &&
+            outcome.Output.TryGetProperty("resolutions", out var resolutions) && resolutions.ValueKind == JsonValueKind.Array)
+            foreach (var resolution in resolutions.EnumerateArray())
+                if (resolution.ValueKind == JsonValueKind.Object && resolution.TryGetProperty("disposition", out var disposition) &&
+                    disposition.ValueKind == JsonValueKind.String && disposition.GetString() == "resolved" &&
+                    resolution.TryGetProperty("reason", out var reason) && reason.ValueKind == JsonValueKind.String &&
+                    resolution.TryGetProperty("findingId", out var id) && id.ValueKind == JsonValueKind.String)
+                    if (body.Length < 950) body += $"\n\nResolved {Preview(id.GetString()!, 32)}: {Preview(reason.GetString()!, 180)}";
         var findings = outcome.Diagnostics ?? [];
         if (outcome.Output.ValueKind == JsonValueKind.Object && outcome.Output.TryGetProperty("findings", out var entries) && entries.ValueKind == JsonValueKind.Array)
             findings = entries.EnumerateArray().Where(e => e.ValueKind == JsonValueKind.String).Select(e => e.GetString()!).ToArray();
-        if (findings.Count > 0) body += "\n\n" + string.Join("\n\n", findings.Select((f, index) => $"{index + 1}. {f}"));
-        if (body.Length > 8100) body = body[..8000] + "\n\nFull findings are retained in this ticket's execution history.";
+        if (findings.Count > 0) body += "\n\n" + string.Join("\n", findings.Take(3).Select((f, index) => $"{index + 1}. {Preview(f, 300)}"));
+        if (findings.Count > 3 || findings.Any(f => f.Length > 300) || outcome.Summary.Length > 500)
+            body += "\n\nFull findings are retained in this ticket's execution history.";
         var comment = new WorkItemComment { Id = Guid.NewGuid(), OrganizationId = execution.OrganizationId,
             WorkItemId = stage.ItemExecution!.WorkItemId, AuthorKind = authorKind,
             AuthorSubjectId = author, AuthorDisplayName = integrationRework ? "C-Sweet integration" : await db.CoreOrganizationUsers.Where(u => u.AgentInstallationId == author &&

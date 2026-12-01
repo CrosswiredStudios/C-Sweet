@@ -96,6 +96,7 @@ public sealed partial class FreshTeamSprintJourneyTests
             var draft = System.Text.Json.Nodes.JsonNode.Parse(seed.GetRawText())!;
             draft["tasks"]![5]!["accountableRoleKey"] = "game-quality-assurance";
             draft["tasks"]![5]!["additionalCriteria"]!.AsArray().Insert(0, "Obtain separate QA sign-off on the smoke record.");
+            draft["tasks"]![5]!["additionalCriteria"]!.AsArray().Add(draft["tasks"]![5]!["description"]!.GetValue<string>());
             seed = JsonSerializer.SerializeToElement(draft);
         }
         var returnedTrial = live ? Environment.GetEnvironmentVariable(prefix + "_RETURNED_TRIAL") : null;
@@ -432,6 +433,8 @@ public sealed partial class FreshTeamSprintJourneyTests
             {
                 Assert.Equal("game-engineer", lastProposal[5].GetProperty("AccountableRoleKey").GetString());
                 Assert.DoesNotContain("separate QA sign-off", lastProposal[5].GetProperty("AcceptanceCriteria").GetRawText());
+                Assert.DoesNotContain(lastProposal[5].GetProperty("AcceptanceCriteria").EnumerateArray(),
+                    c => c.GetString() == seed.GetProperty("tasks")[5].GetProperty("description").GetString());
                 var setupCheck = Assert.Single(lastProposal[0].GetProperty("AcceptanceCriteria").EnumerateArray(), c =>
                     c.GetString()!.Contains("entry point delivered by this ticket")).GetString()!;
                 Assert.DoesNotContain(model.Stack.Engine, setupCheck);
