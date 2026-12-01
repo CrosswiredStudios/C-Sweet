@@ -143,4 +143,38 @@ public sealed class WorkReworkPolicyTests
         latest.ResultJson = stage.Attempts.Single(x => x.Attempt == 1).ResultJson;
         Assert.Null(WorkReworkPolicy.CompletedOutcome(stage));
     }
+
+    [Theory]
+    [InlineData("fixed", true)]
+    [InlineData("unknown", false)]
+    [InlineData("no-evidence", false)]
+    [InlineData("same-candidate", false)]
+    [InlineData("different-target", false)]
+    [InlineData("still-open", false)]
+    public void PartialTechnicalCorrectionRequiresEvidenceForAPreviouslyOpenFinding(string scenario, bool allowed)
+    {
+        var item = new WorkItemExecution();
+        for (int cycle = 1; cycle <= 4; cycle++)
+        {
+            var last = cycle == 4;
+            var output = JsonSerializer.SerializeToElement(new {
+                sourceCommitSha = (last && scenario == "same-candidate" ? 3 : cycle).ToString("x40"),
+                targetCommitSha = (last && scenario == "different-target" ? 2 : 1).ToString("x40"),
+                criteria = new[] { new { criterionText = "The shell starts.", satisfied = true } },
+                findings = new[] { "One outstanding blocker" },
+                openFindingIds = last && scenario != "still-open" ? new[] { "B" } : new[] { "A" },
+                resolutions = new[] { new { findingId = last && scenario == "unknown" ? "C" : "A",
+                    disposition = last ? "resolved" : "unresolved",
+                    evidenceOffsets = last && scenario == "no-evidence" ? Array.Empty<int>() : new[] { 0 } } }
+            });
+            var stage = Add(item, output);
+            stage.StageKey = "technical-review";
+            if (last)
+            {
+                var decision = Evaluate(stage, output);
+                Assert.Equal(allowed, decision.Allowed);
+                Assert.Equal(allowed ? 0 : 3, decision.StagnantReviews);
+            }
+        }
+    }
 }

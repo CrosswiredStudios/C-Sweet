@@ -41,15 +41,26 @@ internal static class WorkReworkPolicy
             return new(stage.ItemExecution!.Traversal + 1 <= limit, false, 0, LegacyLimitReason);
 
         Snapshot? best = null;
+        Snapshot? previous = null;
+        var credited = new HashSet<string>(StringComparer.Ordinal);
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var stagnant = 0;
         var hasBaseline = false;
         void Observe(Snapshot? current)
         {
             var fresh = current is not null && seen.Add(current.Candidate);
-            var progress = fresh && (best is null || current!.Improves(best));
-            if (progress) { best = current; stagnant = 0; }
+            var improved = fresh && (best is null || current!.Improves(best));
+            var closed = false;
+            if (fresh && current!.Target is not null && previous?.Target == current.Target &&
+                current.Criteria.Keys.ToHashSet(StringComparer.Ordinal).SetEquals(previous.Criteria.Keys))
+            {
+                foreach (var id in current.Resolved.Where(previous.Open.Contains))
+                    if (!current.Open.Contains(id) && credited.Add(id)) closed = true;
+            }
+            if (improved) best = current;
+            if (improved || closed) stagnant = 0;
             else if (hasBaseline) stagnant++;
+            previous = current;
             hasBaseline = true;
         }
 
@@ -65,7 +76,7 @@ internal static class WorkReworkPolicy
         Observe(Read(output, stage.StageKey));
         return new(stagnant < limit, true, stagnant, stagnant < limit ? null :
             $"Review rework needs a management decision after {stagnant} consecutive cycles without measurable progress. " +
-            "No new candidate improved the best reviewed acceptance criteria or reduced findings without regressing those criteria. " +
+            "No new candidate closed an outstanding finding with evidence or improved the best reviewed result. " +
             "Review the retained findings and provide direction before retrying.");
     }
 
@@ -105,7 +116,8 @@ internal static class WorkReworkPolicy
         // The caller commits this event, notification and its realtime outbox with the blocked state.
     }
 
-    private sealed record Snapshot(string Candidate, Dictionary<string, bool> Criteria, int Findings)
+    private sealed record Snapshot(string Candidate, Dictionary<string, bool> Criteria, int Findings, string? Target,
+        HashSet<string> Open, HashSet<string> Resolved)
     {
         internal bool Improves(Snapshot prior) => Criteria.Keys.ToHashSet(StringComparer.Ordinal).SetEquals(prior.Criteria.Keys) &&
             prior.Criteria.All(x => !x.Value || Criteria[x.Key]) &&
@@ -128,7 +140,8 @@ internal static class WorkReworkPolicy
             if (entries.ValueKind != JsonValueKind.Array) return null;
             foreach (var entry in entries.EnumerateArray())
             {
-                if (entry.ValueKind != JsonValueKind.Object || !entry.TryGetProperty("criterion", out var name) ||
+                if (entry.ValueKind != JsonValueKind.Object ||
+                    !(entry.TryGetProperty("criterionText", out var name) || entry.TryGetProperty("criterion", out name)) ||
                     name.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(name.GetString()) ||
                     !entry.TryGetProperty("satisfied", out var satisfied) ||
                     satisfied.ValueKind is not (JsonValueKind.True or JsonValueKind.False) ||
@@ -136,6 +149,29 @@ internal static class WorkReworkPolicy
             }
         }
         if (stageKey == "quality" && criteria.Count == 0) return null;
-        return new(candidate, criteria, findings.GetArrayLength());
+        var open = new HashSet<string>(StringComparer.Ordinal);
+        var resolved = new HashSet<string>(StringComparer.Ordinal);
+        string? target = null;
+        if (stageKey == "technical-review" && output.TryGetProperty("targetCommitSha", out var commit) &&
+            commit.ValueKind == JsonValueKind.String && commit.GetString() is { Length: 40 or 64 } sha && sha.All(Uri.IsHexDigit))
+        {
+            target = sha;
+            if (output.TryGetProperty("openFindingIds", out var ids) && ids.ValueKind == JsonValueKind.Array)
+                foreach (var value in ids.EnumerateArray())
+                    if (value.ValueKind == JsonValueKind.String && value.GetString() is { Length: > 0 } id) open.Add(id);
+            if (output.TryGetProperty("resolutions", out var resolutions) && resolutions.ValueKind == JsonValueKind.Array)
+                foreach (var entry in resolutions.EnumerateArray())
+                {
+                    if (entry.ValueKind != JsonValueKind.Object || !entry.TryGetProperty("findingId", out var value) ||
+                        value.ValueKind != JsonValueKind.String || value.GetString() is not { Length: > 0 } id ||
+                        !entry.TryGetProperty("disposition", out var disposition) || disposition.ValueKind != JsonValueKind.String) continue;
+                    if (disposition.GetString() == "unresolved") open.Add(id);
+                    if (disposition.GetString() == "resolved" && entry.TryGetProperty("evidenceOffsets", out var offsets) &&
+                        offsets.ValueKind == JsonValueKind.Array && offsets.GetArrayLength() > 0 &&
+                        offsets.EnumerateArray().All(o => o.ValueKind == JsonValueKind.Number && o.TryGetInt32(out var offset) && offset >= 0))
+                        resolved.Add(id);
+                }
+        }
+        return new(candidate, criteria, findings.GetArrayLength(), target, open, resolved);
     }
 }

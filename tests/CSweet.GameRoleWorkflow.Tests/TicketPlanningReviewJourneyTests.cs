@@ -86,6 +86,7 @@ public sealed partial class FreshTeamSprintJourneyTests
             var messages = request.GetProperty("messages");
             if (messages[0].GetProperty("text").GetString()!.Contains("Answer the ticket question"))
             {
+                Assert.Contains("two or three short sentences", messages[0].GetProperty("text").GetString());
                 var data = JsonDocument.Parse(messages[1].GetProperty("text").GetString()!).RootElement;
                 Assert.Equal(item.Id, data.GetProperty("item").GetProperty("id").GetGuid());
                 Assert.Contains(question, data.GetProperty("question").GetProperty("body").GetString());
