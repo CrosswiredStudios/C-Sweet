@@ -14,15 +14,17 @@ public sealed partial class FreshTeamSprintJourneyTests
     public Task Prism_Breaker_exhausted_refinement_recovers_on_startup_requests_engineer_and_leases_first_task() =>
         RunPrismKickoffAsync(reviewIsPrerequisite: false, recover: true);
 
-    [Fact, Trait("Category", "AgentHarness")]
-    public Task Prism_Breaker_reopened_Epic_2_correction_allows_Epic_1_hiring_and_engineer_pickup() =>
-        RunPrismKickoffAsync(reviewIsPrerequisite: false, recover: true, reopened: true);
+    [Theory, Trait("Category", "AgentHarness")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task Prism_Breaker_reopened_Epic_2_correction_allows_Epic_1_hiring_and_engineer_pickup(bool supersededAttempt) =>
+        RunPrismKickoffAsync(reviewIsPrerequisite: false, recover: true, reopened: true, supersededAttempt: supersededAttempt);
 
     internal sealed partial class PlanningTeam
     {
         public Guid? ReopenedSession { get; private set; }
         private int recoveryWakes;
-        public async Task RestoreExhaustedKickoffAsync(bool reopened)
+        public async Task RestoreExhaustedKickoffAsync(bool reopened, bool supersededAttempt)
         {
             bool Story(AgentCoordinationSession s) => s.Turns[0].Artifact!.Payload
                 .GetProperty("progressivePlanning").GetProperty("phase").GetString() == "Story";
@@ -55,7 +57,10 @@ public sealed partial class FreshTeamSprintJourneyTests
             var api = runtime.CreateContext().Platform;
             var state = (await api.ReadOperatingStateAsync<GameProducer.ProducerOperatingState>("video-game/producer/portfolio"))!;
             var cycle = state.Payload.PlanningCycles[platform.Project];
-            var saved = cycle.Progressive! with { StoryRetries = reopened ? 8 : 6, StoryRetryReason = reason, FailedStorySessionId = failed.Id,
+            // The revised coordination can have a different ID from the original failed
+            // attempt. Neither ID conveys an authorized change in kickoff priority.
+            var saved = cycle.Progressive! with { StoryRetries = reopened ? 8 : 6, StoryRetryReason = reason,
+                FailedStorySessionId = supersededAttempt ? Guid.NewGuid() : failed.Id,
                 RefinementSessionId = reopened ? failed.Id : null, PendingStoryKey = reopened ? storyKey : null,
                 AcceptedBases = new Dictionary<string,string> { [storyKey] = oldBasis } };
             var portfolio = state.Payload with { PlanningCycles = new Dictionary<Guid, GameProducer.ProducerPlanningCycleState>(
