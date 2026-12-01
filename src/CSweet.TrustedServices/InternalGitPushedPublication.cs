@@ -34,7 +34,6 @@ public sealed partial class InternalGitRepositoryStore
         if (source is null) throw new InvalidOperationException("The work branch has not been pushed.");
         if (!string.Equals(source, pushed, StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("The work branch is not at the commit named for publication. Push, then publish the pushed commit.");
-        if (!request.VerifyOnly && pushed == baseSha) throw new InvalidOperationException("The work branch holds no commits to publish.");
         string ancestor;
         try { ancestor = (await RunAsync(repository, ["merge-base", baseSha, pushed], ct)).Trim(); }
         catch (InvalidOperationException) { ancestor = ""; }
@@ -58,6 +57,10 @@ public sealed partial class InternalGitRepositoryStore
         ValidateSha(reviewBase);
         var changed = (await RunAsync(repository, ["diff", "--no-ext-diff", "--no-textconv", "--name-only", "-z", reviewBase, tree, "--"], ct))
             .Split('\0', StringSplitOptions.RemoveEmptyEntries);
+        // A correction assignment may start at an existing, unintegrated publication.
+        // It remains a reviewable proposal when its tree adds changes to the integration target.
+        if (pushed == baseSha && changed.Length == 0)
+            throw new InvalidOperationException("The work branch holds no commits to publish.");
         var summary = $"Review base: {reviewBase}\n" + await RunAsync(repository,
             ["diff", "--no-ext-diff", "--no-textconv", "--no-color", reviewBase, tree, "--"], ct);
 
@@ -68,7 +71,7 @@ public sealed partial class InternalGitRepositoryStore
                 throw new InvalidOperationException("The idempotency key was already used with different content.");
             return new("Published", baseSha, pushed, changed, summary, target);
         }
-        if (await FindLockedChangeAsync(repository, baseSha, tree, ct, request.LockOwnerId) is { } lockedPath)
+        if (await FindLockedChangeAsync(repository, pushed == baseSha ? reviewBase : baseSha, tree, ct, request.LockOwnerId) is { } lockedPath)
             return new("Locked", baseSha, null, changed, $"Publication changes locked file {lockedPath}. Ask its owner to release the lock before publishing.", target);
         await RunAsync(repository, ["update-ref", "--stdin"], ct, input:
             $"start\nverify refs/heads/{request.Branch} {pushed}\ncreate {receiptRef} {pushed}\nprepare\ncommit\n");
