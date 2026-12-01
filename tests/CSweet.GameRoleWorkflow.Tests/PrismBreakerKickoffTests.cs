@@ -11,7 +11,10 @@ public sealed partial class FreshTeamSprintJourneyTests
     [Theory, Trait("Category", "AgentHarness")]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Prism_Breaker_kickoff_keeps_setup_on_the_runnable_spike(bool reviewIsPrerequisite)
+    public Task Prism_Breaker_kickoff_keeps_setup_on_the_runnable_spike(bool reviewIsPrerequisite) =>
+        RunPrismKickoffAsync(reviewIsPrerequisite, recover: false);
+
+    private static async Task RunPrismKickoffAsync(bool reviewIsPrerequisite, bool recover)
     {
         const string review = "Publish the revised brief for Naomi's independent creative review.";
         var model = new FirstSprintModel(true) {
@@ -31,7 +34,7 @@ public sealed partial class FreshTeamSprintJourneyTests
             Guid.NewGuid(), ResourceCapabilities.BuildToolchain, "node-typescript.v1", "Chromium spike", "Certifying", 1,
             "fixture", null, null, null, null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
         var hiring = new List<ResourceChangeRequestResponse>();
-        var ready = false;
+        var ready = recover;
         var runtime = team.ProducerRuntime;
         runtime.RegisterCapability<ReadWorkFlowMetricsRequest, WorkFlowMetricsReport>(WorkFlowMetricCapabilities.Read,
             (_, _) => Task.FromResult(JsonSerializer.Deserialize<WorkFlowMetricsReport>("{}")! with { SourceRevision = FreshTeamSprintPlatform.Digest(model.Pitch) }));
@@ -113,6 +116,14 @@ public sealed partial class FreshTeamSprintJourneyTests
             return Task.FromResult<object>(new { text = answer.ToJsonString() });
         });
         await team.StartHostsAsync();
+        if (recover)
+        {
+            await team.RestoreExhaustedKickoffAsync();
+            Assert.Empty(hiring);
+            Assert.False(await platform.Db.CoreWorkTasks.AnyAsync(t => t.IsExecutable));
+            ready = false;
+            await team.DeliverRecoveryStartupAsync();
+        }
         await team.PlanAsync(reachedWait: () => {
             if (reviewIsPrerequisite) return documentReturned;
             if (!ready && hiring.Count > 0 && team.HasStoryAnswer)
@@ -139,7 +150,7 @@ public sealed partial class FreshTeamSprintJourneyTests
         var assignment = lease.Payload.Deserialize<WorkExecutionAssignment>(JsonSerializerOptions.Web)!;
         Assert.Equal(platform.Engineer.OrganizationUserId, assignment.OrganizationUserId);
         Assert.Equal(ticket.Id, assignment.ItemId);
-        await team.RestartAndRedeliverAsync();
+        await team.RestartAndRedeliverAsync(blockedSessions: recover ? 1 : 0);
         Assert.Null(await platform.ClaimAsync());
     }
 
