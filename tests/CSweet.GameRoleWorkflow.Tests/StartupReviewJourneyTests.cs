@@ -18,6 +18,7 @@ public sealed partial class FreshTeamSprintJourneyTests
     [InlineData("legacy")]
     [InlineData("broken")]
     [InlineData("correction-loop")]
+    [InlineData("stale-publication")]
     public async Task Adrian_startup_PR_is_reviewed_against_its_six_published_criteria(string scenario)
     {
         var incident = JsonSerializer.Deserialize<StartupReviewIncident>(File.ReadAllText(Path.Combine(
@@ -52,6 +53,26 @@ public sealed partial class FreshTeamSprintJourneyTests
         }
         if (scenario == "legacy")
             item = item with { Planning = item.Planning with { Constraints = constraints.Union(incident.Goals).ToArray() } };
+        if (scenario == "stale-publication")
+        {
+            var sha = new string('a', 40);
+            var submitted = new WorkExecutionOutcomeV1(execution.StageExecutionId, execution.AttemptId, WorkExecutionDispositions.Completed,
+                "code-published", "Submitted the verified startup.", JsonSerializer.SerializeToElement(new { commitSha = sha }),
+                [new("commit", "Task publication", sha)], []);
+            await platform.ReportExecutionAsync(lease, AgentWorkResult.Success(submitted));
+            var reviewLease = Assert.IsType<CSweet.Infrastructure.Setup.ClaimedAgentWork>(await platform.ClaimAsync(platform.Victor));
+            var assigned = reviewLease.Payload.Deserialize<WorkExecutionAssignment>(JsonSerializerOptions.Web)!;
+            var returned = await team.ReviewStartupAsync(assigned, item, incident, scenario);
+            Assert.Equal("rejected", returned.OutcomeCode);
+            Assert.False(returned.Output.GetProperty("reviewPerformed").GetBoolean());
+            await platform.ReportExecutionAsync(reviewLease, AgentWorkResult.Success(returned));
+            var pickup = Assert.IsType<CSweet.Infrastructure.Setup.ClaimedAgentWork>(await platform.ClaimAsync(platform.Engineer));
+            var correction = pickup.Payload.Deserialize<WorkExecutionAssignment>(JsonSerializerOptions.Web)!;
+            Assert.Equal(item.Id, correction.TaskItemId);
+            Assert.Contains(correction.PriorOutcomes!, r => r.AttemptId == returned.AttemptId && r.Output.GetRawText() == returned.Output.GetRawText());
+            Assert.Contains(platform.Db.WorkItemComments, c => c.WorkItemId == item.Id && c.Body.Contains("publish its current tip"));
+            return;
+        }
         if (scenario == "correction-loop")
         {
             string? firstFinding = null;
@@ -130,7 +151,10 @@ public sealed partial class FreshTeamSprintJourneyTests
             };
             if (scenario == "missing-receipt") candidate = candidate with { ImplementationEvidence = candidate.ImplementationEvidence.Take(2).ToArray() };
             runtime.RegisterCapability<ReviewGitMergeRequest, GitMergeReview>(GitMergeCapabilities.Review, (r, _) =>
-                Task.FromResult(r.DiffRead is null ? candidate : candidate with { DiffPage = new(hash, 0, patch.Length, patch, null) }));
+                scenario == "stale-publication"
+                    ? throw new PlatformCapabilityException(GitMergeCapabilities.Review, PlatformCapabilityErrorCode.Conflict,
+                        "The task branch changed; publish and review its current commit.")
+                    : Task.FromResult(r.DiffRead is null ? candidate : candidate with { DiffPage = new(hash, 0, patch.Length, patch, null) }));
             var decisions = 0;
             runtime.RegisterCapability<JsonElement, object>(PlatformCapabilities.LlmChatStream, (request, ct) => {
                 var messages = request.GetProperty("messages");
@@ -176,7 +200,7 @@ public sealed partial class FreshTeamSprintJourneyTests
             var result = await hosts[victor.OrganizationUserId].ExecuteCapabilityAsync(WorkManagementCapabilityNames.ExecutionRun, assignment);
             Assert.True(result.Succeeded, result.Error);
             var outcome = result.Value!.Value.Deserialize<WorkExecutionOutcomeV1>(web)!;
-            var expectedDecisions = scenario switch { "missing-receipt" => 0, "legacy" => 2, _ => 1 };
+            var expectedDecisions = scenario switch { "missing-receipt" or "stale-publication" => 0, "legacy" => 2, _ => 1 };
             Assert.True(decisions == expectedDecisions, $"Expected {expectedDecisions} synthesis calls, got {decisions}. {outcome.Summary}");
             return outcome;
         }
