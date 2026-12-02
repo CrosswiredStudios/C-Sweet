@@ -15,6 +15,12 @@ public sealed partial class ExecutionFleetService
 {
     private const string UpdateInterrupted = "office-update-interrupted";
     private static readonly Version SignedUpdateMinimumVersion = new(0, 16, 0);
+    private const string WorkspacePowerMessage = "A compute VM on this Office still needs to be stopped. Its business owner can use Compute > Instances > Stop VM to retain its disk, then retry the update. Start the VM after the Office reconnects and resumes work.";
+
+    private Task<bool> HasPoweredWorkspaceAsync(Guid? officeId, CancellationToken ct) =>
+        dbContext.ComputeEnvironments.AnyAsync(e => e.ProviderNodeId == officeId &&
+            Compute.OfficeComputePlacement.OfficeProviders.Contains(e.ProviderId) && e.TeardownConfirmedAt == null &&
+            e.ProviderResourceId != null && e.State != Domain.Compute.ComputeLifecycleState.Stopped, ct);
 
     private async Task<bool> SupportsSignedUpdateAsync(Guid? officeId, CancellationToken ct)
     {
@@ -96,6 +102,15 @@ public sealed partial class ExecutionFleetService
         {
             if (session.UseLocalUpdateSource || !await SupportsSignedUpdateAsync(session.UpgradeOfficeId, cancellationToken))
                 return new(false, "signed_update_unsupported", "failed");
+            if (await HasPoweredWorkspaceAsync(session.UpgradeOfficeId, cancellationToken))
+            {
+                session.Status = LocalOfficeSetupSessionStatus.Failed;
+                session.ErrorCode = "compute_workspace_requires_stop";
+                session.ErrorMessage = WorkspacePowerMessage;
+                UpdateChanged(session, "failed");
+                await dbContext.SaveChangesAsync(cancellationToken);
+                return new(false, session.ErrorCode, "failed");
+            }
             await StopOfficeUpdateJobsAsync(session, cancellationToken);
             await dbContext.SaveChangesAsync(cancellationToken);
         }

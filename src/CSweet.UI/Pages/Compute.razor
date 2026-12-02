@@ -231,6 +231,15 @@
                                 <p>@(context.LocalLinkAllowed ? "The agent can share a browser link once the app is ready." : "Allow the agent to share a browser link so you can test the app on this computer.")</p>
                                 @if (dashboard.CanManageNetwork)
                                 {
+                                    @if (context.ActiveRestoreGrantId is { } activeRestore)
+                                    {
+                                        <MudButton Size="Size.Small" Disabled="_grantBusy.HasValue" OnClick="@(() => SetRestoreAsync(context.Id, activeRestore, false))">Revoke package restore access</MudButton>
+                                    }
+                                    else if (context.RecoverableLockfileSha256 is { } lockfile && context.LatestOperation is { } restore)
+                                    {
+                                        <p>Allow the Office to fetch the npm packages pinned by lockfile <code>@lockfile[..12]</code> for this workspace until the restore succeeds.</p>
+                                        <MudButton Size="Size.Small" Disabled="_grantBusy.HasValue" OnClick="@(() => SetRestoreAsync(context.Id, restore.Id, true))">Allow this package restore</MudButton>
+                                    }
                                     <div class="compute-access-action">
                                         <MudButton Variant="@(context.LocalLinkAllowed ? Variant.Outlined : Variant.Filled)"
                                                    Color="Color.Primary" Size="Size.Small" Disabled="_grantBusy.HasValue"
@@ -484,6 +493,20 @@
             await LoadAsync();
         }
         catch (Exception) { _error = L["Compute.CouldNotChangeTheNetwork"]; }
+        finally { _grantBusy = null; }
+    }
+    private async Task SetRestoreAsync(Guid workspace, Guid operation, bool enabled)
+    {
+        if (_grantBusy.HasValue) return;
+        _grantBusy = workspace;
+        try
+        {
+            using var response = await Http.PutAsync($"api/organizations/{OrganizationId}/compute/{workspace}/restore-grants/{operation}?enabled={enabled}", null, _stop.Token);
+            response.EnsureSuccessStatusCode();
+            _creationNotice = enabled ? "Package restore authorized for this workspace until it succeeds." : "Package restore access revoked.";
+            await LoadAsync();
+        }
+        catch (HttpRequestException) { _error = "Could not authorize the current restore. Refresh the workspace and try again."; }
         finally { _grantBusy = null; }
     }
     protected override void OnInitialized() => _ = RefreshLoopAsync();

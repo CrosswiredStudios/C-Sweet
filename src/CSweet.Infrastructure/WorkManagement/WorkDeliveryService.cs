@@ -163,8 +163,10 @@ public sealed partial class WorkDeliveryService(CSweetDbContext db, IScopedActio
             throw new UnauthorizedAccessException("Only the release manager or an authorized owner may request review-processing recovery.");
         var replay = await ReplayAsync(org, actorId, request.IdempotencyKey, "recover", request, ct);
         if (replay is not null) return Response(replay);
+        var undispatchedRestore = member.PermissionLevel == OrganizationPermissionLevel.Owner && request.Resolutions.Count == 0
+            ? await FindUndispatchedRestoreAsync(plan, execution, ct) : null;
         var legacyComputeCorrection = member.PermissionLevel == OrganizationPermissionLevel.Owner && request.Resolutions.Count == 0 &&
-            (await IsLegacyComputeCursorFailureAsync(plan, execution, ct) || await IsLegacyMissingDependencyFailureAsync(plan, execution, ct) ||
+            (undispatchedRestore is not null || await IsLegacyComputeCursorFailureAsync(plan, execution, ct) || await IsLegacyMissingDependencyFailureAsync(plan, execution, ct) ||
              await IsInterruptedManagedRestoreAsync(plan, execution, ct) || await IsTruncatedComputeValidationAsync(plan, execution, ct) ||
              await IsFailedProvisionCleanupAsync(plan, execution, ct));
         // A "no runnable test package" rejection of an increment whose Code tasks all declared no browser evidence is
@@ -186,11 +188,25 @@ public sealed partial class WorkDeliveryService(CSweetDbContext db, IScopedActio
         if (legacyComputeCorrection)
         {
             await RequireCandidateCurrentAsync(plan, execution, ct);
+            if (undispatchedRestore is { } restore)
+            {
+                // A fresh review independently reads the candidate and submits its own fenced commands.
+                // Retain the denied intent, original authority and generation as terminal history.
+                restore.Operation.Status = "Superseded";
+                restore.Operation.CompletedAt = clock.GetUtcNow();
+                restore.Operation.Revision++;
+                restore.Environment.State = CSweet.Domain.Compute.ComputeLifecycleState.Ready;
+                restore.Environment.LastFailureCode = null;
+                restore.Environment.UpdatedAt = clock.GetUtcNow();
+                restore.Environment.Revision++;
+            }
             foreach (var finding in plan.Findings.Where(f => f.Status == "Open"))
             {
                 finding.Status = "Superseded";
                 finding.ResolutionEvidence = "Owner-authorized C-Sweet compute setup or transport processing correction. The exact prior operation and failure remain recorded. " +
                     "This historical processing failure does not establish a game defect or pass any criterion. Fresh build readiness, QA, technical review and manager acceptance remain mandatory. " + request.Reason;
+                if (undispatchedRestore is { } denied)
+                    finding.ResolutionEvidence += $" The gateway denied operation {denied.Operation.Id:D} before dispatch at workspace generation {denied.Operation.Generation}.";
                 finding.ResolvedByOrganizationUserId = member.Id; finding.ResolvedAt = clock.GetUtcNow();
             }
         }

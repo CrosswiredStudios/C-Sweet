@@ -9,6 +9,30 @@ namespace CSweet.Infrastructure.Compute;
 
 public sealed partial class ComputeBroker
 {
+    internal static readonly TimeSpan DependencyDispatchWindow = TimeSpan.FromMinutes(8);
+
+    public static bool WasDeniedBeforeDispatch(ComputeOperation operation) =>
+        operation is { Status: "Blocked", FailureCode: "dispatch-authority-denied", Attempts: 0,
+            DispatchLeaseId: null, DispatchLeaseExpiresAt: null, CompletedAt: null, ResultJson: null,
+            LastResultSequence: 0, LastResultDigest: null };
+
+    internal static bool CoversWorkload(ComputeEnvironment environment, ComputeSpecification spec, ComputeWorkload workload,
+        string action, ComputeGrantConstraints constraints, DateTimeOffset? grantExpiry, DateTimeOffset now)
+    {
+        if (constraints.DependencyManifestDigest is not null &&
+            (action != InfrastructureActions.Outbound || !constraints.AllowsRestore(workload))) return false;
+        var requiredUntil = environment.LeaseExpiresAt;
+        // The Office fetches pinned packages for one command. The offline VM can outlive that permission.
+        if (action == InfrastructureActions.Outbound && workload.NodeDependencies is not null &&
+            !spec.NetworkPolicy.AllowOutbound && !spec.NetworkPolicy.PublicEndpoint &&
+            constraints.EnvironmentId == environment.Id && constraints.AllowedDependencyRegistries?.SetEquals([ComputeNodeDependencies.Registry]) == true)
+        {
+            var dispatchEnd = now + DependencyDispatchWindow;
+            if (requiredUntil > dispatchEnd) requiredUntil = dispatchEnd;
+        }
+        return grantExpiry >= requiredUntil;
+    }
+
     public async Task<ComputeOperationView> SubmitWorkloadAsync(Guid organizationId, Guid installationId,
         RequestComputeWorkload request, CancellationToken token)
     {
@@ -23,6 +47,16 @@ public sealed partial class ComputeBroker
                 ?? throw new UnauthorizedAccessException("Environment unavailable.");
             var spec = JsonSerializer.Deserialize<ComputeSpecification>(environment.SpecificationJson, Json)!;
             var workload = request.Workload.Validate(spec.OperatingSystem);
+            var digest = Digest(JsonSerializer.Serialize(new { request.EnvironmentId, request.ExpectedGeneration, workload }, Json));
+            var prior = await db.ComputeOperations.SingleOrDefaultAsync(x => x.OrganizationId == organizationId &&
+                x.InstallationId == installationId && x.IdempotencyKey == request.IdempotencyKey, token);
+            if (prior is { Status: "Completed" } && workload.NodeDependencies is not null)
+            {
+                // A consumed restore permission cannot execute again. An authorized reader can still recover its receipt.
+                if (prior.RequestDigest != digest) throw new InvalidOperationException("Request key already has different terms.");
+                if (transaction is not null) await transaction.CommitAsync(token);
+                return await ReadOperationAsync(organizationId, installationId, prior.Id, token);
+            }
             var action = workload.PublishPort.HasValue ? InfrastructureActions.PublishPort : InfrastructureActions.Execute;
             if (workload.BrowserTest is not null || workload.EvidenceArchive is not null || workload.BuildArchive is not null)
             {
@@ -47,24 +81,22 @@ public sealed partial class ComputeBroker
             {
                 await RequireActorAsync(organizationId, installationId, environment.WorkstreamId, required, token, environment.Id);
                 RequireAction(grants, required, now);
-                var grant = grants.FirstOrDefault(g => g.Action == required && g.ExpiresAt >= environment.LeaseExpiresAt &&
-                    g.Id != Guid.Empty && g.Revision > 0 && Allows(g.ConstraintsJson, required))
+                var grant = grants.Where(g => g.Action == required && g.Id != Guid.Empty && g.Revision > 0)
+                    .Select(g => (Grant: g, Scope: Match(g.ConstraintsJson, required, g.ExpiresAt)))
+                    .Where(match => match.Scope != null).OrderByDescending(match => match.Scope!.IsRestoreScope)
+                    .Select(match => match.Grant).FirstOrDefault()
                     ?? throw new UnauthorizedAccessException("Workload exceeds current grants.");
                 authority.Add(new(grant.Id, grant.Revision, required, grant.ExpiresAt!.Value));
             }
             if (workload.BuildArchive is { } inputArchive)
                 await ComputeBuildInputStore.VerifyAsync(db, organizationId, installationId, inputArchive, token);
             var json = JsonSerializer.Serialize(workload, Json);
-            var digest = Digest(JsonSerializer.Serialize(new { request.EnvironmentId, request.ExpectedGeneration, workload }, Json));
-            var prior = await db.ComputeOperations.SingleOrDefaultAsync(x => x.OrganizationId == organizationId &&
-                x.InstallationId == installationId && x.IdempotencyKey == request.IdempotencyKey, token);
             if (prior is not null)
             {
                 if (prior.RequestDigest != digest) throw new InvalidOperationException("Request key already has different terms.");
                 // Reconsider only work denied before any signed dispatch. Unknown or
                 // physically attempted effects retain their execution fence.
-                if (prior.Status == "Blocked" && prior.FailureCode == "dispatch-authority-denied" && prior.Attempts == 0 &&
-                    prior.DispatchLeaseId is null && prior.DispatchLeaseExpiresAt is null && prior.CompletedAt is null &&
+                if (WasDeniedBeforeDispatch(prior) &&
                     environment.Generation == prior.Generation && environment.State == ComputeLifecycleState.Busy &&
                     environment.DesiredState == ComputeDesiredState.Running && environment.TeardownConfirmedAt is null &&
                     environment.LeaseExpiresAt > now.AddSeconds(45) && environment.ProviderResourceId is not null)
@@ -98,19 +130,19 @@ public sealed partial class ComputeBroker
             if (transaction is not null) await transaction.CommitAsync(token);
             return OperationView(operation);
 
-            bool Allows(string constraintsJson, string required)
+            ComputeGrantConstraints? Match(string constraintsJson, string required, DateTimeOffset? grantExpiry)
             {
                 try
                 {
                     var constraints = JsonSerializer.Deserialize<ComputeGrantConstraints>(constraintsJson, Json);
-                    return constraints?.Allows(spec, 0) == true &&
+                    return constraints?.Allows(spec, 0) == true && CoversWorkload(environment, spec, workload, required, constraints, grantExpiry, now) &&
                         (required != InfrastructureActions.Outbound || constraints.AllowOutbound &&
                             (constraints.AllowedDependencyRegistries is null || constraints.AllowedDependencyRegistries.Contains(ComputeNodeDependencies.Registry))) &&
                         (constraints.EnvironmentId is null || constraints.EnvironmentId == environment.Id) &&
                         (workload.PublishPort is null || required is not (InfrastructureActions.Inbound or InfrastructureActions.PublishPort) ||
-                            constraints.AllowedPublishedPorts?.Contains(workload.PublishPort.Value) == true);
+                            constraints.AllowedPublishedPorts?.Contains(workload.PublishPort.Value) == true) ? constraints : null;
                 }
-                catch (JsonException) { return false; }
+                catch (JsonException) { return null; }
             }
         }
         catch { db.ChangeTracker.Clear(); throw; }

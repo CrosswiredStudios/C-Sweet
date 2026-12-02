@@ -13,6 +13,8 @@ public sealed class ComputeManagedRestoreDeadlineTests
     [InlineData("grant", 180)]
     [InlineData("lease", 240)]
     [InlineData("plain", 60)]
+    [InlineData("advancing", 420)]
+    [InlineData("duplicate-progress", 420)]
     [InlineData("shutdown", 420)]
     [InlineData("late-admission", 420)]
     public async Task Verified_managed_work_survives_admission_expiry_but_not_its_signed_bounds_and_never_reexecutes(string scenario, int seconds)
@@ -30,7 +32,7 @@ public sealed class ComputeManagedRestoreDeadlineTests
             DispatchId = Guid.NewGuid(), OperationId = Guid.NewGuid(), Generation = 2, Action = InfrastructureActions.Execute,
             Mode = ComputeDispatchMode.Execute, ResourceId = "vm-1", TemplateDigest = null,
             IssuedAt = clock.GetUtcNow(), ExpiresAt = clock.GetUtcNow().AddMinutes(1),
-            EnvironmentLeaseExpiresAt = clock.GetUtcNow().AddMinutes(scenario == "lease" ? 4 : 10),
+            EnvironmentLeaseExpiresAt = clock.GetUtcNow().AddMinutes(scenario == "lease" ? 4 : 25),
             Grants = workload.RequiredActions.Select(action => new ComputeActionAuthorization(Guid.NewGuid(), 1, action, grantExpiry)).ToArray(),
             WorkloadDigest = ComputeProtocol.Digest(JsonSerializer.Serialize(workload, ComputeProtocol.Json))
         };
@@ -47,12 +49,20 @@ public sealed class ComputeManagedRestoreDeadlineTests
             await Assert.ThrowsAsync<UnauthorizedAccessException>(() => journal.RunAsync(verified, (_, _) => { effects++; return Task.FromResult(true); }, default));
             Assert.Equal(0, effects); return;
         }
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => journal.RunPhysicalAsync<bool>(verified, (_, _, token) => {
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => journal.RunPhysicalAsync<bool>(verified, (_, _, progress, token) => {
             effects++;
             clock.Advance(TimeSpan.FromSeconds(seconds - 1));
             Assert.False(token.IsCancellationRequested);
             if (managed) Assert.True(clock.GetUtcNow() > claim.ExpiresAt);
-            if (scenario == "shutdown") shutdown.Cancel(); else clock.Advance(TimeSpan.FromSeconds(2));
+            if (scenario is "advancing" or "duplicate-progress")
+            {
+                progress(18000); clock.Advance(TimeSpan.FromSeconds(2)); Assert.False(token.IsCancellationRequested);
+                clock.Advance(TimeSpan.FromSeconds(416));
+                progress(scenario == "advancing" ? 36000 : 18000);
+                clock.Advance(TimeSpan.FromSeconds(3));
+                if (scenario == "advancing") { Assert.False(token.IsCancellationRequested); clock.Advance(TimeSpan.FromSeconds(420)); }
+            }
+            else if (scenario == "shutdown") shutdown.Cancel(); else clock.Advance(TimeSpan.FromSeconds(2));
             Assert.True(token.IsCancellationRequested); token.ThrowIfCancellationRequested();
             return Task.FromResult(new ComputePhysicalOutcome<bool>(true, null));
         }, shutdown.Token));

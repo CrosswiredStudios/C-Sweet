@@ -66,4 +66,6 @@ public sealed record ComputeResourceStatus(Guid Id, string Agent, string Project
     public bool LocalLinkRequested { get; init; }
     public string? Name { get; init; }
     public ComputeOperationStatus? LatestOperation { get; init; }
+    public string? RecoverableLockfileSha256 { get; init; }
+    public Guid? ActiveRestoreGrantId { get; init; }
 }

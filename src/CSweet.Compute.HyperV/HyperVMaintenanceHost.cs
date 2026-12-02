@@ -55,6 +55,11 @@ internal static class HyperVMaintenanceHost
             using var permissionConnection = new HyperVWorkConnection(configuration, executor.DispatchVerifier, clock, openCertificate);
             return await permissionConnection.AuthorizePublicationAsync(operationId, cancellation);
         };
+        executor.ReportDependencyProgress = async (operationId, dispatchId, bytes, cancellation) =>
+        {
+            using var connection = new HyperVWorkConnection(configuration, executor.DispatchVerifier, clock, openCertificate);
+            return await connection.ReportDependencyProgressAsync(operationId, dispatchId, bytes, cancellation);
+        };
         executor.AuthorizeDependencies = async (operationId, cancellation) =>
         {
             using var permissionConnection = new HyperVWorkConnection(configuration, executor.DispatchVerifier, clock, openCertificate);

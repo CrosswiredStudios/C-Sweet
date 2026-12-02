@@ -1637,6 +1637,9 @@ namespace CSweet.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<int?>("DependencyVerifiedBytes")
+                        .HasColumnType("integer");
+
                     b.Property<DateTimeOffset?>("DispatchLeaseExpiresAt")
                         .HasColumnType("timestamp with time zone");
 

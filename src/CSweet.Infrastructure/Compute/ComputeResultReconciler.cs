@@ -102,6 +102,9 @@ public sealed class ComputeResultReconciler(CSweetDbContext db, ComputeProviderR
                         (long)command.StandardOutput.Length + command.StandardError.Length > requested.MaximumOutputBytes ||
                         output.Url is not null || output.UrlExpiresAt is not null || output.Artifact is not null)
                         throw new UnauthorizedAccessException("Command evidence exceeds the recorded request.");
+                    if (workload.NodeDependencies is not null && result.State == ComputeLifecycleState.Ready && result.FailureCode is null &&
+                        command is { ExitCode: 0, TimedOut: false, ErrorCode: null })
+                        await ConsumeRestoreGrantAsync(operation, environment, workload, token);
                 }
                 if (output.ErrorCode is null && operation.Action == InfrastructureActions.PublishPort &&
                     (workload?.PublishPort is null || output.Artifact is not null || output.Command is not null || output.UrlExpiresAt is null ||
@@ -157,6 +160,27 @@ public sealed class ComputeResultReconciler(CSweetDbContext db, ComputeProviderR
             return true;
         }
         catch { db.ChangeTracker.Clear(); throw; }
+    }
+
+    private async Task ConsumeRestoreGrantAsync(ComputeOperation operation, ComputeEnvironment environment, ComputeWorkload workload, CancellationToken token)
+    {
+        var authority = JsonSerializer.Deserialize<ComputeActionAuthorization[]>(operation.AuthorityJson, ComputeProtocol.Json);
+        var outbound = authority?.SingleOrDefault(g => g.Action == InfrastructureActions.Outbound);
+        if (outbound is null) return;
+        var grant = await db.ScopedActionGrants.SingleOrDefaultAsync(g => g.Id == outbound.GrantId && g.Revision == outbound.Revision &&
+            g.OrganizationId == environment.OrganizationId && g.SubjectId == environment.InstallationId && g.ScopeId == environment.WorkstreamId &&
+            g.Action == InfrastructureActions.Outbound && g.RevokedAt == null, token);
+        if (grant is null || JsonSerializer.Deserialize<ComputeGrantConstraints>(grant.ConstraintsJson, ComputeProtocol.Json) is not { IsRestoreScope: true } scope ||
+            scope.EnvironmentId != environment.Id || !scope.AllowsRestore(workload)) return;
+        var now = clock.GetUtcNow();
+        grant.RevokedAt = now;
+        grant.Revision++;
+        var eventId = Guid.NewGuid();
+        var closure = new AuditEventWriteRequest("compute.restore-grant.consumed.v1", Category: "Infrastructure", Outcome: "Completed",
+            OrganizationId: environment.OrganizationId, EntityType: "ScopedActionGrant", EntityId: grant.Id,
+            Actor: new("Application"), EventId: eventId, OccurredAt: now, UseAmbientOrganization: false,
+            MetadataJson: JsonSerializer.Serialize(new { operation.Id, operation.EnvironmentId, scope.DependencyManifestDigest }));
+        db.AuditOutbox.Add(new() { Id = eventId, CreatedAt = now, RequestJson = JsonSerializer.Serialize(closure) });
     }
 
     private static bool AllowedState(string action, ComputeLifecycleState state) => action switch

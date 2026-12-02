@@ -171,14 +171,17 @@ public sealed class ComputeNodeDependencyTests
 
     [Theory]
     [InlineData("verified", true)]
-    [InlineData("partial", false)]
+    [InlineData("partial", true)]
+    [InlineData("torn", true)]
+    [InlineData("corrupt-prefix", false)]
     [InlineData("different-bytes", false)]
-    public async Task Fresh_restore_reuses_only_verified_complete_tarballs_from_interrupted_transfers(string scenario, bool reusable)
+    public async Task Fresh_restore_resumes_at_the_last_verified_chunk_of_a_pinned_tarball(string scenario, bool reusable)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         var bytes = Enumerable.Range(0, 36010).Select(i => (byte)(i % 251)).ToArray();
         var dependency = Dependencies(bytes); var file = dependency.GuestDirectory + "/packages/" + ComputeNodeDependencies.FileName(dependency.Packages[0]);
-        var guest = scenario == "verified" ? bytes.ToArray() : scenario == "partial" ? bytes[..18000] : new byte[bytes.Length];
+        var guest = scenario == "verified" ? bytes.ToArray() : scenario == "partial" ? bytes[..18000] :
+            scenario == "torn" ? bytes[..18011] : scenario == "corrupt-prefix" ? new byte[18000] : new byte[bytes.Length];
         var servers = new List<Task>(); var writes = 0; var truncations = 0; var downloads = 0; var final = 0; var checks = 0;
         async Task<Stream> Connect(CancellationToken token)
         {
@@ -187,8 +190,13 @@ public sealed class ComputeNodeDependencyTests
             servers.Add(Task.Run(async () => { await using (server) {
                 await server.WaitForConnectionAsync(timeout.Token);
                 var request = await ComputeGuestWire.ReadAsync<ComputeGuestWireRequest>(server, ComputeGuestWire.MaximumRequestBytes, timeout.Token);
-                var script = request.Command!.Arguments.Last(); var exit = 0;
-                if (script.Contains("test -f ", StringComparison.Ordinal))
+                var script = request.Command!.Arguments.Last(); var exit = 0; byte[] stdout = [];
+                if (script.Contains("prefix=$((", StringComparison.Ordinal))
+                {
+                    var prefix = guest.Length / 18000 * 18000;
+                    stdout = System.Text.Encoding.ASCII.GetBytes($"{prefix}\n{Convert.ToHexStringLower(SHA512.HashData(guest.AsSpan(0,prefix)))}  -\n");
+                }
+                else if (script.Contains("test -f ", StringComparison.Ordinal))
                 {
                     checks++;
                     Assert.Contains($"test ! -L {file}", script);
@@ -202,11 +210,14 @@ public sealed class ComputeNodeDependencyTests
                     var encoded = System.Text.RegularExpressions.Regex.Match(script, "printf '%s' '([^']+)'").Groups[1].Value;
                     var blockSize = int.Parse(System.Text.RegularExpressions.Regex.Match(script, " bs=([0-9]+) ").Groups[1].Value);
                     var offset = blockSize * int.Parse(System.Text.RegularExpressions.Regex.Match(script, " seek=([0-9]+) ").Groups[1].Value);
-                    Convert.FromBase64String(encoded).CopyTo(guest, offset); writes++;
+                    var chunk = Convert.FromBase64String(encoded);
+                    Assert.Contains(Convert.ToHexStringLower(SHA256.HashData(chunk)), script);
+                    Array.Resize(ref guest, Math.Max(guest.Length, offset + chunk.Length));
+                    chunk.CopyTo(guest, offset); writes++;
                 }
                 if (script.Contains("npm cache add", StringComparison.Ordinal)) Assert.Equal(bytes, guest);
                 if (request.Command.Executable == "/bin/echo") final++;
-                await ComputeGuestWire.WriteAsync(server, new ComputeGuestWireResult(1, request.Challenge, request.Command.RequestId, exit, false, [], [], false), ComputeGuestWire.MaximumResultBytes, timeout.Token);
+                await ComputeGuestWire.WriteAsync(server, new ComputeGuestWireResult(1, request.Challenge, request.Command.RequestId, exit, false, stdout, [], false), ComputeGuestWire.MaximumResultBytes, timeout.Token);
             } }, timeout.Token));
             var client = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous); await client.ConnectAsync(token); return client;
         }
@@ -214,7 +225,56 @@ public sealed class ComputeNodeDependencyTests
             Guid.NewGuid(), Connect, _ => Task.FromResult(true), timeout.Token, (_, _) => { downloads++; return Task.FromResult(bytes); });
         await Task.WhenAll(servers);
         Assert.Null(result.ErrorCode); Assert.Equal(1, final); Assert.Equal(1, checks); Assert.Equal(1, downloads);
-        Assert.Equal(reusable ? 0 : 1, truncations); Assert.Equal(reusable ? 0 : 3, writes); Assert.Equal(bytes, guest);
+        Assert.Equal(reusable ? 0 : 1, truncations); Assert.Equal(scenario == "verified" ? 0 : reusable ? 2 : 3, writes); Assert.Equal(bytes, guest);
+    }
+
+    [Theory]
+    [InlineData("different-workspace")]
+    [InlineData("project-wide")]
+    [InlineData("unrestricted-registry")]
+    [InlineData("grant-too-short")]
+    [InlineData("expired-before-dispatch")]
+    public async Task Short_restore_grants_require_exact_scope_and_time_for_the_operation(string scenario)
+    {
+        await using var f = new ComputeDispatchTests.Fixture();
+        await f.InitializeAsync();
+        var db = f.Broker.Db;
+        var environment = await db.ComputeEnvironments.SingleAsync();
+        environment.State = ComputeLifecycleState.Ready;
+        environment.ProviderResourceId = Guid.NewGuid().ToString("D");
+        environment.LeaseExpiresAt = DateTimeOffset.MaxValue;
+        var spec = JsonSerializer.Deserialize<ComputeSpecification>(environment.SpecificationJson, ComputeProtocol.Json)!;
+        environment.SpecificationJson = JsonSerializer.Serialize(spec with { LifetimeSeconds = 0 }, ComputeProtocol.Json);
+        (await db.ComputeOperations.SingleAsync()).Status = "Completed";
+        await db.SaveChangesAsync();
+        await ComputeWorkloadTests.GrantAsync(f.Broker, InfrastructureActions.Execute);
+        await GrantRestore(f.Broker, ComputeNodeDependencies.Registry);
+        foreach (var grant in await db.ScopedActionGrants.Where(g => g.Action == InfrastructureActions.Execute || g.Action == InfrastructureActions.Outbound).ToListAsync())
+        {
+            var constraints = JsonSerializer.Deserialize<ComputeGrantConstraints>(grant.ConstraintsJson, ComputeProtocol.Json)!;
+            var outbound = grant.Action == InfrastructureActions.Outbound;
+            grant.ExpiresAt = !outbound ? DateTimeOffset.MaxValue : f.Time.Now.AddMinutes(scenario == "grant-too-short" ? 3 : 120);
+            grant.ConstraintsJson = JsonSerializer.Serialize(constraints with {
+                MaximumLifetimeSeconds = 0,
+                EnvironmentId = scenario switch { "different-workspace" when outbound => Guid.NewGuid(), "project-wide" when outbound => null, _ => environment.Id },
+                AllowedDependencyRegistries = outbound && scenario != "unrestricted-registry" ? [ComputeNodeDependencies.Registry] : null
+            }, ComputeProtocol.Json);
+        }
+        await db.SaveChangesAsync();
+        var request = new RequestComputeWorkload(environment.Id, environment.Generation, "restore-scoped",
+            new ComputeWorkload(new(Guid.NewGuid(), "/bin/echo", "/tmp", ["restore"], 30, 8192), NodeDependencies: Dependencies()));
+        if (scenario == "expired-before-dispatch")
+        {
+            var restore = await f.Broker.Broker.SubmitWorkloadAsync(f.Broker.Organization, f.Broker.Installation, request, default);
+            f.Time.Now = f.Time.Now.AddHours(2);
+            Assert.Null(await f.Authorizer().ClaimAsync(restore.Id, default));
+            Assert.Empty(f.Signing.Claims);
+        }
+        else
+        {
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => f.Broker.Broker.SubmitWorkloadAsync(f.Broker.Organization, f.Broker.Installation, request, default));
+            Assert.False(await db.ComputeOperations.AnyAsync(o => o.Action == InfrastructureActions.Execute));
+        }
     }
 
     private static async Task GrantRestore(ComputeBrokerTests.Fixture f,string registry)

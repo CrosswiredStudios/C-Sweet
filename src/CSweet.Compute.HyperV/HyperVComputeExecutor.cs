@@ -21,6 +21,7 @@ internal sealed class HyperVComputeExecutor
     private readonly Func<Guid, CancellationToken, Task<Stream>>? connectGuest;
     private readonly ComputeLocalPortPublisher publisher = new();
     internal Func<Guid, CancellationToken, Task<bool>>? AuthorizePublication { get; set; }
+    internal Func<Guid, Guid, int, CancellationToken, Task<bool>>? ReportDependencyProgress { get; set; }
     internal Func<Guid, CancellationToken, Task<bool>>? AuthorizeDependencies { get; set; }
     internal Func<Guid, Guid, int, ComputeBuildArchive, CancellationToken, Task<byte[]>>? ReadBuildInput { get; set; }
     /// <summary>Stages one evidence part with Core under the live dispatch; false when Core predates staged evidence.</summary>
@@ -58,7 +59,7 @@ internal sealed class HyperVComputeExecutor
         var verifiedPacket = new ComputeDispatchPacket(packet.Authorization, dispatch.Specification, dispatch.Template, dispatch.Workload);
         try
         {
-        return await journal.RunPhysicalAsync(dispatch, async (decision, knownResourceId, cancellation) =>
+        return await journal.RunPhysicalAsync(dispatch, async (decision, knownResourceId, progress, cancellation) =>
         {
             var claim = dispatch.Authorization;
             var identity = new HyperVMachineIdentity(claim.NodeId, claim.OrganizationId, claim.InstallationId, claim.EnvironmentId);
@@ -98,8 +99,10 @@ internal sealed class HyperVComputeExecutor
                                 result = new(Command: await ComputeBrowserTestExecutor.ExecuteAsync(browser,
                                     (request, ct) => ComputeGuestCommandClient.ExecuteAsync(connection => connectGuest(vm, connection), request, "linux", ct), cancellation));
                             else if (dispatch.Workload.NodeDependencies is { } dependencies)
-                                result = await ComputeNodeDependencyInstaller.ExecuteAsync(dependencies, command, claim.OperationId,
-                                    ct => connectGuest(vm, ct), ct => AuthorizeDependencies is null ? Task.FromResult(false) : AuthorizeDependencies(claim.OperationId, ct), cancellation);
+                                result = await ComputeNodeDependencyInstaller.ExecuteWithProgressAsync(dependencies, command, claim.OperationId,
+                                    ct => connectGuest(vm, ct), ct => AuthorizeDependencies is null ? Task.FromResult(false) : AuthorizeDependencies(claim.OperationId, ct),
+                                    new ComputeRestoreProgress(progress, (bytes, ct) => ReportDependencyProgress?.Invoke(claim.OperationId,
+                                        claim.DispatchId, bytes, ct) ?? Task.FromResult(false), TimeProvider.System).AdvanceAsync, cancellation);
                             else result = new(Command: await ComputeGuestCommandClient.ExecuteAsync(ct => connectGuest(vm, ct), command,
                                 dispatch.Specification.OperatingSystem, cancellation));
                         }

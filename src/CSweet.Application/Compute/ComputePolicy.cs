@@ -19,8 +19,31 @@ public sealed record ComputeGrantConstraints(
     Guid? EnvironmentId = null,
     HashSet<string>? AllowedDependencyRegistries = null)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? DependencyManifestDigest { get; init; }
+
+    public static string RestoreDigest(ComputeNodeDependencies dependencies, ComputeGuestCommand command)
+    {
+        var manifest = dependencies.Validate();
+        return ComputeProtocol.Digest(System.Text.Json.JsonSerializer.Serialize(new
+        {
+            manifest.LockfileSha256, Packages = manifest.Packages.OrderBy(package => package.Url, StringComparer.Ordinal),
+            command.Executable, command.WorkingDirectory, command.Arguments
+        }, ComputeProtocol.Json));
+    }
+
+    public bool AllowsRestore(ComputeWorkload workload) => DependencyManifestDigest is null ||
+        workload is { NodeDependencies: { } pins, Command: { } command } && RestoreDigest(pins, command) == DependencyManifestDigest;
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IsRestoreScope => Version == 2 && EnvironmentId is { } id && id != Guid.Empty &&
+        DependencyManifestDigest is { Length: 71 } digest && digest.StartsWith("sha256:", StringComparison.Ordinal) &&
+        digest.AsSpan(7).IndexOfAnyExcept("0123456789abcdef") < 0 && AllowOutbound && !AllowPublicEndpoint &&
+        AllowedPublishedPorts is not { Count: > 0 } && AllowedDependencyRegistries?.SetEquals([ComputeNodeDependencies.Registry]) == true;
+
     public bool Allows(ComputeSpecification specification, int activeEnvironments) =>
-        Version == 1 && MaximumResources is { IsValid: true } &&
+        (Version == 1 && DependencyManifestDigest is null || IsRestoreScope && specification.NetworkPolicy.Mode == ComputeNetworkMode.None) &&
+        MaximumResources is { IsValid: true } &&
         MaximumConcurrentEnvironments > 0 && MaximumLifetimeSeconds >= 0 && specification.IsValid &&
         activeEnvironments >= 0 && activeEnvironments < MaximumConcurrentEnvironments &&
         specification.Resources.Fits(MaximumResources) &&
