@@ -75,6 +75,7 @@ public static class LlmProviderProfileEndpoints
         group.MapPost("/model-catalog/preview", async (
             PreviewModelCatalogRequest request,
             OpenAiCompatibleProviderClient providerClient,
+            ModelsDevCatalog prices,
             CancellationToken cancellationToken) =>
         {
             if (!TryCreateProviderPreview(request, out var profile, out var validationResponse))
@@ -92,7 +93,7 @@ public static class LlmProviderProfileEndpoints
                     models.Count == 0
                         ? "Connected, but the provider did not return any models."
                         : $"Found {models.Count} model(s).",
-                    models));
+                    await prices.WithFundingAsync(profile.BaseUrl, null, models, cancellationToken)));
             }
             catch (LlmProviderHttpException ex)
             {
@@ -148,6 +149,7 @@ public static class LlmProviderProfileEndpoints
             Guid id,
             ILlmProviderProfileService providerService,
             IModelCatalogClient modelCatalogClient,
+            ModelsDevCatalog prices,
             CancellationToken cancellationToken) =>
         {
             var profile = await providerService.GetAsync(id, cancellationToken);
@@ -165,7 +167,7 @@ public static class LlmProviderProfileEndpoints
                     models.Count == 0
                         ? "Connected, but the provider did not return any models."
                         : $"Found {models.Count} model(s).",
-                    models));
+                    await prices.WithFundingAsync(profile.BaseUrl, id, models, cancellationToken)));
             }
             catch (LlmProviderHttpException ex)
             {

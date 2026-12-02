@@ -3,6 +3,45 @@
     "Marketplace": {
       "FirstPartyAgents": [
         {
+          "Id": "20a69634-f727-4f28-aa7f-ff17b38e172c",
+          "AgentId": "com.csweet.chief-financial-officer",
+          "ListingSlug": "chief-financial-officer",
+          "ImageUrl": "_content/CSweet.UI/images/agents/chief-financial-officer-v1.jpg",
+          "CompanyLogoUrl": "_content/CSweet.UI/images/csweet-icon.svg",
+          "AccentColor": "#23635F",
+          "Name": "Priya Raman",
+          "Summary": "Explains AI spending, prepares financial reports and proposes budget changes for CEO approval.",
+          "Category": "Leadership",
+          "RoleKey": "chief-financial-officer",
+          "RoleName": "Chief Financial Officer",
+          "RoleAliases": [
+            "CFO",
+            "Finance Lead",
+            "Financial Controller",
+            "finance-lead",
+            "financial-controller"
+          ],
+          "LicenseSpdxId": "MIT",
+          "Capabilities": [
+            "assistant.converse.v1",
+            "financial-operations"
+          ],
+          "SpecializationKeys": [
+            "financial-operations"
+          ],
+          "Keywords": [
+            "finance",
+            "financial",
+            "budget",
+            "reporting",
+            "inference"
+          ],
+          "IsFeatured": false,
+          "Availability": "Available",
+          "RepositoryUrl": "https://github.com/CrosswiredStudios/CSweet.Agent.ChiefFinancialOfficer",
+          "DocumentationUrl": "https://github.com/CrosswiredStudios/CSweet.Agent.ChiefFinancialOfficer#readme"
+        },
+        {
           "Id": "81a480b0-28df-41f8-89cd-0ac1b91bbf68",
           "AgentId": "com.csweet.software-developer.openhands",
           "ListingSlug": "software-developer-openhands",

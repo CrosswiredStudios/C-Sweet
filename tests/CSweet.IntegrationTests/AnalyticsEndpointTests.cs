@@ -1,4 +1,9 @@
 using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using CSweet.Contracts.Analytics;
+using CSweet.Contracts.Core;
+using CSweet.Infrastructure.Llm;
 using System.Security.Claims;
 using System.Text.Encodings.Web;
 using CSweet.Domain.Core;
@@ -19,6 +24,75 @@ namespace CSweet.IntegrationTests;
 
 public sealed class AnalyticsEndpointTests
 {
+    [Fact]
+    public async Task BudgetReview_OnlyTheAppointedCfoCanProposeAndOnlyTheSeparateCeoCanFund()
+    {
+        await using var factory = CreateFactory();
+        var org = Guid.NewGuid(); var ceoLogin = Guid.NewGuid(); var cfoLogin = Guid.NewGuid();
+        var now = DateTimeOffset.UtcNow;
+        var ceo = Member(org, ceoLogin, EmployeeType.Human, OrganizationPermissionLevel.Owner, "CEO", now);
+        var cfo = Member(org, cfoLogin, EmployeeType.Human, OrganizationPermissionLevel.Contributor, "CFO", now);
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<CSweetDbContext>();
+            db.AddRange(new Organization { Id = org, Name = "Business" }, ceo, cfo, new LeadershipAssignment { Id = Guid.NewGuid(),
+                OrganizationId = org, OrganizationUserId = ceo.Id, StartsAt = now, PositionKey = LeadershipPositionKeys.ChiefExecutiveOfficer });
+            await db.SaveChangesAsync();
+        }
+        using var owner = factory.CreateClient(); owner.DefaultRequestHeaders.Add("X-Analytics-Test-UserId", ceoLogin.ToString());
+        using var finance = factory.CreateClient(); finance.DefaultRequestHeaders.Add("X-Analytics-Test-UserId", cfoLogin.ToString());
+        var path = $"/api/core/organizations/{org:D}/inference-budgets";
+        Assert.Equal(HttpStatusCode.Forbidden, (await finance.GetAsync(path)).StatusCode);
+        (await owner.PostAsync($"{path}/cfo/{cfo.Id:D}", null)).EnsureSuccessStatusCode();
+        Assert.Equal(0, (await owner.GetFromJsonAsync<InferenceBudgetOverview>(path))!.Scopes.Single().CeilingUsd);
+        var change = new InferenceBudgetChange(Guid.NewGuid(), null, 12.50m, 0, "Customer brief");
+        Assert.Equal(HttpStatusCode.Forbidden, (await owner.PostAsJsonAsync($"{path}/proposals", change)).StatusCode);
+        (await finance.PostAsJsonAsync($"{path}/proposals", change)).EnsureSuccessStatusCode();
+        Assert.Equal(0, (await owner.GetFromJsonAsync<InferenceBudgetOverview>(path))!.Scopes.Single().CeilingUsd);
+        var decision = $"{path}/proposals/{change.RequestId:D}/decision";
+        Assert.Equal(HttpStatusCode.Forbidden, (await finance.PostAsJsonAsync(decision, new InferenceBudgetDecision(true))).StatusCode);
+        (await owner.PostAsJsonAsync(decision, new InferenceBudgetDecision(true))).EnsureSuccessStatusCode();
+        Assert.Equal(12.50m, (await owner.GetFromJsonAsync<InferenceBudgetOverview>(path))!.Scopes.Single().CeilingUsd);
+    }
+
+    [Fact]
+    public async Task PriceReceipts_ReturnHistoricalTokensRateAndAttributionOnlyToOwningBusiness()
+    {
+        await using var factory = CreateFactory();
+        var org = Guid.NewGuid(); var owner = Guid.NewGuid(); var outsider = Guid.NewGuid();
+        await SeedAsync(factory, org, owner, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        var callId = Guid.NewGuid(); var employeeId = Guid.NewGuid();
+        var began = DateTimeOffset.UtcNow.AddHours(-1); var profileId = Guid.NewGuid();
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<CSweetDbContext>();
+            db.Add(new LlmProviderProfile { Id = profileId, BaseUrl = "https://api.deepseek.com" });
+            var catalog = new ModelsDevCatalog(db);
+            var shard = """{"id":"deepseek","models":{"flash":{"cost":{"text":{"input":{"price":1},"output":{"price":3}}}}}}""";
+            await catalog.ImportAsync("deepseek", JsonSerializer.Deserialize<JsonElement>(shard), began.AddMinutes(-1), default);
+            db.AddRange(new AgentRunLog { Id = callId, OrganizationId = org, EmployeeId = employeeId, ProviderProfileId = profileId,
+                Model = "flash", StartedAt = began, ProviderStartedAt = began, CompletedAt = began.AddSeconds(3), Status = "Completed",
+                ReportedInputTokens = 100, ReportedOutputTokens = 20, TokenCachedInputCount = 5, TokenReasoningCount = 3 },
+                new AgentRunLog { Id = Guid.NewGuid(), OrganizationId = Guid.NewGuid(), EmployeeId = employeeId, StartedAt = began });
+            await db.SaveChangesAsync();
+            await catalog.ImportAsync("deepseek", JsonSerializer.Deserialize<JsonElement>(shard.Replace("\"price\":3", "\"price\":8")), began.AddMinutes(1), default);
+        }
+        var path = $"/api/organizations/{org}/analytics/efficiency/price-receipts?employeeId={employeeId}";
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Analytics-Test-UserId", owner.ToString());
+        var receipt = Assert.Single((await client.GetFromJsonAsync<List<InferencePriceReceipt>>(path))!);
+        Assert.Equal(callId, receipt.CallId); Assert.Equal(employeeId, receipt.EmployeeId);
+        Assert.Equal(100, receipt.InputTokens); Assert.Equal(20, receipt.OutputTokens);
+        Assert.Equal(5, receipt.CachedInputTokens); Assert.Equal(3, receipt.ReasoningTokens);
+        Assert.Equal(.00016m, receipt.HighUsd); Assert.NotNull(receipt.VersionId);
+        Assert.Equal("deepseek", receipt.CatalogProvider);
+        using var tariff = JsonDocument.Parse(receipt.TariffJson!);
+        Assert.Equal(3m, tariff.RootElement.GetProperty("text").GetProperty("output").GetProperty("price").GetDecimal());
+        using var other = factory.CreateClient();
+        other.DefaultRequestHeaders.Add("X-Analytics-Test-UserId", outsider.ToString());
+        Assert.Equal(HttpStatusCode.Forbidden, (await other.GetAsync(path)).StatusCode);
+    }
+
     [Fact]
     public async Task Csv_DistinguishesUnlinkedUsageFromMeasuredZero_AndExportsCoverage()
     {

@@ -113,6 +113,10 @@ parity for authorized running-Headquarters workflows. Runtime delivery is pendin
 [Managed provider execution](managed-provider-execution.md) maps service-owned read/media relay,
 Core approval and attachment provenance, native account authority and staged adoption boundaries.
 
+[Living budgets and financial controls](living-budgets/README.md) proposes the $0 starting
+budget, CFO and CEO approval journey, paid inference metering, Paperclip parity targets,
+screen designs and financial acceptance scenarios.
+
 [Finance Agent and financial connectors](finance-agent-and-connectors.md) plans the SimpleFIN
 pilot, enterprise provider selection, client-owned connections for MSPs, and the path from
 cash monitoring to reconciliation and bookkeeping.

@@ -4948,6 +4948,352 @@ namespace CSweet.Infrastructure.Persistence.Migrations
                     b.ToTable("ImportedProjectProfiles");
                 });
 
+            modelBuilder.Entity("CSweet.Domain.Core.InferenceBudgetProposal", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("DecidedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("DecidedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("EmployeeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("ExpectedRevision")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool?>("Monthly")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("PreviousUsd")
+                        .HasColumnType("numeric");
+
+                    b.Property<Guid?>("ProjectId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("ProposedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("ProposedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("ProposedUsd")
+                        .HasColumnType("numeric");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("WarningPercent")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OrganizationId", "Status");
+
+                    b.ToTable("InferenceBudgetProposals");
+                });
+
+            modelBuilder.Entity("CSweet.Domain.Core.InferenceChargeCorrection", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("ChargeUsd")
+                        .HasColumnType("numeric");
+
+                    b.Property<DateTimeOffset?>("DecidedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("DecidedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Evidence")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal?>("PreviousSettledUsd")
+                        .HasColumnType("numeric");
+
+                    b.Property<DateTimeOffset>("ProposedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("ProposedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("SpendId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SpendId");
+
+                    b.HasIndex("OrganizationId", "SpendId", "Status");
+
+                    b.ToTable("InferenceChargeCorrections");
+                });
+
+            modelBuilder.Entity("CSweet.Domain.Core.InferenceFallbackPreference", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("ApprovedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("ApprovedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("EmployeeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Mode")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<bool>("NotifyOnSwitch")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ProviderFingerprint")
+                        .HasColumnType("text");
+
+                    b.Property<Guid?>("ProviderId")
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("Revision")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OrganizationId", "EmployeeId", "Revision");
+
+                    b.ToTable("InferenceFallbackPreferences");
+                });
+
+            modelBuilder.Entity("CSweet.Domain.Core.InferenceRequestDecision", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("AccountIdentity")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset>("ApprovedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("ApprovedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal?>("BusinessUsd")
+                        .HasColumnType("numeric");
+
+                    b.Property<Guid?>("ClaimedByReceiptId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("EmployeeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("InstallationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Interruption")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("LocalIdentity")
+                        .HasColumnType("text");
+
+                    b.Property<Guid?>("LocalProviderId")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal?>("MaximumUsd")
+                        .HasColumnType("numeric");
+
+                    b.Property<string>("Mode")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Model")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("OriginalReceiptId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("PriceVersionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("ProjectId")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal?>("ProjectUsd")
+                        .HasColumnType("numeric");
+
+                    b.Property<Guid>("ProviderId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("RequestHash")
+                        .HasColumnType("text");
+
+                    b.Property<string>("ReviewKey")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("ReviewedTermsJson")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("WorkId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OrganizationId", "WorkId", "Interruption");
+
+                    b.ToTable("InferenceRequestDecisions");
+                });
+
+            modelBuilder.Entity("CSweet.Domain.Core.InferenceSpend", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Attempt")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("ContractMatchesTariff")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid?>("EmployeeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("MaximumUsd")
+                        .HasColumnType("numeric");
+
+                    b.Property<Guid?>("OneTimeDecisionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("PriceVersionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("ProjectId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("ReservedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("RunLogId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("SettledAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<decimal?>("SettledUsd")
+                        .HasColumnType("numeric");
+
+                    b.Property<int?>("SettlementCachedTokens")
+                        .HasColumnType("integer");
+
+                    b.Property<long?>("SettlementInputTokens")
+                        .HasColumnType("bigint");
+
+                    b.Property<long?>("SettlementOutputTokens")
+                        .HasColumnType("bigint");
+
+                    b.Property<int?>("SettlementReasoningTokens")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("SettlementSource")
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OneTimeDecisionId")
+                        .IsUnique();
+
+                    b.HasIndex("OrganizationId", "ProjectId");
+
+                    b.HasIndex("RunLogId", "Attempt")
+                        .IsUnique();
+
+                    b.HasIndex("OrganizationId", "ReservedAt", "Id");
+
+                    b.ToTable("InferenceSpends");
+                });
+
+            modelBuilder.Entity("CSweet.Domain.Core.InferenceSupplierReceipt", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<int?>("CachedTokens")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal?>("ExactUsd")
+                        .HasColumnType("numeric");
+
+                    b.Property<long>("InputTokens")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("OutputTokens")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("ProviderProfileId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int?>("ReasoningTokens")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("ReceivedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("SupplierReference")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OrganizationId", "ProviderProfileId", "SupplierReference")
+                        .IsUnique();
+
+                    b.ToTable("InferenceSupplierReceipts");
+                });
+
             modelBuilder.Entity("CSweet.Domain.Core.LeadershipAssignment", b =>
                 {
                     b.Property<Guid>("Id")
@@ -6018,6 +6364,21 @@ namespace CSweet.Infrastructure.Persistence.Migrations
                         .HasMaxLength(160)
                         .HasColumnType("character varying(160)");
 
+                    b.Property<DateTimeOffset?>("InferenceBudgetEndsAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("InferenceBudgetMonthly")
+                        .HasColumnType("boolean");
+
+                    b.Property<long>("InferenceBudgetRevision")
+                        .HasColumnType("bigint");
+
+                    b.Property<decimal>("InferenceBudgetUsd")
+                        .HasColumnType("numeric");
+
+                    b.Property<int?>("InferenceWarningPercent")
+                        .HasColumnType("integer");
+
                     b.Property<string>("Mission")
                         .HasMaxLength(4096)
                         .HasColumnType("character varying(4096)");
@@ -6137,6 +6498,18 @@ namespace CSweet.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasMaxLength(16)
                         .HasColumnType("character varying(16)");
+
+                    b.Property<bool>("InferenceBudgetMonthly")
+                        .HasColumnType("boolean");
+
+                    b.Property<long>("InferenceBudgetRevision")
+                        .HasColumnType("bigint");
+
+                    b.Property<decimal?>("InferenceBudgetUsd")
+                        .HasColumnType("numeric");
+
+                    b.Property<int?>("InferenceWarningPercent")
+                        .HasColumnType("integer");
 
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean");
@@ -8379,6 +8752,21 @@ namespace CSweet.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<DateTimeOffset?>("InferenceBudgetEndsAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("InferenceBudgetMonthly")
+                        .HasColumnType("boolean");
+
+                    b.Property<long>("InferenceBudgetRevision")
+                        .HasColumnType("bigint");
+
+                    b.Property<decimal>("InferenceBudgetUsd")
+                        .HasColumnType("numeric");
+
+                    b.Property<int?>("InferenceWarningPercent")
+                        .HasColumnType("integer");
+
                     b.Property<string>("LifecycleStage")
                         .IsRequired()
                         .HasMaxLength(80)
@@ -10129,9 +10517,21 @@ namespace CSweet.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("EmployeeId")
                         .HasColumnType("uuid");
 
+                    b.Property<decimal?>("EstimatedCostHighUsd")
+                        .HasColumnType("numeric");
+
+                    b.Property<decimal?>("EstimatedCostLowUsd")
+                        .HasColumnType("numeric");
+
                     b.Property<string>("FailureMessage")
                         .HasMaxLength(2048)
                         .HasColumnType("character varying(2048)");
+
+                    b.Property<Guid?>("FallbackFromReceiptId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("FallbackPreferenceId")
+                        .HasColumnType("uuid");
 
                     b.Property<bool?>("GenerationIsEstimated")
                         .HasColumnType("boolean");
@@ -10175,10 +10575,19 @@ namespace CSweet.Infrastructure.Persistence.Migrations
                         .HasMaxLength(512)
                         .HasColumnType("character varying(512)");
 
+                    b.Property<Guid?>("ModelPriceVersionId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid?>("OrganizationId")
                         .HasColumnType("uuid");
 
                     b.Property<string>("OutputPreview")
+                        .HasColumnType("text");
+
+                    b.Property<bool>("PricingCaptured")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("PricingProvider")
                         .HasColumnType("text");
 
                     b.Property<string>("PromptHash")
@@ -10721,6 +11130,30 @@ namespace CSweet.Infrastructure.Persistence.Migrations
                         .HasColumnType("integer");
 
                     b.Property<DateTimeOffset>("AvailableAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("BudgetInterruptionCount")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid?>("BudgetWaitEmployeeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal?>("BudgetWaitMaximumUsd")
+                        .HasColumnType("numeric");
+
+                    b.Property<int?>("BudgetWaitModelRequirements")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid?>("BudgetWaitProjectId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("BudgetWaitReceiptId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("BudgetWaitRequestHash")
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset?>("BudgetWaitStartedAt")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("CausationId")
@@ -12734,6 +13167,9 @@ namespace CSweet.Infrastructure.Persistence.Migrations
                         .HasMaxLength(2048)
                         .HasColumnType("character varying(2048)");
 
+                    b.Property<bool>("GenerationDeferred")
+                        .HasColumnType("boolean");
+
                     b.Property<Guid>("ProviderProfileId")
                         .HasColumnType("uuid");
 
@@ -12757,6 +13193,47 @@ namespace CSweet.Infrastructure.Persistence.Migrations
                     b.HasIndex("ProviderProfileId");
 
                     b.ToTable("ModelCapabilityTests");
+                });
+
+            modelBuilder.Entity("CSweet.Domain.Setup.ModelPriceRefresh", b =>
+                {
+                    b.Property<string>("Provider")
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset>("CheckedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Provider");
+
+                    b.ToTable("ModelPriceRefreshes");
+                });
+
+            modelBuilder.Entity("CSweet.Domain.Setup.ModelPriceVersion", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Model")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset>("ObservedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Provider")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("TariffJson")
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Provider", "Model", "ObservedAt")
+                        .IsUnique();
+
+                    b.ToTable("ModelPrices");
                 });
 
             modelBuilder.Entity("CSweet.Domain.Setup.OfficeUpdateJob", b =>
@@ -18815,6 +19292,32 @@ namespace CSweet.Infrastructure.Persistence.Migrations
                         .WithOne()
                         .HasForeignKey("CSweet.Domain.Core.ImportedProjectProfile", "ProjectId")
                         .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CSweet.Domain.Core.InferenceChargeCorrection", b =>
+                {
+                    b.HasOne("CSweet.Domain.Core.InferenceSpend", null)
+                        .WithMany()
+                        .HasForeignKey("SpendId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CSweet.Domain.Core.InferenceSpend", b =>
+                {
+                    b.HasOne("CSweet.Domain.Core.InferenceRequestDecision", null)
+                        .WithOne()
+                        .HasForeignKey("CSweet.Domain.Core.InferenceSpend", "OneTimeDecisionId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("CSweet.Domain.Core.InferenceSupplierReceipt", b =>
+                {
+                    b.HasOne("CSweet.Domain.Core.InferenceSpend", null)
+                        .WithOne()
+                        .HasForeignKey("CSweet.Domain.Core.InferenceSupplierReceipt", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 

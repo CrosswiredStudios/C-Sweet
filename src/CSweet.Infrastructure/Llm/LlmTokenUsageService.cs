@@ -85,6 +85,7 @@ public sealed class LlmTokenUsageService : ILlmTokenUsageService
             outputTokens,
             inputTokens + outputTokens)
         {
+            Cost = InferenceMeasurements.Cost(items),
             UsageReportedCallCount = items.Count(log =>
                 InferenceMeasurements.HasInput(log) || InferenceMeasurements.HasOutput(log)),
             PeakInputTokens = items.Where(InferenceMeasurements.HasInput).Select(log => (long?)InferenceMeasurements.Input(log)).Max(),
@@ -129,7 +130,7 @@ public sealed class LlmTokenUsageService : ILlmTokenUsageService
             group.Sum(log => (long)(log.PromptToolCharacters ?? 0)),
             group.Sum(log => (long)(log.PromptMemoryCharacters ?? 0)),
             group.GroupBy(log => log.InvocationKind, StringComparer.Ordinal)
-                .ToDictionary(purpose => purpose.Key, purpose => purpose.Count(), StringComparer.Ordinal)))
+                .ToDictionary(purpose => purpose.Key, purpose => purpose.Count(), StringComparer.Ordinal)) { Cost = InferenceMeasurements.Cost(group) })
         .OrderByDescending(turn => turn.LastUsedAt)
         .Take(25)
         .ToList();

@@ -26,6 +26,7 @@ public sealed partial class ProjectHealthService
             var requiresInput = await IncidentRequiresOwnerInputAsync(incident, token, observations);
             var statusReport = !requiresInput && incident.Disposition == CSweet.Agent.SDK.IncidentDispositions.Escalate &&
                 (failure is not null || OwnerReport(incident) is null or { RequiresOwnerInput: false }) &&
+                !await IsPlanningReplyRecoveryAsync(incident, token) &&
                 await HasCurrentIncidentFailureAsync(incident, token, observations);
             if (!requiresInput && !statusReport) continue;
             var delivery = await db.ProjectIncidentDeliveries.AsNoTracking().Where(x => x.IncidentId == incident.Id &&

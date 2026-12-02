@@ -110,7 +110,7 @@ public sealed class InferenceAnalyticsService(
                 logs.Count,
                 inputTokens,
                 outputTokens,
-                inputTokens + outputTokens) { Coverage = InferenceMeasurements.Coverage(logs) },
+                inputTokens + outputTokens) { Coverage = InferenceMeasurements.Coverage(logs), Cost = InferenceMeasurements.Cost(logs) },
             rows);
     }
 
@@ -146,7 +146,7 @@ public sealed class InferenceAnalyticsService(
             inputTokens,
             outputTokens,
             inputTokens + outputTokens,
-            group.Max(x => x.StartedAt)) { Coverage = InferenceMeasurements.Coverage(group) };
+            group.Max(x => x.StartedAt)) { Coverage = InferenceMeasurements.Coverage(group), Cost = InferenceMeasurements.Cost(group) };
     }
 
     private static CurrentAgentConfiguration CurrentConfiguration(

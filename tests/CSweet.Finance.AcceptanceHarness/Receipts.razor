@@ -1,0 +1,3 @@
+@page "/organizations/{OrganizationId:guid}/analytics/inference-calls"
+<InferenceReceipts OrganizationId="OrganizationId" />
+@code { [Parameter] public Guid OrganizationId { get; set; } }

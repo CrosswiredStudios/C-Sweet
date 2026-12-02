@@ -10,7 +10,7 @@ public sealed partial class InternalGitRepositoryStore
         using var businessLease = EnterBusinessStorage(request.OrganizationId);
         var repository = RepositoryPath(request.OrganizationId, request.RepositoryId);
         if (!Directory.Exists(repository)) throw new KeyNotFoundException("Repository unavailable.");
-        await using var lease = await AcquireDeliveryLockAsync(repository, ct);
+        await using var lease = await AcquireRepositoryLockAsync(repository, ct);
         var head = (await RunAsync(repository, ["rev-parse", "--verify", "refs/heads/" + request.DefaultBranch + "^{commit}"], ct)).Trim();
         ValidateSha(head);
         return await ReadHistoryCoreAsync(repository, request, head, ct);

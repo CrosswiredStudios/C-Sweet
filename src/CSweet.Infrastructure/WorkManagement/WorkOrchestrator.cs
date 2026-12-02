@@ -225,6 +225,7 @@ public sealed partial class WorkOrchestrator(
         var attempt = stage.Attempts.Single(x => x.Status is WorkExecutionAttemptStatus.Pending or WorkExecutionAttemptStatus.Running);
         if (!attempt.AgentWorkItemId.HasValue) return;
         var state = await inbox.ReadStateAsync(attempt.AgentWorkItemId.Value, cancellationToken);
+        if (state.Status == AgentWorkStatus.WaitingForBudget) return;
         if (state.Status == AgentWorkStatus.Leased)
         {
             // Reconcile retries claimed before the recovery-feedback update as well.

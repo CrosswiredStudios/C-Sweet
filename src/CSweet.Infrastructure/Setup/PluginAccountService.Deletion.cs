@@ -98,7 +98,7 @@ public sealed partial class PluginAccountService
         if(entity is AgentWorkItem protectedWork)
         {
             if(protectedWork.MemoryErasedAt!=null) return true;
-            if(protectedWork.Status is AgentWorkStatus.Pending or AgentWorkStatus.Leased) protectedWork.Status=AgentWorkStatus.Cancelled;
+            if(protectedWork.Status is AgentWorkStatus.Pending or AgentWorkStatus.Leased or AgentWorkStatus.WaitingForBudget) protectedWork.Status=AgentWorkStatus.Cancelled;
             return false;
         }
         if(entity is ChatTurn protectedTurn)

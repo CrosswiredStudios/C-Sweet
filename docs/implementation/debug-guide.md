@@ -18,12 +18,12 @@ Docker runs trusted development infrastructure. It is not the isolation boundary
 
 ### Visual Studio restore errors with sibling repositories
 
-`Directory.Build.props` selects local Agent SDK, Memory, WorkManagement Contracts, Office
-Contracts and Isolation projects when their sibling checkouts exist. Visual Studio can report
-`NU1105` when a selected dependency is outside the loaded solution or its restore graph is stale.
-From the C-Sweet repository, run `dotnet restore CSweet.slnx`, then reload the solution.
+`CSweet.slnx` uses the pinned packages for Agent SDK, Memory, WorkManagement Contracts,
+Office Contracts and Isolation even on a machine with sibling checkouts. A previous restore
+may have cached an external project reference and reported `NU1105`. Rebuilding the solution
+with restore refreshes that graph.
 
-For a solution that explicitly loads the selected dependencies, run:
+To develop against sibling source, generate the local solution:
 
 ```powershell
 powershell -File scripts/New-LocalSolution.ps1

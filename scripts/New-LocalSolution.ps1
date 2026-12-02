@@ -13,7 +13,7 @@ Push-Location $repositoryRoot
 try {
     # Evaluate the same conditional project references used by the normal build.
     # This generates a graph only; it does not switch dependencies or restore packages.
-    & dotnet msbuild $baseSolution -t:GenerateRestoreGraphFile "-p:RestoreGraphOutputPath=$graphPath" -p:RestoreUseStaticGraphEvaluation=true -nologo -v:minimal
+    & dotnet msbuild $baseSolution -t:GenerateRestoreGraphFile "-p:RestoreGraphOutputPath=$graphPath" -p:RestoreUseStaticGraphEvaluation=true -p:CSweetDiscoverLocalProjects=true -nologo -v:minimal
     if ($LASTEXITCODE -ne 0) { throw 'Could not evaluate the local project graph. Fix the MSBuild errors above before generating the solution.' }
     $graph = Get-Content -LiteralPath $graphPath -Raw | ConvertFrom-Json
     $solution = New-Object Xml.XmlDocument

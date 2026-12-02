@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Text.Json;
 using CSweet.Agent.SDK;
 using CSweet.AgentHost.Broker;
@@ -15,11 +16,12 @@ namespace CSweet.DeliveryWorkflow.Tests;
 
 public sealed partial class AgentDeliveryJourneyTests
 {
-    // The journey uses human completion to advance the orchestrator. Give its QA callback the
-    // running installation and retained Ready workspace that the real broker sees on a retry.
-    private static async Task<WorkExecutionOutcomeV1> RunWithRetainedQaWorkspaceAsync(Fixture f,
+    // The journey uses human completion to advance the orchestrator. Run the real QA callback
+    // against the broker with either a retained workspace or a fresh materialization.
+    private static async Task<WorkExecutionOutcomeV1> RunWithQaWorkspaceAsync(Fixture f,
         AgentTestRuntime runtime, Guid workspace, SourceControlPublication publication, string commit,
-        WorkExecutionAssignment assignment, Func<Task<WorkExecutionOutcomeV1>> execute)
+        WorkExecutionAssignment assignment, Func<Task<WorkExecutionOutcomeV1>> execute,
+        Func<TrustedWorkspacePrepareRequest, CancellationToken, Task<TrustedWorkspaceMaterialization>>? prepare = null)
     {
         var installation = Guid.Parse("00000000-0000-0000-0000-000000000001");
         var stage = await f.Db.WorkStageExecutions.SingleAsync(s => s.ItemExecution!.WorkItemId == assignment.TaskItemId &&
@@ -32,6 +34,13 @@ public sealed partial class AgentDeliveryJourneyTests
         var grants = actions.Select(action => new ScopedActionGrant { Id = Guid.NewGuid(), OrganizationId = f.Org,
             SubjectKind = GrantSubjectKind.AgentInstallation, SubjectId = installation, Action = action,
             ScopeKind = GrantScopeKind.WorkItem, ScopeId = assignment.TaskItemId }).ToArray();
+        // The production incident left another ticket's failed row owning the empty key.
+        if (prepare is not null)
+        {
+            qaWorkspace.WorkItemId = f.Story.Id;
+            qaWorkspace.Status = SourceControlWorkspaceStatus.Failed;
+            qaWorkspace.WorkspaceKey = "";
+        }
         f.Db.Add(qaWorkspace);
         f.Db.AddRange(grants);
         f.Qa.AgentInstallationId = stage.AgentInstallationId = installation;
@@ -39,7 +48,20 @@ public sealed partial class AgentDeliveryJourneyTests
         await f.Db.SaveChangesAsync();
         try
         {
-            var handler = new GitWorkspaceCapabilityHandler(f.Db, new UnavailableTrustedGitHostClient(),
+            ITrustedGitHostClient git = new UnavailableTrustedGitHostClient();
+            if (prepare is not null)
+            {
+                git = DispatchProxy.Create<ITrustedGitHostClient, PrepareHost>();
+                ((PrepareHost)git).Prepare = async (request, ct) =>
+                {
+                    var reservations = await f.Db.SourceControlWorkspaces.AsNoTracking()
+                        .Where(w => w.Id == request.WorkspaceId || w.Id == qaWorkspace.Id)
+                        .Select(w => w.WorkspaceKey).ToListAsync(ct);
+                    Assert.Equal(2, reservations.Distinct().Count());
+                    return await prepare(request, ct);
+                };
+            }
+            var handler = new GitWorkspaceCapabilityHandler(f.Db, git,
                 new ScopedActionAuthorizationService(f.Db), null!, Options.Create(new WorkspaceSyncTransferOptions { AgentGitDelivery = true }));
             var session = new AgentSession("fixture", "qa", installation.ToString(), f.Org.ToString(), "runtime", "tick",
                 new AuthorizedAgentGrant(new HashSet<string>(), new HashSet<string>(), actions, 1));
@@ -50,16 +72,21 @@ public sealed partial class AgentDeliveryJourneyTests
                 await foreach (var response in handler.HandleAsync(session, input, ct)) replies.Add(response);
                 return Assert.Single(replies);
             }
-            var stale = await Invoke(GitWorkspaceCapabilities.Inspect, new InspectGitWorkspaceRequest(workspace, assignment.AssignmentRevision)
-                { PushedCommitSha = publication.CommitSha }, default);
-            Assert.False(stale.Succeeded);
-            Assert.Contains("differs from the assigned QA commit", stale.Error);
+            if (prepare is null)
+            {
+                var stale = await Invoke(GitWorkspaceCapabilities.Inspect, new InspectGitWorkspaceRequest(workspace, assignment.AssignmentRevision)
+                    { PushedCommitSha = publication.CommitSha }, default);
+                Assert.False(stale.Succeeded);
+                Assert.Contains("differs from the assigned QA commit", stale.Error);
+            }
             runtime.RegisterCapability<PrepareGitWorkspaceRequest,GitWorkspaceResult>(GitWorkspaceCapabilities.Prepare, async (request, ct) =>
             {
                 var response = await Invoke(GitWorkspaceCapabilities.Prepare, request, ct);
                 Assert.True(response.Succeeded, response.Error);
                 var prepared = response.Payload.ToElement().Deserialize<GitWorkspaceResult>(Json)!;
-                Assert.True(prepared.Resumed);
+                if (prepare is null) Assert.True(prepared.Resumed);
+                Assert.True(await f.Db.SourceControlWorkspaces.AnyAsync(w => w.Id == prepared.WorkspaceId &&
+                    w.Status == SourceControlWorkspaceStatus.Ready && w.BaseCommitSha == commit, ct));
                 Assert.Equal(commit, prepared.BaseCommitSha);
                 Assert.Null(prepared.BranchName);
                 return prepared;
@@ -74,5 +101,14 @@ public sealed partial class AgentDeliveryJourneyTests
             f.Db.Remove(qaWorkspace);
             await f.Db.SaveChangesAsync();
         }
+    }
+
+    public class PrepareHost : DispatchProxy
+    {
+        public Func<TrustedWorkspacePrepareRequest, CancellationToken, Task<TrustedWorkspaceMaterialization>> Prepare = null!;
+        protected override object? Invoke(MethodInfo? method, object?[]? args) =>
+            method?.Name == nameof(ITrustedGitHostClient.PrepareAsync)
+                ? Prepare((TrustedWorkspacePrepareRequest)args![0]!, (CancellationToken)args[1]!)
+                : throw new NotSupportedException(method?.Name);
     }
 }

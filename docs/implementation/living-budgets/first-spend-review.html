@@ -1,0 +1,141 @@
+<div id="csweet-spend-review" class="viz-dotted-background">
+  <style>
+    #csweet-spend-review { color-scheme: light dark; --paper: light-dark(#ffffff,#192421); --ink: light-dark(#1d3430,#e6f3ed); --quiet: light-dark(#49615c,#b3c9bf); --line: light-dark(#ccdcd3,#40574e); --wash: light-dark(#f1f7f2,#25362d); --action: light-dark(#195d47,#abe3c9); --action-text: light-dark(#ffffff,#123528); color:var(--ink); padding:clamp(8px,2vw,18px); font: 0.94rem/1.5 system-ui,sans-serif; }
+    #csweet-spend-review * { box-sizing:border-box; }
+    #csweet-spend-review article { max-width:720px; margin:auto; background:var(--paper); border:1px solid var(--line); border-radius:16px; overflow:hidden; }
+    #csweet-spend-review header, #csweet-spend-review main, #csweet-spend-review footer { padding:16px clamp(14px,3vw,26px); }
+    #csweet-spend-review header { display:flex; gap:10px; align-items:center; border-bottom:1px solid var(--line); color:var(--quiet); }
+    #csweet-spend-review header strong { color:var(--ink); }
+    #csweet-spend-review h2 { margin:3px 0 8px; font-size:clamp(1.3rem,3.4vw,1.8rem); font-weight:650; line-height:1.2; letter-spacing:-.025em; }
+    #csweet-spend-review p { margin:0; }
+    #csweet-spend-review .who { color:var(--quiet); font-size:.85rem; font-weight:600; }
+    #csweet-spend-review dl { margin:18px 0 0; }
+    #csweet-spend-review dl div { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:12px; padding:8px 0; border-bottom:1px solid var(--line); }
+    #csweet-spend-review dt { color:var(--quiet); }
+    #csweet-spend-review dd { margin:0; text-align:right; font-variant-numeric:tabular-nums; font-weight:600; overflow-wrap:anywhere; }
+    #csweet-spend-review footer { display:flex; flex-wrap:wrap; gap:8px; background:var(--wash); }
+    #csweet-spend-review button { min-height:44px; font:inherit; font-weight:600; border-radius:8px; padding:8px 13px; color:var(--ink); background:var(--paper); border:1px solid var(--line); }
+    #csweet-spend-review button:first-child { background:var(--action); color:var(--action-text); border-color:var(--action); }
+    #csweet-spend-review button:focus-visible { outline:3px solid var(--action); outline-offset:2px; }
+    @media (max-width:440px) { #csweet-spend-review footer button { width:100%; } }
+  </style>
+  <article aria-label="Sample studio spending decision">
+    <header><strong>C-Sweet</strong><span aria-hidden="true">/</span>Studio finances</header>
+    <main aria-live="polite" aria-atomic="true">
+      <p class="who">Launch brief · Waiting for funds</p>
+      <h2>Your brief needs up to $2</h2>
+      <p class="summary">Your studio uses a paid model for this task. A CFO can help you choose a limit, or you can fund just this request.</p>
+      <dl><div><dt>Approved this month</dt><dd>$0</dd></div><div><dt>Who would bill you</dt><dd>Studio API account</dd></div></dl>
+    </main>
+    <footer><button type="button">Review CFO recommendation</button><button type="button">Set it up myself</button><button type="button">Keep waiting</button></footer>
+  </article>
+</div>
+<script>
+(() => {
+  const root = document.getElementById("csweet-spend-review");
+  const buttons = Array.from(root.querySelectorAll("button"));
+  const views = {
+    need: {
+      who: "Launch brief · Waiting for funds", title: "Your brief needs up to $2",
+      summary: "Your studio uses a paid model for this task. A CFO can help you choose a limit, or you can fund just this request.",
+      rows: [["Approved this month", "$0"], ["Who would bill you", "Studio API account"]],
+      choices: [["Review CFO recommendation", "hire"], ["Set it up myself", "once"], ["Keep waiting", "paused"]]
+    },
+    hire: {
+      who: "Staffing · CEO review", title: "Bring in a CFO to plan the budget",
+      summary: "This adviser uses the studio’s verified local model. The CFO can read spending summaries and propose changes. You decide what to fund.",
+      rows: [["Cost to hire", "$0"], ["Provider charge for guidance", "$0"], ["Access requested", "Read spending and draft budgets"]],
+      choices: [["Approve hire & see proposal", "proposal"], ["Set it up myself", "once"], ["Keep waiting", "paused"]]
+    },
+    proposal: {
+      who: "CFO recommendation · CEO decision", title: "Set aside $8 for Launch",
+      summary: "The CFO recommends $20 for the studio through December 31. Launch can use up to $8 of that amount, leaving $12 for other work.",
+      rows: [["Business limit", "$0 → $20"], ["Launch allocation", "$0 → $8"], ["Next provider request", "Up to $2 · Studio API account"], ["Renewal", "Ends Dec 31 · Los Angeles"]],
+      choices: [["Approve $20 through Dec 31", "approved"], ["Only fund this request", "once"], ["Keep spending off", "paused"]]
+    },
+    once: {
+      who: "One-time funding · CEO decision", title: "Fund only the launch brief",
+      summary: "Authorize one request on the Studio API account. Any unused amount expires when the request settles.",
+      rows: [["Maximum for this request", "$2"], ["Other paid work", "Stays off"], ["Renewal", "None"]],
+      choices: [["Approve up to $2 once", "onceApproved"], ["Keep spending off", "paused"]]
+    },
+    approved: {
+      who: "Approved · Checking the original task", title: "Your December budget is active",
+      summary: "Headquarters will check the task’s assignment, provider connection and remaining funds before it sends the request.",
+      rows: [["Business limit", "$20"], ["Launch allocation", "$8"], ["Spent so far", "$0"]],
+      choices: [["See the sample receipt", "settled"]]
+    },
+    onceApproved: {
+      who: "Approved · Checking the original task", title: "One request has funding",
+      summary: "The approval applies only to the launch brief. Headquarters checks the current assignment before dispatch.",
+      rows: [["Authorized once", "$2"], ["Spent so far", "$0"]],
+      choices: [["See the sample receipt", "onceSettled"]]
+    },
+    onceSettled: {
+      who: "Launch brief · Receipt recorded", title: "The brief cost $1.20",
+      summary: "The supplier reported the charge. The unused one-time authority expired and other paid work still waits.",
+      rows: [["Provider charge", "$1.20"], ["Unused authorization released", "$0.80"], ["Available for new paid work", "$0"]],
+      choices: [["Return to first request", "need"]]
+    },
+    settled: {
+      who: "Launch brief · Receipt recorded", title: "The brief cost $1.20",
+      summary: "The $2 hold has cleared. You can now see what is left for Launch and for the whole studio.",
+      rows: [["Studio available", "$18.80"], ["Available for Launch", "$6.80"], ["Outside Launch", "$12.00"]],
+      choices: [["Review a $2 transfer to Launch", "amend"], ["Return to first request", "need"]]
+    },
+    amend: {
+      who: "Budget change · CEO decision", title: "Move $2 into Launch",
+      summary: "Use $2 of the studio’s unallocated funds for Launch through December 31. The business ceiling stays at $20.",
+      rows: [["Launch limit", "$8 → $10"], ["Available for Launch", "$6.80 → $8.80"], ["Outside Launch", "$12 → $10"]],
+      choices: [["Approve transfer", "amended"], ["Decline transfer", "settled"]]
+    },
+    amended: {
+      who: "Budget history · Transfer approved", title: "Launch now has $8.80 available",
+      summary: "The CEO moved $2 into Launch. The original receipt and the previous budget revision remain in history.",
+      rows: [["Studio available", "$18.80"], ["Available for Launch", "$8.80"], ["Outside Launch", "$10.00"]],
+      choices: [["Return to first request", "need"]]
+    },
+    paused: {
+      who: "Launch brief · Waiting for funds", title: "Paid spending stays off",
+      summary: "The brief is saved. Eligible local work can continue while you decide whether to fund it.",
+      rows: [["Approved paid spending", "$0"], ["Paid requests sent", "0"]],
+      choices: [["Review spending", "need"]]
+    }
+  };
+  let active = "need";
+  function render(key) {
+    active = Object.hasOwn(views, key) ? key : "need";
+    const view = views[active];
+    root.querySelector(".who").textContent = view.who;
+    root.querySelector("h2").textContent = view.title;
+    root.querySelector(".summary").textContent = view.summary;
+    const rows = view.rows.map(([label, value]) => {
+      const row = document.createElement("div");
+      const term = document.createElement("dt");
+      const detail = document.createElement("dd");
+      term.textContent = label;
+      detail.textContent = value;
+      row.append(term, detail);
+      return row;
+    });
+    root.querySelector("dl").replaceChildren(...rows);
+    buttons.forEach((button, index) => {
+      const choice = view.choices[index];
+      button.hidden = !choice;
+      if (choice) button.textContent = choice[0];
+    });
+  }
+  buttons.forEach((button, index) => button.addEventListener("click", () => {
+    const next = views[active].choices[index];
+    if (!next) return;
+    render(next[1]);
+    if (button.hidden) buttons[0].focus();
+    window.openai?.setWidgetState?.({modelContent: null, privateContent: {screen: active}})?.catch(() => {});
+  }));
+  window.addEventListener("openai:set_globals", event => {
+    const saved = event.detail?.globals?.widgetState;
+    if (saved) render(saved.privateContent?.screen);
+  });
+  render(window.openai?.widgetState?.privateContent?.screen);
+})();
+</script>

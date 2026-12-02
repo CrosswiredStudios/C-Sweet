@@ -86,12 +86,20 @@ public sealed class DecisionExplanationService(CSweetDbContext db, IExecutiveDec
             MeasurementKind = "ProviderAttempt", ProviderProfileId = provider, Model = model };
         var measured = new UsageCapturingChatClient(client, async call =>
         {
-            if (call.CompletedAt is null) db.AgentRunLogs.Add(log);
+            if (call.CompletedAt is null)
+            {
+                log.Id = call.Id;
+                log.WorkstreamId = await db.CoreConversations.Where(x => x.Id == chatId && x.OrganizationId == organizationId)
+                    .Select(x => x.WorkstreamId).SingleAsync(token);
+                await CSweet.Infrastructure.Analytics.InferenceAttribution.CaptureAsync(db, log, null, token);
+                db.AgentRunLogs.Add(log);
+            }
             log.StartedAt = call.StartedAt;
             log.CompletedAt = call.CompletedAt;
             log.ProviderStartedAt = call.ProviderStartedAt;
             log.ReportedInputTokens = call.Usage?.InputTokenCount;
             log.ReportedOutputTokens = call.Usage?.OutputTokenCount;
+            InferenceTokenDetails.Capture(log, call.Usage);
             log.Status = call.Status;
             if (call.CompletedAt is { } end) log.DurationMs = (long)(end - call.StartedAt).TotalMilliseconds;
             await db.SaveChangesAsync(CancellationToken.None);

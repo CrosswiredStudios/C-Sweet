@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json;
 using CSweet.Agent.SDK;
 using CSweet.Agent.Testing;
+using CSweet.AgentHost.Broker;
 using CSweet.Application.SourceControl;
 using CSweet.Contracts.SourceControl;
 using CSweet.Domain.Setup;
@@ -49,9 +50,24 @@ public sealed partial class AgentDeliveryJourneyTests
                 ArtifactPackageDigest=new(package,1,ArtifactPackageDigestCalculator.Calculate(package,1,members),DateTimeOffset.UtcNow,members)};
             f.Task.PlanningSpecificationJson=JsonSerializer.Serialize(planning,Json); f.Task.AssignmentRevision=1; await f.Db.SaveChangesAsync();
             var cycle=0; var reviewedPages=0; string? malformedPage=null; var correctedPage=false; var qaRuns=0;
+            async Task<T> WhileRepositoryBusy<T>(Func<Task<T>> operation)
+            {
+                var lockPath = Path.Combine(root, f.Org.ToString("N"), f.Repositories[0].ToString("N") + ".git.lock");
+                Task<T> pending;
+                using (File.Open(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
+                {
+                    pending = operation();
+                    Assert.False(pending.IsCompleted, "The Git operation must wait for the repository lock.");
+                }
+                return await pending;
+            }
             async Task<DeliveryBranchResult> Publish(Fixture current,string branch)
             {
                 var workspace=Guid.NewGuid(); var source=await store.PrepareAsync(new(f.Org,f.Repositories[0],workspace,"csweet/story/one",branch,null,"prepare"),artifacts);
+                // The developer checkpoint starts a smart-HTTP push by requesting receive-pack's advertisement.
+                var advertisement = await WhileRepositoryBusy(() => store.ExchangeAsync(new(f.Org, f.Repositories[0],
+                    "git-receive-pack", true, [], ["main"]) { AgentBranch = branch, AgentBaseCommitSha = source.BaseCommitSha, AgentMaximumBlobBytes = 1_048_576 }));
+                Assert.NotEmpty(advertisement.Body);
                 var path=Path.Combine(root,"author-"+cycle); await artifacts.ExtractZipAsync(new MemoryStream(source.Archive),path);
                 await File.WriteAllTextAsync(Path.Combine(path,"state.json"),JsonSerializer.Serialize(new {works=cycle++>0}));
                 // Authored fixture, never a fetched project's script executed on the host.
@@ -148,7 +164,16 @@ public sealed partial class AgentDeliveryJourneyTests
                         return Element(new {contents=new[]{new {kind="function_call",callId="report",name="submit_qa_report",arguments=report}},finishReason="tool_calls"});
                     });
                 var assignment = Assignment("quality","game-quality-assurance");
-                return await RunWithRetainedQaWorkspaceAsync(f, runtime, workspace, publication, commit, assignment, async () =>
+                async Task<TrustedWorkspaceMaterialization> PrepareDuringContention(TrustedWorkspacePrepareRequest request, CancellationToken ct)
+                {
+                    snapshot = await WhileRepositoryBusy(() => store.PrepareAsync(new(f.Org, publication.RepositoryId, request.WorkspaceId,
+                        publication.TargetBranch, request.DeterministicBranch, request.ExpectedCommitSha, request.IdempotencyKey), artifacts, ct));
+                    workspace = request.WorkspaceId;
+                    local = PlatformGitWorkspaceClient.LocalWorkspacePath(workspace);
+                    localQaPaths.Add(local);
+                    return new(snapshot.WorkspaceKey, $"/workspace/{workspace:N}", snapshot.BaseCommitSha, snapshot.Resumed);
+                }
+                return await RunWithQaWorkspaceAsync(f, runtime, workspace, publication, commit, assignment, async () =>
                 {
                     var outcome = await Execute(runtime, new QaAgent(), assignment);
                     var replay = await Execute(runtime, new QaAgent(), assignment);
@@ -157,7 +182,7 @@ public sealed partial class AgentDeliveryJourneyTests
                     Assert.Equal(f.Task.Id, comment.ItemId);
                     Assert.Contains(commit, comment.Body);
                     return outcome;
-                });
+                }, expectedPass ? PrepareDuringContention : null);
             }
             WorkItem Current(string stage)=>JsonSerializer.Deserialize<WorkItem>("{}")! with {
                 Id=f.Task.Id,PlanningRevision=f.Task.PlanningRevision,Planning=planning,

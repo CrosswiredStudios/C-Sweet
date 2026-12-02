@@ -188,6 +188,12 @@ public sealed partial class ProjectHealthService
         if (report.SourceHash != (await CurrentIncidentStateAsync(incident, token)).Hash)
             throw new ProjectHealthStateException("project-health.stale_evidence", "The report's source evidence changed.");
         if (await TechnicalPlanningDiagnosticAsync(incident, token) is not null) report = TechnicalPlanningReport(report);
+        else if (await IsPlanningReplyRecoveryAsync(incident, token))
+            report = report with { Title = "The team is waiting for planning advice",
+                Summary = "The specialist’s reply could not be delivered in a usable form.",
+                Recovery = "The requested advice is still outstanding.",
+                NextStep = "The team will check whether the work still needs this advice when the specialist is updated.",
+                RequiresOwnerInput = false, OwnerInputReason = null, Options = [], RecommendedOptionId = "" };
         if (IncidentSource(incident.Fingerprint, "stage") is { } stageId &&
             await DeliveryDependencyStatusAsync(incident, token) is { } dependencyStatus)
             report = report with { Summary = DependencyOwnerSummary(await StageBlockerTextAsync(stageId, incident.Reason, token), dependencyStatus.Detail) };

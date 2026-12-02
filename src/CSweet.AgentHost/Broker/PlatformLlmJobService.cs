@@ -95,6 +95,7 @@ public sealed class PlatformLlmJobService(IServiceScopeFactory scopes, PlatformL
         public required RequestCapability Request { get; init; }
         public required DateTimeOffset CreatedAt { get; init; }
         public bool IsDelivery { get; init; }
+        public DateTimeOffset WorkDeadline { get; set; }
         public DateTimeOffset LastPoll { get; set; }
         public DateTimeOffset AccountedAt { get; set; }
         public DateTimeOffset? FinishedAt { get; set; }
@@ -143,7 +144,7 @@ public sealed class PlatformLlmJobService(IServiceScopeFactory scopes, PlatformL
             var now = clock.GetUtcNow();
             var job = new Job { Id = Guid.NewGuid(), Session = session, WorkId = workId, Attempt = attempt,
                 LeaseToken = leaseToken, Key = key, Hash = hash, Provider = provider, CreatedAt = now,
-                LastPoll = now, AccountedAt = now,
+                LastPoll = now, AccountedAt = now, WorkDeadline = work.DeadlineAt,
                 IsDelivery = work.Kind == AgentWorkKind.Capability && work.SourceType == "WorkStageExecution" ||
                     work.Kind == AgentWorkKind.Event && (
                         work.SourceType == "agent-coordination" && work.Name == AgentCoordinationEvents.TurnRequested ||
@@ -165,7 +166,7 @@ public sealed class PlatformLlmJobService(IServiceScopeFactory scopes, PlatformL
         // Buffered transports can drain tiny token pages faster than the session request
         // budget permits. Coalesce output for one second, leaving room for lease/control calls.
         await Task.Delay(TimeSpan.FromSeconds(1), token);
-        var deadline = await AccountWaitAsync(job, token);
+        var deadline = job.FailureCode == "llm.budget_denied" ? job.WorkDeadline : await AccountWaitAsync(job, token);
         lock (job.Sync)
         {
             // The next cursor acknowledges the previous response. Keep its data until then
@@ -251,7 +252,9 @@ public sealed class PlatformLlmJobService(IServiceScopeFactory scopes, PlatformL
                     }
                 }
             }
-            await AccountWaitAsync(job, token);
+            // A budget wait atomically closes the execution lease. Preserve the actual
+            // funding decision when the old lease is no longer available for accounting.
+            if (job.FailureCode != "llm.budget_denied") await AccountWaitAsync(job, token);
             await SetStateAsync(job, job.Error is null ? "Completed" : "Failed", token);
         }
         catch (OperationCanceledException)

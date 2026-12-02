@@ -15,10 +15,12 @@ public sealed class OpenAiCompatibleProviderClient
     private const int ToolCapabilityMaxTokens = 128;
     private static readonly JsonSerializerOptions SerializerOptions = new(JsonSerializerDefaults.Web);
     private readonly HttpClient _httpClient;
+    private readonly Microsoft.Extensions.Configuration.IConfiguration? configuration;
 
-    public OpenAiCompatibleProviderClient(HttpClient httpClient)
+    public OpenAiCompatibleProviderClient(HttpClient httpClient, Microsoft.Extensions.Configuration.IConfiguration? configuration = null)
     {
         _httpClient = httpClient;
+        this.configuration = configuration;
     }
 
     public async Task<IReadOnlyList<ModelDescriptor>> ListModelsAsync(
@@ -167,12 +169,15 @@ public sealed class OpenAiCompatibleProviderClient
             string.Equals(name.GetString(), "get_current_time", StringComparison.Ordinal));
     }
 
-    private static HttpRequestMessage CreateJsonRequest(
+    internal bool CanRunUnscopedProbe(LlmProviderProfile profile) => InferenceChargeRoute.IsOwned(configuration, profile);
+
+    private HttpRequestMessage CreateJsonRequest(
         LlmProviderProfile profile,
         string apiKey,
         string relativePath,
         object body)
     {
+        if (!CanRunUnscopedProbe(profile)) throw new InferenceBudgetException("Paid generation tests need a funded business.");
         var request = CreateRequest(profile, apiKey, HttpMethod.Post, relativePath);
         request.Content = JsonContent.Create(body, options: SerializerOptions);
         return request;

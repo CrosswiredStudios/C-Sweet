@@ -75,7 +75,10 @@ paths. This supports deeply nested package outputs such as the Aspire dashboard.
 ## Ownership and refusal rules
 
 `Assert-CSweetResetPath` checks resolved absolute path boundaries and refuses reparse
-points/junctions in ancestors. `Get-CSweetResetTree` also refuses links inside targets.
+points/junctions in ancestors and at target roots. Inside a generated build output,
+`Get-CSweetResetTree` treats a directory junction pointing within that same output as a
+single entry. This handles the Aspire CLI's `bundle` junction. Reset unlinks the junction
+without enumerating its contents. Other reparse points still block inventory.
 Generated build directories containing Git-tracked files are excluded and printed as
 `PRESERVED` (including tracked test fixtures under `TestResults`). Git inspection failures
 block apply; a target that acquires tracked files after planning is refused before deletion.
@@ -85,6 +88,13 @@ VHD chains. A VM name alone never establishes ownership. A VM outside the reset 
 using a selected disk/image blocks the reset; an owned VM with external writable storage
 also blocks it. An external base image of an owned VM may be retained. Host-mounted or
 indirectly attached VHDs require explicit dismount/shutdown before retrying.
+For a powered-off VM, a directly attached disk confirmed missing from a ready local fixed
+drive has no VHD chain to inspect. Its configured path still counts in the ownership
+check. An unreadable disk or an unresolved parent of an existing VHD still blocks reset.
+In untracked build output, reset recognizes the publisher check's two text fixtures by
+their exact contents and `csweet-agent-guest.vhdx` filename. It counts and removes
+these as ordinary files. Preview lists the full path of each selected disk whose
+attachment status Hyper-V cannot verify.
 
 `Get-CSweetResetImageBuildTargets` handles the temporary Packer layout used by
 `../CSweet.Isolation/tools/LinuxImage/CSweet.LinuxImage.psm1` (`New-CSweetLinuxHyperVImage`).

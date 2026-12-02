@@ -40,6 +40,17 @@ builder.Configuration.AddJsonFile(
 
 builder.AddServiceDefaults();
 builder.AddCSweetInfrastructure();
+builder.Services.AddScoped<CSweet.Infrastructure.Llm.ModelsDevCatalog>();
+builder.Services.AddHttpClient(nameof(ModelsDevRefreshWorker), client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(30);
+    client.MaxResponseContentBufferSize = 32 * 1024 * 1024;
+});
+if (!builder.Environment.IsEnvironment("Testing"))
+{
+    builder.Services.AddHostedService<ModelsDevRefreshWorker>();
+    builder.Services.AddHostedService<InferenceBudgetMonthWorker>();
+}
 builder.Services.Configure<CSweet.Infrastructure.Compute.OfficeComputeCatalogOptions>(builder.Configuration.GetSection("CSweet:OfficeCompute"));
 builder.Services.AddHostedService<AgentCatalogWarmupService>();
 builder.Services.AddChatGateway(builder.Configuration);
@@ -272,6 +283,7 @@ app.MapEmployeeEndpoints();
 app.MapTeamEndpoints();
 app.MapHiringEndpoints();
 app.MapApprovalEndpoints();
+app.MapInferenceBudgetEndpoints();
 app.MapResourceFulfillmentEndpoints();
 app.MapWorkstreamInspectionEndpoints();
 app.MapProjectSetupEndpoints();

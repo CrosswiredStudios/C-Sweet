@@ -1,9 +1,30 @@
 using CSweet.Contracts.WorkManagement;
+using System.Text.RegularExpressions;
 
 namespace CSweet.UI.Components.WorkBoards;
 
-public static class WorkBoardPresentation
+public static partial class WorkBoardPresentation
 {
+    [GeneratedRegex(@"\Aroadmap-epic-[1-9][0-9]*(?:\.story-[1-9][0-9]*(?:\.[a-zA-Z0-9_-]+)*)?\z")]
+    private static partial Regex LegacyRoadmapKey();
+
+    internal static string DisplayTitle(WorkBoardItemResponse item, bool isProjectBoard) =>
+        item.Title[DisplayTitleStart(item, isProjectBoard)..];
+
+    internal static int DisplayTitleStart(WorkBoardItemResponse item, bool isProjectBoard)
+    {
+        var title = item.Title;
+        var prefixEnd = title.StartsWith('[') ? title.IndexOf("] ", StringComparison.Ordinal) : -1;
+        if (prefixEnd <= 1) return 0;
+
+        var key = title[1..prefixEnd];
+        var proposalKey = item.ProposalProvenance?.ProposalItemKey;
+        if (key != proposalKey && !(proposalKey is null && isProjectBoard && LegacyRoadmapKey().IsMatch(key))) return 0;
+
+        var remainder = title.AsSpan(prefixEnd + 2).TrimStart();
+        return remainder.IsEmpty ? 0 : title.Length - remainder.Length;
+    }
+
     public static string DescriptionPreview(string? value, int maximumLength = 100)
     {
         if (string.IsNullOrWhiteSpace(value)) return string.Empty;

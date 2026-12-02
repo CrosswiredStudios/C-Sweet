@@ -248,13 +248,16 @@ public sealed partial class OverviewIssueReader(CSweetDbContext db, IPersonalTod
         {
             var isCollaborationFailure = CollaborationFailure is not null;
             var requiresDecision = Questions.Count > 0 || Incidents.Any(i => i.HasPendingDecision);
+            var readingAdvice = IsWaitingForPlanningAdvice && CollaborationFailure is { IsModelReplyFailure: true };
             var nextStep = next;
             if (isCollaborationFailure)
                 nextStep = requiresDecision ? "" : "The reporting manager needs to check what failed and whether the agents can safely retry.";
+            if (readingAdvice && !requiresDecision)
+                nextStep = "The team will check whether this advice is still needed when the specialist is updated.";
 
             return new(key, id, project, projectName,
                 IsWaitingForPlanningAdvice && id is null ? "Planning advice is paused" : title,
-                CollaborationFailure?.Summary ?? summary, owner, nextStep,
+                readingAdvice ? "The team couldn’t read the specialist’s reply. The planning step is still open." : CollaborationFailure?.Summary ?? summary, owner, nextStep,
                 isCollaborationFailure ? requiresDecision : Requires, Unclassified, Work, Questions, Incidents,
                 isCollaborationFailure ? "" : string.Join("\n\n", new[] { detail }.Concat(Questions.Select(q => q.Decision.Prompt)).Concat(Work.Select(w => w.Reason)).Distinct()), status)
             {

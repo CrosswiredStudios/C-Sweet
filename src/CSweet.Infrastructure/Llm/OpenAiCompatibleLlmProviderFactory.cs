@@ -14,6 +14,10 @@ namespace CSweet.Infrastructure.Llm;
 
 public sealed class OpenAiCompatibleLlmProviderFactory : ILlmProviderFactory
 {
+    // Redirects would create additional physical sends outside the SDK policy.
+    private static readonly PipelineTransport DirectTransport = new HttpClientPipelineTransport(new HttpClient(
+        new SocketsHttpHandler { AllowAutoRedirect = false, PooledConnectionLifetime = TimeSpan.FromMinutes(10) })
+        { Timeout = Timeout.InfiniteTimeSpan });
     private const string LocalApiKeyPlaceholder = "local-provider";
 
     private readonly CSweetDbContext _dbContext;
@@ -109,7 +113,7 @@ public sealed class OpenAiCompatibleLlmProviderFactory : ILlmProviderFactory
 
         var apiKey = await ResolveApiKeyAsync(profile, cancellationToken);
         var options = new OpenAIClientOptions { Endpoint = endpoint, NetworkTimeout = _networkTimeout };
-        if (TransportOverride is not null) options.Transport = TransportOverride;
+        options.Transport = TransportOverride ?? DirectTransport;
         var expectedConfiguration = ProviderDispatchConfiguration.Fingerprint(profile);
         options.AddPolicy(new ProviderDispatchPolicy(async token =>
         {
@@ -117,6 +121,29 @@ public sealed class OpenAiCompatibleLlmProviderFactory : ILlmProviderFactory
             if (current is null || !current.IsEnabled || ProviderDispatchConfiguration.Fingerprint(current) != expectedConfiguration ||
                 !string.Equals(await ResolveApiKeyAsync(current, token), apiKey, StringComparison.Ordinal))
                 throw new ProviderDispatchDeniedException();
+        }, async (message, token) =>
+        {
+            if (BudgetFallbackAttempt.Current is { Route: { } local } &&
+                (profile.Id != local.Profile || !InferenceChargeRoute.IsOwned(_configuration, profile)))
+                throw new ProviderDispatchDeniedException();
+            if (InferenceChargeRoute.IsOwned(_configuration, profile)) return;
+            if (InferenceReceiptScope.Current is not { } receipt || message.Request.Uri != expectedChatCompletionsEndpoint)
+                throw new InferenceBudgetException("Paid inference requires a business usage receipt.");
+            // Inspect the provider's final wire model, including per-call overrides.
+            using var payload = new MemoryStream();
+            await message.Request.Content!.WriteToAsync(payload, token);
+            payload.Position = 0;
+            using var body = await System.Text.Json.JsonDocument.ParseAsync(payload, cancellationToken: token);
+            if (body.RootElement.GetProperty("model").GetString() != selectedModel)
+                throw new InferenceBudgetException("The outgoing model differs from the approved billing route.");
+            var route = InferenceChargeRoute.Find(_configuration, profile, selectedModel);
+            var requestHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(payload.GetBuffer().AsSpan(0, checked((int)payload.Length))));
+            await new InferenceBudgetService(_dbContext, _configuration).ReserveAsync(receipt, profile, selectedModel, route, token, requestHash);
+        }, async (response, token) =>
+        {
+            if (InferenceReceiptScope.Current is not { } receipt || InferenceChargeRoute.IsOwned(_configuration, profile)) return;
+            if (await InferenceBudgetService.IsFundingRejectionAsync(response, token))
+                await new InferenceBudgetService(_dbContext).RecordProviderFundingIssueAsync(receipt, profile.Id, token);
         }), PipelinePosition.BeforeTransport);
         var chatClient = new ChatClient(selectedModel, new ApiKeyCredential(apiKey), options);
 

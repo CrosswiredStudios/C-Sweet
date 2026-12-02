@@ -66,6 +66,7 @@ public sealed class AgentFrameworkAgentRunner : IAgentRunner
 
             domainLog.ProviderStartedAt = DateTimeOffset.UtcNow;
             await _logWriter.WriteAsync(domainLog, CancellationToken.None);
+            using var receipt = InferenceReceiptScope.Enter(domainLog.Id);
             var response = await chatClient.GetResponseAsync(messages, options, cancellationToken);
 
             stopwatch.Stop();
@@ -78,6 +79,7 @@ public sealed class AgentFrameworkAgentRunner : IAgentRunner
             domainLog.TokenOutputCount = ToNullableInt(response.Usage?.OutputTokenCount);
             domainLog.ReportedInputTokens = response.Usage?.InputTokenCount;
             domainLog.ReportedOutputTokens = response.Usage?.OutputTokenCount;
+            InferenceTokenDetails.Capture(domainLog, response.Usage);
             domainLog.Model = response.ModelId;
             if (response.Usage?.AdditionalCounts is { Count: > 0 } additionalCounts)
             {

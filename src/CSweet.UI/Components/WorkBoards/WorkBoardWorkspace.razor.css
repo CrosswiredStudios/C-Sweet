@@ -66,7 +66,8 @@ h3 { margin: 0; font-size: 14px; font-weight: 600; }
 .board-content ::deep .board-notice { padding: 9px 0; font-size: 13px; color: var(--board-muted); }
 .board-content ::deep .workflow-columns { display: flex; gap: 8px; align-items: stretch; min-width: 0; overflow-x: auto; overscroll-behavior-x: contain; padding: 0 0 16px; scrollbar-width: thin; scrollbar-color: var(--board-line) transparent; }
 .attention-text { color: var(--mud-palette-error) !important; }
-.ticket-sprint { display: block; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 6px; font-size: 11px; color: var(--board-muted); }
+.ticket-sprint, .ticket-dependency-label { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ticket-sprint { display: block; margin-top: 6px; font-size: 11px; color: var(--board-muted); }
 .ticket-description { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: var(--board-muted); font-size: 12px; margin-bottom: 12px; overflow-wrap: anywhere; }
 .ticket-owner { display: inline-flex; align-items: center; gap: 6px; overflow-wrap: anywhere; min-width: 0; }
 .workspace-empty { padding: 38px 16px; text-align: center; color: var(--board-muted); font-size: 14px; }

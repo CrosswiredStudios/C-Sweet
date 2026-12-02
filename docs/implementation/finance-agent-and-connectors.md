@@ -2,6 +2,9 @@
 
 Status: Draft for iteration. Updated November 25, 2026.
 
+The [living budgets plan](living-budgets/README.md) covers spending authority, the CFO and CEO
+workflow and how bank, card and supplier evidence reconcile with operating budgets.
+
 C-Sweet should offer a Finance Agent that can monitor cash, notify business owners, and prepare
 reports using financial data from plugins. SimpleFIN Bridge is the first bank data provider. The
 Finance Agent and SimpleFIN connector are free to install. Customers buy their SimpleFIN subscription

@@ -40,7 +40,7 @@ public sealed class RepositoryOnboardingWorker(IServiceScopeFactory scopes, ILog
         var ids = db.PersonalAssistantMessages.Where(x => x.Status == "Pending" && x.AgentWorkItemId != null)
             .Select(x => x.AgentWorkItemId!.Value).Union(db.RepositoryOnboardingDrafts.Where(x => x.Status == "Analyzing" && x.AgentWorkItemId != null)
                 .Select(x => x.AgentWorkItemId!.Value));
-        var finished = await db.AgentWorkItems.Where(x => ids.Contains(x.Id) &&
+        var finished = await db.AgentWorkItems.Where(x => ids.Contains(x.Id) && x.Status != AgentWorkStatus.WaitingForBudget &&
             (x.Status != AgentWorkStatus.Pending && x.Status != AgentWorkStatus.Leased || x.DeadlineAt <= now))
             .OrderBy(x => x.CreatedAt).Take(40).ToListAsync(token);
         foreach (var work in finished)

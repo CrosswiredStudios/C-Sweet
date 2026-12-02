@@ -59,8 +59,9 @@ public sealed class ApprovalDashboardServiceTests
         var producer = new OrganizationUser { Id = Guid.NewGuid(), OrganizationId = org, DisplayName = "Producer", EmployeeType = EmployeeType.Agent };
         var project = new Workstream { Id = Guid.NewGuid(), OrganizationId = org, Name = "Stalled project" };
         var incident = new ProjectIncident { Id = Guid.NewGuid(), OrganizationId = org, WorkstreamId = project.Id,
-            ProducerEmployeeId = producer.Id, CurrentRecipientId = owner.Id, Reason = "Scope changed", Facts = "Pinned revision is stale",
-            RecommendedAction = "Reconcile existing draft", DetectedAt = now, ReviewAt = now.AddMinutes(5) };
+            ProducerEmployeeId = producer.Id, CurrentRecipientId = owner.Id, Fingerprint = "health-assessment",
+            Reason = "Project health check failed", Facts = "The latest check could not finish",
+            RecommendedAction = "Retry the check", DetectedAt = now, ReviewAt = now.AddMinutes(5) };
         db.AddRange(owner, producer, project, incident);
         await db.SaveChangesAsync();
         var service = new ApprovalDashboardService(db, new StubResourceChangeService([]), new HiringService(db, null!, null!));
@@ -73,6 +74,14 @@ public sealed class ApprovalDashboardServiceTests
         var attention = Assert.Single(result.ProjectIncidents);
         Assert.Equal(0, result.PendingCount); Assert.Empty(result.Items);
         Assert.Equal("Producer", attention.ReporterName); Assert.EndsWith(chat.ToString(), attention.ActionUri);
+        db.AddRange(new LeadershipAssignment { Id = Guid.NewGuid(), OrganizationId = org, OrganizationUserId = owner.Id,
+                PositionKey = LeadershipPositionKeys.ChiefExecutiveOfficer, StartsAt = now.AddDays(-1) },
+            new InferenceBudgetProposal { Id = Guid.NewGuid(), OrganizationId = org, ProposedUsd = 5, Status = ProposalStatus.Pending });
+        await db.SaveChangesAsync();
+        var withSpending = await service.GetAsync(org, owner.ApplicationUserId.Value);
+        Assert.Equal(1, withSpending.PendingSpendingCount);
+        Assert.Equal(1, withSpending.PendingCount);
+        Assert.Single(withSpending.ProjectIncidents);
         owner.PermissionLevel = OrganizationPermissionLevel.Manager; await db.SaveChangesAsync();
         Assert.Empty((await service.GetAsync(org, owner.ApplicationUserId.Value)).ProjectIncidents);
         owner.PermissionLevel = OrganizationPermissionLevel.Owner; incident.CurrentRecipientId = producer.Id;

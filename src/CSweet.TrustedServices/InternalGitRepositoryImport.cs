@@ -15,7 +15,7 @@ public sealed partial class InternalGitRepositoryStore
         using var businessLease = EnterBusinessStorage(request.OrganizationId);
         var repository = RepositoryPath(request.OrganizationId, request.RepositoryId);
         Directory.CreateDirectory(Path.GetDirectoryName(repository)!);
-        await using var lease = new FileStream(repository + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        await using var lease = await AcquireRepositoryLockAsync(repository, token);
         if (!Directory.Exists(repository))
             await RunAsync(null, ["init", "--bare", "--template=", "--initial-branch=" + request.DefaultBranch, repository], token);
         var receipt = "refs/csweet/imports/" + request.ArchiveSha256.ToLowerInvariant();

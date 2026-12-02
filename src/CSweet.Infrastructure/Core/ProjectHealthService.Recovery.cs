@@ -72,11 +72,13 @@ public sealed partial class ProjectHealthService
                     (x.WorkItemId == ticket || x.RootWorkItemId == ticket)).OrderByDescending(x => x.Revision).ThenBy(x => x.Id)
                     .Select(x => x.AgentWorkItemId).Take(32).ToArrayAsync(token));
             work = await db.AgentWorkItems.AsNoTracking().Where(x => x.OrganizationId == organization && workIds.Contains(x.Id) &&
-                (x.Status == AgentWorkStatus.Pending || x.Status == AgentWorkStatus.Leased))
+                (x.Status == AgentWorkStatus.Pending || x.Status == AgentWorkStatus.Leased || x.Status == AgentWorkStatus.WaitingForBudget))
                 .OrderByDescending(x => x.CreatedAt).FirstOrDefaultAsync(token);
             work ??= await db.AgentWorkItems.AsNoTracking().Where(x => x.OrganizationId == organization && workIds.Contains(x.Id))
                 .OrderByDescending(x => x.CreatedAt).FirstOrDefaultAsync(token);
         }
+        if (work?.Status == AgentWorkStatus.WaitingForBudget)
+            return new(work.Id, "WaitingForBudget", "This work is waiting for inference budget approval.");
         if (work?.ResourceRecoveryState == "DiagnosisRequired")
             return new(work.Id, "DiagnosisRequired", "Automatic recovery stopped after a repeated operation failure or exhausted memory policy. Retained source and attempt evidence require infrastructure diagnosis; another full coding retry is not queued.");
         if (work?.ResourceRecoveryState == "WaitingForPolicy" && work.Status == AgentWorkStatus.Pending)

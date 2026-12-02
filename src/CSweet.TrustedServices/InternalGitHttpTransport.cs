@@ -25,7 +25,7 @@ public sealed partial class InternalGitRepositoryStore
         using var businessLease = EnterBusinessStorage(request.OrganizationId);
         var repository = RepositoryPath(request.OrganizationId, request.RepositoryId);
         if (!Directory.Exists(repository)) throw new KeyNotFoundException("Repository does not exist.");
-        await using var lease = new FileStream(repository + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        await using var lease = await AcquireRepositoryLockAsync(repository, ct);
         var hooks = Path.Combine(repository, "csweet-http-hooks");
         Directory.CreateDirectory(hooks);
         var protectedRefs = Path.Combine(hooks, "protected-refs");

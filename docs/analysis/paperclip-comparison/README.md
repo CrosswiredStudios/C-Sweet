@@ -15,6 +15,7 @@ Paperclip is a serious competitor with substantial implemented overlap. Its most
 | [Architecture and reliability](02-architecture-and-reliability.md) | Execution boundaries, work ownership, recovery, budgets, memory, extensibility, and engineering risks. |
 | [Prioritized improvement plan](03-improvement-plan.md) | What to borrow, where it fits in C-Sweet, dependencies, effort ranges, and acceptance criteria. |
 | [Evidence, limitations, and reuse](04-evidence-and-reuse.md) | Exact repository snapshots, source links, implementation-versus-plan distinctions, MIT reuse, and a fair validation protocol. |
+| [Budgeting and finances](05-budgeting-and-finances.md) | December 1 follow-up on spend limits, subscriptions, supplier invoices, bank and card integrations, and the first C-Sweet customer journeys to validate. |
 
 ## The most consequential differences
 

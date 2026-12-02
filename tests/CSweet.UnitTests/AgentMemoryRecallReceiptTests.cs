@@ -41,7 +41,7 @@ public sealed partial class AgentMemoryServiceTests
         });
         using var http = new HttpClient(wire);
         var factory = new OpenAiCompatibleLlmProviderFactory(db, new InMemoryLlmProviderSecretStore(),
-            NullLogger<OpenAiCompatibleLlmProviderFactory>.Instance) { TransportOverride = new HttpClientPipelineTransport(http) };
+            NullLogger<OpenAiCompatibleLlmProviderFactory>.Instance, FakeInferenceRoute.Owned) { TransportOverride = new HttpClientPipelineTransport(http) };
         using var client = await factory.CreateChatClientAsync(fixture.ProviderId, "test-model");
         var sends = 0; var denials = 0;
         using var scope = new ProviderDispatchScope(token => new MemoryRecallDispatchEvidence(db).AuthorizeWorkAsync(work, fixture.EmployeeId.ToString("D"), token),

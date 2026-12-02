@@ -23,7 +23,7 @@ public sealed partial class InternalGitRepositoryStore
         using var businessLease = EnterBusinessStorage(request.OrganizationId);
         var repository = RepositoryPath(request.OrganizationId, request.RepositoryId);
         if (!Directory.Exists(repository)) throw new KeyNotFoundException("Repository does not exist.");
-        await using var lease = new FileStream(repository + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        await using var lease = await AcquireRepositoryLockAsync(repository, ct);
         if ((await ManagedBranchesAsync(repository, ct)).Contains(request.Branch, StringComparer.Ordinal))
             throw new UnauthorizedAccessException("Managed integration branches accept only trusted delivery promotion; publish a task branch instead.");
         var identity = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{request.WorkspaceId:N}:{request.IdempotencyKey}"))).ToLowerInvariant();

@@ -340,13 +340,18 @@ public static class DependencyInjection
                 "CSweet:Secrets:FilePath",
                 "provider-secrets.json"));
         });
-        builder.Services.AddScoped(_ => new OpenAiCompatibleProviderClient(new HttpClient
+        builder.Services.AddHttpClient<OpenAiCompatibleProviderClient>(client =>
         {
             // Local models may need substantial time for a cold load before the first
             // chat token, especially large BF16 models. Optional probes have their own
             // shorter cancellation windows in LlmConnectionTester.
-            Timeout = TimeSpan.FromMinutes(3)
-        }));
+            client.Timeout = TimeSpan.FromMinutes(3);
+        }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+        builder.Services.AddHttpClient<ProviderRequestTestService>(client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(90);
+            client.MaxResponseContentBufferSize = 1_000_000;
+        }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
         builder.Services.AddScoped<ILlmProviderFactory, OpenAiCompatibleLlmProviderFactory>();
         builder.Services.AddScoped<ILlmConnectionTester, LlmConnectionTester>();
         builder.Services.AddScoped<IModelCatalogClient, ModelCatalogClient>();

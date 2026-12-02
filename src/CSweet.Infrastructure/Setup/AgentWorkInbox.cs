@@ -36,7 +36,10 @@ public sealed record AgentWorkCompletion(
     string? FailureCode = null,
     bool? Retryable = null);
 public sealed record AgentWorkProgressValue(long Sequence, JsonElement Value);
-public sealed record AgentWorkState(AgentWorkStatus Status, AgentWorkCompletion? Completion, string? Error);
+public sealed record AgentWorkState(AgentWorkStatus Status, AgentWorkCompletion? Completion, string? Error)
+{
+    public DateTimeOffset? BudgetAdjustedDeadline { get; init; }
+}
 
 public sealed class AgentWorkReportedFailureException(
     string message,
@@ -159,7 +162,7 @@ public sealed partial class AgentWorkInbox(
         }
         var queueDepth = await db.AgentWorkItems.CountAsync(
             x => x.AgentInstallationId == installationId &&
-                 (x.Status == AgentWorkStatus.Pending || x.Status == AgentWorkStatus.Leased),
+                 (x.Status == AgentWorkStatus.Pending || x.Status == AgentWorkStatus.Leased || x.Status == AgentWorkStatus.WaitingForBudget),
             cancellationToken);
         if (queueDepth >= MaximumQueuedWorkPerInstallation)
             throw new InvalidOperationException(
@@ -316,7 +319,7 @@ public sealed partial class AgentWorkInbox(
             expiredAttempt.FinishedAt = now;
             expiredAttempt.Error = "lease_expired";
             var work = expiredAttempt.AgentWorkItem!;
-            work.Status = work.AttemptCount - work.ResourceReplacementCount - work.MaintenanceInterruptionCount >= work.MaximumAttempts
+            work.Status = work.AttemptCount - work.ResourceReplacementCount - work.MaintenanceInterruptionCount - work.BudgetInterruptionCount >= work.MaximumAttempts
                 ? AgentWorkStatus.DeadLetter
                 : AgentWorkStatus.Pending;
             work.AvailableAt = now;
@@ -777,7 +780,7 @@ public sealed partial class AgentWorkInbox(
         attempt.FinishedAt = now;
         attempt.Error = Truncate(error, 2048);
         item.LastError = attempt.Error;
-        item.Status = AgentWorkFailure.IsNonRetryable(error) || item.AttemptCount - item.ResourceReplacementCount - item.MaintenanceInterruptionCount >= item.MaximumAttempts || item.DeadlineAt <= now
+        item.Status = AgentWorkFailure.IsNonRetryable(error) || item.AttemptCount - item.ResourceReplacementCount - item.MaintenanceInterruptionCount - item.BudgetInterruptionCount >= item.MaximumAttempts || item.DeadlineAt <= now
             ? AgentWorkStatus.DeadLetter
             : AgentWorkStatus.Pending;
         item.AvailableAt = now.AddSeconds(Math.Min(60, Math.Pow(2, attemptNumber)));
@@ -993,7 +996,7 @@ public sealed partial class AgentWorkInbox(
                     throw new AgentWorkReportedFailureException(failure.Error ?? "Agent work failed.", failure.FailureCode, failure.Retryable == true);
                 throw new InvalidOperationException(item.LastError ?? $"Agent work ended as {item.Status}.");
             }
-            if (item.DeadlineAt <= timeProvider.GetUtcNow())
+            if (item.Status != AgentWorkStatus.WaitingForBudget && item.DeadlineAt <= timeProvider.GetUtcNow())
                 throw new TimeoutException("The agent work deadline elapsed.");
             await Task.Delay(pollInterval, cancellationToken);
         }
@@ -1031,7 +1034,8 @@ public sealed partial class AgentWorkInbox(
         if (item.ProtectedResult is not null)
             completion = JsonSerializer.Deserialize<AgentWorkCompletion>(
                 _protector.Unprotect(item.ProtectedResult));
-        return new AgentWorkState(item.Status, completion, item.LastError);
+        return new AgentWorkState(item.Status, completion, item.LastError)
+            { BudgetAdjustedDeadline = item.BudgetInterruptionCount > 0 ? item.DeadlineAt : null };
     }
 
     public async Task<bool> CancelAsync(
@@ -1119,6 +1123,11 @@ public sealed partial class AgentWorkInbox(
         session.CurrentAgentWorkItemId = null;
         session.CompletedAt = session.UpdatedAt = now;
         session.FinalSummary = $"Collaboration failed because an agent turn could not continue: {detail}";
+        if (session.SourceKind == "Board" && AgentWorkFailure.IsModelReplyFailure(detail) &&
+            await db.AgentCoordinationTurns.AnyAsync(t => t.SessionId == session.Id && t.Ordinal == 0 &&
+                t.SpeakerOrganizationUserId == session.InitiatorOrganizationUserId &&
+                t.ArtifactType == CSweet.Agent.SDK.WorkContributions.RequestType, cancellationToken))
+            return;
         // Notify human managers who can open the source chat and retry the failed session.
         // The notification and failed session are saved together; no agent-authored chat
         // message is invented for an execution failure.

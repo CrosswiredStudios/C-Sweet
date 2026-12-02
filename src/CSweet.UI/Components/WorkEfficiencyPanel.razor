@@ -28,16 +28,25 @@
     {
         var total = SelectedScope?.Total ?? _report.BusinessTotal;
         <div class="efficiency-stats">
+            <div class="efficiency-stat"><small>Estimated inference cost (USD)</small><strong>@InferenceCostDisplay.Total(total.Cost)</strong></div>
             <div class="efficiency-stat"><small>@L["WorkEfficiencyPanel.ReportedTokens"]</small><strong>@Tokens(total, SelectedScope is not null)</strong><small>@TokenUsageDisplay.Format(total.InputTokens, total.ModelCalls, total.InputReportedCalls, total.PendingCalls, SelectedScope is not null) input · @TokenUsageDisplay.Format(total.OutputTokens, total.ModelCalls, total.OutputReportedCalls, total.PendingCalls, SelectedScope is not null) output</small></div>
             <div class="efficiency-stat"><small>@L["WorkEfficiencyPanel.ModelCalls"]</small><strong>@total.ModelCalls.ToString("N0")</strong><small>@total.FailedCalls failed · @total.CancelledCalls cancelled</small></div>
             <div class="efficiency-stat"><small>@L["WorkEfficiencyPanel.UsageCoverage"]</small><strong>@total.FullyReportedCalls / @total.ModelCalls</strong><small>@total.PendingCalls pending · @total.UnknownUsageCalls unknown</small></div>
             <div class="efficiency-stat"><small>@L["WorkEfficiencyPanel.ActiveAgentTime"]</small><strong>@Duration(total.ActiveAgentTimeMs)</strong><small>@L["WorkEfficiencyPanel.ConfirmedEffortSelectedPeriodParallel"]</small></div>
         </div>
+        @if ((SelectedScope?.EmployeeCosts ?? _report.EmployeeCosts) is { Count: > 0 } costs)
+        {
+            <details class="efficiency-coverage"><summary>Estimated cost by employee</summary>
+                <table><thead><tr><th>Employee</th><th>Estimated cost (USD)</th></tr></thead><tbody>
+                @foreach (var person in costs) { <tr><td>@person.Name</td><td>@InferenceCostDisplay.Total(person.Cost)</td></tr> }
+                </tbody></table>
+            </details>
+        }
         @if (_report.Truncated) { <MudAlert Severity="Severity.Warning">@L["WorkEfficiencyPanel.PartialReportNarrowTheDate"]</MudAlert> }
         <details class="efficiency-coverage"><summary>@L["WorkEfficiencyPanel.HowTheseNumbersAreMeasured"]</summary><p>@_report.CoverageNote</p></details>
         <div class="efficiency-table">
             <table>
-                <thead><tr><th>@L["WorkEfficiencyPanel.Work"]</th><th>@L["WorkEfficiencyPanel.Status"]</th><th>@L["WorkEfficiencyPanel.TotalTokens"]</th><th>@L["WorkEfficiencyPanel.ModelCalls"]</th><th>@L["WorkEfficiencyPanel.ElapsedTime"] <small>(lifetime)</small></th><th>@L["WorkEfficiencyPanel.ActiveAgentTime"]</th></tr></thead>
+                <thead><tr><th>@L["WorkEfficiencyPanel.Work"]</th><th>@L["WorkEfficiencyPanel.Status"]</th><th>Estimated cost (USD)</th><th>@L["WorkEfficiencyPanel.TotalTokens"]</th><th>@L["WorkEfficiencyPanel.ModelCalls"]</th><th>@L["WorkEfficiencyPanel.ElapsedTime"] <small>(lifetime)</small></th><th>@L["WorkEfficiencyPanel.ActiveAgentTime"]</th></tr></thead>
                 <tbody>
                 @foreach (var node in TreeRows)
                 {
@@ -49,7 +58,7 @@
                             else { <span class="efficiency-expand-spacer"></span> }
                             <button class="efficiency-work-link" @onclick="() => SelectAsync(row)"><small>@row.Kind</small> @row.Title</button>
                         </div></td>
-                        <td>@row.Status</td><td>@Tokens(row.Total, true)<br /><small>@row.AttributionCoverage</small></td>
+                        <td>@row.Status</td><td>@InferenceCostDisplay.Total(row.Total.Cost)</td><td>@Tokens(row.Total, true)<br /><small>@row.AttributionCoverage</small></td>
                         <td>@row.Total.ModelCalls.ToString("N0")</td><td>@Elapsed(row)@if (row.Lifecycle.ElapsedTimeMs.HasValue) { <br /><small>@row.Lifecycle.TimingState</small> }</td>
                         <td>@Duration(row.Total.ActiveAgentTimeMs)<br /><small>@row.TimingCoverage</small></td>
                     </tr>
@@ -65,6 +74,8 @@
                 <MudText>Elapsed time (lifetime): @Elapsed(_selected) · @_selected.Lifecycle.TimingState</MudText>
                 <MudText>Active agent time: @Duration(_selected.Direct.ActiveAgentTimeMs) direct + @Duration(_selected.Total.ActiveAgentTimeMs - _selected.Direct.ActiveAgentTimeMs) descendants = @Duration(_selected.Total.ActiveAgentTimeMs) total.</MudText>
                 <MudText>Model calls: @_selected.Direct.ModelCalls direct + @(_selected.Total.ModelCalls - _selected.Direct.ModelCalls) descendants = @_selected.Total.ModelCalls total.</MudText>
+                <MudText>Estimated cost (USD) · @InferenceCostDisplay.Total(_selected.Direct.Cost) direct · @InferenceCostDisplay.Total(_selected.Total.Cost) including descendants</MudText>
+                @foreach (var person in _selected.EmployeeCosts) { <MudText Typo="Typo.body2">@person.Name · @InferenceCostDisplay.Total(person.Cost) estimated</MudText> }
                 <MudText>Timing: @_selected.TimingCoverage · Attribution: @_selected.AttributionCoverage</MudText>
                 <MudText>Tokens: @Tokens(_selected.Direct, true) direct · @Tokens(_selected.Total, true) including descendants. @_selected.Total.PendingCalls pending · @_selected.Total.UnknownUsageCalls unknown calls.</MudText>
                 <MudText Typo="Typo.body2">Lead time (lifetime): @(_selected.Lifecycle.IsOpen ? "In progress" : Duration(_selected.Lifecycle.LeadTimeMs)) · Waiting: @Duration(_selected.Lifecycle.WaitingTimeMs) · Reopens: @_selected.Lifecycle.ReopenCount</MudText>
@@ -78,7 +89,7 @@
                     <MudText Typo="Typo.subtitle2" Class="mt-3">@L["WorkEfficiencyPanel.ModelCallHistorySelectedReporting"]</MudText>
                     <div class="efficiency-table"><table><thead><tr><th>@L["WorkEfficiencyPanel.When"]</th><th>@L["WorkEfficiencyPanel.ModelPurpose"]</th><th>@L["WorkEfficiencyPanel.Input"]</th><th>@L["WorkEfficiencyPanel.Output"]</th><th>@L["WorkEfficiencyPanel.Outcome"]</th></tr></thead><tbody>
                     @foreach (var call in _activity.Calls)
-                    { <tr><td>@call.StartedAt.ToLocalTime().ToString("g")</td><td>@call.Model<br /><small>@call.Purpose · @call.AttributionKind</small></td><td>@(call.InputTokens?.ToString("N0") ?? (call.CompletedAt is null && call.Status == "Running" ? "Pending" : "Unknown"))</td><td>@(call.OutputTokens?.ToString("N0") ?? (call.CompletedAt is null && call.Status == "Running" ? "Pending" : "Unknown"))</td><td>@call.Status</td></tr> }
+                    { <tr><td>@call.StartedAt.ToLocalTime().ToString("g")</td><td>@call.Model<br /><small>@call.Purpose · @call.AttributionKind</small></td><td>@(call.InputTokens?.ToString("N0") ?? (call.CompletedAt is null && call.Status == "Running" ? "Pending" : "Unknown"))</td><td>@(call.OutputTokens?.ToString("N0") ?? (call.CompletedAt is null && call.Status == "Running" ? "Pending" : "Unknown"))</td><td>@call.Status<br /><MudLink Href="@($"/organizations/{OrganizationId}/analytics/inference-calls?callId={call.Id}")">Usage and price</MudLink></td></tr> }
                     </tbody></table></div>
                     <MudButton Disabled="@(_activity.Offset == 0)" OnClick="PreviousAsync">@L["WorkEfficiencyPanel.Previous"]</MudButton>
                     <MudButton Disabled="@(!_activity.HasMore)" OnClick="NextAsync">@L["Common.Next"]</MudButton>

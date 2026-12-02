@@ -238,7 +238,7 @@ public sealed partial class AgentMemoryServiceTests
             await change.CoreConversations.Where(x => x.AgentOrganizationUserId == fixture.EmployeeId).ExecuteUpdateAsync(s => s.SetProperty(x => x.ArchivedAt, DateTimeOffset.UtcNow));
         });
         using var http = new HttpClient(wire);
-        var factory = new OpenAiCompatibleLlmProviderFactory(db, new InMemoryLlmProviderSecretStore(), NullLogger<OpenAiCompatibleLlmProviderFactory>.Instance)
+        var factory = new OpenAiCompatibleLlmProviderFactory(db, new InMemoryLlmProviderSecretStore(), NullLogger<OpenAiCompatibleLlmProviderFactory>.Instance, FakeInferenceRoute.Owned)
             { TransportOverride = new HttpClientPipelineTransport(http) };
         using var client = await factory.CreateChatClientAsync(fixture.ProviderId, "test-model");
         using var scope = new ProviderDispatchScope(token => new PlatformMemoryReadEvidence(db).AuthorizeDispatchAsync(session, work.Id, token));

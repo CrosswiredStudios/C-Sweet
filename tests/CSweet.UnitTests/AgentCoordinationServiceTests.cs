@@ -23,6 +23,75 @@ namespace CSweet.UnitTests;
 
 public sealed class AgentCoordinationServiceTests
 {
+    [Theory]
+    [InlineData("updated", true)]
+    [InlineData("same-version", false)]
+    [InlineData("closed-tracker", false)]
+    [InlineData("revoked", false)]
+    public async Task Planning_reply_recovery_leases_the_updated_specialist_and_accepts_plain_text_once(string scenario, bool recover)
+    {
+        await using var f = await Fixture.CreateAsync();
+        var now = DateTimeOffset.UtcNow;
+        var session = await f.Db.AgentCoordinationSessions.Include(s => s.Turns).SingleAsync();
+        session.SourceKind = "Board";
+        session.SourceBoardId = Guid.NewGuid();
+        session.SourceConversationId = null;
+        session.WorkstreamId = Guid.NewGuid();
+        var invitation = session.Turns.Single();
+        invitation.ArtifactType = WorkContributions.RequestType;
+        invitation.ArtifactKey = "task-1";
+        var failed = await f.Inbox.EnqueueAsync(f.OrganizationId.ToString("D"), f.TargetInstallationId,
+            CSweet.Domain.Setup.AgentWorkKind.Event, AgentCoordinationEvents.TurnRequested, JsonSerializer.SerializeToElement(new { }),
+            "failed-specialist", now.AddHours(1), correlationId: session.Id.ToString("D"),
+            causationId: invitation.Id.ToString("D"), sourceType: "agent-coordination", sourceId: session.Id.ToString("D"));
+        failed.Status = AgentWorkStatus.DeadLetter;
+        failed.AttemptCount = 3;
+        failed.LastError = "agent-failure:v1;code=agent.invalid_operation;exceptionType=AgentModelJsonException";
+        session.Status = AgentCoordinationStatus.Failed;
+        session.FinalSummary = failed.LastError;
+        session.UpdatedAt = now.AddMinutes(-10);
+        session.CurrentOrganizationUserId = null;
+        var oldNotice = new UserNotification { Id = Guid.NewGuid(), OrganizationId = f.OrganizationId,
+            RecipientOrganizationUserId = f.ManagerId, Category = "CoordinationFailure",
+            DeduplicationKey = $"coordination-failed:{session.Id:N}:{session.Revision}:{f.ManagerId:N}" };
+        f.Db.UserNotifications.Add(oldNotice);
+        var installation = await f.Db.AgentInstallations.SingleAsync(i => i.Id == f.TargetInstallationId);
+        f.Db.AgentPackageVersions.Add(new() { Id = installation.PackageVersionId, Version = scenario == "same-version" ? "1.0" : "1.1" });
+        f.Db.AgentRunLogs.Add(new() { Id = Guid.NewGuid(), OrganizationId = f.OrganizationId, AgentWorkItemId = failed.Id,
+            AgentInstallationId = installation.Id, AgentPackageVersion = "1.0", StartedAt = session.UpdatedAt });
+        f.Db.CoreWorkTasks.Add(new() { Id = Guid.NewGuid(), OrganizationId = f.OrganizationId, AssignedEmployeeId = f.InitiatorId,
+            AssignedAgentInstallationId = f.InitiatorInstallationId, CorrelationId = TrackedCollaboration.Correlation(session.Id),
+            Status = scenario == "closed-tracker" ? WorkTaskStatus.Completed : WorkTaskStatus.Blocked });
+        if (scenario != "revoked")
+            foreach (var id in new[] { f.InitiatorInstallationId, f.TargetInstallationId })
+                f.Db.AgentInstallationGrants.Add(new() { Id = Guid.NewGuid(), AgentInstallationId = id, GrantRevision = 1,
+                    RequiredCapabilitiesJson = JsonSerializer.Serialize(new[] { CommunicationCapabilities.CoordinationRead, CommunicationCapabilities.CoordinationRespond }) });
+        await f.Db.SaveChangesAsync();
+        Assert.Equal(recover ? 1 : 0, await f.Service.RecoverTransientFailuresAsync(now));
+        Assert.Equal(0, await f.Service.RecoverTransientFailuresAsync(now));
+        Assert.Equal(recover, oldNotice.DismissedAt.HasValue);
+        if (!recover)
+        {
+            Assert.Empty(await f.Db.AgentWorkItems.Where(w => w.Status == AgentWorkStatus.Pending).ToListAsync());
+            return;
+        }
+        var lease = await f.ClaimAsync(new McpAgentSession { Id = Guid.NewGuid(), RuntimeInstanceId = Guid.NewGuid(),
+            TickId = Guid.NewGuid(), AgentInstallationId = f.TargetInstallationId, OrganizationId = f.OrganizationId.ToString("D") }, default);
+        Assert.NotNull(lease);
+        var turn = lease.Payload.Deserialize<AgentCoordinationTurnRequest>(JsonSerializerOptions.Web)!;
+        Assert.Equal(session.Id, turn.SessionId);
+        Assert.Equal(f.TargetId, turn.Self.OrganizationUserId);
+        var reply = new RespondToAgentCoordinationRequest(session.Id, turn.ExpectedRevision, turn.TurnOrdinal,
+            AgentCoordinationDispositions.Completed, "Keep the brief. Check the named owner before publishing.", "third-party-reply");
+        await f.Service.RespondAsync(f.OrganizationId, f.TargetId, f.TargetInstallationId, reply);
+        var replay = await f.Service.RespondAsync(f.OrganizationId, f.TargetId, f.TargetInstallationId, reply);
+        var answer = Assert.Single(replay.Turns, t => t.SpeakerOrganizationUserId == f.TargetId);
+        Assert.Equal(WorkContributions.AnswerType, answer.Artifact!.Type);
+        Assert.Equal(invitation.ArtifactKey, answer.Artifact.Key);
+        Assert.Equal(reply.Content, answer.Artifact.Payload.GetProperty("assessment").GetString());
+        Assert.Equal(f.InitiatorId, replay.CurrentOrganizationUserId);
+    }
+
     [Fact]
     public async Task ContributionDiscoveryPagesOnlyOriginalRequestsFromTheCurrentBoardTeam()
     {
@@ -624,10 +693,19 @@ public sealed class AgentCoordinationServiceTests
             x.CoordinationSessionId == fixture.SessionId).ToListAsync());
     }
 
-    [Fact]
-    public async Task DeadLetteredTurn_NotifiesSourceChatManagerWithoutImpersonatingInitiator()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DeadLetteredTurn_NotifiesSourceChatManagerWithoutImpersonatingInitiator(bool planningReply)
     {
         await using var fixture = await Fixture.CreateAsync();
+        var failure = planningReply ? "agent-failure:v1;code=llm.response_invalid;retryable=false" : "runtime failure";
+        if (planningReply)
+        {
+            var source = await fixture.Db.AgentCoordinationSessions.Include(s => s.Turns).SingleAsync();
+            source.SourceKind = "Board";
+            source.Turns.Single().ArtifactType = WorkContributions.RequestType;
+        }
         fixture.Db.ConversationParticipants.Add(new ConversationParticipant
         {
             Id = Guid.NewGuid(), ConversationId = fixture.SourceConversationId,
@@ -656,17 +734,22 @@ public sealed class AgentCoordinationServiceTests
         var lease = await fixture.ClaimAsync(runtimeSession, CancellationToken.None);
         Assert.NotNull(lease);
         await fixture.Inbox.FailAsync(runtimeSession, work.Id, lease!.Attempt, lease.LeaseToken,
-            "runtime failure", CancellationToken.None);
+            failure, CancellationToken.None);
 
         fixture.Db.ChangeTracker.Clear();
         var session = await fixture.Db.AgentCoordinationSessions.SingleAsync(x =>
             x.Id == fixture.SessionId);
         Assert.Equal(AgentCoordinationStatus.Failed, session.Status);
-        Assert.Contains("runtime failure", session.FinalSummary,
+        Assert.Contains(failure, session.FinalSummary,
             StringComparison.OrdinalIgnoreCase);
         Assert.Empty(await fixture.Db.CoreConversationMessages.Where(x =>
             x.ConversationId == fixture.SourceConversationId &&
             x.CoordinationSessionId == fixture.SessionId).ToListAsync());
+        if (planningReply)
+        {
+            Assert.Empty(await fixture.Db.UserNotifications.ToListAsync());
+            return;
+        }
         var notification = Assert.Single(await fixture.Db.UserNotifications.ToListAsync());
         Assert.Equal(fixture.ManagerId, notification.RecipientOrganizationUserId);
         Assert.Equal("CoordinationFailure", notification.Category);

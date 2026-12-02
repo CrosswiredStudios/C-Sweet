@@ -151,7 +151,7 @@ public sealed partial class AgentMemoryServiceTests
         await RestoreSenderInstallationAsync(fixture, queued, change);
         using var wire = new InvalidatingEnrichmentWire(() => Task.CompletedTask);
         using var http = new HttpClient(wire);
-        var factory = new OpenAiCompatibleLlmProviderFactory(db, new InMemoryLlmProviderSecretStore(), NullLogger<OpenAiCompatibleLlmProviderFactory>.Instance)
+        var factory = new OpenAiCompatibleLlmProviderFactory(db, new InMemoryLlmProviderSecretStore(), NullLogger<OpenAiCompatibleLlmProviderFactory>.Instance, FakeInferenceRoute.Owned)
             { TransportOverride = new HttpClientPipelineTransport(http) };
         using var client = await factory.CreateChatClientAsync(fixture.ProviderId, "test-model");
         using var scope = new ProviderDispatchScope(token => new PlatformMemoryReadEvidence(db).AuthorizeDispatchAsync(queued.Session, queued.Work.Id, token));
@@ -170,7 +170,7 @@ public sealed partial class AgentMemoryServiceTests
         var claimed = Assert.IsType<ClaimedAgentWork>(await queued.Inbox.ClaimAsync(DeliverySession(queued.Session), default));
         using var wire = new InvalidatingEnrichmentWire(() => RestoreSenderInstallationAsync(fixture, queued, change));
         using var http = new HttpClient(wire);
-        var factory = new OpenAiCompatibleLlmProviderFactory(db, new InMemoryLlmProviderSecretStore(), NullLogger<OpenAiCompatibleLlmProviderFactory>.Instance)
+        var factory = new OpenAiCompatibleLlmProviderFactory(db, new InMemoryLlmProviderSecretStore(), NullLogger<OpenAiCompatibleLlmProviderFactory>.Instance, FakeInferenceRoute.Owned)
             { TransportOverride = new HttpClientPipelineTransport(http) };
         using var client = await factory.CreateChatClientAsync(fixture.ProviderId, "test-model");
         using var scope = new ProviderDispatchScope(token => new PlatformMemoryReadEvidence(db).AuthorizeDispatchAsync(queued.Session, queued.Work.Id, token));
@@ -251,7 +251,7 @@ public sealed partial class AgentMemoryServiceTests
         var originalReceipt = (await db.AgentMemoryReadReceipts.AsNoTracking().SingleAsync()).EvidenceJson;
         using var wire = new InvalidatingEnrichmentWire(() => Task.CompletedTask);
         using var http = new HttpClient(wire);
-        var factory = new OpenAiCompatibleLlmProviderFactory(db, new InMemoryLlmProviderSecretStore(), NullLogger<OpenAiCompatibleLlmProviderFactory>.Instance)
+        var factory = new OpenAiCompatibleLlmProviderFactory(db, new InMemoryLlmProviderSecretStore(), NullLogger<OpenAiCompatibleLlmProviderFactory>.Instance, FakeInferenceRoute.Owned)
             { TransportOverride = new HttpClientPipelineTransport(http) };
         using var client = await factory.CreateChatClientAsync(fixture.ProviderId, "test-model");
         using var scope = new ProviderDispatchScope(token => new PlatformMemoryReadEvidence(db).AuthorizeDispatchAsync(queued.Session, queued.Work.Id, token));

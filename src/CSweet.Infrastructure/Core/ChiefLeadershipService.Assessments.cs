@@ -134,7 +134,8 @@ public sealed partial class ChiefLeadershipService
                 ("professional-services", "offering", "product-manager") => true,
                 ("game-studio", "creative-product", "game-director") => true,
                 ("game-studio", "research", "research-lead" or "research-director" or "chief-science-officer") => true,
-                ("game-studio", "financial", "finance-lead" or "financial-controller" or "chief-financial-officer") => true,
+                (_, "financial" or "financial-legal", "chief-financial-officer") => true,
+                ("game-studio", "financial", "finance-lead" or "financial-controller") => true,
                 ("game-studio", "legal", "legal-lead" or "legal-counsel" or "chief-legal-officer") => true,
                 ("media-content", "creative", "creative-director") => true,
                 _ => false

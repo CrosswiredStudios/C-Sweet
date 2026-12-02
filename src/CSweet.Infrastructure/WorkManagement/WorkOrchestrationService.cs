@@ -263,7 +263,7 @@ public sealed partial class WorkOrchestrationService(
                             if (attempt.AgentWorkItemId.HasValue)
                             {
                                 var work = await db.AgentWorkItems.SingleOrDefaultAsync(x => x.Id == attempt.AgentWorkItemId, cancellationToken);
-                                if (work is not null && work.Status is AgentWorkStatus.Pending or AgentWorkStatus.Leased)
+                                if (work is not null && work.Status is AgentWorkStatus.Pending or AgentWorkStatus.Leased or AgentWorkStatus.WaitingForBudget)
                                     work.Status = AgentWorkStatus.Cancelled;
                             }
                         }

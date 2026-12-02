@@ -29,7 +29,7 @@ public sealed partial class InternalGitRepositoryStore
         using var businessLease = EnterBusinessStorage(request.OrganizationId);
         var repository = RepositoryPath(request.OrganizationId, request.RepositoryId);
         if (!Directory.Exists(repository)) throw new KeyNotFoundException("Repository does not exist.");
-        await using var lease = new FileStream(repository + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        await using var lease = await AcquireRepositoryLockAsync(repository, ct);
         using var storage = new InternalGitBackupStorage(_options);
         var existing = await storage.ReadAsync(request.OrganizationId, request.RepositoryId, request.BackupId, ct);
         if (existing is not null) return BackupSummary(existing);
@@ -78,7 +78,7 @@ public sealed partial class InternalGitRepositoryStore
         using var businessLease = EnterBusinessStorage(request.OrganizationId);
         var target = RepositoryPath(request.OrganizationId, request.TargetRepositoryId);
         Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-        await using var lease = new FileStream(target + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        await using var lease = await AcquireRepositoryLockAsync(target, ct);
         using var storage = new InternalGitBackupStorage(_options);
         var manifest = await storage.ReadAsync(request.OrganizationId, request.RepositoryId, request.BackupId, ct) ?? throw new KeyNotFoundException("Backup not found.");
         ValidateBackupManifest(manifest);

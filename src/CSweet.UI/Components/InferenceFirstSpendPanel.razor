@@ -1,0 +1,169 @@
+@using CSweet.Contracts.Core
+@inject HttpClient Http
+
+@if (_notice != null)
+{
+    <MudAlert Class="mb-3" Severity="_severity">@_notice
+        @if (_outcomeWork.HasValue) { <MudLink Href="@($"/organizations/{OrganizationId}/analytics/inference-calls?jobId={_outcomeWork}")">View work receipts</MudLink> }
+    </MudAlert>
+}
+@foreach (var card in _page.Items)
+{
+    <MudPaper @key="card.ReceiptId" Class="pa-5 mb-4" Outlined="true">
+        <MudStack Spacing="2">
+            <MudText Typo="Typo.overline">Waiting for funding</MudText>
+            <MudText Typo="Typo.h5">@card.Title</MudText>
+            <MudText>@string.Join(" · ", new[] { card.Employee, card.Project?.Name, card.Business.Name }.Where(x => !string.IsNullOrWhiteSpace(x)))</MudText>
+            @if (_deferred.Contains(card.ReceiptId))
+            {
+                <MudText>This job is waiting. You can review it at any time.</MudText>
+                <MudButton OnClick="@(() => _deferred.Remove(card.ReceiptId))">Review spending</MudButton>
+            }
+            else
+            {
+                <dl class="spending-limits">
+                    <dt>Provider and model</dt><dd>@card.Account · @card.Model</dd>
+                    <dt>Maximum for this request</dt><dd>@(card.MaximumUsd is decimal max ? Usd(max) : "Unverified")</dd>
+                    @foreach (var scope in new[] { card.Business, card.Project, card.EmployeeLimit }.OfType<SpendingLimitView>())
+                    {
+                        <dt>@scope.Name</dt><dd>@Usd(scope.Available) available of @Usd(scope.Limit)</dd>
+                    }
+                </dl>
+                @if (card.Issue != null) { <MudAlert Severity="Severity.Warning">@card.Issue <MudLink Href="/settings/llm-providers">Review provider settings</MudLink></MudAlert> }
+                @if (!CanDecide) { <MudText>The CEO can approve funding or choose a local model for this job.</MudText> }
+                else if (_review?.ReceiptId != card.ReceiptId)
+                {
+                    @if (!HasCfo) { <MudText Typo="Typo.body2">You can decide as CEO or ask the Chief of Staff to recommend a CFO.</MudText> }
+                    <div class="spending-actions">
+                        @if (card.CanFundOnce) { <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="@(() => Review(card, "Once"))">Review one request</MudButton> }
+                        @if (card.LocalModels.Count > 0) { <MudButton Variant="Variant.Outlined" OnClick="@(() => Review(card, "Local"))">Use a local model</MudButton> }
+                        @if (card.CanPlan) { <MudButton OnClick="@(() => Review(card, "Plan"))">Review a broader budget</MudButton> }
+                        <MudButton OnClick="@(() => _deferred.Add(card.ReceiptId))">Keep waiting</MudButton>
+                    </div>
+                }
+                else
+                {
+                    @switch (_mode)
+                    {
+                        case "Once":
+                            <MudText Typo="Typo.h6">Approve one provider request?</MudText>
+                            <MudText>Only this request for @card.Title can use this approval. It expires @Utc(card.ExpiresAt). Any unused reservation is released when the charge settles.</MudText>
+                            <MudButton Disabled="_busy" Variant="Variant.Filled" Color="Color.Primary" OnClick="Confirm">Approve up to @Usd(card.MaximumUsd!.Value) once</MudButton>
+                            break;
+                        case "Local":
+                            <MudText Typo="Typo.h6">Choose a local model for this job</MudText>
+                            <MudSelect T="Guid" Label="Compatible local model" @bind-Value="_local">
+                                @foreach (var option in card.LocalModels) { <MudSelectItem T="Guid" Value="option.Id">@option.Name</MudSelectItem> }
+                            </MudSelect>
+                            <MudText>$0 additional provider charge. Future jobs follow your standing instruction.</MudText>
+                            <MudButton Disabled="_busy" Variant="Variant.Filled" Color="Color.Primary" OnClick="Confirm">Use @card.LocalModels.FirstOrDefault(x => x.Id == _local)?.Name for this job</MudButton>
+                            break;
+                        case "Plan":
+                            <MudText Typo="Typo.h6">Budget through @Utc(card.PlanEndsAt) · no renewal</MudText>
+                            <MudNumericField T="decimal" Label="Business total (USD)" Min="@card.Business.Limit" @bind-Value="_business" />
+                            @if (card.Project != null) { <MudNumericField T="decimal" Label="Project share (USD)" Min="@card.Project.Limit" @bind-Value="_project" /> }
+                            <MudButton Disabled="@(!ValidPlan(card))" OnClick="@(() => _mode = "ConfirmPlan")">Review amounts</MudButton>
+                            break;
+                        case "ConfirmPlan":
+                            <MudText Typo="Typo.h6">Approve this budget?</MudText>
+                            <MudText>@card.Business.Name · @Usd(card.Business.Limit) → @Usd(_business)</MudText>
+                            @if (card.Project is {} project) { <MudText>@project.Name · @Usd(project.Limit) → @Usd(_project)</MudText> }
+                            <MudText>Other eligible work can use this budget until @Utc(card.PlanEndsAt). The project draws from the business total. Each employee limit still applies.</MudText>
+                            <MudButton Disabled="_busy" Variant="Variant.Filled" Color="Color.Primary" OnClick="Confirm">Approve @Usd(_business) budget</MudButton>
+                            break;
+                    }
+                    <MudButton Disabled="_busy" OnClick="@(() => { if (_mode == "ConfirmPlan") _mode = "Plan"; else _review = null; })">Back</MudButton>
+                }
+            }
+        </MudStack>
+    </MudPaper>
+}
+@if (_offset > 0 || _page.HasMore)
+{
+    <MudButton Disabled="@(_busy || _offset == 0)" OnClick="@(() => Load(_offset - 25))">Previous requests</MudButton>
+    <MudButton Disabled="@(_busy || !_page.HasMore)" OnClick="@(() => Load(_offset + 25))">Next requests</MudButton>
+}
+
+@code {
+    [Parameter] public Guid OrganizationId { get; set; }
+    [Parameter] public Guid? TaskId { get; set; }
+    [Parameter] public bool CanDecide { get; set; }
+    [Parameter] public bool HasCfo { get; set; }
+    [Parameter] public int Revision { get; set; }
+    [Parameter] public EventCallback OnChanged { get; set; }
+    private string Url => $"api/core/organizations/{OrganizationId}/inference-budgets/requests";
+    private SpendingRequestPage _page = new([], false);
+    private readonly HashSet<Guid> _deferred = [];
+    private SpendingRequest? _review;
+    private string? _mode, _notice;
+    private Guid? _outcomeWork;
+    private Severity _severity;
+    private Guid _local;
+    private decimal _business, _project;
+    private int _offset, _sequence;
+    private bool _busy;
+    private static string Usd(decimal value) => "$" + value.ToString("0.00########", System.Globalization.CultureInfo.InvariantCulture);
+    private static string Utc(DateTimeOffset time) => time.UtcDateTime.ToString("MMM d, yyyy HH:mm 'UTC'");
+    protected override Task OnParametersSetAsync() => Load(_offset);
+    private async Task Load(int offset)
+    {
+        var sequence = ++_sequence;
+        try
+        {
+            var path = $"{Url}?offset={offset}";
+            if (TaskId.HasValue) path += $"&task={TaskId:D}";
+            var page = await Http.GetFromJsonAsync<SpendingRequestPage>(path);
+            if (sequence != _sequence || page == null) return;
+            _offset = offset;
+            _page = page;
+            if (_notice == LoadError) _notice = null;
+            if (_review != null && !page.Items.Any(x => x.ReviewKey == _review.ReviewKey && (_mode != "Local" || x.LocalModels.Any(local => local.Id == _local))))
+                _review = null;
+        }
+        catch (HttpRequestException) { if (sequence == _sequence) Warn(LoadError); }
+    }
+    private const string LoadError = "Spending requests could not be loaded. Refresh budgets to try again.";
+    private void Review(SpendingRequest card, string mode)
+    {
+        _review = card; _mode = mode; _notice = null; _outcomeWork = null;
+        _business = Math.Max(card.Business.Limit, decimal.Ceiling((card.Business.Limit - card.Business.Available + (card.MaximumUsd ?? 0)) * 100) / 100);
+        _project = card.Project is {} p ? Math.Max(p.Limit, decimal.Ceiling((p.Limit - p.Available + (card.MaximumUsd ?? 0)) * 100) / 100) : 0;
+        _business = Math.Max(_business, _project);
+        _local = card.LocalModels.FirstOrDefault()?.Id ?? Guid.Empty;
+    }
+    private bool ValidPlan(SpendingRequest card) => _business >= card.Business.Limit && _business > 0 && _business <= 1_000_000_000m &&
+        decimal.Round(_business, 2) == _business && (card.Project == null || _project > 0 && _project >= card.Project.Limit && _project <= _business && decimal.Round(_project, 2) == _project);
+    private void Warn(string text) { _severity = Severity.Warning; _notice = text; _outcomeWork = null; }
+    private async Task Confirm()
+    {
+        if (_busy || _review is not {} card) return;
+        _busy = true;
+        try
+        {
+            var local = _mode == "Local" ? card.LocalModels.Single(x => x.Id == _local) : null;
+            var plan = _mode == "ConfirmPlan";
+            var choice = new SpendingChoice(plan ? "Plan" : _mode!, card.ReviewKey, local?.Id, local?.Identity, plan ? _business : null, plan && card.Project != null ? _project : null);
+            using var response = await Http.PostAsJsonAsync($"{Url}/{card.ReceiptId}", choice);
+            if (response.IsSuccessStatusCode && await response.Content.ReadFromJsonAsync<SpendingOutcome>() is {} result)
+            {
+                _severity = Severity.Success; _outcomeWork = card.WorkId;
+                _notice = result.WorkStatus switch {
+                    "WaitingForBudget" => $"Budget recorded. {card.Title} still needs funding.",
+                    "Pending" => $"Decision recorded. {card.Title} is queued to resume.",
+                    _ => $"Decision recorded for {card.Title}. Work status · {result.WorkStatus}."
+                };
+            }
+            else
+            {
+                var error = response.StatusCode is System.Net.HttpStatusCode.Conflict or System.Net.HttpStatusCode.BadRequest
+                    ? await response.Content.ReadFromJsonAsync<Dictionary<string,string>>() : null;
+                Warn(error?.GetValueOrDefault("error") ?? "Your decision could not be applied. Review the current request.");
+            }
+            _review = null;
+            await OnChanged.InvokeAsync();
+            await Load(_offset);
+        }
+        catch (HttpRequestException) { Warn("The decision could not be confirmed. Refresh budgets to check its status."); }
+        finally { _busy = false; }
+    }
+}

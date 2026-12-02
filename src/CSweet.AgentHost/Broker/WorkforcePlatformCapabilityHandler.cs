@@ -22,7 +22,7 @@ public sealed class WorkforcePlatformCapabilityHandler(
     IStaffingReplenishmentService? staffingReplenishments = null,
     IAgentCatalogService? agentCatalog = null,
     AgentEmployeeIdentityResolver? identityResolver = null,
-    IHiringAutonomyService? hiringAutonomy = null) : IPlatformCapabilityHandler
+    IHiringAutonomyService? hiringAutonomy = null, IConfiguration? configuration = null) : IPlatformCapabilityHandler
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private static readonly IReadOnlySet<string> HandledCapabilities = new HashSet<string>(StringComparer.Ordinal)
@@ -107,6 +107,15 @@ public sealed class WorkforcePlatformCapabilityHandler(
                     Read<AvailableAgentSearchQuery>(request),
                     token)),
                 PlatformCapabilities.WorkforcePlanPropose => await PersistProposalAsync<WorkforcePlanProposalRequest>(request, organizationId, installationId, "workforce-plan.apply", "Apply a workforce plan", "Hiring", token),
+                PlatformCapabilities.FinanceProfileRead when !request.Payload.IsEmpty && Read<JsonElement>(request).TryGetProperty("financialBriefing", out var briefing) && briefing.ValueKind == JsonValueKind.True =>
+                    Success(request.RequestId, await new CSweet.Infrastructure.Llm.InferenceBudgetService(db).BriefingAsync(organizationId,
+                        await FinanceActorAsync(organizationId, installationId, token),
+                        Read<JsonElement>(request).TryGetProperty("alertId", out var alert) && alert.ValueKind == JsonValueKind.String && alert.TryGetGuid(out var id) ? id : null, token,
+                        Read<JsonElement>(request).TryGetProperty("afterAlertId", out var after) && after.ValueKind == JsonValueKind.String && after.TryGetGuid(out var cursor) ? cursor : null,
+                        Read<JsonElement>(request).TryGetProperty("employeeBudgets", out var employeeBudgets) && employeeBudgets.ValueKind == JsonValueKind.True)),
+                PlatformCapabilities.FinanceProfileRead when !request.Payload.IsEmpty && Read<JsonElement>(request).TryGetProperty("inferenceBudgets", out var include) && include.ValueKind == JsonValueKind.True =>
+                    Success(request.RequestId, await new CSweet.Infrastructure.Llm.InferenceBudgetService(db).ReadAsync(organizationId,
+                        await FinanceActorAsync(organizationId, installationId, token), token)),
                 PlatformCapabilities.FinanceProfileRead => Success(request.RequestId, await ReadFinanceAsync(organizationId, token)),
                 PlatformCapabilities.FinanceProfileProposeUpdate => await PersistProposalAsync<FinancialProfileProposalRequest>(request, organizationId, installationId, "finance-profile.update", "Update financial operating goals or controls", "Financial", token),
                 PlatformCapabilities.BudgetEvaluate => await EvaluateBudgetAsync(request, organizationId, token),
@@ -622,9 +631,72 @@ public sealed class WorkforcePlatformCapabilityHandler(
         };
     }
 
+    private async Task<Guid> FinanceActorAsync(Guid org, Guid installationId, CancellationToken token) =>
+        await db.CoreOrganizationUsers.AsNoTracking().Where(x => x.OrganizationId == org && x.AgentInstallationId == installationId &&
+            x.EmployeeType == EmployeeType.Agent && x.IsActive && x.ArchivedAt == null).Select(x => (Guid?)x.Id).SingleOrDefaultAsync(token)
+            ?? throw new UnauthorizedAccessException("A current financial leadership assignment is required.");
+
     private async Task<CapabilityResult> PersistApprovalAsync(RequestCapability request, Guid organizationId, Guid installationId, CancellationToken token)
     {
         var input = Read<ApprovalProposalRequest>(request);
+        if (input.ActionType is "finance.inference-charge-correction" or "finance.recheck-inference-charge")
+        {
+            var employee = await FinanceActorAsync(organizationId, installationId, token);
+            var finance = new CSweet.Infrastructure.Llm.InferenceBudgetService(db, configuration);
+            var payload = JsonSerializer.Deserialize<JsonElement>(input.PayloadJson, JsonOptions);
+            if (payload.ValueKind != JsonValueKind.Object || !payload.TryGetProperty("holdId", out var target) ||
+                target.ValueKind != JsonValueKind.String || !target.TryGetGuid(out var hold))
+                throw new ArgumentException("Choose a charge from the finance review queue.");
+            if (input.ActionType == "finance.recheck-inference-charge")
+            {
+                var settled = await finance.RecheckHoldAsync(organizationId, employee, hold, token);
+                return Success(request.RequestId, new ApprovalProposalResponse(hold, settled.HasValue ? "Settled" : "Awaiting evidence", DateTimeOffset.UtcNow));
+            }
+            if (string.IsNullOrWhiteSpace(input.IdempotencyKey) || input.IdempotencyKey.Length > 200 ||
+                !payload.TryGetProperty("chargeUsd", out var amount) || amount.ValueKind != JsonValueKind.Number || !amount.TryGetDecimal(out var usd) ||
+                !payload.TryGetProperty("evidence", out var evidence) || evidence.ValueKind != JsonValueKind.String)
+                throw new ArgumentException("Supply the charge and supporting evidence.");
+            var key = System.Text.Encoding.UTF8.GetBytes($"finance-charge:{organizationId:N}:{installationId:N}:{input.IdempotencyKey}");
+            var id = new Guid(System.Security.Cryptography.SHA256.HashData(key).AsSpan(0, 16));
+            var correction = await finance.ProposeCorrectionAsync(organizationId, employee, hold, new(id, usd, evidence.GetString()!), token);
+            return Success(request.RequestId, new ApprovalProposalResponse(correction.Id, correction.Status, correction.ProposedAt));
+        }
+        if (input.ActionType == "finance.remember-local-fallback")
+        {
+            var payload = JsonSerializer.Deserialize<JsonElement>(input.PayloadJson, JsonOptions);
+            if (!payload.TryGetProperty("sourceTurnId", out var source) || !source.TryGetGuid(out var turn))
+                throw new ArgumentException("Supply the CEO’s original chat turn.");
+            var saved = await new CSweet.Infrastructure.Llm.InferenceBudgetService(db, configuration)
+                .RememberExecutiveTurnAsync(organizationId, await FinanceActorAsync(organizationId, installationId, token), turn, token);
+            var at = await db.InferenceFallbackPreferences.Where(x => x.Id == saved).Select(x => x.ApprovedAt).SingleAsync(token);
+            return Success(request.RequestId, new ApprovalProposalResponse(saved, "Saved", at));
+        }
+        if (input.ActionType == "finance.funding-request")
+        {
+            if (string.IsNullOrWhiteSpace(input.IdempotencyKey) || input.IdempotencyKey.Length > 200)
+                throw new ArgumentException("A stable funding request key is required.");
+            var key = System.Text.Encoding.UTF8.GetBytes($"finance-request:{organizationId:N}:{installationId:N}:{input.IdempotencyKey}");
+            var id = new Guid(System.Security.Cryptography.SHA256.HashData(key).AsSpan(0, 16));
+            var payload = JsonSerializer.Deserialize<JsonElement>(input.PayloadJson, JsonOptions);
+            Guid? turn = payload.ValueKind == JsonValueKind.Object && payload.TryGetProperty("sourceTurnId", out var source) &&
+                source.ValueKind == JsonValueKind.String && source.TryGetGuid(out var turnId) ? turnId : null;
+            var receipt = await new CSweet.Infrastructure.Llm.InferenceBudgetService(db).RequestFundingAsync(organizationId,
+                await FinanceActorAsync(organizationId, installationId, token), id, input.Summary, token, turn);
+            return Success(request.RequestId, new ApprovalProposalResponse(receipt.Id, "Requested", receipt.CreatedAt));
+        }
+        if (input.ActionType == "finance.inference-budget")
+        {
+            var employee = await FinanceActorAsync(organizationId, installationId, token);
+            if (string.IsNullOrWhiteSpace(input.IdempotencyKey) || input.IdempotencyKey.Length > 200)
+                throw new ArgumentException("A stable proposal key is required.");
+            var key = System.Text.Encoding.UTF8.GetBytes($"inference-budget:{organizationId:N}:{installationId:N}:{input.IdempotencyKey}");
+            var id = new Guid(System.Security.Cryptography.SHA256.HashData(key).AsSpan(0, 16));
+            var change = JsonSerializer.Deserialize<InferenceBudgetChange>(input.PayloadJson, JsonOptions)
+                ?? throw new ArgumentException("Supply the reviewed inference budget change.");
+            var reviewed = await new CSweet.Infrastructure.Llm.InferenceBudgetService(db).ProposeAsync(organizationId, employee, change with { RequestId = id }, token);
+            var createdAt = await db.InferenceBudgetProposals.Where(x => x.Id == reviewed.Id).Select(x => x.ProposedAt).SingleAsync(token);
+            return Success(request.RequestId, new ApprovalProposalResponse(reviewed.Id, reviewed.Status, createdAt));
+        }
         var proposal = await GetOrCreateProposalAsync(organizationId, installationId, input.ActionType, input.Summary, input.PayloadJson, input.RiskClass, input.IdempotencyKey, token);
         return Success(request.RequestId, new ApprovalProposalResponse(proposal.Id, proposal.Status.ToString(), proposal.CreatedAt));
     }

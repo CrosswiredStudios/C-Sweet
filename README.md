@@ -210,7 +210,7 @@ dotnet test tests/CSweet.UnitTests/CSweet.UnitTests.csproj
 dotnet test tests/CSweet.IntegrationTests/CSweet.IntegrationTests.csproj
 ```
 
-[`Directory.Build.props`](Directory.Build.props) detects supported sibling Agent SDK, Memory, WorkManagement Contracts, Office Contracts, and Isolation checkouts. Otherwise, projects use the package pins in [`Directory.Packages.props`](Directory.Packages.props). Restore with the same dependency switches you use to build.
+The portable `CSweet.slnx` uses the published Agent SDK, Memory, WorkManagement Contracts, Office Contracts, and Isolation versions pinned in [`Directory.Packages.props`](Directory.Packages.props). Individual project builds and the generated local solution detect supported sibling checkouts through [`Directory.Build.props`](Directory.Build.props). Explicit dependency switches apply to both restore and build.
 
 For Visual Studio sibling-project restore errors, restore the portable solution, then reload it. When developing across repositories, run `powershell -File scripts/New-LocalSolution.ps1` and open the generated, Git-ignored `CSweet.Local.slnx`. Regenerate after changing sibling checkouts or dependency switches. See the [debug guide](docs/implementation/debug-guide.md) for details and separate build configurations.
 

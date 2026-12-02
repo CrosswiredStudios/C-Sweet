@@ -22,9 +22,10 @@ public sealed class WorkEfficiencyService(CSweetDbContext db, TimeProvider clock
                 x.OrganizationId == organizationId && x.InvocationKind != "benchmark-evaluation" &&
                 (!from.HasValue || x.StartedAt >= from) && (!to.HasValue || x.StartedAt < to))
             .OrderByDescending(x => x.StartedAt).ThenBy(x => x.Id).Take(MaximumRows + 1)
-            .Select(x => new AgentRunLog { Id = x.Id, AgentWorkItemId = x.AgentWorkItemId, AgentWorkAttemptId = x.AgentWorkAttemptId, WorkItemId = x.WorkItemId, WorkstreamId = x.WorkstreamId,
+            .Select(x => new AgentRunLog { Id = x.Id, EmployeeId = x.EmployeeId, AgentWorkItemId = x.AgentWorkItemId, AgentWorkAttemptId = x.AgentWorkAttemptId, WorkItemId = x.WorkItemId, WorkstreamId = x.WorkstreamId,
                 AncestorWorkItemIdsJson = x.AncestorWorkItemIdsJson, AttributionKind = x.AttributionKind,
                 MeasurementKind = x.MeasurementKind, ReportedInputTokens = x.ReportedInputTokens,
+                EstimatedCostLowUsd = x.EstimatedCostLowUsd, EstimatedCostHighUsd = x.EstimatedCostHighUsd,
                 ReportedOutputTokens = x.ReportedOutputTokens, TokenInputCount = x.TokenInputCount, TokenOutputCount = x.TokenOutputCount,
                 TokenCachedInputCount = x.TokenCachedInputCount, TokenReasoningCount = x.TokenReasoningCount,
                 Status = x.Status, StartedAt = x.StartedAt, ProviderStartedAt = x.ProviderStartedAt,
@@ -64,6 +65,12 @@ public sealed class WorkEfficiencyService(CSweetDbContext db, TimeProvider clock
             if (!starts.TryGetValue(interval.WorkItemId!.Value, out var start) || start > interval.StartedAt)
                 events.Add(new WorkLifecycleEvent { Id = interval.Id, OrganizationId = organizationId, ResourceId = interval.WorkItemId!.Value,
                     Status = "Running", OccurredAt = interval.StartedAt, Provenance = "ExecutionInterval" });
+        var employeeIds = logs.Where(x => x.EmployeeId.HasValue).Select(x => x.EmployeeId!.Value).Distinct().ToArray();
+        var employeeNames = await db.CoreOrganizationUsers.AsNoTracking().Where(x => x.OrganizationId == organizationId && employeeIds.Contains(x.Id))
+            .ToDictionaryAsync(x => x.Id, x => x.DisplayName, cancellationToken);
+        List<EmployeeInferenceCost> ByEmployee(IEnumerable<AgentRunLog> calls) => calls.GroupBy(x => x.EmployeeId)
+            .Select(g => new EmployeeInferenceCost(g.Key, g.Key is Guid id ? employeeNames.GetValueOrDefault(id) ?? "Archived employee" : "Unassigned", InferenceMeasurements.Cost(g)))
+            .OrderByDescending(x => x.Cost.HighUsd).ThenBy(x => x.Name).ToList();
         var direct = logs.Where(x => x.WorkItemId.HasValue).ToLookup(x => x.WorkItemId!.Value);
         var descendants = logs.SelectMany(x => Ancestors(x).Distinct().Select(id => (id, log: x)))
             .ToLookup(x => x.id, x => x.log);
@@ -97,7 +104,7 @@ public sealed class WorkEfficiencyService(CSweetDbContext db, TimeProvider clock
                 item.Kind.ToString(), item.Title, item.Status.ToString(),
                 Sum(own) with { ActiveAgentTimeMs = Effort(effort.Where(x => x.WorkItemId == item.Id), from, to, now) },
                 Sum(all) with { ActiveAgentTimeMs = Effort(effort, from, to, now) }, lifecycle)
-            { TimingCoverage = TimingCoverage(lifecycle, effort, all, truncated || HasHistoricalExecution(history.Concat(children))), AttributionCoverage = AttributionCoverage(all, truncated) };
+            { EmployeeCosts = ByEmployee(all), TimingCoverage = TimingCoverage(lifecycle, effort, all, truncated || HasHistoricalExecution(history.Concat(children))), AttributionCoverage = AttributionCoverage(all, truncated) };
         }).ToList();
         var projectRows = projects.Take(MaximumRows).Select(project =>
         {
@@ -110,7 +117,7 @@ public sealed class WorkEfficiencyService(CSweetDbContext db, TimeProvider clock
             return new WorkEfficiencyRow(project.Id, null, project.Id, "Project", project.Name, project.Status.ToString(),
                 Sum(all.Where(x => x.WorkItemId == null)) with { ActiveAgentTimeMs = Effort(effort.Where(x => x.WorkItemId == null), from, to, now) },
                 Sum(all) with { ActiveAgentTimeMs = Effort(effort, from, to, now) }, lifecycle)
-            { TimingCoverage = TimingCoverage(lifecycle, effort, all, truncated || HasHistoricalExecution(history.Concat(children))), AttributionCoverage = AttributionCoverage(all, truncated) };
+            { EmployeeCosts = ByEmployee(all), TimingCoverage = TimingCoverage(lifecycle, effort, all, truncated || HasHistoricalExecution(history.Concat(children))), AttributionCoverage = AttributionCoverage(all, truncated) };
         }).ToList();
         return new(organizationId, now, from, to, Sum(logs) with { ActiveAgentTimeMs = Effort(intervals, from, to, now) },
             Sum(logs.Where(x => x.AttributionKind == "BusinessOverhead")),
@@ -120,7 +127,7 @@ public sealed class WorkEfficiencyService(CSweetDbContext db, TimeProvider clock
             "Elapsed and lead times cover the lifetime; tokens and confirmed active agent effort follow the date filter. " +
             "Parallel attempts add effort; model/tool durations are already included. Active effort advances on lease confirmation. " +
             "Historical claim starts are recovered conservatively; missing effort is never estimated." +
-            (truncated ? " This response is partial; narrow the date range. Do not use it as a complete benchmark total." : ""));
+            (truncated ? " This response is partial; narrow the date range. Do not use it as a complete benchmark total." : "")) { EmployeeCosts = ByEmployee(logs) };
     }
 
     public async Task<EfficiencyActivityResponse> GetActivityAsync(Guid organizationId, Guid? workItemId,
@@ -153,6 +160,7 @@ public sealed class WorkEfficiencyService(CSweetDbContext db, TimeProvider clock
             rows.Count(x => x.MeasurementKind == "Legacy"), rows.Sum(x => x.ProviderStartedAt.HasValue && x.CompletedAt.HasValue
                 ? Math.Max(0, (long)(x.CompletedAt.Value - x.ProviderStartedAt.Value).TotalMilliseconds) : x.DurationMs))
         {
+            Cost = InferenceMeasurements.Cost(rows),
             FullyReportedCalls = rows.Count(x => InferenceMeasurements.HasInput(x) && InferenceMeasurements.HasOutput(x)),
             PendingCalls = rows.Count(x => InferenceMeasurements.IsPending(x) &&
                 (!InferenceMeasurements.HasInput(x) || !InferenceMeasurements.HasOutput(x)))

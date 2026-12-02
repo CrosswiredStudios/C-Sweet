@@ -1,0 +1,22 @@
+@using CSweet.Contracts.Core
+@inject HttpClient Http
+@if (_waiting)
+{
+    <MudAlert Severity="Severity.Info">This work is waiting for a spending decision. <MudLink Href="@($"/organizations/{OrganizationId}/approvals?spendTask={TaskId}")">Review spending</MudLink></MudAlert>
+}
+@code {
+    [Parameter] public Guid OrganizationId { get; set; }
+    [Parameter] public Guid TaskId { get; set; }
+    private bool _waiting;
+    protected override async Task OnInitializedAsync()
+    {
+        using var response = await GetAsync();
+        if (response?.IsSuccessStatusCode == true)
+            _waiting = (await response.Content.ReadFromJsonAsync<SpendingRequestPage>())?.Items.Count > 0;
+    }
+    private async Task<HttpResponseMessage?> GetAsync()
+    {
+        try { return await Http.GetAsync($"api/core/organizations/{OrganizationId}/inference-budgets/requests?task={TaskId}"); }
+        catch (HttpRequestException) { return null; }
+    }
+}

@@ -21,7 +21,7 @@
 .work-ticket ::deep .ticket-retry:hover:not(:disabled) { background: var(--mud-palette-warning-hover); }
 .work-ticket ::deep .ticket-retry:disabled { opacity: .5; cursor: default; }
 .work-ticket ::deep .ticket-attention { display: flex; gap: 6px; align-items: flex-start; border-top: 1px solid var(--board-line); padding-top: 6px; margin-top: 8px; font-size: 11px; color: var(--mud-palette-text-primary); overflow-wrap: anywhere; }
-.ticket-attention ::deep .mud-icon-root { color: var(--mud-palette-warning); font-size: 16px; flex-shrink: 0; }
+.work-ticket ::deep .ticket-attention .mud-icon-root { color: var(--mud-palette-warning); font-size: 16px; flex-shrink: 0; }
 .ticket-attention > span { min-width: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 button { font: inherit; color: inherit; cursor: pointer; }
 button:focus-visible, .ticket-evidence-footer ::deep a:focus-visible, .work-ticket ::deep .ticket-retry:focus-visible { outline: 2px solid var(--mud-palette-primary); outline-offset: 3px; }

@@ -107,7 +107,7 @@ public static class InferenceAttribution
             }
             log.AncestorWorkItemIdsJson = JsonSerializer.Serialize(ancestors);
         }
-        if (log.WorkItemId is null && log.WorkstreamId is null)
+        if (log.WorkItemId is null && log.WorkstreamId is null && log.AttributionKind != "BusinessConversation")
             log.AttributionKind = workId.HasValue ? "Unknown" : "BusinessOverhead";
     }
 }

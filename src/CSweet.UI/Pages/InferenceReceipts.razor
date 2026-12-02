@@ -1,0 +1,78 @@
+@page "/organizations/{OrganizationId:guid}/analytics/inference-calls"
+@using CSweet.Contracts.Analytics
+@inject HttpClient Http
+
+<PageTitle>Inference cost history</PageTitle>
+<div class="aurora-page business-workspace">
+    <MudLink Href="@($"/organizations/{OrganizationId}/analytics")">Business analytics</MudLink>
+    <h1>@(Focused ? "Work receipts" : "Inference cost history")</h1>
+    @if (!Focused) { <p>Open a call to see the token usage, price and provider charge recorded for it.</p> }
+    @if (_error is not null) { <MudAlert Severity="Severity.Warning">@_error</MudAlert> }
+    else if (_rows is null) { <MudProgressLinear Indeterminate="true" /> }
+    else
+    {
+        @if (Focused)
+        {
+            @if (_rows.Count == 0) { <MudText>No provider call has been recorded for this work yet.</MudText><MudButton OnClick="@(() => LoadAsync(0))">Refresh receipts</MudButton> }
+            @foreach (var call in _rows.Take(50)) { <InferenceReceiptCard Call="call" /> }
+        }
+        else
+        {
+        <MudTable T="InferencePriceReceipt" Items="_rows.Take(50)" Dense="true" Breakpoint="Breakpoint.Md">
+            <HeaderContent><MudTh>Started (UTC)</MudTh><MudTh>Employee</MudTh><MudTh>Project / work</MudTh><MudTh>Model</MudTh><MudTh>Estimated cost</MudTh></HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="Started (UTC)">@context.StartedAt.UtcDateTime.ToString("u")</MudTd>
+                <MudTd DataLabel="Employee">@(context.Employee ?? context.EmployeeId?.ToString() ?? "Unassigned")</MudTd>
+                <MudTd DataLabel="Project / work">@(context.Project ?? context.ProjectId?.ToString() ?? "No project")<br />@(context.Work ?? context.WorkId?.ToString())</MudTd>
+                <MudTd DataLabel="Model">@context.Model</MudTd>
+                <MudTd DataLabel="Estimated cost">
+                    <details><summary>@(context.LowUsd is decimal low && context.HighUsd is decimal high ? InferenceCostDisplay.Range(low, high) : "Cost unavailable")</summary>
+                        <InferenceReceiptCard Call="context" />
+                    </details>
+                </MudTd>
+            </RowTemplate>
+            <NoRecordsContent>No calls in this selection.</NoRecordsContent>
+        </MudTable>
+        }
+        @if (_offset > 0 || _rows.Count > 50)
+        {
+        <MudButton Disabled="@(_offset == 0)" OnClick="@(() => LoadAsync(_offset - 50))">Previous</MudButton>
+        <MudButton Disabled="@(_rows.Count <= 50)" OnClick="@(() => LoadAsync(_offset + 50))">Next</MudButton>
+        }
+    }
+</div>
+
+@code {
+    [Parameter] public Guid OrganizationId { get; set; }
+    [SupplyParameterFromQuery] public Guid? EmployeeId { get; set; }
+    [SupplyParameterFromQuery] public Guid? TrialId { get; set; }
+    [SupplyParameterFromQuery] public Guid? CallId { get; set; }
+    [SupplyParameterFromQuery] public Guid? JobId { get; set; }
+    private bool Focused => CallId.HasValue || JobId.HasValue;
+    [SupplyParameterFromQuery] public string? From { get; set; }
+    [SupplyParameterFromQuery] public string? To { get; set; }
+    private List<InferencePriceReceipt>? _rows;
+    private string? _error;
+    private int _offset, _request;
+    protected override Task OnParametersSetAsync() => LoadAsync(0);
+    private async Task LoadAsync(int offset)
+    {
+        var request = ++_request;
+        _offset = offset;
+        _rows = null;
+        _error = null;
+        var url = $"api/organizations/{OrganizationId}/analytics/efficiency/price-receipts?offset={offset}";
+        if (EmployeeId.HasValue) url += $"&employeeId={EmployeeId}";
+        if (TrialId.HasValue) url += $"&trialId={TrialId}";
+        if (CallId.HasValue) url += $"&callId={CallId}";
+        if (JobId.HasValue) url += $"&jobId={JobId}";
+        if (From is not null) url += "&from=" + Uri.EscapeDataString(From);
+        if (To is not null) url += "&to=" + Uri.EscapeDataString(To);
+        try
+        {
+            var rows = await Http.GetFromJsonAsync<List<InferencePriceReceipt>>(url);
+            if (request == _request) _rows = rows ?? [];
+        }
+        catch (HttpRequestException) { if (request == _request) _error = "Cost history could not be loaded for this business."; }
+    }
+}

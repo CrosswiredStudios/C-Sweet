@@ -19,6 +19,9 @@ public sealed partial class FreshTeamSprintJourneyTests
         await platform.OpenAsync(model.Pitch);
         const string description = "Ship one playable Chromium layout from a clean checkout.";
         const string requirement = "Support mouse and keyboard paddle input.";
+        const string sharedConstraint = "Keep input deterministic across Chromium sessions.";
+        const string legacyConstraint = "Support the recorded pointer-capture behavior.";
+        const string unrelatedRequirement = "Unrelated full scope for the storefront launch.";
         using var fixture = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "Fixtures", "shatterpoint-ticket.json")));
         var recorded = fixture.RootElement;
         var criteria = recorded.GetProperty("acceptanceCriteriaAtSprintStart").Deserialize<string[]>()!;
@@ -29,7 +32,10 @@ public sealed partial class FreshTeamSprintJourneyTests
             Title = recorded.GetProperty("title").GetString()!, Description = description,
             Status = scenario == "clarify-scope" ? WorkTaskStatus.Ready : WorkTaskStatus.Running,
             AssignedEmployeeId = platform.Engineer.OrganizationUserId, AssignedAgentInstallationId = platform.Engineer.AgentInstallationId,
-            PlanningSpecificationJson = JsonSerializer.Serialize(new WorkItemPlanningSpecification([requirement], criteria), JsonSerializerOptions.Web) };
+            PlanningSpecificationJson = JsonSerializer.Serialize(new WorkItemPlanningSpecification([requirement], criteria, [sharedConstraint]), JsonSerializerOptions.Web),
+            DevelopmentBriefJson = JsonSerializer.Serialize(new SoftwareDevelopmentBrief(Guid.NewGuid(), "Chromium", [requirement], criteria, [sharedConstraint]), JsonSerializerOptions.Web),
+            DeliverySpecificationJson = JsonSerializer.Serialize(new WorkItemDeliverySpecification(Guid.NewGuid(), [requirement], criteria,
+                [sharedConstraint, legacyConstraint]), JsonSerializerOptions.Web) };
         if (scenario == "recorded-scope")
         {
             item.ProposalCoordinationSessionId = Guid.NewGuid();
@@ -46,6 +52,19 @@ public sealed partial class FreshTeamSprintJourneyTests
                 PrincipalKind = CSweet.Domain.WorkManagement.WorkOrchestrationPrincipalKind.AgentInstallation,
                 OrganizationUserId = platform.Engineer.OrganizationUserId, AgentInstallationId = platform.Engineer.AgentInstallationId });
         }
+        var unrelatedEpic = new WorkTask { Id = Guid.NewGuid(), BoardId = platform.Board, OrganizationId = platform.Organization,
+            BoardColumnId = item.BoardColumnId, Title = "Storefront launch", Description = "Prepare the store presence.",
+            Kind = WorkItemKind.Epic, IsExecutable = false, Status = WorkTaskStatus.Backlog };
+        var unrelatedStory = new WorkTask { Id = Guid.NewGuid(), BoardId = platform.Board, OrganizationId = platform.Organization,
+            BoardColumnId = item.BoardColumnId, ParentWorkTaskId = unrelatedEpic.Id, Title = "Storefront assets", Description = "Prepare store art.",
+            Kind = WorkItemKind.Story, IsExecutable = false, Status = WorkTaskStatus.Backlog };
+        var unrelatedScope = JsonSerializer.Serialize(new WorkItemPlanningSpecification(
+            [unrelatedRequirement + new string('x', 20_000)], ["Verify the storefront asset pack."]), JsonSerializerOptions.Web);
+        platform.Db.CoreWorkTasks.AddRange(unrelatedEpic, unrelatedStory);
+        platform.Db.CoreWorkTasks.AddRange(Enumerable.Range(1, 25).Select(number => new WorkTask {
+            Id = Guid.NewGuid(), BoardId = platform.Board, OrganizationId = platform.Organization, BoardColumnId = item.BoardColumnId,
+            ParentWorkTaskId = unrelatedStory.Id, Title = $"Store art variant {number}", Description = "Create a store image.",
+            Status = WorkTaskStatus.Backlog, PlanningSpecificationJson = unrelatedScope }));
         platform.Db.CoreWorkTasks.Add(item);
         await platform.Db.SaveChangesAsync();
         var team = new PlanningTeam(platform, model);
@@ -54,8 +73,9 @@ public sealed partial class FreshTeamSprintJourneyTests
             : "Which input event did you observe being dropped on your local Chromium run?";
         const string response = "The observed result is documented here for Gabriel.";
         var reviews = 0;
+        var comparisonRequests = 0;
         bool readReply = false;
-        team.SetModel(platform.Gabriel, "ticket-review", (request, _) => {
+        team.SetModel(platform.Gabriel, "ticket-review", (request, cancellationToken) => {
             var messages = request.GetProperty("messages");
             if (!messages[0].GetProperty("text").GetString()!.Contains("nextCandidate"))
                 return Task.FromResult<object>(new { text = JsonSerializer.Serialize(model.Answer(platform.Gabriel, request), JsonSerializerOptions.Web) });
@@ -63,11 +83,35 @@ public sealed partial class FreshTeamSprintJourneyTests
             var evidence = data.GetProperty("evidence").EnumerateArray().ToArray();
             int index = Array.FindIndex(evidence, e => e.GetProperty("Id").GetGuid() == item.Id && e.GetProperty("Kind").GetString() == "item");
             Assert.True(index >= 0, "The review omitted the existing ticket.");
-            Assert.True(evidence[index].TryGetProperty("Ticket", out var ticket), "Gabriel received a ticket summary without its scope or acceptance criteria.");
+            Assert.DoesNotContain(unrelatedRequirement, data.GetRawText());
+            Assert.Contains(evidence, e => e.GetProperty("Id").GetGuid() == unrelatedStory.Id &&
+                e.GetProperty("BoardEntry").GetProperty("ParentItemId").GetGuid() == unrelatedEpic.Id);
+            if (data.GetProperty("ticketComparisonsAvailable").GetBoolean())
+            {
+                Assert.Equal(25, evidence.Count(e => e.TryGetProperty("BoardEntry", out var entry) &&
+                    entry.GetProperty("ParentItemId").ValueKind == JsonValueKind.String &&
+                    entry.GetProperty("ParentItemId").GetGuid() == unrelatedStory.Id));
+                Assert.DoesNotContain(evidence, e => e.TryGetProperty("Ticket", out _));
+                Assert.DoesNotContain(requirement, data.GetRawText());
+                comparisonRequests++;
+                if (scenario == "recorded-scope" && comparisonRequests == 1)
+                    return Task.FromResult<object>(new { text = "{\"compareTicketIndexes\":[-1]}" });
+                if (scenario == "recorded-scope" && comparisonRequests == 2)
+                    Assert.Contains(messages.EnumerateArray(), m => m.GetProperty("text").GetString()!.Contains("distinct zero-based indexes"));
+                return Task.FromResult<object>(new { text = JsonSerializer.Serialize(new { compareTicketIndexes = new[] { index } }) });
+            }
+            Assert.Single(evidence, e => e.TryGetProperty("Ticket", out _));
+            var ticket = evidence[index].GetProperty("Ticket");
             Assert.Equal(description, ticket.GetProperty("Description").GetString());
-            var planning = ticket.GetProperty("Planning");
-            Assert.Contains(requirement, planning.GetProperty("Requirements").Deserialize<string[]>()!);
+            var scopes = ticket.GetProperty("Scope").EnumerateArray().ToArray();
+            Assert.Equal(["Planning", "Delivery"], scopes.Select(scope => scope.GetProperty("Source").GetString()));
+            var planning = scopes[0];
+            Assert.Equal([requirement], planning.GetProperty("Requirements").Deserialize<string[]>()!);
             Assert.Equal(criteria, planning.GetProperty("AcceptanceCriteria").Deserialize<string[]>());
+            Assert.Equal([sharedConstraint], planning.GetProperty("Constraints").Deserialize<string[]>()!);
+            Assert.Empty(scopes[1].GetProperty("Requirements").EnumerateArray());
+            Assert.Empty(scopes[1].GetProperty("AcceptanceCriteria").EnumerateArray());
+            Assert.Equal([legacyConstraint], scopes[1].GetProperty("Constraints").Deserialize<string[]>()!);
             readReply = data.GetRawText().Contains(response);
             reviews++;
             var replayBadRequest = scenario == "recorded-scope" && reviews == 1;
@@ -96,6 +140,7 @@ public sealed partial class FreshTeamSprintJourneyTests
         });
         await team.StartHostsAsync();
         await team.PlanAsync(reachedWait: () => reviews > 0);
+        Assert.True(comparisonRequests > 0);
         if (scenario == "recorded-scope")
         {
             Assert.Equal(2, reviews);

@@ -1,0 +1,39 @@
+@using CSweet.Contracts.Llm
+<section class="pa-3 mt-2" aria-label="Provider spending readiness">
+    <MudText Typo="Typo.subtitle1">@(Model.FundingStatus == "Owned" ? "Local provider" : "Paid provider readiness")</MudText>
+    <MudText Typo="Typo.body2">Model list retrieved · @Model.Id</MudText>
+    @if (Model.FundingStatus == "Owned")
+    {
+        <MudText>Verified local provider · $0 incremental provider charge.</MudText>
+    }
+    else
+    {
+        <MudText>@(Model.PriceStatus switch {
+            "UnsupportedRoute" => "Public token pricing is unavailable for this endpoint.",
+            "CatalogPending" => "Waiting for the first pricing update.",
+            "UnsupportedRate" => "The listed rate does not cover text usage for this model.",
+            _ => InferenceCostDisplay.Rate(Model.ListPrice) })</MudText>
+        @if (Model.ListPrice is {} price)
+        {
+            <MudText Typo="Typo.caption">Models.dev · USD per million text tokens · Checked @price.LastCheckedAt.UtcDateTime.ToString("u")</MudText>
+        }
+        <MudText>@(Model.MaximumChargeUsd is decimal max ? $"Verified maximum per request · {max:G29} USD" : "Maximum per request · Unverified")</MudText>
+        @if (Model.MaximumChargeUsd == null || Model.ListPrice == null)
+        {
+            <MudText Typo="Typo.body2">Paid work is paused until the account has a verified maximum and a listed token price.</MudText>
+        }
+        <details>
+            <summary>Review billing terms</summary>
+            <p>Account billing route · @(Model.Biller ?? "Unknown")</p>
+            @if (Model.TermsExpireAt is {} expiry) { <p>Supplier terms valid until @expiry.UtcDateTime.ToString("u")</p> }
+            else { <p>This account has no current supplier-confirmed maximum for this model.</p> }
+            @if (Model.RateObservedAt is {} observed) { <p>Current token rate first observed @observed.UtcDateTime.ToString("u")</p> }
+            <p>@(Model.LocalAlternatives.Count > 0 ? "Local alternatives · " + string.Join(", ", Model.LocalAlternatives) + ". Compatibility is checked for each job." : "No verified local alternative is configured.")</p>
+            @if (Recheck.HasDelegate) { <MudButton OnClick="@(() => Recheck.InvokeAsync())">Check terms again</MudButton> }
+        </details>
+    }
+</section>
+@code {
+    [Parameter, EditorRequired] public ModelDescriptor Model { get; set; } = default!;
+    [Parameter] public EventCallback Recheck { get; set; }
+}

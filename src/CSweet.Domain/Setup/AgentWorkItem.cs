@@ -14,7 +14,8 @@ public enum AgentWorkStatus
     Leased,
     Completed,
     Cancelled,
-    DeadLetter
+    DeadLetter,
+    WaitingForBudget
 }
 
 public sealed class AgentWorkItem
@@ -51,6 +52,14 @@ public sealed class AgentWorkItem
     public int RequestedMemoryMb { get; set; }
     public int ResourceReplacementCount { get; set; }
     public int MaintenanceInterruptionCount { get; set; }
+    public int BudgetInterruptionCount { get; set; }
+    public Guid? BudgetWaitProjectId { get; set; }
+    public Guid? BudgetWaitReceiptId { get; set; }
+    public string? BudgetWaitRequestHash { get; set; }
+    public Guid? BudgetWaitEmployeeId { get; set; }
+    public int? BudgetWaitModelRequirements { get; set; }
+    public decimal? BudgetWaitMaximumUsd { get; set; }
+    public DateTimeOffset? BudgetWaitStartedAt { get; set; }
     public string? ResourceProfileKey { get; set; }
     public string? ResourceRecoveryState { get; set; }
     public string? ResourceCheckpointDigest { get; set; }

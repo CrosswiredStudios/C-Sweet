@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Reflection;
+using System.Text.RegularExpressions;
 using CSweet.Contracts.WorkManagement;
 using CSweet.UI.Components.WorkBoards;
 using Microsoft.AspNetCore.Components;
@@ -126,13 +127,46 @@ public sealed class WorkBoardWorkspaceTests
     public async Task ReadyCardsShowTheTransitiveBlockedPrerequisiteAndRefreshAfterCompletion()
     {
         var sprint = Sprint("Active");
-        var root = Item("Scaffold", sprint.Id) with { Identifier = "GAME-11", Status = "Blocked" };
-        var middle = Item("Scene graph", sprint.Id) with { Identifier = "GAME-14", Status = "Ready", DependencyItemIds = [root.Id] };
-        var child = Item("Layout", sprint.Id) with { Identifier = "GAME-15", Status = "Ready", DependencyItemIds = [middle.Id] };
-        var (html, _) = await Render(Detail([root, middle, child], [WorkSprintActions.Read]), [sprint]);
-        Assert.Contains("Waiting for GAME-11 (Blocked)", html);
+        const string storyTitle = "Build the first playable level with a complete scoring and restart loop";
+        const string rootTitle = "Scaffold the rendering pipeline and configure frame timing for all supported displays";
+        const string childTitle = "Layout with @Adrian";
+        const string storyKey = "roadmap-epic-1.story-1";
+        const string rootKey = storyKey + ".task-1";
+        const string childKey = storyKey + ".task-3";
+        var story = Item($"[{storyKey}] {storyTitle}") with
+        {
+            Identifier = "GAME-10", Kind = "Story", Status = "Ready"
+        };
+        var root = Item($"[{rootKey}] {rootTitle}", sprint.Id) with
+        {
+            Identifier = "GAME-11", Status = "Blocked",
+            ProposalProvenance = new(Guid.NewGuid(), "digest", rootKey)
+        };
+        var middle = Item("[QA] Scene graph", sprint.Id) with { Identifier = "GAME-14", Status = "Ready", DependencyItemIds = [root.Id] };
+        var mentionId = Guid.NewGuid();
+        var child = Item($"[{childKey}] {childTitle}", sprint.Id) with
+        {
+            Identifier = "GAME-15", ParentItemId = story.Id, Status = "Ready", DependencyItemIds = [middle.Id],
+            ProposalProvenance = new(Guid.NewGuid(), "digest", childKey),
+            Mentions = [new(mentionId, "Adrian", "Agent", Wire.WorkItemMentionFields.Title,
+                childKey.Length + 3 + "Layout with ".Length, "@Adrian".Length, "@Adrian")]
+        };
+        var board = Detail([story, root, middle, child], [WorkSprintActions.Read]);
+        var (html, _) = await Render(board with { Board = board.Board with { WorkstreamId = Guid.NewGuid() } }, [sprint]);
+        html = WebUtility.HtmlDecode(html);
+        var storyLabel = $"Story {storyTitle} · Ready";
+        var dependencyLabel = $"Waiting for {rootTitle} (Blocked)";
+        Assert.Contains($"title=\"{childTitle}\"", html);
+        Assert.Matches($"data-organization-user-id=\"{mentionId:D}\"[^>]*>@Adrian</span>", html);
+        Assert.Matches($"title=\"{Regex.Escape(storyLabel)}\"[^>]*>{Regex.Escape(storyLabel)}</span>", html);
+        Assert.Contains($"title=\"{dependencyLabel}\"", html);
+        Assert.Matches($"class=\"ticket-dependency-label\"[^>]*>{Regex.Escape(dependencyLabel)}</span>", html);
+        Assert.DoesNotContain(storyKey, html);
+        Assert.Contains("[QA] Scene graph", html);
+        Assert.DoesNotContain("Story GAME-10", html);
+        Assert.DoesNotContain("Waiting for GAME-11", html);
         Assert.Contains("Waiting for prerequisites", html);
-        Assert.Equal("Waiting for GAME-14 (Ready)", WorkBoardWorkspacePresentation.DependencyWait(child, [root with { Status = "Completed" }, middle, child]));
+        Assert.Equal("Waiting for [QA] Scene graph (Ready)", WorkBoardWorkspacePresentation.DependencyWait(child, [root with { Status = "Completed" }, middle, child]));
         Assert.Null(WorkBoardWorkspacePresentation.DependencyWait(child, [root with { Status = "Completed" }, middle with { Status = "Completed" }, child]));
         Assert.Null(WorkBoardWorkspacePresentation.DependencyWait(child with { Status = "Completed" }, [root, middle, child]));
     }

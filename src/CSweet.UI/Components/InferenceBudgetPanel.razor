@@ -1,0 +1,159 @@
+@using CSweet.Contracts.Core
+@using CSweet.Contracts.Realtime
+@inject HttpClient Http
+@inject AppRealtimeState Realtime
+@implements IDisposable
+
+@if (_overview is { } overview)
+{
+    <InferenceFirstSpendPanel OrganizationId="OrganizationId" TaskId="TaskId" CanDecide="overview.CanDecide" HasCfo="overview.HasCfo" Revision="_refreshCount" OnChanged="DecisionChanged" />
+    <MudPaper id="inference-budgets" Class="pa-4 mb-4" Elevation="0">
+        <MudStack Spacing="2">
+            <MudText Typo="Typo.h6">Paid inference budgets</MudText>
+            <MudText Typo="Typo.body2">Each paid request must fit every applicable limit. Monthly budgets renew on the first day of the month at 00:00 UTC.</MudText>
+            <MudSimpleTable Dense="true">
+                <thead><tr><th>Budget</th><th>Period</th><th>Limit</th><th>Spent</th><th>Reserved</th><th>Available</th><th>Waiting jobs</th></tr></thead>
+                <tbody>
+                @foreach (var scope in overview.Scopes)
+                {
+                    <tr><td>@ScopeName(scope)</td><td>@(scope.EndsAt is {} end ? $"Ends {end.UtcDateTime:u}" : scope.Monthly ? "Monthly" : "Lifetime")</td><td>@(scope.HasLimit ? Usd(scope.CeilingUsd) : "Uses parent limits")</td>
+                        <td>@Usd(scope.SettledUsd)</td><td><MudButton Size="Size.Small" OnClick="@(() => ShowCharges(scope))" aria-label="@($"Review reserved charges for {scope.Name}")">@Usd(scope.HeldUsd)</MudButton></td>
+                        <td>@(scope.HasLimit ? Usd(scope.CeilingUsd + scope.FundedOnceUsd - scope.SettledUsd - scope.HeldUsd) : "—")</td><td>@scope.Waiting</td></tr>
+                }
+                </tbody>
+            </MudSimpleTable>
+            <MudButton OnClick="@(() => ShowCharges(null))">Review charges across all periods</MudButton>
+            @if (_showCharges)
+            {
+                <InferenceChargeReviewPanel @key="(OrganizationId, _chargeScope)" OrganizationId="OrganizationId" Scope="_chargeScope"
+                    CanPropose="overview.CanPropose" CanDecide="overview.CanDecide" OnChanged="DecisionChanged" />
+            }
+            @if (!overview.HasCfo && overview.CanDecide)
+            {
+                <MudText>Choose a CFO to guide funding. An agent CFO can recommend enough for the first paid request.</MudText>
+                @if (overview.CfoCandidates.Count > 0)
+                {
+                    <MudSelect T="Guid" Label="Employee to appoint" @bind-Value="_nominee">
+                        @foreach (var person in overview.CfoCandidates) { <MudSelectItem T="Guid" Value="@person.Id">@person.Name</MudSelectItem> }
+                    </MudSelect>
+                    <MudButton Disabled="@(_busy || _nominee == Guid.Empty)" OnClick="Appoint">Appoint CFO</MudButton>
+                }
+                else { <MudText>Add a separate employee to this business to appoint a CFO.</MudText> }
+            }
+            @if (overview.CanPropose)
+            {
+                <MudSelect T="Guid" Label="Change a budget" Value="_scope" ValueChanged="SelectScope">
+                    @foreach (var s in overview.Scopes) { <MudSelectItem T="Guid" Value="@(s.EmployeeId ?? s.ProjectId ?? Guid.Empty)">@ScopeName(s)</MudSelectItem> }
+                </MudSelect>
+                <MudCheckBox T="bool" Label="Renew each calendar month (UTC)" @bind-Value="_monthly" />
+                <MudNumericField T="int" Label="Warn the CFO at this percentage" Min="1" Max="100" @bind-Value="_warning" />
+                <MudNumericField T="decimal" Label="Proposed total limit (USD)" @bind-Value="_amount" Min="0m" />
+                <MudTextField T="string" Label="Why is this change needed?" @bind-Value="_reason" />
+                <MudButton Disabled="@(_busy || string.IsNullOrWhiteSpace(_reason))" OnClick="Propose">Send to CEO</MudButton>
+            }
+            @foreach (var p in overview.Proposals)
+            {
+                <MudDivider />
+                var subject = overview.Scopes.FirstOrDefault(s => s.ProjectId == p.ProjectId && s.EmployeeId == p.EmployeeId);
+                <MudText><strong>@(subject?.Name ?? "Archived budget")</strong> · @Usd(p.PreviousUsd) → @Usd(p.ProposedUsd) · @((p.Monthly ?? subject?.Monthly) == true ? "Monthly (UTC)" : "Lifetime") · Warn at @(p.WarningPercent ?? subject?.WarningPercent ?? 80)%</MudText>
+                <MudText>@p.Reason</MudText>
+                @if (overview.CanDecide)
+                {
+                    <MudStack Row="true">
+                        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="_busy" OnClick="@(() => Decide(p.Id, true))">Approve limit</MudButton>
+                        <MudButton Disabled="_busy" OnClick="@(() => Decide(p.Id, false))">Decline</MudButton>
+                    </MudStack>
+                }
+            }
+            <InferenceFallbackPanel @key="OrganizationId" OrganizationId="OrganizationId" CanEdit="overview.CanDecide" OnSaved="DecisionChanged" />
+            <MudButton Disabled="_busy" OnClick="Refresh">Refresh budgets</MudButton>
+        </MudStack>
+    </MudPaper>
+}
+@if (_message is not null) { <MudAlert Severity="Severity.Warning">@_message</MudAlert> }
+
+@code {
+    [Parameter] public Guid OrganizationId { get; set; }
+    [Parameter] public Guid? TaskId { get; set; }
+    [Parameter] public EventCallback OnDecision { get; set; }
+    private async Task DecisionChanged() { await Refresh(); await OnDecision.InvokeAsync(); }
+    private int _refreshCount;
+    private bool _showCharges;
+    private InferenceBudgetPosition? _chargeScope;
+    private void ShowCharges(InferenceBudgetPosition? scope) { _chargeScope = scope; _showCharges = true; }
+    private string Url => $"api/core/organizations/{OrganizationId:D}/inference-budgets";
+    private InferenceBudgetOverview? _overview;
+    private Guid _nominee, _scope;
+    private string _reason = "";
+    private decimal _amount;
+    private int _warning = 80;
+    private bool _monthly;
+    private static string ScopeName(InferenceBudgetPosition s) => $"{s.Name} ({(s.EmployeeId.HasValue ? "employee" : s.ProjectId.HasValue ? "project" : "business")})";
+    private void SelectScope(Guid id)
+    {
+        _scope = id;
+        var s = _overview!.Scopes.Single(x => (x.EmployeeId ?? x.ProjectId ?? Guid.Empty) == id);
+        _amount = s.CeilingUsd; _monthly = s.Monthly; _warning = s.WarningPercent;
+    }
+    private bool _busy;
+    private string? _message;
+    private readonly CancellationTokenSource _lifetime = new();
+    private static string Usd(decimal amount) => "$" + amount.ToString("0.00######", System.Globalization.CultureInfo.InvariantCulture);
+
+    protected override async Task OnInitializedAsync()
+    {
+        Realtime.EventReceived += OnEvent;
+        Realtime.Reconnected += OnReconnect;
+        await Refresh();
+    }
+    private void OnReconnect() => _ = InvokeAsync(async () => { await Refresh(); StateHasChanged(); });
+    private void OnEvent(AppRealtimeEventEnvelope e)
+    {
+        if (e.OrganizationId == OrganizationId && e.EventType is AppRealtimeEvents.NotificationCreated or AppRealtimeEvents.ApprovalChanged) OnReconnect();
+    }
+    private async Task Refresh()
+    {
+        try
+        {
+            using var response = await Http.GetAsync(Url, _lifetime.Token);
+            if (response.StatusCode == System.Net.HttpStatusCode.Forbidden) { _overview = null; return; }
+            response.EnsureSuccessStatusCode();
+            var first = _overview == null;
+            _overview = await response.Content.ReadFromJsonAsync<InferenceBudgetOverview>(_lifetime.Token);
+            _refreshCount++;
+            if (first && _overview != null) SelectScope(Guid.Empty);
+        }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
+        catch (HttpRequestException) { _message = "The inference budgets could not be loaded."; }
+    }
+    private Task Appoint() => Post($"cfo/{_nominee:D}", new { });
+    private Task Decide(Guid id, bool approve) => Post($"proposals/{id:D}/decision", new InferenceBudgetDecision(approve));
+    private Task Propose()
+    {
+        var scope = _overview!.Scopes.Single(x => (x.EmployeeId ?? x.ProjectId ?? Guid.Empty) == _scope);
+        return Post("proposals", new InferenceBudgetChange(Guid.NewGuid(), scope.ProjectId, _amount, scope.Revision, _reason, scope.EmployeeId, _monthly, _warning));
+    }
+    private async Task Post<T>(string path, T value)
+    {
+        if (_busy) return;
+        _busy = true; _message = null;
+        try
+        {
+            using var response = await Http.PostAsJsonAsync($"{Url}/{path}", value, _lifetime.Token);
+            if (!response.IsSuccessStatusCode)
+                _message = response.StatusCode == System.Net.HttpStatusCode.Forbidden ? "Your current role cannot make this change."
+                    : "The request could not be applied. Review the current limits, committed spend and proposal.";
+            else if (path == "proposals") _reason = "";
+            await DecisionChanged();
+        }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
+        catch (HttpRequestException) { _message = "The decision could not be confirmed. Refresh to check its status."; }
+        finally { _busy = false; }
+    }
+    public void Dispose()
+    {
+        Realtime.EventReceived -= OnEvent;
+        Realtime.Reconnected -= OnReconnect;
+        _lifetime.Cancel(); _lifetime.Dispose();
+    }
+}

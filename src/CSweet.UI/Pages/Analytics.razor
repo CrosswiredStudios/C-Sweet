@@ -56,6 +56,7 @@
             else if (_analytics is not null)
             {
                 <section class="analytics-summary-grid" aria-label="@L["Analytics.InferenceTokenSummary"]">
+                    @SummaryCard("Estimated inference cost (USD)", InferenceCostDisplay.Total(_analytics.Totals.Cost), Icons.Material.Outlined.Payments)
                     @SummaryCard("Input tokens", Usage(_analytics.Totals.InputTokens, _analytics.Totals.RequestCount, _analytics.Totals.Coverage.InputReportedCalls, _analytics.Totals.Coverage.PendingCalls), Icons.Material.Outlined.Input)
                     @SummaryCard("Output tokens", Usage(_analytics.Totals.OutputTokens, _analytics.Totals.RequestCount, _analytics.Totals.Coverage.OutputReportedCalls, _analytics.Totals.Coverage.PendingCalls), Icons.Material.Outlined.Output)
                     @SummaryCard("Total tokens", Total(_analytics.Totals.TotalTokens, _analytics.Totals.RequestCount, _analytics.Totals.Coverage), Icons.Material.Outlined.DataUsage)
@@ -63,12 +64,14 @@
                 </section>
                 <MudText Typo="Typo.body2">@_analytics.Totals.Coverage.FullyReportedCalls / @_analytics.Totals.RequestCount calls fully reported · @_analytics.Totals.Coverage.PendingCalls pending · @_analytics.Totals.Coverage.UnknownCalls unknown. Active calls may report usage only when generation finishes.</MudText>
 
+                <MudLink Href="@History()">View call costs and historical prices</MudLink>
                 <MudTable T="EmployeeModelInferenceUsageResponse" Items="_analytics.Employees" Dense="true" Hover="true"
                           Breakpoint="Breakpoint.Md" Loading="_loading" Class="analytics-table" AriaLabel="Employee inference usage">
                     <HeaderContent>
                         <MudTh><MudTableSortLabel SortBy="@(new Func<EmployeeModelInferenceUsageResponse, object>(x => x.EmployeeName))">@L["Analytics.Employee"]</MudTableSortLabel></MudTh>
                         <MudTh><MudTableSortLabel SortBy="@(new Func<EmployeeModelInferenceUsageResponse, object>(x => x.Model ?? string.Empty))">@L["Analytics.Model"]</MudTableSortLabel></MudTh>
                         <MudTh>@L["Analytics.Provider"]</MudTh>
+                        <MudTh>Estimated cost (USD)</MudTh>
                         <MudTh><MudTableSortLabel InitialDirection="SortDirection.Descending" SortBy="@(new Func<EmployeeModelInferenceUsageResponse, object>(x => x.InputTokens))">@L["Analytics.Input"]</MudTableSortLabel></MudTh>
                         <MudTh><MudTableSortLabel SortBy="@(new Func<EmployeeModelInferenceUsageResponse, object>(x => x.OutputTokens))">@L["Analytics.Output"]</MudTableSortLabel></MudTh>
                         <MudTh><MudTableSortLabel SortBy="@(new Func<EmployeeModelInferenceUsageResponse, object>(x => x.TotalTokens))">@L["Analytics.Total"]</MudTableSortLabel></MudTh>
@@ -94,6 +97,7 @@
                             }
                         </MudTd>
                         <MudTd DataLabel="Provider">@(context.ProviderName ?? "Not configured")</MudTd>
+                        <MudTd DataLabel="Estimated cost (USD)">@InferenceCostDisplay.Total(context.Cost)</MudTd>
                         <MudTd DataLabel="Input">@Usage(context.InputTokens, context.RequestCount, context.Coverage.InputReportedCalls, context.Coverage.PendingCalls)</MudTd>
                         <MudTd DataLabel="Output">@Usage(context.OutputTokens, context.RequestCount, context.Coverage.OutputReportedCalls, context.Coverage.PendingCalls)</MudTd>
                         <MudTd DataLabel="Total"><strong>@Total(context.TotalTokens, context.RequestCount, context.Coverage)</strong><br /><small>@context.Coverage.PendingCalls pending · @context.Coverage.UnknownCalls unknown</small></MudTd>
@@ -119,6 +123,7 @@
 @code {
     [Parameter] public Guid OrganizationId { get; set; }
 
+    private string History() => $"/organizations/{OrganizationId}/analytics/inference-calls?from={Uri.EscapeDataString(_analytics!.WindowStart.ToString("O"))}&to={Uri.EscapeDataString(_analytics.WindowEnd.ToString("O"))}";
     private string _window = "30d";
     private bool _loading;
     private bool _forbidden;

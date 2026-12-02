@@ -108,6 +108,7 @@
                 else if (widget == "finance" && _dashboard is not null)
                 {
                     var finance = _dashboard.Finance;
+                    <MudLink Href="@($"/organizations/{OrganizationId:D}/approvals#inference-budgets")">Review inference budgets</MudLink>
                     <DashboardReportingState OrganizationId="OrganizationId" Area="Finance" RoleName="CFO" Purpose="publish your monthly financial metrics" HasReport="@(finance.Report is not null)" Reporters="finance.Reporters" />
                     @if (finance.Report is { } report)
                     {

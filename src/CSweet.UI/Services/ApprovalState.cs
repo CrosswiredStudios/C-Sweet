@@ -11,7 +11,7 @@ public sealed class ApprovalState(HttpClient http, IBusinessContext businesses, 
     private bool _disposed;
     public Guid? OrganizationId { get; private set; }
     public ApprovalDashboardResponse? Dashboard { get; private set; }
-    public int PendingCount => Dashboard?.Items.Count(x => x.Status == "Pending" && x.CanDecide) ?? 0;
+    public int PendingCount => Dashboard is {} dashboard ? dashboard.PendingSpendingCount + dashboard.Items.Count(x => x.Status == "Pending" && x.CanDecide) : 0;
     public event Action? Changed;
 
     public async Task InitializeAsync()

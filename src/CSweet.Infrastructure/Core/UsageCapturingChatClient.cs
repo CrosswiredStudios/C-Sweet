@@ -34,6 +34,7 @@ internal sealed class UsageCapturingChatClient(IChatClient inner, Func<UsageCapt
         var call = CapturePrompt(messageList, options); Calls.Add(call);
         if (persist is not null) await persist(call);
         using var dispatch = DispatchScope(call);
+        using var receipt = CSweet.AI.Providers.InferenceReceiptScope.Enter(call.Id);
         try
         {
             if (authorizeDispatch is not null)
@@ -62,6 +63,7 @@ internal sealed class UsageCapturingChatClient(IChatClient inner, Func<UsageCapt
         var call = CapturePrompt(messageList, options); Calls.Add(call);
         if (persist is not null) await persist(call);
         using var dispatch = DispatchScope(call);
+        using var receipt = CSweet.AI.Providers.InferenceReceiptScope.Enter(call.Id);
         try
         {
             if (authorizeDispatch is not null)

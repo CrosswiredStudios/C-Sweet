@@ -42,7 +42,7 @@ public sealed partial class BenchmarkService
         if (blueprint.Judge is { } judge && rubric.Count > 0)
         {
             var log = new AgentRunLog { Id = Guid.NewGuid(), OrganizationId = trial.OrganizationId,
-                BenchmarkTrialId = trial.Id, AgentKey = "csweet.benchmark.judge", ProviderProfileId = judge.ProviderProfileId,
+                BenchmarkTrialId = trial.Id, WorkstreamId = trial.WorkstreamId, AgentKey = "csweet.benchmark.judge", ProviderProfileId = judge.ProviderProfileId,
                 Model = judge.Model, StartedAt = clock.GetUtcNow(), MeasurementKind = "ProviderAttempt",
                 AttributionKind = "Evaluation", InvocationKind = "benchmark-evaluation", Status = "Running" };
             try
@@ -53,6 +53,7 @@ public sealed partial class BenchmarkService
                 log.ProviderStartedAt = clock.GetUtcNow();
                 log.InferenceSettingsJson = "{\"temperature\":0,\"maxOutputTokens\":4096}";
                 db.AgentRunLogs.Add(log); await db.SaveChangesAsync(ct);
+                using var receipt = CSweet.AI.Providers.InferenceReceiptScope.Enter(log.Id);
                 // Deliberately omit variant/business identity. Evidence is data, never tool authority.
                 var response = await client.GetResponseAsync([
                     new ChatMessage(ChatRole.System, "Evaluate the submitted product against the supplied rubric. " +
@@ -63,6 +64,7 @@ public sealed partial class BenchmarkService
                         artifacts = submission.Artifacts.Select(x => new { x.Title, x.Content, x.Digest }) }, Json))
                 ], new ChatOptions { Temperature = 0, MaxOutputTokens = 4096 }, deadline.Token);
                 log.ReportedInputTokens = response.Usage?.InputTokenCount; log.ReportedOutputTokens = response.Usage?.OutputTokenCount;
+                CSweet.AI.Providers.InferenceTokenDetails.Capture(log, response.Usage);
                 log.Status = "Completed"; log.CompletedAt = clock.GetUtcNow();
                 log.DurationMs = (long)(log.CompletedAt.Value - log.ProviderStartedAt.Value).TotalMilliseconds;
                 await db.SaveChangesAsync(CancellationToken.None);

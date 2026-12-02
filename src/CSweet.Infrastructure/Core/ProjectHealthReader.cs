@@ -138,6 +138,7 @@ public sealed partial class ProjectHealthReader(CSweetDbContext db, TimeProvider
                 if (Coordination(work) is null && work.SourceType != "WorkStageExecution") recovered.Add(key);
                 continue;
             }
+            if (work.Status == AgentWorkStatus.WaitingForBudget) continue;
             var error = latest?.Error ?? work.LastError;
             var taskProgressAt = latest is null ? work.CreatedAt : lastProgress.GetValueOrDefault(latest.Id, latest.ClaimedAt);
             if (latest is not null && modelCompletions.GetValueOrDefault(latest.Id) is { } modelAt && modelAt > taskProgressAt)

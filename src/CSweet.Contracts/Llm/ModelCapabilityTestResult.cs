@@ -7,4 +7,7 @@ public sealed record ModelCapabilityTestResult(
     bool StreamingSucceeded,
     bool StructuredOutputSucceeded,
     bool ToolCallingSucceeded,
-    string? FailureMessage);
+    string? FailureMessage)
+{
+    public bool GenerationDeferred { get; init; }
+}

@@ -11,6 +11,8 @@ using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging.Abstractions;
 using OpenAI;
 
+using Microsoft.Extensions.Configuration;
+
 namespace CSweet.UnitTests;
 
 public sealed class ProviderDispatchTests
@@ -110,7 +112,9 @@ public sealed class ProviderDispatchTests
             revoked.LlmProviderProfiles.Single().IsEnabled = false; revoked.SaveChanges();
         } };
         using var http = new HttpClient(transport);
-        var factory = new OpenAiCompatibleLlmProviderFactory(db, new InMemoryLlmProviderSecretStore(), NullLogger<OpenAiCompatibleLlmProviderFactory>.Instance)
+        var owned = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+            { ["CSweet:InferenceBudgets:OwnedEndpoints:0"] = profile.BaseUrl }).Build();
+        var factory = new OpenAiCompatibleLlmProviderFactory(db, new InMemoryLlmProviderSecretStore(), NullLogger<OpenAiCompatibleLlmProviderFactory>.Instance, owned)
             { TransportOverride = new HttpClientPipelineTransport(http) };
         using var client = await factory.CreateChatClientAsync(profile.Id);
         await Assert.ThrowsAsync<ProviderDispatchDeniedException>(() => Call(client, false));

@@ -9,6 +9,7 @@ function Assert-ResetThrows([scriptblock] $Action) {
 }
 
 # Stubs let the VM planner be tested without a Hyper-V host or administrator token.
+function Get-VM { throw 'Unexpected VM inventory in isolated test' }
 function Get-VMHardDiskDrive { param([Parameter(ValueFromPipeline)] $VM) process { foreach ($path in $VM.Disks) { [pscustomobject]@{ Path = $path } } } }
 function Get-VMDvdDrive { param([Parameter(ValueFromPipeline)] $VM) process { foreach ($path in $VM.Dvds) { [pscustomobject]@{ Path = $path } } } }
 function Get-VMSnapshot { param([Parameter(ValueFromPipeline)] $VM) process {} }
@@ -46,7 +47,26 @@ Describe 'Local reset filesystem boundaries' {
         try {
             Assert-ResetThrows { Assert-CSweetResetPath (Join-Path $link 'child') $root }
             Assert-ResetThrows { Get-CSweetResetTree $root }
+            Assert-ResetThrows { Get-CSweetResetTree $root -BuildOutput }
         } finally { [IO.Directory]::Delete($link) }
+    }
+    It 'inventories an internal build junction as one leaf and removes it even after its destination is gone' {
+        $root = Join-Path $TestDrive 'aspire-output'
+        $version = Join-Path $root 'versions'
+        New-Item -ItemType Directory -Path $version -Force | Out-Null
+        $link = Join-Path $root 'bundle'
+        New-Item -ItemType Junction -Path $link -Target $version | Out-Null
+        try {
+            Set-Content (Join-Path $version 'package.txt') 'package'
+            Assert-ResetThrows { Get-CSweetResetTree $root }
+            Assert-ResetThrows { Get-CSweetResetTree $link -BuildOutput }
+            $tree = @(Get-CSweetResetTree $root -BuildOutput)
+            $tree.Count | Should Be 4
+            # Exercise the removal order where the junction is already dangling.
+            Remove-CSweetResetFilesystemTree (@($tree[0]) + @($tree | Where-Object FullName -eq $link) +
+                @($tree | Where-Object { $_.FullName -ne $root -and $_.FullName -ne $link }))
+            [IO.Directory]::Exists($root) | Should Be $false
+        } finally { if ([IO.Directory]::Exists($root)) { [IO.Directory]::Delete($link, $false) } }
     }
     It 'removes inventoried build outputs with a read-only file beyond MAX_PATH' {
         $root = Join-Path $TestDrive 'long-build-output'
@@ -111,6 +131,37 @@ Describe 'Local reset VM ownership' {
     It 'selects VMs fully contained in a reset root' {
         $vm = New-TestVm 'C:\CSweet\workload' @('C:\CSweet\workload\os.vhdx')
         @(Get-CSweetResetVmPlan @($vm) @('C:\CSweet')).Count | Should Be 1
+    }
+    It 'plans a powered-off owned VM with a missing disk and still checks all attachment paths' {
+        $disk = Join-Path $TestDrive 'gone\os-diff.vhdx'
+        $vm = New-TestVm $TestDrive @($disk)
+        Mock Get-VHD { throw 'Cannot inspect VHD' }
+        $plan = @(Get-CSweetResetVmPlan @($vm) @($TestDrive))
+        $plan.Count | Should Be 1
+        $plan[0].Id | Should Be $vm.Id
+        @(Get-CSweetResetVmPlan @($vm) @('C:\unrelated')).Count | Should Be 0
+        $vm.Dvds = @('C:\external\media.iso')
+        Assert-ResetThrows { Get-CSweetResetVmPlan @($vm) @($TestDrive) }
+    }
+    It 'blocks unresolved parent chains, unreadable existing disks and missing disks on running VMs' {
+        $disk = Join-Path $TestDrive 'child.vhdx'
+        $parent = Join-Path $TestDrive 'missing-base.vhdx'
+        Set-Content $disk 'invalid'
+        $vm = New-TestVm $TestDrive @($disk)
+        Mock Get-VHD { throw 'Invalid disk' }
+        Assert-ResetThrows { Get-CSweetResetVmPlan @($vm) @($TestDrive) }
+        Mock Get-VHD {
+            if ($Path -eq (Join-Path $TestDrive 'child.vhdx')) {
+                return [pscustomobject]@{ ParentPath = (Join-Path $TestDrive 'missing-base.vhdx') }
+            }
+            throw 'Missing base image'
+        }
+        $failure = ''
+        try { Get-CSweetResetVmPlan @($vm) @($TestDrive) } catch { $failure = $_.Exception.Message }
+        $failure | Should Match 'Missing base image'
+        $vm.Disks = @($parent)
+        $vm.State = 'Running'
+        Assert-ResetThrows { Get-CSweetResetVmPlan @($vm) @($TestDrive) }
     }
     It 'blocks a VM outside reset roots using a selected disk' {
         $vm = New-TestVm 'C:\Other\VM' @('C:\CSweet\disk.vhdx')
@@ -367,6 +418,53 @@ Describe 'Local reset execution gates' {
         Assert-ResetThrows { Invoke-CSweetLocalReset -ResetDatabase -Apply -RepositoryRoot 'C:\fixture' -WarningAction SilentlyContinue }
         Assert-MockCalled Set-Service -Times 0 -Exactly
         Assert-MockCalled Remove-Item -Times 0 -Exactly
+    }
+}
+
+Describe 'Publisher fixture disk inventory' {
+    BeforeEach {
+        $fixtureCheckout = Join-Path $TestDrive 'headquarters'
+        $output = Join-Path $fixtureCheckout 'artifacts'
+        $valid = Join-Path $output 'valid'
+        New-Item -Type Directory -Path $valid -Force | Out-Null
+        $firstDisk = Join-Path $output 'csweet-agent-guest.vhdx'
+        $secondDisk = Join-Path $valid 'csweet-agent-guest.vhdx'
+        [IO.File]::WriteAllText($firstDisk, 'runtime fixturealtered')
+        [IO.File]::WriteAllText($secondDisk, 'runtime fixture')
+        Mock Test-Path {
+            $LiteralPath -in @((Join-Path $fixtureCheckout '.git'), (Join-Path $fixtureCheckout 'src\CSweet.AppHost\CSweet.AppHost.csproj')) -or
+                ((Test-CSweetResetWithin $LiteralPath $fixtureCheckout) -and [IO.Directory]::Exists($LiteralPath))
+        }
+        Mock Get-CSweetResetBuildTargets { $output }
+        Mock Get-CSweetResetTrackedFiles {}
+        Mock Get-CimInstance { @() }
+        Mock Test-CSweetResetHyperVAvailable { $true }
+        Mock Import-Module {} -ParameterFilter { $Name -eq 'Hyper-V' }
+        Mock Get-VM { @() }
+        Mock Get-VHD { throw 'Disk unreadable (0x80070570)' }
+        Mock Get-CSweetResetRetirementTasks { @() }
+        Mock Get-ItemProperty { $null }
+        Mock Test-CSweetResetAdministrator { $true }
+        Mock Write-Host {}
+    }
+    It 'removes both generated text fixtures without a VHD query during inventory or deletion' {
+        Invoke-CSweetLocalReset -RepositoryRoot $fixtureCheckout -IncludeBuildOutputs -Apply
+        [IO.Directory]::Exists($output) | Should Be $false
+        Assert-MockCalled Get-VHD -Times 0 -Exactly
+    }
+    It 'reports both unreadable paths and blocks before deletion for unrecognized same-size payloads' {
+        [IO.File]::WriteAllText($firstDisk, 'Runtime fixturealtered')
+        [IO.File]::WriteAllText($secondDisk, 'runtime fixturX')
+        $warnings = @()
+        $failure = ''
+        try { Invoke-CSweetLocalReset -RepositoryRoot $fixtureCheckout -IncludeBuildOutputs -Apply -WarningVariable +warnings -WarningAction SilentlyContinue }
+        catch { $failure = $_.Exception.Message }
+        $failure | Should Match 'Reset blocked'
+        foreach ($diskPath in @($firstDisk, $secondDisk)) {
+            ($warnings -join ' ') | Should Match ([regex]::Escape($diskPath))
+            [IO.File]::Exists($diskPath) | Should Be $true
+        }
+        ($warnings -join ' ') | Should Match '0x80070570'
     }
 }
 
