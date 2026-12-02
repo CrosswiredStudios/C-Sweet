@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using System.Security.Cryptography;
 using System.Text;
 using CSweet.Application.Setup;
+using CSweet.Contracts.WorkManagement;
 using CSweet.Domain.Setup;
 using CSweet.Infrastructure.Persistence;
 using CSweet.Infrastructure.Setup;
@@ -355,7 +356,7 @@ public static class McpGatewayEndpoints
             Actor: RuntimeAuditIdentity.Actor(session), ContentType: "application/json", Payload: request.Payload.Span.ToArray()), cancellationToken);
         try
         {
-        var inputFailure = ValidateToolInput(request.RequestId, arguments, tool.InputSchema);
+        var inputFailure = ValidateToolInput(request.RequestId, arguments, tool.InputSchema, tool.Capability);
         CapabilityResult? terminal;
         if (inputFailure is not null)
             terminal = inputFailure;
@@ -493,15 +494,25 @@ public static class McpGatewayEndpoints
         }
     }
 
-    internal static CapabilityResult? ValidateToolInput(string requestId, JsonElement arguments, JsonElement schema)
+    internal static CapabilityResult? ValidateToolInput(string requestId, JsonElement arguments, JsonElement schema,
+        string? capability = null)
     {
         try { JsonSchemaValidator.Validate(arguments, schema); return null; }
         catch (InvalidOperationException error)
         {
             // A valid MCP tools/call envelope with invalid tool arguments is a tool failure,
             // not a transport failure. Existing SDKs consume this nonretryable result metadata.
+            var message = error.Message;
+            if (capability is WorkItemActions.Comment or WorkItemActions.UpdateComment &&
+                message == "JSON Schema validation failed: $.body is too long.")
+            {
+                var limit = schema.GetProperty("properties").GetProperty("body").GetProperty("maxLength").GetInt32();
+                var length = arguments.GetProperty("body").GetString()!.Length;
+                message += $" The comment contains {length} characters. The limit is {limit}. " +
+                    "Submit a shorter entry with the outcome and next action. Keep detailed evidence in the report.";
+            }
             return new CapabilityResult { RequestId = requestId, Succeeded = false,
-                Error = error.Message, FailureCode = "platform.capability.validation_failed", Retryable = false };
+                Error = message, FailureCode = "platform.capability.validation_failed", Retryable = false };
         }
     }
 
