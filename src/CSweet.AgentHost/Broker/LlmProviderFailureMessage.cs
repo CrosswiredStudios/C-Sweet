@@ -27,6 +27,7 @@ internal static class LlmProviderFailureMessage
     // Return approved explanations, never raw provider bodies, endpoints, credentials or prompts.
     internal static string From(Exception exception)
     {
+        if (exception is CSweet.Infrastructure.Llm.InferenceBudgetException budget) return budget.Message;
         if (exception is CSweet.Infrastructure.Llm.ProviderDispatchDeniedException)
             return "The provider configuration or caller authorization changed before dispatch. Refresh the current work and permissions before retrying.";
         if (exception is CSweet.Infrastructure.Llm.LlmResponseContractException contract)
@@ -47,6 +48,6 @@ internal static class LlmProviderFailureMessage
     }
 
     internal static string CodeFrom(Exception exception) => exception is CSweet.Infrastructure.Llm.ProviderDispatchDeniedException
-        ? "llm.dispatch_denied" : exception is CSweet.Infrastructure.Llm.LlmResponseContractException contract
+        ? "llm.dispatch_denied" : exception is CSweet.Infrastructure.Llm.InferenceBudgetException ? "llm.budget_denied" : exception is CSweet.Infrastructure.Llm.LlmResponseContractException contract
         ? contract.FailureCode : IsContextLength(exception) ? "llm.context_length" : IsTransient(exception) ? "llm.provider_unavailable" : "llm.request_failed";
 }

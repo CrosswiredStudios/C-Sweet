@@ -159,7 +159,7 @@ public sealed partial class ProjectHealthService
             summary = "C-Sweet could not check this project's progress, so its health is currently unknown.";
             next = "Check the AgentHost service error, apply the platform fix, and restart AgentHost. Monitoring will reassess the project automatically.";
         }
-        if (incident.ActionReference is not null && work?.Status is not (AgentWorkStatus.Pending or AgentWorkStatus.Leased))
+        if (incident.ActionReference is not null && work?.Status is not (AgentWorkStatus.Pending or AgentWorkStatus.Leased or AgentWorkStatus.WaitingForBudget))
             recovery = "A manager recorded a recovery action; completion has not yet been confirmed.";
         if (IncidentSource(incident.Fingerprint, "chat") is { } interruptedTurn)
         {

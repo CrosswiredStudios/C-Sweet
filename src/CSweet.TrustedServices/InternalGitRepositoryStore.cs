@@ -80,7 +80,7 @@ public sealed partial class InternalGitRepositoryStore(IOptions<InternalGitStora
         using var businessLease = EnterBusinessStorage(request.OrganizationId);
         var path = RepositoryPath(request.OrganizationId, request.RepositoryId);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        await using var lease = new FileStream(path + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        await using var lease = await AcquireRepositoryLockAsync(path, cancellationToken);
         if (request.Operation == "delete")
         {
             if (Directory.Exists(path))

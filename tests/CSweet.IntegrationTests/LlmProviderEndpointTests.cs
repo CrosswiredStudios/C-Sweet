@@ -13,10 +13,49 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
+using Microsoft.Extensions.Configuration;
+
 namespace CSweet.IntegrationTests;
 
 public class LlmProviderEndpointTests
 {
+    [Fact]
+    public async Task SupplierReceiptEndpointRequiresScopedAdapterAndExplicitUsage()
+    {
+        var org = Guid.NewGuid(); var provider = Guid.NewGuid(); var hold = Guid.NewGuid();
+        var secret = Guid.NewGuid().ToString("N");
+        var digest = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(secret)));
+        await using var factory = CreateFactory().WithWebHostBuilder(builder => builder.ConfigureAppConfiguration((_, config) =>
+            config.AddInMemoryCollection(new Dictionary<string, string?> { [$"CSweet:InferenceBudgets:ReceiptSources:{org:D}:{provider:D}:TokenSha256"] = digest })));
+        var client = factory.CreateClient();
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<CSweetDbContext>();
+            var rate = new ModelPriceVersion { Id = Guid.NewGuid(), Provider = "test", Model = "model",
+                TariffJson = """{"text":{"input":{"price":1},"output":{"price":2}}}""", ObservedAt = DateTimeOffset.UtcNow };
+            var call = new AgentRunLog { Id = Guid.NewGuid(), OrganizationId = org, ProviderProfileId = provider, Model = "model" };
+            db.SystemConfigurations.Add(new SystemConfiguration { Id = Guid.NewGuid(), IsFirstRunComplete = true,
+                CreatedAt = DateTimeOffset.UtcNow, UpdatedAt = DateTimeOffset.UtcNow });
+            db.AddRange(call, rate, new CSweet.Domain.Core.InferenceSpend { Id = hold, OrganizationId = org, RunLogId = call.Id,
+                PriceVersionId = rate.Id, ReservedAt = DateTimeOffset.UtcNow, MaximumUsd = 1, ContractMatchesTariff = true, Attempt = 1 });
+            await db.SaveChangesAsync();
+        }
+        var receipt = new { model = "model", supplierReference = "invoice-12", inputTokens = 100000, outputTokens = 50000 };
+        var route = $"/api/finance/receipts/{org:D}/{provider:D}/{hold:D}";
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.PostAsJsonAsync(route, receipt)).StatusCode);
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "wrong-secret");
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.PostAsJsonAsync(route, receipt)).StatusCode);
+        client.DefaultRequestHeaders.Authorization = new("Bearer", secret);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.PostAsJsonAsync($"/api/finance/receipts/{Guid.NewGuid()}/{provider}/{hold}", receipt)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync(route, new { model = "model", supplierReference = "missing-usage" })).StatusCode);
+        for (var i = 0; i < 2; i++)
+        {
+            using var accepted = await client.PostAsJsonAsync(route, receipt);
+            Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
+            Assert.Equal(.2m, (await accepted.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("settledUsd").GetDecimal());
+        }
+    }
+
     [Fact]
     public async Task AgentMigration_ListsCandidatesAndRejectsEmptySelection()
     {
@@ -138,6 +177,31 @@ public class LlmProviderEndpointTests
         Assert.NotNull(result);
         Assert.True(result.Succeeded);
         Assert.Contains(result.Models, model => model.Id == "local-model");
+    }
+
+    [Fact]
+    public async Task ProviderSetupPreview_ShowsPricesAfterFirstImportAndReportsMissingRate()
+    {
+        await using var factory = CreateFactory();
+        using var client = factory.CreateClient();
+        var request = new PreviewModelCatalogRequest(LlmProviderType.DeepSeek, "https://api.deepseek.com", "fake-key");
+        async Task<ModelDescriptor> Preview()
+        {
+            using var response = await client.PostAsJsonAsync("/api/llm-provider-profiles/model-catalog/preview", request);
+            response.EnsureSuccessStatusCode();
+            return Assert.Single((await response.Content.ReadFromJsonAsync<PreviewModelCatalogResponse>())!.Models);
+        }
+        Assert.Equal("CatalogPending", (await Preview()).PriceStatus);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var catalog = scope.ServiceProvider.GetRequiredService<ModelsDevCatalog>();
+        var now = DateTimeOffset.UtcNow;
+        await catalog.ImportAsync("deepseek", JsonSerializer.Deserialize<JsonElement>(
+            """{"id":"deepseek","models":{"local-model":{"cost":{"text":{"input":{"price":1},"output":{"price":2}}}}}}"""), now, default);
+        Assert.Equal(2m, (await Preview()).ListPrice!.OutputUsdPerMillion);
+        await catalog.ImportAsync("deepseek", JsonSerializer.Deserialize<JsonElement>(
+            """{"id":"deepseek","models":{"local-model":{}}}"""), now.AddMinutes(1), default);
+        var missing = await Preview();
+        Assert.Null(missing.ListPrice); Assert.Equal("NoListedRate", missing.PriceStatus);
     }
 
     [Fact]
@@ -309,7 +373,8 @@ public class LlmProviderEndpointTests
                     services.AddScoped(_ => new OpenAiCompatibleProviderClient(new HttpClient(providerHandler)
                     {
                         Timeout = TimeSpan.FromSeconds(5)
-                    }));
+                    }, new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+                        { ["CSweet:InferenceBudgets:OwnedEndpoints:0"] = "http://fake-provider/v1" }).Build()));
                 });
             });
     }

@@ -24,6 +24,8 @@
         </MudChip>
     </MudPaper>
 
+    <InferenceBudgetPanel OrganizationId="OrganizationId" TaskId="SpendTask" OnDecision="LoadAsync" @key="(OrganizationId, SpendTask)" />
+
     <ResourceFulfillmentPanel OrganizationId="OrganizationId" />
 
     @if (_decisionNotice is not null) { <MudAlert Severity="Severity.Success" Class="mb-3">@_decisionNotice</MudAlert> }
@@ -41,7 +43,7 @@
         <MudStack Row="true" Spacing="1" Class="approval-filters">
             <MudButton Variant="@(!_showHistory ? Variant.Filled : Variant.Text)"
                        Color="Color.Primary" OnClick="@(() => _showHistory = false)">
-                Awaiting you (@_dashboard.PendingCount)
+                @(_dashboard.PendingSpendingCount > 0 ? "Other approvals" : "Awaiting you") (@(_dashboard.PendingCount - _dashboard.PendingSpendingCount))
             </MudButton>
             <MudButton Variant="@(_showHistory ? Variant.Filled : Variant.Text)"
                        Color="Color.Primary" OnClick="@(() => _showHistory = true)">
@@ -54,7 +56,7 @@
             <MudAlert Severity="Severity.Info" Class="mb-3">@L["Approvals.ThisApprovalIsNoLonger"]</MudAlert>
         }
 
-        @if (VisibleItems.Count == 0)
+        @if (VisibleItems.Count == 0 && (_showHistory || _dashboard.PendingSpendingCount == 0))
         {
             <MudPaper Elevation="0" Outlined="true" Class="approval-empty">
                 <MudIcon Icon="@Icons.Material.Outlined.TaskAlt" Color="Color.Success" Size="Size.Large" />
@@ -343,6 +345,7 @@
 
 @code {
     [Parameter] public Guid OrganizationId { get; set; }
+    [SupplyParameterFromQuery(Name = "spendTask")] public Guid? SpendTask { get; set; }
     [SupplyParameterFromQuery(Name = "tab")] public string? SelectedTab { get; set; }
     [SupplyParameterFromQuery(Name = "approvalId")] public Guid? SelectedApprovalId { get; set; }
     private Guid? _lastApprovalId;

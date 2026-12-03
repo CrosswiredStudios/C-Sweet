@@ -342,7 +342,8 @@ public sealed partial class FreshTeamSprintJourneyTests
                     Assert.Single(provisional.EnumerateArray());
                     return new { text = JsonSerializer.Serialize(model.Answer(platform.Gabriel, request), JsonSerializerOptions.Web) };
                 }
-                if (namedReturn) Assert.Contains(messages.EnumerateArray(), m => m.GetProperty("text").GetString()!.Contains("complete allTickets list"));
+                if (namedReturn)
+                    Assert.Contains("revisionCoverage.allTickets is the complete proposed plan", messages[0].GetProperty("text").GetString());
                 Assert.Equal(8, lastProposal.GetArrayLength());
                 Assert.InRange(provisional.GetArrayLength(), 4, 7);
                 var coverage = input.GetProperty("revisionCoverage");
@@ -371,8 +372,18 @@ public sealed partial class FreshTeamSprintJourneyTests
             deliverSession: s => !s.Subject.Contains("estimate", StringComparison.OrdinalIgnoreCase), replayStory: !live);
 
         var executable = await platform.Db.CoreWorkTasks.Where(t => t.IsExecutable).ToListAsync();
-        var order = executable.Count == 0 ? [] : CurrentProposal().EnumerateArray().Select(t => t.GetProperty("ProposalKey").GetString()).ToList();
+        var approvedTasks = executable.Count == 0 ? [] : CurrentProposal().EnumerateArray().ToArray();
+        var order = approvedTasks.Select(t => t.GetProperty("ProposalKey").GetString()).ToList();
         var published = executable.OrderBy(t => order.IndexOf(t.ProposalItemKey)).ToList();
+        var stories = (await platform.Db.CoreWorkTasks.Where(t => t.Kind == CSweet.Domain.Core.WorkItemKind.Story)
+            .ToListAsync()).ToDictionary(t => t.Id);
+        foreach (var ticket in published)
+        {
+            var approved = Assert.Single(approvedTasks, t => t.GetProperty("ProposalKey").GetString() == ticket.ProposalItemKey);
+            Assert.Equal(approved.GetProperty("Title").GetString(), ticket.Title);
+            Assert.True(ticket.ParentWorkTaskId.HasValue && stories.ContainsKey(ticket.ParentWorkTaskId.Value));
+            Assert.Equal(approved.GetProperty("ParentProposalKey").GetString(), stories[ticket.ParentWorkTaskId.Value].ProposalItemKey);
+        }
         if (live)
         {
             await File.WriteAllTextAsync(Path.Combine(directory!.FullName, "outcome.json"),
@@ -380,8 +391,6 @@ public sealed partial class FreshTeamSprintJourneyTests
                     published = published.Select(t => new { t.ProposalItemKey, t.Title }) }));
             Assert.True(published.Count > 0, team.BlockedCoordination ?? "No reviewed proposal reached publication.");
             Assert.Equal(lastProposal.EnumerateArray().Select(t => t.GetProperty("ProposalKey").GetString()), published.Select(t => t.ProposalItemKey));
-            foreach (var (task, row) in lastProposal.EnumerateArray().Zip(published))
-                Assert.EndsWith("] " + task.GetProperty("Title").GetString(), row.Title);
             return;
         }
         if (splitRouting)
@@ -389,8 +398,8 @@ public sealed partial class FreshTeamSprintJourneyTests
             Assert.Equal(2, reviews);
             Assert.Equal(75, published.Count);
             var sources = seed.GetProperty("tasks").EnumerateArray().ToArray();
-            var unchanged = published.Where(t => sources.Any(s => t.Title.EndsWith("] " + s.GetProperty("title").GetString(), StringComparison.Ordinal)))
-                .ToDictionary(t => t.Title[(t.Title.IndexOf("] ", StringComparison.Ordinal) + 2)..]);
+            var unchanged = published.Where(t => sources.Any(s => t.Title == s.GetProperty("title").GetString()))
+                .ToDictionary(t => t.Title);
             Assert.Equal(70, unchanged.Count);
             foreach (var task in sources.Where(t => unchanged.ContainsKey(t.GetProperty("title").GetString()!)))
             {
@@ -457,7 +466,7 @@ public sealed partial class FreshTeamSprintJourneyTests
         Assert.All(published, t => Assert.Equal(team.StoryAnswer.SessionId, t.ProposalCoordinationSessionId));
         Assert.DoesNotContain(published, t => t.Title.Contains("Rendering Loop & Start Screen"));
         Assert.Equal(original.GetProperty("tasks").EnumerateArray().Skip(1).Select(t => t.GetProperty("title").GetString()),
-            published.Skip(3).Select(t => t.Title[(t.Title.IndexOf("] ", StringComparison.Ordinal) + 2)..]));
+            published.Skip(3).Select(t => t.Title));
         var specs = published.Select(t => JsonSerializer.Deserialize<WorkItemPlanningSpecification>(t.PlanningSpecificationJson!, JsonSerializerOptions.Web)!).ToArray();
         Assert.Empty(specs[0].DependencyItemIds);
         foreach (var index in new[] { 1, 2, 3 }) Assert.Equal([published[0].Id], specs[index].DependencyItemIds);

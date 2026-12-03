@@ -333,6 +333,13 @@ public sealed partial class BusinessWorkspaceRenderingTests
             if (Hub is not null && path.Contains("/communications/hub/chats/"))
                 return new(HttpStatusCode.OK) { Content = JsonContent.Create(Array.Empty<object>()) };
             string? json = null;
+            if (path.EndsWith("/inference-budgets"))
+                return new(HttpStatusCode.OK) { Content = JsonContent.Create(new InferenceBudgetOverview(false, true, true,
+                    [new(null, "Business", 0, 0, 0, 0, 0)], [], [])) };
+            if (path.EndsWith("/inference-budgets/requests"))
+                return new(HttpStatusCode.OK) { Content = JsonContent.Create(new SpendingRequestPage([], false)) };
+            if (path.EndsWith("/inference-budgets/fallback"))
+                return new(HttpStatusCode.OK) { Content = JsonContent.Create(new InferenceFallbackSettings([], [], [])) };
             if (path.EndsWith("/source-control/dashboard")) json = """{"canManageSourceControl":true,"repositories":[],"connections":[],"platformReadiness":{"existingGitHubAvailable":true}}""";
             else if (path.EndsWith("/internal/repositories")) json = "[]";
             else if (path.EndsWith("/source-control/activity")) json = """{"items":[]}""";

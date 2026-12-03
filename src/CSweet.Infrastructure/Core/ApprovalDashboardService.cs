@@ -378,11 +378,13 @@ public sealed class ApprovalDashboardService(
             .OrderBy(x => IsPending(x.Status) ? 0 : 1)
             .ThenByDescending(x => x.CreatedAt)
             .ToList();
+        var spending = await Llm.InferenceBudgetService.PendingCeoReviewsAsync(db, organizationId, actor.Id, cancellationToken);
         return new ApprovalDashboardResponse(
             actor.Id,
-            ordered.Count(x => IsPending(x.Status) && x.CanDecide),
+            spending + ordered.Count(x => IsPending(x.Status) && x.CanDecide),
             ordered)
         {
+            PendingSpendingCount = spending,
             ProjectIncidents = await (projectHealth ?? new(db, new(db, TimeProvider.System), TimeProvider.System))
                 .ReadAttentionAsync(organizationId, actor.Id, cancellationToken)
         };

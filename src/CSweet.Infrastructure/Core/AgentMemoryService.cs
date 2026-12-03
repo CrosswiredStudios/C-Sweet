@@ -660,6 +660,9 @@ public sealed partial class AgentMemoryService(
                     InvocationKind = "memory-enrichment",
                     PromptHash = Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes($"memory-enrichment:{episode.Id:D}")))
                 };
+                if (correlation?.ConversationId is { } chat)
+                    runLog.WorkstreamId = await db.CoreConversations.Where(x => x.Id == chat && x.OrganizationId == runLog.OrganizationId)
+                        .Select(x => x.WorkstreamId).SingleOrDefaultAsync(CancellationToken.None);
                 await CSweet.Infrastructure.Analytics.InferenceAttribution.CaptureAsync(db, runLog, null, CancellationToken.None);
                 if (runLog.OrganizationId is { } auditOrg && runLog.AgentInstallationId is { } auditInstallation)
                 {
@@ -683,6 +686,7 @@ public sealed partial class AgentMemoryService(
             runLog.TokenOutputCount = ToTokenCount(call.Usage?.OutputTokenCount);
             runLog.TokenCachedInputCount = ToTokenCount(FindAdditionalCount(additional, "cached", "input"));
             runLog.TokenReasoningCount = ToTokenCount(FindAdditionalCount(additional, "reasoning"));
+            CSweet.AI.Providers.InferenceTokenDetails.Capture(runLog, call.Usage);
             runLog.PromptMessageCharacters = call.MessageCharacters;
             runLog.PromptInstructionCharacters = call.InstructionCharacters;
             runLog.PromptToolCharacters = call.ToolCharacters;

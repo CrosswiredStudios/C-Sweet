@@ -5,16 +5,15 @@
 @implements IDisposable
 @inject IAppLocalizer L
 
-<div class="editorial-ticket" aria-label="@Item.Title">
+<div class="editorial-ticket" aria-label="@DisplayTitle(Item)">
     <header class="ticket-editorial-header">
         <div class="ticket-breadcrumb"><span>@Board.Board.Name</span><span aria-hidden="true">/</span><strong>@(Item.Identifier ?? "Work item")</strong></div>
         <MudIconButton Icon="@Icons.Material.Outlined.Close" OnClick="@(() => Closed.InvokeAsync())" aria-label="@L["WorkItemDetailsContent.CloseWorkItemDetails"]" />
     </header>
     <div class="ticket-editorial-hero">
         <div class="ticket-eyebrow"><MudIcon Icon="@Icons.Material.Outlined.Assignment" Size="Size.Small" />@WorkBoardWorkspacePresentation.TypeLabel(Item)</div>
-        <h2>@DisplayTitle</h2>
+        <h2>@DisplayTitle(Item)</h2>
         <div class="ticket-title-context">
-            @if (TitleTag is { } tag) { <span class="ticket-title-tag">@tag</span> }
             <span>Planning revision @Item.PlanningRevision</span>
         </div>
         <div class="ticket-properties">
@@ -28,6 +27,7 @@
         <MudTabPanel Text="@L["WorkItemDetailsContent.Overview"]">
             <div class="ticket-editorial-body">
                 @AttentionContent
+                <WorkSpendingLink OrganizationId="Board.Board.OrganizationId" TaskId="Item.Id" @key="(Board.Board.OrganizationId, Item.Id)" />
                 <div class="ticket-editorial-grid">
                     <main class="ticket-reading-column">
                         <section class="ticket-reading-section">
@@ -66,19 +66,19 @@
                             <h3><MudIcon Icon="@Icons.Material.Outlined.AccountTree" Size="Size.Small" />@L["WorkItemDetailsContent.RelatedWork"]</h3>
                             @if (Board.Items.FirstOrDefault(x => x.Id == Item.ParentItemId) is { } parent)
                             {
-                                <button type="button" class="ticket-related-link" @onclick="@(() => OnSelectItem.InvokeAsync(parent))"><MudIcon Icon="@Icons.Material.Outlined.SubdirectoryArrowLeft" Size="Size.Small" /><span>@parent.Title<small>Parent @parent.Kind.ToLowerInvariant() · @parent.Identifier</small></span></button>
+                                <button type="button" class="ticket-related-link" @onclick="@(() => OnSelectItem.InvokeAsync(parent))"><MudIcon Icon="@Icons.Material.Outlined.SubdirectoryArrowLeft" Size="Size.Small" /><span>@DisplayTitle(parent)<small>Parent @parent.Kind.ToLowerInvariant() · @parent.Identifier</small></span></button>
                             }
                             @{ var children = Board.Items.Where(x => x.ParentItemId == Item.Id).OrderBy(x => x.Rank).ToList(); }
                             <details class="ticket-disclosure"><summary>@L["WorkItemDetailsContent.ChildTickets"] <span class="ticket-section-count">@children.Count(x => x.Status == "Completed") / @children.Count complete</span></summary><div class="ticket-disclosure-content">
                                 @if (children.Count == 0) { <p>@L["WorkItemDetailsContent.NoChildTickets"]</p> }
                                 @foreach (var child in children)
                                 {
-                                    <button type="button" class="ticket-related-link" @onclick="@(() => OnSelectItem.InvokeAsync(child))"><MudIcon Icon="@Icons.Material.Outlined.SubdirectoryArrowRight" Size="Size.Small" /><span>@child.Title<small>@child.Identifier · @child.Status</small></span></button>
+                                    <button type="button" class="ticket-related-link" @onclick="@(() => OnSelectItem.InvokeAsync(child))"><MudIcon Icon="@Icons.Material.Outlined.SubdirectoryArrowRight" Size="Size.Small" /><span>@DisplayTitle(child)<small>@child.Identifier · @child.Status</small></span></button>
                                 }
                             </div></details>
                             @foreach (var related in RelatedItems)
                             {
-                                <button type="button" class="ticket-related-link" @onclick="@(() => OnSelectItem.InvokeAsync(related))"><MudIcon Icon="@Icons.Material.Outlined.Link" Size="Size.Small" /><span>@related.Title<small>@related.Identifier · @related.Status</small></span></button>
+                                <button type="button" class="ticket-related-link" @onclick="@(() => OnSelectItem.InvokeAsync(related))"><MudIcon Icon="@Icons.Material.Outlined.Link" Size="Size.Small" /><span>@DisplayTitle(related)<small>@related.Identifier · @related.Status</small></span></button>
                             }
                         </section>
                     </main>
@@ -145,9 +145,7 @@
     private WorkItemComments? _comments;
     private IEnumerable<Wire.WorkExecutionEvidence> Evidence => _execution?.Stages.SelectMany(x => x.LatestOutcome?.Evidence ?? []) ?? [];
     private int EvidenceCount => WorkEvidencePresentation.Entries(Evidence).Count;
-    private int TitlePrefixEnd => Item.Title.StartsWith('[') && Item.Title.IndexOf(']') is > 1 and <= 65 ? Item.Title.IndexOf(']') : -1;
-    private string? TitleTag => TitlePrefixEnd > 0 ? Item.Title[1..TitlePrefixEnd] : null;
-    private string DisplayTitle => TitlePrefixEnd > 0 && !string.IsNullOrWhiteSpace(Item.Title[(TitlePrefixEnd + 1)..]) ? Item.Title[(TitlePrefixEnd + 1)..].TrimStart() : Item.Title;
+    private string DisplayTitle(WorkBoardItemResponse item) => WorkBoardPresentation.DisplayTitle(item, Board.Board.WorkstreamId.HasValue);
     private string StateClass => Item.Status switch { "Blocked" or "Failed" => "is-blocked", "Completed" => "is-complete", _ => "" };
     private IEnumerable<WorkBoardItemResponse> RelatedItems => Board.Items.Where(x => x.Id != Item.Id &&
         ((Item.Planning?.DependencyItemIds.Contains(x.Id) ?? false) || (x.Planning?.DependencyItemIds.Contains(Item.Id) ?? false))).OrderBy(x => x.Rank);

@@ -25,7 +25,7 @@ public sealed class WorkItemDetailsContentTests
         await f.Render();
         var html = await f.Html();
         Assert.Contains("Pipeline &amp; architecture validation", html);
-        Assert.Contains("prisma-feasibility", html);
+        Assert.DoesNotContain("prisma-feasibility", html);
         Assert.Contains("Confirm renderer support", html);
         Assert.Contains("60 fps &lt;script&gt;criterion&lt;/script&gt;", html);
         Assert.Contains("Keep keyboard support", html);
@@ -169,6 +169,7 @@ public sealed class WorkItemDetailsContentTests
             Item = new(Guid.NewGuid(), board, column, null, sprint, "Task", "[prisma-feasibility] Pipeline & architecture validation",
                 "Confirm Phaser compatibility, rendering pipeline support, the 60 fps performance budget, and repository structure. Produce an implementation decision document for engineering.", "Running", "High", 6, 1, 2, null, now, now)
             { Identifier = "PRISM-8", AssignedDisplayName = "Victor Lin", TypeKey = "video-game.research-spike.v1",
+              ProposalProvenance = new(Guid.NewGuid(), "proposal-digest", "prisma-feasibility"),
               Planning = new Wire.WorkItemPlanningSpecification(["Confirm renderer support"],
                   ["60 fps <script>criterion</script>", "Document the selected Phaser version and its rendering capabilities.", "Define the hardware budget, measurement method, and ordered degradation path.", "Document repository structure and review criteria.", "Provide implementation guidance for scenes, physics, audio, and particles."], ["Keep keyboard support"]) };
             Board = new(new(board, Guid.NewGuid(), null, "Prism Break", "", false, false, false, null, 1, 1, 1, now, now, []),
@@ -179,6 +180,7 @@ public sealed class WorkItemDetailsContentTests
             var path = request.RequestUri!.AbsolutePath; Requests.Add(path);
             if (path.Contains("/tracking/")) return Task.FromResult(Json(new Wire.WorkTrackingSnapshot(Item.Id, false, false, null, [])));
             if (DenyReads) return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Forbidden) { Content = new StringContent("server-internal-detail") });
+            if (path.EndsWith("/inference-budgets/requests")) return Task.FromResult(Json(new CSweet.Contracts.Core.SpendingRequestPage([], false)));
             if (path.EndsWith("/collaboration"))
             {
                 var author = Guid.NewGuid();

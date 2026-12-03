@@ -120,6 +120,7 @@ public sealed class LlmProviderProfileService : ILlmProviderProfileService
             !string.Equals(profile.DefaultEmbeddingModel, NormalizeOptional(request.DefaultEmbeddingModel), StringComparison.Ordinal) ||
             request.ReplaceApiKey;
 
+        var previousSecret = profile.ApiKeySecretName;
         if (request.ReplaceApiKey)
         {
             if (string.IsNullOrWhiteSpace(request.ApiKey))
@@ -128,7 +129,8 @@ public sealed class LlmProviderProfileService : ILlmProviderProfileService
             }
             else
             {
-                profile.ApiKeySecretName ??= $"llm-provider-profiles/{profile.Id}/api-key";
+                // A replacement credential may belong to a different billing account. Supplier terms bind to the saved reference.
+                profile.ApiKeySecretName = $"llm-provider-profiles/{profile.Id}/api-key-{Guid.NewGuid():N}";
                 await _secretStore.StoreAsync(profile.ApiKeySecretName, request.ApiKey, cancellationToken);
             }
         }
@@ -175,6 +177,9 @@ public sealed class LlmProviderProfileService : ILlmProviderProfileService
         if (connectionChanged && await _dbContext.SystemConfigurations.AnyAsync(x => x.DefaultChatProviderId == profile.Id, cancellationToken))
             await WakePendingHiringAsync(profile.Id, cancellationToken);
         if (transaction is not null) await transaction.CommitAsync(cancellationToken);
+        if (request.ReplaceApiKey && previousSecret != null && previousSecret != profile.ApiKeySecretName &&
+            (transaction is not null || _dbContext.Database.CurrentTransaction == null))
+            await _secretStore.DeleteAsync(previousSecret, CancellationToken.None);
 
         return new LlmProviderProfileActionResponse(true, null, null, profile.ToResponse());
     }
@@ -274,7 +279,7 @@ public sealed class LlmProviderProfileService : ILlmProviderProfileService
             return Failure("default_model_required", "Choose a model for this provider before making it the default.");
 
         var hasSuccessfulChatTest = await _dbContext.ModelCapabilityTests
-            .AnyAsync(x => x.ProviderProfileId == providerProfileId && x.ChatSucceeded, cancellationToken);
+            .AnyAsync(x => x.ProviderProfileId == providerProfileId && (x.ChatSucceeded || x.ConnectionSucceeded && x.GenerationDeferred), cancellationToken);
 
         if (!hasSuccessfulChatTest)
         {

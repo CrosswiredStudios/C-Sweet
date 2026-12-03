@@ -207,7 +207,7 @@ public sealed partial class BenchmarkService
         if (trial.OrganizationId is not { } organization) return;
         var key = organization.ToString();
         foreach (var work in await db.AgentWorkItems.Where(x => x.OrganizationId == key &&
-                     (x.Status == AgentWorkStatus.Pending || x.Status == AgentWorkStatus.Leased)).ToListAsync(ct))
+                     (x.Status == AgentWorkStatus.Pending || x.Status == AgentWorkStatus.Leased || x.Status == AgentWorkStatus.WaitingForBudget)).ToListAsync(ct))
         {
             work.Status = AgentWorkStatus.Cancelled; work.CompletedAt = clock.GetUtcNow();
             work.LastError = "Benchmark delivery has ended.";

@@ -14,7 +14,7 @@ public sealed partial class InternalGitRepositoryStore
         using var businessLease = EnterBusinessStorage(request.OrganizationId);
         var repository = RepositoryPath(request.OrganizationId, request.RepositoryId);
         if (!Directory.Exists(repository)) throw new KeyNotFoundException("Repository does not exist.");
-        await using var lease = await AcquireDeliveryLockAsync(repository, ct);
+        await using var lease = await AcquireRepositoryLockAsync(repository, ct);
         var refs = await RefsAsync(repository, ct);
         var ensure = request.Operation is "ensure" or "bootstrap";
         if (ensure && refs.Count == 0)
@@ -98,7 +98,7 @@ public sealed partial class InternalGitRepositoryStore
             $"start\nverify refs/heads/{request.SourceBranch} {source}\nupdate refs/heads/{request.TargetBranch} {commit} {target}\ncreate {receiptRef} {commit}\nprepare\ncommit\n");
         return new(source, target, commit, true);
     }
-    private static async Task<FileStream> AcquireDeliveryLockAsync(string repository, CancellationToken ct)
+    private static async Task<FileStream> AcquireRepositoryLockAsync(string repository, CancellationToken ct)
     {
         for (var attempt = 0; attempt < 30; attempt++)
         {

@@ -479,8 +479,17 @@ public sealed class AgentCoordinationService(
             IdempotencyKey = request.IdempotencyKey.Trim(),
             CreatedAt = now
         };
-        await ValidateProfileArtifactAsync(session, request.Artifact, cancellationToken);
-        ApplyArtifact(responseTurn, request.Artifact);
+        var responseArtifact = request.Artifact;
+        // A specialist using only the native conversation API can return prose. Bind it to
+        // the original scoped request after verifying the speaker, revision and disposition.
+        if (responseArtifact is null && session.SourceKind == "Board" && actorOrganizationUserId == session.TargetOrganizationUserId &&
+            request.Disposition == AgentCoordinationDispositions.Completed && session.Turns.SingleOrDefault(t => t.Ordinal == 0) is { } initial &&
+            initial.SpeakerOrganizationUserId == session.InitiatorOrganizationUserId && initial.ArtifactType == WorkContributions.RequestType &&
+            initial.ArtifactKey is { } adviceKey)
+            responseArtifact = new(WorkContributions.AnswerType, "1.0", adviceKey, 1, true,
+                JsonSerializer.SerializeToElement(new WorkContributionAnswer(responseTurn.Content, "", ""), JsonSerializerOptions.Web));
+        await ValidateProfileArtifactAsync(session, responseArtifact, cancellationToken);
+        ApplyArtifact(responseTurn, responseArtifact);
         await CoordinationDocumentSharing.ShareAsync(db, organizationId, actorOrganizationUserId,
             actorInstallationId, InstallationFor(session, OtherParticipant(session, actorOrganizationUserId)),
             request.Artifact, cancellationToken);
@@ -613,7 +622,12 @@ public sealed class AgentCoordinationService(
                 x.FinalSummary != null && (x.FinalSummary.Contains("retryable=true") ||
                     x.FinalSummary.Contains("code=platform.capability.unavailable") ||
                     x.FinalSummary.Contains(AgentWorkInbox.DeadlineElapsedBeforeClaimReason) ||
-                    x.FinalSummary.Contains(Core.MemoryRuntimeResetRequiredException.SafeMessage)))
+                    x.FinalSummary.Contains(Core.MemoryRuntimeResetRequiredException.SafeMessage) ||
+                    x.SourceKind == "Board" && (x.FinalSummary.Contains("exceptionType=AgentModelJsonException") ||
+                        x.FinalSummary.Contains("code=llm.response_invalid")) &&
+                    x.Turns.Any(t => t.Ordinal == 0 && t.SpeakerOrganizationUserId == x.InitiatorOrganizationUserId &&
+                        t.ArtifactType == WorkContributions.RequestType) &&
+                    db.AgentInstallations.Any(i => i.Id == x.TargetInstallationId && i.UpdatedAt > x.UpdatedAt)))
             .OrderBy(x => x.UpdatedAt).ToListAsync(cancellationToken);
         var recovered = 0;
         foreach (var session in sessions)
@@ -670,6 +684,30 @@ public sealed class AgentCoordinationService(
                 {
                     await ResolveParticipantsAsync(session.OrganizationId, session.InitiatorOrganizationUserId,
                         session.InitiatorInstallationId, session.TargetOrganizationUserId, cancellationToken);
+                }
+                catch (Exception error) when (error is UnauthorizedAccessException or InvalidOperationException) { continue; }
+            }
+            else if (AgentWorkFailure.IsModelReplyFailure(failed.LastError))
+            {
+                // A report, a timer and a refreshed installation timestamp cannot establish a
+                // corrected implementation. Compare the actual failed call to the installed release.
+                var tracker = TrackedCollaboration.Correlation(session.Id);
+                if (session.SourceKind != "Board" || failed.AgentInstallationId != session.TargetInstallationId ||
+                    !await db.AgentCoordinationTurns.AnyAsync(t => t.SessionId == session.Id && t.Ordinal == 0 &&
+                        t.SpeakerOrganizationUserId == session.InitiatorOrganizationUserId && t.ArtifactType == WorkContributions.RequestType, cancellationToken) ||
+                    !await db.CoreWorkTasks.AnyAsync(t => t.OrganizationId == session.OrganizationId && t.ArchivedAt == null &&
+                        t.AssignedEmployeeId == session.InitiatorOrganizationUserId && t.Status == WorkTaskStatus.Blocked &&
+                        t.CorrelationId == tracker, cancellationToken)) continue;
+                var previousVersion = await db.AgentRunLogs.AsNoTracking().Where(r => r.OrganizationId == session.OrganizationId &&
+                    r.AgentInstallationId == failed.AgentInstallationId && r.AgentWorkItemId == failed.Id)
+                    .OrderByDescending(r => r.StartedAt).Select(r => r.AgentPackageVersion).FirstOrDefaultAsync(cancellationToken);
+                if (string.IsNullOrEmpty(previousVersion) || !await db.AgentInstallations.AnyAsync(i => i.Id == failed.AgentInstallationId &&
+                    i.PackageVersion != null && i.PackageVersion.Version != previousVersion && i.UpdatedAt > session.UpdatedAt, cancellationToken)) continue;
+                try
+                {
+                    var target = await ResolveParticipantsAsync(session.OrganizationId, session.InitiatorOrganizationUserId,
+                        session.InitiatorInstallationId, session.TargetOrganizationUserId, cancellationToken);
+                    if (target != session.TargetInstallationId) continue;
                 }
                 catch (Exception error) when (error is UnauthorizedAccessException or InvalidOperationException) { continue; }
             }
@@ -742,6 +780,8 @@ public sealed class AgentCoordinationService(
             throw new ArgumentException("The coordination recovery payload is too long.");
 
         await using var transaction = db.Database.CurrentTransaction is null && db.Database.IsRelational() ? await db.Database.BeginTransactionAsync(cancellationToken) : null;
+        if (db.Database.IsNpgsql())
+            await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({"coordination-reply:" + request.SessionId},0))", cancellationToken);
         var session = await QuerySession().SingleOrDefaultAsync(x =>
             x.Id == request.SessionId && x.OrganizationId == organizationId,
             cancellationToken) ?? throw new KeyNotFoundException("The coordination session was not found.");
@@ -782,6 +822,16 @@ public sealed class AgentCoordinationService(
         var speakerId = retryTarget ? session.TargetOrganizationUserId : session.InitiatorOrganizationUserId;
         var wasFailed = session.Status == DomainStatus.Failed;
         var now = DateTimeOffset.UtcNow;
+        if (wasFailed && session.SourceKind == "Board" && AgentWorkFailure.IsModelReplyFailure(session.FinalSummary) &&
+            session.Turns.Any(t => t.Ordinal == 0 && t.SpeakerOrganizationUserId == session.InitiatorOrganizationUserId &&
+                t.ArtifactType == WorkContributions.RequestType))
+        {
+            var prefix = $"coordination-failed:{session.Id:N}:";
+            foreach (var notice in await db.UserNotifications.Where(n => n.OrganizationId == organizationId &&
+                n.Category == "CoordinationFailure" && n.DismissedAt == null && n.DeduplicationKey != null &&
+                n.DeduplicationKey.StartsWith(prefix)).ToListAsync(cancellationToken))
+                notice.DismissedAt = now;
+        }
         session.Status = DomainStatus.Active;
         session.Revision++;
         if (!wasFailed) session.IsFinalization = false;

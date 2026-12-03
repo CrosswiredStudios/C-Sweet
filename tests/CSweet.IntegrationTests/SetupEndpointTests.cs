@@ -35,7 +35,8 @@ public class SetupEndpointTests
 
         Assert.NotNull(status);
         Assert.False(status.IsFirstRunComplete);
-        Assert.Equal(4, status.Steps.Count);
+        Assert.Equal(new[] { "agent-execution", "connection-service", "genai-provider", "llm-provider", "personal-assistant", "welcome" },
+            status.Steps.Select(step => step.Key).Order(StringComparer.Ordinal));
         Assert.DoesNotContain(status.Steps, x => x.Key == "finish");
         Assert.DoesNotContain(status.Steps, x => x.Key is "email-delivery" or "communications");
         Assert.Contains(status.Steps, x => x.Key == "genai-provider" && !x.IsRequired);

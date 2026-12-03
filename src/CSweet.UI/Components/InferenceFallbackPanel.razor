@@ -1,0 +1,87 @@
+@using CSweet.Contracts.Core
+@inject HttpClient Http
+
+<MudDivider />
+<MudText id="local-fallback" Typo="Typo.h6">When a paid model runs out of budget</MudText>
+<MudText Typo="Typo.body2">This instruction applies to future work. Budget increases come back to the CEO for approval.</MudText>
+@if (_settings != null)
+{
+    <MudSelect T="Guid" Label="Apply this instruction to" Value="_subject" ValueChanged="Select">
+        <MudSelectItem T="Guid" Value="Guid.Empty">All agents in this business</MudSelectItem>
+        @foreach (var person in _settings.Employees) { <MudSelectItem T="Guid" Value="person.Id">@person.Name</MudSelectItem> }
+    </MudSelect>
+    <MudSelect T="string" Label="CFO standing instruction" @bind-Value="_mode" Disabled="@(!CanEdit)">
+        @if (_subject != Guid.Empty) { <MudSelectItem T="string" Value="@("Inherit")">Follow the business instruction</MudSelectItem> }
+        <MudSelectItem T="string" Value="@("Ask")">Pause and review funding</MudSelectItem>
+        <MudSelectItem T="string" Value="@("Local")">Continue with a local model I choose</MudSelectItem>
+        <MudSelectItem T="string" Value="@("Cfo")">Let the CFO choose a compatible local model</MudSelectItem>
+    </MudSelect>
+    @if (_mode == "Local")
+    {
+        <MudSelect T="Guid" Label="Local provider and model" @bind-Value="_provider" Disabled="@(!CanEdit)">
+            @foreach (var option in _settings.LocalProviders) { <MudSelectItem T="Guid" Value="option.Id">@option.Name</MudSelectItem> }
+        </MudSelect>
+    }
+    @if (_mode is "Local" or "Cfo")
+    {
+        @if (_settings.LocalProviders.Count == 0) { <MudText>Connect an enabled provider verified as locally funded to continue automatically.</MudText> }
+        <MudCheckBox T="bool" Disabled="@(!CanEdit)" @bind-Value="_notify" Label="Notify the CFO when work continues locally" />
+        <MudText Typo="Typo.caption">Leave this off for exceptions only. The next request uses the preferred paid model when funding is available.</MudText>
+    }
+    @if (CanEdit)
+    {
+        <MudButton Disabled="@(_busy || _mode == "Local" && _provider == Guid.Empty)" OnClick="Save">Save standing instruction</MudButton>
+    }
+}
+@if (_message != null) { <MudText role="status">@_message</MudText> }
+
+@code {
+    [Parameter] public Guid OrganizationId { get; set; }
+    [Parameter] public bool CanEdit { get; set; }
+    [Parameter] public EventCallback OnSaved { get; set; }
+    private string Url => $"api/core/organizations/{OrganizationId:D}/inference-budgets/fallback";
+    private Guid _subject, _provider;
+    private long _revision;
+    private string _mode = "Ask";
+    private bool _notify, _busy;
+    private string? _message;
+    private InferenceFallbackSettings? _settings;
+
+    protected override Task OnInitializedAsync() => Load();
+    private async Task Load()
+    {
+        try
+        {
+            _settings = await Http.GetFromJsonAsync<InferenceFallbackSettings>(Url);
+            Select(_subject);
+        }
+        catch (HttpRequestException) { _message = "Could not load the CFO’s standing instructions."; }
+    }
+
+    private void Select(Guid id)
+    {
+        _subject = id;
+        var rule = _settings?.Rules.SingleOrDefault(x => (x.EmployeeId ?? Guid.Empty) == id);
+        _mode = rule?.Mode ?? (id == Guid.Empty ? "Ask" : "Inherit");
+        _provider = rule?.ProviderId ?? Guid.Empty;
+        _notify = rule?.NotifyOnSwitch ?? false;
+        _revision = rule?.Revision ?? 0;
+    }
+
+    private async Task Save()
+    {
+        if (_busy) return;
+        _busy = true;
+        try
+        {
+            var change = new InferenceFallbackChange(_subject == Guid.Empty ? null : _subject, _mode,
+                _mode == "Local" ? _provider : null, _notify, _revision);
+            using var response = await Http.PostAsJsonAsync(Url, change);
+            _message = response.IsSuccessStatusCode ? "Standing instruction saved." : "Review the current instruction and available providers before saving.";
+            await Load();
+            if (response.IsSuccessStatusCode) await OnSaved.InvokeAsync();
+        }
+        catch (HttpRequestException) { _message = "Could not confirm the change. Refresh to see the saved instruction."; }
+        finally { _busy = false; }
+    }
+}

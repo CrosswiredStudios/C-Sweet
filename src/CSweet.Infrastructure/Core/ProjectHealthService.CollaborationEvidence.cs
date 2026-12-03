@@ -11,6 +11,33 @@ namespace CSweet.Infrastructure.Core;
 
 public sealed partial class ProjectHealthService
 {
+    private async Task<bool> IsPlanningReplyRecoveryAsync(ProjectIncident incident, CancellationToken token)
+    {
+        var sessionId = IncidentSource(incident.Fingerprint, "coordination");
+        if (sessionId is null)
+        {
+            var ticketId = IncidentSource(incident.Fingerprint, "ticket");
+            if (ticketId is null || incident.AffectedWorkItemId != ticketId) return false;
+            var task = await db.CoreWorkTasks.AsNoTracking().SingleOrDefaultAsync(t =>
+                t.OrganizationId == incident.OrganizationId && t.Id == ticketId, token);
+            if (task is null || db.HealthProjectForTask(task) != incident.WorkstreamId) return false;
+            var sourceId = CSweetDbContext.ReadGuidProperty(task.PersonalWorkContextJson, "workItemId");
+            if (sourceId is Guid source && task.CorrelationId?.StartsWith($"{ManagerWorkRecovery.Prefix}{source:N}:", StringComparison.Ordinal) == true)
+                task = await db.CoreWorkTasks.AsNoTracking().SingleOrDefaultAsync(t => t.OrganizationId == incident.OrganizationId && t.Id == source, token);
+            if (task is null || db.HealthProjectForTask(task) != incident.WorkstreamId ||
+                task.Status != WorkTaskStatus.Blocked || string.IsNullOrEmpty(task.PersonalWorkContextJson)) return false;
+            sessionId = CSweetDbContext.ReadGuidProperty(task.PersonalWorkContextJson, "coordinationSessionId");
+            if (sessionId is not Guid tracked || task.CorrelationId != TrackedCollaboration.Correlation(tracked)) return false;
+        }
+        if (sessionId is null) return false;
+        var summary = await db.AgentCoordinationSessions.AsNoTracking().Where(s => s.Id == sessionId &&
+            s.OrganizationId == incident.OrganizationId && s.WorkstreamId == incident.WorkstreamId && s.SourceKind == "Board" &&
+            s.Status == AgentCoordinationStatus.Failed && s.Turns.Any(t => t.Ordinal == 0 &&
+                t.SpeakerOrganizationUserId == s.InitiatorOrganizationUserId && t.ArtifactType == WorkContributions.RequestType))
+            .Select(s => s.FinalSummary).SingleOrDefaultAsync(token);
+        return Setup.AgentWorkFailure.IsModelReplyFailure(summary);
+    }
+
     private async Task<Guid?> ResolveCorrectionCommitmentAsync(ProjectIncident incident, CancellationToken token)
     {
         if (IncidentSource(incident.Fingerprint, "coordination") is not Guid sessionId) return null;

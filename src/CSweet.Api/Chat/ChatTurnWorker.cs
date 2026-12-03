@@ -71,7 +71,7 @@ public sealed class ChatTurnWorker(
         }
     }
 
-    private async Task ProcessAsync(IServiceProvider services, Guid turnId, CancellationToken stoppingToken)
+    internal async Task ProcessAsync(IServiceProvider services, Guid turnId, CancellationToken stoppingToken)
     {
         var turns = services.GetRequiredService<IChatTurnService>();
         var db = services.GetRequiredService<CSweetDbContext>();
@@ -89,31 +89,36 @@ public sealed class ChatTurnWorker(
         var conversation = turn.Conversation!;
         var userMessage = turn.UserMessage!;
 
-        using var hardTimeout = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+        using var budgetWait = new CancellationTokenSource();
+        using var hardTimeout = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken, budgetWait.Token);
         Task? workPump = null;
-        var waitingForRuntime = false;
-        var remaining = RemainingTurnTime(turn.CreatedAt, options.Value.HardTimeout, DateTimeOffset.UtcNow);
-        if (remaining <= TimeSpan.Zero)
-            hardTimeout.Cancel();
-        else
-            hardTimeout.CancelAfter(remaining);
+        var deferred = false;
         try
         {
+            var dispatchKey = $"chat-turn:{turnId:D}:attempt:{turn.Attempt}";
+            var existingDispatch = await db.AgentWorkItems.AsNoTracking().SingleOrDefaultAsync(x =>
+                x.OrganizationId == turn.OrganizationId.ToString("D") && x.SourceType == "chat-turn" &&
+                x.SourceId == turnId.ToString("D") && x.IdempotencyKey == dispatchKey, stoppingToken);
+            // An approval extends the durable job's deadline by the time it spent waiting.
+            var remaining = existingDispatch?.Status switch
+            {
+                null => RemainingTurnTime(turn.CreatedAt, options.Value.HardTimeout, DateTimeOffset.UtcNow),
+                AgentWorkStatus.WaitingForBudget or AgentWorkStatus.Completed => options.Value.HardTimeout,
+                _ => existingDispatch.DeadlineAt - DateTimeOffset.UtcNow
+            };
+            hardTimeout.CancelAfter(remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero);
             var installationId = await conversations.GetAgentInstallationIdForEmployeeAsync(turn.TargetAgentOrganizationUserId, hardTimeout.Token)
                 ?? throw new InvalidOperationException("The agent employee is not linked to an installation.");
             await CSweet.Infrastructure.WorkManagement.ChiefWorkCards.PrepareChatAsync(db, turn, installationId, hardTimeout.Token);
-            var existingDispatch = await db.AgentWorkItems.AsNoTracking().AnyAsync(x =>
-                x.OrganizationId == turn.OrganizationId.ToString("D") && x.SourceType == "chat-turn" &&
-                x.SourceId == turnId.ToString("D") && x.IdempotencyKey == $"chat-turn:{turnId:D}:attempt:{turn.Attempt}", hardTimeout.Token);
             // Recover already-dispatched results even while the employee is offline. For new
             // work, check readiness before recalling memory and release the worker while waiting.
-            if (!existingDispatch && !await PrepareRuntimeAsync(runtime, turns, installationId, turnId,
+            if (existingDispatch is null && !await PrepareRuntimeAsync(runtime, turns, installationId, turnId,
                     options.Value.CapabilityRetryDelay, hardTimeout.Token))
             {
                 if (!await db.ChatTurnTraceEvents.AnyAsync(x => x.ChatTurnId == turnId && x.EventType == "runtime.waiting", hardTimeout.Token))
                     await PublishTraceAsync(turns, turnId, "system", "runtime.waiting", "queued", "Waiting for agent startup",
                         "Your reply is saved and will be delivered when the agent finishes starting or restarting.", cancellationToken: hardTimeout.Token);
-                waitingForRuntime = true;
+                deferred = true;
                 return;
             }
 
@@ -223,12 +228,9 @@ public sealed class ChatTurnWorker(
                     }, cancellationToken: hardTimeout.Token);
                 // A recovered turn may have already completed its business effects. Reuse its
                 // original payload/recall certificate and replay durable progress to the UI.
-                var dispatchKey = $"chat-turn:{turnId:D}:attempt:{turn.Attempt}";
-                var work = await db.AgentWorkItems.AsNoTracking().SingleOrDefaultAsync(x =>
-                    x.OrganizationId == conversation.OrganizationId.ToString("D") &&
-                    x.AgentInstallationId == installationId && x.SourceType == "chat-turn" &&
-                    x.SourceId == turnId.ToString("D") && x.IdempotencyKey == dispatchKey, hardTimeout.Token)
-                    ?? await inbox.EnqueueAsync(
+                if (existingDispatch is not null && existingDispatch.AgentInstallationId != installationId)
+                    throw new InvalidOperationException("The employee's installation changed after the chat was dispatched.");
+                var work = existingDispatch ?? await inbox.EnqueueAsync(
                     conversation.OrganizationId.ToString("D"),
                     installationId,
                     CSweet.Domain.Setup.AgentWorkKind.Event,
@@ -243,8 +245,8 @@ public sealed class ChatTurnWorker(
                     maximumAttempts: 3,
                     cancellationToken: hardTimeout.Token,
                     memoryRecallReceiptJson: preparedRecall.ReceiptJson);
-                workPump = PumpAgentWorkAsync(work.Id, turnId, turn.Attempt, hardTimeout);
                 await turns.SetStatusAsync(turnId, ChatTurnStatus.Running.ToString(), cancellationToken: hardTimeout.Token);
+                workPump = PumpAgentWorkAsync(work.Id, turnId, turn.Attempt, hardTimeout, budgetWait);
 
                 var pendingOutput = new System.Text.StringBuilder();
                 var outputFlush = Stopwatch.StartNew();
@@ -461,6 +463,11 @@ public sealed class ChatTurnWorker(
         {
             return;
         }
+        catch (OperationCanceledException) when (budgetWait.IsCancellationRequested)
+        {
+            await turns.DeferForRuntimeAsync(turnId, TimeSpan.FromSeconds(1), stoppingToken);
+            deferred = true;
+        }
         catch (OperationCanceledException exception) when (!stoppingToken.IsCancellationRequested)
         {
             await CompleteVisibleFailureAsync(services, turns, db, conversation, turnId, "timeout",
@@ -503,12 +510,10 @@ public sealed class ChatTurnWorker(
                 catch (OperationCanceledException) when (hardTimeout.IsCancellationRequested) { }
                 catch (Exception exception) { logger.LogWarning(exception, "Chat work progress pump ended for {TurnId}.", turnId); }
             }
-            if (!waitingForRuntime)
-            {
-                outputRouter.Complete(turnId);
-                outputRouter.UnbindAlias(conversation.Id, turnId);
+            outputRouter.Complete(turnId);
+            outputRouter.UnbindAlias(conversation.Id, turnId);
+            if (!deferred)
                 eventRouter.Complete(turnId);
-            }
         }
     }
 
@@ -595,9 +600,10 @@ public sealed class ChatTurnWorker(
         Guid workId,
         Guid turnId,
         int attempt,
-        CancellationTokenSource turnDeadline)
+        CancellationTokenSource turnDeadline,
+        CancellationTokenSource budgetWait)
     {
-        try { await PumpAgentWorkCoreAsync(workId, turnId, attempt, turnDeadline); }
+        try { await PumpAgentWorkCoreAsync(workId, turnId, attempt, turnDeadline, budgetWait); }
         catch (OperationCanceledException) when (turnDeadline.IsCancellationRequested) { }
         catch (Exception exception)
         {
@@ -612,7 +618,8 @@ public sealed class ChatTurnWorker(
         Guid workId,
         Guid turnId,
         int attempt,
-        CancellationTokenSource turnDeadline)
+        CancellationTokenSource turnDeadline,
+        CancellationTokenSource budgetWait)
     {
         var cancellationToken = turnDeadline.Token;
         long sequence = 0;
@@ -630,11 +637,20 @@ public sealed class ChatTurnWorker(
             }
             await db.ChatTurns.Where(x => x.Id == turnId && x.Attempt == attempt && x.LeaseOwner == _leaseOwner)
                 .ExecuteUpdateAsync(setters => setters.SetProperty(x => x.LeaseUntil, DateTimeOffset.UtcNow.AddMinutes(1)), cancellationToken);
-            var authoritativeDeadline = await db.AgentWorkItems.AsNoTracking().Where(x => x.Id == workId)
-                .Select(x => x.DeadlineAt).SingleAsync(cancellationToken);
-            var remaining = authoritativeDeadline - DateTimeOffset.UtcNow;
-            if (remaining <= TimeSpan.Zero) { turnDeadline.Cancel(); return; }
-            turnDeadline.CancelAfter(remaining);
+            var work = await db.AgentWorkItems.AsNoTracking().Where(x => x.Id == workId)
+                .Select(x => new { x.Status, x.DeadlineAt }).SingleAsync(cancellationToken);
+            if (work.Status == AgentWorkStatus.WaitingForBudget)
+            {
+                // Release the chat worker so the CFO can answer the funding request.
+                await budgetWait.CancelAsync();
+                return;
+            }
+            if (work.Status != AgentWorkStatus.Completed)
+            {
+                var remaining = work.DeadlineAt - DateTimeOffset.UtcNow;
+                if (remaining <= TimeSpan.Zero) { turnDeadline.Cancel(); return; }
+                turnDeadline.CancelAfter(remaining);
+            }
             var progress = await inbox.ReadProgressAfterAsync(workId, sequence, cancellationToken);
             foreach (var record in progress)
             {

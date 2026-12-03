@@ -1,0 +1,3 @@
+@page "/organizations/{OrganizationId:guid}/approvals"
+<Approvals OrganizationId="OrganizationId" />
+@code { [Parameter] public Guid OrganizationId { get; set; } }

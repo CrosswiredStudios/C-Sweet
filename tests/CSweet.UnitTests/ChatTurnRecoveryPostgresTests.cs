@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Text.Json;
+using CSweet.Agent.Testing;
 using CSweet.Application.Core;
 using CSweet.Application.Setup;
 using CSweet.Api.Chat;
@@ -112,6 +113,109 @@ public sealed partial class AgentMemoryServiceTests
             current.LeaseUntil = DateTimeOffset.UtcNow.AddMinutes(-1);
             await db.SaveChangesAsync();
         }
+        using var provider = RecoveryServices(fixture, protection);
+        var worker = new ChatTurnWorker(provider.GetRequiredService<IServiceScopeFactory>(), new ChatStreamRouter(),
+            new ChatTurnEventRouter(), Options.Create(new ChatTurnOptions()), NullLogger<ChatTurnWorker>.Instance);
+        var owner = (string)typeof(ChatTurnWorker).GetField("_leaseOwner", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(worker)!;
+        await using (var scope = provider.CreateAsyncScope())
+        {
+            var turns = scope.ServiceProvider.GetRequiredService<IChatTurnService>();
+            Assert.Equal(turn.Id, await turns.ClaimNextAsync(owner));
+            await worker.ProcessAsync(scope.ServiceProvider, turn.Id, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
+        }
+        await using var verify = fixture.Context();
+        var completed = await verify.ChatTurns.SingleAsync(x => x.Id == turn.Id);
+        Assert.Equal(ChatTurnStatus.Completed, completed.Status);
+        Assert.Equal(1, completed.Attempt);
+        Assert.Equal(response, (await verify.CoreConversationMessages.SingleAsync(x => x.Id == completed.AssistantMessageId)).Content);
+        Assert.Equal(existing.Id, (await verify.AgentWorkItems.SingleAsync(x => x.SourceId == turn.Id.ToString("D"))).Id);
+    }
+
+    [MemoryPostgresFact, Trait("Category", "AgentHarness")]
+    public async Task BudgetWaitReleasesActiveChatWorkerAndApprovalReclaimsOriginalDispatch()
+    {
+        await using var fixture = await DurabilityFixture.CreateAsync(postgres: true);
+        var turn = await SeedRecallTurnAsync(fixture);
+        var (session, bootstrap) = await SeedBrokerReadLeaseAsync(fixture);
+        var protection = new EphemeralDataProtectionProvider();
+        using var provider = RecoveryServices(fixture, protection);
+        using var worker = new ChatTurnWorker(provider.GetRequiredService<IServiceScopeFactory>(), new ChatStreamRouter(),
+            new ChatTurnEventRouter(), Options.Create(new ChatTurnOptions()), NullLogger<ChatTurnWorker>.Instance);
+        var owner = (string)typeof(ChatTurnWorker).GetField("_leaseOwner", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(worker)!;
+        await using var scope = provider.CreateAsyncScope();
+        var turns = scope.ServiceProvider.GetRequiredService<IChatTurnService>();
+        await using var db = fixture.Context();
+        await db.AgentWorkItems.Where(x => x.Id == bootstrap.Id).ExecuteDeleteAsync();
+        var prepared = await fixture.Service(db, new UsageProviderFactory()).PrepareTurnRecallAsync(turn.Id, includeMemory: false);
+        var inbox = new AgentWorkInbox(db, protection, TimeProvider.System);
+        var work = await inbox.EnqueueAsync(session.BusinessId, fixture.InstallationId, AgentWorkKind.Event,
+            AgentChatEvents.UserMessageReceivedEvent, RecallPayload(prepared, turn), $"chat-turn:{turn.Id:D}:attempt:1",
+            DateTimeOffset.UtcNow.AddMinutes(5), sourceType: "chat-turn", sourceId: turn.Id.ToString("D"),
+            memoryRecallReceiptJson: prepared.ReceiptJson);
+        var current = await db.ChatTurns.SingleAsync(x => x.Id == turn.Id);
+        current.Status = ChatTurnStatus.Running;
+        current.LeaseUntil = DateTimeOffset.UtcNow.AddMinutes(-1);
+        // The approved work deadline can outlive the original chat timeout.
+        current.CreatedAt = DateTimeOffset.UtcNow.AddHours(-1);
+        work.DeadlineAt = DateTimeOffset.UtcNow.AddMinutes(5);
+        await db.SaveChangesAsync();
+        Assert.Equal(turn.Id, await turns.ClaimNextAsync(owner));
+        work.Status = AgentWorkStatus.WaitingForBudget;
+        work.BudgetWaitStartedAt = DateTimeOffset.UtcNow;
+        work.BudgetWaitMaximumUsd = .79m;
+        work.BudgetInterruptionCount = 1;
+        await db.SaveChangesAsync();
+        await worker.ProcessAsync(scope.ServiceProvider, turn.Id, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(15));
+        await db.Entry(current).ReloadAsync();
+        Assert.Equal(ChatTurnStatus.Queued, current.Status);
+        Assert.Null(current.LeaseOwner);
+        Assert.Null(current.AssistantMessageId);
+        current.LeaseUntil = DateTimeOffset.UtcNow.AddSeconds(-1);
+        var otherChat = new Conversation { Id = Guid.NewGuid(), OrganizationId = fixture.OrganizationId,
+            AgentOrganizationUserId = fixture.EmployeeId, InitiatedByOrganizationUserId = fixture.HumanId };
+        db.CoreConversations.Add(otherChat);
+        await db.SaveChangesAsync();
+        var another = await new ChatTurnService(db).StartAsync(fixture.OrganizationId, otherChat.Id, "Review the budget");
+        await using var replacement = fixture.Context();
+        var restarted = new ChatTurnService(replacement);
+        Assert.Equal(another!.Turn.Id, await restarted.ClaimNextAsync("new-worker"));
+        Assert.Null(await restarted.ClaimNextAsync("new-worker"));
+        await CSweet.Infrastructure.Llm.InferenceBudgetService.ResumeAsync(db, fixture.OrganizationId, null, .99m, DateTimeOffset.UtcNow, default);
+        await db.SaveChangesAsync();
+        Assert.Equal(turn.Id, await restarted.ClaimNextAsync(owner));
+        Assert.Equal(1, (await replacement.ChatTurns.SingleAsync(x => x.Id == turn.Id)).Attempt);
+        var delivery = DeliverySession(session);
+        var lease = await inbox.ClaimAsync(delivery, default);
+        Assert.NotNull(lease);
+        Assert.Equal(work.Id, lease.WorkId);
+        var platform = new CSweet.Agent.SDK.AgentTestRuntime();
+        var host = new AgentTestHost(new FundedChatEmployee(), platform, businessId: session.BusinessId, installationId: session.InstallationId);
+        var result = await host.DeliverEventAsync(lease.Name, lease.Payload, lease.WorkId);
+        Assert.True(result.Succeeded);
+        await inbox.AppendProgressAsync(delivery, lease.WorkId, lease.Attempt, lease.LeaseToken, 1, Assert.Single(platform.Progress), default);
+        await inbox.CompleteAsync(delivery, lease.WorkId, lease.Attempt, lease.LeaseToken, new(true, null, null), default);
+        await using var replay = provider.CreateAsyncScope();
+        await worker.ProcessAsync(replay.ServiceProvider, turn.Id, default).WaitAsync(TimeSpan.FromSeconds(15));
+        await db.Entry(current).ReloadAsync();
+        Assert.Equal(ChatTurnStatus.Completed, current.Status);
+        Assert.Equal("Receipt saved.", (await db.CoreConversationMessages.SingleAsync(x => x.Id == current.AssistantMessageId)).Content);
+        Assert.Null(await inbox.ClaimAsync(delivery, default));
+    }
+
+    private sealed class FundedChatEmployee : CSweet.Agent.SDK.CSweetAgentBase
+    {
+        public override string AgentId => "memory.test";
+        public override string Version => "1.0.0";
+        public override Task HandleEventAsync(CSweet.Agent.SDK.AgentEventEnvelope envelope, CSweet.Agent.SDK.AgentRuntimeContext context, CancellationToken ct)
+        {
+            var message = envelope.Data.Deserialize<UserMessageReceived>(JsonSerializerOptions.Web)!;
+            return context.ReportProgressAsync(new AssistantResponseChunk(message.ConversationId, 1, "Receipt saved.", true,
+                TurnId: message.TurnId, Kind: "final.commit", Attempt: message.Attempt), ct);
+        }
+    }
+
+    private static ServiceProvider RecoveryServices(DurabilityFixture fixture, IDataProtectionProvider protection)
+    {
         var services = new ServiceCollection();
         services.AddScoped(_ => fixture.Context());
         services.AddScoped<IChatTurnService>(p => new ChatTurnService(p.GetRequiredService<CSweetDbContext>()));
@@ -121,23 +225,7 @@ public sealed partial class AgentMemoryServiceTests
         services.AddSingleton<IAgentInstallationConfigurationService>(new StaticInstallationConfigurationService(fixture.InstallationId, fixture.ProviderId, "test-model"));
         services.AddSingleton<IAgentInteractiveRuntimeService>(new OfflineRecoveryRuntime());
         services.AddSingleton<IAuditEventWriter>(new ResetMessageAudit());
-        using var provider = services.BuildServiceProvider();
-        var worker = new ChatTurnWorker(provider.GetRequiredService<IServiceScopeFactory>(), new ChatStreamRouter(),
-            new ChatTurnEventRouter(), Options.Create(new ChatTurnOptions()), NullLogger<ChatTurnWorker>.Instance);
-        var owner = (string)typeof(ChatTurnWorker).GetField("_leaseOwner", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(worker)!;
-        await using (var scope = provider.CreateAsyncScope())
-        {
-            var turns = scope.ServiceProvider.GetRequiredService<IChatTurnService>();
-            Assert.Equal(turn.Id, await turns.ClaimNextAsync(owner));
-            var process = typeof(ChatTurnWorker).GetMethod("ProcessAsync", BindingFlags.NonPublic | BindingFlags.Instance)!;
-            await ((Task)process.Invoke(worker, [scope.ServiceProvider, turn.Id, CancellationToken.None])!).WaitAsync(TimeSpan.FromSeconds(30));
-        }
-        await using var verify = fixture.Context();
-        var completed = await verify.ChatTurns.SingleAsync(x => x.Id == turn.Id);
-        Assert.Equal(ChatTurnStatus.Completed, completed.Status);
-        Assert.Equal(1, completed.Attempt);
-        Assert.Equal(response, (await verify.CoreConversationMessages.SingleAsync(x => x.Id == completed.AssistantMessageId)).Content);
-        Assert.Equal(existing.Id, (await verify.AgentWorkItems.SingleAsync(x => x.SourceId == turn.Id.ToString("D"))).Id);
+        return services.BuildServiceProvider();
     }
 
     private sealed class OfflineRecoveryRuntime : IAgentInteractiveRuntimeService

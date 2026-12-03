@@ -69,11 +69,22 @@ public static class InferenceSourceAttribution
                     u.AgentInstallationId == work.AgentInstallationId))
                 .Select(x => x.Conversation).SingleOrDefaultAsync(ct);
             if (conversation?.OrganizationId == org && (!historical || conversation.UpdatedAt <= at))
-            { projectId = conversation.WorkstreamId; kind = "Conversation"; }
+            { projectId = conversation.WorkstreamId; kind = projectId.HasValue ? "Conversation" : "BusinessConversation"; }
             if (!historical && conversation is not null)
             {
                 itemId = await ChatTaskAsync(db, org, turnId, at, ct);
                 if (itemId.HasValue) kind = "ChatTask";
+            }
+        }
+        if (work?.SourceType == "WorkDeliveryStage" && Guid.TryParse(work.SourceId, out var deliveryStage))
+        {
+            var delivery = await db.WorkStageExecutions.AsNoTracking().Where(x => x.Id == deliveryStage &&
+                x.AgentInstallationId == work.AgentInstallationId && x.Attempts.Any(a => a.AgentWorkItemId == work.Id) &&
+                x.DeliveryExecution!.Plan!.OrganizationId == org)
+                .Select(x => new { x.DeliveryExecution!.WorkItemId, x.DeliveryExecution.Plan!.WorkstreamId }).SingleOrDefaultAsync(ct);
+            if (delivery is not null)
+            {
+                itemId = delivery.WorkItemId; projectId = delivery.WorkstreamId; kind = "DeliveryStage";
             }
         }
         if (itemId is null && work?.SourceType == "WorkStageExecution" && Guid.TryParse(work.SourceId, out var stageId))
@@ -131,7 +142,7 @@ public static class InferenceSourceAttribution
         }
         if (projectId is { } project && await db.Workstreams.AnyAsync(x => x.Id == project && x.OrganizationId == org, ct))
             log.WorkstreamId = project;
-        if (log.WorkItemId.HasValue || log.WorkstreamId.HasValue)
+        if (log.WorkItemId.HasValue || log.WorkstreamId.HasValue || kind == "BusinessConversation")
             log.AttributionKind = historical ? kind + "Historical" : kind;
     }
 

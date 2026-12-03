@@ -201,10 +201,15 @@
                             var execution = _executionItems.GetValueOrDefault(item.Id);
                             var dependencyWait = DependencyWait(item);
                             var columnName = ColumnName(item);
-                            <WorkBoardKanbanCard @key="item.Id" Title="@item.Title" TitleMentions="item.Mentions" Attention="@(Present.AttentionReason(item, execution) ?? dependencyWait)"
+                            var titleStart = WorkBoardPresentation.DisplayTitleStart(item, IsProjectBoard);
+                            var title = item.Title[titleStart..];
+                            var mentions = titleStart == 0 ? item.Mentions : item.Mentions
+                                .Where(x => x.Field == Wire.WorkItemMentionFields.Title && x.Offset >= titleStart)
+                                .Select(x => x with { Offset = x.Offset - titleStart }).ToArray();
+                            <WorkBoardKanbanCard @key="item.Id" Title="@title" TitleMentions="mentions" Attention="@Present.AttentionReason(item, execution)"
                                                  OwnerId="item.AssignedEmployeeId" OwnerName="@item.AssignedDisplayName" OwnerIsAgent="item.AssignedInstallationId.HasValue"
                                                  Priority="@item.Priority" Status="@(dependencyWait is null ? Present.CardText(columnName, 24) : "Waiting for prerequisites")"
-                                                 StatusTitle="@(dependencyWait ?? columnName)" Compact="_compact" OpenLabel="@($"Open {item.Identifier}: {item.Title}")"
+                                                 StatusTitle="@(dependencyWait ?? columnName)" Compact="_compact" OpenLabel="@($"Open {item.Identifier}: {title}")"
                                                  OnOpen="@(() => OnOpenItem.InvokeAsync(item))" OnDrop="@(() => DropAsync(column, item.Id))"
                                                  OnDragStart="@(CanDrag(item) ? EventCallback.Factory.Create(this, () => _draggedItem = item) : default)"
                                                  OnDragEnd="EndDrag" DragLabel="@($"Drag {item.Identifier}; open item for Move or assign actions")">
@@ -213,9 +218,15 @@
                                 </Heading>
                                 <Details>
                                     @if (Detail.Items.FirstOrDefault(x => x.Id == item.ParentItemId) is { } parent)
-                                    { <span class="ticket-sprint" title="@($"{parent.Kind} {parent.Identifier ?? parent.Title} · {parent.Status}")">@Present.CardText($"{parent.Kind} {parent.Identifier ?? parent.Title} · {parent.Status}")</span> }
+                                    {
+                                        var parentLabel = $"{parent.Kind} {WorkBoardPresentation.DisplayTitle(parent, IsProjectBoard)} · {parent.Status}";
+                                        <span class="ticket-sprint" title="@parentLabel">@parentLabel</span>
+                                    }
                                     @if (_showDescriptions && !string.IsNullOrWhiteSpace(item.Description)) { <span class="ticket-description">@WorkBoardPresentation.DescriptionPreview(item.Description)</span> }
-                                    @if (dependencyWait is not null) { <span class="ticket-attention" title="@dependencyWait">@dependencyWait</span> }
+                                    @if (dependencyWait is not null)
+                                    {
+                                        <span class="ticket-attention" title="@dependencyWait"><MudIcon Icon="@Icons.Material.Outlined.ErrorOutline" Size="Size.Small" /><span class="ticket-dependency-label">@dependencyWait</span></span>
+                                    }
                                     @if (_view == WorkBoardView.All && Sprints.FirstOrDefault(x => x.Id == item.SprintId) is { } sprint) { <span class="ticket-sprint" title="@($"{sprint.Name} · {sprint.Status}")">@Present.CardText($"{sprint.Name} · {sprint.Status}")</span> }
                                     else if (_view == WorkBoardView.All && item.SprintId is null && item.Planning?.Workflow is not null) { <span class="ticket-sprint">Outside sprints</span> }
                                 </Details>
@@ -300,6 +311,7 @@
     private IReadOnlyList<WorkBoardItemResponse> VisibleItems => ScopedItems.Where(x => Present.Matches(x, _search) && (!_attentionOnly || Attention(x) is not null)).ToList();
     private int BacklogCount => Present.ScopeItems(Detail.Items, WorkBoardView.Backlog, null).Count;
     private bool IsLeadershipView => _view == WorkBoardView.Leadership;
+    private bool IsProjectBoard => Detail.Board.WorkstreamId.HasValue;
     private int AttentionCount => IsLeadershipView ? Detail.LinkedCommitments.Count(LeadershipWorkBoard.NeedsAttention) : ScopedItems.Count(x => Attention(x) is not null);
     private bool HasFilters => _attentionOnly || !string.IsNullOrWhiteSpace(_search);
     private string ViewTitle => _view switch { WorkBoardView.Backlog => "Product backlog", WorkBoardView.Sprints => "Sprint planning & history", WorkBoardView.Leadership => L["LinkedCommitments.Title"], _ => "All board work" };
@@ -308,7 +320,7 @@
 
     protected override async Task OnParametersSetAsync()
     {
-        _dependencyStates = Detail.Items.ToDictionary(x => x.Id, x => new WorkDependencyState(x.Id, x.Identifier ?? x.Title, x.Status, x.DependencyItemIds));
+        _dependencyStates = Present.DependencyStates(Detail.Items, IsProjectBoard);
         if (_boardId != Detail.Board.Id || _requestedSprintId != InitialSprintId)
         {
             _boardId = Detail.Board.Id;

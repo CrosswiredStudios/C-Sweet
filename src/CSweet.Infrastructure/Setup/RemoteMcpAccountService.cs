@@ -160,7 +160,7 @@ public sealed class RemoteMcpAccountService(CSweetDbContext db, IDataProtectionP
             x.OrganizationId == business.ToString("D") && x.RevokedAt == null).ToArrayAsync(ct))
         { session.RevokedAt = DateTimeOffset.UtcNow; session.RevocationReason = "Native account access changed."; }
         var queued = await db.AgentWorkItems.Where(x => consumers.Contains(x.AgentInstallationId) && x.OrganizationId == business.ToString("D") &&
-            (x.Status == AgentWorkStatus.Pending || x.Status == AgentWorkStatus.Leased)).Select(x => x.Id).ToArrayAsync(ct);
+            (x.Status == AgentWorkStatus.Pending || x.Status == AgentWorkStatus.Leased || x.Status == AgentWorkStatus.WaitingForBudget)).Select(x => x.Id).ToArrayAsync(ct);
         var inbox = new AgentWorkInbox(db, protection, TimeProvider.System);
         foreach (var id in queued) await inbox.CancelAsync(id, "Native account access changed; submit new work after reviewing access.", ct);
     }

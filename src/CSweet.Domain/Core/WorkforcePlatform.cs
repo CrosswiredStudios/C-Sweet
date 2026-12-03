@@ -93,6 +93,11 @@ public sealed class Workstream
     public WorkstreamStatus Status { get; set; } = WorkstreamStatus.Proposed;
     public DateTimeOffset? TargetDate { get; set; }
     public decimal? BudgetAmount { get; set; }
+    public DateTimeOffset? InferenceBudgetEndsAt { get; set; }
+    public decimal InferenceBudgetUsd { get; set; }
+    public long InferenceBudgetRevision { get; set; }
+    public bool InferenceBudgetMonthly { get; set; }
+    public int? InferenceWarningPercent { get; set; }
     public string? BudgetCurrency { get; set; }
     public string? ProfileKey { get; set; }
     public int? ProfileVersion { get; set; }

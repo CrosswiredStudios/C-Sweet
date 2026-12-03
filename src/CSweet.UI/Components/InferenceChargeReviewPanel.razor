@@ -1,0 +1,135 @@
+@using CSweet.Contracts.Core
+@using System.Globalization
+@inject HttpClient Http
+
+<MudStack Spacing="2" Class="pa-3">
+    <MudText Typo="Typo.h6">@Title</MudText>
+    <MudStack Row="true" Wrap="Wrap.Wrap">
+        <MudButton Disabled="@(_busy || !_history)" OnClick="@(() => Load(false, 0))">Needs review</MudButton>
+        <MudButton Disabled="@(_busy || _history)" OnClick="@(() => Load(true, 0))">Settled charges</MudButton>
+        <MudButton Disabled="_busy" OnClick="@(() => Load(_history, _offset))">Refresh charges</MudButton>
+    </MudStack>
+    @if (_message != null) { <MudAlert Severity="_severity">@_message</MudAlert> }
+    @if (_page != null)
+    {
+        @if (_page.Items.Count == 0) { <MudText>@(_history ? "No settled charges in this view." : "No charges need review in this view.")</MudText> }
+        @foreach (var h in _page.Items)
+        {
+            <MudPaper @key="h.Id" Class="pa-3" Outlined="true">
+                <MudText Typo="Typo.subtitle1">@h.Provider · @h.Model · attempt @h.Attempt</MudText>
+                <MudText>@(h.Employee ?? "Unassigned employee") · @(h.Project ?? "Business overhead") · @(h.Work ?? h.WorkId?.ToString() ?? "No linked work item")</MudText>
+                <MudText>Reserved @Usd(h.MaximumUsd) · @(h.SettledUsd.HasValue ? $"Recorded charge {Usd(h.SettledUsd.Value)}" : "Awaiting final charge")</MudText>
+                @if (h.SettledUsd is decimal final) { <MudText>Released from reservation @Usd(Math.Max(0, h.MaximumUsd - final))</MudText> }
+                <MudText>@h.Reason</MudText>
+                <details><summary>Evidence and decisions</summary>
+                    <p>Hold @h.Id · Reserved @h.ReservedAt.UtcDateTime.ToString("u") · Price version @h.PriceVersionId</p>
+                    @if (h.Price is {} price)
+                    {
+                        <p>Recorded price per million tokens · @Usd(price.InputUsdPerMillion) input · @Usd(price.OutputUsdPerMillion) output · Observed @price.LastCheckedAt.UtcDateTime.ToString("u")</p>
+                        <details><summary>Full recorded rate and conditions</summary><code>@h.TariffJson</code></details>
+                    }
+                    @if (h.SettledAt.HasValue) { <p>@h.Source · @h.SettledAt.Value.UtcDateTime.ToString("u")</p> }
+                    @if (h.SupplierReference != null) { <p>Supplier reference @h.SupplierReference · @(h.SupplierExactUsd.HasValue ? Usd(h.SupplierExactUsd.Value) : "Exact amount unknown")</p> }
+                    @if (h.InputTokens.HasValue) { <p>@h.InputTokens input tokens · @h.OutputTokens output tokens · @(h.CachedTokens?.ToString() ?? "Unknown") cached · @(h.ReasoningTokens?.ToString() ?? "Unknown") reasoning</p> }
+                    <MudButton Size="Size.Small" Disabled="_busy" OnClick="@(() => Decisions(h.Id))">Show decision history</MudButton>
+                    @if (_decisions.TryGetValue(h.Id, out var records))
+                    {
+                        @if (records.Count == 0) { <p>No proposals recorded.</p> }
+                        @foreach (var record in records)
+                        { <p>@record.Status · @Usd(record.ChargeUsd) · @record.Evidence<br />Proposed @record.ProposedAt.UtcDateTime.ToString("u") by @record.ProposedBy
+                          @if (record.DecidedAt.HasValue) { <span> · Decided @record.DecidedAt.Value.UtcDateTime.ToString("u") by @record.DecidedBy</span> }</p> }
+                    }
+                </details>
+                @if (h.Pending is {} pending)
+                {
+                    <MudText>CFO proposal for @Usd(pending.ChargeUsd) · @pending.Evidence</MudText>
+                    @if (CanDecide)
+                    {
+                        <MudButton Color="Color.Primary" Disabled="_busy" OnClick="@(() => Decide(pending.Id, true))">Approve charge</MudButton>
+                        <MudButton Disabled="_busy" OnClick="@(() => Decide(pending.Id, false))">Decline</MudButton>
+                    }
+                }
+                @if (h.CanReview)
+                {
+                    <MudButton Disabled="_busy" OnClick="@(() => Recheck(h.Id))">Recheck saved usage</MudButton>
+                    @if (CanPropose && h.Pending == null)
+                    {
+                        @if (_editing != h.Id) { <MudButton Disabled="_busy" OnClick="@(() => Edit(h.Id))">Propose a correction</MudButton> }
+                        else
+                        {
+                            <MudNumericField T="decimal?" Label="Final charge in USD" Min="@((decimal?)0m)" @bind-Value="_charge" />
+                            <MudTextField T="string" Label="Invoice reference and reason for the charge" MaxLength="1000" @bind-Value="_evidence" />
+                            <MudButton Disabled="@(_busy || !_charge.HasValue || _charge < 0 || string.IsNullOrWhiteSpace(_evidence))" OnClick="@(() => Propose(h.Id))">Send to CEO</MudButton>
+                        }
+                    }
+                }
+            </MudPaper>
+        }
+        <MudStack Row="true">
+            <MudButton Disabled="@(_busy || _offset == 0)" OnClick="@(() => Load(_history, _offset - 25))">Previous</MudButton>
+            <MudButton Disabled="@(_busy || !_page.HasMore)" OnClick="@(() => Load(_history, _offset + 25))">Next</MudButton>
+        </MudStack>
+    }
+</MudStack>
+
+@code {
+    [Parameter] public Guid OrganizationId { get; set; }
+    [Parameter] public InferenceBudgetPosition? Scope { get; set; }
+    [Parameter] public bool CanPropose { get; set; }
+    [Parameter] public bool CanDecide { get; set; }
+    [Parameter] public EventCallback OnChanged { get; set; }
+    private string Url => $"api/core/organizations/{OrganizationId:D}/inference-budgets";
+    private string Title => Scope == null ? "Provider charges across all periods" : $"Provider charges for {Scope.Name}";
+    private static string Usd(decimal amount) => "$" + amount.ToString("0.00##########", CultureInfo.InvariantCulture);
+    private InferenceHoldPage? _page;
+    private bool _history, _busy;
+    private int _offset;
+    private decimal? _charge;
+    private string _evidence = "";
+    private Guid? _editing;
+    private Guid _requestId;
+    private string? _message;
+    private Severity _severity;
+    private readonly Dictionary<Guid, List<ChargeCorrectionView>> _decisions = [];
+    protected override Task OnInitializedAsync() => Load(false, 0);
+    private void Edit(Guid id) { _editing = id; _charge = null; _evidence = ""; _requestId = Guid.NewGuid(); }
+    private async Task Guard(Func<Task> action)
+    {
+        if (_busy) return;
+        _busy = true; _message = null;
+        try { await action(); }
+        catch (HttpRequestException) { _message = "Could not confirm the current charge. Refresh to check its status."; _severity = Severity.Warning; }
+        finally { _busy = false; }
+    }
+    private Task Load(bool history, int offset) => Guard(async () => { _history = history; _offset = offset; _page = null; await ReadPage(); });
+    private async Task ReadPage()
+    {
+        var query = $"history={_history}&offset={_offset}&allPeriods={Scope == null}";
+        if (Scope?.ProjectId is Guid project) query += $"&project={project}";
+        if (Scope?.EmployeeId is Guid employee) query += $"&employee={employee}";
+        _page = await Http.GetFromJsonAsync<InferenceHoldPage>($"{Url}/holds?{query}");
+        _decisions.Clear();
+    }
+    private Task Decisions(Guid id) => Guard(async () => { _decisions[id] = await Http.GetFromJsonAsync<List<ChargeCorrectionView>>($"{Url}/holds/{id}/history") ?? []; });
+    private Task Propose(Guid id) => Submit($"holds/{id}/corrections", new ProposeChargeCorrection(_requestId, _charge!.Value, _evidence));
+    private Task Decide(Guid id, bool approve) => Submit($"corrections/{id}/decision", new InferenceBudgetDecision(approve));
+    private Task Recheck(Guid id) => Submit($"holds/{id}/recheck", new { }, true);
+    private Task Submit<T>(string path, T body, bool recheck = false) => Guard(async () =>
+    {
+        using var response = await Http.PostAsJsonAsync($"{Url}/{path}", body);
+        if (!response.IsSuccessStatusCode)
+        {
+            _message = "The charge or your authority may have changed. Refresh and review the evidence.";
+            _severity = Severity.Warning;
+        }
+        else
+        {
+            _editing = null;
+            _message = recheck && (await response.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>()).GetProperty("settledUsd").ValueKind == System.Text.Json.JsonValueKind.Null
+                ? "Saved usage is still insufficient. The reservation remains in place." : "The current decision is recorded.";
+            _severity = Severity.Info;
+        }
+        await ReadPage();
+        await OnChanged.InvokeAsync();
+    });
+}

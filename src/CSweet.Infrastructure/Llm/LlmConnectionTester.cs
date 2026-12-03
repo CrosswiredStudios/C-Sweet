@@ -64,12 +64,20 @@ public sealed class LlmConnectionTester : ILlmConnectionTester
             var models = await _providerClient.ListModelsAsync(profile, apiKey, cancellationToken);
             connectionSucceeded = true;
 
-            if (models.Count > 0 &&
+            if ((models.Count > 0 || !_providerClient.CanRunUnscopedProbe(profile)) &&
                 !models.Any(x => string.Equals(x.Id, profile.DefaultChatModel, StringComparison.OrdinalIgnoreCase)))
             {
                 var modelMissingResult = new ModelCapabilityTestResult(profile.Id, true, false, false, false, false, "Model missing.");
                 await PersistAsync(profile, modelMissingResult, JsonSerializer.Serialize(new { models }), cancellationToken);
                 return modelMissingResult;
+            }
+
+            if (!_providerClient.CanRunUnscopedProbe(profile))
+            {
+                var connected = new ModelCapabilityTestResult(profile.Id, true, false, false, false, false,
+                    null) { GenerationDeferred = true };
+                await PersistAsync(profile, connected, JsonSerializer.Serialize(new { models }), cancellationToken);
+                return connected;
             }
 
             chatStarted = true;
@@ -177,6 +185,7 @@ public sealed class LlmConnectionTester : ILlmConnectionTester
             ProviderProfileId = profile.Id,
             ConnectionSucceeded = result.ConnectionSucceeded,
             ChatSucceeded = result.ChatSucceeded,
+            GenerationDeferred = result.GenerationDeferred,
             StreamingSucceeded = result.StreamingSucceeded,
             StructuredOutputSucceeded = result.StructuredOutputSucceeded,
             ToolCallingSucceeded = result.ToolCallingSucceeded,
@@ -185,12 +194,15 @@ public sealed class LlmConnectionTester : ILlmConnectionTester
             TestedAt = now
         });
 
-        profile.SupportsStreaming = result.StreamingSucceeded;
-        profile.SupportsStructuredOutput = result.StructuredOutputSucceeded;
-        profile.SupportsToolCalling = result.ToolCallingSucceeded;
+        if (!result.GenerationDeferred)
+        {
+            profile.SupportsStreaming = result.StreamingSucceeded;
+            profile.SupportsStructuredOutput = result.StructuredOutputSucceeded;
+            profile.SupportsToolCalling = result.ToolCallingSucceeded;
+        }
         profile.UpdatedAt = now;
 
-        if (result.ConnectionSucceeded && result.ChatSucceeded)
+        if (result.ConnectionSucceeded && (result.ChatSucceeded || result.GenerationDeferred))
         {
             profile.LastSuccessfulConnectionAt = now;
         }
@@ -201,7 +213,7 @@ public sealed class LlmConnectionTester : ILlmConnectionTester
             EventType = "llm_provider_profile.capability_tested",
             EntityType = nameof(LlmProviderProfile),
             EntityId = profile.Id,
-            Summary = result.ChatSucceeded
+            Summary = result.GenerationDeferred ? $"Validated provider connection without generation: {profile.Name}" : result.ChatSucceeded
                 ? $"LLM provider capability test succeeded: {profile.Name}"
                 : $"LLM provider capability test failed: {profile.Name}",
             MetadataJson = JsonSerializer.Serialize(new

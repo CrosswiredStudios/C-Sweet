@@ -99,6 +99,14 @@ public sealed partial class CSweetDbContext : IdentityDbContext<ApplicationUser,
     public DbSet<AuditEventEmployee> AuditEventEmployees => Set<AuditEventEmployee>();
     public DbSet<AuditEventPayload> AuditEventPayloads => Set<AuditEventPayload>();
     public DbSet<AgentRunLog> AgentRunLogs => Set<AgentRunLog>();
+    public DbSet<ModelPriceVersion> ModelPrices => Set<ModelPriceVersion>();
+    public DbSet<InferenceRequestDecision> InferenceRequestDecisions => Set<InferenceRequestDecision>();
+    public DbSet<InferenceSpend> InferenceSpends => Set<InferenceSpend>();
+    public DbSet<InferenceSupplierReceipt> InferenceSupplierReceipts => Set<InferenceSupplierReceipt>();
+    public DbSet<InferenceChargeCorrection> InferenceChargeCorrections => Set<InferenceChargeCorrection>();
+    public DbSet<InferenceFallbackPreference> InferenceFallbackPreferences => Set<InferenceFallbackPreference>();
+    public DbSet<InferenceBudgetProposal> InferenceBudgetProposals => Set<InferenceBudgetProposal>();
+    public DbSet<ModelPriceRefresh> ModelPriceRefreshes => Set<ModelPriceRefresh>();
     public DbSet<AgentRuntimeGlobalSettings> AgentRuntimeGlobalSettings => Set<AgentRuntimeGlobalSettings>();
     public DbSet<ExecutionPool> ExecutionPools => Set<ExecutionPool>();
     public DbSet<ExecutionNode> ExecutionNodes => Set<ExecutionNode>();
@@ -311,7 +319,7 @@ public sealed partial class CSweetDbContext : IdentityDbContext<ApplicationUser,
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
         var waitSources = ChangedPersonalWaitSources();
-        using var internetTransaction = (waitSources.Length > 0 || HasRuntimeGrantChanges() || HasProviderDataWrites()) && Database.IsRelational() && Database.CurrentTransaction is null
+        using var internetTransaction = (waitSources.Length > 0 || HasRuntimeGrantChanges() || HasProviderDataWrites() || HasCompletedInferenceReceipts()) && Database.IsRelational() && Database.CurrentTransaction is null
             ? Database.BeginTransaction() : null;
         CaptureRuntimeInternetRevocationsAsync().GetAwaiter().GetResult();
         CapturePersonalDependencyWakesAsync(waitSources, default).GetAwaiter().GetResult();
@@ -335,6 +343,7 @@ public sealed partial class CSweetDbContext : IdentityDbContext<ApplicationUser,
         CaptureHiringRecommendationEvents();
         CaptureProjectResourceEvents();
         CaptureComputeEvents();
+        CaptureInferenceCostsAsync(default).GetAwaiter().GetResult();
         CaptureProviderDataAsync().GetAwaiter().GetResult();
         CaptureAgentAuditEvents();
         CaptureProjectHealthSignals();
@@ -346,7 +355,7 @@ public sealed partial class CSweetDbContext : IdentityDbContext<ApplicationUser,
     public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
     {
         var waitSources = ChangedPersonalWaitSources();
-        await using var internetTransaction = (waitSources.Length > 0 || HasRuntimeGrantChanges() || HasProviderDataWrites()) && Database.IsRelational() && Database.CurrentTransaction is null
+        await using var internetTransaction = (waitSources.Length > 0 || HasRuntimeGrantChanges() || HasProviderDataWrites() || HasCompletedInferenceReceipts()) && Database.IsRelational() && Database.CurrentTransaction is null
             ? await Database.BeginTransactionAsync(cancellationToken) : null;
         await CaptureRuntimeInternetRevocationsAsync(cancellationToken);
         await CapturePersonalDependencyWakesAsync(waitSources, cancellationToken);
@@ -370,6 +379,7 @@ public sealed partial class CSweetDbContext : IdentityDbContext<ApplicationUser,
         CaptureHiringRecommendationEvents();
         CaptureProjectResourceEvents();
         CaptureComputeEvents();
+        await CaptureInferenceCostsAsync(cancellationToken);
         await CaptureProviderDataAsync(cancellationToken);
         CaptureAgentAuditEvents();
         CaptureProjectHealthSignals();
@@ -679,6 +689,11 @@ public sealed partial class CSweetDbContext : IdentityDbContext<ApplicationUser,
                 ActionProposal proposal => proposal.OrganizationId,
                 StaffingActionProposal proposal => proposal.OrganizationId,
                 SourceControlApproval approval => approval.OrganizationId,
+                InferenceBudgetProposal budget => budget.OrganizationId,
+                InferenceChargeCorrection charge => charge.OrganizationId,
+                AgentWorkItem work when (work.Status == AgentWorkStatus.WaitingForBudget ||
+                    x.State == EntityState.Modified && x.Property(nameof(AgentWorkItem.Status)).IsModified &&
+                    x.Property(nameof(AgentWorkItem.Status)).OriginalValue is AgentWorkStatus.WaitingForBudget) && Guid.TryParse(work.OrganizationId, out var org) => org,
                 RepositoryProvisioningRequest request => request.OrganizationId,
                 SourceControlMergeJob job => job.OrganizationId,
                 Artifact artifact => artifact.OrganizationId,
@@ -884,6 +899,17 @@ public sealed partial class CSweetDbContext : IdentityDbContext<ApplicationUser,
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
+        modelBuilder.Entity<InferenceFallbackPreference>().HasIndex(x => new { x.OrganizationId, x.EmployeeId, x.Revision });
+        modelBuilder.Entity<InferenceSupplierReceipt>().HasOne<InferenceSpend>().WithOne().HasForeignKey<InferenceSupplierReceipt>(x => x.Id).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<InferenceSupplierReceipt>().HasIndex(x => new { x.OrganizationId, x.ProviderProfileId, x.SupplierReference }).IsUnique();
+        modelBuilder.Entity<InferenceChargeCorrection>().HasOne<InferenceSpend>().WithMany().HasForeignKey(x => x.SpendId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<InferenceChargeCorrection>().HasIndex(x => new { x.OrganizationId, x.SpendId, x.Status });
+        modelBuilder.Entity<InferenceSpend>().HasIndex(x => new { x.OrganizationId, x.ReservedAt, x.Id });
+        modelBuilder.Entity<InferenceRequestDecision>().HasIndex(x => new { x.OrganizationId, x.WorkId, x.Interruption });
+        modelBuilder.Entity<InferenceSpend>().HasOne<InferenceRequestDecision>().WithOne().HasForeignKey<InferenceSpend>(x => x.OneTimeDecisionId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<InferenceSpend>().HasIndex(x => new { x.RunLogId, x.Attempt }).IsUnique();
+        modelBuilder.Entity<InferenceSpend>().HasIndex(x => new { x.OrganizationId, x.ProjectId });
+        modelBuilder.Entity<InferenceBudgetProposal>().HasIndex(x => new { x.OrganizationId, x.Status });
         ConfigureIssues(modelBuilder);
         ConfigureChiefLeadership(modelBuilder);
         ConfigureResourceCleanup(modelBuilder);
@@ -1142,6 +1168,8 @@ public sealed partial class CSweetDbContext : IdentityDbContext<ApplicationUser,
             entity.HasOne<AuditEvent>().WithOne().HasForeignKey<AuditEventPayload>(x => x.AuditEventId).OnDelete(DeleteBehavior.Restrict);
         });
 
+        modelBuilder.Entity<ModelPriceRefresh>().HasKey(x => x.Provider);
+        modelBuilder.Entity<ModelPriceVersion>().HasIndex(x => new { x.Provider, x.Model, x.ObservedAt }).IsUnique();
         modelBuilder.Entity<AgentRunLog>(entity =>
         {
             entity.HasKey(x => x.Id);

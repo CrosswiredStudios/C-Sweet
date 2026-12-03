@@ -31,6 +31,7 @@ public sealed partial class PlatformLlmCapabilityHandler
     private readonly TimeSpan _generationTimeout;
     private readonly PlatformLlmJobOptions _options;
     private readonly PlatformLlmJobService? _jobs;
+    private readonly IConfiguration? _configuration;
 
     public PlatformLlmCapabilityHandler(
         CSweetDbContext dbContext,
@@ -41,7 +42,7 @@ public sealed partial class PlatformLlmCapabilityHandler
         IMediaAssetService mediaAssets,
         ILogger<PlatformLlmCapabilityHandler> logger,
         PlatformLlmJobOptions? jobOptions = null,
-        PlatformLlmJobService? jobs = null)
+        PlatformLlmJobService? jobs = null, IConfiguration? configuration = null)
     {
         _dbContext = dbContext;
         _providerFactory = providerFactory;
@@ -56,6 +57,7 @@ public sealed partial class PlatformLlmCapabilityHandler
             ? TimeSpan.FromSeconds(_options.GenerationTimeoutSeconds)
             : Timeout.InfiniteTimeSpan;
         _jobs = jobs;
+        _configuration = configuration;
     }
 
     public async IAsyncEnumerable<CapabilityResult> StreamAsync(
@@ -63,6 +65,39 @@ public sealed partial class PlatformLlmCapabilityHandler
         RequestCapability request,
         [EnumeratorCancellation] CancellationToken cancellationToken,
         bool providerSlotAcquired = false)
+    {
+        var attempt = new BudgetFallbackAttempt(FallbackModelRequirements.Text);
+        BudgetLocalRoute? local = null;
+        var primaryEmitted = false;
+        await foreach (var result in StreamAttemptAsync(session, request, attempt, null, providerSlotAcquired, cancellationToken))
+        {
+            if (!primaryEmitted && !result.Succeeded && result.FailureCode == "llm.budget_denied" && attempt.Route != null)
+                local = attempt.Route;
+            else
+            {
+                primaryEmitted = true;
+                yield return result;
+            }
+        }
+        if (local == null) yield break;
+        var finance = new InferenceBudgetService(_dbContext, _configuration);
+        var emitted = false;
+        await foreach (var result in StreamAttemptAsync(session, request, attempt, local, false, cancellationToken))
+        {
+            if (!result.Succeeded)
+            {
+                var parked = await finance.ReportLocalFailureAsync(local, !emitted && result.FailureCode != "llm.dispatch_denied",
+                    attempt.Requirements, cancellationToken, attempt.PaidRequestHash);
+                if (parked) { result.FailureCode = "llm.budget_denied"; result.Retryable = false; }
+            }
+            emitted |= result.Succeeded && result.HasMore;
+            yield return result;
+        }
+    }
+
+    private async IAsyncEnumerable<CapabilityResult> StreamAttemptAsync(AgentSession session, RequestCapability request,
+        BudgetFallbackAttempt attempt, BudgetLocalRoute? local, bool providerSlotAcquired,
+        [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         if (_options.MaximumRequestBytes > 0 && request.Payload.Length > _options.MaximumRequestBytes)
         {
@@ -101,6 +136,7 @@ public sealed partial class PlatformLlmCapabilityHandler
             yield break;
         }
 
+        if (local != null) input = input with { ProviderProfileId = local.Profile, Model = local.Model };
         var messageCharacters = input.Messages.Sum(message => (long)MessageSize(message));
         var toolCount = input.Tools?.Count ?? 0;
         if ((_options.MaximumMessageCount > 0 && input.Messages.Count > _options.MaximumMessageCount) ||
@@ -285,6 +321,8 @@ public sealed partial class PlatformLlmCapabilityHandler
             selectedModel,
             input,
             request.Payload.Span);
+        runLog.FallbackPreferenceId = local?.Preference;
+        runLog.FallbackFromReceiptId = local?.OriginalReceipt;
         var runStopwatch = Stopwatch.StartNew();
         var options = new ChatOptions
         {
@@ -345,10 +383,17 @@ public sealed partial class PlatformLlmCapabilityHandler
         using var providerPermit = providerSlotAcquired || _jobs is null ? null :
             await _jobs.AcquireProviderAsync(input.ProviderProfileId, requestToken);
         var instructionReadRecorded = false;
+        using var receipt = CSweet.AI.Providers.InferenceReceiptScope.Enter(runLog.Id);
+        var needs = (toolCount > 0 ? FallbackModelRequirements.Tools : 0)
+            | (input.ResponseSchema.HasValue ? FallbackModelRequirements.StructuredOutput : 0)
+            | (hasMediaReferences || messages.Any(m => m.Contents.Any(c => c is DataContent or UriContent)) ? FallbackModelRequirements.Vision : 0);
+        using var fallback = hasEmployeeIdentity && hasOrganization && benchmarkModel == null ? attempt.Enter(runLog.Id, needs) : null;
         using var dispatch = new ProviderDispatchScope(
             async token =>
             {
                 await AuthorizeDispatchAsync(session, profile, selectedModel, identity?.EmployeeId, token);
+                if (local != null)
+                    await new InferenceBudgetService(_dbContext, _configuration).ValidateLocalAsync(local, organizationId, employeeId, installationId, needs, token);
                 if (caseInstructions is null || instructionInvocation is null) return;
                 var work = await _dbContext.AgentWorkItems.AsNoTracking().SingleAsync(x => x.Id == instructionInvocation.WorkId, token);
                 await new MemoryRecallDispatchEvidence(_dbContext).ValidateCaseInstructionsAsync(caseInstructions, work, employeeId, token);
@@ -432,7 +477,7 @@ public sealed partial class PlatformLlmCapabilityHandler
             CompleteRunLog(
                 runLog,
                 runStopwatch,
-                providerFailureCode == "llm.dispatch_denied" ? "Denied" : "Failed",
+                providerFailureCode is "llm.dispatch_denied" or "llm.budget_denied" ? "Denied" : "Failed",
                 inputTokenCount,
                 outputTokenCount,
                 responseText,
@@ -500,7 +545,7 @@ public sealed partial class PlatformLlmCapabilityHandler
                     CompleteRunLog(
                         runLog,
                         runStopwatch,
-                        providerFailureCode == "llm.dispatch_denied" ? "Denied" : "Failed",
+                        providerFailureCode is "llm.dispatch_denied" or "llm.budget_denied" ? "Denied" : "Failed",
                         inputTokenCount,
                         outputTokenCount,
                         responseText,
@@ -526,6 +571,7 @@ public sealed partial class PlatformLlmCapabilityHandler
                     inputTokenCount = usage.InputTokenCount ?? inputTokenCount;
                     outputTokenCount = usage.OutputTokenCount ?? outputTokenCount;
                     CaptureAdditionalUsage(runLog, usage.AdditionalCounts);
+                    InferenceTokenDetails.Capture(runLog, usage);
                 }
                 if (!string.IsNullOrEmpty(update.Text))
                     responseText.Append(update.Text);
@@ -707,7 +753,7 @@ public sealed partial class PlatformLlmCapabilityHandler
                 runLog.ProviderProfileId,
                 runLog.Model);
             // Benchmarks require a durable receipt before dispatch. Preserve ordinary inference availability.
-            if (runLog.BenchmarkTrialId.HasValue) throw;
+            if (runLog.BenchmarkTrialId.HasValue || runLog.FallbackPreferenceId.HasValue) throw;
         }
     }
 

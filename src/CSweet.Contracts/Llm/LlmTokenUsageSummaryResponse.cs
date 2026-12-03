@@ -1,3 +1,5 @@
+using CSweet.Contracts.Analytics;
+
 namespace CSweet.Contracts.Llm;
 
 public sealed record LlmTokenUsageSummaryResponse(
@@ -18,6 +20,7 @@ public sealed record LlmTokenUsageWindowResponse(
     long OutputTokens,
     long TotalTokens)
 {
+    public InferenceCostSummary Cost { get; init; } = new();
     public int UsageReportedCallCount { get; init; }
     public long? PeakInputTokens { get; init; }
     public int ContextAdjustments { get; init; }
@@ -41,7 +44,10 @@ public sealed record LlmChatTurnUsageResponse(
     long InstructionCharacters,
     long ToolCharacters,
     long MemoryCharacters,
-    IReadOnlyDictionary<string, int> CallsByPurpose);
+    IReadOnlyDictionary<string, int> CallsByPurpose)
+{
+    public InferenceCostSummary Cost { get; init; } = new();
+}
 
 public sealed record LlmProviderTokenUsageResponse(
     Guid ProviderProfileId,

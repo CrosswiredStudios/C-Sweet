@@ -88,7 +88,7 @@ public sealed partial class AgentMemoryServiceTests
         if (delivered)
         {
             using var wire = new InvalidatingEnrichmentWire(() => Task.CompletedTask); using var http = new HttpClient(wire);
-            var factory = new OpenAiCompatibleLlmProviderFactory(db, new InMemoryLlmProviderSecretStore(), NullLogger<OpenAiCompatibleLlmProviderFactory>.Instance)
+            var factory = new OpenAiCompatibleLlmProviderFactory(db, new InMemoryLlmProviderSecretStore(), NullLogger<OpenAiCompatibleLlmProviderFactory>.Instance, FakeInferenceRoute.Owned)
                 { TransportOverride = new HttpClientPipelineTransport(http) };
             using var client = await factory.CreateChatClientAsync(fixture.ProviderId, "test-model");
             using var scope = new ProviderDispatchScope(token => new PlatformMemoryReadEvidence(db).AuthorizeDispatchAsync(session, work.Id, token));

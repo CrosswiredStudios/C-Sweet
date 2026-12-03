@@ -7,6 +7,7 @@
 @inject ILlmProviderApiClient LlmProviderApi
 @inject IAppLocalizer L
 @inject UserTime Time
+@inject IBusinessContext Businesses
 
 <PageTitle>@L["LlmProviders.PageTitle"]</PageTitle>
 
@@ -132,6 +133,7 @@
                 <HeaderContent>
                     <MudTh>@L["LlmProviders.Started"]</MudTh>
                     <MudTh>@L["LlmProviders.ModelCalls"]</MudTh>
+                    <MudTh>Estimated cost (USD)</MudTh>
                     <MudTh>@L["LlmProviders.Purposes"]</MudTh>
                     <MudTh>@L["LlmProviders.Input"]</MudTh>
                     <MudTh>@L["LlmProviders.Output"]</MudTh>
@@ -140,6 +142,7 @@
                 <RowTemplate>
                     <MudTd DataLabel="Started">@context.StartedAt.ToLocalTime().ToString("g")</MudTd>
                     <MudTd DataLabel="Model calls">@context.ModelCallCount (@context.UsageReportedCallCount with usage)</MudTd>
+                    <MudTd DataLabel="Estimated cost">@InferenceCostDisplay.Total(context.Cost)</MudTd>
                     <MudTd DataLabel="Purposes">@FormatPurposes(context.CallsByPurpose)</MudTd>
                     <MudTd DataLabel="Input">
                         @FormatTokens(context.InputTokens)
@@ -176,8 +179,8 @@
                     <dd>@Display(_selectedProfile.LastSuccessfulConnectionAt)</dd>
                 </div>
                 <div>
-                    <dt>@L["LlmProviders.APIKeySecret"]</dt>
-                    <dd>@Display(_selectedProfile.ApiKeySecretName)</dd>
+                    <dt>API key</dt>
+                    <dd>@(string.IsNullOrWhiteSpace(_selectedProfile.ApiKeySecretName) ? "No key saved" : "Saved")</dd>
                 </div>
                 <div>
                     <dt>@L["LlmProviders.Updated"]</dt>
@@ -261,6 +264,8 @@
                         <MudSelectItem T="string" Value="@model.Id">@model.Id</MudSelectItem>
                     }
                 </MudSelect>
+                @if (_modelCatalogSucceeded == true && _availableChatModels.FirstOrDefault(x => x.Id == _defaultChatModel) is { } selectedPrice)
+                { <ModelPriceCaption Model="selectedPrice" Recheck="PreviewModelCatalogAsync" /> }
                 <MudButton Variant="Variant.Text" Size="Size.Small"
                            StartIcon="@Icons.Material.Filled.Refresh"
                            Disabled="@(_isBusy || _isCheckingModelCatalog)"
@@ -292,14 +297,32 @@
             <MudCheckBox T="bool" Label="@L["LlmProviders.Vision"]" @bind-Value="_supportsVision" Disabled="@_isBusy" />
         </MudStack>
 
+        @if (_selectedProfile is { IsEnabled: true, ProviderType: LlmProviderType.DeepSeek } paid)
+        {
+            <ProviderRequestTestPanel @key="paid.Id" ProviderId="paid.Id" />
+        }
+        @if (_providerType == LlmProviderType.DeepSeek || _selectedProfile != null && _modelCatalogSucceeded == true)
+        {
+            <AgentSpendingRow Model="@(_modelCatalogSucceeded == true ? _availableChatModels.FirstOrDefault(x => x.Id == _defaultChatModel) : null)"
+                Saved="@(_selectedProfile?.IsEnabled == true && _isEnabled && !_replaceApiKey && _providerType == _selectedProfile.ProviderType && _baseUrl.Trim() == _selectedProfile.BaseUrl)"
+                BusinessId="Businesses.SelectedBusiness?.Id" Checking="_isCheckingModelCatalog" />
+        }
+
         @if (_selectedProfile is not null && _testResults.TryGetValue(_selectedProfile.Id, out var testResult))
         {
             <div class="setup-check-list configuration-test-results">
                 @TestRow("Connection", testResult.ConnectionSucceeded)
-                @TestRow("Chat", testResult.ChatSucceeded)
-                @TestRow("Streaming", testResult.StreamingSucceeded)
-                @TestRow("Structured output", testResult.StructuredOutputSucceeded)
-                @TestRow("Tool calling", testResult.ToolCallingSucceeded)
+                @if (testResult.GenerationDeferred)
+                {
+                    <MudText>Connected. Paid generation tests need a funded business.</MudText>
+                }
+                else
+                {
+                    @TestRow("Chat", testResult.ChatSucceeded)
+                    @TestRow("Streaming", testResult.StreamingSucceeded)
+                    @TestRow("Structured output", testResult.StructuredOutputSucceeded)
+                    @TestRow("Tool calling", testResult.ToolCallingSucceeded)
+                }
             </div>
 
             @if (!string.IsNullOrWhiteSpace(testResult.FailureMessage))
@@ -493,7 +516,7 @@
         _dialogOpen = true;
     }
 
-    private void OpenDialog(LlmProviderProfileResponse profile)
+    private async Task OpenDialog(LlmProviderProfileResponse profile)
     {
         _selectedProfile = profile;
         _pendingDeleteId = null;
@@ -503,6 +526,7 @@
         _modelCatalogSucceeded = null;
         HydrateForm(profile);
         _dialogOpen = true;
+        await PreviewModelCatalogAsync();
     }
 
     private void CloseDialog()
@@ -599,6 +623,7 @@
 
                 SetActionMessage("Provider profile saved.", true);
             }
+            if (_selectedProfile != null) await PreviewModelCatalogAsync();
         }
         catch (Exception ex)
         {
@@ -612,18 +637,21 @@
 
     private void OnBaseUrlChanged(string value)
     {
+        if (_baseUrl == value) return;
         _baseUrl = value;
         InvalidateModelCatalog();
     }
 
     private void OnApiKeyChanged(string value)
     {
+        if (_apiKey == value) return;
         _apiKey = value;
         InvalidateModelCatalog();
     }
 
     private void OnReplaceApiKeyChanged(bool value)
     {
+        if (_replaceApiKey == value) return;
         _replaceApiKey = value;
         InvalidateModelCatalog();
     }
@@ -649,8 +677,8 @@
     private async Task PreviewModelCatalogAsync()
     {
         var version = ++_modelCatalogVersion;
+        var selectedModel = _defaultChatModel;
         _isCheckingModelCatalog = false;
-        _availableChatModels = [];
         _modelCatalogMessage = null;
         _modelCatalogSucceeded = null;
 
@@ -684,15 +712,14 @@
                 ? $"Found {result.Models.Count} model(s)."
                 : "Unable to load models from this provider.");
 
-            if (!_availableChatModels.Any(model => model.Id == _defaultChatModel))
-            {
-                _defaultChatModel = string.Empty;
-            }
+            if (useStoredConnection && string.IsNullOrWhiteSpace(selectedModel))
+                selectedModel = _selectedProfile!.DefaultChatModel;
+            if (result.Succeeded)
+                _defaultChatModel = _availableChatModels.Any(model => model.Id == selectedModel) ? selectedModel : string.Empty;
         }
         catch
         {
             if (version != _modelCatalogVersion) return;
-            _defaultChatModel = string.Empty;
             _modelCatalogSucceeded = false;
             _modelCatalogMessage = L["LlmProviders.UnableToCheckThisProvider"];
         }
@@ -718,7 +745,7 @@
             _testResults[_selectedProfile.Id] = result;
             _profiles = await LlmProviderApi.ListAsync();
             _selectedProfile = _profiles.FirstOrDefault(profile => profile.Id == _selectedProfile.Id) ?? _selectedProfile;
-            SetActionMessage(result.ChatSucceeded ? "Provider validation passed." : "Provider validation completed with issues.", result.ChatSucceeded);
+            SetActionMessage(result.GenerationDeferred ? "Connected. Paid generation was skipped." : result.ChatSucceeded ? "Provider validation passed." : "Provider validation completed with issues.", result.ChatSucceeded || result.GenerationDeferred);
         }
         catch (Exception ex)
         {
@@ -771,10 +798,8 @@
         _actionSucceeded = null;
     }
 
-    private void EditDefaultModel()
-    {
-        if (_profiles.SingleOrDefault(x => x.Id == _defaultChoice) is { } profile) OpenDialog(profile);
-    }
+    private Task EditDefaultModel() => _profiles.SingleOrDefault(x => x.Id == _defaultChoice) is { } profile
+        ? OpenDialog(profile) : Task.CompletedTask;
 
     private async Task SaveDefaultChoiceAsync()
     {
@@ -850,6 +875,7 @@
 
     private void OnProviderTypeChanged(LlmProviderType providerType)
     {
+        if (_providerType == providerType) return;
         InvalidateModelCatalog();
         _providerType = providerType;
 
@@ -920,6 +946,7 @@
     private static RenderFragment UsageCard(string label, LlmTokenUsageWindowResponse usage) => @<MudPaper Elevation="1" Class="usage-summary-card">
         <MudText Typo="Typo.overline" Color="Color.Secondary">@label</MudText>
         <MudText Typo="Typo.caption" Color="Color.Secondary">@usage.RequestCount.ToString("N0") model calls · @usage.UsageReportedCallCount.ToString("N0") with usage</MudText>
+        <MudText>Estimated cost (USD) · @InferenceCostDisplay.Total(usage.Cost)</MudText>
         <div class="usage-token-breakdown">
             <div>
                 <span>Input</span>
@@ -967,7 +994,7 @@
     private static string FormatUsageCaption(LlmTokenUsageWindowResponse? usage) =>
         usage is null
             ? "In 0 / Out 0 / 30d"
-            : $"In {FormatTokens(usage.InputTokens)} / Out {FormatTokens(usage.OutputTokens)} / 30d";
+            : $"In {FormatTokens(usage.InputTokens)} / Out {FormatTokens(usage.OutputTokens)} / 30d · {InferenceCostDisplay.Total(usage.Cost)} estimated";
     private static string FormatCharacters(long characters) => FormatTokens(characters);
     private static string FormatPurposes(IReadOnlyDictionary<string, int> purposes) =>
         string.Join(", ", purposes.OrderBy(item => item.Key, StringComparer.Ordinal)

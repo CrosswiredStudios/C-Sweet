@@ -8,7 +8,6 @@
 .ticket-eyebrow { display: flex; align-items: center; gap: 7px; color: var(--mud-palette-primary); font-size: 11px; font-weight: 600; letter-spacing: .065em; text-transform: uppercase; }
 h2 { font-size: 26px; line-height: 1.25; font-weight: 650; letter-spacing: -.5px; margin: 8px 0; }
 .ticket-title-context { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 11px; color: var(--ticket-muted); }
-.ticket-title-tag { padding: 2px 7px; background: var(--ticket-soft); color: var(--mud-palette-primary); border-radius: 5px; }
 .ticket-properties { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-top: 16px; font-size: 12px; }
 .ticket-state, .ticket-importance, .ticket-assignee, .ticket-points { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
 .ticket-state { padding: 4px 8px; border-radius: 6px; color: var(--mud-palette-info); background: color-mix(in srgb, var(--mud-palette-info) 10%, var(--mud-palette-surface)); }

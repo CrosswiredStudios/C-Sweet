@@ -300,6 +300,17 @@
                 </MudAlert>
             }
 
+            @if (_priceModels.Count > 0)
+            {
+                <MudSelect T="string" Label="Preview model pricing" @bind-Value="_priceModel" Dense="true">
+                    @foreach (var model in _priceModels) { <MudSelectItem T="string" Value="@model.Id">@model.Id</MudSelectItem> }
+                </MudSelect>
+                @if (_priceModels.FirstOrDefault(x => x.Id == _priceModel) is { } selectedPrice)
+                {
+                    <ModelPriceCaption Model="selectedPrice" Recheck="ValidateConnectionAsync" />
+                    <AgentSpendingRow Model="selectedPrice" Saved="@(_editingProviderId.HasValue && !_connectionDetailsChanged && selectedPrice.FundingStatus != "Preview")" />
+                }
+            }
             <footer class="provider-editor-actions">
                 <MudButton Variant="Variant.Text" Color="Color.Secondary" Disabled="@_isBusy" OnClick="CloseEditor">@L["Common.Cancel"]</MudButton>
                 <MudButton Variant="Variant.Filled"
@@ -434,6 +445,8 @@
     private string _providerName = string.Empty;
     private string _baseUrl = string.Empty;
     private string _apiKey = string.Empty;
+    private IReadOnlyList<ModelDescriptor> _priceModels = [];
+    private string? _priceModel;
     private string _defaultChatModel = string.Empty;
     private string _defaultEmbeddingModel = string.Empty;
     private int _discoveredModelCount;
@@ -728,6 +741,8 @@
     private void InvalidateCatalogValidation()
     {
         _catalogValidationVersion++;
+        _priceModels = [];
+        _priceModel = null;
         _catalogSucceeded = null;
         _catalogMessage = null;
         _discoveredModelCount = 0;
@@ -735,10 +750,7 @@
 
     private async Task ValidateConnectionAsync()
     {
-        if (_editingProviderId is not null && !_connectionDetailsChanged)
-        {
-            return;
-        }
+        var useStoredConnection = _editingProviderId.HasValue && !_connectionDetailsChanged;
 
         var validationVersion = ++_catalogValidationVersion;
         _catalogMessage = null;
@@ -752,7 +764,7 @@
             return;
         }
 
-        if (RequiresApiKeyInput)
+        if (!useStoredConnection && RequiresApiKeyInput)
         {
             _catalogMessage = L["LlmProviderSetupStep.EnterAnAPIKeyOr"];
             return;
@@ -761,7 +773,8 @@
         _isDiscovering = true;
         try
         {
-            var result = await LlmProviderApi.PreviewModelCatalogAsync(new PreviewModelCatalogRequest(
+            var result = useStoredConnection ? await LlmProviderApi.GetModelCatalogAsync(_editingProviderId!.Value)
+                : await LlmProviderApi.PreviewModelCatalogAsync(new PreviewModelCatalogRequest(
                 _providerType,
                 _baseUrl.Trim(),
                 string.IsNullOrWhiteSpace(_apiKey) ? null : _apiKey));
@@ -772,8 +785,10 @@
             }
 
             _discoveredModelCount = result.Models.Count;
+            _priceModels = result.Succeeded ? result.Models : [];
+            if (!_priceModels.Any(x => x.Id == _priceModel)) _priceModel = _priceModels.FirstOrDefault()?.Id;
             _catalogSucceeded = result.Succeeded && result.Models.Count > 0;
-            _connectionDetailsChanged = _catalogSucceeded != true;
+            _connectionDetailsChanged = !useStoredConnection || _catalogSucceeded != true;
             _catalogMessage = _catalogSucceeded == true
                 ? $"Connection verified. Found {result.Models.Count} model(s); you’ll choose models when importing agents."
                 : result.Message ?? "C-Sweet could not fetch models from this provider.";
@@ -878,6 +893,8 @@
     private void ResetMessages()
     {
         _catalogValidationVersion++;
+        _priceModels = [];
+        _priceModel = null;
         _catalogSucceeded = null;
         _catalogMessage = null;
         _discoveredModelCount = 0;

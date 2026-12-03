@@ -73,7 +73,15 @@ public static class AgentWorkFailure
 
     public static string DescribeCollaborationFailure(string? summary) => PresentCollaborationFailure(summary).Summary;
 
-    internal sealed record CollaborationFailure(string Summary, string Diagnostics);
+    internal static bool IsModelReplyFailure(string? summary)
+    {
+        const string prefix = "Collaboration failed because an agent turn could not continue: ";
+        var error = summary?.StartsWith(prefix, StringComparison.Ordinal) == true ? summary[prefix.Length..] : summary;
+        return error?.StartsWith("agent-failure:v1;", StringComparison.Ordinal) == true &&
+            (FailureField(error, "exceptionType") == "AgentModelJsonException" || FailureField(error, "code") == "llm.response_invalid");
+    }
+
+    internal sealed record CollaborationFailure(string Summary, string Diagnostics, bool IsModelReplyFailure);
 
     internal static CollaborationFailure PresentCollaborationFailure(string? summary)
     {
@@ -101,7 +109,8 @@ public static class AgentWorkFailure
                 "An agent couldn’t get a reply from its AI service.",
             _ => "An agent stopped before completing its part of the collaboration."
         };
-        return new(description, FailureDiagnostics(exceptionType, SafeHttpStatus(FailureField(error, "httpStatus")), diagnosticId));
+        return new(description, FailureDiagnostics(exceptionType, SafeHttpStatus(FailureField(error, "httpStatus")), diagnosticId),
+            IsModelReplyFailure(error));
     }
     public static string DescribeBlocker(string? error, string? runtimeLog = null)
     {

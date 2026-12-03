@@ -191,13 +191,13 @@ public sealed class McpToolCatalog(
         Approval(PlatformCapabilities.WorkforcePlanPropose, "propose_workforce_plan",
             "Propose a workforce plan without installing, hiring, contacting, or spending."),
         Read(PlatformCapabilities.FinanceProfileRead, "read_finance_profile",
-            "Read authoritative financial goals and workforce controls."),
+            "Read financial goals and workforce controls. Pass inferenceBudgets=true as the CFO or CEO to review current inference limits, revisions and proposed changes. Financial leaders can request financialBriefing=true for usage and funding alerts."),
         Approval(PlatformCapabilities.FinanceProfileProposeUpdate, "propose_finance_profile_update",
             "Propose changes to financial goals or controls for owner approval."),
         Write(PlatformCapabilities.BudgetEvaluate, "evaluate_budget",
             "Evaluate a proposed cost against enforceable budgets; reservations remain platform controlled."),
         Approval(PlatformCapabilities.ApprovalPropose, "propose_approval",
-            "Create a durable, separately gated action proposal."),
+            "Create an approval proposal. A CFO can use actionType finance.inference-budget with payloadJson containing projectId (null for the business), the reviewed ceilingUsd, expectedRevision and reason. Employees can submit finance.funding-request with the reason in summary for CFO review. Use the exact reviewed terms and a stable idempotencyKey."),
         Read(PlatformCapabilities.ManagementCycleRead, "read_management_cycle",
             "Read management cadence, executive briefing schedule, and quiet hours."),
         Write(CommunicationHubCapabilities.AskUser, "ask_user",
@@ -738,9 +738,9 @@ public sealed class McpToolCatalog(
         ArtifactPlatformCapabilities.PackageSubmit or ArtifactPlatformCapabilities.PackageDecide => Schema("""
             {"type":"object","required":["packageId","idempotencyKey"],"properties":{"packageId":{"type":"string","format":"uuid"},"idempotencyKey":{"type":"string","minLength":1,"maxLength":200}},"additionalProperties":false}
             """),
+        PlatformCapabilities.FinanceProfileRead => Schema("""{"type":"object","properties":{"inferenceBudgets":{"type":"boolean"},"financialBriefing":{"type":"boolean"},"employeeBudgets":{"type":"boolean"},"alertId":{"type":"string","format":"uuid"},"afterAlertId":{"type":"string","format":"uuid"}},"additionalProperties":false}"""),
         PlatformCapabilities.BusinessProfileRead or
         PlatformCapabilities.OrganizationSnapshotRead or
-        PlatformCapabilities.FinanceProfileRead or
         PlatformCapabilities.ManagementCycleRead or
         ChiefLeadershipCapabilities.Read => Schema("""{"type":"object","properties":{"afterAssessmentId":{"type":["string","null"],"format":"uuid"},"pageSize":{"type":"integer","minimum":1,"maximum":100},"answerTurnId":{"type":["string","null"],"format":"uuid"}},"additionalProperties":false}"""),
         ChiefLeadershipCapabilities.Present => Schema("""{"type":"object","required":["profileKey","profileVersion","conversationId","messageId","domains","expectedFocusRevision","idempotencyKey"],"properties":{"profileKey":{"type":"string","minLength":1,"maxLength":80},"profileVersion":{"type":"integer","minimum":1},"conversationId":{"type":"string","format":"uuid"},"messageId":{"type":"string","format":"uuid"},"ownerTurnId":{"type":["string","null"],"format":"uuid"},"explicitDomainId":{"type":["string","null"],"maxLength":80},"domains":{"type":"array","minItems":2,"maxItems":4,"items":{"type":"object","required":["id","label","description","priority"],"properties":{"id":{"type":"string","minLength":1,"maxLength":80},"label":{"type":"string","minLength":1,"maxLength":160},"description":{"type":"string","minLength":1,"maxLength":2048},"priority":{"type":"integer"}},"additionalProperties":false}},"expectedFocusRevision":{"type":"integer","minimum":0},"idempotencyKey":{"type":"string","minLength":1,"maxLength":160}},"additionalProperties":false}"""),

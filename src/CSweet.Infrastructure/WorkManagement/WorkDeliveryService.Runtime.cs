@@ -156,7 +156,9 @@ public sealed partial class WorkDeliveryService
             var stage = CurrentDeliveryStage(execution); var attempt = stage.Attempts.MaxBy(x => x.Attempt)!;
             if (attempt.AgentWorkItemId is not { } workId) throw new InvalidOperationException("The delivery attempt has no inbox work.");
             var state = await inbox.ReadStateAsync(workId, ct);
-            if (state.Status is AgentWorkStatus.Pending or AgentWorkStatus.Leased && attempt.CreatedAt.AddHours(1) <= clock.GetUtcNow())
+            if (state.Status == AgentWorkStatus.WaitingForBudget) return;
+            if (state.Status is AgentWorkStatus.Pending or AgentWorkStatus.Leased &&
+                (state.BudgetAdjustedDeadline ?? attempt.CreatedAt.AddHours(1)) <= clock.GetUtcNow())
             { Stop(execution, ReviewDeadlineExpired); return; }
             if (state.Status is AgentWorkStatus.Pending or AgentWorkStatus.Leased) return;
             if (state.Status != AgentWorkStatus.Completed || state.Completion?.Succeeded != true || state.Completion.Value is not { } value)

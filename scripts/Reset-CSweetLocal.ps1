@@ -59,13 +59,25 @@ function Assert-CSweetResetPath([string] $Path, [string] $Boundary) {
     }
 }
 
-function Get-CSweetResetTree([string] $Path) {
+function Test-CSweetResetBuildJunction([IO.FileSystemInfo] $Item, [string] $Root) {
+    if ($Item -isnot [IO.DirectoryInfo] -or $Item.FullName -eq $Root) { return $false }
+    $link = Get-Item -LiteralPath $Item.FullName -Force -ErrorAction Stop
+    if ($link.LinkType -ne 'Junction') { return $false }
+    $destinations = @($link.Target)
+    return $destinations.Count -eq 1 -and (Test-CSweetResetWithin $destinations[0] $Root)
+}
+
+function Get-CSweetResetTree([string] $Path, [switch] $BuildOutput) {
     # Never traverse junctions, including links below a deletion target.
     $pending = [Collections.Generic.Stack[IO.FileSystemInfo]]::new()
     $pending.Push((Get-Item -LiteralPath $Path -Force))
     while ($pending.Count -gt 0) {
         $item = $pending.Pop()
         if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+            if ($BuildOutput -and (Test-CSweetResetBuildJunction $item $Path)) {
+                $item
+                continue
+            }
             throw "Reset refuses linked paths: $($item.FullName)"
         }
         $item
@@ -90,8 +102,15 @@ function Remove-CSweetResetFilesystemTree([IO.FileSystemInfo[]] $Tree) {
                 $currentAttributes = [IO.File]::GetAttributes($path)
                 if ($path -eq $extendedPath) { $attributes = $currentAttributes }
                 if ($currentAttributes -band [IO.FileAttributes]::ReparsePoint) {
+                    if ($path -eq $extendedPath -and ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -and
+                        (Test-CSweetResetBuildJunction $item $root)) { continue }
                     throw "A link appeared after inventory at '$path'."
                 }
+            }
+            if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+                if (-not ($attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Inventoried junction was replaced.' }
+                [IO.Directory]::Delete($extendedPath, $false)
+                continue
             }
             if ($attributes -band [IO.FileAttributes]::ReadOnly) {
                 [IO.File]::SetAttributes($extendedPath, ($attributes -band (-bnot [IO.FileAttributes]::ReadOnly)))
@@ -184,6 +203,35 @@ function Get-CSweetResetImageBuildTargets(
     }
 }
 
+function Test-CSweetResetMissingLocalDisk([string] $Path) {
+    if ($Path -notmatch '^[A-Za-z]:\\') { return $false }
+    $drive = [IO.DriveInfo]::new([IO.Path]::GetPathRoot($Path))
+    if ($drive.DriveType -ne 'Fixed' -or -not $drive.IsReady) { return $false }
+    try { $null = [IO.File]::GetAttributes($Path) }
+    catch [IO.FileNotFoundException] { return $true }
+    catch [IO.DirectoryNotFoundException] { return $true }
+    return $false
+}
+
+function Test-CSweetResetPublisherFixture([IO.FileInfo] $File) {
+    # Publisher validation writes these two literal payloads under a VHDX filename.
+    # Inspect only candidates in Git-checked build output, never VM attachments.
+    if ($File.Name -ine 'csweet-agent-guest.vhdx' -or $File.Length -notin @(15, 22)) { return $false }
+    $reader = [IO.BinaryReader]::new($File.OpenRead())
+    try {
+        $payload = [Text.Encoding]::ASCII.GetString($reader.ReadBytes(23))
+        return $payload -cin @('runtime fixture', 'runtime fixturealtered')
+    } finally { $reader.Dispose() }
+}
+
+function Test-CSweetResetDiskAttached([string] $Path) {
+    try {
+        $disk = Get-VHD -Path $Path -ErrorAction Stop
+        if ($disk.Attached -isnot [bool]) { throw 'Hyper-V returned no attachment status.' }
+        return $disk.Attached
+    } catch { throw "Cannot verify VHD attachment for '$Path'. $($_.Exception.Message)" }
+}
+
 function Get-CSweetResetVmPlan([object[]] $Machines, [string[]] $Roots) {
     $plan = [Collections.Generic.List[object]]::new()
     $failures = [Collections.Generic.List[string]]::new()
@@ -204,7 +252,14 @@ function Get-CSweetResetVmPlan([object[]] $Machines, [string[]] $Roots) {
                 $parent = $disk
                 while ($parent) {
                     if (-not $seen.Add($parent)) { throw "Cyclic VHD chain: $disk" }
-                    $parent = (Get-VHD -Path $parent).ParentPath
+                    try { $parent = (Get-VHD -Path $parent -ErrorAction Stop).ParentPath }
+                    catch {
+                        # A stale attachment on a powered-off VM has no child VHD to inspect.
+                        # Keep the configured path in the ownership check below.
+                        if ($parent -eq $disk -and [string]$vm.State -eq 'Off' -and
+                            (Test-CSweetResetMissingLocalDisk $disk)) { break }
+                        throw "Cannot inspect VHD '$parent' in the chain for '$disk'. $($_.Exception.Message)"
+                    }
                     if ($parent) { $parents += $parent }
                 }
             }
@@ -406,10 +461,11 @@ function Invoke-CSweetLocalReset {
                 }
             }
             [long]$bytes = 0
-            Get-CSweetResetTree $target.Path | ForEach-Object {
+            Get-CSweetResetTree $target.Path -BuildOutput:([bool]$target.Repository) | ForEach-Object {
                 if ($_ -is [IO.FileInfo]) {
                     $bytes += $_.Length
-                    if ($_.Extension -match '^\.(a?vhdx?)$') { $disks.Add($_.FullName) }
+                    if ($_.Extension -match '^\.(a?vhdx?)$' -and
+                        -not ($target.Repository -and (Test-CSweetResetPublisherFixture $_))) { $disks.Add($_.FullName) }
                 }
             }
             $target.GiB = [math]::Round($bytes / 1GB, 2)
@@ -443,11 +499,12 @@ function Invoke-CSweetLocalReset {
         if ($hyperVAvailable -and $hyperVInventoryComplete) {
             $vms = @(Get-CSweetResetVmPlan $machines @($targets | Select-Object -ExpandProperty Path))
             foreach ($disk in $disks) {
-                if ((Get-VHD -Path $disk).Attached) {
+                try {
+                    if (-not (Test-CSweetResetDiskAttached $disk)) { continue }
                     # Running VMs are stopped during apply. Host-mounted disks must be handled explicitly.
                     $attachedToVm = @(Get-VM | Get-VMHardDiskDrive | Where-Object { $_.Path -eq $disk }).Count -gt 0
                     if (-not $attachedToVm) { throw "Host-mounted or indirectly attached VHD requires explicit dismount/shutdown first: $disk" }
-                }
+                } catch { $blockers.Add("Hyper-V inventory failed for '$disk'. $($_.Exception.Message)") }
             }
         } elseif (-not $hyperVAvailable -and ($disks.Count -gt 0 -or $services.Count -gt 0)) { throw 'Hyper-V module unavailable; cannot verify VM/disk ownership.' }
     } catch { $blockers.Add('Hyper-V inventory failed: ' + $_.Exception.Message) }
@@ -561,8 +618,9 @@ function Invoke-CSweetLocalReset {
             Assert-CSweetResetBuildUntracked $target.Repository $target.Path
         }
         # Complete the checks before deleting any entries in this target.
-        $tree = @(Get-CSweetResetTree $target.Path | ForEach-Object {
-            if ($_ -is [IO.FileInfo] -and $_.Extension -match '^\.(a?vhdx?)$' -and (Get-VHD -Path $_.FullName).Attached) {
+        $tree = @(Get-CSweetResetTree $target.Path -BuildOutput:([bool]$target.Repository) | ForEach-Object {
+            if ($_ -is [IO.FileInfo] -and $_.Extension -match '^\.(a?vhdx?)$' -and
+                -not ($target.Repository -and (Test-CSweetResetPublisherFixture $_)) -and (Test-CSweetResetDiskAttached $_.FullName)) {
                 throw "Disk remains attached; data retained: $($_.FullName)"
             }
             $_

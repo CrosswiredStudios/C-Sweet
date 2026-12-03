@@ -6,8 +6,13 @@ namespace CSweet.UI.Components.WorkBoards;
 
 public static class WorkBoardWorkspacePresentation
 {
+    internal static IReadOnlyDictionary<Guid, WorkDependencyState> DependencyStates(
+        IEnumerable<WorkBoardItemResponse> items, bool isProjectBoard = false)
+        => items.ToDictionary(x => x.Id, x => new WorkDependencyState(x.Id,
+            WorkBoardPresentation.DisplayTitle(x, isProjectBoard), x.Status, x.DependencyItemIds));
+
     public static string? DependencyWait(WorkBoardItemResponse item, IReadOnlyList<WorkBoardItemResponse> items)
-        => DependencyWait(item, items.ToDictionary(x => x.Id, x => new WorkDependencyState(x.Id, x.Identifier ?? x.Title, x.Status, x.DependencyItemIds)));
+        => DependencyWait(item, DependencyStates(items));
 
     public static string? DependencyWait(WorkBoardItemResponse item, IReadOnlyDictionary<Guid, WorkDependencyState> states)
     {

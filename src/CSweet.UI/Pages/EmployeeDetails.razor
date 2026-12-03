@@ -223,9 +223,12 @@
                                 <MudText Typo="Typo.overline">@L[window.LabelKey]</MudText>
                                 @if (usage is null) { <MudText Typo="Typo.h5">@L["EmployeeDetails.Unavailable"]</MudText><MudText Color="Color.Secondary">@L["EmployeeDetails.Usage.LoadFailed"]</MudText> }
                                 else { <MudText Typo="Typo.h4">@usage.Sum(x => x.TotalTokens).ToString("N0")</MudText><MudText Color="Color.Secondary">@L.Format("EmployeeDetails.Usage.Calls", new { count = usage.Sum(x => x.RequestCount) })</MudText> }
+                                @if (usage is not null)
+                                { <MudText>Estimated cost (USD) · @InferenceCostDisplay.Total(InferenceCostDisplay.Combine(usage.Select(x => x.Cost)))</MudText> }
                             </MudPaper></MudItem>
                         }
                     </MudGrid>
+                    <MudLink Href="@($"/organizations/{OrganizationId}/analytics/inference-calls?employeeId={EmployeeId}")">View employee cost history</MudLink>
                     @if (UsageWindows.Any(x => UsageFor(x.Key) is null)) { <MudButton Class="mt-3" OnClick="LoadUsageAsync">@L["EmployeeDetails.Usage.Retry"]</MudButton> }
                 }
             </MudTabPanel>

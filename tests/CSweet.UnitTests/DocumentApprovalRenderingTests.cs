@@ -320,6 +320,7 @@ public sealed class DocumentApprovalRenderingTests
             if (path == $"/api/organizations/{Organization:D}/documents/{Artifact:D}")
                 return ReadError is { } error ? new(error) : Json(Detail);
             if (path.EndsWith("/approvals")) return Json(new ApprovalDashboardResponse(Guid.NewGuid(), 1, [Item]));
+            if (path.EndsWith("/inference-budgets")) return new(HttpStatusCode.Forbidden);
             return Json(Array.Empty<object>());
         }
         private static HttpResponseMessage Json<T>(T value) => new(HttpStatusCode.OK) { Content = JsonContent.Create(value) };

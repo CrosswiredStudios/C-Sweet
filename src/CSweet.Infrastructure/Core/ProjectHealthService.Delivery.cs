@@ -41,6 +41,7 @@ public sealed partial class ProjectHealthService
             // An informational report never grants authority or creates a decision request.
             var statusReport = incident.Status == "Open" && incident.CurrentRecipientId == recipient.Id &&
                 incident.Disposition == IncidentDispositions.Escalate && !requiresOwnerInput &&
+                !await IsPlanningReplyRecoveryAsync(incident, token) &&
                 await HasCurrentIncidentFailureAsync(incident, token, observations);
             if (incident.Status == "Open" && !requiresOwnerInput && !statusReport)
             {

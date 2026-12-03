@@ -465,6 +465,9 @@ public sealed partial class GitWorkspaceCapabilityHandler(
             CreatedAt = now
         };
         if (existing is null) db.SourceControlWorkspaces.Add(workspace);
+        // Reserve a distinct key even if materialization fails or an older failed row is retried.
+        if (string.IsNullOrEmpty(workspace.WorkspaceKey))
+            workspace.WorkspaceKey = $"pending:{workspace.Id:N}";
         workspace.Status = SourceControlWorkspaceStatus.Preparing;
         workspace.LastError = null;
         workspace.UpdatedAt = now;

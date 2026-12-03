@@ -22,7 +22,7 @@ public sealed partial class AgentWorkInbox
                 Kind = x.Kind, Status = x.Status, AttemptCount = x.AttemptCount, SourceType = x.SourceType, SourceId = x.SourceId,
                 CorrelationId = x.CorrelationId, IdempotencyKey = x.IdempotencyKey }).ToListAsync(token);
         var now = timeProvider.GetUtcNow();
-        foreach (var item in items.Where(x => x.Status is AgentWorkStatus.Pending or AgentWorkStatus.Leased))
+        foreach (var item in items.Where(x => x.Status is AgentWorkStatus.Pending or AgentWorkStatus.Leased or AgentWorkStatus.WaitingForBudget))
         {
             item.Status = AgentWorkStatus.DeadLetter;
             await RecordTicketFailureAsync(item, item.AttemptCount, MemoryWorkErasure.SafeMessage, now, token);
@@ -54,7 +54,7 @@ public sealed partial class AgentWorkInbox
                 .SetProperty(x => x.Name, "memory.erased").SetProperty(x => x.CorrelationId, correlation)
                 .SetProperty(x => x.CausationId, (string?)null).SetProperty(x => x.SourceType, (string?)null).SetProperty(x => x.SourceId, (string?)null)
                 .SetProperty(x => x.IdempotencyKey, key).SetProperty(x => x.LastError, MemoryWorkErasure.SafeMessage)
-                .SetProperty(x => x.Status, x => x.Status == AgentWorkStatus.Pending || x.Status == AgentWorkStatus.Leased ? AgentWorkStatus.DeadLetter : x.Status)
+                .SetProperty(x => x.Status, x => x.Status == AgentWorkStatus.Pending || x.Status == AgentWorkStatus.Leased || x.Status == AgentWorkStatus.WaitingForBudget ? AgentWorkStatus.DeadLetter : x.Status)
                 .SetProperty(x => x.CompletedAt, x => x.CompletedAt ?? now), token);
         }
         return (items.Count, progress);

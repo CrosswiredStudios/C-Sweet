@@ -10,6 +10,10 @@ public sealed class OrganizationUser
     public Guid? ReportsToOrganizationUserId { get; set; }
     public Guid? RoleId { get; set; }
     public Guid? WorkerId { get; set; }
+    public decimal? InferenceBudgetUsd { get; set; }
+    public long InferenceBudgetRevision { get; set; }
+    public bool InferenceBudgetMonthly { get; set; }
+    public int? InferenceWarningPercent { get; set; }
     public Guid? AgentInstallationId { get; set; }
     public string DisplayName { get; set; } = string.Empty;
     public string? Email { get; set; }

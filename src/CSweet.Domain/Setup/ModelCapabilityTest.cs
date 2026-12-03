@@ -6,6 +6,7 @@ public sealed class ModelCapabilityTest
     public Guid ProviderProfileId { get; set; }
     public LlmProviderProfile? ProviderProfile { get; set; }
     public bool ConnectionSucceeded { get; set; }
+    public bool GenerationDeferred { get; set; }
     public bool ChatSucceeded { get; set; }
     public bool StreamingSucceeded { get; set; }
     public bool ToolCallingSucceeded { get; set; }

@@ -20,6 +20,7 @@ public sealed partial class ProjectHealthService
         // A failure is evidence for manager recovery, not by itself a request for human input.
         // Legacy reports must be reassessed; never infer authority from their prose or choices.
         if (OwnerReport(incident) is not { RequiresOwnerInput: true, OwnerInputReason: { Length: > 0 } }) return false;
+        if (await IsPlanningReplyRecoveryAsync(incident, token)) return false;
         return await HasCurrentIncidentFailureAsync(incident, token, observations);
     }
 

@@ -193,6 +193,7 @@ public static class SetupWizardState
 
     public static string ProviderTestMessage(ModelCapabilityTestResult result)
     {
+        if (result.GenerationDeferred) return "Connected. Paid generation requires an approved business budget.";
         if (result.ConnectionSucceeded && result.ChatSucceeded)
         {
             return "Provider test succeeded. Agent backings can be assigned when agents are imported.";

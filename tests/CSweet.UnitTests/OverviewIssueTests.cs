@@ -162,9 +162,9 @@ public sealed class OverviewIssueTests
         Assert.Empty(failed.UserActions);
         Assert.Equal(waiting.Key, card.Key);
         Assert.True(card.IsCollaborationFailure);
-        Assert.Contains(planningAdvice ? "couldn’t use an AI reply" : "A connection or service error", card.Summary);
+        Assert.Contains(planningAdvice ? "couldn’t read the specialist’s reply" : "A connection or service error", card.Summary);
         Assert.Contains(planningAdvice ? "planning advice may be delayed" : "result may be delayed", card.Impact);
-        Assert.Contains("reporting manager", card.NextAction);
+        Assert.Contains(planningAdvice ? "team will check" : "reporting manager", card.NextAction);
         Assert.Empty(card.Detail);
         Assert.Empty(card.Questions);
         Assert.Equal(2, card.Work.Count);

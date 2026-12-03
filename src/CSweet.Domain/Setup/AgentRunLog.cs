@@ -19,6 +19,8 @@ public sealed class AgentRunLog
     public Guid? WorkstreamId { get; set; }
     public Guid? BenchmarkTrialId { get; set; }
     public Guid? QueueJobId { get; set; }
+    public Guid? FallbackFromReceiptId { get; set; }
+    public Guid? FallbackPreferenceId { get; set; }
     public DateTimeOffset? ProviderStartedAt { get; set; }
     public string MeasurementKind { get; set; } = "Legacy";
     public string AttributionKind { get; set; } = "Unknown";
@@ -28,6 +30,11 @@ public sealed class AgentRunLog
     public string? InferenceSettingsJson { get; set; }
     public long? ReportedInputTokens { get; set; }
     public long? ReportedOutputTokens { get; set; }
+    public string? PricingProvider { get; set; }
+    public bool PricingCaptured { get; set; }
+    public Guid? ModelPriceVersionId { get; set; }
+    public decimal? EstimatedCostLowUsd { get; set; }
+    public decimal? EstimatedCostHighUsd { get; set; }
     // Live response telemetry is separate from provider usage/billing totals.
     public DateTimeOffset? GenerationStartedAt { get; set; }
     public DateTimeOffset? GenerationObservedAt { get; set; }

@@ -1,0 +1,5 @@
+.spending-limits { display: grid; grid-template-columns: minmax(8rem, auto) 1fr; gap: .5rem 1.5rem; margin: .5rem 0; }
+.spending-limits dt { color: var(--mud-palette-text-secondary); }
+.spending-limits dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.spending-actions { display: flex; gap: .5rem; flex-wrap: wrap; }
+@media (max-width: 480px) { .spending-limits { grid-template-columns: 1fr; gap: .15rem; } .spending-limits dd { margin-bottom: .4rem; } }

@@ -1,0 +1,161 @@
+@using CSweet.Contracts.Llm
+@using System.Net.Http.Json
+@inject HttpClient Http
+@inject IBusinessContext Businesses
+
+<section class="my-4" aria-label="Test one request">
+    @if (!_open)
+    {
+        <MudButton Variant="Variant.Outlined" OnClick="OpenAsync">Test one request</MudButton>
+    }
+    else
+    {
+        <MudStack Spacing="2">
+            <MudText Typo="Typo.h6">Test one request</MudText>
+            <MudSelect T="Guid?" Label="Business paying for this test" Value="_org" ValueChanged="SelectBusinessAsync" Disabled="_busy" Variant="Variant.Outlined">
+                @foreach (var business in Businesses.Businesses)
+                { <MudSelectItem T="Guid?" Value="@((Guid?)business.Id)">@business.Name</MudSelectItem> }
+            </MudSelect>
+            @if (_projects.Count > 0)
+            {
+                <MudSelect T="Guid?" Label="Test project" Value="_project" ValueChanged="SelectProjectAsync" Disabled="_busy" Variant="Variant.Outlined">
+                    @foreach (var project in _projects)
+                    { <MudSelectItem T="Guid?" Value="@((Guid?)project.Id)">@project.Name</MudSelectItem> }
+                </MudSelect>
+            }
+            @if (_quote is {} q)
+            {
+                <MudText><strong>@q.Account · @q.Model</strong></MudText>
+                <MudText>The test sends “@q.Prompt”</MudText>
+                <MudText>A paid run reserves up to <strong>@Money(q.MaximumUsd)</strong>. Unused funds become available when the provider confirms usage.</MudText>
+                <MudText>@q.Business has @Money(q.BusinessAvailable) available. @q.Project has @Money(q.ProjectAvailable) available.</MudText>
+                @if (Short)
+                {
+                    <MudText>@(q.Fallback == null ? "This request will pause for funding." : $"This request will use {q.Fallback} locally for a $0 provider charge.")</MudText>
+                    <MudLink Href="@($"/organizations/{_org}/approvals")">Manage fallback in Approvals</MudLink>
+                    @if (q.EmployeeAvailable < q.MaximumUsd)
+                    {
+                        <MudText>Your employee budget has @Money(q.EmployeeAvailable.Value) available. Review its limit in Approvals.</MudText>
+                    }
+                    else if (!_plan)
+                    { <MudButton Variant="Variant.Outlined" Disabled="_busy" OnClick="ShowPlan">Review a budget increase</MudButton> }
+                    else
+                    {
+                        <MudNumericField T="decimal" Label="Business budget (USD)" @bind-Value="_businessLimit" Immediate="true" Min="0" />
+                        <MudNumericField T="decimal" Label="Project budget (USD)" @bind-Value="_projectLimit" Immediate="true" Min="0" />
+                        <MudText>The limits apply to all work in these scopes through the end of this UTC month.</MudText>
+                        <MudButton Color="Color.Primary" Variant="Variant.Outlined" Disabled="_busy" OnClick="FundAsync">Approve @Money(_businessLimit) business and @Money(_projectLimit) project</MudButton>
+                    }
+                }
+                @if (!_plan && _result == null)
+                {
+                    <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="_busy" OnClick="RunAsync">@(Short && q.Fallback != null ? $"Run once on {q.Fallback}" : Short ? "Check budget" : $"Approve and run once · up to {Money(q.MaximumUsd)}")</MudButton>
+                }
+            }
+            @if (_result is {} result)
+            {
+                <MudText role="status"><strong>@StatusLabel(result.Status)</strong> · @result.Message</MudText>
+                @if (result.HasProviderReceipt)
+                { <MudLink Href="@($"/organizations/{_org}/analytics/inference-calls?callId={result.ReceiptId:D}")">View test receipt</MudLink> }
+                <MudButton Variant="Variant.Text" Disabled="_busy" OnClick="ReviewAgainAsync">Review another test</MudButton>
+            }
+            @if (_error != null)
+            {
+                <MudAlert Severity="Severity.Warning">@_error</MudAlert>
+                @if (_project.HasValue) { <MudButton Disabled="_busy" OnClick="ReviewAgainAsync">Refresh request details</MudButton> }
+            }
+            @if (_busy) { <MudProgressLinear Indeterminate="true" /> }
+        </MudStack>
+    }
+</section>
+
+@code {
+    [Parameter] public Guid ProviderId { get; set; }
+    private Guid? _org, _project;
+    private Guid _request;
+    private List<ProviderTestProject> _projects = [];
+    private ProviderTestQuote? _quote;
+    private ProviderTestResult? _result;
+    private string? _error;
+    private bool _open, _busy, _plan;
+    private decimal _businessLimit, _projectLimit;
+    private bool Short => _quote is { FitsBudget: false };
+    private string Root => $"api/core/organizations/{_org}/inference-budgets/provider-tests";
+    private string Path => $"{Root}/{ProviderId}/{_project}";
+    private static string Money(decimal value) => "$" + value.ToString("0.00########", System.Globalization.CultureInfo.InvariantCulture);
+    private static string StatusLabel(string status) => status switch
+    {
+        "WaitingForBudget" => "Waiting for budget",
+        "NeedsReview" => "Needs review",
+        _ => status
+    };
+    private async Task OpenAsync()
+    {
+        _open = true;
+        await Businesses.InitializeAsync();
+        await SelectBusinessAsync(Businesses.SelectedBusiness?.Id);
+    }
+    private async Task SelectBusinessAsync(Guid? org)
+    {
+        _org = org; _project = null; _projects = []; _quote = null; _result = null; _plan = false;
+        if (org == null) return;
+        await WithStatusAsync(async () => {
+            _projects = await Http.GetFromJsonAsync<List<ProviderTestProject>>($"{Root}/projects") ?? [];
+            if (_projects.Count == 0) _error = "Create a project in this business to test a request.";
+            if (_projects.Count == 1) { _project = _projects[0].Id; await RefreshAsync(); }
+        });
+    }
+    private Task SelectProjectAsync(Guid? project)
+    {
+        _project = project;
+        return ReviewAgainAsync();
+    }
+    private Task ReviewAgainAsync() => WithStatusAsync(RefreshAsync);
+    private async Task RefreshAsync()
+    {
+        _plan = false; _quote = null; _result = null; _request = Guid.NewGuid();
+        if (_project.HasValue) _quote = await ReadAsync<ProviderTestQuote>(await Http.GetAsync(Path));
+    }
+    private void ShowPlan()
+    {
+        _plan = true; _result = null;
+        var q = _quote!;
+        static decimal Suggested(decimal limit, decimal available, decimal cap) =>
+            limit + decimal.Ceiling(100 * Math.Max(0, cap - available)) / 100;
+        _projectLimit = Suggested(q.ProjectLimit, q.ProjectAvailable, q.MaximumUsd);
+        _businessLimit = Math.Max(_projectLimit, Suggested(q.BusinessLimit, q.BusinessAvailable, q.MaximumUsd));
+    }
+    private Task FundAsync() => WithStatusAsync(async () => {
+        await ReadAsync<bool>(await Http.PostAsJsonAsync(Path + "/plan", new ProviderTestPlan(_quote!.ReviewKey, _businessLimit, _projectLimit)));
+        await RefreshAsync();
+    });
+    private Task RunAsync() => WithStatusAsync(async () => {
+        _result = await ReadAsync<ProviderTestResult>(await Http.PostAsJsonAsync(Path + "/approve", new ProviderTestApproval(_request, _quote!.ReviewKey)));
+    });
+    private async Task WithStatusAsync(Func<Task> action)
+    {
+        if (_busy) return;
+        _busy = true; _error = null;
+        try { await action(); }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or TaskCanceledException)
+        { _error = ex is InvalidOperationException ? ex.Message : "Could not load this test. Check your CEO access and try again."; }
+        finally { _busy = false; }
+    }
+    private static async Task<T> ReadAsync<T>(HttpResponseMessage response)
+    {
+        using (response)
+        {
+            if (!response.IsSuccessStatusCode)
+            {
+                if (response.StatusCode == System.Net.HttpStatusCode.Forbidden) throw new InvalidOperationException("Only the current CEO with provider access can authorize a test.");
+                if (response.Content.Headers.ContentType?.MediaType == "application/json")
+                {
+                    var error = await response.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+                    if (error.TryGetProperty("error", out var detail)) throw new InvalidOperationException(detail.GetString());
+                }
+                response.EnsureSuccessStatusCode();
+            }
+            return (await response.Content.ReadFromJsonAsync<T>())!;
+        }
+    }
+}

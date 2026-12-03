@@ -33,6 +33,21 @@ public sealed class FirstPartyAgentCatalogConfigurationTests
     }
 
     [Theory]
+    [InlineData("chief-financial-officer")]
+    [InlineData("finance-lead")]
+    [InlineData("financial-controller")]
+    public async Task FinancialFocusRoleResolvesToPriyaAndHerBundledPortrait(string role)
+    {
+        var config = new ConfigurationBuilder().AddJsonFile(Path.Combine(RepositoryRoot(), "src", "CSweet.Api", "first-party-agents.json")).Build();
+        var options = config.GetSection(MarketplaceOptions.SectionName).Get<MarketplaceOptions>()!;
+        var catalog = new AgentCatalogService([new FirstPartyAgentCatalogProvider(Options.Create(options))], NullLogger<AgentCatalogService>.Instance);
+        var result = await catalog.GetAvailableAgentsAsync(Guid.NewGuid(), new(Role: role));
+        var cfo = Assert.Single(result.Agents, x => x.AgentId == "com.csweet.chief-financial-officer");
+        Assert.Equal("Priya Raman", cfo.Name);
+        Assert.EndsWith("/chief-financial-officer-v1.jpg", cfo.ImageUrl);
+    }
+
+    [Theory]
     [InlineData("game-engineer")]
     [InlineData("Video Game Engineer")]
     [InlineData("software-developer")]

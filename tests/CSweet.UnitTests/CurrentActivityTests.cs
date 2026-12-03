@@ -163,9 +163,8 @@ public sealed partial class CurrentActivityTests
     {
         await using var f = new Fixture(); await f.SeedAsync();
         f.Attempt.ClaimedAt = DateTimeOffset.UtcNow.AddMinutes(-20);
-        var runId = await f.RunAsync(f.Attempt.Id, f.Ticket.Id);
+        var runId = await f.RunAsync(f.Attempt.Id, f.Ticket.Id, DateTimeOffset.UtcNow.AddMinutes(completed ? -10 : -1));
         var run = await f.Db.AgentRunLogs.SingleAsync(x => x.Id == runId);
-        run.StartedAt = DateTimeOffset.UtcNow.AddMinutes(completed ? -10 : -1);
         if (completed) { run.CompletedAt = DateTimeOffset.UtcNow; run.Status = "Completed"; }
         await f.Db.SaveChangesAsync();
         var row = Assert.Single((await f.Service.ReadAsync(f.Org, f.User)).Items);
@@ -181,9 +180,7 @@ public sealed partial class CurrentActivityTests
     {
         await using var f = new Fixture(); await f.SeedAsync();
         f.Attempt.ClaimedAt = DateTimeOffset.UtcNow.AddMinutes(-20);
-        var runId = await f.RunAsync(f.Attempt.Id, f.Ticket.Id);
-        (await f.Db.AgentRunLogs.SingleAsync(x => x.Id == runId)).StartedAt = DateTimeOffset.UtcNow.AddMinutes(-10);
-        await f.Db.SaveChangesAsync();
+        var runId = await f.RunAsync(f.Attempt.Id, f.Ticket.Id, DateTimeOffset.UtcNow.AddMinutes(-10));
         // Remove initial lifecycle receipts to isolate delayed streaming evidence.
         f.Db.AuditOutbox.RemoveRange(await f.Db.AuditOutbox.ToListAsync()); await f.Db.SaveChangesAsync();
         Assert.Equal("Unconfirmed", Assert.Single((await f.Service.ReadAsync(f.Org, f.User)).Items).State);
@@ -685,10 +682,10 @@ public sealed partial class CurrentActivityTests
             Attempt = new() { Id = Guid.NewGuid(), AgentWorkItemId = work.Id, Attempt = 1, ClaimedAt = now, LeaseExpiresAt = now.AddMinutes(3) };
             Db.Add(Attempt); await Db.SaveChangesAsync();
         }
-        public async Task<Guid> RunAsync(Guid attempt, Guid? task)
+        public async Task<Guid> RunAsync(Guid attempt, Guid? task, DateTimeOffset? startedAt = null)
         {
             var run = new AgentRunLog { Id = Guid.NewGuid(), OrganizationId = Org, EmployeeId = Agent.Id, AgentInstallationId = Agent.AgentInstallationId,
-                AgentWorkAttemptId = attempt, WorkItemId = task, StartedAt = DateTimeOffset.UtcNow, Status = "Running" };
+                AgentWorkAttemptId = attempt, WorkItemId = task, StartedAt = startedAt ?? DateTimeOffset.UtcNow, Status = "Running" };
             Db.Add(run); await Db.SaveChangesAsync(); return run.Id;
         }
         public async Task<AgentWorkItem> QueueTicketAsync(string source)

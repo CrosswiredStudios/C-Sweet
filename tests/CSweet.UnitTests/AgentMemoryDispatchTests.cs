@@ -49,7 +49,7 @@ public sealed partial class AgentMemoryServiceTests
         });
         using var http = new HttpClient(wire);
         var factory = new OpenAiCompatibleLlmProviderFactory(db, new InMemoryLlmProviderSecretStore(),
-            NullLogger<OpenAiCompatibleLlmProviderFactory>.Instance) { TransportOverride = new HttpClientPipelineTransport(http) };
+            NullLogger<OpenAiCompatibleLlmProviderFactory>.Instance, FakeInferenceRoute.Owned) { TransportOverride = new HttpClientPipelineTransport(http) };
         Assert.Equal(0, await fixture.Service(db, factory).ProcessPendingAsync());
         Assert.Equal(1, wire.Calls);
         var job = await db.MemoryCaptureOutbox.SingleAsync();

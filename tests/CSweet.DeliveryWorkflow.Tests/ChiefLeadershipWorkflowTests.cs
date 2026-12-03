@@ -24,6 +24,7 @@ public sealed partial class ChiefLeadershipWorkflowTests
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
+    [Trait("Category", "AgentHarness")]
     [Theory]
     [InlineData("owner")]
     [InlineData("external")]
@@ -61,7 +62,7 @@ public sealed partial class ChiefLeadershipWorkflowTests
         {
             "creative-hire" => ("creative-product", "game-director", "Video Game Director"),
             "research-hire" => ("research", "research-lead", "Research Lead"),
-            "finance-hire" => ("financial", "finance-lead", "Finance Lead"),
+            "finance-hire" => ("financial", "chief-financial-officer", "Chief Financial Officer"),
             "legal-hire" => ("legal", "legal-lead", "Legal Coordination Lead"),
             _ => ("product", "product-manager", "Product Manager")
         };
@@ -119,6 +120,9 @@ public sealed partial class ChiefLeadershipWorkflowTests
                 throw new InvalidOperationException("Missing broker response.");
             }
             var runtime = new AgentTestRuntime()
+                .RegisterCapability<SelectHiringCandidateRequest, HiringCandidateSelectionResponse>(HiringAutonomyCapabilities.SelectCandidate,
+                    (request, _) => Task.FromResult(new HiringCandidateSelectionResponse(request.RecommendationId,
+                        HiringSelectionMode.RecommendCandidates, null, "The owner will select the employee in this workflow.")))
                 .RegisterCapability<ReadChiefLeadershipRequest, ChiefLeadershipSnapshot>(ChiefLeadershipCapabilities.Read,
                     (r, t) => Broker<ReadChiefLeadershipRequest, ChiefLeadershipSnapshot>(ChiefLeadershipCapabilities.Read, r, t))
                 .RegisterCapability<PresentChiefFocusRequest, PresentedChiefFocus>(ChiefLeadershipCapabilities.Present,
@@ -162,8 +166,10 @@ public sealed partial class ChiefLeadershipWorkflowTests
                         ["businessOperatingProfile"] = JsonSerializer.SerializeToElement(game ? "game-studio" : "general")
                     }));
                 Assert.True(configured.Succeeded);
-                await agent.HandleEventAsync(new(Guid.NewGuid(), Guid.NewGuid(), ChiefLeadershipCapabilities.Changed,
-                    JsonSerializer.SerializeToElement(new { }), DateTimeOffset.UtcNow, "acceptance"), context, default);
+                var host = new CSweet.Agent.Testing.AgentTestHost(agent, runtime, context.Identity,
+                    f.Organization.ToString(), f.Installation.ToString());
+                var delivered = await host.DeliverEventAsync(ChiefLeadershipCapabilities.Changed, new { });
+                Assert.True(delivered.Succeeded, delivered.Error);
             }
 
             var focus = await context.Platform.ChiefLeadership.PresentAsync(new(game ? "game-studio" : "general", 1, f.Conversation, f.Message,

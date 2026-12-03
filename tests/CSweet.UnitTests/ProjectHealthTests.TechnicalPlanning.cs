@@ -1,6 +1,7 @@
 using System.Text.Json;
 using CSweet.Agent.SDK;
 using CSweet.Domain.Communications;
+using CSweet.Infrastructure.Communications;
 using CSweet.Infrastructure.Core;
 using AgentCoordinationSession = CSweet.Domain.Communications.AgentCoordinationSession;
 
@@ -8,6 +9,55 @@ namespace CSweet.UnitTests;
 
 public sealed partial class ProjectHealthTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Planning_reply_recovery_withdraws_the_old_choice_and_keeps_a_new_retry_question_off_Overview(bool managerFollowUp)
+    {
+        await using var f = await Fixture.Create();
+        var (incident, ticket) = await PrepareOwnerReport(f);
+        var oldChoice = Assert.Single(f.Db.ExecutiveDecisions);
+        var session = new AgentCoordinationSession { Id = Guid.NewGuid(), OrganizationId = f.Org, WorkstreamId = f.Project.Id,
+            SourceKind = "Board", Status = AgentCoordinationStatus.Failed, SourceBoardId = f.Board.Id,
+            InitiatorOrganizationUserId = f.Producer.Id, TargetOrganizationUserId = f.Director.Id,
+            FinalSummary = "Collaboration failed because an agent turn could not continue: agent-failure:v1;code=agent.invalid_operation;exceptionType=AgentModelJsonException",
+            Turns = [new() { Id = Guid.NewGuid(), Ordinal = 0, SpeakerOrganizationUserId = f.Producer.Id, ArtifactType = WorkContributions.RequestType }] };
+        var tracker = ticket;
+        if (managerFollowUp)
+        {
+            tracker = (CSweet.Domain.Core.WorkTask)f.Db.Entry(ticket).CurrentValues.ToObject();
+            tracker.Id = Guid.NewGuid();
+            f.Db.Add(tracker);
+            ticket.CorrelationId = $"{ManagerWorkRecovery.Prefix}{tracker.Id:N}:9";
+            ticket.PersonalWorkContextJson = JsonSerializer.Serialize(new { workItemId = tracker.Id, workstreamId = f.Project.Id });
+        }
+        tracker.Status = CSweet.Domain.Core.WorkTaskStatus.Blocked;
+        tracker.CorrelationId = TrackedCollaboration.Correlation(session.Id);
+        tracker.PersonalWorkContextJson = JsonSerializer.Serialize(new { purpose = "collaboration-tracking", coordinationSessionId = session.Id,
+            boardId = f.Board.Id, workstreamId = f.Project.Id });
+        f.Db.Add(session);
+        await f.Db.SaveChangesAsync();
+        var state = await f.Service.CurrentIncidentStateAsync(incident, default);
+        var report = ProjectHealthService.OwnerReport(incident)! with { SourceHash = state.Hash, RequiresOwnerInput = true,
+            OwnerInputReason = "Should the Producer check the retry or retry now?" };
+        // Simulate a card still open in a browser before the next delivery withdraws it.
+        incident.OwnerReportJson = JsonSerializer.Serialize(report, JsonSerializerOptions.Web);
+        await f.Db.SaveChangesAsync();
+        var clicked = await new ExecutiveDecisionService(f.Db, new ChatTurnService(f.Db)).AnswerAsync(f.Org,
+            oldChoice.ConversationId, oldChoice.Id, f.Ceo.Id, new("reconcile", null, "obsolete-planning-retry"));
+        Assert.False(clicked.Succeeded);
+        Assert.Empty(f.Db.ChatTurns);
+        Assert.Equal(AgentCoordinationStatus.Failed, session.Status);
+        await f.Service.UpdatePresentationAsync(f.Org, f.Chief.Id, new(incident.Id, incident.Revision, "ask-to-retry", report), default);
+        await f.Service.DeliverAsync(default);
+        Assert.False(ProjectHealthService.OwnerReport(incident)!.RequiresOwnerInput);
+        Assert.Equal(CSweet.Domain.Core.ExecutiveDecisionStatus.Cancelled, oldChoice.Status);
+        Assert.DoesNotContain(f.Db.ExecutiveDecisions, d => d.Status == CSweet.Domain.Core.ExecutiveDecisionStatus.Pending);
+        Assert.Empty(await f.Service.ReadAttentionAsync(f.Org, f.Ceo.Id, default));
+        Assert.DoesNotContain(f.Db.UserNotifications, n => n.DismissedAt == null);
+        Assert.Equal("Open", incident.Status);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

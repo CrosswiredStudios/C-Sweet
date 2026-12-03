@@ -430,7 +430,7 @@ public sealed partial class WorkItemMutationEngine(CSweetDbContext db, TimeProvi
         var active = await db.AgentWorkItems
             .Where(x => x.Kind == AgentWorkKind.Event &&
                 x.Name == Wire.PersonalTodoEvents.Available &&
-                (x.Status == AgentWorkStatus.Pending || x.Status == AgentWorkStatus.Leased) &&
+                (x.Status == AgentWorkStatus.Pending || x.Status == AgentWorkStatus.Leased || x.Status == AgentWorkStatus.WaitingForBudget) &&
                 x.IdempotencyKey.StartsWith("personal-todo-available:"))
             .OrderBy(x => x.CreatedAt)
             .ThenBy(x => x.Id)
@@ -1284,7 +1284,7 @@ public sealed partial class WorkItemMutationEngine(CSweetDbContext db, TimeProvi
         var hasActiveDelivery = await db.AgentWorkItems.AsNoTracking().AnyAsync(x =>
             x.AgentInstallationId == owner.AgentInstallationId &&
             x.Name == Wire.PersonalTodoEvents.Available &&
-            (x.Status == AgentWorkStatus.Pending || x.Status == AgentWorkStatus.Leased) &&
+            (x.Status == AgentWorkStatus.Pending || x.Status == AgentWorkStatus.Leased || x.Status == AgentWorkStatus.WaitingForBudget) &&
             x.IdempotencyKey.StartsWith(prefix), cancellationToken);
         if (hasActiveDelivery)
             return;

@@ -7,6 +7,8 @@ using CSweet.Infrastructure.Llm;
 using CSweet.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
+using Microsoft.Extensions.Configuration;
+
 namespace CSweet.UnitTests;
 
 public partial class LlmProviderTests
@@ -179,7 +181,8 @@ public partial class LlmProviderTests
         await dbContext.SaveChangesAsync();
 
         var secretStore = new InMemoryLlmProviderSecretStore();
-        await secretStore.StoreAsync(profile.ApiKeySecretName, "old-key");
+        var originalBillingAccount = profile.ApiKeySecretName;
+        await secretStore.StoreAsync(originalBillingAccount, "old-key");
         var tester = CreateTester(dbContext, CreateReadyHandler());
         var service = new LlmProviderProfileService(dbContext, secretStore, tester);
 
@@ -205,6 +208,8 @@ public partial class LlmProviderTests
         Assert.Equal("Updated Provider", updated.Name);
         Assert.Equal("new-model", updated.DefaultChatModel);
         Assert.Null(updated.LastSuccessfulConnectionAt);
+        Assert.NotEqual(originalBillingAccount, profile.ApiKeySecretName);
+        Assert.Null(await secretStore.GetAsync(originalBillingAccount));
         Assert.Equal("new-key", await secretStore.GetAsync(profile.ApiKeySecretName));
     }
 
@@ -451,6 +456,28 @@ public partial class LlmProviderTests
         Assert.Null(result.FailureMessage);
     }
 
+    [Fact]
+    public async Task PaidSetupDiscoversModelsWithoutGeneratingOrChangingConfiguredCapabilities()
+    {
+        await using var db = CreateDbContext();
+        var profile = await AddProfileAsync(db, supportsStreaming: true, supportsToolCalling: true);
+        profile.BaseUrl = "https://api.deepseek.com/v1";
+        await db.SaveChangesAsync();
+        var calls = 0;
+        var tester = CreateTester(db, new StubHttpMessageHandler((request, _) =>
+        {
+            Assert.Equal(HttpMethod.Get, request.Method);
+            Assert.EndsWith("/models", request.RequestUri!.AbsolutePath);
+            calls++;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                { Content = new StringContent("""{"data":[{"id":"local-model"}]}""") });
+        }));
+        var result = await tester.TestAsync(profile.Id);
+        Assert.Equal(1, calls); Assert.True(result.ConnectionSucceeded); Assert.True(result.GenerationDeferred);
+        Assert.False(result.ChatSucceeded); Assert.True(profile.SupportsStreaming); Assert.True(profile.SupportsToolCalling);
+        Assert.True((await db.ModelCapabilityTests.SingleAsync()).GenerationDeferred);
+    }
+
     private static LlmConnectionTester CreateTester(
         CSweetDbContext dbContext,
         HttpMessageHandler handler,
@@ -464,7 +491,8 @@ public partial class LlmProviderTests
         return new LlmConnectionTester(
             dbContext,
             new InMemoryLlmProviderSecretStore(),
-            new OpenAiCompatibleProviderClient(httpClient));
+            new OpenAiCompatibleProviderClient(httpClient, new Microsoft.Extensions.Configuration.ConfigurationBuilder()
+                .AddInMemoryCollection(new Dictionary<string, string?> { ["CSweet:InferenceBudgets:OwnedEndpoints:0"] = "http://fake-provider/v1" }).Build()));
     }
 
     private static StubHttpMessageHandler CreateReadyHandler()

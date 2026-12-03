@@ -1,0 +1,129 @@
+<div id="cs-finance-review" class="viz-dotted-background">
+  <style>
+    #cs-finance-review { color-scheme:light dark; --paper:light-dark(#fff,#252230); --ink:light-dark(#292436,#f4eff8); --muted:light-dark(#645c70,#cbc2d4); --line:light-dark(#e3dfe9,#4b4557); --soft:light-dark(#f8f6fb,#302b38); --purple:light-dark(#684589,#d2b4ee); --on-purple:light-dark(#fff,#2c193c); --tint:light-dark(#f0eaf7,#393041); --amber:light-dark(#784b13,#ffda9b); --amber-bg:light-dark(#fcf4e7,#403320); padding:12px; color:var(--ink); font:15px/1.48 system-ui,sans-serif; }
+    #cs-finance-review * { box-sizing:border-box; }
+    #cs-finance-review .switcher,#cs-finance-review article { max-width:690px; margin:auto; }
+    #cs-finance-review .switcher { display:flex; flex-wrap:wrap; gap:5px; margin-bottom:10px; }
+    #cs-finance-review article { background:var(--paper); border:1px solid var(--line); border-radius:18px; overflow:hidden; box-shadow:0 8px 24px light-dark(#2a19320c,#0003); }
+    #cs-finance-review header,#cs-finance-review main,#cs-finance-review footer { padding:16px clamp(16px,4vw,27px); }
+    #cs-finance-review header { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:5px; border-bottom:1px solid var(--line); font-size:13px; font-weight:600; color:var(--muted); }
+    #cs-finance-review header strong { color:var(--ink); }
+    #cs-finance-review h2 { font-size:clamp(23px,4vw,30px); line-height:1.15; letter-spacing:-.035em; font-weight:650; margin:10px 0 6px; }
+    #cs-finance-review p { margin:0; } #cs-finance-review .secondary { color:var(--muted); }
+    #cs-finance-review .status { color:var(--amber); background:var(--amber-bg); display:inline-block; border-radius:16px; padding:4px 10px; font-weight:600; font-size:12px; }
+    #cs-finance-review dl { margin:17px 0; } #cs-finance-review dl div { display:flex; justify-content:space-between; align-items:baseline; gap:12px; padding:7px 0; border-bottom:1px solid var(--line); }
+    #cs-finance-review dt { color:var(--muted); } #cs-finance-review dd { text-align:right; margin:0; font-weight:600; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+    #cs-finance-review aside { background:var(--tint); padding:12px 15px; border-radius:10px; } #cs-finance-review aside strong { display:block; margin-bottom:3px; color:var(--purple); }
+    #cs-finance-review footer { display:flex; flex-wrap:wrap; gap:8px; align-items:center; background:var(--soft); border-top:1px solid var(--line); }
+    #cs-finance-review button,#cs-finance-review select,#cs-finance-review input { font:inherit; color:var(--ink); }
+    #cs-finance-review button { padding:9px 13px; border:1px solid var(--line); border-radius:8px; background:var(--paper); font-weight:600; }
+    #cs-finance-review button.primary { background:var(--purple); border-color:var(--purple); color:var(--on-purple); }
+    #cs-finance-review .switcher button { font-size:13px; } #cs-finance-review .switcher button[aria-pressed=true] { background:var(--tint); color:var(--purple); border-color:var(--purple); }
+    #cs-finance-review :focus-visible { outline:3px solid var(--purple); outline-offset:2px; }
+    #cs-finance-review label { display:block; margin-top:12px; font-weight:600; } #cs-finance-review label select,#cs-finance-review label input { display:block; width:100%; margin-top:4px; padding:9px; border-radius:7px; border:1px solid var(--line); background:var(--paper); }
+    #cs-finance-review details { margin-top:15px; } #cs-finance-review summary { color:var(--purple); font-weight:600; }
+    #cs-finance-review [hidden] { display:none !important; }
+    @media(max-width:440px) { #cs-finance-review { padding:5px; } #cs-finance-review footer button { flex:1 1 100%; } #cs-finance-review dl div { flex-wrap:wrap; } #cs-finance-review dd { text-align:left; } }
+  </style>
+  <nav class="switcher" aria-label="Preview screens">
+    <button type="button" data-view="job" aria-pressed="true">Spending decision</button>
+    <button type="button" data-view="provider" aria-pressed="false">Provider setup</button>
+    <button type="button" data-view="preferences" aria-pressed="false">CFO preferences</button>
+  </nav>
+  <article aria-label="C-Sweet finance design proposal">
+    <header><strong>C-Sweet / <span data-place>Approvals</span></strong><span>Preview · sample data</span></header>
+    <main aria-live="polite">
+      <span class="status" data-status>Waiting for your decision</span>
+      <h2 data-title>Fund the launch brief?</h2><p class="secondary" data-sub>Daniel Kim · Launch project · Studio business</p>
+      <dl data-rows><div><dt>Business spending approved</dt><dd>$0.00</dd></div><div><dt>Maximum for one request</dt><dd>$2.00</dd></div></dl>
+      <aside><strong data-adviser>Priya · Chief Financial Officer</strong><p data-note>One request would let Daniel start the brief. Your other work keeps its existing limits.</p></aside>
+      <div data-fields></div>
+    </main>
+    <footer aria-label="Sample actions"></footer>
+  </article>
+</div>
+<script>
+(() => {
+  const root = document.getElementById('cs-finance-review');
+  const get = key => root.querySelector('[data-' + key + ']');
+  const footer = root.querySelector('footer');
+  const displayMoney = n => '$' + Number(n).toFixed(2);
+  const state = { view:'job', stage:'start', route:'bounded', cfo:true, rule:'Ask each time', alerts:'Only when work stops', amount:20, project:8, terms:'', message:'' };
+  function node(tag, text) { const el=document.createElement(tag); if (text) el.textContent=text; return el; }
+  function button(label, act, primary=false) { const b=node('button', label); b.type='button'; if(primary)b.className='primary'; b.onclick=act; footer.append(b); }
+  function rows(values) { get('rows').replaceChildren(...values.map(([name,value])=>{const pair=node('div'); pair.append(node('dt',name),node('dd',value)); return pair;})); }
+  function select(container, name, choices, selected, changed) { const label=node('label',name), input=node('select'); for(const [value,caption] of choices){ const option=node('option',caption); option.value=value; input.append(option); } input.value=selected; input.onchange=()=>changed(input.value); label.append(input); container.append(label); }
+  function field(name, value, changed) { const label=node('label',name), input=node('input'); input.type='number'; input.min='0'; input.step='0.01'; input.value=value; input.oninput=()=>changed(input.value); label.append(input); get('fields').append(label); }
+  function head(place,status,title,sub,who,note){ get('place').textContent=place; get('status').textContent=status; get('title').textContent=title; get('sub').textContent=sub; get('adviser').textContent=who; get('note').textContent=note; }
+  function remember(){ window.openai?.setWidgetState?.({modelContent:null,privateContent:{view:state.view,route:state.route,cfo:state.cfo,rule:state.rule,alerts:state.alerts}})?.catch(()=>{}); }
+  function go(view,stage='start'){state.view=view;state.stage=stage;state.message='';render();remember();}
+  function scenarios() {
+    const details=node('details'); details.append(node('summary','Preview scenarios')); get('fields').append(details);
+    select(details,'Provider example',[['bounded','Studio account with a verified maximum'],['deepseek','DeepSeek with no verified maximum'],['unpriced','Model with no listed rate']],state.route,v=>{state.route=v;go(state.view);});
+    select(details,'Financial adviser',[['yes','Priya is appointed'],['no','Business has no CFO']],state.cfo?'yes':'no',v=>{state.cfo=v==='yes';go(state.view);});
+  }
+  function render(){
+    footer.replaceChildren(); get('fields').replaceChildren();
+    root.querySelectorAll('[data-view]').forEach(b=>{b.setAttribute('aria-pressed',String(b.dataset.view===state.view));b.onclick=()=>{if(b.dataset.view==='provider' && state.view!=='provider')state.route='deepseek';go(b.dataset.view);};});
+    const ready=state.route==='bounded', account=state.route==='deepseek'?'DeepSeek · deepseek-flash':state.route==='unpriced'?'Studio account · Unlisted model':'Studio API account · Briefing model';
+    const adviser=state.cfo?'Priya · Chief Financial Officer':'Review it yourself';
+    const problem=state.route==='unpriced'?'A token price is missing for this model.':'DeepSeek has no verified maximum charge for this request.';
+    if(state.view==='provider'){
+      const deep=state.route==='deepseek';
+      head('Settings / LLM providers','Model list available',deep?'DeepSeek':state.route==='unpriced'?'Unlisted model':'Studio API account',account,
+        ready?'Ready for a budget decision':'Paid work is paused',ready?'This account supplies a $2.00 maximum. The business owner decides which work may spend.':problem+' A compatible office model can keep the job moving.');
+      rows([['Connection check','Model list retrieved'],['Token price',state.route==='unpriced'?'Unavailable':'Listed · sample checked Dec 2'],['Maximum per request',state.route==='deepseek'?'Unverified':'$2.00 · supplier terms'],['Compatible local choice','Office model · $0 provider charge']]);
+      scenarios(); button('Review billing terms',()=>{state.stage='terms';render();},true); button('See waiting work',()=>go('job'));
+      if(state.stage==='terms'){
+        head('Provider setup / Billing terms','Verification','Check account billing terms',account,'Source of the maximum','C-Sweet checks the billing terms supplied for this account. You can set your own spending limit when you review a job.');
+        rows([['Account',account],['Verification source',deep?'DeepSeek public billing terms':'Studio supplier agreement'],['Verified maximum',deep?'Unavailable':'$2.00 per request'],['Evidence checked','Dec 2 · sample']]);
+        get('fields').replaceChildren();footer.replaceChildren();
+        button('Check terms again',()=>{state.message=deep?'Checked. The supplier does not confirm a maximum for this account.':'Checked. The account agreement confirms a $2.00 maximum.';render();},true);
+        button('Back to provider',()=>go('provider'));if(state.message)get('fields').append(node('p',state.message));
+      }
+    } else if(state.view==='preferences'){
+      head('Approvals / Spending preferences','Standing instruction','When a budget runs out','Studio business · Applies to future work','CEO preference','A fallback can keep compatible work running locally. Priya brings budget increases back to you for approval.');
+      rows([['Scope','All employees in this business']]);
+      select(get('fields'),'When paid work reaches its limit',[['Ask each time','Ask me each time'],['Use office model','Use the Office model'],['CFO chooses','Let my CFO choose a compatible local model']],state.rule,v=>{state.rule=v;});
+      select(get('fields'),'Notify me',[['Only when work stops','Only when work stops'],['On every switch','On every switch']],state.alerts,v=>{state.alerts=v;});
+      button('Save preference',()=>{state.message='Preference saved in this preview.';render();remember();},true);
+      if(state.message)get('fields').append(node('p',state.message));
+    } else if(state.stage==='start'){
+      head('Approvals','Waiting for your decision',ready?'Fund the launch brief?':'The launch brief is waiting','Daniel Kim · Launch project · Studio business',adviser,
+        ready?(state.cfo?'One request would let Daniel start the brief. Your other work keeps its existing limits.':'You can approve this request yourself. You can also ask the Chief of Staff to recommend a CFO.') : problem+' The office model supports this work.');
+      rows([['Business / project available','$0.00 / $0.00'],['Provider account',account],['Maximum for one request',state.route==='deepseek'?'Unverified':ready?'$2.00':'$2.00 · token rate missing']]);
+      if(ready)button('Review one request',()=>go('job','once'),true);
+      button('Use a local model',()=>go('job','local'),!ready);
+      button(ready?'Review a broader budget':'Review provider',()=>ready?go('job','budget'):go('provider'));
+      button('Keep waiting',()=>go('job','wait')); scenarios();
+    } else if(state.stage==='once'){
+      head('Approvals','CEO review','Approve up to $2.00 once?','Launch brief · Daniel Kim',adviser,'This covers one provider request for this brief. A second request needs its own funding. Any unused amount expires.');
+      rows([['Billed to',account],['Additional authority for this request','$2.00'],['Ongoing business / project limits','$0.00 / $0.00'],['Approval expires','Dec 2 · 5 PM Pacific']]);
+      button('Approve up to $2.00 once',()=>go('job','approved'),true);button('Back',()=>go('job'));
+    } else if(state.stage==='local'){
+      head('Approvals','This job only','Use the office model?','Launch brief · Daniel Kim','Office model','Supports the capabilities this job needs. Future jobs follow your existing preference.');
+      rows([['Provider charge','$0.00'],['Paid spending approved','$0.00']]);
+      button('Use Office for this job',()=>go('job','localQueued'),true);button('Back',()=>go('job'));
+    } else if(state.stage==='budget'){
+      head('Approvals',state.cfo?'CFO proposal · CEO review':'CEO review','Set a budget for Launch','Studio business · Through Dec 31, Pacific',adviser,'Launch draws from the business budget. Both limits apply to each request. This plan ends on December 31.');
+      rows([['Current business / project limits','$0.00 / $0.00'],['Renews automatically','No']]);
+      field('Business total (USD)',state.amount,v=>state.amount=v);field('Launch share of that total (USD)',state.project,v=>state.project=v);
+      button('Review amounts',()=>{ const b=Number(state.amount),p=Number(state.project); if(!Number.isFinite(b)||!Number.isFinite(p)||b<=0||p<=0||p>b){state.message='Enter positive amounts. Launch must fit inside the business total.';render();}else go('job','budgetConfirm');},true);button('Back',()=>go('job'));if(state.message)get('fields').append(node('p',state.message));
+    } else if(state.stage==='budgetConfirm'){
+      head('Approvals','CEO decision','Approve the December budget?','Studio business · Launch project',adviser,'Other eligible work can use the business budget. Launch can spend up to its project share.');
+      rows([['Business total','$0.00 → '+displayMoney(state.amount)],['Launch share','$0.00 → '+displayMoney(state.project)],['Ends','Dec 31 · Pacific'],['Renews','No']]);button('Approve '+displayMoney(state.amount)+' through Dec 31',()=>go('job',Number(state.project)<2?'shortfall':'approved'),true);button('Change amounts',()=>go('job','budget'));
+    } else if(state.stage==='receipt'){
+      head('Activity / Receipts','Settled','The launch brief used $0.20','Daniel Kim · Launch project · Studio business','Original request','One provider call. The receipt preserves the price version and the token counts used to calculate the charge.');
+      rows([['Provider',account],['Input · 100,000 tokens','$1.00 per million'],['Output · 50,000 tokens','$2.00 per million'],['Reserved / final charge','$2.00 / $0.20'],['Released from reservation','$1.80']]);button('Back to example',()=>go('job'));
+    } else {
+      const local=state.stage==='localQueued',waiting=state.stage==='wait',short=state.stage==='shortfall';
+      head('Approvals',waiting||short?'Waiting for funding':'Decision recorded',waiting?'Launch brief is still waiting':short?'Launch still needs more funding':local?'Office model selected':'Funding approved','Launch brief · Daniel Kim','Work status',waiting?'Return to this decision when you’re ready.':short?'The new project budget is smaller than the $2.00 request. You can adjust the budget or choose a local model.':'Checking the original assignment before work resumes.');
+      rows([['Original task','Launch brief'],['Provider',local?'Office model':account]]);
+      if(!local&&!waiting&&!short)button('Preview a settled receipt',()=>go('job','receipt'),true);
+      button('Back to example',()=>go('job'));
+    }
+  }
+  function restore(saved){const v=saved?.privateContent;if(!v)return;if(['provider','job','preferences'].includes(v.view))state.view=v.view;if(['bounded','deepseek','unpriced'].includes(v.route))state.route=v.route;if(typeof v.cfo==='boolean')state.cfo=v.cfo;if(['Ask each time','Use office model','CFO chooses'].includes(v.rule))state.rule=v.rule;if(['Only when work stops','On every switch'].includes(v.alerts))state.alerts=v.alerts;state.stage='start';}
+  restore(window.openai?.widgetState);render();window.addEventListener('openai:set_globals',event=>{if(event.detail?.globals?.widgetState){restore(event.detail.globals.widgetState);render();}});
+})();
+</script>

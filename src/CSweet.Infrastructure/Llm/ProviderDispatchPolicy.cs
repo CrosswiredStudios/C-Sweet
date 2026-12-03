@@ -6,27 +6,35 @@ using Microsoft.Extensions.AI;
 
 namespace CSweet.Infrastructure.Llm;
 
-internal sealed class ProviderDispatchPolicy(Func<CancellationToken, Task> authorizeProvider) : PipelinePolicy
+internal sealed class ProviderDispatchPolicy(Func<CancellationToken, Task> authorizeProvider,
+    Func<PipelineMessage, CancellationToken, Task>? reserve = null,
+    Func<PipelineResponse, CancellationToken, Task>? observeRejection = null) : PipelinePolicy
 {
     public override void Process(PipelineMessage message, IReadOnlyList<PipelinePolicy> pipeline, int currentIndex)
     {
-        AuthorizeAsync(message.CancellationToken).GetAwaiter().GetResult();
+        AuthorizeAsync(message).GetAwaiter().GetResult();
         ProcessNext(message, pipeline, currentIndex);
+        if (observeRejection != null && message.Response is { Status: 402 or 403 or 429 } response)
+            observeRejection(response, message.CancellationToken).GetAwaiter().GetResult();
     }
 
     public override async ValueTask ProcessAsync(PipelineMessage message, IReadOnlyList<PipelinePolicy> pipeline, int currentIndex)
     {
-        await AuthorizeAsync(message.CancellationToken);
+        await AuthorizeAsync(message);
         await ProcessNextAsync(message, pipeline, currentIndex);
+        if (observeRejection != null && message.Response is { Status: 402 or 403 or 429 } response)
+            await observeRejection(response, message.CancellationToken);
     }
 
-    private async Task AuthorizeAsync(CancellationToken token)
+    private async Task AuthorizeAsync(PipelineMessage message)
     {
+        var token = message.CancellationToken;
         try
         {
             await authorizeProvider(token);
             await ProviderDispatchScope.AuthorizeCurrentAsync(token);
             token.ThrowIfCancellationRequested();
+            if (reserve is not null) await reserve(message, token);
         }
         catch (OperationCanceledException) { throw; }
         catch { ProviderDispatchScope.RecordDenial(); throw; }

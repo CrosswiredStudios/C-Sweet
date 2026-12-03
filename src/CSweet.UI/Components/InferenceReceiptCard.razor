@@ -1,0 +1,57 @@
+@using CSweet.Contracts.Analytics
+<article class="receipt">
+    <header><div><p class="receipt-label">@Call.Status · @Call.StartedAt.UtcDateTime.ToString("MMM d, yyyy HH:mm 'UTC'")</p>
+        <h2>@(Call.Work ?? "Provider request")</h2>
+        <p>@string.Join(" · ", new[] { Call.Employee, Call.Project, Call.ProviderName, Call.Model }.Where(x => !string.IsNullOrWhiteSpace(x)))</p></div>
+        <div class="receipt-total"><span>@TotalLabel</span><strong>@Amount</strong></div>
+    </header>
+    @if (Call.FallbackFromReceiptId.HasValue)
+    {
+        <p>@(Call.LocalForThisJob ? "The CEO chose the local model for this job." : "The local model ran under the standing fallback instruction.")</p>
+    }
+    @foreach (var charge in Call.Charges)
+    {
+        @if (Call.Charges.Count > 1) { <h3>Provider attempt @charge.Attempt</h3> }
+        <dl class="money-lines">
+            <dt>@(charge.DecisionId.HasValue ? "Reserved under one-time CEO approval" : "Reserved")</dt><dd>@Money(charge.Reserved)</dd>
+            <dt>Final charge</dt><dd>@(charge.Final is decimal final ? Money(final) : "Awaiting provider evidence")</dd>
+            @if (charge.Final is decimal settled) { <dt>Released from reservation</dt><dd>@Money(Math.Max(0, charge.Reserved - settled))</dd> }
+        </dl>
+    }
+    <dl class="money-lines">
+        <dt>Input tokens</dt><dd>@Count(Call.InputTokens)</dd>
+        <dt>Output tokens</dt><dd>@Count(Call.OutputTokens)</dd>
+        @if (Call.CachedInputTokens.HasValue && Call.InputTokens.HasValue)
+        { <dt>Cached / uncached input</dt><dd>@Count(Call.CachedInputTokens) / @Count(Call.InputTokens - Call.CachedInputTokens)</dd> }
+        @foreach (var charge in Call.Charges.Where(x => x.SupplierReference != null))
+        { <dt>Provider request ID</dt><dd>@charge.SupplierReference</dd> }
+        @if (Call.BaseRates is {} prices)
+        { <dt>Price per million tokens</dt><dd>@InferenceCostDisplay.Rate(prices)</dd> }
+    </dl>
+    <details><summary>Audit details</summary>
+        @if (Call.IsCeoProviderTest) { <p>CEO approval · @Call.Employee · @Call.EmployeeId</p> }
+        <p>Provider call @Call.CallId · Provider profile @Call.ProviderProfileId</p>
+        <p>Cached input tokens · @Count(Call.CachedInputTokens)　Reasoning tokens · @Count(Call.ReasoningTokens)</p>
+        @if (Call.LowUsd is decimal low && Call.HighUsd is decimal high) { <p>Recorded estimate · @low.ToString("G29")@(low == high ? "" : $" – {high:G29}") USD</p> }
+        @if (Call.FallbackFromReceiptId is {} original) { <p>Local authorization @Call.FallbackPreferenceId · Original paid request @original</p> }
+        @foreach (var charge in Call.Charges)
+        { <p>Attempt @charge.Attempt · @charge.Source · Price version @charge.PriceVersionId @if (charge.DecisionId.HasValue) { <span>· CEO approval @charge.DecisionId</span> }</p> }
+        @if (Call.TariffJson != null)
+        {
+            <p>Models.dev · @Call.CatalogProvider · Observed @Call.RateObservedAt?.UtcDateTime.ToString("u") · Version @Call.VersionId</p>
+            <details><summary>Full recorded price</summary><pre>@Pretty(Call.TariffJson)</pre></details>
+        }
+    </details>
+</article>
+@code {
+    [Parameter, EditorRequired] public InferencePriceReceipt Call { get; set; } = default!;
+    private bool Settled => Call.Charges.Count > 0 && Call.Charges.All(x => x.Final.HasValue);
+    private string TotalLabel => Call.FallbackFromReceiptId.HasValue || Settled ? "Provider charge" : Call.Charges.Count > 0 ? "Reserved pending settlement" : "Estimated cost";
+    private string Amount => Call.FallbackFromReceiptId.HasValue ? "$0.00" : Settled ? Money(Call.Charges.Sum(x => x.Final!.Value)) :
+        Call.Charges.Count > 0 ? Money(Call.Charges.Where(x => x.Final == null).Sum(x => x.Reserved)) :
+        Call.LowUsd is decimal low && Call.HighUsd is decimal high ? InferenceCostDisplay.Range(low, high) : "Unavailable";
+    private static string Money(decimal value) => "$" + value.ToString("0.00##########", System.Globalization.CultureInfo.InvariantCulture);
+    private static string Count(long? n) => n?.ToString("N0") ?? "Unreported";
+    private static string Pretty(string json) => System.Text.Json.JsonSerializer.Serialize(System.Text.Json.JsonSerializer.Deserialize<System.Text.Json.JsonElement>(json),
+        new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
+}

@@ -312,7 +312,7 @@ public sealed partial class AgentMemoryServiceTests
         using var http = new HttpClient(wire);
         await using var providerDb = f.Context();
         var factory = new OpenAiCompatibleLlmProviderFactory(providerDb, new InMemoryLlmProviderSecretStore(),
-            NullLogger<OpenAiCompatibleLlmProviderFactory>.Instance) { TransportOverride = new HttpClientPipelineTransport(http) };
+            NullLogger<OpenAiCompatibleLlmProviderFactory>.Instance, FakeInferenceRoute.Owned) { TransportOverride = new HttpClientPipelineTransport(http) };
         var failure = Assert.Single(await RunInstructionModelAsync(f, s.Session, s.Work, factory));
         Assert.Equal("llm.dispatch_denied", failure.FailureCode); Assert.Equal(1, wire.Calls);
         Assert.Contains(SharedInstruction, wire.Body); Assert.DoesNotContain(PrivateInstructionContext, wire.Body);
