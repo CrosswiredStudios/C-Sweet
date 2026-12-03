@@ -28,6 +28,16 @@ The Release build of `CSweet.slnx` succeeded. All 74 selected finance regression
 | `ConcurrentConnectionsCannotOverspendEitherCeiling` (PostgreSQL) | 1 | Sixteen competing requests shared a $5 business limit and two project limits. Five reservations succeeded and both project limits held. |
 | `CatalogImportBetweenReservationAndTelemetryKeepsTheApprovedPrice` | 1 | An intervening catalog import preserved the exact price version on both the reservation and the usage record. |
 
+## Installed CFO and employee pilot
+
+On December 2, 2026, the CEO hired Priya Raman in DeepSeek Finance Pilot, appointed her CFO and updated her through Installed Agents. Priya 0.3.1 read the live finance profile and submitted two distinct proposals in response to directions in her private chat. Approvals showed both amounts starting at zero. The CEO approved a $0.99 lifetime business limit and a $0.65 lifetime limit for Provider receipts. The project ceiling applies within the business ceiling.
+
+Evelyn Brooks retained the same employee identity and conversation. The CEO selected DeepSeek as her preferred provider and saved an employee-specific standing instruction naming the local Basalt endpoint. Both the zero-budget turn and the turn after funding produced a denied `deepseek-flash` receipt. The running worker reported “A verified maximum charge is required for this provider and model.” The worker ledger recorded zero reservations. Mentioning the project in chat also left the project identifier empty on these receipts.
+
+After the CEO explicitly restored Basalt, Evelyn completed the review in the same conversation. The five completed local chat receipts recorded 19,750 input and 4,471 output tokens. The CEO created a top-level receipt review on the project board for the next run. Sharing a chat instruction with that ticket exposed the literal text `message.Content` in the read-only preview, so no instruction was published.
+
+The one-request diagnostic above verified a paid, local and paid sequence with a fixed request. The installed employee still needs a verified maximum for her actual request and work explicitly assigned to the project before this sequence can establish automatic switching and project attribution in a live run.
+
 ## Suite inventory
 
 | Examples | Count | Primary execution and oracle | Parity coverage |
