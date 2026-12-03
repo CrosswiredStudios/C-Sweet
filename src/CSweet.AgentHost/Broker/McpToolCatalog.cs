@@ -738,7 +738,7 @@ public sealed class McpToolCatalog(
         ArtifactPlatformCapabilities.PackageSubmit or ArtifactPlatformCapabilities.PackageDecide => Schema("""
             {"type":"object","required":["packageId","idempotencyKey"],"properties":{"packageId":{"type":"string","format":"uuid"},"idempotencyKey":{"type":"string","minLength":1,"maxLength":200}},"additionalProperties":false}
             """),
-        PlatformCapabilities.FinanceProfileRead => Schema("""{"type":"object","properties":{"inferenceBudgets":{"type":"boolean"},"financialBriefing":{"type":"boolean"},"alertId":{"type":"string","format":"uuid"},"afterAlertId":{"type":"string","format":"uuid"}},"additionalProperties":false}"""),
+        PlatformCapabilities.FinanceProfileRead => Schema("""{"type":"object","properties":{"inferenceBudgets":{"type":"boolean"},"financialBriefing":{"type":"boolean"},"employeeBudgets":{"type":"boolean"},"alertId":{"type":"string","format":"uuid"},"afterAlertId":{"type":"string","format":"uuid"}},"additionalProperties":false}"""),
         PlatformCapabilities.BusinessProfileRead or
         PlatformCapabilities.OrganizationSnapshotRead or
         PlatformCapabilities.ManagementCycleRead or
