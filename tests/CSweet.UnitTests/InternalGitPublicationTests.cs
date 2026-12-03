@@ -199,6 +199,23 @@ public sealed class InternalGitPublicationTests : IDisposable
     }
 
     [Fact]
+    public async Task Published_test_patch_preserves_distant_unchanged_assertions()
+    {
+        var initial = await InitializeAsync();
+        var prefix = string.Concat(Enumerable.Repeat("// setup\n", 40));
+        var original = await _store.ApplySnapshotAsync(await RequestAsync(initial, "publish", "work/base", "setup",
+            ("tests/input.js", "old();\n" + prefix + "assertIdle();\n"),
+            ("src/input.js", "old();\n" + prefix + "unrelated();\n")), _artifacts);
+        await Git("update-ref", "refs/heads/main", original.CommitSha!, initial);
+        var result = await _store.ApplySnapshotAsync(await RequestAsync(original.CommitSha!, "publish", "work/review", "review",
+            ("tests/input.js", "newTest();\n" + prefix + "assertIdle();\n"),
+            ("src/input.js", "newImpl();\n" + prefix + "unrelated();\n")), _artifacts);
+        Assert.Contains(" assertIdle();", result.DiffSummary);
+        Assert.Contains("+newImpl();", result.DiffSummary);
+        Assert.DoesNotContain("unrelated();", result.DiffSummary);
+    }
+
+    [Fact]
     public async Task ReviewPatchIncludesEarlierWorkBranchCommitsAndExactCandidateContent()
     {
         var initial = await InitializeAsync();
