@@ -61,8 +61,7 @@ public sealed partial class InternalGitRepositoryStore
         // It remains a reviewable proposal when its tree adds changes to the integration target.
         if (pushed == baseSha && changed.Length == 0)
             throw new InvalidOperationException("The work branch holds no commits to publish.");
-        var summary = $"Review base: {reviewBase}\n" + await RunAsync(repository,
-            ["diff", "--no-ext-diff", "--no-textconv", "--no-color", reviewBase, tree, "--"], ct);
+        var summary = await ReviewPatchAsync(repository, reviewBase, tree, changed, ct);
 
         var receipt = (await RunAsync(repository, ["for-each-ref", "--format=%(objectname)", receiptRef], ct)).Trim();
         if (receipt.Length > 0)
