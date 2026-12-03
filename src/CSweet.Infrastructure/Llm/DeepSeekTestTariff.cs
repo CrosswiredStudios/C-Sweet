@@ -21,12 +21,14 @@ internal static class DeepSeekTestTariff
         uri.IdnHost == "api.deepseek.com" && uri.IsDefaultPort && uri.UserInfo.Length == 0 &&
         uri.Query.Length == 0 && uri.Fragment.Length == 0 && uri.AbsolutePath.TrimEnd('/') is "" or "/v1";
 
-    internal static decimal Maximum(string model, string? catalog, string page)
+    internal static decimal Maximum(string model, string? catalog, string page, bool agentRequest = false)
     {
         static InvalidOperationException Unavailable() => new("DeepSeek’s published limits and current catalog price could not be verified. Refresh the price before testing.");
         if (catalog == null || page.Length > 1_000_000) throw Unavailable();
         // Accept only the published two-period text tariff. A new billing dimension needs review.
-        var rows = Regex.Matches(page, @"<tr\b[^>]*>(.*?)</tr>", RegexOptions.Singleline | RegexOptions.IgnoreCase)
+        var table = Regex.Matches(page, @"<table\b[^>]*>.*?</table>", RegexOptions.Singleline | RegexOptions.IgnoreCase)
+            .Select(m => m.Value).FirstOrDefault(t => Regex.IsMatch(t, @">\s*MODEL\s*</t[dh]>", RegexOptions.IgnoreCase)) ?? throw Unavailable();
+        var rows = Regex.Matches(table, @"<tr\b[^>]*>(.*?)</tr>", RegexOptions.Singleline | RegexOptions.IgnoreCase)
             .Select(r => Regex.Matches(r.Groups[1].Value, @"<t[dh]\b[^>]*>(.*?)</t[dh]>", RegexOptions.Singleline | RegexOptions.IgnoreCase)
                 .Select(c => WebUtility.HtmlDecode(Regex.Replace(Regex.Replace(c.Groups[1].Value, @"<sup>.*?</sup>", ""), @"<[^>]*>", " ")).Trim()).ToArray())
             .ToList();
@@ -36,7 +38,7 @@ internal static class DeepSeekTestTariff
             rows[firstPrice].ElementAtOrDefault(1) != "1M INPUT TOKENS (CACHE HIT)" ||
             rows[firstPrice + 2].FirstOrDefault() != "1M INPUT TOKENS (CACHE MISS)" ||
             rows[firstPrice + 4].FirstOrDefault() != "1M OUTPUT TOKENS" ||
-            rows.Count > firstPrice + 6 && rows[firstPrice + 6].FirstOrDefault() != "Concurrency Limit")
+            !(rows.Count == firstPrice + 6 || rows.Count == firstPrice + 7 && rows[firstPrice + 6].FirstOrDefault() == "Concurrency Limit"))
             throw Unavailable();
         var column = Array.IndexOf(header, model);
         if (column < 1 || rows.SingleOrDefault(r => r.FirstOrDefault() == "CONTEXT LENGTH") is not ["CONTEXT LENGTH", "1M"])
@@ -70,6 +72,11 @@ internal static class DeepSeekTestTariff
         expected["text"]!["output"]!["reasoning"] = output;
         expected["multipliers"]![0]!["factor"] = factor;
         if (!JsonNode.DeepEquals(tariff, expected)) throw Unavailable();
-        return decimal.Ceiling(100m * (ContextTokens * Math.Max(peakInput, peakCache) + OutputTokens * peakOutput) / 1_000_000m) / 100m;
+        // SDKs can omit or override a requested output limit. Bound every accepted
+        // employee request by the supplier's full output window, including reasoning.
+        if (agentRequest && !rows.Any(r => r.Length == 2 && r[0] == "MAX OUTPUT" &&
+            Regex.Replace(r[1], @"\s+", " ") == "MAXIMUM: 384K")) throw Unavailable();
+        var outputLimit = agentRequest ? 384 * 1024 : OutputTokens;
+        return decimal.Ceiling(100m * (ContextTokens * Math.Max(peakInput, peakCache) + outputLimit * peakOutput) / 1_000_000m) / 100m;
     }
 }

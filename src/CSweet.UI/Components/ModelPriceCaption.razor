@@ -17,7 +17,7 @@
         {
             <MudText Typo="Typo.caption">Models.dev · USD per million text tokens · Checked @price.LastCheckedAt.UtcDateTime.ToString("u")</MudText>
         }
-        <MudText>@(Model.MaximumChargeUsd is decimal max ? $"Verified maximum per request · {max:G29} USD" : "Maximum per request · Unverified")</MudText>
+        <MudText>@(Model.MaximumChargeUsd is decimal max ? $"Verified maximum per {(Model.FundingStatus == "BoundedText" ? "text request" : "request")} · {max:G29} USD" : "Maximum per request · Unverified")</MudText>
         @if (Model.MaximumChargeUsd == null || Model.ListPrice == null)
         {
             <MudText Typo="Typo.body2">Paid work is paused until the account has a verified maximum and a listed token price.</MudText>
@@ -25,7 +25,7 @@
         <details>
             <summary>Review billing terms</summary>
             <p>Account billing route · @(Model.Biller ?? "Unknown")</p>
-            @if (Model.TermsExpireAt is {} expiry) { <p>Supplier terms valid until @expiry.UtcDateTime.ToString("u")</p> }
+            @if (Model.TermsExpireAt is {} expiry) { <p>@(Model.FundingStatus == "BoundedText" ? "Pricing check valid until" : "Supplier terms valid until") @expiry.UtcDateTime.ToString("u")</p> }
             else { <p>This account has no current supplier-confirmed maximum for this model.</p> }
             @if (Model.RateObservedAt is {} observed) { <p>Current token rate first observed @observed.UtcDateTime.ToString("u")</p> }
             <p>@(Model.LocalAlternatives.Count > 0 ? "Local alternatives · " + string.Join(", ", Model.LocalAlternatives) + ". Compatibility is checked for each job." : "No verified local alternative is configured.")</p>

@@ -58,6 +58,8 @@ public sealed partial class InferenceBudgetService
         var now = DateTimeOffset.UtcNow;
         var model = call.Model ?? profile.DefaultChatModel;
         var terms = InferenceChargeRoute.Find(configuration, profile, model);
+        if (terms == null && work.BudgetWaitMaximumUsd.HasValue && agentPricing != null)
+            terms = await agentPricing.QuoteAsync(db, profile, model, ct);
         var biller = ModelsDevCatalog.Resolve(profile.BaseUrl);
         var price = await db.ModelPrices.AsNoTracking().Where(x => x.Provider == biller && x.Model == model && x.ObservedAt <= now)
             .OrderByDescending(x => x.ObservedAt).FirstOrDefaultAsync(ct);

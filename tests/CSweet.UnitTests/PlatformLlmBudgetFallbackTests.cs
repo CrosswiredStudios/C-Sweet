@@ -97,8 +97,8 @@ public sealed partial class PlatformLlmCapabilityHandlerTests
         await Deliver();
         await Deliver();
         Assert.Equal(new[] { "office.invalid", "office.invalid" }, wire.Hosts.ToArray());
-        Assert.Equal(notify ? 1 : 0, await db.UserNotifications.CountAsync());
-        Assert.Equal(0, await db.InferenceBudgetProposals.CountAsync());
+        Assert.Equal(notify ? 1 : 0, await db.UserNotifications.CountAsync(n => n.DeduplicationKey.StartsWith("local-switch:")));
+        Assert.Equal(notify ? 1 : 0, await db.InferenceBudgetProposals.CountAsync());
         var locals = await db.AgentRunLogs.AsNoTracking().Where(x => x.FallbackPreferenceId != null).ToListAsync();
         Assert.Equal(2, locals.Count);
         foreach (var receipt in locals)
@@ -112,8 +112,9 @@ public sealed partial class PlatformLlmCapabilityHandlerTests
             Assert.Null(denied.ProviderStartedAt);
             Assert.Equal(paid.Id, denied.ProviderProfileId);
         }
-        var proposal = await finance.ProposeAsync(org.Id, cfo.Id, new(Guid.NewGuid(), null, 102, 0, "Restart paid work"), default);
-        await finance.DecideAsync(org.Id, ceo.Id, proposal.Id, true, default);
+        var proposalId = notify ? (await db.InferenceBudgetProposals.SingleAsync(p => p.ProposedBy == cfo.Id && p.ProposedUsd == 101)).Id
+            : (await finance.ProposeAsync(org.Id, cfo.Id, new(Guid.NewGuid(), null, 102, 0, "Restart paid work"), default)).Id;
+        await finance.DecideAsync(org.Id, ceo.Id, proposalId, true, default);
         await Deliver();
         Assert.Equal("api.deepseek.com", wire.Hosts.Last());
         Assert.Equal(2, await db.InferenceSpends.CountAsync());

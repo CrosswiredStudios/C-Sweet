@@ -168,6 +168,25 @@ public sealed class ModelsDevPricingTests
     }
 
     [Theory]
+    [InlineData("BoundedText", true, "text request")]
+    [InlineData("NeedsMaximum", true, "maximum charge is missing")]
+    [InlineData("Owned", false, "$0 provider charge")]
+    [InlineData("NeedsMaximum", false, "Check the selected model")]
+    public async Task AgentSpendingExplainsTheCurrentAccount(string state, bool hasPrice, string message)
+    {
+        var model = new ModelDescriptor("flash", null) {
+            FundingStatus = state, ListPrice = hasPrice ? new ModelListPrice(2, 4, .5m, true, Start) : null,
+            MaximumChargeUsd = state == "BoundedText" ? .79m : null
+        };
+        await using var services = new ServiceCollection().AddLogging().BuildServiceProvider();
+        await using var renderer = new HtmlRenderer(services, services.GetRequiredService<ILoggerFactory>());
+        var html = await renderer.Dispatcher.InvokeAsync(async () => (await renderer.RenderComponentAsync<AgentSpendingRow>(
+            ParameterView.FromDictionary(new Dictionary<string, object?> { ["Model"] = model, ["Saved"] = true }))).ToHtmlString());
+        Assert.Contains(message, html);
+        if (state == "BoundedText") Assert.Contains("$0.79", html);
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task ProviderPreviewRendersListedAndUnknownPrices(bool listed)

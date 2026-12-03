@@ -1,0 +1,34 @@
+@using CSweet.Contracts.Llm
+<section class="my-3" aria-label="Agent spending">
+    <MudText Typo="Typo.subtitle1">Agent spending</MudText>
+    @if (!Saved)
+    {
+        <MudText>Save this provider to check the spending limit for employee requests.</MudText>
+    }
+    else if (Model?.FundingStatus == "Owned")
+    {
+        <MudText>Local requests have a $0 provider charge.</MudText>
+    }
+    else if (Model is { ListPrice: not null, MaximumChargeUsd: decimal maximum })
+    {
+        <MudText><strong>@Model.Id</strong> · Up to <strong>@maximum.ToString("C2", System.Globalization.CultureInfo.GetCultureInfo("en-US"))</strong> per @(Model.FundingStatus == "BoundedText" ? "text request" : "request").</MudText>
+        <MudText Typo="Typo.body2">Each request must fit the business, project and employee limits that apply.</MudText>
+        @if (Model.FundingStatus == "BoundedText")
+        { <MudText Typo="Typo.caption">Includes reasoning and employee-run functions. Files, images and provider-hosted tools need separate billing terms.</MudText> }
+    }
+    else
+    {
+        <MudText>Paid employee requests are paused. @(Model?.ListPrice == null ? "Check the selected model’s token price and maximum charge." : "A verified maximum charge is missing for this model.")</MudText>
+    }
+    @if (Saved && Model is { LocalAlternatives.Count: > 0 } && BusinessId.HasValue)
+    {
+        <MudLink Href="@($"/organizations/{BusinessId:D}/approvals#local-fallback")">Choose a local fallback</MudLink>
+        <MudText Typo="Typo.caption">@string.Join(", ", Model.LocalAlternatives) · Review the employee and model in Approvals.</MudText>
+    }
+</section>
+
+@code {
+    [Parameter] public ModelDescriptor? Model { get; set; }
+    [Parameter] public bool Saved { get; set; }
+    [Parameter] public Guid? BusinessId { get; set; }
+}

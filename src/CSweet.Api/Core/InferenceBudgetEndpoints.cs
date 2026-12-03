@@ -75,7 +75,8 @@ public static class InferenceBudgetEndpoints
             x.ApplicationUserId == user && x.EmployeeType == EmployeeType.Human && x.IsActive && x.ArchivedAt == null)
             .Select(x => (Guid?)x.Id).SingleOrDefaultAsync(ct);
         if (member is null) return Results.Forbid();
-        try { return Results.Ok(await action(new(db, http.RequestServices.GetService<IConfiguration>()), member.Value)); }
+        try { return Results.Ok(await action(new(db, http.RequestServices.GetService<IConfiguration>(),
+            http.RequestServices.GetService<DeepSeekAgentPricing>()), member.Value)); }
         catch (UnauthorizedAccessException) { return Results.Forbid(); }
         catch (ArgumentException e) { return Results.BadRequest(new { error = e.Message }); }
         catch (InvalidOperationException e) { return Results.Conflict(new { error = e.Message }); }

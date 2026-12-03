@@ -6,7 +6,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CSweet.Infrastructure.Llm;
 
-public sealed class ModelsDevCatalog(CSweetDbContext db, Microsoft.Extensions.Configuration.IConfiguration? configuration = null)
+public sealed class ModelsDevCatalog(CSweetDbContext db, Microsoft.Extensions.Configuration.IConfiguration? configuration = null,
+    DeepSeekAgentPricing? agentPricing = null)
 {
     // Resolve the actual biller. A compatible protocol or model name alone is ambiguous.
     private static readonly Dictionary<string, string> ProvidersByHost = new(StringComparer.OrdinalIgnoreCase)
@@ -73,12 +74,16 @@ public sealed class ModelsDevCatalog(CSweetDbContext db, Microsoft.Extensions.Co
         var owned = InferenceChargeRoute.IsOwned(configuration, profile ?? new LlmProviderProfile { BaseUrl = baseUrl });
         var enabled = owned || prices.Count == 0 ? [] : await db.LlmProviderProfiles.AsNoTracking().Where(x => x.IsEnabled && x.Id != profileId).OrderBy(x => x.Name).ToListAsync(ct);
         var locals = enabled.Where(x => InferenceBudgetService.LocalCandidate(configuration, x)).Select(x => $"{x.Name} · {x.DefaultChatModel}").ToArray();
-        return prices.Select(model =>
+        var result = new List<ModelDescriptor>(prices.Count);
+        foreach (var model in prices)
         {
             var terms = profile != null && !owned ? InferenceChargeRoute.Find(configuration, profile, model.Id) : null;
-            return model with { Biller = Resolve(baseUrl), MaximumChargeUsd = terms?.MaximumUsd, TermsExpireAt = terms?.ValidUntil, LocalAlternatives = locals,
-                FundingStatus = owned ? "Owned" : terms == null ? "NeedsMaximum" : "Bounded" };
-        }).ToList();
+            if (!owned && terms == null && profile != null && model.ListPrice != null && agentPricing != null)
+                terms = await agentPricing.QuoteAsync(db, profile, model.Id, ct);
+            result.Add(model with { Biller = Resolve(baseUrl), MaximumChargeUsd = terms?.MaximumUsd, TermsExpireAt = terms?.ValidUntil, LocalAlternatives = locals,
+                FundingStatus = owned ? "Owned" : terms == null ? "NeedsMaximum" : terms.AgentTextOnly ? "BoundedText" : "Bounded" });
+        }
+        return result;
     }
 
     public async Task<IReadOnlyList<ModelDescriptor>> WithPricesAsync(string baseUrl, IReadOnlyList<ModelDescriptor> models, CancellationToken ct)

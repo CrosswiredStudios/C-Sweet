@@ -7,6 +7,7 @@
 @inject ILlmProviderApiClient LlmProviderApi
 @inject IAppLocalizer L
 @inject UserTime Time
+@inject IBusinessContext Businesses
 
 <PageTitle>@L["LlmProviders.PageTitle"]</PageTitle>
 
@@ -299,6 +300,12 @@
         @if (_selectedProfile is { IsEnabled: true, ProviderType: LlmProviderType.DeepSeek } paid)
         {
             <ProviderRequestTestPanel @key="paid.Id" ProviderId="paid.Id" />
+        }
+        @if (_providerType == LlmProviderType.DeepSeek || _selectedProfile != null && _modelCatalogSucceeded == true)
+        {
+            <AgentSpendingRow Model="@(_modelCatalogSucceeded == true ? _availableChatModels.FirstOrDefault(x => x.Id == _defaultChatModel) : null)"
+                Saved="@(_selectedProfile?.IsEnabled == true && _isEnabled && !_replaceApiKey && _providerType == _selectedProfile.ProviderType && _baseUrl.Trim() == _selectedProfile.BaseUrl)"
+                BusinessId="Businesses.SelectedBusiness?.Id" />
         }
 
         @if (_selectedProfile is not null && _testResults.TryGetValue(_selectedProfile.Id, out var testResult))

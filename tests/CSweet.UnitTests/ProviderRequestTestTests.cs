@@ -19,6 +19,7 @@ public sealed class ProviderRequestTestTests
     // Synthetic supplier table with the same row/column relationships as the published tariff.
     private static string Page => $"""
         <table><tr><th>MODEL</th><th>{Model}</th></tr><tr><td>CONTEXT LENGTH</td><td>1M</td></tr>
+        <tr><td>MAX OUTPUT</td><td>MAXIMUM: 384K</td></tr>
         <tr><td>PRICING</td><td>1M INPUT TOKENS (CACHE HIT)</td><td>OFF-PEAK</td><td>$0.003</td></tr><tr><td>PEAK</td><td>$0.006</td></tr>
         <tr><td>1M INPUT TOKENS (CACHE MISS)</td><td>OFF-PEAK</td><td>$0.15</td></tr><tr><td>PEAK</td><td>$0.30</td></tr>
         <tr><td>1M OUTPUT TOKENS</td><td>OFF-PEAK</td><td>$0.60</td></tr><tr><td>PEAK</td><td>$1.20</td></tr></table>
@@ -29,6 +30,8 @@ public sealed class ProviderRequestTestTests
     public void AutomaticMaximumRoundsUpUsingFullContextAndPeakPrices()
     {
         Assert.Equal(.32m, DeepSeekTestTariff.Maximum(Model, Catalog, Page));
+        Assert.Equal(.79m, DeepSeekTestTariff.Maximum(Model, Catalog, Page, true));
+        Assert.Throws<InvalidOperationException>(() => DeepSeekTestTariff.Maximum(Model, Catalog, Page.Replace("384K", "512K"), true));
         Assert.Equal(.53m, DeepSeekTestTariff.Maximum(Model, Catalog.Replace("0.15", "0.25"), Page.Replace("$0.15", "$0.25").Replace("$0.30", "$0.50")));
         Assert.Throws<InvalidOperationException>(() => DeepSeekTestTariff.Maximum(Model, Catalog, Page.Replace("</table>", "<tr><td>REQUEST FEE</td><td>$1</td></tr></table>")));
         Assert.Throws<InvalidOperationException>(() => DeepSeekTestTariff.Maximum(Model, null, Page));
@@ -73,6 +76,72 @@ public sealed class ProviderRequestTestTests
             return new(HttpStatusCode.OK) { Content = JsonContent.Create(new { id = Guid.NewGuid().ToString(), model = payload.GetProperty("model").GetString(),
                 usage = new { prompt_tokens = 11, completion_tokens = 1, prompt_cache_hit_tokens = 0, prompt_cache_miss_tokens = Incomplete ? 9 : 11 } }) };
         }
+    }
+
+    [Theory]
+    [InlineData("""{"messages":[{"role":"user","content":[{"type":"text","text":"review"}]}],"stream":true,"stream_options":{"include_usage":true}}""", true)]
+    [InlineData("""{"messages":[{"role":"user","content":"review"}],"tools":[{"type":"function","function":{"name":"list_receipts","parameters":{"type":"object"}}}]}""", true)]
+    [InlineData("""{"messages":[{"role":"user","content":[{"type":"file","file_id":"example"}]}]}""", false)]
+    [InlineData("""{"messages":[{"role":"user","content":"review"}],"n":2}""", false)]
+    [InlineData("""{"messages":[{"role":"user","content":"review"}],"tools":[{"type":"web_search"}]}""", false)]
+    [InlineData("""{"messages":[{"role":"assistant","content":"","server_tool_calls":[]}]}""", false)]
+    [InlineData("""{"messages":[{"role":"user","content":"review"}],"new_billing_option":true}""", false)]
+    public void AgentMaximumAppliesOnlyToSingleTextCompletions(string json, bool eligible)
+    {
+        using var payload = JsonDocument.Parse(json);
+        Assert.Equal(eligible, DeepSeekAgentPricing.Covers(payload.RootElement));
+    }
+
+    [Fact, Trait("Category", "AgentHarness")]
+    public async Task EmployeeUsesLocalThenPaidAfterCeoFundsTheProjectWithPublishedDeepSeekTerms()
+    {
+        using var http = new HttpClient(new Transport());
+        var pricing = new DeepSeekAgentPricing(http);
+        using var pilot = new Fixture(agentPricing: pricing);
+        pilot.Price.TariffJson = Catalog;
+        await pilot.InitializeAsync(verified: false);
+        await using var db = pilot.Open();
+        var finance = new InferenceBudgetService(db, pilot.Config, pricing);
+        var cfo = new OrganizationUser { Id = Guid.NewGuid(), OrganizationId = pilot.Business, EmployeeType = EmployeeType.Agent, DisplayName = "CFO" };
+        db.Add(cfo);
+        db.Add(new LeadershipAssignment { Id = Guid.NewGuid(), OrganizationId = pilot.Business, OrganizationUserId = cfo.Id,
+            PositionKey = LeadershipPositionKeys.ChiefFinancialOfficer, StartsAt = DateTimeOffset.UtcNow.AddDays(-1) });
+        await db.SaveChangesAsync();
+        var employee = await db.CoreOrganizationUsers.SingleAsync(x => x.AgentInstallationId != null);
+        await finance.SaveFallbackAsync(pilot.Business, pilot.Ceo, new(employee.Id, "Local", pilot.Local.Id, true, 0), default);
+        async Task Approve(Guid? project, decimal limit)
+        {
+            var proposal = await finance.ProposeAsync(pilot.Business, cfo.Id, new(Guid.NewGuid(), project, limit, 0, "Fund receipt review"), default);
+            await finance.DecideAsync(pilot.Business, pilot.Ceo, proposal.Id, true, default);
+        }
+        await Approve(null, .99m);
+        await pilot.StartAsync("Review an unfunded project");
+        Assert.Equal("office.invalid", Assert.Single(pilot.Hosts));
+        var local = await db.AgentRunLogs.SingleAsync(x => x.FallbackFromReceiptId != null);
+        Assert.Equal(employee.Id, local.EmployeeId);
+        Assert.Equal(pilot.Project, local.WorkstreamId);
+        Assert.Empty(await db.InferenceSpends.ToListAsync());
+        var recommendation = await db.InferenceBudgetProposals.SingleAsync(p => p.ProjectId == pilot.Project && p.Status == ProposalStatus.Pending);
+        Assert.Equal(cfo.Id, recommendation.ProposedBy);
+        Assert.Equal(.79m, recommendation.ProposedUsd);
+        await finance.DecideAsync(pilot.Business, pilot.Ceo, recommendation.Id, true, default);
+        await pilot.StartAsync("Continue the review");
+        Assert.Equal(new[] { "office.invalid", "api.deepseek.com" }, pilot.Hosts);
+        var hold = await db.InferenceSpends.SingleAsync();
+        Assert.Equal(.79m, hold.MaximumUsd);
+        Assert.Equal(employee.Id, hold.EmployeeId);
+        Assert.Equal(pilot.Project, hold.ProjectId);
+        Assert.Equal(pilot.Price.Id, hold.PriceVersionId);
+        var receipt = await db.AgentRunLogs.SingleAsync(x => x.Id == hold.RunLogId);
+        Assert.Equal((100L, 20L), ((long)receipt.ReportedInputTokens!, (long)receipt.ReportedOutputTokens!));
+        Assert.Equal(pilot.Price.Id, receipt.ModelPriceVersionId);
+        db.Add(new ModelPriceVersion { Id = Guid.NewGuid(), Provider = pilot.Price.Provider, Model = Model, ObservedAt = DateTimeOffset.UtcNow,
+            TariffJson = Catalog.Replace("0.15", "0.25") });
+        await db.SaveChangesAsync();
+        Assert.Null(await pricing.QuoteAsync(db, pilot.Paid, Model, default));
+        db.Add(new ModelPriceVersion { Id = Guid.NewGuid(), Provider = pilot.Price.Provider, Model = Model, ObservedAt = DateTimeOffset.UtcNow, TariffJson = null });
+        await db.SaveChangesAsync();
+        Assert.Null(await pricing.QuoteAsync(db, pilot.Paid, Model, default));
     }
 
     private sealed class Pilot(Transport transport) : IDisposable
@@ -169,8 +238,10 @@ public sealed class ProviderRequestTestTests
         Assert.Equal(0, (await pilot.Quote()).ProjectAvailable);
     }
 
-    [Fact]
-    public async Task CatalogImportBetweenReservationAndTelemetryKeepsTheApprovedPrice()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CatalogImportBetweenReservationAndTelemetryKeepsTheApprovedPrice(bool employeeReceipt)
     {
         using var pilot = new Pilot(new Transport());
         await pilot.InitializeAsync();
@@ -188,6 +259,7 @@ public sealed class ProviderRequestTestTests
         db.ModelPrices.Add(changed);
         await db.SaveChangesAsync();
         var call = await db.AgentRunLogs.SingleAsync(x => x.Id == approval.RequestId);
+        if (employeeReceipt) call.InvocationKind = "chat-complete";
         call.ProviderStartedAt = changed.ObservedAt.AddMilliseconds(1);
         call.Status = "Running";
         await db.SaveChangesAsync();

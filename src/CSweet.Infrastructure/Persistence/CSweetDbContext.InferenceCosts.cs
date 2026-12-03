@@ -62,6 +62,15 @@ public sealed partial class CSweetDbContext
                 (entry.State == EntityState.Added || entry.Property(x => x.CompletedAt).OriginalValue == null))
                 await InferenceBudgetService.RecordSuccessfulLocalAsync(this, call, ct);
             var resolvedModel = captured && entry.Property(x => x.Model).IsModified && entry.Property(x => x.CompletedAt).OriginalValue is null;
+            // Employee telemetry can begin before admission. On completion use the physical
+            // attempt that supplied the usage, just as settlement does. Older retries retain their own holds.
+            var completing = captured && call.CompletedAt.HasValue && entry.Property(x => x.CompletedAt).OriginalValue == null;
+            ModelPriceVersion? reservedPrice = null;
+            if (call.OrganizationId.HasValue && !call.FallbackFromReceiptId.HasValue && (!captured || completing || resolvedModel))
+                reservedPrice = await (from hold in InferenceSpends.AsNoTracking()
+                    join price in ModelPrices.AsNoTracking() on hold.PriceVersionId equals price.Id
+                    where hold.RunLogId == call.Id && hold.OrganizationId == call.OrganizationId
+                    orderby hold.Attempt descending select price).FirstOrDefaultAsync(ct);
             if (captured)
             {
                 call.PricingCaptured = true;
@@ -69,7 +78,7 @@ public sealed partial class CSweetDbContext
                 call.ModelPriceVersionId = entry.Property(x => x.ModelPriceVersionId).OriginalValue;
                 call.EstimatedCostLowUsd = entry.Property(x => x.EstimatedCostLowUsd).OriginalValue;
                 call.EstimatedCostHighUsd = entry.Property(x => x.EstimatedCostHighUsd).OriginalValue;
-                if (!resolvedModel && !entry.Property(x => x.ReportedInputTokens).IsModified && !entry.Property(x => x.ReportedOutputTokens).IsModified &&
+                if (reservedPrice == null && !resolvedModel && !entry.Property(x => x.ReportedInputTokens).IsModified && !entry.Property(x => x.ReportedOutputTokens).IsModified &&
                     !entry.Property(x => x.TokenInputCount).IsModified && !entry.Property(x => x.TokenOutputCount).IsModified &&
                     !entry.Property(x => x.TokenCachedInputCount).IsModified && !entry.Property(x => x.TokenReasoningCount).IsModified) continue;
             }
@@ -81,7 +90,7 @@ public sealed partial class CSweetDbContext
                 continue;
             }
             ModelPriceVersion? version = null;
-            if (!captured || resolvedModel)
+            if (reservedPrice != null || !captured || resolvedModel)
             {
                 if (!captured)
                 {
@@ -92,15 +101,8 @@ public sealed partial class CSweetDbContext
                 }
                 var provider = call.PricingProvider;
                 var at = call.ProviderStartedAt ?? call.StartedAt;
-                if (call.InvocationKind == ProviderRequestTestService.Invocation)
-                {
-                    // A catalog import between reservation and the first telemetry write must not reprice the receipt.
-                    version = await (from hold in InferenceSpends.AsNoTracking()
-                        join price in ModelPrices.AsNoTracking() on hold.PriceVersionId equals price.Id
-                        where hold.RunLogId == call.Id && hold.OrganizationId == call.OrganizationId
-                        select price).SingleOrDefaultAsync(ct);
-                }
-                else if (provider is not null && call.Model is not null)
+                version = reservedPrice;
+                if (version == null && call.InvocationKind != ProviderRequestTestService.Invocation && provider is not null && call.Model is not null)
                     version = await ModelPrices.AsNoTracking().Where(x => x.Provider == provider && x.Model == call.Model && x.ObservedAt <= at)
                         .OrderByDescending(x => x.ObservedAt).FirstOrDefaultAsync(ct);
                 call.ModelPriceVersionId = version?.Id;

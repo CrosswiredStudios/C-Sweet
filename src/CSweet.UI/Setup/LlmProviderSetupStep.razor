@@ -305,7 +305,11 @@
                 <MudSelect T="string" Label="Preview model pricing" @bind-Value="_priceModel" Dense="true">
                     @foreach (var model in _priceModels) { <MudSelectItem T="string" Value="@model.Id">@model.Id</MudSelectItem> }
                 </MudSelect>
-                @if (_priceModels.FirstOrDefault(x => x.Id == _priceModel) is { } selectedPrice) { <ModelPriceCaption Model="selectedPrice" Recheck="ValidateConnectionAsync" /> }
+                @if (_priceModels.FirstOrDefault(x => x.Id == _priceModel) is { } selectedPrice)
+                {
+                    <ModelPriceCaption Model="selectedPrice" Recheck="ValidateConnectionAsync" />
+                    <AgentSpendingRow Model="selectedPrice" Saved="@(_editingProviderId.HasValue && !_connectionDetailsChanged && selectedPrice.FundingStatus != "Preview")" />
+                }
             }
             <footer class="provider-editor-actions">
                 <MudButton Variant="Variant.Text" Color="Color.Secondary" Disabled="@_isBusy" OnClick="CloseEditor">@L["Common.Cancel"]</MudButton>
@@ -784,7 +788,7 @@
             _priceModels = result.Succeeded ? result.Models : [];
             if (!_priceModels.Any(x => x.Id == _priceModel)) _priceModel = _priceModels.FirstOrDefault()?.Id;
             _catalogSucceeded = result.Succeeded && result.Models.Count > 0;
-            _connectionDetailsChanged = _catalogSucceeded != true;
+            _connectionDetailsChanged = !useStoredConnection || _catalogSucceeded != true;
             _catalogMessage = _catalogSucceeded == true
                 ? $"Connection verified. Found {result.Models.Count} model(s); you’ll choose models when importing agents."
                 : result.Message ?? "C-Sweet could not fetch models from this provider.";

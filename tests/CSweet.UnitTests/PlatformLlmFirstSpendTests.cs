@@ -21,7 +21,7 @@ namespace CSweet.UnitTests;
 public sealed partial class PlatformLlmCapabilityHandlerTests
 {
     // The browser walkthrough drives the very same stopped work as the AgentTestHost regression.
-    public sealed class FirstSpendFixture(bool localUnavailable = false) : IDisposable
+    public sealed class FirstSpendFixture(bool localUnavailable = false, DeepSeekAgentPricing? agentPricing = null) : IDisposable
     {
         private readonly InMemoryDatabaseRoot root = new();
         private readonly string database = Guid.NewGuid().ToString("N");
@@ -97,7 +97,7 @@ public sealed partial class PlatformLlmCapabilityHandlerTests
             if (lease == null) return null;
             using var http = new HttpClient(wire, false);
             await using var dispatch = Open();
-            var factory = new OpenAiCompatibleLlmProviderFactory(dispatch, keys, NullLogger<OpenAiCompatibleLlmProviderFactory>.Instance, Config)
+            var factory = new OpenAiCompatibleLlmProviderFactory(dispatch, keys, NullLogger<OpenAiCompatibleLlmProviderFactory>.Instance, Config, agentPricing)
                 { TransportOverride = new HttpClientPipelineTransport(http) };
             var broker = new PlatformLlmCapabilityHandler(dispatch, factory, new AgentEmployeeIdentityResolver(dispatch),
                 new AgentInstallationConfigurationService(dispatch, new TestAuditEventWriter()), [], new TestMediaAssetService(),

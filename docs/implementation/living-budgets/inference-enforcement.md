@@ -46,6 +46,10 @@ The amount above illustrates the configuration format. Obtain an **all-inclusive
 
 ## Reviewing a waiting job
 
+For a saved direct DeepSeek account, **Agent spending** verifies the selected model against the supplier's published peak and off-peak text rates and the imported Models.dev tariff. It reserves enough for the entire input and output windows, including reasoning, before sending one text completion. The smaller **Test one request** maximum applies only to its fixed prompt and output limit. Unknown prices, stale terms, files and provider-hosted tools require another verified billing route. Each physical attempt retains its approved tariff version. [DeepSeek pricing](https://api-docs.deepseek.com/quick_start/pricing/)
+
+With a compatible local fallback, work can continue when the next paid request exceeds a ceiling. When switch notifications are enabled, the appointed CFO proposes enough to cover the request under each affected ceiling. Subsequent requests try the preferred provider again after the CEO approves sufficient funds.
+
 In **Approvals**, open the job’s spending request. The card identifies the employee, business, project, provider account and model. It shows the maximum for the next provider request alongside the funds currently available. A finance leader can also reach the card from the work item.
 
 - **Review one request** lets the human CEO approve a single physical provider attempt. The approval records the request fingerprint, scope revisions, billing account, price version, maximum and expiry. The original assignment returns to its queue. A changed request or rate needs a fresh review. Settlement releases unused funds. The one-time approval creates no additional allowance for other work.

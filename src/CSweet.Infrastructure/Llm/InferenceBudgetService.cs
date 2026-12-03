@@ -6,7 +6,8 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 
 namespace CSweet.Infrastructure.Llm;
 
-public sealed partial class InferenceBudgetService(CSweetDbContext source, Microsoft.Extensions.Configuration.IConfiguration? configuration = null)
+public sealed partial class InferenceBudgetService(CSweetDbContext source, Microsoft.Extensions.Configuration.IConfiguration? configuration = null,
+    DeepSeekAgentPricing? agentPricing = null)
 {
     // PostgreSQL coordinates independent hosts. Non-relational test stores lack transactions.
     private static readonly SemaphoreSlim TestStoreLock = new(1);
@@ -77,6 +78,13 @@ public sealed partial class InferenceBudgetService(CSweetDbContext source, Micro
                 if (employee != null && (employee.AgentInstallationId != call.AgentInstallationId || !employee.IsActive || employee.ArchivedAt.HasValue))
                     throw new InferenceBudgetException("The work needs a current employee assignment.");
                 call.EmployeeId = employee?.Id;
+            }
+            if (route?.AgentTextOnly == true)
+            {
+                var current = await db.LlmProviderProfiles.AsNoTracking().SingleOrDefaultAsync(x => x.Id == profile.Id, ct);
+                if (price?.Id != route.VerifiedTariff || employee?.EmployeeType != EmployeeType.Agent || !call.AgentInstallationId.HasValue ||
+                    current == null || ProviderDispatchConfiguration.Fingerprint(current) != ProviderDispatchConfiguration.Fingerprint(profile))
+                    route = null;
             }
             var fallback = BudgetFallbackAttempt.Current;
             var needs = fallback?.Receipt == receiptId ? fallback.Requirements : (FallbackModelRequirements?)null;
@@ -150,16 +158,13 @@ public sealed partial class InferenceBudgetService(CSweetDbContext source, Micro
                 projectLimit?.Amount - projectExposure < route.MaximumUsd ||
                 employee?.InferenceBudgetUsd - employeeExposure < route.MaximumUsd))
             {
-                if (attempt == 1 && fallback?.Receipt == receiptId &&
-                    await SelectLocalAsync(db, configuration, call, fallback.Requirements, route.MaximumUsd, ct) is { } local)
-                {
-                    fallback.Route = local;
-                    return "The paid budget is exhausted. Continuing with the authorized local model.";
-                }
-                if (attempt == 1)
+                var local = attempt == 1 && fallback?.Receipt == receiptId
+                    ? await SelectLocalAsync(db, configuration, call, fallback.Requirements, route.MaximumUsd, ct) : null;
+                if (local == null && attempt == 1)
                     await ParkAsync(db, call, route.MaximumUsd, now, ct, (int?)needs, requestHash);
                 var cfo = await Officers(db, org, LeadershipPositionKeys.ChiefFinancialOfficer, now).FirstOrDefaultAsync(ct);
-                if (cfo?.EmployeeType == EmployeeType.Agent)
+                if (cfo?.EmployeeType == EmployeeType.Agent && (local == null ||
+                    await db.InferenceFallbackPreferences.AnyAsync(r => r.Id == local.Preference && r.NotifyOnSwitch, ct)))
                 {
                     await RecommendAsync(db, org, cfo.Id, null, companyLimit.Amount!.Value, organization.InferenceBudgetRevision,
                         businessExposure + route.MaximumUsd, now, ct);
@@ -167,6 +172,11 @@ public sealed partial class InferenceBudgetService(CSweetDbContext source, Micro
                         project.InferenceBudgetRevision, projectExposure + route.MaximumUsd, now, ct);
                     if (employee?.InferenceBudgetUsd is decimal ceiling)
                         await RecommendAsync(db, org, cfo.Id, null, ceiling, employee.InferenceBudgetRevision, employeeExposure + route.MaximumUsd, now, ct, employee.Id);
+                }
+                if (local != null)
+                {
+                    fallback!.Route = local;
+                    return "The paid budget is exhausted. Continuing with the authorized local model.";
                 }
                 var blocked = new List<string>();
                 if (companyLimit.Amount - businessExposure < route.MaximumUsd) blocked.Add($"business {organization.Name}");

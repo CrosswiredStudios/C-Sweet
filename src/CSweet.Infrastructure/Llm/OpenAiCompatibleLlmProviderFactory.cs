@@ -25,18 +25,21 @@ public sealed class OpenAiCompatibleLlmProviderFactory : ILlmProviderFactory
     private readonly ILogger<OpenAiCompatibleLlmProviderFactory> _logger;
     private readonly TimeSpan _networkTimeout;
     private readonly IConfiguration? _configuration;
+    private readonly DeepSeekAgentPricing? _agentPricing;
     internal PipelineTransport? TransportOverride { get; init; }
 
     public OpenAiCompatibleLlmProviderFactory(
         CSweetDbContext dbContext,
         ILlmProviderSecretStore secretStore,
         ILogger<OpenAiCompatibleLlmProviderFactory> logger,
-        IConfiguration? configuration = null)
+        IConfiguration? configuration = null,
+        DeepSeekAgentPricing? agentPricing = null)
     {
         _dbContext = dbContext;
         _secretStore = secretStore;
         _logger = logger;
         _configuration = configuration;
+        _agentPricing = agentPricing;
         // The provider connection never imposes its own generation limit; a configured positive
         // CSweet:Llm:Queue:GenerationTimeoutSeconds is the only optional cap.
         var generationTimeoutSeconds = configuration?.GetValue<int?>("CSweet:Llm:Queue:GenerationTimeoutSeconds") ?? 0;
@@ -137,6 +140,8 @@ public sealed class OpenAiCompatibleLlmProviderFactory : ILlmProviderFactory
             if (body.RootElement.GetProperty("model").GetString() != selectedModel)
                 throw new InferenceBudgetException("The outgoing model differs from the approved billing route.");
             var route = InferenceChargeRoute.Find(_configuration, profile, selectedModel);
+            if (route == null && _agentPricing != null && message.Request.Method == "POST" && DeepSeekAgentPricing.Covers(body.RootElement))
+                route = await _agentPricing.QuoteAsync(_dbContext, profile, selectedModel, token);
             var requestHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(payload.GetBuffer().AsSpan(0, checked((int)payload.Length))));
             await new InferenceBudgetService(_dbContext, _configuration).ReserveAsync(receipt, profile, selectedModel, route, token, requestHash);
         }, async (response, token) =>

@@ -352,6 +352,11 @@ public static class DependencyInjection
             client.Timeout = TimeSpan.FromSeconds(90);
             client.MaxResponseContentBufferSize = 1_000_000;
         }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+        builder.Services.AddHttpClient<DeepSeekAgentPricing>(client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(10);
+            client.MaxResponseContentBufferSize = 1_000_000;
+        }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
         builder.Services.AddScoped<ILlmProviderFactory, OpenAiCompatibleLlmProviderFactory>();
         builder.Services.AddScoped<ILlmConnectionTester, LlmConnectionTester>();
         builder.Services.AddScoped<IModelCatalogClient, ModelCatalogClient>();

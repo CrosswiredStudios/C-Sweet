@@ -10,6 +10,7 @@ public sealed class InferenceBudgetException(string message) : InvalidOperationE
 internal sealed record InferenceChargeRoute(decimal MaximumUsd, Guid? VerifiedTariff, DateTimeOffset ValidUntil)
 {
     internal bool RequireCurrentTariff { get; init; }
+    internal bool AgentTextOnly { get; init; }
     internal static bool IsOwned(IConfiguration? config, LlmProviderProfile profile) =>
         !ModelsDevCatalog.IsPublicBiller(profile.BaseUrl) &&
         config?.GetSection("CSweet:InferenceBudgets:OwnedEndpoints").GetChildren()
