@@ -5,6 +5,7 @@ using CSweet.Contracts.GenAi;
 using CSweet.Infrastructure.GenAi;
 using Microsoft.Extensions.Options;
 using CSweet.Domain.Core;
+using CSweet.Domain.Setup;
 using CSweet.Infrastructure.Communications;
 using CSweet.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -168,6 +169,10 @@ public sealed class ChatTurnService(CSweetDbContext db, IOptions<MediaAssetStora
         var now = DateTimeOffset.UtcNow;
         var turn = await db.ChatTurns.Where(x => (x.Status == ChatTurnStatus.Queued && (x.LeaseUntil == null || x.LeaseUntil < now)) ||
                 (ActiveStatuses.Contains(x.Status) && x.LeaseUntil < now))
+            .Where(x => !db.AgentWorkItems.Any(work => work.Status == AgentWorkStatus.WaitingForBudget &&
+                work.SourceType == "chat-turn" && work.SourceId == x.Id.ToString() &&
+                work.OrganizationId == x.OrganizationId.ToString() &&
+                work.IdempotencyKey == "chat-turn:" + x.Id.ToString() + ":attempt:" + x.Attempt.ToString()))
             // Waiting on one employee must not let a later reply overtake it in the same chat.
             .Where(x => !db.ChatTurns.Any(earlier => earlier.ConversationId == x.ConversationId &&
                 earlier.TargetAgentOrganizationUserId == x.TargetAgentOrganizationUserId &&
@@ -184,7 +189,7 @@ public sealed class ChatTurnService(CSweetDbContext db, IOptions<MediaAssetStora
         // Recover the original durable dispatch, including its final progress, instead of
         // issuing a new side-effecting request because the response relay lost its lease.
         if (turn.Attempt == 0 || (recovering && !existingDispatch)) turn.Attempt++;
-        if (recovering)
+        if (recovering || existingDispatch)
         {
             turn.PartialResponse = string.Empty;
             turn.FirstOutputAt = null;
