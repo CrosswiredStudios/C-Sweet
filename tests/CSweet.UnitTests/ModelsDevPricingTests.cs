@@ -124,7 +124,7 @@ public sealed class ModelsDevPricingTests
             {"text":{"input":{"price":2},"output":{"price":3}},"multipliers":[{"factor":2,
             "when":{"utc_hours":{"gte":"01:00","lt":"04:00"},"not":{"holiday":{"equals":"CN"}}}}]}
             """;
-        var call = Call(Guid.NewGuid(), Guid.NewGuid(), Start.AddHours(hour - Start.Hour));
+        var call = Call(Guid.NewGuid(), Guid.NewGuid(), Start.AddYears(2).AddHours(hour - Start.Hour));
         var estimate = ModelsDevTariff.Read(json)!.Estimate(call);
         Assert.Equal((decimal)low, estimate.Low); Assert.Equal((decimal)high, estimate.High);
     }

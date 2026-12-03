@@ -16,6 +16,22 @@ public sealed class ProviderRequestTestTests
 {
     private const string Catalog = """{"text":{"input":{"price":0.15,"cache":{"read":0.003}},"output":{"price":0.6,"reasoning":0.6}},"multipliers":[{"when":{"utc_days":{"in":["mon","tue","wed","thu","fri"]},"any":[{"all":[{"utc_hours":{"gte":"01:00"}},{"utc_hours":{"lt":"04:00"}}]},{"all":[{"utc_hours":{"gte":"06:00"}},{"utc_hours":{"lt":"10:00"}}]}],"not":{"holiday":{"equals":"CN"}}},"factor":2}]}""";
     private const string Model = InferenceBudgetTests.Model;
+
+    [Theory]
+    [InlineData("2026-12-03T06:03:28Z", "0.003526968")]
+    [InlineData("2026-10-01T06:03:28Z", "0.001763484")]
+    [InlineData("2027-09-15T06:03:28Z", "0.001763484")]
+    [InlineData("2027-09-16T06:03:28Z", "0.003526968")]
+    [InlineData("2026-12-05T06:03:28Z", "0.001763484")]
+    public void SupplierPeakTariffPricesThePilotsRecordedUsage(string time, string amount)
+    {
+        var usage = new AgentRunLog { ProviderStartedAt = DateTimeOffset.Parse(time, System.Globalization.CultureInfo.InvariantCulture),
+            ReportedInputTokens = 346, ReportedOutputTokens = 2884, TokenCachedInputCount = 128, TokenReasoningCount = 2551 };
+        var expected = decimal.Parse(amount, System.Globalization.CultureInfo.InvariantCulture);
+        var charge = ModelsDevTariff.Read(Catalog)!.Estimate(usage);
+        Assert.Equal(expected, charge.Low);
+        Assert.Equal(expected, charge.High);
+    }
     // Synthetic supplier table with the same row/column relationships as the published tariff.
     private static string Page => $"""
         <table><tr><th>MODEL</th><th>{Model}</th></tr><tr><td>CONTEXT LENGTH</td><td>1M</td></tr>
@@ -142,6 +158,38 @@ public sealed class ProviderRequestTestTests
         db.Add(new ModelPriceVersion { Id = Guid.NewGuid(), Provider = pilot.Price.Provider, Model = Model, ObservedAt = DateTimeOffset.UtcNow, TariffJson = null });
         await db.SaveChangesAsync();
         Assert.Null(await pricing.QuoteAsync(db, pilot.Paid, Model, default));
+    }
+
+    [Fact, Trait("Category", "AgentHarness")]
+    public async Task ResumedEmployeeAssignmentGetsPaidDispatchBeforeBackgroundMemory()
+    {
+        using var supplier = new HttpClient(new Transport());
+        var pricing = new DeepSeekAgentPricing(supplier);
+        using var pilot = new Fixture(agentPricing: pricing);
+        pilot.Price.TariffJson = Catalog;
+        await pilot.InitializeAsync(verified: false);
+        var job = await pilot.StartAsync("Answer the CEO");
+        await using var db = pilot.Open();
+        var service = new InferenceBudgetService(db, pilot.Config, pricing);
+        var card = Assert.Single((await service.WaitingRequestsAsync(pilot.Business, pilot.Ceo, 0, job, default)).Items);
+        await service.DecideRequestAsync(pilot.Business, pilot.Ceo, card.ReceiptId, new("Plan", card.ReviewKey,
+            BusinessUsd: .99m, ProjectUsd: .99m), default);
+        var employee = await db.CoreOrganizationUsers.SingleAsync(x => x.AgentInstallationId != null);
+        var overhead = InferenceBudgetTests.Log(pilot.Business, null, pilot.Paid.Id);
+        overhead.InvocationKind = "memory-enrichment";
+        overhead.EmployeeId = employee.Id;
+        overhead.AgentInstallationId = employee.AgentInstallationId;
+        db.Add(overhead);
+        await db.SaveChangesAsync();
+        var terms = await pricing.QuoteAsync(db, pilot.Paid, Model, default);
+        var denied = await Assert.ThrowsAsync<InferenceBudgetException>(() =>
+            service.ReserveAsync(overhead.Id, pilot.Paid, Model, terms, default));
+        Assert.Contains("resume interrupted work", denied.Message);
+        Assert.Empty(await db.InferenceSpends.ToListAsync());
+        Assert.Equal(job, await pilot.RunNextAsync());
+        Assert.Equal("api.deepseek.com", Assert.Single(pilot.Hosts));
+        var hold = Assert.Single(await db.InferenceSpends.ToListAsync());
+        Assert.Equal(job, (await db.AgentRunLogs.FindAsync(hold.RunLogId))!.AgentWorkItemId);
     }
 
     private sealed class Pilot(Transport transport) : IDisposable

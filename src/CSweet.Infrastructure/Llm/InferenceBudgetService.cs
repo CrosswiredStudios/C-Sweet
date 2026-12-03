@@ -87,6 +87,13 @@ public sealed partial class InferenceBudgetService(CSweetDbContext source, Micro
                     route = null;
             }
             var fallback = BudgetFallbackAttempt.Current;
+            // A resumed assignment gets first use of its employee's approved headroom.
+            // Background enrichment has no lease on the assignment it would otherwise displace.
+            if (route?.AgentTextOnly == true && call.InvocationKind == "memory-enrichment" && call.AgentWorkItemId == null &&
+                await db.AgentWorkItems.AnyAsync(w => w.OrganizationId == org.ToString() &&
+                    w.AgentInstallationId == call.AgentInstallationId && w.BudgetInterruptionCount > 0 && w.DeadlineAt > now &&
+                    (w.Status == AgentWorkStatus.Pending || w.Status == AgentWorkStatus.Leased), ct))
+                return "The employee's approved funding is being used to resume interrupted work.";
             var needs = fallback?.Receipt == receiptId ? fallback.Requirements : (FallbackModelRequirements?)null;
             if (needs.HasValue) fallback!.PaidRequestHash = requestHash;
             var decision = call.AgentWorkItemId == null ? null : await db.InferenceRequestDecisions.SingleOrDefaultAsync(x =>

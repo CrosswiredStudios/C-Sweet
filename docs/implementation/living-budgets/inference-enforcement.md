@@ -50,6 +50,8 @@ For a saved direct DeepSeek account, **Agent spending** verifies the selected mo
 
 With a compatible local fallback, work can continue when the next paid request exceeds a ceiling. When switch notifications are enabled, the appointed CFO proposes enough to cover the request under each affected ceiling. Subsequent requests try the preferred provider again after the CEO approves sufficient funds.
 
+`ModelsDevTariff` resolves the Chinese public holiday condition from the published 2026 and 2027 schedules. An uncovered year leaves a range. Finance can use **Recheck saved usage** on an earlier hold after calendar coverage becomes available. When an interrupted employee assignment returns to the queue, it gets priority over that employee’s background memory enrichment. [2026 schedule](https://en.bjhd.gov.cn/workinginhaidian/supportingservices/publicholidays/202512/t20251211_4797062.shtml) · [2027 schedule](https://english.www.gov.cn/policies/latestreleases/202611/06/content_WS6aed74dcc6d00ca5f9a0e22e.html)
+
 In **Approvals**, open the job’s spending request. The card identifies the employee, business, project, provider account and model. It shows the maximum for the next provider request alongside the funds currently available. A finance leader can also reach the card from the work item.
 
 - **Review one request** lets the human CEO approve a single physical provider attempt. The approval records the request fingerprint, scope revisions, billing account, price version, maximum and expiry. The original assignment returns to its queue. A changed request or rate needs a fresh review. Settlement releases unused funds. The one-time approval creates no additional allowance for other work.

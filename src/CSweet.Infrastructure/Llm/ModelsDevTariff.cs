@@ -110,6 +110,9 @@ public sealed class ModelsDevTariff
             "all" => Combine(p.Value.EnumerateArray().Select(x => Matches(x, context, when)), true),
             "any" => Combine(p.Value.EnumerateArray().Select(x => Matches(x, context, when)), false),
             "not" => !Matches(p.Value, context, when),
+            "holiday" when p.Value.ValueKind == JsonValueKind.Object && p.Value.EnumerateObject().Count() == 1 &&
+                Field(p.Value, "equals") is { ValueKind: JsonValueKind.String } region && region.GetString() == "CN" =>
+                ChinaPublicHoliday(when),
             "utc_days" when Field(p.Value, "in").ValueKind == JsonValueKind.Array =>
                 Field(p.Value, "in").EnumerateArray().Any(day => day.GetString() == when.UtcDateTime.ToString("ddd", CultureInfo.InvariantCulture).ToLowerInvariant()),
             "context" => Compare(p.Value, context, x => x.GetDecimal()),
@@ -118,6 +121,23 @@ public sealed class ModelsDevTariff
             _ => null
         });
         return Combine(results, true);
+    }
+
+    // Official annual State Council schedules, including observed public holidays.
+    // https://en.bjhd.gov.cn/workinginhaidian/supportingservices/publicholidays/202512/t20251211_4797062.shtml
+    // https://english.www.gov.cn/policies/latestreleases/202611/06/content_WS6aed74dcc6d00ca5f9a0e22e.html
+    private static bool? ChinaPublicHoliday(DateTimeOffset instant)
+    {
+        var date = instant.ToOffset(TimeSpan.FromHours(8));
+        var day = date.Month * 100 + date.Day;
+        return date.Year switch
+        {
+            2026 => day is >= 101 and <= 103 or >= 215 and <= 223 or >= 404 and <= 406 or >= 501 and <= 505
+                or >= 619 and <= 621 or >= 925 and <= 927 or >= 1001 and <= 1007,
+            2027 => day is >= 101 and <= 103 or >= 205 and <= 213 or >= 403 and <= 405 or >= 501 and <= 505
+                or 609 or 915 or >= 1001 and <= 1007,
+            _ => null
+        };
     }
 
     private static bool? Compare(JsonElement terms, decimal value, Func<JsonElement, decimal> number) =>
