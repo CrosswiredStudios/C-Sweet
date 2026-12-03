@@ -5,6 +5,10 @@
     {
         <MudText>Save this provider to check the spending limit for employee requests.</MudText>
     }
+    else if (Checking)
+    {
+        <MudText>Checking the selected model’s price and spending limit…</MudText>
+    }
     else if (Model?.FundingStatus == "Owned")
     {
         <MudText>Local requests have a $0 provider charge.</MudText>
@@ -30,5 +34,6 @@
 @code {
     [Parameter] public ModelDescriptor? Model { get; set; }
     [Parameter] public bool Saved { get; set; }
+    [Parameter] public bool Checking { get; set; }
     [Parameter] public Guid? BusinessId { get; set; }
 }
