@@ -56,9 +56,13 @@ public sealed partial class FreshTeamSprintJourneyTests
     public Task Prism_Breaker_returned_static_setup_publishes_its_specific_check_without_reintroducing_the_rejected_launch_binding() =>
         RunNeonCascadeAsync(false, live: false, namedReturn: true, staticSetup: true);
 
+    [Fact, Trait("Category", "AgentHarness")]
+    public Task Prism_Breaker_returned_Story_publishes_a_shared_criterion_once_on_its_verification_task() =>
+        RunNeonCascadeAsync(false, live: false, namedReturn: true, sharedCriterion: true);
+
     private static async Task RunNeonCascadeAsync(bool omitConsumerOnFirstReview, bool live, bool largeIndex = false, bool sparseReview = false,
         bool splitRouting = false, bool namedReturn = false, bool retireInput = false, bool inheritVerification = false, bool reassignSmoke = false,
-        bool staticSetup = false)
+        bool staticSetup = false, bool sharedCriterion = false)
     {
         var fixture = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "Fixtures",
             "neon-cascade-segmentation.json"))).RootElement;
@@ -91,6 +95,16 @@ public sealed partial class FreshTeamSprintJourneyTests
         if (revisionOrdinal != 0) seedFile = Path.Combine(retainedTechnicalTrial!, $"{revisionOrdinal:D2}-victor-revision-reply.txt");
         if (sparseReview || splitRouting) seedFile = Path.Combine(AppContext.BaseDirectory, "Fixtures", "neon-72-revision.json");
         var seed = seedFile == null ? original : JsonDocument.Parse(await File.ReadAllTextAsync(seedFile)).RootElement;
+        if (sharedCriterion)
+        {
+            var draft = System.Text.Json.Nodes.JsonNode.Parse(seed.GetRawText())!;
+            var verifier = draft["tasks"]![3]!;
+            // The returned bootstrap and the retained verifier already cover the same Story check.
+            verifier["storyCriterionIndexes"]!.AsArray().Insert(0, 0);
+            verifier["interactionCriteria"] = JsonSerializer.SerializeToNode(
+                verifier["interactionCriteria"]!.AsArray().Select(i => i!.GetValue<int>() + 1));
+            seed = JsonSerializer.SerializeToElement(draft);
+        }
         if (reassignSmoke)
         {
             var draft = System.Text.Json.Nodes.JsonNode.Parse(seed.GetRawText())!;
@@ -472,6 +486,13 @@ public sealed partial class FreshTeamSprintJourneyTests
         foreach (var index in new[] { 1, 2, 3 }) Assert.Equal([published[0].Id], specs[index].DependencyItemIds);
         Assert.Equal([published[3].Id], specs[4].DependencyItemIds);
         Assert.Equal(new[] { 1, 2, 3, 4 }.Select(i => published[i].Id).Order(), specs[5].DependencyItemIds.Order());
+        if (sharedCriterion)
+        {
+            Assert.Single(specs[5].AcceptanceCriteria, c => c == criteria[0]);
+            var verifier = lastProposal[5];
+            Assert.Contains(verifier.GetProperty("InteractionCriteria").EnumerateArray(), i =>
+                verifier.GetProperty("AcceptanceCriteria")[i.GetInt32()].GetString() == criteria[0]);
+        }
         foreach (var i in new[] { 0, 7, 16 })
         {
             Assert.Contains(specs[5].AcceptanceCriteria, c => c.Contains(criteria[i], StringComparison.Ordinal));
