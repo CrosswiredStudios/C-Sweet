@@ -1,0 +1,268 @@
+using System.Text.Json;
+using CSweet.WorkManagement.Contracts;
+using Microsoft.EntityFrameworkCore;
+
+namespace CSweet.GameRoleWorkflow.Tests;
+
+public sealed partial class FreshTeamSprintJourneyTests
+{
+    [Fact, Trait("Category", "AgentHarness")]
+    public Task Victor_narrows_overlapping_setup_before_Gabriels_first_admission() => FirstSubmissionAsync(false);
+
+    [NeonCascadeLiveFact, Trait("Category", "LiveModel")]
+    public Task Live_first_submission_reaches_Gabriel_without_a_return() => FirstSubmissionAsync(true);
+
+    [NeonCascadeLiveFact, Trait("Category", "LiveModel")]
+    public Task Live_split_browser_runner_remains_a_prerequisite_at_publication() => FirstSubmissionAsync(true, true);
+
+    [Fact, Trait("Category", "AgentHarness")]
+    public Task Open_revision_retires_duplicate_rebinds_evidence_and_publishes_once_after_restart() =>
+        FirstSubmissionAsync(false, retireDuplicate: true);
+
+    [Fact, Trait("Category", "AgentHarness")]
+    public Task Focused_open_revision_can_retire_a_duplicate_outside_the_reviewed_page() =>
+        FirstSubmissionAsync(false, retireDuplicate: true, focusedFirst: true);
+
+    [NeonCascadeLiveFact, Trait("Category", "LiveModel")]
+    public Task Live_Gabriel_retires_the_superseded_audio_ticket_in_an_open_revision() =>
+        FirstSubmissionAsync(false, retireDuplicate: true, liveRetirement: true);
+
+    private static async Task FirstSubmissionAsync(bool live, bool replayRunnerSplit = false, bool retireDuplicate = false, bool liveRetirement = false, bool focusedFirst = false)
+    {
+        string[] criteria = ["A clean checkout opens the static canvas shell in desktop Chromium.",
+            "A user press produces one code-generated Web Audio tone.",
+            "A controlled hit shows a flash by default; with reduced flash enabled the same hit produces no flash.",
+            "The feasibility note records the shell, tone and reduced-flash observations together."];
+        var model = new FirstSprintModel(false) {
+            Outcome = criteria[^1],
+            Pitch = "Plan a bounded, framework-free Canvas 2D and Web Audio feasibility spike. " + string.Join(" ", criteria),
+            Stack = new("Canvas 2D (framework-free)", "JavaScript (ES2022, ES modules)", [],
+                "The spike needs no external dependencies.", "Open the static page in Chromium.", null)
+        };
+        await using var platform = new FreshTeamSprintPlatform();
+        await platform.OpenAsync(model.Pitch);
+        var team = new PlanningTeam(platform, model);
+        const string prefix = "CSWEET_NEON_CHECKPOINT";
+        var victor = live || liveRetirement ? await CheckpointModelEndpoint.OpenAsync(platform.Db, platform.Victor, platform.Organization, team.ProviderId, prefix) : null;
+        var gabriel = live || liveRetirement ? await CheckpointModelEndpoint.OpenAsync(platform.Db, platform.Gabriel, platform.Organization, team.ProviderId, prefix) : null;
+        int inventories = 0, initialDrafts = 0;
+        var submissions = new HashSet<Guid>();
+        string[] titles = ["Boot the static shell", "Activate the audio cue", "Show the default hit flash", "Suppress flash when requested", "Publish the feasibility note"];
+        if (retireDuplicate) titles = [.. titles, "Play the press-triggered Web Audio cue"];
+        const string extraAudioCheck = "Each press emits exactly one oscillator start event.";
+        object Draft(int i, int[] inputs) => new {
+            title = titles[i], description = i switch {
+                0 => "Create the runnable shell and initialize the audio cue.",
+                1 when retireDuplicate => "Earlier provisional Web Audio cue ticket. The later press-triggered Web Audio cue ticket covers this exact implementation and owns its oscillator evidence.",
+                1 or 5 => criteria[1],
+                2 => "Draw a visible flash on a controlled hit.",
+                3 => "Implement only the reduced-flash preference. Consume the existing controlled-hit flash and suppress it when the preference is enabled.",
+                _ => "Write and publish the feasibility note using the three observations."
+            },
+            accountableRoleKey = i == 4 ? "game-technical-director" : "game-engineer",
+            workItemTypeKey = "video-game.task.v1", requiredSpecializationKeys = Array.Empty<string>(), preferredSpecializationKeys = Array.Empty<string>(),
+            storyCriterionIndexes = i is 2 or 5 ? Array.Empty<int>() : new[] { i < 2 ? i : i - 1 },
+            additionalCriteria = i == 5 ? new[] { extraAudioCheck } : i == 2 ? new[] { "A controlled hit draws a visible flash." } : Array.Empty<string>(),
+            browserVerification = i is 2 or 3 ? "canvas" : "page",
+            interactionCriteria = i is 1 or 2 or 3 ? new[] { 0 } : Array.Empty<int>(), earlierTaskIndexes = inputs,
+            priorTaskIndexes = Array.Empty<int>(), planningCheckIndexes = Array.Empty<int>(), technicalConstraintIndexes = Array.Empty<int>()
+        };
+        static string Reply(object value) => JsonSerializer.Serialize(value, JsonSerializerOptions.Web);
+        var results = live || liveRetirement ? Environment.GetEnvironmentVariable(prefix + "_RESULTS") : null;
+        using var recorded = replayRunnerSplit ? JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(
+            AppContext.BaseDirectory, "Fixtures", "first-submission-runner-split.json"))) : null;
+        int calls = 0;
+        async Task<object> Generate(CheckpointModelEndpoint endpoint, string phase, JsonElement request, CancellationToken token)
+        {
+            var answer = await endpoint.GenerateTextAsync(request, token, TimeSpan.FromMinutes(10));
+            if (results != null)
+            {
+                Directory.CreateDirectory(results);
+                await File.WriteAllTextAsync(Path.Combine(results, $"{++calls:D2}-{phase}.json"), answer, token);
+            }
+            return new { text = answer };
+        }
+        team.SetModel(platform.Victor, victor?.Model ?? "scripted", async (request, token) => {
+            var messages = request.GetProperty("messages").EnumerateArray().ToArray();
+            var phase = messages.Last(m => m.GetProperty("role").GetString()!.Equals("system", StringComparison.OrdinalIgnoreCase))
+                .GetProperty("text").GetString()!;
+            object answer;
+            if (phase.StartsWith("Group the complete approved product commitments"))
+                answer = new { epics = new[] { new { title = "Runtime spike", outcome = model.Pitch, acceptanceCriteria = new[] { model.Outcome },
+                    sourceIndexes = new[] { 0 }, prerequisiteIndexes = Array.Empty<int>() } }, feasibilityFindings = Array.Empty<string>(),
+                    technicalConstraints = Array.Empty<string>(), openFeasibilityDecisions = Array.Empty<string>() };
+            else if (phase.StartsWith("Split ONLY this approaching Epic"))
+                answer = new { stories = new[] { new { title = "Bounded runtime spike", outcome = model.Pitch, acceptanceCriteria = criteria,
+                    epicCriterionIndexes = new[] { 0 }, prerequisiteIndexes = Array.Empty<int>() } } };
+            else if (phase.StartsWith("Plan the requested Story"))
+            {
+                initialDrafts++;
+                if (recorded != null) return new { text = recorded.RootElement.GetProperty("draft").GetRawText() };
+                if (live) return await Generate(victor!, "draft", request, token);
+                var tasks = new List<object> { Draft(0, []), Draft(1, [0]), Draft(2, [0]), Draft(3, [2]), Draft(4, [0, 1, 3]) };
+                if (retireDuplicate) tasks.Add(Draft(5, []));
+                answer = new { tasks, setupTaskIndex = 0 };
+            }
+            else if (phase.StartsWith("Review the provisional task graph"))
+            {
+                inventories++;
+                if (recorded != null) return new { text = recorded.RootElement.GetProperty("review").GetRawText() };
+                if (live) return await Generate(victor!, "review", request, token);
+                object Part(string title) => new { title, overlappingSourceIndex = 1, test = criteria[0], browserVerification = "page", observeInteraction = false };
+                object[][] groups = [[Part(inventories == 1 ? titles[1] : titles[0])], [], [], [], []];
+                if (inventories == 2) Assert.Contains(messages, m => m.GetProperty("text").GetString()!.Contains("two tickets titled 'Activate the audio cue'"));
+                if (retireDuplicate) groups = [.. groups, []];
+                answer = new { groups };
+            }
+            else if (liveRetirement && phase.StartsWith("Revise only the returned tickets"))
+                return await Generate(victor!, "targeted", request, token);
+            else if (focusedFirst && phase.StartsWith("Revise only the returned tickets"))
+                answer = new { groups = new[] { new[] { new { title = titles[4], test = criteria[3], browserVerification = "page", observeInteraction = false } } } };
+            else if (phase.StartsWith("Wire the reviewed outcomes"))
+            {
+                if (live || liveRetirement && submissions.Count > 0) return await Generate(victor!, "wiring", request, token);
+                var ledger = JsonDocument.Parse(messages[0].GetProperty("text").GetString()!).RootElement;
+                if (focusedFirst && submissions.Count == 1)
+                    return new { text = Reply(new { routes = new[] { new { consumer = 4, inputs = new[] { 0, 1, 3 } } },
+                        checkOwners = ledger.GetProperty("checks").EnumerateArray().Select(_ => 4) }) };
+                if (!retireDuplicate) Assert.Equal(criteria[1], ledger.GetProperty("leaves")[1].GetProperty("consumerScope").GetString());
+                Assert.True(ledger.GetProperty("leaves")[1].GetProperty("needsBrowserScenario").GetBoolean());
+                answer = new { routes = new[] { 1, 2, 4 }.Select(i => new { consumer = i, inputs = new[] { 0 } }),
+                    checkOwners = ledger.GetProperty("checks").EnumerateArray().Select(_ => 0) };
+            }
+            else if (phase.StartsWith("Return ONLY") && phase.Contains("Tasks on this page: "))
+            {
+                if (live || liveRetirement && submissions.Count > 0) return await Generate(victor!, "briefs", request, token);
+                var page = JsonDocument.Parse(phase.Split("Tasks on this page: ")[^1]).RootElement;
+                var beforePage = phase.Split("Direct prerequisite and parent ledger:")[0];
+                Assert.Contains("Other tickets in these Stories", beforePage);
+                var onPage = page.EnumerateArray().Select(t => t.GetProperty("title").GetString()).ToHashSet();
+                foreach (var sibling in titles.Where(t => !onPage.Contains(t) && !(retireDuplicate && submissions.Count >= (focusedFirst ? 2 : 1) && t == titles[1]))) Assert.Contains(sibling, beforePage);
+                answer = new { items = page.EnumerateArray().Select(item => new { proposalKey = item.GetProperty("proposalKey"),
+                    description = "Outcome: " + item.GetProperty("title").GetString() + ".\nContext: Use the spike workspace.\nPseudocode: " +
+                        item.GetProperty("description").GetString() + "\nAssumptions: Recheck the named inputs.\nVerification: " +
+                        item.GetProperty("acceptanceCriteria")[0].GetString() }) };
+            }
+            else answer = model.Answer(platform.Victor, request);
+            return new { text = Reply(answer) };
+        });
+        team.SetModel(platform.Gabriel, gabriel?.Model ?? "scripted", async (request, token) => {
+            var input = JsonDocument.Parse(request.GetProperty("messages")[1].GetProperty("text").GetString()!).RootElement;
+            if (input.TryGetProperty("work", out var work) && input.TryGetProperty("capacityDirection", out _))
+            {
+                // The Producer may own the note. His next card estimates it during the same SDK drain as publication.
+                Assert.True(await platform.Db.CoreWorkTasks.AnyAsync(t => t.BoardId == platform.Board && t.IsExecutable, token));
+                return new { text = Reply(new { estimates = work.EnumerateArray().Select(_ =>
+                    new { points = 1, confidence = "high", rationale = "The evidence inputs are assigned." }),
+                    assumptions = Array.Empty<string>(), blockers = Array.Empty<string>() }) };
+            }
+            if (input.TryGetProperty("provisional", out var tasks) && tasks.ValueKind == JsonValueKind.Array)
+            {
+                submissions.Add(team.StoryAnswer.SessionId);
+                if (gabriel != null && (!liveRetirement || submissions.Count == 1)) return await Generate(gabriel, "admission", request, token);
+                if (retireDuplicate && submissions.Count <= (focusedFirst ? 2 : 1))
+                {
+                    var review = System.Text.Json.Nodes.JsonNode.Parse(Reply(model.Answer(platform.Gabriel, request)))!;
+                    review["keepDraft"] = false;
+                    review["disposition"] = "refine";
+                    review["nextCandidate"] = null;
+                    review["draftRevisionReason"] = "Both audio tickets deliver the same press tone. Keep the ticket with the oscillator check.";
+                    review["actions"]![0]!["kind"] = "refine";
+                    if (focusedFirst && submissions.Count == 1)
+                    {
+                        review["draftRevisionReason"] = "Specify the combined observations on the final feasibility note.";
+                        review["corrections"] = JsonSerializer.SerializeToNode(new[] { new { ticketIndex = 4, reason = "Record the combined observations." } });
+                        return new { text = review.ToJsonString() };
+                    }
+                    if (focusedFirst)
+                    {
+                        Assert.True(tasks.GetArrayLength() < 6);
+                        Assert.Equal(6, input.GetProperty("revisionCoverage").GetProperty("allTickets").GetArrayLength());
+                    }
+                    review["retireDuplicates"] = JsonSerializer.SerializeToNode(new[] { new { duplicateIndex = 1, survivorIndex = 5 } });
+                    return new { text = review.ToJsonString() };
+                }
+                if (retireDuplicate)
+                {
+                    Assert.Equal(5, input.GetProperty("revisionCoverage").GetProperty("completeTicketCount").GetInt32());
+                    if (!liveRetirement) Assert.DoesNotContain(tasks.EnumerateArray(), t => t.GetProperty("Title").GetString() == titles[1]);
+                    return new { text = Reply(model.Answer(platform.Gabriel, request)) };
+                }
+                Assert.Equal(titles, tasks.EnumerateArray().Select(t => t.GetProperty("Title").GetString()));
+                Assert.DoesNotContain("initialize the audio cue", tasks[0].GetProperty("Description").GetString());
+            }
+            return new { text = Reply(model.Answer(platform.Gabriel, request)) };
+        });
+        string? revision = null;
+        string audioKey = "roadmap-epic-1.story-1.task-6", duplicateKey = "roadmap-epic-1.story-1.task-2";
+        await team.StartHostsAsync();
+        await team.PlanAsync(reachedWait: () => platform.Db.CoreWorkTasks.Any(t => t.IsExecutable) || revision != null || team.BlockedCoordination != null,
+            deliverSession: s => {
+                if (s.Subject.Contains("estimate", StringComparison.OrdinalIgnoreCase)) return false;
+                if (s.Target == platform.Victor && s.Turns[0].Artifact?.Payload is { } payload &&
+                    payload.TryGetProperty("progressivePlanning", out var scope) &&
+                    scope.TryGetProperty("previousDraft", out var previous) && previous.ValueKind == JsonValueKind.String)
+                {
+                    if (retireDuplicate)
+                    {
+                        if (focusedFirst && submissions.Count == 1)
+                        {
+                            Assert.True(scope.GetProperty("ticketCorrections").TryGetProperty("roadmap-epic-1.story-1.task-5", out _));
+                            return true;
+                        }
+                        var pair = Assert.Single(scope.GetProperty("retiredTickets").EnumerateObject());
+                        if (liveRetirement && pair.Name == audioKey)
+                            (duplicateKey, audioKey) = (audioKey, duplicateKey);
+                        Assert.Equal(duplicateKey, pair.Name);
+                        Assert.Equal(audioKey, pair.Value.GetString());
+                        return true;
+                    }
+                    revision = s.Turns[0].Content;
+                    return false;
+                }
+                return true;
+            }, replayStory: !live);
+        var published = await platform.Db.CoreWorkTasks.Where(t => t.BoardId == platform.Board && t.IsExecutable).ToListAsync();
+        Assert.Null(revision);
+        Assert.True(published.Count > 0, team.BlockedCoordination ?? "No tickets published on the first submission.");
+        Assert.Equal(focusedFirst ? 3 : retireDuplicate ? 2 : 1, submissions.Count);
+        if (!live)
+        {
+            Assert.Equal(1, initialDrafts);
+            Assert.Equal(2, inventories);
+            Assert.Equal(5, published.Count);
+            var specs = published.ToDictionary(task => task.Title, task =>
+                JsonSerializer.Deserialize<WorkItemPlanningSpecification>(task.PlanningSpecificationJson!, JsonSerializerOptions.Web)!);
+            var audioOwner = retireDuplicate ? published.Single(t => t.ProposalItemKey == audioKey).Title : titles[1];
+            if (retireDuplicate)
+            {
+                Assert.DoesNotContain(published, t => t.ProposalItemKey == duplicateKey);
+                Assert.Equal(audioKey, published.Single(t => t.Title == audioOwner).ProposalItemKey);
+                Assert.Contains(extraAudioCheck, specs[audioOwner].AcceptanceCriteria);
+                Assert.Equal(published.Single(t => t.Title == titles[0]).Id, Assert.Single(specs[audioOwner].DependencyItemIds));
+            }
+            var flashOverride = published.Single(t => t.ProposalItemKey == "roadmap-epic-1.story-1.task-4").Title;
+            var criterionOwners = new[] { titles[0], audioOwner, flashOverride, titles[4] };
+            for (int i = 0; i < criteria.Length; i++) Assert.Contains(criteria[i], specs[criterionOwners[i]].AcceptanceCriteria);
+            Assert.DoesNotContain(criteria[1], specs[titles[0]].AcceptanceCriteria);
+            var ids = published.ToDictionary(task => task.Title, task => task.Id);
+            Assert.Equal(ids[titles[2]], Assert.Single(specs[flashOverride].DependencyItemIds));
+            Assert.True(new[] { ids[titles[0]], ids[audioOwner], ids[flashOverride] }.ToHashSet()
+                .SetEquals(specs[titles[4]].DependencyItemIds));
+        }
+        if (recorded != null)
+        {
+            var byKey = published.ToDictionary(t => t.ProposalItemKey!);
+            var runner = byKey["roadmap-epic-1.story-1.task-2"];
+            var dependent = new HashSet<Guid> { runner.Id };
+            foreach (var i in Enumerable.Range(3, 3))
+            {
+                var feature = byKey[$"roadmap-epic-1.story-1.task-{i}"];
+                var spec = JsonSerializer.Deserialize<WorkItemPlanningSpecification>(feature.PlanningSpecificationJson!, JsonSerializerOptions.Web)!;
+                Assert.True(spec.DependencyItemIds.Any(dependent.Contains), $"{feature.Title} needs the shared scenario runner.");
+                dependent.Add(feature.Id);
+            }
+        }
+        Assert.All(published, task => Assert.Equal(team.StoryAnswer.SessionId, task.ProposalCoordinationSessionId));
+    }
+}

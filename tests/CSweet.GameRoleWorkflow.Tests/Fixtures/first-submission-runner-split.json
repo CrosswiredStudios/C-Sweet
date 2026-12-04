@@ -1,0 +1,251 @@
+{
+  "draft": {
+    "setupTaskIndex": 0,
+    "tasks": [
+      {
+        "title": "Initial Canvas shell and browser scenario harness",
+        "description": "Create the initial clean-checkout runnable entry point for the Canvas 2D / Web Audio feasibility spike using framework-free JavaScript ES2022 ES modules. Add index.html, a static canvas shell, and the minimum shared browser scenario harness entry point required by later tone and flash tickets. The shell must load in desktop Chromium without external runtime libraries, and the harness must be able to load it and emit shell-ready data. Include standalone source/static assertions in scripts/verify-shell.mjs and a scenario smoke entry point in scripts/browser-scenario.mjs; both fail on missing files, bad module syntax, or a missing shell-ready event. No lockfile is required because no external dependencies are used.",
+        "workItemTypeKey": "video-game.task.v1",
+        "accountableRoleKey": "game-engineer",
+        "requiredSpecializationKeys": [],
+        "preferredSpecializationKeys": [
+          "engine-integration",
+          "automated-testing",
+          "build-validation"
+        ],
+        "storyCriterionIndexes": [
+          0
+        ],
+        "additionalCriteria": [
+          "The scenario harness minimum entry point loads the static shell in desktop Chromium and emits a shell-ready event with canvas present and page visible.",
+          "The clean checkout requires no external runtime libraries and no dependency restore or lockfile; scripts/verify-shell.mjs fails if these static project assumptions are violated."
+        ],
+        "browserVerification": "page",
+        "interactionCriteria": [
+          0,
+          1
+        ],
+        "earlierTaskIndexes": [],
+        "priorTaskIndexes": [],
+        "technicalConstraintIndexes": [
+          0
+        ],
+        "planningCheckIndexes": []
+      },
+      {
+        "title": "User-press Web Audio tone",
+        "description": "Extend the running shell so a single user press starts exactly one code-generated Web Audio tone. Implement browser autoplay-safe AudioContext lifecycle and a code-generated source. Add a tone scenario that dispatches a pointer or key press, records AudioContext state, tone start and end, and an in-page output measurement, then asserts exactly one tone.",
+        "workItemTypeKey": "video-game.task.v1",
+        "accountableRoleKey": "game-engineer",
+        "requiredSpecializationKeys": [],
+        "preferredSpecializationKeys": [
+          "gameplay-programming",
+          "audio-design",
+          "automated-testing"
+        ],
+        "storyCriterionIndexes": [
+          1
+        ],
+        "additionalCriteria": [
+          "A recorded tone scenario shows one and only one generated tone for the press, with measured output above silence and no extra tone before or after the single source's end."
+        ],
+        "browserVerification": "canvas",
+        "interactionCriteria": [
+          0,
+          1
+        ],
+        "earlierTaskIndexes": [
+          0
+        ],
+        "priorTaskIndexes": [],
+        "technicalConstraintIndexes": [
+          0
+        ],
+        "planningCheckIndexes": []
+      },
+      {
+        "title": "Default controlled hit flash",
+        "description": "Add a controlled hit action to the running shell and the default flash response. A scenario hit produces one visible canvas flash and then returns to the normal shell. Instrument hit and flash boundaries. Do not implement reduced-flash state; it is consumed by the accessibility override ticket.",
+        "workItemTypeKey": "video-game.task.v1",
+        "accountableRoleKey": "game-engineer",
+        "requiredSpecializationKeys": [],
+        "preferredSpecializationKeys": [
+          "gameplay-programming",
+          "engine-integration",
+          "automated-testing"
+        ],
+        "storyCriterionIndexes": [],
+        "additionalCriteria": [
+          "A recorded default-flash scenario shows exactly one visible flash beginning after the controlled hit and clearing before the scenario ends."
+        ],
+        "browserVerification": "canvas",
+        "interactionCriteria": [
+          0
+        ],
+        "earlierTaskIndexes": [
+          0
+        ],
+        "priorTaskIndexes": [],
+        "technicalConstraintIndexes": [
+          0
+        ],
+        "planningCheckIndexes": []
+      },
+      {
+        "title": "Reduced-flash override and integrated flash criterion",
+        "description": "Consume the default hit-flash ticket and add runtime reduced-flash state. Run the same controlled-hit scenario with reducedFlash disabled and enabled. The scenario runner asserts a flash in the first state and no flash in the second state, producing the measured evidence for the Story's combined flash criterion.",
+        "workItemTypeKey": "video-game.task.v1",
+        "accountableRoleKey": "game-engineer",
+        "requiredSpecializationKeys": [],
+        "preferredSpecializationKeys": [
+          "gameplay-programming",
+          "engine-integration",
+          "automated-testing"
+        ],
+        "storyCriterionIndexes": [
+          2
+        ],
+        "additionalCriteria": [
+          "One recorded scenario set reports the measured default-flash and reduced-flash outcomes together for the same controlled hit."
+        ],
+        "browserVerification": "canvas",
+        "interactionCriteria": [
+          0,
+          1
+        ],
+        "earlierTaskIndexes": [
+          0,
+          2
+        ],
+        "priorTaskIndexes": [],
+        "technicalConstraintIndexes": [
+          0
+        ],
+        "planningCheckIndexes": []
+      },
+      {
+        "title": "Runtime spike feasibility note",
+        "description": "Publish the feasibility note as a versioned platform artifact that records the static shell, tone, and reduced-flash observations together. The note must cite the published shell, tone, and reduced-flash scenario evidence from tasks 0, 1, and 3 and state what was observed in the desktop Chromium runs. Do not change runnable code.",
+        "workItemTypeKey": "video-game.research-spike.v1",
+        "accountableRoleKey": "game-technical-director",
+        "requiredSpecializationKeys": [],
+        "preferredSpecializationKeys": [
+          "technical-feasibility",
+          "runtime-architecture",
+          "research-analysis"
+        ],
+        "storyCriterionIndexes": [
+          3
+        ],
+        "additionalCriteria": [
+          "The artifact is a published versioned platform document with source references to the scenario evidence it summarizes."
+        ],
+        "browserVerification": "none",
+        "interactionCriteria": [],
+        "earlierTaskIndexes": [
+          0,
+          1,
+          3
+        ],
+        "priorTaskIndexes": [],
+        "technicalConstraintIndexes": [],
+        "planningCheckIndexes": []
+      }
+    ]
+  },
+  "review": {
+    "groups": [
+      [
+        {
+          "title": "Create static Canvas shell",
+          "test": "From a clean checkout, open index.html in desktop Chromium and verify the static canvas is visible; scripts/verify-shell.mjs passes for framework-free ES2022 modules and fails if required shell files, canvas markup, module syntax, external runtime libraries, or a required dependency restore/lockfile appear.",
+          "browserVerification": "page",
+          "observeInteraction": false,
+          "accountableRoleKey": "game-engineer"
+        },
+        {
+          "title": "Add shell-ready scenario harness",
+          "test": "Run scripts/browser-scenario.mjs shell smoke against the shell in desktop Chromium; pass only if the run emits shell-ready with canvas present and page visible, and fail if the shell fails to load, canvas is absent, or no shell-ready event is emitted.",
+          "browserVerification": "page",
+          "observeInteraction": true,
+          "accountableRoleKey": "game-engineer"
+        }
+      ],
+      [
+        {
+          "title": "Wire user-press Web Audio tone",
+          "test": "Run a tone scenario in desktop Chromium where one user press starts a code-generated Web Audio source; pass only if the recorded run shows exactly one tone start and end with measured output above silence and no extra tone before or after that source.",
+          "browserVerification": "canvas",
+          "observeInteraction": true,
+          "accountableRoleKey": "game-engineer"
+        }
+      ],
+      [
+        {
+          "title": "Add default controlled hit flash",
+          "test": "Run a controlled-hit scenario in desktop Chromium with reduced-flash state absent; pass only if the recorded run shows exactly one visible canvas flash beginning after the hit and clearing before scenario end, and fail if flash count is zero or greater than one.",
+          "browserVerification": "canvas",
+          "observeInteraction": true,
+          "accountableRoleKey": "game-engineer"
+        }
+      ],
+      [
+        {
+          "title": "Add reduced-flash override",
+          "test": "Run one controlled-hit scenario set in desktop Chromium with reducedFlash disabled then enabled; pass only if disabled shows one visible flash and enabled shows none, and the report lists both measured outcomes for the same hit; fail if either state lacks measured outcome.",
+          "browserVerification": "canvas",
+          "observeInteraction": true,
+          "accountableRoleKey": "game-engineer"
+        }
+      ],
+      [
+        {
+          "title": "Publish runtime spike feasibility note",
+          "test": "Publish a versioned platform artifact that records the shell-ready, user-press tone, and reduced-flash comparison observations together; pass only if the note records what was observed in desktop Chromium runs and cites the shell-ready, tone, and flash scenario artifacts as sources, and fail if any observation or source reference is missing.",
+          "browserVerification": "none",
+          "observeInteraction": false,
+          "accountableRoleKey": "game-technical-director"
+        }
+      ]
+    ]
+  },
+  "priorRouting": {
+    "routes": [
+      {
+        "consumer": 1,
+        "inputs": [
+          0
+        ]
+      },
+      {
+        "consumer": 2,
+        "inputs": [
+          0
+        ]
+      },
+      {
+        "consumer": 3,
+        "inputs": [
+          0
+        ]
+      },
+      {
+        "consumer": 4,
+        "inputs": [
+          0
+        ]
+      },
+      {
+        "consumer": 5,
+        "inputs": [
+          0
+        ]
+      }
+    ],
+    "checkOwners": [
+      0,
+      1,
+      0
+    ]
+  }
+}
