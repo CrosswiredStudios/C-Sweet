@@ -32,16 +32,17 @@ public sealed partial class InferenceBudgetTests
     {
         private int calls;
         public int Calls => calls;
-        public System.Collections.Concurrent.ConcurrentQueue<string> Hosts { get; } = new();
+        public System.Collections.Concurrent.ConcurrentQueue<Uri> Requests { get; } = new();
+        public IEnumerable<string> Hosts => Requests.Select(uri => uri.Host);
         public bool RetryFirst { get; init; }
         public HttpStatusCode? Rejection { get; init; }
         public string? RejectionHost { get; init; }
         public string RejectionCode { get; init; } = "";
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
-            Hosts.Enqueue(request.RequestUri!.Host);
+            Requests.Enqueue(request.RequestUri!);
             var n = Interlocked.Increment(ref calls);
-            if (Rejection.HasValue && (RejectionHost == null || RejectionHost == request.RequestUri.Host))
+            if (Rejection.HasValue && (RejectionHost == null || RejectionHost == request.RequestUri!.Host))
                 return Task.FromResult(new HttpResponseMessage(Rejection.Value) { Content = new StringContent(
                     System.Text.Json.JsonSerializer.Serialize(new { error = new { code = RejectionCode } }), Encoding.UTF8, "application/json") });
             if (n == 1 && RetryFirst)
@@ -92,8 +93,8 @@ public sealed partial class InferenceBudgetTests
     {
         var options = new DbContextOptionsBuilder<CSweetDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
         await using var db = new CSweetDbContext(options);
-        var provider = Provider(); var price = Price(); var business = new Organization { Id = Guid.NewGuid() };
-        var project = new Workstream { Id = Guid.NewGuid(), OrganizationId = business.Id };
+        var provider = Provider(); var price = Price(); var business = new Organization { Id = Guid.NewGuid(), InferenceBudgetRevision = 1 };
+        var project = new Workstream { Id = Guid.NewGuid(), OrganizationId = business.Id, InferenceBudgetRevision = 1 };
         db.AddRange(provider, price, business, project);
         if (scenario != "business") business.InferenceBudgetUsd = 1;
         if (scenario != "project") project.InferenceBudgetUsd = 1;
@@ -125,7 +126,7 @@ public sealed partial class InferenceBudgetTests
             .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
         var org = new Organization { Id = Guid.NewGuid(), InferenceBudgetUsd = 2 };
         var project = new Workstream { Id = Guid.NewGuid(), OrganizationId = org.Id, InferenceBudgetUsd = 2 };
-        var unfunded = new Workstream { Id = Guid.NewGuid(), OrganizationId = org.Id };
+        var unfunded = new Workstream { Id = Guid.NewGuid(), OrganizationId = org.Id, InferenceBudgetRevision = 1 };
         var profile = Provider(); var price = Price(); var now = DateTimeOffset.UtcNow;
         var receipt = Log(org.Id, project.Id, profile.Id);
         var spend = new InferenceSpend { Id = Guid.NewGuid(), OrganizationId = org.Id, ProjectId = project.Id, RunLogId = receipt.Id,

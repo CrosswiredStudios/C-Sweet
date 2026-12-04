@@ -93,7 +93,7 @@ public sealed partial class InferenceBudgetTests
     public async Task FallbackRequiresAnEligibleLocalRouteAndAnUnsentPaidAttempt(string scenario)
     {
         await using var db = new CSweetDbContext(new DbContextOptionsBuilder<CSweetDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
-        var org = new Organization { Id = Guid.NewGuid() };
+        var org = new Organization { Id = Guid.NewGuid(), InferenceBudgetRevision = 1 };
         var employee = new OrganizationUser { Id = Guid.NewGuid(), OrganizationId = org.Id, AgentInstallationId = Guid.NewGuid() };
         var paid = Provider(); var rate = Price();
         var local = new LlmProviderProfile { Id = Guid.NewGuid(), IsEnabled = scenario != "disabled", Name = "Office",

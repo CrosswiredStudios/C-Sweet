@@ -1,6 +1,6 @@
 namespace CSweet.Contracts.Core;
 
-public sealed record SpendingLimitView(string Name, decimal Limit, decimal Available, long Revision, bool Monthly);
+public sealed record SpendingLimitView(string Name, decimal Limit, decimal Available, long Revision, bool Monthly, bool HasLimit = true);
 public sealed record LocalModelChoice(Guid Id, string Name, string Identity);
 public sealed record SpendingRequest(Guid ReceiptId, Guid WorkId, Guid? TaskId, string Title, string Employee, string Account, string Model,
     SpendingLimitView Business, SpendingLimitView? Project, SpendingLimitView? EmployeeLimit, decimal? MaximumUsd, string? Issue,

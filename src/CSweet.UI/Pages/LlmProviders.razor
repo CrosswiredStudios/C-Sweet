@@ -715,7 +715,10 @@
             if (useStoredConnection && string.IsNullOrWhiteSpace(selectedModel))
                 selectedModel = _selectedProfile!.DefaultChatModel;
             if (result.Succeeded)
+            {
+                if (result.ResolvedBaseUrl != null) _baseUrl = result.ResolvedBaseUrl;
                 _defaultChatModel = _availableChatModels.Any(model => model.Id == selectedModel) ? selectedModel : string.Empty;
+            }
         }
         catch
         {

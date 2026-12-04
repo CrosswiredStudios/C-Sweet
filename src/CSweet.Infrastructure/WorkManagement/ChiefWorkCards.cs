@@ -76,7 +76,9 @@ public static class ChiefWorkCards
 
     public static async Task SettleAsync(CSweetDbContext db, AgentWorkItem work, DateTimeOffset now, CancellationToken ct)
     {
-        var card = await db.CoreWorkTasks.SingleOrDefaultAsync(x => x.CreationIdempotencyKey == Key(work) &&
+        if (!Guid.TryParse(work.OrganizationId, out var organization)) return;
+        var key = Key(work);
+        var card = await db.CoreWorkTasks.SingleOrDefaultAsync(x => x.OrganizationId == organization && x.CreationIdempotencyKey == key &&
             x.AssignedAgentInstallationId == work.AgentInstallationId && !x.IsExecutable, ct);
         if (card is null) return;
         var status = work.Status switch
@@ -87,6 +89,7 @@ public static class ChiefWorkCards
                     ? WorkTaskStatus.Completed : WorkTaskStatus.Blocked,
             AgentWorkStatus.DeadLetter => WorkTaskStatus.Blocked,
             AgentWorkStatus.Cancelled => WorkTaskStatus.Cancelled,
+            AgentWorkStatus.WaitingForBudget => WorkTaskStatus.WaitingForApproval,
             _ => WorkTaskStatus.Ready
         };
         var summary = work.LastError ?? (status switch

@@ -85,6 +85,12 @@ public sealed partial class HiringService
             Revision = row.Revision, SettingsJson = row.SettingsJson, EffectiveAt = row.UpdatedAt
         });
         await QueuePolicyMemoryAsync(row, owner.Id, token);
+        var leadershipOpenings = await db.WorkforcePlans.AsNoTracking().Where(x => x.OrganizationId == organizationId &&
+            x.RequestingInstallationId == installationId && x.SourceResourceChangeRequestId == null &&
+            x.TeamId == null && x.WorkstreamId == null && x.ManualSelectionRequestedAt == null &&
+            x.Status == ProposalStatus.Pending && x.FulfilledHeadcount < x.Headcount).Select(x => x.Id).ToListAsync(token);
+        foreach (var opening in leadershipOpenings)
+            await QueueReviewAsync(db, organizationId, installationId, opening, $"policy-{row.Revision}", token);
         await db.SaveChangesAsync(token);
         await audit.WriteAsync("hiring.policy.changed", nameof(ChiefHiringPolicy), row.Id,
             $"Owner set hiring policy revision {row.Revision}: {settings.Mode}, {settings.AutomaticLevel}, {settings.Publishers}.", cancellationToken: token);
@@ -152,23 +158,58 @@ public sealed partial class HiringService
         var current = await ReadPolicyAsync(organizationId, installationId, token);
         if (request.DecisionId == Guid.Empty && (!request.AnswerTurnId.HasValue || request.AnswerTurnId == Guid.Empty))
             throw new ArgumentException("A decision ID or authenticated answer turn is required.");
-        var decision = await db.ExecutiveDecisions.AsNoTracking().SingleOrDefaultAsync(x =>
-            (x.Id == request.DecisionId || request.DecisionId == Guid.Empty && x.NextChatTurnId == request.AnswerTurnId) && x.OrganizationId == organizationId && x.RequestingInstallationId == installationId &&
-            x.Status == ExecutiveDecisionStatus.Answered, token)
-            ?? throw new UnauthorizedAccessException("An answered owner decision is required.");
+        var answers = db.ExecutiveDecisions.AsNoTracking().Where(x => x.OrganizationId == organizationId &&
+            x.RequestingInstallationId == installationId && x.Status == ExecutiveDecisionStatus.Answered);
+        var decision = request.DecisionId != Guid.Empty
+            ? await answers.SingleOrDefaultAsync(x => x.Id == request.DecisionId, token)
+            : await answers.SingleOrDefaultAsync(x => x.NextChatTurnId == request.AnswerTurnId, token);
+        string? directMode = null;
+        if (decision is null && request.DecisionId == Guid.Empty)
+        {
+            var original = await OriginalHiringTurnAsync(organizationId, installationId, request.AnswerTurnId!.Value, token);
+            decision = await answers.SingleOrDefaultAsync(x => x.NextChatTurnId == original.Id, token);
+            if (decision is null)
+            {
+                directMode = DirectHiringMode(original.UserMessage!.Content);
+                if (directMode is null) throw new ArgumentException("Choose a hiring mode to change this preference.");
+                var conversation = original.Conversation!;
+                var message = original.UserMessage;
+                if (!conversation.IsPrivate || conversation.Kind != ConversationKind.DirectHumanAgent ||
+                    conversation.ArchivedAt.HasValue || conversation.MergedIntoConversationId.HasValue ||
+                    conversation.AgentOrganizationUserId != original.TargetAgentOrganizationUserId ||
+                    message.ChatTurnId != original.Id || message.Role != ConversationRole.User || message.SourceProvider is not ("in-app" or "InApp") ||
+                    message.SenderOrganizationUserId is not { } sender || sender == original.TargetAgentOrganizationUserId ||
+                    !await IsPrivateHiringAudienceAsync(conversation.Id, original.TargetAgentOrganizationUserId, sender, token))
+                    throw new UnauthorizedAccessException("Hiring instructions require a private in-app owner conversation.");
+                if (await db.ChiefHiringPolicies.AnyAsync(x => x.OrganizationId == organizationId &&
+                    x.InstallationId == installationId && x.UpdatedAt >= original.CreatedAt, token))
+                    throw new DbUpdateConcurrencyException("A more recent hiring preference is already in effect.");
+                decision = new ExecutiveDecision {
+                    Id = Guid.NewGuid(), OrganizationId = organizationId, RequestingInstallationId = installationId,
+                    ConversationId = original.ConversationId, ConversationMessageId = message.Id, NextChatTurnId = original.Id,
+                    Status = ExecutiveDecisionStatus.Answered, AnsweredByOrganizationUserId = message.SenderOrganizationUserId,
+                    FreeTextAnswer = message.Content, Prompt = "Owner-directed hiring mode change",
+                    IdempotencyKey = $"hiring-policy:{installationId:N}:mode:{current.Revision}:owner-turn:{original.Id:N}",
+                    CreatedAt = original.CreatedAt, UpdatedAt = original.CreatedAt, AnsweredAt = original.CreatedAt };
+            }
+        }
+        if (decision is null) throw new UnauthorizedAccessException("An answered owner decision is required.");
         var owner = await db.CoreOrganizationUsers.AsNoTracking().SingleOrDefaultAsync(x =>
             x.Id == decision.AnsweredByOrganizationUserId && x.OrganizationId == organizationId && x.IsActive &&
             x.PermissionLevel == OrganizationPermissionLevel.Owner && x.EmployeeType == EmployeeType.Human, token);
         if (owner?.ApplicationUserId is null) throw new UnauthorizedAccessException("Only the owner can delegate hiring.");
         if (current.SourceDecisionId == decision.Id) return current;
+        if (directMode is null && decision.IdempotencyKey.EndsWith($":owner-turn:{decision.NextChatTurnId:N}", StringComparison.Ordinal))
+            throw new DbUpdateConcurrencyException("This hiring instruction was already processed. A newer policy is in effect.");
         if (current.Revision != request.ExpectedRevision) throw new InvalidOperationException("Hiring preferences changed.");
         static bool MatchesDecisionKey(string key, string prefix) => key == prefix || key.StartsWith(prefix + ":", StringComparison.Ordinal);
-        if (current.SetupComplete && MatchesDecisionKey(decision.IdempotencyKey, $"hiring-policy:{installationId:N}:mode:{current.Revision}"))
+        if (MatchesDecisionKey(decision.IdempotencyKey, $"hiring-policy:{installationId:N}:mode:{current.Revision}"))
             current = current with { SetupStage = "mode" };
         var prefix = $"hiring-policy:{installationId:N}:{current.SetupStage}:{current.Revision}";
         if (!MatchesDecisionKey(decision.IdempotencyKey, prefix))
             throw new ArgumentException("This decision is not the current hiring setup question and revision.");
-        var value = decision.SelectedOptionId;
+        if (directMode is not null) db.ExecutiveDecisions.Add(decision);
+        var value = directMode ?? decision.SelectedOptionId;
         var ownerText = (decision.FreeTextAnswer ?? "").Trim().ToLowerInvariant();
         var explicitPublisher = ownerText.Contains("first-party only", StringComparison.Ordinal) ? HiringPublisherPreference.FirstPartyOnly
             : ownerText.Contains("prefer first-party", StringComparison.Ordinal) ? HiringPublisherPreference.PreferFirstParty
@@ -201,7 +242,8 @@ public sealed partial class HiringService
             settings = settings with { Mode = value switch {
                 "recommend" => HiringSelectionMode.RecommendCandidates, "choose" => HiringSelectionMode.ChooseCandidates,
                 "automatic" => HiringSelectionMode.Automatic, _ => throw new ArgumentException("Please clarify which hiring mode you want.") } };
-            stage = value == "automatic" ? "level" : "publishers";
+            stage = value == "automatic" && !(directMode is not null && current.SetupComplete &&
+                current.Settings.Mode == HiringSelectionMode.Automatic) ? "level" : "publishers";
         }
         else if (stage == "level")
         {
@@ -246,7 +288,7 @@ public sealed partial class HiringService
         }
         else throw new ArgumentException("Use Chief settings to specify explicit hiring limits.");
         // Carry an explicit publisher answer forward across the relevant authority questions.
-        if (explicitPublisher.HasValue || current.SetupComplete || current.Rationale?.Contains("Publisher preference supplied", StringComparison.Ordinal) == true)
+        if (directMode is not null || explicitPublisher.HasValue || current.SetupComplete || current.Rationale?.Contains("Publisher preference supplied", StringComparison.Ordinal) == true)
             if (stage == "publishers") stage = "complete";
         if (stage == "complete") return await UpdatePolicyAsync(organizationId, installationId,
             owner.ApplicationUserId.Value, settings, current.Revision, decision.FreeTextAnswer ?? decision.Prompt,
@@ -255,12 +297,72 @@ public sealed partial class HiringService
             ?? new ChiefHiringPolicy { Id = Guid.NewGuid(), OrganizationId = organizationId, InstallationId = installationId, Revision = 0 };
         if (db.Entry(row).State == EntityState.Detached) db.ChiefHiringPolicies.Add(row);
         row.SetupComplete = false;
-        if (explicitPublisher.HasValue || current.SetupComplete)
+        if (directMode is not null || explicitPublisher.HasValue || current.SetupComplete)
             row.Rationale = "Publisher preference supplied by owner; preserve during setup.";
         row.Revision++; row.SettingsJson = JsonSerializer.Serialize(settings, JsonOptions); row.SetupStage = stage;
         row.SourceDecisionId = decision.Id; row.OwnerId = owner.Id; row.UpdatedAt = DateTimeOffset.UtcNow;
         await db.SaveChangesAsync(token);
         return await ReadPolicyAsync(organizationId, installationId, token);
+    }
+
+    private async Task<ChatTurn> OriginalHiringTurnAsync(Guid organizationId, Guid installationId, Guid turnId, CancellationToken token)
+    {
+        var turns = db.ChatTurns.AsNoTracking().Include(x => x.UserMessage).Include(x => x.Conversation)
+            .Where(x => x.OrganizationId == organizationId && x.MemoryErasedAt == null &&
+                x.UserMessage != null && x.UserMessage.ConversationId == x.ConversationId &&
+                x.Conversation!.OrganizationId == organizationId && db.CoreOrganizationUsers.Any(u =>
+                    u.Id == x.TargetAgentOrganizationUserId && u.OrganizationId == organizationId && u.AgentInstallationId == installationId));
+        var turn = await turns.SingleOrDefaultAsync(x => x.Id == turnId, token)
+            ?? throw new UnauthorizedAccessException("The hiring answer turn is unavailable.");
+        var visited = new HashSet<Guid> { turn.Id };
+        while (turn.RetryOfTurnId is { } parent && visited.Count <= 64 && visited.Add(parent))
+        {
+            var previous = await turns.SingleOrDefaultAsync(x => x.Id == parent && x.ConversationId == turn.ConversationId &&
+                x.TargetAgentOrganizationUserId == turn.TargetAgentOrganizationUserId, token);
+            if (previous?.UserMessage is null || previous.UserMessage.Content != turn.UserMessage!.Content ||
+                previous.UserMessage.SenderOrganizationUserId != turn.UserMessage.SenderOrganizationUserId ||
+                previous.UserMessage.SourceProvider != turn.UserMessage.SourceProvider)
+                throw new UnauthorizedAccessException("The retry does not match the original hiring answer.");
+            turn = previous;
+        }
+        if (turn.RetryOfTurnId.HasValue) throw new InvalidOperationException("The hiring answer retry chain could not be resolved.");
+        return turn;
+    }
+
+    private async Task<bool> IsPrivateHiringAudienceAsync(Guid conversationId, Guid chief, Guid sender, CancellationToken token)
+    {
+        var participants = await db.ConversationParticipants.AsNoTracking()
+            .Where(x => x.ConversationId == conversationId && x.LeftAt == null)
+            .Select(x => x.OrganizationUserId).ToListAsync(token);
+        return participants.Count == 2 && participants.Contains(sender) && participants.Contains(chief);
+    }
+
+    // Only an entire, unqualified owner instruction can change a mode. Anything else goes through the owner choice card.
+    private static string? DirectHiringMode(string instruction)
+    {
+        var text = instruction.Trim().TrimEnd('.', '!').ToLowerInvariant().Replace('’', '\'');
+        foreach (var prefix in new[] { "please ", "you can just ", "you can ", "i want you to ", "i'd like you to ", "i want to switch to " })
+            if (text.StartsWith(prefix, StringComparison.Ordinal)) { text = text[prefix.Length..]; break; }
+        foreach (var suffix in new[] { " moving forward", " from now on", " going forward" })
+            if (text.EndsWith(suffix, StringComparison.Ordinal)) { text = text[..^suffix.Length]; break; }
+        foreach (var prefix in new[] { "switch to ", "change to ", "set hiring mode to ", "switch hiring mode to ",
+            "change the hiring mode to ", "set the hiring mode to ", "set your hiring mode to ", "change your hiring mode to " })
+        {
+            if (!text.StartsWith(prefix, StringComparison.Ordinal)) continue;
+            text = text[prefix.Length..];
+            if (prefix.Contains("hiring mode") && text == "automatic") return "automatic";
+            break;
+        }
+        return text switch
+        {
+            "automatic hiring" or "hire automatically" or "automatically hire your recommended candidates" or
+                "hire your recommended candidates automatically" or "automatically hire eligible leaders" => "automatic",
+            "recommend candidates" or "recommend candidates for my approval" or "ask me before each hire" or "ask me before hiring" or
+                "i want to review each hire" or "stop automatic hiring" => "recommend",
+            "let me choose candidates" or "i'll choose the candidates" or
+                "i want to choose candidates myself" => "choose",
+            _ => null
+        };
     }
 
     private static void ValidateOwnerPolicyOption(ExecutiveDecision decision, string stage, string? value)

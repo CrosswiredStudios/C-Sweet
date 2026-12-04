@@ -93,8 +93,12 @@ the originating answer turn so later hiring-preference changes acknowledge the s
 repeating the introduction or attaching an earlier question to a new turn. Chief 2.12.1 contains
 this fix; upgrade the installed agent package to apply it. Existing conversation history is preserved.
 
-`CaptureDecisionAsync` accepts only an immutable, answered decision for the authenticated
-Chief, answered by a current human owner. It supports selected options and explicit natural
+`CaptureDecisionAsync` resolves a retried answer to its original decision. For an explicit
+hiring-mode instruction in the current human owner's private in-app chat with the Chief, it
+records the original message and owner as the decision. A request to start automatic hiring
+opens the authority question. A change to recommendation or owner selection takes effect immediately
+with the existing publisher preference. Replaying an older turn cannot restore revoked authority.
+The interactive decision flow supports selected options and explicit natural
 language, including bounded costs such as `10 USD per hire, 100 USD total`. Capabilities are
 hidden from general model tool selection; the Chief's deterministic runtime captures decisions.
 The decision ID/answer turn alone does not confer authority without these server validations.

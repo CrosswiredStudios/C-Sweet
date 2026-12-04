@@ -14,15 +14,21 @@ public sealed partial class InferenceBudgetService
     private static string BillingIdentity(LlmProviderProfile p, string model, InferenceChargeRoute? terms, Guid? price) =>
         Digest(new { Account = LocalRouteIdentity(p), model, terms, price });
 
-    internal static async Task<int> PendingCeoReviewsAsync(CSweetDbContext db, Guid org, Guid actor, CancellationToken ct)
+    internal static async Task<(int Pending, BusinessInferenceBudget? Budget)> ReadDashboardBudgetAsync(CSweetDbContext db, Guid org, Guid actor, CancellationToken ct)
     {
-        if (!await Officers(db, org, LeadershipPositionKeys.ChiefExecutiveOfficer, DateTimeOffset.UtcNow)
-            .AnyAsync(x => x.Id == actor && x.EmployeeType == EmployeeType.Human, ct)) return 0;
+        var now = DateTimeOffset.UtcNow;
+        var ceo = await Officers(db, org, LeadershipPositionKeys.ChiefExecutiveOfficer, now)
+            .AnyAsync(x => x.Id == actor && x.EmployeeType == EmployeeType.Human, ct);
+        if (!ceo && !await Officers(db, org, LeadershipPositionKeys.ChiefFinancialOfficer, now).AnyAsync(x => x.Id == actor, ct))
+            return (0, null);
+        var business = await db.CoreOrganizations.AsNoTracking().SingleAsync(x => x.Id == org, ct);
+        var budget = new BusinessInferenceBudget(Terms(business).Amount);
+        if (!ceo) return (0, budget);
         var jobs = await db.AgentWorkItems.CountAsync(x => x.OrganizationId == org.ToString() && x.Status == AgentWorkStatus.WaitingForBudget &&
             x.BudgetWaitReceiptId != null && x.MemoryErasedAt == null && x.CompletedAt == null, ct);
         var budgets = await db.InferenceBudgetProposals.CountAsync(x => x.OrganizationId == org && x.Status == ProposalStatus.Pending, ct);
         var charges = await db.InferenceChargeCorrections.CountAsync(x => x.OrganizationId == org && x.Status == ProposalStatus.Pending, ct);
-        return jobs + budgets + charges;
+        return (jobs + budgets + charges, budget);
     }
 
     public async Task<SpendingRequestPage> WaitingRequestsAsync(Guid org, Guid actor, int offset, Guid? task, CancellationToken ct)
@@ -75,8 +81,8 @@ public sealed partial class InferenceBudgetService
             choices.AddRange(locals.Where(x => LocalCandidate(configuration, x) && Compatible(x, (FallbackModelRequirements)needs))
                 .Select(x => new LocalModelChoice(x.Id, $"{x.Name} · {x.DefaultChatModel}", LocalRouteIdentity(x))));
         }
-        async Task<SpendingLimitView> View(Limit scope) => new(scope.Name, scope.Amount!.Value,
-            scope.Amount.Value - await ExposureAsync(db, org, scope, now, ct), scope.Revision, scope.Monthly);
+        async Task<SpendingLimitView> View(Limit scope) => new(scope.Name, scope.Amount ?? 0,
+            (scope.Amount ?? 0) - await ExposureAsync(db, org, scope, now, ct), scope.Revision, scope.Monthly, scope.Amount.HasValue);
         var company = await View(Terms(business));
         var allocation = project == null ? null : await View(Terms(project));
         var personal = employee.InferenceBudgetUsd == null ? null : await View(Terms(employee));
@@ -172,7 +178,7 @@ public sealed partial class InferenceBudgetService
                 await db.SaveChangesAsync(ct);
                 await ResumeAsync(db, org, null, business.InferenceBudgetUsd, now, ct);
             }
-            else WakeWork(db, org, work, now);
+            else await WakeWorkAsync(db, org, work, now, ct);
             db.InferenceRequestDecisions.Add(decision);
             return new SpendingOutcome(receipt, work.Status.ToString(), choice.Mode);
         }, ct);

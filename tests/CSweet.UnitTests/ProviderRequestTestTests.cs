@@ -127,7 +127,7 @@ public sealed class ProviderRequestTestTests
         await finance.SaveFallbackAsync(pilot.Business, pilot.Ceo, new(employee.Id, "Local", pilot.Local.Id, true, 0), default);
         async Task Approve(Guid? project, decimal limit)
         {
-            var proposal = await finance.ProposeAsync(pilot.Business, cfo.Id, new(Guid.NewGuid(), project, limit, 0, "Fund receipt review"), default);
+            var proposal = await finance.ProposeAsync(pilot.Business, cfo.Id, new(Guid.NewGuid(), project, limit, 1, "Fund receipt review"), default);
             await finance.DecideAsync(pilot.Business, pilot.Ceo, proposal.Id, true, default);
         }
         await Approve(null, .99m);

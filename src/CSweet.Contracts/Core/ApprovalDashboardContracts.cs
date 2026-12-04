@@ -109,8 +109,11 @@ public sealed record ApprovalDashboardResponse(
     IReadOnlyList<ApprovalDashboardItemResponse> Items)
 {
     public int PendingSpendingCount { get; init; }
+    public BusinessInferenceBudget? BusinessBudget { get; init; }
     public IReadOnlyList<ProjectIncidentAttentionResponse> ProjectIncidents { get; init; } = [];
 }
+
+public sealed record BusinessInferenceBudget(decimal? LimitUsd);
 
 public sealed record ProjectIncidentAttentionResponse(Guid Id, Guid WorkstreamId, string ProjectName,
     string ReporterName, string Reason, string Facts, string RecommendedAction, string ActionUri, DateTimeOffset DetectedAt)

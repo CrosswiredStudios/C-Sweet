@@ -23,12 +23,40 @@ public sealed class OpenAiCompatibleProviderClient
         this.configuration = configuration;
     }
 
-    public async Task<IReadOnlyList<ModelDescriptor>> ListModelsAsync(
+    public async Task<(string BaseUrl, IReadOnlyList<ModelDescriptor> Models)> DiscoverApiBaseAsync(
+        LlmProviderProfile profile, string apiKey, CancellationToken cancellationToken)
+    {
+        var address = new Uri(profile.BaseUrl);
+        if (profile.ProviderType is LlmProviderType.Custom or LlmProviderType.OpenAiCompatible &&
+            address.AbsolutePath == "/" && address.Query.Length == 0 && address.Fragment.Length == 0)
+        {
+            // Some servers alias GET /models at the root but serve completions only under /v1.
+            var versioned = new Uri(address, "v1").AbsoluteUri;
+            try
+            {
+                var models = await ListModelsAsync(versioned, apiKey, cancellationToken);
+                if (models.Count > 0) return (versioned, models);
+            }
+            catch (Exception ex) when (ex is LlmProviderHttpException or JsonException)
+            {
+                // A root-only gateway can return an error page for the versioned path.
+            }
+        }
+
+        return (profile.BaseUrl, await ListModelsAsync(profile, apiKey, cancellationToken));
+    }
+
+    public Task<IReadOnlyList<ModelDescriptor>> ListModelsAsync(
         LlmProviderProfile profile,
+        string apiKey,
+        CancellationToken cancellationToken) => ListModelsAsync(profile.BaseUrl, apiKey, cancellationToken);
+
+    private async Task<IReadOnlyList<ModelDescriptor>> ListModelsAsync(
+        string baseUrl,
         string apiKey,
         CancellationToken cancellationToken)
     {
-        using var request = CreateRequest(profile, apiKey, HttpMethod.Get, "models");
+        using var request = CreateRequest(baseUrl, apiKey, HttpMethod.Get, "models");
         using var response = await _httpClient.SendAsync(request, cancellationToken);
 
         if (response.StatusCode == HttpStatusCode.NotFound)
@@ -41,7 +69,8 @@ public sealed class OpenAiCompatibleProviderClient
         await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
         using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
 
-        if (!document.RootElement.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array)
+        if (document.RootElement.ValueKind != JsonValueKind.Object ||
+            !document.RootElement.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array)
         {
             return [];
         }
@@ -178,18 +207,18 @@ public sealed class OpenAiCompatibleProviderClient
         object body)
     {
         if (!CanRunUnscopedProbe(profile)) throw new InferenceBudgetException("Paid generation tests need a funded business.");
-        var request = CreateRequest(profile, apiKey, HttpMethod.Post, relativePath);
+        var request = CreateRequest(profile.BaseUrl, apiKey, HttpMethod.Post, relativePath);
         request.Content = JsonContent.Create(body, options: SerializerOptions);
         return request;
     }
 
     private static HttpRequestMessage CreateRequest(
-        LlmProviderProfile profile,
+        string baseUrl,
         string apiKey,
         HttpMethod method,
         string relativePath)
     {
-        var baseUri = new Uri(profile.BaseUrl.TrimEnd('/') + "/");
+        var baseUri = new Uri(baseUrl.TrimEnd('/') + "/");
         var request = new HttpRequestMessage(method, new Uri(baseUri, relativePath));
 
         if (!string.IsNullOrWhiteSpace(apiKey))

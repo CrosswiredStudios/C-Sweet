@@ -28,7 +28,8 @@
                 <MudText><strong>@q.Account · @q.Model</strong></MudText>
                 <MudText>The test sends “@q.Prompt”</MudText>
                 <MudText>A paid run reserves up to <strong>@Money(q.MaximumUsd)</strong>. Unused funds become available when the provider confirms usage.</MudText>
-                <MudText>@q.Business has @Money(q.BusinessAvailable) available. @q.Project has @Money(q.ProjectAvailable) available.</MudText>
+                <MudText>@q.Business · @(q.BusinessHasLimit ? $"{Money(q.BusinessAvailable)} available" : "No limit set")</MudText>
+                <MudText>@q.Project · @(q.ProjectHasLimit ? $"{Money(q.ProjectAvailable)} available" : "No limit set")</MudText>
                 @if (Short)
                 {
                     <MudText>@(q.Fallback == null ? "This request will pause for funding." : $"This request will use {q.Fallback} locally for a $0 provider charge.")</MudText>

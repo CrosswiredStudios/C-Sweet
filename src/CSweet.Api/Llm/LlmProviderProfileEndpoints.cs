@@ -53,9 +53,13 @@ public static class LlmProviderProfileEndpoints
             Guid id,
             UpdateLlmProviderProfileRequest request,
             ILlmProviderProfileService providerService,
+            CSweet.Infrastructure.Persistence.CSweetDbContext db,
+            IConfiguration configuration,
             CancellationToken cancellationToken) =>
         {
             var result = await providerService.UpdateAsync(id, request, cancellationToken);
+            if (result.Succeeded && request.IsEnabled)
+                await new InferenceBudgetService(db, configuration).RecoverProviderWaitsAsync(id, DateTimeOffset.UtcNow, cancellationToken);
             return result.Succeeded
                 ? Results.Ok(result)
                 : ToProviderActionError(result);
@@ -86,14 +90,15 @@ public static class LlmProviderProfileEndpoints
             try
             {
                 var apiKey = request.ApiKey ?? string.Empty;
-                var models = await providerClient.ListModelsAsync(profile, apiKey, cancellationToken);
+                var (baseUrl, models) = await providerClient.DiscoverApiBaseAsync(profile, apiKey, cancellationToken);
                 return Results.Ok(new PreviewModelCatalogResponse(
                     true,
                     null,
                     models.Count == 0
                         ? "Connected, but the provider did not return any models."
                         : $"Found {models.Count} model(s).",
-                    await prices.WithFundingAsync(profile.BaseUrl, null, models, cancellationToken)));
+                    await prices.WithFundingAsync(baseUrl, null, models, cancellationToken, profile.ProviderType))
+                    { ResolvedBaseUrl = baseUrl });
             }
             catch (LlmProviderHttpException ex)
             {

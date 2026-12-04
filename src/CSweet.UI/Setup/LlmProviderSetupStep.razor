@@ -788,9 +788,11 @@
             _priceModels = result.Succeeded ? result.Models : [];
             if (!_priceModels.Any(x => x.Id == _priceModel)) _priceModel = _priceModels.FirstOrDefault()?.Id;
             _catalogSucceeded = result.Succeeded && result.Models.Count > 0;
+            if (_catalogSucceeded == true && result.ResolvedBaseUrl != null)
+                _baseUrl = result.ResolvedBaseUrl;
             _connectionDetailsChanged = !useStoredConnection || _catalogSucceeded != true;
             _catalogMessage = _catalogSucceeded == true
-                ? $"Connection verified. Found {result.Models.Count} model(s); you’ll choose models when importing agents."
+                ? $"Found {result.Models.Count} model(s) at {_baseUrl}. You’ll choose models when importing agents."
                 : result.Message ?? "C-Sweet could not fetch models from this provider.";
         }
         catch

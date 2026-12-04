@@ -95,7 +95,7 @@ public sealed partial class InferenceBudgetService
                 var waits = await db.AgentWorkItems.Where(x => x.OrganizationId == org.ToString() &&
                     x.Status == AgentWorkStatus.WaitingForBudget).GroupBy(x => x.BudgetWaitProjectId)
                     .Select(g => new { Project = g.Key, Maximum = g.Max(w => w.BudgetWaitMaximumUsd) ?? 0 }).ToListAsync(ct);
-                if (waits.Count != 0) await RecommendAsync(db, org, nominee, null, Terms(business).Amount!.Value, business.InferenceBudgetRevision,
+                if (waits.Count != 0 && Terms(business).Amount is decimal businessCeiling) await RecommendAsync(db, org, nominee, null, businessCeiling, business.InferenceBudgetRevision,
                     await ExposureAsync(db, org, Terms(business), now, ct) + waits.Max(x => x.Maximum), now, ct);
                 var employeeWaits = await db.AgentWorkItems.Where(x => x.OrganizationId == org.ToString() &&
                     x.Status == AgentWorkStatus.WaitingForBudget && x.BudgetWaitEmployeeId != null)
@@ -110,7 +110,7 @@ public sealed partial class InferenceBudgetService
                 foreach (var wait in waits.Where(x => x.Project.HasValue))
                 {
                     var project = (await ProjectAsync(db, org, wait.Project, ct))!;
-                    await RecommendAsync(db, org, nominee, project.Id, Terms(project).Amount!.Value, project.InferenceBudgetRevision,
+                    if (Terms(project).Amount is decimal projectCeiling) await RecommendAsync(db, org, nominee, project.Id, projectCeiling, project.InferenceBudgetRevision,
                         await ExposureAsync(db, org, Terms(project), now, ct) + wait.Maximum, now, ct);
                 }
             }

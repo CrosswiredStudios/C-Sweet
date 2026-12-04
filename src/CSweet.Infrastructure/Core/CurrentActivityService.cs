@@ -148,7 +148,7 @@ public sealed partial class CurrentActivityService(CSweetDbContext db, IScopedAc
         // Only current work is discovered. Payloads and historical attempts are not materialized.
         var works = await db.AgentWorkItems.AsNoTracking().Where(x => x.OrganizationId == org &&
             installations.Contains(x.AgentInstallationId) && (x.Status == AgentWorkStatus.Leased || x.Status == AgentWorkStatus.Pending ||
-                resultWorkIds.Contains(x.Id)))
+                (x.Status == AgentWorkStatus.WaitingForBudget && x.MemoryErasedAt == null && x.CompletedAt == null) || resultWorkIds.Contains(x.Id)))
             .Select(x => new AgentWorkItem { Id = x.Id, AgentInstallationId = x.AgentInstallationId, Status = x.Status,
                 SourceType = x.SourceType, SourceId = x.SourceId, Name = x.Name, AttemptCount = x.AttemptCount,
                 CreatedAt = x.CreatedAt, AvailableAt = x.AvailableAt, CompletedAt = x.CompletedAt }).ToListAsync(token);
@@ -379,7 +379,7 @@ public sealed partial class CurrentActivityService(CSweetDbContext db, IScopedAc
             if (pendingTime > lastProgress) lastProgress = pendingTime;
         }
         var state = BaseState(c, now);
-        if (c.Compute is { } compute) return new(runs, steps, compute.ObservedAt, compute.State);
+        if (c.Compute is { } compute && state != "Waiting for budget") return new(runs, steps, compute.ObservedAt, compute.State);
         if (HasReturnedResult(c)) lastProgress = c.Work!.CompletedAt ?? c.Attempt?.FinishedAt ?? lastProgress;
         if (state == "Executing" && run?.Status == "Queued" && run.CompletedAt is null) state = "Waiting";
         else if (state == "Executing" && now - (lastProgress ?? c.Attempt?.ClaimedAt ?? c.StandaloneRun!.StartedAt) > TimeSpan.FromMinutes(5)) state = "Unconfirmed";
@@ -398,6 +398,7 @@ public sealed partial class CurrentActivityService(CSweetDbContext db, IScopedAc
         var (kind, label) = DescribeActivity(c);
         var action = state switch
         {
+            "Waiting for budget" => "Review the spending decision to resume this task.",
             "Waiting" => (c.Coordination is null && c.Delivery is null ? Safe(c.Ticket?.WaitingReason) : null) ??
                 (c.Coordination is null && c.Delivery is null && c.Ticket?.Status == WorkTaskStatus.WaitingForApproval ? "Waiting for review or approval" :
                     c.Work is null && c.StandaloneRun is null && c.Ticket?.Status == WorkTaskStatus.Running &&
@@ -411,7 +412,7 @@ public sealed partial class CurrentActivityService(CSweetDbContext db, IScopedAc
             _ => inspect ? recent.FirstOrDefault(x => x.Kind == "Workspace")?.Text ?? recent.FirstOrDefault(x => x.Kind == "Progress")?.Text ??
                 recent.FirstOrDefault()?.Text ?? label ?? "Executing work" : label ?? "Executing work"
         };
-        if (c.Compute is { } compute) action = compute.Action;
+        if (c.Compute is { } compute && state != "Waiting for budget") action = compute.Action;
         var provider = inspect && run is not null ? await db.LlmProviderProfiles.AsNoTracking().Where(x => x.Id == run.ProviderProfileId).Select(x => x.Name).SingleOrDefaultAsync(token) : null;
         if (inspect && c.Compute is null && state == "Waiting" && run?.Status == "Queued")
         {
@@ -524,7 +525,8 @@ public sealed partial class CurrentActivityService(CSweetDbContext db, IScopedAc
     // a decision. Their own delivery lease, rather than the ticket state, proves activity.
     private static bool HasReturnedResult(Candidate c) => c.Work?.Status is AgentWorkStatus.Completed or AgentWorkStatus.DeadLetter or AgentWorkStatus.Cancelled;
 
-    private static string BaseState(Candidate c, DateTimeOffset now) => c.Compute is not null ? c.Compute.State : HasReturnedResult(c) ?
+    private static string BaseState(Candidate c, DateTimeOffset now) => c.Work?.Status == AgentWorkStatus.WaitingForBudget ? "Waiting for budget" :
+        c.Compute is not null ? c.Compute.State : HasReturnedResult(c) ?
         now - (c.Work!.CompletedAt ?? c.Attempt?.FinishedAt ?? c.Work.CreatedAt) > TimeSpan.FromMinutes(5) ? "Needs attention" : "Finalizing" :
         c.Coordination is not null || c.Delivery is not null ?
         c.Work?.Status == AgentWorkStatus.Pending ? "Waiting" : c.Attempt is { FinishedAt: null } && c.Attempt.LeaseExpiresAt > now ? "Executing" : "Recovering" :

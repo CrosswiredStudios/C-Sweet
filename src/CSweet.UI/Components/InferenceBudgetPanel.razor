@@ -16,7 +16,7 @@
                 <tbody>
                 @foreach (var scope in overview.Scopes)
                 {
-                    <tr><td>@ScopeName(scope)</td><td>@(scope.EndsAt is {} end ? $"Ends {end.UtcDateTime:u}" : scope.Monthly ? "Monthly" : "Lifetime")</td><td>@(scope.HasLimit ? Usd(scope.CeilingUsd) : "Uses parent limits")</td>
+                    <tr><td>@ScopeName(scope)</td><td>@(!scope.HasLimit ? "—" : scope.EndsAt is {} end ? $"Ends {end.UtcDateTime:u}" : scope.Monthly ? "Monthly" : "Lifetime")</td><td>@(scope.HasLimit ? Usd(scope.CeilingUsd) : scope.EmployeeId is null && scope.ProjectId is null ? "No limit set" : "Uses parent limits")</td>
                         <td>@Usd(scope.SettledUsd)</td><td><MudButton Size="Size.Small" OnClick="@(() => ShowCharges(scope))" aria-label="@($"Review reserved charges for {scope.Name}")">@Usd(scope.HeldUsd)</MudButton></td>
                         <td>@(scope.HasLimit ? Usd(scope.CeilingUsd + scope.FundedOnceUsd - scope.SettledUsd - scope.HeldUsd) : "—")</td><td>@scope.Waiting</td></tr>
                 }

@@ -4,7 +4,7 @@
     <MudText Typo="Typo.body2">Model list retrieved · @Model.Id</MudText>
     @if (Model.FundingStatus == "Owned")
     {
-        <MudText>Verified local provider · $0 incremental provider charge.</MudText>
+        <MudText>Uses your hardware.</MudText>
     }
     else
     {
@@ -20,7 +20,7 @@
         <MudText>@(Model.MaximumChargeUsd is decimal max ? $"Verified maximum per {(Model.FundingStatus == "BoundedText" ? "text request" : "request")} · {max:G29} USD" : "Maximum per request · Unverified")</MudText>
         @if (Model.MaximumChargeUsd == null || Model.ListPrice == null)
         {
-            <MudText Typo="Typo.body2">Paid work is paused until the account has a verified maximum and a listed token price.</MudText>
+            <MudText Typo="Typo.body2">Paid work can run with no limit set. Enforcing a spending limit requires a verified maximum and a listed token price.</MudText>
         }
         <details>
             <summary>Review billing terms</summary>

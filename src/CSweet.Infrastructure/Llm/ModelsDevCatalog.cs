@@ -67,11 +67,12 @@ public sealed class ModelsDevCatalog(CSweetDbContext db, Microsoft.Extensions.Co
         db.ModelPrices.AsNoTracking().Where(x => x.Provider == provider &&
             !db.ModelPrices.Any(newer => newer.Provider == provider && newer.Model == x.Model && newer.ObservedAt > x.ObservedAt));
 
-    public async Task<IReadOnlyList<ModelDescriptor>> WithFundingAsync(string baseUrl, Guid? profileId, IReadOnlyList<ModelDescriptor> models, CancellationToken ct)
+    public async Task<IReadOnlyList<ModelDescriptor>> WithFundingAsync(string baseUrl, Guid? profileId, IReadOnlyList<ModelDescriptor> models, CancellationToken ct,
+        LlmProviderType previewType = LlmProviderType.Custom)
     {
         var prices = await WithPricesAsync(baseUrl, models, ct);
         var profile = profileId.HasValue ? await db.LlmProviderProfiles.AsNoTracking().SingleOrDefaultAsync(x => x.Id == profileId && x.BaseUrl == baseUrl, ct) : null;
-        var owned = InferenceChargeRoute.IsOwned(configuration, profile ?? new LlmProviderProfile { BaseUrl = baseUrl });
+        var owned = InferenceChargeRoute.IsOwned(configuration, profile ?? new LlmProviderProfile { BaseUrl = baseUrl, ProviderType = previewType });
         var enabled = owned || prices.Count == 0 ? [] : await db.LlmProviderProfiles.AsNoTracking().Where(x => x.IsEnabled && x.Id != profileId).OrderBy(x => x.Name).ToListAsync(ct);
         var locals = enabled.Where(x => InferenceBudgetService.LocalCandidate(configuration, x)).Select(x => $"{x.Name} · {x.DefaultChatModel}").ToArray();
         var result = new List<ModelDescriptor>(prices.Count);
