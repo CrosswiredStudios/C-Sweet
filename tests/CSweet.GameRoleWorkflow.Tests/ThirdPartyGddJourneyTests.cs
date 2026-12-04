@@ -181,7 +181,11 @@ public sealed class ThirdPartyGddJourneyTests
                     var messages=r.GetProperty("messages"); SystemPrompt=messages[0].GetProperty("text").GetString();
                     LastPrompt=messages[messages.GetArrayLength()-1].GetProperty("text").GetString();
                     SchemaName=r.GetProperty("responseSchemaName").GetString();
-                    object Check(int i)=>new {sufficient=i!=4 || !MissingAcceptance,evidence=i==4 && MissingAcceptance ? "" : InvalidReview ? "Fabricated absent passage" : Evidence[i],
+                    using var document = JsonDocument.Parse(messages[1].GetProperty("text").GetString()!);
+                    int[] Cite(int i) => i == 4 && MissingAcceptance ? [] : InvalidReview ? [int.MaxValue] :
+                        [document.RootElement.GetProperty("document").EnumerateArray().First(p =>
+                            p.GetProperty("text").GetString()!.Contains(Evidence[i], StringComparison.Ordinal)).GetProperty("id").GetInt32()];
+                    object Check(int i)=>new {sufficient=i!=4 || !MissingAcceptance,passageIds=Cite(i),
                         reason=i==4 && MissingAcceptance ? "Describe planned acceptance methods and the accountable role." : "The document supplies sufficient planning coverage."};
                     return Task.FromResult(E(new {role="assistant",text=JsonSerializer.Serialize(new {summary="Reviewed the partner document by substance.",
                         creativeIntent=Check(0),playerExperience=Check(1),gameplay=Check(2),presentation=Check(3),acceptanceCriteria=Check(4),constraints=Check(5),openDecisions=Check(6),scopeConcerns=Array.Empty<object>()},Web)})); })

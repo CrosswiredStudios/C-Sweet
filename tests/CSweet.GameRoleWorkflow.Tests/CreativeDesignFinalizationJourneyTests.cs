@@ -180,7 +180,7 @@ public sealed class CreativeDesignFinalizationJourneyTests
             }
 
             Assert.Contains("no JSON object", messages.Last().Text);
-            var missing = new { sufficient = false, evidence = "", reason = "Describe the remaining design and planned acceptance methods." };
+            var missing = new { sufficient = false, passageIds = Array.Empty<int>(), reason = "Describe the remaining design and planned acceptance methods." };
             var review = E(new { summary = "GDD needs substantive planning coverage.", creativeIntent = missing, playerExperience = missing,
                 gameplay = missing, presentation = missing, acceptanceCriteria = missing, constraints = missing, openDecisions = missing,
                 scopeConcerns = Array.Empty<object>() });
