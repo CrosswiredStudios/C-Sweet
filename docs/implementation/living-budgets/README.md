@@ -2,7 +2,7 @@
 
 **Product and implementation proposal · December 1, 2026.** For review by product, Headquarters, Office, agent, connector and QA maintainers. Capability names in the design are proposed unless a source link identifies an existing implementation.
 
-A new business has **$0 approved for paid work**. It can do work with a verified zero-incremental-cost route, track usage, connect accounts and explore a budget. The first task that needs money waits before the provider call. The owner sees the task, who would bill them, the maximum needed and a recommendation to involve a CFO. The CFO prepares the plan. The CEO approves the exact change. Headquarters then releases only the work that qualifies.
+A new business starts with **No limit set**. Employees can use a configured provider immediately. Local inference has a $0 incremental provider charge. Paid providers can bill for usage. Once the CEO sets a business, project or employee limit, each paid request must fit the applicable limits. If a request would exceed one, the employee's task waits for a spending decision. The CFO can propose a change for CEO approval. The same task can resume when it qualifies.
 
 | Read this | Decision it supports |
 |---|---|
@@ -14,7 +14,7 @@ A new business has **$0 approved for paid work**. It can do work with a verified
 
 ## The first customer journey
 
-A self-hosted studio selects a paid API to write its launch brief. December's business limit is $0. Headquarters determines from the selected tariff and request limits that the next attempt requires up to $2. It parks the task and shows **Review spending**. The CEO can keep it waiting, switch to an eligible local model, or ask the CFO for a budget. Connecting the API key alone authorizes no paid call.
+A self-hosted studio selects a paid API to write its launch brief. The CEO has explicitly set December's business limit to $0. Headquarters determines from the selected tariff and request limits that the next attempt requires up to $2. It parks the task and shows **Review budget**. The CEO can keep it waiting, switch to an eligible local model, or ask the CFO for a budget.
 
 The CFO suggests $20 for the rest of December, including $8 for Launch. The CEO sees the proposed business limit, project limit, provider and end date, and approves. The same task resumes under its current assignment. The $2 hold settles at $1.20, leaving $18.80 at business level and $6.80 for Launch. Both balances refer to the same charge. A later project increase can come from unallocated business funds. Growing the company's total requires a new CEO decision. These are example amounts, never default funding.
 

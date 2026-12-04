@@ -2,7 +2,7 @@
 
 In **Approvals → Paid inference budgets**, the CEO can appoint a separate current employee as CFO. A human CFO selects the business or project, enters a new total USD limit and sends it to the CEO. An agent CFO has a native first-spend rule that proposes the minimum whole-cent increase needed to cover one bounded request. Its recommendation runs without calling a model. The CEO reviews each scope and can approve or decline independently.
 
-Each new or migrated business and project begins at zero. Existing limits remain lifetime limits until the CEO approves a change. The CFO can propose a monthly or lifetime USD limit for the business, a project or an individual employee. Employees inherit the applicable project and business limits until given their own ceiling. A single reservation counts toward every applicable limit. Monthly limits renew at midnight UTC on the first of the month. Settlement belongs to the original reservation month, even when the provider receipt arrives later. Approval checks the current assignments, budget revision and committed exposure for the proposed period.
+A business or project starts with no spending limit. Paid providers can bill for usage until the CEO sets a limit. An explicitly approved $0 limit blocks paid work. Local inference can continue at either setting. The CFO can propose a monthly or lifetime USD limit for the business, a project or an individual employee. Employees inherit the applicable project and business limits until given their own ceiling. A single reservation counts toward every applicable limit. Monthly limits renew at midnight UTC on the first of the month. Settlement belongs to the original reservation month, even when the provider receipt arrives later. Approval checks the current assignments, budget revision and committed exposure for the proposed period.
 
 ## When a paid model reaches its limit
 
@@ -16,7 +16,7 @@ With CFO 0.2.0, the CEO can say **“Use a local model when the budget runs out 
 
 ## Provider coverage
 
-Configure these settings in the API and AgentHost that send model requests. Existing self-hosted installations should declare their owned endpoints before enabling this migration. Match the complete configured base URL. Only list endpoints under your control that incur zero incremental provider charges, including their upstreams. Public Models.dev billers always follow the paid path.
+Choosing a local runtime preset with a loopback or private-network endpoint identifies a self-hosted provider. For other owned endpoints, configure the complete base URL in the API and AgentHost. Only list endpoints under your control that incur zero incremental provider charges, including their upstreams. Public Models.dev billers always follow the paid path.
 
 ```json
 {

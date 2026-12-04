@@ -64,6 +64,10 @@
         else
         {
             <div class="attention-list" aria-label="@L["PendingAgentQuestions.DecisionsApprovalsHiringAndCompute"]">
+                @if (PendingSpendingCount > 0)
+                {
+                    <MudLink Href="@($"/organizations/{OrganizationId:D}/approvals")">Review spending decisions (@PendingSpendingCount)</MudLink>
+                }
                 @foreach (var issue in PendingIssues) { <IssueAttentionCard @key="issue.Key" Item="issue" OrganizationId="OrganizationId" Answered="OnAnsweredAsync" RefreshRequested="RefreshRequested" /> }
                 @if (FailedComputeSetup is { } failed)
                 {
@@ -107,6 +111,7 @@
 @code {
     [Parameter] public int SuggestionCount { get; set; }
     [Parameter] public Guid OrganizationId { get; set; }
+    [Parameter] public int PendingSpendingCount { get; set; }
     [Parameter] public bool SummaryOnly { get; set; }
     [Parameter] public OverviewIssueDirectory? Issues { get; set; }
     [Parameter] public string? IssueError { get; set; }
@@ -133,7 +138,7 @@
     private IReadOnlyList<OverviewIssueCard> PendingIssues => CurrentIssues.UserActions.Where(item =>
         item.IssueId is not null || item.Work.Count > 0 || item.Incidents.Count > 0 || item.Actions.Count > 0 ||
         item.Questions.Count == 0 || item.Questions.Any(q => !_completedDecisions.Contains(q.Decision.Id))).ToArray();
-    private int PendingCount => PendingIssues.Count + PendingApprovals.Count + Recommendations.Count + ComputeResources.Count + SuggestionCount +
+    private int PendingCount => PendingIssues.Count + PendingApprovals.Count + Recommendations.Count + ComputeResources.Count + SuggestionCount + PendingSpendingCount +
         (FailedComputeSetup is not null ? 1 : 0);
     private bool _showAll;
     private readonly HashSet<Guid> _completedDecisions = [];

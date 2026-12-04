@@ -167,6 +167,117 @@ public sealed partial class HiringServiceTests
     }
 
     [Theory]
+    [InlineData("You can just automatically hire your recommended candidates moving forward", HiringSelectionMode.Automatic)]
+    [InlineData("Please recommend candidates for my approval", HiringSelectionMode.RecommendCandidates)]
+    [InlineData("Let me choose candidates from now on", HiringSelectionMode.ChooseCandidates)]
+    public async Task HiringPolicy_OwnerMessageControlsSubsequentCandidateSelection(string instruction, HiringSelectionMode expected)
+    {
+        await using var db = CreateDb();
+        var f = await AutonomyFixtureAsync(db, requireConfiguration: false);
+        var prior = expected == HiringSelectionMode.Automatic ? HiringSelectionMode.ChooseCandidates : HiringSelectionMode.Automatic;
+        await f.Service.UpdatePolicyAsync(f.Organization, f.Installation, f.Application, new(prior, AutomaticHiringLevel.BroadDelegation), 0, "Initial mode");
+        var chat = await db.CoreConversations.SingleAsync();
+        var opening = new WorkforcePlan { Id = Guid.NewGuid(), OrganizationId = f.Organization, RequestingInstallationId = f.Installation,
+            Title = "Product Manager", Objective = "Own product", RoleKey = "product-manager", Headcount = 1, IdempotencyKey = "open-leadership" };
+        db.WorkforcePlans.Add(opening);
+        await db.SaveChangesAsync();
+        var turns = new ChatTurnService(db);
+        var input = await turns.StartForAgentAsync(f.Organization, chat.Id, chat.AgentOrganizationUserId!.Value, instruction, f.Owner, "in-app");
+        var request = new CaptureHiringPolicyDecisionRequest(Guid.Empty, 1, input!.Turn.Id);
+        var saved = await f.Service.CaptureDecisionAsync(f.Organization, f.Installation, request);
+        var replay = await f.Service.CaptureDecisionAsync(f.Organization, f.Installation, request);
+        Assert.Equal(saved.Revision, replay.Revision);
+        Assert.Equal(saved.SourceDecisionId, (await db.ExecutiveDecisions.SingleAsync()).Id);
+        if (expected == HiringSelectionMode.Automatic)
+        {
+            Assert.False(saved.SetupComplete);
+            Assert.Equal("level", saved.SetupStage);
+            var decision = new ExecutiveDecision { Id = Guid.NewGuid(), OrganizationId = f.Organization, ConversationId = chat.Id,
+                RequestingInstallationId = f.Installation, Status = ExecutiveDecisionStatus.Answered, AnsweredByOrganizationUserId = f.Owner,
+                SelectedOptionId = "broad", OptionsJson = """[{"id":"broad","label":"Broad delegation","description":"Install eligible packages and grant their requested permissions."}]""",
+                Prompt = "How much automatic hiring authority should I have?", IdempotencyKey = $"hiring-policy:{f.Installation:N}:level:{saved.Revision}:" };
+            db.ExecutiveDecisions.Add(decision);
+            await db.SaveChangesAsync();
+            saved = await f.Service.CaptureDecisionAsync(f.Organization, f.Installation, new(decision.Id, saved.Revision));
+            Assert.Equal(AutomaticHiringLevel.BroadDelegation, saved.Settings.AutomaticLevel);
+        }
+        Assert.True(saved.SetupComplete);
+        db.ChangeTracker.Clear();
+        var wake = await db.AgentPlatformEventOutbox.SingleAsync(x => x.EventType == HiringCandidateReviewWake.EventType);
+        Assert.Equal(f.Installation, wake.TargetInstallationId);
+        Assert.Equal(opening.Id, JsonSerializer.Deserialize<HiringCandidateReviewWake>(wake.DataJson, new JsonSerializerOptions(JsonSerializerDefaults.Web))!.RecommendationId);
+        var plan = await AutonomyPlanAsync(db, f.Organization, f.Installation, f.Owner);
+        var selection = await f.Service.SelectCandidateAsync(f.Organization, f.Installation, plan.Id);
+        Assert.Equal(expected, selection.Mode);
+        Assert.Equal(expected != HiringSelectionMode.ChooseCandidates, selection.Candidate is not null);
+        var hire = await f.Service.SubmitDelegatedAsync(f.Organization, f.Installation, plan.Id);
+        if (expected != HiringSelectionMode.Automatic)
+        {
+            Assert.Equal("NeedsReview", hire.Status);
+            Assert.Empty(await db.StaffingActionProposals.ToListAsync());
+        }
+        else
+        {
+            Assert.True(hire.Status == "Succeeded", hire.Message);
+            Assert.Single(await db.HiringRecommendationFulfillments.ToListAsync());
+        }
+        var latest = await f.Service.UpdatePolicyAsync(f.Organization, f.Installation, f.Application,
+            new(HiringSelectionMode.ChooseCandidates), saved.Revision, "Owner now chooses each candidate");
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => f.Service.CaptureDecisionAsync(f.Organization, f.Installation,
+            request with { ExpectedRevision = latest.Revision }));
+        Assert.Equal(HiringSelectionMode.ChooseCandidates, (await f.Service.ReadPolicyAsync(f.Organization, f.Installation)).Settings.Mode);
+    }
+
+    [Theory]
+    [InlineData("Don't switch to automatic hiring", "in-app", true)]
+    [InlineData("Automatically hire your recommended candidates if I approve", "in-app", true)]
+    [InlineData("Switch to automatic hiring", "Discord", true)]
+    [InlineData("Switch to automatic hiring", "in-app", false)]
+    public async Task HiringPolicy_IneligibleDirectInstructionCannotChangePolicy(string text, string source, bool fromOwner)
+    {
+        await using var db = CreateDb();
+        var f = await AutonomyFixtureAsync(db);
+        await f.Service.UpdatePolicyAsync(f.Organization, f.Installation, f.Application, new(), 0, "Review each hire");
+        var chat = await db.CoreConversations.SingleAsync();
+        var turn = await new ChatTurnService(db).StartForAgentAsync(f.Organization, chat.Id, chat.AgentOrganizationUserId!.Value,
+            text, fromOwner ? f.Owner : chat.AgentOrganizationUserId, source);
+        var failure = await Record.ExceptionAsync(() => f.Service.CaptureDecisionAsync(f.Organization, f.Installation, new(Guid.Empty, 1, turn!.Turn.Id)));
+        Assert.True(failure is UnauthorizedAccessException or ArgumentException, failure?.ToString());
+        Assert.Equal(1, (await f.Service.ReadPolicyAsync(f.Organization, f.Installation)).Revision);
+        Assert.Empty(await db.ExecutiveDecisions.ToListAsync());
+    }
+
+    [Fact]
+    public async Task HiringPolicy_RetriedOnboardingAnswerContinuesTheOriginalDecisionOnce()
+    {
+        await using var db = CreateDb();
+        var f = await AutonomyFixtureAsync(db);
+        var chief = await db.CoreOrganizationUsers.SingleAsync(x => x.AgentInstallationId == f.Installation);
+        var chat = new Conversation { Id = Guid.NewGuid(), OrganizationId = f.Organization, IsPrivate = true,
+            AgentOrganizationUserId = chief.Id, InitiatedByOrganizationUserId = f.Owner };
+        db.CoreConversations.Add(chat);
+        await db.SaveChangesAsync();
+        var turns = new ChatTurnService(db);
+        var original = await turns.StartForAgentAsync(f.Organization, chat.Id, chief.Id,
+            "Decision: How should I help with hiring?\nAnswer: Automatic hiring", f.Owner);
+        var turn = await db.ChatTurns.SingleAsync();
+        turn.Status = ChatTurnStatus.Failed;
+        var answer = new ExecutiveDecision { Id = Guid.NewGuid(), OrganizationId = f.Organization, ConversationId = chat.Id,
+            RequestingInstallationId = f.Installation, Status = ExecutiveDecisionStatus.Answered, AnsweredByOrganizationUserId = f.Owner,
+            SelectedOptionId = "automatic", OptionsJson = """[{"id":"automatic","label":"Automatic hiring"}]""",
+            NextChatTurnId = original!.Turn.Id, IdempotencyKey = $"hiring-policy:{f.Installation:N}:mode:0" };
+        db.ExecutiveDecisions.Add(answer);
+        await db.SaveChangesAsync();
+        var retry = await turns.RetryAsync(f.Organization, original.Turn.Id);
+        var request = new CaptureHiringPolicyDecisionRequest(Guid.Empty, 0, retry!.Turn.Id);
+        var saved = await f.Service.CaptureDecisionAsync(f.Organization, f.Installation, request);
+        Assert.Equal(("level", answer.Id), (saved.SetupStage, saved.SourceDecisionId));
+        db.ChangeTracker.Clear();
+        Assert.Equal(saved.Revision, (await f.Service.CaptureDecisionAsync(f.Organization, f.Installation, request)).Revision);
+        Assert.Equal(1, await db.ExecutiveDecisions.CountAsync());
+    }
+
+    [Theory]
     [InlineData("Recommend candidates and prefer first-party", HiringPublisherPreference.PreferFirstParty)]
     [InlineData("Recommend candidates, first-party only", HiringPublisherPreference.FirstPartyOnly)]
     [InlineData("Recommend candidates regardless of publisher", HiringPublisherPreference.BestFit)]

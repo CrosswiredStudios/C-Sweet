@@ -8,13 +8,58 @@ namespace CSweet.Infrastructure.Llm;
 public sealed partial class InferenceBudgetService
 {
     private sealed record Limit(string Name, decimal? Amount, long Revision, bool Monthly, int Warning, Guid? Project = null, Guid? Employee = null);
-    private static Limit Terms(Organization org) => new(org.Name, org.InferenceBudgetEndsAt <= DateTimeOffset.UtcNow ? 0 : org.InferenceBudgetUsd, org.InferenceBudgetRevision,
+    // An approved change increments the revision, including an explicitly approved zero.
+    private static decimal? Ceiling(decimal amount, long revision, DateTimeOffset? end) =>
+        end <= DateTimeOffset.UtcNow ? 0m : amount == 0 && revision == 0 && end == null ? null : amount;
+    private static Limit Terms(Organization org) => new(org.Name, Ceiling(org.InferenceBudgetUsd, org.InferenceBudgetRevision, org.InferenceBudgetEndsAt), org.InferenceBudgetRevision,
         org.InferenceBudgetMonthly, org.InferenceWarningPercent ?? 80);
-    private static Limit Terms(Workstream project) => new(project.Name, project.InferenceBudgetEndsAt <= DateTimeOffset.UtcNow ? 0 : project.InferenceBudgetUsd, project.InferenceBudgetRevision,
+    private static Limit Terms(Workstream project) => new(project.Name, Ceiling(project.InferenceBudgetUsd, project.InferenceBudgetRevision, project.InferenceBudgetEndsAt), project.InferenceBudgetRevision,
         project.InferenceBudgetMonthly, project.InferenceWarningPercent ?? 80, Project: project.Id);
     private static Limit Terms(OrganizationUser employee) => new(employee.DisplayName, employee.InferenceBudgetUsd, employee.InferenceBudgetRevision,
         employee.InferenceBudgetMonthly, employee.InferenceWarningPercent ?? 80, Employee: employee.Id);
     private static DateTimeOffset MonthStart(DateTimeOffset now) => new(now.UtcDateTime.Year, now.UtcDateTime.Month, 1, 0, 0, 0, TimeSpan.Zero);
+
+    // A provider can be verified after the first business has already parked its welcome task.
+    // Requeue the original assignment. The broker checks its current route again on dispatch.
+    public async Task RecoverProviderWaitsAsync(Guid providerId, DateTimeOffset now, CancellationToken ct)
+    {
+        await using var reader = Open();
+        IQueryable<AgentWorkItem> Eligible(CSweetDbContext db) =>
+            from work in db.AgentWorkItems
+            join receipt in db.AgentRunLogs on work.BudgetWaitReceiptId equals (Guid?)receipt.Id
+            where work.Status == AgentWorkStatus.WaitingForBudget && work.BudgetWaitStartedAt != null &&
+                work.MemoryErasedAt == null && work.CompletedAt == null &&
+                receipt.ProviderProfileId == providerId && receipt.MemoryErasedAt == null &&
+                receipt.AgentWorkItemId == work.Id && receipt.AgentInstallationId == work.AgentInstallationId &&
+                receipt.OrganizationId != null && receipt.OrganizationId.Value.ToString() == work.OrganizationId &&
+                db.CoreOrganizationUsers.Any(e => e.OrganizationId == receipt.OrganizationId && e.Id == work.BudgetWaitEmployeeId &&
+                    e.AgentInstallationId == work.AgentInstallationId && e.IsActive && e.ArchivedAt == null) &&
+                (work.BudgetWaitProjectId == null || db.Workstreams.Any(p => p.OrganizationId == receipt.OrganizationId &&
+                    p.Id == work.BudgetWaitProjectId && p.Status != WorkstreamStatus.Blocked && p.Status != WorkstreamStatus.Cancelled &&
+                    p.Status != WorkstreamStatus.Completed))
+            select work;
+
+        var businesses = await Eligible(reader).Select(w => w.OrganizationId).Distinct().ToListAsync(ct);
+        foreach (var id in businesses)
+        {
+            var org = Guid.Parse(id);
+            await ChangeAsync(org, async db =>
+            {
+                var current = await db.LlmProviderProfiles.AsNoTracking().SingleOrDefaultAsync(p => p.Id == providerId, ct);
+                var business = await db.CoreOrganizations.SingleAsync(b => b.Id == org, ct);
+                if (current == null || !current.IsEnabled || business.Status is not (OrganizationStatus.Active or OrganizationStatus.Draft)) return false;
+                var local = LocalCandidate(configuration, current);
+                if (!local && Terms(business).Amount.HasValue) return false;
+                foreach (var work in await Eligible(db).Where(w => w.OrganizationId == id).ToListAsync(ct))
+                {
+                    if (!local && ((await EmployeeAsync(db, org, work.BudgetWaitEmployeeId, ct))?.InferenceBudgetUsd != null ||
+                        await ProjectAsync(db, org, work.BudgetWaitProjectId, ct) is { } project && Terms(project).Amount.HasValue)) continue;
+                    await WakeWorkAsync(db, org, work, now, ct);
+                }
+                return true;
+            }, ct);
+        }
+    }
 
     public async Task RecoverMonthAsync(DateTimeOffset now, CancellationToken ct)
     {

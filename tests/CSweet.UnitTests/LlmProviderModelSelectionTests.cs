@@ -5,11 +5,48 @@ using CSweet.Contracts.Llm;
 using CSweet.Domain.Setup;
 using CSweet.UI.Pages;
 using CSweet.UI.Services;
+using CSweet.UI.Setup;
 
 namespace CSweet.UnitTests;
 
 public sealed class LlmProviderModelSelectionTests
 {
+    [Fact]
+    public async Task SetupSavesTheApiBaseReturnedByDiscovery()
+    {
+        const string root = "http://studio.test:8000";
+        CreateLlmProviderProfileRequest? saved = null;
+        var profile = new LlmProviderProfileResponse(Guid.NewGuid(), "Basalt", LlmProviderType.Custom, root + "/v1",
+            null, "", null, null, null, true, false, false, false, true, null, default, default);
+        using var http = new HttpClient(new CatalogHandler(async (request, ct) =>
+        {
+            if (request.RequestUri!.AbsolutePath.EndsWith("/preview"))
+            {
+                var preview = await request.Content!.ReadFromJsonAsync<PreviewModelCatalogRequest>(ct);
+                Assert.Equal(root, preview!.BaseUrl);
+                return new(HttpStatusCode.OK) { Content = JsonContent.Create(new PreviewModelCatalogResponse(
+                    true, null, null, [new("qwen", "basalt")]) { ResolvedBaseUrl = profile.BaseUrl }) };
+            }
+            if (request.Method == HttpMethod.Post)
+            {
+                saved = await request.Content!.ReadFromJsonAsync<CreateLlmProviderProfileRequest>(ct);
+                return new(HttpStatusCode.OK) { Content = JsonContent.Create(profile) };
+            }
+            return new(HttpStatusCode.OK) { Content = JsonContent.Create(new[] { profile }) };
+        })) { BaseAddress = new Uri("http://localhost/") };
+
+        var step = TestLocalization.Inject(new LlmProviderSetupStep());
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var type = step.GetType();
+        type.GetProperty("LlmProviderApi", flags)!.SetValue(step, new LlmProviderApiClient(http));
+        type.GetField("_providerName", flags)!.SetValue(step, "Basalt");
+        type.GetField("_providerType", flags)!.SetValue(step, LlmProviderType.Custom);
+        await (Task)type.GetMethod("OnBaseUrlChanged", flags)!.Invoke(step, [root])!;
+        await (Task)type.GetMethod("ValidateConnectionAsync", flags)!.Invoke(step, null)!;
+        await (Task)type.GetMethod("SaveProviderAsync", flags)!.Invoke(step, null)!;
+        Assert.Equal(root + "/v1", saved?.BaseUrl);
+    }
+
     [Fact]
     public async Task DeleteDialogRequiresExplicitReplacementBeforeSendingDelete()
     {

@@ -115,7 +115,8 @@ public static class OverviewAttentionItems
     public static int Count(ApprovalDashboardResponse? approvals, HiringBacklogResponse? hiring,
         IReadOnlyList<PendingAgentQuestionResponse>? questions, ComputeDashboard? compute,
         IReadOnlyList<BlockedWorkAttentionResponse>? blockedWork = null, OverviewIssueDirectory? issues = null) =>
-        (approvals?.Items.Count(IsActionable) ?? 0) + (hiring?.Recommendations.Count(IsActionable) ?? 0) + ComputeRequests(compute).Count +
+        (approvals?.Items.Count(IsActionable) ?? 0) + (approvals?.PendingSpendingCount ?? 0) +
+        (hiring?.Recommendations.Count(IsActionable) ?? 0) + ComputeRequests(compute).Count +
         (FailedComputePreparation(compute, issues) is not null ? 1 : 0) +
         (issues ?? FallbackIssues(blockedWork, questions, approvals?.ProjectIncidents)).UserActions.Count;
 }

@@ -62,7 +62,7 @@
                         @* Setup the platform cannot finish without a person (for example a provider release it
                            cannot reach) belongs here, not only on the Approvals page. *@
                         <ResourceFulfillmentPanel OrganizationId="OrganizationId" AttentionOnly="true" CountChanged="SetupAttentionChanged" />
-                        <PendingAgentQuestions OrganizationId="OrganizationId" SummaryOnly="true" SuggestionCount="_suggestions.Count + _setupAttention"
+                        <PendingAgentQuestions OrganizationId="OrganizationId" SummaryOnly="true" SuggestionCount="_suggestions.Count + _setupAttention" PendingSpendingCount="@(_approvals?.PendingSpendingCount ?? 0)"
                             ProjectIncidents="@(_approvals?.ProjectIncidents ?? [])" Approvals="ActionableApprovals.ToList()" Recommendations="PendingRecommendations.ToList()"
                             ApprovalsLoaded="@(_approvals is not null)" RecommendationsLoaded="@(_hiring is not null)"
                             ComputeResources="ComputeAccessRequests"
@@ -108,6 +108,12 @@
                 else if (widget == "finance" && _dashboard is not null)
                 {
                     var finance = _dashboard.Finance;
+                    @if (_approvals?.BusinessBudget is {} budget)
+                    {
+                        <MudText Typo="Typo.subtitle2">Paid inference budget</MudText>
+                        <MudText Typo="Typo.h6">@(budget.LimitUsd is decimal limit ? $"USD {Money(limit)}" : "No limit set")</MudText>
+                        @if (budget.LimitUsd is null) { <MudText Typo="Typo.body2">Paid providers can bill for usage. You can set a spending limit at any time.</MudText> }
+                    }
                     <MudLink Href="@($"/organizations/{OrganizationId:D}/approvals#inference-budgets")">Review inference budgets</MudLink>
                     <DashboardReportingState OrganizationId="OrganizationId" Area="Finance" RoleName="CFO" Purpose="publish your monthly financial metrics" HasReport="@(finance.Report is not null)" Reporters="finance.Reporters" />
                     @if (finance.Report is { } report)

@@ -42,6 +42,7 @@ public sealed partial class PlatformLlmCapabilityHandlerTests
         public ModelPriceVersion Price { get; } = InferenceBudgetTests.Price();
         public IConfigurationRoot Config { get; private set; } = null!;
         public IReadOnlyList<string> Hosts => wire.Hosts.ToArray();
+        public IReadOnlyList<Uri> Requests => wire.Requests.ToArray();
         public void Configure(DbContextOptionsBuilder options) => options.UseInMemoryDatabase(database, root)
             .ConfigureWarnings(w => w.Ignore(InMemoryEventId.TransactionIgnoredWarning));
         public CSweetDbContext Open()
@@ -54,7 +55,7 @@ public sealed partial class PlatformLlmCapabilityHandlerTests
             runtime.ToString(), tick.ToString(), new(new HashSet<string>(), new HashSet<string>(), new HashSet<string>([PlatformCapabilities.LlmChatStream]), 1));
         private McpAgentSession LeaseSession => new() { Id = User, AgentInstallationId = installation, RuntimeInstanceId = runtime,
             TickId = tick, OrganizationId = Business.ToString() };
-        public async Task InitializeAsync(bool verified = true)
+        public async Task InitializeAsync(bool verified = true, bool explicitZeroLimits = true, bool chiefOfStaff = false)
         {
             var now = DateTimeOffset.UtcNow;
             Paid.Name = "Studio paid account";
@@ -67,10 +68,14 @@ public sealed partial class PlatformLlmCapabilityHandlerTests
             }).Build();
             await using var db = Open();
             db.AddRange(Paid, Local, Price, new ModelPriceRefresh { Provider = Price.Provider, CheckedAt = now },
-                new Organization { Id = Business, Name = "Studio" }, new Workstream { Id = Project, OrganizationId = Business, Name = "Launch" },
+                new Organization { Id = Business, Name = "Studio", InferenceBudgetRevision = explicitZeroLimits ? 1 : 0 },
+                new Workstream { Id = Project, OrganizationId = Business, Name = "Launch", InferenceBudgetRevision = explicitZeroLimits ? 1 : 0 },
                 new OrganizationUser { Id = employee, OrganizationId = Business, EmployeeType = EmployeeType.Agent, DisplayName = "Daniel Kim", AgentInstallationId = installation },
                 new OrganizationUser { Id = Ceo, OrganizationId = Business, ApplicationUserId = User, DisplayName = "Studio CEO", PermissionLevel = OrganizationPermissionLevel.Owner },
                 new LeadershipAssignment { Id = Guid.NewGuid(), OrganizationId = Business, OrganizationUserId = Ceo, PositionKey = LeadershipPositionKeys.ChiefExecutiveOfficer, StartsAt = now.AddDays(-1) });
+            if (chiefOfStaff)
+                db.Add(new LeadershipAssignment { Id = Guid.NewGuid(), OrganizationId = Business, OrganizationUserId = employee,
+                    PositionKey = LeadershipPositionKeys.ChiefOfStaff, StartsAt = now.AddDays(-1) });
             await SeedDispatchAuthorityAsync(db, Session);
             await keys.StoreAsync(Paid.ApiKeySecretName!, "synthetic-fixture");
         }
@@ -129,6 +134,84 @@ public sealed partial class PlatformLlmCapabilityHandlerTests
             return lease.WorkId;
         }
         public void Dispose() => wire.Dispose();
+    }
+
+    [Fact, Trait("Category", "AgentHarness")]
+    public async Task RecognizingOriginalLocalProviderResumesLeadershipAtZeroOnOneFreshLease()
+    {
+        using var fixture = new FirstSpendFixture();
+        var primary = fixture.Paid;
+        primary.ProviderType = LlmProviderType.Custom;
+        primary.BaseUrl = "http://localhost:8888/v1";
+        await fixture.InitializeAsync(verified: false, chiefOfStaff: true);
+        var job = await fixture.StartAsync("Set up business leadership");
+        await using var db = fixture.Open();
+        var card = await db.CoreWorkTasks.AsNoTracking().SingleAsync(t => t.CreationIdempotencyKey == $"chief-work:delivery:{job:N}");
+        Assert.Equal(WorkTaskStatus.WaitingForApproval, card.Status);
+        Assert.Null(card.ClaimExpiresAt);
+        var finance = new InferenceBudgetService(db, fixture.Config);
+        Assert.Single((await finance.WaitingRequestsAsync(fixture.Business, fixture.Ceo, 0, job, default)).Items);
+        await finance.RecoverProviderWaitsAsync(primary.Id, DateTimeOffset.UtcNow, default);
+        Assert.Null(await fixture.RunNextAsync());
+        Assert.Empty(fixture.Hosts);
+
+        var saved = await db.LlmProviderProfiles.SingleAsync(p => p.Id == primary.Id);
+        saved.ProviderType = LlmProviderType.UnslothStudio;
+        await db.SaveChangesAsync();
+        await Task.WhenAll(Enumerable.Range(0, 2).Select(async _ =>
+        {
+            await using var restarted = fixture.Open();
+            await new InferenceBudgetService(restarted, fixture.Config).RecoverProviderWaitsAsync(primary.Id, DateTimeOffset.UtcNow, default);
+        }));
+        var queued = await db.CoreWorkTasks.AsNoTracking().SingleAsync(t => t.Id == card.Id);
+        Assert.Equal(WorkTaskStatus.Ready, queued.Status);
+        Assert.Null(queued.ClaimExpiresAt);
+        Assert.Equal(job, await fixture.RunNextAsync());
+        Assert.Null(await fixture.RunNextAsync());
+        Assert.Single(fixture.Hosts);
+        Assert.Equal(AgentWorkStatus.Completed, (await db.AgentWorkItems.AsNoTracking().SingleAsync(w => w.Id == job)).Status);
+        Assert.Equal(WorkTaskStatus.Completed, (await db.CoreWorkTasks.AsNoTracking().SingleAsync(t => t.Id == card.Id)).Status);
+        Assert.Equal(2, await db.AgentWorkAttempts.CountAsync(a => a.AgentWorkItemId == job));
+        Assert.Equal(1, await db.AgentPlatformEventOutbox.CountAsync(e => e.EventType == "finance.inference-budget.changed"));
+        Assert.Equal(0m, (await db.CoreOrganizations.SingleAsync()).InferenceBudgetUsd);
+        Assert.Empty(await db.InferenceSpends.ToListAsync());
+        Assert.Empty(await db.InferenceRequestDecisions.ToListAsync());
+        var receipt = await db.AgentRunLogs.SingleAsync(r => r.AgentWorkItemId == job && r.Status == "Completed");
+        Assert.Equal(primary.Id, receipt.ProviderProfileId);
+        Assert.Equal(100L, receipt.ReportedInputTokens);
+        Assert.Equal(0m, receipt.EstimatedCostHighUsd);
+    }
+
+    [Theory, Trait("Category", "AgentHarness")]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public async Task NewBusinessStartsLeadershipWithoutBudgetApproval(bool local, bool listedPrice)
+    {
+        using var fixture = new FirstSpendFixture();
+        if (local)
+        {
+            fixture.Paid.ProviderType = LlmProviderType.UnslothStudio;
+            fixture.Paid.BaseUrl = "http://localhost:8888/v1";
+        }
+        if (!listedPrice) fixture.Price.TariffJson = null;
+        await fixture.InitializeAsync(verified: false, explicitZeroLimits: false);
+        var job = await fixture.StartAsync("Set up business leadership");
+        await using var db = fixture.Open();
+        Assert.Single(fixture.Hosts);
+        Assert.Equal(AgentWorkStatus.Completed, (await db.AgentWorkItems.SingleAsync(w => w.Id == job)).Status);
+        var dashboard = await InferenceBudgetService.ReadDashboardBudgetAsync(db, fixture.Business, fixture.Ceo, default);
+        Assert.Equal(0, dashboard.Pending);
+        Assert.NotNull(dashboard.Budget);
+        Assert.Null(dashboard.Budget.LimitUsd);
+        Assert.All((await new InferenceBudgetService(db).ReadAsync(fixture.Business, fixture.Ceo, default)).Scopes,
+            s => Assert.False(s.HasLimit));
+        var call = await db.AgentRunLogs.SingleAsync(x => x.AgentWorkItemId == job && x.Status == "Completed");
+        Assert.Equal(100L, call.ReportedInputTokens);
+        if (local) Assert.Equal(0m, call.EstimatedCostHighUsd);
+        else if (listedPrice) Assert.Equal(fixture.Price.Id, call.ModelPriceVersionId);
+        else Assert.Null(call.EstimatedCostHighUsd);
     }
 
     [Theory, Trait("Category", "AgentHarness")]
@@ -234,7 +317,7 @@ public sealed partial class PlatformLlmCapabilityHandlerTests
         await using var db = fixture.Open();
         var service = new InferenceBudgetService(db, fixture.Config);
         var card = Assert.Single((await service.WaitingRequestsAsync(fixture.Business, fixture.Ceo, 0, job, default)).Items);
-        Assert.Equal(1, await InferenceBudgetService.PendingCeoReviewsAsync(db, fixture.Business, fixture.Ceo, default));
+        Assert.Equal(1, (await InferenceBudgetService.ReadDashboardBudgetAsync(db, fixture.Business, fixture.Ceo, default)).Pending);
         Assert.Equal(verified, card.CanFundOnce);
         Assert.Equal(0, card.Business.Available);
         Assert.Equal(0, card.Project!.Available);
@@ -252,7 +335,7 @@ public sealed partial class PlatformLlmCapabilityHandlerTests
         Assert.Equal(job, await fixture.RunNextAsync());
         Assert.Null(await fixture.RunNextAsync());
         Assert.Equal(mode == "Local" ? "office.invalid" : "api.deepseek.com", Assert.Single(fixture.Hosts));
-        Assert.Equal(0, await InferenceBudgetService.PendingCeoReviewsAsync(db, fixture.Business, fixture.Ceo, default));
+        Assert.Equal(0, (await InferenceBudgetService.ReadDashboardBudgetAsync(db, fixture.Business, fixture.Ceo, default)).Pending);
         Assert.Equal(2, await db.AgentWorkAttempts.CountAsync(x => x.AgentWorkItemId == job));
         Assert.Equal(AgentWorkStatus.Completed, (await db.AgentWorkItems.AsNoTracking().SingleAsync(x => x.Id == job)).Status);
         Assert.Single(await db.InferenceRequestDecisions.ToListAsync());

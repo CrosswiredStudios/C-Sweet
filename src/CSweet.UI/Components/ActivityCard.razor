@@ -52,7 +52,7 @@
         <div class="activity-card-context activity-card-scope" title="@Item.Title">@Item.Title</div>
     }
     <div class="activity-card-summary">
-        @if (State is "Waiting" or "Needs attention")
+        @if (State is "Waiting" or "Needs attention" or "Waiting for budget")
         {
             <div class="activity-card-reason"><span>@(State == "Needs attention" ? "What needs attention" : Item.Compute is not null ? "Compute / workflow status" : "What's needed")</span><p>@Action</p></div>
         }
@@ -92,7 +92,11 @@
         </ul>
     }
     @ItemActions?.Invoke(Item)
-    @if (Item.Compute is null || Item.AttemptId.HasValue || Item.ModelRunId.HasValue)
+    @if (State == "Waiting for budget" && Item.CanInspect && Item.AgentWorkItemId is Guid task)
+    {
+        <MudLink Href="@($"/organizations/{OrganizationId:D}/approvals?spendTask={task:D}")">Review budget</MudLink>
+    }
+    @if (State != "Waiting for budget" && (Item.Compute is null || Item.AttemptId.HasValue || Item.ModelRunId.HasValue))
     {
     <button type="button" class="activity-stream-toggle" data-current-activity-open="@Item.Key" aria-expanded="@(IsSelected ? "true" : "false")" @onclick="() => Inspect.InvokeAsync(Item)">
         <MudIcon Icon="@(IsSelected ? Icons.Material.Outlined.ExpandLess : Icons.Material.Outlined.ExpandMore)" Size="Size.Small" />
@@ -133,7 +137,7 @@
         "Testing" => "Testing now",
         _ => "Working now"
     } : FriendlyState;
-    private string Heading => Item.ActivityLabel ?? (Item.ActivityKind switch
+    private string Heading => State == "Waiting for budget" ? "Spending decision needed" : Item.ActivityLabel ?? (Item.ActivityKind switch
     {
         "Collaboration" => $"Collaboration: {(!string.IsNullOrWhiteSpace(Item.CollaborationName) ? Item.CollaborationName : Item.Title == "Collaborating" ? "Agent coordination" : Item.Title)}",
         "Review" => State == "Executing" ? "Reviewing work" : IsQueued ? "Review queued" : "Review waiting",

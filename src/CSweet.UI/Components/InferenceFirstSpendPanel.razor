@@ -26,7 +26,7 @@
                     <dt>Maximum for this request</dt><dd>@(card.MaximumUsd is decimal max ? Usd(max) : "Unverified")</dd>
                     @foreach (var scope in new[] { card.Business, card.Project, card.EmployeeLimit }.OfType<SpendingLimitView>())
                     {
-                        <dt>@scope.Name</dt><dd>@Usd(scope.Available) available of @Usd(scope.Limit)</dd>
+                        <dt>@scope.Name</dt><dd>@(scope.HasLimit ? $"{Usd(scope.Available)} available of {Usd(scope.Limit)}" : "No limit set")</dd>
                     }
                 </dl>
                 @if (card.Issue != null) { <MudAlert Severity="Severity.Warning">@card.Issue <MudLink Href="/settings/llm-providers">Review provider settings</MudLink></MudAlert> }
@@ -66,8 +66,8 @@
                             break;
                         case "ConfirmPlan":
                             <MudText Typo="Typo.h6">Approve this budget?</MudText>
-                            <MudText>@card.Business.Name · @Usd(card.Business.Limit) → @Usd(_business)</MudText>
-                            @if (card.Project is {} project) { <MudText>@project.Name · @Usd(project.Limit) → @Usd(_project)</MudText> }
+                            <MudText>@card.Business.Name · @(card.Business.HasLimit ? Usd(card.Business.Limit) : "No limit set") → @Usd(_business)</MudText>
+                            @if (card.Project is {} project) { <MudText>@project.Name · @(project.HasLimit ? Usd(project.Limit) : "No limit set") → @Usd(_project)</MudText> }
                             <MudText>Other eligible work can use this budget until @Utc(card.PlanEndsAt). The project draws from the business total. Each employee limit still applies.</MudText>
                             <MudButton Disabled="_busy" Variant="Variant.Filled" Color="Color.Primary" OnClick="Confirm">Approve @Usd(_business) budget</MudButton>
                             break;

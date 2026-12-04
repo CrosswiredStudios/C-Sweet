@@ -13,6 +13,42 @@ namespace CSweet.UnitTests;
 
 public partial class LlmProviderTests
 {
+    [Theory, Trait("Category", "AgentHarness")]
+    [InlineData("", "/v1", "/v1/models")]
+    [InlineData("", "", "/v1/models,/models")]
+    [InlineData("/proxy/custom", "/proxy/custom", "/proxy/custom/models")]
+    public async Task CustomProviderDiscoveryRoutesChiefReplyToSelectedApiBase(
+        string enteredPath, string apiPath, string expectedDiscovery)
+    {
+        const string origin = "http://studio.test:8000";
+        using var fixture = new PlatformLlmCapabilityHandlerTests.FirstSpendFixture();
+        var profile = fixture.Paid;
+        profile.ProviderType = LlmProviderType.Custom;
+        profile.BaseUrl = origin + enteredPath;
+        var requests = new List<string>();
+        using var http = new HttpClient(new StubHttpMessageHandler((request, _) =>
+        {
+            Assert.Equal(HttpMethod.Get, request.Method);
+            var path = request.RequestUri!.AbsolutePath;
+            requests.Add(path);
+            // Basalt serves the catalogue at both paths even though chat requires /v1.
+            return Task.FromResult(path == "/models" || path == apiPath + "/models"
+                ? JsonResponse(new { data = new[] { new { id = profile.DefaultChatModel } } })
+                : new HttpResponseMessage(HttpStatusCode.NotFound));
+        }));
+        var catalog = await new OpenAiCompatibleProviderClient(http).DiscoverApiBaseAsync(profile, "", default);
+        Assert.Equal(expectedDiscovery.Split(','), requests);
+        Assert.Equal(profile.DefaultChatModel, Assert.Single(catalog.Models).Id);
+        profile.BaseUrl = catalog.BaseUrl;
+
+        await fixture.InitializeAsync(verified: false, explicitZeroLimits: false, chiefOfStaff: true);
+        var job = await fixture.StartAsync(CSweet.Api.Chat.AgentChatEvents.UserMessageReceivedEvent);
+        Assert.Equal(origin + apiPath + "/chat/completions", Assert.Single(fixture.Requests).AbsoluteUri);
+        await using var db = fixture.Open();
+        Assert.Equal(AgentWorkStatus.Completed, (await db.AgentWorkItems.SingleAsync(w => w.Id == job)).Status);
+        Assert.Equal("Completed", (await db.AgentRunLogs.SingleAsync(r => r.AgentWorkItemId == job)).Status);
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(-1)]

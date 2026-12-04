@@ -142,8 +142,14 @@ public sealed partial class InferenceBudgetService(CSweetDbContext source, Micro
                 }
                 return reason + " Review this job again in Approvals.";
             }
+            var companyLimit = Terms(organization);
+            var projectLimit = project == null ? null : Terms(project);
             if (!qualified || route == null)
             {
+                // Ordinary usage still has its dated usage receipt when no scope requires a reservation.
+                // The separately approved, capped provider test must always have verified terms.
+                if (decision == null && call.InvocationKind != ProviderRequestTestService.Invocation &&
+                    companyLimit.Amount == null && projectLimit?.Amount == null && employee?.InferenceBudgetUsd == null) return null;
                 // Standing fallback instructions cover known budget exhaustion. Missing billing terms need a job-specific choice.
                 if (attempt == 1)
                 {
@@ -156,8 +162,6 @@ public sealed partial class InferenceBudgetService(CSweetDbContext source, Micro
                 }
                 return "Paid work is paused until the account has a verified maximum charge and a listed token price.";
             }
-            var companyLimit = Terms(organization);
-            var projectLimit = project == null ? null : Terms(project);
             var businessExposure = await ExposureAsync(db, org, companyLimit, now, ct);
             var projectExposure = project is null ? 0 : await ExposureAsync(db, org, Terms(project), now, ct);
             var employeeExposure = employee?.InferenceBudgetUsd is null ? 0 : await ExposureAsync(db, org, Terms(employee), now, ct);
@@ -173,9 +177,9 @@ public sealed partial class InferenceBudgetService(CSweetDbContext source, Micro
                 if (cfo?.EmployeeType == EmployeeType.Agent && (local == null ||
                     await db.InferenceFallbackPreferences.AnyAsync(r => r.Id == local.Preference && r.NotifyOnSwitch, ct)))
                 {
-                    await RecommendAsync(db, org, cfo.Id, null, companyLimit.Amount!.Value, organization.InferenceBudgetRevision,
+                    if (companyLimit.Amount is decimal companyCeiling) await RecommendAsync(db, org, cfo.Id, null, companyCeiling, organization.InferenceBudgetRevision,
                         businessExposure + route.MaximumUsd, now, ct);
-                    if (project is not null) await RecommendAsync(db, org, cfo.Id, project.Id, projectLimit!.Amount!.Value,
+                    if (project is not null && projectLimit?.Amount is decimal projectCeiling) await RecommendAsync(db, org, cfo.Id, project.Id, projectCeiling,
                         project.InferenceBudgetRevision, projectExposure + route.MaximumUsd, now, ct);
                     if (employee?.InferenceBudgetUsd is decimal ceiling)
                         await RecommendAsync(db, org, cfo.Id, null, ceiling, employee.InferenceBudgetRevision, employeeExposure + route.MaximumUsd, now, ct, employee.Id);
@@ -236,6 +240,7 @@ public sealed partial class InferenceBudgetService(CSweetDbContext source, Micro
         work.LastError = "Waiting for inference budget approval.";
         attempt.FinishedAt = now;
         attempt.Error = "llm.budget_denied";
+        await WorkManagement.ChiefWorkCards.SettleAsync(db, work, now, ct);
     }
 
     internal static async Task ResumeAsync(CSweetDbContext db, Guid org, Guid? projectId, decimal businessLimit, DateTimeOffset now, CancellationToken ct)
@@ -253,13 +258,15 @@ public sealed partial class InferenceBudgetService(CSweetDbContext source, Micro
         var business = await db.CoreOrganizations.SingleAsync(x => x.Id == org, ct);
         async Task<decimal> Headroom(Limit limit)
         {
+            if (limit.Amount == null) return decimal.MaxValue;
             var spending = Spending(db, org, limit, now);
             var exposure = await BudgetExposureAsync(spending, ct);
             var ids = settlements.Select(x => x.Id).ToArray();
             var affected = ids.Length == 0 ? [] : await spending.Where(x => ids.Contains(x.Id)).Select(x => x.Id).ToListAsync(ct);
-            return (limit.Amount ?? decimal.MaxValue) - exposure + settlements.Where(x => affected.Contains(x.Id)).Sum(x => x.Released);
+            return limit.Amount.Value - exposure + settlements.Where(x => affected.Contains(x.Id)).Sum(x => x.Released);
         }
-        var headroom = await Headroom(Terms(business) with { Amount = business.InferenceBudgetEndsAt <= now ? 0 : businessLimit });
+        var terms = Terms(business);
+        var headroom = await Headroom(terms with { Amount = business.InferenceBudgetEndsAt <= now ? 0 : terms.Amount.HasValue || businessLimit != 0 ? businessLimit : null });
         var waits = await db.AgentWorkItems.Where(x => x.OrganizationId == org.ToString() &&
             x.Status == AgentWorkStatus.WaitingForBudget && x.MemoryErasedAt == null && x.CompletedAt == null &&
             (!projectId.HasValue || x.BudgetWaitProjectId == projectId) && x.BudgetWaitMaximumUsd <= headroom).ToListAsync(ct);
@@ -273,12 +280,12 @@ public sealed partial class InferenceBudgetService(CSweetDbContext source, Micro
                 var employee = await EmployeeAsync(db, org, employees.Key, ct);
                 var allowed = employee?.InferenceBudgetUsd == null ? available : Math.Min(available, await Headroom(Terms(employee)));
                 foreach (var work in employees.Where(x => x.Status == AgentWorkStatus.WaitingForBudget && x.BudgetWaitMaximumUsd <= allowed && x.BudgetWaitStartedAt.HasValue))
-                    WakeWork(db, org, work, now);
+                    await WakeWorkAsync(db, org, work, now, ct);
             }
         }
     }
 
-    private static void WakeWork(CSweetDbContext db, Guid org, AgentWorkItem work, DateTimeOffset now)
+    private static async Task WakeWorkAsync(CSweetDbContext db, Guid org, AgentWorkItem work, DateTimeOffset now, CancellationToken ct)
     {
         var paused = now - (work.BudgetWaitStartedAt ?? now);
         if (paused > TimeSpan.Zero) work.DeadlineAt = paused < DateTimeOffset.MaxValue - work.DeadlineAt
@@ -293,6 +300,7 @@ public sealed partial class InferenceBudgetService(CSweetDbContext source, Micro
         work.Status = AgentWorkStatus.Pending;
         work.AvailableAt = now;
         work.LastError = null;
+        await WorkManagement.ChiefWorkCards.SettleAsync(db, work, now, ct);
         db.AgentPlatformEventOutbox.Add(new() { Id = Guid.NewGuid(), OrganizationId = org, TargetInstallationId = work.AgentInstallationId,
             EventType = "finance.inference-budget.changed", IdempotencyKey = $"inference-resume:{work.Id:N}:{work.BudgetInterruptionCount}",
             DataJson = System.Text.Json.JsonSerializer.Serialize(new { workId = work.Id }), OccurredAt = now, NextAttemptAt = now });

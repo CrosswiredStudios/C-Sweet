@@ -7,7 +7,9 @@ public sealed record ProviderTestQuote(string Business, string Project, string A
     public decimal BusinessLimit { get; init; }
     public decimal ProjectLimit { get; init; }
     public decimal? EmployeeAvailable { get; init; }
-    public bool FitsBudget => BusinessAvailable >= MaximumUsd && ProjectAvailable >= MaximumUsd &&
+    public bool BusinessHasLimit { get; init; } = true;
+    public bool ProjectHasLimit { get; init; } = true;
+    public bool FitsBudget => (!BusinessHasLimit || BusinessAvailable >= MaximumUsd) && (!ProjectHasLimit || ProjectAvailable >= MaximumUsd) &&
         (EmployeeAvailable == null || EmployeeAvailable >= MaximumUsd);
 }
 public sealed record ProviderTestApproval(Guid RequestId, string ReviewKey);

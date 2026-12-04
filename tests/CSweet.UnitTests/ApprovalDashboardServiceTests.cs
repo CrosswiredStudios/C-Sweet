@@ -62,7 +62,7 @@ public sealed class ApprovalDashboardServiceTests
             ProducerEmployeeId = producer.Id, CurrentRecipientId = owner.Id, Fingerprint = "health-assessment",
             Reason = "Project health check failed", Facts = "The latest check could not finish",
             RecommendedAction = "Retry the check", DetectedAt = now, ReviewAt = now.AddMinutes(5) };
-        db.AddRange(owner, producer, project, incident);
+        db.AddRange(new Organization { Id = org, Name = "Studio" }, owner, producer, project, incident);
         await db.SaveChangesAsync();
         var service = new ApprovalDashboardService(db, new StubResourceChangeService([]), new HiringService(db, null!, null!));
         Assert.Empty((await service.GetAsync(org, owner.ApplicationUserId!.Value)).ProjectIncidents);

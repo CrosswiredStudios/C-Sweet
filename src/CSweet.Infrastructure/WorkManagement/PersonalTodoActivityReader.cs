@@ -20,7 +20,9 @@ public sealed class PersonalTodoActivityReader(CSweetDbContext db, IDataProtecti
             .Select(x => x.AgentInstallationId).SingleOrDefaultAsync(token);
         var prefix = $"personal-todo-available:{item.Id:N}:";
         var work = installation.HasValue ? await db.AgentWorkItems.AsNoTracking()
-            .Where(x => x.OrganizationId == organizationId.ToString() && x.AgentInstallationId == installation && x.IdempotencyKey.StartsWith(prefix))
+            .Where(x => x.OrganizationId == organizationId.ToString() && x.AgentInstallationId == installation &&
+                (x.IdempotencyKey.StartsWith(prefix) || !item.IsExecutable && db.WorkExecutionContexts.Any(c =>
+                    c.OrganizationId == organizationId && c.AgentWorkItemId == x.Id && c.RootWorkItemId == item.Id)))
             .OrderByDescending(x => x.CreatedAt).FirstOrDefaultAsync(token) : null;
         var attempt = work is null ? null : await db.AgentWorkAttempts.AsNoTracking()
             .Where(x => x.AgentWorkItemId == work.Id && x.Attempt == work.AttemptCount).SingleOrDefaultAsync(token);
@@ -55,8 +57,9 @@ public sealed class PersonalTodoActivityReader(CSweetDbContext db, IDataProtecti
     internal static (string State, string Message) Describe(string status, bool hasAgent, string? waiting,
         AgentWorkStatus? workStatus, DateTimeOffset? lease, DateTimeOffset? progress, DateTimeOffset now)
     {
-        if (status == "WaitingForApproval") return ("Awaiting approval", "The task is awaiting QA, manager review, or a confirmed merge. It is not complete yet.");
         if (status == Wire.PersonalTodoStatuses.Completed) return ("Completed", "This ticket is complete.");
+        if (workStatus == AgentWorkStatus.WaitingForBudget) return ("Waiting for budget", "This task can resume after a spending decision.");
+        if (status == "WaitingForApproval") return ("Awaiting approval", "The task is awaiting QA, manager review, or a confirmed merge. It is not complete yet.");
         if (status == Wire.PersonalTodoStatuses.Blocked) return ("Blocked", "This ticket needs attention. Review its blocker below.");
         if (waiting is not null) return ("Waiting", waiting);
         if (!hasAgent) return ("Manual", "This ticket belongs to a person; no agent is executing it.");

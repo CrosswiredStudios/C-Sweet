@@ -153,13 +153,14 @@ public class LlmProviderEndpointTests
             "/api/llm-provider-profiles/model-catalog/preview",
             new PreviewModelCatalogRequest(
                 providerType,
-                "http://fake-provider/v1",
+                providerType == LlmProviderType.Custom ? "http://fake-provider" : "http://fake-provider/v1",
                 "secret-test-key"));
         var result = await response.Content.ReadFromJsonAsync<PreviewModelCatalogResponse>();
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.NotNull(result);
         Assert.True(result.Succeeded);
+        Assert.Equal("http://fake-provider/v1", result.ResolvedBaseUrl);
         Assert.Contains(result.Models, model => model.Id == "local-model");
     }
 

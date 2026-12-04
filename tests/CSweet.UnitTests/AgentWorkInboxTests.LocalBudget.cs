@@ -20,7 +20,7 @@ public sealed partial class AgentWorkInboxTests
         var root = new InMemoryDatabaseRoot(); var name = Guid.NewGuid().ToString();
         await using var db = CreateDb(name, root);
         var now = DateTimeOffset.UtcNow;
-        var org = new Organization { Id = Guid.NewGuid() };
+        var org = new Organization { Id = Guid.NewGuid(), InferenceBudgetRevision = 1 };
         var project = new Workstream { Id = Guid.NewGuid(), OrganizationId = org.Id };
         var install = Installation(now); install.BusinessId = org.Id.ToString();
         var runtime = Runtime(install, now); var session = Session(install, runtime);

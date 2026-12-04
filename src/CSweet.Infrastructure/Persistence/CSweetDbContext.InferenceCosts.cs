@@ -95,7 +95,8 @@ public sealed partial class CSweetDbContext
                 if (!captured)
                 {
                     var profile = await LlmProviderProfiles.FindAsync([call.ProviderProfileId], ct);
-                    call.PricingProvider = ModelsDevCatalog.Resolve(profile?.BaseUrl);
+                    call.PricingProvider = profile != null && InferenceChargeRoute.IsLocalPreset(profile.ProviderType, profile.BaseUrl)
+                        ? "verified-local" : ModelsDevCatalog.Resolve(profile?.BaseUrl);
                     if (string.IsNullOrWhiteSpace(call.Model) && !string.IsNullOrWhiteSpace(profile?.DefaultChatModel))
                         call.Model = profile.DefaultChatModel;
                 }
@@ -110,7 +111,8 @@ public sealed partial class CSweetDbContext
             }
             else if (call.ModelPriceVersionId is Guid id)
                 version = await ModelPrices.FindAsync([id], ct);
-            (call.EstimatedCostLowUsd, call.EstimatedCostHighUsd) = ModelsDevTariff.Read(version?.TariffJson)?.Estimate(call) ?? default;
+            (call.EstimatedCostLowUsd, call.EstimatedCostHighUsd) = call.PricingProvider == "verified-local" && reservedPrice == null
+                ? (0m, 0m) : ModelsDevTariff.Read(version?.TariffJson)?.Estimate(call) ?? default;
         }
     }
 }

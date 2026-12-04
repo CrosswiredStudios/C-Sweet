@@ -196,7 +196,7 @@ public sealed partial class InferenceBudgetService
                 if (original == null || change.EmployeeId.HasValue && original.EmployeeId != change.EmployeeId ||
                     (await ProjectAsync(db, org, original.WorkstreamId, ct))?.Status is WorkstreamStatus.Blocked or WorkstreamStatus.Cancelled or WorkstreamStatus.Completed) continue;
                 if (await SelectLocalAsync(db, configuration, original, (FallbackModelRequirements)work.BudgetWaitModelRequirements!.Value, work.BudgetWaitMaximumUsd ?? 0, ct) != null)
-                    WakeWork(db, org, work, now);
+                    await WakeWorkAsync(db, org, work, now, ct);
             }
         }
         return rule.Revision;

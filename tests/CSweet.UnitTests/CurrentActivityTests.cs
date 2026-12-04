@@ -75,6 +75,23 @@ public sealed partial class CurrentActivityTests
         Assert.Empty((await f.Service.ReadAsync(f.Org, f.User)).Items);
     }
 
+    [Fact]
+    public async Task ParkedLeadershipWorkLinksTheBudgetDecisionToTheOriginalAssignment()
+    {
+        await using var f = new Fixture();
+        await f.SeedAsync();
+        var work = await f.QueueTicketAsync("chief-review");
+        work.Status = AgentWorkStatus.WaitingForBudget;
+        await f.Db.SaveChangesAsync();
+
+        var row = Assert.Single((await f.Service.ReadAsync(f.Org, f.User)).Items);
+        Assert.Equal("Waiting for budget", row.State);
+        Assert.Equal(work.Id, row.AgentWorkItemId);
+        Assert.Equal(f.Ticket.Id, row.WorkItemId);
+        Assert.Null(row.AttemptId);
+        Assert.Contains("spending decision", row.CurrentAction);
+    }
+
     [Theory]
     [InlineData("foreign-event")]
     [InlineData("wrong-target")]

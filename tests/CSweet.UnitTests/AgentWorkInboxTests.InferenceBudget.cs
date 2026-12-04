@@ -42,8 +42,8 @@ public sealed partial class AgentWorkInboxTests
         await using var db = CreateDb(name, root);
         var now = DateTimeOffset.UtcNow;
         var protection = new EphemeralDataProtectionProvider();
-        var org = new Organization { Id = Guid.NewGuid(), Name = "Business" };
-        var project = new Workstream { Id = Guid.NewGuid(), OrganizationId = org.Id, Name = "Project" };
+        var org = new Organization { Id = Guid.NewGuid(), Name = "Business", InferenceBudgetRevision = 1 };
+        var project = new Workstream { Id = Guid.NewGuid(), OrganizationId = org.Id, Name = "Project", InferenceBudgetRevision = 1 };
         var worker = Installation(now); worker.BusinessId = org.Id.ToString();
         var runtime = Runtime(worker, now); var session = Session(worker, runtime);
         var ceo = new OrganizationUser { Id = Guid.NewGuid(), OrganizationId = org.Id, DisplayName = "CEO" };

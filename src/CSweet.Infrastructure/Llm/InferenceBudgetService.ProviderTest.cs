@@ -40,17 +40,18 @@ public sealed partial class InferenceBudgetService
         var fallback = await SelectLocalAsync(db, configuration, example, FallbackModelRequirements.Text, maximum, ct);
         var localName = fallback == null ? null : await db.LlmProviderProfiles.Where(x => x.Id == fallback.Profile).Select(x => x.Name).SingleAsync(ct);
         var employee = await db.CoreOrganizationUsers.AsNoTracking().SingleAsync(x => x.OrganizationId == org && x.Id == actor, ct);
-        var businessAvailable = businessTerms.Amount!.Value - await ExposureAsync(db, org, businessTerms, now, ct);
-        var projectAvailable = projectTerms.Amount!.Value - await ExposureAsync(db, org, projectTerms, now, ct);
+        var businessAvailable = businessTerms.Amount - await ExposureAsync(db, org, businessTerms, now, ct);
+        var projectAvailable = projectTerms.Amount - await ExposureAsync(db, org, projectTerms, now, ct);
         decimal? employeeAvailable = employee.InferenceBudgetUsd.HasValue
             ? employee.InferenceBudgetUsd - await ExposureAsync(db, org, Terms(employee), now, ct) : null;
         // If another request changes the route, the CEO must see the new destination before a send.
-        var paid = businessAvailable >= maximum && projectAvailable >= maximum && !(employeeAvailable < maximum);
+        var paid = !(businessAvailable < maximum || projectAvailable < maximum || employeeAvailable < maximum);
         var key = Digest(new { org, actor, project, Account = LocalRouteIdentity(profile), price.Id, maximum, paid, businessTerms.Revision,
             employee.InferenceBudgetRevision, ProjectRevision = projectTerms.Revision, Rule = rule?.Id, Local = fallback?.Fingerprint,
             Day = now.UtcDateTime.Date, DeepSeekTestTariff.Prompt, DeepSeekTestTariff.OutputTokens });
-        return new(company.Name, allocation.Name, profile.Name, price.Model, maximum, businessAvailable, projectAvailable, localName, key, DeepSeekTestTariff.Prompt)
-        { BusinessLimit = businessTerms.Amount.Value, ProjectLimit = projectTerms.Amount.Value, EmployeeAvailable = employeeAvailable };
+        return new(company.Name, allocation.Name, profile.Name, price.Model, maximum, businessAvailable ?? 0, projectAvailable ?? 0, localName, key, DeepSeekTestTariff.Prompt)
+        { BusinessLimit = businessTerms.Amount ?? 0, ProjectLimit = projectTerms.Amount ?? 0, EmployeeAvailable = employeeAvailable,
+            BusinessHasLimit = businessTerms.Amount.HasValue, ProjectHasLimit = projectTerms.Amount.HasValue };
     }
 
     internal Task SetTestPlanAsync(Guid org, Guid actor, Guid projectId, LlmProviderProfile profile, ModelPriceVersion price,
@@ -58,7 +59,8 @@ public sealed partial class InferenceBudgetService
     {
         var quote = await ReadTestQuoteAsync(db, org, actor, projectId, profile, price, max, ct);
         if (quote.ReviewKey != plan.ReviewKey) throw new InvalidOperationException("The budget or model changed. Review the new amounts.");
-        if (Math.Min(quote.BusinessAvailable, quote.ProjectAvailable) >= max) throw new InvalidOperationException("Existing funds already cover this test.");
+        if ((!quote.BusinessHasLimit || quote.BusinessAvailable >= max) && (!quote.ProjectHasLimit || quote.ProjectAvailable >= max))
+            throw new InvalidOperationException("Existing funds already cover this test.");
         var business = await db.CoreOrganizations.SingleAsync(x => x.Id == org, ct);
         var project = await ProjectAsync(db, org, projectId, ct);
         var now = DateTimeOffset.UtcNow;

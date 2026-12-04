@@ -1,17 +1,18 @@
 @using CSweet.Contracts.Llm
 <section class="my-3" aria-label="Agent spending">
     <MudText Typo="Typo.subtitle1">Agent spending</MudText>
-    @if (!Saved)
+    @if (Model?.FundingStatus == "Owned")
+    {
+        <MudText><strong>Runs locally</strong> · @Model.Id</MudText>
+        <MudText Typo="Typo.body2">Your employees can use this model without a budget. Each request has a $0 provider charge.</MudText>
+    }
+    else if (!Saved)
     {
         <MudText>Save this provider to check the spending limit for employee requests.</MudText>
     }
     else if (Checking)
     {
         <MudText>Checking the selected model’s price and spending limit…</MudText>
-    }
-    else if (Model?.FundingStatus == "Owned")
-    {
-        <MudText>Local requests have a $0 provider charge.</MudText>
     }
     else if (Model is { ListPrice: not null, MaximumChargeUsd: decimal maximum })
     {
@@ -22,7 +23,7 @@
     }
     else
     {
-        <MudText>Paid employee requests are paused. @(Model?.ListPrice == null ? "Check the selected model’s token price and maximum charge." : "A verified maximum charge is missing for this model.")</MudText>
+        <MudText>Requests can incur provider charges. When a spending limit applies, paid work needs a listed price and a verified maximum per request.</MudText>
     }
     @if (Saved && Model is { LocalAlternatives.Count: > 0 } && BusinessId.HasValue)
     {

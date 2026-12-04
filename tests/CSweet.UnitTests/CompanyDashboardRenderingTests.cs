@@ -127,6 +127,19 @@ public sealed class CompanyDashboardRenderingTests
     }
 
     [Fact]
+    public async Task NewBusinessShowsAnOptionalLimitAndExplicitZeroShowsItsSpendingDecision()
+    {
+        var unlimited = await Render(false, budget: new(null));
+        Assert.Contains("No limit set", unlimited);
+        Assert.DoesNotContain("Review spending decisions", unlimited);
+        var limited = await Render(false, budget: new(0m), spending: 1);
+        Assert.Contains("USD 0.00", limited);
+        Assert.Contains("Review spending decisions (1)", limited);
+        Assert.DoesNotContain("Nothing needs your attention", limited);
+        Assert.Equal(1, OverviewAttentionItems.Count(new(Guid.NewGuid(), 1, []) { PendingSpendingCount = 1 }, null, [], null));
+    }
+
+    [Fact]
     public async Task FailedBlockedWorkReadCannotClaimNothingNeedsAttention()
     {
         var html = await Render(false, failBlockedWork: true);
@@ -422,12 +435,13 @@ public sealed class CompanyDashboardRenderingTests
         bool failApprovals = false, bool failHiring = false, ComputeDashboard? compute = null, bool failCompute = false,
         IReadOnlyList<ProjectIncidentAttentionResponse>? incidents = null,
         IReadOnlyList<BlockedWorkAttentionResponse>? blockedWork = null, bool failBlockedWork = false,
-        IReadOnlyList<StaffingCorrectionResponse>? corrections = null, CurrentActivityPage? activity = null)
+        IReadOnlyList<StaffingCorrectionResponse>? corrections = null, CurrentActivityPage? activity = null,
+        BusinessInferenceBudget? budget = null, int spending = 0)
     {
         var services = new ServiceCollection().AddLogging(); services.AddMudServices(); services.AddCSweetLocalization();
         services.AddCSweetApiClients();
         services.AddSingleton<IJSRuntime, NoJavaScript>(); services.AddSingleton<NavigationManager, TestNavigation>();
-        services.AddSingleton(new HttpClient(new Handler(populated, failReports, approvals, recommendations, failApprovals, failHiring, compute, failCompute, incidents, blockedWork, failBlockedWork, corrections, activity)) { BaseAddress = new Uri("http://localhost") });
+        services.AddSingleton(new HttpClient(new Handler(populated, failReports, approvals, recommendations, failApprovals, failHiring, compute, failCompute, incidents, blockedWork, failBlockedWork, corrections, activity, budget, spending)) { BaseAddress = new Uri("http://localhost") });
         services.AddScoped<AppRealtimeState>();
         services.AddScoped<IAgentApiClient, AgentApiClient>();
         await using var provider = services.BuildServiceProvider();
@@ -443,7 +457,7 @@ public sealed class CompanyDashboardRenderingTests
         bool failApprovals, bool failHiring, ComputeDashboard? compute, bool failCompute,
         IReadOnlyList<ProjectIncidentAttentionResponse>? incidents,
         IReadOnlyList<BlockedWorkAttentionResponse>? blockedWork, bool failBlockedWork,
-        IReadOnlyList<StaffingCorrectionResponse>? corrections, CurrentActivityPage? activity) : HttpMessageHandler
+        IReadOnlyList<StaffingCorrectionResponse>? corrections, CurrentActivityPage? activity, BusinessInferenceBudget? budget, int spending) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
@@ -486,7 +500,8 @@ public sealed class CompanyDashboardRenderingTests
             else if (path.EndsWith("/approvals"))
             {
                 if (failApprovals) return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.ServiceUnavailable));
-                result = new ApprovalDashboardResponse(Guid.NewGuid(), approvals?.Count ?? 0, approvals ?? []) { ProjectIncidents = incidents ?? [] };
+                result = new ApprovalDashboardResponse(Guid.NewGuid(), (approvals?.Count ?? 0) + spending, approvals ?? [])
+                    { ProjectIncidents = incidents ?? [], BusinessBudget = budget, PendingSpendingCount = spending };
             }
             else if (path.EndsWith("/inspection"))
             {
