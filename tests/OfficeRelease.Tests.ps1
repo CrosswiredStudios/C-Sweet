@@ -220,6 +220,16 @@ try {
     Receive-CSweetOfficeSetupBundle $release $testRoot "$testRoot/retry" | Out-Null
     Check (($script:phases -join ',') -ceq 'check-office,extract-office' -and $script:requestedParts.Count -eq 0) 'A retry reports cache reuse with zero asset downloads.'
     Check ((Get-Content "$testRoot/retry/guest/image.vhdx") -eq 'fixture') 'A cached retry extracts the verified bundle into a fresh destination.'
+    $previousProgramData = $env:ProgramData
+    try {
+        $env:ProgramData = $testRoot
+        $saved = Join-Path $testRoot 'CSweet/Setup/release-cache/windows-x64'
+        $null = [IO.Directory]::CreateDirectory($saved)
+        [IO.File]::Copy((Join-Path $cacheRoot 'windows-x64/package.zip'), (Join-Path $saved 'package.zip'))
+        $freshStaging = Join-Path $testRoot 'CSweet\Office\setup'
+        Receive-CSweetOfficeSetupBundle $release $freshStaging "$testRoot/after-reset" | Out-Null
+        Check ($script:requestedParts.Count -eq 0 -and (Test-Path "$testRoot/after-reset/guest/image.vhdx")) 'A fresh system-drive install reuses the bundle kept by reset without downloading parts.'
+    } finally { $env:ProgramData = $previousProgramData }
     $cachedArchive = Join-Path $cacheRoot 'windows-x64/package.zip'
     $corrupted = [IO.File]::ReadAllBytes($cachedArchive)
     $corrupted[$partBytes] = $corrupted[$partBytes] -bxor 255

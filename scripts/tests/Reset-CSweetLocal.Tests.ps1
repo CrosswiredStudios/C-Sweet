@@ -362,7 +362,7 @@ Describe 'Local reset execution gates' {
         Assert-MockCalled Test-Path -Times 1 -Exactly -ParameterFilter { $LiteralPath -eq $expectedProject }
         Assert-MockCalled Remove-Item -Times 0 -Exactly
     }
-    It 'blocks apply when any inventory is incomplete' {
+    It 'blocks apply when service ownership cannot be verified' {
         Mock Get-CimInstance { throw 'Inventory denied' }
         Assert-ResetThrows { Invoke-CSweetLocalReset -Apply -RepositoryRoot 'C:\fixture' -WarningAction SilentlyContinue }
         Assert-MockCalled Remove-Item -Times 0 -Exactly
@@ -389,15 +389,17 @@ Describe 'Local reset execution gates' {
         Assert-MockCalled Get-CSweetResetTree -Times 0 -Exactly
         Assert-MockCalled Remove-Item -Times 0 -Exactly
     }
-    It 'blocks a remote Docker context before any mutation' {
+    It 'skips Docker after detecting a remote context' {
         Mock docker { $global:LASTEXITCODE = 0; '[{"Name":"remote","Endpoints":{"docker":{"Host":"ssh://remote"}}}]' }
-        Assert-ResetThrows { Invoke-CSweetLocalReset -ResetDatabase -Apply -RepositoryRoot 'C:\fixture' -WarningAction SilentlyContinue }
+        Invoke-CSweetLocalReset -ResetDatabase -Apply -RepositoryRoot 'C:\fixture' -WarningAction SilentlyContinue
+        Assert-MockCalled docker -Times 1 -Exactly -Scope It
         Assert-MockCalled Remove-Item -Times 0 -Exactly
         Assert-MockCalled Set-Service -Times 0 -Exactly
     }
-    It 'blocks a failed Docker inventory before any mutation' {
+    It 'skips Docker after a failed context inventory' {
         Mock docker { $global:LASTEXITCODE = 1; throw 'Docker unavailable' }
-        Assert-ResetThrows { Invoke-CSweetLocalReset -ResetDatabase -Apply -RepositoryRoot 'C:\fixture' -WarningAction SilentlyContinue }
+        Invoke-CSweetLocalReset -ResetDatabase -Apply -RepositoryRoot 'C:\fixture' -WarningAction SilentlyContinue
+        Assert-MockCalled docker -Times 1 -Exactly -Scope It
         Assert-MockCalled Remove-Item -Times 0 -Exactly
         Assert-MockCalled Set-Service -Times 0 -Exactly
     }
@@ -415,13 +417,102 @@ Describe 'Local reset execution gates' {
         $report = @(Invoke-CSweetLocalReset -ResetDatabase -RepositoryRoot 'C:\fixture' -WarningVariable +warnings -WarningAction SilentlyContinue)
         ($report -contains 'Aspire database inventory: unknown') | Should Be $true
         ($warnings -join ' ') | Should Match 'docker volume ls'
-        Assert-ResetThrows { Invoke-CSweetLocalReset -ResetDatabase -Apply -RepositoryRoot 'C:\fixture' -WarningAction SilentlyContinue }
+        Invoke-CSweetLocalReset -ResetDatabase -Apply -RepositoryRoot 'C:\fixture' -WarningAction SilentlyContinue
+        Assert-MockCalled docker -Times 0 -Exactly -ParameterFilter { $Arguments -contains 'rm' }
         Assert-MockCalled Set-Service -Times 0 -Exactly
         Assert-MockCalled Remove-Item -Times 0 -Exactly
     }
 }
 
-Describe 'Publisher fixture disk inventory' {
+Describe 'Office payload retention' {
+    BeforeEach {
+        $originalProgramData = $env:ProgramData
+        $env:ProgramData = Join-Path $TestDrive 'ProgramData'
+        $checkout = Join-Path $TestDrive 'headquarters'
+        $machine = Join-Path $env:ProgramData 'CSweet'
+        $setup = Join-Path $machine 'Setup'
+        $office = Join-Path $machine 'Office'
+        $support = Join-Path $setup 'release-cache\windows-support\package.zip'
+        $bundle = Join-Path $setup 'release-cache\windows-x64\package.zip'
+        $oldBundle = Join-Path $office 'setup\release-cache\windows-x64\package.zip'
+        $uninstaller = Join-Path $TestDrive 'CSweet.Office\scripts\windows\Uninstall-CSweetOffice.ps1'
+        foreach ($file in @($support, $oldBundle, $uninstaller)) {
+            $null = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($file))
+        }
+        [IO.File]::WriteAllText($support, 'support')
+        [IO.File]::WriteAllText($oldBundle, 'bundle')
+        [IO.File]::WriteAllText((Join-Path $setup 'enrollment.secret'), 'discard')
+        [IO.File]::WriteAllText($uninstaller, 'param([switch]$Force,[switch]$Elevated)
+            if ([IO.File]::Exists($oldBundle)) { throw "Bundle still in uninstall target" }')
+        Mock Test-Path {
+            $LiteralPath -eq (Join-Path $checkout 'src\CSweet.AppHost\CSweet.AppHost.csproj') -or
+                ((Test-CSweetResetWithin $LiteralPath $TestDrive) -and
+                ([IO.Directory]::Exists($LiteralPath) -or [IO.File]::Exists($LiteralPath)))
+        }
+        Mock Get-CimInstance { @() }
+        Mock Get-ItemProperty { $null }
+        Mock Get-CSweetResetRetirementTasks { @() }
+        Mock Test-CSweetResetHyperVAvailable { $false }
+        Mock Test-CSweetResetAdministrator { $true }
+        Mock docker { $global:LASTEXITCODE = 0; if ($Arguments -contains 'context') { '[{"Endpoints":{"docker":{"Host":"npipe://fixture"}}}]' } }
+        Mock Write-Host {}
+    }
+    AfterEach { $env:ProgramData = $originalProgramData }
+
+    It 'keeps both archives across All while clearing the Office root and setup secrets' {
+        Invoke-CSweetLocalReset -RepositoryRoot $checkout -All -KeepOfficePayload
+        Invoke-CSweetLocalReset -RepositoryRoot $checkout -All -KeepOfficePayload -Apply -WhatIf
+        [IO.File]::Exists($oldBundle) | Should Be $true
+        [IO.File]::Exists($bundle) | Should Be $false
+        $null = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($bundle))
+        [IO.File]::WriteAllText($bundle, 'previous release')
+        Invoke-CSweetLocalReset -RepositoryRoot $checkout -All -KeepOfficePayload -Apply
+        [IO.File]::ReadAllText($bundle) | Should Be 'bundle'
+        [IO.File]::ReadAllText($support) | Should Be 'support'
+        [IO.Directory]::Exists($office) | Should Be $false
+        [IO.File]::Exists((Join-Path $setup 'enrollment.secret')) | Should Be $false
+        Invoke-CSweetLocalReset -RepositoryRoot $checkout -KeepOfficePayload -Apply
+        [IO.File]::ReadAllText($bundle) | Should Be 'bundle'
+        Invoke-CSweetLocalReset -RepositoryRoot $checkout -Apply
+        [IO.Directory]::Exists($setup) | Should Be $false
+    }
+
+    It 'keeps only matching desktop installer and cabinet files from user downloads' {
+        $userRoot = Join-Path $TestDrive 'user'
+        $downloads = Join-Path $userRoot 'Downloads'
+        $version = Join-Path $downloads '1.2.3'
+        $null = [IO.Directory]::CreateDirectory($version)
+        foreach ($name in @('csweet-office-1.2.3-windows-x64.msi','csweet-office-1.2.3-1.cab','csweet-office-1.2.4-1.cab','installer.part')) {
+            [IO.File]::WriteAllText((Join-Path $version $name), $name)
+        }
+        $target = [pscustomobject]@{ Path=$userRoot; Boundary=$userRoot; Repository='' }
+        Remove-CSweetResetTarget $target $null @($bundle,$support) $downloads
+        @([IO.Directory]::GetFiles($version)).Count | Should Be 2
+        [IO.File]::Exists((Join-Path $version 'csweet-office-1.2.3-windows-x64.msi')) | Should Be $true
+        [IO.File]::Exists((Join-Path $version 'csweet-office-1.2.3-1.cab')) | Should Be $true
+    }
+
+    It 'passes retention through the Office uninstaller for registered storage and clears its sibling files' {
+        $alternate = Join-Path $TestDrive 'selected-drive\CSweet\Office\data'
+        $alternateBundle = Join-Path $alternate 'setup\release-cache\windows-x64\package.zip'
+        $stateFile = Join-Path $alternate 'node-state.json'
+        $null = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($alternateBundle))
+        [IO.File]::WriteAllText($alternateBundle, 'alternate bundle')
+        [IO.File]::WriteAllText($stateFile, 'discard')
+        $resolver = Join-Path ([IO.Path]::GetDirectoryName($uninstaller)) 'CSweet.OfficeStorage.ps1'
+        [IO.File]::WriteAllText($resolver, 'function Resolve-CSweetOfficeStorage([switch]$SkipSpaceCheck) {
+            [pscustomobject]@{ InstallRoot=(Join-Path $TestDrive "program"); DataRoot=$alternate }
+        }')
+        [IO.File]::WriteAllText($uninstaller, 'param([switch]$Force,[switch]$Elevated,[switch]$KeepOfficePayload)
+            if (!$KeepOfficePayload) { throw "Missing retention switch" }')
+        Mock Test-Path { $true } -ParameterFilter { $LiteralPath -eq 'HKLM:\SOFTWARE\CSweet\Office\Storage' }
+        Invoke-CSweetLocalReset -RepositoryRoot $checkout -KeepOfficePayload -Apply
+        [IO.File]::ReadAllText($alternateBundle) | Should Be 'alternate bundle'
+        [IO.File]::Exists($stateFile) | Should Be $false
+    }
+}
+
+Describe 'Partial build output cleanup' {
     BeforeEach {
         $fixtureCheckout = Join-Path $TestDrive 'headquarters'
         $output = Join-Path $fixtureCheckout 'artifacts'
@@ -452,19 +543,74 @@ Describe 'Publisher fixture disk inventory' {
         [IO.Directory]::Exists($output) | Should Be $false
         Assert-MockCalled Get-VHD -Times 0 -Exactly
     }
-    It 'reports both unreadable paths and blocks before deletion for unrecognized same-size payloads' {
+    It 'preserves both unreadable disks and clears their eligible siblings' {
         [IO.File]::WriteAllText($firstDisk, 'Runtime fixturealtered')
         [IO.File]::WriteAllText($secondDisk, 'runtime fixturX')
         $warnings = @()
-        $failure = ''
-        try { Invoke-CSweetLocalReset -RepositoryRoot $fixtureCheckout -IncludeBuildOutputs -Apply -WarningVariable +warnings -WarningAction SilentlyContinue }
-        catch { $failure = $_.Exception.Message }
-        $failure | Should Match 'Reset blocked'
+        $log = Join-Path $valid 'build.log'
+        [IO.File]::WriteAllText($log, 'generated')
+        Invoke-CSweetLocalReset -RepositoryRoot $fixtureCheckout -IncludeBuildOutputs -Apply -WarningVariable +warnings -WarningAction SilentlyContinue
+        ($warnings -join ' ') | Should Match 'Partial reset'
+        [IO.File]::Exists($log) | Should Be $false
         foreach ($diskPath in @($firstDisk, $secondDisk)) {
             ($warnings -join ' ') | Should Match ([regex]::Escape($diskPath))
             [IO.File]::Exists($diskPath) | Should Be $true
         }
         ($warnings -join ' ') | Should Match '0x80070570'
+    }
+    It 'keeps a mounted replay disk through preview and apply and removes it on a later detached retry' {
+        $guest = Join-Path $output 'prism-breaker-replay\linux-guest'
+        $null = New-Item -Type Directory -Path $guest -Force
+        $disk = Join-Path $guest 'ext4.vhdx'
+        $log = Join-Path $guest 'build.log'
+        [IO.File]::WriteAllText($disk, 'fixture disk')
+        [IO.File]::WriteAllText($log, 'generated')
+        Mock Get-VHD { [pscustomobject]@{ Attached = $true } }
+        $warnings = @()
+        Invoke-CSweetLocalReset -RepositoryRoot $fixtureCheckout -IncludeBuildOutputs -WarningVariable +warnings -WarningAction SilentlyContinue
+        ($warnings -join ' ') | Should Match ([regex]::Escape($disk))
+        [IO.File]::Exists($log) | Should Be $true
+        Invoke-CSweetLocalReset -RepositoryRoot $fixtureCheckout -IncludeBuildOutputs -Apply -WarningAction SilentlyContinue
+        [IO.File]::ReadAllText($disk) | Should Be 'fixture disk'
+        [IO.File]::Exists($log) | Should Be $false
+        [IO.File]::Exists($firstDisk) | Should Be $false
+        Mock Get-VHD { [pscustomobject]@{ Attached = $false } }
+        Invoke-CSweetLocalReset -RepositoryRoot $fixtureCheckout -IncludeBuildOutputs -Apply
+        [IO.Directory]::Exists($output) | Should Be $false
+    }
+    It 'retains a build disk first attached during apply' {
+        $disk = Join-Path $valid 'late.vhdx'
+        [IO.File]::WriteAllText($disk, 'late attachment')
+        $checks = [Collections.Generic.List[string]]::new()
+        Mock Get-VHD { $checks.Add($Path); [pscustomobject]@{ Attached = $checks.Count -gt 1 } }
+        Invoke-CSweetLocalReset -RepositoryRoot $fixtureCheckout -IncludeBuildOutputs -Apply -WarningAction SilentlyContinue
+        $checks.Count | Should Be 2
+        [IO.File]::ReadAllText($disk) | Should Be 'late attachment'
+        [IO.File]::Exists($secondDisk) | Should Be $false
+    }
+    It 'clears siblings of a locked file even when Docker inventory fails' {
+        Mock docker { throw 'Docker unavailable' }
+        $log = Join-Path $valid 'locked.log'
+        $stream = [IO.File]::Open($log, 'Create', 'Write', 'None')
+        try {
+            $warnings = @()
+            Invoke-CSweetLocalReset -RepositoryRoot $fixtureCheckout -IncludeBuildOutputs -ResetDatabase -Apply -WarningVariable +warnings -WarningAction SilentlyContinue
+            [IO.File]::Exists($log) | Should Be $true
+            [IO.File]::Exists($firstDisk) | Should Be $false
+            [IO.File]::Exists($secondDisk) | Should Be $false
+            ($warnings -join ' ') | Should Match ([regex]::Escape($log))
+            ($warnings -join ' ') | Should Match 'Skipping database'
+            ($warnings -join ' ') | Should Match 'Partial reset'
+        } finally { $stream.Dispose() }
+    }
+    It 'retains an unverified build tree while clearing an independent target' {
+        $bin = Join-Path $fixtureCheckout 'src\Example\bin'
+        $null = New-Item -Type Directory -Path $bin -Force
+        Mock Get-CSweetResetBuildTargets { $output; $bin }
+        Mock Get-CSweetResetTrackedFiles { throw 'Git inventory failed' } -ParameterFilter { $Path -eq $output }
+        Invoke-CSweetLocalReset -RepositoryRoot $fixtureCheckout -IncludeBuildOutputs -Apply -WarningAction SilentlyContinue
+        [IO.File]::Exists($firstDisk) | Should Be $true
+        [IO.Directory]::Exists($bin) | Should Be $false
     }
 }
 

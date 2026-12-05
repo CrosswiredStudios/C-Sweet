@@ -43,9 +43,25 @@ From the C-Sweet repository:
 # Preview the complete default development reset; changes nothing.
 .\scripts\Reset-CSweetLocal.ps1 -All
 
-# After reviewing the preview and resolving every blocker:
+# Apply the eligible cleanup after reviewing the preview:
 .\scripts\Reset-CSweetLocal.ps1 -All -Apply
 ```
+
+To reuse the Office download on the next install, preview and apply with the same flag:
+
+```powershell
+.\scripts\Reset-CSweetLocal.ps1 -All -KeepOfficePayload
+.\scripts\Reset-CSweetLocal.ps1 -All -KeepOfficePayload -Apply
+```
+
+`-KeepOfficePayload` works with any reset scope. Preview lists the saved archives.
+On the system drive, reset moves an older Office-staged bundle into
+`%ProgramData%\CSweet\Setup\release-cache`, replacing the previous cached bundle if present.
+On a registered alternate drive, the bundle stays on that drive. Select the same drive
+when reinstalling. Setup checks the selected release's size and SHA-256 and downloads
+missing or changed parts. Certification and fresh enrollment still run. With user data
+selected, reset also keeps the desktop installer's versioned Office MSI and cabinet files
+under `%LOCALAPPDATA%\CSweet\Downloads`.
 
 `-All` combines the three optional scopes below. Without `-Apply`, even `-All` is read-only.
 `-Apply -WhatIf` also prevents changes. The apply run rebuilds the inventory; it does not
@@ -67,8 +83,12 @@ The script stops/disables selected services, removes the owned VM registrations,
 sibling Office uninstaller when needed, removes service registrations, optionally removes
 the Aspire database, and then deletes selected files. Fresh enrollment is required afterward.
 Removed base images and build outputs must be downloaded/generated/built again.
-If a step fails after changes begin, it stops immediately. Services may remain disabled;
-inspect the failure and rerun the preview before continuing. This is not transactional.
+Build cleanup skips entries Windows cannot remove and continues with eligible siblings.
+A database failure also allows file cleanup to continue. A **Partial reset** warning means
+some requested work remains. Review the reported paths or Docker error, release the
+resource if appropriate, and rerun the preview with the same switches.
+Service, VM and runtime teardown still stop on ownership or removal failures. Services
+may remain disabled if teardown fails after it starts.
 Reset removes inventoried files and directories from the leaves up using Windows extended-length
 paths. This supports deeply nested package outputs such as the Aspire dashboard.
 
@@ -78,16 +98,21 @@ paths. This supports deeply nested package outputs such as the Aspire dashboard.
 points/junctions in ancestors and at target roots. Inside a generated build output,
 `Get-CSweetResetTree` treats a directory junction pointing within that same output as a
 single entry. This handles the Aspire CLI's `bundle` junction. Reset unlinks the junction
-without enumerating its contents. Other reparse points still block inventory.
+without enumerating its contents. Other reparse points cause the affected build target
+to be skipped or block inventory for runtime targets.
 Generated build directories containing Git-tracked files are excluded and printed as
 `PRESERVED` (including tracked test fixtures under `TestResults`). Git inspection failures
-block apply; a target that acquires tracked files after planning is refused before deletion.
+exclude the affected build output. Reset rechecks Git before deleting each build target.
 
 `Get-CSweetResetVmPlan` checks VM configuration paths, disks, DVDs, snapshots and parent
 VHD chains. A VM name alone never establishes ownership. A VM outside the reset roots
 using a selected disk/image blocks the reset; an owned VM with external writable storage
-also blocks it. An external base image of an owned VM may be retained. Host-mounted or
-indirectly attached VHDs require explicit dismount/shutdown before retrying.
+also blocks it. An external base image of an owned VM may be retained. In generated build
+output, reset preserves host-mounted, indirectly attached and unverifiable disks. It keeps
+the directories leading to each disk and clears eligible siblings in the same tree.
+For example, a mounted `artifacts\prism-breaker-replay\linux-guest\ext4.vhdx` stays in place.
+After its owner releases it, a fresh reset can clear it. An unsafe disk in runtime or
+registered storage still blocks teardown.
 For a powered-off VM, a directly attached disk confirmed missing from a ready local fixed
 drive has no VHD chain to inspect. Its configured path still counts in the ownership
 check. An unreadable disk or an unresolved parent of an existing VHD still blocks reset.
@@ -120,10 +145,10 @@ the failure message lists external paths and selected storage references to help
 VM planning collects all ownership/inspection failures before stopping, so one preview
 reports all VM blockers rather than revealing only the first one on each attempt.
 
-An incomplete Hyper-V/service/filesystem/Docker inventory blocks apply. The preview still
-prints readable entries with unknown sizes left blank. Its GiB total is logical file size,
-not a guarantee of physical disk space recovered; it excludes unknown directories and
-Docker's disk allocation. Windows administrative access is required for protected Compute
+Incomplete VM ownership, service/process inventory or runtime storage checks block apply.
+Preview reports skipped resources separately. Its GiB total counts logical file sizes for
+selected targets and excludes known retained disks, skipped trees and Docker's allocation.
+Windows administrative access is required for protected Compute
 folders and Hyper-V. A non-elevated preview is useful but cannot establish a complete plan.
 
 For an MSI-installed Office, first use Windows Installed apps or C-Sweet's Office removal
@@ -152,8 +177,8 @@ corresponding directory has been removed.
 The Docker selection is limited to the named Aspire PostgreSQL volume. The SearXNG
 cache can be shared with Compose. It stays in place, as do Docker/WSL model volumes,
 Docker Desktop's disk file, and custom bind-mounted database or cache directories.
-With `-ResetDatabase` or `-All`, a failed Docker inventory reports **unknown** and blocks
-`-Apply`. If the script cannot list local Docker volumes, start Docker Desktop if needed
+With `-ResetDatabase` or `-All`, a failed Docker inventory reports **unknown** and skips
+database removal. If the script cannot list local Docker volumes, start Docker Desktop if needed
 and check that `docker volume ls` works in the same terminal before previewing again.
 
 Docker Compose uses different volumes (`docker-compose.yml`), and deleting files inside

@@ -138,7 +138,13 @@ function Receive-CSweetOfficeSetupBundle($Release, [string] $StagingRoot, [strin
     }
     Write-CSweetSetupProgress @progress -PhaseKey check-office -PhaseDisplayName 'Checking saved Office files' `
         -Message "Checking this drive for Office $($Release.Version)."
-    Receive-CSweetOfficeAsset -Asset $Release.Bundle -Destination $Destination -CacheRoot (Join-Path $StagingRoot 'release-cache') `
+    $cacheRoot = Join-Path $StagingRoot 'release-cache'
+    if ($env:ProgramData -and $StagingRoot -ieq (Join-Path $env:ProgramData 'CSweet\Office\setup') -and
+        -not [IO.File]::Exists((Join-Path $cacheRoot 'windows-x64\package.zip'))) {
+        $setupCache = Join-Path $env:ProgramData 'CSweet\Setup\release-cache'
+        if ([IO.File]::Exists((Join-Path $setupCache 'windows-x64\package.zip'))) { $cacheRoot = $setupCache }
+    }
+    Receive-CSweetOfficeAsset -Asset $Release.Bundle -Destination $Destination -CacheRoot $cacheRoot `
         -OnDownload {
             param($number, $total)
             Write-CSweetSetupProgress @progress -PhaseKey download-office -PhaseDisplayName 'Downloading Office' `

@@ -8,6 +8,8 @@ development user. Preview is the default; -Apply is required for any mutation.
 This resets ALL local C-Sweet businesses, including ones still present in the DB.
 Registered Office and Compute storage are included. Other custom storage, remote offices, Compose, certificates and shared SDK caches are excluded.
 See docs/implementation/local-reset.md for scope and recovery instructions.
+.PARAMETER KeepOfficePayload
+Keep the downloaded Office release archives for reuse when installing on the same drive.
 #>
 [CmdletBinding(SupportsShouldProcess)]
 param(
@@ -16,7 +18,8 @@ param(
     [switch] $IncludeUserData,
     [switch] $ResetDatabase,
     [switch] $All,
-    [string] $RepositoryRoot
+    [string] $RepositoryRoot,
+    [switch] $KeepOfficePayload
 )
 
 Set-StrictMode -Version Latest
@@ -87,7 +90,18 @@ function Get-CSweetResetTree([string] $Path, [switch] $BuildOutput) {
     }
 }
 
-function Remove-CSweetResetFilesystemTree([IO.FileSystemInfo[]] $Tree) {
+function Add-CSweetResetRetainedPath([Collections.Generic.HashSet[string]] $Retained, [string] $Path, [string] $Root) {
+    # Keep just the entry and the directory chain needed to reach it.
+    if (-not (Test-CSweetResetWithin $Path $Root)) { throw "Cannot preserve '$Path' outside '$Root'." }
+    while ($true) {
+        $null = $Retained.Add($Path)
+        if ($Path -ieq $Root) { break }
+        $Path = [IO.Path]::GetDirectoryName($Path)
+    }
+}
+
+function Remove-CSweetResetFilesystemTree([IO.FileSystemInfo[]] $Tree, [Collections.Generic.HashSet[string]] $Retained,
+    [Collections.Generic.HashSet[string]] $OfficePayloadPaths) {
     # The inventory lists parents before children. Delete only those entries, from the leaves up.
     $root = $Tree[0].FullName
     $prefix = if ($root.StartsWith('\\')) { '\\?\UNC\' } else { '\\?\' }
@@ -96,6 +110,8 @@ function Remove-CSweetResetFilesystemTree([IO.FileSystemInfo[]] $Tree) {
     for ($index = $Tree.Count - 1; $index -ge 0; $index--) {
         $item = $Tree[$index]
         $fullName = $item.FullName
+        if ($null -ne $OfficePayloadPaths -and $OfficePayloadPaths.Contains($fullName)) { continue }
+        if ($null -ne $Retained -and $Retained.Contains($fullName)) { continue }
         $extendedPath = $prefix + $fullName.Substring($offset)
         try {
             for ($path = $extendedPath; $path.Length -ge $extendedRoot.Length; $path = $path.Substring(0, $path.LastIndexOf('\'))) {
@@ -121,6 +137,11 @@ function Remove-CSweetResetFilesystemTree([IO.FileSystemInfo[]] $Tree) {
                 [IO.File]::Delete($extendedPath)
             }
         } catch {
+            if ($null -ne $Retained) {
+                Add-CSweetResetRetainedPath $Retained $fullName $root
+                Write-Warning "Skipped build output '$fullName'. $($_.Exception.Message)"
+                continue
+            }
             throw "Could not remove '$fullName'. $($_.Exception.Message) The reset may be partially applied. Close C-Sweet and any builds, then run a fresh preview."
         }
     }
@@ -230,6 +251,46 @@ function Test-CSweetResetDiskAttached([string] $Path) {
         if ($disk.Attached -isnot [bool]) { throw 'Hyper-V returned no attachment status.' }
         return $disk.Attached
     } catch { throw "Cannot verify VHD attachment for '$Path'. $($_.Exception.Message)" }
+}
+
+function Test-CSweetResetOfficeDownload([IO.FileInfo] $File, [string[]] $OfficeArchives, [string] $DownloadsRoot) {
+    if ($File.FullName -in $OfficeArchives) { return $true }
+    if (!$DownloadsRoot -or !$File.Directory.Parent -or $File.Directory.Parent.FullName -ine $DownloadsRoot) { return $false }
+    $version = $File.Directory.Name
+    return $version -match '^\d+\.\d+\.\d+$' -and
+        $File.Name -match ('^csweet-office-' + [regex]::Escape($version) + '-(windows-x64\.msi|[1-9][0-9]*\.cab)$')
+}
+
+function Remove-CSweetResetTarget($Target, [Collections.Generic.HashSet[string]] $RetainedBuildPaths, [string[]] $OfficeArchives, [string] $DownloadsRoot) {
+    if (-not (Test-Path -LiteralPath $Target.Path)) { return }
+    Assert-CSweetResetPath $Target.Path $Target.Boundary
+    if ($Target.Repository) { Assert-CSweetResetBuildUntracked $Target.Repository $Target.Path }
+    $officePayloadPaths = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    # Finish the second inventory before removing any entry in this target.
+    $tree = @(Get-CSweetResetTree $Target.Path -BuildOutput:([bool]$Target.Repository) | ForEach-Object {
+        if (!$Target.Repository -and $OfficeArchives -and $_ -is [IO.FileInfo] -and (Test-CSweetResetOfficeDownload $_ $OfficeArchives $DownloadsRoot)) {
+            Add-CSweetResetRetainedPath $officePayloadPaths $_.FullName $Target.Path
+        }
+        if ($_ -is [IO.FileInfo] -and $_.Extension -match '^\.(a?vhdx?)$' -and
+            -not ($Target.Repository -and ($RetainedBuildPaths.Contains($_.FullName) -or (Test-CSweetResetPublisherFixture $_)))) {
+            $disk = $_.FullName
+            try {
+                if (Test-CSweetResetDiskAttached $disk) { throw "Disk remains attached: $disk" }
+            } catch {
+                if (!$Target.Repository) { throw }
+                Add-CSweetResetRetainedPath $RetainedBuildPaths $disk $Target.Path
+                Write-Warning "Preserving build disk '$disk'. $($_.Exception.Message)"
+            }
+        }
+        $_
+    })
+    if ($tree.Count) {
+        if ($Target.Repository) { Remove-CSweetResetFilesystemTree $tree -Retained $RetainedBuildPaths }
+        else { Remove-CSweetResetFilesystemTree $tree -OfficePayloadPaths $officePayloadPaths }
+    }
+    if ((Test-Path -LiteralPath $Target.Path) -and !$officePayloadPaths.Contains($Target.Path) -and !($Target.Repository -and $RetainedBuildPaths.Contains($Target.Path))) {
+        throw "Reset did not completely remove $($Target.Path)"
+    }
 }
 
 function Get-CSweetResetVmPlan([object[]] $Machines, [string[]] $Roots) {
@@ -357,7 +418,7 @@ function Invoke-CSweetLocalReset {
     param(
         [switch] $Apply, [switch] $IncludeBuildOutputs, [switch] $IncludeUserData,
         [switch] $ResetDatabase, [switch] $All,
-        [string] $RepositoryRoot
+        [string] $RepositoryRoot, [switch] $KeepOfficePayload
     )
     if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) { throw 'This reset supports Windows development installations only.' }
     # Resolve after parameter binding: Windows PowerShell 5.1 can expose an empty
@@ -373,8 +434,12 @@ function Invoke-CSweetLocalReset {
     $machineRoot = Join-Path $env:ProgramData 'CSweet'
     $installRoot = Join-Path $env:ProgramFiles 'CSweet'
     $localRoot = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'CSweet'
+    $systemOfficeBundle = Join-Path $machineRoot 'Office\setup\release-cache\windows-x64\package.zip'
+    $setupBundle = Join-Path $machineRoot 'Setup\release-cache\windows-x64\package.zip'
+    $relocateSystemBundle = $KeepOfficePayload -and (Test-Path -LiteralPath $systemOfficeBundle -PathType Leaf)
     $targets = [Collections.Generic.List[object]]::new()
     $blockers = [Collections.Generic.List[string]]::new()
+    $skipped = [Collections.Generic.List[string]]::new()
     $services = @(); $vms = @(); $containers = @(); $retirementTasks = @(); $volumePresent = $null
     function Add-Target([string] $Path, [string] $Boundary, [string] $Kind, [string] $Repo = '') {
         if (Test-Path -LiteralPath $Path) {
@@ -393,18 +458,34 @@ function Invoke-CSweetLocalReset {
         foreach ($volume in $computeVolumes) { Add-Target $volume.Root $volume.Root 'Registered Compute storage' }
     } catch { $blockers.Add('Compute storage inventory failed: ' + $_.Exception.Message) }
     $officeStorageKey = 'HKLM:\SOFTWARE\CSweet\Office\Storage'
+    $officeDataRoots = @(Join-Path $machineRoot 'Office')
+    $keepUninstallerBundle = $false
     if (Test-Path -LiteralPath $officeStorageKey) {
         try {
             $officeStorageHelper = Join-Path $parent 'CSweet.Office\scripts\windows\CSweet.OfficeStorage.ps1'
             if (-not (Test-Path -LiteralPath $officeStorageHelper)) { throw 'The Office storage resolver is required to inventory its selected drive.' }
             . $officeStorageHelper
             $officeStorage = Resolve-CSweetOfficeStorage -SkipSpaceCheck
+            $officeDataRoots += $officeStorage.DataRoot
+            $keepUninstallerBundle = $KeepOfficePayload -and $officeStorage.DataRoot -ine $officeDataRoots[0] -and
+                (Test-Path -LiteralPath (Join-Path $officeStorage.DataRoot 'setup\release-cache\windows-x64\package.zip') -PathType Leaf)
             foreach ($officePath in @($officeStorage.InstallRoot, $officeStorage.DataRoot)) {
                 if (@($targets | Where-Object { $_.Path -eq $officePath }).Count -eq 0) {
                     Add-Target $officePath ([IO.Path]::GetDirectoryName($officePath)) 'Installed office'
                 }
             }
         } catch { $blockers.Add('Office storage inventory failed: ' + $_.Exception.Message) }
+    }
+    $officeArchives = @()
+    $downloadsRoot = $null
+    if ($KeepOfficePayload) {
+        # Receive-CSweetOfficeAsset uses one archive per asset kind on the chosen staging drive.
+        $officeArchives += Join-Path $machineRoot 'Setup\release-cache\windows-support\package.zip'
+        $officeArchives += $setupBundle
+        foreach ($root in $officeDataRoots | Select-Object -Unique) {
+            $officeArchives += Join-Path $root 'setup\release-cache\windows-x64\package.zip'
+        }
+        if ($IncludeUserData) { $downloadsRoot = Join-Path $localRoot 'Downloads' }
     }
     if ($IncludeUserData) {
         Add-Target $localRoot $localRoot 'User data INCLUDING repositories, media and secrets'
@@ -425,7 +506,7 @@ function Invoke-CSweetLocalReset {
                 Assert-CSweetResetPath $repo $parent
                 if (-not (Test-Path -LiteralPath (Join-Path $repo '.git'))) { continue }
                 foreach ($target in Get-CSweetResetBuildTargets $repo) { Add-Target $target $repo 'Generated build output' $repo }
-            } catch { $blockers.Add($_.Exception.Message) }
+            } catch { $skipped.Add("Skipping build discovery in '$repo'. $($_.Exception.Message)") }
         }
     }
     $hyperVAvailable = $false
@@ -446,8 +527,10 @@ function Invoke-CSweetLocalReset {
         }
         $hyperVInventoryComplete = $true
     } catch { $blockers.Add('Hyper-V discovery failed: ' + $_.Exception.Message) }
-    $disks = [Collections.Generic.List[string]]::new()
+    $disks = [Collections.Generic.List[object]]::new()
+    $retainedBuildPaths = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     $preserved = [Collections.Generic.List[object]]::new()
+    $unverifiedBuildTargets = [Collections.Generic.List[object]]::new()
     Write-Host "Measuring $($targets.Count) folders; large build trees can take several minutes..."
     $targetIndex = 0
     foreach ($target in $targets) {
@@ -463,16 +546,40 @@ function Invoke-CSweetLocalReset {
             [long]$bytes = 0
             Get-CSweetResetTree $target.Path -BuildOutput:([bool]$target.Repository) | ForEach-Object {
                 if ($_ -is [IO.FileInfo]) {
+                    if ($KeepOfficePayload -and !$target.Repository -and (Test-CSweetResetOfficeDownload $_ $officeArchives $downloadsRoot)) {
+                        if ($relocateSystemBundle -and $_.FullName -eq $systemOfficeBundle) {
+                            Write-Host "PRESERVED (Office download): $systemOfficeBundle -> $setupBundle"
+                        } elseif ($relocateSystemBundle -and $_.FullName -eq $setupBundle) {
+                            Write-Host "REPLACED by the Office-staged bundle: $setupBundle"
+                            $bytes += $_.Length
+                        } else { Write-Host "PRESERVED (Office download): $($_.FullName)" }
+                        return
+                    }
                     $bytes += $_.Length
                     if ($_.Extension -match '^\.(a?vhdx?)$' -and
-                        -not ($target.Repository -and (Test-CSweetResetPublisherFixture $_))) { $disks.Add($_.FullName) }
+                        -not ($target.Repository -and (Test-CSweetResetPublisherFixture $_))) {
+                        $disks.Add([pscustomobject]@{ Path = $_.FullName; Target = $target; Bytes = $_.Length })
+                    }
                 }
             }
-            $target.GiB = [math]::Round($bytes / 1GB, 2)
-        } catch { $blockers.Add($_.Exception.Message) }
+            $target.GiB = $bytes / 1GB
+        } catch {
+            if (!$target.Repository) { $blockers.Add($_.Exception.Message); continue }
+            $unverifiedBuildTargets.Add($target)
+            $skipped.Add("Skipping build target '$($target.Path)'. $($_.Exception.Message)")
+        }
     }
     Write-Progress -Activity 'Measuring C-Sweet reset targets' -Completed
-    foreach ($target in $preserved) { $null = $targets.Remove($target) }
+    $excluded = $preserved.ToArray() + $unverifiedBuildTargets.ToArray()
+    foreach ($target in $excluded) { $null = $targets.Remove($target) }
+    # A skipped tree must not be reachable through another selected root.
+    foreach ($target in $excluded) {
+        foreach ($other in $targets) {
+            if ((Test-CSweetResetWithin $target.Path $other.Path) -or (Test-CSweetResetWithin $other.Path $target.Path)) {
+                $blockers.Add("Preserved target '$($target.Path)' overlaps selected target '$($other.Path)'.")
+            }
+        }
+    }
     try {
         $allServices = @(Get-CimInstance Win32_Service -Filter "Name LIKE 'CSweet%'")
         $services = @($allServices | Where-Object {
@@ -498,13 +605,20 @@ function Invoke-CSweetLocalReset {
     try {
         if ($hyperVAvailable -and $hyperVInventoryComplete) {
             $vms = @(Get-CSweetResetVmPlan $machines @($targets | Select-Object -ExpandProperty Path))
-            foreach ($disk in $disks) {
+            foreach ($entry in $disks) {
+                if ($unverifiedBuildTargets.Contains($entry.Target)) { continue }
+                $disk = $entry.Path
                 try {
                     if (-not (Test-CSweetResetDiskAttached $disk)) { continue }
                     # Running VMs are stopped during apply. Host-mounted disks must be handled explicitly.
                     $attachedToVm = @(Get-VM | Get-VMHardDiskDrive | Where-Object { $_.Path -eq $disk }).Count -gt 0
                     if (-not $attachedToVm) { throw "Host-mounted or indirectly attached VHD requires explicit dismount/shutdown first: $disk" }
-                } catch { $blockers.Add("Hyper-V inventory failed for '$disk'. $($_.Exception.Message)") }
+                } catch {
+                    if (!$entry.Target.Repository) { $blockers.Add("Hyper-V inventory failed for '$disk'. $($_.Exception.Message)"); continue }
+                    Add-CSweetResetRetainedPath $retainedBuildPaths $disk $entry.Target.Path
+                    $skipped.Add("Preserving build disk '$disk'. $($_.Exception.Message)")
+                    $entry.Target.GiB -= $entry.Bytes / 1GB
+                }
             }
         } elseif (-not $hyperVAvailable -and ($disks.Count -gt 0 -or $services.Count -gt 0)) { throw 'Hyper-V module unavailable; cannot verify VM/disk ownership.' }
     } catch { $blockers.Add('Hyper-V inventory failed: ' + $_.Exception.Message) }
@@ -515,6 +629,9 @@ function Invoke-CSweetLocalReset {
     $hasOffice = @($targets | Where-Object { $_.Kind -eq 'Installed office' -or $_.Path -in @((Join-Path $machineRoot 'Office'), (Join-Path $machineRoot 'SatelliteOffice')) }).Count -gt 0 -or
         @($services | Where-Object { $_.Name -match '^CSweet\.(Office|SatelliteOffice)\.' }).Count -gt 0
     if ($hasOffice -and -not (Test-Path -LiteralPath $officeUninstaller)) { $blockers.Add('The sibling CSweet.Office uninstall script is required.') }
+    elseif ($hasOffice -and $keepUninstallerBundle -and !(Get-Command $officeUninstaller).Parameters.ContainsKey('KeepOfficePayload')) {
+        $blockers.Add('Update the sibling CSweet.Office checkout to an uninstaller that supports -KeepOfficePayload.')
+    }
     $officeProduct = Get-ItemProperty -LiteralPath 'HKLM:\Software\CSweet\Office' -Name ProductCode -ErrorAction SilentlyContinue
     if ($officeProduct) {
         $blockers.Add('MSI-installed Office detected. Uninstall it through Windows Installed apps / C-Sweet Office removal, then preview again.')
@@ -544,11 +661,11 @@ function Invoke-CSweetLocalReset {
             }
         } catch {
             $volumePresent = $null
-            $blockers.Add('Database inventory failed: ' + $_.Exception.Message)
+            $skipped.Add('Skipping database reset: ' + $_.Exception.Message)
         }
     }
     Write-Host "Local reset for ALL C-Sweet businesses. User root: $localRoot"
-    $targets | Select-Object Kind, GiB, Path | Format-Table -AutoSize -Wrap | Out-Host
+    $targets | Select-Object Kind, @{n='GiB';e={if ($null -ne $_.GiB) { [math]::Round($_.GiB, 2) }}}, Path | Format-Table -AutoSize -Wrap | Out-Host
     $services | Select-Object Name, State | Format-Table -AutoSize -Wrap | Out-Host
     $retirementTasks | Format-Table -AutoSize -Wrap | Out-Host
     $vms | Format-Table -AutoSize -Wrap | Out-Host
@@ -562,7 +679,8 @@ function Invoke-CSweetLocalReset {
     }
     [double]$measuredGiB = 0
     foreach ($target in $targets) { if ($null -ne $target.GiB) { $measuredGiB += $target.GiB } }
-    Write-Host ('Measured files: {0:N2} GiB (logical sizes; unknown folders and Docker are excluded).' -f $measuredGiB)
+    Write-Host ('Selected files: {0:N2} GiB (logical sizes; preserved disks, unknown folders and Docker are excluded).' -f $measuredGiB)
+    foreach ($reason in $skipped) { Write-Warning $reason }
     foreach ($blocker in $blockers) { Write-Warning $blocker }
     if (-not $Apply) { Write-Host 'PREVIEW ONLY. No resources changed. Add -Apply only after reviewing the targets and resolving blockers.'; return }
     if ($blockers.Count -gt 0) { throw 'Reset blocked by incomplete/unsafe inventory. No resources changed.' }
@@ -591,7 +709,21 @@ function Invoke-CSweetLocalReset {
         if ([string]$current.State -ne 'Off') { Stop-VM -VM $current -TurnOff -Force -Confirm:$false }
         Remove-VM -VM $current -Force -Confirm:$false
     }
-    if ($hasOffice) { & $officeUninstaller -Force -Elevated }
+    # A remaining system Office data root makes the next fresh-install probe report 'unsafe'.
+    # Move its old cache into the regular machine setup cache on the same volume before uninstall.
+    if ($relocateSystemBundle) {
+        Assert-CSweetResetPath $systemOfficeBundle $machineRoot
+        Assert-CSweetResetPath $setupBundle $machineRoot
+        $null = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($setupBundle))
+        if ([IO.File]::Exists($setupBundle)) {
+            [IO.File]::Replace($systemOfficeBundle, $setupBundle, [NullString]::Value)
+        } else { [IO.File]::Move($systemOfficeBundle, $setupBundle) }
+    }
+    if ($hasOffice) {
+        $uninstallOptions = @{}
+        if ($keepUninstallerBundle) { $uninstallOptions.KeepOfficePayload = $true }
+        & $officeUninstaller -Force -Elevated @uninstallOptions
+    }
     foreach ($service in $services) {
         if (Get-Service -Name $service.Name -ErrorAction SilentlyContinue) {
             & "$env:SystemRoot\System32\sc.exe" delete $service.Name | Out-Host
@@ -599,12 +731,17 @@ function Invoke-CSweetLocalReset {
         }
     }
     if ($ResetDatabase -and $volumePresent) {
-        foreach ($id in $containers) {
-            & docker rm -f $id | Out-Host
-            if ($LASTEXITCODE -ne 0) { throw 'Failed to remove the database container.' }
+        try {
+            foreach ($id in $containers) {
+                & docker rm -f $id | Out-Host
+                if ($LASTEXITCODE -ne 0) { throw "Failed to remove database container '$id'." }
+            }
+            & docker volume rm csweet-aspire-postgres | Out-Host
+            if ($LASTEXITCODE -ne 0) { throw 'Failed to remove the database volume.' }
+        } catch {
+            $skipped.Add("Database reset incomplete. $($_.Exception.Message)")
+            Write-Warning $skipped[-1]
         }
-        & docker volume rm csweet-aspire-postgres | Out-Host
-        if ($LASTEXITCODE -ne 0) { throw 'Failed to remove the database volume.' }
     }
     foreach ($target in $targets) {
         if ($target.Kind -eq 'Registered Compute storage') {
@@ -612,28 +749,24 @@ function Invoke-CSweetLocalReset {
             if ((Resolve-ComputeStorageRoot $volume.VolumeId) -ine $target.Path) { throw 'Compute volume mount changed. Preview again.' }
             Assert-CSweetResetComputeRoot $target.Path
         }
-        if (-not (Test-Path -LiteralPath $target.Path)) { continue }
-        Assert-CSweetResetPath $target.Path $target.Boundary
-        if ($target.Repository) {
-            Assert-CSweetResetBuildUntracked $target.Repository $target.Path
+        try {
+            Remove-CSweetResetTarget $target $retainedBuildPaths $officeArchives $downloadsRoot
+        } catch {
+            if (!$target.Repository) { throw }
+            $skipped.Add("Skipped remaining build output in '$($target.Path)'. $($_.Exception.Message)")
+            Write-Warning $skipped[-1]
         }
-        # Complete the checks before deleting any entries in this target.
-        $tree = @(Get-CSweetResetTree $target.Path -BuildOutput:([bool]$target.Repository) | ForEach-Object {
-            if ($_ -is [IO.FileInfo] -and $_.Extension -match '^\.(a?vhdx?)$' -and
-                -not ($target.Repository -and (Test-CSweetResetPublisherFixture $_)) -and (Test-CSweetResetDiskAttached $_.FullName)) {
-                throw "Disk remains attached; data retained: $($_.FullName)"
-            }
-            $_
-        })
-        if ($tree.Count) { Remove-CSweetResetFilesystemTree $tree }
-        if (Test-Path -LiteralPath $target.Path) { throw "Reset did not completely remove $($target.Path)" }
     }
     foreach ($volume in $computeVolumes) {
         $root = Resolve-ComputeStorageRoot $volume.VolumeId
         if ($root -ine $volume.Root -or (Test-Path -LiteralPath $root)) { throw 'Registered Compute storage still exists or moved. Preview again.' }
         Remove-Item -LiteralPath $volume.Registration -ErrorAction Stop
     }
-    Write-Host 'Reset complete. Rebuild/relaunch C-Sweet and enroll fresh local execution services. See local-reset.md for excluded stores.'
+    if ($skipped.Count -or $retainedBuildPaths.Count) {
+        Write-Warning 'Partial reset. Review the skipped resources above and run a fresh preview to see what remains.'
+    } else {
+        Write-Host 'Reset complete. Rebuild/relaunch C-Sweet and enroll fresh local execution services. See local-reset.md for excluded stores.'
+    }
 }
 
 # Dot-sourcing exposes the functions for isolated fixture tests without running a reset.
