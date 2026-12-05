@@ -67,8 +67,6 @@
                    ValueChanged="SetFavoritesOnlyAsync">@L["WorkBoards.FavoritesOnly"]</MudSwitch>
         <MudSwitch T="bool" Value="_includeArchived" Color="Color.Primary"
                    ValueChanged="SetIncludeArchivedAsync">@L["WorkBoards.ShowArchived"]</MudSwitch>
-        <MudIconButton Icon="@Icons.Material.Outlined.Refresh" Color="Color.Primary"
-                       Disabled="_loading" OnClick="ReloadAsync" aria-label="@L["WorkBoards.RefreshBoards"]" />
     </MudStack>
 
     @if (_forbidden)
@@ -79,7 +77,7 @@
     }
     else if (!string.IsNullOrWhiteSpace(_error))
     {
-        <MudAlert Severity="Severity.Error" Variant="Variant.Outlined" Class="mt-4">@_error</MudAlert>
+        <MudAlert Severity="Severity.Error" Variant="Variant.Outlined" Class="mt-4">@_error <MudButton OnClick="ReloadAsync">@L["Common.Retry"]</MudButton></MudAlert>
     }
     else if (_loading)
     {
@@ -186,8 +184,6 @@
                     @L["WorkBoards.YourPrioritiesAndYourDirect"]
                 </MudText>
             </div>
-            <MudIconButton Icon="@Icons.Material.Outlined.Refresh" Color="Color.Primary"
-                           OnClick="LoadPersonalTodosAsync" aria-label="@L["WorkBoards.RefreshPersonalBoards"]" />
         </MudStack>
         @if (_personalTodos?.Boards.Count == 0 && string.IsNullOrWhiteSpace(_personalTodoError)) { <MudText Class="pa-4">@L["WorkBoards.NoPersonalBoardsAreAvailable"]</MudText> }
         @if (_personalTodos?.Boards.Count > 0)
@@ -205,7 +201,7 @@
         @if (!string.IsNullOrWhiteSpace(_personalTodoError))
         {
             <MudAlert Severity="Severity.Error" Variant="Variant.Outlined" Class="mt-3">
-                @_personalTodoError
+                @_personalTodoError <MudButton OnClick="LoadPersonalTodosAsync">@L["Common.Retry"]</MudButton>
             </MudAlert>
         }
     </MudPaper>
@@ -271,13 +267,13 @@
                             Busy="@(_movePending || _saving)" MoveError="@_moveError" OnBack="BackToBoards" Embedded="Embedded" InitialSprintId="@(RequestedSprintId ?? SprintQuery)"
                             OnAddTickets="OpenSprintScopeAsync" OnStartSprint="StartOrchestratedSprintAsync"
                             OnFavorite="@(() => SetFavoriteAsync(_detail.Board))" OnRefresh="RefreshBoardViewAsync"
-                            OnCreate="OpenItemCreator" OnManageSprints="@(() => _sprintsOpen = true)"
+                            OnCreate="OpenItemCreator" OnManageSprints="OpenSprintsAsync"
                             OnExecution="OpenExecutionAsync" OnOpenItem="OpenItemDetailsAsync" OnRetryItem="RetryItemAsync"
                             OnDrop="@((WorkBoardDropRequest request) => MoveItemAsync(request.Item, request.Column, request.BeforeItemId))">
             <BoardActions>
                 @if (_detail.Board.AllowedActions.Contains(WorkSprintActions.Read))
                 {
-                    <button type="button" @onclick="@(() => _sprintsOpen = true)">@L["WorkBoards.ManageSprints"]</button>
+                    <button type="button" @onclick="OpenSprintsAsync">@L["WorkBoards.ManageSprints"]</button>
                 }
                 @if (_detail.Board.AllowedActions.Contains(WorkOrchestrationActions.Read))
                 {
@@ -569,11 +565,6 @@
         }
         @if (_detail?.Board.AllowedActions.Contains(WorkSprintActions.ReadReports) == true)
         {
-            <MudButton Variant="Variant.Outlined"
-                       StartIcon="@Icons.Material.Outlined.Insights"
-                       OnClick="LoadSprintReportAsync">
-                @L["WorkBoards.RefreshReport"]
-            </MudButton>
             @if (_sprintReport is not null)
             {
                 <MudStack Row="true" Class="mt-3" Style="flex-wrap:wrap;">
@@ -917,7 +908,7 @@
         <MudText Typo="Typo.h6">@(_selectedItem?.Title ?? "Work item")</MudText>
     </TitleContent>
     <DialogContent>
-        @if (_collaborationLoading)
+        @if (_collaborationLoading && _collaboration is null)
         {
             <MudProgressLinear Indeterminate="true" />
         }
@@ -926,14 +917,17 @@
             @if (!string.IsNullOrWhiteSpace(_collaborationError))
             {
                 <MudAlert Severity="Severity.Error" Variant="Variant.Outlined" Class="mb-3">
-                    @_collaborationError
+                    @_collaborationError <MudButton OnClick="LoadCollaborationAsync">@L["Common.Retry"]</MudButton>
                 </MudAlert>
             }
             @if (_selectedItem is not null)
             {
                 <WorkTracking OrganizationId="OrganizationId" ItemId="_selectedItem.Id" />
-                <WorkItemComments @ref="_dialogComments" OrganizationId="OrganizationId"
-                                  BoardId="@(_selectedItem.BoardId)" ItemId="@(_selectedItem.Id)" />
+                @if (_collaboration is not null)
+                {
+                    <WorkItemComments @key="(OrganizationId, _selectedItem.Id)" Collaboration="_collaboration" OnChanged="LoadCollaborationAsync"
+                                      OrganizationId="OrganizationId" BoardId="_selectedItem.BoardId" ItemId="_selectedItem.Id" />
+                }
                 <MudExpansionPanels Class="mt-4">
                     <MudExpansionPanel Text="@L["WorkBoards.Efficiency"]"><WorkEfficiencyPanel OrganizationId="OrganizationId" WorkItemId="_selectedItem.Id" /></MudExpansionPanel>
                 </MudExpansionPanels>
@@ -1469,7 +1463,7 @@
     private string? _moveError;
     private WorkBoardWorkspace? _boardWorkspace;
     private WorkItemDetailsContent? _drawerDetails;
-    private WorkItemComments? _dialogComments;
+    private int _collaborationRequest;
     private bool _movePending;
     private string? _agentAccessError;
     private string? _collaborationError;
@@ -1567,8 +1561,8 @@
     protected override void OnInitialized()
     {
         Realtime.EventReceived += OnRealtimeEvent;
-        Realtime.Connected += OnRealtimeReconnected;
-        Realtime.Reconnected += OnRealtimeReconnected;
+        Realtime.Connected += QueueRealtimeRefresh;
+        Realtime.Reconnected += QueueRealtimeRefresh;
     }
 
     protected override async Task OnParametersSetAsync()
@@ -1599,6 +1593,10 @@
         _personalTodos = null;
         _itemDetailsOpen = false;
         _scopeOpen = false;
+        _selectedItem = null;
+        _collaborationOpen = false;
+        _collaboration = null;
+        _collaborationRequest++;
         _loadedScope = scope;
         if (DirectoryView == "personal" && !BoardId.HasValue) { await LoadPersonalTodosAsync(); return; }
         await ReloadAsync();
@@ -2796,6 +2794,12 @@
         }
     }
 
+    private async Task OpenSprintsAsync()
+    {
+        _sprintsOpen = true;
+        await LoadSprintReportAsync();
+    }
+
     private async Task LoadSprintReportAsync()
     {
         if (_detail is null ||
@@ -3021,23 +3025,28 @@
     private async Task LoadCollaborationAsync()
     {
         if (_detail is null || _selectedItem is null) return;
+        var request = ++_collaborationRequest;
+        var itemId = _selectedItem.Id;
         _collaborationLoading = true;
         try
         {
-            var response = await Http.GetAsync(
-                $"api/organizations/{OrganizationId:D}/work/boards/{_detail.Board.Id:D}/items/{_selectedItem.Id:D}/collaboration");
-            if (!response.IsSuccessStatusCode)
-            {
-                _collaborationError = await response.Content.ReadAsStringAsync();
-                return;
-            }
-            _collaboration =
-                await response.Content.ReadFromJsonAsync<WorkItemCollaborationResponse>();
+            using var response = await Http.GetAsync(
+                $"api/organizations/{OrganizationId:D}/work/boards/{_detail.Board.Id:D}/items/{itemId:D}/collaboration");
+            response.EnsureSuccessStatusCode();
+            var payload = await response.Content.ReadFromJsonAsync<WorkItemCollaborationResponse>();
+            if (request != _collaborationRequest || _selectedItem?.Id != itemId) return;
+            _collaboration = payload;
             _collaborationError = null;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
+        {
+            if (request != _collaborationRequest || _selectedItem?.Id != itemId) return;
+            _collaboration = null;
+            _collaborationError = L["WorkItemDetailsContent.ActivityIsUnavailableOrYour"];
         }
         finally
         {
-            _collaborationLoading = false;
+            if (request == _collaborationRequest) _collaborationLoading = false;
         }
     }
 
@@ -3124,8 +3133,6 @@
     private async Task RefreshDetailCoreAsync(CancellationToken cancellationToken)
     {
         if (_detail is null) return;
-        var selectedItemId = _selectedItem?.Id;
-        var detailItemId = _detailItem?.Id;
         using var response = await GetBoardReadAsync(
             $"api/organizations/{OrganizationId:D}/work/boards/{_detail.Board.Id:D}", cancellationToken);
         response.EnsureSuccessStatusCode();
@@ -3134,14 +3141,14 @@
         cancellationToken.ThrowIfCancellationRequested();
         _detail = detail;
         await LoadSprintsAsync(cancellationToken);
-        if (detailItemId.HasValue)
+        if (_detailItem?.Id is { } detailItemId)
         {
-            _detailItem = _detail?.Items.SingleOrDefault(x => x.Id == detailItemId.Value);
+            _detailItem = _detail?.Items.SingleOrDefault(x => x.Id == detailItemId);
             if (_detailItem is null) _itemDetailsOpen = false;
         }
-        if (selectedItemId.HasValue)
+        if (_selectedItem?.Id is { } selectedItemId)
         {
-            _selectedItem = _detail?.Items.SingleOrDefault(x => x.Id == selectedItemId.Value);
+            _selectedItem = _detail?.Items.SingleOrDefault(x => x.Id == selectedItemId);
             if (_selectedItem is null) _collaborationOpen = false;
         }
         await ReloadAsync();
@@ -3323,6 +3330,14 @@
     {
         if (_disposed || envelope.OrganizationId != OrganizationId) return;
         var data = envelope.Data;
+        if (envelope.EventType == AppRealtimeEvents.WorkDeliveryChanged)
+        {
+            if (_detail?.Board.WorkstreamId is { } projectId && data.ValueKind == JsonValueKind.Object &&
+                data.TryGetProperty("projectId", out var project) && project.ValueKind == JsonValueKind.String &&
+                project.TryGetGuid(out var changedProjectId) && changedProjectId == projectId)
+                QueueRealtimeRefresh();
+            return;
+        }
         if (envelope.EventType == CSweet.WorkManagement.Contracts.WorkstreamEventNames.SprintChangedV1)
         {
             if (data.ValueKind != JsonValueKind.Object || !data.TryGetProperty("context", out data)) return;
@@ -3333,13 +3348,11 @@
             boardIdElement.ValueKind != JsonValueKind.String ||
             !boardIdElement.TryGetGuid(out var boardId)) return;
         var personalBoard = _personalTodos?.Boards.Any(x => x.BoardId == boardId) == true;
-        if (boardId != (BoardId ?? _detail?.Board.Id) && !personalBoard) return;
-        _realtimeRefreshPending = true;
-        if (_realtimeRefreshRunning) return;
-        _ = InvokeAsync(RefreshFromRealtimeAsync);
+        if ((BoardId ?? _detail?.Board.Id) is { } openBoard && boardId != openBoard && !personalBoard) return;
+        QueueRealtimeRefresh();
     }
 
-    private void OnRealtimeReconnected()
+    private void QueueRealtimeRefresh()
     {
         if (_disposed) return;
         _realtimeRefreshPending = true;
@@ -3358,16 +3371,16 @@
                 _realtimeRefreshPending = false;
                 try
                 {
-                    if (_detail is not null) await RefreshDetailAsync();
-                    else if (BoardId.HasValue) await LoadBoardAsync();
-                    if (_disposed) return;
-                    if (cancellationToken.IsCancellationRequested) continue;
-                    await LoadPersonalTodosAsync();
                     if (_collaborationOpen && _selectedItem is not null)
                         await LoadCollaborationAsync();
                     if (_itemDetailsOpen && _drawerDetails is not null) await _drawerDetails.ReloadAsync();
-                    if (_dialogComments is not null) await _dialogComments.ReloadAsync();
-                    if (_sprintReport is not null)
+                    if (_detail is not null) await RefreshDetailAsync();
+                    else if (BoardId.HasValue) await LoadBoardAsync();
+                    else await ReloadAsync();
+                    if (_disposed) return;
+                    if (cancellationToken.IsCancellationRequested) continue;
+                    if (BoardId.HasValue) await LoadPersonalTodosAsync();
+                    if (_sprintsOpen)
                         await LoadSprintReportAsync();
                     if (_automationsOpen)
                         await LoadAutomationsAsync();
@@ -3397,8 +3410,8 @@
         _boardReadCancellation.Cancel();
         _boardReadCancellation.Dispose();
         Realtime.EventReceived -= OnRealtimeEvent;
-        Realtime.Connected -= OnRealtimeReconnected;
-        Realtime.Reconnected -= OnRealtimeReconnected;
+        Realtime.Connected -= QueueRealtimeRefresh;
+        Realtime.Reconnected -= QueueRealtimeRefresh;
         return ValueTask.CompletedTask;
     }
 

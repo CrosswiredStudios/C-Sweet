@@ -57,7 +57,7 @@
     <div class="board-content">
         @if (!IsLeadershipView && CanReadSprints && !string.IsNullOrWhiteSpace(SprintError))
         {
-            <div class="board-error" role="alert">@SprintError <button type="button" @onclick="OnRefresh">@L["WorkBoardWorkspace.RefreshBoard"]</button></div>
+            <div class="board-error" role="alert">@SprintError <button type="button" @onclick="OnRefresh">@L["Common.Retry"]</button></div>
         }
         @if (_view == WorkBoardView.Sprint && SelectedSprint is null)
         {
@@ -136,7 +136,6 @@
                         {
                             <button type="button" @onclick="@(() => OnExecution.InvokeAsync(executionSprint))">@L["WorkBoardWorkspace.Execution"]</button>
                         }
-                        <button type="button" disabled="@Busy" @onclick="OnRefresh">@L["WorkBoardWorkspace.RefreshBoard"]</button>
                         @if (!IsLeadershipView) { @BoardActions }
                     </div>
                 </details>

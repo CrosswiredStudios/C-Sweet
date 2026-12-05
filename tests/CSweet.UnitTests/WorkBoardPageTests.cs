@@ -20,6 +20,48 @@ namespace CSweet.UnitTests;
 public sealed class WorkBoardPageTests
 {
     [Theory]
+    [InlineData(AppRealtimeEvents.WorkBoardChanged)]
+    [InlineData(AppRealtimeEvents.WorkDeliveryChanged)]
+    public async Task OpenTicketShowsReviewCommentCountAndActivityOnEventAndRecoversMissedDeletion(string eventType)
+    {
+        var api = new BoardApi(false, true);
+        await using var page = new RecoveryPage(api);
+        await page.RenderAsync(BoardApi.ItemId);
+        Assert.Contains("Discussion (0)", page.Html);
+        await page.SelectTicketTab(1);
+        Assert.Contains("No comments yet", page.Html);
+
+        var now = DateTimeOffset.UtcNow;
+        var reviewer = Guid.NewGuid();
+        api.Collaboration = new(
+            [new(Guid.NewGuid(), BoardApi.ItemId, "AgentInstallation", reviewer, "Victor Lin", "Reject empty entry files.", 1, now, null)],
+            [new(Guid.NewGuid(), BoardApi.BoardId, BoardApi.ItemId, "comment.created", "comment", "AgentInstallation", reviewer, "Victor Lin", "{}", now)],
+            true, null);
+        await page.PublishAsync(eventType);
+        await page.WaitForAsync(() => page.Html.Contains("Reject empty entry files."));
+        Assert.Contains("Discussion (1)", page.Html);
+        Assert.DoesNotContain(">Refresh<", page.Html);
+
+        api.Collaboration = api.Collaboration with
+        {
+            Comments = [api.Collaboration.Comments.Single() with { Body = "Also cover an empty scenario file.", Revision = 2 }]
+        };
+        await page.PublishAsync(eventType);
+        await page.WaitForAsync(() => page.Html.Contains("Also cover an empty scenario file."));
+        Assert.DoesNotContain("Reject empty entry files.", page.Html);
+        Assert.Contains("Discussion (1)", page.Html);
+        await page.SelectTicketTab(2);
+        Assert.Contains("Added a comment", page.Html);
+
+        api.Collaboration = api.Collaboration with { Comments = [], Activity = [] };
+        await page.ReconnectAsync();
+        await page.WaitForAsync(() => page.Html.Contains("Discussion (0)"));
+        Assert.DoesNotContain("Added a comment", page.Html);
+        await page.SelectTicketTab(1);
+        Assert.DoesNotContain("Also cover an empty scenario file.", page.Html);
+    }
+
+    [Theory]
     [InlineData("board")]
     [InlineData("sprints")]
     [InlineData("policy")]
@@ -161,25 +203,32 @@ public sealed class WorkBoardPageTests
 
         public string Html => _renderer.Dispatcher.InvokeAsync(() => WebUtility.HtmlDecode(_rendered.ToHtmlString())).GetAwaiter().GetResult();
 
-        public Task RenderAsync() => _renderer.Dispatcher.InvokeAsync(async () =>
+        public Task RenderAsync(Guid? itemId = null) => _renderer.Dispatcher.InvokeAsync(async () =>
             _rendered = await _renderer.RenderComponentAsync<WorkBoards>(ParameterView.FromDictionary(new Dictionary<string, object?>
             {
                 [nameof(WorkBoards.OrganizationId)] = BoardApi.OrganizationId,
                 [nameof(WorkBoards.BoardId)] = BoardApi.BoardId,
+                [nameof(WorkBoards.RequestedItemId)] = itemId,
                 [nameof(WorkBoards.Embedded)] = true
             })));
 
+        public Task SelectTicketTab(int index) => _renderer.Dispatcher.InvokeAsync(() => _activator.Tabs!.ActivePanelIndexChanged.InvokeAsync(index));
+
         public Task PublishAsync(string eventType = AppRealtimeEvents.WorkBoardChanged) => _renderer.Dispatcher.InvokeAsync(() =>
         {
-            object data = eventType == AppRealtimeEvents.WorkBoardChanged
-                ? new { boardId = BoardApi.BoardId } : new { context = new { boardId = BoardApi.BoardId } };
+            object data = eventType switch
+            {
+                AppRealtimeEvents.WorkBoardChanged => new { boardId = BoardApi.BoardId, itemId = BoardApi.ItemId, changeType = "comment.created" },
+                AppRealtimeEvents.WorkDeliveryChanged => new { projectId = BoardApi.ProjectId },
+                _ => new { context = new { boardId = BoardApi.BoardId } }
+            };
             typeof(AppRealtimeState).GetMethod("Receive", BindingFlags.Instance | BindingFlags.NonPublic)!
                 .Invoke(_provider.GetRequiredService<AppRealtimeState>(), [new AppRealtimeEventEnvelope(Guid.NewGuid(), 1,
                     eventType, BoardApi.OrganizationId, "board", DateTimeOffset.UtcNow, JsonSerializer.SerializeToElement(data))]);
         });
 
         public Task ReconnectAsync() => _renderer.Dispatcher.InvokeAsync(() =>
-            typeof(WorkBoards).GetMethod("OnRealtimeReconnected", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(_activator.Board, null));
+            typeof(WorkBoards).GetMethod("QueueRealtimeRefresh", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(_activator.Board, null));
 
         public async Task WaitForAsync(Func<bool> condition)
         {
@@ -251,7 +300,7 @@ public sealed class WorkBoardPageTests
 
             // A missed notification is recovered by re-reading when the connection returns.
             api.Sprints = [next];
-            typeof(WorkBoards).GetMethod("OnRealtimeReconnected", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(activator.Board, null);
+            typeof(WorkBoards).GetMethod("QueueRealtimeRefresh", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(activator.Board, null);
             await WaitForHtmlAsync("title=\"Next sprint · Active\"");
             await activator.Board!.DisposeAsync();
             requests = api.SprintRequests;
@@ -279,10 +328,12 @@ public sealed class WorkBoardPageTests
     private sealed class BoardActivator : IComponentActivator
     {
         public WorkBoards? Board { get; private set; }
+        public MudBlazor.MudTabs? Tabs { get; private set; }
         public IComponent CreateInstance(Type type)
         {
             var component = (IComponent)Activator.CreateInstance(type)!;
             if (component is WorkBoards board) Board = board;
+            if (component is MudBlazor.MudTabs tabs) Tabs = tabs;
             return component;
         }
     }
@@ -422,6 +473,7 @@ public sealed class WorkBoardPageTests
 
     private sealed class BoardApi(bool sprintRequestFails, bool projectBoard = false) : HttpMessageHandler
     {
+        public WorkItemCollaborationResponse Collaboration { get; set; } = new([], [], true, null);
         public string? TimeoutEndpoint { get; set; }
         public int TimeoutsRemaining { get; set; }
         public int TimeoutEndpointRequests { get; private set; }
@@ -451,6 +503,7 @@ public sealed class WorkBoardPageTests
             object result;
             if (path.EndsWith("/boards"))
                 result = new WorkBoardDirectoryResponse([summary], true);
+            else if (endpoint == "collaboration") result = Collaboration;
             else if (endpoint == "board")
                 result = new WorkBoardDetailResponse(summary, [], projectBoard
                     ? [new(ItemId, BoardId, Guid.NewGuid(), null, null, "Task", "Requested ticket", "Deep-linked ticket description", "Ready", "Medium", null, 1, 1, null, now, now)] : []);

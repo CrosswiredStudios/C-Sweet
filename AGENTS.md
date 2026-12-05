@@ -1,5 +1,9 @@
 # C-Sweet contributor instructions
 
+## Local Debug startup
+
+The user starts the C-Sweet Debug instance from Visual Studio. Leave it stopped after builds and ask the user to launch it when a live instance is needed.
+
 ## Cross-repository package versioning
 
 - If a change edits `CSweet.WorkManagement.Contracts`, increment the package version in
@@ -45,6 +49,7 @@
 ## Agent-flow regression tests
 
 - Every change that fixes an agent flow must add or extend a deterministic `AgentTestHost` regression in the same change. This includes prompt, contract, routing, scheduling and Headquarters fixes that affect an agent handoff. Start at the public callback that previously stalled and assert the next durable outcome.
+- When correctness depends on model judgment, also exercise that judgment with live inference through the production prompt and verify the resulting agent action. Keep deterministic coverage for platform rules. Report which judgments ran live, which were scripted, and any live cases skipped because inference was unavailable.
 - For a handoff, pass the sending agent's actual output to the receiving agent. For execution pickup, verify the assigned worker's lease. For restart or redelivery bugs, create a fresh host over retained platform state, replay the original delivery, and assert the number and identity of accepted effects.
 - Tag the scenario `Category=AgentHarness`, run the affected test, and report its name, executed case count and observed outcome. Put single-agent regressions in the agent repository and cross-agent journeys in the corresponding workflow suite. See the [agent testing guide](docs/implementation/agent-testing-framework.md).
 

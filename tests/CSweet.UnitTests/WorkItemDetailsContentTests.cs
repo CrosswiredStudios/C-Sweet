@@ -32,7 +32,7 @@ public sealed class WorkItemDetailsContentTests
         Assert.Contains($"revision={f.Api.Revision:D}", html);
         Assert.DoesNotContain("private-sha256", html);
         Assert.DoesNotContain("Other ticket evidence", html);
-        Assert.DoesNotContain(f.Api.Requests, path => path.EndsWith("/collaboration"));
+        Assert.Contains("Discussion (1)", html);
         Assert.Contains("Follow", html);
         Capture(html, "editorial-ticket-overview.html");
     }
@@ -49,7 +49,7 @@ public sealed class WorkItemDetailsContentTests
     }
 
     [Fact]
-    public async Task DiscussionAndActivityLoadOnDemandThroughTheirExistingAuthorizedEndpoint()
+    public async Task DiscussionCountThreadAndActivityShareOneAuthorizedRead()
     {
         await using var f = new Fixture();
         await f.Render();
@@ -62,11 +62,11 @@ public sealed class WorkItemDetailsContentTests
         var activity = await f.Html();
         Assert.Contains("Moved the ticket", activity);
         Assert.DoesNotContain("sensitive-activity-json", activity);
-        Assert.Equal(2, f.Api.Requests.Count(path => path.EndsWith("/collaboration")));
+        Assert.Single(f.Api.Requests.Where(path => path.EndsWith("/collaboration")));
         Capture(activity, "editorial-ticket-activity.html");
         await f.SelectTab(0);
         await f.SelectTab(1);
-        Assert.Equal(2, f.Api.Requests.Count(path => path.EndsWith("/collaboration")));
+        Assert.Single(f.Api.Requests.Where(path => path.EndsWith("/collaboration")));
     }
 
     [Fact]

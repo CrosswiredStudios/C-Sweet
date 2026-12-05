@@ -1,11 +1,14 @@
 extern alias Director;
 extern alias Creative;
+extern alias Producer;
 using System.Text.Json;
 using CSweet.Agent.SDK;
+using CSweet.Agent.Testing;
 using CSweet.WorkManagement.Contracts;
 using DirectorAgent = Director::CSweet.Agent.Director.VideoGame.VideoGameDirectorAgent;
 using DirectorState = Director::CSweet.Agent.Director.VideoGame.GameDirectorOperatingState;
 using CreativeAgent = Creative::CSweet.Agent.CreativeDirector.VideoGame.VideoGameCreativeDirectorAgent;
+using ProducerAgent = Producer::CSweet.Agent.Producer.VideoGame.SpecialistAgent;
 
 namespace CSweet.GameRoleWorkflow.Tests;
 
@@ -16,6 +19,7 @@ public sealed class CreativeHandoffJourneyTests
     static JsonElement E(object value) => JsonSerializer.SerializeToElement(value, Json);
 
     [Theory]
+    [Trait("Category", "AgentHarness")]
     [InlineData(false, false, false)]
     [InlineData(true, false, false)]
     [InlineData(true, true, false)]
@@ -28,6 +32,12 @@ public sealed class CreativeHandoffJourneyTests
         var project = Guid.NewGuid(); var team = Guid.NewGuid(); var parentId = Guid.NewGuid(); var childId = Guid.NewGuid();
         var pitchId = Guid.NewGuid(); var pitchRevision = Guid.NewGuid(); var documentId = Guid.NewGuid(); var revisionId = Guid.NewGuid();
         var pitchHash = new string('a', 64); var hash = new string('b', 64);
+        var decisionJson = await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "Fixtures", "prism-breaker-long-approval.json"));
+        using var decision = JsonDocument.Parse(decisionJson);
+        var guidance = decision.RootElement.GetProperty("guidance").GetString()!;
+        Assert.True(guidance.Length > 4096);
+        var approvalTool = Assert.Single(new CSweet.AgentHost.Broker.McpToolCatalog([]).List(
+            new HashSet<string> { PlatformCapabilities.ArtifactDecide }));
         var markdown = string.Join("\n", new[] {"Scope", "Player experience", "Non-goals", "Acceptance criteria", "Deliverables", "Constraints", "Risks", "Open questions"}.Select(x => $"## {x}\nSingle-player keyboard arcade game in Chromium; no network or paid assets."));
         var pitch = new ArtifactDocument(pitchId, "Official game pitch", "video-game.vision.v1", "Approved", pitchRevision, null, pitchRevision, null, null,
             [new(pitchRevision, 1, null, "Collect ten stars in a browser arcade demo. Keyboard controls, no network, no paid assets.", pitchHash, "Accepted", DateTimeOffset.UtcNow, null, null)]);
@@ -74,10 +84,12 @@ public sealed class CreativeHandoffJourneyTests
             .RegisterCapability<AddPersonalTodoItemRequest, PersonalTodoItem>(PersonalTodoCapabilities.Add, (r, _) => Task.FromResult(new PersonalTodoItem(Guid.NewGuid(), Guid.NewGuid(), director, director, "Marcus", r.Title, r.Description!, "Ready", r.Priority, 1, 1, null, r.SourceConversationId, r.SourceMessageId, [], null, null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow)))
             .RegisterCapability<JsonElement, PersonalTodoDirectory>(PersonalTodoCapabilities.Read, (_, _) => Task.FromResult(new PersonalTodoDirectory([], director)))
             .RegisterCapability<DecideArtifactRevision, ArtifactDocument>(PlatformCapabilities.ArtifactDecide, (r, _) => {
+                CSweet.Infrastructure.Setup.RequestSchemaValidator.Validate(E(r), approvalTool.InputSchema);
                 Assert.Equal(director, actor); decisions++;
                 if (r.ArtifactId == sourceId) { Assert.Equal(sourceRevision,r.RevisionId);
                     sources=sources with {AcceptedRevisionId=sourceRevision,Revisions=[sources.Revisions[0] with {Status="Accepted"}]}; return Task.FromResult(sources); }
                 Assert.Equal(revisionId, r.RevisionId);
+                Assert.Equal(guidance, r.Comment);
                 brief = brief with { AcceptedRevisionId = revisionId, Revisions = [brief.Revisions[0] with { Status = "Accepted" }] }; return Task.FromResult(brief); })
             .RegisterCapability<JsonElement, JsonElement>(PlatformCapabilities.LlmChatStream, (r, _) => {
                 var system = r.GetProperty("messages")[0].GetProperty("text").GetString()!;
@@ -89,9 +101,10 @@ public sealed class CreativeHandoffJourneyTests
                             .Select(id => new {id, status = changesRequired && id == "scope" ? "blocking" : "passed", evidence = "Checked exact approved scope"}),
                         issues = changesRequired ? new[] { new {id="scope-arena",checkId="scope",severity="blocking",status="open",requirement="Approved one-arena scope",evidence="Brief changes player promise",owner="game-producer",milestone="pre-production",change="Restore the approved one-arena scope"}} : [] }), role = "assistant" })); }
                 directorModels++; Assert.Contains("production-baseline-review", system);
-                return Task.FromResult(E(new { text = "{\"accept\":true,\"guidance\":\"Approved scope and budget are preserved.\",\"suggestedMarkdown\":\"\",\"requiresOwner\":false}", role = "assistant" }));
+                return Task.FromResult(E(new { text = decisionJson, role = "assistant" }));
             });
-        var directorContext = Runtime(director).CreateContext(organization.ToString(), identity: new(director.ToString(), "Marcus", null, "Video Game Director", null, [], null, Guid.NewGuid().ToString(), "CEO"));
+        var directorRuntime = Runtime(director);
+        var directorContext = directorRuntime.CreateContext(organization.ToString(), identity: new(director.ToString(), "Marcus", null, "Video Game Director", null, [], null, Guid.NewGuid().ToString(), "CEO"));
         var creativeContext = Runtime(naomi).CreateContext(organization.ToString(), identity: new(naomi.ToString(), "Naomi", null, "Creative Director", null, [], null, director.ToString(), "Marcus"));
         var marcus = new DirectorAgent(); var creativeAgent = new CreativeAgent();
         foreach (var pair in new (CSweetAgentBase Agent, AgentRuntimeContext Context)[] { (marcus, directorContext), (creativeAgent, creativeContext) })
@@ -112,10 +125,64 @@ public sealed class CreativeHandoffJourneyTests
             new(result.Type, result.SchemaVersion, result.Key, result.PageOrdinal, result.IsFinalPage, result.Payload, "result")));
         var returned = await marcus.HandleCoordinationTurnAsync(child with { Self = manager, Counterpart = creative, Transcript = transcript }, directorContext, default);
         Assert.Equal("Completed", returned.Disposition); Assert.Equal(1, resumes);
-        var final = await marcus.HandleCoordinationTurnAsync(request, directorContext, default);
+        var replies = new List<RespondToAgentCoordinationRequest>();
+        directorRuntime.RegisterCapability<RespondToAgentCoordinationRequest, AgentCoordinationSession>(
+            CommunicationCapabilities.CoordinationRespond, (reply, _) =>
+            {
+                replies.Add(reply);
+                return Task.FromResult(parent with { Status = "Active", CurrentOrganizationUserId = producer });
+            });
+        var host = new AgentTestHost(marcus, directorRuntime, directorContext.Identity, organization.ToString(), manager.AgentInstallationId.ToString());
+        var delivered = await host.DeliverCoordinationTurnAsync(request);
+        Assert.True(delivered.Succeeded, delivered.Error);
+        var final = Assert.Single(replies);
+        if (!changesRequired) Assert.Contains(guidance, final.Content);
         Assert.Equal("Continue", final.Disposition); Assert.Equal(!changesRequired, final.Artifact!.Payload.GetProperty("accepted").GetBoolean());
         await marcus.HandleCoordinationTurnAsync(request, directorContext, default);
         Assert.Equal(changesRequired ? 0 : separateSources ? 2 : 1, decisions); Assert.Equal(changesRequired && !requiresDirector ? 0 : 1, directorModels); Assert.Equal(1, creativeModels);
         if (changesRequired) Assert.NotEqual(JsonValueKind.Null, final.Artifact.Payload.GetProperty("correction").ValueKind);
+        if (changesRequired) return;
+
+        var invitation = new AgentCoordinationArtifact("video-game.production.pitch-brief.v1", "1.0", "pitch", 1, true,
+            E(new { pitchArtifactId = pitchId, pitchRevisionId = pitchRevision, pitchSha256 = pitchHash,
+                vision = new { acceptedPitchDigest = "pitch", playerAndProductOutcome = "Arcade game",
+                    gameplayLoopAndCreativePillars = "Keyboard play", platformAndStackConstraints = "Chromium",
+                    artNarrativeAudioAndToneDirection = "Arcade", mvpScopeAndNonGoals = "One playfield",
+                    referenceSummaries = Array.Empty<string>(), successCriteriaRisksAndAssumptions = "Readable impacts",
+                    openDecisions = Array.Empty<string>(), highLevelGddArtifactId = gddId,
+                    highLevelGddAcceptedRevisionId = gddRevision, highLevelGddRevisionSha256 = hash } }), "invitation");
+        var reply = final.Artifact!;
+        var producerTurn = new AgentCoordinationTurnRequest(parentId, 3, 3, "Brief", "Review", [], parent.Target, manager, false,
+            [new(Guid.NewGuid(), 0, director, "Continue", "Prepare the brief", DateTimeOffset.UtcNow, invitation),
+             .. request.Transcript,
+             new(Guid.NewGuid(), 2, director, final.Disposition, final.Content, DateTimeOffset.UtcNow,
+                new(reply.Type, reply.SchemaVersion, reply.Key, reply.PageOrdinal, reply.IsFinalPage, reply.Payload, "decision"))])
+            { WorkContext = context };
+        stores[producer] = [];
+        var tasks = new List<AddPersonalTodoItemRequest>();
+        ArtifactPackage? package = null;
+        var producerRuntime = Runtime(producer)
+            .RegisterCapability<CreateArtifactPackage, ArtifactPackage>(PlatformCapabilities.ArtifactPackageCreate, (r, _) =>
+                Task.FromResult(package = new ArtifactPackage(Guid.NewGuid(), r.Name, r.PackageType, 1, "Draft", r.Members, null)))
+            .RegisterCapability<JsonElement, ArtifactPackage>(PlatformCapabilities.ArtifactPackageSubmit, (_, _) =>
+                Task.FromResult(package! with { Status = "Submitted" }))
+            .RegisterCapability<ReadWorkstreamRequest, WorkstreamDetail>(WorkstreamCapabilityNames.ReadV1, (_, _) =>
+                Task.FromResult(new WorkstreamDetail(project, "Game", "Arcade demo", [], "concept", "Active", producer,
+                    null, null, null, "video-game-production.v2", 4, null, "profile", 1)))
+            .RegisterCapability<JsonElement, JsonElement>(PlatformCapabilities.TeamRosterReadV2, (_, _) =>
+                Task.FromResult(E(new { team = new { teamId = team, revision = 1, members = Array.Empty<object>() } })))
+            .RegisterCapability<AddPersonalTodoItemRequest, PersonalTodoItem>(PersonalTodoCapabilities.Add, (r, _) =>
+            {
+                tasks.Add(r);
+                return Task.FromResult(new PersonalTodoItem(Guid.NewGuid(), Guid.NewGuid(), producer, producer, "Gabriel",
+                    r.Title, r.Description!, "Ready", r.Priority, 1, 1, null, null, null, [], null, null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow));
+            });
+        var producerContext = producerRuntime.CreateContext(organization.ToString(), identity:
+            new(producer.ToString(), "Gabriel", null, "Producer", null, [], null, director.ToString(), "Marcus"));
+        var acknowledgement = await new ProducerAgent().HandleCoordinationTurnAsync(producerTurn, producerContext, default);
+        Assert.Equal("Completed", acknowledgement.Disposition);
+        var staffing = Assert.Single(tasks);
+        Assert.Equal("Reconcile scope, technical backlog and delivery staffing", staffing.Title);
+        Assert.Equal(parentId, staffing.WorkContext!.CoordinationSessionId);
     }
 }

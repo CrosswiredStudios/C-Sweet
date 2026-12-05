@@ -6,6 +6,15 @@ An author working in a single agent checkout should be able to start at the call
 
 ## Test a planning handoff
 
+To exercise Gabriel's judgment on the Prism Breaker browser-floor incident, run the game-role workflow suite with
+`--filter FullyQualifiedName~Prism_Breaker_live_Producer_reviews_the_browser_observation_source`.
+Set `CSWEET_BROWSER_FLOOR_MODE=live` and the existing checkpoint settings `CSWEET_STACK_CHECKPOINT_URL`,
+`CSWEET_STACK_CHECKPOINT_MODEL`, and `CSWEET_STACK_CHECKPOINT_OUTPUT_TOKENS`. For an authenticated endpoint,
+`CSWEET_STACK_CHECKPOINT_KEY_VARIABLE` names the environment variable containing its key.
+Each case replays a fixed technical draft through Victor's callback and sends Gabriel's admission prompt to the provider.
+Two cases expect a revision request for missing browser evidence. The control expects publication with the QA dependency intact.
+The companion deterministic sprint-start cases exercise the platform's preflight and dispatch rules.
+
 To compare revision strategies against an identical return, set `CSWEET_NEON_CHECKPOINT_RETURNED_TRIAL` to the original trial directory and `CSWEET_NEON_CHECKPOINT_SEED_INDEX` to its starting index. Use a new results directory. The harness reconstructs Victor’s proposal through the callbacks, compares the complete ticket graph, criteria and briefs with the recorded proposal, then replays Gabriel’s original rejection. Comparison accounts for criterion keys derived from each isolated package digest. Replacement decisions, routing, new briefs and subsequent admission decisions use live inference. Exclude the recorded prefix when counting calls.
 
 `CSWEET_NEON_CHECKPOINT_RESUME_CALL` can select a later admission or dependency-routing call in that transcript. The harness checks prior returns before replay, verifies the complete draft at a resumed admission or the leaves, candidate edges and checks at a resumed routing decision, then uses live inference for that call and subsequent decisions.

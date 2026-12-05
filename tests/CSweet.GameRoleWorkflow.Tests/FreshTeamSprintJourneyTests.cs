@@ -1,4 +1,5 @@
 extern alias Developer;
+extern alias DeveloperTests;
 extern alias Engineer;
 extern alias Producer;
 extern alias Technical;
@@ -16,8 +17,50 @@ using GameTechnicalDirector = Technical::CSweet.Agent.TechnicalDirector.VideoGam
 
 namespace CSweet.GameRoleWorkflow.Tests;
 
-public sealed partial class FreshTeamSprintJourneyTests
+public sealed partial class FreshTeamSprintJourneyTests(Xunit.Abstractions.ITestOutputHelper output)
 {
+    [Fact, Trait("Category", "AgentHarness")]
+    public async Task Malformed_review_proof_resumes_the_assigned_developer_once_from_checkpoint()
+    {
+        var model = new FirstSprintModel(false);
+        await using var platform = new FreshTeamSprintPlatform(useSoftwareDeveloper: true);
+        await platform.OpenAsync(model.Pitch);
+        var team = new PlanningTeam(platform, model);
+        await team.StartHostsAsync();
+        await team.PlanAsync();
+        var first = Assert.IsType<CSweet.Infrastructure.Setup.ClaimedAgentWork>(await platform.ClaimAsync());
+        var assignment = first.Payload.Deserialize<WorkExecutionAssignment>(JsonSerializerOptions.Web)!;
+        var incident = new DeveloperTests::CSweet.Agents.SoftwareDeveloper.Tests.ReviewProofIncident();
+        var result = await incident.ExecuteAsync(assignment, output);
+        var blocker = result.Value!.Value.Deserialize<WorkExecutionOutcomeV1>(JsonSerializerOptions.Web)!;
+        await platform.ReportExecutionAsync(first, result);
+        var schedule = await platform.Db.AgentSchedules.AsNoTracking().SingleAsync(s => s.AgentInstallationId == platform.Gabriel.AgentInstallationId);
+        Assert.Equal(assignment.StageExecutionId, schedule.PendingAttentionCorrelationId);
+        var now = schedule.NextAttentionReviewAt!.Value;
+        var wake = new AgentAttentionReviewDueEvent(Guid.NewGuid(), now, now.AddMinutes(5), schedule.PendingAttentionReason!)
+            { TriggerCategory = schedule.PendingAttentionTriggerCategory, CorrelationId = schedule.PendingAttentionCorrelationId };
+        await team.DeliverStoppedAsync(wake);
+        var repair = Assert.IsType<CSweet.Infrastructure.Setup.ClaimedAgentWork>(await platform.ClaimAsync(platform.Engineer));
+        var next = repair.Payload.Deserialize<WorkExecutionAssignment>(JsonSerializerOptions.Web)!;
+        Assert.Equal(assignment.StageExecutionId, next.StageExecutionId);
+        Assert.Equal(assignment.AssignmentRevision, next.AssignmentRevision);
+        var direction = Assert.Single(next.Evidence!, e => e.Kind == "manager-direction").Value;
+        Assert.Contains(Assert.Single(blocker.Evidence).Value, direction);
+        Assert.Contains("R1.1", direction);
+        await team.StartHostsAsync();
+        await team.DeliverStoppedAsync(wake);
+        Assert.Single(await platform.Db.WorkOrchestrationEvents.Where(e => e.EventType == "stage.retry.requested").ToListAsync());
+        var fixedResult = await incident.ExecuteAsync(next, output);
+        var published = fixedResult.Value!.Value.Deserialize<WorkExecutionOutcomeV1>(JsonSerializerOptions.Web)!;
+        Assert.Equal("code-published", published.OutcomeCode);
+        await platform.ReportExecutionAsync(repair, fixedResult);
+        var review = Assert.IsType<CSweet.Infrastructure.Setup.ClaimedAgentWork>(await platform.ClaimAsync(platform.Victor));
+        var reviewAssignment = review.Payload.Deserialize<WorkExecutionAssignment>(JsonSerializerOptions.Web)!;
+        Assert.Contains(reviewAssignment.PriorOutcomes!, o => o.AttemptId == published.AttemptId &&
+            o.Evidence.Any(e => e.Kind == "commit" && e.Value == published.Evidence.Single(c => c.Kind == "commit").Value));
+        Assert.Null(await platform.ClaimAsync(platform.Engineer));
+    }
+
     [Fact, Trait("Category", "AgentHarness")]
     public async Task Brickstorm_conditional_scope_review_creates_one_owned_check_and_allows_engineering_pickup_after_restart()
     {

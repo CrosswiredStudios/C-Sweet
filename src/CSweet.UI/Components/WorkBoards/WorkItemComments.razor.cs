@@ -7,9 +7,7 @@ using Microsoft.AspNetCore.Components;
 namespace CSweet.UI.Components.WorkBoards;
 
 /// <summary>
-/// Durable ticket discussion. Loads the collaboration payload for one work item, so the server
-/// decides who may post and which comments the viewer may change, then renders author, timestamp,
-/// and an edit/delete affordance only on the viewer's own comments.
+/// Displays the authorized ticket discussion and keeps local drafts while its parent updates the thread.
 /// </summary>
 public partial class WorkItemComments
 {
@@ -23,8 +21,15 @@ public partial class WorkItemComments
     /// <summary>Renders tighter spacing for the ticket drawer rather than the dialog.</summary>
     [Parameter] public bool Compact { get; set; }
 
+    [Parameter] public WorkItemCollaborationResponse? Collaboration { get; set; }
+    [Parameter] public EventCallback OnChanged { get; set; }
+
     private readonly List<WorkItemCommentResponse> _comments = [];
-    private Guid? _loadedItemId;
+    [Parameter] public long UpdateVersion { get; set; }
+    private (Guid Organization, Guid Board, Guid Item, long Version)? _loaded;
+    private int _request;
+    private WorkItemCollaborationResponse? _displayed;
+    private long _editingRevision;
     private Guid? _currentOrganizationUserId;
     private string _draft = string.Empty;
     private string _editDraft = string.Empty;
@@ -33,7 +38,6 @@ public partial class WorkItemComments
     private WorkItemCommentResponse? _replyTo;
     private string _notice = string.Empty;
     private string? _error;
-    private bool _loading;
     private bool _busy;
     private bool _saving;
     private bool _canComment;
@@ -43,69 +47,59 @@ public partial class WorkItemComments
     private string ItemPath =>
         $"api/organizations/{OrganizationId:D}/work/boards/{BoardId:D}/items/{ItemId:D}";
 
-    private string CollaborationPath => $"{ItemPath}/collaboration";
-
     private string CommentsPath => $"{ItemPath}/comments";
 
     private static string EditFieldId(Guid commentId) => $"comment-edit-{commentId:N}";
 
     protected override async Task OnParametersSetAsync()
     {
-        if (_loadedItemId == ItemId) return;
-        _loadedItemId = ItemId;
-        _draft = string.Empty;
-        _editDraft = string.Empty;
-        _editingId = null;
-        _deleteConfirmId = null;
-        _replyTo = null;
-        _notice = string.Empty;
-        await ReloadAsync();
+        if (Collaboration is not null)
+        {
+            if (!ReferenceEquals(Collaboration, _displayed)) Show(Collaboration);
+            return;
+        }
+        var key = (OrganizationId, BoardId, ItemId, UpdateVersion);
+        if (_loaded == key) return;
+        _loaded = key;
+        await ReadThreadAsync();
     }
 
-    /// <summary>Reloads the thread. Parents call this after a realtime board event.</summary>
-    public async Task ReloadAsync()
+    private Task ReloadThreadAsync() => OnChanged.HasDelegate ? OnChanged.InvokeAsync() : ReadThreadAsync();
+
+    private async Task ReadThreadAsync()
     {
-        if (ItemId == Guid.Empty || BoardId == Guid.Empty) return;
-        _loading = true;
-        _error = null;
+        var request = ++_request;
         try
         {
-            var response = await Http.GetAsync(CollaborationPath);
-            if (response.StatusCode == HttpStatusCode.Forbidden)
-            {
-                _comments.Clear();
-                _canComment = false;
-                _error = L["WorkItemComments.YouDoNotHaveAccess"];
-                return;
-            }
-            if (!response.IsSuccessStatusCode)
-            {
-                _error = await ReadFailureAsync(response);
-                return;
-            }
-            var payload = await response.Content.ReadFromJsonAsync<WorkItemCollaborationResponse>();
-            _comments.Clear();
-            if (payload is null) return;
-            _comments.AddRange(payload.Comments.OrderByDescending(x => x.CreatedAt));
-            if (_replyTo is not null && !_comments.Any(x => x.Id == _replyTo.Id && x.Revision == _replyTo.Revision))
-            {
-                _replyTo = null;
-                _notice = "The question changed. Select its current version before replying.";
-            }
-            _canComment = payload.CanComment;
-            _currentOrganizationUserId = payload.CurrentOrganizationUserId;
+            var payload = await Http.GetFromJsonAsync<WorkItemCollaborationResponse>($"{ItemPath}/collaboration");
+            if (request != _request) return;
+            _error = null;
+            Show(payload);
         }
-        catch (HttpRequestException exception)
+        catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException)
         {
-            _error = exception.Message;
+            if (request != _request) return;
+            Show(null);
+            _error = ex is HttpRequestException { StatusCode: HttpStatusCode.Forbidden }
+                ? L["WorkItemComments.YouDoNotHaveAccess"] : L["WorkItemDetailsContent.ActivityIsUnavailableOrYour"];
         }
-        catch (JsonException exception)
+    }
+
+    private void Show(WorkItemCollaborationResponse? payload)
+    {
+        if (_deleteConfirmId is { } id &&
+            _displayed?.Comments.FirstOrDefault(x => x.Id == id)?.Revision != payload?.Comments.FirstOrDefault(x => x.Id == id)?.Revision)
+            _deleteConfirmId = null;
+        _displayed = payload;
+        _comments.Clear();
+        _canComment = payload?.CanComment == true;
+        _currentOrganizationUserId = payload?.CurrentOrganizationUserId;
+        if (payload is null) return;
+        _comments.AddRange(payload.Comments.OrderByDescending(x => x.CreatedAt));
+        if (_replyTo is not null && !_comments.Any(x => x.Id == _replyTo.Id && x.Revision == _replyTo.Revision))
         {
-            _error = exception.Message;
-        }
-        finally
-        {
-            _loading = false;
+            _replyTo = null;
+            _notice = "The question changed. Select its current version before replying.";
         }
     }
 
@@ -113,6 +107,7 @@ public partial class WorkItemComments
     {
         _deleteConfirmId = null;
         _editingId = comment.Id;
+        _editingRevision = comment.Revision;
         _editDraft = comment.Body;
         _error = null;
     }
@@ -139,7 +134,7 @@ public partial class WorkItemComments
             _draft = string.Empty;
             _replyTo = null;
             _notice = L["WorkItemComments.CommentPosted"];
-            await ReloadAsync();
+            await ReloadThreadAsync();
         }
         catch (HttpRequestException exception)
         {
@@ -164,12 +159,12 @@ public partial class WorkItemComments
             var response = await Http.PutAsJsonAsync(
                 $"{CommentsPath}/{commentId:D}",
                 new UpdateWorkItemCommentRequest(
-                    _editDraft.Trim(), comment.Revision, Guid.NewGuid().ToString("N")));
+                    _editDraft.Trim(), _editingRevision, Guid.NewGuid().ToString("N")));
             if (!await EnsureAcceptedAsync(response)) return;
             _editingId = null;
             _editDraft = string.Empty;
             _notice = L["WorkItemComments.CommentUpdated"];
-            await ReloadAsync();
+            await ReloadThreadAsync();
         }
         catch (HttpRequestException exception)
         {
@@ -195,7 +190,7 @@ public partial class WorkItemComments
             if (!await EnsureAcceptedAsync(response)) return;
             _deleteConfirmId = null;
             _notice = L["WorkItemComments.CommentDeleted"];
-            await ReloadAsync();
+            await ReloadThreadAsync();
         }
         catch (HttpRequestException exception)
         {
@@ -210,11 +205,13 @@ public partial class WorkItemComments
     private async Task<bool> EnsureAcceptedAsync(HttpResponseMessage response)
     {
         if (response.IsSuccessStatusCode) return true;
+        if (response.StatusCode is HttpStatusCode.Conflict or HttpStatusCode.NotFound)
+            await ReloadThreadAsync();
         _error = response.StatusCode switch
         {
             HttpStatusCode.Forbidden => "Only the comment author can change this comment.",
             HttpStatusCode.Conflict =>
-                "This comment changed since the ticket was loaded. Refresh and try again.",
+                "This comment changed. Reopen the edit to use its latest version.",
             HttpStatusCode.NotFound => "The comment no longer exists on this ticket.",
             _ => await ReadFailureAsync(response)
         };

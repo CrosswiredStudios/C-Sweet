@@ -12,15 +12,10 @@
         </h3>
         <div class="comments-heading-actions">
             <span class="comments-status" aria-live="polite">@_notice</span>
-            <button type="button" class="action-button" disabled="@(_busy || _loading)" @onclick="ReloadAsync">@L["Common.Refresh"]</button>
         </div>
     </div>
 
-    @if (_loading)
-    {
-        <p class="comments-loading" role="status">@L["WorkItemComments.LoadingComments"]</p>
-    }
-    else if (!string.IsNullOrWhiteSpace(_error))
+    @if (!string.IsNullOrWhiteSpace(_error))
     {
         <p class="comments-error" role="alert">@_error</p>
     }
@@ -29,7 +24,7 @@
         <p class="comments-empty">@L["WorkItemComments.NoCommentsYetStartThe"]</p>
     }
 
-    @if (!_loading && _comments.Count > 0)
+    @if (_comments.Count > 0)
     {
         <ol class="comments-list">
             @foreach (var comment in _comments)
@@ -128,7 +123,7 @@
         </ol>
     }
 
-    @if (!_loading && _canComment)
+    @if (_canComment)
     {
         <div class="comment-composer">
             @if (_replyTo is { } question)

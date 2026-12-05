@@ -23,7 +23,7 @@
             <span class="ticket-points"><MudIcon Icon="@Icons.Material.Outlined.Speed" Size="Size.Small" />@(Item.EstimatePoints.HasValue ? $"{Item.EstimatePoints:0.##} points" : "No estimate")</span>
         </div>
     </div>
-    <MudTabs Class="ticket-editorial-tabs" KeepPanelsAlive="true" LazyLoadPanels="true" ActivePanelIndex="_tab" ActivePanelIndexChanged="SelectTabAsync" MinimumTabWidth="0" Elevation="0">
+    <MudTabs Class="ticket-editorial-tabs" KeepPanelsAlive="true" LazyLoadPanels="true" @bind-ActivePanelIndex="_tab" MinimumTabWidth="0" Elevation="0">
         <MudTabPanel Text="@L["WorkItemDetailsContent.Overview"]">
             <div class="ticket-editorial-body">
                 @AttentionContent
@@ -104,18 +104,25 @@
                 </div>
             </div>
         </MudTabPanel>
-        <MudTabPanel Text="@L["WorkItemDetailsContent.Discussion"]">
-            <div class="ticket-editorial-body ticket-discussion"><WorkItemComments @ref="_comments" @key="(Board.Board.OrganizationId, Item.Id)" OrganizationId="Board.Board.OrganizationId" BoardId="Board.Board.Id" ItemId="Item.Id" /></div>
+        <MudTabPanel Text="@DiscussionLabel">
+            <div class="ticket-editorial-body ticket-discussion">
+                @if (_collaboration is not null)
+                {
+                    <WorkItemComments @key="(Board.Board.Id, Item.Id)" OrganizationId="Board.Board.OrganizationId" BoardId="Board.Board.Id" ItemId="Item.Id" Collaboration="_collaboration" OnChanged="LoadCollaborationAsync" />
+                }
+                else if (_collaborationError is not null) { <MudAlert Severity="Severity.Warning" role="alert">@_collaborationError <MudButton OnClick="LoadCollaborationAsync">@L["Common.Retry"]</MudButton></MudAlert> }
+                else { <MudProgressLinear Indeterminate="true" /> }
+            </div>
         </MudTabPanel>
         <MudTabPanel Text="@L["WorkItemDetailsContent.Activity"]">
             <div class="ticket-editorial-body">
-                <div class="ticket-activity-heading"><h3>@L["WorkItemDetailsContent.Activity"]</h3><MudButton Size="Size.Small" Disabled="_activityLoading" OnClick="LoadActivityAsync">@L["WorkItemDetailsContent.RefreshActivity"]</MudButton></div>
-                @if (_activityLoading) { <MudProgressLinear Indeterminate="true" /> }
-                else if (_activityError is not null) { <MudAlert Severity="Severity.Warning" role="alert">@_activityError</MudAlert> }
-                else if (_activity.Count == 0) { <p class="ticket-secondary">@L["WorkItemDetailsContent.NoRecordedActivityYet"]</p> }
+                <div class="ticket-activity-heading"><h3>@L["WorkItemDetailsContent.Activity"]</h3></div>
+                @if (_collaborationError is not null) { <MudAlert Severity="Severity.Warning" role="alert">@_collaborationError <MudButton OnClick="LoadCollaborationAsync">@L["Common.Retry"]</MudButton></MudAlert> }
+                else if (_collaboration is null) { <MudProgressLinear Indeterminate="true" /> }
+                else if (_collaboration.Activity.Count == 0) { <p class="ticket-secondary">@L["WorkItemDetailsContent.NoRecordedActivityYet"]</p> }
                 else
                 {
-                    <ol class="ticket-activity-list">@foreach (var activity in _activity)
+                    <ol class="ticket-activity-list">@foreach (var activity in _collaboration.Activity.OrderByDescending(x => x.OccurredAt))
                     {
                         <li><span class="ticket-activity-mark" aria-hidden="true"><MudIcon Icon="@Icons.Material.Outlined.History" Size="Size.Small" /></span><div><strong>@activity.ActorDisplayName</strong><p>@ActivityLabel(activity.EventType)</p><time datetime="@activity.OccurredAt.ToString("O")">@activity.OccurredAt.ToLocalTime().ToString("MMM d, yyyy · h:mm tt")</time></div></li>
                     }</ol>
@@ -136,13 +143,14 @@
     [Parameter] public RenderFragment? FooterContent { get; set; }
     [Parameter] public RenderFragment? AttentionContent { get; set; }
 
-    private int _tab, _executionRequest, _activityRequest;
-    private bool _wasOpen, _executionLoading, _activityLoading, _activityLoaded, _disposed;
-    private string? _executionError, _activityError;
+    private int _tab, _executionRequest, _collaborationRequest;
+    private bool _wasOpen, _executionLoading, _disposed;
+    private string? _executionError, _collaborationError;
     private (Guid Organization, Guid Board, Guid Item, Guid? Sprint)? _binding;
     private Wire.WorkItemExecutionResponse? _execution;
-    private IReadOnlyList<WorkItemActivityResponse> _activity = [];
-    private WorkItemComments? _comments;
+    private WorkItemCollaborationResponse? _collaboration;
+    private string DiscussionLabel => _collaboration is null ? L["WorkItemDetailsContent.Discussion"]
+        : $"{L["WorkItemDetailsContent.Discussion"]} ({_collaboration.Comments.Count})";
     private IEnumerable<Wire.WorkExecutionEvidence> Evidence => _execution?.Stages.SelectMany(x => x.LatestOutcome?.Evidence ?? []) ?? [];
     private int EvidenceCount => WorkEvidencePresentation.Entries(Evidence).Count;
     private string DisplayTitle(WorkBoardItemResponse item) => WorkBoardPresentation.DisplayTitle(item, Board.Board.WorkstreamId.HasValue);
@@ -156,31 +164,28 @@
         var changed = _binding != binding;
         if (changed)
         {
-            _binding = binding; _tab = 0; _execution = null; _activity = []; _activityLoaded = false;
-            _activityError = null; _executionError = null; _executionRequest++; _activityRequest++;
+            _binding = binding; _tab = 0; _execution = null; _collaboration = null;
+            _collaborationError = null; _executionError = null; _executionRequest++; _collaborationRequest++;
         }
         if (!Board.Board.AllowedActions.Contains(WorkOrchestrationActions.Read))
         { _executionRequest++; _execution = null; _executionLoading = false; _executionError = null; }
-        if (!Open) { _wasOpen = false; _executionRequest++; _activityRequest++; return; }
+        if (!Open) { _wasOpen = false; _executionRequest++; _collaborationRequest++; return; }
         var reopened = !_wasOpen;
         _wasOpen = true;
-        if (changed || reopened) await LoadExecutionAsync();
-        if (reopened && _tab == 2) await LoadActivityAsync();
+        if (changed || reopened) await Task.WhenAll(LoadExecutionAsync(), LoadCollaborationAsync());
     }
 
     public async Task ReloadAsync()
     {
         if (!Open || _disposed) return;
-        await LoadExecutionAsync();
-        if (_comments is not null) await _comments.ReloadAsync();
-        if (_activityLoaded || _tab == 2) await LoadActivityAsync();
+        await Task.WhenAll(LoadExecutionAsync(), ReloadCollaborationViewAsync());
         if (!_disposed) await InvokeAsync(StateHasChanged);
     }
 
-    private async Task SelectTabAsync(int tab)
+    private async Task ReloadCollaborationViewAsync()
     {
-        _tab = tab;
-        if (tab == 2 && !_activityLoaded) await LoadActivityAsync();
+        await LoadCollaborationAsync();
+        if (!_disposed) await InvokeAsync(StateHasChanged);
     }
 
     private async Task LoadExecutionAsync()
@@ -204,20 +209,20 @@
         finally { if (!_disposed && request == _executionRequest) _executionLoading = false; }
     }
 
-    private async Task LoadActivityAsync()
+    private async Task LoadCollaborationAsync()
     {
-        var request = ++_activityRequest;
-        _activityError = null; _activityLoading = true;
+        var request = ++_collaborationRequest;
+        _collaborationError = null;
         try
         {
             using var response = await Http.GetAsync($"api/organizations/{Board.Board.OrganizationId:D}/work/boards/{Board.Board.Id:D}/items/{Item.Id:D}/collaboration");
             response.EnsureSuccessStatusCode();
-            var collaboration = await response.Content.ReadFromJsonAsync<WorkItemCollaborationResponse>();
-            if (!_disposed && request == _activityRequest) { _activity = collaboration?.Activity.OrderByDescending(x => x.OccurredAt).ToList() ?? []; _activityLoaded = true; }
+            var collaboration = await response.Content.ReadFromJsonAsync<WorkItemCollaborationResponse>()
+                ?? throw new System.Text.Json.JsonException();
+            if (!_disposed && request == _collaborationRequest) _collaboration = collaboration;
         }
         catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
-        { if (!_disposed && request == _activityRequest) { _activity = []; _activityError = L["WorkItemDetailsContent.ActivityIsUnavailableOrYour"]; } }
-        finally { if (!_disposed && request == _activityRequest) _activityLoading = false; }
+        { if (!_disposed && request == _collaborationRequest) { _collaboration = null; _collaborationError = L["WorkItemDetailsContent.ActivityIsUnavailableOrYour"]; } }
     }
 
     private static string Initials(string? name) => string.IsNullOrWhiteSpace(name) ? "—" : string.Concat(name.Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(2).Select(x => x[0])).ToUpperInvariant();
@@ -231,5 +236,5 @@
         "item.sprint.carried-over" => "Carried the ticket into another sprint", "item.estimate.changed" => "Changed the estimate",
         _ => WorkEvidencePresentation.ReadableName(value.Replace('.', ' '))
     };
-    public void Dispose() { _disposed = true; _executionRequest++; _activityRequest++; }
+    public void Dispose() { _disposed = true; _executionRequest++; _collaborationRequest++; }
 }

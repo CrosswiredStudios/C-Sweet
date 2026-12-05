@@ -1,0 +1,100 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TestRun id="2fddb9ed-74a2-45ec-8b85-7c864df7000d" name="PC@DESKTOP-1LDJV2J 2026-12-05 10:43:03" runUser="DESKTOP-1LDJV2J\PC" xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+  <Times creation="2026-12-05T10:43:03.3577332-08:00" queuing="2026-12-05T10:43:03.3577335-08:00" start="2026-12-05T10:42:46.3336308-08:00" finish="2026-12-05T10:43:03.3627341-08:00" />
+  <TestSettings name="default" id="8abd0199-7dc8-488a-9d8d-5456809691da">
+    <Deployment runDeploymentRoot="PC_DESKTOP-1LDJV2J_2026-12-05_10_43_03" />
+  </TestSettings>
+  <Results>
+    <UnitTestResult executionId="ede09451-19be-4673-8e37-610831d65eb7" testId="eedcf2c0-c764-2954-944d-c032ed525f6d" testName="CSweet.Agent.Engineer.VideoGame.Tests.InvoiceExecutionTests.Live_invoice_implementation_and_checks" computerName="DESKTOP-1LDJV2J" duration="00:00:16.3466506" startTime="2026-12-05T10:42:46.9078684-08:00" endTime="2026-12-05T10:43:03.2618883-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="ede09451-19be-4673-8e37-610831d65eb7">
+      <Output>
+        <StdOut>Inference 1: file_access_read&#xD;
+Inference 1: file_access_read&#xD;
+Inference 2: file_access_read&#xD;
+Inference 2: file_access_read&#xD;
+Inference 3: record_execution_plan&#xD;
+Inference 4: file_access_write&#xD;
+Inference 5: record_action_checks&#xD;
+Inference 6: file_access_read&#xD;
+Inference 6: file_access_read&#xD;
+Inference 7: file_access_write&#xD;
+// Project adapter owns the application entry point and public observation stream.
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { create } from './csweet-action-adapter.mjs';
+
+const { checks } = JSON.parse(await readFile(new URL('./action-checks.json', import.meta.url), 'utf8'));
+const { actions, effects, contexts } = JSON.parse(await readFile(new URL('./csweet-action-contract.json', import.meta.url), 'utf8'));
+const starts = contexts === undefined ? [undefined] : contexts;
+assert.ok(Array.isArray(starts) &amp;&amp; starts.length &gt;= 1 &amp;&amp; starts.length &lt;= 16, 'Expected 1–16 starting contexts');
+if (contexts !== undefined) assert.ok(starts.every(x =&gt; typeof x === 'string' &amp;&amp; x.length &gt; 0 &amp;&amp; x.length &lt;= 100)
+  &amp;&amp; new Set(starts).size === starts.length, 'Starting contexts must have distinct names');
+assert.ok(Array.isArray(checks) &amp;&amp; checks.length &gt;= 1 &amp;&amp; checks.length &lt;= 128, 'Expected 1–128 action checks');
+const remaining = new Set(actions);
+for (const row of checks) {
+  assert.ok(row &amp;&amp; actions.includes(row.action), 'Unknown action in action-checks.json');
+  assert.ok(Array.isArray(row.expectedNew) &amp;&amp; row.expectedNew.every(e =&gt; effects.includes(e)), 'Unknown expected effect');
+  remaining.delete(row.action);
+}
+assert.equal(remaining.size, 0, 'Missing declared actions: ' + [...remaining].join(', '));
+const adapter = await readFile(new URL('./csweet-action-adapter.mjs', import.meta.url));
+const receipt = {adapter: 'csweet-action-adapter.mjs',
+  sha256: createHash('sha256').update(adapter).digest('hex'),
+  adapterSource: adapter.length &lt;= 1800 ? adapter.toString('utf8') : undefined,
+  contexts: []};
+for (const context of starts) {
+  const instance = context === undefined ? await create() : await create(context);
+  const run = {context, initialCount: (await instance.observe()).length, measurements: [], passed: 0};
+  for (const [i, row] of checks.entries()) {
+    const before = [...await instance.observe()];
+    await instance.act(row.action);
+    const after = [...await instance.observe()];
+    assert.deepEqual(after.slice(0, before.length), before, 'Observation history changed at step ' + (i + 1));
+    const observed = after.slice(before.length);
+    if (JSON.stringify(observed) !== JSON.stringify(row.expectedNew)) {
+      throw new Error('Context ' + (context ?? 'default') + ', step ' + (i + 1) + ' ' + row.action +
+        ': expected ' + JSON.stringify(row.expectedNew) + ', observed ' + JSON.stringify(observed));
+    }
+    const measurement = {action: row.action, observed, total: after.length};
+    if (JSON.stringify([...run.measurements, measurement]).length &lt;= Math.floor(1800 / starts.length))
+      run.measurements.push(measurement);
+    run.passed++;
+    run.finalCount = after.length;
+  }
+  receipt.contexts.push(run);
+}
+if (JSON.stringify(receipt).length &gt; 5400) delete receipt.adapterSource;
+if (JSON.stringify(receipt).length &gt; 5400)
+  for (const run of receipt.contexts) run.measurements = [];
+console.log('ACTION_CHECKS_PASSED ' + JSON.stringify(receipt));
+&#xD;
+162 sequences, 648 post-action observations passed&#xD;
+Published 5b1dca1ccfbc348984f94a4a005fbecf00dae1ed, 8 author responses, 0 submission retries.</StdOut>
+      </Output>
+    </UnitTestResult>
+  </Results>
+  <TestDefinitions>
+    <UnitTest name="CSweet.Agent.Engineer.VideoGame.Tests.InvoiceExecutionTests.Live_invoice_implementation_and_checks" storage="c:\users\pc\documents\github\csweet.agent.engineer.videogame\tests\csweet.agent.engineer.videogame.tests\bin\debug\net10.0\csweet.agent.engineer.videogame.tests.dll" id="eedcf2c0-c764-2954-944d-c032ed525f6d">
+      <Execution id="ede09451-19be-4673-8e37-610831d65eb7" />
+      <TestMethod codeBase="C:\Users\PC\Documents\GitHub\CSweet.Agent.Engineer.VideoGame\tests\CSweet.Agent.Engineer.VideoGame.Tests\bin\Debug\net10.0\CSweet.Agent.Engineer.VideoGame.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="CSweet.Agent.Engineer.VideoGame.Tests.InvoiceExecutionTests" name="Live_invoice_implementation_and_checks" />
+    </UnitTest>
+  </TestDefinitions>
+  <TestEntries>
+    <TestEntry testId="eedcf2c0-c764-2954-944d-c032ed525f6d" executionId="ede09451-19be-4673-8e37-610831d65eb7" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+  </TestEntries>
+  <TestLists>
+    <TestList name="Results Not in a List" id="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestList name="All Loaded Results" id="19431567-8539-422a-85d7-44ee4e166bda" />
+  </TestLists>
+  <ResultSummary outcome="Completed">
+    <Counters total="1" executed="1" passed="1" failed="0" error="0" timeout="0" aborted="0" inconclusive="0" passedButRunAborted="0" notRunnable="0" notExecuted="0" disconnected="0" warning="0" completed="0" inProgress="0" pending="0" />
+    <Output>
+      <StdOut>[xUnit.net 00:00:00.00] xUnit.net VSTest Adapter v3.1.5+1b188a7b0a (64-bit .NET 10.0.12)&#xD;
+[xUnit.net 00:00:00.13]   Discovering: CSweet.Agent.Engineer.VideoGame.Tests&#xD;
+[xUnit.net 00:00:00.21]   Discovered:  CSweet.Agent.Engineer.VideoGame.Tests&#xD;
+[xUnit.net 00:00:00.22]   Starting:    CSweet.Agent.Engineer.VideoGame.Tests&#xD;
+[xUnit.net 00:00:16.60]   Finished:    CSweet.Agent.Engineer.VideoGame.Tests&#xD;
+</StdOut>
+    </Output>
+  </ResultSummary>
+</TestRun>
