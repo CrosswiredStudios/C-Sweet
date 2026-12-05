@@ -177,7 +177,7 @@
             <MudSelect T="Guid?" @bind-Value="_teamLeadId" Label="@L["Employees.RequiredLead"]" Variant="Variant.Outlined" Required="true">
                 @foreach (var employee in _employees.OrderBy(x => x.DisplayName))
                 {
-                    <MudSelectItem T="Guid?" Value="@((Guid?)employee.Id)">@employee.DisplayName — @EmployeeLabel(employee)</MudSelectItem>
+                    <MudSelectItem T="Guid?" Value="@((Guid?)employee.Id)">@employee.DisplayName — <EmployeeRoleTitle Title="@EmployeeLabel(employee)" /></MudSelectItem>
                 }
             </MudSelect>
             @if (_editingTeam is null)
@@ -202,7 +202,7 @@
                                        Label="@L["Employees.TeamRole"]" Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true">
                                 @foreach (var role in _roles.OrderBy(x => x.Name))
                                 {
-                                    <MudSelectItem T="Guid?" Value="@((Guid?)role.Id)">@role.Name</MudSelectItem>
+                                    <MudSelectItem T="Guid?" Value="@((Guid?)role.Id)"><EmployeeRoleTitle Title="@role.Name" /></MudSelectItem>
                                 }
                             </MudSelect>
                         }
@@ -238,14 +238,14 @@
                 {
                     var unavailable = IsAgentBoundToAnotherTeam(employee, _editingTeam?.Id);
                     <MudSelectItem T="Guid?" Value="@((Guid?)employee.Id)" Disabled="@unavailable">
-                        @employee.DisplayName — @(unavailable ? "hire another agent installation" : EmployeeLabel(employee))
+                        @employee.DisplayName — <EmployeeRoleTitle Title="@(unavailable ? "hire another agent installation" : EmployeeLabel(employee))" />
                     </MudSelectItem>
                 }
             </MudSelect>
             <MudSelect T="Guid?" @bind-Value="_teamMemberRoleId" Label="@L["Employees.TeamSpecificRole"]" Variant="Variant.Outlined" Clearable="true">
                 @foreach (var role in _roles.OrderBy(x => x.Name))
                 {
-                    <MudSelectItem T="Guid?" Value="@((Guid?)role.Id)">@role.Name</MudSelectItem>
+                    <MudSelectItem T="Guid?" Value="@((Guid?)role.Id)"><EmployeeRoleTitle Title="@role.Name" /></MudSelectItem>
                 }
             </MudSelect>
             @if (!string.IsNullOrWhiteSpace(_teamMutationError))
@@ -386,7 +386,7 @@
                                    Label="@L["Employees.TeamSpecificRole"]" Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true">
                             @foreach (var role in _roles.OrderBy(role => role.Name))
                             {
-                                <MudSelectItem T="Guid?" Value="@((Guid?)role.Id)">@role.Name</MudSelectItem>
+                                <MudSelectItem T="Guid?" Value="@((Guid?)role.Id)"><EmployeeRoleTitle Title="@role.Name" /></MudSelectItem>
                             }
                         </MudSelect>
                     }
@@ -430,7 +430,7 @@
             <MudSelect T="Guid?" Label="@L["Employees.CompanyRole"]" @bind-Value="_selectedRoleId" Clearable="true" Variant="Variant.Outlined" Disabled="_saving">
                 @foreach (var role in _roles)
                 {
-                    <MudSelectItem T="Guid?" Value="@((Guid?)role.Id)">@role.Name</MudSelectItem>
+                    <MudSelectItem T="Guid?" Value="@((Guid?)role.Id)"><EmployeeRoleTitle Title="@role.Name" /></MudSelectItem>
                 }
             </MudSelect>
             @if (!string.IsNullOrWhiteSpace(_actionError))

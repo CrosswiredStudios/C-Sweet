@@ -1,0 +1,6 @@
+@(Portraits?.RoleTitle(Title, Title) ?? Title)
+
+@code {
+    [CascadingParameter] public EmployeePortraits? Portraits { get; set; }
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+}

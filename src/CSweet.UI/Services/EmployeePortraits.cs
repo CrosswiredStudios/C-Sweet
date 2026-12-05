@@ -6,7 +6,7 @@ namespace CSweet.UI.Services;
 
 public sealed class EmployeePortraits
 {
-    private readonly Dictionary<string, string> _roleNames = new(StringComparer.Ordinal);
+    private IReadOnlyDictionary<string, string> _roleNames = new Dictionary<string, string>();
     public string RoleTitle(string roleKey, string title) =>
         string.Equals(roleKey, title, StringComparison.Ordinal) && _roleNames.TryGetValue(roleKey, out var name) ? name : title;
 
@@ -28,12 +28,7 @@ public sealed class EmployeePortraits
         {
             if (group.Count() == 1 && group.Single().EmployeeType == 1) result._employeeNames[group.Key] = group.Single().Id;
         }
-        foreach (var group in agents.Where(x => !string.IsNullOrWhiteSpace(x.RoleKey) && !string.IsNullOrWhiteSpace(x.RoleName))
-                     .GroupBy(x => x.RoleKey!, StringComparer.Ordinal))
-        {
-            var names = group.Select(x => x.RoleName!).Distinct(StringComparer.Ordinal).ToArray();
-            if (names.Length == 1) result._roleNames[group.Key] = names[0];
-        }
+        result._roleNames = BuildRoleNames(installations, agents);
         var installed = installations.ToDictionary(x => x.Id);
         var images = agents.Where(x => !string.IsNullOrWhiteSpace(x.AgentId) && MarketplaceAgentPresentation.IsAgentImageUrl(x.ImageUrl))
             .GroupBy(x => x.AgentId!, StringComparer.OrdinalIgnoreCase)
@@ -61,5 +56,20 @@ public sealed class EmployeePortraits
                 result._accents[employee.Id] = accent;
         }
         return result;
+    }
+
+    internal static IReadOnlyDictionary<string, string> BuildRoleNames(
+        IReadOnlyList<AgentInstallationResponse> installations, IReadOnlyList<AvailableAgent> agents)
+    {
+        var names = new Dictionary<string, string>(StringComparer.Ordinal);
+        var roles = installations.Select(x => (x.RoleKey, x.RoleName))
+            .Concat(agents.Select(x => (x.RoleKey, x.RoleName)));
+        foreach (var group in roles.Where(x => !string.IsNullOrWhiteSpace(x.RoleKey) && !string.IsNullOrWhiteSpace(x.RoleName))
+                     .GroupBy(x => x.RoleKey!, StringComparer.Ordinal))
+        {
+            var titles = group.Select(x => x.RoleName!).Distinct(StringComparer.Ordinal).ToArray();
+            if (titles.Length == 1) names[group.Key] = titles[0];
+        }
+        return names;
     }
 }

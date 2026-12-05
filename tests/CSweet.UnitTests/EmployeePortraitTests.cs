@@ -40,12 +40,14 @@ public sealed class EmployeePortraitTests
         var installation = Installation(installationId) with
         {
             ImageUrl = "https://example.com/cached-agent.jpg",
+            RoleKey = "research-lead",
             RoleName = "Research Lead",
             AccentColor = "#224466"
         };
         var portraits = EmployeePortraits.Build([person], [installation], []);
         Assert.Equal(installation.ImageUrl, portraits.Find(person.Id));
         Assert.Equal(installation.RoleName, portraits.FindRole(person.Id));
+        Assert.Equal("Research Lead", portraits.RoleTitle("research-lead", "research-lead"));
         Assert.Equal(installation.AccentColor, portraits.FindAccent(person.Id));
     }
 

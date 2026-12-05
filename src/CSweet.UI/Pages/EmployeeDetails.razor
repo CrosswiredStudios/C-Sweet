@@ -30,7 +30,7 @@
                 <span class="employee-profile-portrait" aria-hidden="true"><PersonAvatarContent EmployeeId="_details.Employee.Id" IsAgent="@(_details.Employee.EmployeeType == 1)" Initials="@string.Concat(_details.Employee.DisplayName.Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(2).Select(x => x[0]))" /></span>
                 <div><MudText Typo="Typo.overline">@EmployeeTypeLabel</MudText>
                 <MudText Typo="Typo.h3">@_details.Employee.DisplayName</MudText>
-                <MudText Color="Color.Secondary">@(_details.Role?.Name ?? L["EmployeeDetails.RoleNotAssigned"])</MudText></div>
+                <MudText Color="Color.Secondary"><EmployeeRoleTitle Title="@(_details.Role?.Name ?? L["EmployeeDetails.RoleNotAssigned"])" /></MudText></div>
             </div>
             <MudStack Row="true" Spacing="1">
                 <MudChip T="string" Color="@(_details.Employee.IsActive ? Color.Success : Color.Default)">@(_details.Employee.IsActive ? L["EmployeeDetails.Active"] : L["EmployeeDetails.Inactive"])</MudChip>
@@ -65,7 +65,7 @@
                                     @if (_details.Permissions.CanManageStructure)
                                     {
                                         <MudSelect T="Guid?" @bind-Value="_profileRoleId" Label="@L["EmployeeDetails.Profile.RoleLabel"]" Variant="Variant.Outlined" Clearable="true">
-                                            @foreach (var role in _roles) { <MudSelectItem T="Guid?" Value="@((Guid?)role.Id)">@role.Name</MudSelectItem> }
+                                            @foreach (var role in _roles) { <MudSelectItem T="Guid?" Value="@((Guid?)role.Id)"><EmployeeRoleTitle Title="@role.Name" /></MudSelectItem> }
                                         </MudSelect>
                                         <MudSelect T="Guid?" @bind-Value="_profileManagerId" Label="@L["EmployeeDetails.Profile.ReportsTo"]" Variant="Variant.Outlined" Clearable="true">
                                             @foreach (var employee in _employees.Where(x => x.Id != EmployeeId)) { <MudSelectItem T="Guid?" Value="@((Guid?)employee.Id)">@employee.DisplayName</MudSelectItem> }

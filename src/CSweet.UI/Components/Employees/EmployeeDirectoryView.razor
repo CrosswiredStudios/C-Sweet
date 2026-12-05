@@ -8,7 +8,7 @@
             <MudSelectItem T="string" Value="@("unassigned")">@L["EmployeeDirectoryView.Unassigned"]</MudSelectItem>
             @foreach (var role in Roles.OrderBy(x => x.Name, StringComparer.OrdinalIgnoreCase))
             {
-                <MudSelectItem T="string" Value="@role.Id.ToString()">@role.Name</MudSelectItem>
+                <MudSelectItem T="string" Value="@role.Id.ToString()"><EmployeeRoleTitle Title="@role.Name" /></MudSelectItem>
             }
         </MudSelect>
         <MudSelect T="string" Label="@L["EmployeeDirectoryView.Team"]" Value="Filter.Team" ValueChanged="ChangeTeamAsync" Variant="Variant.Outlined" Margin="Margin.Dense">

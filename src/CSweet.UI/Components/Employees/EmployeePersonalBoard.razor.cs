@@ -44,7 +44,7 @@ public partial class EmployeePersonalBoard
     private string _notice = "";
     private bool _busy, _creating, _dialogOpen, _editingDetails, _transferring;
     private Wire.PersonalTodoItem? _selectedItem, _draggedItem;
-    private WorkBoards.WorkItemComments? _commentsPanel;
+    private long _discussionVersion;
     private string? _dropTarget;
     private string _editTitle = "", _editDescription = "", _editPriority = "Medium", _editStatus = Wire.PersonalTodoStatuses.Ready;
     private string? _blockReason;
@@ -82,6 +82,7 @@ public partial class EmployeePersonalBoard
     protected override void OnInitialized()
     {
         Realtime.EventReceived += OnRealtimeEvent;
+        Realtime.Connected += OnRealtimeReconnected;
         Realtime.Reconnected += OnRealtimeReconnected;
     }
 
@@ -118,6 +119,7 @@ public partial class EmployeePersonalBoard
     public void Dispose()
     {
         Realtime.EventReceived -= OnRealtimeEvent;
+        Realtime.Connected -= OnRealtimeReconnected;
         Realtime.Reconnected -= OnRealtimeReconnected;
     }
 
@@ -144,6 +146,8 @@ public partial class EmployeePersonalBoard
             while (_realtimeRefreshPending)
             {
                 _realtimeRefreshPending = false;
+                _discussionVersion++;
+                StateHasChanged();
                 try { await RefreshRequested.InvokeAsync(); }
                 catch (Exception exception) { _error = exception.Message; }
             }
@@ -382,7 +386,7 @@ public partial class EmployeePersonalBoard
         try { await RefreshRequested.InvokeAsync(); }
         catch (Exception exception) { _error = $"{_error} Could not refresh the board: {exception.Message}".Trim(); success = false; }
         finally { _busy = false; }
-        if (_commentsPanel is not null) await _commentsPanel.ReloadAsync();
+        _discussionVersion++;
         return success;
     }
     private static async Task<Wire.PersonalTodoItem> ReadItemAsync(HttpResponseMessage response)

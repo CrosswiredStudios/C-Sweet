@@ -102,7 +102,7 @@
                         }
                         <PersonalWorkHierarchy Item="item" Items="Board.Items" OnOpen="OpenDetails" />
                         <div class="task-comments">
-                            <CSweet.UI.Components.WorkBoards.WorkItemComments @ref="_commentsPanel"
+                            <CSweet.UI.Components.WorkBoards.WorkItemComments @key="(OrganizationId, item.BoardId, item.Id)" UpdateVersion="_discussionVersion"
                                 OrganizationId="OrganizationId" BoardId="item.BoardId" ItemId="item.Id" Compact="true" />
                         </div>
                         @if (item.Wait is { } wait) { <section class="task-result"><h3>@L["EmployeePersonalBoard.Waiting"]</h3><p>@wait.Reason</p><small>Next review @wait.NextReviewAt.ToLocalTime().ToString("g")</small></section> }

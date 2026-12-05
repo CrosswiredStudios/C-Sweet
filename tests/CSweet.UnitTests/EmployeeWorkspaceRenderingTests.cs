@@ -1,3 +1,4 @@
+using CSweet.Contracts.Agents;
 using CSweet.Contracts.Core;
 using CSweet.UI.Components.Employees;
 using CSweet.UI.Components.Employees.Models;
@@ -50,6 +51,34 @@ public sealed class EmployeeWorkspaceRenderingTests
                 await File.WriteAllTextAsync(Path.Combine(path, "graph.html"), await Render<EmployeeGraphView>(new() { ["Employees"] = people }));
             }
         }
+    }
+
+    [Theory]
+    [InlineData("Adrian Silva", "game-engineer", "Video Game Engineer", null, "Video Game Engineer")]
+    [InlineData("Victor Lin", "game-technical-director", "Video Game Technical Director", "game-technical-director", "Video Game Technical Director")]
+    [InlineData("Adrian Silva", "game-engineer", "Video Game Engineer", "Engine Lead", "Engine Lead")]
+    public async Task TeamCardsResolveInstalledRoleKeysAndPreserveTeamTitles(
+        string name, string key, string title, string? teamTitle, string expectedCardTitle)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var installation = new AgentInstallationResponse(Guid.NewGuid(), Guid.NewGuid(), "business", "agent", name,
+            "1.0.0", "Publisher", "commit", true, [], [], [], [], [], 512, 50, null, now, now)
+            { RoleKey = key, RoleName = title };
+        var role = new RoleResponse(Guid.NewGuid(), Guid.NewGuid(), key, "", "[]", 0, now, now);
+        var employee = new OrganizationUserResponse(Guid.NewGuid(), role.OrganizationId, null, role.Id, null,
+            name, null, 1, 0, now) { AgentInstallationId = installation.Id };
+        var membership = new TeamMembershipResponse(Guid.NewGuid(), employee.Id, name, "Agent", null, teamTitle, true, now, null);
+        var team = new TeamSummaryResponse(Guid.NewGuid(), "game", "Video Game Team", "", employee.Id, name,
+            1, false, 1, 0, 1, [membership]);
+        var directory = new TeamDirectoryResponse(employee.Id, false, [team]);
+        var people = EmployeePresentationService.Build([employee], [role], [], [installation],
+            new Dictionary<Guid, AgentRuntimeReadinessResponse>(), teamDirectory: directory);
+
+        Assert.Equal(title, Assert.Single(people).RoleLabel);
+        Assert.Single(EmployeeDirectoryFilterService.Apply(people, new EmployeeDirectoryFilter(Search: expectedCardTitle)));
+        var html = await Render<TeamClustersView>(new() { ["Employees"] = people, ["Directory"] = directory });
+        Assert.Contains($">{expectedCardTitle}</span>", html);
+        Assert.DoesNotContain(key, html);
     }
 
     private static IReadOnlyList<EmployeeViewModel> People()

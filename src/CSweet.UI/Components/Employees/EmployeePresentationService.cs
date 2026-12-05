@@ -1,6 +1,7 @@
 using CSweet.Contracts.Agents;
 using CSweet.Contracts.Core;
 using CSweet.UI.Components.Employees.Models;
+using CSweet.UI.Services;
 
 namespace CSweet.UI.Components.Employees;
 
@@ -19,6 +20,8 @@ public static class EmployeePresentationService
         var workersById = workers.ToDictionary(x => x.Id);
         var employeesById = employees.ToDictionary(x => x.Id);
         var installationsById = installations.ToDictionary(x => x.Id);
+        var roleNames = EmployeePortraits.BuildRoleNames(installations, []);
+        string? DisplayTitle(string? title) => title is null ? null : roleNames.GetValueOrDefault(title, title);
 
         return employees
             .OrderBy(x => x.DisplayName, StringComparer.OrdinalIgnoreCase)
@@ -43,7 +46,8 @@ public static class EmployeePresentationService
                     status is EmployeeRuntimeStatus.Checking or EmployeeRuntimeStatus.Offline or EmployeeRuntimeStatus.Failed;
                 var canStop = isAgent && installation?.IsEnabled == true && !runtimeBusy &&
                     status is EmployeeRuntimeStatus.Online or EmployeeRuntimeStatus.Transitional;
-                var roleLabel = role?.Name ?? (isAgent ? worker?.Name ?? "Agent" : "Employee");
+                var roleName = DisplayTitle(role?.Name);
+                var roleLabel = roleName ?? (isAgent ? DisplayTitle(worker?.Name) ?? "Agent" : "Employee");
                 var actions = BuildActions(employee, isAgent, isSelf, canStart, canStop);
                 var memberships = (teamDirectory?.Teams ?? [])
                     .SelectMany(team => team.Members
@@ -52,7 +56,7 @@ public static class EmployeePresentationService
                         .Select(membership => new EmployeeTeamViewModel(
                             team.Id,
                             team.Name,
-                            membership.TeamRoleName,
+                            DisplayTitle(membership.TeamRoleName),
                             membership.IsLead,
                             team.IsArchived,
                             TeamColor(team.TeamKey))))
@@ -64,7 +68,7 @@ public static class EmployeePresentationService
                     employee.DisplayName,
                     Initials(employee.DisplayName),
                     roleLabel,
-                    role?.Name,
+                    roleName,
                     manager?.DisplayName,
                     isAgent,
                     isSelf,

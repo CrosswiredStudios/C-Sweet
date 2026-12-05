@@ -63,7 +63,7 @@
                         <a href="@($"/organizations/{employee.Source.OrganizationId}/employees/{employee.Id}")" aria-label="@($"Open {employee.Name} details")">
                             <EmployeeAvatar Employee="employee" />
                             <strong>@employee.Name</strong>
-                            <span>@(membership?.TeamRoleName ?? employee.RoleLabel)</span>
+                            <span>@TeamRole(employee)</span>
                             @if (membership?.IsLead == true) { <small>@L["TeamClustersView.TeamLead"]</small> }
                         </a>
                         @if (employee.IsAgent) { <div class="person-state"><EmployeeStatusBadge Status="employee.Status" Compact="true" /></div> }
@@ -116,11 +116,13 @@
         .Where(team => _archiveFilter == "all" || (_archiveFilter == "archived" ? team.IsArchived : !team.IsArchived))
         .OrderBy(team => team.Name, StringComparer.OrdinalIgnoreCase).ToList();
     private IReadOnlyList<EmployeeViewModel> Unassigned => Employees.Where(x => !x.Teams.Any(team => !team.IsArchived)).ToList();
+    private string TeamRole(EmployeeViewModel employee) =>
+        employee.Teams.FirstOrDefault(team => team.TeamId == _selectedTeamId)?.TeamRole ?? employee.RoleLabel;
     private IReadOnlyList<EmployeeViewModel> VisibleEmployees => (_unassigned ? Unassigned : Employees)
         .Where(x => SelectedTeam is null || SelectedTeam.Members.Any(m => m.OrganizationUserId == x.Id && m.EndedAt is null))
         .Where(x => string.IsNullOrWhiteSpace(_search) || x.Name.Contains(_search, StringComparison.OrdinalIgnoreCase) ||
             x.RoleLabel.Contains(_search, StringComparison.OrdinalIgnoreCase) ||
-            (SelectedTeam?.Members.Any(m => m.OrganizationUserId == x.Id && m.EndedAt is null && (m.TeamRoleName?.Contains(_search, StringComparison.OrdinalIgnoreCase) ?? false)) ?? false))
+            TeamRole(x).Contains(_search, StringComparison.OrdinalIgnoreCase))
         .OrderByDescending(x => SelectedTeam?.Members.Any(m => m.OrganizationUserId == x.Id && m.EndedAt is null && m.IsLead) == true)
         .ThenBy(x => x.Name, StringComparer.OrdinalIgnoreCase).ToList();
 }
