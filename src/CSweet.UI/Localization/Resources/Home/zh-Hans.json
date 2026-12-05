@@ -51,7 +51,7 @@
   "Analytics.Analytics": "分析",
   "Analytics.UnderstandUsageDeliveryTimeAnd": "了解用量、交付时间以及数字背后的工作。",
   "Analytics.InferenceUsage": "推理用量",
-  "Analytics.ProviderReportedTokenUsageGrouped": "提供商报告的令牌用量，按员工和模型分组。",
+  "Analytics.TokenCoverage": "同时有输入和输出令牌数的模型调用 · 共 {calls} 次，其中 {complete} 次有数据",
   "Analytics.Last24Hours": "过去 24 小时",
   "Analytics.Last7Days": "过去 7 天",
   "Analytics.Last30Days": "过去 30 天",

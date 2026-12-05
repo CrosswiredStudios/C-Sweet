@@ -42,7 +42,7 @@
             <header class="widget-header">
                 <div class="widget-heading">
                     <span class="drag-handle" draggable="@(_layoutLoaded && !_saving ? "true" : "false")" @ondragstart="() => _dragging = widget" @ondragend="() => _dragging = null" aria-hidden="true"><MudIcon Icon="@Icons.Material.Outlined.DragIndicator" /></span>
-                    <MudText Typo="Typo.h6">@Title(widget)</MudText>
+                    <MudText Typo="Typo.h6">@Title(widget)@if (widget == "finance" && _finance != null) { <span class="finance-period"> · @_finance.Month.ToString("MMMM yyyy")</span> }</MudText>
                 </div>
                 <div class="widget-controls">
                     @if (widget == "attention")
@@ -105,16 +105,12 @@
                         </CurrentActivity>
                     </EmployeePortraitScope>
                 }
-                else if (widget == "finance" && _dashboard is not null)
+                else if (widget == "finance")
                 {
-                    var finance = _dashboard.Finance;
-                    @if (_approvals?.BusinessBudget is {} budget)
+                    @if (_finance != null) { <BusinessFinanceWidget @key="OrganizationId" OrganizationId="OrganizationId" Finance="_finance" Changed="RefreshAsync" /> }
+                    else if (_errors.ContainsKey("finance")) { <MudText>Budget information is unavailable.</MudText> }
+                    @if (_dashboard?.Finance is {} finance)
                     {
-                        <MudText Typo="Typo.subtitle2">Paid inference budget</MudText>
-                        <MudText Typo="Typo.h6">@(budget.LimitUsd is decimal limit ? $"USD {Money(limit)}" : "No limit set")</MudText>
-                        @if (budget.LimitUsd is null) { <MudText Typo="Typo.body2">Paid providers can bill for usage. You can set a spending limit at any time.</MudText> }
-                    }
-                    <MudLink Href="@($"/organizations/{OrganizationId:D}/approvals#inference-budgets")">Review inference budgets</MudLink>
                     <DashboardReportingState OrganizationId="OrganizationId" Area="Finance" RoleName="CFO" Purpose="publish your monthly financial metrics" HasReport="@(finance.Report is not null)" Reporters="finance.Reporters" />
                     @if (finance.Report is { } report)
                     {
@@ -131,6 +127,7 @@
                             <div><dt>@L["CommandCenter.MonthlyBudget"]</dt><dd>@Money(report.Data.MonthlyBudget)</dd></div>
                         </dl>
                         <footer class="report-footer">Published by @report.ReporterName · @report.PublishedAt.ToLocalTime().ToString("g")</footer>
+                    }
                     }
                 }
                 else if (widget == "legal" && _dashboard is not null)
@@ -207,6 +204,7 @@
     private IReadOnlyList<ImportedProjectAttentionResponse> _importedProjects = [];
     private OrganizationResponse? _organization;
     private ApprovalDashboardResponse? _approvals;
+    private BusinessFinance? _finance;
     private HiringBacklogResponse? _hiring;
     private ComputeDashboard? _compute;
     private IReadOnlyList<BlockedWorkAttentionResponse>? _blockedWork;
@@ -247,6 +245,7 @@
         _suggestions = []; _importedProjects = [];
         _organization = null; _approvals = null; _hiring = null; _compute = null; _dashboard = null; _portfolio = null;
         _blockedWork = null; _issues = null;
+        _finance = null;
         _refreshQueued = false;
         _order = DashboardWidgets.DefaultOrder.ToList(); _layoutLoaded = false; _layoutMessage = null;
         await RefreshAsync();
@@ -262,6 +261,8 @@
         _loading = true; _errors.Clear();
         var prefix = $"api/core/organizations/{organizationId}";
         await Task.WhenAll(
+            LoadAsync<BusinessFinance>($"{prefix}/inference-budgets/finance", "finance", x => _finance = x, token,
+                onFailure: () => _finance = null, optionalForMember: true),
             LoadAsync<OverviewIssueDirectory>($"api/organizations/{organizationId}/work/personal-todos/issues", "issues", x => _issues = x, token,
                 onFailure: () => _issues = null),
             LoadAsync<IReadOnlyList<BlockedWorkAttentionResponse>>($"api/organizations/{organizationId}/work/personal-todos/attention", "blocked-work", x => _blockedWork = x, token),
@@ -289,7 +290,7 @@
             await RefreshAsync();
         }
     }
-    private async Task LoadAsync<T>(string uri, string key, Action<T> apply, CancellationToken token, Func<Task<T?>>? read = null, Action? onFailure = null)
+    private async Task LoadAsync<T>(string uri, string key, Action<T> apply, CancellationToken token, Func<Task<T?>>? read = null, Action? onFailure = null, bool optionalForMember = false)
     {
         try
         {
@@ -305,6 +306,7 @@
             {
                 // Failed projections cannot override independently loaded, current source requests.
                 onFailure?.Invoke();
+                if (optionalForMember && ex is HttpRequestException { StatusCode: System.Net.HttpStatusCode.Forbidden }) return;
                 _errors[key] = ex is HttpRequestException { StatusCode: System.Net.HttpStatusCode.Forbidden }
                     ? "You do not have access to this information." : "This information could not be loaded.";
             }

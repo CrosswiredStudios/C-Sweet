@@ -25,6 +25,7 @@
 @media(max-width: 680px) { .company-overview { padding: 14px; } }
 .widget-header { justify-content: space-between; padding: 14px 20px; border-bottom: 1px solid var(--mud-palette-divider); }
 .widget-heading { min-width: 0; }
+.finance-period { color: var(--mud-palette-text-secondary); font-size: .875rem; font-weight: 400; }
 .widget-controls { flex-shrink: 0; }
 .drag-handle { display: inline-flex; cursor: grab; color: var(--mud-palette-text-secondary); }
 .widget-content { padding: 20px 24px; }

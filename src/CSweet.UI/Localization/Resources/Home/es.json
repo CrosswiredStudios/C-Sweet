@@ -51,7 +51,7 @@
   "Analytics.Analytics": "Análisis",
   "Analytics.UnderstandUsageDeliveryTimeAnd": "Comprende el uso, los tiempos de entrega y el trabajo detrás de las cifras.",
   "Analytics.InferenceUsage": "Uso de inferencia",
-  "Analytics.ProviderReportedTokenUsageGrouped": "Uso de tokens informado por el proveedor, agrupado por empleado y modelo.",
+  "Analytics.TokenCoverage": "Llamadas al modelo con recuentos de tokens de entrada y salida · {complete} de {calls}",
   "Analytics.Last24Hours": "Últimas 24 horas",
   "Analytics.Last7Days": "Últimos 7 días",
   "Analytics.Last30Days": "Últimos 30 días",

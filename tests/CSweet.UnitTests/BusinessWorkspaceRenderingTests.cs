@@ -23,6 +23,16 @@ namespace CSweet.UnitTests;
 public sealed partial class BusinessWorkspaceRenderingTests
 {
     [Fact]
+    public async Task FinancesShowsRecordedSpendAndIndependentAccountLimits()
+    {
+        var finance = new BusinessFinance(DateTimeOffset.UtcNow, 100, true, 60, 50, 35, true,
+            [new("Paid inference", "Daniel", "Studio account", 32, 8, ItemId), new("Purchases", "Business-wide", null, 15, 0, null)],
+            [new("Provider", ItemId, "Studio account", 25, true, 1)], 0);
+        var html = await Render(typeof(BusinessFinanceWidget), "finances", finance: finance);
+        foreach (var text in new[] { "USD 47.00", "USD 60.00", "USD 35.00", "USD 8.00 reserved", "Studio account", "Daniel", "Manage limits" })
+            Assert.Contains(text, html);
+    }
+    [Fact]
     public async Task MarketplaceShowsSetupAboveSearchAndUnavailableSourceAlongsideCount()
     {
         var html = await Render(typeof(Marketplace), "marketplace-setup", exercise: instance =>
@@ -242,7 +252,7 @@ public sealed partial class BusinessWorkspaceRenderingTests
 
     private static object? Get(object instance, string field) => instance.GetType().GetField(field, BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(instance);
     private static void Set(object instance, string field, object? value) => instance.GetType().GetField(field, BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(instance, value);
-    private static async Task<string> Render(Type page, string name, string? field = null, string? value = null, Func<ComponentBase, Task>? exercise = null, int? tab = null, BusinessApi? api = null, string? marketplaceLocation = null)
+    private static async Task<string> Render(Type page, string name, string? field = null, string? value = null, Func<ComponentBase, Task>? exercise = null, int? tab = null, BusinessApi? api = null, string? marketplaceLocation = null, BusinessFinance? finance = null)
     {
         api ??= new BusinessApi();
         var services = new ServiceCollection().AddLogging(); services.AddMudServices(); services.AddCSweetLocalization(); services.AddCSweetApiClients();
@@ -260,6 +270,7 @@ public sealed partial class BusinessWorkspaceRenderingTests
             RenderFragment body = builder => {
                 if(page == typeof(InternalRepositoryDetail)) { builder.OpenElement(0,"div"); builder.AddAttribute(1,"class","aurora-page business-workspace"); }
                 builder.OpenComponent(2, page); builder.AddAttribute(3, "OrganizationId", BusinessId);
+                if (finance != null) builder.AddAttribute(4, nameof(BusinessFinanceWidget.Finance), finance);
                 if(page == typeof(InternalRepositoryDetail)) { builder.AddAttribute(4,"RepositoryId",ItemId); builder.AddAttribute(5,"CanManage",true); }
                 builder.AddComponentReferenceCapture(6, value => instance = (ComponentBase)value); builder.CloseComponent();
                 if(page == typeof(InternalRepositoryDetail)) builder.CloseElement();

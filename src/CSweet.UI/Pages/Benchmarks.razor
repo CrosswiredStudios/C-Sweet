@@ -121,7 +121,7 @@
                     <MudTabPanel Text="@L["Benchmarks.Comparison"]">
                         <MudText Typo="Typo.h6">@campaign.Name</MudText>
                         <MudText Typo="Typo.caption">@campaign.Status · @campaign.Scheduling · @campaign.Repetitions trials per variant</MudText>
-                        <div class="benchmark-table"><table><thead><tr><th>@L["Benchmarks.VariantTrial"]</th><th>@L["Benchmarks.DeliveryEvaluation"]</th><th>Estimated delivery cost (USD)</th><th>@L["Benchmarks.ReportedTokens"]</th><th>@L["Benchmarks.ModelCalls"]</th><th>@L["Benchmarks.DeliveryTime"]</th><th>@L["Benchmarks.Checks"]</th><th>@L["Benchmarks.Quality"]</th><th></th></tr></thead><tbody>
+<div class="benchmark-table"><table><thead><tr><th>@L["Benchmarks.VariantTrial"]</th><th>@L["Benchmarks.DeliveryEvaluation"]</th><th>Estimated delivery cost (USD)</th><th>@L["WorkEfficiencyPanel.TotalTokens"]</th><th>@L["Benchmarks.ModelCalls"]</th><th>@L["Benchmarks.DeliveryTime"]</th><th>@L["Benchmarks.Checks"]</th><th>@L["Benchmarks.Quality"]</th><th></th></tr></thead><tbody>
                         @foreach (var t in campaign.Trials)
                         {
                             <tr><td><button class="benchmark-link" @onclick="() => _trialId = t.Id">@t.VariantName · @t.Repetition</button></td>

@@ -51,7 +51,7 @@
   "Analytics.Analytics": "分析",
   "Analytics.UnderstandUsageDeliveryTimeAnd": "使用状況、納期、そして数字の背景にある作業を把握します。",
   "Analytics.InferenceUsage": "推論の使用状況",
-  "Analytics.ProviderReportedTokenUsageGrouped": "プロバイダーが報告したトークン使用量を、従業員とモデルごとにまとめています。",
+  "Analytics.TokenCoverage": "入力と出力の両方のトークン数があるモデル呼び出し · {calls} 件中 {complete} 件",
   "Analytics.Last24Hours": "過去 24 時間",
   "Analytics.Last7Days": "過去 7 日間",
   "Analytics.Last30Days": "過去 30 日間",

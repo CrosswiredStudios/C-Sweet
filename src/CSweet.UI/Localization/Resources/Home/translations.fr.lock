@@ -50,7 +50,7 @@
   "Analytics.Analytics": "25bc96295797",
   "Analytics.UnderstandUsageDeliveryTimeAnd": "9ace7f503bea",
   "Analytics.InferenceUsage": "c4e99a33adb0",
-  "Analytics.ProviderReportedTokenUsageGrouped": "145b509185d0",
+  "Analytics.TokenCoverage": "b80e6478c70b",
   "Analytics.Last24Hours": "99d63362c128",
   "Analytics.Last7Days": "df833fe88d38",
   "Analytics.Last30Days": "6b32985251a1",

@@ -21,10 +21,7 @@
     <MudTabs Rounded="true" ApplyEffectsToContainer="true" Class="analytics-tabs">
         <MudTabPanel Text="@L["Analytics.Inference"]" Icon="@Icons.Material.Outlined.Memory">
             <div class="analytics-toolbar">
-                <div>
-                    <MudText Typo="Typo.h6">@L["Analytics.InferenceUsage"]</MudText>
-                    <MudText Typo="Typo.body2" Color="Color.Secondary">@L["Analytics.ProviderReportedTokenUsageGrouped"]</MudText>
-                </div>
+                <MudText Typo="Typo.h6">@L["Analytics.InferenceUsage"]</MudText>
                 <MudSelect T="string" Label="@L["Analytics.TimeRange"]" Value="_window" ValueChanged="OnWindowChanged"
                            Variant="Variant.Outlined" Dense="true" Disabled="_loading" Class="analytics-window-select">
                     <MudSelectItem T="string" Value="@("24h")">@L["Analytics.Last24Hours"]</MudSelectItem>
@@ -62,7 +59,10 @@
                     @SummaryCard("Total tokens", Total(_analytics.Totals.TotalTokens, _analytics.Totals.RequestCount, _analytics.Totals.Coverage), Icons.Material.Outlined.DataUsage)
                     @SummaryCard("Model calls", _analytics.Totals.RequestCount.ToString("N0"), Icons.Material.Outlined.Send)
                 </section>
-                <MudText Typo="Typo.body2">@_analytics.Totals.Coverage.FullyReportedCalls / @_analytics.Totals.RequestCount calls fully reported · @_analytics.Totals.Coverage.PendingCalls pending · @_analytics.Totals.Coverage.UnknownCalls unknown. Active calls may report usage only when generation finishes.</MudText>
+                @if (_analytics.Totals.Coverage.FullyReportedCalls < _analytics.Totals.RequestCount)
+                {
+                    <MudText Typo="Typo.body2" Color="Color.Secondary">@L.Format("Analytics.TokenCoverage", new { complete = _analytics.Totals.Coverage.FullyReportedCalls.ToString("N0"), calls = _analytics.Totals.RequestCount.ToString("N0") })</MudText>
+                }
 
                 <MudLink Href="@History()">View call costs and historical prices</MudLink>
                 <MudTable T="EmployeeModelInferenceUsageResponse" Items="_analytics.Employees" Dense="true" Hover="true"
@@ -100,7 +100,7 @@
                         <MudTd DataLabel="Estimated cost (USD)">@InferenceCostDisplay.Total(context.Cost)</MudTd>
                         <MudTd DataLabel="Input">@Usage(context.InputTokens, context.RequestCount, context.Coverage.InputReportedCalls, context.Coverage.PendingCalls)</MudTd>
                         <MudTd DataLabel="Output">@Usage(context.OutputTokens, context.RequestCount, context.Coverage.OutputReportedCalls, context.Coverage.PendingCalls)</MudTd>
-                        <MudTd DataLabel="Total"><strong>@Total(context.TotalTokens, context.RequestCount, context.Coverage)</strong><br /><small>@context.Coverage.PendingCalls pending · @context.Coverage.UnknownCalls unknown</small></MudTd>
+                        <MudTd DataLabel="Total"><strong>@Total(context.TotalTokens, context.RequestCount, context.Coverage)</strong></MudTd>
                         <MudTd DataLabel="Model calls">@context.RequestCount.ToString("N0")</MudTd>
                         <MudTd DataLabel="Last used">@FormatTimestamp(context.LastUsedAt)</MudTd>
                     </RowTemplate>

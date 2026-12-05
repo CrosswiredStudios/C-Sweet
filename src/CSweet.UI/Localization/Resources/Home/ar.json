@@ -51,7 +51,7 @@
   "Analytics.Analytics": "التحليلات",
   "Analytics.UnderstandUsageDeliveryTimeAnd": "افهم الاستخدام ووقت التسليم والعمل الكامن وراء الأرقام.",
   "Analytics.InferenceUsage": "استخدام الاستدلال",
-  "Analytics.ProviderReportedTokenUsageGrouped": "استخدام الرموز كما أبلغ عنه الموفّر، مجمّعًا حسب الموظف والنموذج.",
+  "Analytics.TokenCoverage": "استدعاءات النموذج التي تتوفر لها أعداد رموز الإدخال والإخراج · {complete} من {calls}",
   "Analytics.Last24Hours": "آخر 24 ساعة",
   "Analytics.Last7Days": "آخر 7 أيام",
   "Analytics.Last30Days": "آخر 30 يومًا",

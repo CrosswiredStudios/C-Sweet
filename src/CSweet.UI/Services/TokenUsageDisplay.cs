@@ -6,7 +6,6 @@ public static class TokenUsageDisplay
     {
         if (calls == 0) return unlinked ? "Unknown — no linked calls" : "No calls";
         if (reported == 0) return pending == calls ? "Pending" : pending > 0 ? "Pending / unknown" : "Unknown";
-        var amount = value.ToString("N0");
-        return reported == calls ? amount : $"{amount} reported · incomplete";
+        return value.ToString("N0");
     }
 }

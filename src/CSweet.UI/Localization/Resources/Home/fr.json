@@ -51,7 +51,7 @@
   "Analytics.Analytics": "Analyses",
   "Analytics.UnderstandUsageDeliveryTimeAnd": "Comprenez l’utilisation, les délais de livraison et le travail derrière les chiffres.",
   "Analytics.InferenceUsage": "Utilisation de l’inférence",
-  "Analytics.ProviderReportedTokenUsageGrouped": "Utilisation des jetons signalée par les fournisseurs, regroupée par employé et par modèle.",
+  "Analytics.TokenCoverage": "Appels au modèle avec décompte des jetons en entrée et en sortie · {complete} sur {calls}",
   "Analytics.Last24Hours": "Dernières 24 heures",
   "Analytics.Last7Days": "7 derniers jours",
   "Analytics.Last30Days": "30 derniers jours",

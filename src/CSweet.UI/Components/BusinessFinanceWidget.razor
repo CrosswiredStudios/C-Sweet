@@ -1,0 +1,133 @@
+@using CSweet.Contracts.Core
+@inject HttpClient Http
+
+<section class="finance-overview" aria-label="Business budget">
+    <dl class="figures">
+        <div><dt>Total recorded spend</dt><dd>@Usd(Finance.Spending.Sum(x => x.Spent))</dd><small>@Usd(Finance.Spending.Sum(x => x.Reserved)) reserved</small></div>
+        <div><dt>Paid inference available</dt><dd>@(Finance.InferenceAvailable is decimal available ? Usd(available) : "No business limit")</dd>
+            <small>@(Finance.InferenceLimit is decimal limit ? $"Of {Usd(limit)} {(Finance.Monthly ? "monthly" : "total")} limit" :
+                Finance.Scopes.Any(x => x.LimitUsd.HasValue) ? "Individual limits apply. Paid providers can bill for usage." : "Unlimited tokens at the business level. Paid providers can bill for usage.")</small></div>
+        <div><dt>Purchase allowance available</dt><dd>@(Finance.PurchaseAvailable is decimal remaining ? Usd(remaining) : "Approval required")</dd>
+            <small>@(Finance.PurchaseAllowance is decimal allowance ? $"Of {Usd(allowance)} pre-approved monthly for eligible one-time purchases" : "Every purchase requires approval.")</small></div>
+    </dl>
+    @if (Finance.UnsettledUsageCount > 0)
+    {
+        <p class="caption">@Finance.UnsettledUsageCount provider calls have no settled charge in the recorded total. @Estimate(Finance.Spending)</p>
+    }
+    <div class="columns">
+        <section><h3>Spend by category</h3>
+            @foreach (var category in Categories)
+            {
+                var rows = Finance.Spending.Where(x => x.Category == category).ToList();
+                <details class="category" open="@(category == "Paid inference" && rows.Count > 0)">
+                    <summary>@category <span>@Usd(rows.Sum(x => x.Spent))</span></summary>
+                    @if (rows.Count == 0) { <p class="caption">No recorded charges this month.</p> }
+                    @foreach (var agent in rows.GroupBy(x => (x.AgentId, x.Agent)).OrderByDescending(x => x.Sum(r => r.Spent)))
+                    {
+                        <div class="agent"><strong>@agent.Key.Agent</strong><span>@Usd(agent.Sum(x => x.Spent))</span>
+                            @foreach (var account in agent.Where(x => x.Provider != null).GroupBy(x => (x.ProviderId, x.Provider)).OrderByDescending(g => g.Sum(x => x.Spent)))
+                            { <small>@account.Key.Provider · @Usd(account.Sum(x => x.Spent))@(account.Sum(x => x.Reserved) is > 0 and var held ? $" · {Usd(held)} reserved" : "") @Estimate(account)</small> }
+                        </div>
+                    }
+                </details>
+            }
+            @if (Finance.CanEdit && Finance.OpenPurchases.Count > 0)
+            {
+                <details class="manage"><summary>Reconcile purchase receipts</summary><div class="editor">
+                    <MudSelect T="Guid?" Label="Reserved purchase" @bind-Value="_purchase">
+                        @foreach (var item in Finance.OpenPurchases) { <MudSelectItem T="Guid?" Value="@((Guid?)item.Id)">@item.Purpose · @Usd(item.ReservedUsd)</MudSelectItem> }
+                    </MudSelect>
+                    <MudCheckBox T="bool" Label="Cancelled without a charge" @bind-Value="_cancelPurchase" />
+                    @if (!_cancelPurchase) { <MudNumericField T="decimal?" Label="Actual charge (USD)" Min="0m" @bind-Value="_paid" Immediate="true" /> }
+                    <MudTextField T="string" Label="Receipt reference or cancellation reason" MaxLength="200" @bind-Value="_reference" Immediate="true" />
+                    <MudButton Disabled="@(_busy || _purchase == null || string.IsNullOrWhiteSpace(_reference) || (!_cancelPurchase && (_paid == null || !BusinessFinance.ValidAmount(_paid))))" OnClick="RecordReceipt">Record outcome</MudButton>
+                    @if (_receiptMessage != null) { <p role="status">@_receiptMessage</p> }
+                </div></details>
+            }
+        </section>
+        <section><h3>Agent and provider limits</h3>
+            @foreach (var scope in Finance.Scopes.Where(x => x.LimitUsd.HasValue))
+            { <div class="limit"><span>@scope.Name <small>· @scope.Kind</small></span><span>@Usd(scope.LimitUsd!.Value) @(scope.Monthly ? "/ month" : "total")</span></div> }
+            @if (!Finance.Scopes.Any(x => x.LimitUsd.HasValue)) { <p class="caption">No individual limits set.</p> }
+            @if (Finance.CanEdit && Finance.Scopes.Count > 0)
+            {
+                <details class="manage"><summary>Manage limits</summary>
+                    <div class="editor">
+                        <MudSelect T="string" Label="Agent or provider account" Value="@_key" ValueChanged="Select" Disabled="_busy">
+                            @foreach (var s in Finance.Scopes) { <MudSelectItem T="string" Value="@Key(s)">@s.Kind · @s.Name</MudSelectItem> }
+                        </MudSelect>
+                        @if (_selected != null)
+                        {
+                            <MudCheckBox T="bool" @bind-Value="_capped" Label="Set a monthly paid inference limit" Disabled="_busy" />
+                            @if (_capped) { <MudNumericField T="decimal?" Label="Monthly limit (USD)" @bind-Value="_amount" Min="0m" Immediate="true" Disabled="_busy" /> }
+                            <MudButton Color="Color.Primary" Variant="Variant.Outlined" Disabled="@(_busy || (_capped && (!_amount.HasValue || !BusinessFinance.ValidAmount(_amount))))" OnClick="Save">Save limit</MudButton>
+                        }
+                        @if (_message != null) { <p role="status">@_message</p> }
+                    </div>
+                </details>
+            }
+            <MudLink Href="@($"/organizations/{OrganizationId:D}/approvals#inference-budgets")">Review inference budgets</MudLink>
+        </section>
+    </div>
+</section>
+@code {
+    [Parameter, EditorRequired] public BusinessFinance Finance { get; set; } = default!;
+    [Parameter] public Guid OrganizationId { get; set; }
+    [Parameter] public EventCallback Changed { get; set; }
+    private static readonly string[] Categories = ["Paid inference", "Purchases"];
+    private FinanceScope? _selected;
+    private string? _key, _message;
+    private decimal? _amount;
+    private bool _busy, _capped;
+    private Guid? _purchase;
+    private bool _cancelPurchase;
+    private decimal? _paid;
+    private string? _reference, _receiptMessage;
+    private async Task RecordReceipt()
+    {
+        if (_purchase == null || _busy || string.IsNullOrWhiteSpace(_reference)) return;
+        _busy = true;
+        try
+        {
+            using var response = await Http.PostAsJsonAsync($"api/core/organizations/{OrganizationId:D}/inference-budgets/finance/purchases/{_purchase:D}",
+                new PurchaseReceipt(_cancelPurchase ? null : _paid, _reference.Trim()));
+            if (response.IsSuccessStatusCode) { _purchase = null; _paid = null; _reference = null; _cancelPurchase = false; }
+            _receiptMessage = response.IsSuccessStatusCode ? "Purchase reconciled." : "Could not reconcile the purchase. Review the current reservation.";
+            await Changed.InvokeAsync();
+        }
+        catch (HttpRequestException) { _receiptMessage = "Could not confirm the receipt. Refresh to check its status."; }
+        finally { _busy = false; }
+    }
+    private static string Usd(decimal value) => value is > 0 and < .01m ? "< USD 0.01" : $"USD {value:N2}";
+    private static string Estimate(IEnumerable<FinanceSpend> rows)
+    {
+        var high = rows.Sum(x => x.EstimateHigh);
+        if (high == 0) return "";
+        var low = rows.Sum(x => x.EstimateLow);
+        return low == high ? $"Estimated {Usd(high)}." : $"Estimated {Usd(low)}–{Usd(high)}.";
+    }
+    private static string Key(FinanceScope scope) => $"{scope.Kind}/{scope.Id:D}";
+    private void Select(string? key)
+    {
+        _key = key;
+        _selected = Finance.Scopes.SingleOrDefault(x => Key(x) == key);
+        _amount = _selected?.LimitUsd;
+        _capped = _amount.HasValue;
+        _message = null;
+    }
+    private async Task Save()
+    {
+        if (_busy || _selected == null) return;
+        _busy = true;
+        try
+        {
+            using var response = await Http.PostAsJsonAsync($"api/core/organizations/{OrganizationId:D}/inference-budgets/finance/limits",
+                new FinanceScopeUpdate(_selected.Kind, _selected.Id, _capped ? _amount : null, _selected.Revision));
+            await Changed.InvokeAsync();
+            Select(_key);
+            _message = response.IsSuccessStatusCode ? "Limit saved." : "The limit could not be saved. Review the current settings and try again.";
+        }
+        catch (HttpRequestException) { _message = "Could not confirm the change. Refresh to check the current limit."; }
+        finally { _busy = false; }
+    }
+}

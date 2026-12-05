@@ -51,7 +51,7 @@
   "Analytics.Analytics": "Аналитика",
   "Analytics.UnderstandUsageDeliveryTimeAnd": "Анализируйте использование, сроки выполнения и работу, стоящую за цифрами.",
   "Analytics.InferenceUsage": "Использование инференса",
-  "Analytics.ProviderReportedTokenUsageGrouped": "Использование токенов по данным поставщиков, сгруппированное по сотрудникам и моделям.",
+  "Analytics.TokenCoverage": "Вызовы модели с данными о входных и выходных токенах · {complete} из {calls}",
   "Analytics.Last24Hours": "Последние 24 часа",
   "Analytics.Last7Days": "Последние 7 дней",
   "Analytics.Last30Days": "Последние 30 дней",

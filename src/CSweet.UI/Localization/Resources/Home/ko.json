@@ -51,7 +51,7 @@
   "Analytics.Analytics": "분석",
   "Analytics.UnderstandUsageDeliveryTimeAnd": "사용량, 제공 시간, 그리고 숫자 뒤의 작업을 파악하세요.",
   "Analytics.InferenceUsage": "추론 사용량",
-  "Analytics.ProviderReportedTokenUsageGrouped": "공급자가 보고한 토큰 사용량을 직원 및 모델별로 그룹화합니다.",
+  "Analytics.TokenCoverage": "입력 및 출력 토큰 수가 모두 있는 모델 호출 · 전체 {calls}건 중 {complete}건",
   "Analytics.Last24Hours": "최근 24시간",
   "Analytics.Last7Days": "최근 7일",
   "Analytics.Last30Days": "최근 30일",

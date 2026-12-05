@@ -51,7 +51,7 @@
   "Analytics.Analytics": "Analytics",
   "Analytics.UnderstandUsageDeliveryTimeAnd": "Understand usage, delivery time, and the work behind the numbers.",
   "Analytics.InferenceUsage": "Inference usage",
-  "Analytics.ProviderReportedTokenUsageGrouped": "Provider-reported token usage grouped by employee and model.",
+  "Analytics.TokenCoverage": "Model calls with both input and output counts · {complete} of {calls}",
   "Analytics.Last24Hours": "Last 24 hours",
   "Analytics.Last7Days": "Last 7 days",
   "Analytics.Last30Days": "Last 30 days",
