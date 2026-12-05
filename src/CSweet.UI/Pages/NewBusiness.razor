@@ -5,6 +5,7 @@
 @inject PersonalAssistantApiClient Api
 @inject IBusinessContext Businesses
 @inject NavigationManager Navigation
+@inject HttpClient Http
 
 <PageTitle>Create business - C-Sweet</PageTitle>
 <div class="aurora-page business-workspace">
@@ -22,7 +23,41 @@
         <MudTextField T="string" @bind-Value="_name" Label="Business name" Required="true" MaxLength="256" Immediate="true" Disabled="_saving" Variant="Variant.Outlined" />
         <MudTextField T="string" @bind-Value="_industry" Label="Industry (optional)" MaxLength="160" Immediate="true" Disabled="_saving" Variant="Variant.Outlined" />
         <MudTextField T="string" @bind-Value="_mission" Label="Mission (optional)" Lines="3" MaxLength="4096" Immediate="true" Disabled="_saving" Variant="Variant.Outlined" />
-        <div class="business-dialog-actions mt-6"><MudButton Href="/" Disabled="_saving">Cancel</MudButton><MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="CreateAsync" Disabled="@(_saving || string.IsNullOrWhiteSpace(_name))">@(_saving ? "Creating…" : "Create business")</MudButton></div>
+        <details class="mt-4"><summary>Finances</summary>
+            <MudStack Class="mt-2" Spacing="2">
+                <MudCheckBox T="bool" @bind-Value="_capInference" Disabled="_saving" Label="Set a monthly paid inference limit" />
+                @if (_capInference)
+                {
+                    <MudNumericField T="decimal?" Label="Monthly paid inference limit (USD)" Min="0m" @bind-Value="_inference" Disabled="_saving" Immediate="true" Variant="Variant.Outlined" />
+                }
+                <MudCheckBox T="bool" @bind-Value="_allowPurchases" Disabled="_saving" Label="Pre-approve a monthly allowance for eligible one-time purchases" />
+                @if (_allowPurchases)
+                {
+                    <MudNumericField T="decimal?" Label="Monthly purchase allowance (USD)" Min="0.01m" @bind-Value="_purchases" Disabled="_saving" Immediate="true" Variant="Variant.Outlined" />
+                }
+                <MudCheckBox T="bool" @bind-Value="_capAgents" Disabled="_saving" Label="Set a starting limit for each new agent" />
+                @if (_capAgents)
+                {
+                    <MudNumericField T="decimal?" Label="Monthly limit per new agent (USD)" Min="0m" @bind-Value="_agentAmount" Disabled="_saving" Immediate="true" />
+                }
+                @if (_providers == null)
+                {
+                    <MudButton Disabled="@(_saving || _loadingProviders)" OnClick="LoadProviders">Choose provider account limits</MudButton>
+                }
+                else if (_providers.Count == 0) { <MudText Typo="Typo.body2">Connect a provider account to set its limit in Finances.</MudText> }
+                else
+                {
+                    @foreach (var provider in _providers)
+                    {
+                        <MudNumericField @key="provider.Id" T="decimal?" Label="@($"{provider.Name} monthly limit (USD)")" HelperText="Leave blank for no account limit."
+                            Min="0m" Value="_providerAmounts.GetValueOrDefault(provider.Id)" ValueChanged="@(x => _providerAmounts[provider.Id] = x)" Immediate="true" Disabled="_saving" />
+                    }
+                }
+                <MudText Typo="Typo.body2">Manage each agent and provider account in Finances. Monthly limits reset on the first of the month at 00:00 UTC.</MudText>
+            </MudStack>
+        </details>
+        <MudText Typo="Typo.body2" Class="mt-2">@FinanceSummary</MudText>
+        <div class="business-dialog-actions mt-6"><MudButton Href="/" Disabled="_saving">Cancel</MudButton><MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="CreateAsync" Disabled="@(_saving || !ValidFinance || string.IsNullOrWhiteSpace(_name))">@(_saving ? "Creating…" : "Create business")</MudButton></div>
     </MudPaper>
 </div>
 @code {
@@ -33,6 +68,26 @@
     private readonly string _creationKey = Guid.NewGuid().ToString("N");
     private string? _error;
     private bool _saving;
+    private bool _capInference, _allowPurchases;
+    private decimal? _inference, _purchases;
+    private decimal? _agentAmount;
+    private bool _capAgents, _loadingProviders;
+    private List<CSweet.Contracts.Core.InferenceFallbackOption>? _providers;
+    private readonly Dictionary<Guid, decimal?> _providerAmounts = [];
+    private async Task LoadProviders()
+    {
+        _loadingProviders = true;
+        try { _providers = await Http.GetFromJsonAsync<List<CSweet.Contracts.Core.InferenceFallbackOption>>("api/business-onboarding/provider-options"); }
+        catch (HttpRequestException) { _error = "Provider accounts could not be loaded. Retry or configure them later in Finances."; }
+        finally { _loadingProviders = false; }
+    }
+    private bool ValidFinance => (!_capInference || _inference.HasValue && CSweet.Contracts.Core.BusinessFinance.ValidAmount(_inference)) &&
+        (!_allowPurchases || _purchases > 0 && CSweet.Contracts.Core.BusinessFinance.ValidAmount(_purchases)) &&
+        (!_capAgents || _agentAmount.HasValue && CSweet.Contracts.Core.BusinessFinance.ValidAmount(_agentAmount)) &&
+        _providerAmounts.Values.All(CSweet.Contracts.Core.BusinessFinance.ValidAmount);
+    private string FinanceSummary => (!_capInference ? (_capAgents || _providerAmounts.Values.Any(x => x.HasValue) ? "No business-wide inference limit. Individual limits apply." : "Agents can use as many tokens as they need. Paid providers can bill for usage.") :
+        _inference == 0 ? "Paid inference is paused." : _inference.HasValue ? $"Paid inference is limited to USD {_inference:N2} per month." : "Enter a monthly inference limit.") +
+        (!_allowPurchases ? " Every purchase requires approval." : _purchases > 0 ? $" Eligible one-time purchases share USD {_purchases:N2} each month. Other purchases require approval." : " Enter a positive purchase allowance.");
     private Guid? _existingBusiness;
     protected override async Task OnInitializedAsync()
     {
@@ -50,11 +105,14 @@
     private void NavigateToImport(Guid org) => Navigation.NavigateTo($"/organizations/{org:D}/onboarding" + (DraftId is { } id ? $"?draft={id:D}" : ""));
     private async Task CreateAsync()
     {
-        if (_saving || string.IsNullOrWhiteSpace(_name)) return;
+        if (_saving || !ValidFinance || string.IsNullOrWhiteSpace(_name)) return;
         _saving = true; _error = null;
         try
         {
-            var operation = await Operations.StartAsync(new(_name.Trim(), _industry.Trim(), _mission.Trim(), null, null, _creationKey, null) { StartMode = StartMode });
+            var operation = await Operations.StartAsync(new(_name.Trim(), _industry.Trim(), _mission.Trim(), null, null, _creationKey, null) { StartMode = StartMode,
+                MonthlyInferenceLimitUsd = _capInference ? _inference : null, MonthlyPurchaseAllowanceUsd = _allowPurchases ? _purchases : null,
+                MonthlyLimitPerNewAgentUsd = _capAgents ? _agentAmount : null,
+                ProviderMonthlyLimitsUsd = _providerAmounts.Where(x => x.Value.HasValue).ToDictionary(x => x.Key, x => x.Value!.Value) });
             if (operation.OrganizationId is not { } org) throw new InvalidOperationException("Business creation is still being confirmed. Retry uses the same request.");
             await Businesses.RefreshAsync();
             await Businesses.SelectAsync(org, navigate: false);

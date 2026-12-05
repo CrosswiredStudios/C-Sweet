@@ -25,19 +25,41 @@ namespace CSweet.UnitTests;
 public sealed class BusinessFirstOnboardingTests
 {
     [Theory]
-    [InlineData("New", "command-center")]
-    [InlineData("Existing", "onboarding")]
-    public async Task BusinessCreationIsIndependentOfGitHubAssistantAndChief(string mode, string destination)
+    [InlineData("New", "command-center", false)]
+    [InlineData("Existing", "onboarding", false)]
+    [InlineData("New", "command-center", true)]
+    [InlineData("Existing", "onboarding", true)]
+    public async Task BusinessCreationIsIndependentOfGitHubAssistantAndChief(string mode, string destination, bool custom)
     {
         await using var f = await Fixture.CreateAsync();
         var roles = new RoleService(f.Db, new Audit());
         var business = new BusinessOnboardingService(new CoreOrganizationService(f.Db, new Audit(), roles), roles,
             new StrategicObjectiveService(f.Db, new Audit()), new WorkerService(f.Db, new Audit()), new Audit(),
             new ExecutiveBriefingService(f.Db, new Audit(), TimeProvider.System), f.Db);
-        var request = new StartBusinessOnboardingRequest("A second business", null, null, null, null, "same-create", null) { StartMode = mode };
+        var provider = InferenceBudgetTests.Provider();
+        f.Db.Add(provider);
+        await f.Db.SaveChangesAsync();
+        var request = new StartBusinessOnboardingRequest("A second business", null, null, null, null, "same-create", null) {
+            StartMode = mode, MonthlyInferenceLimitUsd = custom ? 0 : null, MonthlyPurchaseAllowanceUsd = custom ? 50 : null,
+            MonthlyLimitPerNewAgentUsd = custom ? 12 : null, ProviderMonthlyLimitsUsd = custom ? new Dictionary<Guid,decimal> { [provider.Id] = 25 } : new Dictionary<Guid,decimal>() };
         var result = await business.StartAsync(request, f.User);
         var replay = await business.StartAsync(request, f.User);
         Assert.Equal(result.OrganizationId, replay.OrganizationId);
+        var org = await f.Db.CoreOrganizations.SingleAsync(x => x.Id == result.OrganizationId);
+        Assert.Equal(custom, org.InferenceBudgetMonthly);
+        Assert.Equal(custom ? 1 : 0, org.InferenceBudgetRevision);
+        Assert.Equal(custom ? 50m : (decimal?)null, await f.Db.Budgets.Where(x => x.OrganizationId == org.Id && x.MonthlyPurchaseAllowance)
+            .Select(x => (decimal?)x.LimitAmount).SingleOrDefaultAsync());
+        var owner = await f.Db.CoreOrganizationUsers.SingleAsync(x => x.OrganizationId == org.Id && x.ApplicationUserId == f.User);
+        var view = await new CSweet.Infrastructure.Llm.InferenceBudgetService(f.Db).BusinessFinanceAsync(org.Id, owner.Id, default);
+        Assert.True(view.CanEdit);
+        Assert.Equal(request.MonthlyInferenceLimitUsd, view.InferenceAvailable);
+        Assert.Equal(request.MonthlyPurchaseAllowanceUsd, view.PurchaseAvailable);
+        Assert.Equal(custom ? 25m : (decimal?)null, view.Scopes.Single(x => x.Id == provider.Id).LimitUsd);
+        var hire = new OrganizationUser { Id = Guid.NewGuid(), OrganizationId = org.Id, EmployeeType = EmployeeType.Agent };
+        f.Db.Add(hire);
+        await f.Db.SaveChangesAsync();
+        Assert.Equal(custom ? 12m : (decimal?)null, hire.InferenceBudgetUsd);
         Assert.EndsWith(destination, result.ActionUri);
         Assert.Equal(mode, (await f.Db.BusinessOnboardingOperations.SingleAsync()).StartMode);
         Assert.Single(await f.Db.BusinessSuggestions.Where(x => x.OrganizationId == result.OrganizationId).ToListAsync());

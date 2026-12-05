@@ -27,6 +27,10 @@ public sealed record StartBusinessOnboardingRequest(
     InstallAgentRequest? ChiefAgentInstallRequest)
 {
     public string StartMode { get; init; } = "New";
+    public decimal? MonthlyInferenceLimitUsd { get; init; }
+    public decimal? MonthlyPurchaseAllowanceUsd { get; init; }
+    public decimal? MonthlyLimitPerNewAgentUsd { get; init; }
+    public IReadOnlyDictionary<Guid, decimal> ProviderMonthlyLimitsUsd { get; init; } = new Dictionary<Guid, decimal>();
 }
 
 public sealed record BusinessOnboardingOperationResponse(

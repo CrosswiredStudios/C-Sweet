@@ -2,6 +2,9 @@ using CSweet.Application.BusinessOnboarding;
 using CSweet.Contracts.BusinessOnboarding;
 using CSweet.Api.Auth;
 using System.Security.Claims;
+using CSweet.Infrastructure.Persistence;
+using CSweet.Contracts.Core;
+using Microsoft.EntityFrameworkCore;
 
 namespace CSweet.Api.BusinessOnboarding;
 
@@ -10,6 +13,8 @@ public static class BusinessOnboardingEndpoints
     public static IEndpointRouteBuilder MapBusinessOnboardingEndpoints(this IEndpointRouteBuilder endpoints)
     {
         var group = endpoints.MapGroup("/api/business-onboarding");
+        group.MapGet("/provider-options", (CSweetDbContext db, CancellationToken ct) => db.LlmProviderProfiles.AsNoTracking()
+            .Where(x => x.IsEnabled).OrderBy(x => x.Name).Select(x => new InferenceFallbackOption(x.Id, x.Name)).ToListAsync(ct)).RequireAuthorization();
 
         group.MapPost("/complete", async (
             CompleteBusinessOnboardingRequest request,

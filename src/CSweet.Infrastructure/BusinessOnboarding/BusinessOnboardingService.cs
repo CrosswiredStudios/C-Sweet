@@ -317,6 +317,10 @@ public sealed class BusinessOnboardingService : IBusinessOnboardingService, IBus
             throw new ArgumentException("An idempotency key is required.");
 
         if (request.StartMode is not ("New" or "Existing")) throw new ArgumentException("Choose New or Existing business.");
+        if (!BusinessFinance.ValidAmount(request.MonthlyInferenceLimitUsd) || !BusinessFinance.ValidAmount(request.MonthlyLimitPerNewAgentUsd) ||
+            !BusinessFinance.ValidAmount(request.MonthlyPurchaseAllowanceUsd) ||
+            request.MonthlyPurchaseAllowanceUsd == 0)
+            throw new ArgumentException("Enter a nonnegative monthly inference limit and a positive purchase allowance in USD, to the nearest cent.");
         var idempotencyKey = request.IdempotencyKey.Trim();
         if (idempotencyKey.Length > 160)
             throw new ArgumentException("The idempotency key cannot exceed 160 characters.");
@@ -326,6 +330,12 @@ public sealed class BusinessOnboardingService : IBusinessOnboardingService, IBus
         if (existing is not null)
             return await ToOperationAsync(existing, cancellationToken);
 
+        if (request.ProviderMonthlyLimitsUsd == null || request.ProviderMonthlyLimitsUsd.Count > 256 ||
+            request.ProviderMonthlyLimitsUsd.Values.Any(x => !BusinessFinance.ValidAmount(x)))
+            throw new ArgumentException("Choose valid monthly account limits in USD.");
+        var providerIds = request.ProviderMonthlyLimitsUsd.Keys.ToArray();
+        if (providerIds.Length > 0 && await _dbContext.LlmProviderProfiles.CountAsync(x => providerIds.Contains(x.Id) && x.IsEnabled, cancellationToken) != providerIds.Length)
+            throw new ArgumentException("One of the provider accounts is no longer available.");
         await using var transaction = _dbContext.Database.IsRelational()
             ? await _dbContext.Database.BeginTransactionAsync(cancellationToken)
             : null;
@@ -354,6 +364,19 @@ public sealed class BusinessOnboardingService : IBusinessOnboardingService, IBus
 
             var now = DateTimeOffset.UtcNow;
             var marketplaceActionUri = $"/organizations/{organization.Id:D}/" + (request.StartMode == "Existing" ? "onboarding" : "command-center");
+            organization.MonthlyLimitPerNewAgentUsd = request.MonthlyLimitPerNewAgentUsd;
+            foreach (var (providerId, amount) in request.ProviderMonthlyLimitsUsd)
+                _dbContext.ProviderInferenceLimits.Add(new() { OrganizationId = organization.Id, ProviderId = providerId, MonthlyUsd = amount, Revision = 1 });
+            if (request.MonthlyInferenceLimitUsd is decimal limit)
+            {
+                organization.InferenceBudgetUsd = limit;
+                organization.InferenceBudgetMonthly = true;
+                organization.InferenceBudgetRevision++;
+            }
+            if (request.MonthlyPurchaseAllowanceUsd is decimal allowance)
+                _dbContext.Budgets.Add(new Budget { Id = Guid.NewGuid(), OrganizationId = organization.Id,
+                    MonthlyPurchaseAllowance = true, LimitAmount = allowance, Currency = "USD",
+                    ScopeType = BudgetScopeType.Organization, PeriodStart = now, PeriodEnd = DateTimeOffset.MaxValue });
             await new BusinessSuggestionService(_dbContext).EnsureChiefAsync(organization.Id, cancellationToken);
             var operation = new BusinessOnboardingOperation
             {

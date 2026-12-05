@@ -1956,6 +1956,7 @@ public sealed class AgentInstallationService : IAgentInstallationService, IPlugi
             GrantRevision = grant.GrantRevision,
             ImageUrl = catalog.ImageUrl,
             AccentColor = catalog.AccentColor,
+            RoleKey = catalog.Role?.Key,
             RoleName = catalog.Role?.Name,
             Summary = catalog.Summary,
             PluginKind = package.PluginKind.ToString(),

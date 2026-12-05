@@ -30,6 +30,7 @@ public sealed record AgentInstallationResponse(
     public bool CanReviewRuntimeInternet { get; init; }
     public string? ImageUrl { get; init; }
     public string? AccentColor { get; init; }
+    public string? RoleKey { get; init; }
     public string? RoleName { get; init; }
     public string? Summary { get; init; }
     public IReadOnlyList<string> RequiredCapabilities { get; init; } = [];
