@@ -144,12 +144,13 @@ public sealed partial class InferenceBudgetService(CSweetDbContext source, Micro
             }
             var companyLimit = Terms(organization);
             var projectLimit = project == null ? null : Terms(project);
+            var providerLimit = await ProviderTermsAsync(db, org, profile.Id, ct);
             if (!qualified || route == null)
             {
                 // Ordinary usage still has its dated usage receipt when no scope requires a reservation.
                 // The separately approved, capped provider test must always have verified terms.
                 if (decision == null && call.InvocationKind != ProviderRequestTestService.Invocation &&
-                    companyLimit.Amount == null && projectLimit?.Amount == null && employee?.InferenceBudgetUsd == null) return null;
+                    companyLimit.Amount == null && projectLimit?.Amount == null && employee?.InferenceBudgetUsd == null && providerLimit == null) return null;
                 // Standing fallback instructions cover known budget exhaustion. Missing billing terms need a job-specific choice.
                 if (attempt == 1)
                 {
@@ -165,7 +166,8 @@ public sealed partial class InferenceBudgetService(CSweetDbContext source, Micro
             var businessExposure = await ExposureAsync(db, org, companyLimit, now, ct);
             var projectExposure = project is null ? 0 : await ExposureAsync(db, org, Terms(project), now, ct);
             var employeeExposure = employee?.InferenceBudgetUsd is null ? 0 : await ExposureAsync(db, org, Terms(employee), now, ct);
-            if (!once && (companyLimit.Amount - businessExposure < route.MaximumUsd ||
+            var providerBlocked = providerLimit != null && providerLimit.Amount - await ExposureAsync(db, org, providerLimit, now, ct) < route.MaximumUsd;
+            if (providerBlocked || !once && (companyLimit.Amount - businessExposure < route.MaximumUsd ||
                 projectLimit?.Amount - projectExposure < route.MaximumUsd ||
                 employee?.InferenceBudgetUsd - employeeExposure < route.MaximumUsd))
             {
@@ -190,6 +192,7 @@ public sealed partial class InferenceBudgetService(CSweetDbContext source, Micro
                     return "The paid budget is exhausted. Continuing with the authorized local model.";
                 }
                 var blocked = new List<string>();
+                if (providerBlocked) blocked.Add($"provider account {profile.Name}");
                 if (companyLimit.Amount - businessExposure < route.MaximumUsd) blocked.Add($"business {organization.Name}");
                 if (projectLimit?.Amount - projectExposure < route.MaximumUsd) blocked.Add($"project {projectLimit.Name}");
                 if (employee?.InferenceBudgetUsd - employeeExposure < route.MaximumUsd) blocked.Add($"employee {employee.DisplayName}");
@@ -199,7 +202,7 @@ public sealed partial class InferenceBudgetService(CSweetDbContext source, Micro
                     await NotifyAsync(db, org, recipient.Id, $"fund:{project?.Id}:{(employee?.InferenceBudgetUsd != null ? employee.Id : null)}:{organization.InferenceBudgetRevision}:{project?.InferenceBudgetRevision}:{employee?.InferenceBudgetRevision}:{now:yyyyMM}",
                         "Paid inference needs funding", reason + (cfo is null ? " Choose a local fallback or appoint a CFO to propose funding." :
                         " Choose a local fallback, delegate local selection to the CFO, or review an increase."), now, ct);
-                return reason + " The CFO can propose an increase for CEO approval.";
+                return reason + (providerBlocked ? " Review the account limit in Finances." : " The CFO can propose an increase for CEO approval.");
             }
             if (once) decision!.ClaimedByReceiptId = receiptId;
             else await WarnAsync(db, org, Terms(organization), businessExposure, route.MaximumUsd, now, ct);
@@ -253,17 +256,19 @@ public sealed partial class InferenceBudgetService(CSweetDbContext source, Micro
             {
                 var maximum = e.Entity.MaximumUsd;
                 decimal Ongoing(decimal? charge) => e.Entity.OneTimeDecisionId == null ? charge ?? maximum : Math.Max(0, (charge ?? maximum) - maximum);
-                return new { e.Entity.Id, Released = Ongoing(e.Property(x => x.SettledUsd).OriginalValue) - Ongoing(e.Entity.SettledUsd) };
+                var before = e.Property(x => x.SettledUsd).OriginalValue;
+                return new { e.Entity.Id, Released = Ongoing(before) - Ongoing(e.Entity.SettledUsd),
+                    ProviderReleased = (before ?? maximum) - (e.Entity.SettledUsd ?? maximum) };
             }).ToList();
         var business = await db.CoreOrganizations.SingleAsync(x => x.Id == org, ct);
         async Task<decimal> Headroom(Limit limit)
         {
             if (limit.Amount == null) return decimal.MaxValue;
             var spending = Spending(db, org, limit, now);
-            var exposure = await BudgetExposureAsync(spending, ct);
+            var exposure = await ExposureAsync(db, org, limit, now, ct);
             var ids = settlements.Select(x => x.Id).ToArray();
             var affected = ids.Length == 0 ? [] : await spending.Where(x => ids.Contains(x.Id)).Select(x => x.Id).ToListAsync(ct);
-            return limit.Amount.Value - exposure + settlements.Where(x => affected.Contains(x.Id)).Sum(x => x.Released);
+            return limit.Amount.Value - exposure + settlements.Where(x => affected.Contains(x.Id)).Sum(x => limit.Provider.HasValue ? x.ProviderReleased : x.Released);
         }
         var terms = Terms(business);
         var headroom = await Headroom(terms with { Amount = business.InferenceBudgetEndsAt <= now ? 0 : terms.Amount.HasValue || businessLimit != 0 ? businessLimit : null });
@@ -280,7 +285,13 @@ public sealed partial class InferenceBudgetService(CSweetDbContext source, Micro
                 var employee = await EmployeeAsync(db, org, employees.Key, ct);
                 var allowed = employee?.InferenceBudgetUsd == null ? available : Math.Min(available, await Headroom(Terms(employee)));
                 foreach (var work in employees.Where(x => x.Status == AgentWorkStatus.WaitingForBudget && x.BudgetWaitMaximumUsd <= allowed && x.BudgetWaitStartedAt.HasValue))
+                {
+                    var providerId = await db.AgentRunLogs.Where(x => x.Id == work.BudgetWaitReceiptId)
+                        .Select(x => (Guid?)x.ProviderProfileId).SingleOrDefaultAsync(ct);
+                    if (providerId is Guid id && await ProviderTermsAsync(db, org, id, ct) is { } limit &&
+                        work.BudgetWaitMaximumUsd > await Headroom(limit)) continue;
                     await WakeWorkAsync(db, org, work, now, ct);
+                }
             }
         }
     }

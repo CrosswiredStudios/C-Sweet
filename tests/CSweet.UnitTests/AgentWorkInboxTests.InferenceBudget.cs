@@ -36,7 +36,10 @@ public sealed partial class AgentWorkInboxTests
     [Fact, Trait("Category", "AgentHarness")]
     public Task LateReceiptResumesOriginalWorkOnOneFreshLease() => ExerciseBudgetRecoveryAsync(false, false, true);
 
-    private async Task ExerciseBudgetRecoveryAsync(bool projectFirst, bool cancelWhileWaiting, bool lateReceipt)
+    [Fact, Trait("Category", "AgentHarness")]
+    public Task ProviderLimitIncreaseWakesOriginalAssignmentOnFreshLease() => ExerciseBudgetRecoveryAsync(false, false, false, true);
+
+    private async Task ExerciseBudgetRecoveryAsync(bool projectFirst, bool cancelWhileWaiting, bool lateReceipt, bool providerLimited = false)
     {
         var root = new InMemoryDatabaseRoot(); var name = Guid.NewGuid().ToString();
         await using var db = CreateDb(name, root);
@@ -50,6 +53,11 @@ public sealed partial class AgentWorkInboxTests
         var cfo = new OrganizationUser { Id = Guid.NewGuid(), OrganizationId = org.Id, DisplayName = "CFO", EmployeeType = EmployeeType.Agent };
         var price = InferenceBudgetTests.Price(); var provider = InferenceBudgetTests.Provider();
         var hold = Guid.NewGuid();
+        if (providerLimited)
+        {
+            org.InferenceBudgetUsd = project.InferenceBudgetUsd = 1;
+            db.ProviderInferenceLimits.Add(new() { OrganizationId = org.Id, ProviderId = provider.Id, MonthlyUsd = 0, Revision = 1 });
+        }
         if (lateReceipt)
         {
             org.InferenceBudgetUsd = project.InferenceBudgetUsd = 1m;
@@ -95,7 +103,14 @@ public sealed partial class AgentWorkInboxTests
         // No CFO existed at first spend. Appointment must discover the durable wait on restart.
         await using var restarted = CreateDb(name, root);
         var finance = new InferenceBudgetService(restarted);
-        if (lateReceipt)
+        if (providerLimited)
+        {
+            var change = new FinanceScopeUpdate("Provider", provider.Id, 1, 1);
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => finance.SetFinanceScopeAsync(org.Id, cfo.Id, change, default));
+            await finance.SetFinanceScopeAsync(org.Id, ceo.Id, change, default);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => finance.SetFinanceScopeAsync(org.Id, ceo.Id, change, default));
+        }
+        else if (lateReceipt)
         {
             var evidence = new SupplierUsageReceipt("supplier-final", InferenceBudgetTests.Model, 100000, 50000);
             for (var delivery = 0; delivery < 2; delivery++)

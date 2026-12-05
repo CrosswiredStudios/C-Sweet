@@ -6,6 +6,7 @@ public sealed class Organization
     public string Name { get; set; } = string.Empty;
     public DateTimeOffset? InferenceBudgetEndsAt { get; set; }
     public decimal InferenceBudgetUsd { get; set; }
+    public decimal? MonthlyLimitPerNewAgentUsd { get; set; }
     public long InferenceBudgetRevision { get; set; }
     public bool InferenceBudgetMonthly { get; set; }
     public int? InferenceWarningPercent { get; set; }

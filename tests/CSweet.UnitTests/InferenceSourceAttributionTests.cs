@@ -184,8 +184,10 @@ public sealed class InferenceSourceAttributionTests
     [InlineData(0, 1, 0, 0, false, "Unknown")]
     [InlineData(0, 0, 0, 0, true, "Unknown — no linked calls")]
     [InlineData(0, 1, 1, 0, false, "0")]
-    [InlineData(15, 2, 1, 1, false, "15 reported · incomplete")]
-    public void UsageDisplay_DistinguishesUnknownPendingMeasuredZeroAndPartial(long value, long calls, long reported,
+    [InlineData(0, 0, 0, 0, false, "No calls")]
+    [InlineData(15, 2, 1, 1, false, "15")]
+    [InlineData(15, 2, 1, 0, false, "15")]
+    public void UsageDisplay_ShowsAvailableCountsAndLabelsMissingValues(long value, long calls, long reported,
         long pending, bool unlinked, string expected) => Assert.Equal(expected, TokenUsageDisplay.Format(value, calls, reported, pending, unlinked));
 
     [Fact]

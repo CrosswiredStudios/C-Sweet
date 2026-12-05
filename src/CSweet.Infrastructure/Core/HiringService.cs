@@ -1816,7 +1816,7 @@ CompleteWorkflow:
             if (profile?.MaximumMonthlyWorkforceSpend is { } max && snapshot.Price > max)
                 throw new InvalidOperationException("The candidate price exceeds the workforce spending control.");
             var now = DateTimeOffset.UtcNow;
-            var budget = await db.Budgets.AsNoTracking().Where(x => x.OrganizationId == organizationId && x.IsActive &&
+            var budget = await db.Budgets.AsNoTracking().Where(x => x.OrganizationId == organizationId && x.IsActive && !x.MonthlyPurchaseAllowance &&
                 x.ScopeType == BudgetScopeType.Organization && x.PeriodStart <= now && x.PeriodEnd > now &&
                 x.Currency == snapshot.Currency).OrderBy(x => x.LimitAmount).FirstOrDefaultAsync(token);
             var committed = await db.StaffingActionProposals.AsNoTracking().Where(x => x.OrganizationId == organizationId && x.Id != workflowId &&

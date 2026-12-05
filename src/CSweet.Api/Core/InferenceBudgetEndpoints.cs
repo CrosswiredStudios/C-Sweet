@@ -14,6 +14,12 @@ public static class InferenceBudgetEndpoints
         app.MapPost("/api/finance/receipts/{organizationId:guid}/{providerId:guid}/{holdId:guid}", ReceiveSupplierReceiptAsync).AllowAnonymous();
         var group = app.MapGroup("/api/core/organizations/{organizationId:guid}/inference-budgets").RequireAuthorization();
         var tests = group.MapGroup("/provider-tests").RequireAuthorization("PluginAdministration");
+        group.MapPost("/finance/purchases/{id:guid}", (Guid organizationId, Guid id, PurchaseReceipt receipt, HttpContext http, CSweetDbContext db, CancellationToken ct) =>
+            AsMemberAsync(organizationId, http, db, (s, actor) => s.ReconcilePurchaseAsync(organizationId, actor, id, receipt, ct), ct));
+        group.MapGet("/finance", (Guid organizationId, HttpContext http, CSweetDbContext db, CancellationToken ct) =>
+            AsMemberAsync(organizationId, http, db, (s, actor) => s.BusinessFinanceAsync(organizationId, actor, ct), ct));
+        group.MapPost("/finance/limits", (Guid organizationId, FinanceScopeUpdate request, HttpContext http, CSweetDbContext db, CancellationToken ct) =>
+            AsMemberAsync(organizationId, http, db, (s, actor) => s.SetFinanceScopeAsync(organizationId, actor, request, ct), ct));
         tests.MapGet("/projects", (Guid organizationId, HttpContext http, CSweetDbContext db, ProviderRequestTestService service, CancellationToken ct) =>
             AsMemberAsync(organizationId, http, db, (_, actor) => service.ProjectsAsync(organizationId, actor, ct), ct));
         tests.MapGet("/{provider:guid}/{project:guid}", (Guid organizationId, Guid provider, Guid project, HttpContext http, CSweetDbContext db, ProviderRequestTestService service, CancellationToken ct) =>

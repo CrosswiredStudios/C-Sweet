@@ -86,6 +86,9 @@ public sealed partial class InferenceBudgetService
         var company = await View(Terms(business));
         var allocation = project == null ? null : await View(Terms(project));
         var personal = employee.InferenceBudgetUsd == null ? null : await View(Terms(employee));
+        var providerLimit = await ProviderTermsAsync(db, org, profile.Id, ct);
+        if (issue == null && providerLimit != null && providerLimit.Amount - await ExposureAsync(db, org, providerLimit, now, ct) < terms?.MaximumUsd)
+            issue = "The provider account limit cannot cover this request. Review the account limit in Finances.";
         var expires = new DateTimeOffset(now.UtcDateTime.Date.AddDays(1), TimeSpan.Zero);
         if (terms?.ValidUntil < expires) expires = terms.ValidUntil;
         var planEnds = MonthStart(now).AddMonths(1);

@@ -8,6 +8,7 @@ using CSweet.Application.Setup;
 using CSweet.Domain.Core;
 using CSweet.Domain.Setup;
 using CSweet.Infrastructure.Persistence;
+using CSweet.Infrastructure.Llm;
 using Microsoft.EntityFrameworkCore;
 
 namespace CSweet.Infrastructure.Infrastructure;
@@ -42,6 +43,12 @@ public sealed class InfrastructureChangeExecutionService(
         if (!FixedEquals(hash, envelope.PayloadHash))
             throw new InvalidOperationException("The approved infrastructure payload hash does not match its operations.");
 
+        if (proposal.RiskClass == "FiscalWrite")
+        {
+            if (proposal.Status != ProposalStatus.Approved) throw new InvalidOperationException("This purchase requires approval.");
+            if (envelope.AlwaysRequiresApproval && envelope.Change.FiscalImpact is { Currency: "USD", MaximumAmount: >= 0 } fiscal)
+                await new InferenceBudgetService(db).TrackApprovedPurchaseAsync(proposal, fiscal.MaximumAmount!.Value, cancellationToken);
+        }
         var receipts = new List<InfrastructureOperationReceipt>();
         foreach (var operation in envelope.Change.Operations)
         {
@@ -59,6 +66,11 @@ public sealed class InfrastructureChangeExecutionService(
             }
 
             var started = DateTimeOffset.UtcNow;
+            var monthStart = new DateTimeOffset(started.Year, started.Month, 1, 0, 0, 0, TimeSpan.Zero);
+            if (proposal.RiskClass == "FiscalWrite" && !envelope.AlwaysRequiresApproval &&
+                (envelope.Change.ExpiresAt <= started || !await db.BudgetReservations.AnyAsync(x => x.Id == proposal.Id &&
+                    x.OrganizationId == proposal.OrganizationId && x.Status == BudgetReservationStatus.Active && x.CreatedAt >= monthStart, cancellationToken)))
+                throw new InvalidOperationException("This purchase authorization is no longer active. Request a new quote.");
             record = new PluginOperationalState
             {
                 Id = Guid.NewGuid(), OrganizationId = proposal.OrganizationId,

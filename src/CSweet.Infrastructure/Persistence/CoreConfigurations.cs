@@ -1,4 +1,4 @@
-﻿using CSweet.Domain.Core;
+using CSweet.Domain.Core;
 using CSweet.Domain.Communications;
 using CSweet.Infrastructure.Auth;
 using CSweet.Domain.Notifications;
@@ -1084,7 +1084,7 @@ internal static class CoreConfigurations
         entity.Property(x => x.RubricTypeKey).HasMaxLength(200).IsRequired();
         entity.Property(x => x.Disposition).HasMaxLength(40).IsRequired();
         entity.Property(x => x.FindingsJson).HasColumnType("jsonb").IsRequired();
-        entity.Property(x => x.Comment).HasMaxLength(4096);
+        entity.Property(x => x.Comment).HasColumnType("text");
         entity.Property(x => x.IdempotencyKey).HasMaxLength(200).IsRequired();
         entity.HasIndex(x => new { x.OrganizationId, x.IdempotencyKey }).IsUnique();
         entity.HasIndex(x => new { x.ArtifactId, x.RevisionId, x.CreatedAt });
@@ -1103,7 +1103,7 @@ internal static class CoreConfigurations
     {
         entity.HasKey(x => x.Id);
         entity.Property(x => x.Status).HasConversion<string>().HasMaxLength(32).IsRequired();
-        entity.Property(x => x.Comment).HasMaxLength(4096);
+        entity.Property(x => x.Comment).HasColumnType("text");
 
         entity.HasOne(x => x.Artifact)
             .WithMany()

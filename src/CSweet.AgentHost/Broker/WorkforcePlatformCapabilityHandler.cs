@@ -328,7 +328,7 @@ public sealed class WorkforcePlatformCapabilityHandler(
         var pendingApprovals = await db.ActionProposals.AsNoTracking().Where(x => x.OrganizationId == organizationId && x.Status == ProposalStatus.Pending)
             .OrderBy(x => x.CreatedAt).Take(10).ToListAsync(token);
         signals.AddRange(pendingApprovals.Select(x => new OperatingSignal("Approval", "High", x.Summary, "ActionProposal", x.Id)));
-        var budgets = await db.Budgets.AsNoTracking().Where(x => x.OrganizationId == organizationId && x.IsActive && x.PeriodStart <= now && x.PeriodEnd > now)
+        var budgets = await db.Budgets.AsNoTracking().Where(x => x.OrganizationId == organizationId && !x.MonthlyPurchaseAllowance && x.IsActive && x.PeriodStart <= now && x.PeriodEnd > now)
             .OrderBy(x => x.LimitAmount).ToListAsync(token);
         BudgetPositionSummary? budgetPosition = null;
         if (budgets.Count > 0)
@@ -582,7 +582,7 @@ public sealed class WorkforcePlatformCapabilityHandler(
         if (input.Amount < 0 || string.IsNullOrWhiteSpace(input.Currency))
             return Failure(request.RequestId, PlatformCapabilityErrorCode.ValidationFailed, "A non-negative amount and currency are required.");
         var now = DateTimeOffset.UtcNow;
-        var budgets = await db.Budgets.Where(x => x.OrganizationId == organizationId && x.IsActive && x.PeriodStart <= now && x.PeriodEnd > now &&
+        var budgets = await db.Budgets.Where(x => x.OrganizationId == organizationId && !x.MonthlyPurchaseAllowance && x.IsActive && x.PeriodStart <= now && x.PeriodEnd > now &&
             (x.ScopeType == BudgetScopeType.Organization || x.ScopeType.ToString() == input.ScopeType && x.ScopeId == input.ScopeId)).ToListAsync(token);
         if (budgets.Count == 0)
             return Failure(request.RequestId, PlatformCapabilityErrorCode.BudgetExceeded, "No enforceable budget is configured for this paid action.");

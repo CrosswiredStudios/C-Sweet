@@ -182,6 +182,24 @@ public sealed partial class PlatformLlmCapabilityHandlerTests
         Assert.Equal(0m, receipt.EstimatedCostHighUsd);
     }
 
+    [Fact, Trait("Category", "AgentHarness")]
+    public async Task RemovingLastProviderCapResumesUnpricedWork()
+    {
+        using var fixture = new FirstSpendFixture();
+        await fixture.InitializeAsync(verified: false, explicitZeroLimits: false);
+        await using var db = fixture.Open();
+        var finance = new InferenceBudgetService(db, fixture.Config);
+        await finance.SetFinanceScopeAsync(fixture.Business, fixture.Ceo, new("Provider", fixture.Paid.Id, 5m, 0), default);
+        var job = await fixture.StartAsync("Set up business leadership");
+        Assert.Empty(fixture.Hosts);
+        await finance.SetFinanceScopeAsync(fixture.Business, fixture.Ceo, new("Provider", fixture.Paid.Id, null, 1), default);
+        Assert.Equal(job, await fixture.RunNextAsync());
+        Assert.Null(await fixture.RunNextAsync());
+        Assert.Single(fixture.Hosts);
+        Assert.Equal(2, await db.AgentWorkAttempts.CountAsync(x => x.AgentWorkItemId == job));
+        Assert.Equal(AgentWorkStatus.Completed, (await db.AgentWorkItems.AsNoTracking().SingleAsync(x => x.Id == job)).Status);
+    }
+
     [Theory, Trait("Category", "AgentHarness")]
     [InlineData(true, false)]
     [InlineData(true, true)]

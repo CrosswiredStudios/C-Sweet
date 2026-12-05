@@ -125,6 +125,7 @@ public sealed class ActionProposal
 
 public sealed class Budget
 {
+    public bool MonthlyPurchaseAllowance { get; set; }
     public Guid Id { get; set; }
     public Guid OrganizationId { get; set; }
     public BudgetScopeType ScopeType { get; set; }
@@ -138,6 +139,7 @@ public sealed class Budget
 
 public sealed class BudgetReservation
 {
+    public Guid? EmployeeId { get; set; }
     public Guid Id { get; set; }
     public Guid OrganizationId { get; set; }
     public Guid BudgetId { get; set; }

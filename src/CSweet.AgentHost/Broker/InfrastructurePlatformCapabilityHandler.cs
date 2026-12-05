@@ -9,6 +9,7 @@ using CSweet.Domain.Core;
 using CSweet.Domain.Setup;
 using CSweet.Infrastructure.Infrastructure;
 using CSweet.Infrastructure.Persistence;
+using CSweet.Infrastructure.Llm;
 using Microsoft.EntityFrameworkCore;
 
 namespace CSweet.AgentHost.Broker;
@@ -171,8 +172,9 @@ public sealed class InfrastructurePlatformCapabilityHandler(
         if (existing is not null) return MapChange(existing);
 
         var payloadHash = Hash(JsonSerializer.Serialize(request, JsonOptions));
-        var route = await ApprovalRouteAsync(organizationId, installationId, request.FiscalImpact, token);
-        var writes = request.Operations.Any(x => x.Effect != "read");
+        var fiscal = request.FiscalImpact.HasFiscalImpact || request.Operations.Any(x => x.Effect == "fiscal-write");
+        var route = await ApprovalRouteAsync(organizationId, installationId, request.FiscalImpact with { HasFiscalImpact = fiscal }, token);
+        var writes = fiscal || request.Operations.Any(x => x.Effect != "read");
         var envelope = new InfrastructureChangeEnvelope(request.EnvironmentId.ToString("D"),
             InfrastructureChangeExecutionService.ActionType, payloadHash, request.IdempotencyKey,
             request.EnvironmentId.ToString("D"), null, writes, request, route);
@@ -182,17 +184,62 @@ public sealed class InfrastructurePlatformCapabilityHandler(
             Id = Guid.NewGuid(), OrganizationId = organizationId, AgentInstallationId = installationId,
             ActionType = InfrastructureChangeExecutionService.ActionType, Summary = request.Summary,
             PayloadJson = JsonSerializer.Serialize(envelope, JsonOptions),
-            RiskClass = request.FiscalImpact.HasFiscalImpact ? "FiscalWrite" : writes ? "InfrastructureWrite" : "ReadOnly",
+            RiskClass = fiscal ? "FiscalWrite" : writes ? "InfrastructureWrite" : "ReadOnly",
             IdempotencyKey = request.IdempotencyKey, Status = writes ? ProposalStatus.Pending : ProposalStatus.Approved,
             CreatedAt = now, DecidedAt = writes ? null : now
         };
-        db.ActionProposals.Add(proposal);
-        await db.SaveChangesAsync(token);
-        if (!writes) await changes.ExecuteAsync(proposal, token);
+        if (fiscal)
+        {
+            var quote = await EligiblePurchaseQuoteAsync(organizationId, installationId, manifest, request, token);
+            proposal = await new InferenceBudgetService(db).SavePurchaseProposalAsync(proposal, envelope, quote, token);
+        }
+        else
+        {
+            db.ActionProposals.Add(proposal);
+            await db.SaveChangesAsync(token);
+        }
+        if (proposal.Status == ProposalStatus.Approved) await changes.ExecuteAsync(proposal, token);
         await audit.WriteAsync("infrastructure.change.proposed", nameof(ActionProposal), proposal.Id,
             request.Summary, JsonSerializer.Serialize(new { organizationId, installationId, request.EnvironmentId,
                 payloadHash, fiscal = request.FiscalImpact, operations = request.Operations.Select(x => x.Capability) }), token);
         return MapChange(proposal);
+    }
+
+    private async Task<decimal?> EligiblePurchaseQuoteAsync(Guid org, Guid installation, PluginManifest manifest,
+        InfrastructureChangeProposalRequest change, CancellationToken ct)
+    {
+        const string check = "namecheap.mcp.domains-check-availability.v1";
+        if (manifest.Id != "com.csweet.infrastructure-engineer.namecheap" ||
+            !manifest.McpServers.Any(s => s.Endpoint == "https://mcp.namecheap.com/mcp" &&
+                s.Tools.Any(t => t.Capability == check && t.RemoteName == "domains_check_availability" && t.Effect == "read") &&
+                s.Tools.Any(t => t.Capability == "namecheap.mcp.domain-purchase-link.v1" && t.RemoteName == "domain_purchase_link" && t.Effect == "fiscal-write")) ||
+            change.Operations is not
+            [{ Capability: "namecheap.mcp.domain-purchase-link.v1", Effect: "fiscal-write" } operation] ||
+            change.FiscalImpact is not { HasFiscalImpact: true, Recurring: false, Currency: "USD", MaximumAmount: > 0 } ||
+            operation.Input.ValueKind != JsonValueKind.Object || !operation.Input.TryGetProperty("autoRenew", out var renew) || renew.ValueKind != JsonValueKind.False ||
+            !operation.Input.TryGetProperty("domain", out var name) || name.ValueKind != JsonValueKind.String ||
+            operation.Input.EnumerateObject().Count() != 2 || !await db.Budgets.AnyAsync(x => x.OrganizationId == org && x.MonthlyPurchaseAllowance && x.IsActive, ct)) return null;
+        var domain = name.GetString();
+        JsonElement verified;
+        try
+        {
+            verified = await providers.InvokeAsync(org, installation, check, JsonSerializer.SerializeToElement(new { domains = new[] { domain } }), ct);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested && ex is HttpRequestException or JsonException or OperationCanceledException or InvalidOperationException)
+        {
+            // A missing supplier quote leaves the proposal on its normal approval route.
+            return null;
+        }
+        if (verified.ValueKind != JsonValueKind.Object || !verified.TryGetProperty("results", out var results) || results.ValueKind != JsonValueKind.Array) return null;
+        foreach (var item in results.EnumerateArray())
+            if (item.ValueKind == JsonValueKind.Object &&
+                item.TryGetProperty("domain", out var quoted) && quoted.ValueKind == JsonValueKind.String && quoted.GetString() == domain &&
+                item.TryGetProperty("result", out var result) && result.ValueKind == JsonValueKind.String && result.GetString() == "available" &&
+                item.TryGetProperty("price", out var price) && price.ValueKind == JsonValueKind.Object &&
+                price.TryGetProperty("currency", out var currency) && currency.ValueKind == JsonValueKind.String && currency.GetString() == "USD" &&
+                price.TryGetProperty("amount", out var amount) && amount.ValueKind == JsonValueKind.Number && amount.TryGetDecimal(out var usd) &&
+                usd == change.FiscalImpact.MaximumAmount && usd == change.FiscalImpact.MinimumAmount) return usd;
+        return null;
     }
 
     private async Task<IReadOnlyList<InfrastructureChangeSet>> ReadChangesAsync(Guid organizationId,
@@ -304,6 +351,13 @@ public sealed class InfrastructurePlatformCapabilityHandler(
             route.Add(("ManagerEndorsement", manager ?? ceo));
             if (cfo.HasValue && cfo != ceo) route.Add(("CfoRecommendation", cfo.Value));
             route.Add(("CeoException", ceo));
+        }
+        if (fiscal.HasFiscalImpact && !route.Any(stage => employees.Any(e => e.Id == stage.Id && e.EmployeeType == EmployeeType.Human && e.ApplicationUserId != null) && stage.Kind != "CfoRecommendation"))
+        {
+            var owner = employees.Where(x => x.EmployeeType == EmployeeType.Human && x.ApplicationUserId != null &&
+                (x.Id == ceo || x.PermissionLevel == OrganizationPermissionLevel.Owner)).OrderByDescending(x => x.Id == ceo).ThenBy(x => x.CreatedAt).FirstOrDefault()
+                ?? throw new InvalidOperationException("A human approver is required for purchasing.");
+            route.Add(("CeoException", owner.Id));
         }
         return route.GroupBy(x => x.Id).Select((x, index) => new InfrastructureApprovalStage(index + 1,
             x.Last().Kind, x.Key, "Pending", null, null, null)).ToArray();

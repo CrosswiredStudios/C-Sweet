@@ -45,9 +45,11 @@ public sealed partial class InferenceBudgetService
         decimal? employeeAvailable = employee.InferenceBudgetUsd.HasValue
             ? employee.InferenceBudgetUsd - await ExposureAsync(db, org, Terms(employee), now, ct) : null;
         // If another request changes the route, the CEO must see the new destination before a send.
-        var paid = !(businessAvailable < maximum || projectAvailable < maximum || employeeAvailable < maximum);
+        var providerLimit = await ProviderTermsAsync(db, org, profile.Id, ct);
+        var providerAvailable = providerLimit == null ? null : providerLimit.Amount - await ExposureAsync(db, org, providerLimit, now, ct);
+        var paid = !(businessAvailable < maximum || projectAvailable < maximum || employeeAvailable < maximum || providerAvailable < maximum);
         var key = Digest(new { org, actor, project, Account = LocalRouteIdentity(profile), price.Id, maximum, paid, businessTerms.Revision,
-            employee.InferenceBudgetRevision, ProjectRevision = projectTerms.Revision, Rule = rule?.Id, Local = fallback?.Fingerprint,
+            employee.InferenceBudgetRevision, ProjectRevision = projectTerms.Revision, ProviderRevision = providerLimit?.Revision, Rule = rule?.Id, Local = fallback?.Fingerprint,
             Day = now.UtcDateTime.Date, DeepSeekTestTariff.Prompt, DeepSeekTestTariff.OutputTokens });
         return new(company.Name, allocation.Name, profile.Name, price.Model, maximum, businessAvailable ?? 0, projectAvailable ?? 0, localName, key, DeepSeekTestTariff.Prompt)
         { BusinessLimit = businessTerms.Amount ?? 0, ProjectLimit = projectTerms.Amount ?? 0, EmployeeAvailable = employeeAvailable,

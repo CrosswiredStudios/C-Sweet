@@ -1,5 +1,13 @@
 namespace CSweet.Domain.Core;
 
+public sealed class ProviderInferenceLimit
+{
+    public Guid OrganizationId { get; set; }
+    public Guid ProviderId { get; set; }
+    public decimal? MonthlyUsd { get; set; }
+    public long Revision { get; set; }
+}
+
 // One row per physical provider attempt, including retries with uncertain outcomes.
 public sealed class InferenceSpend
 {

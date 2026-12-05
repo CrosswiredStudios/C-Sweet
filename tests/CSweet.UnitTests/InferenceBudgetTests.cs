@@ -297,6 +297,16 @@ public sealed partial class InferenceBudgetTests
             Assert.InRange(spends.Where(x => x.ProjectId == a.Id).Sum(x => x.MaximumUsd), 1m, 2m);
             Assert.InRange(spends.Where(x => x.ProjectId == b.Id).Sum(x => x.MaximumUsd), 3m, 4m);
             Assert.All(spends, x => Assert.Null(x.SettledUsd));
+            var owner = new OrganizationUser { Id = Guid.NewGuid(), OrganizationId = business.Id, DisplayName = "Owner" };
+            db.AddRange(owner, new LeadershipAssignment { Id = Guid.NewGuid(), OrganizationId = business.Id,
+                OrganizationUserId = owner.Id, PositionKey = LeadershipPositionKeys.ChiefExecutiveOfficer, StartsAt = DateTimeOffset.UtcNow.AddDays(-1) });
+            await db.SaveChangesAsync();
+            var finance = new InferenceBudgetService(db);
+            await finance.SetFinanceScopeAsync(business.Id, owner.Id, new("Provider", profile.Id, 8, 0), default);
+            var overview = await finance.BusinessFinanceAsync(business.Id, owner.Id, default);
+            Assert.Equal(5m, Assert.Single(overview.Spending).Reserved);
+            Assert.Equal(0m, overview.InferenceAvailable);
+            Assert.Equal(8m, Assert.Single(overview.Scopes, s => s.Id == profile.Id).LimitUsd);
         }
         finally { await db.Database.EnsureDeletedAsync(); }
     }

@@ -7,7 +7,12 @@ namespace CSweet.Infrastructure.Llm;
 
 public sealed partial class InferenceBudgetService
 {
-    private sealed record Limit(string Name, decimal? Amount, long Revision, bool Monthly, int Warning, Guid? Project = null, Guid? Employee = null);
+    private sealed record Limit(string Name, decimal? Amount, long Revision, bool Monthly, int Warning, Guid? Project = null, Guid? Employee = null, Guid? Provider = null);
+    private static async Task<Limit?> ProviderTermsAsync(CSweetDbContext db, Guid org, Guid provider, CancellationToken ct)
+    {
+        var row = await db.ProviderInferenceLimits.FindAsync([org, provider], ct);
+        return row?.MonthlyUsd is decimal amount ? new("Provider account", amount, row.Revision, true, 80, Provider: provider) : null;
+    }
     // An approved change increments the revision, including an explicitly approved zero.
     private static decimal? Ceiling(decimal amount, long revision, DateTimeOffset? end) =>
         end <= DateTimeOffset.UtcNow ? 0m : amount == 0 && revision == 0 && end == null ? null : amount;
@@ -21,15 +26,12 @@ public sealed partial class InferenceBudgetService
 
     // A provider can be verified after the first business has already parked its welcome task.
     // Requeue the original assignment. The broker checks its current route again on dispatch.
-    public async Task RecoverProviderWaitsAsync(Guid providerId, DateTimeOffset now, CancellationToken ct)
-    {
-        await using var reader = Open();
-        IQueryable<AgentWorkItem> Eligible(CSweetDbContext db) =>
+    private static IQueryable<AgentWorkItem> EligibleProviderWaits(CSweetDbContext db, Guid? providerId) =>
             from work in db.AgentWorkItems
             join receipt in db.AgentRunLogs on work.BudgetWaitReceiptId equals (Guid?)receipt.Id
             where work.Status == AgentWorkStatus.WaitingForBudget && work.BudgetWaitStartedAt != null &&
                 work.MemoryErasedAt == null && work.CompletedAt == null &&
-                receipt.ProviderProfileId == providerId && receipt.MemoryErasedAt == null &&
+                (!providerId.HasValue || receipt.ProviderProfileId == providerId) && receipt.MemoryErasedAt == null &&
                 receipt.AgentWorkItemId == work.Id && receipt.AgentInstallationId == work.AgentInstallationId &&
                 receipt.OrganizationId != null && receipt.OrganizationId.Value.ToString() == work.OrganizationId &&
                 db.CoreOrganizationUsers.Any(e => e.OrganizationId == receipt.OrganizationId && e.Id == work.BudgetWaitEmployeeId &&
@@ -39,7 +41,10 @@ public sealed partial class InferenceBudgetService
                     p.Status != WorkstreamStatus.Completed))
             select work;
 
-        var businesses = await Eligible(reader).Select(w => w.OrganizationId).Distinct().ToListAsync(ct);
+    public async Task RecoverProviderWaitsAsync(Guid providerId, DateTimeOffset now, CancellationToken ct)
+    {
+        await using var reader = Open();
+        var businesses = await EligibleProviderWaits(reader, providerId).Select(w => w.OrganizationId).Distinct().ToListAsync(ct);
         foreach (var id in businesses)
         {
             var org = Guid.Parse(id);
@@ -49,8 +54,8 @@ public sealed partial class InferenceBudgetService
                 var business = await db.CoreOrganizations.SingleAsync(b => b.Id == org, ct);
                 if (current == null || !current.IsEnabled || business.Status is not (OrganizationStatus.Active or OrganizationStatus.Draft)) return false;
                 var local = LocalCandidate(configuration, current);
-                if (!local && Terms(business).Amount.HasValue) return false;
-                foreach (var work in await Eligible(db).Where(w => w.OrganizationId == id).ToListAsync(ct))
+                if (!local && (Terms(business).Amount.HasValue || await ProviderTermsAsync(db, org, providerId, ct) != null)) return false;
+                foreach (var work in await EligibleProviderWaits(db, providerId).Where(w => w.OrganizationId == id).ToListAsync(ct))
                 {
                     if (!local && ((await EmployeeAsync(db, org, work.BudgetWaitEmployeeId, ct))?.InferenceBudgetUsd != null ||
                         await ProjectAsync(db, org, work.BudgetWaitProjectId, ct) is { } project && Terms(project).Amount.HasValue)) continue;
@@ -97,6 +102,7 @@ public sealed partial class InferenceBudgetService
         var rows = db.InferenceSpends.Where(x => x.OrganizationId == org);
         if (limit.Project.HasValue) rows = rows.Where(x => x.ProjectId == limit.Project);
         if (limit.Employee.HasValue) rows = rows.Where(x => x.EmployeeId == limit.Employee);
+        if (limit.Provider.HasValue) rows = rows.Where(x => db.AgentRunLogs.Any(r => r.Id == x.RunLogId && r.ProviderProfileId == limit.Provider));
         if (limit.Monthly)
         {
             var start = MonthStart(now);
@@ -107,7 +113,8 @@ public sealed partial class InferenceBudgetService
     }
 
     private static Task<decimal> ExposureAsync(CSweetDbContext db, Guid org, Limit limit, DateTimeOffset now, CancellationToken ct) =>
-        BudgetExposureAsync(Spending(db, org, limit, now), ct);
+        limit.Provider.HasValue ? Spending(db, org, limit, now).SumAsync(x => x.SettledUsd ?? x.MaximumUsd, ct) :
+            BudgetExposureAsync(Spending(db, org, limit, now), ct);
 
     // One-off authority covers only this attempt. Any charge above its approved maximum still counts against ongoing limits.
     private static Task<decimal> BudgetExposureAsync(IQueryable<InferenceSpend> rows, CancellationToken ct) => rows.SumAsync(x =>

@@ -102,6 +102,7 @@ public sealed partial class CSweetDbContext : IdentityDbContext<ApplicationUser,
     public DbSet<ModelPriceVersion> ModelPrices => Set<ModelPriceVersion>();
     public DbSet<InferenceRequestDecision> InferenceRequestDecisions => Set<InferenceRequestDecision>();
     public DbSet<InferenceSpend> InferenceSpends => Set<InferenceSpend>();
+    public DbSet<ProviderInferenceLimit> ProviderInferenceLimits => Set<ProviderInferenceLimit>();
     public DbSet<InferenceSupplierReceipt> InferenceSupplierReceipts => Set<InferenceSupplierReceipt>();
     public DbSet<InferenceChargeCorrection> InferenceChargeCorrections => Set<InferenceChargeCorrection>();
     public DbSet<InferenceFallbackPreference> InferenceFallbackPreferences => Set<InferenceFallbackPreference>();
@@ -318,6 +319,7 @@ public sealed partial class CSweetDbContext : IdentityDbContext<ApplicationUser,
 
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
+        ApplyNewAgentLimitsAsync(default).GetAwaiter().GetResult();
         var waitSources = ChangedPersonalWaitSources();
         using var internetTransaction = (waitSources.Length > 0 || HasRuntimeGrantChanges() || HasProviderDataWrites() || HasCompletedInferenceReceipts()) && Database.IsRelational() && Database.CurrentTransaction is null
             ? Database.BeginTransaction() : null;
@@ -354,6 +356,7 @@ public sealed partial class CSweetDbContext : IdentityDbContext<ApplicationUser,
 
     public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
     {
+        await ApplyNewAgentLimitsAsync(cancellationToken);
         var waitSources = ChangedPersonalWaitSources();
         await using var internetTransaction = (waitSources.Length > 0 || HasRuntimeGrantChanges() || HasProviderDataWrites() || HasCompletedInferenceReceipts()) && Database.IsRelational() && Database.CurrentTransaction is null
             ? await Database.BeginTransactionAsync(cancellationToken) : null;
@@ -386,6 +389,24 @@ public sealed partial class CSweetDbContext : IdentityDbContext<ApplicationUser,
         var saved = await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
         if (internetTransaction is not null) await internetTransaction.CommitAsync(cancellationToken);
         return saved;
+    }
+
+    private async Task ApplyNewAgentLimitsAsync(CancellationToken ct)
+    {
+        var groups = ChangeTracker.Entries<OrganizationUser>().Where(x => x.State == EntityState.Added &&
+            x.Entity.EmployeeType == EmployeeType.Agent && x.Entity.InferenceBudgetUsd == null && x.Entity.InferenceBudgetRevision == 0)
+            .Select(x => x.Entity).GroupBy(x => x.OrganizationId).ToArray();
+        foreach (var group in groups)
+        {
+            var org = await CoreOrganizations.FindAsync([group.Key], ct);
+            if (org?.MonthlyLimitPerNewAgentUsd is not decimal limit) continue;
+            foreach (var agent in group)
+            {
+                agent.InferenceBudgetUsd = limit;
+                agent.InferenceBudgetMonthly = true;
+                agent.InferenceBudgetRevision = 1;
+            }
+        }
     }
 
     private void CaptureHiringPlanDelegations()
@@ -899,6 +920,8 @@ public sealed partial class CSweetDbContext : IdentityDbContext<ApplicationUser,
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
+        modelBuilder.Entity<ProviderInferenceLimit>().HasKey(x => new { x.OrganizationId, x.ProviderId });
+        modelBuilder.Entity<ProviderInferenceLimit>().HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Cascade);
         modelBuilder.Entity<InferenceFallbackPreference>().HasIndex(x => new { x.OrganizationId, x.EmployeeId, x.Revision });
         modelBuilder.Entity<InferenceSupplierReceipt>().HasOne<InferenceSpend>().WithOne().HasForeignKey<InferenceSupplierReceipt>(x => x.Id).OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<InferenceSupplierReceipt>().HasIndex(x => new { x.OrganizationId, x.ProviderProfileId, x.SupplierReference }).IsUnique();
