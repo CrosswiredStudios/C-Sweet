@@ -24,17 +24,10 @@ public static class WorkSprintSnapshotFactory
             throw new InvalidOperationException(
                 "A completion snapshot requires a completed sprint.");
 
-        var itemRows = await db.CoreWorkTasks.AsNoTracking()
+        // Terminal transitions can still be pending in this unit of work when the sprint closes.
+        var itemRows = await db.CoreWorkTasks.AsTracking()
             .Where(x => x.SprintId == sprint.Id && x.IsExecutable)
-            .OrderBy(x => x.BoardRank)
-            .Select(x => new
-            {
-                x.Id,
-                x.Kind,
-                x.Title,
-                x.Status,
-                x.EstimatePoints
-            })
+            .OrderBy(x => x.BoardRank).ThenBy(x => x.Id)
             .ToListAsync(cancellationToken);
         var items = itemRows
             .Select(x => new WorkSprintSnapshotItemResponse(

@@ -98,6 +98,7 @@ public sealed partial class WorkOrchestrator(
             execution.CompletedAt = now; execution.UpdatedAt = now; execution.Revision++;
             var sprint = await db.WorkSprints.SingleAsync(x => x.Id == execution.SprintId, cancellationToken);
             sprint.Status = WorkSprintStatus.Completed; sprint.CompletedAt = now; sprint.UpdatedAt = now; sprint.Revision++;
+            await WorkSprintSnapshotFactory.EnsureAsync(db, sprint, cancellationToken);
             AddEvent(execution, null, null, null, "sprint.execution.completed", new { execution.SprintId });
             await WorkOrchestrationBoardState.QueueSprintChangedAsync(db, sprint, "sprint.completed", now, cancellationToken);
             // Persist the wake hint with the completed sprint; reconnect recovery reads current state.

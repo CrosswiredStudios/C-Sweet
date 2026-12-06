@@ -20,6 +20,39 @@ namespace CSweet.GameRoleWorkflow.Tests;
 public sealed partial class FreshTeamSprintJourneyTests(Xunit.Abstractions.ITestOutputHelper output)
 {
     [Fact, Trait("Category", "AgentHarness")]
+    public async Task Orchestrated_completion_exposes_the_final_ticket_in_the_producers_sprint_report_after_restart()
+    {
+        var model = new FirstSprintModel(false);
+        await using var platform = new FreshTeamSprintPlatform();
+        await platform.OpenAsync(model.Pitch);
+        var team = new PlanningTeam(platform, model);
+        await team.StartHostsAsync();
+        await team.PlanAsync();
+        var run = await platform.Db.WorkSprintExecutions.Include(x => x.Items).SingleAsync();
+        var item = Assert.Single(run.Items);
+        var terminal = await platform.Db.WorkOrchestrationStages.FirstAsync(s =>
+            s.PolicyRevisionId == run.PolicyRevisionId && s.Type == WorkOrchestrationStageType.Terminal && s.IsSuccessfulTerminal);
+        // Retained state immediately after the last successful transition, before the scheduler closes the sprint.
+        item.CurrentStageKey = terminal.Key;
+        platform.Db.WorkStageExecutions.Add(new() { Id = Guid.NewGuid(), ItemExecutionId = item.Id,
+            StageKey = terminal.Key, StageType = terminal.Type, Traversal = item.Traversal, Status = WorkStageExecutionStatus.Pending });
+        await platform.Db.SaveChangesAsync();
+        await platform.ClaimAsync();
+        await team.StartHostsAsync();
+        var snapshot = Assert.Single((await team.ReadSprintReportAsync()).Sprints);
+        Assert.Equal(run.SprintId, snapshot.SprintId);
+        var last = Assert.Single(snapshot.Items);
+        Assert.Equal(item.WorkItemId, last.ItemId);
+        Assert.True(last.Completed);
+        Assert.Equal(1, snapshot.CompletedItemCount);
+        Assert.Equal(last.EstimatePoints ?? 0, snapshot.CompletedPoints);
+        await platform.ClaimAsync();
+        Assert.Equal(snapshot.Id, Assert.Single((await team.ReadSprintReportAsync()).Sprints).Id);
+        Assert.Single(await platform.Db.AgentPlatformEventOutbox.Where(e =>
+            e.IdempotencyKey.StartsWith("sprint-completed:")).ToListAsync());
+    }
+
+    [Fact, Trait("Category", "AgentHarness")]
     public async Task Malformed_review_proof_resumes_the_assigned_developer_once_from_checkpoint()
     {
         var model = new FirstSprintModel(false);
@@ -338,6 +371,8 @@ public sealed partial class FreshTeamSprintJourneyTests(Xunit.Abstractions.ITest
         private readonly Guid provider = Guid.NewGuid();
         private readonly Dictionary<Guid, string> modelNames = [];
         public Guid ProviderId => provider;
+        public Task<WorkSprintReport> ReadSprintReportAsync() =>
+            platforms[platform.Gabriel.OrganizationUserId].CreateContext().Platform.Work.ReadSprintReportAsync(platform.Board);
         public string? PlanningBlock => queue.BlockReason;
         public Task PlanScheduledSprintAsync() => PlanAsync(() => Task.FromResult((queue.NextWake(card =>
             card.CorrelationId?.StartsWith("producer-estimation:") == true || card.CorrelationId?.StartsWith("producer-readiness:") == true), Guid.NewGuid())));
