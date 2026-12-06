@@ -212,17 +212,20 @@ internal sealed class FreshTeamSprintPlatform(bool useSoftwareDeveloper = false,
         using var stream = typeof(FreshTeamSprintPlatform).Assembly.GetManifestResourceStream("game-director.json")!;
         using var manifest = await JsonDocument.ParseAsync(stream);
         var root = manifest.RootElement;
+        var approved = new[] { C.WorkBoardActions.Read, C.WorkItemActions.Read, C.WorkSprintActions.Read };
         Db.AgentInstallations.Add(new() { Id = director.AgentInstallationId.Value, InstallationKey = Guid.NewGuid(), BusinessId = Organization.ToString(),
             PackageVersion = new() { Id = Guid.NewGuid(), Version = root.GetProperty("version").GetString()!, AgentId = root.GetProperty("id").GetString()!,
                 ManifestJson = root.GetRawText(), PackageSource = new() { Id = Guid.NewGuid(), RepositoryUrl = "https://example.test/director" } },
-            Schedule = new() { Id = Guid.NewGuid(), IsEnabled = true }, Grant = new() { Id = Guid.NewGuid() } });
+            Schedule = new() { Id = Guid.NewGuid(), IsEnabled = true },
+            Grant = new() { Id = Guid.NewGuid(), RequiredCapabilitiesJson = JsonSerializer.Serialize(approved) } });
         studio.Manager.ReportsToOrganizationUserId = director.Id;
         Db.WorkstreamSupervisionAssignments.Add(new() { Id = Guid.NewGuid(), OrganizationId = Organization, WorkstreamId = Project,
             SupervisorOrganizationUserId = director.Id, RoleKey = "video-game-director", StartsAt = DateTimeOffset.UtcNow });
         Db.WorkstreamAuthorityEnvelopes.Add(new() { Id = Guid.NewGuid(), OrganizationId = Organization, WorkstreamId = Project,
             AgentAuthorizedActionKeysJson = """["work-planning"]""", HumanRequiredActionKeysJson = """["material-strategy-change"]""" });
-        foreach (var action in new[] { C.WorkBoardActions.Read, C.WorkItemActions.Read, C.WorkSprintActions.Read })
-            Grant(director.AgentInstallationId.Value, action, GrantScopeKind.Team, Team);
+        await Db.SaveChangesAsync();
+        await TeamAgentGrantProvisioner.EnsureAsync(Db, Organization, director.AgentInstallationId.Value, Team,
+            owner.Id, DateTimeOffset.UtcNow, default);
         Grant(director.AgentInstallationId.Value, CSweet.Contracts.Core.ArtifactActions.Read, GrantScopeKind.Artifact, PitchId);
         await Db.SaveChangesAsync();
         return new(director.Id, director.AgentInstallationId.Value, director.DisplayName, "video-game-director");
