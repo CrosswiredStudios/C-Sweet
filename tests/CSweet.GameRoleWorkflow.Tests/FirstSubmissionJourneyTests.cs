@@ -1,6 +1,10 @@
+extern alias Producer;
+
 using System.Text.Json;
+using CSweet.Agent.SDK;
 using CSweet.WorkManagement.Contracts;
 using Microsoft.EntityFrameworkCore;
+using GameProducer = Producer::CSweet.Agent.Producer.VideoGame;
 
 namespace CSweet.GameRoleWorkflow.Tests;
 
@@ -23,11 +27,23 @@ public sealed partial class FreshTeamSprintJourneyTests
     public Task Focused_open_revision_can_retire_a_duplicate_outside_the_reviewed_page() =>
         FirstSubmissionAsync(false, retireDuplicate: true, focusedFirst: true);
 
+    [Fact, Trait("Category", "AgentHarness")]
+    public Task Review_of_a_retained_draft_delivers_the_exact_ticket_corrections_to_its_author() =>
+        FirstSubmissionAsync(false, retireDuplicate: true, focusedFirst: true, retainBeforeReview: true);
+
+    [Fact, Trait("Category", "AgentHarness")]
+    public Task Returned_ticket_can_depend_on_a_later_sibling_without_changing_ticket_identity() =>
+        FirstSubmissionAsync(false, retireDuplicate: true, focusedFirst: true, laterInput: true);
+
+    [NeonCascadeLiveFact, Trait("Category", "LiveModel")]
+    public Task Live_review_routes_the_later_prerequisite_into_the_published_ticket_graph() =>
+        FirstSubmissionAsync(false, retireDuplicate: true, focusedFirst: true, laterInput: true, liveRouting: true);
+
     [NeonCascadeLiveFact, Trait("Category", "LiveModel")]
     public Task Live_Gabriel_retires_the_superseded_audio_ticket_in_an_open_revision() =>
         FirstSubmissionAsync(false, retireDuplicate: true, liveRetirement: true);
 
-    private static async Task FirstSubmissionAsync(bool live, bool replayRunnerSplit = false, bool retireDuplicate = false, bool liveRetirement = false, bool focusedFirst = false)
+    private static async Task FirstSubmissionAsync(bool live, bool replayRunnerSplit = false, bool retireDuplicate = false, bool liveRetirement = false, bool focusedFirst = false, bool retainBeforeReview = false, bool laterInput = false, bool liveRouting = false)
     {
         string[] criteria = ["A clean checkout opens the static canvas shell in desktop Chromium.",
             "A user press produces one code-generated Web Audio tone.",
@@ -43,9 +59,9 @@ public sealed partial class FreshTeamSprintJourneyTests
         await platform.OpenAsync(model.Pitch);
         var team = new PlanningTeam(platform, model);
         const string prefix = "CSWEET_NEON_CHECKPOINT";
-        var victor = live || liveRetirement ? await CheckpointModelEndpoint.OpenAsync(platform.Db, platform.Victor, platform.Organization, team.ProviderId, prefix) : null;
+        var victor = live || liveRetirement || liveRouting ? await CheckpointModelEndpoint.OpenAsync(platform.Db, platform.Victor, platform.Organization, team.ProviderId, prefix) : null;
         var gabriel = live || liveRetirement ? await CheckpointModelEndpoint.OpenAsync(platform.Db, platform.Gabriel, platform.Organization, team.ProviderId, prefix) : null;
-        int inventories = 0, initialDrafts = 0;
+        int inventories = 0, initialDrafts = 0, correctedRoutes = 0;
         var submissions = new HashSet<Guid>();
         string[] titles = ["Boot the static shell", "Activate the audio cue", "Show the default hit flash", "Suppress flash when requested", "Publish the feasibility note"];
         if (retireDuplicate) titles = [.. titles, "Play the press-triggered Web Audio cue"];
@@ -120,11 +136,15 @@ public sealed partial class FreshTeamSprintJourneyTests
                 answer = new { groups = new[] { new[] { new { title = titles[4], test = criteria[3], browserVerification = "page", observeInteraction = false } } } };
             else if (phase.StartsWith("Wire the reviewed outcomes"))
             {
-                if (live || liveRetirement && submissions.Count > 0) return await Generate(victor!, "wiring", request, token);
+                if (live || liveRetirement && submissions.Count > 0 || liveRouting && submissions.Count == 1)
+                    return await Generate(victor!, "wiring", request, token);
                 var ledger = JsonDocument.Parse(messages[0].GetProperty("text").GetString()!).RootElement;
                 if (focusedFirst && submissions.Count == 1)
-                    return new { text = Reply(new { routes = new[] { new { consumer = 4, inputs = new[] { 0, 1, 3 } } },
-                        checkOwners = ledger.GetProperty("checks").EnumerateArray().Select(_ => 4) }) };
+                {
+                    var routes = new[] { new { consumer = 4, inputs = laterInput ? new[] { 0, 1, 3, 5 } : new[] { 0, 1, 3 } } };
+                    if (laterInput && correctedRoutes++ == 0) routes = [.. routes, new { consumer = 5, inputs = new[] { 4 } }];
+                    return new { text = Reply(new { routes, checkOwners = ledger.GetProperty("checks").EnumerateArray().Select(_ => 4) }) };
+                }
                 if (!retireDuplicate) Assert.Equal(criteria[1], ledger.GetProperty("leaves")[1].GetProperty("consumerScope").GetString());
                 Assert.True(ledger.GetProperty("leaves")[1].GetProperty("needsBrowserScenario").GetBoolean());
                 answer = new { routes = new[] { 1, 2, 4 }.Select(i => new { consumer = i, inputs = new[] { 0 } }),
@@ -171,7 +191,9 @@ public sealed partial class FreshTeamSprintJourneyTests
                     if (focusedFirst && submissions.Count == 1)
                     {
                         review["draftRevisionReason"] = "Specify the combined observations on the final feasibility note.";
-                        review["corrections"] = JsonSerializer.SerializeToNode(new[] { new { ticketIndex = 4, reason = "Record the combined observations." } });
+                        review["corrections"] = JsonSerializer.SerializeToNode(new[] { new { ticketIndex = 4, reason = laterInput
+                            ? "Add roadmap-epic-1.story-1.task-6 as a direct prerequisite of the note. Its observed oscillator output is required alongside the existing observations."
+                            : "Record the combined observations." } });
                         return new { text = review.ToJsonString() };
                     }
                     if (focusedFirst)
@@ -179,7 +201,17 @@ public sealed partial class FreshTeamSprintJourneyTests
                         Assert.True(tasks.GetArrayLength() < 6);
                         Assert.Equal(6, input.GetProperty("revisionCoverage").GetProperty("allTickets").GetArrayLength());
                     }
-                    review["retireDuplicates"] = JsonSerializer.SerializeToNode(new[] { new { duplicateIndex = 1, survivorIndex = 5 } });
+                    var survivorIndex = 5;
+                    if (laterInput)
+                    {
+                        var items = team.StoryAnswer.Artifact!.Payload.GetProperty("DeliveryItems").EnumerateArray().ToList();
+                        var note = items.Single(i => i.GetProperty("ProposalKey").GetString() == "roadmap-epic-1.story-1.task-5");
+                        Assert.Contains("roadmap-epic-1.story-1.task-6", note.GetProperty("DependencyProposalKeys").EnumerateArray().Select(k => k.GetString()));
+                        var catalog = input.GetProperty("revisionCoverage").GetProperty("allTickets").EnumerateArray();
+                        survivorIndex = catalog.Single(t => t.GetProperty("ProposalKey").GetString() == "roadmap-epic-1.story-1.task-6")
+                            .GetProperty("index").GetInt32();
+                    }
+                    review["retireDuplicates"] = JsonSerializer.SerializeToNode(new[] { new { duplicateIndex = 1, survivorIndex } });
                     return new { text = review.ToJsonString() };
                 }
                 if (retireDuplicate)
@@ -196,6 +228,12 @@ public sealed partial class FreshTeamSprintJourneyTests
         string? revision = null;
         string audioKey = "roadmap-epic-1.story-1.task-6", duplicateKey = "roadmap-epic-1.story-1.task-2";
         await team.StartHostsAsync();
+        if (retainBeforeReview)
+        {
+            await team.PlanAsync(reachedWait: () => team.HasStoryAnswer);
+            await team.RestoreReturnedDraftForSelectionAsync();
+            await team.StartHostsAsync();
+        }
         await team.PlanAsync(reachedWait: () => platform.Db.CoreWorkTasks.Any(t => t.IsExecutable) || revision != null || team.BlockedCoordination != null,
             deliverSession: s => {
                 if (s.Subject.Contains("estimate", StringComparison.OrdinalIgnoreCase)) return false;
@@ -207,6 +245,9 @@ public sealed partial class FreshTeamSprintJourneyTests
                     {
                         if (focusedFirst && submissions.Count == 1)
                         {
+                            Assert.Equal(team.StoryAnswer.SessionId, previous.GetGuid());
+                            Assert.Equal(FreshTeamSprintPlatform.Digest(team.StoryAnswer.Artifact!.Payload.GetRawText()),
+                                scope.GetProperty("previousDigest").GetString());
                             Assert.True(scope.GetProperty("ticketCorrections").TryGetProperty("roadmap-epic-1.story-1.task-5", out _));
                             return true;
                         }
@@ -224,6 +265,7 @@ public sealed partial class FreshTeamSprintJourneyTests
             }, replayStory: !live);
         var published = await platform.Db.CoreWorkTasks.Where(t => t.BoardId == platform.Board && t.IsExecutable).ToListAsync();
         Assert.Null(revision);
+        if (laterInput && !liveRouting) Assert.Equal(2, correctedRoutes);
         Assert.True(published.Count > 0, team.BlockedCoordination ?? "No tickets published on the first submission.");
         Assert.Equal(focusedFirst ? 3 : retireDuplicate ? 2 : 1, submissions.Count);
         if (!live)
@@ -264,5 +306,28 @@ public sealed partial class FreshTeamSprintJourneyTests
             }
         }
         Assert.All(published, task => Assert.Equal(team.StoryAnswer.SessionId, task.ProposalCoordinationSessionId));
+    }
+
+    internal sealed partial class PlanningTeam
+    {
+        public async Task RestoreReturnedDraftForSelectionAsync()
+        {
+            var api = platforms[platform.Gabriel.OrganizationUserId].CreateContext().Platform;
+            var state = (await api.ReadOperatingStateAsync<GameProducer.ProducerOperatingState>("video-game/producer/portfolio"))!;
+            var cycle = state.Payload.PlanningCycles[platform.Project];
+            var progress = cycle.Progressive!;
+            var story = progress.PendingStoryKey!;
+            var retained = progress with {
+                DraftSessionId = StoryAnswer.SessionId, DraftStoryKey = story,
+                DraftDirection = progress.DirectionsDigest, DraftBasis = progress.AcceptedBases[story],
+                RefinementSessionId = progress.LastPublishedSessionId, PendingStoryKey = null, AdmissionReviewBasis = null
+            };
+            var cycles = new Dictionary<Guid, GameProducer.ProducerPlanningCycleState>(state.Payload.PlanningCycles) {
+                [platform.Project] = cycle with { Progressive = retained }
+            };
+            await api.WriteOperatingStateAsync(new(state.StateKey, state.SchemaId, state.SchemaVersion, state.Status, state.SourceRevisions,
+                state.ConditionCodes, state.DecisionFingerprint, state.OpenCommitmentCorrelations, state.AttentionReviewId,
+                JsonSerializer.SerializeToElement(state.Payload with { PlanningCycles = cycles }, JsonSerializerOptions.Web), state.Revision, "retain-returned-draft"));
+        }
     }
 }
