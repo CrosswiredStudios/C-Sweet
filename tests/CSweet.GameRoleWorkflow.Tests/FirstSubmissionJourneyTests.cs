@@ -1,6 +1,10 @@
+extern alias Producer;
+
 using System.Text.Json;
+using CSweet.Agent.SDK;
 using CSweet.WorkManagement.Contracts;
 using Microsoft.EntityFrameworkCore;
+using GameProducer = Producer::CSweet.Agent.Producer.VideoGame;
 
 namespace CSweet.GameRoleWorkflow.Tests;
 
@@ -23,11 +27,15 @@ public sealed partial class FreshTeamSprintJourneyTests
     public Task Focused_open_revision_can_retire_a_duplicate_outside_the_reviewed_page() =>
         FirstSubmissionAsync(false, retireDuplicate: true, focusedFirst: true);
 
+    [Fact, Trait("Category", "AgentHarness")]
+    public Task Review_of_a_retained_draft_delivers_the_exact_ticket_corrections_to_its_author() =>
+        FirstSubmissionAsync(false, retireDuplicate: true, focusedFirst: true, retainBeforeReview: true);
+
     [NeonCascadeLiveFact, Trait("Category", "LiveModel")]
     public Task Live_Gabriel_retires_the_superseded_audio_ticket_in_an_open_revision() =>
         FirstSubmissionAsync(false, retireDuplicate: true, liveRetirement: true);
 
-    private static async Task FirstSubmissionAsync(bool live, bool replayRunnerSplit = false, bool retireDuplicate = false, bool liveRetirement = false, bool focusedFirst = false)
+    private static async Task FirstSubmissionAsync(bool live, bool replayRunnerSplit = false, bool retireDuplicate = false, bool liveRetirement = false, bool focusedFirst = false, bool retainBeforeReview = false)
     {
         string[] criteria = ["A clean checkout opens the static canvas shell in desktop Chromium.",
             "A user press produces one code-generated Web Audio tone.",
@@ -196,6 +204,12 @@ public sealed partial class FreshTeamSprintJourneyTests
         string? revision = null;
         string audioKey = "roadmap-epic-1.story-1.task-6", duplicateKey = "roadmap-epic-1.story-1.task-2";
         await team.StartHostsAsync();
+        if (retainBeforeReview)
+        {
+            await team.PlanAsync(reachedWait: () => team.HasStoryAnswer);
+            await team.RestoreReturnedDraftForSelectionAsync();
+            await team.StartHostsAsync();
+        }
         await team.PlanAsync(reachedWait: () => platform.Db.CoreWorkTasks.Any(t => t.IsExecutable) || revision != null || team.BlockedCoordination != null,
             deliverSession: s => {
                 if (s.Subject.Contains("estimate", StringComparison.OrdinalIgnoreCase)) return false;
@@ -207,6 +221,9 @@ public sealed partial class FreshTeamSprintJourneyTests
                     {
                         if (focusedFirst && submissions.Count == 1)
                         {
+                            Assert.Equal(team.StoryAnswer.SessionId, previous.GetGuid());
+                            Assert.Equal(FreshTeamSprintPlatform.Digest(team.StoryAnswer.Artifact!.Payload.GetRawText()),
+                                scope.GetProperty("previousDigest").GetString());
                             Assert.True(scope.GetProperty("ticketCorrections").TryGetProperty("roadmap-epic-1.story-1.task-5", out _));
                             return true;
                         }
@@ -264,5 +281,28 @@ public sealed partial class FreshTeamSprintJourneyTests
             }
         }
         Assert.All(published, task => Assert.Equal(team.StoryAnswer.SessionId, task.ProposalCoordinationSessionId));
+    }
+
+    internal sealed partial class PlanningTeam
+    {
+        public async Task RestoreReturnedDraftForSelectionAsync()
+        {
+            var api = platforms[platform.Gabriel.OrganizationUserId].CreateContext().Platform;
+            var state = (await api.ReadOperatingStateAsync<GameProducer.ProducerOperatingState>("video-game/producer/portfolio"))!;
+            var cycle = state.Payload.PlanningCycles[platform.Project];
+            var progress = cycle.Progressive!;
+            var story = progress.PendingStoryKey!;
+            var retained = progress with {
+                DraftSessionId = StoryAnswer.SessionId, DraftStoryKey = story,
+                DraftDirection = progress.DirectionsDigest, DraftBasis = progress.AcceptedBases[story],
+                RefinementSessionId = progress.LastPublishedSessionId, PendingStoryKey = null, AdmissionReviewBasis = null
+            };
+            var cycles = new Dictionary<Guid, GameProducer.ProducerPlanningCycleState>(state.Payload.PlanningCycles) {
+                [platform.Project] = cycle with { Progressive = retained }
+            };
+            await api.WriteOperatingStateAsync(new(state.StateKey, state.SchemaId, state.SchemaVersion, state.Status, state.SourceRevisions,
+                state.ConditionCodes, state.DecisionFingerprint, state.OpenCommitmentCorrelations, state.AttentionReviewId,
+                JsonSerializer.SerializeToElement(state.Payload with { PlanningCycles = cycles }, JsonSerializerOptions.Web), state.Revision, "retain-returned-draft"));
+        }
     }
 }
