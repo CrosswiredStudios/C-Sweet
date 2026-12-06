@@ -13,6 +13,10 @@ public sealed partial class FreshTeamSprintJourneyTests
     [Fact, Trait("Category", "AgentHarness")]
     public Task Victor_narrows_overlapping_setup_before_Gabriels_first_admission() => FirstSubmissionAsync(false);
 
+    [Fact, Trait("Category", "AgentHarness")]
+    public Task Reopened_review_with_a_lost_session_link_publishes_the_original_return_once() =>
+        FirstSubmissionAsync(false, lostReviewLink: true);
+
     [NeonCascadeLiveFact, Trait("Category", "LiveModel")]
     public Task Live_first_submission_reaches_Gabriel_without_a_return() => FirstSubmissionAsync(true);
 
@@ -43,7 +47,7 @@ public sealed partial class FreshTeamSprintJourneyTests
     public Task Live_Gabriel_retires_the_superseded_audio_ticket_in_an_open_revision() =>
         FirstSubmissionAsync(false, retireDuplicate: true, liveRetirement: true);
 
-    private static async Task FirstSubmissionAsync(bool live, bool replayRunnerSplit = false, bool retireDuplicate = false, bool liveRetirement = false, bool focusedFirst = false, bool retainBeforeReview = false, bool laterInput = false, bool liveRouting = false)
+    private static async Task FirstSubmissionAsync(bool live, bool replayRunnerSplit = false, bool retireDuplicate = false, bool liveRetirement = false, bool focusedFirst = false, bool retainBeforeReview = false, bool laterInput = false, bool liveRouting = false, bool lostReviewLink = false)
     {
         string[] criteria = ["A clean checkout opens the static canvas shell in desktop Chromium.",
             "A user press produces one code-generated Web Audio tone.",
@@ -228,10 +232,12 @@ public sealed partial class FreshTeamSprintJourneyTests
         string? revision = null;
         string audioKey = "roadmap-epic-1.story-1.task-6", duplicateKey = "roadmap-epic-1.story-1.task-2";
         await team.StartHostsAsync();
-        if (retainBeforeReview)
+        Guid? originalReturn = null;
+        if (retainBeforeReview || lostReviewLink)
         {
             await team.PlanAsync(reachedWait: () => team.HasStoryAnswer);
-            await team.RestoreReturnedDraftForSelectionAsync();
+            originalReturn = team.StoryAnswer.SessionId;
+            await team.RestoreReturnedDraftForSelectionAsync(lostReviewLink);
             await team.StartHostsAsync();
         }
         await team.PlanAsync(reachedWait: () => platform.Db.CoreWorkTasks.Any(t => t.IsExecutable) || revision != null || team.BlockedCoordination != null,
@@ -306,11 +312,22 @@ public sealed partial class FreshTeamSprintJourneyTests
             }
         }
         Assert.All(published, task => Assert.Equal(team.StoryAnswer.SessionId, task.ProposalCoordinationSessionId));
+        if (lostReviewLink)
+        {
+            Assert.Equal(originalReturn, team.StoryAnswer.SessionId);
+            Assert.Equal(1, team.ReturnedRetryLookups);
+            var ids = published.Select(t => t.Id).ToHashSet();
+            await team.DeliverPlanningRecheckAsync();
+            Assert.True(ids.SetEquals(await platform.Db.CoreWorkTasks.Where(t => t.BoardId == platform.Board && t.IsExecutable)
+                .Select(t => t.Id).ToListAsync()));
+        }
     }
 
     internal sealed partial class PlanningTeam
     {
-        public async Task RestoreReturnedDraftForSelectionAsync()
+        public int ReturnedRetryLookups { get; private set; }
+
+        public async Task RestoreReturnedDraftForSelectionAsync(bool lostReviewLink = false)
         {
             var api = platforms[platform.Gabriel.OrganizationUserId].CreateContext().Platform;
             var state = (await api.ReadOperatingStateAsync<GameProducer.ProducerOperatingState>("video-game/producer/portfolio"))!;
@@ -322,6 +339,21 @@ public sealed partial class FreshTeamSprintJourneyTests
                 DraftDirection = progress.DirectionsDigest, DraftBasis = progress.AcceptedBases[story],
                 RefinementSessionId = progress.LastPublishedSessionId, PendingStoryKey = null, AdmissionReviewBasis = null
             };
+            if (lostReviewLink)
+            {
+                var (key, session) = sessions.Single(pair => pair.Value.Id == StoryAnswer.SessionId);
+                var answer = session.Turns.Last();
+                sessions[key] = session with { Turns = [session.Turns[0],
+                    new(Guid.NewGuid(), 1, session.Target.OrganizationUserId, "Blocked", "The prior draft could not be validated.", answer.CreatedAt, null),
+                    answer with { Ordinal = 2 }] };
+                platforms[platform.Gabriel.OrganizationUserId].RegisterCapability<ListAgentCoordinationRequest, AgentCoordinationSessions>(
+                    CommunicationCapabilities.CoordinationList, (query, _) => {
+                        Assert.Equal(platform.Board, query.BoardContributions!.BoardId);
+                        ReturnedRetryLookups++;
+                        return Task.FromResult(new AgentCoordinationSessions([]) { Contributions = new([session.Id], null) });
+                    });
+                retained = retained with { DraftSessionId = null, DraftStoryKey = null, DraftDirection = null, DraftBasis = null };
+            }
             var cycles = new Dictionary<Guid, GameProducer.ProducerPlanningCycleState>(state.Payload.PlanningCycles) {
                 [platform.Project] = cycle with { Progressive = retained }
             };
