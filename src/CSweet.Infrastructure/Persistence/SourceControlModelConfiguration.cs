@@ -296,6 +296,8 @@ internal static class SourceControlModelConfiguration
             entity.Property(x => x.TicketBranch).HasMaxLength(255).IsRequired();
             entity.Property(x => x.PullRequestId).HasMaxLength(128);
             entity.Property(x => x.PullRequestUrl).HasMaxLength(2048);
+            entity.Property(x => x.ReviewPatch).HasConversion<string>(
+                patch => EncodeReviewPatch(patch!), stored => DecodeReviewPatch(stored));
             entity.Property(x => x.Status).HasConversion<string>().HasMaxLength(48).IsRequired();
             entity.Property(x => x.ChangedFilesJson).HasColumnType("jsonb").IsRequired();
             entity.Property(x => x.ValidationResultsJson).HasColumnType("jsonb").IsRequired();
@@ -381,4 +383,18 @@ internal static class SourceControlModelConfiguration
                 .OnDelete(DeleteBehavior.Restrict);
         });
     }
+
+    // PostgreSQL text cannot contain NUL. Keep the original diff for review hashes,
+    // paging and line offsets. Existing untagged patches are already plain text.
+    private const string EncodedPatchPrefix = "csweet:review-patch:utf8-base64:v1\n";
+
+    private static string EncodeReviewPatch(string patch) =>
+        patch.Contains('\0') || patch.StartsWith(EncodedPatchPrefix, StringComparison.Ordinal)
+            ? EncodedPatchPrefix + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(patch))
+            : patch;
+
+    private static string DecodeReviewPatch(string stored) =>
+        stored.StartsWith(EncodedPatchPrefix, StringComparison.Ordinal)
+            ? System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(stored[EncodedPatchPrefix.Length..]))
+            : stored;
 }
