@@ -1,0 +1,50 @@
+# Ready-to-review ticket benchmark
+
+`TicketReplayTests.Assigned_engineer_publishes_from_the_recorded_ticket` delivers the assigned work to Adrian through `AgentTestHost`. A real model drives his production tools, project commands and submission checks. The fixture supplies the work item, checkpoint storage and disposable Git publication. The synthetic Git base contains the exact captured starting tree. The historical base SHA is retained separately in the review handoff.
+
+## Inputs
+
+Use a fresh input directory per ticket. Put a Git archive of its pre-implementation target at `base.zip`. Put the captured title, description, full planning specification and original target SHA in `ticket.json`, under `title`, `description`, `planning` and `target`. Exclude later implementations and review findings from both inputs. A treatment directory can contain `brief.txt`, which is appended to the implementation instructions. Victor receives the original planning specification for both arms.
+
+Build the test project in Release. Populate an npm cache for the same Linux image and architecture using the ticket's package lock. The trial runs a clean offline install before starting the callback. The container uses the production command environment's cache and home paths and the image's Chromium executable.
+
+```powershell
+dotnet build tests/CSweet.TicketReplay.Tests -c Release -p:UseAppHost=false
+$bench = 'artifacts/prism-sprint2-benchmark'
+python tests/CSweet.TicketReplay.Tests/run-replay.py --input "$bench/input" --cache "$bench/npm-cache" --output "$bench/next-original" --url $env:CSWEET_REPLAY_URL --model $env:CSWEET_REPLAY_MODEL
+python tests/CSweet.TicketReplay.Tests/run-replay.py --input "$bench/input" --cache "$bench/npm-cache" --output "$bench/next-treatment" --variant tests/CSweet.TicketReplay.Tests/variants/scenario-contract --url $env:CSWEET_REPLAY_URL --model $env:CSWEET_REPLAY_MODEL
+```
+
+Use an unused output directory. The runner requires Docker and the local `csweet/chromium-ci-verification:local` image (or an equivalent image supplied with `--image`). It mounts the inputs read-only. A loopback relay inside the offline container forwards model requests to a single host-configured endpoint. For a protected provider, `--key-variable` names the host environment variable holding its key.
+
+Each completed callback writes its outcome and elapsed seconds to `result.json`. A publication also writes the exact snapshot and a reviewer fixture containing the candidate SHA, target SHA, patch and validation receipts. Run the existing Technical Director test `Replay_published_ticket_with_local_model` with `CSWEET_REVIEW_FIXTURE` set to this fixture and `CSWEET_REVIEW_MODEL_URL` and `CSWEET_REVIEW_MODEL` set to the judge endpoint and model. A first publication, a technical approval, an independent QA pass and a completed ticket are distinct measurements.
+
+To benchmark recovery, pass `--resume <draft-source.zip>` with the same original input directory. This starts a fresh assignment with the retained source and empty broker state. Git inspection and the reviewer diff still use the original target. Record the initial failure and its elapsed time alongside the recovery. The host relay enforces the trial time limit. The client permits long individual generations, matching the platform's default.
+
+For the executable-plan trial, use the `variants/executable-contract` treatment and pass `--check tests/CSweet.TicketReplay.Tests/check-submission.mjs`. The developer receives a read-only script at `/planner/check-submission.mjs` and can run it before publishing. The gate is visible training evidence in this arm. Victor still receives the full submitted patch and the original acceptance criteria.
+
+## Historical controls
+
+`check-history.mjs` exercises the six reviewed #16 archives in real Chromium. It assumes the recorded hook and runner interface. It installs a non-default fixture, performs partial updates, emits an event, resets and widens the paddle. It also runs each candidate's own verifier on a clean page and three pages with one injected defect apiece, using the browser's request log. A parser check distinguishes a missing directory argument from a later file-open failure. Rejected historical revisions supplied the cases, so this is retrospective coverage.
+
+`check-baseline.mjs` exercises #15's verifier with the WebGL2 guard inverted. `check-audio.mjs` serves the #17 builds with extensionless same-origin and cross-origin audio responses and counts the requests. `check-scene.mjs` reads the paddle's colored pixels on #18. Run these scripts inside the offline image with extracted revisions as positional arguments after restoring their locked dependencies.
+
+`check-submission.mjs` challenges a fresh #16 publication independently of its internal verifier functions. Extract its candidate archive to a disposable directory, restore the lockfile, and run the script from that directory with the documented window hook key and one valid event argument. For example, `prismBreakScenario wall-bounce` emits a string. `__prismScenario collision kind ok-state` emits `{kind:'collision'}` and preserves the reset method's documented success envelope during the no-op check. The script builds a clean wrapper and four faulty variants. A separate Chromium session records whether each injected fault executes. Read the reported command diagnostic before counting a nonzero exit as a detected defect.
+
+Add `--gate` to return a failing command when a planted defect cannot be exercised or the submitted verifier accepts it. This permits running the check in the developer workspace before technical review. The historical board and its workflow do not depend on this benchmark.
+
+`--alternate-media` changes the late fetch to a different path and extension. `--boot-probe` adds a request at initial page load and counts the browser's request event. These two follow-up probes were withheld from the executable-plan trial.
+
+## Run #16 through independent QA
+
+The automatic-gate variant publishes a Git bundle. A second offline worker checks out its exact HEAD, runs the clean build and tests, then challenges the submitted verifier in Chromium. The gate records all six observations in `pre-review.log`, plus its exit status, time and commit pair in `pre-review.json`. A failed challenge returns exit code 2 and retains the candidate.
+
+```powershell
+$runner = 'tests/CSweet.TicketReplay.Tests'
+$assembly = "$runner/bin/Release/net10.0"
+docker build --pull=false --network none -t csweet/ticket-replay-qa:local -f "$runner/Dockerfile.qa" $runner
+python "$runner/run-replay.py" --input "$bench/input" --cache "$bench/npm-cache" --output "$bench/author" --assembly-dir $assembly --variant "$runner/variants/automatic-gate" --pre-review prismBreakScenario wall-bounce --url $env:CSWEET_REPLAY_URL --model $env:CSWEET_REPLAY_MODEL --minutes 120
+python "$runner/run-journey.py" --author "$bench/author" --input "$bench/input" --cache "$bench/npm-cache" --output "$bench/journey" --assembly-dir $assembly --url $env:CSWEET_REPLAY_URL --model $env:CSWEET_REPLAY_MODEL
+```
+
+Build the sibling Technical Director test project in Release before running the journey. Use fresh output directories. The journey returns observed gate, review or QA failures to Adrian with the retained source (up to three repairs by default). Victor receives the real publication outcome. After approval, the journey verifies both commit IDs, creates a two-parent merge with the approved tree and sends the archive and technical verdict to Rohan. The isolated `stage.json` records Done only after his production callback returns a passing verdict on that merged SHA. No live board is attached. The reviewer test exports its decision body, and the replay supplies the stage and attempt tracking IDs for the QA handoff.

@@ -1,0 +1,6 @@
+FROM csweet-qa-browser-probe:local AS qa
+FROM csweet/chromium-ci-verification:local
+USER root
+COPY --from=qa /usr/lib/csweet/toolchains/node-typescript/ /usr/lib/csweet/toolchains/node-typescript/
+RUN test -x /usr/bin/node && ln -sf /usr/bin/node /usr/local/bin/node
+USER 1001:1001

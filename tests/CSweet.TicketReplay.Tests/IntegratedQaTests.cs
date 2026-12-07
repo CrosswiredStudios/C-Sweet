@@ -1,0 +1,138 @@
+using System.IO.Compression;
+using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text.Json;
+using CSweet.Agent.SDK;
+using CSweet.Agent.Testing;
+using CSweet.WorkManagement.Contracts;
+using Xunit;
+
+namespace CSweet.TicketReplay.Tests;
+
+public sealed class IntegratedQaTests
+{
+    private static readonly JsonSerializerOptions Json = JsonSerializerOptions.Web;
+    private static T Empty<T>() => JsonSerializer.Deserialize<T>("{}", Json)!;
+
+    private sealed class IntegratedReplayAttribute : FactAttribute
+    {
+        public IntegratedReplayAttribute()
+        {
+            if (!File.Exists("/integrated/integration.json") || Environment.GetEnvironmentVariable("CSWEET_ISOLATED_REPLAY") != "1")
+                Skip = "Requires the isolated QA worker and an integrated review handoff.";
+        }
+    }
+
+    [IntegratedReplay, Trait("Category", "AgentHarness")]
+    public async Task Independent_QA_assesses_the_integrated_commit()
+    {
+        var receipt = JsonDocument.Parse(await File.ReadAllBytesAsync("/integrated/integration.json")).RootElement;
+        var archive = await File.ReadAllBytesAsync("/integrated/source.zip");
+        Assert.Equal(receipt.GetProperty("archiveSha256").GetString(), Convert.ToHexStringLower(SHA256.HashData(archive)));
+        var reviewed = receipt.GetProperty("source").GetString()!;
+        var baseline = receipt.GetProperty("target").GetString()!;
+        var integrated = receipt.GetProperty("integrated").GetString()!;
+        var verdict = receipt.GetProperty("review").Deserialize<WorkExecutionOutcomeV1>(Json)!;
+        Assert.Equal("approved", verdict.OutcomeCode);
+        Assert.Contains(verdict.Evidence, e => e.Kind == "commit" && e.Value == reviewed);
+        var ticket = JsonDocument.Parse(await File.ReadAllBytesAsync("/input/ticket.json")).RootElement;
+        var planning = ticket.GetProperty("planning").Deserialize<WorkItemPlanningSpecification>(Json)!;
+        var installation = Guid.NewGuid();
+        var workspace = Guid.NewGuid();
+        var workstream = Guid.NewGuid();
+        var repository = receipt.TryGetProperty("repositoryId", out var repositoryId) ? repositoryId.GetGuid() : Guid.NewGuid();
+        var delivery = new WorkItemDeliverySpecification(repository, planning.Requirements, planning.AcceptanceCriteria, planning.Constraints)
+        { BaseBranch = "story", DeliveryPlanId = Guid.NewGuid() };
+        var item = Empty<WorkItem>() with
+        {
+            Id = receipt.TryGetProperty("itemId", out var itemId) ? itemId.GetGuid() : Guid.NewGuid(),
+            Title = ticket.GetProperty("title").GetString()!, Description = ticket.GetProperty("description").GetString()!,
+            Planning = planning, PlanningRevision = 1, Delivery = delivery,
+            StageAssignments = [new("quality", "AgentInstallation", AgentInstallationId: installation)]
+        };
+        var digest = planning.ArtifactPackageDigest!.Sha256;
+        var input = new WorkExecutionInputV1(workstream, Guid.NewGuid(), 1, planning)
+        {
+            AllowedOutcomeCodes = ["passed", "failed", "blocked"],
+            AssignmentRequirements = new("game-quality-assurance", [], [], ["work.execution.run"]),
+            AssignmentSelection = new(installation, 1, digest, [], digest, DateTimeOffset.UtcNow)
+        };
+        var assignment = Empty<WorkExecutionAssignment>() with
+        {
+            Scope = "Task", ExecutionId = Guid.NewGuid(), SprintExecutionId = Guid.NewGuid(), BoardId = Guid.NewGuid(),
+            WorkstreamId = workstream, SprintId = Guid.NewGuid(), OrganizationId = Guid.NewGuid(), StageExecutionId = Guid.NewGuid(),
+            AttemptId = Guid.NewGuid(), PolicyRevisionId = Guid.NewGuid(), StageKey = "quality", Attempt = 1, ItemId = item.Id,
+            AssignmentRevision = 1, PlanningRevision = 1, AgentInstallationId = installation, DeliveryPlanId = delivery.DeliveryPlanId,
+            Identifier = item.Title, Evidence = [new("commit", "Integrated story", integrated)], PriorOutcomes = [verdict],
+            Deadline = DateTimeOffset.UtcNow.AddHours(2), PermittedOutcomes = input.AllowedOutcomeCodes,
+            Input = JsonSerializer.SerializeToElement(input, Json), Item = JsonSerializer.SerializeToElement(item, Json)
+        };
+        using var http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
+        using var source = new ZipArchive(new MemoryStream(archive), ZipArchiveMode.Read);
+        var state = new Dictionary<string, AgentOperatingStateResponse>();
+        var runtime = new AgentTestRuntime()
+            .RegisterCapability<JsonElement, JsonElement>(PlatformCapabilities.LlmChatStream, async (request, ct) =>
+            {
+                using var response = await http.PostAsJsonAsync("http://127.0.0.1:8181/v1/chat/completions", request, ct);
+                response.EnsureSuccessStatusCode();
+                return await response.Content.ReadFromJsonAsync<JsonElement>(ct);
+            })
+            .RegisterCapability<WorkItemReference, WorkItem>(WorkManagementCapabilityNames.ItemRead, (_, _) => Task.FromResult(item))
+            .RegisterCapability<ReadWorkItemCommentsRequest, WorkItemCommentPage>(WorkManagementCapabilityNames.ItemCommentsRead,
+                (_, _) => Task.FromResult(new WorkItemCommentPage([], 1, 20, false, 1)))
+            .RegisterCapability<AgentOperatingStateReadRequest, AgentOperatingStateReadResponse>(PlatformCapabilities.AgentOperatingStateRead,
+                (r, _) => Task.FromResult(new AgentOperatingStateReadResponse(state.GetValueOrDefault(r.StateKey))))
+            .RegisterCapability<AgentOperatingStateWriteRequest, AgentOperatingStateResponse>(PlatformCapabilities.AgentOperatingStateWrite,
+                (r, _) => Task.FromResult(state[r.StateKey] = new(Guid.NewGuid(), r.StateKey, r.SchemaId, r.SchemaVersion,
+                    r.Status, r.SourceRevisions, r.ConditionCodes, r.DecisionFingerprint, r.OpenCommitmentCorrelations,
+                    r.AttentionReviewId, r.Payload, (state.GetValueOrDefault(r.StateKey)?.Revision ?? 0) + 1,
+                    DateTimeOffset.UtcNow, DateTimeOffset.UtcNow)))
+            .RegisterCapability<PrepareGitWorkspaceRequest, GitWorkspaceResult>(GitWorkspaceCapabilities.Prepare,
+                (_, _) => Task.FromResult(new GitWorkspaceResult(workspace, item.Id, "/remote", delivery.RepositoryId,
+                    "InternalGit", "BranchOnly", integrated, "Ready", false)))
+            .RegisterCapability<GitWorkspaceSyncRequest, GitWorkspaceSyncResult>(PlatformGitWorkspaceClient.SyncCapability, (r, _) =>
+            {
+                Assert.Equal("pull", r.Direction);
+                return Task.FromResult(new GitWorkspaceSyncResult(archive));
+            })
+            .RegisterCapability<InspectGitWorkspaceRequest, GitWorkspaceInspection>(GitWorkspaceCapabilities.Inspect, async (r, ct) =>
+            {
+                var root = Path.Combine(Path.GetTempPath(), "csweet-workspaces", workspace.ToString("N"));
+                var changes = new List<string>();
+                foreach (var entry in source.Entries.Where(e => e.Name.Length > 0))
+                {
+                    var path = Path.Combine(root, entry.FullName);
+                    if (!File.Exists(path)) { changes.Add(entry.FullName); continue; }
+                    await using var expected = entry.Open();
+                    await using var actual = File.OpenRead(path);
+                    var originalHash = await SHA256.HashDataAsync(expected, ct);
+                    var workspaceHash = await SHA256.HashDataAsync(actual, ct);
+                    if (!originalHash.SequenceEqual(workspaceHash))
+                        changes.Add(entry.FullName);
+                }
+                return new(workspace, changes.Count == 0 ? "Clean" : "Modified", changes.Count > 0, changes, [])
+                {
+                    History = r.IncludeHistory ? new(delivery.RepositoryId, integrated, reviewed, baseline, "work/replay", "story",
+                        baseline, true, [new(integrated, [baseline, reviewed], "Integrate reviewed candidate", false),
+                                        new(reviewed, [baseline], "Replay submission", false)], null) : null
+                };
+            })
+            .RegisterCapability<CommentOnWorkItemRequest, WorkItemComment>(WorkManagementCapabilityNames.ItemComment,
+                (_, _) => Task.FromResult(Empty<WorkItemComment>()))
+            .RegisterCapability<CleanupGitWorkspaceRequest, GitWorkspaceCleanupResult>(GitWorkspaceCapabilities.Cleanup,
+                (_, _) => Task.FromResult(new GitWorkspaceCleanupResult(workspace, false, null)));
+        var host = new AgentTestHost(new CSweet.Agent.QA.VideoGame.SpecialistAgent(), runtime, installationId: installation.ToString());
+        var settings = new Dictionary<string, JsonElement>
+        {
+            ["llmProviderId"] = JsonSerializer.SerializeToElement(Guid.NewGuid().ToString()),
+            ["llmModel"] = JsonSerializer.SerializeToElement(Environment.GetEnvironmentVariable("CSWEET_REPLAY_MODEL"))
+        };
+        Assert.True((await host.ApplyConfigurationAsync(new(installation, "1", settings, settings.Keys.ToArray(), 1, "replay"))).Succeeded);
+        var result = await host.ExecuteCapabilityAsync(WorkManagementCapabilityNames.ExecutionRun, assignment);
+        await File.WriteAllTextAsync("/tmp/results/qa.json", JsonSerializer.Serialize(result, Json));
+        Assert.True(result.Succeeded, result.Error);
+        var outcome = result.Value!.Value.Deserialize<WorkExecutionOutcomeV1>(Json)!;
+        Assert.Contains(outcome.OutcomeCode, new[] { "passed", "failed" });
+        Assert.Contains(outcome.Evidence, e => e.Kind == "commit" && e.Value == integrated);
+    }
+}

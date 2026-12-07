@@ -20,6 +20,40 @@ namespace CSweet.GameRoleWorkflow.Tests;
 public sealed partial class FreshTeamSprintJourneyTests(Xunit.Abstractions.ITestOutputHelper output)
 {
     [Fact, Trait("Category", "AgentHarness")]
+    public async Task Prism_15_blocked_proof_returns_to_the_same_worker_once_after_executor_update()
+    {
+        var model = new FirstSprintModel(false);
+        await using var platform = new FreshTeamSprintPlatform();
+        await platform.OpenAsync(model.Pitch);
+        var team = new PlanningTeam(platform, model);
+        await team.StartHostsAsync();
+        await team.PlanAsync();
+        var lease = Assert.IsType<CSweet.Infrastructure.Setup.ClaimedAgentWork>(await platform.ClaimAsync());
+        var assignment = lease.Payload.Deserialize<WorkExecutionAssignment>(JsonSerializerOptions.Web)!;
+        const string summary = "A required check failed, so I couldn't verify that this work is ready.  Please review the failing checks in the technical details and correct the cause. Then retry the ticket so I can run the checks again.  ### Technical details  - [application-validation-failed] regression R1.2 exited -1: The negative control must fail with the named behavioral assertion. A green control or an unrelated exit is insufficient.";
+        await platform.ReportExecutionAsync(lease, AgentWorkResult.Success(new WorkExecutionOutcomeV1(
+            assignment.StageExecutionId, assignment.AttemptId, WorkExecutionDispositions.Blocked, "blocked",
+            summary, JsonSerializer.SerializeToElement(new { }), [], [summary])));
+        var last = await platform.Db.WorkExecutionAttempts.SingleAsync(a => a.Id == assignment.AttemptId);
+        var installation = await platform.Db.AgentInstallations.SingleAsync(i => i.Id == platform.Engineer.AgentInstallationId);
+        platform.Db.AgentRunLogs.Add(new() { Id = Guid.NewGuid(), AgentInstallationId = installation.Id,
+            AgentWorkItemId = lease.WorkId, AgentPackageVersion = "4.7.14", StartedAt = last.StartedAt!.Value });
+        await platform.Db.SaveChangesAsync();
+        Assert.Null(await platform.ClaimAsync());
+        installation.UpdatedAt = last.CompletedAt!.Value.AddTicks(1);
+        installation.ConfigurationSyncStatus = CSweet.Domain.Setup.AgentConfigurationSyncStatus.Current;
+        await platform.Db.SaveChangesAsync();
+        await team.StartHostsAsync();
+        var retry = Assert.IsType<CSweet.Infrastructure.Setup.ClaimedAgentWork>(await platform.ClaimAsync(platform.Engineer));
+        var resumed = retry.Payload.Deserialize<WorkExecutionAssignment>(JsonSerializerOptions.Web)!;
+        Assert.Equal(assignment.StageExecutionId, resumed.StageExecutionId);
+        Assert.Equal(assignment.AssignmentRevision, resumed.AssignmentRevision);
+        Assert.NotEqual(assignment.AttemptId, resumed.AttemptId);
+        Assert.Null(await platform.ClaimAsync());
+        Assert.Single(await platform.Db.WorkOrchestrationEvents.Where(e => e.EventType == "stage.executor-update.recovery").ToListAsync());
+    }
+
+    [Fact, Trait("Category", "AgentHarness")]
     public async Task Orchestrated_completion_exposes_the_final_ticket_in_the_producers_sprint_report_after_restart()
     {
         var model = new FirstSprintModel(false);

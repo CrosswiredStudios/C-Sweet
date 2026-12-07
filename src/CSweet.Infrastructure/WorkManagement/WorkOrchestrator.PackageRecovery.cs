@@ -23,8 +23,14 @@ public sealed partial class WorkOrchestrator
         try
         {
             var result = JsonSerializer.Deserialize<Shared.WorkExecutionOutcomeV1>(last.ResultJson, JsonOptions);
-            return result is { Disposition: Shared.WorkExecutionDispositions.Blocked,
-                Summary: "The MCP service rejected the request: Internal Server Error" };
+            if (result is not { Disposition: Shared.WorkExecutionDispositions.Blocked }) return false;
+            if (result.Summary == "The MCP service rejected the request: Internal Server Error") return true;
+            // Legacy developer executors reported a proof mismatch as one unstructured diagnostic.
+            // A newer executor can recheck the retained work and report the actual failing assertion.
+            return result.OutcomeCode == "blocked" && result.Diagnostics is [var diagnostic] && diagnostic == result.Summary &&
+                System.Text.RegularExpressions.Regex.IsMatch(diagnostic,
+                    @"\A[^\[]+ - \[application-validation-failed\] regression R[0-9]+\.[0-9]+ exited -1: The negative control must fail with the named behavioral assertion\. A green control or an unrelated exit is insufficient\.\z",
+                    System.Text.RegularExpressions.RegexOptions.CultureInvariant);
         }
         catch (JsonException) { return false; }
     }

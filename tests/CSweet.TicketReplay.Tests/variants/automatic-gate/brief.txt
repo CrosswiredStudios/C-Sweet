@@ -1,0 +1,3 @@
+Build the minimal hook in src/scenario/scenario-harness.ts and install it after the existing shell boots. Use window.prismBreakScenario, a numeric seed, an events array, the string event wall-bounce and a reset that returns the restored state. Keep the original shell and its tests working. Reuse the existing browser and Vite helpers.
+
+In the standalone runner observe Chromium request starts before navigating and through the last event. A prohibited media request at either boundary must fail with the URL. Exercise the public seed, event queue and reset, including a nondefault fixture. Keep validation commands terminating and preserve existing line endings. Independent checks run automatically on publication.

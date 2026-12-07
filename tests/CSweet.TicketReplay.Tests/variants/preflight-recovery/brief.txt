@@ -1,0 +1,5 @@
+Continue from the supplied draft in the fresh runtime. The clean build, project tests and standalone runner already passed in an independent checkout. The browser check also detected unstable seeds and hidden events.
+
+One reproducible failure remains in the runner: when the public hook's emit method calls fetch('/benchmark-prohibited.ogg') during the scenario, real Chromium makes the request and the standalone verifier still exits 0. Observe request starts through the last interaction, including requests for local assets that return a non-audio fallback or an error. The clean page must exit 0 and a page that starts a prohibited audio request during emit must exit 1 with the reason. Exercise both through the documented standalone command. Keep the change focused on what this evidence shows.
+
+The preceding workspace stopped when a command exceeded its time limit. Use terminating commands individually for the clean install, build, project tests and standalone verifier. The existing verifier manages its browser and server. Publish the checked result.

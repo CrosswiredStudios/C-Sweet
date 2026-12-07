@@ -1,0 +1,7 @@
+Verify the observable contract through the browser hook that downstream callers use. Start with an installed non-default seed and a non-default fixture. Change just the ball's x coordinate. Read state again: the seed, other coordinates, paddle, bricks and HUD retain their installed values. Emit an event and read that same event back in order. Reset without arguments and compare with the complete installed starting state, including an empty event queue.
+
+Apply an invalid fractional grid coordinate in a later brick slot. The operation must fail without changing state. Exercise a paddle width change while x is inherited: either reject an out-of-bounds combination without changing state or return a fully in-bounds paddle. Validate actual field values in every slot.
+
+Run these checks against the live hook and use the same runner against a deliberately broken fixture. A broken seed or reset must fail for that specific mismatch. Observe requests through the last interaction. Keep the runner small: reuse the existing Chromium launcher and shared assertions where applicable, and document only the command that actually runs.
+
+The starting tree includes the previous ticket's baseline test for a shell with no scenario hook. Preserve the original shell fixture and its no-hook test. For the new entry, verify the one declared hook is installed after WebGL2 startup. Keep the missing-context, prohibited-media and out-of-scope audio checks working. Use the same browser setup for the project and its regression tests.

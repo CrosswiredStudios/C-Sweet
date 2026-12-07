@@ -1,0 +1,187 @@
+using System.Diagnostics;
+using System.ClientModel;
+using System.ClientModel.Primitives;
+using System.Security.Cryptography;
+using System.Text.Json;
+using CSweet.Agent.Engineer.VideoGame;
+using CSweet.Agent.SDK;
+using CSweet.Agent.Testing;
+using CSweet.WorkManagement.Contracts;
+using Microsoft.Extensions.AI;
+using OpenAI;
+using Xunit;
+
+namespace CSweet.TicketReplay.Tests;
+
+public sealed class TicketReplayTests
+{
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    private static T Empty<T>() => JsonSerializer.Deserialize<T>("{}", Json)!;
+
+    private sealed class LiveReplayAttribute : FactAttribute
+    {
+        public LiveReplayAttribute()
+        {
+            if (!File.Exists("/input/ticket.json") || !OperatingSystem.IsLinux() ||
+                Environment.GetEnvironmentVariable("CSWEET_ISOLATED_REPLAY") != "1")
+                Skip = "Requires the isolated ticket replay container and a captured assignment.";
+        }
+    }
+
+    private sealed class LiveFactory(TestModelEndpoint endpoint) : IAgentLlmClientFactory
+    {
+        // The host relay enforces the trial deadline. Match the platform's unlimited per-generation timeout.
+        private static readonly PipelineTransport Transport = new HttpClientPipelineTransport(new HttpClient
+        {
+            Timeout = Timeout.InfiniteTimeSpan
+        });
+
+        public Task<IChatClient> CreateChatClientAsync(AgentLlmSelection selection, CancellationToken cancellationToken = default) =>
+            Task.FromResult(new OpenAIClient(new ApiKeyCredential("isolated-relay"), new OpenAIClientOptions
+            {
+                Endpoint = endpoint.BaseUrl,
+                NetworkTimeout = Timeout.InfiniteTimeSpan,
+                Transport = Transport
+            }).GetChatClient(endpoint.Model).AsIChatClient());
+    }
+
+    // Only the broker is simulated. The agent uses its normal prompts, tools, shell, validators and checkpoints.
+    [LiveReplay, Trait("Category", "AgentHarness")]
+    public async Task Assigned_engineer_publishes_from_the_recorded_ticket()
+    {
+        var fixture = JsonDocument.Parse(await File.ReadAllTextAsync("/input/ticket.json")).RootElement;
+        var baseline = await File.ReadAllBytesAsync("/input/base.zip");
+        var initialWorkspace = File.Exists("/resume.zip") ? await File.ReadAllBytesAsync("/resume.zip") : baseline;
+        var planning = fixture.GetProperty("planning").Deserialize<WorkItemPlanningSpecification>(Json)!;
+        var brief = fixture.GetProperty("description").GetString()!;
+        if (File.Exists("/variant/brief.txt")) brief += "\n" + await File.ReadAllTextAsync("/variant/brief.txt");
+        var item = Empty<WorkItem>() with
+        {
+            Id = Guid.NewGuid(),
+            Title = fixture.GetProperty("title").GetString()!,
+            Description = brief,
+            Planning = planning,
+            PlanningRevision = 1,
+            Development = new(Guid.NewGuid(), "linux", [brief, .. planning.Requirements], planning.AcceptanceCriteria, planning.Constraints)
+        };
+        var assignment = Empty<WorkExecutionAssignment>() with
+        {
+            Scope = "Task",
+            SprintId = Guid.NewGuid(),
+            BoardId = Guid.NewGuid(),
+            SprintExecutionId = Guid.NewGuid(),
+            PolicyRevisionId = Guid.NewGuid(),
+            StageExecutionId = Guid.NewGuid(),
+            AttemptId = Guid.NewGuid(),
+            ItemId = item.Id,
+            AssignmentRevision = 1,
+            Evidence = [],
+            PriorOutcomes = File.Exists("/variant/prior-outcomes.json")
+                ? JsonSerializer.Deserialize<WorkExecutionOutcomeV1[]>(await File.ReadAllBytesAsync("/variant/prior-outcomes.json"), Json)!
+                : [],
+            Item = JsonSerializer.SerializeToElement(new { }),
+            Input = JsonSerializer.SerializeToElement(new { allowedOutcomeCodes = new[] { "code-published", "blocked" } })
+        };
+        var repository = Directory.CreateTempSubdirectory("ticket-history-").FullName;
+        await PlatformGitWorkspaceClient.RestoreSourceAsync(baseline, repository);
+        string Git(params string[] arguments)
+        {
+            var start = new ProcessStartInfo("git")
+            {
+                WorkingDirectory = repository,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false
+            };
+            foreach (var arg in new[] { "-c", "user.name=Replay", "-c", "user.email=replay@example.invalid", "-c", "core.hooksPath=/dev/null" }.Concat(arguments))
+                start.ArgumentList.Add(arg);
+            using var process = Process.Start(start)!;
+            var error = process.StandardError.ReadToEndAsync();
+            var output = process.StandardOutput.ReadToEnd();
+            process.WaitForExit();
+            Assert.True(process.ExitCode == 0, error.GetAwaiter().GetResult());
+            return output;
+        }
+        Git("init", "-q"); Git("add", "-A"); Git("commit", "-qm", "Recorded starting tree");
+        var target = Git("rev-parse", "HEAD").Trim();
+        var workspace = Guid.NewGuid();
+        var installation = Guid.NewGuid();
+        byte[]? latest = null;
+        var states = new Dictionary<string, AgentOperatingStateResponse>();
+        var runtime = new AgentTestRuntime()
+            .RegisterCapability<TeamRosterRequest, TeamRosterResponse>(PlatformCapabilities.TeamRosterRead, (_, _) =>
+                Task.FromResult(new TeamRosterResponse(new AgentTeamContext("replay", "Team", "Team", 1, "manager", "Producer", [], [], 1, false))))
+            .RegisterCapability<WorkItemReference, WorkItem>(WorkManagementCapabilityNames.ItemRead, (_, _) => Task.FromResult(item))
+            .RegisterCapability<WorkBoardReference, WorkBoardDetail>(WorkManagementCapabilityNames.BoardRead, (_, _) =>
+                Task.FromResult(new WorkBoardDetail(Empty<WorkBoardSummary>(), [], [])))
+            .RegisterCapability<ReadWorkItemCommentsRequest, WorkItemCommentPage>(WorkManagementCapabilityNames.ItemCommentsRead, (_, _) =>
+                Task.FromResult(new WorkItemCommentPage([], 1, 20, false, 1)))
+            .RegisterCapability<AgentOperatingStateReadRequest, AgentOperatingStateReadResponse>(PlatformCapabilities.AgentOperatingStateRead,
+                (r, _) => Task.FromResult(new AgentOperatingStateReadResponse(states.GetValueOrDefault(r.StateKey))))
+            .RegisterCapability<AgentOperatingStateWriteRequest, AgentOperatingStateResponse>(PlatformCapabilities.AgentOperatingStateWrite,
+                (r, _) => Task.FromResult(states[r.StateKey] = new(Guid.NewGuid(), r.StateKey, r.SchemaId, r.SchemaVersion, r.Status, r.SourceRevisions,
+                    r.ConditionCodes, r.DecisionFingerprint, r.OpenCommitmentCorrelations, r.AttentionReviewId, r.Payload,
+                    (states.GetValueOrDefault(r.StateKey)?.Revision ?? 0) + 1, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow)))
+            .RegisterCapability<PrepareGitWorkspaceRequest, GitWorkspaceResult>(GitWorkspaceCapabilities.Prepare, (_, _) =>
+                Task.FromResult(new GitWorkspaceResult(workspace, item.Id, "/remote", item.Development.RepositoryId, "InternalGit", "BranchOnly", target, "Ready", false)))
+            .RegisterCapability<GitWorkspaceSyncRequest, GitWorkspaceSyncResult>(PlatformGitWorkspaceClient.SyncCapability, async (r, ct) =>
+            {
+                if (r.Direction == "pull") return new GitWorkspaceSyncResult(initialWorkspace);
+                latest = r.Archive!;
+                const string checkpoint = "/tmp/results/checkpoint.zip";
+                await File.WriteAllBytesAsync(checkpoint + ".tmp", latest, ct);
+                File.Move(checkpoint + ".tmp", checkpoint, true);
+                return new GitWorkspaceSyncResult { Checkpoint = new(workspace, 1, Convert.ToHexStringLower(SHA256.HashData(latest))) };
+            })
+            .RegisterCapability<InspectGitWorkspaceRequest, GitWorkspaceInspection>(GitWorkspaceCapabilities.Inspect, async (_, ct) =>
+            {
+                var current = Directory.CreateTempSubdirectory("ticket-inspection-").FullName;
+                await PlatformGitWorkspaceClient.RestoreSourceAsync(latest ?? initialWorkspace, current, ct);
+                Git("--work-tree", current, "add", "-A");
+                var paths = Git("diff", "--cached", "--name-only", "-z", target).Split('\0', StringSplitOptions.RemoveEmptyEntries);
+                return new GitWorkspaceInspection(workspace, paths.Length == 0 ? "Clean" : "Modified", paths.Length > 0, paths, []);
+            })
+            .RegisterCapability<PublishGitWorkspaceRequest, GitWorkspacePublication>(GitWorkspaceCapabilities.Publish, async (r, ct) =>
+            {
+                var current = Directory.CreateTempSubdirectory("ticket-candidate-").FullName;
+                await PlatformGitWorkspaceClient.RestoreSourceAsync(latest!, current, ct);
+                Git("--work-tree", current, "add", "-A");
+                Git("commit", "-qm", "Replay submission");
+                var source = Git("rev-parse", "HEAD").Trim();
+                var files = Git("diff", "--name-only", "-z", target, source).Split('\0', StringSplitOptions.RemoveEmptyEntries);
+                await File.WriteAllTextAsync("/tmp/results/candidate.json", JsonSerializer.Serialize(new
+                {
+                    itemId = item.Id,
+                    item.Title,
+                    source,
+                    target,
+                    files,
+                    originalTarget = fixture.GetProperty("target"),
+                    planning,
+                    validations = r.Validations,
+                    patch = Git("diff", "--no-ext-diff", target, source)
+                }, Json), ct);
+                await File.WriteAllBytesAsync("/tmp/results/candidate.zip", latest!, ct);
+                Git("bundle", "create", "/tmp/results/candidate.bundle", "HEAD");
+                return new GitWorkspacePublication(Guid.NewGuid(), workspace, item.Development.RepositoryId, "InternalGit", "BranchOnly", "work/replay", source, null, "Published");
+            })
+            .RegisterCapability<CommentOnWorkItemRequest, WorkItemComment>(WorkManagementCapabilityNames.ItemComment, (_, _) => Task.FromResult(Empty<WorkItemComment>()))
+            .RegisterCapability<CleanupGitWorkspaceRequest, GitWorkspaceCleanupResult>(GitWorkspaceCapabilities.Cleanup, (_, _) =>
+                Task.FromResult(new GitWorkspaceCleanupResult(workspace, false, null)));
+        var endpoint = TestModelEndpoint.FromEnvironment("CSWEET_REPLAY")!;
+        var host = new AgentTestHost(new GameEngineerAgent(new LiveFactory(endpoint)), runtime, installationId: installation.ToString());
+        var settings = new Dictionary<string, JsonElement>
+        {
+            ["llmProviderId"] = JsonSerializer.SerializeToElement(Guid.NewGuid().ToString()),
+            ["llmModel"] = JsonSerializer.SerializeToElement(endpoint.Model)
+        };
+        Assert.True((await host.ApplyConfigurationAsync(new(installation, "1.0", settings, settings.Keys.ToArray(), 1, "benchmark"))).Succeeded);
+        var timer = Stopwatch.StartNew();
+        var result = await host.ExecuteCapabilityAsync(WorkManagementCapabilityNames.ExecutionRun, assignment);
+        await File.WriteAllTextAsync("/tmp/results/result.json", JsonSerializer.Serialize(new { elapsedSeconds = timer.Elapsed.TotalSeconds, result }, Json));
+        Assert.True(result.Succeeded, result.Error);
+        var outcome = result.Value!.Value.Deserialize<WorkExecutionOutcomeV1>(Json)!;
+        Assert.True(outcome.OutcomeCode == "code-published", outcome.Summary);
+        Assert.True(File.Exists("/tmp/results/candidate.json"));
+    }
+}

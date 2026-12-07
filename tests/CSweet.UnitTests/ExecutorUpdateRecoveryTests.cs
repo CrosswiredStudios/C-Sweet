@@ -10,6 +10,22 @@ namespace CSweet.UnitTests;
 public sealed class ExecutorUpdateRecoveryTests
 {
     [Theory]
+    [InlineData("specialist-execution", false, true)]
+    [InlineData("specialist-execution", true, false)]
+    [InlineData("technical-review", false, false)]
+    public void Legacy_proof_recovery_requires_an_isolated_developer_diagnostic(string stageKey, bool productFinding, bool expected)
+    {
+        const string summary = "Verifier - [application-validation-failed] regression R1.2 exited -1: The negative control must fail with the named behavioral assertion. A green control or an unrelated exit is insufficient.";
+        string[] diagnostics = productFinding ? [summary, "The submitted game fails to initialize."] : [summary];
+        var stage = new WorkStageExecution { StageKey = stageKey };
+        var outcome = new CSweet.WorkManagement.Contracts.WorkExecutionOutcomeV1(Guid.NewGuid(), Guid.NewGuid(),
+            CSweet.WorkManagement.Contracts.WorkExecutionDispositions.Blocked, "blocked", summary,
+            System.Text.Json.JsonSerializer.SerializeToElement(new { }), [], diagnostics);
+        stage.Attempts.Add(new() { Attempt = 1, ResultJson = System.Text.Json.JsonSerializer.Serialize(outcome, System.Text.Json.JsonSerializerOptions.Web) });
+        Assert.Equal(expected, WorkOrchestrator.IsPackageRecoverable(stage));
+    }
+
+    [Theory]
     [InlineData("specialist-execution", "The MCP service rejected the request: Internal Server Error", true)]
     [InlineData("specialist-execution", "The MCP service rejected the request: Forbidden", false)]
     [InlineData("technical-review", "The MCP service rejected the request: Internal Server Error", false)]
