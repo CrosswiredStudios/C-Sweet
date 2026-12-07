@@ -22,6 +22,7 @@ function Get-CoreFiles([string] $root, [string] $project) {
     if (!(Test-Path -LiteralPath $source)) { throw "Missing agent source: $source" }
     $files = @{ 'browser-record.mjs' = Join-Path $source 'browser-record.mjs' }
     $files['verify-action-checks.mjs'] = Join-Path $source 'verify-action-checks.mjs'
+    $files['pre-review-scenario.mjs'] = Join-Path $source 'pre-review-scenario.mjs'
     $files['tests/InvoiceFixture.cs'] = Join-Path $root "tests/$project.Tests/InvoiceFixture.cs"
     foreach ($file in Get-ChildItem -LiteralPath $source -Recurse -Filter '*.cs') {
         $relative = [IO.Path]::GetRelativePath($source, $file.FullName).Replace('\', '/')
