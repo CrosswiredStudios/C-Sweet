@@ -20,11 +20,11 @@ public sealed class TicketReplayTests
 
     private sealed class LiveReplayAttribute : FactAttribute
     {
-        public LiveReplayAttribute()
+        public LiveReplayAttribute(bool retained = false)
         {
             if (!File.Exists("/input/ticket.json") || !OperatingSystem.IsLinux() ||
-                Environment.GetEnvironmentVariable("CSWEET_ISOLATED_REPLAY") != "1")
-                Skip = "Requires the isolated ticket replay container and a captured assignment.";
+                Environment.GetEnvironmentVariable("CSWEET_ISOLATED_REPLAY") != "1" || retained && !File.Exists("/resume.zip"))
+                Skip = "Requires an isolated recorded assignment and, for resubmission, its retained candidate.";
         }
     }
 
@@ -47,7 +47,12 @@ public sealed class TicketReplayTests
 
     // Only the broker is simulated. The agent uses its normal prompts, tools, shell, validators and checkpoints.
     [LiveReplay, Trait("Category", "AgentHarness")]
-    public async Task Assigned_engineer_publishes_from_the_recorded_ticket()
+    public Task Assigned_engineer_publishes_from_the_recorded_ticket() => PublishAsync(false);
+
+    [LiveReplay(true), Trait("Category", "AgentHarness")]
+    public Task Retained_submission_publishes_the_independently_measured_controls() => PublishAsync(true);
+
+    private async Task PublishAsync(bool retained)
     {
         var fixture = JsonDocument.Parse(await File.ReadAllTextAsync("/input/ticket.json")).RootElement;
         var baseline = await File.ReadAllBytesAsync("/input/base.zip");
@@ -187,12 +192,13 @@ public sealed class TicketReplayTests
             .RegisterCapability<CommentOnWorkItemRequest, WorkItemComment>(WorkManagementCapabilityNames.ItemComment, (_, _) => Task.FromResult(Empty<WorkItemComment>()))
             .RegisterCapability<CleanupGitWorkspaceRequest, GitWorkspaceCleanupResult>(GitWorkspaceCapabilities.Cleanup, (_, _) =>
                 Task.FromResult(new GitWorkspaceCleanupResult(workspace, false, null)));
-        var endpoint = TestModelEndpoint.FromEnvironment("CSWEET_REPLAY")!;
-        var host = new AgentTestHost(new GameEngineerAgent(new LiveFactory(endpoint)), runtime, installationId: installation.ToString());
+        var endpoint = TestModelEndpoint.FromEnvironment("CSWEET_REPLAY");
+        IAgentLlmClientFactory factory = retained ? new RetainedSubmissionClient() : new LiveFactory(endpoint!);
+        var host = new AgentTestHost(new GameEngineerAgent(factory), runtime, installationId: installation.ToString());
         var settings = new Dictionary<string, JsonElement>
         {
             ["llmProviderId"] = JsonSerializer.SerializeToElement(Guid.NewGuid().ToString()),
-            ["llmModel"] = JsonSerializer.SerializeToElement(endpoint.Model)
+            ["llmModel"] = JsonSerializer.SerializeToElement(retained ? "retained-submission" : endpoint!.Model)
         };
         Assert.True((await host.ApplyConfigurationAsync(new(installation, "1.0", settings, settings.Keys.ToArray(), 1, "benchmark"))).Succeeded);
         var timer = Stopwatch.StartNew();
@@ -202,5 +208,52 @@ public sealed class TicketReplayTests
         var outcome = result.Value!.Value.Deserialize<WorkExecutionOutcomeV1>(Json)!;
         Assert.True(outcome.OutcomeCode == "code-published", outcome.Summary);
         Assert.True(File.Exists("/tmp/results/candidate.json"));
+        if (retained)
+        {
+            var published = JsonDocument.Parse(await File.ReadAllBytesAsync("/tmp/results/candidate.json")).RootElement;
+            var receipt = Assert.Single(published.GetProperty("validations").Deserialize<GitValidationResult[]>(Json)!,
+                r => r.Command == "node .csweet/pre-review-scenario.mjs");
+            Assert.Contains(Convert.ToHexStringLower(SHA256.HashData(latest!)), receipt.DiagnosticExcerpt);
+            Assert.Contains("clean-wrapper | observed hits=0 | verifier exit=0", receipt.DiagnosticExcerpt);
+            Assert.Contains("boot-media | observed hits=1 | verifier exit=1 | reported /sfx/boot-probe.ogg=true", receipt.DiagnosticExcerpt);
+            Assert.Contains(outcome.Evidence, e => e.Kind == "commit" && e.Value == published.GetProperty("source").GetString());
+            var reviewInput = System.Text.Json.Nodes.JsonNode.Parse(published.GetRawText())!.AsObject();
+            reviewInput["repositoryId"] = repositoryId;
+            reviewInput["outcome"] = JsonSerializer.SerializeToNode(outcome, Json);
+            reviewInput["priorOutcomes"] = new System.Text.Json.Nodes.JsonArray();
+            const string reviewPath = "/tmp/results/review-input.json";
+            await File.WriteAllTextAsync(reviewPath, reviewInput.ToJsonString());
+            await TechnicalReviewReplayTests.ReviewAsync(reviewPath, scripted: true);
+        }
+    }
+
+    // Only the author turn is scripted. All shell, checkpoint, verification and publication callbacks run normally.
+    private sealed class RetainedSubmissionClient : IAgentLlmClientFactory, IChatClient
+    {
+        private int calls;
+        public Task<IChatClient> CreateChatClientAsync(AgentLlmSelection selection, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IChatClient>(this);
+        public Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null,
+            CancellationToken cancellationToken = default) => GetStreamingResponseAsync(messages, options, cancellationToken).ToChatResponseAsync(cancellationToken);
+        public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null,
+            [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default)
+        {
+            await Task.Yield();
+            ++calls;
+            if (calls > 2) { yield return new(ChatRole.Assistant, "Submitted the retained candidate."); yield break; }
+            const string command = "node scripts/verify-scenario-harness.mjs";
+            object args = calls == 1 ? new { steps = new[] {
+                new { requirement = "Restore the retained project", verification = "npm ci" },
+                new { requirement = "Build the candidate", verification = "npm run build" },
+                new { requirement = "Verify the retained scenario runner", verification = command } } }
+                : new { fileName = ".csweet/outcome.json", overwrite = true, content = JsonSerializer.Serialize(new {
+                    summary = "Submit the retained scenario verifier.", changedFiles = new[] { "scripts/verify-scenario-harness.mjs" },
+                    browserBuildDirectory = "dist", validations = new[] { "npm ci", "npm run build", "npm test", command }
+                        .Select(c => new { command = c, succeeded = true, exitCode = 0 }) }) };
+            yield return new(ChatRole.Assistant, [new FunctionCallContent("submission-" + calls,
+                calls == 1 ? "record_execution_plan" : "file_access_write", JsonSerializer.SerializeToElement(args).Deserialize<Dictionary<string, object?>>()!)]);
+        }
+        public object? GetService(Type serviceType, object? serviceKey = null) => null;
+        public void Dispose() { }
     }
 }

@@ -14,9 +14,22 @@ public sealed class TechnicalReviewReplayTests
     private static readonly JsonSerializerOptions Json = JsonSerializerOptions.Web;
 
     [TicketReplayFact, Trait("Category", "AgentHarness")]
-    public async Task Victor_reviews_the_gated_publication()
+    public Task Victor_reviews_the_gated_publication() => ReviewAsync(Environment.GetEnvironmentVariable("CSWEET_REVIEW_FIXTURE")!, scripted: false);
+
+    private sealed class PublicationFactAttribute : FactAttribute
     {
-        var fixturePath = Environment.GetEnvironmentVariable("CSWEET_REVIEW_FIXTURE")!;
+        public PublicationFactAttribute()
+        {
+            if (!File.Exists(Environment.GetEnvironmentVariable("CSWEET_REVIEW_FIXTURE")))
+                Skip = "Requires the retained submission harness's published review fixture.";
+        }
+    }
+
+    [PublicationFact, Trait("Category", "AgentHarness")]
+    public Task Victor_receives_the_publication_receipt_in_his_decision() => ReviewAsync(Environment.GetEnvironmentVariable("CSWEET_REVIEW_FIXTURE")!, scripted: true);
+
+    internal static async Task ReviewAsync(string fixturePath, bool scripted)
+    {
         var fixture = JsonDocument.Parse(await File.ReadAllBytesAsync(fixturePath)).RootElement;
         var planning = fixture.GetProperty("planning").Deserialize<WorkItemPlanningSpecification>(Json)!;
         var publication = fixture.GetProperty("outcome").Deserialize<WorkExecutionOutcomeV1>(Json)!;
@@ -61,9 +74,28 @@ public sealed class TechnicalReviewReplayTests
             ImplementationEvidence = fixture.GetProperty("validations").Deserialize<GitValidationResult[]>(Json)!
         };
         using var model = new LocalReviewModel();
+        var delivered = false;
+        Task<JsonElement> ReviewTurn(JsonElement request, CancellationToken token)
+        {
+            if (!scripted) return model.ReplyAsync(request, token);
+            var payload = JsonDocument.Parse(request.GetProperty("messages")[1].GetProperty("text").GetString()!).RootElement;
+            object reply;
+            if (payload.TryGetProperty("page", out _))
+                reply = new { summary = "Inspected this file.", blockingFindings = Array.Empty<object>(), observations = Array.Empty<string>(), questions = Array.Empty<string>() };
+            else
+            {
+                var receipts = payload.GetProperty("reference").GetProperty("implementationEvidence").Deserialize<GitValidationResult[]>(Json)!;
+                Assert.Equal(Assert.Single(reference.ImplementationEvidence, r => r.Command == "node .csweet/pre-review-scenario.mjs"),
+                    Assert.Single(receipts, r => r.Command == "node .csweet/pre-review-scenario.mjs"));
+                delivered = true;
+                reply = new { summary = "Reviewed the supplied publication.", additionalFindings = Array.Empty<object>(), resolutions = Array.Empty<object>(),
+                    criteria = planning.AcceptanceCriteria.Select(_ => new { satisfied = true, evidence = "Inspected the candidate and its measured checks.", evidenceOffsets = new[] { 0 } }) };
+            }
+            return Task.FromResult(JsonSerializer.SerializeToElement(new { text = JsonSerializer.Serialize(reply) }));
+        }
         var runtime = new AgentTestRuntime()
             .RegisterCapability<WorkItemReference, WorkItem>(WorkManagementCapabilityNames.ItemRead, (_, _) => Task.FromResult(item))
-            .RegisterCapability<JsonElement, JsonElement>(PlatformCapabilities.LlmChatStream, model.ReplyAsync)
+            .RegisterCapability<JsonElement, JsonElement>(PlatformCapabilities.LlmChatStream, ReviewTurn)
             .RegisterCapability<ReviewGitMergeRequest, GitMergeReview>(GitMergeCapabilities.Review, (r, _) =>
             {
                 if (r.DiffRead is not { } read) return Task.FromResult(r.IncludePatch ? reference with { DiffSummary = patch } : reference);
@@ -77,14 +109,15 @@ public sealed class TechnicalReviewReplayTests
         _ = new OperatingStateFixture(runtime);
         var host = new AgentTestHost(new SpecialistAgent(), runtime, installationId: installation.ToString());
         Assert.True((await host.ExecuteCapabilityAsync(AgentConfigurationCapabilities.Update, new { settings = new {
-            llmProviderId = Guid.NewGuid(), llmModel = Environment.GetEnvironmentVariable("CSWEET_REVIEW_MODEL") } })).Succeeded);
+            llmProviderId = Guid.NewGuid(), llmModel = scripted ? "receipt-test" : Environment.GetEnvironmentVariable("CSWEET_REVIEW_MODEL") } })).Succeeded);
         var work = await host.ExecuteCapabilityAsync(WorkManagementCapabilityNames.ExecutionRun, assignment);
         Assert.True(work.Succeeded, work.Error);
         var outcome = work.Value!.Value.Deserialize<WorkExecutionOutcomeV1>(Json)!;
-        await File.WriteAllTextAsync(Path.Combine(Path.GetDirectoryName(fixturePath)!, "review.json"), JsonSerializer.Serialize(outcome, Json));
+        await File.WriteAllTextAsync(Path.Combine(Path.GetDirectoryName(fixturePath)!, scripted ? "review-scripted.json" : "review.json"), JsonSerializer.Serialize(outcome, Json));
         Assert.Contains(outcome.OutcomeCode, new[] { "approved", "rejected" });
         Assert.Contains(outcome.Evidence, e => e.Kind == "commit" && e.Value == source);
         Assert.Equal(patch.Length, outcome.Output.GetProperty("coveredCharacters").GetInt32());
-        Assert.True(model.Calls > 0);
+        if (scripted) Assert.True(delivered);
+        else Assert.True(model.Calls > 0);
     }
 }
