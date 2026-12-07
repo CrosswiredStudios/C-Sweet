@@ -6,7 +6,8 @@ import tempfile
 import unittest
 
 
-assess = runpy.run_path(str(Path(__file__).with_name("run-journey.py")))["assess"]
+journey = runpy.run_path(str(Path(__file__).with_name("run-journey.py")))
+assess = journey["assess"]
 
 
 class GateDispatchTests(unittest.TestCase):
@@ -36,3 +37,26 @@ class GateDispatchTests(unittest.TestCase):
         self.assertEqual([], outcomes)
         self.assertEqual("pre-review", json.loads((output / "stage.json").read_text())["stage"])
         self.assertFalse((output / "review-input.json").exists())
+
+    def test_failed_clean_build_returns_the_real_diagnostic_before_browser_checks(self):
+        self.write("pre-review.json", {"source": self.source, "target": self.target, "passed": False, "exitCode": 2,
+                                      "failedCheck": "build", "diagnostic": "src/main.ts(4,7): Type is not assignable"})
+        (self.root / "pre-review.log").write_text("REPLAY_CHECK_BUILD\n", encoding="utf8")
+        feedback, outcomes = assess(None, self.root, self.root / "journey")
+        self.assertIn("src/main.ts(4,7)", feedback)
+        self.assertEqual([], outcomes)
+
+    def test_review_receives_the_observed_media_url_and_exact_source(self):
+        faults = ("clean-wrapper", "lost-events", "unstable-seed", "ignored-reset", "late-media", "boot-media")
+        rows = []
+        for fault in faults:
+            clean = fault == "clean-wrapper"
+            row = {"fault": fault, "passed": True, "reached": 0 if clean else 1, "status": 0 if clean else 1}
+            if fault.endswith("-media"):
+                row.update(expectedUrl="/sfx/probe.wav", diagnostic="Prohibited request /sfx/probe.wav")
+            rows.append(json.dumps(row))
+        (self.root / "pre-review.log").write_text("\n".join(rows), encoding="utf8")
+        validation = journey["gate_validation"](self.root, {"source": self.source})
+        self.assertIn(self.source, validation["command"])
+        self.assertIn("Prohibited request /sfx/probe.wav", validation["diagnosticExcerpt"])
+        self.assertTrue(validation["succeeded"])

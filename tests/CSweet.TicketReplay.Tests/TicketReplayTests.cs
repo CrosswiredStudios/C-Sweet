@@ -53,16 +53,22 @@ public sealed class TicketReplayTests
         var baseline = await File.ReadAllBytesAsync("/input/base.zip");
         var initialWorkspace = File.Exists("/resume.zip") ? await File.ReadAllBytesAsync("/resume.zip") : baseline;
         var planning = fixture.GetProperty("planning").Deserialize<WorkItemPlanningSpecification>(Json)!;
+        var previous = File.Exists("/previous/candidate.json")
+            ? JsonDocument.Parse(await File.ReadAllBytesAsync("/previous/candidate.json")).RootElement : default;
+        var repositoryId = previous.ValueKind == JsonValueKind.Object
+            ? JsonDocument.Parse(await File.ReadAllBytesAsync("/previous/result.json")).RootElement.GetProperty("result")
+                .GetProperty("value").GetProperty("output").GetProperty("RepositoryId").GetGuid()
+            : Guid.NewGuid();
         var brief = fixture.GetProperty("description").GetString()!;
         if (File.Exists("/variant/brief.txt")) brief += "\n" + await File.ReadAllTextAsync("/variant/brief.txt");
         var item = Empty<WorkItem>() with
         {
-            Id = Guid.NewGuid(),
+            Id = previous.ValueKind == JsonValueKind.Object && previous.TryGetProperty("itemId", out var priorItem) ? priorItem.GetGuid() : Guid.NewGuid(),
             Title = fixture.GetProperty("title").GetString()!,
             Description = brief,
             Planning = planning,
             PlanningRevision = 1,
-            Development = new(Guid.NewGuid(), "linux", [brief, .. planning.Requirements], planning.AcceptanceCriteria, planning.Constraints)
+            Development = new(repositoryId, "linux", [brief, .. planning.Requirements], planning.AcceptanceCriteria, planning.Constraints)
         };
         var assignment = Empty<WorkExecutionAssignment>() with
         {
@@ -102,7 +108,20 @@ public sealed class TicketReplayTests
             Assert.True(process.ExitCode == 0, error.GetAwaiter().GetResult());
             return output;
         }
-        Git("init", "-q"); Git("add", "-A"); Git("commit", "-qm", "Recorded starting tree");
+        Git("init", "-q");
+        if (previous.ValueKind == JsonValueKind.Object)
+        {
+            Git("fetch", "-q", "/previous/candidate.bundle", "HEAD");
+            Assert.Equal(previous.GetProperty("source").GetString(), Git("rev-parse", "FETCH_HEAD").Trim());
+            var originalTarget = previous.GetProperty("target").GetString()!;
+            Assert.Equal(originalTarget, Git("rev-parse", "FETCH_HEAD^").Trim());
+            Git("checkout", "-q", "-B", "story", originalTarget, "--force");
+        }
+        else
+        {
+            Git("add", "-A");
+            Git("commit", "-qm", "Recorded starting tree");
+        }
         var target = Git("rev-parse", "HEAD").Trim();
         var workspace = Guid.NewGuid();
         var installation = Guid.NewGuid();
