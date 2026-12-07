@@ -134,5 +134,15 @@ public sealed class IntegratedQaTests
         var outcome = result.Value!.Value.Deserialize<WorkExecutionOutcomeV1>(Json)!;
         Assert.Contains(outcome.OutcomeCode, new[] { "passed", "failed" });
         Assert.Contains(outcome.Evidence, e => e.Kind == "commit" && e.Value == integrated);
+        if (outcome.OutcomeCode == "passed")
+        {
+            var criteria = outcome.Output.GetProperty("criteria").EnumerateArray().ToArray();
+            Assert.Equal(planning.AcceptanceCriteria.Order(), criteria.Select(c => c.GetProperty("criterion").GetString()).Order());
+            Assert.All(criteria, c =>
+            {
+                Assert.True(c.GetProperty("satisfied").GetBoolean());
+                Assert.False(string.IsNullOrWhiteSpace(c.GetProperty("evidence").GetString()));
+            });
+        }
     }
 }

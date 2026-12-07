@@ -3,6 +3,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+from datetime import datetime, timezone
 import subprocess
 import sys
 import time
@@ -74,6 +75,11 @@ def replay(args):
                      (args.assembly_dir or tools / "bin/Release/net10.0", "/test"), (__file__, "/runner.py")]:
         if src:
             mounts += ["--mount", f"type=bind,src={Path(src).resolve()},dst={dst},readonly"]
+    if args.resume and Path(args.resume).name == "candidate.zip":
+        previous = Path(args.resume).resolve().parent
+        if (previous / "candidate.bundle").is_file():
+            for filename in ("candidate.json", "candidate.bundle", "result.json"):
+                mounts += ["--mount", f"type=bind,src={previous / filename},dst=/previous/{filename},readonly"]
     script = """
         set -eu
         export HOME=/tmp/author
@@ -95,6 +101,7 @@ def replay(args):
         python3 /runner.py --serve &
         dotnet vstest /test/CSweet.TicketReplay.Tests.dll --Tests:"$CSWEET_REPLAY_TEST" --ResultsDirectory:/tmp/results
     """
+    started_at = datetime.now(timezone.utc)
     started = time.monotonic()
     calls = 0
     docker("run", "-d", "--name", name, "--network", "none", "--cap-drop", "ALL",
@@ -151,7 +158,8 @@ def replay(args):
         for filename in ["result.json", "candidate.json", "candidate.zip", "candidate.bundle", "checkpoint.zip", "qa.json"]:
             subprocess.run(["docker", "cp", f"{name}:/tmp/results/{filename}", str(output / filename)], capture_output=True)
         (output / "harness.log").write_bytes(docker("logs", name, stdout=subprocess.PIPE, stderr=subprocess.STDOUT).stdout)
-        (output / "timing.json").write_text(json.dumps({"calls": calls, "elapsedSeconds": time.monotonic()-started}))
+        (output / "timing.json").write_text(json.dumps({"model": args.model, "startedAt": started_at.isoformat(),
+            "finishedAt": datetime.now(timezone.utc).isoformat(), "calls": calls, "elapsedSeconds": time.monotonic()-started}))
         docker("rm", "-f", name, stdout=subprocess.DEVNULL)
 
 

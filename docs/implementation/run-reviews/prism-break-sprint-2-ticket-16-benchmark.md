@@ -1,5 +1,7 @@
 # Prism Break Sprint 2, ticket #16 benchmark
 
+The latest #16 replay reached independent QA and Done in **1h 55m 12s** using the same local model. The historical pickup-to-Done time was **3h 45m 27s**. The [end-to-end result](#end-to-end-result) includes the timeout, repairs, same-commit re-review and QA.
+
 Ticket #16, “Add reusable browser scenario runner harness,” had five technical rejections and 19 recorded findings across six submissions. It is the benchmark for repeated development and review. During the benchmark, #17 and #18 also reached Done. #18 had the longest elapsed time. The table measures from the board activity moving the item into Ready to the first developer lease, then to completed execution. Times are rounded to the nearest minute.
 
 | Sprint 2 task | Ready to first pickup | Pickup to Done | Ready to Done | Technical rejections | QA failures |
@@ -71,3 +73,41 @@ The local replay inputs and raw measurements are under `artifacts/prism-sprint2-
 Adrian 4.7.14 blocked at 05:58:45 UTC on December 6 when its negative-control validator could not match the named assertion. Version 4.7.15 added in-attempt recovery for that evidence mismatch. The first package import was at 17:39:06 UTC, the manual board retry at 17:39:52, the next worker claim at 17:40:33 and publication at 17:44. Almost all of the 11h 41m wait preceded availability of the fix.
 
 Headquarters now recognizes that legacy diagnostic on a blocked specialist execution when a verified newer executor becomes available. It retains the existing owner and normal lease checks. The regression `Prism_15_blocked_proof_returns_to_the_same_worker_once_after_executor_update` passed once, including replay after restart, in 18 seconds. All 21 executor-update unit cases passed, including mixed product findings and the wrong stage. These timings measure the tests, not recovered board time.
+
+## #16 automatic pre-review trial
+
+This trial started at the original source tree with Adrian using `qwen3.8-flash-next`. On publication, a fresh worker restores the submitted Git commit, builds it, runs its project tests and exercises its verifier against six browser cases. The fault cases cover an unstable seed, lost events, an ignored reset and forbidden media requests both at startup and at the last interaction. The clean case must pass. Both media failures must identify the planted URL.
+
+Two calibrations ran independently of the fresh result. The gate rejected the previous recovery submission in 26.7 seconds. Five checks behaved as expected, but its verifier accepted the forbidden initial request. On the historically accepted integrated commit `791c321a5153`, Rohan passed both criteria and returned runtime browser evidence in 10m 58s over 37 real model calls. This QA calibration overlapped the first fresh developer attempt on the shared model endpoint.
+
+The first fresh attempt timed out before publication in 34m 46s over 151 model calls. The submitted verifier's browser cleanup referred to a variable outside its scope. Its Node process and Chromium remained alive until the five-minute command limit. The next assignment resumed the retained checkpoint in a fresh worker with the observed failure and the location of the cleanup bug. All elapsed-time comparisons include the first attempt.
+
+The resumed author published `c57db7a8b833` in 11m 30s (124 model calls). Its clean case and all five negative controls passed the independent gate in 17.5s. Victor reviewed the 57,173-character patch in 8m 09s (eight calls) and rejected three defects outside that gate's coverage. The verifier could read the initial state after mutation, brick fixtures discarded their supplied alive status, and reset left the previous custom fixture active for the next partial update.
+
+The harness automatically returned Victor's original verdict and the retained source to Adrian. Correcting the findings and producing their focused regression evidence took 28m 16s (192 calls). The new publication `c3022ee4e724` passed the six independent checks in 21.4s. The production reviewer receives the full published patch on each round in this replay.
+
+Victor then rejected that revision in 10m 27s. He said the final request check used `prohibited` without assigning it. The actual script assigns `const prohibited = findProhibitedRequest(allRequests);` inside that check, and the independent late-media case exited 1 with the injected URL. The gate had withheld failed submissions from review, but its results were missing from the reviewer's implementation evidence.
+
+The matched re-review used the identical patch, source and target SHAs, original publication, criteria and prior review history. It added one independent validation receipt to the eight existing ones. After 13m 22s and nine model calls, Victor approved the unchanged source and cited the Chromium controls. This reproduces a false rejection and one successful way of resolving it. A single pair of stochastic judgments cannot establish the probability of approval. The ordinary repair branch also ran on the shared endpoint during this comparison.
+
+### End-to-end result
+
+**The fresh replay reached Done in 1h 55m 12s, compared with 3h 45m 27s from first pickup to Done on the board.** The observed difference was **1h 50m 15s (48.9%)**. The replay clock ran continuously from the initial author launch at 03:20:24 UTC on December 7 to the independent QA receipt and terminal record at 05:15:36. The historical interval was 17:56:18 to 21:41:45 UTC on December 6. The board's additional 12h 28m in Ready is excluded.
+
+| Stage on the successful path | Elapsed | Live Qwen calls |
+| --- | ---: | ---: |
+| Adrian, first attempt ending in command timeout | 34m 46s | 151 |
+| Adrian, checkpoint repair and first publication | 11m 30s | 124 |
+| Independent pre-review on first publication | 17.5s | 0 |
+| Victor, three findings | 8m 09s | 8 |
+| Adrian, fixes and proof for those findings | 28m 16s | 192 |
+| Independent pre-review on second publication | 21.4s | 0 |
+| Victor, incorrect missing-assignment finding | 10m 27s | 9 |
+| Victor, same second publication with gate receipt | 13m 22s | 9 |
+| Rohan, integrated candidate QA | 4m 34s | 31 |
+
+Adrian, Victor and Rohan used the same local `qwen3.8-flash-next` endpoint. The independent gate used Git, npm and Chromium. The stage rows exclude handoff and experiment setup gaps that are included in the elapsed total. In the ordinary repair branch, Adrian spent another 13m 12s and 129 calls on a third publication. It passed the gate in 21.5s. That branch overlapped the matched re-review and was stopped during its technical review after the second publication reached Done.
+
+The accepted source was `c3022ee4e724`. The harness created a two-parent merge with its exact tree, `2f1a5a700b6038d17ff7c1397a78d469690089ef`. Rohan passed **2/2 original criteria**, reported browser interaction evidence for that commit, and exercised the build, project tests, standalone scenario verifier and deliberately broken pages. The terminal record is `artifacts/prism-sprint2-benchmark/evidence-journey/stage.json`. This is a disposable harness completion. A matched full-sprint queue and repeated model trials would be needed to estimate a typical board-wide speedup.
+
+**Carry the independent receipt into Victor's review whenever the gate passes.** The two gate runs on the successful path together cost 39 seconds. The same source was rejected without the receipt and approved with it. Victor also caught the three fixture and verifier defects that passed the gate on the first publication.

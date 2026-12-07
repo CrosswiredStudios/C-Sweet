@@ -20,10 +20,13 @@ def run_pre_review(output, cache, image, hook_args):
         test "$(git rev-parse FETCH_HEAD)" = "$1"
         git checkout -q --detach FETCH_HEAD
         shift
-        npm ci --offline --no-audit --no-fund
-        npm run build
-        npm test
-        node /probe.mjs "$@" --gate --boot-probe --alternate-media
+        timeout -k 5s 120s npm ci --offline --no-audit --no-fund
+        echo REPLAY_CHECK_BUILD
+        timeout -k 5s 120s npm run build
+        echo REPLAY_CHECK_TEST
+        timeout -k 5s 300s npm test
+        echo REPLAY_CHECK_BROWSER
+        timeout -k 5s 720s node /probe.mjs "$@" --gate --boot-probe --alternate-media
     """
     args = ["docker", "run", "--rm", "--init", "--network", "none", "--cap-drop", "ALL",
             "--security-opt", "no-new-privileges", "--user", "1001:1001",
@@ -37,5 +40,13 @@ def run_pre_review(output, cache, image, hook_args):
                                  "pre-review", candidate["source"], *hook_args], stdout=log, stderr=subprocess.STDOUT)
     receipt = {"source": candidate["source"], "target": candidate["target"], "exitCode": result.returncode,
                "elapsedSeconds": time.monotonic() - started, "passed": result.returncode == 0}
+    if result.returncode:
+        log_text = (output / "pre-review.log").read_text(encoding="utf8", errors="replace")
+        for stage in ("BROWSER", "TEST", "BUILD"):
+            marker = "REPLAY_CHECK_" + stage + "\n"
+            if marker in log_text:
+                receipt["failedCheck"] = stage.lower()
+                receipt["diagnostic"] = log_text.rsplit(marker, 1)[1].strip()[-1800:]
+                break
     (output / "pre-review.json").write_text(json.dumps(receipt), encoding="utf8")
     return receipt["passed"]
