@@ -453,7 +453,7 @@ public sealed class HierarchicalDeliveryServiceTests
         { Artifact = artifact; Db = new(options ?? new DbContextOptionsBuilder<CSweetDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options); }
         public static async Task<Fixture> Create(bool artifact, bool twoRepositories = false)
         { var f = new Fixture(artifact); await f.Seed(twoRepositories); return f; }
-        public async Task Seed(bool twoRepositories = false, Guid? existingBusiness = null, bool includeWorkItems = true)
+        public async Task Seed(bool twoRepositories = false, Guid? existingBusiness = null, bool includeWorkItems = true, Guid? firstRepositoryId = null)
         {
             if (existingBusiness is Guid businessId) Org = businessId;
             else Db.CoreOrganizations.Add(new() { Id = Org, Name = "Fresh hierarchical project" });
@@ -482,7 +482,7 @@ public sealed class HierarchicalDeliveryServiceTests
                 for (var index = 0; index < (twoRepositories ? 2 : 1); index++)
                 {
                     var connection = new SourceControlConnection { Id = Guid.NewGuid(), OrganizationId = Org, Provider = SourceControlProvider.InternalGit, Status = SourceControlConnectionStatus.Connected };
-                    var repository = new SourceControlRepository { Id = Guid.NewGuid(), OrganizationId = Org, Connection = connection, ConnectionId = connection.Id,
+                    var repository = new SourceControlRepository { Id = index == 0 && firstRepositoryId.HasValue ? firstRepositoryId.Value : Guid.NewGuid(), OrganizationId = Org, Connection = connection, ConnectionId = connection.Id,
                         Name = "Repository " + index, DefaultBranch = "main", Status = SourceControlRepositoryStatus.Ready };
                     Db.SourceControlRepositories.Add(repository); Repositories.Add(repository.Id);
                     Db.TeamRepositoryPolicies.Add(new() { Id = Guid.NewGuid(), OrganizationId = Org, TeamId = team.Id, RepositoryId = repository.Id });

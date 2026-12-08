@@ -61,6 +61,7 @@ internal sealed class FreshTeamSprintPlatform(bool useSoftwareDeveloper = false,
     public Guid Repository => studio.Repositories.Single();
     public AgentCoordinationParticipant Gabriel => people[studio.Manager.Id];
     public AgentCoordinationParticipant Victor => people[studio.Technical.Id];
+    public AgentCoordinationParticipant Quality => people[studio.Qa.Id];
     public AgentCoordinationParticipant? Creative => people.Values.SingleOrDefault(p => p.Role == "creative-director");
     public AgentCoordinationParticipant Engineer => people[studio.Author.Id];
     public IReadOnlyList<AgentCoordinationParticipant> Engineers => people.Values.Where(p => p.Role is "game-engineer" or "software-developer").ToArray();
@@ -77,9 +78,9 @@ internal sealed class FreshTeamSprintPlatform(bool useSoftwareDeveloper = false,
     private static readonly string[] ParticipantActions = [C.WorkItemActions.Read, C.WorkBoardActions.Read,
         C.WorkSprintActions.Read, C.WorkItemActions.ReadComments, C.WorkItemActions.Comment, C.WorkOrchestrationActions.Read];
 
-    public async Task OpenAsync(string pitch)
+    public async Task OpenAsync(string pitch, Guid? repositoryId = null)
     {
-        await studio.Seed(includeWorkItems: false);
+        await studio.Seed(includeWorkItems: false, firstRepositoryId: repositoryId);
         using var stream = typeof(FreshTeamSprintPlatform).Assembly.GetManifestResourceStream("first-sprint-profile.json")!;
         using var reader = new StreamReader(stream);
         var definition = await reader.ReadToEndAsync();
