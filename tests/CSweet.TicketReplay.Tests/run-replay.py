@@ -70,7 +70,7 @@ def replay(args):
     mounts = []
     for src, dst in [(args.input, "/input"), (args.cache, "/cache"), (args.variant, "/variant"),
                      (args.qa, "/integrated"),
-                     (args.resume, "/resume.zip"),
+                     (args.resume, "/resume.zip"), (args.memory, "/employee-memory.sqlite"),
                      (args.check, "/planner/check-submission.mjs"),
                      (args.assembly_dir or tools / "bin/Release/net10.0", "/test"), (__file__, "/runner.py")]:
         if src:
@@ -143,6 +143,10 @@ def replay(args):
             elapsed = time.monotonic() - before
             with (output / "requests.jsonl").open("a", encoding="utf8") as log:
                 metrics = {"call": calls, "http": stream.status, "elapsedSeconds": elapsed}
+                if args.memory:
+                    metrics["verificationLessonInContext"] = any(
+                        "Source: memory episode " in str(message.get("content", ""))
+                        for message in data.get("messages", []))
                 if stream.status == 200:
                     reply = json.loads(body)
                     if args.qa:
@@ -155,7 +159,7 @@ def replay(args):
                    "cat > /tmp/response.tmp && mv /tmp/response.tmp /tmp/model-response", input=packet)
         return int(docker("inspect", "-f", "{{.State.ExitCode}}", name, capture_output=True).stdout)
     finally:
-        for filename in ["result.json", "candidate.json", "candidate.zip", "candidate.bundle", "checkpoint.zip", "qa.json"]:
+        for filename in ["result.json", "candidate.json", "candidate.zip", "candidate.bundle", "checkpoint.zip", "qa.json", "employee-memory.sqlite", "memory.jsonl"]:
             subprocess.run(["docker", "cp", f"{name}:/tmp/results/{filename}", str(output / filename)], capture_output=True)
         (output / "harness.log").write_bytes(docker("logs", name, stdout=subprocess.PIPE, stderr=subprocess.STDOUT).stdout)
         (output / "timing.json").write_text(json.dumps({"model": args.model, "startedAt": started_at.isoformat(),
@@ -171,6 +175,7 @@ if __name__ == "__main__":
         for argument in ("input", "output", "cache", "url", "model"):
             parser.add_argument("--" + argument, required=True)
         parser.add_argument("--variant")
+        parser.add_argument("--memory", help="Read-only employee memory from a prior isolated replay")
         parser.add_argument("--resume", help="Retained draft source archive for a separately timed recovery assignment")
         parser.add_argument("--check", help="Read-only acceptance command provided by the planner")
         parser.add_argument("--qa", help="Run independent QA on the integrated archive and review handoff in this directory")
