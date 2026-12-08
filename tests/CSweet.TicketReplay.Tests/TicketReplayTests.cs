@@ -6,6 +6,7 @@ using System.Text.Json;
 using CSweet.Agent.Engineer.VideoGame;
 using CSweet.Agent.SDK;
 using CSweet.Agent.Testing;
+using CSweet.Memory;
 using CSweet.WorkManagement.Contracts;
 using Microsoft.Extensions.AI;
 using OpenAI;
@@ -194,7 +195,35 @@ public sealed class TicketReplayTests
                 Task.FromResult(new GitWorkspaceCleanupResult(workspace, false, null)));
         var endpoint = TestModelEndpoint.FromEnvironment("CSWEET_REPLAY");
         IAgentLlmClientFactory factory = retained ? new RetainedSubmissionClient() : new LiveFactory(endpoint!);
-        var host = new AgentTestHost(new GameEngineerAgent(factory), runtime, installationId: installation.ToString());
+        const string employee = "85e521ff-d480-4d48-9965-ac2f24303665";
+        const string business = "0f550c89-4a22-4d0c-b83f-512cc065fd2c";
+        const string database = "/tmp/results/employee-memory.sqlite";
+        if (File.Exists("/employee-memory.sqlite")) File.Copy("/employee-memory.sqlite", database);
+        await using var memory = new SqliteMemoryStore(database);
+        await memory.InitializeAsync();
+        runtime.RegisterCapability<CSweetMemoryCommand, IReadOnlyList<MemoryCandidate>>(CSweetMemoryCapabilities.Query, async (request, ct) =>
+        {
+            Assert.Equal("search", request.Operation);
+            // Mirror the broker's IReadOnlySet converter when reading the actual wire request.
+            var fields = System.Text.Json.Nodes.JsonNode.Parse(request.Payload.GetRawText())!.AsObject();
+            var layers = fields["layers"]?.Deserialize<HashSet<MemoryLayer>>(Json);
+            fields.Remove("layers");
+            var search = fields.Deserialize<MemorySearchRequest>(Json)! with { Layers = layers };
+            Assert.Equal(EmployeeMemoryNamespaces.Employee(business, employee, "csweet").Partition, search.Partition);
+            var records = await memory.SearchAsync(search, ct);
+            await File.AppendAllTextAsync("/tmp/results/memory.jsonl", JsonSerializer.Serialize(new { op = "recall", ids = records.Select(r => r.Id) }) + "\n", ct);
+            return records;
+        }).RegisterCapability<CSweetMemoryCommand, MemoryWriteResult>(CSweetMemoryCapabilities.Write, async (request, ct) =>
+        {
+            Assert.Equal("append-episode", request.Operation);
+            var episode = request.Payload.Deserialize<MemoryEpisode>(Json)!;
+            Assert.Equal(EmployeeMemoryNamespaces.Employee(business, employee, "csweet").Partition, episode.Partition);
+            var saved = await memory.AppendEpisodeAsync(episode, ct);
+            await File.AppendAllTextAsync("/tmp/results/memory.jsonl", JsonSerializer.Serialize(new { op = "record", saved.Id }) + "\n", ct);
+            return saved;
+        });
+        var host = new AgentTestHost(new GameEngineerAgent(factory), runtime, new(employee, "Developer", null, null, null, [], null, null, null),
+            businessId: business, installationId: installation.ToString());
         var settings = new Dictionary<string, JsonElement>
         {
             ["llmProviderId"] = JsonSerializer.SerializeToElement(Guid.NewGuid().ToString()),

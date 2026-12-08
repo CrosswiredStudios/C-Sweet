@@ -180,6 +180,45 @@ public sealed class WorkBoardPageTests
             null, null, null, null, null, 0, 0, 0, 0, 1, now, now);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task OpenProjectBoardShowsSuccessorSprintAndItsTicketsAcrossTheEmptyInterval(bool startHintDelivered)
+    {
+        var previous = ActiveSprint() with { Name = "Sprint 2" };
+        var successor = previous with { Id = Guid.NewGuid(), Name = "Sprint 3" };
+        var api = new BoardApi(false, true) { Sprints = [previous], TicketSprintId = previous.Id };
+        await using var page = new RecoveryPage(api);
+        await page.RenderAsync();
+        Assert.Contains("title=\"Sprint 2 · Active\"", page.Html);
+        Assert.Contains("Requested ticket", page.Html);
+
+        api.Sprints = [previous with { Status = "Completed" }];
+        await page.PublishAsync(changeType: "sprint.completed");
+        await page.WaitForAsync(() => page.Html.Contains("No active sprint"));
+        Assert.DoesNotContain("Requested ticket", page.Html);
+        var boardReads = api.BoardRequests;
+        await page.CheckForActiveSprintAsync();
+        Assert.Equal(boardReads, api.BoardRequests);
+
+        api.Sprints = [api.Sprints.Single(), successor];
+        api.TicketSprintId = successor.Id;
+        api.TicketTitle = "Implement third sprint feature";
+        api.HoldDirectoryRead = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        try
+        {
+            if (startHintDelivered) await page.PublishAsync(changeType: "sprint.started");
+            else await page.CheckForActiveSprintAsync();
+            await page.WaitForAsync(() => page.Html.Contains("title=\"Sprint 3 · Active\"") &&
+                page.Html.Contains(api.TicketTitle));
+        }
+        finally { api.HoldDirectoryRead.SetResult(); }
+        Assert.DoesNotContain("No active sprint", page.Html);
+        var sprintReads = api.SprintRequests;
+        await page.CheckForActiveSprintAsync();
+        Assert.Equal(sprintReads, api.SprintRequests);
+    }
+
     private sealed class RecoveryPage : IAsyncDisposable
     {
         private readonly ServiceProvider _provider;
@@ -214,11 +253,17 @@ public sealed class WorkBoardPageTests
 
         public Task SelectTicketTab(int index) => _renderer.Dispatcher.InvokeAsync(() => _activator.Tabs!.ActivePanelIndexChanged.InvokeAsync(index));
 
-        public Task PublishAsync(string eventType = AppRealtimeEvents.WorkBoardChanged) => _renderer.Dispatcher.InvokeAsync(() =>
+        public Task CheckForActiveSprintAsync() => _renderer.Dispatcher.InvokeAsync(() =>
+            (Task)typeof(WorkBoards).GetMethod("CheckForActiveSprintAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(_activator.Board, [CancellationToken.None])!);
+
+        public Task PublishAsync(string eventType = AppRealtimeEvents.WorkBoardChanged, string changeType = "comment.created") => _renderer.Dispatcher.InvokeAsync(() =>
         {
             object data = eventType switch
             {
-                AppRealtimeEvents.WorkBoardChanged => new { boardId = BoardApi.BoardId, itemId = BoardApi.ItemId, changeType = "comment.created" },
+                AppRealtimeEvents.WorkBoardChanged when changeType.StartsWith("sprint.") =>
+                    new { boardId = BoardApi.BoardId, changeType },
+                AppRealtimeEvents.WorkBoardChanged => new { boardId = BoardApi.BoardId, itemId = BoardApi.ItemId, changeType },
                 AppRealtimeEvents.WorkDeliveryChanged => new { projectId = BoardApi.ProjectId },
                 _ => new { context = new { boardId = BoardApi.BoardId } }
             };
@@ -478,12 +523,16 @@ public sealed class WorkBoardPageTests
         public int TimeoutsRemaining { get; set; }
         public int TimeoutEndpointRequests { get; private set; }
         public int BoardRequests { get; private set; }
+        public TaskCompletionSource? HoldDirectoryRead { get; set; }
         public HttpStatusCode? BoardFailure { get; set; }
         public IReadOnlyList<WorkSprintResponse> Sprints { get; set; } = [];
+        public Guid? TicketSprintId { get; set; }
+        public string TicketTitle { get; set; } = "Requested ticket";
+        private readonly Guid _columnId = Guid.NewGuid();
         public int SprintRequests { get; private set; }
         public static readonly Guid OrganizationId = Guid.NewGuid(), BoardId = Guid.NewGuid(), OtherBoardId = Guid.NewGuid();
         public static readonly Guid ProjectId = Guid.NewGuid(), ItemId = Guid.NewGuid(), SprintId = Guid.NewGuid();
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var now = DateTimeOffset.UtcNow;
             var summary = new WorkBoardSummaryResponse(BoardId, OrganizationId, projectBoard ? ProjectId : null, "BLAST GRID", "Game delivery", false, false, false,
@@ -499,24 +548,27 @@ public sealed class WorkBoardPageTests
                 if (TimeoutsRemaining-- > 0) throw new TaskCanceledException("net_http_request_timedout, 100");
             }
             if (endpoint == "board" && BoardFailure is { } failure)
-                return Task.FromResult(new HttpResponseMessage(failure));
+                return new HttpResponseMessage(failure);
             object result;
             if (path.EndsWith("/boards"))
+            {
+                if (HoldDirectoryRead is { } hold) await hold.Task.WaitAsync(cancellationToken);
                 result = new WorkBoardDirectoryResponse([summary], true);
+            }
             else if (endpoint == "collaboration") result = Collaboration;
             else if (endpoint == "board")
-                result = new WorkBoardDetailResponse(summary, [], projectBoard
-                    ? [new(ItemId, BoardId, Guid.NewGuid(), null, null, "Task", "Requested ticket", "Deep-linked ticket description", "Ready", "Medium", null, 1, 1, null, now, now)] : []);
+                result = new WorkBoardDetailResponse(summary, [new(_columnId, "Ready", "ToDo", 0, "None", null)], projectBoard
+                    ? [new(ItemId, BoardId, _columnId, null, TicketSprintId, "Task", TicketTitle, "Deep-linked ticket description", "Ready", "Medium", null, 1, 1, null, now, now)] : []);
             else if (path.EndsWith("/sprints"))
             {
                 SprintRequests++;
                 if (sprintRequestFails)
-                    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+                    return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
                 result = otherBoard ? new[] { ActiveSprint() with { BoardId = OtherBoardId, Name = "Other sprint" } } : Sprints;
             }
             else
-                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Forbidden));
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(result, result.GetType()) });
+                return new HttpResponseMessage(HttpStatusCode.Forbidden);
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(result, result.GetType()) };
         }
     }
 

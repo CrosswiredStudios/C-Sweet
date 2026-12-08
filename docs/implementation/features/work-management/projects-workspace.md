@@ -73,6 +73,11 @@ changes or the component is disposed. Background retries retain the loaded board
 and `RefreshFromRealtimeAsync` reloads missing detail on scoped board/sprint events
 or connection recovery. After retries are exhausted, the error and manual Retry
 remain available; the next event/reconnect can recover automatically.
+`WatchForActiveSprintAsync` checks the authorized sprint list every 30 seconds while
+the open Active sprint view is waiting for a sprint on an unarchived board. If a
+start notification was missed, discovering an active or paused sprint triggers the
+same board refresh. The page renders the sprint and tickets before refreshing the
+board directory and open detail panels.
 `WorkBoardPageTests` covers transient and exhausted timeouts, scoped event/reconnect
 recovery, retained board content, terminal access errors and disposal during backoff.
 

@@ -236,6 +236,9 @@ def main():
         previous, author = author, submission / "repair"
         extra = [] if args.published_scenario else ["--check", str(runner / "check-submission.mjs"),
                                                      "--pre-review", "prismBreakScenario", "wall-bounce"]
+        memory = previous / "employee-memory.sqlite"
+        if memory.is_file():
+            extra.extend(["--memory", str(memory)])
         run = subprocess.run([sys.executable, str(runner / "run-replay.py"), "--input", str(args.input),
                   "--cache", str(args.cache), "--url", args.url, "--model", args.model, "--variant", str(variant),
                   "--output", str(author), "--resume", str(previous / "candidate.zip"), "--minutes", "120",
