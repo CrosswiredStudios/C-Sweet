@@ -300,6 +300,8 @@
     private bool CanReadSprints => Detail.Board.AllowedActions.Contains(WorkSprintActions.Read);
     private bool CanReadExecution => Detail.Board.AllowedActions.Contains(WorkOrchestrationActions.Read);
     private WorkSprintResponse? SelectedSprint => Sprints.FirstOrDefault(x => x.Id == _sprintId);
+    internal bool WaitingForActiveSprint => !_disposed && CanReadSprints && !Detail.Board.IsArchived &&
+        _view == WorkBoardView.Sprint && SelectedSprint is null;
     private IEnumerable<WorkSprintResponse> OrderedSprints => Sprints.OrderBy(x => x.Status switch { "Active" => 0, "Paused" => 1, "Planned" => 2, _ => 3 }).ThenByDescending(x => x.StartsAt ?? x.CreatedAt);
     private IReadOnlyList<WorkBoardItemResponse> ScopedItems => Present.ScopeItems(Detail.Items, _view, _sprintId);
     // Use the full sprint scope so search and attention filters cannot hide an occupied backlog.

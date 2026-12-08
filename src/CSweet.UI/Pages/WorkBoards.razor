@@ -1598,6 +1598,7 @@
         _collaboration = null;
         _collaborationRequest++;
         _loadedScope = scope;
+        if (BoardId.HasValue) _ = WatchForActiveSprintAsync(cancellationToken);
         if (DirectoryView == "personal" && !BoardId.HasValue) { await LoadPersonalTodosAsync(); return; }
         await ReloadAsync();
         if (cancellationToken.IsCancellationRequested) return;
@@ -3141,6 +3142,7 @@
         cancellationToken.ThrowIfCancellationRequested();
         _detail = detail;
         await LoadSprintsAsync(cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
         if (_detailItem?.Id is { } detailItemId)
         {
             _detailItem = _detail?.Items.SingleOrDefault(x => x.Id == detailItemId);
@@ -3151,9 +3153,10 @@
             _selectedItem = _detail?.Items.SingleOrDefault(x => x.Id == selectedItemId);
             if (_selectedItem is null) _collaborationOpen = false;
         }
+        _detailError = null;
+        StateHasChanged();
         await ReloadAsync();
         cancellationToken.ThrowIfCancellationRequested();
-        _detailError = null;
     }
 
     private async Task OpenAgentAccessAsync()
@@ -3371,12 +3374,14 @@
                 _realtimeRefreshPending = false;
                 try
                 {
-                    if (_collaborationOpen && _selectedItem is not null)
-                        await LoadCollaborationAsync();
-                    if (_itemDetailsOpen && _drawerDetails is not null) await _drawerDetails.ReloadAsync();
                     if (_detail is not null) await RefreshDetailAsync();
                     else if (BoardId.HasValue) await LoadBoardAsync();
                     else await ReloadAsync();
+                    if (_disposed) return;
+                    if (cancellationToken.IsCancellationRequested) continue;
+                    if (_collaborationOpen && _selectedItem is not null)
+                        await LoadCollaborationAsync();
+                    if (_itemDetailsOpen && _drawerDetails is not null) await _drawerDetails.ReloadAsync();
                     if (_disposed) return;
                     if (cancellationToken.IsCancellationRequested) continue;
                     if (BoardId.HasValue) await LoadPersonalTodosAsync();
