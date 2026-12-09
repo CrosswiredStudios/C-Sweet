@@ -227,6 +227,7 @@ public sealed partial class FreshTeamSprintJourneyTests(Xunit.Abstractions.ITest
     [Theory, Trait("Category", "AgentHarness")]
     [InlineData(true, "node scripts/export-setup-record.mjs setup.json")]
     [InlineData(false, "node scripts/export-setup-record.mjs setup.json")]
+    [InlineData(true, "npm run verify:scaffold")]
     [InlineData(true, "npm run verify:visual-loop")]
     [InlineData(false, "npm run verify:visual-loop")]
     public async Task Workspace_timeout_names_the_command_on_the_ticket_and_preserves_recovery_evidence(bool automatic, string command)
@@ -240,18 +241,22 @@ public sealed partial class FreshTeamSprintJourneyTests(Xunit.Abstractions.ITest
         await team.PlanAsync();
         var first = Assert.IsType<CSweet.Infrastructure.Setup.ClaimedAgentWork>(await platform.ClaimAsync());
         var assignment = first.Payload.Deserialize<WorkExecutionAssignment>(JsonSerializerOptions.Web)!;
-        await platform.ReportTimeoutAsync(first, command);
-        var firstComment = await platform.Db.WorkItemComments.SingleAsync(c => c.WorkItemId == assignment.TaskItemId &&
-            c.Kind == "agent.failure");
-        Assert.Contains($"`{command}` exceeded its deadline", firstComment.Body);
-        Assert.Contains("I’ll retry from the saved work.", firstComment.Body);
         platform.Db.SourceControlWorkspaces.Add(new() { Id = Guid.NewGuid(), OrganizationId = platform.Organization,
             WorkItemId = assignment.TaskItemId, AssignmentRevision = assignment.AssignmentRevision, TeamId = platform.Team,
             RepositoryId = platform.Repository, AgentInstallationId = platform.Engineer.AgentInstallationId,
             CheckpointAt = DateTimeOffset.UnixEpoch, CheckpointDigest = checkpoint,
             Status = CSweet.Domain.Setup.SourceControlWorkspaceStatus.Ready });
         await platform.Db.SaveChangesAsync();
+        await platform.ReportTimeoutAsync(first, command);
+        var firstComment = await platform.Db.WorkItemComments.SingleAsync(c => c.WorkItemId == assignment.TaskItemId &&
+            c.Kind == "agent.failure");
+        Assert.Contains($"`{command}` exceeded its deadline", firstComment.Body);
+        Assert.Contains("I’ll retry from the saved work.", firstComment.Body);
         var second = Assert.IsType<CSweet.Infrastructure.Setup.ClaimedAgentWork>(await platform.ClaimAsync());
+        var firstRetry = second.Payload.Deserialize<WorkExecutionAssignment>(JsonSerializerOptions.Web)!;
+        var interrupted = Assert.Single(firstRetry.Evidence, e => e.Kind == "workspace-command-timeout");
+        Assert.Equal(command, interrupted.Name);
+        Assert.Contains(checkpoint, interrupted.Value);
         await platform.ReportTimeoutAsync(second, command);
         var stage = await platform.Db.WorkStageExecutions.SingleAsync(s => s.Id == assignment.StageExecutionId);
         Assert.Equal(WorkStageExecutionStatus.Blocked, stage.Status);
@@ -280,11 +285,22 @@ public sealed partial class FreshTeamSprintJourneyTests(Xunit.Abstractions.ITest
         var evidence = Assert.Single(next.Evidence!, e => e.Kind == "manager-direction");
         Assert.Contains(command, evidence.Value);
         Assert.Contains(checkpoint, evidence.Value);
+        Assert.Equal(interrupted, Assert.Single(next.Evidence, e => e.Kind == "workspace-command-timeout"));
         await team.StartHostsAsync();
         if (automatic) await team.DeliverStoppedAsync(wake);
         else await team.DeliverDirectionAsync(direction);
-        Assert.Null(await platform.ClaimAsync());
         Assert.Single(await platform.Db.WorkOrchestrationEvents.Where(e => e.EventType == "stage.retry.requested").ToListAsync());
+        if (command == "npm run verify:scaffold")
+        {
+            var result = await new DeveloperTests::CSweet.Agents.SoftwareDeveloper.Tests.ShatterpointExecutionTests(output)
+                .RunTimeoutRepairAsync(next);
+            var published = result.Value!.Value.Deserialize<WorkExecutionOutcomeV1>(JsonSerializerOptions.Web)!;
+            Assert.Equal("code-published", published.OutcomeCode);
+            await platform.ReportExecutionAsync(repaired, result);
+            Assert.Equal(WorkExecutionAttemptStatus.Completed,
+                (await platform.Db.WorkExecutionAttempts.SingleAsync(a => a.Id == next.AttemptId)).Status);
+        }
+        Assert.Null(await platform.ClaimAsync(platform.Engineer));
     }
 
     [Fact, Trait("Category", "AgentHarness")]

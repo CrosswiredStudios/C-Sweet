@@ -168,7 +168,10 @@ public sealed partial class WorkDispatchRecoveryTests
         foreach (var (actor, reason, at) in new[]
         {
             (authorizedActor, "Report unavailable desktop measurements honestly.", DateTimeOffset.UtcNow.AddMinutes(-2)),
-            (Guid.NewGuid(), "Architect guidance was linked and consumed.", DateTimeOffset.UtcNow.AddMinutes(-1))
+            (Guid.NewGuid(), "Architect guidance was linked and consumed.", DateTimeOffset.UtcNow.AddMinutes(-1)),
+            (authorizedActor, "", DateTimeOffset.UtcNow),
+            (authorizedActor, " ", DateTimeOffset.UtcNow.AddSeconds(1)),
+            (authorizedActor, "", DateTimeOffset.UtcNow.AddSeconds(2))
         })
             db.WorkOrchestrationEvents.Add(new WorkOrchestrationEvent
             {

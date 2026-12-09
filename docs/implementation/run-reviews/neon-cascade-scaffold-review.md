@@ -39,3 +39,53 @@ The SDK release suite passed against its pinned WorkManagement.Contracts package
 An optional run against the newer sibling source still fails
 `WorkManagementCatalog_ExactlyMatchesSharedContract` because that sibling declares
 `work.item.cancel` outside the pinned SDK catalog. This review change adds no capability.
+
+## Revision 3 verifier timeout
+
+The retained checkpoint was `5f6e7856e8ef7455fb6fbe7e5f2051ebfa342d57`.
+`GameEngineerHarness.CreateShell` sets `CI=true`. Replaying that setting with the
+same prefilled npm cache and Chromium image reproduced the hang. The previous
+successful independent run had omitted it.
+
+The timestamped trace passed dependency restore, build and Chromium startup, then
+stopped at the preview port announcement. Vite 8.4.2 printed ANSI formatting
+inside both `Local:` and the port number. `announcedPort` expected plain text.
+The preview returned HTTP 200 with the run's ownership header while the verifier
+was still waiting. Preview and dev each reached their 60-second readiness
+deadline. On failure `startServer` threw before returning the child to its caller.
+The detached servers survived, and the parent process remained alive after
+printing its failed verdict.
+
+The [tested patch against revision 3](neon-cascade-verifier-r3.patch) logs step
+boundaries to stderr and a per-run temporary file. It strips terminal formatting
+before parsing, bounds the HTTP readiness probe and stops its own child on a
+failed startup. The strict port, nonce, WebGL2 and evidence assertions still run.
+In the controlled CI replay preview became ready in 553 ms, dev in 523 ms and
+the full gate passed in 3.98 seconds. The evidence digest remained unchanged.
+All 13 server-binding controls passed, including the colored wrong-port case.
+With a deliberately incorrect header and a shortened fixture deadline, the
+verifier exited 1 and connections to both ports were refused after exit.
+
+The live retry history also explains why repeating the board action can stall.
+Gabriel issued an automatic repair direction after the repeated command timeout.
+On attempt 6 Adrian inspected source and ran the original command before editing
+the verifier. Attempt 7 had zero implementation calls before it timed out on
+the unchanged checkpoint. `WorkOrchestrator.ManagerDirectionsAsync` considers
+the latest three retry events before filtering out empty reasons at the time of the incident. All three were
+board retries with no reason. Without a direction,
+`GameEngineerHarness.RunImplementationAsync` can execute the retained verification
+plan before its first model call. A ticket comment alone cannot change that order.
+
+
+### Automatic recovery
+
+Headquarters now attaches the timed-out command and the matching saved workspace to
+the next execution assignment. Empty board retries preserve the last actionable
+manager directions. Adrian and Daniel can inspect source and run focused diagnostics
+before the full verifier. Rerunning it on identical source requires an explicit
+recheck with an observed environmental change. A successful check on the submitted
+source is still required for a planned package verifier.
+
+The agent harness exercises the parser with colored output on both the expected
+port and a different port. The broker journey covers the first automatic retry,
+the Producer's repair after a repeat, and duplicate delivery after reconnect.
