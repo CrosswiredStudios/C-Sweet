@@ -439,6 +439,40 @@ public sealed partial class WorkOrchestrator(
     /// Manager directions given when retrying this exact stage. A worker must hear why it is being asked to try again,
     /// just as a teammate would; directions are project data for the worker, never authority beyond its grants.
     /// </summary>
+    private async Task<Shared.WorkExecutionEvidence?> TimeoutEvidenceAsync(WorkStageExecution stage, Guid organizationId,
+        Guid itemId, long assignmentRevision, Guid installationId, CancellationToken cancellationToken)
+    {
+        if (stage.StageType != WorkOrchestrationStageType.AgentExecution) return null;
+        var prior = stage.Attempts.Where(a => a.Status == WorkExecutionAttemptStatus.Failed).OrderByDescending(a => a.Attempt).ToArray();
+        if (prior.Length == 0) return null;
+        var workIds = prior.Select(a => a.AgentWorkItemId).OfType<Guid>().ToArray();
+        var failures = await db.AgentWorkAttempts.AsNoTracking().Where(a => workIds.Contains(a.AgentWorkItemId) &&
+                a.AgentWorkItem!.AgentInstallationId == installationId && a.AgentWorkItem.OrganizationId == organizationId.ToString())
+            .Select(a => new { a.AgentWorkItemId, a.Attempt, a.Error }).ToListAsync(cancellationToken);
+        var repair = prior.Select(a => failures.Where(f => f.AgentWorkItemId == a.AgentWorkItemId).OrderByDescending(f => f.Attempt)
+                .Select(f => AgentWorkFailure.TimeoutRepair(f.Error)).FirstOrDefault(r => r.HasValue) ?? AgentWorkFailure.TimeoutRepair(a.ErrorMessage))
+            .FirstOrDefault(r => r.HasValue);
+        if (repair is not { } timedOut) return null;
+        var workspace = await db.SourceControlWorkspaces.AsNoTracking().Where(w => w.OrganizationId == organizationId &&
+                w.WorkItemId == itemId && w.AgentInstallationId == installationId && w.AssignmentRevision == assignmentRevision &&
+                w.CheckpointDigest == timedOut.Checkpoint && w.Status == SourceControlWorkspaceStatus.Ready)
+            .Select(w => new { w.Id, w.CheckpointSummaryJson }).FirstOrDefaultAsync(cancellationToken);
+        if (workspace is null) return null;
+        string? fingerprint = null;
+        if (!string.IsNullOrWhiteSpace(workspace.CheckpointSummaryJson))
+        {
+            try
+            {
+                using var json = JsonDocument.Parse(workspace.CheckpointSummaryJson);
+                if (json.RootElement.ValueKind == JsonValueKind.Object && json.RootElement.TryGetProperty("sourceFingerprint", out var value)
+                    && value.ValueKind == JsonValueKind.String) fingerprint = value.GetString();
+            }
+            catch (JsonException) { /* Older checkpoints can lack readable optional metadata. */ }
+        }
+        return new("workspace-command-timeout", timedOut.Command,
+            JsonSerializer.Serialize(new { workspaceId = workspace.Id, checkpoint = timedOut.Checkpoint, sourceFingerprint = fingerprint }, JsonOptions));
+    }
+
     internal async Task<IReadOnlyList<Shared.WorkExecutionEvidence>> ManagerDirectionsAsync(
         Guid stageExecutionId, Guid? managerOrganizationUserId, CancellationToken cancellationToken)
     {
@@ -447,7 +481,7 @@ public sealed partial class WorkOrchestrator(
         var events = (await db.WorkOrchestrationEvents.AsNoTracking()
                 .Where(x => x.StageExecutionId == stageExecutionId && (x.EventType == "stage.retry.requested" || x.EventType == "item.defect.created"))
                 .Select(x => new { x.OccurredAt, x.DataJson, x.OrganizationId }).ToListAsync(cancellationToken))
-            .OrderByDescending(x => x.OccurredAt).Take(3).Reverse().ToList();
+            .OrderByDescending(x => x.OccurredAt).ToList();
         var directions = new List<Shared.WorkExecutionEvidence>();
         foreach (var data in events)
         {
@@ -469,9 +503,11 @@ public sealed partial class WorkOrchestrator(
                 if (text.Length == 0) continue;
                 directions.Add(new Shared.WorkExecutionEvidence("manager-direction", "Authorized retry direction",
                     text));
+                if (directions.Count == 3) break;
             }
             catch (JsonException) { }
         }
+        directions.Reverse();
         return directions;
     }
 
@@ -682,6 +718,8 @@ public sealed partial class WorkOrchestrator(
             includeCode: stage.StageKey == "specialist-execution" &&
                 (deliverySpecification?.DeliveryKind ?? planning?.DeliveryKind) == "Artifact");
         evidence = evidence.Concat(dependencyEvidence).Concat(await ManagerDirectionsAsync(stage.Id, board.ManagerOrganizationUserId, cancellationToken)).ToArray();
+        if (await TimeoutEvidenceAsync(stage, execution.OrganizationId, item.Id, item.AssignmentRevision, installationId, cancellationToken) is { } timeout)
+            evidence = [.. evidence, timeout];
         var assignmentSnapshot = JsonSerializer.Deserialize<List<AssignmentSnapshot>>(
                 execution.AssignmentSnapshotJson, JsonOptions)?.SingleOrDefault(x =>
                 x.WorkItemId == item.Id && x.StageKey == stage.StageKey)

@@ -834,6 +834,13 @@ public sealed partial class AgentWorkInbox(
             if (current?.LastOperationDigest is { } operation)
             {
                 var command = timedOut ? await ReadRecoveryCommandAsync(current.Id, operation, token) : null;
+                var checkpoint = timedOut && work.SourceType == "WorkStageExecution"
+                    ? await db.SourceControlWorkspaces.AsNoTracking()
+                        .Where(w => w.OrganizationId == ticket.OrganizationId && w.WorkItemId == ticket.Id &&
+                            w.AgentInstallationId == work.AgentInstallationId && w.AssignmentRevision == ticket.AssignmentRevision &&
+                            w.CheckpointAt <= now && w.CheckpointDigest != null)
+                        .OrderByDescending(w => w.CheckpointAt).Select(w => w.CheckpointDigest).FirstOrDefaultAsync(token)
+                    : null;
                 if (await db.AgentWorkAttempts.AnyAsync(x => x.Id != current.Id &&
                     x.LastOperationDigest == operation && x.FinishedAt != null &&
                     (x.Error == "lease_expired" || x.Error != null && x.Error.Contains("workspace.command.timeout")) &&
@@ -843,11 +850,6 @@ public sealed partial class AgentWorkInbox(
                     error = "agent-failure:v1;code=runtime.repeated_operation;retryable=false";
                     if (timedOut && work.SourceType == "WorkStageExecution")
                     {
-                        var checkpoint = await db.SourceControlWorkspaces.AsNoTracking()
-                            .Where(w => w.OrganizationId == ticket.OrganizationId && w.WorkItemId == ticket.Id &&
-                                w.AgentInstallationId == work.AgentInstallationId && w.AssignmentRevision == ticket.AssignmentRevision &&
-                                w.CheckpointAt <= now && w.CheckpointDigest != null)
-                            .OrderByDescending(w => w.CheckpointAt).Select(w => w.CheckpointDigest).FirstOrDefaultAsync(token);
                         error += ";cause=workspace.command.timeout;operation=" + operation;
                         if (checkpoint?.Length is 40 or 64 && checkpoint.All(Uri.IsHexDigit))
                             error += ";checkpoint=" + checkpoint;
@@ -860,8 +862,12 @@ public sealed partial class AgentWorkInbox(
                 else if (command is not null)
                 {
                     error += $";operation={operation};command={command}";
+                    if (checkpoint?.Length is 40 or 64 && checkpoint.All(Uri.IsHexDigit)) error += ";checkpoint=" + checkpoint;
                     work.LastError = Truncate(error, 2048);
                 }
+                // The card may subsequently collapse a recurring issue to a generic stop reason.
+                // Keep the underlying operation on the attempt that actually ran it.
+                if (timedOut && command is not null) current.Error = Truncate(error, 2048);
             }
         }
         var willRetry = work.Status == AgentWorkStatus.Pending;

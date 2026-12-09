@@ -24,6 +24,16 @@ public static class AgentWorkFailure
         return Convert.ToHexString(hash).Equals(digest, StringComparison.OrdinalIgnoreCase) ? command : null;
     }
 
+    internal static (string Checkpoint, string Command)? TimeoutRepair(string? error)
+    {
+        if (!IsWorkspaceCommandTimeout(error) && !(FailureField(error, "code") == "runtime.repeated_operation" &&
+            FailureField(error, "cause") == "workspace.command.timeout")) return null;
+        var checkpoint = FailureField(error, "checkpoint");
+        var command = CheckedCommand(FailureField(error, "command"), FailureField(error, "operation"));
+        return checkpoint?.Length is 40 or 64 && checkpoint.All(Uri.IsHexDigit) && command is not null
+            ? (checkpoint, command) : null;
+    }
+
     internal static string WorkspaceTimeoutHeadline(string error) =>
         CheckedCommand(FailureField(error, "command"), FailureField(error, "operation")) is { } command
             ? $"The workspace command `{command}` exceeded its deadline."

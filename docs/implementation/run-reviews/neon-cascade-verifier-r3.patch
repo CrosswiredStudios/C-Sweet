@@ -1,0 +1,253 @@
+--- a/scripts/verify-scaffold.mjs
++++ b/scripts/verify-scaffold.mjs
+@@ -33,13 +33,35 @@
+  * exits zero only when every control is bound to the assertion it names.
+  */
+ import { spawn } from 'node:child_process';
++import { stripVTControlCharacters } from 'node:util';
+ import { createHash } from 'node:crypto';
+ import fs from 'node:fs/promises';
++import { appendFileSync, mkdtempSync } from 'node:fs';
+ import http from 'node:http';
+ import net from 'node:net';
+ import os from 'node:os';
+ import path from 'node:path';
+ import { fileURLToPath } from 'node:url';
++
++const stepLog = path.join(mkdtempSync(path.join(os.tmpdir(), 'scaffold-steps-')), 'steps.log');
++console.error(`Verifier step log: ${stepLog}`);
++function mark(event, name, elapsed) {
++  const line = `[${new Date().toISOString()}] ${event} ${name}${elapsed === undefined ? '' : ' ' + Math.round(elapsed) + 'ms'}`;
++  appendFileSync(stepLog, line + '\n');
++  console.error(line);
++}
++async function step(name, action) {
++  const start = performance.now();
++  mark('START', name);
++  try {
++    const result = await action();
++    mark('END', name, performance.now() - start);
++    return result;
++  } catch (error) {
++    mark('FAIL', name, performance.now() - start);
++    throw error;
++  }
++}
+ 
+ const workspace = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+ 
+@@ -261,7 +283,7 @@
+ 
+ /** Port a Vite child announced on its "Local:" line, or null while it has announced nothing yet. */
+ function announcedPort(log) {
+-  const match = log.match(/Local:\s+https?:\/\/(?:127\.0\.0\.1|localhost):(\d+)/);
++  const match = stripVTControlCharacters(log).match(/Local:\s+https?:\/\/(?:127\.0\.0\.1|localhost):(\d+)/);
+   return match ? Number(match[1]) : null;
+ }
+ 
+@@ -303,7 +325,7 @@
+  * instead of standing in for the current workspace tree.
+  */
+ async function startServer(server, checks = SERVER_CHECKS) {
+-  const occupancy = await checks.occupancy(server);
++  const occupancy = await step(`${server.name} port check`, () => checks.occupancy(server));
+   if (occupancy) {
+     throw Object.assign(new Error(occupancy), { ownedAssertion: true });
+   }
+@@ -317,41 +339,52 @@
+     detached: true,
+     env: { ...process.env, [NONCE_ENV]: token },
+   });
+-  let log = '';
+-  child.stdout.on('data', (chunk) => {
+-    log = (log + chunk).slice(-6000);
+-  });
+-  child.stderr.on('data', (chunk) => {
+-    log = (log + chunk).slice(-6000);
+-  });
+-  const url = `http://${SERVER_HOST}:${server.port}/`;
+-  const deadline = Date.now() + 60_000;
+-  let status = 0;
+-  let problem = `npm run ${server.script} never answered ${url} with a ${NONCE_HEADER} token`;
+-  while (Date.now() < deadline) {
+-    if (child.exitCode !== null) {
+-      throw new Error(`npm run ${server.script} exited ${child.exitCode} before serving ${url}\n${log}`);
+-    }
+-    // Poll only once this child has announced that it bound the pinned port.
+-    if (announcedPort(log) === server.port) {
+-      try {
+-        const response = await fetch(url, { method: 'GET' });
+-        status = response.status;
+-        await response.arrayBuffer();
+-        if (status === 200) {
+-          problem = checks.token(server, response.headers.get(NONCE_HEADER), token);
+-          if (problem === null) {
+-            return { child, url, status, log, token };
++  try {
++    let log = '';
++    child.stdout.on('data', (chunk) => {
++      log = (log + chunk).slice(-6000);
++    });
++    child.stderr.on('data', (chunk) => {
++      log = (log + chunk).slice(-6000);
++    });
++    mark('WAIT', `${server.name} port announcement`);
++    const url = `http://${SERVER_HOST}:${server.port}/`;
++    const deadline = Date.now() + 60_000;
++    let status = 0;
++    let waitingForHttp = false;
++    let problem = `npm run ${server.script} never answered ${url} with a ${NONCE_HEADER} token`;
++    while (Date.now() < deadline) {
++      if (child.exitCode !== null) {
++        throw new Error(`npm run ${server.script} exited ${child.exitCode} before serving ${url}\n${log}`);
++      }
++      // Poll only once this child has announced that it bound the pinned port.
++      if (announcedPort(log) === server.port) {
++        if (!waitingForHttp) {
++            mark('WAIT', `${server.name} HTTP response`);
++            waitingForHttp = true;
+           }
++        try {
++          const response = await fetch(url, { method: 'GET', signal: AbortSignal.timeout(Math.min(3000, Math.max(1, deadline - Date.now()))) });
++          status = response.status;
++          await response.arrayBuffer();
++          if (status === 200) {
++            problem = checks.token(server, response.headers.get(NONCE_HEADER), token);
++            if (problem === null) {
++              return { child, url, status, log, token };
++            }
++          }
++        } catch {
++          /* server not listening yet */
+         }
+-      } catch {
+-        /* server not listening yet */
+       }
+-    }
+-    await new Promise((resolve) => setTimeout(resolve, 250));
+-  }
+-  const announcement = checks.announce(server, announcedPort(log));
+-  throw new Error(`${announcement ?? problem}\n${announcement ? problem : ''}\n${log}`);
++      await new Promise((resolve) => setTimeout(resolve, 250));
++    }
++    const announcement = checks.announce(server, announcedPort(log));
++    throw new Error(`${announcement ?? problem}\n${announcement ? problem : ''}\n${log}`);
++  } catch (error) {
++    await step(`${server.name} failed startup cleanup`, () => stopServer(child));
++    throw error;
++  }
+ }
+ 
+ /** Launch the assigned Chromium once and drive pages over CDP. */
+@@ -377,7 +410,7 @@
+       ],
+       { stdio: ['ignore', 'ignore', 'pipe'] },
+     );
+-    const endpoint = await new Promise((resolve, reject) => {
++    const endpoint = await step('Chromium CDP startup', () => new Promise((resolve, reject) => {
+       let text = '';
+       const timer = setTimeout(() => reject(new Error(`Chromium CDP did not start: ${text.slice(-500)}`)), 20_000);
+       browser.once('error', (error) => {
+@@ -396,12 +429,12 @@
+           resolve(match[1]);
+         }
+       });
+-    });
++    }));
+     socket = new WebSocket(endpoint);
+-    await new Promise((resolve, reject) => {
++    await step('CDP socket open', () => new Promise((resolve, reject) => {
+       socket.addEventListener('open', resolve, { once: true });
+       socket.addEventListener('error', () => reject(new Error('CDP socket error')), { once: true });
+-    });
++    }));
+     const send = (method, params = {}, sessionId) =>
+       new Promise((resolve, reject) => {
+         const id = ++sequence;
+@@ -450,6 +483,7 @@
+     } catch {
+       /* ignore */
+     }
++    mark('START', 'Chromium shutdown');
+     if (browser && browser.exitCode === null) {
+       browser.kill('SIGKILL');
+       await Promise.race([
+@@ -458,6 +492,7 @@
+       ]);
+     }
+     await fs.rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
++    mark('END', 'Chromium shutdown');
+   }
+ }
+ 
+@@ -988,6 +1023,14 @@
+     prohibited: '(control) the spawned child bound the pinned preview port',
+     expected: [],
+   },
++  ...[4173, 4174].map(port => ({
++    name: `colored-announcement-${port}`,
++    kind: 'announcement',
++    server: PREVIEW_SERVER,
++    log: `\x1b[1mLocal\x1b[22m:   \x1b[36mhttp://127.0.0.1:\x1b[1m${port}\x1b[22m/\x1b[39m`,
++    prohibited: 'the CI-formatted port must match the pinned preview port',
++    expected: port === 4173 ? [] : ['npm run preview announced port 4174 instead of the pinned port 4173'],
++  })),
+   {
+     name: 'child-without-announcement-rejected',
+     kind: 'announcement',
+@@ -1529,7 +1572,7 @@
+     }
+   }
+ 
+-  report.dependencyRestore = await checkDependencyRestore();
++  report.dependencyRestore = await step('restore npm ci', () => checkDependencyRestore());
+   const restore = report.dependencyRestore;
+   if (restore.exitCode === 0) {
+     addPass(`npm ci restored lockfile v${restore.lockfileVersion} in ${restore.durationMs}ms`);
+@@ -1542,7 +1585,7 @@
+     }
+   }
+ 
+-  report.build = await runCommand('npm', ['run', 'build']);
++  report.build = await step('build', () => runCommand('npm', ['run', 'build']));
+   const distIndex = await checkRequiredFile('dist/index.html');
+   const chunks = (await fs.readdir(path.join(workspace, 'dist', 'assets'), { recursive: true })).filter((entry) =>
+     String(entry).endsWith('.js'),
+@@ -1559,7 +1602,7 @@
+     for (const server of [PREVIEW_SERVER, DEV_SERVER]) {
+       let running;
+       try {
+-        running = await startServer(server);
++        running = await step(`${server.name} readiness`, () => startServer(server));
+         report.servers[server.name] = {
+           command: `npm run ${server.script}`,
+           url: running.url,
+@@ -1573,7 +1616,7 @@
+             `${NONCE_HEADER} token at ${running.url} (HTTP ${running.status})`,
+         );
+         const before = pageErrors.length;
+-        const observation = await loadPage(send, running.url);
++        const observation = await step(`${server.name} WebGL2`, () => loadPage(send, running.url));
+         applyPageCheck(`${server.name} (${running.url})`, observation, pageErrors.slice(before));
+       } catch (error) {
+         const detail = String(error.message);
+@@ -1588,7 +1631,7 @@
+         // it behind a generic "could not serve" message.
+         addFailure(error.ownedAssertion === true ? detail : `npm run ${server.script} could not serve the page: ${detail.slice(0, 200)}`);
+       } finally {
+-        await stopServer(running?.child);
++        await step(`${server.name} shutdown`, () => stopServer(running?.child));
+       }
+     }
+   });
+@@ -1601,8 +1644,8 @@
+   // Provisional verdict so a created/refreshed workspace record carries the live result; the
+   // record comparison itself can still add failures, so it is recomputed afterwards.
+   report.passed = failures.length === 0;
+-  await applyWorkspaceRecord();
+-  await assertWorkspaceRecordUnchanged();
++  await step('validate evidence', () => applyWorkspaceRecord());
++  await step('verify evidence unchanged', () => assertWorkspaceRecordUnchanged());
+   report.passed = failures.length === 0;
+   await fs.writeFile(reportPath, `${JSON.stringify(report, null, 2)}\n`);
+   console.log(`\nfresh capture: ${reportPath} (temporary storage, ${report.durationMs}ms)`);
