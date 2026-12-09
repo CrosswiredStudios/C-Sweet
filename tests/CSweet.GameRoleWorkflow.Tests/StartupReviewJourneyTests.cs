@@ -19,6 +19,7 @@ public sealed partial class FreshTeamSprintJourneyTests
     [InlineData("broken")]
     [InlineData("correction-loop")]
     [InlineData("stale-publication")]
+    [InlineData("advisory")]
     public async Task Adrian_startup_PR_is_reviewed_against_its_six_published_criteria(string scenario)
     {
         var incident = JsonSerializer.Deserialize<StartupReviewIncident>(File.ReadAllText(Path.Combine(
@@ -53,6 +54,25 @@ public sealed partial class FreshTeamSprintJourneyTests
         }
         if (scenario == "legacy")
             item = item with { Planning = item.Planning with { Constraints = constraints.Union(incident.Goals).ToArray() } };
+        if (scenario == "advisory")
+        {
+            var sha = new string('a', 40);
+            var submission = new WorkExecutionOutcomeV1(execution.StageExecutionId, execution.AttemptId, WorkExecutionDispositions.Completed,
+                "code-published", "Submitted the verified startup.", JsonSerializer.SerializeToElement(new { commitSha = sha }),
+                [new("commit", "Task publication", sha)], []);
+            await platform.ReportExecutionAsync(lease, AgentWorkResult.Success(submission));
+            var pickup = Assert.IsType<CSweet.Infrastructure.Setup.ClaimedAgentWork>(await platform.ClaimAsync(platform.Victor));
+            var assigned = pickup.Payload.Deserialize<WorkExecutionAssignment>(JsonSerializerOptions.Web)!;
+            var verdict = await team.ReviewStartupAsync(assigned, item, incident, scenario);
+            Assert.Equal("approved", verdict.OutcomeCode);
+            Assert.Empty(verdict.Diagnostics);
+            await platform.ReportExecutionAsync(pickup, AgentWorkResult.Success(verdict));
+            var card = platform.Db.WorkItemExecutions.Single(i => i.WorkItemId == item.Id);
+            Assert.DoesNotContain(card.CurrentStageKey, new[] { "specialist-execution", "technical-review" });
+            Assert.Contains(platform.Db.WorkItemComments, c => c.CausationId == verdict.AttemptId.ToString("D") &&
+                c.Body.Contains("Advisory (no rework requested)") && c.Body.Contains("occupied port"));
+            return;
+        }
         if (scenario == "stale-publication")
         {
             var sha = new string('a', 40);
@@ -165,7 +185,8 @@ public sealed partial class FreshTeamSprintJourneyTests
                 scenario == "stale-publication"
                     ? throw new PlatformCapabilityException(GitMergeCapabilities.Review, PlatformCapabilityErrorCode.Conflict,
                         "The task branch changed; publish and review its current commit.")
-                    : Task.FromResult(r.DiffRead is null ? candidate : candidate with { DiffPage = new(hash, 0, patch.Length, patch, null) }));
+                    : Task.FromResult(r.DiffRead is null ? r.IncludePatch ? candidate with { DiffSummary = patch } : candidate :
+                        candidate with { DiffPage = new(hash, 0, patch.Length, patch, null) }));
             var decisions = 0;
             runtime.RegisterCapability<JsonElement, object>(PlatformCapabilities.LlmChatStream, (request, ct) => {
                 var messages = request.GetProperty("messages");
@@ -180,7 +201,7 @@ public sealed partial class FreshTeamSprintJourneyTests
                     decisions++;
                     answer = new { summary = "A startup correction is required.", additionalFindings = Array.Empty<object>(),
                         resolutions = data.GetProperty("findings").EnumerateArray().Select(f => new {
-                            resolved = round == 3 && f.GetProperty("finding").GetProperty("problem").GetString() == "Missing startup title",
+                            disposition = round == 3 && f.GetProperty("finding").GetProperty("problem").GetString() == "Missing startup title" ? "resolved" : "unresolved",
                             reason = "Compared the title and label with the revised source.", evidenceOffsets = new[] { 0 } }),
                         criteria = incident.Criteria.Select(_ => new { satisfied = true, evidence = "Existing startup checks pass.", evidenceOffsets = new[] { 0 } }) };
                 }
@@ -201,6 +222,7 @@ public sealed partial class FreshTeamSprintJourneyTests
                         Assert.Contains("reference.planning.acceptanceCriteria", messages[0].GetProperty("text").GetString());
                         Assert.Equal(incident.Criteria.Length, schema.GetProperty("minItems").GetInt32());
                         answer = new { summary = broken ? "Startup fails." : "The startup slice passes.", additionalFindings = Array.Empty<object>(),
+                            advisories = scenario == "advisory" ? new[] { "An occupied port is outside this clean startup check." } : Array.Empty<string>(),
                             resolutions = Array.Empty<object>(), criteria = incident.Criteria.Select((_, i) => new {
                                 satisfied = !broken || i != 2, evidence = broken && i == 2 ? "main.ts throws before mount." : "Candidate source and supplied restore, build and canvas receipts support this check.",
                                 evidenceOffsets = new[] { 0 } }) };
