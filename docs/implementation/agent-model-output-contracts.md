@@ -51,6 +51,22 @@ The model did what it was told. The contract was wrong.
 
 ## Review checklist for a prompt that requests JSON
 
+`BranchDiffTechnicalReview` asks for one disposition per proposed finding.
+`unresolved` means current evidence shows a violated obligation under supported
+conditions. A source trace can establish the defect before anyone encounters it.
+`resolved` means contrary evidence clears the allegation. `advisory` preserves a
+useful concern whose trigger falls outside the supported case. Code binds the finding
+to the reviewed revision and keeps advisories out of developer rework. Failed criteria
+and confirmed independent blockers still reject a mixed submission.
+
+When a single required observation remains ambiguous and there is no confirmed defect,
+`DeliveryTaskTechnicalReview.Outcome` records the criterion and one independent check
+for the assigned reviewer and manager on the blocked review stage. This request grants
+no compute authority and does not launch a command supplied by the model. Use the
+normal authorized verification workflow and review the resulting current-candidate evidence.
+`ScaffoldScopeReviewTests.cs` exercises these outcomes using the recorded Neon Cascade
+rejection. The live full-publication replay also runs all file inspections on the exact patch.
+
 Native manager recovery (`ManagerWorkRecovery.AssessWorkRecoveryAsync`, SDK 5.33.0) asks only for
 an action judgment and reason. Code reads current reporting/work evidence, binds identities and the
 reviewed revision, atomically saves the judgment and retry intent, and replays one stable command

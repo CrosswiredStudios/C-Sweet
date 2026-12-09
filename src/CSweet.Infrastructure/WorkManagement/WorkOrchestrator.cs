@@ -399,6 +399,10 @@ public sealed partial class WorkOrchestrator(
         if (findings.Count > 0) body += "\n\n" + string.Join("\n", findings.Take(3).Select((f, index) => $"{index + 1}. {Preview(f, 300)}"));
         if (findings.Count > 3 || findings.Any(f => f.Length > 300) || outcome.Summary.Length > 500)
             body += "\n\nFull findings are retained in this ticket's execution history.";
+        if (stage.StageKey == "technical-review" && outcome.Output.ValueKind == JsonValueKind.Object &&
+            outcome.Output.TryGetProperty("advisories", out var advice) && advice.ValueKind == JsonValueKind.Array)
+            foreach (var note in advice.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Take(2))
+                body += $"\n\nAdvisory (no rework requested): {Preview(note.GetString()!, 220)}";
         var comment = new WorkItemComment { Id = Guid.NewGuid(), OrganizationId = execution.OrganizationId,
             WorkItemId = stage.ItemExecution!.WorkItemId, AuthorKind = authorKind,
             AuthorSubjectId = author, AuthorDisplayName = integrationRework ? "C-Sweet integration" : await db.CoreOrganizationUsers.Where(u => u.AgentInstallationId == author &&
