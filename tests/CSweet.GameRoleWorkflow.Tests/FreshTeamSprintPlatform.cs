@@ -88,7 +88,9 @@ internal sealed class FreshTeamSprintPlatform(bool useSoftwareDeveloper = false,
         ProfileDigest = Digest(definition);
         var project = await Db.Workstreams.SingleAsync();
         const string vision = "video-game.vision.v1";
+        // As in production, the Producer stewards the approved production sources he shares with his team.
         Db.CoreArtifacts.Add(new() { Id = PitchId, OrganizationId = Organization, WorkstreamId = Project, TeamId = Team,
+            CreatedByOrganizationUserId = studio.Manager.Id, StewardOrganizationUserId = studio.Manager.Id,
             Title = "Game pitch", DocumentType = vision, DocumentStatus = ArtifactDocumentStatus.Approved, LatestRevisionId = RevisionId, AcceptedRevisionId = RevisionId,
             Revisions = [new() { Id = RevisionId, Number = 1, OrganizationId = Organization, Content = pitch, ContentSha256 = Digest(pitch), Status = ArtifactRevisionStatus.Accepted }] });
         Db.ArtifactPackages.Add(new() { Id = PackageId, OrganizationId = Organization, WorkstreamId = Project, TeamId = Team,
