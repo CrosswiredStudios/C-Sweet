@@ -622,8 +622,16 @@ public sealed partial class FreshTeamSprintJourneyTests(Xunit.Abstractions.ITest
             if (sessions.TryGetValue(r.IdempotencyKey, out var existing)) return existing;
             var target = platform.Engineers.Append(platform.Victor).Single(p => p.OrganizationUserId == r.TargetOrganizationUserId);
             Assert.Equal(platform.Board, r.BoardId);
-            await CSweet.Infrastructure.Communications.CoordinationDocumentSharing.ShareAsync(platform.Db, platform.Organization,
-                platform.Gabriel.OrganizationUserId, platform.Gabriel.AgentInstallationId, target.AgentInstallationId, r.Artifact, token);
+            try
+            {
+                await CSweet.Infrastructure.Communications.CoordinationDocumentSharing.ShareAsync(platform.Db, platform.Organization,
+                    platform.Gabriel.OrganizationUserId, platform.Gabriel.AgentInstallationId, target.AgentInstallationId, r.Artifact, token);
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                var docs = await platform.Db.CoreArtifacts.AsNoTracking().Select(a => $"{a.Id} {a.DocumentType} by {a.CreatedByOrganizationUserId} steward {a.StewardOrganizationUserId}").ToListAsync(token);
+                throw new UnauthorizedAccessException($"{ex.Message} Gabriel={platform.Gabriel.OrganizationUserId} Subject={r.Subject} Docs: {string.Join(" | ", docs)}", ex);
+            }
             await platform.Db.SaveChangesAsync(token);
             var now = DateTimeOffset.UtcNow;
             return sessions[r.IdempotencyKey] = new(Guid.NewGuid(), Guid.NewGuid(), Guid.Empty, Guid.Empty, Guid.Empty, platform.Gabriel,
