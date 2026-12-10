@@ -168,6 +168,8 @@ function Get-CSweetResetBuildTargets([string] $Repository) {
     if (Test-Path -LiteralPath $results) { $results }
 }
 
+. (Join-Path $PSScriptRoot 'CSweet.ResetDevelopmentOutputs.ps1')
+
 function Get-CSweetResetImageBuildTargets(
     [object[]] $Machines, [string[]] $Roots, [string] $ImageArtifactRoot,
     [string] $TemporaryRoot = ([IO.Path]::GetTempPath()),
@@ -261,9 +263,26 @@ function Test-CSweetResetOfficeDownload([IO.FileInfo] $File, [string[]] $OfficeA
         $File.Name -match ('^csweet-office-' + [regex]::Escape($version) + '-(windows-x64\.msi|[1-9][0-9]*\.cab)$')
 }
 
-function Remove-CSweetResetTarget($Target, [Collections.Generic.HashSet[string]] $RetainedBuildPaths, [string[]] $OfficeArchives, [string] $DownloadsRoot) {
+function Remove-CSweetResetTarget($Target, [Collections.Generic.HashSet[string]] $RetainedBuildPaths, [string[]] $OfficeArchives, [string] $DownloadsRoot, [string] $LogRepository) {
     if (-not (Test-Path -LiteralPath $Target.Path)) { return }
     Assert-CSweetResetPath $Target.Path $Target.Boundary
+    if ($Target.Kind -eq 'Aspire stdout') {
+        if (!(Test-CSweetResetAspireLog $Target.Path $Target.Boundary $LogRepository)) { throw 'Aspire run ownership changed.' }
+        # Acquire exclusive access and unlink on the same handle.
+        $log = [IO.FileStream]::new($Target.Path, [IO.FileMode]::Open, [IO.FileAccess]::Read,
+            [IO.FileShare]::None, 4096, [IO.FileOptions]::DeleteOnClose)
+        $log.Dispose()
+        return
+    }
+    if ($Target.Kind -in @('Scratch build','Hidden build output')) {
+        $directory = [IO.DirectoryInfo]::new($Target.Path)
+        if ($Target.Kind -eq 'Hidden build output') {
+            for ($ancestor = $directory.Parent; $ancestor.FullName -ine $Target.Repository; $ancestor = $ancestor.Parent) {
+                if ($ancestor.GetFileSystemInfos('.git').Length) { throw "Nested checkout at '$($ancestor.FullName)'." }
+            }
+        }
+        if (!(Test-CSweetResetOutputDirectory $directory -Scratch:($Target.Kind -eq 'Scratch build'))) { throw 'Build layout changed.' }
+    }
     if ($Target.Repository) { Assert-CSweetResetBuildUntracked $Target.Repository $Target.Path }
     $officePayloadPaths = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     # Finish the second inventory before removing any entry in this target.
@@ -378,7 +397,7 @@ function Get-CSweetResetRetirementTaskPlan([object[]] $Tasks, [string] $MachineR
 }
 
 function Get-CSweetResetTrackedFiles([string] $Repository, [string] $Path) {
-    $tracked = @(& git -C $Repository ls-files -- $Path)
+    $tracked = @(& git -C $Repository --literal-pathspecs ls-files -- $Path)
     if ($LASTEXITCODE -ne 0) { throw "Failed Git inventory: $Path" }
     $tracked
 }
@@ -498,6 +517,14 @@ function Invoke-CSweetLocalReset {
         }
     }
     if ($IncludeBuildOutputs) {
+        $scratchRoot = 'C:\tmp'
+        $temporaryRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\')
+        try {
+            Get-CSweetResetScratchBuildTargets $scratchRoot | ForEach-Object { Add-Target $_ $scratchRoot 'Scratch build' }
+        } catch { $skipped.Add("Incomplete scratch build discovery. $($_.Exception.Message)") }
+        try {
+            Get-CSweetResetAspireLogs $temporaryRoot $RepositoryRoot | ForEach-Object { Add-Target $_ $temporaryRoot 'Aspire stdout' }
+        } catch { $skipped.Add("Incomplete Aspire log discovery. $($_.Exception.Message)") }
         $repos = @($RepositoryRoot) + @(Get-ChildItem -LiteralPath $parent -Directory | Where-Object {
             $_.Name -like 'CSweet.*' -or $_.Name -eq 'CSweetAgentSdk'
         } | Select-Object -ExpandProperty FullName)
@@ -506,6 +533,7 @@ function Invoke-CSweetLocalReset {
                 Assert-CSweetResetPath $repo $parent
                 if (-not (Test-Path -LiteralPath (Join-Path $repo '.git'))) { continue }
                 foreach ($target in Get-CSweetResetBuildTargets $repo) { Add-Target $target $repo 'Generated build output' $repo }
+                Get-CSweetResetHiddenBuildTargets $repo | ForEach-Object { Add-Target $_ $repo 'Hidden build output' $repo }
             } catch { $skipped.Add("Skipping build discovery in '$repo'. $($_.Exception.Message)") }
         }
     }
@@ -750,9 +778,9 @@ function Invoke-CSweetLocalReset {
             Assert-CSweetResetComputeRoot $target.Path
         }
         try {
-            Remove-CSweetResetTarget $target $retainedBuildPaths $officeArchives $downloadsRoot
+            Remove-CSweetResetTarget $target $retainedBuildPaths $officeArchives $downloadsRoot $RepositoryRoot
         } catch {
-            if (!$target.Repository) { throw }
+            if (!$target.Repository -and $target.Kind -notin @('Scratch build','Aspire stdout')) { throw }
             $skipped.Add("Skipped remaining build output in '$($target.Path)'. $($_.Exception.Message)")
             Write-Warning $skipped[-1]
         }

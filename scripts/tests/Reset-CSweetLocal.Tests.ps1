@@ -122,6 +122,88 @@ Describe 'Local reset filesystem boundaries' {
     }
 }
 
+Describe 'Development output cleanup' {
+    It 'rechecks scratch ownership and removes only a C-Sweet build tree' {
+        $root = Join-Path $TestDrive 'scratch'
+        foreach ($name in @('csweet-build','csweet-mixed','csweet-empty','other-build')) {
+            $dir = [IO.Directory]::CreateDirectory((Join-Path $root "$name\bin"))
+            if ($name -ne 'csweet-empty') { [IO.File]::WriteAllText((Join-Path $dir.FullName 'CSweet.Api.dll'), 'fixture') }
+        }
+        [IO.File]::WriteAllText((Join-Path $root 'csweet-mixed\notes.txt'), 'keep')
+        $paths = @(Get-CSweetResetScratchBuildTargets $root)
+        $paths.Count | Should Be 1
+        $paths[0] | Should Be (Join-Path $root 'csweet-build')
+        $target = [pscustomobject]@{ Path=$paths[0]; Boundary=$root; Repository=''; Kind='Scratch build' }
+        $patch = Join-Path $target.Path 'bin\pending.patch'
+        [IO.File]::WriteAllText($patch, 'new since inventory')
+        Assert-ResetThrows { Remove-CSweetResetTarget $target }
+        [IO.File]::Delete($patch)
+        Remove-CSweetResetTarget $target
+        @(Get-CSweetResetScratchBuildTargets $root).Count | Should Be 0
+        [IO.File]::Exists((Join-Path $root 'other-build\bin\CSweet.Api.dll')) | Should Be $true
+    }
+    It 'discovers hidden build leaves and preserves tracked files, nested worktrees and nearby patches' {
+        $repo = Join-Path $TestDrive 'repo'
+        $paths = @('.tmp\proof\bin','.tmp\proof\publish','.artifacts\analysis\obj',
+            '.artifacts\checkout\bin','.tmp\tracked\bin','.tmp\unrelated\bin','.tmp\pub-SoftwareDeveloper')
+        foreach ($path in $paths) {
+            $dir = [IO.Directory]::CreateDirectory((Join-Path $repo $path))
+            [IO.File]::WriteAllText((Join-Path $dir.FullName 'CSweet.Api.dll'), 'fixture')
+            if ($path -like '*\obj') { [IO.File]::WriteAllText((Join-Path $dir.FullName 'CSweet.Api.csproj.nuget.g.props'), '') }
+            elseif ($path -notlike '*unrelated*') { [IO.File]::WriteAllText((Join-Path $dir.FullName 'CSweet.Api.deps.json'), '{}') }
+        }
+        & git -C $repo init --quiet
+        & git -C $repo add -f -- .tmp/tracked/bin/CSweet.Api.dll
+        if ($LASTEXITCODE -ne 0) { throw 'Could not stage fixture' }
+        [IO.File]::WriteAllText((Join-Path $repo '.artifacts\checkout\.git'), 'gitdir: elsewhere')
+        $patch = Join-Path $repo '.tmp\proof\pending.patch'
+        [IO.File]::WriteAllText($patch, 'keep')
+        $outputs = @(Get-CSweetResetHiddenBuildTargets $repo)
+        $outputs.Count | Should Be 5
+        $retained = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+        foreach ($path in $outputs) {
+            $target = [pscustomobject]@{ Path=$path; Boundary=$repo; Repository=$repo; Kind='Hidden build output' }
+            if ($path -like '*\tracked\bin') { Assert-ResetThrows { Remove-CSweetResetTarget $target $retained } }
+            else { Remove-CSweetResetTarget $target $retained }
+        }
+        [IO.File]::Exists($patch) | Should Be $true
+        foreach ($path in $paths[3..5]) { [IO.Directory]::Exists((Join-Path $repo $path)) | Should Be $true }
+        foreach ($path in $paths[0,1,2,6]) { [IO.Directory]::Exists((Join-Path $repo $path)) | Should Be $false }
+    }
+    It 'requires matching Aspire run metadata and exclusive access to the individual stdout file' {
+        $repo = Join-Path $TestDrive 'checkout with spaces'
+        $run = [IO.Directory]::CreateDirectory((Join-Path $TestDrive 'aspire-dcp12345678.abc')).FullName
+        $project = Join-Path $repo 'src\CSweet.AgentHost\CSweet.AgentHost.csproj'
+        $cmd = 'C:\Program Files\dotnet\dotnet.exe'
+        $records = @(
+            @{Cmd=$cmd; Args=@('run','--project',$project)},
+            @{Command=('"'+$cmd+'" run --project "'+$project+'" --no-build')},
+            @{Cmd=$cmd; Args=@('run','--project',($project.Replace('checkout with spaces','another checkout')))}
+        )
+        $logs = @()
+        foreach ($record in $records) {
+            $id = [guid]::NewGuid().ToString()
+            $log = Join-Path $run ($id + '_out')
+            $metadata = Join-Path $run ('resource-executable-' + $id + '.log')
+            [IO.File]::WriteAllText($log, 'output')
+            [IO.File]::WriteAllText($metadata, (("time","info","ExecutableReconciler","run",($record | ConvertTo-Json -Compress)) -join [char]9))
+            $logs += $log
+        }
+        $selected = @(Get-CSweetResetAspireLogs $TestDrive $repo)
+        $selected.Count | Should Be 2
+        foreach ($log in $logs[0..1]) {
+            ($log -in $selected) | Should Be $true
+            $target = [pscustomobject]@{ Path=$log; Boundary=$TestDrive; Repository=''; Kind='Aspire stdout' }
+            $locked = [IO.File]::OpenRead($log)
+            try { Assert-ResetThrows { Remove-CSweetResetTarget $target -LogRepository $repo } } finally { $locked.Dispose() }
+            Remove-CSweetResetTarget $target -LogRepository $repo
+            [IO.File]::Exists($log) | Should Be $false
+        }
+        [IO.File]::Exists($logs[2]) | Should Be $true
+        [IO.Directory]::GetFiles($run,'*.log').Count | Should Be 3
+    }
+}
+
 Describe 'Local reset VM ownership' {
     It 'ignores unrelated VMs even if named like C-Sweet' {
         $vm = New-TestVm 'C:\Unrelated\VM' @('C:\Unrelated\disk.vhdx')
@@ -485,7 +567,7 @@ Describe 'Office payload retention' {
         foreach ($name in @('csweet-office-1.2.3-windows-x64.msi','csweet-office-1.2.3-1.cab','csweet-office-1.2.4-1.cab','installer.part')) {
             [IO.File]::WriteAllText((Join-Path $version $name), $name)
         }
-        $target = [pscustomobject]@{ Path=$userRoot; Boundary=$userRoot; Repository='' }
+        $target = [pscustomobject]@{ Path=$userRoot; Boundary=$userRoot; Repository=''; Kind='User data' }
         Remove-CSweetResetTarget $target $null @($bundle,$support) $downloads
         @([IO.Directory]::GetFiles($version)).Count | Should Be 2
         [IO.File]::Exists((Join-Path $version 'csweet-office-1.2.3-windows-x64.msi')) | Should Be $true
