@@ -96,26 +96,26 @@ public sealed partial class FreshTeamSprintJourneyTests
                 var page=JsonDocument.Parse(prompt.Split("Tasks on this page: ")[^1]).RootElement;
                 value=new {items=page.EnumerateArray().Select(t=>new {proposalKey=t.GetProperty("proposalKey"),description=tickets.Single(x=>x.GetProperty("Title").GetString()==t.GetProperty("title").GetString()).GetProperty("Description")})};
             } else value=model.Answer(platform.Victor,request);
-            if (oversized) {
-                var answer = JsonSerializer.SerializeToElement(value, JsonSerializerOptions.Web);
-                if (answer.TryGetProperty("commitments", out var proposed) && proposed.GetArrayLength() > 0 &&
-                    proposed[0].TryGetProperty("kind", out JsonElement kind) && kind.ValueKind == JsonValueKind.String)
-                    value = new { commitments = Enumerable.Range(0, OversizedCommitments).Select(i => new {
-                        statement = OversizedStatement(i), sourceIndexes = new[] {0}, kind = "Outcome" }) };
-            }
             return Task.FromResult(Reply(value));
         });
         int hydrated=0, initial=0, notes=0;
         team.SetModel(platform.Gabriel,producer?.Model??"producer",async (request,ct)=>{
             var messages=request.GetProperty("messages");
             var data=JsonDocument.Parse(messages[1].GetProperty("text").GetString()!).RootElement;
-            if (oversized && data.TryGetProperty("existingObligations",out JsonElement _)) {
-                // Every commitment cites every supplied evidence entry, as the live review did.
+            if (oversized && data.TryGetProperty("existingObligations",out JsonElement existing)) {
+                // Victor's outline is unchanged. Gabriel's review found many more obligations in the approved sources
+                // than Victor proposed, and every commitment cites every supplied evidence entry, as the live review did.
+                // A later pass keeps each retained obligation by its supplied reference.
                 ownershipJudgments++;
                 var evidence=Enumerable.Range(0,data.GetProperty("evidence").GetArrayLength()).ToArray();
-                return Reply(new {commitments=data.GetProperty("proposed").EnumerateArray().Select(p=>new {
+                var retained=existing.EnumerateArray().ToDictionary(e=>e.GetProperty("Statement").GetString()!,e=>(int?)e.GetProperty("index").GetInt32());
+                var accounted=data.GetProperty("proposed").EnumerateArray().Select(p=>(object)new {
                     statement=p.GetProperty("Statement").GetString(),sources=new[]{0},evidenceIndexes=evidence,
-                    proposedIndexes=new[]{p.GetProperty("index").GetInt32()},existingObligationIndex=(int?)null}),gaps=Array.Empty<object>()});
+                    proposedIndexes=new[]{p.GetProperty("index").GetInt32()},existingObligationIndex=retained.GetValueOrDefault(p.GetProperty("Statement").GetString()!)});
+                var found=Enumerable.Range(0,OversizedCommitments).Select(i=>(object)new {
+                    statement=OversizedStatement(i),sources=new[]{0},evidenceIndexes=evidence,
+                    proposedIndexes=Array.Empty<int>(),existingObligationIndex=retained.GetValueOrDefault(OversizedStatement(i))});
+                return Reply(new {commitments=accounted.Concat(found),gaps=Array.Empty<object>()});
             }
             if (data.TryGetProperty("provisional",out var provisional) && provisional.ValueKind==JsonValueKind.Array) {
                 var facts=data.GetProperty("evidence").EnumerateArray().ToArray();
@@ -173,8 +173,9 @@ public sealed partial class FreshTeamSprintJourneyTests
 
         Assert.Equal(revisions,notes);
         if (!oversized) return;
-        // The judgment ran once. Every later wake and host restart reused the saved review.
-        Assert.Equal(1,ownershipJudgments);
+        // The first judgment creates the obligations and the second confirms them against the registry, as in the
+        // normal journey. Every later wake and host restart reused the saved review.
+        Assert.Equal(2,ownershipJudgments);
         var writes=team.CallsOf(platform.Gabriel).Where(c=>c.Capability==PlatformCapabilities.AgentOperatingStateWrite && c.Succeeded)
             .Select(c=>c.Arguments).ToArray();
         Assert.All(writes,w=>Assert.True(w.GetProperty("payload").GetRawText().Length<=AgentOperatingStateValidation.MaximumPayloadCharacters));

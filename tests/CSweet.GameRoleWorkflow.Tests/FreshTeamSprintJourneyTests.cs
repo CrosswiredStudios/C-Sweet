@@ -386,19 +386,21 @@ public sealed partial class FreshTeamSprintJourneyTests(Xunit.Abstractions.ITest
         {
             var review = JsonSerializer.Deserialize<JsonElement>(await File.ReadAllTextAsync(Path.Combine(
                 AppContext.BaseDirectory, "Fixtures", "prism-breaker-refine-review.json")));
-            var revision = Assert.Single(team.TechnicalPlanningRequests, message => message.Contains(review.GetProperty("draftRevisionReason").GetString()!));
-            Assert.Contains(review.GetProperty("actions")[0].GetProperty("rationale").GetString()!, revision);
-            // Gabriel's review reached Victor as one pinned handoff document that Victor may read. It is a
-            // readable record, so it never enters the owner's approval queue.
-            var handoff = Assert.Single(await platform.Db.CoreArtifacts.Where(a => a.DocumentType == "video-game.story-review.handoff.v1").ToListAsync());
+            // Gabriel's revision request reached Victor as one pinned handoff document that Victor may read, not as
+            // message text. It is a readable record, so it never enters the owner's approval queue.
+            var handoff = Assert.Single(await platform.Db.CoreArtifacts.Where(a => a.DocumentType == "video-game.story-review.handoff.v1" &&
+                a.Content.Contains(review.GetProperty("draftRevisionReason").GetString()!)).ToListAsync());
             Assert.Equal(CSweet.Domain.Core.ApprovalStatus.NotRequired, handoff.ApprovalStatus);
             Assert.StartsWith("# Story planning review: ", handoff.Content);
             Assert.Contains(review.GetProperty("actions")[0].GetProperty("rationale").GetString()!, handoff.Content);
+            Assert.Contains(team.TechnicalPlanningRequests, message => message.Contains("using the attached planning review", StringComparison.Ordinal));
             Assert.True(await platform.Db.ScopedActionGrants.AnyAsync(g => g.ScopeId == handoff.Id &&
                 g.SubjectId == platform.Victor.AgentInstallationId && g.Action == CSweet.Contracts.Core.ArtifactActions.Read));
         }
+        // Gabriel attaches a review whenever he has guidance, not only on revisions. A restart reuses each one.
+        var reviewDocuments = await platform.Db.CoreArtifacts.CountAsync(a => a.DocumentType == "video-game.story-review.handoff.v1");
         await team.RestartAndRedeliverAsync(model.RevisionRequests);
-        Assert.True(await platform.Db.CoreArtifacts.CountAsync(a => a.DocumentType == "video-game.story-review.handoff.v1") == model.RevisionRequests);
+        Assert.Equal(reviewDocuments, await platform.Db.CoreArtifacts.CountAsync(a => a.DocumentType == "video-game.story-review.handoff.v1"));
         Assert.Null(await platform.ClaimAsync());
         Assert.Empty(await platform.Db.WorkItemApprovals.ToListAsync());
         Assert.Single(await platform.Db.WorkSprints.ToListAsync());
