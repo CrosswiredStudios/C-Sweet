@@ -40,12 +40,16 @@ public static class CoordinationDocumentSharing
             var digest = reference.ContentSha256;
             var document = await db.CoreArtifacts.AsNoTracking().SingleOrDefaultAsync(x =>
                 x.Id == documentId && x.OrganizationId == organizationId && x.ArchivedAt == null, token);
-            if (document is null || (document.CreatedByOrganizationUserId != authorId && document.StewardOrganizationUserId != authorId) ||
-                !await db.ScopedActionGrants.AnyAsync(x => x.OrganizationId == organizationId &&
+            // Each refusal names its reason so a stopped handoff is diagnosable from the recorded failure.
+            if (document is null)
+                throw new UnauthorizedAccessException($"Shared document {documentId} is not an active document of this organization.");
+            if (document.CreatedByOrganizationUserId != authorId && document.StewardOrganizationUserId != authorId)
+                throw new UnauthorizedAccessException($"Only the creator or steward of document {documentId} can share it in coordination.");
+            if (!await db.ScopedActionGrants.AnyAsync(x => x.OrganizationId == organizationId &&
                     x.SubjectKind == GrantSubjectKind.AgentInstallation && x.SubjectId == authorInstallationId &&
                     x.ScopeKind == GrantScopeKind.Artifact && x.ScopeId == documentId && x.Action == ArtifactActions.Read &&
                     x.RevokedAt == null && (x.ExpiresAt == null || x.ExpiresAt > now), token))
-                throw new UnauthorizedAccessException("Only an authorized document creator or steward can share it in coordination.");
+                throw new UnauthorizedAccessException($"The sharing installation has no current read access to document {documentId}.");
             if (!await db.ArtifactRevisions.AnyAsync(x => x.OrganizationId == organizationId && x.ArtifactId == documentId &&
                 x.Id == revisionId && x.ContentSha256 == digest, token))
                 throw new ArgumentException("A shared document reference must identify its exact revision and hash.");
