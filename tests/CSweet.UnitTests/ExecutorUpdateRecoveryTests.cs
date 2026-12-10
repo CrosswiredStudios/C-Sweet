@@ -44,6 +44,10 @@ public sealed class ExecutorUpdateRecoveryTests
     [InlineData("wrong-tenant", false)] [InlineData("disabled", false)]
     [InlineData("configuration-pending", false)] [InlineData("exhausted", true)]
     [InlineData("retryable-transport", true)]
+    [InlineData("legacy-repository-lock", true)] [InlineData("legacy-other-conflict", false)]
+    [InlineData("image-upgraded", true)] [InlineData("image-old-package", false)]
+    [InlineData("image-product", false)] [InlineData("image-other-installation", false)]
+    [InlineData("image-failed-check", false)] [InlineData("image-other-build", false)]
     [InlineData("idle-next-start", true)] [InlineData("old-runtime-next-start", false)]
     [InlineData("product-finding", false)] [InlineData("paused", false)]
     [InlineData("cancelled-ticket", false)] [InlineData("updated-before-failure", false)]
@@ -85,6 +89,38 @@ public sealed class ExecutorUpdateRecoveryTests
         var attempt = new WorkExecutionAttempt { Id = Guid.NewGuid(), AgentWorkItemId = Guid.NewGuid(),
             Attempt = 38, Status = WorkExecutionAttemptStatus.Failed, CompletedAt = now.AddMinutes(-5),
             ResultJson = "{\"checkpoint\":\"retained\"}" };
+        if (scenario.StartsWith("legacy-", StringComparison.Ordinal))
+        {
+            var message = scenario == "legacy-repository-lock"
+                ? "Another trusted integration is using this repository; retry after it completes." : "The workspace assignment changed.";
+            var reason = "QA could not invoke git.workspace.inspect.v2 (Conflict): " + System.Text.Json.JsonSerializer.Serialize(
+                new { code = "Conflict", error = $"workspace.operation_failed: {message} Next step: inspect the diagnostic." });
+            stage.StageType = WorkOrchestrationStageType.AgentExecution;
+            stage.LastError = reason;
+            attempt.ResultJson = System.Text.Json.JsonSerializer.Serialize(new CSweet.WorkManagement.Contracts.WorkExecutionOutcomeV1(
+                stage.Id, attempt.Id, "Blocked", "blocked", reason, System.Text.Json.JsonSerializer.SerializeToElement(new { qaProcessingError = reason }), [], [reason]));
+        }
+        if (scenario.StartsWith("image-", StringComparison.Ordinal))
+        {
+            const string url = "http://127.0.0.1:51234/qa-card.png";
+            const string console = "Failed to load resource: the server responded with a status of 404 (Not Found)";
+            const string reason = "C-Sweet QA report validation exhausted three corrections. No QA verdict was accepted. Escalate this report-processing issue to management for code correction. The exact web build failed browser checks. Browser error: HTTP 404: " + url + "; Browser error: " + console + ". Report the unresolved evidence in a nonpassing QA report.";
+            package.AgentId = "com.csweet.video-game-qa"; package.Version = scenario == "image-old-package" ? "5.10.7" : "5.10.8";
+            stage.StageType = WorkOrchestrationStageType.AgentExecution; stage.LastError = reason;
+            attempt.ResultJson = System.Text.Json.JsonSerializer.Serialize(new CSweet.WorkManagement.Contracts.WorkExecutionOutcomeV1(
+                stage.Id, attempt.Id, "Blocked", "blocked", reason, System.Text.Json.JsonSerializer.SerializeToElement(new { qaProcessingError = reason }), [], [reason]));
+            var script = scenario == "image-product" ? "await page.goto(origin);" : "const img = document.createElement('img'); img.src = '/qa-card.png';";
+            var hash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(script)));
+            db.PluginOperationalStates.Add(new() { Id = Guid.NewGuid(), OrganizationId = org,
+                AgentInstallationId = scenario == "image-other-installation" ? Guid.NewGuid() : installation.Id,
+                Kind = "agent-operating-state", ExternalKey = $"qa-checks:{stage.Id:N}:source:local",
+                PayloadJson = System.Text.Json.JsonSerializer.Serialize(new { schemaId = "video-game.qa-interactions.v1",
+                    payload = new { Identity = "source", Complete = true, Commit = "commit", Script = script, BuildSha256 = "build",
+                        Report = new { Passed = false, ScriptError = (string?)null, ScriptSha256 = hash, SourceCommitSha = "commit",
+                            BuildSha256 = scenario == "image-other-build" ? "another" : "build", Errors = new[] { "HTTP 404: " + url, console },
+                            Checks = new[] { new { Satisfied = scenario != "image-failed-check", Kind = "assertion", Evidence = url } } } } }) });
+        }
+        var retainedResult = attempt.ResultJson;
         stage.Attempts.Add(attempt); item.Stages.Add(stage); execution.Items.Add(item);
         var completedReview = new WorkStageExecution { Id = Guid.NewGuid(), StageKey = "technical-review",
             Status = WorkStageExecutionStatus.Completed, LastSummary = "Approved integrated Story commit" };
@@ -101,7 +137,7 @@ public sealed class ExecutorUpdateRecoveryTests
         Assert.Equal(recovers ? WorkStageExecutionStatus.Pending : WorkStageExecutionStatus.Failed, stage.Status);
         Assert.Equal(recovers ? 1 : 0, await db.WorkOrchestrationEvents.CountAsync());
         Assert.Equal(7, ticket.AssignmentRevision);
-        Assert.Equal("{\"checkpoint\":\"retained\"}", attempt.ResultJson);
+        Assert.Equal(retainedResult, attempt.ResultJson);
         Assert.Equal(WorkStageExecutionStatus.Completed, completedReview.Status);
         Assert.Single(stage.Attempts);
         if (!recovers) return;

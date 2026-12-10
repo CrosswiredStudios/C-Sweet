@@ -327,6 +327,15 @@ public sealed partial class WorkOrchestrator(
         stage.LastOutcomeCode = outcome!.OutcomeCode; stage.LastSummary = outcome.Summary; stage.UpdatedAt = now;
         stage.LastError = outcome.Disposition is Shared.WorkExecutionDispositions.Blocked or Shared.WorkExecutionDispositions.Failed
             ? outcome.Summary : null;
+        if (IsBusyQaInspection(stage, outcome) &&
+            RetryAttemptCount(stage) < policy.Stages.Single(s => s.Key == stage.StageKey).MaximumAttempts)
+        {
+            ScheduleRetryOrFail(execution, policy, stage, outcome.Summary, now);
+            stage.LastOutcomeCode = "repository-busy";
+            AddEvent(execution, stage.ItemExecutionId, stage.Id, attempt.Id, "stage.repository-busy.retry-scheduled",
+                new { stage.RetryAt, operation = "git.workspace.inspect.v2" });
+            return;
+        }
         if (outcome.Disposition is Shared.WorkExecutionDispositions.Blocked or Shared.WorkExecutionDispositions.Failed &&
             stage.AgentInstallationId is { } installationId &&
             await AgentTicketFeedback.RecordFailureAsync(db, stage.ItemExecution!.WorkItem!, installationId,
@@ -969,6 +978,31 @@ public sealed partial class WorkOrchestrator(
         WorkOrchestrationBoardState.SynchronizeAgentCard(policy, nextExecution, now);
         execution.UpdatedAt = now; execution.Revision++;
         _ = outputJson;
+    }
+
+    // Installed QA agents forward capability failures in this envelope. Match the service's error
+    // code at its documented position, never incidental words in a report, summary, or user input.
+    internal static bool IsBusyQaInspection(WorkStageExecution stage, Shared.WorkExecutionOutcomeV1 outcome, bool legacy = false)
+    {
+        const string prefix = "QA could not invoke git.workspace.inspect.v2 (Conflict): ";
+        if (stage.StageKey != "quality" || stage.StageType != WorkOrchestrationStageType.AgentExecution ||
+            stage.PrincipalKind != WorkOrchestrationPrincipalKind.AgentInstallation || stage.AgentInstallationId is null ||
+            outcome is not { Disposition: Shared.WorkExecutionDispositions.Blocked, OutcomeCode: "blocked" } ||
+            outcome.Output.ValueKind != JsonValueKind.Object || !outcome.Output.TryGetProperty("qaProcessingError", out var reason) ||
+            reason.ValueKind != JsonValueKind.String || reason.GetString() != outcome.Summary ||
+            !outcome.Summary.StartsWith(prefix, StringComparison.Ordinal)) return false;
+        try
+        {
+            using var body = JsonDocument.Parse(outcome.Summary[prefix.Length..]);
+            var root = body.RootElement;
+            return root.ValueKind == JsonValueKind.Object && root.TryGetProperty("code", out var code) &&
+                code.ValueKind == JsonValueKind.String && code.GetString() == "Conflict" &&
+                root.TryGetProperty("error", out var error) && error.ValueKind == JsonValueKind.String &&
+                error.GetString()!.StartsWith(legacy
+                    ? "workspace.operation_failed: Another trusted integration is using this repository; retry after it completes. Next step:"
+                    : "workspace.repository_busy: ", StringComparison.Ordinal);
+        }
+        catch (JsonException) { return false; }
     }
 
     private static void ScheduleRetryOrFail(

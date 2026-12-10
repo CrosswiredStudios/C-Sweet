@@ -1,0 +1,123 @@
+{
+  "epic": {
+    "Title": "Keyboard grid prototype",
+    "Description": "Make a keyboard-controlled grid reproducible in a desktop browser."
+  },
+  "story": {
+    "Title": "Deliver the first runnable grid",
+    "Description": "Serve and verify a small grid with a movable selection.",
+    "AcceptanceCriteria": [
+      "A clean checkout builds and opens a page showing an empty eight-cell grid.",
+      "A version check reports a mismatch when the declared Node version is changed.",
+      "Each coordinate resolves to its expected row-major index.",
+      "Each browser run writes the displayed row and column counts.",
+      "The selected cell has a visible outline.",
+      "The static file manifest lists only the expected application files.",
+      "Pressing Right once moves the selection to the next cell."
+    ]
+  },
+  "tickets": [
+    {
+      "Title": "Serve the grid page",
+      "Description": "Outcome: A clean checkout builds and opens a page showing an empty eight-cell grid. Context: A small desktop browser grid. Pseudocode: Restore from a checked-in lockfile, build the static page and open the root route. Assumptions: Node and Chromium are available. Verification: Open the built page in Chromium and count eight cells.",
+      "WorkItemTypeKey": "video-game.task.v1",
+      "ProposalKey": "grid-1",
+      "AcceptanceCriteria": [
+        "A clean checkout builds and opens a page showing an empty eight-cell grid."
+      ],
+      "BrowserVerification": "page",
+      "InteractionCriteria": [
+        0
+      ],
+      "DependencyProposalKeys": []
+    },
+    {
+      "Title": "Validate tool versions",
+      "Description": "Outcome: A version check reports a mismatch when the declared Node version is changed. Context: A small desktop browser grid. Pseudocode: Compare the installed runtime against the project metadata. Assumptions: Node and Chromium are available. Verification: Run a matching case and an incompatible runtime case.",
+      "WorkItemTypeKey": "video-game.task.v1",
+      "ProposalKey": "grid-2",
+      "AcceptanceCriteria": [
+        "A version check reports a mismatch when the declared Node version is changed."
+      ],
+      "BrowserVerification": "none",
+      "InteractionCriteria": [],
+      "DependencyProposalKeys": []
+    },
+    {
+      "Title": "Implement the cell index",
+      "Description": "Outcome: Each coordinate resolves to its expected row-major index. Context: A small desktop browser grid. Pseudocode: Map integer grid coordinates to a linear index. Assumptions: Node and Chromium are available. Verification: Check both rows and both end columns with unit tests.",
+      "WorkItemTypeKey": "video-game.task.v1",
+      "ProposalKey": "grid-3",
+      "AcceptanceCriteria": [
+        "Each coordinate resolves to its expected row-major index."
+      ],
+      "BrowserVerification": "none",
+      "InteractionCriteria": [],
+      "DependencyProposalKeys": []
+    },
+    {
+      "Title": "Record the grid dimensions",
+      "Description": "Outcome: Each browser run writes the displayed row and column counts. Context: A small desktop browser grid. Pseudocode: Read the DOM grid dimensions and write a single JSON record. Assumptions: Node and Chromium are available. Verification: Open a fresh browser page and inspect the record.",
+      "WorkItemTypeKey": "video-game.task.v1",
+      "ProposalKey": "grid-4",
+      "AcceptanceCriteria": [
+        "Each browser run writes the displayed row and column counts."
+      ],
+      "BrowserVerification": "page",
+      "InteractionCriteria": [
+        0
+      ],
+      "DependencyProposalKeys": [
+        "grid-1"
+      ]
+    },
+    {
+      "Title": "Draw the selection cursor",
+      "Description": "Outcome: The selected cell has a visible outline. Context: A small desktop browser grid. Pseudocode: Draw a contrasting outline over the initial selection. Assumptions: Node and Chromium are available. Verification: Capture the canvas and compare the selected and adjacent borders.",
+      "WorkItemTypeKey": "video-game.task.v1",
+      "ProposalKey": "grid-5",
+      "AcceptanceCriteria": [
+        "The selected cell has a visible outline."
+      ],
+      "BrowserVerification": "canvas",
+      "InteractionCriteria": [
+        0
+      ],
+      "DependencyProposalKeys": [
+        "grid-1",
+        "grid-2"
+      ]
+    },
+    {
+      "Title": "Check the static output",
+      "Description": "Outcome: The static file manifest lists only the expected application files. Context: A small desktop browser grid. Pseudocode: Compare the built file list with an explicit allowlist. Assumptions: Node and Chromium are available. Verification: Add an unexpected file in a temporary build and observe rejection.",
+      "WorkItemTypeKey": "video-game.task.v1",
+      "ProposalKey": "grid-6",
+      "AcceptanceCriteria": [
+        "The static file manifest lists only the expected application files."
+      ],
+      "BrowserVerification": "none",
+      "InteractionCriteria": [],
+      "DependencyProposalKeys": [
+        "grid-1"
+      ]
+    },
+    {
+      "Title": "Observe a keyboard selection",
+      "Description": "Outcome: Pressing Right once moves the selection to the next cell. Context: A small desktop browser grid. Pseudocode: Handle an arrow key and update the selected cell index. Assumptions: Node and Chromium are available. Verification: Focus the grid, press Right, and read the selected index.",
+      "WorkItemTypeKey": "video-game.task.v1",
+      "ProposalKey": "grid-7",
+      "AcceptanceCriteria": [
+        "Pressing Right once moves the selection to the next cell."
+      ],
+      "BrowserVerification": "page",
+      "InteractionCriteria": [
+        0
+      ],
+      "DependencyProposalKeys": [
+        "grid-1",
+        "grid-2"
+      ]
+    }
+  ]
+}

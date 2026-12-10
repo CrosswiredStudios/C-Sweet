@@ -12,10 +12,49 @@ namespace CSweet.Infrastructure.Core;
 
 internal sealed record HealthFailure(string Key, string Reason, Guid? TicketId, IReadOnlyList<ProjectDiagnosticEvidence> Evidence);
 internal sealed record HealthObservation(bool Active, string? Waiting, DateTimeOffset LastProgress,
-    IReadOnlyList<HealthFailure> Failures, IReadOnlySet<string> Recovered, IReadOnlyList<ProjectDiagnosticEvidence> Evidence);
+    IReadOnlyList<HealthFailure> Failures, IReadOnlySet<string> Recovered, IReadOnlyList<ProjectDiagnosticEvidence> Evidence)
+{
+    public IReadOnlyDictionary<Guid, ProjectDiagnosticEvidence> PlanningReplacements { get; init; } = new Dictionary<Guid, ProjectDiagnosticEvidence>();
+}
 
 public sealed partial class ProjectHealthReader(CSweetDbContext db, TimeProvider clock)
 {
+    private async Task<Dictionary<Guid, ProjectDiagnosticEvidence>> CompletedPlanningReplacementsAsync(
+        IReadOnlyList<CSweet.Domain.Communications.AgentCoordinationSession> sessions, CancellationToken token)
+    {
+        var failed = sessions.Where(s => s.Status is AgentCoordinationStatus.Blocked or AgentCoordinationStatus.Failed &&
+            s.SourceKind == "Board" && s.SourceBoardId.HasValue && ProjectHealthService.IsPlanningGeneratorDiagnostic(s.FinalSummary)).ToArray();
+        var replacements = new Dictionary<Guid, ProjectDiagnosticEvidence>();
+        if (failed.Length == 0) return replacements;
+        var candidates = sessions.Where(s => s.Status == AgentCoordinationStatus.Completed && s.CreatedAt >= failed.Min(f => f.UpdatedAt)).ToArray();
+        if (candidates.Length == 0) return replacements;
+        var ids = failed.Concat(candidates).Select(s => s.Id).ToArray();
+        // Project-scoped session rows are already loaded. Read artifact headers only, never planning documents.
+        var turns = (await db.AgentCoordinationTurns.AsNoTracking().Where(t => ids.Contains(t.SessionId) &&
+            t.ArtifactIsFinalPage == true && t.ArtifactDigest != null && t.ArtifactDigest != "" &&
+            (t.ArtifactType == "video-game.production.planning-cycle.v1" || t.ArtifactType == "video-game.production.technical-delivery-proposal.v1"))
+            .Select(t => new { t.SessionId, t.Ordinal, t.SpeakerOrganizationUserId, t.ArtifactType, t.ArtifactKey, t.ArtifactDigest, t.Disposition })
+            .ToListAsync(token)).ToLookup(t => t.SessionId);
+        foreach (var original in failed)
+        {
+            var input = turns[original.Id].FirstOrDefault(t => t.Ordinal == 0 && t.SpeakerOrganizationUserId == original.InitiatorOrganizationUserId &&
+                t.ArtifactType == "video-game.production.planning-cycle.v1");
+            if (input == null) continue;
+            var retry = candidates.Where(s => s.CreatedAt >= original.UpdatedAt && s.SourceKind == original.SourceKind &&
+                s.SourceBoardId == original.SourceBoardId && s.SourceWorkItemId == original.SourceWorkItemId && s.TeamId == original.TeamId &&
+                s.TargetInstallationId == original.TargetInstallationId && s.TargetOrganizationUserId == original.TargetOrganizationUserId &&
+                s.InitiatorInstallationId == original.InitiatorInstallationId && s.InitiatorOrganizationUserId == original.InitiatorOrganizationUserId)
+                .OrderBy(s => s.CreatedAt).ThenBy(s => s.Id).FirstOrDefault(s => turns[s.Id].Any(t => t.Ordinal == 0 &&
+                    t.SpeakerOrganizationUserId == s.InitiatorOrganizationUserId && t.ArtifactType == input.ArtifactType &&
+                    t.ArtifactKey == input.ArtifactKey && t.ArtifactDigest == input.ArtifactDigest) &&
+                    turns[s.Id].Any(t => t.Ordinal > 0 && t.SpeakerOrganizationUserId == s.TargetOrganizationUserId &&
+                        t.Disposition == "Completed" && t.ArtifactType == "video-game.production.technical-delivery-proposal.v1"));
+            if (retry != null) replacements.Add(original.Id, new("PlanningReplacement", retry.Id, retry.UpdatedAt,
+                $"The specialist returned a final proposal for the exact request from {original.Id:D}."));
+        }
+        return replacements;
+    }
+
     internal async Task<HealthObservation> ObserveAsync(Workstream project, CancellationToken token, bool initialize = false)
     {
         var now = clock.GetUtcNow();
@@ -89,6 +128,12 @@ public sealed partial class ProjectHealthReader(CSweetDbContext db, TimeProvider
         var failures = new List<HealthFailure>();
         var evidence = new List<ProjectDiagnosticEvidence>();
         var recovered = new HashSet<string>(StringComparer.Ordinal);
+        var replacements = await CompletedPlanningReplacementsAsync(sessions, token);
+        foreach (var (failed, replacement) in replacements)
+        {
+            recovered.Add($"coordination:{failed:N}");
+            evidence.Add(replacement);
+        }
         var personalFailures = await db.ProjectIncidents.AsNoTracking().Where(i => i.OrganizationId == project.OrganizationId &&
             i.WorkstreamId == project.Id && i.Status == "Open" && i.Fingerprint.StartsWith("ticket:"))
             .Select(i => new { i.Fingerprint, i.DetectedAt }).ToListAsync(token);
@@ -176,6 +221,7 @@ public sealed partial class ProjectHealthReader(CSweetDbContext db, TimeProvider
         foreach (var session in sessions)
         {
             var key = $"coordination:{session.Id:N}";
+            if (replacements.ContainsKey(session.Id)) continue;
             if (session.Status is AgentCoordinationStatus.Completed or AgentCoordinationStatus.Cancelled) { recovered.Add(key); continue; }
             if (session.Status is not (AgentCoordinationStatus.Failed or AgentCoordinationStatus.Blocked)) continue;
             var fact = new ProjectDiagnosticEvidence("AgentCoordinationSession", session.Id, session.UpdatedAt,
@@ -268,7 +314,7 @@ public sealed partial class ProjectHealthReader(CSweetDbContext db, TimeProvider
         var artifactAt = await db.CoreArtifacts.Where(x => x.OrganizationId == project.OrganizationId && x.WorkstreamId == project.Id)
             .Select(x => (DateTimeOffset?)(initialize ? x.UpdatedAt : x.CreatedAt)).MaxAsync(token);
         if (artifactAt > progressAt) progressAt = artifactAt.Value;
-        return new(active, waiting, progressAt, failures, recovered, evidence);
+        return new(active, waiting, progressAt, failures, recovered, evidence) { PlanningReplacements = replacements };
 
         bool PersonalTicketProcessingRecovered(WorkTask task, string key)
         {

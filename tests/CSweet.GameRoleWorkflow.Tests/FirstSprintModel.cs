@@ -22,6 +22,8 @@ internal sealed class FirstSprintModel(bool dependencies)
         : "Make a tiny browser puzzle where a player moves a tile one square at a time.";
     public string Outcome { get; init; } = dependencies ? "The spring deflects the obstacle." : "The selected tile moves one square.";
     public string[] StoryCriteria { get; init; } = [];
+    public string? EpicTitle { get; init; }
+    public string? EpicOutcome { get; init; }
     public StartupReviewIncident? Startup { get; init; }
     public string? SupersededCriterion { get; init; }
     public bool RefineWithoutCandidate { get; init; }
@@ -208,7 +210,7 @@ internal sealed class FirstSprintModel(bool dependencies)
         return page switch
         {
             2 => new { commitments = (Startup?.Goals ?? [Outcome]).Select(statement => new { statement, sourceIndexes = new[] { 0 }, kind = "Outcome" }) },
-            3 => new { epics = new[] { new { title = "Playable interaction", outcome = Outcome, acceptanceCriteria = new[] { Outcome },
+            3 => new { epics = new[] { new { title = EpicTitle ?? "Playable interaction", outcome = EpicOutcome ?? Outcome, acceptanceCriteria = new[] { Outcome },
                 sourceIndexes = Enumerable.Range(0, Startup?.Goals.Length ?? 1).ToArray(), prerequisiteIndexes = Array.Empty<int>() } }, feasibilityFindings = none,
                 technicalConstraints = Startup is null ? none : [.. Startup.Constraints[..6], Startup.Goals[2]],
                 openFeasibilityDecisions = PlanningCheck is null ? none : ["Would an observed limitation require a scope amendment?"] },

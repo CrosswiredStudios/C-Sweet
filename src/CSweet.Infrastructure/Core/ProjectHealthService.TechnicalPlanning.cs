@@ -9,8 +9,8 @@ namespace CSweet.Infrastructure.Core;
 
 public sealed partial class ProjectHealthService
 {
-    private const string TechnicalPlanningAction = "Escalate this C-Sweet technical issue through the reporting manager to the CEO for a code correction. " +
-        "Preserve the approved scope and checkpoints. Retry the affected planning only after the correction is installed; no creative decision is requested.";
+    private const string TechnicalPlanningAction = "Track the planning retry against the retained request. " +
+        "Preserve the approved scope and checkpoints. Escalate persistent technical failures through the reporting manager to the CEO.";
     internal static bool IsPlanningGeneratorDiagnostic(string? text) => text is not null &&
         (text.Contains("[csweet.planning.generator]", StringComparison.Ordinal) ||
          text.Contains("Progressive planning is blocked;", StringComparison.Ordinal) ||
@@ -62,9 +62,9 @@ public sealed partial class ProjectHealthService
 
     private static IncidentOwnerReport TechnicalPlanningReport(IncidentOwnerReport report) => report with {
         Title = "C-Sweet technical issue: planning generator failed",
-        Summary = "C-Sweet could not generate or validate the approved project's planning output. Sprint planning is blocked by a technical failure, not a creative disagreement.",
-        Recovery = "A code correction and a verified planning retry are required. Completion has not been confirmed.",
-        NextStep = "Managers will track the C-Sweet code correction through the CEO, then retry planning using the saved scope. No decision is requested.",
+        Summary = "This attempt could not generate or validate its planning output. Approved scope and previously validated pages are retained.",
+        Recovery = "A successful replacement proposal has not yet been confirmed.",
+        NextStep = "The planning owner can retry from saved scope and track the result. No creative decision is requested.",
         RequiresOwnerInput = false, OwnerInputReason = null, Options = [], RecommendedOptionId = "" };
 
     private static void RetainTechnicalPlanningDiagnosis(ProjectIncident incident, string diagnostic)

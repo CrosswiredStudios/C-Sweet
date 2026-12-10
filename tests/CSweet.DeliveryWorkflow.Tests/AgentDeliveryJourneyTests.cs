@@ -134,16 +134,33 @@ public sealed partial class AgentDeliveryJourneyTests
                 var workspace=Guid.NewGuid(); var snapshot=await store.PrepareAsync(new(f.Org,f.Repositories[0],workspace,publication.TargetBranch,publication.TicketBranch,commit,"qa"),artifacts);
                 var local=PlatformGitWorkspaceClient.LocalWorkspacePath(workspace); localQaPaths.Add(local); var calls=0;
                 var comments = new List<CommentOnWorkItemRequest>();
+                bool holdInspectionLock = false;
+                int qaInspections = 0;
                 var runtime=StateRuntime().RegisterCapability<WorkItemReference,WorkItem>(WorkManagementCapabilityNames.ItemRead,(_,_)=>Task.FromResult(Current("quality")))
                     .RegisterCapability<GitWorkspaceSyncRequest,GitWorkspaceSyncResult>(PlatformGitWorkspaceClient.SyncCapability,(_,_)=>Task.FromResult(new GitWorkspaceSyncResult(snapshot.Archive)))
                     .RegisterCapability<InspectGitWorkspaceRequest,GitWorkspaceInspection>(GitWorkspaceCapabilities.Inspect,async (request,ct) => {
                         Assert.Equal(workspace, request.WorkspaceId);
                         Assert.Null(request.PushedCommitSha);
-                        var inspection = await store.ApplySnapshotAsync(new(f.Org, publication.RepositoryId, workspace, "inspect",
-                            commit, publication.TicketBranch, publication.TargetBranch, "qa-inspect", snapshot.Archive,
-                            snapshot.Manifest.Sha256, snapshot.Manifest.FileCount, snapshot.Manifest.TotalBytes), artifacts, ct);
-                        Assert.Empty(inspection.ChangedFiles);
-                        return new GitWorkspaceInspection(workspace, inspection.Status, false, inspection.ChangedFiles, []);
+                        // Exercise both report submission and #17's final source check after the first inspection succeeded.
+                        using var competingPublish = holdInspectionLock && ++qaInspections == (playableDemo ? 1 : 2) ? File.Open(
+                            Path.Combine(root, f.Org.ToString("N"), publication.RepositoryId.ToString("N") + ".git.lock"),
+                            FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None) : null;
+                        try
+                        {
+                            var inspection = await store.ApplySnapshotAsync(new(f.Org, publication.RepositoryId, workspace, "inspect",
+                                commit, publication.TicketBranch, publication.TargetBranch, "qa-inspect", snapshot.Archive,
+                                snapshot.Manifest.Sha256, snapshot.Manifest.FileCount, snapshot.Manifest.TotalBytes), artifacts, ct);
+                            Assert.Empty(inspection.ChangedFiles);
+                            return new GitWorkspaceInspection(workspace, inspection.Status, false, inspection.ChangedFiles, []);
+                        }
+                        catch (InvalidOperationException error) when (holdInspectionLock)
+                        {
+                            var (failure, status) = WorkspaceOperationErrors.Describe(error);
+                            Assert.Equal("workspace.repository_busy", failure.Code);
+                            var forwarded = new WorkspaceOperationException(failure, status);
+                            throw new PlatformCapabilityException(GitWorkspaceCapabilities.Inspect, PlatformCapabilityErrorCode.Conflict,
+                                JsonSerializer.Serialize(new { code = "Conflict", error = forwarded.Message }));
+                        }
                     })
                     .RegisterCapability<CleanupGitWorkspaceRequest,GitWorkspaceCleanupResult>(GitWorkspaceCapabilities.Cleanup,(_,_)=>Task.FromResult(new GitWorkspaceCleanupResult(workspace,true,null)))
                     .RegisterCapability<CommentOnWorkItemRequest,JsonElement>(WorkManagementCapabilityNames.ItemComment,(comment,_)=>{
@@ -175,12 +192,31 @@ public sealed partial class AgentDeliveryJourneyTests
                 }
                 return await RunWithQaWorkspaceAsync(f, runtime, workspace, publication, commit, assignment, async () =>
                 {
-                    var outcome = await Execute(runtime, new QaAgent(), assignment);
+                    WorkExecutionOutcomeV1 outcome;
+                    if (expectedPass)
+                    {
+                        WorkExecutionOutcomeV1? resumed = null;
+                        await WorkDispatchRecoveryTests.VerifyQaRetryAsync(async (stage, attempt) =>
+                        {
+                            assignment = assignment with { StageExecutionId = stage, AttemptId = attempt };
+                            holdInspectionLock = true;
+                            try { return await Execute(runtime, new QaAgent(), assignment, allowBlocked: true); }
+                            finally { holdInspectionLock = false; }
+                        }, true, async (stage, attempt) =>
+                        {
+                            assignment = assignment with { StageExecutionId = stage, AttemptId = attempt };
+                            calls = 0;
+                            resumed = await Execute(runtime, new QaAgent(), assignment);
+                        });
+                        outcome = Assert.IsType<WorkExecutionOutcomeV1>(resumed);
+                    }
+                    else outcome = await Execute(runtime, new QaAgent(), assignment);
                     var replay = await Execute(runtime, new QaAgent(), assignment);
                     Assert.Equal(outcome.Output.GetRawText(), replay.Output.GetRawText());
                     var comment = Assert.Single(comments);
                     Assert.Equal(f.Task.Id, comment.ItemId);
-                    Assert.Contains(commit, comment.Body);
+                    Assert.Contains(commit[..12], comment.Body);
+                    Assert.Equal(commit, outcome.Output.Deserialize<WorkDeliveryReviewResult>(Json)!.CandidateDigest);
                     return outcome;
                 }, expectedPass ? PrepareDuringContention : null);
             }
@@ -203,7 +239,7 @@ public sealed partial class AgentDeliveryJourneyTests
             await HierarchicalTaskRuntimeTests.RunJourney(f,false,publishCandidate:Publish,technicalReview:Review,qualityReview:Quality);
             Assert.True(reviewedPages>=15, $"Reviewed {reviewedPages} pages.");
             Assert.True(correctedPage, "The reviewer must correct the malformed fourth page.");
-            Assert.Equal(2,qaRuns);
+            Assert.Equal(3,qaRuns); // rejected candidate, interrupted QA pass, and a fresh verification after release
             Assert.Equal("Completed",(await f.Db.CoreWorkTasks.SingleAsync(x=>x.Id==f.Task.Id)).Status.ToString());
         }
         finally
@@ -230,7 +266,7 @@ public sealed partial class AgentDeliveryJourneyTests
         _ = new OperatingStateFixture(runtime);
         return runtime;
     }
-    private static async Task<WorkExecutionOutcomeV1> Execute(AgentTestRuntime runtime,ICSweetAgent agent,WorkExecutionAssignment assignment)
+    private static async Task<WorkExecutionOutcomeV1> Execute(AgentTestRuntime runtime,ICSweetAgent agent,WorkExecutionAssignment assignment, bool allowBlocked = false)
     {
         var config=await runtime.ExecuteCapabilityAsync(agent,AgentConfigurationCapabilities.Update,new {settings=new {llmProviderId=Guid.NewGuid(),llmModel="scripted-test"}});
         Assert.True(config.Succeeded,config.Error);
@@ -238,7 +274,8 @@ public sealed partial class AgentDeliveryJourneyTests
         var result=await host.ExecuteCapabilityAsync(WorkManagementCapabilityNames.ExecutionRun,assignment);
         Assert.True(result.Succeeded,result.Error);
         var outcome=result.Value!.Value.Deserialize<WorkExecutionOutcomeV1>(Json)!;
-        Assert.True(outcome.OutcomeCode!="blocked",outcome.Summary); return outcome;
+        if (!allowBlocked) Assert.True(outcome.OutcomeCode!="blocked",outcome.Summary);
+        return outcome;
     }
     public class Host:DispatchProxy
     {

@@ -43,6 +43,19 @@ public sealed partial class ProjectHealthService
                 x.SourceType == "chat-turn" && x.SourceId == sourceTurn.ToString()).OrderByDescending(x => x.CreatedAt).FirstOrDefaultAsync(token);
 
         var label = session is null ? "Open project" : "Review collaboration";
+        if (incident.Status == "Resolved" && Deserialize<CSweet.Agent.SDK.ProjectDiagnosticEvidence>(incident.EvidenceJson)
+            .FirstOrDefault(e => e.Kind == "PlanningReplacement") is { } confirmation)
+        {
+            var retry = await db.AgentCoordinationSessions.AsNoTracking().SingleOrDefaultAsync(x => x.Id == confirmation.SourceId &&
+                x.OrganizationId == incident.OrganizationId && x.WorkstreamId == project.Id, token);
+            if (retry != null)
+            {
+                link = $"/organizations/{incident.OrganizationId}/communications/{retry.ConversationId}?perspective={retry.InitiatorOrganizationUserId}&collaboration={retry.Id}";
+                label = "Review successful retry";
+            }
+            return new($"{projectName}: planning retry succeeded", "The original attempt stopped. The specialist returned a final proposal on the replacement attempt.",
+                "The planning owner can review the returned proposal.", "Sprint approval and execution remain separate steps.", link, label);
+        }
         if (incident.Status == "Resolved")
             return new($"{projectName}: blocker cleared", session is null ? "The recorded blocker has cleared." :
                 session.Status == AgentCoordinationStatus.Cancelled ? "The affected collaboration was cancelled." : "The affected collaboration completed.",
@@ -187,7 +200,7 @@ public sealed partial class ProjectHealthService
         }
         if (await TechnicalPlanningDiagnosticAsync(incident, token) is { } technicalDiagnostic)
             return new($"{projectName}: C-Sweet technical issue",
-                "Sprint planning is blocked because C-Sweet could not generate or validate its planning output. " +
+                "This planning attempt could not generate or validate its output. " +
                 "The planning generator failed. Approved scope and saved planning pages are retained.",
                 (await CurrentIncidentExecutionAsync(incident, token)).Summary, TechnicalPlanningAction, link, label);
         if (OwnerReport(incident) is { } ownerReport)

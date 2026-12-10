@@ -85,7 +85,8 @@ internal static partial class WorkOrchestrationBoardState
             ? stage.Status == WorkStageExecutionStatus.Backoff
                 ? preparationWait ? "Waiting for browser compute preparation" : "Waiting for browser compute"
                 : "Continuing QA after browser compute"
-            : null;
+            : stage is { Status: WorkStageExecutionStatus.Backoff, LastOutcomeCode: "repository-busy" }
+                ? "Waiting to retry QA inspection of the busy repository" : null;
         // Queue successors stay queued until claimed. Later review stages retain their
         // own columns, so waiting for QA does not look like new development.
         var queueColumn = policy.Stages

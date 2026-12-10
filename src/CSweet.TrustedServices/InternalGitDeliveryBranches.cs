@@ -104,11 +104,15 @@ public sealed partial class InternalGitRepositoryStore
         {
             ct.ThrowIfCancellationRequested();
             try { return new FileStream(repository + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
-            catch (IOException) when (attempt < 29) { await Task.Delay(100, ct); }
-            catch (IOException error) { throw new InvalidOperationException("Another trusted integration is using this repository; retry after it completes.", error); }
+            catch (IOException error) when (IsSharingViolation(error) && attempt < 29) { await Task.Delay(100, ct); }
+            catch (IOException error) when (IsSharingViolation(error)) { throw new RepositoryBusyException(error); }
         }
         throw new InvalidOperationException("Repository integration lock is unavailable.");
     }
+
+    private static bool IsSharingViolation(IOException error) => OperatingSystem.IsWindows()
+        ? (error.HResult & 0xffff) is 32 or 33 // ERROR_SHARING_VIOLATION or ERROR_LOCK_VIOLATION
+        : (error.HResult & 0xffff) == (OperatingSystem.IsMacOS() ? 35 : 11); // EWOULDBLOCK
 
     private async Task<IReadOnlyList<string>> ManagedBranchesAsync(string repository, CancellationToken ct) =>
         (await RunAsync(repository, ["for-each-ref", "--format=%(symref)", "refs/csweet/managed/"], ct)).Split('\n', StringSplitOptions.RemoveEmptyEntries)
