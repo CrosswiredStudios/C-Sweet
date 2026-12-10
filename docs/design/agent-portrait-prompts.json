@@ -156,6 +156,13 @@
       "role": "YouTube Account Manager",
       "prompt": "Use case: stylized-concept. Asset type: one square profile portrait for a fictional AI agent in the C-Sweet marketplace. Create a polished premium editorial 3D character portrait, consistent with a sophisticated clay-render digital teammate collection. Mature natural adult proportions, softly stylized face (not photoreal), tactile woven clothing, sculptural hair, refined materials, soft studio daylight, subtly dimensional solid pastel background. Chest-up, straight-on or very slight three-quarter angle, centered subject looking toward viewer. Entire hair visible with 12 percent headroom; shoulders and clothing fill lower half. Keep face centered near upper middle so it survives a landscape card crop. No text, no logos, no UI, no watermark, no scenery, no hands, no extra people, no props except those explicitly specified. Unique fictional person, approachable and professional. Role: YouTube Account Manager. Subject and wardrobe: Fictional adult Black man in his late 20s, medium brown skin, short high-top textured curls with neatly tapered sides, light mustache, brick red casual bomber jacket over cream tee, bright personable smile. Confident engaging content and channel manager. Pale coral sandstone background.",
       "name": "Jordan Mitchell"
+    },
+    {
+      "slug": "generative-artist",
+      "accent": "#7C8B2F",
+      "role": "Generative Artist",
+      "prompt": "Use case: stylized-concept. Asset type: one square profile portrait for a fictional AI agent in the C-Sweet marketplace. Create a polished premium editorial 3D character portrait, consistent with a sophisticated clay-render digital teammate collection. Mature natural adult proportions, softly stylized face (not photoreal), tactile woven clothing, sculptural hair, refined materials, soft studio daylight, subtly dimensional solid pastel background. Chest-up, straight-on or very slight three-quarter angle, centered subject looking toward viewer. Entire hair visible with 12 percent headroom; shoulders and clothing fill lower half. Keep face centered near upper middle so it survives a landscape card crop. No text, no logos, no UI, no watermark, no scenery, no hands, no extra people, no props except those explicitly specified. Unique fictional person, approachable and professional. Role: Generative Artist. Subject and wardrobe: Fictional adult Pacific Islander man in his early 30s, warm deep tan brown skin, dark wavy hair gathered in a short neat top knot, short trimmed beard, calm curious expression with a slight smile, chartreuse moss green textured knit cardigan over a soft stone-gray tee. Thoughtful imaginative visual artist. Pale lime mist background.",
+      "name": "Kai Nakoa"
     }
   ]
 }

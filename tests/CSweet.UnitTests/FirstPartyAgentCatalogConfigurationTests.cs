@@ -260,6 +260,7 @@ public sealed class FirstPartyAgentCatalogConfigurationTests
     [InlineData("com.csweet.software-qa", "https://github.com/CrosswiredStudios/CSweet.Agent.SoftwareQA")]
     [InlineData("com.csweet.video-game-art-director", "https://github.com/CrosswiredStudios/CSweet.Agent.ArtDirector.VideoGame")]
     [InlineData("com.csweet.video-game-artist", "https://github.com/CrosswiredStudios/CSweet.Agent.Artist.VideoGame")]
+    [InlineData("com.csweet.generative-artist", "https://github.com/CrosswiredStudios/CSweet.Agent.GenerativeArtist")]
     [InlineData("com.csweet.video-game-audio-designer", "https://github.com/CrosswiredStudios/CSweet.Agent.AudioDesigner.VideoGame")]
     [InlineData("com.csweet.video-game-build-release-engineer", "https://github.com/CrosswiredStudios/CSweet.Agent.BuildReleaseEngineer.VideoGame")]
     [InlineData("com.csweet.video-game-engineer", "https://github.com/CrosswiredStudios/CSweet.Agent.Engineer.VideoGame")]
@@ -291,6 +292,45 @@ public sealed class FirstPartyAgentCatalogConfigurationTests
         Assert.Equal(repositoryUrl, resolved.RepositoryUrl);
         Assert.Equal(AgentCatalogSource.FirstPartyCatalog, resolved.Source);
     }
+    [Theory]
+    [InlineData("game-artist", true)]
+    [InlineData("Video Game Artist", true)]
+    [InlineData("artist", false)]
+    [InlineData("Generative Artist", false)]
+    public async Task ArtistFamily_GameArtistAndGenerativeArtistFillEachOthersSeats(string role, bool gameArtistFirst)
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddJsonFile(Path.Combine(RepositoryRoot(), "src", "CSweet.Api", "first-party-agents.json")).Build();
+        var options = configuration.GetSection(MarketplaceOptions.SectionName).Get<MarketplaceOptions>()!;
+        var service = new AgentCatalogService([new FirstPartyAgentCatalogProvider(Options.Create(options))],
+            NullLogger<AgentCatalogService>.Instance);
+
+        var result = await service.GetAvailableAgentsAsync(Guid.NewGuid(), new(Role: role));
+
+        Assert.Equal(["com.csweet.generative-artist", "com.csweet.video-game-artist"],
+            result.Agents.Select(agent => agent.AgentId!).Order(StringComparer.Ordinal).ToArray());
+        Assert.Equal(gameArtistFirst ? "com.csweet.video-game-artist" : "com.csweet.generative-artist",
+            result.Agents[0].AgentId);
+    }
+
+    [Fact]
+    public void GenerativeArtist_DeclaresCoreArtistRoleAndGenerativeSpecializations()
+    {
+        using var document = JsonDocument.Parse(File.ReadAllText(Path.Combine(
+            RepositoryRoot(), "src", "CSweet.Api", "first-party-agents.json")));
+        var artist = document.RootElement.GetProperty("CSweet").GetProperty("Marketplace")
+            .GetProperty("FirstPartyAgents").EnumerateArray().Single(agent =>
+                agent.GetProperty("AgentId").GetString() == "com.csweet.generative-artist");
+
+        Assert.Equal("Kai Nakoa", artist.GetProperty("Name").GetString());
+        Assert.Equal("artist", artist.GetProperty("RoleKey").GetString());
+        Assert.Equal("Generative Artist", artist.GetProperty("RoleName").GetString());
+        Assert.Equal("Available", artist.GetProperty("Availability").GetString());
+        Assert.True(RoleTaxonomy.SatisfiesRole(["artist"], "game-artist"));
+        Assert.Equal(["generative-media", "image-generation", "video-generation"],
+            artist.GetProperty("SpecializationKeys").EnumerateArray().Select(x => x.GetString()!).ToArray());
+    }
+
     [Fact]
     public async Task ConfiguredPortraits_AreUniqueBundledAssetsAndSurviveCatalogMapping()
     {

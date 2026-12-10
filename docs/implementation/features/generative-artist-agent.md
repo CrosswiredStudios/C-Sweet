@@ -1,0 +1,140 @@
+# Generative Artist agent and the artist role family
+
+Status: **SDK change and agent scaffold written; not released** (2026-12-09).
+
+## Decisions
+
+- A new, generic agent, `CSweet.Agent.GenerativeArtist` (`com.csweet.generative-artist`), creates
+  AI-generated images and video for any business. The Video Game Artist (Clara Hayes,
+  `CSweet.Agent.Artist.VideoGame`) stays as the game-tailored artist, with its own personality and
+  experience.
+- The title "Generative Artist" was chosen so that people working alongside it, including human
+  artists, always know its output is AI-generated. Every output carries an AI-generated disclosure.
+- All artists share one role family. `artist` is the core role, and domain labels such as
+  `game-artist` belong to it. A Producer hiring for `game-artist` can select either agent.
+
+## Role family (SDK 5.53.0)
+
+`RoleTaxonomy.CoreRoleKey` already folds domain labels into core families (`game-engineer` →
+`software-developer`, `game-quality-assurance` → `software-qa`). SDK 5.53.0 adds
+`game-artist` → `artist`.
+
+Every staffing and hiring path already matches through `RoleTaxonomy`:
+
+| Path | Symbol |
+| --- | --- |
+| Catalog search | `AgentCatalog.Matches` → `RoleTaxonomy.SatisfiesRole` |
+| Candidate family normalization | `AgentCatalog` (role → `RoleTaxonomy.CoreRoleKey`) |
+| Hire approval checks | `HiringService` (approved role vs agent and manifest `DeclaredRoleKeys`) |
+| Employee role assignment | `OrganizationUserService` |
+| Work assignment | `WorkOrchestrationService`, `WorkManagementCapabilityHandler`, `RoleTaxonomy.IsEligible/SelectAssignment` |
+| Producer staffing | `AdaptiveDelivery` and `ManagerChat` (requests `RoleCategoryKey = CoreRoleKey(roleKey)`) |
+
+So once a consumer builds against 5.53.0:
+- the Producer's `game-artist` seat becomes an `artist` request, and catalog search returns both
+  the Generative Artist and the Video Game Artist;
+- the Video Game Artist still ranks first on studio work, through the preferred specialization
+  `video-game-development`;
+- a generic request for `artist` from any business can also return the Video Game Artist. This is
+  intended (same family), and specializations decide the order;
+- existing persisted `game-artist` resource-change roles keep matching, because both sides fold to
+  `artist`;
+- `technical-artist` and `game-art-director` stay separate roles.
+
+Changed in `CSweet.Agent.Sdk`: `RoleTaxonomy.CoreRoleKey`, `RoleTaxonomyTests` (artist family
+cases), `docs/manifest-reference.md`, version 5.52.2 → 5.53.0 on all authoring surfaces, and
+`releases/5.53.0.md`. Verified: 1006 SDK tests run. The role and version-sync tests pass. One
+`InferencePollingTests` case failed once under full-suite load; it passes in isolation with and
+without the change, so it is a timing flake.
+
+## The agent (version 0.1.0)
+
+Generated from the SDK template (`dotnet new csweet-agent`), without the video-game extension.
+
+- **Role:** `declaredRoleKeys: ["artist"]`; specializations `generative-media`,
+  `image-generation`, `video-generation`; `requiresProject: true` (see gap G1).
+- **`generative-art.create.v1`:** `{ workstreamId, brief, mediaKind: image|video, workItemId?,
+  aspectRatio?, width?, height?, durationSeconds?, seed?, sourceAssetIds? }`. Code maps the
+  kind (plus edit when source assets are present) to `MediaOperationTypeKeys`, reads the provider
+  catalog, and picks the eligible provider with the lowest installation ID, so redelivery picks the
+  same one. It then queues `platform.media-job.request.v1` with the idempotency key
+  `generative-art.create:{WorkId}` and returns the job, the prompt used and the provenance.
+- **`generative-art.result.v1`:** `{ jobId }` returns status, assets, error, and provenance.
+  Media jobs can only be read by the installation that requested them, so other agents get results
+  through this capability.
+- **Model contract:** the model returns only `{ prompt, negativePrompt }` (`PromptWriter`), with
+  `AgentModelJson` correction and length limits. Without a configured reasoning model, the brief is
+  used as the prompt.
+- **Provenance:** `ArtProvenance { aiGenerated: true, disclosure, createdBy, agentVersion,
+  operationTypeKey, providerInstallationId }` on every create and result response.
+- **Delegation:** v0.1 replies with a clarification naming the inputs it needs. Parsing free-text
+  delegations into a create request is Phase 2.
+- **Release:** an `agent-release` workflow ported from the Video Game Artist without the extension
+  and dependency-pin steps (the SDK is on nuget.org); it builds and verifies the `.csab` bundle.
+  Verified locally against a packed 5.53.0: 20 tests pass, self-test passes, publish + `.csab`
+  pack/verify OK.
+
+## Platform gaps found while wiring the agent
+
+**G1. Media requires a project.** `GenericMediaCapabilityHandler.RequestAsync` and `ReferenceAsync`
+call `RequireWorkstreamAccessAsync`. "Ask the artist in chat for a picture" outside a project does
+not work today. *Options:* (a) keep projects required and let the agent ask which project to use
+(this matches `requiresProject`); (b) add an organization-scoped media request for direct chat,
+with assets attached to the conversation instead. Proposal: (a) for v0.1, then decide on (b)
+together with how chat media is shown.
+
+**G2. Generated assets have no project.** `GenAiJobWorker.CompleteAsync` creates `MediaAsset`
+without `WorkstreamId`/`WorkItemId`, while `ReferenceAsync` looks the asset up by
+`WorkstreamId == request.WorkstreamId`. An agent therefore cannot reference its own output, either
+to hand it off or to use it as the source of an edit.
+*Fix:* copy `job.WorkstreamId`/`job.WorkItemId` onto each asset and set `ProvenanceJson`
+(`{ origin, agentInstallationId, operationTypeKey, providerProfileId, promptHash }`).
+
+**G3. No completion event.** `WorkstreamEventTypes.MediaJobCompletedV1`
+(`com.csweet.media-job.completed.v1`) is declared but never emitted. The agent can only learn of
+completion by polling, against the "durable events over polling" rule.
+*Fix:* write the event to the outbox in the same transaction as the Succeeded/Failed/Canceled
+transition. The agent subscribes and reports to the requester or ticket.
+
+**G4. Pipeline defects.** The worker hot-polls running jobs, provider errors come back generic,
+and lost jobs poll forever. See [GenAI media test bench](genai-media-test-bench.md), Phase 1.
+These must land before the agent's first live run.
+
+**G5. Multiple operations of one type.** The generic handler requires exactly one operation
+configuration per provider and operation key unless `configuration.operationConfigurationId` is
+given, but the provider catalog does not expose operation IDs. It also ignores the owner's
+per-type default (`GenAiOperationDefault`).
+*Fix:* when several match, use the default, and list operation names and IDs in
+`MediaProviderSummary.ConfigurationSchemas`.
+
+**G6. Disclosure inside the file.** The disclosure currently lives in C-Sweet records and responses
+only. Embedding it in the file itself (C2PA or XMP/PNG text metadata) is an open question.
+
+## Release sequence
+
+1. Review and publish **CSweet.Agent.SDK 5.53.0**.
+2. Bump the SDK pin in the consumers that select or hire by role. Verify each with sibling project
+   references disabled:
+   - C-Sweet `Directory.Packages.props` (catalog and hiring);
+   - `CSweet.Agent.Producer.VideoGame`, currently pinned at 5.52.1 (staffing);
+   - `CSweet.Agent.Director.VideoGame` (roster selection).
+
+   Agents that only declare `game-artist` need no change.
+3. Create the GitHub repository `CrosswiredStudios/CSweet.Agent.GenerativeArtist`, push the
+   scaffold, and let `agent-release` publish v0.1.0.
+4. Add a first-party catalog entry in `src/CSweet.Api/first-party-agents.json`
+   (`com.csweet.generative-artist`, `RoleKey: "artist"`) and the matching
+   `FirstPartyAgentCatalogConfigurationTests` case. The persona is **Kai Nakoa** (accent `#7C8B2F`);
+   generate `assets/branding/portrait-v1.jpg` from the `generative-artist` entry in
+   `docs/design/agent-portrait-prompts.json` and bundle a copy as
+   `images/agents/generative-artist-v1.jpg` like the other first-party portraits.
+5. Land G2 and G4 in C-Sweet before the first live run, then G3.
+
+## Phase 2
+
+- Chat-driven requests: parse delegations and direct messages into a create request (model
+  supplies brief, kind and project choice; code validates against the agent's projects), and post
+  finished media back to the conversation.
+- Revision loop ("warmer", "same in 16:9") as edits of the previous asset.
+- Self-review of outputs once vision capability detection exists.
+- Budget: route hosted-provider spend through the existing budget and CFO sign-off rules.
