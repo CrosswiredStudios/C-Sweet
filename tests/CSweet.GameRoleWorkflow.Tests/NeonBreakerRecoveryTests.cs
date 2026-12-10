@@ -109,7 +109,7 @@ public sealed partial class FreshTeamSprintJourneyTests
         team.SetModel(platform.Gabriel,producer?.Model??"producer",async (request,ct)=>{
             var messages=request.GetProperty("messages");
             var data=JsonDocument.Parse(messages[1].GetProperty("text").GetString()!).RootElement;
-            if (oversized && data.TryGetProperty("existingObligations",out var registry)) {
+            if (oversized && data.TryGetProperty("existingObligations",out JsonElement _)) {
                 // Every commitment cites every supplied evidence entry, as the live review did.
                 ownershipJudgments++;
                 var evidence=Enumerable.Range(0,data.GetProperty("evidence").GetArrayLength()).ToArray();
