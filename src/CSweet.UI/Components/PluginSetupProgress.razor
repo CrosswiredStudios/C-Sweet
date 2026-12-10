@@ -6,7 +6,7 @@
         var section = Sections[index];
         <li class="@(section.Kind == Current ? "current" : section.Complete ? "complete" : "")" aria-current="@(section.Kind == Current ? "step" : null)">
             <span class="step-number" aria-hidden="true">@(section.Complete && section.Kind != Current ? "✓" : (index + 1).ToString())</span>
-            <span>@section.Label</span>
+            <span>@(section.Label)</span>
             <span class="sr-only">@(section.Kind == Current ? "Current step" : section.Complete ? "Complete" : "Upcoming")</span>
         </li>
     }

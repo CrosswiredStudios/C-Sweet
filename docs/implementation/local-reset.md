@@ -70,7 +70,7 @@ trust an old saved plan. No UAC prompt is launched by the script itself.
 | Scope | What is selected |
 | --- | --- |
 | Default | Known `%ProgramData%\CSweet` runtime, Compute providers, installed Compute base images, retirement records, setup, diagnostics and Office folders. Includes registered Office and Compute storage, user agent archives, snapshots, logs, setup and crash caches, and the associated services, VMs and verified retirement tasks. |
-| `-IncludeBuildOutputs` | `artifacts`, project `bin`/`obj`/`TestResults`, and root `TestResults` in this checkout and sibling `CSweet.*` / `CSweetAgentSdk` Git checkouts; includes generated Office/Isolation base images and recognized temporary image-build VMs/disks |
+| `-IncludeBuildOutputs` | Repository `artifacts`, project `bin`/`obj`/`TestResults`, root `TestResults`, recognized build outputs under `.artifacts` and `.tmp`, verified `C:\tmp` scratch builds, and C-Sweet Aspire stdout logs. Includes generated Office/Isolation base images and recognized temporary image-build VMs/disks. Repository discovery covers this checkout and sibling `CSweet.*` / `CSweetAgentSdk` Git checkouts. |
 | `-IncludeUserData` | The entire current user's `%LOCALAPPDATA%\CSweet`, including internal Git repositories, media, provider secrets, certificates stored as files and enrollment state; repository `.csweet` fallback and `%TEMP%\csweet-git` workspaces |
 | `-ResetDatabase` | Exactly the local Docker volume `csweet-aspire-postgres` from `CSweet.AppHost/Program.cs`, plus Postgres containers using it |
 
@@ -103,6 +103,22 @@ to be skipped or block inventory for runtime targets.
 Generated build directories containing Git-tracked files are excluded and printed as
 `PRESERVED` (including tracked test fixtures under `TestResults`). Git inspection failures
 exclude the affected build output. Reset rechecks Git before deleting each build target.
+
+`Get-CSweetResetHiddenBuildTargets` looks inside `.artifacts` and `.tmp` for individual
+`bin`, `obj`, `publish`, `pub-*` and `publish-*` directories. It identifies C-Sweet
+compiled output by a matching assembly and dependency manifest, and intermediate output
+by generated NuGet project props. It skips nested Git checkouts and `node_modules`.
+A project, solution, patch, virtual disk or link inside a candidate disqualifies that tree.
+
+`Get-CSweetResetScratchBuildTargets` recognizes immediate `C:\tmp\csweet-*` directories
+containing a `bin` directory, optional `obj` and `publish` directories, and a compiled
+C-Sweet assembly. Extra top-level entries disqualify the directory. Reset rechecks both
+scratch and hidden build layouts before deletion.
+
+`Get-CSweetResetAspireLogs` matches individual `*_out` files under `%TEMP%\aspire-dcp*`
+to their `resource-executable-<guid>.log` records. The record must identify a C-Sweet
+project launched from this checkout. Apply rechecks the record and opens the output
+exclusively before removal. An open handle preserves the log for a later run.
 
 `Get-CSweetResetVmPlan` checks VM configuration paths, disks, DVDs, snapshots and parent
 VHD chains. A VM name alone never establishes ownership. A VM outside the reset roots

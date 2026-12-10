@@ -6,6 +6,9 @@ using Microsoft.Extensions.Logging;
 
 namespace CSweet.TrustedServices;
 
+internal sealed class RepositoryBusyException(IOException cause)
+    : InvalidOperationException("Another trusted integration is using this repository; retry after it completes.", cause);
+
 public sealed record WorkspaceOperationFailure(string Code, string Message, string NextStep, string DiagnosticId);
 
 public sealed class WorkspaceOperationException(WorkspaceOperationFailure failure, int statusCode)
@@ -36,6 +39,7 @@ public static class WorkspaceOperationErrors
                 ("workspace.assignment_stale", "Reload the current task assignment and prepare its workspace before retrying; preserve the retained source files."),
             _ => error switch
             {
+                RepositoryBusyException => ("workspace.repository_busy", "Retry this operation after a short delay. The competing operation holds the repository lock."),
                 UnauthorizedAccessException => ("workspace.access_denied", "Check the current task assignment and the agent's repository-team access before retrying."),
                 InvalidDataException => ("workspace.snapshot_invalid", "Correct the reported snapshot validation error, upload the retained files again, and retry."),
                 ArgumentException => ("workspace.request_invalid", "Correct the reported request field before retrying the operation."),

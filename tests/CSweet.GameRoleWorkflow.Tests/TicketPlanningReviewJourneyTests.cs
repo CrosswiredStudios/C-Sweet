@@ -12,8 +12,11 @@ public sealed partial class FreshTeamSprintJourneyTests
     [InlineData("recorded-scope")]
     [InlineData("clarify-scope")]
     [InlineData("ask-implementer")]
+    [InlineData("neon-implicit-lookup")]
     public async Task Shatterpoint_planning_review_reads_the_ticket_and_routes_only_the_missing_fact(string scenario)
     {
+        bool implicitLookup = scenario == "neon-implicit-lookup";
+        if (implicitLookup) scenario = "clarify-scope";
         var model = new FirstSprintModel(false);
         await using var platform = new FreshTeamSprintPlatform();
         await platform.OpenAsync(model.Pitch);
@@ -94,6 +97,10 @@ public sealed partial class FreshTeamSprintJourneyTests
                 Assert.DoesNotContain(evidence, e => e.TryGetProperty("Ticket", out _));
                 Assert.DoesNotContain(requirement, data.GetRawText());
                 comparisonRequests++;
+                if (implicitLookup)
+                    return Task.FromResult<object>(new { text = JsonSerializer.Serialize(new { disposition = "wait", nextGoal = "Review ticket evidence.",
+                        draftAhead = false, keepDraft = true, revisitWhen = "After review.", feelSummary = "Clarification needed.",
+                        actions = new[] { new { kind = "clarify-scope", rationale = "Which criterion applies?", evidenceIndexes = new[] { index } } } }) });
                 if (scenario == "recorded-scope" && comparisonRequests == 1)
                     return Task.FromResult<object>(new { text = "{\"compareTicketIndexes\":[-1]}" });
                 if (scenario == "recorded-scope" && comparisonRequests == 2)

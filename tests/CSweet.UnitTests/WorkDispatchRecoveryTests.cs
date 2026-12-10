@@ -349,13 +349,13 @@ public sealed partial class WorkDispatchRecoveryTests
     private static async Task Dispatch(WorkOrchestrator orchestrator, State state) => await (Task)typeof(WorkOrchestrator)
         .GetMethod("DispatchAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
         .Invoke(orchestrator, [state.Execution, state.Policy, state.Stage, DateTimeOffset.UtcNow, CancellationToken.None])!;
-    private static async Task<State> Seed(CSweetDbContext db, long assignmentRevision)
+    private static async Task<State> Seed(CSweetDbContext db, long assignmentRevision, string stageKey = "specialist-execution")
     {
         var org = Guid.NewGuid();
         var installation = new AgentInstallation { Id = Guid.NewGuid(), BusinessId = org.ToString() };
         var board = new WorkBoard { Id = Guid.NewGuid(), OrganizationId = org, Name = "Delivery" };
         var policy = new WorkOrchestrationPolicyRevision { Id = Guid.NewGuid(), OrganizationId = org, BoardId = board.Id, Name = "Delivery" };
-        var definition = new WorkOrchestrationStage { Id = Guid.NewGuid(), PolicyRevisionId = policy.Id, Key = "specialist-execution", Name = "Execute", Type = WorkOrchestrationStageType.AgentExecution, TimeoutSeconds = 300 };
+        var definition = new WorkOrchestrationStage { Id = Guid.NewGuid(), PolicyRevisionId = policy.Id, Key = stageKey, Name = "Execute", Type = WorkOrchestrationStageType.AgentExecution, TimeoutSeconds = 300 };
         policy.Stages.Add(definition);
         var task = new WorkTask { Id = Guid.NewGuid(), OrganizationId = org, BoardId = board.Id, Identifier = "GAME-1", AssignmentRevision = assignmentRevision };
         var execution = new WorkSprintExecution { Id = Guid.NewGuid(), OrganizationId = org, BoardId = board.Id, SprintId = Guid.NewGuid(), PolicyRevisionId = policy.Id, Status = WorkSprintExecutionStatus.Active };

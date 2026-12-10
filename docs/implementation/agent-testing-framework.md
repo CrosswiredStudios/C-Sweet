@@ -6,6 +6,20 @@ An author working in a single agent checkout should be able to start at the call
 
 ## Test a planning handoff
 
+The Neon Breaker first-story regression runs in `CSweet.GameRoleWorkflow.Tests` with
+`--filter FullyQualifiedName~Neon_Breaker_ticket_lookup_and_estimation_reach_Adrians_scaffold_lease`.
+It replays a synthetic seven-ticket Story on an isolated board. Set `CSWEET_NEON_BREAKER_FIXTURE` to a local capture to exercise a retained Story offline. It seeds the planning judgments
+upstream of ticket review, reproduces a summary-only citation, and advances ticket revisions after Adrian first
+estimates them. It checks that Adrian cannot claim work before activation and gets the scaffold lease after restart.
+The separate `ProjectHealthTests.Neon_Breaker_only_a_final_specialist_return_for_the_exact_failed_request_resolves_its_incident`
+cases exercise recovery reporting independently of sprint admission.
+
+Two opt-in model tests exercise the detailed Producer review, initial owner estimate and prerequisite reassessment.
+Select one by name. `Neon_Breaker_live_Qwen_ticket_lookup_and_estimation_reach_Adrians_scaffold_lease` sends the
+selected fixture to the configured provider. Leave the fixture override unset for synthetic data. `Synthetic_counter_live_Qwen_ticket_lookup_and_estimation_reach_the_first_lease`
+uses an invented two-ticket example and never reads the retained fixture. Set `CSWEET_NEON_BREAKER_MODE=live`,
+`CSWEET_NEON_BREAKER_URL`, `CSWEET_NEON_BREAKER_MODEL` and `CSWEET_NEON_BREAKER_OUTPUT_TOKENS` for the selected test.
+
 To exercise Gabriel's judgment on the Prism Breaker browser-floor incident, run the game-role workflow suite with
 `--filter FullyQualifiedName~Prism_Breaker_live_Producer_reviews_the_browser_observation_source`.
 Set `CSWEET_BROWSER_FLOOR_MODE=live` and the existing checkpoint settings `CSWEET_STACK_CHECKPOINT_URL`,
@@ -161,6 +175,12 @@ Make the check required for merge when each repo adopts the harness. Its release
 | Pilot repositories | Producer and Director maintainers adopt the published package and enable the PR and release checks. In separate fresh Codex and Claude Code sessions, give each assistant an ordinary behavioral change without naming the harness. Verify it finds the example, runs the relevant test, and reports the observed outcome. Use local checkouts independent of personal instruction files. |
 | Adoption targets | On a named reference machine, target p95 at or below 15 seconds from edit through incremental build and scripted verdict across 20 warm runs. Target 30 minutes and at most 30 nonblank lines of scenario setup for the second maintainer, including custom helpers. Record seed data size separately. Use the pilot measurements above as the baseline for the next maintainer. |
 | Existing agent fleet | Inventory maintained agents by repository and SDK version. Track the pinned testing package, first meaningful scenario, instruction files, required PR check, release verification and maintainer. Roll out by repo after the pilots. For Adrian and Daniel, carry shared execution regressions through both suites and run the existing developer-core parity check. |
+
+## Neon Breaker missing QA image
+
+`BrowserRecoveryTests.Neon_Breaker_QA_repairs_only_its_own_missing_image_and_keeps_the_quality_gate` in the video-game QA repository starts at `work.execution.run`. It exercises a QA-authored image request that produced a loopback 404 even though the candidate detector rejected it. The next measurement must run the original assertions against the same build, observe a runner-supplied PNG, and finish without browser errors. Cases include an interrupted repair, redelivery, a detector that misses the image and a missing receipt. A missing product asset still fails.
+
+`image-control.test.cjs` executes the production browser runner in Chromium. The opt-in `Synthetic_missing_image_recovery_uses_the_configured_model` sends only a synthetic ticket through the production prompt. Set `CSWEET_QA_IMAGE_LIVE_URL` to an OpenAI-compatible base URL and `CSWEET_QA_IMAGE_LIVE_MODEL` to the served model name. Setup and final report submission are scripted. The model chooses the recovery tool and the harness verifies its effect. The live test does not read business records.
 
 ## Follow-on work
 

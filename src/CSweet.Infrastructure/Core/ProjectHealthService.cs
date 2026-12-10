@@ -168,7 +168,13 @@ public sealed partial class ProjectHealthService(CSweetDbContext db, ProjectHeal
             var recovered = !currentFailures.Contains(incident.Fingerprint) && (incident.Fingerprint == "health-assessment" ||
                 observation.Recovered.Contains(incident.Fingerprint) || incident.Fingerprint == "idle" &&
                 state.LastProgressAt > incident.LastProgressAt);
-            if (recovered) await ResolveAsync(incident, incident.Fingerprint == "health-assessment"
+            if (recovered && IncidentSource(incident.Fingerprint, "coordination") is Guid failed &&
+                observation.PlanningReplacements.TryGetValue(failed, out var confirmation))
+            {
+                incident.EvidenceJson = JsonSerializer.Serialize(Deserialize<ProjectDiagnosticEvidence>(incident.EvidenceJson).Append(confirmation), Json);
+                await ResolveAsync(incident, "A replacement collaboration returned the requested planning proposal.", token);
+            }
+            else if (recovered) await ResolveAsync(incident, incident.Fingerprint == "health-assessment"
                 ? "Project health assessment succeeded; any work blockers are tracked separately."
                 : "Authoritative project evidence confirms recovery.", token);
             else

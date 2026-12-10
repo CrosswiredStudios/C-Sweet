@@ -7,7 +7,7 @@
             <MudText Typo="Typo.overline" Class="settings-nav-label">@L[group.Key]</MudText>
             @foreach (var section in group)
             {
-                <MudNavLink Href="@section.Url" Match="@(section.Url == "/settings/agents" ? NavLinkMatch.All : NavLinkMatch.Prefix)" Icon="@section.Icon">@L[section.TitleKey]</MudNavLink>
+                <MudNavLink Href="@(section.Url)" Match="@(section.Url == "/settings/agents" ? NavLinkMatch.All : NavLinkMatch.Prefix)" Icon="@(section.Icon)">@L[section.TitleKey]</MudNavLink>
             }
         }
     </MudNavMenu>

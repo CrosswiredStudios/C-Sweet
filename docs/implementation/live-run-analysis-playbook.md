@@ -67,6 +67,40 @@ Known defect: the document list `GET /api/organizations/{org}/documents` returne
 8. **Map to source.** Search the platform for the error text, then read the agent's prompt and its
    local validator.
 
+## QA repository contention and browser controls
+
+For an interrupted QA inspection, check the current stage, attempt and `RetryAt`.
+When GitHost reports `workspace.repository_busy` for `git.workspace.inspect.v2`, the task orchestrator records
+`stage.repository-busy.retry-scheduled` and retries the same QA stage within its configured attempt limit.
+The original failed inspection stays in the attempt history. A retry does not produce a QA verdict.
+The first Neon Breaker failure predates that GitHost error code. For that older result,
+`RecoverUpdatedExecutorsAsync` recognizes the exact retained inspection diagnostic and requires
+a newer installed QA executor before reopening the stage. Other generic conflicts remain blocked.
+
+For an unexpected asset request, compare the request URL with the saved independent QA script.
+A negative control can exercise the real browser request without adding an asset to the candidate.
+After measuring the unchanged page, QA 5.10.8 can serve a valid PNG at a unique URL for the test.
+
+```javascript
+const url = await provideTestImage();
+await page.evaluate(async src => {
+  const image = new Image();
+  image.src = src;
+  document.body.append(image);
+  await image.decode();
+}, url);
+```
+
+Capture requests before adding the image. Feed the observed requests into the candidate's own checker and assert
+that it identifies the exact URL as an image and rejects it. Keep the original clean-page check and all browser
+error checks. The PNG exists only in the test response. This needs neither an external connection nor an art asset.
+
+For an already failed check, `repair_missing_test_image` reserves one fresh measurement on the same build.
+The tool checks the retained script and original assertions before it replaces the QA image URL.
+It keeps the failed evidence. A missing product asset still needs the asset named by the ticket.
+The platform can reopen the legacy #18 processing failure after a verified upgrade from an older QA
+version to 5.10.8 or later. The upgrade schedules QA and grants no verdict.
+
 ## Root-cause questions
 
 Answer these before proposing a fix:

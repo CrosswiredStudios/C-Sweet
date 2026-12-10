@@ -9,6 +9,47 @@ namespace CSweet.UnitTests;
 
 public sealed partial class ProjectHealthTests
 {
+    [Theory, Trait("Category", "AgentHarness")]
+    [InlineData("matched")]
+    [InlineData("different-input")]
+    [InlineData("partial-output")]
+    [InlineData("wrong-author")]
+    public async Task Neon_Breaker_only_a_final_specialist_return_for_the_exact_failed_request_resolves_its_incident(string scenario)
+    {
+        await using var f = await Fixture.Create();
+        var failure = new AgentCoordinationSession { Id = Guid.NewGuid(), OrganizationId = f.Org, WorkstreamId = f.Project.Id,
+            SourceKind = "Board", SourceBoardId = f.Board.Id, InitiatorOrganizationUserId = f.Producer.Id,
+            TargetOrganizationUserId = f.Director.Id, InitiatorInstallationId = f.Producer.AgentInstallationId!.Value,
+            TargetInstallationId = f.Director.AgentInstallationId!.Value, Status = AgentCoordinationStatus.Blocked,
+            Subject = "Refine next increment: roadmap-epic-1.story-1",
+            FinalSummary = "[csweet.planning.generator] Page failed after three attempts: outcome dependencies and evidence",
+            CreatedAt = f.Clock.Now, UpdatedAt = f.Clock.Now };
+        CSweet.Domain.Communications.AgentCoordinationTurn Input(string digest) => new() { Id = Guid.NewGuid(), Ordinal = 0,
+            SpeakerOrganizationUserId = f.Producer.Id, ArtifactType = "video-game.production.planning-cycle.v1",
+            ArtifactDigest = digest, ArtifactKey = "neon-first-increment", ArtifactIsFinalPage = true };
+        failure.Turns.Add(Input("failed-input"));
+        f.Db.Add(failure); await f.Db.SaveChangesAsync(); await f.Review();
+        var incident = Assert.Single(f.Db.ProjectIncidents, i => i.Fingerprint == $"coordination:{failure.Id:N}");
+        var retry = (AgentCoordinationSession)f.Db.Entry(failure).CurrentValues.ToObject();
+        retry.Id = Guid.NewGuid(); retry.CreatedAt = retry.UpdatedAt = f.Clock.Now.AddMinutes(1);
+        retry.Status = AgentCoordinationStatus.Completed; retry.FinalSummary = "Proposal received.";
+        retry.Turns.Add(Input(scenario == "different-input" ? "different-draft" : "failed-input"));
+        retry.Turns.Add(new() { Id = Guid.NewGuid(), Ordinal = 1, SpeakerOrganizationUserId = scenario == "wrong-author" ? f.Producer.Id : f.Director.Id,
+            Disposition = "Completed", ArtifactType = "video-game.production.technical-delivery-proposal.v1",
+            ArtifactIsFinalPage = scenario != "partial-output", ArtifactDigest = "technical-return" });
+        f.Db.Add(retry); await f.Db.SaveChangesAsync(); f.Clock.Now += TimeSpan.FromMinutes(2);
+        await f.Review(); await f.Review();
+        Assert.Equal(scenario == "matched" ? "Resolved" : "Open", incident.Status);
+        if (scenario == "matched")
+        {
+            var presentation = await f.Service.PresentAsync(incident, default);
+            Assert.Contains("planning retry succeeded", presentation.Title);
+            Assert.Contains($"collaboration={retry.Id}", presentation.Link);
+        }
+        Assert.Equal(AgentCoordinationStatus.Blocked, failure.Status);
+        Assert.Single(f.Db.ProjectIncidents, i => i.Fingerprint == incident.Fingerprint);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
