@@ -26,7 +26,7 @@
             {
                 @if (section != RepositorySection.Settings || CanManage)
                 {
-                    <button type="button" class="@TabClass(section)" aria-current="@(section == _section ? "page" : null)" @onclick="() => _section = section">@section</button>
+                    <button type="button" class="@TabClass(section)" aria-current="@(section == _section ? "page" : null)" @onclick="() => _section = section">@(section)</button>
                 }
             }
         </nav>

@@ -32,3 +32,6 @@ docker/volumes/
 
 # Generated onboarding verification artifacts.
 /.cache/onboarding-*
+
+# Generated Python bytecode
+__pycache__/

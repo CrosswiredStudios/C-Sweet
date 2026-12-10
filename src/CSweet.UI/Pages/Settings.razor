@@ -15,8 +15,8 @@
             <div class="settings-category-grid">
                 @foreach (var section in group)
                 {
-                    <a class="settings-category-card" href="@section.Url">
-                        <span class="settings-category-icon"><MudIcon Icon="@section.Icon" /></span>
+                    <a class="settings-category-card" href="@(section.Url)">
+                        <span class="settings-category-icon"><MudIcon Icon="@(section.Icon)" /></span>
                         <span><strong>@L[section.TitleKey]</strong><small>@L[section.DescriptionKey]</small></span>
                         <MudIcon Icon="@Icons.Material.Outlined.ArrowForward" Class="settings-card-arrow" />
                     </a>
