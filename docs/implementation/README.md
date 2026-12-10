@@ -281,6 +281,8 @@ Cross-cutting features are documented as a phased series in their own folder:
 
 - [Repository directory](./features/repository-directory.md) - repository activity, project associations, C-Sweet access semantics, and click-only access popovers.
 - [GitHub connection wizard](./features/github-connection-wizard.md) - compact platform setup, automatic callback completion, business repository selection, and optional creation setup.
+- [GenAI media test bench](./features/genai-media-test-bench.md) - operator test runs against configured image/video operations (ComfyUI first), request preview, inline results, and worker/adapter fixes so provider failures are legible. Proposal; not implemented.
+- [Generative Artist agent](./features/generative-artist-agent.md) - generic AI image/video artist, the `artist` role family (`game-artist` folds into it, SDK 5.53.0), provenance disclosure, platform media gaps and release sequence.
 
 ## Recommended implementation order
 

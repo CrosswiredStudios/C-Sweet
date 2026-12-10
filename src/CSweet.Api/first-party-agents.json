@@ -376,6 +376,48 @@
           "DocumentationUrl": "https://github.com/CrosswiredStudios/CSweet.Agent.Artist.VideoGame#readme"
         },
         {
+          "Id": "955f018a-141a-4128-8caa-534809284695",
+          "AgentId": "com.csweet.generative-artist",
+          "ListingSlug": "generative-artist",
+          "ImageUrl": "_content/CSweet.UI/images/agents/generative-artist-v1.jpg",
+          "CompanyLogoUrl": "_content/CSweet.UI/images/csweet-icon.svg",
+          "AccentColor": "#7C8B2F",
+          "Name": "Kai Nakoa",
+          "Summary": "Creates AI-generated images and video from a brief using your connected generative media providers.",
+          "Category": "Creative",
+          "RoleKey": "artist",
+          "RoleName": "Generative Artist",
+          "LicenseSpdxId": "MIT",
+          "IconUrls": [],
+          "Capabilities": [
+            "generative-art.create.v1",
+            "generative-art.result.v1",
+            "agent.configuration.describe.v1",
+            "agent.configuration.update.v1"
+          ],
+          "RoleAliases": [
+            "AI Artist",
+            "Generative Media Artist"
+          ],
+          "SpecializationKeys": [
+            "generative-media",
+            "image-generation",
+            "video-generation"
+          ],
+          "Keywords": [
+            "image generation",
+            "video generation",
+            "generative ai",
+            "comfyui",
+            "concept art",
+            "marketing visuals"
+          ],
+          "IsFeatured": false,
+          "Availability": "Available",
+          "RepositoryUrl": "https://github.com/CrosswiredStudios/CSweet.Agent.GenerativeArtist",
+          "DocumentationUrl": "https://github.com/CrosswiredStudios/CSweet.Agent.GenerativeArtist#readme"
+        },
+        {
           "Id": "1da78215-23c3-4067-b2ad-06a7ef3094fa",
           "AgentId": "com.csweet.video-game-audio-designer",
           "ListingSlug": "video-game-audio-designer",

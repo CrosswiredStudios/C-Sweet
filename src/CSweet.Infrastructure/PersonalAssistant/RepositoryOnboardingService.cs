@@ -202,8 +202,6 @@ public sealed partial class RepositoryOnboardingService(CSweetDbContext db, IRep
         RepositoryBriefValidator.ValidateReview(request.Review);
         var inputs = Inputs(draft);
         RepositoryBriefValidator.ValidateEvidence(request.Review.Projects, inputs);
-        if (Encoding.UTF8.GetByteCount(RepositoryOnboardingWorkflow.BuildDocument(draft, request.Review)) > 131072)
-            throw new ArgumentException("Shorten the combined brief so it fits the 128 KiB document limit.");
         await using var transaction = db.Database.IsRelational() ? await db.Database.BeginTransactionAsync(token) : null;
         if (draft.Status == "Analyzing" && draft.AgentWorkItemId is { } work) await inbox.CancelAsync(work, "The owner chose manual review.", token);
         draft.ReviewJson = JsonSerializer.Serialize(request.Review, Json); draft.Status = "Review"; draft.Error = null;

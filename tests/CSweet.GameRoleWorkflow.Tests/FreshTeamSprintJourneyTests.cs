@@ -500,7 +500,7 @@ public sealed partial class FreshTeamSprintJourneyTests(Xunit.Abstractions.ITest
                     Task.FromResult<object>(new { text = JsonSerializer.Serialize(model.Answer(actor, r), JsonSerializerOptions.Web) }));
             }
             platforms[platform.Gabriel.OrganizationUserId].RegisterCapability<StartBoardCoordinationRequest, AgentCoordinationSession>(
-                CommunicationCapabilities.CoordinationStartBoard, (r, _) => Task.FromResult(StartSession(r)));
+                CommunicationCapabilities.CoordinationStartBoard, StartSessionAsync);
             if (planningCard != null) queue.Track(planningCard);
             else queue.Add(new("Plan the accepted game", "Plan the first playable increment", "High", null, "kickoff",
                 CorrelationId: $"producer-planning:{platform.Project:N}:{fingerprint}") { WorkContext = new(platform.Project, platform.Team, platform.Board, SourceFingerprint: fingerprint) });
@@ -606,11 +606,14 @@ public sealed partial class FreshTeamSprintJourneyTests(Xunit.Abstractions.ITest
             Assert.Equal(counts, (sessions.Count, replies.Count));
         }
 
-        private AgentCoordinationSession StartSession(StartBoardCoordinationRequest r)
+        private async Task<AgentCoordinationSession> StartSessionAsync(StartBoardCoordinationRequest r, CancellationToken token)
         {
             if (sessions.TryGetValue(r.IdempotencyKey, out var existing)) return existing;
             var target = platform.Engineers.Append(platform.Victor).Single(p => p.OrganizationUserId == r.TargetOrganizationUserId);
             Assert.Equal(platform.Board, r.BoardId);
+            await CSweet.Infrastructure.Communications.CoordinationDocumentSharing.ShareAsync(platform.Db, platform.Organization,
+                platform.Gabriel.OrganizationUserId, platform.Gabriel.AgentInstallationId, target.AgentInstallationId, r.Artifact, token);
+            await platform.Db.SaveChangesAsync(token);
             var now = DateTimeOffset.UtcNow;
             return sessions[r.IdempotencyKey] = new(Guid.NewGuid(), Guid.NewGuid(), Guid.Empty, Guid.Empty, Guid.Empty, platform.Gabriel,
                 target, r.Subject, r.Objective, r.SuccessCriteria, "Active", 1, 1, target.OrganizationUserId, false, null, now, now,
