@@ -388,8 +388,17 @@ public sealed partial class FreshTeamSprintJourneyTests(Xunit.Abstractions.ITest
                 AppContext.BaseDirectory, "Fixtures", "prism-breaker-refine-review.json")));
             var revision = Assert.Single(team.TechnicalPlanningRequests, message => message.Contains(review.GetProperty("draftRevisionReason").GetString()!));
             Assert.Contains(review.GetProperty("actions")[0].GetProperty("rationale").GetString()!, revision);
+            // Gabriel's review reached Victor as one pinned handoff document that Victor may read. It is a
+            // readable record, so it never enters the owner's approval queue.
+            var handoff = Assert.Single(await platform.Db.CoreArtifacts.Where(a => a.DocumentType == "video-game.story-review.handoff.v1").ToListAsync());
+            Assert.Equal(CSweet.Domain.Core.ApprovalStatus.NotRequired, handoff.ApprovalStatus);
+            Assert.StartsWith("# Story planning review: ", handoff.Content);
+            Assert.Contains(review.GetProperty("actions")[0].GetProperty("rationale").GetString()!, handoff.Content);
+            Assert.True(await platform.Db.ScopedActionGrants.AnyAsync(g => g.ScopeId == handoff.Id &&
+                g.SubjectId == platform.Victor.AgentInstallationId && g.Action == CSweet.Contracts.Core.ArtifactActions.Read));
         }
         await team.RestartAndRedeliverAsync(model.RevisionRequests);
+        Assert.True(await platform.Db.CoreArtifacts.CountAsync(a => a.DocumentType == "video-game.story-review.handoff.v1") == model.RevisionRequests);
         Assert.Null(await platform.ClaimAsync());
         Assert.Empty(await platform.Db.WorkItemApprovals.ToListAsync());
         Assert.Single(await platform.Db.WorkSprints.ToListAsync());
@@ -437,6 +446,8 @@ public sealed partial class FreshTeamSprintJourneyTests(Xunit.Abstractions.ITest
                 runtime.RegisterCapability<JsonElement, JsonElement>(capability, (r, ct) => client.InvokeAsync<JsonElement, JsonElement>(capability, r, ct));
         }
         public string? BlockedCoordination => replies.Values.LastOrDefault(r => r.Disposition == "Blocked")?.Content;
+        public IReadOnlyList<AgentTestCall> CallsOf(AgentCoordinationParticipant actor) => platforms[actor.OrganizationUserId].Calls;
+        public int CoordinationSessionsTo(AgentCoordinationParticipant actor) => sessions.Values.Count(s => s.Target == actor);
 
         public void SetModel(AgentCoordinationParticipant actor, string name, Func<JsonElement, CancellationToken, Task<object>> answer)
         {
@@ -500,7 +511,7 @@ public sealed partial class FreshTeamSprintJourneyTests(Xunit.Abstractions.ITest
                     Task.FromResult<object>(new { text = JsonSerializer.Serialize(model.Answer(actor, r), JsonSerializerOptions.Web) }));
             }
             platforms[platform.Gabriel.OrganizationUserId].RegisterCapability<StartBoardCoordinationRequest, AgentCoordinationSession>(
-                CommunicationCapabilities.CoordinationStartBoard, (r, _) => Task.FromResult(StartSession(r)));
+                CommunicationCapabilities.CoordinationStartBoard, StartSessionAsync);
             if (planningCard != null) queue.Track(planningCard);
             else queue.Add(new("Plan the accepted game", "Plan the first playable increment", "High", null, "kickoff",
                 CorrelationId: $"producer-planning:{platform.Project:N}:{fingerprint}") { WorkContext = new(platform.Project, platform.Team, platform.Board, SourceFingerprint: fingerprint) });
@@ -606,11 +617,14 @@ public sealed partial class FreshTeamSprintJourneyTests(Xunit.Abstractions.ITest
             Assert.Equal(counts, (sessions.Count, replies.Count));
         }
 
-        private AgentCoordinationSession StartSession(StartBoardCoordinationRequest r)
+        private async Task<AgentCoordinationSession> StartSessionAsync(StartBoardCoordinationRequest r, CancellationToken token)
         {
             if (sessions.TryGetValue(r.IdempotencyKey, out var existing)) return existing;
             var target = platform.Engineers.Append(platform.Victor).Single(p => p.OrganizationUserId == r.TargetOrganizationUserId);
             Assert.Equal(platform.Board, r.BoardId);
+            await CSweet.Infrastructure.Communications.CoordinationDocumentSharing.ShareAsync(platform.Db, platform.Organization,
+                platform.Gabriel.OrganizationUserId, platform.Gabriel.AgentInstallationId, target.AgentInstallationId, r.Artifact, token);
+            await platform.Db.SaveChangesAsync(token);
             var now = DateTimeOffset.UtcNow;
             return sessions[r.IdempotencyKey] = new(Guid.NewGuid(), Guid.NewGuid(), Guid.Empty, Guid.Empty, Guid.Empty, platform.Gabriel,
                 target, r.Subject, r.Objective, r.SuccessCriteria, "Active", 1, 1, target.OrganizationUserId, false, null, now, now,

@@ -106,8 +106,8 @@ public sealed class ArtifactDocumentService(
         {
             Id = Guid.NewGuid(), OrganizationId = organizationId, Type = ArtifactType.Document,
             Title = request.Title.Trim(), Content = request.Content, Version = 1,
-            ApprovalStatus = ArtifactDocumentTypes.IsRetainedEvidence(request.DocumentType.Trim())
-                ? ApprovalStatus.NotRequired : ApprovalStatus.Pending, CreatedAt = now, UpdatedAt = now,
+            ApprovalStatus = ArtifactDocumentTypes.RequiresApproval(request.DocumentType.Trim())
+                ? ApprovalStatus.Pending : ApprovalStatus.NotRequired, CreatedAt = now, UpdatedAt = now,
             FolderId = request.FolderId, PackageId = request.PackageId,
             OriginConversationId = request.OriginConversationId, OriginWorkItemId = request.OriginWorkItemId,
             CreatedByOrganizationUserId = member.Id, StewardOrganizationUserId = request.StewardOrganizationUserId ?? member.Id,
@@ -840,7 +840,7 @@ public sealed class ArtifactDocumentService(
 
     private static void ValidateContent(string content, string key)
     {
-        if (string.IsNullOrWhiteSpace(content) || Encoding.UTF8.GetByteCount(content) > 131072) throw new ArgumentException("Markdown content is required and limited to 128 KiB.");
+        if (string.IsNullOrWhiteSpace(content)) throw new ArgumentException("Markdown content is required.");
         if (string.IsNullOrWhiteSpace(key) || key.Length > 200) throw new ArgumentException("An idempotency key is required and limited to 200 characters.");
     }
 

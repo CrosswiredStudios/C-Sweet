@@ -21,6 +21,12 @@ public sealed partial class FreshTeamSprintJourneyTests
     [NeonBreakerLiveFact, Trait("Category","LiveModel")]
     public Task Neon_Breaker_live_Qwen_ticket_lookup_and_estimation_reach_Adrians_scaffold_lease() => NeonBreakerAsync(true);
 
+    // Live run 2026-12-09: Gabriel's roadmap ownership review expanded every cited evidence entry into each
+    // commitment and the resulting record exceeded the 128,000-character operating-state limit. The planning
+    // task exhausted its retries and Sprint 2 was never planned. The review is now saved as a paged snapshot.
+    [Fact, Trait("Category","AgentHarness")]
+    public Task Neon_Breaker_oversized_ownership_review_is_saved_and_reused_after_restart() => NeonBreakerAsync(false, oversized: true);
+
     [NeonBreakerLiveFact, Trait("Category","LiveModel")]
     public Task Synthetic_counter_live_Qwen_ticket_lookup_and_estimation_reach_the_first_lease() => NeonBreakerAsync(true, synthetic: true);
 
@@ -39,8 +45,15 @@ public sealed partial class FreshTeamSprintJourneyTests
                 DependencyProposalKeys=i==0?Array.Empty<string>():new[]{"counter-0"}}) });
     }
 
-    private static async Task NeonBreakerAsync(bool live, bool synthetic = false)
+    private const int OversizedCommitments = 90;
+    private static string OversizedStatement(int index) =>
+        $"Obligation {index:D2}: the shipped build keeps behaviour {index:D2} of the approved arcade loop intact across " +
+        "restarts, resizes and input changes, with the same visual feedback the approved design describes for this case, " +
+        "verified in Chromium from a clean checkout and recorded as evidence on the ticket that delivers it.";
+
+    private static async Task NeonBreakerAsync(bool live, bool synthetic = false, bool oversized = false)
     {
+        int ownershipJudgments = 0;
         using var doc = JsonDocument.Parse(synthetic ? SyntheticCounterFixture() :
             await File.ReadAllTextAsync(Environment.GetEnvironmentVariable("CSWEET_NEON_BREAKER_FIXTURE") ??
                 Path.Combine(AppContext.BaseDirectory,"Fixtures","scaffold-planning-recovery.json")));
@@ -83,12 +96,27 @@ public sealed partial class FreshTeamSprintJourneyTests
                 var page=JsonDocument.Parse(prompt.Split("Tasks on this page: ")[^1]).RootElement;
                 value=new {items=page.EnumerateArray().Select(t=>new {proposalKey=t.GetProperty("proposalKey"),description=tickets.Single(x=>x.GetProperty("Title").GetString()==t.GetProperty("title").GetString()).GetProperty("Description")})};
             } else value=model.Answer(platform.Victor,request);
+            if (oversized) {
+                var answer = JsonSerializer.SerializeToElement(value, JsonSerializerOptions.Web);
+                if (answer.TryGetProperty("commitments", out var proposed) && proposed.GetArrayLength() > 0 &&
+                    proposed[0].TryGetProperty("kind", out _))
+                    value = new { commitments = Enumerable.Range(0, OversizedCommitments).Select(i => new {
+                        statement = OversizedStatement(i), sourceIndexes = new[] {0}, kind = "Outcome" }) };
+            }
             return Task.FromResult(Reply(value));
         });
         int hydrated=0, initial=0, notes=0;
         team.SetModel(platform.Gabriel,producer?.Model??"producer",async (request,ct)=>{
             var messages=request.GetProperty("messages");
             var data=JsonDocument.Parse(messages[1].GetProperty("text").GetString()!).RootElement;
+            if (oversized && data.TryGetProperty("existingObligations",out var registry)) {
+                // Every commitment cites every supplied evidence entry, as the live review did.
+                ownershipJudgments++;
+                var evidence=Enumerable.Range(0,data.GetProperty("evidence").GetArrayLength()).ToArray();
+                return Reply(new {commitments=data.GetProperty("proposed").EnumerateArray().Select(p=>new {
+                    statement=p.GetProperty("Statement").GetString(),sources=new[]{0},evidenceIndexes=evidence,
+                    proposedIndexes=new[]{p.GetProperty("index").GetInt32()},existingObligationIndex=(int?)null}),gaps=Array.Empty<object>()});
+            }
             if (data.TryGetProperty("provisional",out var provisional) && provisional.ValueKind==JsonValueKind.Array) {
                 var facts=data.GetProperty("evidence").EnumerateArray().ToArray();
                 if (data.GetProperty("ticketComparisonsAvailable").GetBoolean()) {
@@ -144,6 +172,16 @@ public sealed partial class FreshTeamSprintJourneyTests
         Assert.Equal(1,initial);
 
         Assert.Equal(revisions,notes);
+        if (!oversized) return;
+        // The judgment ran once. Every later wake and host restart reused the saved review.
+        Assert.Equal(1,ownershipJudgments);
+        var writes=team.CallsOf(platform.Gabriel).Where(c=>c.Capability==PlatformCapabilities.AgentOperatingStateWrite && c.Succeeded)
+            .Select(c=>c.Arguments).ToArray();
+        Assert.All(writes,w=>Assert.True(w.GetProperty("payload").GetRawText().Length<=AgentOperatingStateValidation.MaximumPayloadCharacters));
+        var pages=writes.Where(w=>w.GetProperty("schemaId").GetString()=="video-game.paged-snapshot.v1")
+            .Select(w=>w.GetProperty("payload").GetProperty("length").GetInt32()).ToArray();
+        Assert.Contains(pages,length=>length>AgentOperatingStateValidation.MaximumPayloadCharacters);
+        Assert.Contains(writes,w=>w.GetProperty("schemaId").GetString()=="video-game.planning-state-pointer.v1");
     }
 
 }

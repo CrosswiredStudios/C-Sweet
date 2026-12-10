@@ -484,7 +484,8 @@ public sealed class McpToolCatalog(
 
     private McpToolDescriptor ApplyConfiguredLimits(McpToolDescriptor tool) =>
         tool.Capability is WorkItemActions.Create or WorkItemActions.RevisePlanning or WorkBoardActions.Read or
-            PersonalTodoActions.Add or PersonalTodoActions.Update or PersonalTodoActions.Read ||
+            PersonalTodoActions.Add or PersonalTodoActions.Update or PersonalTodoActions.Read or
+            ArtifactPlatformCapabilities.Create or ArtifactPlatformCapabilities.Read or ArtifactPlatformCapabilities.Revise ||
         tool.Capability == GitWorkspaceCapabilities.Sync && _gatewayLimits is not null
             ? tool with
             {
@@ -709,13 +710,13 @@ public sealed class McpToolCatalog(
             {"type":"object","required":["decisionId","expectedRevision","selectedOptionId","rationale","idempotencyKey"],"properties":{"decisionId":{"type":"string","format":"uuid"},"expectedRevision":{"type":"integer","minimum":1},"selectedOptionId":{"type":"string","minLength":1},"rationale":{"type":"string","minLength":1},"idempotencyKey":{"type":"string","minLength":1,"maxLength":200}},"additionalProperties":false}
             """),
         ArtifactPlatformCapabilities.Create => Schema("""
-            {"type":"object","required":["title","content","documentType","idempotencyKey"],"properties":{"title":{"type":"string","minLength":1,"maxLength":512},"content":{"type":"string","minLength":1,"maxLength":131072},"documentType":{"type":"string","minLength":1,"maxLength":160},"idempotencyKey":{"type":"string","minLength":1,"maxLength":200},"folderId":{"type":["string","null"],"format":"uuid"},"packageId":{"type":["string","null"],"format":"uuid"},"originConversationId":{"type":["string","null"],"format":"uuid"},"originWorkItemId":{"type":["string","null"],"format":"uuid"},"stewardOrganizationUserId":{"type":["string","null"],"format":"uuid"},"workstreamId":{"type":["string","null"],"format":"uuid"},"teamId":{"type":["string","null"],"format":"uuid"}},"additionalProperties":false}
+            {"type":"object","required":["title","content","documentType","idempotencyKey"],"properties":{"title":{"type":"string","minLength":1,"maxLength":512},"content":{"type":"string","minLength":1},"documentType":{"type":"string","minLength":1,"maxLength":160},"idempotencyKey":{"type":"string","minLength":1,"maxLength":200},"folderId":{"type":["string","null"],"format":"uuid"},"packageId":{"type":["string","null"],"format":"uuid"},"originConversationId":{"type":["string","null"],"format":"uuid"},"originWorkItemId":{"type":["string","null"],"format":"uuid"},"stewardOrganizationUserId":{"type":["string","null"],"format":"uuid"},"workstreamId":{"type":["string","null"],"format":"uuid"},"teamId":{"type":["string","null"],"format":"uuid"}},"additionalProperties":false}
             """),
         ArtifactPlatformCapabilities.Read => Schema("""
             {"type":"object","properties":{"artifactId":{"type":["string","null"],"format":"uuid"},"includeArchived":{"type":"boolean"}},"additionalProperties":false}
             """),
         ArtifactPlatformCapabilities.Revise => Schema("""
-            {"type":"object","required":["artifactId","expectedBaseRevisionId","content","idempotencyKey"],"properties":{"artifactId":{"type":"string","format":"uuid"},"expectedBaseRevisionId":{"type":"string","format":"uuid"},"content":{"type":"string","minLength":1,"maxLength":131072},"idempotencyKey":{"type":"string","minLength":1,"maxLength":200}},"additionalProperties":false}
+            {"type":"object","required":["artifactId","expectedBaseRevisionId","content","idempotencyKey"],"properties":{"artifactId":{"type":"string","format":"uuid"},"expectedBaseRevisionId":{"type":"string","format":"uuid"},"content":{"type":"string","minLength":1},"idempotencyKey":{"type":"string","minLength":1,"maxLength":200}},"additionalProperties":false}
             """),
         ArtifactPlatformCapabilities.Submit => Schema("""
             {"type":"object","required":["artifactId","revisionId","idempotencyKey"],"properties":{"artifactId":{"type":"string","format":"uuid"},"revisionId":{"type":"string","format":"uuid"},"idempotencyKey":{"type":"string","minLength":1,"maxLength":200},"conversationId":{"type":["string","null"],"format":"uuid"},"reviewerOrganizationUserId":{"type":["string","null"],"format":"uuid"}},"additionalProperties":false}

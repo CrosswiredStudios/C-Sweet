@@ -5,6 +5,22 @@ public static class ArtifactDocumentTypes
     public const string RecoveredQaEvidence = "video-game.qa-recovered-evidence.v1";
 
     public static bool IsRetainedEvidence(string documentType) => documentType == RecoveredQaEvidence;
+
+    /// <summary>
+    /// A handoff reference is an exact revision one employee shares with another to carry work context,
+    /// such as a planning review. It is a readable record, not a deliverable, so it never waits for approval.
+    /// Its type ends in <c>.handoff.v{n}</c>.
+    /// </summary>
+    public static bool IsHandoffReference(string documentType)
+    {
+        const string marker = ".handoff.v";
+        var index = documentType.LastIndexOf(marker, StringComparison.Ordinal);
+        var version = index > 0 ? documentType[(index + marker.Length)..] : "";
+        return version.Length > 0 && version.All(char.IsAsciiDigit);
+    }
+
+    public static bool RequiresApproval(string documentType) =>
+        !IsRetainedEvidence(documentType) && !IsHandoffReference(documentType);
 }
 
 public static class ArtifactActions

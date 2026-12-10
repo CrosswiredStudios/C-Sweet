@@ -97,8 +97,8 @@ public sealed partial class ArtifactCapabilityHandler(
         if (string.IsNullOrWhiteSpace(request.Title) || request.Title.Length > 512 ||
             string.IsNullOrWhiteSpace(request.DocumentType) || request.DocumentType.Length > 160 ||
             string.IsNullOrWhiteSpace(request.IdempotencyKey) || request.IdempotencyKey.Length > 200 ||
-            string.IsNullOrWhiteSpace(request.Content) || Encoding.UTF8.GetByteCount(request.Content) > 131072)
-            throw new ArgumentException("A title and Markdown content up to 128 KiB are required.");
+            string.IsNullOrWhiteSpace(request.Content))
+            throw new ArgumentException("A title and Markdown content are required.");
         if (request.FolderId.HasValue && !await db.ArtifactFolders.AnyAsync(x => x.Id == request.FolderId &&
                 x.OrganizationId == organizationId && x.ArchivedAt == null, token))
             throw new ArgumentException("Folder was not found in this organization.");
@@ -125,7 +125,7 @@ public sealed partial class ArtifactCapabilityHandler(
             CreatorDisplayName = employee.DisplayName, CreatorAgentId = actor.AgentId, CreatorAgentVersion = actor.AgentVersion,
             DocumentType = request.DocumentType.Trim(), DocumentStatus = ArtifactDocumentStatus.Draft
         };
-        if (ArtifactDocumentTypes.IsRetainedEvidence(artifact.DocumentType))
+        if (!ArtifactDocumentTypes.RequiresApproval(artifact.DocumentType))
             artifact.ApprovalStatus = ApprovalStatus.NotRequired;
         var revision = new ArtifactRevision
         {
@@ -221,9 +221,9 @@ public sealed partial class ArtifactCapabilityHandler(
     private async Task<object> ReviseAsync(Guid organizationId, ArtifactAgentActor actor, AgentArtifactRevisionRequest request, CancellationToken token)
     {
         await RequireFileGrantAsync(organizationId, request.ArtifactId, actor, ArtifactActions.Revise, token);
-        if (string.IsNullOrWhiteSpace(request.Content) || Encoding.UTF8.GetByteCount(request.Content) > 131072 ||
+        if (string.IsNullOrWhiteSpace(request.Content) ||
             string.IsNullOrWhiteSpace(request.IdempotencyKey) || request.IdempotencyKey.Length > 200)
-            throw new ArgumentException("Markdown content up to 128 KiB and an idempotency key are required.");
+            throw new ArgumentException("Markdown content and an idempotency key are required.");
         var artifact = await db.CoreArtifacts.Include(x => x.Revisions).SingleOrDefaultAsync(x => x.Id == request.ArtifactId && x.OrganizationId == organizationId, token) ?? throw new KeyNotFoundException();
         if (artifact.LatestRevisionId != request.ExpectedBaseRevisionId) throw new DbUpdateConcurrencyException("The document changed; reload before revising.");
         var existing = await db.ArtifactRevisions.AsNoTracking().SingleOrDefaultAsync(x => x.OrganizationId == organizationId && x.IdempotencyKey == request.IdempotencyKey, token);

@@ -976,7 +976,7 @@ internal static class CoreConfigurations
         entity.HasKey(x => x.Id);
         entity.Property(x => x.Type).HasConversion<string>().HasMaxLength(16).IsRequired();
         entity.Property(x => x.Title).HasMaxLength(512).IsRequired();
-        entity.Property(x => x.Content).HasMaxLength(131072).IsRequired();
+        entity.Property(x => x.Content).HasColumnType("text").IsRequired();
         entity.Property(x => x.ApprovalStatus).HasConversion<string>().HasMaxLength(32).IsRequired();
         entity.Property(x => x.CreatorDisplayName).HasMaxLength(160).IsRequired();
         entity.Property(x => x.CreatorAgentId).HasMaxLength(200);
@@ -1012,7 +1012,7 @@ internal static class CoreConfigurations
     static void ConfigureArtifactRevision(EntityTypeBuilder<ArtifactRevision> entity)
     {
         entity.HasKey(x => x.Id);
-        entity.Property(x => x.Content).HasMaxLength(131072).IsRequired();
+        entity.Property(x => x.Content).HasColumnType("text").IsRequired();
         entity.Property(x => x.ContentSha256).HasMaxLength(64).IsRequired();
         entity.Property(x => x.Status).HasConversion<string>().HasMaxLength(24).IsRequired();
         entity.Property(x => x.CreatorDisplayName).HasMaxLength(160).IsRequired();
