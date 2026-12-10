@@ -99,7 +99,7 @@ public sealed partial class FreshTeamSprintJourneyTests
             if (oversized) {
                 var answer = JsonSerializer.SerializeToElement(value, JsonSerializerOptions.Web);
                 if (answer.TryGetProperty("commitments", out var proposed) && proposed.GetArrayLength() > 0 &&
-                    proposed[0].TryGetProperty("kind", out _))
+                    proposed[0].TryGetProperty("kind", out JsonElement kind) && kind.ValueKind == JsonValueKind.String)
                     value = new { commitments = Enumerable.Range(0, OversizedCommitments).Select(i => new {
                         statement = OversizedStatement(i), sourceIndexes = new[] {0}, kind = "Outcome" }) };
             }
