@@ -24,6 +24,33 @@ namespace CSweet.UnitTests;
 public sealed partial class PlatformLlmCapabilityHandlerTests
 {
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Provider_transport_failure_reaches_the_caller_with_its_retry_disposition(bool refused)
+    {
+        var failure = await ReadProviderFailureAsync(refused);
+        Assert.Equal(refused, failure.Retryable);
+        Assert.Equal(refused ? "llm.provider_unavailable" : "llm.request_failed", failure.FailureCode);
+        Assert.DoesNotContain("private endpoint", failure.Error);
+        if (refused) Assert.Contains("refused the connection", failure.Error);
+    }
+
+    internal static async Task<CapabilityResult> ReadProviderFailureAsync(bool refused)
+    {
+        await using var db = new CSweetDbContext(new DbContextOptionsBuilder<CSweetDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+        var providerId = await AddProviderAsync(db);
+        Exception cause = refused
+            ? new HttpRequestException("private endpoint", new System.Net.Sockets.SocketException((int)System.Net.Sockets.SocketError.ConnectionRefused))
+            : new InvalidOperationException("invalid input");
+        var error = new System.ClientModel.ClientResultException("private endpoint", response: null, innerException: cause);
+        var handler = new PlatformLlmCapabilityHandler(db, new StreamingProviderFactory(new ThrowingAfterUsageChatClient(false, error)),
+            new AgentEmployeeIdentityResolver(db), new AgentInstallationConfigurationService(db, new TestAuditEventWriter()),
+            [], new TestMediaAssetService(), NullLogger<PlatformLlmCapabilityHandler>.Instance);
+        return Assert.Single(await ReadAsync(db, handler, providerId), r => !r.Succeeded);
+    }
+
+    [Theory]
     [InlineData("llm.tool_protocol")]
     [InlineData("llm.response_invalid")]
     public async Task Shared_response_contract_failure_keeps_its_code_and_usage_at_the_agent_boundary(string code)

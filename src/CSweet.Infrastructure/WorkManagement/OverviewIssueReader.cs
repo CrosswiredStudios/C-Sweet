@@ -136,7 +136,8 @@ public sealed partial class OverviewIssueReader(CSweetDbContext db, IPersonalTod
         {
             var key = Resolve(groupFor[("Incident", incident.Id)]);
             var g = Get(key, incident.WorkstreamId, incident.ReporterName, incident.Reason, "",
-                incident.IsStatusReport ? "No response requested; the accountable manager owns recovery." : incident.RecommendedAction, incident.OwnerReport ?? incident.Facts,
+                incident.IsStatusReport && incident.DiagnosticDetails is null ? "No response requested; the accountable manager owns recovery." : incident.RecommendedAction,
+                incident.OwnerReport ?? incident.Facts,
                 incident.ReporterOrganizationUserId ?? incident.ReporterEmployeeId);
             if (incident.AffectedWorkItemId is Guid affected && tasks.TryGetValue(affected, out var task))
                 g.AffectedWork.Add(new(task.Id, task.Title, $"/organizations/{org}/employees/{task.OwnerOrganizationUserId}?tab=personal-board&item={task.Id}"));

@@ -16,7 +16,7 @@
   "Organizations.ChiefOfStaffInstalling": "Chief of Staff installing",
   "Organizations.HireAChiefOfStaff": "Hire a Chief of Staff",
   "Organizations.TheBusinessWillBeDeleted": "The business will be deleted automatically when cleanup finishes. You can leave this page.",
-  "Organizations.BusinessDeletionNeedsAttentionCheck": "Business deletion needs attention. Check compute cleanup, then retry.",
+  "Organizations.BusinessDeletionNeedsAttentionCheck": "Business deletion needs attention.",
   "Organizations.RetryDeletion": "Retry deletion",
   "Organizations.Projects": "Projects",
   "Organizations.Employees": "Employees",

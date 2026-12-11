@@ -1,0 +1,37 @@
+  Determining projects to restore...
+  Restored C:\Users\PC\Documents\GitHub\CSweet.WorkManagement.Contracts\src\CSweet.WorkManagement.Contracts\CSweet.WorkManagement.Contracts.csproj (in 179 ms).
+  Restored C:\Users\PC\Documents\GitHub\CSweet.Agent.TechnicalDirector.VideoGame\src\CSweet.Agent.TechnicalDirector.VideoGame\CSweet.Agent.TechnicalDirector.VideoGame.csproj (in 194 ms).
+  Restored C:\Users\PC\Documents\GitHub\CSweet.Agent.Sdk\src\CSweet.Agent.SDK\CSweet.Agent.SDK.csproj (in 194 ms).
+  Restored C:\Users\PC\Documents\GitHub\CSweet.Agent.Sdk\src\CSweet.Agent.Testing\CSweet.Agent.Testing.csproj (in 194 ms).
+  Restored C:\Users\PC\Documents\GitHub\CSweet.Agent.TechnicalDirector.VideoGame\tests\CSweet.Agent.TechnicalDirector.VideoGame.Tests\CSweet.Agent.TechnicalDirector.VideoGame.Tests.csproj (in 200 ms).
+  CSweet.WorkManagement.Contracts -> C:\Temp\agent-tests-CSweet.Agent.TechnicalDirector.VideoGame\bin\CSweet.WorkManagement.Contracts\debug\CSweet.WorkManagement.Contracts.dll
+  CSweet.Agent.SDK -> C:\Temp\agent-tests-CSweet.Agent.TechnicalDirector.VideoGame\bin\CSweet.Agent.SDK\debug\CSweet.Agent.SDK.dll
+  CSweet.Agent.TechnicalDirector.VideoGame -> C:\Temp\agent-tests-CSweet.Agent.TechnicalDirector.VideoGame\bin\CSweet.Agent.TechnicalDirector.VideoGame\debug\CSweet.Agent.TechnicalDirector.VideoGame.dll
+  CSweet.Agent.Testing -> C:\Temp\agent-tests-CSweet.Agent.TechnicalDirector.VideoGame\bin\CSweet.Agent.Testing\debug\CSweet.Agent.Testing.dll
+  CSweet.Agent.TechnicalDirector.VideoGame.Tests -> C:\Temp\agent-tests-CSweet.Agent.TechnicalDirector.VideoGame\bin\CSweet.Agent.TechnicalDirector.VideoGame.Tests\debug\CSweet.Agent.TechnicalDirector.VideoGame.Tests.dll
+Test run for C:\Temp\agent-tests-CSweet.Agent.TechnicalDirector.VideoGame\bin\CSweet.Agent.TechnicalDirector.VideoGame.Tests\debug\CSweet.Agent.TechnicalDirector.VideoGame.Tests.dll (.NETCoreApp,Version=v10.0)
+A total of 1 test files matched the specified pattern.
+[xUnit.net 00:00:00.92]     CSweet.Agent.TechnicalDirector.VideoGame.Tests.ManifestTests.Manifest_IsValidAndMatchesAgent [FAIL]
+  Failed CSweet.Agent.TechnicalDirector.VideoGame.Tests.ManifestTests.Manifest_IsValidAndMatchesAgent [161 ms]
+  Error Message:
+   System.InvalidOperationException : Repository root was not found.
+  Stack Trace:
+     at CSweet.Agent.TechnicalDirector.VideoGame.Tests.ManifestTests.RepositoryRoot() in C:\Users\PC\Documents\GitHub\CSweet.Agent.TechnicalDirector.VideoGame\tests\CSweet.Agent.TechnicalDirector.VideoGame.Tests\ManifestTests.cs:line 99
+   at CSweet.Agent.TechnicalDirector.VideoGame.Tests.ManifestTests.Manifest_IsValidAndMatchesAgent() in C:\Users\PC\Documents\GitHub\CSweet.Agent.TechnicalDirector.VideoGame\tests\CSweet.Agent.TechnicalDirector.VideoGame.Tests\ManifestTests.cs:line 13
+--- End of stack trace from previous location ---
+[xUnit.net 00:00:01.18]     CSweet.Agent.TechnicalDirector.VideoGame.Tests.TechnicalReviewHarnessTests.LocalModelReviewsSuspendedAndRunningAudio [SKIP]
+  Skipped CSweet.Agent.TechnicalDirector.VideoGame.Tests.TechnicalReviewHarnessTests.LocalModelReviewsSuspendedAndRunningAudio [1 ms]
+[xUnit.net 00:00:01.34]     CSweet.Agent.TechnicalDirector.VideoGame.Tests.TechnicalReviewHarnessTests.Prism_Break_21_compares_retained_and_cold_review_of_the_same_revision [SKIP]
+  Skipped CSweet.Agent.TechnicalDirector.VideoGame.Tests.TechnicalReviewHarnessTests.Prism_Break_21_compares_retained_and_cold_review_of_the_same_revision [1 ms]
+[xUnit.net 00:00:05.61]     CSweet.Agent.TechnicalDirector.VideoGame.Tests.TechnicalReviewHarnessTests.Live_review_of_published_invoice [SKIP]
+[xUnit.net 00:00:05.62]     CSweet.Agent.TechnicalDirector.VideoGame.Tests.TechnicalReviewHarnessTests.Scaffold_review_live_distinguishes_unsupported_state_from_failed_WebGL2 [SKIP]
+[xUnit.net 00:00:05.62]     CSweet.Agent.TechnicalDirector.VideoGame.Tests.TechnicalReviewHarnessTests.Compare_source_grounding_at_the_review_decision [SKIP]
+  Skipped CSweet.Agent.TechnicalDirector.VideoGame.Tests.TechnicalReviewHarnessTests.Live_review_of_published_invoice [1 ms]
+  Skipped CSweet.Agent.TechnicalDirector.VideoGame.Tests.TechnicalReviewHarnessTests.Scaffold_review_live_distinguishes_unsupported_state_from_failed_WebGL2 [1 ms]
+  Skipped CSweet.Agent.TechnicalDirector.VideoGame.Tests.TechnicalReviewHarnessTests.Compare_source_grounding_at_the_review_decision [1 ms]
+[xUnit.net 00:00:05.77]     CSweet.Agent.TechnicalDirector.VideoGame.Tests.TechnicalReviewHarnessTests.Replay_published_ticket_with_local_model [SKIP]
+  Skipped CSweet.Agent.TechnicalDirector.VideoGame.Tests.TechnicalReviewHarnessTests.Replay_published_ticket_with_local_model [1 ms]
+[xUnit.net 00:00:05.78]     CSweet.Agent.TechnicalDirector.VideoGame.Tests.TechnicalReviewHarnessTests.Review_one_recorded_finding_from_source_references [SKIP]
+  Skipped CSweet.Agent.TechnicalDirector.VideoGame.Tests.TechnicalReviewHarnessTests.Review_one_recorded_finding_from_source_references [1 ms]
+
+Failed!  - Failed:     1, Passed:   287, Skipped:     7, Total:   295, Duration: 5 s - CSweet.Agent.TechnicalDirector.VideoGame.Tests.dll (net10.0)

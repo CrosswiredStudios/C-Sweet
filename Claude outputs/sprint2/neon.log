@@ -1,0 +1,63 @@
+  Determining projects to restore...
+C:\Users\PC\Documents\GitHub\CSweet.Office.Contracts\src\CSweet.Office.Contracts\CSweet.Office.Contracts.csproj : warning NU1902: Package 'Microsoft.Build.Tasks.Git' 10.0.102 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-23fw-v26w-5fgq [C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.GameRoleWorkflow.Tests\CSweet.GameRoleWorkflow.Tests.csproj]
+  All projects are up-to-date for restore.
+C:\Users\PC\Documents\GitHub\CSweet.Office.Contracts\src\CSweet.Office.Contracts\CSweet.Office.Contracts.csproj : warning NU1902: Package 'Microsoft.Build.Tasks.Git' 10.0.102 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-23fw-v26w-5fgq
+  CSweet.Compute.Guest -> C:\Temp\csweet-harness\bin\CSweet.Compute.Guest\debug\CSweet.Compute.Guest.dll
+  CSweet.HostedAccount -> C:\Temp\csweet-harness\bin\CSweet.HostedAccount\debug\CSweet.HostedAccount.dll
+  CSweet.WorkManagement.Contracts -> C:\Temp\csweet-harness\bin\CSweet.WorkManagement.Contracts\debug\CSweet.WorkManagement.Contracts.dll
+  CSweet.Memory.Abstractions -> C:\Temp\csweet-harness\bin\CSweet.Memory.Abstractions\debug\CSweet.Memory.Abstractions.dll
+  CSweet.Agent.Director.VideoGame -> C:\Temp\csweet-harness\bin\CSweet.Agent.Director.VideoGame\debug\CSweet.Agent.Director.VideoGame.dll
+  CSweet.Compute.Runtime -> C:\Temp\csweet-harness\bin\CSweet.Compute.Runtime\debug\CSweet.Compute.Runtime.dll
+  CSweet.Agent.Engineer.VideoGame -> C:\Temp\csweet-harness\bin\CSweet.Agent.Engineer.VideoGame\debug\CSweet.Agent.Engineer.VideoGame.dll
+  CSweet.Mobile.Transport -> C:\Temp\csweet-harness\bin\CSweet.Mobile.Transport\debug\CSweet.Mobile.Transport.dll
+  CSweet.Domain -> C:\Temp\csweet-harness\bin\CSweet.Domain\debug\CSweet.Domain.dll
+  CSweet.Isolation.Security -> C:\Temp\csweet-harness\bin\CSweet.Isolation.Security\debug\CSweet.Isolation.Security.dll
+  CSweet.Isolation.HyperV -> C:\Temp\csweet-harness\bin\CSweet.Isolation.HyperV\debug\CSweet.Isolation.HyperV.dll
+  CSweet.Communications.Abstractions -> C:\Temp\csweet-harness\bin\CSweet.Communications.Abstractions\debug\CSweet.Communications.Abstractions.dll
+  CSweet.ServiceDefaults -> C:\Temp\csweet-harness\bin\CSweet.ServiceDefaults\debug\CSweet.ServiceDefaults.dll
+  CSweet.Agent.SDK -> C:\Temp\csweet-harness\bin\CSweet.Agent.SDK\debug\CSweet.Agent.SDK.dll
+  CSweet.Memory -> C:\Temp\csweet-harness\bin\CSweet.Memory\debug\CSweet.Memory.dll
+  CSweet.Office.Contracts -> C:\Temp\csweet-harness\bin\CSweet.Office.Contracts\debug\CSweet.Office.Contracts.dll
+  CSweet.Contracts -> C:\Temp\csweet-harness\bin\CSweet.Contracts\debug\CSweet.Contracts.dll
+  CSweet.Compute.HyperV -> C:\Temp\csweet-harness\bin\CSweet.Compute.HyperV\debug\CSweet.Compute.HyperV.dll
+  CSweet.Agents.SoftwareDeveloper -> C:\Temp\csweet-harness\bin\CSweet.Agents.SoftwareDeveloper\debug\CSweet.Agents.SoftwareDeveloper.dll
+  CSweet.Agent.Producer.VideoGame -> C:\Temp\csweet-harness\bin\CSweet.Agent.Producer.VideoGame\debug\CSweet.Agent.Producer.VideoGame.dll
+  CSweet.Memory.Broker -> C:\Temp\csweet-harness\bin\CSweet.Memory.Broker\debug\CSweet.Memory.Broker.dll
+  CSweet.Memory.Sqlite -> C:\Temp\csweet-harness\bin\CSweet.Memory.Sqlite\debug\CSweet.Memory.Sqlite.dll
+  CSweet.Memory.PostgreSql -> C:\Temp\csweet-harness\bin\CSweet.Memory.PostgreSql\debug\CSweet.Memory.PostgreSql.dll
+  CSweet.AgentBroker -> C:\Temp\csweet-harness\bin\CSweet.AgentBroker\debug\CSweet.AgentBroker.dll
+  CSweet.Agent.Testing -> C:\Temp\csweet-harness\bin\CSweet.Agent.Testing\debug\CSweet.Agent.Testing.dll
+  CSweet.Agent.TechnicalDirector.VideoGame -> C:\Temp\csweet-harness\bin\CSweet.Agent.TechnicalDirector.VideoGame\debug\CSweet.Agent.TechnicalDirector.VideoGame.dll
+  CSweet.TrustedServices -> C:\Temp\csweet-harness\bin\CSweet.TrustedServices\debug\CSweet.TrustedServices.dll
+  CSweet.Application -> C:\Temp\csweet-harness\bin\CSweet.Application\debug\CSweet.Application.dll
+  CSweet.RemoteMcp -> C:\Temp\csweet-harness\bin\CSweet.RemoteMcp\debug\CSweet.RemoteMcp.dll
+  CSweet.Agents.SoftwareDeveloper.Tests -> C:\Temp\csweet-harness\bin\CSweet.Agents.SoftwareDeveloper.Tests\debug\CSweet.Agents.SoftwareDeveloper.Tests.dll
+  CSweet.ExecutionArtifacts -> C:\Temp\csweet-harness\bin\CSweet.ExecutionArtifacts\debug\CSweet.ExecutionArtifacts.dll
+  CSweet.Agent.CreativeDirector.VideoGame -> C:\Temp\csweet-harness\bin\CSweet.Agent.CreativeDirector.VideoGame\debug\CSweet.Agent.CreativeDirector.VideoGame.dll
+  CSweet.AI -> C:\Temp\csweet-harness\bin\CSweet.AI\debug\CSweet.AI.dll
+  CSweet.UI -> C:\Temp\csweet-harness\bin\CSweet.UI\debug\CSweet.UI.dll
+  CSweet.Infrastructure -> C:\Temp\csweet-harness\bin\CSweet.Infrastructure\debug\CSweet.Infrastructure.dll
+  CSweet.Api -> C:\Temp\csweet-harness\bin\CSweet.Api\debug\CSweet.Api.dll
+  CSweet.ExecutionGateway -> C:\Temp\csweet-harness\bin\CSweet.ExecutionGateway\debug\CSweet.ExecutionGateway.dll
+  CSweet.AgentHost -> C:\Temp\csweet-harness\bin\CSweet.AgentHost\debug\CSweet.AgentHost.dll
+  CSweet.Compute.GuestFixture -> C:\Temp\csweet-harness\bin\CSweet.Compute.GuestFixture\debug\CSweet.Compute.GuestFixture.dll
+  CSweet.UnitTests -> C:\Temp\csweet-harness\bin\CSweet.UnitTests\debug\CSweet.UnitTests.dll
+  CSweet.GameRoleWorkflow.Tests -> C:\Temp\csweet-harness\bin\CSweet.GameRoleWorkflow.Tests\debug\CSweet.GameRoleWorkflow.Tests.dll
+Test run for C:\Temp\csweet-harness\bin\CSweet.GameRoleWorkflow.Tests\debug\CSweet.GameRoleWorkflow.Tests.dll (.NETCoreApp,Version=v10.0)
+A total of 1 test files matched the specified pattern.
+[xUnit.net 00:00:00.00] xUnit.net VSTest Adapter v3.1.5+1b188a7b0a (64-bit .NET 10.0.16)
+[xUnit.net 00:00:00.07]   Discovering: CSweet.GameRoleWorkflow.Tests
+[xUnit.net 00:00:00.13]   Discovered:  CSweet.GameRoleWorkflow.Tests
+[xUnit.net 00:00:00.15]   Starting:    CSweet.GameRoleWorkflow.Tests
+[xUnit.net 00:00:00.17]     CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Neon_Breaker_live_Qwen_ticket_lookup_and_estimation_reach_Adrians_scaffold_lease [SKIP]
+[xUnit.net 00:00:00.17]       Select the live Neon Breaker checkpoint.
+  Skipped CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Neon_Breaker_live_Qwen_ticket_lookup_and_estimation_reach_Adrians_scaffold_lease [1 ms]
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Neon_Breaker_oversized_ownership_review_is_saved_and_reused_after_restart [13 s]
+[xUnit.net 00:00:16.44]   Finished:    CSweet.GameRoleWorkflow.Tests
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Neon_Breaker_ticket_lookup_and_estimation_reach_Adrians_scaffold_lease [3 s]
+
+Test Run Successful.
+Total tests: 3
+     Passed: 2
+    Skipped: 1
+ Total time: 16.8337 Seconds

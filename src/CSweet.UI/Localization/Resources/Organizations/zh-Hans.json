@@ -16,7 +16,7 @@
   "Organizations.ChiefOfStaffInstalling": "正在安装幕僚长",
   "Organizations.HireAChiefOfStaff": "雇用幕僚长",
   "Organizations.TheBusinessWillBeDeleted": "清理完成后，该企业将被自动删除。您可以离开此页面。",
-  "Organizations.BusinessDeletionNeedsAttentionCheck": "企业删除需要处理。请检查计算资源清理，然后重试。",
+  "Organizations.BusinessDeletionNeedsAttentionCheck": "企业删除需要处理。",
   "Organizations.RetryDeletion": "重试删除",
   "Organizations.Projects": "项目",
   "Organizations.Employees": "员工",

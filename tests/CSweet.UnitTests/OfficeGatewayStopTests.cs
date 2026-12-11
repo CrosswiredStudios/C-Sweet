@@ -125,13 +125,17 @@ public sealed partial class ExecutionWorkloadOrchestratorTests
 
     private sealed class StopCallContext : ServerCallContext
     {
-        public StopCallContext(HttpContext http) => UserState["__HttpContext"] = http;
+        public StopCallContext(HttpContext http, CancellationToken cancellationToken = default)
+        {
+            UserState["__HttpContext"] = http;
+            CancellationTokenCore = cancellationToken;
+        }
         protected override string MethodCore => "Connect";
         protected override string HostCore => "test";
         protected override string PeerCore => "test";
         protected override DateTime DeadlineCore => DateTime.MaxValue;
         protected override Metadata RequestHeadersCore { get; } = [];
-        protected override CancellationToken CancellationTokenCore => CancellationToken.None;
+        protected override CancellationToken CancellationTokenCore { get; }
         protected override Metadata ResponseTrailersCore { get; } = [];
         protected override Status StatusCore { get; set; }
         protected override WriteOptions? WriteOptionsCore { get; set; }

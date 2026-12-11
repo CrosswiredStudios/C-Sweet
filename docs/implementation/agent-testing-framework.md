@@ -28,6 +28,9 @@ Set `CSWEET_BROWSER_FLOOR_MODE=live` and the existing checkpoint settings `CSWEE
 Each case replays a fixed technical draft through Victor's callback and sends Gabriel's admission prompt to the provider.
 Two cases expect a revision request for missing browser evidence. The control expects publication with the QA dependency intact.
 The companion deterministic sprint-start cases exercise the platform's preflight and dispatch rules.
+For browser version-floor reports, `BrowserObservationPreflight` matches the measurement in the report brief
+to an acceptance criterion on a direct prerequisite. Keep the measurement wording when assigning it to QA.
+A completed prerequisite must also have evidence that dispatch can deliver to the report author.
 
 To compare revision strategies against an identical return, set `CSWEET_NEON_CHECKPOINT_RETURNED_TRIAL` to the original trial directory and `CSWEET_NEON_CHECKPOINT_SEED_INDEX` to its starting index. Use a new results directory. The harness reconstructs Victor’s proposal through the callbacks, compares the complete ticket graph, criteria and briefs with the recorded proposal, then replays Gabriel’s original rejection. Comparison accounts for criterion keys derived from each isolated package digest. Replacement decisions, routing, new briefs and subsequent admission decisions use live inference. Exclude the recorded prefix when counting calls.
 

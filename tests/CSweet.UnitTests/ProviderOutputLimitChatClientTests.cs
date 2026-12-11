@@ -12,6 +12,20 @@ namespace CSweet.UnitTests;
 
 public sealed class ProviderOutputLimitChatClientTests
 {
+    [Fact]
+    public async Task Connection_refused_through_the_provider_dispatch_policy_remains_retryable()
+    {
+        using var http = new HttpClient(new RecordingHandler(_ => throw new HttpRequestException(
+            HttpRequestError.ConnectionError, "private endpoint", new System.Net.Sockets.SocketException((int)System.Net.Sockets.SocketError.ConnectionRefused))));
+        using var client = Create(http, authorize: true);
+        var error = await Assert.ThrowsAnyAsync<Exception>(() => client.GetStreamingResponseAsync(
+            [new(ChatRole.User, "Review the Story.")]).ToChatResponseAsync());
+        Assert.Equal("llm.provider_unavailable", CSweet.AgentHost.Broker.LlmProviderFailureMessage.CodeFrom(error));
+        Assert.Equal("llm.request_failed", CSweet.AgentHost.Broker.LlmProviderFailureMessage.CodeFrom(
+            new AggregateException(error, new InvalidOperationException("invalid input"))));
+        Assert.DoesNotContain("private endpoint", CSweet.AgentHost.Broker.LlmProviderFailureMessage.From(error));
+    }
+
     private const string ObservedRejection = "request exceeds the context window: prompt (6060 tokens) + max tokens (128000) exceeds the context (131072); requests are never truncated. Send a smaller max_tokens (at most 125004 here), or start the server with --fit-max-tokens";
     private const string VllmRejection = "This model's maximum context length is 131072 tokens. However, you requested 128000 output tokens and your prompt contains 32000 input tokens, for a total of 160000 tokens (32000 + 128000 = 160000 > 131072). Please reduce the length of the input prompt or the number of requested output tokens.";
     private const string LegacyVllmRejection = "'max_tokens' or 'max_completion_tokens' is too large: 128000. This model's maximum context length is 131072 tokens and your request has 32000 input tokens (128000 > 131072 - 32000).";

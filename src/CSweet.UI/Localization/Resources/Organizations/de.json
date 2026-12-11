@@ -16,7 +16,7 @@
   "Organizations.ChiefOfStaffInstalling": "Stabschef wird installiert",
   "Organizations.HireAChiefOfStaff": "Stabschef einstellen",
   "Organizations.TheBusinessWillBeDeleted": "Das Unternehmen wird automatisch gelöscht, sobald die Bereinigung abgeschlossen ist. Sie können diese Seite verlassen.",
-  "Organizations.BusinessDeletionNeedsAttentionCheck": "Die Löschung des Unternehmens erfordert Aufmerksamkeit. Prüfen Sie die Bereinigung der Rechenressourcen und versuchen Sie es dann erneut.",
+  "Organizations.BusinessDeletionNeedsAttentionCheck": "Die Löschung des Unternehmens erfordert Aufmerksamkeit.",
   "Organizations.RetryDeletion": "Löschung wiederholen",
   "Organizations.Projects": "Projekte",
   "Organizations.Employees": "Mitarbeiter",

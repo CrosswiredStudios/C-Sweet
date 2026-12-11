@@ -38,7 +38,12 @@ public sealed class WorkDependencyDocumentTests
             WorkstreamId = Guid.NewGuid(), TeamId = Guid.NewGuid() };
         var dependency = new WorkTask { Id = Guid.NewGuid(), OrganizationId = org, BoardId = board.Id,
             Identifier = "GAME-PLAN", Status = WorkTaskStatus.Completed };
-        var consumer = new WorkTask { Id = Guid.NewGuid(), OrganizationId = org, BoardId = board.Id };
+        const string measurement = "Record the date and Chromium major version used for the acceptance run.";
+        var producerPlan = new Shared.WorkItemPlanningSpecification([], [measurement]) { DeliveryKind = "Artifact" };
+        dependency.PlanningSpecificationJson = JsonSerializer.Serialize(producerPlan, Json);
+        var consumer = new WorkTask { Id = Guid.NewGuid(), OrganizationId = org, BoardId = board.Id,
+            PlanningSpecificationJson = JsonSerializer.Serialize(producerPlan with { Requirements = [measurement],
+                AcceptanceCriteria = ["Document the Chromium version floor based on a dated observation."] }, Json) };
         consumer.Dependencies.Add(new WorkItemDependency { WorkItemId = consumer.Id, DependsOnWorkItemId = dependency.Id });
         var execution = new WorkSprintExecution { Id = Guid.NewGuid(), OrganizationId = org, BoardId = board.Id };
         var itemExecution = new WorkItemExecution { Id = Guid.NewGuid(), SprintExecutionId = execution.Id,
@@ -51,7 +56,7 @@ public sealed class WorkDependencyDocumentTests
             StageKey = "producer-review", Status = WorkStageExecutionStatus.Completed, LastOutcomeCode = "approved",
             OrganizationUserId = board.ManagerOrganizationUserId };
         itemExecution.Stages.Add(worker); itemExecution.Stages.Add(review);
-        const string content = "Plan: use a fixed simulation step and a separate render loop.";
+        const string content = "Acceptance run on 2026-12-01, Chromium major version 142, stable channel.";
         var sha = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(content))).ToLowerInvariant();
         var document = new Artifact { Id = Guid.NewGuid(), OrganizationId = org, OriginWorkItemId = dependency.Id,
             CreatedByOrganizationUserId = author, WorkstreamId = board.WorkstreamId, TeamId = board.TeamId,
@@ -81,11 +86,14 @@ public sealed class WorkDependencyDocumentTests
         db.AddRange(board, dependency, execution, document, revision);
         await db.SaveChangesAsync();
         var orchestrator = new WorkOrchestrator(db, null!, null!, null!, [], TimeProvider.System, NullLogger<WorkOrchestrator>.Instance);
+        var errors = await BrowserObservationPreflight.ValidateAsync(db, board, [consumer], consumer.Dependencies.ToArray(), default);
         if (condition != "valid")
         {
+            Assert.Contains(errors, e => e.ItemId == consumer.Id && e.Code == "item.browser_observation_source");
             await Assert.ThrowsAsync<InvalidOperationException>(() => orchestrator.DependencyDocumentsAsync(org, board, consumer, CancellationToken.None));
             return;
         }
+        Assert.Empty(errors);
         var evidence = Assert.Single(await orchestrator.DependencyDocumentsAsync(org, board, consumer, CancellationToken.None));
         Assert.Equal("dependency-document.v1", evidence.Kind);
         var payload = JsonSerializer.Deserialize<JsonElement>(evidence.Value);

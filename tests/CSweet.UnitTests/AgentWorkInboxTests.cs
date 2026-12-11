@@ -1,4 +1,5 @@
 using System.Text.Json;
+using CSweet.Agent.Testing;
 using CSweet.Domain.Setup;
 using CSweet.Infrastructure.Persistence;
 using CSweet.Infrastructure.Setup;
@@ -6,6 +7,8 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Storage;
+using Sdk = CSweet.Agent.SDK;
+using Wire = CSweet.WorkManagement.Contracts;
 
 namespace CSweet.UnitTests;
 
@@ -245,9 +248,15 @@ public sealed partial class AgentWorkInboxTests
     [InlineData("other-event")]
     [InlineData("other-owner")]
     [InlineData("other-tenant")]
+    [InlineData("concurrent-edit")]
+    [InlineData("concurrent-block")]
+    [Trait("Category", "AgentHarness")]
     public async Task RuntimeRenewalKeepsOnlyItsLivePersonalClaimAlive(string scenario)
     {
-        await using var db = CreateDb();
+        var databaseName = Guid.NewGuid().ToString("N");
+        var databaseRoot = new InMemoryDatabaseRoot();
+        var race = new BeforeRenewalSave();
+        await using var db = CreateDb(databaseName, databaseRoot, race);
         var clock = new MutableTimeProvider(DateTimeOffset.UtcNow);
         var installation = Installation(clock.GetUtcNow());
         var organizationId = Guid.NewGuid();
@@ -282,18 +291,69 @@ public sealed partial class AgentWorkInboxTests
         var session = Session(installation, runtime);
         var work = (await inbox.ClaimAsync(session, default))!;
 
-        // Six minutes of coding outlasts the original five-minute personal claim.
-        for (var i = 0; i < 12; i++)
+        var competingEdit = scenario is "concurrent-edit" or "concurrent-block";
+        if (competingEdit)
         {
-            clock.Advance(TimeSpan.FromSeconds(30));
-            await inbox.RenewAsync(session, work.WorkId, work.Attempt, work.LeaseToken, default);
+            race.BeforeNextSave = async () =>
+            {
+                await using var editor = CreateDb(databaseName, databaseRoot);
+                var edited = await editor.CoreWorkTasks.SingleAsync(x => x.Id == task.Id);
+                edited.Title = "Updated during heartbeat";
+                edited.Revision++;
+                if (scenario == "concurrent-block") edited.Status = CSweet.Domain.Core.WorkTaskStatus.Blocked;
+                await editor.SaveChangesAsync();
+            };
         }
-        await db.Entry(task).ReloadAsync();
-        Assert.Equal(17, task.Revision);
-        Assert.Equal(scenario == "active" ? clock.GetUtcNow().AddMinutes(5) : originalExpiry, task.ClaimExpiresAt);
+        var agentRuntime = new Sdk.AgentTestRuntime().RegisterCapability<Wire.ClaimPersonalTodoItemRequest, Wire.PersonalTodoClaim>(
+            Wire.PersonalTodoCapabilities.Claim, async (request, ct) =>
+            {
+                Assert.Equal(eventId, request.EventId);
+                // Keep the callback in flight while the host renews its real inbox lease.
+                for (var i = 0; i < 12; i++)
+                {
+                    clock.Advance(TimeSpan.FromSeconds(30));
+                    await inbox.RenewAsync(session, work.WorkId, work.Attempt, work.LeaseToken, ct);
+                }
+                return new(null);
+            });
+        var host = new AgentTestHost(new RenewingWorker(), agentRuntime, businessId: session.OrganizationId,
+            installationId: installation.Id.ToString());
+        var delivered = await host.DeliverEventAsync(work.Name, work.Payload, work.EventId);
+        Assert.True(delivered.Succeeded, delivered.Error);
+        await using var check = CreateDb(databaseName, databaseRoot);
+        var stored = await check.CoreWorkTasks.SingleAsync(x => x.Id == task.Id);
+        Assert.Equal(competingEdit ? 18 : 17, stored.Revision);
+        if (competingEdit) Assert.Equal("Updated during heartbeat", stored.Title);
+        if (scenario == "concurrent-block") Assert.Equal(CSweet.Domain.Core.WorkTaskStatus.Blocked, stored.Status);
+        Assert.Equal(scenario is "active" or "concurrent-edit" ? clock.GetUtcNow().AddMinutes(5) : originalExpiry, stored.ClaimExpiresAt);
+        var attempt = Assert.Single(await check.AgentWorkAttempts.ToListAsync());
+        Assert.Equal(runtime.Id, attempt.RuntimeInstanceId);
+        Assert.Equal(clock.GetUtcNow(), attempt.LastConfirmedAt);
         await inbox.CancelAsync(work.WorkId, "Stopped", default);
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
             inbox.RenewAsync(session, work.WorkId, work.Attempt, work.LeaseToken, default));
+    }
+
+    private sealed class RenewingWorker : Sdk.CSweetAgentBase
+    {
+        public override string AgentId => "com.example.agent";
+        public override string Version => "1.0.0";
+    }
+
+    private sealed class BeforeRenewalSave : SaveChangesInterceptor
+    {
+        public Func<Task>? BeforeNextSave { get; set; }
+
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData eventData,
+            InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (BeforeNextSave is { } edit)
+            {
+                BeforeNextSave = null;
+                await edit();
+            }
+            return result;
+        }
     }
 
     [Fact]
@@ -762,9 +822,10 @@ public sealed partial class AgentWorkInboxTests
             .ConfigureWarnings(warnings => warnings.Ignore(InMemoryEventId.TransactionIgnoredWarning))
             .Options);
 
-    private static CSweetDbContext CreateDb(string databaseName, InMemoryDatabaseRoot databaseRoot) => new(
+    private static CSweetDbContext CreateDb(string databaseName, InMemoryDatabaseRoot databaseRoot, params IInterceptor[] interceptors) => new(
         new DbContextOptionsBuilder<CSweetDbContext>()
             .UseInMemoryDatabase(databaseName, databaseRoot)
+            .AddInterceptors(interceptors)
             .ConfigureWarnings(warnings => warnings.Ignore(InMemoryEventId.TransactionIgnoredWarning))
             .Options);
 

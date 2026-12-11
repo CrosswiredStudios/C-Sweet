@@ -1446,6 +1446,7 @@ public sealed partial class HiringServiceTests
         public InstallAgentRequest? Request { get; private set; }
         public int ImportCount { get; private set; }
         public bool IsAvailableForHire { get; set; } = true;
+        public bool BuildFailed { get; set; }
         private Guid PackageVersionId { get; set; }
 
         public Task<AgentDefinitionResponse> ImportAsync(
@@ -1485,8 +1486,10 @@ public sealed partial class HiringServiceTests
         private AgentDefinitionResponse Response()
         {
             var now = DateTimeOffset.UtcNow;
-            var status = IsAvailableForHire ? AgentDefinitionStatus.Available : AgentDefinitionStatus.Building;
-            var buildStatus = IsAvailableForHire ? AgentBuildStatus.Succeeded : AgentBuildStatus.Queued;
+            var status = IsAvailableForHire ? AgentDefinitionStatus.Available :
+                BuildFailed ? AgentDefinitionStatus.BuildFailed : AgentDefinitionStatus.Building;
+            var buildStatus = IsAvailableForHire ? AgentBuildStatus.Succeeded :
+                BuildFailed ? AgentBuildStatus.Failed : AgentBuildStatus.Queued;
             return new AgentDefinitionResponse(
                 DefinitionId, PackageVersionId, "com.csweet.product-manager", "C-Sweet Product Manager", "1.0.0",
                 "C-Sweet", new string('a', 40), status.ToString(), IsAvailableForHire,

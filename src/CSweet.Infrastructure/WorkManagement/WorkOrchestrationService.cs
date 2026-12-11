@@ -606,6 +606,7 @@ public sealed partial class WorkOrchestrationService(
         foreach (var dependency in dependencies.Where(x => !sprintIds.Contains(x.DependsOnWorkItemId) &&
                      (!statuses.TryGetValue(x.DependsOnWorkItemId, out var status) || status != WorkTaskStatus.Completed)))
             errors.Add(new("item.dependency", "A dependency must be completed or included in the sprint.", dependency.WorkItemId));
+        errors.AddRange(await BrowserObservationPreflight.ValidateAsync(db, board, items, dependencies, cancellationToken));
         foreach (var item in items)
         {
             var delivery = string.IsNullOrWhiteSpace(item.DeliverySpecificationJson) ? null :
@@ -697,6 +698,7 @@ public sealed partial class WorkOrchestrationService(
                 "item.delivery_not_finalized" => "finalize-delivery",
                 "item.approval_pending" => "resolve-approval",
                 "item.dependency" => "complete-or-resequence-dependency",
+                "item.browser_observation_source" => "assign-observation-to-prerequisite",
                 _ => "reassess-sprint"
             }
         }).ToArray());

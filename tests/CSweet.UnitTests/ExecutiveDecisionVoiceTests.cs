@@ -53,6 +53,7 @@ public sealed partial class ExecutiveDecisionServiceTests
         var original = Assert.Single(await decisions.ListPendingForUserAsync(setup.OrganizationId, setup.OwnerId)).Decision;
 
         var calls = 0;
+        using var disconnected = new CancellationTokenSource();
         var client = Proxy<IChatClient>((method, args) =>
         {
             if (method is "Dispose" or "GetService") return null!;
@@ -66,6 +67,13 @@ public sealed partial class ExecutiveDecisionServiceTests
             Assert.Equal("Owner approval is required.", facts.GetProperty("option").GetProperty("Impact").GetString());
             Assert.DoesNotContain("Defer", messages[1].Text);
             calls++;
+            if (calls == 1)
+            {
+                disconnected.Cancel();
+                return Task.FromCanceled<ChatResponse>(disconnected.Token);
+            }
+            if (calls == 2)
+                return Task.FromException<ChatResponse>(new TaskCanceledException("Provider timed out."));
             const string text = """{"text":"I would wait for your review.","impact":"You would approve the next step."}""";
             return Task.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant, text)));
         });
@@ -83,11 +91,19 @@ public sealed partial class ExecutiveDecisionServiceTests
             service.GetWordingAsync(setup.OrganizationId, setup.ConversationId, original.Id, user, new(option), default);
         Assert.Equal(request.Prompt, (await Wording(setup.OwnerId, null))?.Text);
         Assert.Equal(0, calls);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.GetWordingAsync(
+            setup.OrganizationId, setup.ConversationId, original.Id, setup.OwnerId, new("review"), disconnected.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Wording(setup.OwnerId, "review"));
         Assert.Equal("You would approve the next step.", (await Wording(setup.OwnerId, "review"))?.Impact);
         Assert.Equal("I would wait for your review.", (await Wording(setup.OwnerId, "review"))?.Text);
         Assert.Null(await Wording(Guid.NewGuid(), "review"));
         Assert.Null(await Wording(setup.OwnerId, "unknown"));
-        Assert.Equal(1, calls);
+        Assert.Equal(3, calls);
+        var statuses = await db.AgentRunLogs.Where(x => x.ConversationId == setup.ConversationId)
+            .Select(x => x.Status).ToListAsync();
+        Assert.Contains("Cancelled", statuses);
+        Assert.Contains("Failed", statuses);
+        Assert.Contains("Completed", statuses);
         var pending = Assert.Single(await decisions.ListPendingForUserAsync(setup.OrganizationId, setup.OwnerId)).Decision;
         Assert.Equal(request.Prompt, pending.Prompt);
         Assert.Equal("Owner approval is required.", pending.Options[0].Impact);

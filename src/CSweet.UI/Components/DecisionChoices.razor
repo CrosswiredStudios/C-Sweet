@@ -4,6 +4,26 @@
 @inject IAppLocalizer L
 
 <div class="decision-response">
+    @if (ShowIncidentOutcomes)
+    {
+        <section class="incident-option-summary" aria-label="@L["Communications.Decision.WhatThisMeans"]">
+            <h4>@L["Communications.Decision.WhatThisMeans"]</h4>
+            <ul class="incident-option-outcomes">
+                @foreach (var option in Decision.Options.Where(IsListedOption))
+                {
+                    <li @key="option.Id">
+                        <strong>@option.Label</strong>
+                        @if (option.Recommended) { <small> (@L["AgentQuestionCard.Recommended"])</small> }
+                        @if (!string.IsNullOrWhiteSpace(option.Description) && option.Description != option.Impact)
+                        {
+                            <p>@option.Description</p>
+                        }
+                        <p>@option.Impact</p>
+                    </li>
+                }
+            </ul>
+        </section>
+    }
     @if (Decision.Options.Any(IsListedOption))
     {
         <div class="decision-layout @(SingleOption(Decision) is not null ? "single-option" : "")">
@@ -31,7 +51,7 @@
                     @DirectionInput
                 </section>
             }
-            else if (SelectedOption is { } choice)
+            else if (!ShowIncidentOutcomes && SelectedOption is { } choice)
             {
                 var copy = _wording.GetValueOrDefault(choice);
                 var description = copy?.Text ?? choice.Description;
@@ -90,12 +110,15 @@
         decision.AllowFreeText && decision.Options.All(o => o.Id == "provide-direction");
     private ExecutiveDecisionOptionResponse? SelectedOption => SingleOption(Decision) ??
         Decision.Options.FirstOrDefault(o => o.Id == Selected && IsListedOption(o));
+    private bool ShowIncidentOutcomes => Decision.IncidentId.HasValue &&
+        Decision.Options.Count(IsListedOption) > 1 &&
+        Decision.Options.Where(IsListedOption).All(o => !string.IsNullOrWhiteSpace(o.Impact));
     private bool IsListedOption(ExecutiveDecisionOptionResponse option) => !Decision.AllowFreeText || option.Id != "provide-direction";
     private Task SelectAsync(string value) => SelectedChanged.InvokeAsync(value);
 
     protected override Task OnParametersSetAsync()
     {
-        if (SingleOption(Decision) is null && SelectedOption is { } choice && !_wording.ContainsKey(choice))
+        if (!ShowIncidentOutcomes && SingleOption(Decision) is null && SelectedOption is { } choice && !_wording.ContainsKey(choice))
             return LoadWordingAsync(choice);
         return Task.CompletedTask;
     }

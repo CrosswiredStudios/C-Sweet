@@ -12,6 +12,29 @@ namespace CSweet.UnitTests;
 public sealed class ArtifactDocumentServiceTests
 {
     [Fact]
+    public async Task Large_handoff_revisions_round_trip_without_approval_or_truncation()
+    {
+        await using var db = CreateDb();
+        var (organization, owner) = SeedHuman(db, OrganizationPermissionLevel.Owner);
+        await db.SaveChangesAsync();
+        var service = new ArtifactDocumentService(db, new TestAuditEventWriter(), TimeProvider.System);
+        var actor = new ArtifactHumanActor(owner.ApplicationUserId!.Value);
+        var original = new string('界', 140_000) + "\nEnd of review";
+        var updated = original + "\nCorrect the first ticket.";
+        var document = await service.CreateAsync(organization.Id, actor,
+            new("Story review", original, "video-game.story-review.handoff.v1", "large-review"));
+        var next = await service.ReviseAsync(organization.Id, actor, document.Document.Id,
+            new(document.LatestRevision.Id, updated, "large-review-update"));
+        db.ChangeTracker.Clear();
+        var detail = await service.GetAsync(organization.Id, actor, document.Document.Id);
+        Assert.Equal(updated, detail!.LatestRevision.Content);
+        Assert.Equal(next.Id, detail.LatestRevision.Id);
+        Assert.Equal(original, (await db.ArtifactRevisions.SingleAsync(r => r.Id == document.LatestRevision.Id)).Content);
+        Assert.Null(detail.Document.AcceptedRevisionId);
+        Assert.Equal(ApprovalStatus.NotRequired, (await db.CoreArtifacts.SingleAsync()).ApprovalStatus);
+    }
+
+    [Fact]
     public async Task RecoveredEvidenceIsRetainedWithoutReviewAndRemainsImmutableAcrossRetries()
     {
         await using var db = CreateDb();

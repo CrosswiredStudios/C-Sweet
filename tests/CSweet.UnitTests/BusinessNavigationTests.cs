@@ -54,6 +54,11 @@ public sealed class BusinessNavigationTests
     {
         var id = Guid.NewGuid();
         Assert.Equal(id, BusinessNavigation.OrganizationIdFromPath($"/organizations/{id}/employees?view=graph#team"));
+        Assert.Equal(id, BusinessNavigation.OrganizationIdFromPath($"/businesses/{id}/plugins/{Guid.NewGuid()}/api-key-accounts"));
+        Assert.Equal(id, BusinessNavigation.OrganizationIdFromPath($"/settings/communications/providers/discord/{id}"));
+        Assert.Equal(id, BusinessNavigation.OrganizationIdFromPath($"/settings/source-control?business={id}#setup"));
+        Assert.Equal(id, BusinessNavigation.OrganizationIdFromPath($"/settings/agents?setup=chief-of-staff&businessId={id}"));
+        Assert.Null(BusinessNavigation.OrganizationIdFromPath("/businesses/new?mode=Existing"));
         Assert.True(BusinessNavigation.IsEmployeePath($"/organizations/{id}/employees/marketplace?role=Producer"));
         Assert.True(BusinessNavigation.IsEmployeePath($"/organizations/{id}/marketplace?role=Producer"));
         Assert.False(BusinessNavigation.IsEmployeePath($"organizations/{id}/communications/{Guid.NewGuid()}"));

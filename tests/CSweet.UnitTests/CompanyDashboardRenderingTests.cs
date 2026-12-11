@@ -1,7 +1,9 @@
 using System.Net.Http.Json;
 using System.Text.Json;
+using CSweet.Contracts.Communications;
 using CSweet.Contracts.Core;
 using CSweet.Contracts.Compute;
+using CSweet.UI.Components;
 using CSweet.UI.Pages;
 using CSweet.UI.Services;
 using Microsoft.AspNetCore.Components;
@@ -15,6 +17,30 @@ namespace CSweet.UnitTests;
 
 public sealed class CompanyDashboardRenderingTests
 {
+    [Fact]
+    public async Task OwnerCanReadEveryIncidentChoiceOutcomeBeforeSelectingAnAnswer()
+    {
+        var id = Guid.NewGuid();
+        const string question = "Which version should the team prepare for Friday?";
+        var decision = new ExecutiveDecisionCardResponse(Guid.NewGuid(), question, "Pending",
+            [new("small", "Prepare the short demo", "Use the features already tested.", true)
+                { Impact = "The demo stays on Friday and leaves out the new level." },
+             new("full", "Prepare the full demo", "Finish testing the new level first.", false)
+                { Impact = "The team needs two extra days to prepare the demo." }],
+            "small", null, null, DateTimeOffset.UtcNow, null) { IncidentId = id };
+        var incident = new ProjectIncidentAttentionResponse(id, Guid.NewGuid(), "Neon Breaker", "Marcus",
+            "Choose a demo", "Testing the new level will take two more days.", question, "/report", DateTimeOffset.UtcNow)
+            { ResolutionDecision = decision, ReportConversationId = Guid.NewGuid() };
+
+        var issue = new OverviewIssueCard("incident", id, incident.WorkstreamId, incident.ProjectName, incident.Reason,
+            incident.Facts, incident.ReporterName, question, true, false, [], [], [incident], "", "Open");
+        var html = await Render(false, issue: issue);
+        Assert.Contains("The demo stays on Friday and leaves out the new level.", html);
+        Assert.Contains("The team needs two extra days to prepare the demo.", html);
+        Assert.Contains("Choose an answer", html);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(html, System.Text.RegularExpressions.Regex.Escape(question)));
+    }
+
     [Fact]
     public async Task OnlyOwnerActionableHiresAppearInTheAttentionQueueAndBadge()
     {
@@ -436,7 +462,7 @@ public sealed class CompanyDashboardRenderingTests
         IReadOnlyList<ProjectIncidentAttentionResponse>? incidents = null,
         IReadOnlyList<BlockedWorkAttentionResponse>? blockedWork = null, bool failBlockedWork = false,
         IReadOnlyList<StaffingCorrectionResponse>? corrections = null, CurrentActivityPage? activity = null,
-        BusinessInferenceBudget? budget = null, int spending = 0)
+        BusinessInferenceBudget? budget = null, int spending = 0, OverviewIssueCard? issue = null)
     {
         var services = new ServiceCollection().AddLogging(); services.AddMudServices(); services.AddCSweetLocalization();
         services.AddCSweetApiClients();
@@ -448,6 +474,13 @@ public sealed class CompanyDashboardRenderingTests
         await using var renderer = new HtmlRenderer(provider, provider.GetRequiredService<ILoggerFactory>());
         return await renderer.Dispatcher.InvokeAsync(async () =>
         {
+            if (issue is not null)
+            {
+                var card = await renderer.RenderComponentAsync<IssueAttentionCard>(ParameterView.FromDictionary(
+                    new Dictionary<string, object?> { [nameof(IssueAttentionCard.OrganizationId)] = Guid.NewGuid(),
+                        [nameof(IssueAttentionCard.Item)] = issue }));
+                return card.ToHtmlString();
+            }
             var component = await renderer.RenderComponentAsync<CommandCenter>(ParameterView.FromDictionary(new Dictionary<string, object?> { [nameof(CommandCenter.OrganizationId)] = Guid.NewGuid() }));
             return component.ToHtmlString();
         });

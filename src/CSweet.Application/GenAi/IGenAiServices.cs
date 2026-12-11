@@ -24,7 +24,12 @@ public interface ILocalGenAiProviderDiscoveryService
 
 public interface IGenAiJobService
 {
-    Task<GenAiJobResponse> StartAsync(Guid organizationId, Guid installationId, GenAiOperationType operationType, GenAiMediaRequest request, CancellationToken cancellationToken = default);
+    Task<GenAiJobResponse> StartAsync(Guid organizationId, Guid installationId, GenAiOperationType operationType, GenAiMediaRequest request, CancellationToken cancellationToken = default, GenAiJobScope? scope = null);
+    /// <summary>Queues an owner-initiated test run of one exact operation through the real job pipeline.</summary>
+    Task<GenAiJobResponse> StartOperatorTestAsync(Guid organizationId, Guid requestedByUserId, Guid operationConfigurationId, GenAiMediaRequest request, CancellationToken cancellationToken = default);
+    /// <summary>Renders the provider request an operation would send, without submitting it or exposing secrets.</summary>
+    Task<GenAiRequestPreviewResponse> RenderPreviewAsync(Guid operationConfigurationId, GenAiMediaRequest request, Guid? organizationId = null, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<GenAiJobResponse>> ListOperatorTestsAsync(Guid organizationId, int take = 20, CancellationToken cancellationToken = default);
     Task<GenAiJobResponse?> GetAsync(Guid jobId, Guid organizationId, Guid? installationId = null, CancellationToken cancellationToken = default);
     Task<GenAiJobResponse?> CancelAsync(Guid jobId, Guid organizationId, Guid? installationId = null, CancellationToken cancellationToken = default);
 }
@@ -58,6 +63,9 @@ public interface IResumableMediaUploadService
     Task<int> CleanupExpiredAsync(CancellationToken cancellationToken = default);
 }
 
+/// <summary>Project and ticket a job belongs to, recorded when the job is created so its outputs are scoped from the start.</summary>
+public sealed record GenAiJobScope(Guid? WorkstreamId, Guid? WorkItemId);
+
 public sealed record GenAiAdapterSubmission(string ProviderJobId, bool IsComplete, IReadOnlyList<GenAiAdapterOutput> Outputs);
 public sealed record GenAiAdapterPollResult(bool IsComplete, bool Failed, string? ErrorCode, string? ErrorMessage, IReadOnlyList<GenAiAdapterOutput> Outputs);
 public sealed record GenAiAdapterOutput(string FileName, string ContentType, Stream Content);
@@ -71,4 +79,13 @@ public interface IGenAiProviderAdapter
     Task<GenAiAdapterSubmission> SubmitAsync(GenAiProviderProfile profile, GenAiOperationConfiguration operation, GenAiMediaRequest request, IReadOnlyDictionary<Guid, GenAiAdapterInput> inputs, string? apiKey, CancellationToken cancellationToken);
     Task<GenAiAdapterPollResult> PollAsync(GenAiProviderProfile profile, GenAiOperationConfiguration operation, string providerJobId, string? apiKey, CancellationToken cancellationToken);
     Task CancelAsync(GenAiProviderProfile profile, string providerJobId, string? apiKey, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Renders the request body this adapter would send for an operator preview. Never includes secrets.
+    /// Template-based providers override this; others show the normalized request.
+    /// </summary>
+    Task<string> RenderRequestAsync(GenAiProviderProfile profile, GenAiOperationConfiguration operation, GenAiMediaRequest request,
+        IReadOnlyList<string> sourceFileNames, CancellationToken cancellationToken) =>
+        Task.FromResult(System.Text.Json.JsonSerializer.Serialize(request,
+            new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web) { WriteIndented = true }));
 }

@@ -142,7 +142,9 @@ public sealed partial class FreshTeamSprintJourneyTests
             return Reply(new {estimates=tickets.Select(_=>new {points=3,confidence="medium",rationale="Scoped code and verification."}),assumptions=Array.Empty<string>(),blockers=Array.Empty<string>()});
         });
         await team.StartHostsAsync();
+        Guid? reviewSession = oversized ? await team.RestartWithUndeliveredReviewAsync() : null;
         await team.PlanAsync(reachedWait: () => initial > 0);
+        if (reviewSession is Guid session) await team.VerifyOneReviewReplyAsync(session);
         // The retained run requested the same seven estimates three times. Interleave each
         // revision after the owner's return and before the Producer accepts that return.
         int revisions = synthetic ? 1 : 2;
@@ -185,4 +187,49 @@ public sealed partial class FreshTeamSprintJourneyTests
         Assert.Contains(writes,w=>w.GetProperty("schemaId").GetString()=="video-game.planning-state-pointer.v1");
     }
 
+    internal sealed partial class PlanningTeam
+    {
+        private (PersonalTodoAvailableEvent Wake, Guid Id) LastPlanningDelivery;
+
+        public async Task<Guid> RestartWithUndeliveredReviewAsync()
+        {
+            AgentCoordinationSession? pending = null;
+            await PlanAsync(reachedWait: () => pending is not null, deliverSession: session =>
+            {
+                if (session.Target != platform.Victor ||
+                    session.Turns[0].Artifact?.Payload.TryGetProperty("storyReview", out _) != true) return true;
+                pending = session;
+                return false;
+            });
+            var sent = Assert.IsType<AgentCoordinationSession>(pending);
+            var input = Assert.Single(sent.Turns).Artifact!.Payload;
+            var pin = input.GetProperty("storyReview").Deserialize<CollaborationDocumentReference>(JsonSerializerOptions.Web)!;
+            Assert.Contains(input.GetProperty("documentReferences").EnumerateArray(),
+                r => r.Deserialize<CollaborationDocumentReference>(JsonSerializerOptions.Web) == pin);
+            var revision = await platform.Db.ArtifactRevisions.SingleAsync(r => r.Id == pin.RevisionId && r.ArtifactId == pin.DocumentId);
+            Assert.Equal(pin.ContentSha256, FreshTeamSprintPlatform.Digest(revision.Content));
+            Assert.Null(await platform.ClaimAsync(platform.Engineer));
+            var original = LastPlanningDelivery;
+            await StartHostsAsync();
+            var replay = await hosts[platform.Gabriel.OrganizationUserId].DeliverEventAsync(PersonalTodoEvents.Available, original.Wake, original.Id);
+            Assert.True(replay.Succeeded, replay.Error);
+            Assert.Equal(sent.Id, Assert.Single(sessions.Values, s => s.Turns[0].Artifact?.Payload.TryGetProperty("storyReview", out _) == true).Id);
+            Assert.Single(await platform.Db.ArtifactRevisions.Where(r => r.ArtifactId == pin.DocumentId).ToListAsync());
+            Assert.False(await platform.Db.WorkSprints.AnyAsync(s => s.Status == CSweet.Domain.WorkManagement.WorkSprintStatus.Active));
+            return sent.Id;
+        }
+
+        public async Task VerifyOneReviewReplyAsync(Guid sessionId)
+        {
+            var (turn, eventId) = deliveries[sessionId];
+            var accepted = Assert.Single(replies.Values, reply => reply.SessionId == sessionId);
+            await StartHostsAsync();
+            var replay = await hosts[platform.Victor.OrganizationUserId].DeliverCoordinationTurnAsync(turn, eventId);
+            Assert.True(replay.Succeeded, replay.Error);
+            var session = Assert.Single(sessions.Values, s => s.Id == sessionId);
+            Assert.Equal("Completed", session.Status);
+            Assert.Single(session.Turns, t => t.SpeakerOrganizationUserId == platform.Victor.OrganizationUserId);
+            Assert.Equal(accepted.IdempotencyKey, Assert.Single(replies.Values, r => r.SessionId == sessionId).IdempotencyKey);
+        }
+    }
 }

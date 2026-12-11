@@ -1,6 +1,50 @@
 # GenAI media test bench and pipeline hardening
 
-Status: **proposal, not implemented** (2026-12-09).
+Status: **Phases 1 and 2 implemented, awaiting local build and test** (2026-12-09). Phase 3 is not started.
+
+## Implementation status
+
+What shipped, by symbol:
+
+| Item | Where |
+| --- | --- |
+| D1 poll backoff and queue fairness | `GenAiJobWorker` `Wait(job, GenAiJobPolicy.PollInterval(...))`: 2 s for images, 5 s for video |
+| D2 ComfyUI rejections are final and explained | `ComfyUiGenAiProviderAdapter.RejectionAsync`, `DescribeErrorBody`, `DescribeNodeErrors`; `GenAiProviderException` (`CSweet.Application.GenAi`) |
+| D3 execution errors | `ComfyUiGenAiProviderAdapter.DescribeExecutionFailure` → `provider_execution_error` / `provider_interrupted` |
+| D4 unsupported or mislabeled outputs | `GenAiJobWorker.ValidateOutputsAsync` → `provider_unsupported_output` / `provider_invalid_output`; all outputs are validated before any is stored |
+| D5 lost and slow jobs | `PollAsync` checks `/queue` and re-reads history once → `provider_job_lost`; `GenAiJobPolicy.Timeout`/`IsTimedOut` → `provider_timeout` (best-effort provider cancel) |
+| D6 real failure messages | `GenAiJobPolicy.Describe`; only unexpected exception types keep the generic message |
+| D7 queue-aware cancel | `ComfyUiGenAiProviderAdapter.CancelAsync`: `/queue` delete when pending, `/interrupt` with `prompt_id` when running |
+| Test-run API | `/api/genai-test-runs` (`POST`, `POST /preview`, `GET`) in `GenAiEndpoints`; `GenAiJobService.StartOperatorTestAsync`, `RenderPreviewAsync`, `ListOperatorTestsAsync` |
+| Preview rendering | `IGenAiProviderAdapter.RenderRequestAsync` (default shows the normalized request; ComfyUI and Replicate render their templates) |
+| Job response fields | `GenAiJobResponse` gains `OperationConfigurationId`, `OperationName`, `Origin`, `ProviderJobId`, `AttemptCount`, `StartedAt`, `CompletedAt` (all optional) |
+| Test bench UI | `GenAiOperationTestPanel.razor` on `/settings/genai-providers`; strings in `Setup` for all Tier 1 languages |
+
+Fixes found while implementing (not in the original list):
+- ComfyUI renames an upload when the name is taken. The adapter now uses the name ComfyUI returns.
+  Before, the workflow pointed at the wrong file.
+- Source files are opened in request order, so `{{source_asset_N}}` maps to the Nth requested asset.
+  Before, it followed database order.
+- A job marked running without a provider job ID used to be re-claimed forever. It now fails with
+  `provider_submission_lost` instead of risking a second submission.
+- `GenericMediaCapabilityHandler` set the project after the job was saved and bumped its revision.
+  This raced the worker. Scope is now passed to `StartAsync` as `GenAiJobScope`.
+
+Deviations from the plan:
+- **No schema change.** Operator runs use `GenAiJob.OperatorTestInstallationId` (`Guid.Empty`) as
+  their installation ID instead of a nullable column plus `RequestedByUserId`/`Origin` columns. No
+  installation has that ID, so agent-scoped reads and completion events never see these jobs. The
+  requesting user is recorded in the `genai.job.test-run.queued` audit event, and `Origin` is
+  derived. A migration can replace the sentinel later if reporting needs it.
+- **Runs are not re-runnable from history.** Job requests are cleared on completion, so the panel
+  shows recent runs but re-running uses the form.
+- **Test runs count against the business's media storage like any other asset (open question 1).**
+
+Tests: `tests/CSweet.UnitTests/GenAiPipelineTests.cs` covers the adapter, policy, validation,
+provenance and events. `tests/CSweet.IntegrationTests/GenAiTestRunEndpointTests.cs` covers the
+endpoints and authorization. The worker's claim loop uses `ExecuteUpdateAsync`, which the in-memory
+provider does not support, so the loop itself is covered by the manual acceptance steps under
+Phase 2, not by an automated test.
 
 ## Why
 

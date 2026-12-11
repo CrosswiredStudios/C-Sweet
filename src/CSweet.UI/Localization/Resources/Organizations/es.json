@@ -16,7 +16,7 @@
   "Organizations.ChiefOfStaffInstalling": "Instalando Jefe de gabinete",
   "Organizations.HireAChiefOfStaff": "Contratar a un Jefe de gabinete",
   "Organizations.TheBusinessWillBeDeleted": "La empresa se eliminará automáticamente cuando termine la limpieza. Puedes salir de esta página.",
-  "Organizations.BusinessDeletionNeedsAttentionCheck": "La eliminación de la empresa requiere atención. Revisa la limpieza de cómputo y vuelve a intentarlo.",
+  "Organizations.BusinessDeletionNeedsAttentionCheck": "La eliminación de la empresa requiere atención.",
   "Organizations.RetryDeletion": "Reintentar eliminación",
   "Organizations.Projects": "Proyectos",
   "Organizations.Employees": "Empleados",

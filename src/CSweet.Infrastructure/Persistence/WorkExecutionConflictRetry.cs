@@ -1,5 +1,7 @@
 using CSweet.Domain.Analytics;
+using CSweet.Domain.Core;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 
 namespace CSweet.Infrastructure.Persistence;
 
@@ -19,8 +21,7 @@ public static class WorkExecutionConflictRetry
             try { return await operation(); }
             catch (DbUpdateConcurrencyException exception) when (canRetry && attempt < 3 &&
                 db.Database.CurrentTransaction is null && exception.Entries.Count > 0 &&
-                exception.Entries.All(x => x.Entity is WorkExecutionContext or WorkExecutionInterval or
-                    CSweet.Domain.Setup.AgentWorkItem or CSweet.Domain.Setup.AgentWorkAttempt))
+                exception.Entries.All(IsReplayable))
             {
                 // SaveChanges rolled back the source mutation, intervals and outbox together.
                 // Remove all failed-save additions too, rather than reusing their stale revisions.
@@ -29,6 +30,15 @@ public static class WorkExecutionConflictRetry
             }
         }
     }
+
+    private static bool IsReplayable(EntityEntry entry) =>
+        entry.Entity is WorkExecutionContext or WorkExecutionInterval or
+            CSweet.Domain.Setup.AgentWorkItem or CSweet.Domain.Setup.AgentWorkAttempt ||
+        // A heartbeat can race an edit to the claimed task. Re-read ownership and
+        // revision on replay. Business edits to the task still surface conflicts.
+        (entry.Entity is WorkTask && entry.State == EntityState.Modified &&
+            entry.Property(nameof(WorkTask.ClaimExpiresAt)).IsModified &&
+            entry.Properties.All(p => !p.IsModified || p.Metadata.Name == nameof(WorkTask.ClaimExpiresAt)));
 
     public static Task RunAsync(CSweetDbContext db, Func<Task> operation, CancellationToken cancellationToken) =>
         RunAsync(db, async () => { await operation(); return true; }, cancellationToken);

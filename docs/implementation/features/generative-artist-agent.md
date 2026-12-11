@@ -1,6 +1,6 @@
 # Generative Artist agent and the artist role family
 
-Status: **SDK change and agent scaffold written; not released** (2026-12-09).
+Status: **SDK 5.53.0 published; agent v0.1.0 released; first-party catalog entry added; platform gaps G2–G4 implemented and awaiting local build and test** (2026-12-09). Still open: the portrait, the Producer's SDK upgrade, and Phase 2.
 
 ## Decisions
 
@@ -83,20 +83,20 @@ not work today. *Options:* (a) keep projects required and let the agent ask whic
 with assets attached to the conversation instead. Proposal: (a) for v0.1, then decide on (b)
 together with how chat media is shown.
 
-**G2. Generated assets have no project.** `GenAiJobWorker.CompleteAsync` creates `MediaAsset`
+**G2. Generated assets have no project.** *(Fixed: `GenAiJobWorker.CompleteAsync` copies the job's project and ticket and writes `ProvenanceJson`; scope is set at creation through `GenAiJobScope`.)* `GenAiJobWorker.CompleteAsync` creates `MediaAsset`
 without `WorkstreamId`/`WorkItemId`, while `ReferenceAsync` looks the asset up by
 `WorkstreamId == request.WorkstreamId`. An agent therefore cannot reference its own output, either
 to hand it off or to use it as the source of an edit.
 *Fix:* copy `job.WorkstreamId`/`job.WorkItemId` onto each asset and set `ProvenanceJson`
 (`{ origin, agentInstallationId, operationTypeKey, providerProfileId, promptHash }`).
 
-**G3. No completion event.** `WorkstreamEventTypes.MediaJobCompletedV1`
+**G3. No completion event.** *(Fixed: `GenAiJobEvents.AddCompletedAsync` writes the event on success, failure and cancel, targeted at the requesting installation. The agent must still subscribe to it.)* `WorkstreamEventTypes.MediaJobCompletedV1`
 (`com.csweet.media-job.completed.v1`) is declared but never emitted. The agent can only learn of
 completion by polling, against the "durable events over polling" rule.
 *Fix:* write the event to the outbox in the same transaction as the Succeeded/Failed/Canceled
 transition. The agent subscribes and reports to the requester or ticket.
 
-**G4. Pipeline defects.** The worker hot-polls running jobs, provider errors come back generic,
+**G4. Pipeline defects.** *(Fixed: see the test bench plan's implementation status.)* The worker hot-polls running jobs, provider errors come back generic,
 and lost jobs poll forever. See [GenAI media test bench](genai-media-test-bench.md), Phase 1.
 These must land before the agent's first live run.
 
@@ -128,7 +128,8 @@ only. Embedding it in the file itself (C2PA or XMP/PNG text metadata) is an open
    generate `assets/branding/portrait-v1.jpg` from the `generative-artist` entry in
    `docs/design/agent-portrait-prompts.json` and bundle a copy as
    `images/agents/generative-artist-v1.jpg` like the other first-party portraits.
-5. Land G2 and G4 in C-Sweet before the first live run, then G3.
+5. Land G2, G3 and G4 in C-Sweet before the first live run. *(Implemented; build and test locally.)*
+6. Upgrade `CSweet.Agent.Producer.VideoGame` to SDK 5.53.0 and release it, so the Producer assigns `game-artist` tickets to Kai.
 
 ## Phase 2
 

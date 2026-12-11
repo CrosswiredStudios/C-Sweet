@@ -483,3 +483,20 @@ are under ignored `.artifacts/gabriel-stall-loop-fix`; this was a local installa
 The replacement isolated runtime established its session with configuration status `Current`. Its first
 completed 4.0.2 `manager-incident` receipt reported 2,044 input tokens, 1,428 output tokens, 4,065 message
 characters and zero tool characters, and persisted the corresponding reusable operating-state report.
+
+## Recovering a rejected planning handoff
+
+An outline can carry several approved source documents. A feature review travels in a
+separate `storyReview` field. The Technical Director validates that review against
+the current board manager, Story draft and document revision before applying it.
+
+`PlanningHandoffRecovery` recognizes the old Technical Director rejection from the
+saved outline request and its specialist response. `ProjectHealthService` withdraws
+any obsolete request to choose a document and shows why planning stopped and what the
+team can do. Genuine owner choices show their recorded likely consequences together.
+
+`WorkItemMutationEngine.RecoverBlockedCoordinationCommitmentsAsync` resumes the same
+request once after the corrected Technical Director release (6.15.42 or later) is
+active. The current board manager, active employee installations and coordination
+grants must still match. The specialist receives the saved request and the Producer
+can resume the existing commitment after reviewing the response.

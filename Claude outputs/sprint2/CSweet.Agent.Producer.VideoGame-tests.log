@@ -1,0 +1,35 @@
+  Determining projects to restore...
+  Restored C:\Users\PC\Documents\GitHub\CSweet.WorkManagement.Contracts\src\CSweet.WorkManagement.Contracts\CSweet.WorkManagement.Contracts.csproj (in 245 ms).
+  Restored C:\Users\PC\Documents\GitHub\CSweet.Agent.Producer.VideoGame\src\CSweet.Agent.Producer.VideoGame\CSweet.Agent.Producer.VideoGame.csproj (in 342 ms).
+  Restored C:\Users\PC\Documents\GitHub\CSweet.Agent.Sdk\src\CSweet.Agent.SDK\CSweet.Agent.SDK.csproj (in 341 ms).
+  Restored C:\Users\PC\Documents\GitHub\CSweet.Agent.Sdk\src\CSweet.Agent.Testing\CSweet.Agent.Testing.csproj (in 341 ms).
+  Restored C:\Users\PC\Documents\GitHub\CSweet.Agent.Producer.VideoGame\tests\CSweet.Agent.Producer.VideoGame.Tests\CSweet.Agent.Producer.VideoGame.Tests.csproj (in 347 ms).
+  CSweet.WorkManagement.Contracts -> C:\Temp\agent-tests-CSweet.Agent.Producer.VideoGame\bin\CSweet.WorkManagement.Contracts\debug\CSweet.WorkManagement.Contracts.dll
+  CSweet.Agent.SDK -> C:\Temp\agent-tests-CSweet.Agent.Producer.VideoGame\bin\CSweet.Agent.SDK\debug\CSweet.Agent.SDK.dll
+C:\Users\PC\Documents\GitHub\CSweet.Agent.Producer.VideoGame\src\CSweet.Agent.Producer.VideoGame\HandoffFollowUp.cs(78,29): warning CS8602: Dereference of a possibly null reference. [C:\Users\PC\Documents\GitHub\CSweet.Agent.Producer.VideoGame\src\CSweet.Agent.Producer.VideoGame\CSweet.Agent.Producer.VideoGame.csproj]
+  CSweet.Agent.Producer.VideoGame -> C:\Temp\agent-tests-CSweet.Agent.Producer.VideoGame\bin\CSweet.Agent.Producer.VideoGame\debug\CSweet.Agent.Producer.VideoGame.dll
+  CSweet.Agent.Testing -> C:\Temp\agent-tests-CSweet.Agent.Producer.VideoGame\bin\CSweet.Agent.Testing\debug\CSweet.Agent.Testing.dll
+C:\Users\PC\Documents\GitHub\CSweet.Agent.Producer.VideoGame\tests\CSweet.Agent.Producer.VideoGame.Tests\ScopeHandoffTests.cs(54,28): warning CS8602: Dereference of a possibly null reference. [C:\Users\PC\Documents\GitHub\CSweet.Agent.Producer.VideoGame\tests\CSweet.Agent.Producer.VideoGame.Tests\CSweet.Agent.Producer.VideoGame.Tests.csproj]
+C:\Users\PC\Documents\GitHub\CSweet.Agent.Producer.VideoGame\tests\CSweet.Agent.Producer.VideoGame.Tests\ProgressiveSprintHandoffTests.cs(173,25): warning xUnit2031: Do not use a Where clause to filter before calling Assert.Single. Use the overload of Assert.Single that accepts a filtering function. (https://xunit.net/xunit.analyzers/rules/xUnit2031) [C:\Users\PC\Documents\GitHub\CSweet.Agent.Producer.VideoGame\tests\CSweet.Agent.Producer.VideoGame.Tests\CSweet.Agent.Producer.VideoGame.Tests.csproj]
+C:\Users\PC\Documents\GitHub\CSweet.Agent.Producer.VideoGame\tests\CSweet.Agent.Producer.VideoGame.Tests\ProgressiveSprintHandoffTests.cs(175,9): warning xUnit2031: Do not use a Where clause to filter before calling Assert.Single. Use the overload of Assert.Single that accepts a filtering function. (https://xunit.net/xunit.analyzers/rules/xUnit2031) [C:\Users\PC\Documents\GitHub\CSweet.Agent.Producer.VideoGame\tests\CSweet.Agent.Producer.VideoGame.Tests\CSweet.Agent.Producer.VideoGame.Tests.csproj]
+  CSweet.Agent.Producer.VideoGame.Tests -> C:\Temp\agent-tests-CSweet.Agent.Producer.VideoGame\bin\CSweet.Agent.Producer.VideoGame.Tests\debug\CSweet.Agent.Producer.VideoGame.Tests.dll
+Test run for C:\Temp\agent-tests-CSweet.Agent.Producer.VideoGame\bin\CSweet.Agent.Producer.VideoGame.Tests\debug\CSweet.Agent.Producer.VideoGame.Tests.dll (.NETCoreApp,Version=v10.0)
+A total of 1 test files matched the specified pattern.
+[xUnit.net 00:00:01.11]     CSweet.Agent.Producer.VideoGame.Tests.ManifestTests.OutputManifestAndReleaseNotes_MatchCompiledVersion [FAIL]
+  Failed CSweet.Agent.Producer.VideoGame.Tests.ManifestTests.OutputManifestAndReleaseNotes_MatchCompiledVersion [332 ms]
+  Error Message:
+   System.InvalidOperationException : Repository root was not found.
+  Stack Trace:
+     at CSweet.Agent.Producer.VideoGame.Tests.ManifestTests.RepositoryRoot() in C:\Users\PC\Documents\GitHub\CSweet.Agent.Producer.VideoGame\tests\CSweet.Agent.Producer.VideoGame.Tests\ManifestTests.cs:line 115
+   at CSweet.Agent.Producer.VideoGame.Tests.ManifestTests.OutputManifestAndReleaseNotes_MatchCompiledVersion() in C:\Users\PC\Documents\GitHub\CSweet.Agent.Producer.VideoGame\tests\CSweet.Agent.Producer.VideoGame.Tests\ManifestTests.cs:line 18
+--- End of stack trace from previous location ---
+[xUnit.net 00:00:01.13]     CSweet.Agent.Producer.VideoGame.Tests.ManifestTests.Manifest_IsValidAndMatchesAgent [FAIL]
+  Failed CSweet.Agent.Producer.VideoGame.Tests.ManifestTests.Manifest_IsValidAndMatchesAgent [18 ms]
+  Error Message:
+   System.InvalidOperationException : Repository root was not found.
+  Stack Trace:
+     at CSweet.Agent.Producer.VideoGame.Tests.ManifestTests.RepositoryRoot() in C:\Users\PC\Documents\GitHub\CSweet.Agent.Producer.VideoGame\tests\CSweet.Agent.Producer.VideoGame.Tests\ManifestTests.cs:line 115
+   at CSweet.Agent.Producer.VideoGame.Tests.ManifestTests.Manifest_IsValidAndMatchesAgent() in C:\Users\PC\Documents\GitHub\CSweet.Agent.Producer.VideoGame\tests\CSweet.Agent.Producer.VideoGame.Tests\ManifestTests.cs:line 28
+--- End of stack trace from previous location ---
+
+Failed!  - Failed:     2, Passed:   641, Skipped:     0, Total:   643, Duration: 1 s - CSweet.Agent.Producer.VideoGame.Tests.dll (net10.0)

@@ -36,7 +36,10 @@ else
                     {
                         @if (!Item.Questions.Any(q => q.Decision.Id == decision.Id))
                         {
-                            <DecisionPrompt Content="@decision.Prompt" />
+                            @if (!string.Equals(Item.NextAction?.Trim(), decision.Prompt.Trim(), StringComparison.Ordinal))
+                            {
+                                <DecisionPrompt Content="@decision.Prompt" />
+                            }
                             <IncidentResolutionChoices @key="decision.Id" OrganizationId="OrganizationId" ConversationId="chat" Decision="decision" Answered="RefreshRequested" />
                         }
                     }
@@ -65,7 +68,10 @@ else
                         {
                             <p><a href="@incident.ActionUri">@L["ProjectIncidentAttentionCard.ReadReport"] · @incident.ReporterName</a></p>
                             @if (incident.InvestigateUri is { } uri && uri != incident.ActionUri) { <p><a href="@uri">@incident.InvestigateLabel</a></p> }
-                            <ChatMarkdown Content="@(incident.OwnerReport ?? incident.Facts)" />
+                            @if (!string.Equals(Summary, incident.OwnerReport ?? incident.Facts, StringComparison.Ordinal))
+                            {
+                                <ChatMarkdown Content="@(incident.OwnerReport ?? incident.Facts)" />
+                            }
                         }
                         @foreach (var question in Item.Questions) { <p><a href="@($"/organizations/{OrganizationId}/communications/{question.ConversationId}?decision={question.Decision.Id}")">@question.Decision.Prompt</a></p> }
                         @if (!string.IsNullOrWhiteSpace(Item.Detail)) { <ChatMarkdown Content="@Item.Detail" /> }

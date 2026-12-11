@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using CSweet.Domain.Core;
 using CSweet.Domain.WorkManagement;
+using CSweet.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Shared = CSweet.WorkManagement.Contracts;
 
@@ -11,10 +12,14 @@ namespace CSweet.Infrastructure.WorkManagement;
 public sealed partial class WorkOrchestrator
 {
     // Completed work products are input to their explicitly declared direct dependents.
-    internal async Task<IReadOnlyList<Shared.WorkExecutionEvidence>> DependencyDocumentsAsync(
-        Guid organizationId, WorkBoard board, WorkTask item, CancellationToken token, bool includeCode = false)
+    internal Task<IReadOnlyList<Shared.WorkExecutionEvidence>> DependencyDocumentsAsync(
+        Guid organizationId, WorkBoard board, WorkTask item, CancellationToken token, bool includeCode = false) =>
+        ReadDependencyEvidenceAsync(db, organizationId, board,
+            item.Dependencies.Select(x => x.DependsOnWorkItemId).Distinct().Order().ToArray(), token, includeCode);
+
+    internal static async Task<IReadOnlyList<Shared.WorkExecutionEvidence>> ReadDependencyEvidenceAsync(
+        CSweetDbContext db, Guid organizationId, WorkBoard board, Guid[] dependencyIds, CancellationToken token, bool includeCode)
     {
-        var dependencyIds = item.Dependencies.Select(x => x.DependsOnWorkItemId).Distinct().Order().ToArray();
         if (dependencyIds.Length > 64) throw new InvalidOperationException("Dependency evidence exceeds the bounded assignment limit.");
         var evidence = new List<Shared.WorkExecutionEvidence>();
         var totalBytes = 0;
@@ -36,7 +41,7 @@ public sealed partial class WorkOrchestrator
                 JsonSerializer.Deserialize<Shared.WorkItemDeliverySpecification>(specification, JsonOptions) is
                     { DeliveryKind: "Code", DeliveryPlanId: { } planId })
             {
-                if (await CodeDependencyEvidenceAsync(dependency, completed, planId, token) is { } code)
+                if (await CodeDependencyEvidenceAsync(db, dependency, completed, planId, token) is { } code)
                 {
                     totalBytes += Encoding.UTF8.GetByteCount(code.Value);
                     if (evidence.Count >= 16 || totalBytes > 262144)

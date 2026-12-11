@@ -65,9 +65,7 @@ public sealed partial class ExecutionWorkloadOrchestratorTests
         await db.SaveChangesAsync();
         var broker = StartupBroker(db, new MutableTimeProvider(Now));
 
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            broker.WaitForRuntimeStartupAsync(runtime.Id, default));
-        Assert.Contains("fresh runtime identity", error.Message);
+        Assert.False(await broker.WaitForRuntimeStartupAsync(runtime.Id, default));
     }
 
     [Fact]
@@ -87,7 +85,7 @@ public sealed partial class ExecutionWorkloadOrchestratorTests
         Assert.Contains("startup window", error.Message);
         runtime.TransitionTo(AgentRuntimeStatus.WaitingForMcpSession, clock.GetUtcNow());
         await db.SaveChangesAsync();
-        await broker.WaitForRuntimeStartupAsync(runtime.Id, default);
+        Assert.True(await broker.WaitForRuntimeStartupAsync(runtime.Id, default));
     }
 
     private static ExecutionBrokerSessionRunner StartupBroker(CSweet.Infrastructure.Persistence.CSweetDbContext db, TimeProvider clock) =>

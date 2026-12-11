@@ -16,7 +16,7 @@
   "Organizations.ChiefOfStaffInstalling": "جارٍ تثبيت رئيس الأركان",
   "Organizations.HireAChiefOfStaff": "توظيف رئيس الأركان",
   "Organizations.TheBusinessWillBeDeleted": "ستُحذف الشركة تلقائيًا عند انتهاء التنظيف. يمكنك مغادرة هذه الصفحة.",
-  "Organizations.BusinessDeletionNeedsAttentionCheck": "يحتاج حذف الشركة إلى انتباهك. تحقق من تنظيف الحوسبة، ثم أعد المحاولة.",
+  "Organizations.BusinessDeletionNeedsAttentionCheck": "يحتاج حذف الشركة إلى انتباهك.",
   "Organizations.RetryDeletion": "إعادة محاولة الحذف",
   "Organizations.Projects": "المشاريع",
   "Organizations.Employees": "الموظفون",

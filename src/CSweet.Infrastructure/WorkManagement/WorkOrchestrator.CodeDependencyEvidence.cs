@@ -2,6 +2,7 @@ using System.Text.Json;
 using CSweet.Domain.Core;
 using CSweet.Domain.Setup;
 using CSweet.Domain.WorkManagement;
+using CSweet.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Shared = CSweet.WorkManagement.Contracts;
 
@@ -9,8 +10,8 @@ namespace CSweet.Infrastructure.WorkManagement;
 
 public sealed partial class WorkOrchestrator
 {
-    private async Task<Shared.WorkExecutionEvidence?> CodeDependencyEvidenceAsync(
-        WorkTask dependency, WorkItemExecution execution, Guid planId, CancellationToken token)
+    private static async Task<Shared.WorkExecutionEvidence?> CodeDependencyEvidenceAsync(
+        CSweetDbContext db, WorkTask dependency, WorkItemExecution execution, Guid planId, CancellationToken token)
     {
         var qa = execution.Stages.SingleOrDefault(s => s.StageKey == "quality" && s.Traversal == execution.Traversal &&
             s.Status == WorkStageExecutionStatus.Completed && s.LastOutcomeCode == "passed");

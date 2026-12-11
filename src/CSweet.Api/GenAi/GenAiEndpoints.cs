@@ -63,6 +63,47 @@ public static class GenAiEndpoints
             return result.Succeeded ? Results.Ok(result) : Results.BadRequest(result);
         });
 
+        // Owner-initiated test runs: drive a real job through the worker for one exact operation.
+        var testRuns = endpoints.MapGroup("/api/genai-test-runs").RequireAuthorization("PluginAdministration");
+        testRuns.MapPost("", async (StartGenAiTestRunRequest request, ClaimsPrincipal user, CSweetDbContext db,
+            IGenAiJobService service, CancellationToken token) =>
+        {
+            if (request.Request is null) return Results.BadRequest(new GenAiTestRunError("test_run_invalid", "A request is required."));
+            if (!await CanAccessAsync(user, request.OrganizationId, db, token)) return Results.Forbid();
+            var userId = Guid.TryParse(user.FindFirstValue(ClaimTypes.NameIdentifier), out var parsed) ? parsed : Guid.Empty;
+            try
+            {
+                return Results.Ok(await service.StartOperatorTestAsync(request.OrganizationId, userId,
+                    request.OperationConfigurationId, request.Request, token));
+            }
+            catch (InvalidOperationException exception)
+            {
+                return Results.BadRequest(new GenAiTestRunError("test_run_invalid", exception.Message));
+            }
+        });
+        testRuns.MapPost("/preview", async (PreviewGenAiTestRunRequest request, ClaimsPrincipal user, CSweetDbContext db,
+            IGenAiJobService service, CancellationToken token) =>
+        {
+            if (request.Request is null) return Results.BadRequest(new GenAiTestRunError("preview_failed", "A request is required."));
+            if (request.OrganizationId is { } organizationId && !await CanAccessAsync(user, organizationId, db, token))
+                return Results.Forbid();
+            try
+            {
+                return Results.Ok(await service.RenderPreviewAsync(request.OperationConfigurationId, request.Request,
+                    request.OrganizationId, token));
+            }
+            catch (Exception exception) when (exception is InvalidOperationException or System.Text.Json.JsonException or ArgumentException)
+            {
+                return Results.BadRequest(new GenAiTestRunError("preview_failed", exception.Message));
+            }
+        });
+        testRuns.MapGet("", async (Guid organizationId, int? take, ClaimsPrincipal user, CSweetDbContext db,
+            IGenAiJobService service, CancellationToken token) =>
+        {
+            if (!await CanAccessAsync(user, organizationId, db, token)) return Results.Forbid();
+            return Results.Ok(await service.ListOperatorTestsAsync(organizationId, take ?? 20, token));
+        });
+
         var jobs = endpoints.MapGroup("/api/genai-jobs");
         jobs.MapGet("/{id:guid}", async (Guid id, Guid organizationId, ClaimsPrincipal user, CSweetDbContext db,
             IGenAiJobService service, CancellationToken token) =>

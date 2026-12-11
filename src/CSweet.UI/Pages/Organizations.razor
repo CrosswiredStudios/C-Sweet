@@ -5,6 +5,8 @@
 @inject BusinessOnboardingOperationState BusinessOnboardingOperations
 @inject NavigationManager Navigation
 @inject IBusinessContext BusinessContext
+@inject BusinessWorkspaceAccess BusinessAccess
+@inject ISnackbar Snackbar
 @inject IAppLocalizer L
 
 <div class="enterprise-businesses">
@@ -20,10 +22,6 @@
         {
             <MudAlert Severity="@(_deleteSucceeded ? Severity.Success : Severity.Error)" Variant="Variant.Outlined" Class="mb-4" role="status">
                 @_deleteMessage
-                @if (_deleteComputeOrganizationId is { } computeOrganizationId)
-                {
-                    <MudButton Href="@($"/organizations/{computeOrganizationId}/compute")" Color="Color.Primary">@L["Organizations.ViewComputeCleanup"]</MudButton>
-                }
             </MudAlert>
         }
         @if (_deletionRefreshError is not null)
@@ -47,9 +45,9 @@
             <div class="business-collection">
                 @foreach (var org in _organizations.OrderByDescending(x => x.Id == BusinessContext.SelectedBusiness?.Id))
                 {
-                    <article @key="org.Id" class="business-tile @(org.Id == BusinessContext.SelectedBusiness?.Id ? "business-tile-focused" : string.Empty)" aria-label="@org.Name" aria-busy="@(IsDeleting(org.Id) ? "true" : "false")">
+                    <article @key="org.Id" class="business-tile @(org.Id == BusinessContext.SelectedBusiness?.Id ? "business-tile-focused" : string.Empty)" aria-label="@org.Name" aria-busy="@(IsDeleting(org) ? "true" : "false")">
                         <div class="business-tile-menu">
-                            <MudMenu Icon="@Icons.Material.Filled.MoreHoriz" aria-label="@($"Manage {org.Name}")" Disabled="@IsDeleting(org.Id)">
+                            <MudMenu Icon="@Icons.Material.Filled.MoreHoriz" aria-label="@($"Manage {org.Name}")" Disabled="@(!BusinessAccess.IsSelectable(org))">
                                 <MudMenuItem Icon="@Icons.Material.Outlined.Edit" OnClick="() => ShowEditForm(org)">@L["Organizations.EditBusiness"]</MudMenuItem>
                                 <MudMenuItem Icon="@Icons.Material.Outlined.Delete" IconColor="Color.Error" Disabled="@(_deletingOrganizationId is not null)" OnClick="() => RequestDelete(org)">@L["Organizations.DeleteBusiness"]</MudMenuItem>
                             </MudMenu>
@@ -64,7 +62,7 @@
                                     @if (!string.IsNullOrWhiteSpace(org.Industry)) { <span>@org.Industry</span> }
                                     @if (!string.IsNullOrWhiteSpace(org.Stage)) { <span>@org.Stage</span> }
                                 </div>
-                                @if (!IsDeleting(org.Id) && org.Status != "DeletionFailed")
+                                @if (BusinessAccess.IsSelectable(org) && !IsDeleting(org))
                                 {
                                     @if (IsChiefOnboarding(org.Id)) { <MudChip T="string" Size="Size.Small" Color="Color.Primary" Variant="Variant.Outlined" Icon="@Icons.Material.Filled.PersonAdd">@L["Organizations.ChiefOfStaffInstalling"]</MudChip> }
                                     else if (org.NeedsChiefSetup) { <MudButton Href="@($"/organizations/{org.Id}/employees/marketplace?role=Chief%20of%20Staff")" Color="Color.Primary" Size="Size.Small" StartIcon="@Icons.Material.Outlined.PersonAdd">@L["Organizations.HireAChiefOfStaff"]</MudButton> }
@@ -72,16 +70,14 @@
                             </div>
                         </div>
                         <footer class="business-tile-footer">
-                            @if (IsDeleting(org.Id))
+                            @if (IsDeleting(org))
                             {
                                 <div class="business-delete-progress" role="status" aria-live="polite"><MudProgressCircular Size="Size.Small" Indeterminate="true" Color="Color.Primary" /><div><strong>@(org.Status == "Deleting" ? "Cleaning up resources…" : "Deleting business…")</strong><p>@L["Organizations.TheBusinessWillBeDeleted"]</p></div></div>
-                                <MudButton Href="@($"/organizations/{org.Id}/compute")">@L["Organizations.ViewComputeCleanup"]</MudButton>
-                                <MudButton Color="Color.Error" Disabled="@(_deletingOrganizationId is not null)" OnClick="() => RequestDelete(org)">@L["Organizations.RetryDeletion"]</MudButton>
+                                <MudButton Color="Color.Error" Disabled="@(_deletingOrganizationId is not null || BusinessAccess.IsSubmitting(org.Id))" OnClick="() => RequestDelete(org)">@L["Organizations.RetryDeletion"]</MudButton>
                             }
                             else if (org.Status == "DeletionFailed")
                             {
                                 <div role="alert">@L["Organizations.BusinessDeletionNeedsAttentionCheck"]</div>
-                                <MudButton Href="@($"/organizations/{org.Id}/compute")">@L["Organizations.ViewComputeCleanup"]</MudButton>
                                 <MudButton Color="Color.Error" OnClick="() => RequestDelete(org)">@L["Organizations.RetryDeletion"]</MudButton>
                             }
                             else
@@ -190,7 +186,6 @@
     private readonly CancellationTokenSource _disposeCts = new();
     private Task? _deletionRefreshTask;
     private string? _deletionRefreshError;
-    private Guid? _deleteComputeOrganizationId;
     private string _formName = string.Empty;
     private string _formIndustry = string.Empty;
     private string _formMission = string.Empty;
@@ -221,9 +216,7 @@
         _loadError = null;
         try
         {
-            _organizations = await OrganizationApi.ListAsync();
-            foreach (var removed in BusinessContext.Businesses.Where(x => !_organizations.Any(y => y.Id == x.Id)).ToList())
-                await BusinessContext.RemoveDeletedBusinessAsync(removed.Id);
+            await ReadOrganizationsAsync();
             StartDeletionRefresh();
         }
         catch (Exception exception)
@@ -244,13 +237,21 @@
             _ = InvokeAsync(RefreshOrganizationsForOnboardingAsync);
     }
 
+    private async Task ReadOrganizationsAsync(CancellationToken token = default)
+    {
+        _organizations = await OrganizationApi.ListAsync(token);
+        var selectable = _organizations.Where(BusinessAccess.IsSelectable).Select(x => x.Id).ToHashSet();
+        foreach (var business in BusinessContext.Businesses.Where(x => !selectable.Contains(x.Id)).ToList())
+            await BusinessContext.RemoveDeletedBusinessAsync(business.Id, token);
+    }
+
     private async Task RefreshOrganizationsForOnboardingAsync()
     {
         if (_refreshingOnboardingOrganizations) return;
         _refreshingOnboardingOrganizations = true;
         try
         {
-            _organizations = await OrganizationApi.ListAsync();
+            await ReadOrganizationsAsync();
             StartDeletionRefresh();
             await InvokeAsync(StateHasChanged);
         }
@@ -360,24 +361,27 @@
 
     private async Task DeleteBusinessAsync()
     {
-        if (_deletingOrganizationId is not null || _deleteCandidate is not { } organization) return;
+        if (_deletingOrganizationId is not null || _deleteCandidate is not { } organization || BusinessAccess.IsSubmitting(organization.Id)) return;
         _showDelete = false;
         _deleteCandidate = null;
         _deletingOrganizationId = organization.Id;
         _deleteMessage = null;
         _deleteSucceeded = false;
-        _deleteComputeOrganizationId = null;
+        var deletion = BusinessAccess.DeleteAsync(organization.Id);
+        await BusinessContext.RemoveDeletedBusinessAsync(organization.Id);
+        var overview = BusinessNavigation.OverviewDestination(BusinessContext.SelectedBusiness);
+        if (Navigation.ToBaseRelativePath(Navigation.Uri) != overview.TrimStart('/'))
+            Navigation.NavigateTo(overview, replace: true);
         try
         {
-            await OrganizationApi.DeleteAsync(organization.Id);
+            await deletion;
             _organizations = _organizations.Where(x => x.Id != organization.Id).ToList();
-            await BusinessContext.RemoveDeletedBusinessAsync(organization.Id);
             _deleteSucceeded = true;
             _deleteMessage = $"'{organization.Name}' was deleted.";
         }
-        catch (ApiClientException exception) when (exception.ErrorCode is "compute_cleanup_pending" or "agent_cleanup_pending" or "storage_cleanup_pending" or "compute_cleanup_failed" or "deletion_failed")
+        catch (ApiClientException exception) when (BusinessWorkspaceAccess.IsCleanupPending(exception) || BusinessWorkspaceAccess.IsCleanupFailed(exception))
         {
-            if (exception.ErrorCode is "compute_cleanup_pending" or "agent_cleanup_pending" or "storage_cleanup_pending")
+            if (BusinessWorkspaceAccess.IsCleanupPending(exception))
             {
                 _organizations = _organizations.Select(x => x.Id == organization.Id ? x with { Status = "Deleting" } : x).ToList();
                 StartDeletionRefresh();
@@ -385,13 +389,15 @@
             else
             {
                 _organizations = _organizations.Select(x => x.Id == organization.Id ? x with { Status = "DeletionFailed" } : x).ToList();
-                _deleteComputeOrganizationId = organization.Id;
                 _deleteMessage = $"'{organization.Name}': {exception.Message}";
+                if (_disposeCts.IsCancellationRequested || overview != "/") Snackbar.Add(_deleteMessage, Severity.Error);
             }
         }
         catch (Exception exception)
         {
             _deleteMessage = $"'{organization.Name}' could not be deleted. {exception.Message}";
+            if (_disposeCts.IsCancellationRequested || overview != "/") Snackbar.Add(_deleteMessage, Severity.Error);
+            await BusinessContext.RefreshAsync();
             StartDeletionRefresh();
         }
         finally
@@ -400,11 +406,12 @@
         }
     }
 
-    private bool IsDeleting(Guid organizationId) => _deletingOrganizationId == organizationId || _organizations.Any(x => x.Id == organizationId && x.Status == "Deleting");
+    private bool IsDeleting(OrganizationResponse organization) => _deletingOrganizationId == organization.Id ||
+        (organization.Status != "DeletionFailed" && !BusinessAccess.IsSelectable(organization));
 
     private void StartDeletionRefresh()
     {
-        if (_deletionRefreshTask is { IsCompleted: false } || !_organizations.Any(x => x.Status == "Deleting")) return;
+        if (_disposeCts.IsCancellationRequested || _deletionRefreshTask is { IsCompleted: false } || !_organizations.Any(IsDeleting)) return;
         _deletionRefreshTask = RefreshDeletionsAsync(_disposeCts.Token);
     }
 
@@ -422,7 +429,7 @@
                     catch { _deletionRefreshError = L["Organizations.UnableToRefreshDeletionProgress"]; }
                     StateHasChanged();
                 });
-                if (!_organizations.Any(x => x.Status == "Deleting")) break;
+                if (!_organizations.Any(IsDeleting)) break;
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
@@ -430,13 +437,11 @@
 
     private async Task RefreshDeletionStatusAsync(CancellationToken token)
     {
-        var current = await OrganizationApi.ListAsync(token);
-        var deleted = _organizations.Where(x => x.Status == "Deleting" && !current.Any(y => y.Id == x.Id)).ToList();
-        _organizations = current;
+        var pending = _organizations.Where(IsDeleting).ToList();
+        await ReadOrganizationsAsync(token);
         _deletionRefreshError = null;
-        foreach (var organization in deleted)
+        foreach (var organization in pending.Where(x => !_organizations.Any(y => y.Id == x.Id)))
         {
-            await BusinessContext.RemoveDeletedBusinessAsync(organization.Id, token);
             _deleteSucceeded = true;
             _deleteMessage = $"'{organization.Name}' was deleted.";
         }

@@ -18,6 +18,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IPluginAccountApiClient, PluginAccountApiClient>();
         services.AddScoped<RemoteMcpAccountApiClient>();
         services.AddScoped<IOrganizationApiClient, OrganizationApiClient>();
+        services.AddScoped<BusinessWorkspaceAccess>();
         services.AddScoped<CalendarApiClient>();
         services.AddScoped<IBusinessContext, BusinessContext>();
         services.AddScoped<IBusinessOnboardingApiClient, BusinessOnboardingApiClient>();

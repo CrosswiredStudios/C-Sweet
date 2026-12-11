@@ -24,6 +24,7 @@ internal sealed class FirstSprintModel(bool dependencies)
     public string[] StoryCriteria { get; init; } = [];
     public string? EpicTitle { get; init; }
     public string? EpicOutcome { get; init; }
+    public string? AdditionalApprovedSource { get; init; }
     public StartupReviewIncident? Startup { get; init; }
     public string? SupersededCriterion { get; init; }
     public bool RefineWithoutCandidate { get; init; }
@@ -207,9 +208,10 @@ internal sealed class FirstSprintModel(bool dependencies)
                 Assert.DoesNotContain(messages, text => text.StartsWith("Earlier provisional work for the same Story."));
             page -= 2; // Reuse the frozen Story and answer only the revised task index and brief.
         }
+        var sourceIndexes = AdditionalApprovedSource is null ? new[] { 0 } : new[] { 0, 1 };
         return page switch
         {
-            2 => new { commitments = (Startup?.Goals ?? [Outcome]).Select(statement => new { statement, sourceIndexes = new[] { 0 }, kind = "Outcome" }) },
+            2 => new { commitments = (Startup?.Goals ?? [Outcome]).Select(statement => new { statement, sourceIndexes, kind = "Outcome" }) },
             3 => new { epics = new[] { new { title = EpicTitle ?? "Playable interaction", outcome = EpicOutcome ?? Outcome, acceptanceCriteria = new[] { Outcome },
                 sourceIndexes = Enumerable.Range(0, Startup?.Goals.Length ?? 1).ToArray(), prerequisiteIndexes = Array.Empty<int>() } }, feasibilityFindings = none,
                 technicalConstraints = Startup is null ? none : [.. Startup.Constraints[..6], Startup.Goals[2]],

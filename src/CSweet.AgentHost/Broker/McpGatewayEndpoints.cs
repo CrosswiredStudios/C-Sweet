@@ -796,7 +796,7 @@ public static class McpGatewayEndpoints
         }));
     }
 
-    private static async Task<IResult> ClaimAsync(
+    internal static async Task<IResult> ClaimAsync(
         JsonElement? id,
         JsonElement root,
         AgentSession session,

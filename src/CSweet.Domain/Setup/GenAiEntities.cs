@@ -68,6 +68,12 @@ public sealed class GenAiOperationDefault
 
 public sealed class GenAiJob
 {
+    /// <summary>
+    /// <see cref="AgentInstallationId"/> value for owner-initiated test runs. No agent installation has this
+    /// ID, so agent-scoped reads and completion events never see these jobs.
+    /// </summary>
+    public static readonly Guid OperatorTestInstallationId = Guid.Empty;
+
     public Guid Id { get; set; }
     public Guid OrganizationId { get; set; }
     public Guid AgentInstallationId { get; set; }

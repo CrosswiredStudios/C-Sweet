@@ -12,7 +12,7 @@
         "DOTNET_ENVIRONMENT": "Development",
         "DOTNET_DASHBOARD_OTLP_ENDPOINT_URL": "https://localhost:21201",
         "DOTNET_RESOURCE_SERVICE_ENDPOINT_URL": "https://localhost:22201",
-        "CSweet__App__LaunchProfile": "https"
+        "CSweet__App__LaunchProfile": "https-no-wasm-debug"
       }
     },
     "https-wasm-debug": {

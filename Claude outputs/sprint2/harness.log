@@ -1,0 +1,289 @@
+  Determining projects to restore...
+C:\Users\PC\Documents\GitHub\CSweet.Office.Contracts\src\CSweet.Office.Contracts\CSweet.Office.Contracts.csproj : warning NU1902: Package 'Microsoft.Build.Tasks.Git' 10.0.102 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-23fw-v26w-5fgq [C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.GameRoleWorkflow.Tests\CSweet.GameRoleWorkflow.Tests.csproj]
+  Restored C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.Compute.GuestFixture\CSweet.Compute.GuestFixture.csproj (in 145 ms).
+  Restored C:\Users\PC\Documents\GitHub\csweet\src\CSweet.Communications.Abstractions\CSweet.Communications.Abstractions.csproj (in 146 ms).
+  Restored C:\Users\PC\Documents\GitHub\csweet\src\CSweet.Domain\CSweet.Domain.csproj (in 212 ms).
+  Restored C:\Users\PC\Documents\GitHub\csweet\src\CSweet.Compute.Runtime\CSweet.Compute.Runtime.csproj (in 293 ms).
+  Restored C:\Users\PC\Documents\GitHub\csweet\src\CSweet.Compute.Guest\CSweet.Compute.Guest.csproj (in 292 ms).
+  Restored C:\Users\PC\Documents\GitHub\csweet\src\CSweet.Contracts\CSweet.Contracts.csproj (in 293 ms).
+  Restored C:\Users\PC\Documents\GitHub\csweet\src\CSweet.AgentBroker\CSweet.AgentBroker.csproj (in 293 ms).
+  Restored C:\Users\PC\Documents\GitHub\csweet\src\CSweet.RemoteMcp\CSweet.RemoteMcp.csproj (in 218 ms).
+  Restored C:\Users\PC\Documents\GitHub\csweet\src\CSweet.TrustedServices\CSweet.TrustedServices.csproj (in 220 ms).
+  Restored C:\Users\PC\Documents\GitHub\csweet\src\CSweet.Mobile.Transport\CSweet.Mobile.Transport.csproj (in 217 ms).
+  Restored C:\Users\PC\Documents\GitHub\csweet\src\CSweet.ServiceDefaults\CSweet.ServiceDefaults.csproj (in 245 ms).
+  Restored C:\Users\PC\Documents\GitHub\csweet\src\CSweet.HostedAccount\CSweet.HostedAccount.csproj (in 318 ms).
+  Restored C:\Users\PC\Documents\GitHub\csweet\src\CSweet.Application\CSweet.Application.csproj (in 322 ms).
+  Restored C:\Users\PC\Documents\GitHub\csweet\src\CSweet.Compute.HyperV\CSweet.Compute.HyperV.csproj (in 322 ms).
+  Restored C:\Users\PC\Documents\GitHub\csweet\src\CSweet.ExecutionArtifacts\CSweet.ExecutionArtifacts.csproj (in 251 ms).
+  Restored C:\Users\PC\Documents\GitHub\csweet\src\CSweet.UI\CSweet.UI.csproj (in 324 ms).
+  Restored C:\Users\PC\Documents\GitHub\csweet\src\CSweet.AgentHost\CSweet.AgentHost.csproj (in 327 ms).
+  Restored C:\Users\PC\Documents\GitHub\csweet\src\CSweet.ExecutionGateway\CSweet.ExecutionGateway.csproj (in 329 ms).
+  Restored C:\Users\PC\Documents\GitHub\csweet\src\CSweet.AI\CSweet.AI.csproj (in 324 ms).
+  Restored C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.GameRoleWorkflow.Tests\CSweet.GameRoleWorkflow.Tests.csproj (in 379 ms).
+  Restored C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\CSweet.UnitTests.csproj (in 378 ms).
+  Restored C:\Users\PC\Documents\GitHub\csweet\src\CSweet.Infrastructure\CSweet.Infrastructure.csproj (in 390 ms).
+  Restored C:\Users\PC\Documents\GitHub\csweet\src\CSweet.Api\CSweet.Api.csproj (in 393 ms).
+  18 of 41 projects are up-to-date for restore.
+C:\Users\PC\Documents\GitHub\CSweet.Office.Contracts\src\CSweet.Office.Contracts\CSweet.Office.Contracts.csproj : warning NU1902: Package 'Microsoft.Build.Tasks.Git' 10.0.102 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-23fw-v26w-5fgq
+  CSweet.WorkManagement.Contracts -> C:\Temp\csweet-harness\bin\CSweet.WorkManagement.Contracts\debug\CSweet.WorkManagement.Contracts.dll
+  CSweet.Agent.Director.VideoGame -> C:\Temp\csweet-harness\bin\CSweet.Agent.Director.VideoGame\debug\CSweet.Agent.Director.VideoGame.dll
+  CSweet.Agent.Engineer.VideoGame -> C:\Temp\csweet-harness\bin\CSweet.Agent.Engineer.VideoGame\debug\CSweet.Agent.Engineer.VideoGame.dll
+  CSweet.Isolation.HyperV -> C:\Temp\csweet-harness\bin\CSweet.Isolation.HyperV\debug\CSweet.Isolation.HyperV.dll
+  CSweet.Isolation.Security -> C:\Temp\csweet-harness\bin\CSweet.Isolation.Security\debug\CSweet.Isolation.Security.dll
+  CSweet.Memory.Abstractions -> C:\Temp\csweet-harness\bin\CSweet.Memory.Abstractions\debug\CSweet.Memory.Abstractions.dll
+  CSweet.Agent.SDK -> C:\Temp\csweet-harness\bin\CSweet.Agent.SDK\debug\CSweet.Agent.SDK.dll
+  CSweet.Mobile.Transport -> C:\Temp\csweet-harness\bin\CSweet.Mobile.Transport\debug\CSweet.Mobile.Transport.dll
+  CSweet.Compute.Guest -> C:\Temp\csweet-harness\bin\CSweet.Compute.Guest\debug\CSweet.Compute.Guest.dll
+  CSweet.Memory -> C:\Temp\csweet-harness\bin\CSweet.Memory\debug\CSweet.Memory.dll
+  CSweet.Office.Contracts -> C:\Temp\csweet-harness\bin\CSweet.Office.Contracts\debug\CSweet.Office.Contracts.dll
+  CSweet.Agent.Testing -> C:\Temp\csweet-harness\bin\CSweet.Agent.Testing\debug\CSweet.Agent.Testing.dll
+  CSweet.Agents.SoftwareDeveloper -> C:\Temp\csweet-harness\bin\CSweet.Agents.SoftwareDeveloper\debug\CSweet.Agents.SoftwareDeveloper.dll
+  CSweet.Memory.Sqlite -> C:\Temp\csweet-harness\bin\CSweet.Memory.Sqlite\debug\CSweet.Memory.Sqlite.dll
+  CSweet.Memory.PostgreSql -> C:\Temp\csweet-harness\bin\CSweet.Memory.PostgreSql\debug\CSweet.Memory.PostgreSql.dll
+  CSweet.Communications.Abstractions -> C:\Temp\csweet-harness\bin\CSweet.Communications.Abstractions\debug\CSweet.Communications.Abstractions.dll
+  CSweet.Memory.Broker -> C:\Temp\csweet-harness\bin\CSweet.Memory.Broker\debug\CSweet.Memory.Broker.dll
+  CSweet.Compute.Runtime -> C:\Temp\csweet-harness\bin\CSweet.Compute.Runtime\debug\CSweet.Compute.Runtime.dll
+  CSweet.Agent.CreativeDirector.VideoGame -> C:\Temp\csweet-harness\bin\CSweet.Agent.CreativeDirector.VideoGame\debug\CSweet.Agent.CreativeDirector.VideoGame.dll
+  CSweet.HostedAccount -> C:\Temp\csweet-harness\bin\CSweet.HostedAccount\debug\CSweet.HostedAccount.dll
+  CSweet.Agents.SoftwareDeveloper.Tests -> C:\Temp\csweet-harness\bin\CSweet.Agents.SoftwareDeveloper.Tests\debug\CSweet.Agents.SoftwareDeveloper.Tests.dll
+  CSweet.ServiceDefaults -> C:\Temp\csweet-harness\bin\CSweet.ServiceDefaults\debug\CSweet.ServiceDefaults.dll
+  CSweet.RemoteMcp -> C:\Temp\csweet-harness\bin\CSweet.RemoteMcp\debug\CSweet.RemoteMcp.dll
+  CSweet.AgentBroker -> C:\Temp\csweet-harness\bin\CSweet.AgentBroker\debug\CSweet.AgentBroker.dll
+  CSweet.Domain -> C:\Temp\csweet-harness\bin\CSweet.Domain\debug\CSweet.Domain.dll
+  CSweet.Compute.HyperV -> C:\Temp\csweet-harness\bin\CSweet.Compute.HyperV\debug\CSweet.Compute.HyperV.dll
+  CSweet.Agent.TechnicalDirector.VideoGame -> C:\Temp\csweet-harness\bin\CSweet.Agent.TechnicalDirector.VideoGame\debug\CSweet.Agent.TechnicalDirector.VideoGame.dll
+  CSweet.Contracts -> C:\Temp\csweet-harness\bin\CSweet.Contracts\debug\CSweet.Contracts.dll
+  CSweet.Application -> C:\Temp\csweet-harness\bin\CSweet.Application\debug\CSweet.Application.dll
+  CSweet.AI -> C:\Temp\csweet-harness\bin\CSweet.AI\debug\CSweet.AI.dll
+  CSweet.ExecutionArtifacts -> C:\Temp\csweet-harness\bin\CSweet.ExecutionArtifacts\debug\CSweet.ExecutionArtifacts.dll
+  CSweet.TrustedServices -> C:\Temp\csweet-harness\bin\CSweet.TrustedServices\debug\CSweet.TrustedServices.dll
+C:\Users\PC\Documents\GitHub\CSweet.Agent.Producer.VideoGame\src\CSweet.Agent.Producer.VideoGame\HandoffFollowUp.cs(78,29): warning CS8602: Dereference of a possibly null reference. [C:\Users\PC\Documents\GitHub\CSweet.Agent.Producer.VideoGame\src\CSweet.Agent.Producer.VideoGame\CSweet.Agent.Producer.VideoGame.csproj]
+  CSweet.Agent.Producer.VideoGame -> C:\Temp\csweet-harness\bin\CSweet.Agent.Producer.VideoGame\debug\CSweet.Agent.Producer.VideoGame.dll
+C:\Users\PC\Documents\GitHub\csweet\src\CSweet.UI\Components\AgentBuildProgressContent.razor(9,183): warning CS8602: Dereference of a possibly null reference. [C:\Users\PC\Documents\GitHub\csweet\src\CSweet.UI\CSweet.UI.csproj]
+C:\Users\PC\Documents\GitHub\csweet\src\CSweet.UI\Pages\Communications.razor(250,34): warning CS8602: Dereference of a possibly null reference. [C:\Users\PC\Documents\GitHub\csweet\src\CSweet.UI\CSweet.UI.csproj]
+C:\Users\PC\Documents\GitHub\csweet\src\CSweet.UI\Pages\Communications.razor(293,69): warning CS8602: Dereference of a possibly null reference. [C:\Users\PC\Documents\GitHub\csweet\src\CSweet.UI\CSweet.UI.csproj]
+C:\Users\PC\Documents\GitHub\csweet\src\CSweet.UI\Pages\Communications.razor(337,55): warning CS8602: Dereference of a possibly null reference. [C:\Users\PC\Documents\GitHub\csweet\src\CSweet.UI\CSweet.UI.csproj]
+C:\Users\PC\Documents\GitHub\csweet\src\CSweet.UI\Pages\Communications.razor(365,199): warning CS8602: Dereference of a possibly null reference. [C:\Users\PC\Documents\GitHub\csweet\src\CSweet.UI\CSweet.UI.csproj]
+C:\Users\PC\Documents\GitHub\csweet\src\CSweet.UI\Pages\Communications.razor(658,22): warning CS8602: Dereference of a possibly null reference. [C:\Users\PC\Documents\GitHub\csweet\src\CSweet.UI\CSweet.UI.csproj]
+  CSweet.UI -> C:\Temp\csweet-harness\bin\CSweet.UI\debug\CSweet.UI.dll
+C:\Users\PC\Documents\GitHub\csweet\src\CSweet.Infrastructure\Compute\OfficeComputePlacement.cs(139,89): warning CS8604: Possible null reference argument for parameter 's' in 'byte[] Convert.FromBase64String(string s)'. [C:\Users\PC\Documents\GitHub\csweet\src\CSweet.Infrastructure\CSweet.Infrastructure.csproj]
+C:\Users\PC\Documents\GitHub\csweet\src\CSweet.Infrastructure\Setup\ToolchainCertificationScheduler.cs(52,53): warning CS8602: Dereference of a possibly null reference. [C:\Users\PC\Documents\GitHub\csweet\src\CSweet.Infrastructure\CSweet.Infrastructure.csproj]
+C:\Users\PC\Documents\GitHub\csweet\src\CSweet.Infrastructure\Llm\InferenceBudgetService.cs(197,103): warning CS8602: Dereference of a possibly null reference. [C:\Users\PC\Documents\GitHub\csweet\src\CSweet.Infrastructure\CSweet.Infrastructure.csproj]
+C:\Users\PC\Documents\GitHub\csweet\src\CSweet.Infrastructure\Llm\InferenceBudgetService.cs(198,113): warning CS8602: Dereference of a possibly null reference. [C:\Users\PC\Documents\GitHub\csweet\src\CSweet.Infrastructure\CSweet.Infrastructure.csproj]
+C:\Users\PC\Documents\GitHub\csweet\src\CSweet.Infrastructure\WorkManagement\WorkDeliveryService.ComputeRecovery.cs(301,14): warning CS8602: Dereference of a possibly null reference. [C:\Users\PC\Documents\GitHub\csweet\src\CSweet.Infrastructure\CSweet.Infrastructure.csproj]
+C:\Users\PC\Documents\GitHub\csweet\src\CSweet.Infrastructure\WorkManagement\WorkDeliveryService.cs(96,106): warning CS8604: Possible null reference argument for parameter 'reason' in 'Task WorkDeliveryService.RetryStoppedValidationAsync(WorkDeliveryPlan plan, WorkDeliveryExecution execution, OrganizationUser actor, string reason, CancellationToken ct)'. [C:\Users\PC\Documents\GitHub\csweet\src\CSweet.Infrastructure\CSweet.Infrastructure.csproj]
+C:\Users\PC\Documents\GitHub\csweet\src\CSweet.Infrastructure\WorkManagement\WorkDeliveryService.Tickets.cs(153,49): warning CS8602: Dereference of a possibly null reference. [C:\Users\PC\Documents\GitHub\csweet\src\CSweet.Infrastructure\CSweet.Infrastructure.csproj]
+  CSweet.Infrastructure -> C:\Temp\csweet-harness\bin\CSweet.Infrastructure\debug\CSweet.Infrastructure.dll
+  CSweet.AgentHost -> C:\Temp\csweet-harness\bin\CSweet.AgentHost\debug\CSweet.AgentHost.dll
+  CSweet.ExecutionGateway -> C:\Temp\csweet-harness\bin\CSweet.ExecutionGateway\debug\CSweet.ExecutionGateway.dll
+C:\Users\PC\Documents\GitHub\csweet\src\CSweet.Api\Auth\HostedWebSignIn.cs(107,46): warning CS8604: Possible null reference argument for parameter 'principal' in 'Task<ApplicationUser?> UserManager<ApplicationUser>.GetUserAsync(ClaimsPrincipal principal)'. [C:\Users\PC\Documents\GitHub\csweet\src\CSweet.Api\CSweet.Api.csproj]
+C:\Users\PC\Documents\GitHub\csweet\src\CSweet.Api\Compute\ComputeLocalSetupWorker.cs(115,35): warning CA1416: This call site is reachable on all platforms. 'FileSystemAccessRule' is only supported on: 'windows'. (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca1416) [C:\Users\PC\Documents\GitHub\csweet\src\CSweet.Api\CSweet.Api.csproj]
+C:\Users\PC\Documents\GitHub\csweet\src\CSweet.Api\Compute\ComputeLocalSetupWorker.cs(113,41): warning CA1416: This call site is reachable on all platforms. 'WindowsIdentity.GetCurrent()' is only supported on: 'windows'. (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca1416) [C:\Users\PC\Documents\GitHub\csweet\src\CSweet.Api\CSweet.Api.csproj]
+C:\Users\PC\Documents\GitHub\csweet\src\CSweet.Api\Compute\ComputeLocalSetupWorker.cs(113,100): warning CA1416: This call site is reachable on all platforms. 'WellKnownSidType.LocalSystemSid' is only supported on: 'windows'. (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca1416) [C:\Users\PC\Documents\GitHub\csweet\src\CSweet.Api\CSweet.Api.csproj]
+C:\Users\PC\Documents\GitHub\csweet\src\CSweet.Api\Compute\ComputeLocalSetupWorker.cs(115,74): warning CA1416: This call site is reachable on all platforms. 'InheritanceFlags.ContainerInherit' is only supported on: 'windows'. (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca1416) [C:\Users\PC\Documents\GitHub\csweet\src\CSweet.Api\CSweet.Api.csproj]
+C:\Users\PC\Documents\GitHub\csweet\src\CSweet.Api\Compute\ComputeLocalSetupWorker.cs(115,17): warning CA1416: This call site is reachable on all platforms. 'FileSystemSecurity.AddAccessRule(FileSystemAccessRule)' is only supported on: 'windows'. (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca1416) [C:\Users\PC\Documents\GitHub\csweet\src\CSweet.Api\CSweet.Api.csproj]
+C:\Users\PC\Documents\GitHub\csweet\src\CSweet.Api\Compute\ComputeLocalSetupWorker.cs(116,44): warning CA1416: This call site is reachable on all platforms. 'AccessControlType.Allow' is only supported on: 'windows'. (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca1416) [C:\Users\PC\Documents\GitHub\csweet\src\CSweet.Api\CSweet.Api.csproj]
+C:\Users\PC\Documents\GitHub\csweet\src\CSweet.Api\Compute\ComputeLocalSetupWorker.cs(113,77): warning CA1416: This call site is reachable on all platforms. 'SecurityIdentifier' is only supported on: 'windows'. (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca1416) [C:\Users\PC\Documents\GitHub\csweet\src\CSweet.Api\CSweet.Api.csproj]
+C:\Users\PC\Documents\GitHub\csweet\src\CSweet.Api\Compute\ComputeLocalSetupWorker.cs(117,13): warning CA1416: This call site is reachable on all platforms. 'FileSystemAclExtensions.SetAccessControl(DirectoryInfo, DirectorySecurity)' is only supported on: 'windows'. (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca1416) [C:\Users\PC\Documents\GitHub\csweet\src\CSweet.Api\CSweet.Api.csproj]
+C:\Users\PC\Documents\GitHub\csweet\src\CSweet.Api\Compute\ComputeLocalSetupWorker.cs(114,49): warning CA1416: This call site is reachable on all platforms. 'WellKnownSidType.BuiltinAdministratorsSid' is only supported on: 'windows'. (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca1416) [C:\Users\PC\Documents\GitHub\csweet\src\CSweet.Api\CSweet.Api.csproj]
+C:\Users\PC\Documents\GitHub\csweet\src\CSweet.Api\Compute\ComputeLocalSetupWorker.cs(112,48): warning CA1416: This call site is reachable on all platforms. 'ObjectSecurity.SetAccessRuleProtection(bool, bool)' is only supported on: 'windows'. (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca1416) [C:\Users\PC\Documents\GitHub\csweet\src\CSweet.Api\CSweet.Api.csproj]
+C:\Users\PC\Documents\GitHub\csweet\src\CSweet.Api\Compute\ComputeLocalSetupWorker.cs(113,41): warning CA1416: This call site is reachable on all platforms. 'WindowsIdentity.User' is only supported on: 'windows'. (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca1416) [C:\Users\PC\Documents\GitHub\csweet\src\CSweet.Api\CSweet.Api.csproj]
+C:\Users\PC\Documents\GitHub\csweet\src\CSweet.Api\Compute\ComputeLocalSetupWorker.cs(116,21): warning CA1416: This call site is reachable on all platforms. 'PropagationFlags.None' is only supported on: 'windows'. (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca1416) [C:\Users\PC\Documents\GitHub\csweet\src\CSweet.Api\CSweet.Api.csproj]
+C:\Users\PC\Documents\GitHub\csweet\src\CSweet.Api\Compute\ComputeLocalSetupWorker.cs(114,26): warning CA1416: This call site is reachable on all platforms. 'SecurityIdentifier' is only supported on: 'windows'. (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca1416) [C:\Users\PC\Documents\GitHub\csweet\src\CSweet.Api\CSweet.Api.csproj]
+C:\Users\PC\Documents\GitHub\csweet\src\CSweet.Api\Compute\ComputeLocalSetupWorker.cs(115,110): warning CA1416: This call site is reachable on all platforms. 'InheritanceFlags.ObjectInherit' is only supported on: 'windows'. (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca1416) [C:\Users\PC\Documents\GitHub\csweet\src\CSweet.Api\CSweet.Api.csproj]
+C:\Users\PC\Documents\GitHub\csweet\src\CSweet.Api\Compute\ComputeLocalSetupWorker.cs(115,44): warning CA1416: This call site is reachable on all platforms. 'FileSystemRights.FullControl' is only supported on: 'windows'. (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca1416) [C:\Users\PC\Documents\GitHub\csweet\src\CSweet.Api\CSweet.Api.csproj]
+C:\Users\PC\Documents\GitHub\csweet\src\CSweet.Api\Compute\ComputeLocalSetupWorker.cs(112,23): warning CA1416: This call site is reachable on all platforms. 'DirectorySecurity' is only supported on: 'windows'. (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca1416) [C:\Users\PC\Documents\GitHub\csweet\src\CSweet.Api\CSweet.Api.csproj]
+  CSweet.Api -> C:\Temp\csweet-harness\bin\CSweet.Api\debug\CSweet.Api.dll
+  CSweet.Compute.GuestFixture -> C:\Temp\csweet-harness\bin\CSweet.Compute.GuestFixture\debug\CSweet.Compute.GuestFixture.dll
+C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\AgentInstallationServiceTests.cs(341,27): warning CS8602: Dereference of a possibly null reference. [C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\CSweet.UnitTests.csproj]
+C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\PlatformLlmBudgetFallbackTests.cs(100,81): warning CS8602: Dereference of a possibly null reference. [C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\CSweet.UnitTests.csproj]
+C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\AgentInstallationServiceTests.cs(382,27): warning CS8602: Dereference of a possibly null reference. [C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\CSweet.UnitTests.csproj]
+C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\AgentInstallationServiceTests.cs(414,35): warning CS8602: Dereference of a possibly null reference. [C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\CSweet.UnitTests.csproj]
+C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\AgentInstallationServiceTests.cs(468,25): warning CS8602: Dereference of a possibly null reference. [C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\CSweet.UnitTests.csproj]
+C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\AgentInstallationServiceTests.cs(495,25): warning CS8602: Dereference of a possibly null reference. [C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\CSweet.UnitTests.csproj]
+C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\EmployeeDetailsPageTests.cs(207,26): warning CS8600: Converting null literal or possible null value to non-nullable type. [C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\CSweet.UnitTests.csproj]
+C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\EmployeeDetailsPageTests.cs(218,26): warning CS8600: Converting null literal or possible null value to non-nullable type. [C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\CSweet.UnitTests.csproj]
+C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\EmployeeDetailsPageTests.cs(227,118): warning CS8602: Dereference of a possibly null reference. [C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\CSweet.UnitTests.csproj]
+C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\ProjectStaffingTests.cs(46,82): warning CS8604: Possible null reference argument for parameter 'collection' in 'void Assert.Empty(IEnumerable collection)'. [C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\CSweet.UnitTests.csproj]
+C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\PluginAccountUpgradeTests.cs(344,67): warning CS9113: Parameter 'local' is unread. [C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\CSweet.UnitTests.csproj]
+C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\ProjectHealthPostgresTests.OwnerReports.cs(130,131): warning CS8602: Dereference of a possibly null reference. [C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\CSweet.UnitTests.csproj]
+C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\WorkDispatchRecoveryTests.RepositoryBusy.cs(16,30): warning xUnit1013: Public method 'VerifyQaRetryAsync' on test class 'WorkDispatchRecoveryTests' should be marked as a Theory. Reduce the visibility of the method, or add a Theory attribute to the method. (https://xunit.net/xunit.analyzers/rules/xUnit1013) [C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\CSweet.UnitTests.csproj]
+C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\BlockedWorkAttentionCardTests.cs(22,51): warning BL0005: Component parameter 'OrganizationId' should not be set outside of its component. [C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\CSweet.UnitTests.csproj]
+C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\BlockedWorkAttentionCardTests.cs(23,13): warning BL0005: Component parameter 'Item' should not be set outside of its component. [C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\CSweet.UnitTests.csproj]
+C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\BlockedWorkAttentionCardTests.cs(24,13): warning BL0005: Component parameter 'RefreshRequested' should not be set outside of its component. [C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\CSweet.UnitTests.csproj]
+C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\ChiefLeadershipServiceTests.cs(325,9): warning xUnit2029: Do not use Assert.Empty to check if a value does not exist in a collection. Use Assert.DoesNotContain instead. (https://xunit.net/xunit.analyzers/rules/xUnit2029) [C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\CSweet.UnitTests.csproj]
+C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\EmployeePersonalBoardTests.cs(105,9): warning BL0005: Component parameter 'CanAdd' should not be set outside of its component. [C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\CSweet.UnitTests.csproj]
+C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\EmployeePersonalBoardTests.cs(105,35): warning BL0005: Component parameter 'CanExecute' should not be set outside of its component. [C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\CSweet.UnitTests.csproj]
+C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\EmployeePersonalBoardTests.cs(106,9): warning BL0005: Component parameter 'RequestedItemId' should not be set outside of its component. [C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\CSweet.UnitTests.csproj]
+C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\EmployeePersonalBoardTests.cs(109,9): warning BL0005: Component parameter 'RequestedItemId' should not be set outside of its component. [C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\CSweet.UnitTests.csproj]
+C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\InferenceBudgetPolicyTests.cs(54,13): warning xUnit2031: Do not use a Where clause to filter before calling Assert.Single. Use the overload of Assert.Single that accepts a filtering function. (https://xunit.net/xunit.analyzers/rules/xUnit2031) [C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\CSweet.UnitTests.csproj]
+C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\IntegratedCandidateResubmissionTests.cs(115,9): warning xUnit2031: Do not use a Where clause to filter before calling Assert.Single. Use the overload of Assert.Single that accepts a filtering function. (https://xunit.net/xunit.analyzers/rules/xUnit2031) [C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\CSweet.UnitTests.csproj]
+C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\HierarchicalDeliveryServiceTests.cs(330,9): warning xUnit2031: Do not use a Where clause to filter before calling Assert.Single. Use the overload of Assert.Single that accepts a filtering function. (https://xunit.net/xunit.analyzers/rules/xUnit2031) [C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\CSweet.UnitTests.csproj]
+C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\McpToolOutputContractTests.cs(51,9): warning xUnit2029: Do not use Assert.Empty to check if a value does not exist in a collection. Use Assert.DoesNotContain instead. (https://xunit.net/xunit.analyzers/rules/xUnit2029) [C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\CSweet.UnitTests.csproj]
+C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\HierarchicalDeliveryServiceTests.cs(412,9): warning xUnit2031: Do not use a Where clause to filter before calling Assert.Single. Use the overload of Assert.Single that accepts a filtering function. (https://xunit.net/xunit.analyzers/rules/xUnit2031) [C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\CSweet.UnitTests.csproj]
+C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\HierarchicalTaskRuntimeTests.cs(351,36): warning xUnit2031: Do not use a Where clause to filter before calling Assert.Single. Use the overload of Assert.Single that accepts a filtering function. (https://xunit.net/xunit.analyzers/rules/xUnit2031) [C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\CSweet.UnitTests.csproj]
+C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\PersonalAssistantRenderingTests.cs(108,57): warning BL0005: Component parameter 'Project' should not be set outside of its component. [C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\CSweet.UnitTests.csproj]
+C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\PersonalAssistantRenderingTests.cs(112,9): warning BL0005: Component parameter 'Project' should not be set outside of its component. [C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\CSweet.UnitTests.csproj]
+C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\PluginAccountLifecycleTests.cs(50,9): warning xUnit2031: Do not use a Where clause to filter before calling Assert.Single. Use the overload of Assert.Single that accepts a filtering function. (https://xunit.net/xunit.analyzers/rules/xUnit2031) [C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\CSweet.UnitTests.csproj]
+C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\OperatorOnboardingRecoveryTests.cs(360,9): warning xUnit2031: Do not use a Where clause to filter before calling Assert.Single. Use the overload of Assert.Single that accepts a filtering function. (https://xunit.net/xunit.analyzers/rules/xUnit2031) [C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\CSweet.UnitTests.csproj]
+C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\OperatorOnboardingRecoveryTests.cs(395,160): warning EF1001: Microsoft.EntityFrameworkCore.InMemory.Infrastructure.Internal.InMemoryOptionsExtension is an internal API that supports the Entity Framework Core infrastructure and not subject to the same compatibility standards as public APIs. It may be changed or removed without notice in any release. [C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\CSweet.UnitTests.csproj]
+C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\OperatorOnboardingRecoveryTests.cs(395,34): warning EF1001: Microsoft.EntityFrameworkCore.InMemory.Infrastructure.Internal.InMemoryOptionsExtension is an internal API that supports the Entity Framework Core infrastructure and not subject to the same compatibility standards as public APIs. It may be changed or removed without notice in any release. [C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\CSweet.UnitTests.csproj]
+C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\OperatorOnboardingRecoveryTests.cs(395,34): warning EF1001: Microsoft.EntityFrameworkCore.InMemory.Infrastructure.Internal.InMemoryOptionsExtension is an internal API that supports the Entity Framework Core infrastructure and not subject to the same compatibility standards as public APIs. It may be changed or removed without notice in any release. [C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\CSweet.UnitTests.csproj]
+C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\OperatorOnboardingRecoveryTests.cs(396,131): warning EF1001: Microsoft.EntityFrameworkCore.InMemory.Storage.Internal.IInMemoryDatabaseRootCache is an internal API that supports the Entity Framework Core infrastructure and not subject to the same compatibility standards as public APIs. It may be changed or removed without notice in any release. [C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\CSweet.UnitTests.csproj]
+C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\OperatorOnboardingRecoveryTests.cs(396,17): warning EF1001: Microsoft.EntityFrameworkCore.InMemory.Storage.Internal.IInMemoryDatabaseRootCache is an internal API that supports the Entity Framework Core infrastructure and not subject to the same compatibility standards as public APIs. It may be changed or removed without notice in any release. [C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\CSweet.UnitTests.csproj]
+C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\WorkOrchestrationRetryTests.cs(136,39): warning xUnit2013: Do not use Assert.Equal() to check for collection size. Use Assert.Single instead. (https://xunit.net/xunit.analyzers/rules/xUnit2013) [C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\CSweet.UnitTests.csproj]
+C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\StaffingCorrectionButtonTests.cs(22,53): warning BL0005: Component parameter 'OrganizationId' should not be set outside of its component. [C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\CSweet.UnitTests.csproj]
+C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\StaffingCorrectionButtonTests.cs(22,75): warning BL0005: Component parameter 'Recommendation' should not be set outside of its component. [C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\CSweet.UnitTests.csproj]
+C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\StaffingCorrectionButtonTests.cs(23,13): warning BL0005: Component parameter 'Changed' should not be set outside of its component. [C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\CSweet.UnitTests.csproj]
+C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\TrackedDelegationTests.cs(33,9): warning xUnit2031: Do not use a Where clause to filter before calling Assert.Single. Use the overload of Assert.Single that accepts a filtering function. (https://xunit.net/xunit.analyzers/rules/xUnit2031) [C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\CSweet.UnitTests.csproj]
+C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\WorkItemDetailsContentTests.cs(65,9): warning xUnit2031: Do not use a Where clause to filter before calling Assert.Single. Use the overload of Assert.Single that accepts a filtering function. (https://xunit.net/xunit.analyzers/rules/xUnit2031) [C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\CSweet.UnitTests.csproj]
+C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\WorkItemDetailsContentTests.cs(69,9): warning xUnit2031: Do not use a Where clause to filter before calling Assert.Single. Use the overload of Assert.Single that accepts a filtering function. (https://xunit.net/xunit.analyzers/rules/xUnit2031) [C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\CSweet.UnitTests.csproj]
+C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\WorkDispatchRecoveryTests.cs(293,13): warning xUnit2031: Do not use a Where clause to filter before calling Assert.Single. Use the overload of Assert.Single that accepts a filtering function. (https://xunit.net/xunit.analyzers/rules/xUnit2031) [C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\CSweet.UnitTests.csproj]
+  CSweet.UnitTests -> C:\Temp\csweet-harness\bin\CSweet.UnitTests\debug\CSweet.UnitTests.dll
+  CSweet.GameRoleWorkflow.Tests -> C:\Temp\csweet-harness\bin\CSweet.GameRoleWorkflow.Tests\debug\CSweet.GameRoleWorkflow.Tests.dll
+Test run for C:\Temp\csweet-harness\bin\CSweet.GameRoleWorkflow.Tests\debug\CSweet.GameRoleWorkflow.Tests.dll (.NETCoreApp,Version=v10.0)
+A total of 1 test files matched the specified pattern.
+[xUnit.net 00:00:00.00] xUnit.net VSTest Adapter v3.1.5+1b188a7b0a (64-bit .NET 10.0.16)
+[xUnit.net 00:00:00.30]   Discovering: CSweet.GameRoleWorkflow.Tests
+[xUnit.net 00:00:00.35]   Discovered:  CSweet.GameRoleWorkflow.Tests
+[xUnit.net 00:00:00.38]   Starting:    CSweet.GameRoleWorkflow.Tests
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Whole_story_ticket_is_refined_and_independent_authors_claim_parallel_work [13 s]
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Review_of_a_retained_draft_delivers_the_exact_ticket_corrections_to_its_author [1 s]
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Prism_Breaker_first_epic_assigns_only_the_approved_baseline_to_Adrian(reviseConflictingDraft: False, refineWithoutCandidate: False) [1 s]
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Prism_Breaker_first_epic_assigns_only_the_approved_baseline_to_Adrian(reviseConflictingDraft: True, refineWithoutCandidate: False) [1 s]
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Prism_Breaker_first_epic_assigns_only_the_approved_baseline_to_Adrian(reviseConflictingDraft: True, refineWithoutCandidate: True) [1 s]
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Neon_Cascade_corrected_ticket_can_release_an_obsolete_input_only_on_its_own_behalf [968 ms]
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Workspace_timeout_names_the_command_on_the_ticket_and_preserves_recovery_evidence(automatic: True, command: "npm run verify:scaffold") [6 s]
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Workspace_timeout_names_the_command_on_the_ticket_and_preserves_recovery_evidence(automatic: True, command: "npm run verify:visual-loop") [2 s]
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Workspace_timeout_names_the_command_on_the_ticket_and_preserves_recovery_evidence(automatic: True, command: "node scripts/export-setup-record.mjs setup.json") [2 s]
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Workspace_timeout_names_the_command_on_the_ticket_and_preserves_recovery_evidence(automatic: False, command: "node scripts/export-setup-record.mjs setup.json") [2 s]
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Workspace_timeout_names_the_command_on_the_ticket_and_preserves_recovery_evidence(automatic: False, command: "npm run verify:visual-loop") [2 s]
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Adrian_startup_PR_is_reviewed_against_its_six_published_criteria(scenario: "publication") [1 s]
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Adrian_startup_PR_is_reviewed_against_its_six_published_criteria(scenario: "legacy") [1 s]
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Adrian_startup_PR_is_reviewed_against_its_six_published_criteria(scenario: "missing-receipt") [1 s]
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Adrian_startup_PR_is_reviewed_against_its_six_published_criteria(scenario: "stale-publication") [5 s]
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Adrian_startup_PR_is_reviewed_against_its_six_published_criteria(scenario: "broken") [1 s]
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Adrian_startup_PR_is_reviewed_against_its_six_published_criteria(scenario: "review") [1 s]
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Adrian_startup_PR_is_reviewed_against_its_six_published_criteria(scenario: "advisory") [1 s]
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Adrian_startup_PR_is_reviewed_against_its_six_published_criteria(scenario: "correction-loop") [6 s]
+[xUnit.net 00:00:58.52]     CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Neon_Cascade_live_segmentation_and_admission [SKIP]
+[xUnit.net 00:00:58.52]       Select the live Neon Cascade checkpoint explicitly.
+  Skipped CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Neon_Cascade_live_segmentation_and_admission [1 ms]
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Prism_Breaker_specialist_lease_includes_baseline_and_resumes_only_after_new_evidence(scenario: "stale-qa") [1 s]
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Prism_Breaker_specialist_lease_includes_baseline_and_resumes_only_after_new_evidence(scenario: "investigation-only") [1 s]
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Prism_Breaker_specialist_lease_includes_baseline_and_resumes_only_after_new_evidence(scenario: "producer-supplied") [2 s]
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Prism_Breaker_specialist_lease_includes_baseline_and_resumes_only_after_new_evidence(scenario: "already-available") [1 s]
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Neon_Cascade_split_preserves_every_unchanged_direct_dependency_on_publication [5 s]
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Fresh_team_starts_Sprint_1_and_engineer_claims_stack_setup_once_after_restart(dependencies: True) [1 s]
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Fresh_team_starts_Sprint_1_and_engineer_claims_stack_setup_once_after_restart(dependencies: False) [1 s]
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Planning_question_routes_to_the_team_or_to_one_owner_according_to_the_selected_action(changeScope: True) [882 ms]
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Planning_question_routes_to_the_team_or_to_one_owner_according_to_the_selected_action(changeScope: False) [1 s]
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Director_decision_wakes_the_original_planning_task_without_waiting_for_its_timer(answerBeforeDefer: False) [809 ms]
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Director_decision_wakes_the_original_planning_task_without_waiting_for_its_timer(answerBeforeDefer: True) [647 ms]
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Prism_Breaker_split_preserves_browser_evidence_through_story_publication [1 s]
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Indivisible_story_with_a_reviewed_reason_reaches_one_worker_lease [1 s]
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Certified_build_wakes_Gabriels_retained_draft_before_the_timer(readyBeforeDefer: False, explicitWait: False) [2 s]
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Certified_build_wakes_Gabriels_retained_draft_before_the_timer(readyBeforeDefer: True, explicitWait: False) [2 s]
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Certified_build_wakes_Gabriels_retained_draft_before_the_timer(readyBeforeDefer: False, explicitWait: True) [2 s]
+[xUnit.net 00:01:28.29]     CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Live_split_browser_runner_remains_a_prerequisite_at_publication [SKIP]
+[xUnit.net 00:01:28.29]       Select the live Neon Cascade checkpoint explicitly.
+  Skipped CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Live_split_browser_runner_remains_a_prerequisite_at_publication [1 ms]
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Neon_Cascade_segmentation_unblocks_paddle_on_the_runnable_canvas(omitConsumerOnFirstReview: True) [1 s]
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Neon_Cascade_segmentation_unblocks_paddle_on_the_runnable_canvas(omitConsumerOnFirstReview: False) [1 s]
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Qwen_estimate_resumes_on_QA_hire_and_preserves_the_owner_offer(lateQa: False, hireBeforeDefer: False, confirmedBlock: True) [932 ms]
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Qwen_estimate_resumes_on_QA_hire_and_preserves_the_owner_offer(lateQa: False, hireBeforeDefer: False, confirmedBlock: False) [1 s]
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Qwen_estimate_resumes_on_QA_hire_and_preserves_the_owner_offer(lateQa: True, hireBeforeDefer: False, confirmedBlock: False) [2 s]
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Qwen_estimate_resumes_on_QA_hire_and_preserves_the_owner_offer(lateQa: True, hireBeforeDefer: True, confirmedBlock: False) [2 s]
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Shatterpoint_planning_review_reads_the_ticket_and_routes_only_the_missing_fact(scenario: "ask-implementer") [659 ms]
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Shatterpoint_planning_review_reads_the_ticket_and_routes_only_the_missing_fact(scenario: "clarify-scope") [573 ms]
+[xUnit.net 00:01:39.77]     CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Synthetic_counter_live_Qwen_ticket_lookup_and_estimation_reach_the_first_lease [SKIP]
+[xUnit.net 00:01:39.77]       Select the live Neon Breaker checkpoint.
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Shatterpoint_planning_review_reads_the_ticket_and_routes_only_the_missing_fact(scenario: "neon-implicit-lookup") [558 ms]
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Shatterpoint_planning_review_reads_the_ticket_and_routes_only_the_missing_fact(scenario: "recorded-scope") [342 ms]
+  Skipped CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Synthetic_counter_live_Qwen_ticket_lookup_and_estimation_reach_the_first_lease [1 ms]
+[xUnit.net 00:01:40.98]     CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Prism_Breaker_browser_floor_requires_a_source_for_the_observation_before_sprint_start(plan: DependencyWithoutObservation) [FAIL]
+[xUnit.net 00:01:40.98]       Preflight accepted DependencyWithoutObservation with no source for Victor's required observation. Sprint state: Active.
+[xUnit.net 00:01:40.98]       Stack Trace:
+[xUnit.net 00:01:40.98]         C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.GameRoleWorkflow.Tests\PrismBreakerSprintReadinessTests.cs(151,0): at CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Prism_Breaker_browser_floor_requires_a_source_for_the_observation_before_sprint_start(BrowserObservationPlan plan)
+[xUnit.net 00:01:40.98]         C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.GameRoleWorkflow.Tests\PrismBreakerSprintReadinessTests.cs(167,0): at CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Prism_Breaker_browser_floor_requires_a_source_for_the_observation_before_sprint_start(BrowserObservationPlan plan)
+[xUnit.net 00:01:40.98]         --- End of stack trace from previous location ---
+[xUnit.net 00:01:42.14]     CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Prism_Breaker_browser_floor_requires_a_source_for_the_observation_before_sprint_start(plan: MissingSource) [FAIL]
+[xUnit.net 00:01:42.14]       Preflight accepted MissingSource with no source for Victor's required observation. Sprint state: Active.
+[xUnit.net 00:01:42.15]       Stack Trace:
+[xUnit.net 00:01:42.15]         C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.GameRoleWorkflow.Tests\PrismBreakerSprintReadinessTests.cs(151,0): at CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Prism_Breaker_browser_floor_requires_a_source_for_the_observation_before_sprint_start(BrowserObservationPlan plan)
+[xUnit.net 00:01:42.15]         C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.GameRoleWorkflow.Tests\PrismBreakerSprintReadinessTests.cs(167,0): at CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Prism_Breaker_browser_floor_requires_a_source_for_the_observation_before_sprint_start(BrowserObservationPlan plan)
+[xUnit.net 00:01:42.15]         --- End of stack trace from previous location ---
+  Failed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Prism_Breaker_browser_floor_requires_a_source_for_the_observation_before_sprint_start(plan: DependencyWithoutObservation) [1 s]
+  Error Message:
+   Preflight accepted DependencyWithoutObservation with no source for Victor's required observation. Sprint state: Active.
+  Stack Trace:
+     at CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Prism_Breaker_browser_floor_requires_a_source_for_the_observation_before_sprint_start(BrowserObservationPlan plan) in C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.GameRoleWorkflow.Tests\PrismBreakerSprintReadinessTests.cs:line 151
+   at CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Prism_Breaker_browser_floor_requires_a_source_for_the_observation_before_sprint_start(BrowserObservationPlan plan) in C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.GameRoleWorkflow.Tests\PrismBreakerSprintReadinessTests.cs:line 167
+--- End of stack trace from previous location ---
+  Failed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Prism_Breaker_browser_floor_requires_a_source_for_the_observation_before_sprint_start(plan: MissingSource) [1 s]
+  Error Message:
+   Preflight accepted MissingSource with no source for Victor's required observation. Sprint state: Active.
+  Stack Trace:
+     at CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Prism_Breaker_browser_floor_requires_a_source_for_the_observation_before_sprint_start(BrowserObservationPlan plan) in C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.GameRoleWorkflow.Tests\PrismBreakerSprintReadinessTests.cs:line 151
+   at CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Prism_Breaker_browser_floor_requires_a_source_for_the_observation_before_sprint_start(BrowserObservationPlan plan) in C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.GameRoleWorkflow.Tests\PrismBreakerSprintReadinessTests.cs:line 167
+--- End of stack trace from previous location ---
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Prism_Breaker_browser_floor_requires_a_source_for_the_observation_before_sprint_start(plan: QaProducesObservation) [1 s]
+[xUnit.net 00:01:43.72]     CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Accepted_replay_QA_releases_the_dependent_ticket_worker_lease [SKIP]
+[xUnit.net 00:01:43.72]       Requires an independently reviewed, integrated and QA-tested submission and its original board.
+  Skipped CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Accepted_replay_QA_releases_the_dependent_ticket_worker_lease [1 ms]
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Prism_Breaker_returned_Story_publishes_a_shared_criterion_once_on_its_verification_task [1 s]
+[xUnit.net 00:01:46.48]     CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Neon_Breaker_live_Qwen_ticket_lookup_and_estimation_reach_Adrians_scaffold_lease [SKIP]
+[xUnit.net 00:01:46.48]       Select the live Neon Breaker checkpoint.
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Prism_Breaker_exhausted_refinement_recovers_on_startup_requests_engineer_and_leases_first_task [1 s]
+  Skipped CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Neon_Breaker_live_Qwen_ticket_lookup_and_estimation_reach_Adrians_scaffold_lease [1 ms]
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Prism_Breaker_kickoff_keeps_setup_on_the_runnable_spike(reviewIsPrerequisite: False) [1 s]
+[xUnit.net 00:01:49.20]     CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Live_review_routes_the_later_prerequisite_into_the_published_ticket_graph [SKIP]
+[xUnit.net 00:01:49.20]       Select the live Neon Cascade checkpoint explicitly.
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Prism_Breaker_kickoff_keeps_setup_on_the_runnable_spike(reviewIsPrerequisite: True) [330 ms]
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Open_revision_retires_duplicate_rebinds_evidence_and_publishes_once_after_restart [756 ms]
+  Skipped CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Live_review_routes_the_later_prerequisite_into_the_published_ticket_graph [1 ms]
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Observed_incompatibility_stops_the_affected_planning_handoff [200 ms]
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Reopened_review_with_a_lost_session_link_publishes_the_original_return_once [744 ms]
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Neon_Cascade_named_ticket_return_reuses_reviewed_briefs_and_publishes_the_revision [992 ms]
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Prism_Breaker_revision_assigns_the_smoke_record_to_engineering_and_scopes_setup_to_its_ticket [832 ms]
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Breakout_setup_spike_and_provider_recipe_reach_the_first_engineer_claim [1 s]
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Prism_15_blocked_proof_returns_to_the_same_worker_once_after_executor_update [2 s]
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Qwen_saved_hold_recovers_only_schedulable_work_through_platform_preflight(scenario: PauseScheduling) [778 ms]
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Qwen_saved_hold_recovers_only_schedulable_work_through_platform_preflight(scenario: Schedule) [1 s]
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Qwen_saved_hold_recovers_only_schedulable_work_through_platform_preflight(scenario: ReplacedDuringPreflight) [1 s]
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Qwen_saved_hold_recovers_only_schedulable_work_through_platform_preflight(scenario: InvalidPreflight) [1 s]
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Malformed_review_proof_resumes_the_assigned_developer_once_from_checkpoint [4 s]
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Neon_Cascade_sparse_review_keeps_72_tickets_after_a_miscounted_inventory [5 s]
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Victor_narrows_overlapping_setup_before_Gabriels_first_admission [674 ms]
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Prism_Breaker_reopened_Epic_2_correction_allows_Epic_1_hiring_and_engineer_pickup(supersededAttempt: False) [1 s]
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Prism_Breaker_reopened_Epic_2_correction_allows_Epic_1_hiring_and_engineer_pickup(supersededAttempt: True) [1 s]
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Brickstorm_conditional_scope_review_creates_one_owned_check_and_allows_engineering_pickup_after_restart [2 s]
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Prism_Breaker_retained_planning_wait_avoids_repeat_advice_and_still_leases_ready_work [3 s]
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Neon_Breaker_oversized_ownership_review_is_saved_and_reused_after_restart [3 s]
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Assigned_engineer_schedules_the_full_estimate_without_a_calendar_allocation(legacyZero: False) [1 s]
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Assigned_engineer_schedules_the_full_estimate_without_a_calendar_allocation(legacyZero: True) [1 s]
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Neon_Breaker_ticket_lookup_and_estimation_reach_Adrians_scaffold_lease [3 s]
+[xUnit.net 00:02:29.93]     CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Prism_Breaker_live_Producer_reviews_the_browser_observation_source [SKIP]
+[xUnit.net 00:02:29.93]       Set CSWEET_BROWSER_FLOOR_MODE=live to run the Producer's admission review against the configured model.
+  Skipped CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Prism_Breaker_live_Producer_reviews_the_browser_observation_source [1 ms]
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Neon_Cascade_large_index_survives_restart_and_publishes_all_44_tickets [3 s]
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Returned_ticket_can_depend_on_a_later_sibling_without_changing_ticket_identity [853 ms]
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Prism_Breaker_returned_static_setup_publishes_its_specific_check_without_reintroducing_the_rejected_launch_binding [1 s]
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Focused_open_revision_can_retire_a_duplicate_outside_the_reviewed_page [816 ms]
+[xUnit.net 00:02:36.96]     CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Live_first_submission_reaches_Gabriel_without_a_return [SKIP]
+[xUnit.net 00:02:36.96]       Select the live Neon Cascade checkpoint explicitly.
+[xUnit.net 00:02:36.96]     CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Live_Gabriel_retires_the_superseded_audio_ticket_in_an_open_revision [SKIP]
+[xUnit.net 00:02:36.96]       Select the live Neon Cascade checkpoint explicitly.
+[xUnit.net 00:02:36.96]   Finished:    CSweet.GameRoleWorkflow.Tests
+  Passed CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Orchestrated_completion_exposes_the_final_ticket_in_the_producers_sprint_report_after_restart [1 s]
+  Skipped CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Live_first_submission_reaches_Gabriel_without_a_return [1 ms]
+  Skipped CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Live_Gabriel_retires_the_superseded_audio_ticket_in_an_open_revision [1 ms]
+WARNING: Overwriting results file: C:\Users\PC\Documents\GitHub\csweet\Claude outputs\sprint2\harness.trx
+Results File: C:\Users\PC\Documents\GitHub\csweet\Claude outputs\sprint2\harness.trx
+
+Test Run Failed.
+Total tests: 88
+     Passed: 77
+     Failed: 2
+    Skipped: 9
+ Total time: 2.6227 Minutes

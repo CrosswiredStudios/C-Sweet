@@ -61,10 +61,22 @@ public sealed class WorkExecutionPostgresTests
             Assert.Equal(root.Id, (await db.WorkExecutionContexts.SingleAsync()).WorkItemId);
             // Repeated claim delivery keeps its original durable accounting binding.
             await service.ClaimAsync(org.Id, actor, new(eventId, "claim") { ItemId = root.Id, ExpectedRevision = ready.Revision });
+            // Isolate the task revision race from changes to the execution timing projection.
+            var originalRevision = (await db.CoreWorkTasks.SingleAsync(x => x.Id == root.Id)).Revision;
+            await using (var editor = new CSweetDbContext(options))
+            {
+                Assert.Equal(1, await editor.CoreWorkTasks.Where(x => x.Id == root.Id)
+                    .ExecuteUpdateAsync(set => set.SetProperty(x => x.Title, "Edited during work")
+                        .SetProperty(x => x.Revision, x => x.Revision + 1)));
+            }
+            clock.Now = clock.Now.AddSeconds(1);
             var inbox = new AgentWorkInbox(db, new EphemeralDataProtectionProvider(), clock);
             await inbox.RenewAsync(new McpAgentSession { OrganizationId = org.Id.ToString(), AgentInstallationId = install.Id,
                 RuntimeInstanceId = runtime.Id }, work.Id, 1, "test", default);
-            Assert.Equal(clock.Now.AddMinutes(5), (await db.CoreWorkTasks.SingleAsync(x => x.Id == root.Id)).ClaimExpiresAt);
+            var renewed = await db.CoreWorkTasks.AsNoTracking().SingleAsync(x => x.Id == root.Id);
+            Assert.Equal(clock.Now.AddMinutes(5), renewed.ClaimExpiresAt);
+            Assert.Equal(originalRevision + 1, renewed.Revision);
+            Assert.Equal("Edited during work", renewed.Title);
             var plan = await service.CreatePlanAsync(org.Id, actor, new(root.Id, "Build epic",
             [new("implementation", "Implementation", "Implement", ["Done"],
                 [new("first", "First", "Build", ["Pass"]), new("second", "Second", "Build more", ["Pass"])]),

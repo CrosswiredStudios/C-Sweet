@@ -91,11 +91,11 @@ public sealed class GenericMediaCapabilityHandler(CSweetDbContext db, IGenAiJobS
         var input = request.Input.Deserialize<GenAiMediaRequest>(JsonOptions)
             ?? throw new ArgumentException("The media input does not match the selected provider schema.");
         input = input with { OperationConfigurationId = configured[0].Id, IdempotencyKey = request.IdempotencyKey };
-        var response = await jobs.StartAsync(organizationId, installationId, configured[0].OperationType, input, token);
-        var job = await db.GenAiJobs.SingleAsync(x => x.Id == response.Id, token);
-        job.WorkstreamId = request.WorkstreamId; job.WorkItemId = request.WorkItemId;
-        job.ProviderProfileId = request.ProviderInstallationId; job.OperationTypeKey = request.OperationTypeKey;
-        job.Revision++; job.UpdatedAt = clock.GetUtcNow(); await db.SaveChangesAsync(token);
+        // Scope is recorded at creation: updating the job afterwards raced the worker, which could store
+        // outputs without their project or hit a revision conflict.
+        var response = await jobs.StartAsync(organizationId, installationId, configured[0].OperationType, input, token,
+            new GenAiJobScope(request.WorkstreamId, request.WorkItemId));
+        var job = await db.GenAiJobs.AsNoTracking().SingleAsync(x => x.Id == response.Id, token);
         return await MapAsync(job, token);
     }
 

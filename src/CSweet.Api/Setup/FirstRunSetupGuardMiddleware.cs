@@ -1,4 +1,5 @@
-using CSweet.Application.Setup;
+using CSweet.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
 
 namespace CSweet.Api.Setup;
 
@@ -30,7 +31,7 @@ public sealed class FirstRunSetupGuardMiddleware
         _next = next;
     }
 
-    public async Task InvokeAsync(HttpContext context, ISetupService setupService)
+    public async Task InvokeAsync(HttpContext context, CSweetDbContext db)
     {
         if (!ShouldGuard(context.Request.Path))
         {
@@ -38,10 +39,10 @@ public sealed class FirstRunSetupGuardMiddleware
             return;
         }
 
-        var status = await setupService.GetStatusAsync(context.RequestAborted);
-
-        if (status.IsFirstRunComplete || (context.RequestServices.GetService<CSweet.Api.Auth.HostedWebTenant>() is not null &&
-            await HostedOfficeEndpoints.ReviewedAsync(context.RequestServices.GetRequiredService<CSweet.Infrastructure.Persistence.CSweetDbContext>(), context.RequestAborted)))
+        var complete = await db.SystemConfigurations.OrderBy(x => x.CreatedAt)
+            .Select(x => x.IsFirstRunComplete).FirstOrDefaultAsync(context.RequestAborted);
+        if (complete || (context.RequestServices.GetService<CSweet.Api.Auth.HostedWebTenant>() is not null &&
+            await HostedOfficeEndpoints.ReviewedAsync(db, context.RequestAborted)))
         {
             await _next(context);
             return;

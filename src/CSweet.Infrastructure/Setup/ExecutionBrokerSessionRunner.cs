@@ -38,7 +38,7 @@ public sealed class ExecutionBrokerSessionRunner(
     TimeProvider timeProvider,
     ILogger<ExecutionBrokerSessionRunner> logger) : IExecutionBrokerSessionRunner
 {
-    public async Task RunAsync(
+    public async Task<ExecutionBrokerSessionOutcome> RunAsync(
         Guid assignmentId,
         Stream duplexStream,
         CancellationToken cancellationToken = default)
@@ -53,10 +53,11 @@ public sealed class ExecutionBrokerSessionRunner(
         else if (assignment.WorkloadKind == ExecutionWorkloadKind.ToolchainBuild)
             await RunToolchainBuildAsync(assignment, duplexStream, cancellationToken);
         else
-            await RunRuntimeAsync(assignment, duplexStream, cancellationToken);
+            return await RunRuntimeAsync(assignment, duplexStream, cancellationToken);
+        return ExecutionBrokerSessionOutcome.Completed;
     }
 
-    private async Task RunRuntimeAsync(
+    private async Task<ExecutionBrokerSessionOutcome> RunRuntimeAsync(
         ExecutionWorkloadAssignment assignment,
         Stream stream,
         CancellationToken cancellationToken)
@@ -67,7 +68,8 @@ public sealed class ExecutionBrokerSessionRunner(
             throw new UnauthorizedAccessException("The runtime internet grant is no longer current.");
         // The node opens its tunnel before the WorkerHost call that submitted the assignment
         // returns. Do not permit the guest MCP handshake to race the durable runtime transition.
-        await WaitForRuntimeStartupAsync(workload.WorkloadId, cancellationToken);
+        if (!await WaitForRuntimeStartupAsync(workload.WorkloadId, cancellationToken))
+            return ExecutionBrokerSessionOutcome.RuntimeNoLongerStarting;
         var grant = new AgentBrokerGrant(
             workload.WorkloadId,
             workload.BrokerLease.ChannelId,
@@ -143,9 +145,10 @@ public sealed class ExecutionBrokerSessionRunner(
             await PersistRuntimeDiagnosticsAsync(
                 assignment, workload.WorkloadId, diagnostics.Latest);
         }
+        return ExecutionBrokerSessionOutcome.Completed;
     }
 
-    internal async Task WaitForRuntimeStartupAsync(Guid runtimeId, CancellationToken cancellationToken)
+    internal async Task<bool> WaitForRuntimeStartupAsync(Guid runtimeId, CancellationToken cancellationToken)
     {
         var startupDeadline = timeProvider.GetUtcNow().AddSeconds(30);
         while (true)
@@ -153,9 +156,8 @@ public sealed class ExecutionBrokerSessionRunner(
             cancellationToken.ThrowIfCancellationRequested();
             var status = await dbContext.AgentRuntimeInstances.AsNoTracking()
                 .Where(x => x.Id == runtimeId).Select(x => x.Status).SingleAsync(cancellationToken);
-            if (status == AgentRuntimeStatus.WaitingForMcpSession) return;
-            if (status != AgentRuntimeStatus.Starting)
-                throw new InvalidOperationException("The runtime no longer permits a new guest broker session. Replace it with a fresh runtime identity.");
+            if (status == AgentRuntimeStatus.WaitingForMcpSession) return true;
+            if (status != AgentRuntimeStatus.Starting) return false;
             if (timeProvider.GetUtcNow() >= startupDeadline)
                 throw new InvalidOperationException("The runtime did not become ready for its guest broker session within the startup window.");
             await Task.Delay(TimeSpan.FromMilliseconds(100), cancellationToken);

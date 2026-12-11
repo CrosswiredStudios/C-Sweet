@@ -412,6 +412,65 @@ public sealed class AgentCoordinationServiceTests
         if (scenario != "other-session") Assert.Contains(comments, x => x.Body.Contains("Precise planning diagnostic"));
     }
 
+    [Theory, Trait("Category", "AgentHarness")]
+    [InlineData("updated")]
+    [InlineData("configuration-only")]
+    [InlineData("manager-changed")]
+    [InlineData("grant-revoked")]
+    public async Task Neon_Breaker_outline_recovers_once_when_the_corrected_specialist_is_installed(string scenario)
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var session = await SeedBlockedBoardAsync(fixture);
+        var engine = new WorkItemMutationEngine(fixture.Db, TimeProvider.System, fixture.Service);
+        var item = await SeedCommitmentAsync(fixture, engine, session);
+        var board = await fixture.Db.WorkBoards.SingleAsync(b => b.Id == session.SourceBoardId);
+        board.ManagerOrganizationUserId = scenario == "manager-changed" ? fixture.TargetId : fixture.InitiatorId;
+        var initial = session.Turns.Single(t => t.Ordinal == 0);
+        initial.ArtifactType = PlanningHandoffRecovery.RequestType;
+        initial.ArtifactKey = "approved-outline";
+        initial.ArtifactSchemaVersion = "1.0";
+        initial.ArtifactPageOrdinal = 1;
+        initial.ArtifactIsFinalPage = true;
+        const string payload = """{"progressivePlanning":{"phase":"Outline"},"documentReferences":[{"documentId":"approved-brief"},{"documentId":"approved-sources"}]}""";
+        initial.ArtifactPayloadJson = payload;
+        initial.ArtifactDigest = "retained";
+        session.Turns.Single(t => t.Ordinal == 1).Content = PlanningHandoffRecovery.LegacyDiagnostic;
+        session.FinalSummary = "Specialist planning requires resolution: " + PlanningHandoffRecovery.LegacyDiagnostic;
+        var installation = await fixture.Db.AgentInstallations.SingleAsync(i => i.Id == fixture.TargetInstallationId);
+        var version = scenario == "configuration-only" ? "6.15.41" : "6.15.42";
+        var package = new AgentPackageVersion { Id = Guid.NewGuid(), AgentId = PlanningHandoffRecovery.TechnicalDirectorId, Version = version };
+        fixture.Db.AgentPackageVersions.Add(package);
+        installation.PackageVersionId = package.Id;
+        installation.UpdatedAt = DateTimeOffset.UtcNow;
+        if (scenario == "grant-revoked")
+            (await fixture.Db.AgentInstallationGrants.SingleAsync(g => g.AgentInstallationId == installation.Id)).RequiredCapabilitiesJson = "[]";
+        await fixture.Db.SaveChangesAsync();
+        var itemId = item.Id;
+        var sessionId = session.Id;
+
+        await engine.ReconcileAsync();
+        fixture.Db.ChangeTracker.Clear();
+        await new WorkItemMutationEngine(fixture.Db, TimeProvider.System, fixture.Service).ReconcileAsync();
+        var deliveries = await fixture.Db.AgentWorkItems.Where(w => w.SourceType == "agent-coordination").ToListAsync();
+        if (scenario != "updated")
+        {
+            Assert.Empty(deliveries);
+            Assert.Equal(WorkTaskStatus.Blocked, (await fixture.Db.CoreWorkTasks.FindAsync(itemId))!.Status);
+            return;
+        }
+        var delivery = Assert.Single(deliveries);
+        Assert.Equal(fixture.TargetInstallationId, delivery.AgentInstallationId);
+        Assert.Equal(WorkTaskStatus.Ready, (await fixture.Db.CoreWorkTasks.FindAsync(itemId))!.Status);
+        var lease = await fixture.ClaimAsync(new() { Id = Guid.NewGuid(), RuntimeInstanceId = Guid.NewGuid(),
+            TickId = Guid.NewGuid(), AgentInstallationId = fixture.TargetInstallationId,
+            OrganizationId = fixture.OrganizationId.ToString("D") }, default);
+        Assert.NotNull(lease);
+        var turn = lease.Payload.Deserialize<AgentCoordinationTurnRequest>(new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+        Assert.Equal(sessionId, turn.SessionId);
+        Assert.Equal(payload, turn.Transcript[0].Artifact!.Payload.GetRawText());
+        Assert.Equal(PlanningHandoffRecovery.LegacyDiagnostic, turn.Transcript[1].Content);
+    }
+
     private static async Task<DomainCoordinationSession> SeedBlockedBoardAsync(Fixture fixture)
     {
         var session = await fixture.Db.AgentCoordinationSessions.Include(x => x.Turns).SingleAsync();

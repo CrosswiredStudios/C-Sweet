@@ -152,6 +152,7 @@ builder.Services.AddRateLimiter(options =>
 
 var app = builder.Build();
 
+app.UseMiddleware<CSweet.ServiceDefaults.RequestAbortedMiddleware>();
 app.Use(async (context, next) =>
 {
     if ((context.Request.Path == "/mcp" && HttpMethods.IsPost(context.Request.Method)) ||

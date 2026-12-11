@@ -22,7 +22,9 @@ public sealed class AgentHireOperationWorker(
                 await using var scope = scopeFactory.CreateAsyncScope();
                 var service = scope.ServiceProvider.GetRequiredService<IAgentHireOperationService>();
                 await service.ProcessNextAsync(_leaseOwner, stoppingToken);
-                await scope.ServiceProvider.GetRequiredService<HiringService>().RecoverNextHiringDependencyAsync(stoppingToken);
+                var hiring = scope.ServiceProvider.GetRequiredService<HiringService>();
+                await hiring.RecoverNextHiringDependencyAsync(stoppingToken);
+                await hiring.RecoverNextUpdatedHireAsync(stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {

@@ -48,7 +48,7 @@ internal sealed class UsageCapturingChatClient(IChatClient inner, Func<UsageCapt
             if (response.Usage is not null) Usage.Add(response.Usage);
             return response;
         }
-        catch (OperationCanceledException) { call.Status = "Cancelled"; throw; }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { call.Status = "Cancelled"; throw; }
         catch (ProviderDispatchDeniedException) { call.Status = "Denied"; throw; }
         catch { if (call.Status != "Denied") call.Status = "Failed"; throw; }
         finally { call.CompletedAt = DateTimeOffset.UtcNow; if (persist is not null) await persist(call); }
