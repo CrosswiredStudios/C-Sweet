@@ -138,7 +138,39 @@ public sealed record GenAiJobResponse(
     string? ErrorMessage,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
-    IReadOnlyList<MediaAssetResponse> Assets);
+    IReadOnlyList<MediaAssetResponse> Assets,
+    Guid? OperationConfigurationId = null,
+    string? OperationName = null,
+    string Origin = GenAiJobOrigins.Agent,
+    string? ProviderJobId = null,
+    int AttemptCount = 0,
+    DateTimeOffset? StartedAt = null,
+    DateTimeOffset? CompletedAt = null);
+
+public static class GenAiJobOrigins
+{
+    public const string Agent = "agent";
+    public const string OperatorTest = "operator_test";
+}
+
+/// <summary>An owner-initiated test run of one exact operation configuration.</summary>
+public sealed record StartGenAiTestRunRequest(
+    Guid OrganizationId,
+    Guid OperationConfigurationId,
+    GenAiMediaRequest Request);
+
+/// <summary>Render the provider request for an operation without submitting it.</summary>
+public sealed record PreviewGenAiTestRunRequest(
+    Guid OperationConfigurationId,
+    GenAiMediaRequest Request,
+    Guid? OrganizationId = null);
+
+public sealed record GenAiRequestPreviewResponse(
+    GenAiProviderType ProviderType,
+    string OperationName,
+    string Payload);
+
+public sealed record GenAiTestRunError(string ErrorCode, string Message);
 
 public sealed record MediaAssetResponse(
     Guid Id,

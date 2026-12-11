@@ -6,6 +6,7 @@ using CSweet.Domain.Core;
 using CSweet.Domain.Setup;
 using CSweet.Domain.Security;
 using CSweet.Domain.WorkManagement;
+using CSweet.Infrastructure.Communications;
 using Microsoft.EntityFrameworkCore;
 using Wire = CSweet.WorkManagement.Contracts;
 
@@ -74,11 +75,14 @@ public sealed partial class WorkItemMutationEngine
         }
         await RecordCommitmentDiscussionAsync(item, session, token);
         var digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(recoveryKey))).ToLowerInvariant();
+        var handoffRepair = recoveryKey.StartsWith("installation-update:", StringComparison.Ordinal) &&
+            PlanningHandoffRecovery.FindLegacyRejection(session) is not null;
         await coordination.ResumeAsync(item.OrganizationId, session.InitiatorOrganizationUserId,
             session.InitiatorInstallationId, new CSweet.Agent.SDK.ResumeAgentCoordinationRequest(
                 session.Id, session.Revision,
-                "The owning commitment is being retried. Re-read current authorized inputs and produce a fresh response; prior blockers and deferred checks are not approvals. Explain the issue to your counterpart, propose a bounded remedy, and use existing authorized work-item capabilities to create or reuse actionable repair work when appropriate. Report the ticket references, owner, verification needed, and any decision still required. Do not repeat an unchanged failed attempt indefinitely.",
-                $"commitment-recovery:{item.Id:N}:{session.Id:N}:{digest}"), token);
+                handoffRepair ? "The Technical Director was updated to read the approved sources correctly. Continue the saved planning request with its original approved documents." :
+                    "The owning commitment is being retried. Re-read current authorized inputs and produce a fresh response; prior blockers and deferred checks are not approvals. Explain the issue to your counterpart, propose a bounded remedy, and use existing authorized work-item capabilities to create or reuse actionable repair work when appropriate. Report the ticket references, owner, verification needed, and any decision still required. Do not repeat an unchanged failed attempt indefinitely.",
+                handoffRepair ? $"planning-handoff-repair:{session.Id:N}" : $"commitment-recovery:{item.Id:N}:{session.Id:N}:{digest}"), token);
         db.WorkItemComments.Add(new()
         {
             Id = Guid.NewGuid(), OrganizationId = item.OrganizationId, WorkItemId = item.Id,
@@ -130,9 +134,7 @@ public sealed partial class WorkItemMutationEngine
                 AgentCoordinationStatus.Active or AgentCoordinationStatus.Summarizing or AgentCoordinationStatus.Completed);
             var updated = new List<AgentCoordinationSession>();
             foreach (var session in sessions.Where(NeedsFreshBoardResponse))
-                if (session.CompletedAt is { } ended && await db.AgentInstallations.AsNoTracking().AnyAsync(x =>
-                    x.Id == session.TargetInstallationId && x.IsEnabled && x.RevisionStatus == PluginRevisionStatus.Active &&
-                    x.UpdatedAt > ended, token)) updated.Add(session);
+                if (await CanRecoverAfterInstallationUpdateAsync(session, token)) updated.Add(session);
             if (!changed && updated.Count == 0) continue;
             var owner = await db.CoreOrganizationUsers.SingleOrDefaultAsync(x => x.Id == item.AssignedEmployeeId &&
                 x.OrganizationId == item.OrganizationId && x.IsActive && x.AgentInstallationId == item.AssignedAgentInstallationId, token);
@@ -153,6 +155,27 @@ public sealed partial class WorkItemMutationEngine
             await SaveChangesWithRealtimeAsync(token);
             if (transaction is not null) await transaction.CommitAsync(token);
         }
+    }
+
+    private async Task<bool> CanRecoverAfterInstallationUpdateAsync(AgentCoordinationSession session, CancellationToken token)
+    {
+        if (session.CompletedAt is not { } ended) return false;
+        var rejection = PlanningHandoffRecovery.FindLegacyRejection(session);
+        var activeInstallation = db.AgentInstallations.AsNoTracking().Where(x =>
+            x.Id == session.TargetInstallationId && x.IsEnabled && x.RevisionStatus == PluginRevisionStatus.Active);
+        if (rejection is null) return await activeInstallation.AnyAsync(x => x.UpdatedAt > ended, token);
+        var installation = await activeInstallation
+            .Select(x => new { x.UpdatedAt, x.SetupState,
+                AgentId = x.PackageVersion == null ? null : x.PackageVersion.AgentId,
+                Version = x.PackageVersion == null ? null : x.PackageVersion.Version }).SingleOrDefaultAsync(token);
+        // Use the specialist turn, even if the Producer summarized it after the package was updated.
+        if (installation is null || installation.UpdatedAt <= rejection.CreatedAt || installation.SetupState != PluginSetupState.Ready ||
+            !PlanningHandoffRecovery.IncludesRepair(installation.AgentId, installation.Version) ||
+            session.LastResumeIdempotencyKey?.StartsWith("planning-handoff-repair:", StringComparison.Ordinal) == true)
+            return false;
+        return await db.WorkBoards.AsNoTracking().AnyAsync(b => b.Id == session.SourceBoardId &&
+            b.OrganizationId == session.OrganizationId && b.WorkstreamId == session.WorkstreamId &&
+            b.ArchivedAt == null && b.ManagerOrganizationUserId == session.InitiatorOrganizationUserId, token);
     }
 
     private async Task RecordCommitmentDiscussionAsync(WorkTask item, AgentCoordinationSession session, CancellationToken token)

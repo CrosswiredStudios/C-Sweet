@@ -1,0 +1,64 @@
+name: Agent harness
+
+# Runs the game-role journey harness against the agent repositories it compiles in.
+# Each sibling repository is checked out at the same branch name when it exists, otherwise main,
+# so a cross-repository change can be verified together before any of it merges.
+on:
+  push:
+    branches: ['claude/**', 'codex/**']
+    paths:
+      - 'src/**'
+      - 'tests/CSweet.GameRoleWorkflow.Tests/**'
+      - '.github/workflows/agent-harness.yml'
+  workflow_dispatch:
+    inputs:
+      filter:
+        description: 'dotnet test filter'
+        required: false
+        default: 'FullyQualifiedName~FreshTeamSprintJourneyTests'
+
+permissions:
+  contents: read
+
+jobs:
+  harness:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: csweet
+      - name: Check out sibling repositories
+        shell: bash
+        run: |
+          branch="${GITHUB_REF_NAME}"
+          for repo in CSweet.Agent.Sdk CSweet.Memory CSweet.WorkManagement.Contracts \
+            CSweet.Agent.Producer.VideoGame CSweet.Agent.TechnicalDirector.VideoGame CSweet.Agent.Engineer.VideoGame \
+            CSweet.Agent.SoftwareDeveloper CSweet.Agent.Director.VideoGame CSweet.Agent.CreativeDirector.VideoGame CSweet.Agent.QA.VideoGame; do
+            url="https://github.com/CrosswiredStudios/${repo}.git"
+            if git ls-remote --exit-code --heads "$url" "$branch" >/dev/null 2>&1; then ref="$branch"; else ref=main; fi
+            git clone --quiet --depth 1 --branch "$ref" "$url" "$repo"
+            echo "$repo @ $ref $(git -C "$repo" rev-parse --short HEAD)"
+          done
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: csweet/global.json
+      - name: Run the harness
+        working-directory: csweet
+        run: >
+          dotnet test tests/CSweet.GameRoleWorkflow.Tests -m:1
+          --filter '${{ inputs.filter || 'FullyQualifiedName~FreshTeamSprintJourneyTests' }}'
+          --logger 'console;verbosity=normal' --logger trx --results-directory ../harness-results
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: harness-results
+          path: harness-results
+      - name: Run document unit tests
+        working-directory: csweet
+        run: >
+          dotnet test tests/CSweet.UnitTests -m:1
+          --filter 'FullyQualifiedName~Artifact|FullyQualifiedName~Document|FullyQualifiedName~Approval'

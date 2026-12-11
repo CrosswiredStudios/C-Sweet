@@ -125,7 +125,7 @@ public sealed partial class ArtifactCapabilityHandler(
             CreatorDisplayName = employee.DisplayName, CreatorAgentId = actor.AgentId, CreatorAgentVersion = actor.AgentVersion,
             DocumentType = request.DocumentType.Trim(), DocumentStatus = ArtifactDocumentStatus.Draft
         };
-        if (ArtifactDocumentTypes.IsRetainedEvidence(artifact.DocumentType))
+        if (!ArtifactDocumentTypes.RequiresApproval(artifact.DocumentType))
             artifact.ApprovalStatus = ApprovalStatus.NotRequired;
         var revision = new ArtifactRevision
         {

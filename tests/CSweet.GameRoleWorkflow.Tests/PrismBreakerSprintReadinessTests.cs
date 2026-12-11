@@ -1,6 +1,7 @@
 using System.Text.Json;
 using CSweet.Agent.SDK;
 using CSweet.Domain.WorkManagement;
+using CSweet.Infrastructure.WorkManagement;
 using CSweet.WorkManagement.Contracts;
 using Microsoft.EntityFrameworkCore;
 
@@ -17,7 +18,7 @@ public sealed class BrowserFloorInferenceTheoryAttribute : TheoryAttribute
 
 public sealed partial class FreshTeamSprintJourneyTests
 {
-    public enum BrowserObservationPlan { MissingSource, DependencyWithoutObservation, QaProducesObservation }
+    public enum BrowserObservationPlan { MissingSource, DependencyWithoutObservation, QaProducesObservation, UnlinkedObservation, PartialObservation }
 
     private const string ShellTitle = "Bootstrap the restorable Prism Breaker project shell";
     private const string ReportTitle = "Record the acceptance Chromium browser and version floor";
@@ -28,9 +29,11 @@ public sealed partial class FreshTeamSprintJourneyTests
         FreshTeamSprintPlatform platform, BrowserObservationPlan plan)
     {
         var shellCriterion = "Restore the locked project dependencies and build the project shell from a clean checkout.";
-        var qaProducesObservation = plan == BrowserObservationPlan.QaProducesObservation;
-        var linksToShell = plan != BrowserObservationPlan.MissingSource;
+        var qaProducesObservation = plan is BrowserObservationPlan.QaProducesObservation or BrowserObservationPlan.UnlinkedObservation;
+        var linksToShell = plan is not (BrowserObservationPlan.MissingSource or BrowserObservationPlan.UnlinkedObservation);
         if (qaProducesObservation) shellCriterion += " QA's required output during the shell quality stage: " + Observation;
+        if (plan == BrowserObservationPlan.PartialObservation)
+            shellCriterion += " QA's required output: Record the date, acceptance Chromium channel and exact major version.";
         var model = new FirstSprintModel(true) {
             SetupTitle = ShellTitle, StoryCriteria = [shellCriterion], Outcome = ReportCriterion,
             Stack = new("PixiJS v8", "TypeScript", ["pixi.js"], "Render on WebGL 2.", "Restore the candidate and build the shell.", "package-lock.json")
@@ -121,6 +124,8 @@ public sealed partial class FreshTeamSprintJourneyTests
     [Theory, Trait("Category", "AgentHarness")]
     [InlineData(BrowserObservationPlan.MissingSource)]
     [InlineData(BrowserObservationPlan.DependencyWithoutObservation)]
+    [InlineData(BrowserObservationPlan.UnlinkedObservation)]
+    [InlineData(BrowserObservationPlan.PartialObservation)]
     [InlineData(BrowserObservationPlan.QaProducesObservation)]
     public async Task Prism_Breaker_browser_floor_requires_a_source_for_the_observation_before_sprint_start(BrowserObservationPlan plan)
     {
@@ -138,20 +143,30 @@ public sealed partial class FreshTeamSprintJourneyTests
         Assert.Equal(platform.Victor.OrganizationUserId, report.AccountableOrganizationUserId);
         Assert.Equal(team.StoryAnswer.SessionId, report.ProposalCoordinationSessionId);
         Assert.Contains(ReportCriterion, report.Description);
-        if (plan != BrowserObservationPlan.MissingSource)
+        if (plan is not (BrowserObservationPlan.MissingSource or BrowserObservationPlan.UnlinkedObservation))
             Assert.Equal(shell.Id, Assert.Single(report.Dependencies).DependsOnWorkItemId);
         else
             Assert.Empty(report.Dependencies);
         var shellPlan = JsonSerializer.Deserialize<WorkItemPlanningSpecification>(shell.PlanningSpecificationJson!, JsonSerializerOptions.Web)!;
-        Assert.Equal(qaProducesObservation, shellPlan.AcceptanceCriteria.Any(c => c.Contains(Observation, StringComparison.Ordinal)));
+        Assert.Equal(qaProducesObservation || plan == BrowserObservationPlan.UnlinkedObservation,
+            shellPlan.AcceptanceCriteria.Any(c => c.Contains(Observation, StringComparison.Ordinal)));
         var preflight = Assert.Single(platform.SprintCommands, c => c.Action == CSweet.Contracts.WorkManagement.WorkOrchestrationActions.Preflight)
             .Result.Deserialize<WorkSprintPreflightResult>(JsonSerializerOptions.Web)!;
         if (!qaProducesObservation)
         {
             Assert.False(preflight.IsValid, $"Preflight accepted {plan} with no source for Victor's required observation. Sprint state: {sprint.Status}.");
-            Assert.Contains(preflight.Errors, e => e.ItemId == report.Id);
+            var error = Assert.Single(preflight.Errors, e => e.ItemId == report.Id && e.Code == "item.browser_observation_source");
+            Assert.Contains(Observation.TrimEnd('.'), error.Message);
+            Assert.Equal(platform.Gabriel.OrganizationUserId, error.OwnerOrganizationUserId);
+            var orchestration = new WorkOrchestrationService(db, TimeProvider.System);
+            var rejected = await Assert.ThrowsAsync<WorkOrchestrationValidationException>(() =>
+                orchestration.StartAsync(platform.Organization, platform.Board, sprint.Id, platform.Gabriel.AgentInstallationId,
+                    new(sprint.Revision, "start-with-missing-observation")));
+            Assert.Contains(rejected.Errors, e => e.Code == error.Code && e.ItemId == report.Id);
             Assert.Equal(WorkSprintStatus.Planned, sprint.Status);
             Assert.Empty(await db.WorkSprintExecutions.ToListAsync());
+            Assert.Null(await platform.ClaimAsync(platform.Engineer));
+            Assert.Null(await platform.ClaimAsync(platform.Victor));
         }
         else
         {

@@ -765,6 +765,10 @@ public sealed partial class HiringService(
     {
         var operation = await AuthorizedOperationAsync(operationId, applicationUserId, cancellationToken);
         if (operation is null) return null;
+        await using var transaction = db.Database.IsRelational() && db.Database.CurrentTransaction is null
+            ? await db.Database.BeginTransactionAsync(cancellationToken) : null;
+        await LockHiringOrganizationAsync(operation.OrganizationId, cancellationToken);
+        if (db.Database.IsRelational()) await db.Entry(operation).ReloadAsync(cancellationToken);
         if (operation.Status is not (AgentHireOperationStatus.Failed or AgentHireOperationStatus.AwaitingConfirmation))
             throw new InvalidOperationException("Only failed or interrupted agent hires can be retried.");
 
@@ -790,6 +794,7 @@ public sealed partial class HiringService(
         }
         QueueOperationChanged(operation);
         await db.SaveChangesAsync(cancellationToken);
+        if (transaction is not null) await transaction.CommitAsync(cancellationToken);
         return await ToOperationAsync(operation, cancellationToken);
     }
 
@@ -1737,7 +1742,8 @@ CompleteWorkflow:
     }
 
     private async Task<(Guid UserId, Guid InstallationId)?> FindExistingMarketplaceHireAsync(
-        StaffingActionProposal workflow, WorkflowSnapshot snapshot, Guid definitionId, CancellationToken token)
+        StaffingActionProposal workflow, WorkflowSnapshot snapshot, Guid definitionId, CancellationToken token,
+        Guid? replacementPackageId = null)
     {
         var embedded = snapshot.EmbeddedAgent;
         if (embedded is null || string.IsNullOrWhiteSpace(snapshot.EmployeeDisplayName))
@@ -1751,7 +1757,8 @@ CompleteWorkflow:
                         x.Role != null && x.Role.Name == snapshot.RoleTitle &&
                         x.AgentInstallation != null &&
                         x.AgentInstallation.AgentDefinitionId == definitionId &&
-                        x.AgentInstallation.PackageVersionId == embedded.ImportId)
+                        (x.AgentInstallation.PackageVersionId == embedded.ImportId ||
+                         x.AgentInstallation.PackageVersionId == replacementPackageId))
             .Select(x => new { x.Id, x.AgentInstallationId })
             .ToListAsync(token);
         (Guid UserId, Guid InstallationId)? marketplaceMatch = null;

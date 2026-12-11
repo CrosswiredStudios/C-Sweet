@@ -16,7 +16,7 @@
   "Organizations.ChiefOfStaffInstalling": "チーフ・オブ・スタッフをインストール中",
   "Organizations.HireAChiefOfStaff": "チーフ・オブ・スタッフを採用",
   "Organizations.TheBusinessWillBeDeleted": "クリーンアップが完了すると、ビジネスは自動的に削除されます。このページを離れてもかまいません。",
-  "Organizations.BusinessDeletionNeedsAttentionCheck": "ビジネスの削除で対応が必要です。コンピューティングのクリーンアップを確認してから、再試行してください。",
+  "Organizations.BusinessDeletionNeedsAttentionCheck": "ビジネスの削除で対応が必要です。",
   "Organizations.RetryDeletion": "削除を再試行",
   "Organizations.Projects": "プロジェクト",
   "Organizations.Employees": "従業員",

@@ -83,6 +83,36 @@ public sealed class EnterpriseWorkspaceTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ConfirmedDeleteLeavesWorkspaceBeforeCleanupResponds(bool rejected)
+    {
+        var api = new Api { FailDelete = rejected, AllowDeleteResponse = new() };
+        api.OtherBusiness = api.Business with { Id = Guid.NewGuid(), Name = "Other business" };
+        await Run(api, "aurora", async (page, _, render) =>
+        {
+            var context = api.BusinessContext!;
+            Invoke(page, "RequestDelete", api.Business);
+            Assert.Equal(api.Business.Id, context.SelectedBusiness?.Id);
+            var deleting = (Task)Invoke(page, "DeleteBusinessAsync")!;
+            try
+            {
+                Assert.False(deleting.IsCompleted);
+                Assert.Equal($"http://localhost/organizations/{api.OtherBusiness.Id}/command-center", api.CurrentUri());
+                Assert.Equal(api.OtherBusiness.Id, Assert.Single(context.Businesses).Id);
+                await context.RefreshAsync();
+                Assert.Equal(api.OtherBusiness.Id, Assert.Single(context.Businesses).Id);
+            }
+            finally
+            {
+                api.AllowDeleteResponse.SetResult();
+                await deleting;
+            }
+            Assert.Equal(rejected, context.Businesses.Any(x => x.Id == api.Business.Id));
+        });
+    }
+
+    [Theory]
     [InlineData("compute_cleanup_pending")]
     [InlineData("agent_cleanup_pending")]
     [InlineData("storage_cleanup_pending")]
@@ -97,6 +127,9 @@ public sealed class EnterpriseWorkspaceTests
             Assert.Contains("Cleaning up resources", html);
             Assert.Contains("aria-busy=\"true\"", html);
             Assert.Contains("deleted automatically", html);
+            Assert.Empty(api.BusinessContext!.Businesses);
+            Assert.Null(api.BusinessContext.SelectedBusiness);
+            Assert.Equal("http://localhost/", api.CurrentUri());
             Assert.DoesNotContain("Open business", html);
             Assert.DoesNotContain("could not be deleted", html);
 
@@ -122,13 +155,30 @@ public sealed class EnterpriseWorkspaceTests
             Assert.Contains(status == "Deleting" ? "Cleaning up resources" : "Retry deletion", html);
             Assert.Contains(status == "Deleting" ? "aria-busy=\"true\"" : "needs attention", html);
             Assert.Equal(0, client.Deletes);
-            Assert.Contains($"/organizations/{client.Business.Id}/compute", html);
+            Assert.DoesNotContain($"/organizations/{client.Business.Id}/", html);
             Assert.Contains("Retry deletion", html);
             Invoke(page, "RequestDelete", client.Business);
             Assert.True(Get<bool>(page, "_showDelete"));
             Assert.Equal(0, client.Deletes);
             await (Task)Invoke(page, "DeleteBusinessAsync")!;
             Assert.Equal(1, client.Deletes);
+        });
+    }
+
+    [Fact]
+    public async Task EnterpriseRefreshRemovesBusinessWhoseDeletionStartedElsewhere()
+    {
+        await Run(new Api(), "aurora", async (page, api, render) =>
+        {
+            Assert.Equal(api.Business.Id, api.BusinessContext!.SelectedBusiness?.Id);
+            api.Business = api.Business with { Status = "Deleting" };
+            await (Task)Invoke(page, "RefreshDeletionStatusAsync", CancellationToken.None)!;
+
+            Assert.Null(api.BusinessContext.SelectedBusiness);
+            Assert.Empty(api.BusinessContext.Businesses);
+            var html = await render("external-deletion");
+            Assert.Contains("Cleaning up resources", html);
+            Assert.DoesNotContain($"/organizations/{api.Business.Id}/", html);
         });
     }
 
@@ -201,7 +251,8 @@ public sealed class EnterpriseWorkspaceTests
         var capture = new Capture();
         services.AddSingleton<IComponentActivator>(capture);
         await using var provider = services.BuildServiceProvider();
-        await provider.GetRequiredService<IBusinessContext>().InitializeAsync();
+        api.BusinessContext = provider.GetRequiredService<IBusinessContext>();
+        await api.BusinessContext.InitializeAsync();
         await using var renderer = new HtmlRenderer(provider, provider.GetRequiredService<ILoggerFactory>());
         await renderer.Dispatcher.InvokeAsync(async () =>
         {
@@ -259,6 +310,9 @@ public sealed class EnterpriseWorkspaceTests
         public OrganizationResponse Business = new(Guid.Parse("ab2184e9-9ac3-441d-9194-3cd65fe60052"), "Super Games", "Creative & Product", "We make amazing web games.", null, null, null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
         public bool FailList, FailUpdate, FailDelete, FailCreate, BusinessDeleted;
         public string? DeleteErrorCode;
+        public OrganizationResponse? OtherBusiness;
+        public IBusinessContext? BusinessContext;
+        public TaskCompletionSource? AllowDeleteResponse;
         public int Deletes, Creates;
         public string? UpdatedName, CreatedName;
         public Func<string> CurrentUri = () => "";
@@ -279,18 +333,23 @@ public sealed class EnterpriseWorkspaceTests
             if (request.Method == HttpMethod.Delete)
             {
                 Deletes++;
+                if (AllowDeleteResponse is not null) await AllowDeleteResponse.Task;
                 if (DeleteErrorCode is not null)
                     return new(HttpStatusCode.Conflict) { Content = JsonContent.Create(new CoreActionResponse(false,
                         DeleteErrorCode, "Compute cleanup has been requested. Wait for teardown, then retry deletion.")) };
                 return new(FailDelete ? HttpStatusCode.BadRequest : HttpStatusCode.NoContent) { Content = JsonContent.Create(new { message = "Please try again." }) };
             }
-            return new(FailList ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.OK) { Content = JsonContent.Create(BusinessDeleted ? Array.Empty<OrganizationResponse>() : new[] { Business }) };
+            var businesses = new List<OrganizationResponse>();
+            if (!BusinessDeleted) businesses.Add(Business);
+            if (OtherBusiness is not null) businesses.Add(OtherBusiness);
+            return new(FailList ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.OK) { Content = JsonContent.Create(businesses) };
         }
     }
     private sealed class TestNavigation : NavigationManager
     {
         public TestNavigation() => Initialize("http://localhost/", "http://localhost/");
         protected override void NavigateToCore(string uri, bool forceLoad) => Uri = ToAbsoluteUri(uri).ToString();
+        protected override void NavigateToCore(string uri, NavigationOptions options) => Uri = ToAbsoluteUri(uri).ToString();
     }
     private sealed class NoJavaScript : IJSRuntime
     {

@@ -78,6 +78,23 @@ internal sealed class FreshTeamSprintPlatform(bool useSoftwareDeveloper = false,
     private static readonly string[] ParticipantActions = [C.WorkItemActions.Read, C.WorkBoardActions.Read,
         C.WorkSprintActions.Read, C.WorkItemActions.ReadComments, C.WorkItemActions.Comment, C.WorkOrchestrationActions.Read];
 
+    public async Task AddApprovedPlanningSourceAsync(string content)
+    {
+        var documentId = Guid.NewGuid();
+        var revisionId = Guid.NewGuid();
+        const string type = "video-game.design.v1";
+        Db.CoreArtifacts.Add(new() { Id = documentId, OrganizationId = Organization, WorkstreamId = Project, TeamId = Team,
+            CreatedByOrganizationUserId = Gabriel.OrganizationUserId, StewardOrganizationUserId = Gabriel.OrganizationUserId,
+            Title = "Accepted design", DocumentType = type, DocumentStatus = ArtifactDocumentStatus.Approved,
+            LatestRevisionId = revisionId, AcceptedRevisionId = revisionId,
+            Revisions = [new() { Id = revisionId, Number = 1, OrganizationId = Organization, Content = content,
+                ContentSha256 = Digest(content), Status = ArtifactRevisionStatus.Accepted }] });
+        Db.ArtifactPackageMembers.Add(new() { Id = Guid.NewGuid(), PackageId = PackageId, Position = 1,
+            ArtifactId = documentId, AcceptedRevisionId = revisionId, RequiredDocumentType = type });
+        Grant(Gabriel.AgentInstallationId, CSweet.Contracts.Core.ArtifactActions.Read, GrantScopeKind.Artifact, documentId);
+        await Db.SaveChangesAsync();
+    }
+
     public async Task OpenAsync(string pitch, Guid? repositoryId = null)
     {
         await studio.Seed(includeWorkItems: false, firstRepositoryId: repositoryId);
@@ -88,7 +105,9 @@ internal sealed class FreshTeamSprintPlatform(bool useSoftwareDeveloper = false,
         ProfileDigest = Digest(definition);
         var project = await Db.Workstreams.SingleAsync();
         const string vision = "video-game.vision.v1";
+        // As in production, the Producer stewards the approved production sources he shares with his team.
         Db.CoreArtifacts.Add(new() { Id = PitchId, OrganizationId = Organization, WorkstreamId = Project, TeamId = Team,
+            CreatedByOrganizationUserId = studio.Manager.Id, StewardOrganizationUserId = studio.Manager.Id,
             Title = "Game pitch", DocumentType = vision, DocumentStatus = ArtifactDocumentStatus.Approved, LatestRevisionId = RevisionId, AcceptedRevisionId = RevisionId,
             Revisions = [new() { Id = RevisionId, Number = 1, OrganizationId = Organization, Content = pitch, ContentSha256 = Digest(pitch), Status = ArtifactRevisionStatus.Accepted }] });
         Db.ArtifactPackages.Add(new() { Id = PackageId, OrganizationId = Organization, WorkstreamId = Project, TeamId = Team,

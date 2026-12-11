@@ -1,6 +1,7 @@
 using System.ClientModel;
 using System.ClientModel.Primitives;
 using System.Net;
+using System.Net.Sockets;
 using System.Text;
 using CSweet.Domain.Setup;
 using CSweet.Infrastructure.Core;
@@ -17,6 +18,63 @@ namespace CSweet.UnitTests;
 
 public sealed class ProviderDispatchTests
 {
+    [Theory]
+    [InlineData(true, SocketError.OperationAborted)]
+    [InlineData(false, SocketError.OperationAborted)]
+    [InlineData(true, SocketError.ConnectionReset)]
+    public async Task OnlyCancelledAbortedReadsBecomeCancelledProviderTasks(bool cancel, SocketError socketError)
+    {
+        using var source = new CancellationTokenSource();
+        var io = new IOException("Unable to read data from the transport connection.", new SocketException((int)socketError));
+        var transport = new FailingReadPolicy(() => { if (cancel) source.Cancel(); return io; });
+        var policy = new ProviderDispatchPolicy(_ => Task.CompletedTask);
+        using var message = ClientPipeline.Create(new ClientPipelineOptions()).CreateMessage();
+        message.Apply(new RequestOptions { CancellationToken = source.Token });
+        var attempt = policy.ProcessAsync(message, [policy, transport], 0).AsTask();
+        if (cancel && socketError == SocketError.OperationAborted)
+        {
+            var error = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => attempt);
+            Assert.Equal(source.Token, error.CancellationToken);
+            Assert.True(attempt.IsCanceled);
+        }
+        else
+            Assert.Same(io, await Assert.ThrowsAsync<IOException>(() => attempt));
+    }
+
+    [Fact]
+    public async Task CancelledDecisionWordingDispatchExitsRequestAndRecordsOneCancelledCall()
+    {
+        using var source = new CancellationTokenSource();
+        using var transport = new WireHandler { AfterSend = () =>
+        {
+            source.Cancel();
+            source.Token.ThrowIfCancellationRequested();
+        } };
+        using var http = new HttpClient(transport);
+        var options = new OpenAIClientOptions { Endpoint = new("https://provider.invalid/v1/"), Transport = new HttpClientPipelineTransport(http) };
+        options.AddPolicy(new ProviderDispatchPolicy(_ => Task.CompletedTask), PipelinePosition.BeforeTransport);
+        using var client = new DispatchManagedChatClient(OpenAiCompatibleLlmProviderFactory.AdaptChatClient(
+            new OpenAI.Chat.ChatClient("test", new ApiKeyCredential("test"), options)));
+        using var measured = new UsageCapturingChatClient(client);
+        var context = new Microsoft.AspNetCore.Http.DefaultHttpContext { RequestAborted = source.Token };
+        var boundary = new CSweet.ServiceDefaults.RequestAbortedMiddleware(async request =>
+            await measured.GetResponseAsync([new ChatMessage(ChatRole.User, "Explain this option")], cancellationToken: request.RequestAborted));
+        await boundary.InvokeAsync(context);
+        Assert.Equal(499, context.Response.StatusCode);
+        Assert.Equal(1, transport.Calls);
+        var receipt = Assert.Single(measured.Calls);
+        Assert.Equal("Cancelled", receipt.Status);
+        Assert.NotNull(receipt.ProviderStartedAt);
+        Assert.NotNull(receipt.CompletedAt);
+    }
+
+    private sealed class FailingReadPolicy(Func<IOException> fail) : PipelinePolicy
+    {
+        public override void Process(PipelineMessage message, IReadOnlyList<PipelinePolicy> pipeline, int currentIndex) => throw fail();
+        public override ValueTask ProcessAsync(PipelineMessage message, IReadOnlyList<PipelinePolicy> pipeline, int currentIndex) =>
+            ValueTask.FromException(fail());
+    }
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]

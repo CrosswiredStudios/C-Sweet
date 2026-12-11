@@ -227,6 +227,7 @@ app.UseRouting();
 app.UseMiddleware<CSweet.Api.Auth.MobileDispatchGateMiddleware>();
 app.UseForwardedHeaders();
 app.UseExceptionHandler();
+app.UseMiddleware<CSweet.ServiceDefaults.RequestAbortedMiddleware>();
 app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(30) });
 app.UseAgentBrokerAuthentication();
 

@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text.Json;
 using CSweet.AI.Providers;
 using CSweet.Application.GenAi;
@@ -8,6 +9,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using W = CSweet.WorkManagement.Contracts;
 
 namespace CSweet.Infrastructure.GenAi;
 
@@ -70,21 +72,17 @@ public sealed class GenAiJobWorker(IServiceScopeFactory scopes, ILogger<GenAiJob
                 await db.SaveChangesAsync(token);
 
                 var request = JsonSerializer.Deserialize<GenAiMediaRequest>(job.RequestJson, JsonOptions)
-                    ?? throw new InvalidOperationException("GenAI job request is invalid.");
-                var ids = (request.SourceAssetIds ?? []).Concat(request.MaskAssetId.HasValue ? [request.MaskAssetId.Value] : []).Distinct().ToList();
-                var assets = await db.MediaAssets.AsNoTracking().Where(x => ids.Contains(x.Id) && x.OrganizationId == job.OrganizationId).ToListAsync(token);
-                var inputs = new Dictionary<Guid, GenAiAdapterInput>();
+                    ?? throw new GenAiProviderException("genai_request_invalid", "The stored job request could not be read.");
+                var inputs = await OpenInputsAsync(db, store, job, request, token);
                 try
                 {
-                    foreach (var asset in assets)
-                        inputs[asset.Id] = new(asset.Id, asset.FileName, asset.ContentType, await store.OpenReadAsync(asset.StorageKey, token));
                     var submission = await adapter.SubmitAsync(profile, operation, request, inputs, key, token);
                     job.ProviderJobId = submission.ProviderJobId;
                     if (submission.IsComplete) await CompleteAsync(db, store, job, submission.Outputs, token);
                     else
                     {
                         job.UpdatedAt = DateTimeOffset.UtcNow;
-                        Release(job);
+                        Wait(job, GenAiJobPolicy.PollInterval(job.OperationType));
                         await db.SaveChangesAsync(token);
                     }
                 }
@@ -93,12 +91,30 @@ public sealed class GenAiJobWorker(IServiceScopeFactory scopes, ILogger<GenAiJob
                     foreach (var input in inputs.Values) await input.Content.DisposeAsync();
                 }
             }
-            else if (!string.IsNullOrWhiteSpace(job.ProviderJobId))
+            else if (string.IsNullOrWhiteSpace(job.ProviderJobId))
+            {
+                // The worker stopped between marking the job running and recording the provider's job ID.
+                // Resubmitting could run the workflow twice, so report it instead.
+                await FailAsync(db, job, "provider_submission_lost",
+                    "C-Sweet lost track of this job while submitting it, so it may or may not have run on the provider. Run it again.", token);
+            }
+            else if (GenAiJobPolicy.IsTimedOut(job, operation, DateTimeOffset.UtcNow))
+            {
+                try { await adapter.CancelAsync(profile, job.ProviderJobId, key, token); }
+                catch (Exception exception) when (exception is not OperationCanceledException || !token.IsCancellationRequested)
+                {
+                    logger.LogInformation(exception, "Could not cancel timed-out GenAI job {JobId} on the provider.", job.Id);
+                }
+                var limit = GenAiJobPolicy.Timeout(operation);
+                await FailAsync(db, job, "provider_timeout",
+                    $"The job did not finish within {limit.TotalMinutes:0} minutes. If this workflow needs longer, set \"timeoutSeconds\" in the operation defaults.", token);
+            }
+            else
             {
                 var poll = await adapter.PollAsync(profile, operation, job.ProviderJobId, key, token);
                 if (!poll.IsComplete)
                 {
-                    Release(job);
+                    Wait(job, GenAiJobPolicy.PollInterval(job.OperationType));
                     await db.SaveChangesAsync(token);
                     return true;
                 }
@@ -108,13 +124,44 @@ public sealed class GenAiJobWorker(IServiceScopeFactory scopes, ILogger<GenAiJob
         }
         catch (Exception exception) when (exception is not OperationCanceledException || !token.IsCancellationRequested)
         {
-            logger.LogWarning(exception, "GenAI job {JobId} failed.", job.Id);
-            if (IsTransient(exception) && job.AttemptCount < 3)
+            if (GenAiJobPolicy.IsTransient(exception) && job.AttemptCount < 3)
+            {
+                logger.LogWarning(exception, "GenAI job {JobId} hit a transient provider failure and will retry.", job.Id);
                 await RetryAsync(db, job, token);
+            }
             else
-                await FailAsync(db, job, "provider_error", "The GenAI provider could not complete this job.", token);
+            {
+                var (code, message) = GenAiJobPolicy.Describe(exception);
+                if (exception is GenAiProviderException) logger.LogInformation("GenAI job {JobId} failed: {Code} {Message}", job.Id, code, message);
+                else logger.LogWarning(exception, "GenAI job {JobId} failed.", job.Id);
+                await FailAsync(db, job, code, message, token);
+            }
         }
         return true;
+    }
+
+    /// <summary>Opens source media in request order, so <c>{{source_asset_N}}</c> maps to the Nth requested asset.</summary>
+    private static async Task<Dictionary<Guid, GenAiAdapterInput>> OpenInputsAsync(CSweetDbContext db, IMediaAssetStore store,
+        GenAiJob job, GenAiMediaRequest request, CancellationToken token)
+    {
+        var ids = (request.SourceAssetIds ?? []).Concat(request.MaskAssetId.HasValue ? [request.MaskAssetId.Value] : []).Distinct().ToList();
+        var assets = await db.MediaAssets.AsNoTracking().Where(x => ids.Contains(x.Id) && x.OrganizationId == job.OrganizationId).ToListAsync(token);
+        var inputs = new Dictionary<Guid, GenAiAdapterInput>();
+        try
+        {
+            foreach (var id in ids)
+            {
+                var asset = assets.SingleOrDefault(x => x.Id == id)
+                    ?? throw new GenAiProviderException("source_asset_missing", "A source media file for this job no longer exists.");
+                inputs[asset.Id] = new(asset.Id, asset.FileName, asset.ContentType, await store.OpenReadAsync(asset.StorageKey, token));
+            }
+            return inputs;
+        }
+        catch
+        {
+            foreach (var input in inputs.Values) await input.Content.DisposeAsync();
+            throw;
+        }
     }
 
     private static async Task RetryAsync(CSweetDbContext db, GenAiJob job, CancellationToken token)
@@ -124,54 +171,115 @@ public sealed class GenAiJobWorker(IServiceScopeFactory scopes, ILogger<GenAiJob
         else
             job.AttemptCount++;
         job.UpdatedAt = DateTimeOffset.UtcNow;
-        Release(job);
+        Wait(job, TimeSpan.FromSeconds(10));
         AddAudit(db, job, "genai.job.retrying", "GenAI media job will retry after a transient provider failure.");
         await db.SaveChangesAsync(token);
     }
 
-    private static bool IsTransient(Exception exception) =>
-        exception is HttpRequestException or IOException or TimeoutException or TaskCanceledException;
-
     private static async Task CompleteAsync(CSweetDbContext db, IMediaAssetStore store, GenAiJob job, IReadOnlyList<GenAiAdapterOutput> outputs, CancellationToken token)
     {
-        if (outputs.Count == 0) throw new InvalidOperationException("Provider returned no media outputs.");
-        var persistedStatus = await db.GenAiJobs.AsNoTracking().Where(x => x.Id == job.Id).Select(x => x.Status).SingleAsync(token);
-        if (persistedStatus == GenAiJobStatus.Canceled)
+        try
+        {
+            if (outputs.Count == 0)
+                throw new GenAiProviderException("output_missing", "The provider finished but returned no media files.");
+            var persistedStatus = await db.GenAiJobs.AsNoTracking().Where(x => x.Id == job.Id).Select(x => x.Status).SingleAsync(token);
+            if (persistedStatus == GenAiJobStatus.Canceled) return;
+
+            // Validate every file before storing any, so a bad second output never leaves orphaned files behind.
+            var accepted = await ValidateOutputsAsync(outputs.Take(4).ToList(), token);
+            var provenance = Provenance(job);
+            var assets = new List<MediaAsset>(accepted.Count);
+            foreach (var (output, contentType) in accepted)
+            {
+                var saved = await store.SaveAsync(output.FileName, output.Content, token);
+                var asset = new MediaAsset
+                {
+                    Id = Guid.NewGuid(), OrganizationId = job.OrganizationId,
+                    CreatingAgentInstallationId = job.AgentInstallationId == GenAiJob.OperatorTestInstallationId ? null : job.AgentInstallationId,
+                    GenAiJobId = job.Id, WorkstreamId = job.WorkstreamId, WorkItemId = job.WorkItemId, ProvenanceJson = provenance,
+                    FileName = Path.GetFileName(output.FileName), ContentType = contentType,
+                    SizeBytes = saved.SizeBytes, Sha256 = saved.Sha256, StorageKey = saved.StorageKey, CreatedAt = DateTimeOffset.UtcNow
+                };
+                db.MediaAssets.Add(asset);
+                assets.Add(asset);
+            }
+            job.Status = GenAiJobStatus.Succeeded;
+            job.CompletedAt = job.UpdatedAt = DateTimeOffset.UtcNow;
+            job.RequestJson = "{}";
+            Release(job);
+            AddAudit(db, job, "genai.job.succeeded", "GenAI media job completed.");
+            await GenAiJobEvents.AddCompletedAsync(db, job, assets, token);
+            await db.SaveChangesAsync(token);
+        }
+        finally
         {
             foreach (var output in outputs) await output.Content.DisposeAsync();
-            return;
         }
-        foreach (var output in outputs.Take(4))
+    }
+
+    /// <summary>
+    /// Normalizes each output's content type and checks its file signature. Throws a non-transient
+    /// <see cref="GenAiProviderException"/> naming the file and the fix when an output cannot be stored.
+    /// </summary>
+    public static async Task<IReadOnlyList<(GenAiAdapterOutput Output, string ContentType)>> ValidateOutputsAsync(
+        IReadOnlyList<GenAiAdapterOutput> outputs, CancellationToken token)
+    {
+        var accepted = new List<(GenAiAdapterOutput, string)>(outputs.Count);
+        foreach (var output in outputs)
         {
-            await using var content = output.Content;
-            var contentType = MediaAssetService.NormalizeContentType(output.ContentType);
-            await MediaAssetService.ValidateSignatureAsync(content, contentType, token);
-            var saved = await store.SaveAsync(output.FileName, content, token);
-            db.MediaAssets.Add(new MediaAsset
+            string contentType;
+            try { contentType = MediaAssetService.NormalizeContentType(output.ContentType); }
+            catch (InvalidOperationException)
             {
-                Id = Guid.NewGuid(), OrganizationId = job.OrganizationId, CreatingAgentInstallationId = job.AgentInstallationId,
-                GenAiJobId = job.Id, FileName = Path.GetFileName(output.FileName), ContentType = contentType,
-                SizeBytes = saved.SizeBytes, Sha256 = saved.Sha256, StorageKey = saved.StorageKey, CreatedAt = DateTimeOffset.UtcNow
-            });
+                throw new GenAiProviderException("provider_unsupported_output",
+                    $"The provider produced {output.ContentType} output ({Path.GetFileName(output.FileName)}), which C-Sweet does not store. " +
+                    "Supported formats are PNG, JPEG, WebP, MP4 and WebM. In ComfyUI, set the save node's format to video/h264-mp4 or WebP.");
+            }
+            if (!contentType.StartsWith("image/", StringComparison.Ordinal) && !contentType.StartsWith("video/", StringComparison.Ordinal))
+                throw new GenAiProviderException("provider_unsupported_output",
+                    $"The provider produced {contentType} output ({Path.GetFileName(output.FileName)}); generation operations must return images or video.");
+            try { await MediaAssetService.ValidateSignatureAsync(output.Content, contentType, token); }
+            catch (InvalidOperationException)
+            {
+                throw new GenAiProviderException("provider_invalid_output",
+                    $"The provider labeled {Path.GetFileName(output.FileName)} as {contentType}, but the file content does not match that format.");
+            }
+            accepted.Add((output, contentType));
         }
-        job.Status = GenAiJobStatus.Succeeded;
-        job.CompletedAt = job.UpdatedAt = DateTimeOffset.UtcNow;
-        job.RequestJson = "{}";
-        Release(job);
-        AddAudit(db, job, "genai.job.succeeded", "GenAI media job completed.");
-        await db.SaveChangesAsync(token);
+        return accepted;
     }
 
     private static async Task FailAsync(CSweetDbContext db, GenAiJob job, string code, string message, CancellationToken token)
     {
         job.Status = GenAiJobStatus.Failed;
-        job.ErrorCode = code;
+        job.ErrorCode = code.Length > 160 ? code[..160] : code;
         job.ErrorMessage = message.Length > 2048 ? message[..2048] : message;
         job.CompletedAt = job.UpdatedAt = DateTimeOffset.UtcNow;
         job.RequestJson = "{}";
         Release(job);
-        AddAudit(db, job, "genai.job.failed", $"GenAI media job failed: {code}");
+        AddAudit(db, job, "genai.job.failed", $"GenAI media job failed: {job.ErrorCode}");
+        await GenAiJobEvents.AddCompletedAsync(db, job, [], token);
         await db.SaveChangesAsync(token);
+    }
+
+    internal static string Provenance(GenAiJob job) => JsonSerializer.Serialize(new
+    {
+        aiGenerated = true,
+        origin = job.AgentInstallationId == GenAiJob.OperatorTestInstallationId ? GenAiJobOrigins.OperatorTest : GenAiJobOrigins.Agent,
+        agentInstallationId = job.AgentInstallationId == GenAiJob.OperatorTestInstallationId ? (Guid?)null : job.AgentInstallationId,
+        genAiJobId = job.Id,
+        operationTypeKey = job.OperationTypeKey,
+        operationConfigurationId = job.OperationConfigurationId,
+        providerProfileId = job.ProviderProfileId,
+        providerJobId = job.ProviderJobId,
+        promptSha256 = job.PromptHash
+    }, JsonOptions);
+
+    /// <summary>Releases the lease but keeps the job out of the queue until <paramref name="delay"/> passes.</summary>
+    private static void Wait(GenAiJob job, TimeSpan delay)
+    {
+        job.LeaseOwner = null;
+        job.LeaseExpiresAt = DateTimeOffset.UtcNow.Add(delay);
     }
 
     private static void Release(GenAiJob job)
@@ -186,4 +294,99 @@ public sealed class GenAiJobWorker(IServiceScopeFactory scopes, ILogger<GenAiJob
             Id = Guid.NewGuid(), OrganizationId = job.OrganizationId, EventType = eventType,
             EntityType = nameof(GenAiJob), EntityId = job.Id, Summary = summary, CreatedAt = DateTimeOffset.UtcNow
         });
+}
+
+/// <summary>Scheduling and failure rules for GenAI jobs, independent of any one provider.</summary>
+public static class GenAiJobPolicy
+{
+    public static readonly TimeSpan DefaultImageTimeout = TimeSpan.FromMinutes(15);
+    public static readonly TimeSpan DefaultVideoTimeout = TimeSpan.FromMinutes(60);
+    public const string GenericFailureMessage = "The GenAI provider could not complete this job.";
+
+    public static TimeSpan PollInterval(GenAiOperationType operationType) =>
+        operationType is GenAiOperationType.VideoGeneration or GenAiOperationType.VideoEditing
+            ? TimeSpan.FromSeconds(5)
+            : TimeSpan.FromSeconds(2);
+
+    /// <summary>The operation's <c>timeoutSeconds</c> default (30 seconds to 24 hours), else 15 minutes for images and 60 for video.</summary>
+    public static TimeSpan Timeout(GenAiOperationConfiguration operation)
+    {
+        if (!string.IsNullOrWhiteSpace(operation.DefaultsJson))
+        {
+            try
+            {
+                using var defaults = JsonDocument.Parse(operation.DefaultsJson);
+                if (defaults.RootElement.ValueKind == JsonValueKind.Object &&
+                    defaults.RootElement.TryGetProperty("timeoutSeconds", out var value) &&
+                    value.TryGetInt32(out var seconds) && seconds is >= 30 and <= 86_400)
+                    return TimeSpan.FromSeconds(seconds);
+            }
+            catch (JsonException) { }
+        }
+        return operation.OperationType is GenAiOperationType.VideoGeneration or GenAiOperationType.VideoEditing
+            ? DefaultVideoTimeout
+            : DefaultImageTimeout;
+    }
+
+    public static bool IsTimedOut(GenAiJob job, GenAiOperationConfiguration operation, DateTimeOffset now) =>
+        job.StartedAt is { } started && now - started > Timeout(operation);
+
+    /// <summary>Connection problems, timeouts and provider 5xx/408/429 responses retry; everything else is final.</summary>
+    public static bool IsTransient(Exception exception) => exception switch
+    {
+        GenAiProviderException provider => provider.IsTransient,
+        HttpRequestException { StatusCode: { } status } => (int)status >= 500 || status is HttpStatusCode.RequestTimeout or HttpStatusCode.TooManyRequests,
+        HttpRequestException or IOException or TimeoutException or TaskCanceledException => true,
+        _ => false
+    };
+
+    /// <summary>The error code and owner-facing message to record for a final failure.</summary>
+    public static (string Code, string Message) Describe(Exception exception) => exception switch
+    {
+        GenAiProviderException provider => (provider.ErrorCode, provider.Message),
+        HttpRequestException { StatusCode: { } status } when (int)status is >= 400 and < 500 =>
+            ("provider_rejected", $"The provider rejected the request with HTTP {(int)status}."),
+        HttpRequestException or IOException or TimeoutException or TaskCanceledException =>
+            ("provider_unreachable", "The provider could not be reached after several attempts."),
+        _ => ("provider_error", GenericFailureMessage)
+    };
+}
+
+/// <summary>Writes the media-job completion event in the same transaction as the job's terminal state.</summary>
+public static class GenAiJobEvents
+{
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+
+    /// <summary>
+    /// Adds <c>com.csweet.media-job.completed.v1</c> to the outbox, targeted at the requesting agent. Operator test runs
+    /// and jobs outside a project are not announced. Call before <c>SaveChangesAsync</c>.
+    /// </summary>
+    public static async Task AddCompletedAsync(CSweetDbContext db, GenAiJob job, IReadOnlyList<MediaAsset> assets, CancellationToken token)
+    {
+        if (job.AgentInstallationId == GenAiJob.OperatorTestInstallationId || job.WorkstreamId is not { } workstreamId) return;
+        var profileKey = await db.Workstreams.AsNoTracking().Where(x => x.Id == workstreamId).Select(x => x.ProfileKey).FirstOrDefaultAsync(token);
+        var now = DateTimeOffset.UtcNow;
+        var status = job.Status.ToString();
+        var context = new W.AgentWorkContext(job.OrganizationId, workstreamId, null, null, job.WorkItemId, null, null, Guid.NewGuid(), null, profileKey);
+        var metadata = new
+        {
+            jobId = job.Id,
+            status,
+            operationTypeKey = job.OperationTypeKey,
+            providerInstallationId = job.ProviderProfileId,
+            workItemId = job.WorkItemId,
+            errorCode = job.ErrorCode,
+            errorMessage = job.ErrorMessage,
+            assets = assets.Select(x => new { id = x.Id, fileName = x.FileName, contentType = x.ContentType, size = x.SizeBytes, sha256 = x.Sha256 }).ToList()
+        };
+        var data = new W.GenericResourceEvent(Guid.NewGuid(), now, context, "MediaJob", job.Id, job.Revision, job.OperationTypeKey,
+            status.ToLowerInvariant(), JsonSerializer.SerializeToElement(metadata, JsonOptions));
+        db.AgentPlatformEventOutbox.Add(new CSweet.Domain.Core.AgentPlatformEventOutboxItem
+        {
+            Id = Guid.NewGuid(), OrganizationId = job.OrganizationId, TargetInstallationId = job.AgentInstallationId,
+            EventType = W.WorkstreamEventNames.MediaJobCompletedV1, DataJson = JsonSerializer.Serialize(data, JsonOptions),
+            IdempotencyKey = $"{W.WorkstreamEventNames.MediaJobCompletedV1}:{job.Id:N}:{status}",
+            Status = CSweet.Domain.Core.AgentPlatformEventOutboxStatus.Pending, NextAttemptAt = now, OccurredAt = now
+        });
+    }
 }

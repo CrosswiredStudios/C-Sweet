@@ -9,6 +9,53 @@ namespace CSweet.UnitTests;
 
 public sealed partial class ProjectHealthTests
 {
+    [Fact, Trait("Category", "AgentHarness")]
+    public async Task Neon_Breaker_does_not_ask_the_owner_to_pin_documents_already_attached()
+    {
+        await using var f = await Fixture.Create();
+        var (incident, _) = await PrepareOwnerReport(f);
+        var choice = Assert.Single(f.Db.ExecutiveDecisions);
+        var session = new AgentCoordinationSession { Id = Guid.NewGuid(), OrganizationId = f.Org, WorkstreamId = f.Project.Id,
+            SourceKind = "Board", SourceBoardId = f.Board.Id, Status = AgentCoordinationStatus.Blocked,
+            InitiatorOrganizationUserId = f.Producer.Id, TargetOrganizationUserId = f.Director.Id,
+            InitiatorInstallationId = f.Producer.AgentInstallationId!.Value, FinalSummary = "Specialist planning requires resolution: " + PlanningHandoffRecovery.LegacyDiagnostic,
+            CreatedAt = f.Clock.Now, UpdatedAt = f.Clock.Now,
+            Turns = [
+                new() { Id = Guid.NewGuid(), Ordinal = 0, SpeakerOrganizationUserId = f.Producer.Id,
+                    ArtifactType = PlanningHandoffRecovery.RequestType,
+                    ArtifactPayloadJson = """{"progressivePlanning":{"phase":"Outline"},"documentReferences":[{},{}]}""" },
+                new() { Id = Guid.NewGuid(), Ordinal = 1, SpeakerOrganizationUserId = f.Director.Id,
+                    Disposition = "Blocked", Content = PlanningHandoffRecovery.LegacyDiagnostic }
+            ] };
+        f.Db.Add(session);
+        incident.Fingerprint = $"coordination:{session.Id:N}";
+        incident.AffectedWorkItemId = null;
+        await f.Db.SaveChangesAsync();
+        var state = await f.Service.CurrentIncidentStateAsync(incident, default);
+        var saved = ProjectHealthService.OwnerReport(incident)! with { SourceHash = state.Hash, RequiresOwnerInput = true,
+            OwnerInputReason = "Only you can pin the one document the story review reads." };
+        incident.OwnerReportJson = JsonSerializer.Serialize(saved, JsonSerializerOptions.Web);
+        await f.Db.SaveChangesAsync();
+        var answer = await new ExecutiveDecisionService(f.Db, new ChatTurnService(f.Db)).AnswerAsync(f.Org,
+            choice.ConversationId, choice.Id, f.Ceo.Id, new("reconcile", null, "obsolete-owner-choice"));
+        Assert.False(answer.Succeeded);
+        Assert.Empty(f.Db.ChatTurns);
+
+        await f.Review();
+        await f.Service.DeliverAsync(default);
+        await f.Review();
+        await f.Service.DeliverAsync(default);
+        var card = Assert.Single(await f.Service.ReadAttentionAsync(f.Org, f.Ceo.Id, default));
+        Assert.True(card.IsStatusReport);
+        Assert.Null(card.ResolutionDecision);
+        Assert.Contains("approved source documents", card.OwnerReport);
+        Assert.Contains("work tickets", card.OwnerReport);
+        Assert.Contains("retry the saved request", card.RecommendedAction);
+        Assert.Equal(PlanningHandoffRecovery.LegacyDiagnostic, card.DiagnosticDetails);
+        Assert.Equal(CSweet.Domain.Core.ExecutiveDecisionStatus.Cancelled, choice.Status);
+        Assert.Single(f.Db.CoreConversationMessages, m => m.Content.Contains("mistook the approved source documents"));
+    }
+
     [Theory, Trait("Category", "AgentHarness")]
     [InlineData("matched")]
     [InlineData("different-input")]

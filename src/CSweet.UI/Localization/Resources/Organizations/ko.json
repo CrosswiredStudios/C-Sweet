@@ -16,7 +16,7 @@
   "Organizations.ChiefOfStaffInstalling": "비서실장 설치 중",
   "Organizations.HireAChiefOfStaff": "비서실장 채용",
   "Organizations.TheBusinessWillBeDeleted": "정리가 끝나면 비즈니스가 자동으로 삭제됩니다. 이 페이지를 나가도 됩니다.",
-  "Organizations.BusinessDeletionNeedsAttentionCheck": "비즈니스 삭제에 확인이 필요합니다. 컴퓨팅 정리를 확인한 후 다시 시도하세요.",
+  "Organizations.BusinessDeletionNeedsAttentionCheck": "비즈니스 삭제에 확인이 필요합니다.",
   "Organizations.RetryDeletion": "삭제 다시 시도",
   "Organizations.Projects": "프로젝트",
   "Organizations.Employees": "직원",

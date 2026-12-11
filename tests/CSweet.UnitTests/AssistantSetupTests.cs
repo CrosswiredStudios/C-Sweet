@@ -39,9 +39,11 @@ public sealed class AssistantSetupTests
         var context = new DefaultHttpContext { RequestServices = services };
         context.Request.Path = path; context.Request.Method = method; context.Response.Body = new MemoryStream();
         var reachedEndpoint = false;
-        await new FirstRunSetupGuardMiddleware(_ => { reachedEndpoint = true; return Task.CompletedTask; }).InvokeAsync(context, new SetupService(db));
+        await new FirstRunSetupGuardMiddleware(_ => { reachedEndpoint = true; return Task.CompletedTask; }).InvokeAsync(context, db);
         Assert.Equal(allowed, reachedEndpoint);
         Assert.Equal(allowed ? 200 : 409, context.Response.StatusCode);
+        Assert.Empty(db.SystemConfigurations);
+        Assert.Empty(db.OnboardingSteps);
     }
 
     [Fact]

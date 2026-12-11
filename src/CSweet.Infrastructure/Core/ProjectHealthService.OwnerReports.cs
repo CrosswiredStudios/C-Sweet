@@ -187,7 +187,7 @@ public sealed partial class ProjectHealthService
         ManagerIncidentCoordinator.ValidateReport(report);
         if (report.SourceHash != (await CurrentIncidentStateAsync(incident, token)).Hash)
             throw new ProjectHealthStateException("project-health.stale_evidence", "The report's source evidence changed.");
-        if (await TechnicalPlanningDiagnosticAsync(incident, token) is not null) report = TechnicalPlanningReport(report);
+        if (await TechnicalPlanningFailureAsync(incident, token) is { } failure) report = TechnicalPlanningReport(report, failure);
         else if (await IsPlanningReplyRecoveryAsync(incident, token))
             report = report with { Title = "The team is waiting for planning advice",
                 Summary = "The specialist’s reply could not be delivered in a usable form.",

@@ -16,7 +16,7 @@
   "Organizations.ChiefOfStaffInstalling": "Installation du Chef de cabinet en cours",
   "Organizations.HireAChiefOfStaff": "Recruter un Chef de cabinet",
   "Organizations.TheBusinessWillBeDeleted": "L’entreprise sera supprimée automatiquement à la fin du nettoyage. Vous pouvez quitter cette page.",
-  "Organizations.BusinessDeletionNeedsAttentionCheck": "La suppression de l’entreprise requiert votre attention. Vérifiez le nettoyage des ressources de calcul, puis réessayez.",
+  "Organizations.BusinessDeletionNeedsAttentionCheck": "La suppression de l’entreprise requiert votre attention.",
   "Organizations.RetryDeletion": "Relancer la suppression",
   "Organizations.Projects": "Projets",
   "Organizations.Employees": "Employés",

@@ -141,16 +141,18 @@ before workload cleanup succeeds.
 `Organizations.razor` keeps the tile busy, disables its normal actions, and shows
 “Cleaning up resources…” while deletion is pending. Its two-second status reads run only
 while a pending tile is present, stop on disposal, and never issue DELETE requests.
-Reopening Enterprise restores persisted progress or the recovery action. Completion
-removes the tile and calls `BusinessContext.RemoveDeletedBusinessAsync` to update focus
-and local storage. Refresh failures retain progress and explain that server cleanup
-continues. The confirmation dialog explains automatic completion.
-Pending tiles keep **View compute cleanup** and **Retry deletion** available. Retry
-still requires confirmation and never duplicates a fresh in-flight destroy request.
+Confirmation immediately removes the business from the switcher and opens the remaining
+focused business's Overview, or Enterprise when no selectable business remains.
+`BusinessWorkspaceAccess` excludes in-flight requests and persisted `Deleting` and
+`DeletionFailed` businesses. `Routes.GuardNavigationAsync` checks business detail
+links before rendering them, including bookmarks and browser history. If the request
+is rejected, the switcher refreshes from the server.
+Reopening Enterprise restores progress and **Retry deletion**. Retry requires confirmation.
+Completion removes the tile. Refresh failures retain progress and explain that cleanup continues.
 
 If the Windows provider has stopped discovering work, restart only the affected
 business's `CSweet.Compute.HyperV.<business-id-without-hyphens>` service from an
-administrator PowerShell, then inspect Compute and retry deletion if needed. Provider
+administrator PowerShell, then retry deletion from Enterprise if needed. Provider
 recovery must confirm VM and disk removal before the data purge can finish.
 
 `HyperVComputeDriver.ProtectRemovedWorkloadScript` also handles Hyper-V crash dumps

@@ -198,7 +198,10 @@ public sealed partial class ProjectHealthService
             else if (ClaimsRecoveryExecution(next))
                 next = "Open the affected item. The accountable manager must address its recorded blocker before resuming work. No retry is currently confirmed.";
         }
-        if (await TechnicalPlanningDiagnosticAsync(incident, token) is { } technicalDiagnostic)
+        if (await TechnicalPlanningFailureAsync(incident, token) is { IsHandoff: true })
+            return new($"{projectName}: C-Sweet technical issue", PlanningHandoffSummary,
+                (await CurrentIncidentExecutionAsync(incident, token)).Summary, PlanningHandoffAction, link, label);
+        if (await TechnicalPlanningDiagnosticAsync(incident, token) is not null)
             return new($"{projectName}: C-Sweet technical issue",
                 "This planning attempt could not generate or validate its output. " +
                 "The planning generator failed. Approved scope and saved planning pages are retained.",

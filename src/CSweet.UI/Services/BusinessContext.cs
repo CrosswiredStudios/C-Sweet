@@ -9,13 +9,15 @@ public sealed class BusinessContext : IBusinessContext, IDisposable
 {
     private const string StorageKey = "csweet.focusedBusinessId";
     private readonly IOrganizationApiClient _organizations;
+    private readonly BusinessWorkspaceAccess _access;
     private readonly NavigationManager _navigation;
     private readonly IJSRuntime _js;
     private bool _initialized;
 
-    public BusinessContext(IOrganizationApiClient organizations, NavigationManager navigation, IJSRuntime js)
+    public BusinessContext(IOrganizationApiClient organizations, BusinessWorkspaceAccess access, NavigationManager navigation, IJSRuntime js)
     {
         _organizations = organizations;
+        _access = access;
         _navigation = navigation;
         _js = js;
         _navigation.LocationChanged += OnLocationChanged;
@@ -46,8 +48,9 @@ public sealed class BusinessContext : IBusinessContext, IDisposable
 
         try
         {
-            Businesses = await _organizations.ListAsync(cancellationToken);
+            var businesses = await _organizations.ListAsync(cancellationToken);
             var persistedId = await ReadPersistedIdAsync(cancellationToken);
+            Businesses = businesses.Where(_access.IsSelectable).ToList();
             var selectedId = BusinessNavigation.ResolveSelection(CurrentPath(), persistedId, Businesses);
             SelectedBusiness = Businesses.FirstOrDefault(x => x.Id == selectedId);
             await PersistSelectionAsync(cancellationToken);

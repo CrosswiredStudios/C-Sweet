@@ -16,7 +16,7 @@
   "Organizations.ChiefOfStaffInstalling": "Руководитель аппарата устанавливается",
   "Organizations.HireAChiefOfStaff": "Нанять руководителя аппарата",
   "Organizations.TheBusinessWillBeDeleted": "Бизнес будет удалён автоматически после завершения очистки. Эту страницу можно покинуть.",
-  "Organizations.BusinessDeletionNeedsAttentionCheck": "Удаление бизнеса требует внимания. Проверьте очистку вычислений и повторите попытку.",
+  "Organizations.BusinessDeletionNeedsAttentionCheck": "Удаление бизнеса требует внимания.",
   "Organizations.RetryDeletion": "Повторить удаление",
   "Organizations.Projects": "Проекты",
   "Organizations.Employees": "Сотрудники",

@@ -1,0 +1,171 @@
+public sealed class GenAiJobService(
+    CSweetDbContext db,
+    IEnumerable<IGenAiProviderAdapter>? adapters = null,
+    ILlmProviderSecretStore? secretStore = null) : IGenAiJobService
+{
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+    private readonly IReadOnlyDictionary<GenAiProviderType, IGenAiProviderAdapter> _adapters =
+        (adapters ?? []).ToDictionary(x => x.ProviderType);
+
+    public async Task<GenAiJobResponse> StartAsync(Guid organizationId, Guid installationId, GenAiOperationType operationType, GenAiMediaRequest request, CancellationToken cancellationToken = default)
+    {
+        if (installationId == GenAiJob.OperatorTestInstallationId)
+            throw new InvalidOperationException("An agent installation is required.");
+        return await StartCoreAsync(organizationId, installationId, operationType, request, null, cancellationToken);
+    }
+
+    public async Task<GenAiJobResponse> StartOperatorTestAsync(Guid organizationId, Guid requestedByUserId, Guid operationConfigurationId,
+        GenAiMediaRequest request, CancellationToken cancellationToken = default)
+    {
+        if (!await db.CoreOrganizations.AnyAsync(x => x.Id == organizationId, cancellationToken))
+            throw new InvalidOperationException("Organization was not found.");
+        var operation = await db.GenAiOperationConfigurations.AsNoTracking().Include(x => x.ProviderProfile)
+            .SingleOrDefaultAsync(x => x.Id == operationConfigurationId, cancellationToken)
+            ?? throw new InvalidOperationException("The selected operation was not found.");
+        // Test runs are never deduplicated: each click is a new run.
+        return await StartCoreAsync(organizationId, GenAiJob.OperatorTestInstallationId, operation.OperationType,
+            request with { OperationConfigurationId = operation.Id, IdempotencyKey = null }, requestedByUserId, cancellationToken);
+    }
+
+    private async Task<GenAiJobResponse> StartCoreAsync(Guid organizationId, Guid installationId, GenAiOperationType operationType,
+        GenAiMediaRequest request, Guid? requestedByUserId, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(request.Prompt)) throw new InvalidOperationException("A prompt is required.");
+        if (!string.IsNullOrWhiteSpace(request.IdempotencyKey))
+        {
+            var previous = await db.GenAiJobs.SingleOrDefaultAsync(x => x.AgentInstallationId == installationId &&
+                x.OperationType == operationType && x.IdempotencyKey == request.IdempotencyKey.Trim(), cancellationToken);
+            if (previous is not null) return await ToResponseAsync(previous, cancellationToken);
+        }
+        Guid operationId;
+        if (request.OperationConfigurationId.HasValue) operationId = request.OperationConfigurationId.Value;
+        else
+        {
+            operationId = await db.GenAiOperationDefaults.Where(x => x.OperationType == operationType)
+                .Select(x => x.OperationConfigurationId).SingleOrDefaultAsync(cancellationToken);
+            if (operationId == Guid.Empty) throw new InvalidOperationException($"No default {operationType} operation is configured.");
+        }
+        var operation = await db.GenAiOperationConfigurations.Include(x => x.ProviderProfile)
+            .SingleOrDefaultAsync(x => x.Id == operationId, cancellationToken);
+        if (operation?.OperationType != operationType || operation.IsEnabled != true || operation.ProviderProfile?.IsEnabled != true)
+            throw new InvalidOperationException("The requested GenAI operation is unavailable. Enable the operation and its provider first.");
+        var sourceIds = request.SourceAssetIds ?? [];
+        if (operationType is GenAiOperationType.ImageEditing or GenAiOperationType.VideoEditing && sourceIds.Count == 0)
+            throw new InvalidOperationException("Editing requires at least one source media asset.");
+        var allIds = sourceIds.Concat(request.MaskAssetId is null ? [] : [request.MaskAssetId.Value]).Distinct().ToList();
+        if (allIds.Count > 0 && await db.MediaAssets.CountAsync(x => allIds.Contains(x.Id) && x.OrganizationId == organizationId, cancellationToken) != allIds.Count)
+            throw new InvalidOperationException("One or more media assets are unavailable to this organization.");
+        var now = DateTimeOffset.UtcNow;
+        var job = new GenAiJob
+        {
+            Id = Guid.NewGuid(), OrganizationId = organizationId, AgentInstallationId = installationId,
+            OperationConfigurationId = operation.Id, OperationType = operationType, Status = GenAiJobStatus.Queued,
+            ProviderProfileId = operation.ProviderProfileId, OperationTypeKey = operation.OperationTypeKey,
+            PromptHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(request.Prompt))).ToLowerInvariant(),
+            RequestJson = JsonSerializer.Serialize(request, JsonOptions), IdempotencyKey = string.IsNullOrWhiteSpace(request.IdempotencyKey) ? null : request.IdempotencyKey.Trim(),
+            CreatedAt = now, UpdatedAt = now
+        };
+        db.GenAiJobs.Add(job);
+        if (requestedByUserId is null) AddAudit(job, "genai.job.queued", "GenAI media job queued.");
+        else AddAudit(job, "genai.job.test-run.queued", $"Owner test run of '{operation.Name}' queued.",
+            JsonSerializer.Serialize(new { requestedByUserId, operationConfigurationId = operation.Id }, JsonOptions));
+        await db.SaveChangesAsync(cancellationToken);
+        return await ToResponseAsync(job, cancellationToken);
+    }
+
+    public async Task<GenAiRequestPreviewResponse> RenderPreviewAsync(Guid operationConfigurationId, GenAiMediaRequest request,
+        Guid? organizationId = null, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(request.Prompt)) throw new InvalidOperationException("A prompt is required.");
+        var operation = await db.GenAiOperationConfigurations.AsNoTracking().Include(x => x.ProviderProfile)
+            .SingleOrDefaultAsync(x => x.Id == operationConfigurationId, cancellationToken)
+            ?? throw new InvalidOperationException("The selected operation was not found.");
+        var profile = operation.ProviderProfile ?? throw new InvalidOperationException("The operation's provider was not found.");
+        if (!_adapters.TryGetValue(profile.ProviderType, out var adapter))
+            throw new InvalidOperationException("No adapter is registered for this provider.");
+        var sourceIds = request.SourceAssetIds ?? [];
+        var names = new List<string>(sourceIds.Count);
+        if (sourceIds.Count > 0)
+        {
+            var known = organizationId is { } org
+                ? await db.MediaAssets.AsNoTracking().Where(x => sourceIds.Contains(x.Id) && x.OrganizationId == org)
+                    .ToDictionaryAsync(x => x.Id, x => x.FileName, cancellationToken)
+                : new Dictionary<Guid, string>();
+            names.AddRange(sourceIds.Select((id, index) => known.TryGetValue(id, out var name) ? name : $"source-asset-{index}"));
+        }
+        var payload = await adapter.RenderRequestAsync(profile, operation, request, names, cancellationToken);
+        return new(profile.ProviderType, operation.Name, payload);
+    }
+
+    public async Task<IReadOnlyList<GenAiJobResponse>> ListOperatorTestsAsync(Guid organizationId, int take = 20, CancellationToken cancellationToken = default)
+    {
+        var jobs = await db.GenAiJobs.AsNoTracking()
+            .Where(x => x.OrganizationId == organizationId && x.AgentInstallationId == GenAiJob.OperatorTestInstallationId)
+            .OrderByDescending(x => x.CreatedAt).Take(Math.Clamp(take, 1, 50)).ToListAsync(cancellationToken);
+        var results = new List<GenAiJobResponse>(jobs.Count);
+        foreach (var job in jobs) results.Add(await ToResponseAsync(job, cancellationToken));
+        return results;
+    }
+
+    public async Task<GenAiJobResponse?> GetAsync(Guid jobId, Guid organizationId, Guid? installationId = null, CancellationToken cancellationToken = default)
+    {
+        var job = await db.GenAiJobs.AsNoTracking().SingleOrDefaultAsync(x => x.Id == jobId && x.OrganizationId == organizationId &&
+            (!installationId.HasValue || x.AgentInstallationId == installationId.Value), cancellationToken);
+        return job is null ? null : await ToResponseAsync(job, cancellationToken);
+    }
+
+    public async Task<GenAiJobResponse?> CancelAsync(Guid jobId, Guid organizationId, Guid? installationId = null, CancellationToken cancellationToken = default)
+    {
+        var job = await db.GenAiJobs.Include(x => x.OperationConfiguration)!.ThenInclude(x => x!.ProviderProfile)
+            .SingleOrDefaultAsync(x => x.Id == jobId && x.OrganizationId == organizationId &&
+            (!installationId.HasValue || x.AgentInstallationId == installationId.Value), cancellationToken);
+        if (job is null) return null;
+        if (job.Status is GenAiJobStatus.Queued or GenAiJobStatus.Running)
+        {
+            job.Status = GenAiJobStatus.Canceled;
+            job.CompletedAt = job.UpdatedAt = DateTimeOffset.UtcNow;
+            job.LeaseOwner = null;
+            job.LeaseExpiresAt = null;
+            AddAudit(job, "genai.job.canceled", "GenAI media job canceled.");
+            await GenAiJobEvents.AddCompletedAsync(db, job, [], cancellationToken);
+            await db.SaveChangesAsync(cancellationToken);
+            var profile = job.OperationConfiguration?.ProviderProfile;
+            if (profile is not null && !string.IsNullOrWhiteSpace(job.ProviderJobId) &&
+                _adapters.TryGetValue(profile.ProviderType, out var adapter))
+            {
+                try
+                {
+                    var key = profile.ApiKeySecretName is null || secretStore is null
+                        ? null
+                        : await secretStore.GetAsync(profile.ApiKeySecretName, cancellationToken);
+                    await adapter.CancelAsync(profile, job.ProviderJobId, key, cancellationToken);
+                }
+                catch
+                {
+                    // The durable canceled state is authoritative even if the provider no longer accepts cancellation.
+                }
+            }
+        }
+        return await ToResponseAsync(job, cancellationToken);
+    }
+
+    private async Task<GenAiJobResponse> ToResponseAsync(GenAiJob job, CancellationToken token)
+    {
+        var assets = await db.MediaAssets.AsNoTracking().Where(x => x.GenAiJobId == job.Id).OrderBy(x => x.CreatedAt).ToListAsync(token);
+        var operationName = await db.GenAiOperationConfigurations.AsNoTracking()
+            .Where(x => x.Id == job.OperationConfigurationId).Select(x => x.Name).FirstOrDefaultAsync(token);
+        return new(job.Id, job.OperationType, job.Status, job.ErrorCode, job.ErrorMessage, job.CreatedAt, job.UpdatedAt,
+            assets.Select(MediaAssetService.ToResponse).ToList(),
+            job.OperationConfigurationId, operationName,
+            job.AgentInstallationId == GenAiJob.OperatorTestInstallationId ? GenAiJobOrigins.OperatorTest : GenAiJobOrigins.Agent,
+            job.ProviderJobId, job.AttemptCount, job.StartedAt, job.CompletedAt);
+    }
+
+    private void AddAudit(GenAiJob job, string eventType, string summary, string? metadataJson = null) =>
+        db.AuditEvents.Add(new AuditEvent
+        {
+            Id = Guid.NewGuid(), OrganizationId = job.OrganizationId, EventType = eventType,
+            EntityType = nameof(GenAiJob), EntityId = job.Id, Summary = summary, MetadataJson = metadataJson, CreatedAt = DateTimeOffset.UtcNow
+        });
+
+}

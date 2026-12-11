@@ -404,6 +404,25 @@ public sealed partial class ExecutionWorkloadOrchestrator(
         var assignment = await dbContext.ExecutionWorkloadAssignments
             .SingleOrDefaultAsync(x => x.Id == assignmentId, cancellationToken);
         if (assignment is null || !assignment.IsActive) return false;
+        if (assignment.WorkloadKind == ExecutionWorkloadKind.Runtime && dbContext.Database.IsRelational())
+        {
+            // Office can record teardown between startup inspection and cancellation.
+            // Let the first terminal transition keep its reason, epoch and stop receipt.
+            var now = timeProvider.GetUtcNow();
+            var detail = Bound(reason, 2048);
+            var updated = await dbContext.ExecutionWorkloadAssignments.Where(x => x.Id == assignmentId &&
+                x.WorkloadKind == ExecutionWorkloadKind.Runtime &&
+                (x.Status == ExecutionAssignmentStatus.Pending || ActiveStatuses.Contains(x.Status)))
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(x => x.Status, ExecutionAssignmentStatus.Cancelled)
+                    .SetProperty(x => x.CompletedAt, now)
+                    .SetProperty(x => x.LeaseExpiresAt, (DateTimeOffset?)null)
+                    .SetProperty(x => x.FencingEpoch, x => x.FencingEpoch + 1)
+                    .SetProperty(x => x.FailureCode, "control-plane-cancelled")
+                    .SetProperty(x => x.SanitizedFailure, detail), cancellationToken);
+            await dbContext.Entry(assignment).ReloadAsync(cancellationToken);
+            return updated == 1;
+        }
         assignment.Status = ExecutionAssignmentStatus.Cancelled;
         assignment.CompletedAt = timeProvider.GetUtcNow();
         assignment.LeaseExpiresAt = null;

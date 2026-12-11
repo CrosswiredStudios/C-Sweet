@@ -5,13 +5,26 @@ internal static class LlmProviderFailureMessage
     internal static bool IsTransient(Exception exception) => !IsContextLength(exception) && exception switch
     {
         HttpRequestException http => http.StatusCode is null || (int)http.StatusCode is 408 or 429 or >= 500,
-        System.ClientModel.ClientResultException client => client.Status is 408 or 429 or >= 500,
+        System.ClientModel.ClientResultException client => client.Status is 408 or 429 or >= 500 || IsRefusedConnection(client),
+        AggregateException attempts => IsRefusedConnection(attempts),
         TimeoutException or System.Net.Sockets.SocketException => true,
         System.Net.Http.HttpIOException io => io.HttpRequestError is HttpRequestError.ConnectionError or HttpRequestError.ResponseEnded,
         IOException { InnerException: System.Net.Sockets.SocketException } => true,
         IOException { InnerException: HttpRequestException http } => IsTransient(http),
         _ => exception.Message.Contains("No model loaded", StringComparison.OrdinalIgnoreCase)
     };
+
+    private static bool IsRefusedConnection(Exception error)
+    {
+        // ClientRetryPolicy reports each failed transport attempt in one aggregate.
+        if (error is AggregateException attempts)
+            return attempts.InnerExceptions.Count > 0 && attempts.InnerExceptions.All(IsRefusedConnection);
+        if (error is not System.ClientModel.ClientResultException client || client.GetRawResponse() is not null) return false;
+        for (var cause = client.InnerException; cause is not null; cause = cause.InnerException)
+            if (cause is System.Net.Sockets.SocketException { SocketErrorCode: System.Net.Sockets.SocketError.ConnectionRefused })
+                return true;
+        return false;
+    }
 
     private static bool IsContextLength(Exception error)
     {
@@ -33,6 +46,8 @@ internal static class LlmProviderFailureMessage
         if (exception is CSweet.Infrastructure.Llm.LlmResponseContractException contract)
             return contract.Message;
         if (IsContextLength(exception)) return CSweet.Infrastructure.Setup.AgentWorkFailure.ContextLengthMessage;
+        if (IsRefusedConnection(exception))
+            return "The model server refused the connection. Check that it is listening at the configured endpoint, then retry the pending work.";
         if (exception is IOException && IsTransient(exception))
             return "The connection to the model provider was interrupted before the response finished. The incomplete response was not accepted; retry the pending work after the connection recovers.";
         if (exception is TimeoutException)

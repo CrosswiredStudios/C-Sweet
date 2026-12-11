@@ -106,8 +106,8 @@ public sealed class ArtifactDocumentService(
         {
             Id = Guid.NewGuid(), OrganizationId = organizationId, Type = ArtifactType.Document,
             Title = request.Title.Trim(), Content = request.Content, Version = 1,
-            ApprovalStatus = ArtifactDocumentTypes.IsRetainedEvidence(request.DocumentType.Trim())
-                ? ApprovalStatus.NotRequired : ApprovalStatus.Pending, CreatedAt = now, UpdatedAt = now,
+            ApprovalStatus = ArtifactDocumentTypes.RequiresApproval(request.DocumentType.Trim())
+                ? ApprovalStatus.Pending : ApprovalStatus.NotRequired, CreatedAt = now, UpdatedAt = now,
             FolderId = request.FolderId, PackageId = request.PackageId,
             OriginConversationId = request.OriginConversationId, OriginWorkItemId = request.OriginWorkItemId,
             CreatedByOrganizationUserId = member.Id, StewardOrganizationUserId = request.StewardOrganizationUserId ?? member.Id,

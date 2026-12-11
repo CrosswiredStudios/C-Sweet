@@ -521,14 +521,37 @@ public sealed partial class OfficeGatewayService(
         IServerStreamWriter<WorkloadTunnelFrame> responseStream,
         ServerCallContext context)
     {
+        try
+        {
+            await RunWorkloadTunnelAsync(requestStream, responseStream, context);
+        }
+        catch (OperationCanceledException) when (context.CancellationToken.IsCancellationRequested)
+        {
+            context.Status = new Status(StatusCode.Cancelled, "The workload tunnel call was cancelled.");
+        }
+    }
+
+    private async Task RunWorkloadTunnelAsync(
+        IAsyncStreamReader<WorkloadTunnelFrame> requestStream,
+        IServerStreamWriter<WorkloadTunnelFrame> responseStream,
+        ServerCallContext context)
+    {
         if (!await requestStream.MoveNext(context.CancellationToken)) return;
         var first = requestStream.Current;
-        var (nodeId, assignmentId) = await ValidateTunnelFrameAsync(first, context, context.CancellationToken);
+        var binding = await ValidateTunnelFrameAsync(first, context, opening: true);
+        if (binding is null)
+        {
+            context.Status = FencedTunnel;
+            logger.LogInformation("Rejected stale opening for assignment {AssignmentId} from Office {OfficeId} at epoch {FencingEpoch}.",
+                first.AssignmentId, first.OfficeId, first.FencingEpoch);
+            return;
+        }
+        var (nodeId, assignmentId) = binding.Value;
         await using var tunnel = new GrpcWorkloadTunnelStream(
             requestStream,
             responseStream,
             first,
-            frame => ValidateTunnelFrameAsync(frame, context, context.CancellationToken),
+            async frame => await ValidateTunnelFrameAsync(frame, context, opening: false) ?? throw new RpcException(FencedTunnel),
             nodeId,
             assignmentId,
             first.FencingEpoch,
@@ -539,14 +562,40 @@ public sealed partial class OfficeGatewayService(
             assignmentId, nodeId, first.FencingEpoch);
         try
         {
-            await brokerSessions.RunAsync(assignmentId, tunnel, context.CancellationToken);
+            var outcome = await brokerSessions.RunAsync(assignmentId, tunnel, context.CancellationToken);
+            if (outcome == ExecutionBrokerSessionOutcome.RuntimeNoLongerStarting)
+            {
+                context.Status = new Status(StatusCode.FailedPrecondition,
+                    "The runtime no longer permits a new guest broker session. Replace it with a fresh runtime identity.");
+                logger.LogInformation("Rejected a new tunnel for consumed runtime assignment {AssignmentId} from Office {OfficeId}.",
+                    assignmentId, nodeId);
+                return;
+            }
             await tunnel.CompleteAsync();
             logger.LogInformation(
                 "Completed authenticated workload tunnel for assignment {AssignmentId} from Office {OfficeId}.",
                 assignmentId, nodeId);
         }
+        catch (RpcException rpc)
+        {
+            context.Status = rpc.Status;
+            foreach (var trailer in rpc.Trailers) context.ResponseTrailers.Add(trailer);
+            if (rpc.Status.Equals(FencedTunnel) || rpc.StatusCode == StatusCode.Cancelled && context.CancellationToken.IsCancellationRequested)
+                logger.LogInformation("Closed inactive tunnel for assignment {AssignmentId} from Office {OfficeId}.", assignmentId, nodeId);
+            else
+                logger.LogError(rpc, "Authenticated workload tunnel failed for assignment {AssignmentId} from Office {OfficeId} at epoch {FencingEpoch}.",
+                    assignmentId, nodeId, first.FencingEpoch);
+        }
         catch (Exception exception) when (exception is not OperationCanceledException || !context.CancellationToken.IsCancellationRequested)
         {
+            if (exception is EndOfStreamException && !context.CancellationToken.IsCancellationRequested &&
+                !await IsTunnelCurrentAsync(first, nodeId, assignmentId, opening: true, context.CancellationToken))
+            {
+                context.Status = FencedTunnel;
+                logger.LogInformation("Office closed the tunnel during teardown for assignment {AssignmentId} at epoch {FencingEpoch}.",
+                    assignmentId, first.FencingEpoch);
+                return;
+            }
             if (exception is GuestWorkloadExitedException exited)
             {
                 // Guest-provided diagnostic text is persisted through the bounded diagnostic
@@ -561,13 +610,13 @@ public sealed partial class OfficeGatewayService(
                     "Authenticated workload tunnel failed for assignment {AssignmentId} from Office {OfficeId} at epoch {FencingEpoch}.",
                     assignmentId, nodeId, first.FencingEpoch);
             }
-            throw exception is RpcException
-                ? exception
-                : BrokerTunnelFailure(exception);
+            context.Status = BrokerTunnelFailure(exception);
         }
     }
 
-    internal static RpcException BrokerTunnelFailure(Exception exception)
+    private static readonly Status FencedTunnel = new(StatusCode.PermissionDenied, "The workload tunnel was fenced.");
+
+    internal static Status BrokerTunnelFailure(Exception exception)
     {
         var detail = exception switch
         {
@@ -578,7 +627,7 @@ public sealed partial class OfficeGatewayService(
                 $"The authenticated guest broker protocol was rejected: {SafeDetail(invalid.Message)}",
             _ => "The authenticated guest broker session failed. Check the C-Sweet server log using the assignment identifier."
         };
-        return new RpcException(new Status(StatusCode.FailedPrecondition, detail));
+        return new Status(StatusCode.FailedPrecondition, detail);
     }
 
     private static string SafeCode(string value) => new(value
@@ -656,27 +705,31 @@ public sealed partial class OfficeGatewayService(
         }
     }
 
-    private async Task<(Guid NodeId, Guid AssignmentId)> ValidateTunnelFrameAsync(
+    private async Task<(Guid NodeId, Guid AssignmentId)?> ValidateTunnelFrameAsync(
         WorkloadTunnelFrame frame,
         ServerCallContext context,
-        CancellationToken cancellationToken)
+        bool opening)
     {
+        var cancellationToken = context.CancellationToken;
         if (!Guid.TryParse(frame.OfficeId, out var nodeId) ||
             !Guid.TryParse(frame.AssignmentId, out var assignmentId) || frame.Content.Length > 1024 * 1024)
             throw new RpcException(new Status(StatusCode.InvalidArgument, "The workload tunnel frame is invalid."));
         await AuthorizeAsync(nodeId, context, cancellationToken);
-        var valid = await db.ExecutionWorkloadAssignments.AsNoTracking().AnyAsync(x =>
-            x.Id == assignmentId && x.ExecutionNodeId == nodeId &&
-            x.FencingEpoch == frame.FencingEpoch && x.LeaseExpiresAt > timeProvider.GetUtcNow() &&
-            (x.Status == ExecutionAssignmentStatus.Assigned || x.Status == ExecutionAssignmentStatus.Starting ||
-             x.Status == ExecutionAssignmentStatus.Running || x.Status == ExecutionAssignmentStatus.Stopping),
-            cancellationToken);
-        valid = valid && await db.ExecutionNodes.AsNoTracking().AnyAsync(x =>
-            x.Id == nodeId && x.SessionEpoch == frame.SessionEpoch &&
-            x.Status != ExecutionNodeStatus.Revoked, cancellationToken);
-        if (!valid)
-            throw new RpcException(new Status(StatusCode.PermissionDenied, "The workload tunnel was fenced."));
+        if (!await IsTunnelCurrentAsync(frame, nodeId, assignmentId, opening, cancellationToken)) return null;
         return (nodeId, assignmentId);
+    }
+
+    private Task<bool> IsTunnelCurrentAsync(WorkloadTunnelFrame frame, Guid nodeId, Guid assignmentId,
+        bool opening, CancellationToken cancellationToken)
+    {
+        var now = timeProvider.GetUtcNow();
+        return db.ExecutionWorkloadAssignments.AsNoTracking().AnyAsync(x =>
+            x.Id == assignmentId && x.ExecutionNodeId == nodeId &&
+            x.ExecutionNode!.SessionEpoch == frame.SessionEpoch && x.ExecutionNode.Status != ExecutionNodeStatus.Revoked &&
+            x.FencingEpoch == frame.FencingEpoch && x.LeaseExpiresAt > now &&
+            (x.Status == ExecutionAssignmentStatus.Assigned || x.Status == ExecutionAssignmentStatus.Starting ||
+             x.Status == ExecutionAssignmentStatus.Running || !opening && x.Status == ExecutionAssignmentStatus.Stopping),
+            cancellationToken);
     }
 
     private async Task AuthorizeAsync(Guid nodeId, ServerCallContext context, CancellationToken cancellationToken)

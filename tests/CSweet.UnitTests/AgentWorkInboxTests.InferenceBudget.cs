@@ -39,6 +39,50 @@ public sealed partial class AgentWorkInboxTests
     [Fact, Trait("Category", "AgentHarness")]
     public Task ProviderLimitIncreaseWakesOriginalAssignmentOnFreshLease() => ExerciseBudgetRecoveryAsync(false, false, false, true);
 
+    [Fact, Trait("Category", "AgentHarness")]
+    public async Task Refused_model_connection_retries_the_original_event_on_a_fresh_lease()
+    {
+        await using var db = CreateDb();
+        var clock = new MutableTimeProvider(DateTimeOffset.UtcNow);
+        var worker = Installation(clock.GetUtcNow());
+        var runtime = Runtime(worker, clock.GetUtcNow());
+        db.AddRange(worker, runtime);
+        await db.SaveChangesAsync();
+        var inbox = new AgentWorkInbox(db, new EphemeralDataProtectionProvider(), clock);
+        var session = Session(worker, runtime);
+        var eventId = Guid.NewGuid();
+        var work = await inbox.EnqueueAsync(worker.BusinessId, worker.Id, CSweet.Domain.Setup.AgentWorkKind.Event,
+            "test.inference", Json("{}"), "retry-provider", clock.GetUtcNow().AddMinutes(10), sourceId: eventId.ToString("D"));
+        var first = Assert.IsType<ClaimedAgentWork>(await inbox.ClaimAsync(session, default));
+        var provider = Guid.NewGuid();
+        var unavailable = new AgentTestRuntime().RegisterCapability<JsonElement, JsonElement>(PlatformCapabilities.LlmChatStream,
+            async (_, _) =>
+            {
+                var failure = await PlatformLlmCapabilityHandlerTests.ReadProviderFailureAsync(refused: true);
+                throw new PlatformCapabilityException(PlatformCapabilities.LlmChatStream, PlatformCapabilityErrorCode.Unavailable,
+                    failure.Error!, failureCode: failure.FailureCode, retryable: failure.Retryable);
+            });
+        var host = new AgentTestHost(new BudgetWorker(provider), unavailable);
+        var error = await Assert.ThrowsAsync<PlatformCapabilityException>(() => host.DeliverEventAsync(first.Name, first.Payload, eventId));
+        var report = $"agent-failure:v1;code={error.FailureCode};retryable={error.Retryable?.ToString().ToLowerInvariant()}";
+        await inbox.FailAsync(session, work.Id, first.Attempt, first.LeaseToken, report, default);
+        Assert.Equal(AgentWorkStatus.Pending, work.Status);
+        Assert.Null(await inbox.ClaimAsync(session, default));
+
+        clock.Advance(work.AvailableAt - clock.GetUtcNow());
+        var retry = Assert.IsType<ClaimedAgentWork>(await inbox.ClaimAsync(session, default));
+        Assert.Equal(first.WorkId, retry.WorkId);
+        Assert.NotEqual(first.LeaseToken, retry.LeaseToken);
+        var available = new AgentTestRuntime().RegisterCapability<JsonElement, JsonElement>(PlatformCapabilities.LlmChatStream,
+            (_, _) => Task.FromResult(JsonSerializer.SerializeToElement(new { text = "Reviewed.", role = "assistant" })));
+        var restarted = new AgentTestHost(new BudgetWorker(provider), available);
+        var result = await restarted.DeliverEventAsync(retry.Name, retry.Payload, eventId);
+        Assert.True(result.Succeeded);
+        await inbox.CompleteAsync(session, retry.WorkId, retry.Attempt, retry.LeaseToken, new(true, Json("{}"), null), default);
+        Assert.Equal(AgentWorkStatus.Completed, (await inbox.ReadStateAsync(work.Id, default)).Status);
+        Assert.Null(await inbox.ClaimAsync(session, default));
+    }
+
     private async Task ExerciseBudgetRecoveryAsync(bool projectFirst, bool cancelWhileWaiting, bool lateReceipt, bool providerLimited = false)
     {
         var root = new InMemoryDatabaseRoot(); var name = Guid.NewGuid().ToString();

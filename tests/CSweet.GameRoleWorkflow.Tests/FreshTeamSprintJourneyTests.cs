@@ -337,15 +337,42 @@ public sealed partial class FreshTeamSprintJourneyTests(Xunit.Abstractions.ITest
             Outcome = "The selected tile moves one square.", StoryCriteria = ["A keypress moves that tile exactly once."],
             IndivisibleReason = "Both checks observe the same single tile movement from one keypress." });
 
+    [Fact, Trait("Category", "AgentHarness")]
+    public Task Neon_Breaker_two_approved_outline_documents_reach_the_assigned_engineer() =>
+        VerifyFirstClaimAsync(new FirstSprintModel(false) {
+            AdditionalApprovedSource = "Each keypress moves the selected tile exactly one square."
+        });
+
     private static async Task VerifyFirstClaimAsync(FirstSprintModel model, string[]? deferredFeatures = null)
     {
         await using var platform = new FreshTeamSprintPlatform();
         await platform.OpenAsync(model.Pitch);
+        if (model.AdditionalApprovedSource is { } source)
+            await platform.AddApprovedPlanningSourceAsync(source);
         Assert.Empty(await platform.Db.WorkSprints.ToListAsync());
         Assert.Empty(await platform.Db.CoreWorkTasks.ToListAsync());
         var team = new PlanningTeam(platform, model);
         await team.StartHostsAsync();
         await team.PlanAsync();
+        if (model.AdditionalApprovedSource is not null)
+        {
+            var outline = team.OutlineHandoff;
+            Assert.Equal(2, outline.Payload.GetProperty("documentReferences").GetArrayLength());
+            Assert.False(outline.Payload.TryGetProperty("storyReview", out _));
+        }
+        if (model.SupersededCriterion is not null)
+        {
+            var request = team.AcceptedStoryRequest.Payload;
+            var review = request.GetProperty("storyReview").Deserialize<CollaborationDocumentReference>(JsonSerializerOptions.Web)!;
+            var revision = await platform.Db.ArtifactRevisions.SingleAsync(r => r.Id == review.RevisionId && r.ArtifactId == review.DocumentId);
+            var document = await platform.Db.CoreArtifacts.SingleAsync(a => a.Id == review.DocumentId);
+            Assert.Equal("video-game.story-review.handoff.v1", document.DocumentType);
+            Assert.Equal(revision.ContentSha256, review.ContentSha256);
+            var references = request.GetProperty("documentReferences").EnumerateArray().Select(r =>
+                r.Deserialize<CollaborationDocumentReference>(JsonSerializerOptions.Web)!).ToArray();
+            Assert.Equal(team.OutlineHandoff.Payload.GetProperty("documentReferences").EnumerateArray().Select(r =>
+                r.Deserialize<CollaborationDocumentReference>(JsonSerializerOptions.Web)!).Append(review), references);
+        }
         var sprint = Assert.Single(await platform.Db.WorkSprints.ToListAsync());
         Assert.Equal(1, sprint.Sequence);
         Assert.Equal(WorkSprintStatus.Active, sprint.Status);
@@ -369,7 +396,7 @@ public sealed partial class FreshTeamSprintJourneyTests(Xunit.Abstractions.ITest
             Assert.Contains(stack.Lockfile, criterion);
         else
             Assert.All(delivery.AcceptanceCriteria, c => Assert.DoesNotMatch(@"(?i)\block[ -]?files?\b|[.-]lock\b", c));
-        var lease = await platform.ClaimAsync();
+        var lease = await platform.ClaimAsync(platform.Engineer);
         Assert.True(lease is not null, "Missing engineer lease. Stages: " +
             string.Join(", ", (await platform.Db.WorkItemExecutions.ToListAsync()).Select(s => $"{s.CurrentStageKey}/{s.Status}: {s.BlockedReason}")) +
             ". Inbox: " + string.Join(", ", (await platform.Db.AgentWorkItems.ToListAsync()).Select(w => $"{w.Name}/{w.Status}: {w.LastError}")));
@@ -386,10 +413,21 @@ public sealed partial class FreshTeamSprintJourneyTests(Xunit.Abstractions.ITest
         {
             var review = JsonSerializer.Deserialize<JsonElement>(await File.ReadAllTextAsync(Path.Combine(
                 AppContext.BaseDirectory, "Fixtures", "prism-breaker-refine-review.json")));
-            var revision = Assert.Single(team.TechnicalPlanningRequests, message => message.Contains(review.GetProperty("draftRevisionReason").GetString()!));
-            Assert.Contains(review.GetProperty("actions")[0].GetProperty("rationale").GetString()!, revision);
+            // Gabriel's revision request reached Victor as one pinned handoff document that Victor may read, not as
+            // message text. It is a readable record, so it never enters the owner's approval queue.
+            var handoff = Assert.Single(await platform.Db.CoreArtifacts.Where(a => a.DocumentType == "video-game.story-review.handoff.v1" &&
+                a.Content.Contains(review.GetProperty("draftRevisionReason").GetString()!)).ToListAsync());
+            Assert.Equal(CSweet.Domain.Core.ApprovalStatus.NotRequired, handoff.ApprovalStatus);
+            Assert.StartsWith("# Story planning review: ", handoff.Content);
+            Assert.Contains(review.GetProperty("actions")[0].GetProperty("rationale").GetString()!, handoff.Content);
+            Assert.Contains(team.TechnicalPlanningRequests, message => message.Contains("using the attached planning review", StringComparison.Ordinal));
+            Assert.True(await platform.Db.ScopedActionGrants.AnyAsync(g => g.ScopeId == handoff.Id &&
+                g.SubjectId == platform.Victor.AgentInstallationId && g.Action == CSweet.Contracts.Core.ArtifactActions.Read));
         }
-        await team.RestartAndRedeliverAsync(model.RevisionRequests);
+        // Gabriel attaches a review whenever he has guidance, not only on revisions. A restart reuses each one.
+        var reviewDocuments = await platform.Db.CoreArtifacts.CountAsync(a => a.DocumentType == "video-game.story-review.handoff.v1");
+        await team.RestartAndRedeliverAsync(model.RevisionRequests, replayOutline: model.AdditionalApprovedSource is not null);
+        Assert.Equal(reviewDocuments, await platform.Db.CoreArtifacts.CountAsync(a => a.DocumentType == "video-game.story-review.handoff.v1"));
         Assert.Null(await platform.ClaimAsync());
         Assert.Empty(await platform.Db.WorkItemApprovals.ToListAsync());
         Assert.Single(await platform.Db.WorkSprints.ToListAsync());
@@ -437,6 +475,10 @@ public sealed partial class FreshTeamSprintJourneyTests(Xunit.Abstractions.ITest
                 runtime.RegisterCapability<JsonElement, JsonElement>(capability, (r, ct) => client.InvokeAsync<JsonElement, JsonElement>(capability, r, ct));
         }
         public string? BlockedCoordination => replies.Values.LastOrDefault(r => r.Disposition == "Blocked")?.Content;
+        public IReadOnlyList<AgentTestCall> CallsOf(AgentCoordinationParticipant actor) => platforms[actor.OrganizationUserId].Calls;
+        public int CoordinationSessionsTo(AgentCoordinationParticipant actor) => sessions.Values.Count(s => s.Target == actor);
+        public AgentCoordinationArtifact OutlineHandoff => sessions.Values.Select(s => s.Turns[0].Artifact).OfType<AgentCoordinationArtifact>()
+            .Single(a => a.Payload.TryGetProperty("progressivePlanning", out var plan) && plan.GetProperty("phase").GetString() == "Outline");
 
         public void SetModel(AgentCoordinationParticipant actor, string name, Func<JsonElement, CancellationToken, Task<object>> answer)
         {
@@ -453,6 +495,7 @@ public sealed partial class FreshTeamSprintJourneyTests(Xunit.Abstractions.ITest
         public RespondToAgentCoordinationRequest StoryAnswer => replies.Values.Last(r =>
             r.Artifact?.Payload.TryGetProperty("progressivePlanning", out var evidence) == true &&
             evidence.GetProperty("phase").GetString() == "Story");
+        public AgentCoordinationArtifact AcceptedStoryRequest => deliveries[StoryAnswer.SessionId].Request.Transcript[0].Artifact!;
 
         public PlanningTeam(FreshTeamSprintPlatform platform, FirstSprintModel model, GameProducer.ProducerAcceptedHandoff? planningSource = null,
             PersonalTodoItem? planningCard = null, Guid? manager = null)
@@ -561,6 +604,7 @@ public sealed partial class FreshTeamSprintJourneyTests(Xunit.Abstractions.ITest
             {
                 var (wake, deliveryId) = nextWake is null ? (queue.NextWake(), Guid.NewGuid()) : await nextWake();
                 if (firstWake is null) { firstWake = wake; deliveryId = firstEvent; }
+                LastPlanningDelivery = (wake, deliveryId);
                 var result = await hosts[platform.Gabriel.OrganizationUserId].DeliverEventAsync(PersonalTodoEvents.Available, wake, deliveryId);
                 Assert.True(result.Succeeded, result.Error);
                 foreach (var session in sessions.Values.Where(s => s.Status == "Active" && deliverSession?.Invoke(s) != false).ToArray())
@@ -589,7 +633,7 @@ public sealed partial class FreshTeamSprintJourneyTests(Xunit.Abstractions.ITest
             throw new InvalidOperationException("Sprint 1 did not start: " + queue.Describe());
         }
 
-        public async Task RestartAndRedeliverAsync(int revisionRequests = 0, int expectedEstimates = 1, int blockedSessions = 0)
+        public async Task RestartAndRedeliverAsync(int revisionRequests = 0, int expectedEstimates = 1, int blockedSessions = 0, bool replayOutline = false)
         {
             var counts = (sessions.Count, replies.Count);
             Assert.Equal(expectedEstimates, sessions.Values.Count(s => s.Target == platform.Engineer));
@@ -598,6 +642,12 @@ public sealed partial class FreshTeamSprintJourneyTests(Xunit.Abstractions.ITest
             Assert.Equal(2 + revisionRequests + expectedEstimates + blockedSessions + secondarySessions, sessions.Count);
             Assert.Equal(sessions.Count - blockedSessions - secondarySessions, replies.Count);
             await StartHostsAsync();
+            if (replayOutline)
+            {
+                var outline = Assert.Single(deliveries.Values, d => d.Request.Transcript[0].Artifact == OutlineHandoff);
+                var replay = await hosts[outline.Request.Self.OrganizationUserId].DeliverCoordinationTurnAsync(outline.Request, outline.Event);
+                Assert.True(replay.Succeeded, replay.Error);
+            }
             var (turn, eventId) = deliveries[StoryAnswer.SessionId];
             var answer = await hosts[turn.Self.OrganizationUserId].DeliverCoordinationTurnAsync(turn, eventId);
             Assert.True(answer.Succeeded, answer.Error);

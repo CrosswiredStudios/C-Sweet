@@ -28,6 +28,10 @@
 .option-detail p { margin: .3rem 0 0; color: var(--mud-palette-text-secondary); font-size: .87rem; line-height: 1.5; white-space: pre-line; }
 .choice-impact { border-top: 1px solid var(--mud-palette-divider); padding-top: .5rem; margin-top: .65rem; }
 .choice-impact h4 { margin: 0; font-size: .8rem; font-weight: 600; }
+.incident-option-summary { margin-bottom: .75rem; }
+.incident-option-summary h4 { margin: 0 0 .45rem; font-size: .85rem; }
+.incident-option-outcomes { display: grid; gap: .65rem; margin: 0; padding-inline-start: 1.1rem; }
+.incident-option-outcomes p { margin: .2rem 0 0; line-height: 1.45; overflow-wrap: anywhere; }
 .decision-submit { display: flex; align-items: center; justify-content: flex-end; gap: .4rem; margin-top: .7rem; padding-top: .55rem; border-top: 1px solid var(--mud-palette-divider); }
 .decision-submit ::deep .mud-button-root { min-width: 0; text-transform: none; letter-spacing: normal; }
 @container decision (max-width: 32rem) { .decision-layout { grid-template-columns: minmax(0, 1fr); } }

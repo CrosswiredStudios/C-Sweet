@@ -463,10 +463,8 @@ public sealed partial class HiringService
             eligible = eligible.Where(IsFirstParty);
         var pool = eligible.ToArray();
         var bound = mode == HiringSelectionMode.Automatic && pool.Length > 1 ? await BoundPolicyAsync(plan, token) : null;
-        var slotKey = $"delegated-hire:{plan.Id:N}:{plan.FulfilledHeadcount}";
-        var reservedWorkflow = bound?.Mode == HiringSelectionMode.Automatic ? await db.StaffingActionProposals
-            .Where(x => x.OrganizationId == organizationId && x.WorkforcePlanId == plan.Id && x.IdempotencyKey == slotKey)
-            .Select(x => x.Id).SingleOrDefaultAsync(token) : Guid.Empty;
+        var reservedWorkflow = bound?.Mode == HiringSelectionMode.Automatic
+            ? (await ReadDelegatedSlotAsync(plan, token))?.Id ?? Guid.Empty : Guid.Empty;
         var requiredCapabilities = ReadStrings(approvedRole?.RequiredCapabilitiesJson);
         var verified = new List<AvailableAgent>();
         string? assessmentFailure = null;
@@ -646,22 +644,36 @@ public sealed partial class HiringService
         }
         var owner = await db.CoreOrganizationUsers.AsNoTracking().SingleAsync(x => x.Id == current.OwnerId &&
             x.OrganizationId == organizationId && x.IsActive && x.PermissionLevel == OrganizationPermissionLevel.Owner && x.ApplicationUserId.HasValue, token);
+        var previous = await ReadDelegatedSlotAsync(plan, token);
+        if (previous is not null && !await MatchesDelegatedCandidateAsync(previous, candidate.AgentReference, token))
+            return new(plan.Id, previous.Id, "NeedsReview", "The existing hire preview names a different candidate. Review the current selection before resuming this slot.");
+        var replacement = previous is null ? null : await ReadReadyHireReplacementAsync(previous, token);
+        var key = replacement is not null
+            ? $"{DelegatedSlotKey(plan)}:package:{replacement.PackageVersionId:N}"
+            : previous?.IdempotencyKey ?? DelegatedSlotKey(plan);
         var preview = await PreviewMarketplaceHireAsync(organizationId, owner.ApplicationUserId!.Value,
-            new PreviewMarketplaceHireRequest(candidate.AgentReference, plan.Title, candidate.Name, current.OwnerId,
-                $"delegated-hire:{plan.Id:N}:{plan.FulfilledHeadcount}") { RecommendationId = plan.Id, TeamId = plan.TeamId }, token);
+            new PreviewMarketplaceHireRequest(candidate.AgentReference, plan.Title, candidate.Name, current.OwnerId, key)
+                { RecommendationId = plan.Id, TeamId = plan.TeamId }, token);
         var workflow = await db.StaffingActionProposals.SingleAsync(x => x.Id == preview.WorkflowId, token);
-        var retainedCandidateId = ParseCandidateReference(workflow.CandidateId);
-        var retained = await db.WorkforceCandidates.AsNoTracking().SingleAsync(x => x.Id == retainedCandidateId, token);
-        if (ReadMetadata(retained.ExplanationJson).CatalogReference != candidate.AgentReference)
+        if (!await MatchesDelegatedCandidateAsync(workflow, candidate.AgentReference, token))
             return new(plan.Id, workflow.Id, "NeedsReview", "The existing hire preview names a different candidate. Review the current selection before resuming this slot.");
         var reviewedSnapshot = JsonSerializer.Deserialize<WorkflowSnapshot>(workflow.PayloadJson, JsonOptions)!;
+        if (replacement is not null)
+        {
+            if (reviewedSnapshot.EmbeddedAgent is not { } embedded || embedded.DefinitionId != replacement.Id ||
+                embedded.ImportId != replacement.PackageVersionId)
+                throw new InvalidOperationException("The installed package changed during hiring review. Retry when the update is ready.");
+            await SupersedeDelegatedHireAsync(previous!, token);
+        }
         workflow.PayloadJson = JsonSerializer.Serialize(reviewedSnapshot with { AuditWorkItemId = auditCardId }, JsonOptions);
         workflow.DelegatedInstallationId = installationId;
         await db.SaveChangesAsync(token);
+        var starting = false;
         try
         {
             await ValidateDelegationAsync(workflow, token, configure: true);
             _executingDelegation = true;
+            starting = true;
             var operation = await StartAsync(organizationId, workflow.Id, owner.ApplicationUserId.Value,
                 new ConfirmHiringWorkflowRequest($"delegated-confirm:{workflow.Id:N}"), token);
             return new(plan.Id, workflow.Id, operation?.Status ?? "NeedsReview", operation?.Error);
@@ -669,6 +681,8 @@ public sealed partial class HiringService
         catch (Exception error) when (error is ArgumentException or InvalidOperationException or UnauthorizedAccessException)
         {
             plan.SelectionRationale = selection.Rationale + " Owner review needed: " + error.Message;
+            if (starting)
+                await RecordFailedDelegatedBuildAsync(workflow, owner.Id, error.Message, token);
             workflow.DelegatedInstallationId = null;
             await db.SaveChangesAsync(token);
             return new(plan.Id, workflow.Id, "NeedsReview", error.Message);

@@ -21,6 +21,12 @@ public sealed partial class FreshTeamSprintJourneyTests
     [NeonBreakerLiveFact, Trait("Category","LiveModel")]
     public Task Neon_Breaker_live_Qwen_ticket_lookup_and_estimation_reach_Adrians_scaffold_lease() => NeonBreakerAsync(true);
 
+    // Live run 2026-12-09: Gabriel's roadmap ownership review expanded every cited evidence entry into each
+    // commitment and the resulting record exceeded the 128,000-character operating-state limit. The planning
+    // task exhausted its retries and Sprint 2 was never planned. The review is now saved as a paged snapshot.
+    [Fact, Trait("Category","AgentHarness")]
+    public Task Neon_Breaker_oversized_ownership_review_is_saved_and_reused_after_restart() => NeonBreakerAsync(false, oversized: true);
+
     [NeonBreakerLiveFact, Trait("Category","LiveModel")]
     public Task Synthetic_counter_live_Qwen_ticket_lookup_and_estimation_reach_the_first_lease() => NeonBreakerAsync(true, synthetic: true);
 
@@ -39,8 +45,15 @@ public sealed partial class FreshTeamSprintJourneyTests
                 DependencyProposalKeys=i==0?Array.Empty<string>():new[]{"counter-0"}}) });
     }
 
-    private static async Task NeonBreakerAsync(bool live, bool synthetic = false)
+    private const int OversizedCommitments = 90;
+    private static string OversizedStatement(int index) =>
+        $"Obligation {index:D2}: the shipped build keeps behaviour {index:D2} of the approved arcade loop intact across " +
+        "restarts, resizes and input changes, with the same visual feedback the approved design describes for this case, " +
+        "verified in Chromium from a clean checkout and recorded as evidence on the ticket that delivers it.";
+
+    private static async Task NeonBreakerAsync(bool live, bool synthetic = false, bool oversized = false)
     {
+        int ownershipJudgments = 0;
         using var doc = JsonDocument.Parse(synthetic ? SyntheticCounterFixture() :
             await File.ReadAllTextAsync(Environment.GetEnvironmentVariable("CSWEET_NEON_BREAKER_FIXTURE") ??
                 Path.Combine(AppContext.BaseDirectory,"Fixtures","scaffold-planning-recovery.json")));
@@ -89,6 +102,21 @@ public sealed partial class FreshTeamSprintJourneyTests
         team.SetModel(platform.Gabriel,producer?.Model??"producer",async (request,ct)=>{
             var messages=request.GetProperty("messages");
             var data=JsonDocument.Parse(messages[1].GetProperty("text").GetString()!).RootElement;
+            if (oversized && data.TryGetProperty("existingObligations",out JsonElement existing)) {
+                // Victor's outline is unchanged. Gabriel's review found many more obligations in the approved sources
+                // than Victor proposed, and every commitment cites every supplied evidence entry, as the live review did.
+                // A later pass keeps each retained obligation by its supplied reference.
+                ownershipJudgments++;
+                var evidence=Enumerable.Range(0,data.GetProperty("evidence").GetArrayLength()).ToArray();
+                var retained=existing.EnumerateArray().ToDictionary(e=>e.GetProperty("Statement").GetString()!,e=>(int?)e.GetProperty("index").GetInt32());
+                var accounted=data.GetProperty("proposed").EnumerateArray().Select(p=>(object)new {
+                    statement=p.GetProperty("Statement").GetString(),sources=new[]{0},evidenceIndexes=evidence,
+                    proposedIndexes=new[]{p.GetProperty("index").GetInt32()},existingObligationIndex=retained.GetValueOrDefault(p.GetProperty("Statement").GetString()!)});
+                var found=Enumerable.Range(0,OversizedCommitments).Select(i=>(object)new {
+                    statement=OversizedStatement(i),sources=new[]{0},evidenceIndexes=evidence,
+                    proposedIndexes=Array.Empty<int>(),existingObligationIndex=retained.GetValueOrDefault(OversizedStatement(i))});
+                return Reply(new {commitments=accounted.Concat(found),gaps=Array.Empty<object>()});
+            }
             if (data.TryGetProperty("provisional",out var provisional) && provisional.ValueKind==JsonValueKind.Array) {
                 var facts=data.GetProperty("evidence").EnumerateArray().ToArray();
                 if (data.GetProperty("ticketComparisonsAvailable").GetBoolean()) {
@@ -114,7 +142,9 @@ public sealed partial class FreshTeamSprintJourneyTests
             return Reply(new {estimates=tickets.Select(_=>new {points=3,confidence="medium",rationale="Scoped code and verification."}),assumptions=Array.Empty<string>(),blockers=Array.Empty<string>()});
         });
         await team.StartHostsAsync();
+        Guid? reviewSession = oversized ? await team.RestartWithUndeliveredReviewAsync() : null;
         await team.PlanAsync(reachedWait: () => initial > 0);
+        if (reviewSession is Guid session) await team.VerifyOneReviewReplyAsync(session);
         // The retained run requested the same seven estimates three times. Interleave each
         // revision after the owner's return and before the Producer accepts that return.
         int revisions = synthetic ? 1 : 2;
@@ -144,6 +174,62 @@ public sealed partial class FreshTeamSprintJourneyTests
         Assert.Equal(1,initial);
 
         Assert.Equal(revisions,notes);
+        if (!oversized) return;
+        // The first judgment creates the obligations and the second confirms them against the registry, as in the
+        // normal journey. Every later wake and host restart reused the saved review.
+        Assert.Equal(2,ownershipJudgments);
+        var writes=team.CallsOf(platform.Gabriel).Where(c=>c.Capability==PlatformCapabilities.AgentOperatingStateWrite && c.Succeeded)
+            .Select(c=>c.Arguments).ToArray();
+        Assert.All(writes,w=>Assert.True(w.GetProperty("payload").GetRawText().Length<=AgentOperatingStateValidation.MaximumPayloadCharacters));
+        var pages=writes.Where(w=>w.GetProperty("schemaId").GetString()=="video-game.paged-snapshot.v1")
+            .Select(w=>w.GetProperty("payload").GetProperty("length").GetInt32()).ToArray();
+        Assert.Contains(pages,length=>length>AgentOperatingStateValidation.MaximumPayloadCharacters);
+        Assert.Contains(writes,w=>w.GetProperty("schemaId").GetString()=="video-game.planning-state-pointer.v1");
     }
 
+    internal sealed partial class PlanningTeam
+    {
+        private (PersonalTodoAvailableEvent Wake, Guid Id) LastPlanningDelivery;
+
+        public async Task<Guid> RestartWithUndeliveredReviewAsync()
+        {
+            AgentCoordinationSession? pending = null;
+            await PlanAsync(reachedWait: () => pending is not null, deliverSession: session =>
+            {
+                if (session.Target != platform.Victor ||
+                    session.Turns[0].Artifact?.Payload.TryGetProperty("storyReview", out _) != true) return true;
+                pending = session;
+                return false;
+            });
+            var sent = Assert.IsType<AgentCoordinationSession>(pending);
+            var input = Assert.Single(sent.Turns).Artifact!.Payload;
+            var pin = input.GetProperty("storyReview").Deserialize<CollaborationDocumentReference>(JsonSerializerOptions.Web)!;
+            Assert.Contains(input.GetProperty("documentReferences").EnumerateArray(),
+                r => r.Deserialize<CollaborationDocumentReference>(JsonSerializerOptions.Web) == pin);
+            var revision = await platform.Db.ArtifactRevisions.SingleAsync(r => r.Id == pin.RevisionId && r.ArtifactId == pin.DocumentId);
+            Assert.Equal(pin.ContentSha256, FreshTeamSprintPlatform.Digest(revision.Content));
+            Assert.Null(await platform.ClaimAsync(platform.Engineer));
+            var original = LastPlanningDelivery;
+            await StartHostsAsync();
+            var replay = await hosts[platform.Gabriel.OrganizationUserId].DeliverEventAsync(PersonalTodoEvents.Available, original.Wake, original.Id);
+            Assert.True(replay.Succeeded, replay.Error);
+            Assert.Equal(sent.Id, Assert.Single(sessions.Values, s => s.Turns[0].Artifact?.Payload.TryGetProperty("storyReview", out _) == true).Id);
+            Assert.Single(await platform.Db.ArtifactRevisions.Where(r => r.ArtifactId == pin.DocumentId).ToListAsync());
+            Assert.False(await platform.Db.WorkSprints.AnyAsync(s => s.Status == CSweet.Domain.WorkManagement.WorkSprintStatus.Active));
+            return sent.Id;
+        }
+
+        public async Task VerifyOneReviewReplyAsync(Guid sessionId)
+        {
+            var (turn, eventId) = deliveries[sessionId];
+            var accepted = Assert.Single(replies.Values, reply => reply.SessionId == sessionId);
+            await StartHostsAsync();
+            var replay = await hosts[platform.Victor.OrganizationUserId].DeliverCoordinationTurnAsync(turn, eventId);
+            Assert.True(replay.Succeeded, replay.Error);
+            var session = Assert.Single(sessions.Values, s => s.Id == sessionId);
+            Assert.Equal("Completed", session.Status);
+            Assert.Single(session.Turns, t => t.SpeakerOrganizationUserId == platform.Victor.OrganizationUserId);
+            Assert.Equal(accepted.IdempotencyKey, Assert.Single(replies.Values, r => r.SessionId == sessionId).IdempotencyKey);
+        }
+    }
 }

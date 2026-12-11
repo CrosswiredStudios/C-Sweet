@@ -25,7 +25,13 @@ error alert, the automatic retry time when present, and **Retry hiring**. The re
 `HiringEndpoints` retry route requires an owner, reuses the existing operation/slot identity, respects
 an outstanding provider cooldown and preserves manual-selection overrides. Fulfilled retries return
 the completed recommendation rather than a misleading 404. Review-required waits resume only after
-an explicit retry; they do not repeatedly fail in background callbacks.
+an explicit retry or discovery of a ready replacement for the same installed agent.
+
+`HiringService.RecoverNextUpdatedHireAsync` finds interrupted or failed delegated hires with a ready
+updated definition. It rechecks the current Chief, plan, candidate and delegation, then uses a new
+package-specific review for the same seat. The superseded review retains its original package and
+permissions. The organization hiring lock protects the transition and a durable receipt records
+each examined workflow and package. Manual reviews still validate the exact reviewed package.
 
 `RepositoryMetadataCacheHandler` caches only bounded GitHub repository metadata, partitioned by the
 credential identity. It coalesces concurrent reads, observes provider cooldowns across repositories,

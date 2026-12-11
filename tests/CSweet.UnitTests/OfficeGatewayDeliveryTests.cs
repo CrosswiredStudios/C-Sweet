@@ -181,9 +181,9 @@ public sealed class OfficeGatewayDeliveryTests
             new InvalidDataException("The runtime diagnostic stream is invalid."));
 
         Assert.Equal(StatusCode.FailedPrecondition, result.StatusCode);
-        Assert.Contains("broker protocol was rejected", result.Status.Detail, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("runtime diagnostic stream", result.Status.Detail, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("System.IO", result.Status.Detail, StringComparison.Ordinal);
+        Assert.Contains("broker protocol was rejected", result.Detail, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("runtime diagnostic stream", result.Detail, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("System.IO", result.Detail, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -193,7 +193,7 @@ public sealed class OfficeGatewayDeliveryTests
             new InvalidOperationException("password=do-not-leak"));
 
         Assert.Equal(StatusCode.FailedPrecondition, result.StatusCode);
-        Assert.DoesNotContain("do-not-leak", result.Status.Detail, StringComparison.Ordinal);
+        Assert.DoesNotContain("do-not-leak", result.Detail, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -203,7 +203,7 @@ public sealed class OfficeGatewayDeliveryTests
             new GuestWorkloadExitedException(17, "startup-failed", "token=do-not-leak"));
 
         Assert.Equal(StatusCode.FailedPrecondition, result.StatusCode);
-        Assert.Contains("startup-failed", result.Status.Detail, StringComparison.Ordinal);
-        Assert.DoesNotContain("do-not-leak", result.Status.Detail, StringComparison.Ordinal);
+        Assert.Contains("startup-failed", result.Detail, StringComparison.Ordinal);
+        Assert.DoesNotContain("do-not-leak", result.Detail, StringComparison.Ordinal);
     }
 }

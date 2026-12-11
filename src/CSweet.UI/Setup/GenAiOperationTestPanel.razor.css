@@ -1,0 +1,247 @@
+.genai-test-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+
+.genai-test-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 16px;
+}
+
+.genai-test-header h2 {
+    margin: 2px 0 4px;
+    font-size: 1.25rem;
+}
+
+.genai-test-header p {
+    margin: 0;
+    color: var(--mud-palette-text-secondary);
+}
+
+.genai-test-kicker {
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--mud-palette-primary);
+}
+
+.genai-test-empty {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 16px;
+    border: 1px dashed var(--mud-palette-lines-default);
+    border-radius: 8px;
+    color: var(--mud-palette-text-secondary);
+}
+
+.genai-test-form {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px 16px;
+}
+
+.genai-test-wide {
+    grid-column: 1 / -1;
+}
+
+.genai-test-dimensions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+}
+
+.genai-test-sources {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.genai-test-sources ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.genai-test-sources li {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.genai-test-sources small,
+.genai-test-preview small {
+    color: var(--mud-palette-text-secondary);
+}
+
+.genai-test-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.genai-test-preview,
+.genai-test-run,
+.genai-test-recent {
+    border: 1px solid var(--mud-palette-lines-default);
+    border-radius: 8px;
+    padding: 12px 16px;
+}
+
+.genai-test-preview pre {
+    max-height: 360px;
+    overflow: auto;
+    margin: 8px 0;
+    padding: 12px;
+    border-radius: 6px;
+    background: var(--mud-palette-background-gray);
+    font-size: 0.8rem;
+    white-space: pre;
+}
+
+.genai-test-subheading {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+}
+
+.genai-test-subheading small {
+    display: block;
+    color: var(--mud-palette-text-secondary);
+}
+
+.genai-test-progress {
+    margin: 10px 0;
+}
+
+.genai-test-facts {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 4px 16px;
+    margin: 12px 0;
+}
+
+.genai-test-facts dt {
+    color: var(--mud-palette-text-secondary);
+}
+
+.genai-test-facts dd {
+    margin: 0;
+}
+
+.genai-test-error-message {
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+.genai-test-results {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 12px;
+    margin-top: 12px;
+}
+
+.genai-test-results figure {
+    margin: 0;
+    border: 1px solid var(--mud-palette-lines-default);
+    border-radius: 8px;
+    overflow: hidden;
+}
+
+.genai-test-results img,
+.genai-test-results video {
+    display: block;
+    width: 100%;
+    max-height: 320px;
+    object-fit: contain;
+    background: var(--mud-palette-background-gray);
+}
+
+.genai-test-results figcaption {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 8px 10px;
+}
+
+.genai-test-filename {
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.genai-test-ai-label {
+    align-self: flex-start;
+    font-size: 0.7rem;
+    font-weight: 600;
+    padding: 1px 6px;
+    border-radius: 4px;
+    background: var(--mud-palette-primary);
+    color: var(--mud-palette-primary-text);
+}
+
+.genai-test-file-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.genai-test-recent h3 {
+    margin: 0 0 8px;
+    font-size: 1rem;
+}
+
+.genai-test-recent ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.genai-test-recent button {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 2px 12px;
+    width: 100%;
+    padding: 8px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.genai-test-recent li.selected button,
+.genai-test-recent button:hover,
+.genai-test-recent button:focus-visible {
+    background: var(--mud-palette-action-default-hover);
+}
+
+.genai-test-recent small {
+    grid-column: 1;
+    color: var(--mud-palette-text-secondary);
+}
+
+.genai-test-status {
+    grid-row: 1 / span 2;
+    grid-column: 2;
+    align-self: center;
+    font-size: 0.8rem;
+    font-weight: 600;
+}
+
+.genai-test-status.succeeded { color: var(--mud-palette-success); }
+.genai-test-status.failed { color: var(--mud-palette-error); }
+.genai-test-status.queued,
+.genai-test-status.running { color: var(--mud-palette-info); }
+
+@media (max-width: 720px) {
+    .genai-test-form {
+        grid-template-columns: 1fr;
+    }
+}

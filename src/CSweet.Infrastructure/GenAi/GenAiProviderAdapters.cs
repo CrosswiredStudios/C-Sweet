@@ -44,6 +44,9 @@ internal static class GenAiAdapterHelpers
         return output;
     }
 
+    /// <summary>The characters of <paramref name="value"/> as they must appear inside a JSON string literal.</summary>
+    public static string JsonStringContent(string value) => JsonSerializer.Serialize(value)[1..^1];
+
     public static string Extension(string contentType) => contentType.Split(';')[0].ToLowerInvariant() switch
     {
         "image/jpeg" => ".jpg", "image/webp" => ".webp", "video/mp4" => ".mp4", "video/webm" => ".webm", _ => ".png"
@@ -82,6 +85,9 @@ internal static class GenAiAdapterHelpers
 
 public abstract class ComfyUiGenAiProviderAdapter(IHttpClientFactory clients) : IGenAiProviderAdapter
 {
+    private const int MaximumErrorCharacters = 1_800;
+    private static readonly string[] MediaOutputKeys = ["images", "gifs", "videos"];
+
     protected abstract bool Cloud { get; }
     public abstract GenAiProviderType ProviderType { get; }
 
@@ -89,7 +95,7 @@ public abstract class ComfyUiGenAiProviderAdapter(IHttpClientFactory clients) : 
     {
         try
         {
-            using var request = Request(profile, HttpMethod.Get, Cloud ? "/api/object_info" : "/object_info", apiKey);
+            using var request = Request(profile, HttpMethod.Get, Route("/object_info"), apiKey);
             using var response = await clients.CreateClient("GenAi").SendAsync(request, cancellationToken);
             if (!response.IsSuccessStatusCode)
                 return new(false, "provider_http_error", $"ComfyUI returned HTTP {(int)response.StatusCode}.", DateTimeOffset.UtcNow);
@@ -125,69 +131,283 @@ public abstract class ComfyUiGenAiProviderAdapter(IHttpClientFactory clients) : 
         return Task.CompletedTask;
     }
 
+    public Task<string> RenderRequestAsync(GenAiProviderProfile profile, GenAiOperationConfiguration operation, GenAiMediaRequest request,
+        IReadOnlyList<string> sourceFileNames, CancellationToken cancellationToken)
+    {
+        var body = JsonNode.Parse($"{{\"prompt\":{RenderWorkflow(operation, request, sourceFileNames)}}}")
+            ?? throw new InvalidOperationException("The rendered workflow is empty.");
+        return Task.FromResult(body.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+    }
+
+    /// <summary>Substitutes request values and uploaded source file names into the workflow template.</summary>
+    internal static string RenderWorkflow(GenAiOperationConfiguration operation, GenAiMediaRequest request, IReadOnlyList<string> sourceFileNames)
+    {
+        var workflow = GenAiAdapterHelpers.RenderTemplate(operation.TemplateJson!, request);
+        for (var index = 0; index < sourceFileNames.Count; index++)
+            workflow = workflow.Replace($"{{{{source_asset_{index}}}}}", GenAiAdapterHelpers.JsonStringContent(sourceFileNames[index]), StringComparison.Ordinal);
+        return workflow;
+    }
+
     public async Task<GenAiAdapterSubmission> SubmitAsync(GenAiProviderProfile profile, GenAiOperationConfiguration operation, GenAiMediaRequest request,
         IReadOnlyDictionary<Guid, GenAiAdapterInput> inputs, string? apiKey, CancellationToken cancellationToken)
     {
         var client = clients.CreateClient("GenAi");
-        foreach (var input in inputs)
+        var uploadedNames = new List<string>(inputs.Count);
+        foreach (var input in inputs.Values)
         {
-            using var upload = Request(profile, HttpMethod.Post, Cloud ? "/api/upload/image" : "/upload/image", apiKey);
+            using var upload = Request(profile, HttpMethod.Post, Route("/upload/image"), apiKey);
             using var form = new MultipartFormDataContent();
-            form.Add(new StreamContent(input.Value.Content), "image", input.Value.FileName);
+            form.Add(new StreamContent(input.Content), "image", input.FileName);
             upload.Content = form;
             using var uploaded = await client.SendAsync(upload, cancellationToken);
-            uploaded.EnsureSuccessStatusCode();
+            if (!uploaded.IsSuccessStatusCode)
+                throw await RejectionAsync(uploaded, $"ComfyUI rejected the source file {input.FileName}", cancellationToken);
+            // ComfyUI renames an upload when the name is taken, so the workflow must use the stored name.
+            uploadedNames.Add(await UploadedNameAsync(uploaded, input.FileName, cancellationToken));
         }
-        var workflow = GenAiAdapterHelpers.RenderTemplate(operation.TemplateJson!, request);
-        foreach (var input in inputs.Values.Select((value, index) => (value, index)))
-            workflow = workflow.Replace($"{{{{source_asset_{input.index}}}}}", input.value.FileName, StringComparison.Ordinal);
-        using var submit = Request(profile, HttpMethod.Post, Cloud ? "/api/prompt" : "/prompt", apiKey);
+
+        var workflow = RenderWorkflow(operation, request, uploadedNames);
+        using var submit = Request(profile, HttpMethod.Post, Route("/prompt"), apiKey);
         submit.Content = new StringContent($"{{\"prompt\":{workflow}}}", Encoding.UTF8, "application/json");
         using var response = await client.SendAsync(submit, cancellationToken);
-        response.EnsureSuccessStatusCode();
+        if (!response.IsSuccessStatusCode)
+            throw await RejectionAsync(response, "ComfyUI rejected the workflow", cancellationToken);
         using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
-        var id = json.RootElement.GetProperty("prompt_id").GetString() ?? throw new InvalidOperationException("ComfyUI did not return a prompt ID.");
+        if (json.RootElement.TryGetProperty("node_errors", out var nodeErrors) &&
+            nodeErrors.ValueKind == JsonValueKind.Object && nodeErrors.EnumerateObject().Any())
+            throw new GenAiProviderException("provider_rejected", Cap("ComfyUI rejected the workflow. " + DescribeNodeErrors(nodeErrors)));
+        var id = json.RootElement.TryGetProperty("prompt_id", out var promptId) ? promptId.GetString() : null;
+        if (string.IsNullOrWhiteSpace(id))
+            throw new GenAiProviderException("provider_invalid_response", "ComfyUI accepted the workflow but did not return a prompt ID.");
         return new(id, false, []);
     }
 
     public async Task<GenAiAdapterPollResult> PollAsync(GenAiProviderProfile profile, GenAiOperationConfiguration operation, string providerJobId, string? apiKey, CancellationToken cancellationToken)
     {
         var client = clients.CreateClient("GenAi");
-        using var request = Request(profile, HttpMethod.Get, $"{(Cloud ? "/api/history/" : "/history/")}{Uri.EscapeDataString(providerJobId)}", apiKey);
-        using var response = await client.SendAsync(request, cancellationToken);
-        response.EnsureSuccessStatusCode();
-        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
-        var root = json.RootElement;
-        if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty(providerJobId, out var byId)) root = byId;
-        if (!root.TryGetProperty("outputs", out var outputs)) return new(false, false, null, null, []);
-        if (!outputs.TryGetProperty(operation.OutputSelector!, out var selected))
-            return new(true, true, "output_missing", "Configured ComfyUI output node did not produce media.", []);
-        var items = selected.TryGetProperty("images", out var images) ? images :
-            selected.TryGetProperty("gifs", out var gifs) ? gifs : default;
-        if (items.ValueKind != JsonValueKind.Array) return new(true, true, "output_missing", "ComfyUI output did not contain media.", []);
-        var results = new List<GenAiAdapterOutput>();
-        foreach (var item in items.EnumerateArray())
-        {
-            var fileName = item.GetProperty("filename").GetString()!;
-            var subfolder = item.TryGetProperty("subfolder", out var sf) ? sf.GetString() : "";
-            var type = item.TryGetProperty("type", out var ty) ? ty.GetString() : "output";
-            var path = $"{(Cloud ? "/api/view" : "/view")}?filename={Uri.EscapeDataString(fileName)}&subfolder={Uri.EscapeDataString(subfolder ?? "")}&type={Uri.EscapeDataString(type ?? "output")}";
-            using var download = Request(profile, HttpMethod.Get, path, apiKey);
-            using var media = await client.SendAsync(download, cancellationToken);
-            media.EnsureSuccessStatusCode();
-            var stream = new MemoryStream();
-            await media.Content.CopyToAsync(stream, cancellationToken);
-            stream.Position = 0;
-            results.Add(new(fileName, media.Content.Headers.ContentType?.MediaType ?? GuessType(fileName), stream));
-        }
-        return new(true, false, null, null, results);
+        var result = await TryReadHistoryAsync(client, profile, operation, providerJobId, apiKey, cancellationToken);
+        if (result is not null) return result;
+
+        // History is written only when a prompt finishes. If the prompt is still queued or running, keep waiting.
+        var queue = await ReadQueueAsync(client, profile, providerJobId, apiKey, cancellationToken);
+        if (queue.Running || queue.Pending) return new(false, false, null, null, []);
+
+        // Re-read once: the prompt may have finished between the history read and the queue read.
+        return await TryReadHistoryAsync(client, profile, operation, providerJobId, apiKey, cancellationToken)
+            ?? new(true, true, "provider_job_lost",
+                "ComfyUI no longer knows this job. It was probably restarted or its history was cleared before the job finished.", []);
     }
 
     public async Task CancelAsync(GenAiProviderProfile profile, string providerJobId, string? apiKey, CancellationToken cancellationToken)
     {
-        using var request = Request(profile, HttpMethod.Post, Cloud ? "/api/interrupt" : "/interrupt", apiKey);
-        using var response = await clients.CreateClient("GenAi").SendAsync(request, cancellationToken);
+        var client = clients.CreateClient("GenAi");
+        var queue = await ReadQueueAsync(client, profile, providerJobId, apiKey, cancellationToken);
+        if (queue.Pending)
+        {
+            // Remove only this prompt from the queue; never interrupt another job.
+            using var delete = Request(profile, HttpMethod.Post, Route("/queue"), apiKey);
+            delete.Content = new StringContent(JsonSerializer.Serialize(new { delete = new[] { providerJobId } }), Encoding.UTF8, "application/json");
+            using var _ = await client.SendAsync(delete, cancellationToken);
+        }
+        else if (queue.Running)
+        {
+            using var interrupt = Request(profile, HttpMethod.Post, Route("/interrupt"), apiKey);
+            interrupt.Content = new StringContent(JsonSerializer.Serialize(new { prompt_id = providerJobId }), Encoding.UTF8, "application/json");
+            using var _ = await client.SendAsync(interrupt, cancellationToken);
+        }
     }
+
+    private async Task<GenAiAdapterPollResult?> TryReadHistoryAsync(HttpClient client, GenAiProviderProfile profile,
+        GenAiOperationConfiguration operation, string providerJobId, string? apiKey, CancellationToken cancellationToken)
+    {
+        using var request = Request(profile, HttpMethod.Get, $"{Route("/history/")}{Uri.EscapeDataString(providerJobId)}", apiKey);
+        using var response = await client.SendAsync(request, cancellationToken);
+        if (!response.IsSuccessStatusCode)
+            throw await RejectionAsync(response, "ComfyUI could not report job history", cancellationToken);
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
+        var root = json.RootElement;
+        if (root.ValueKind != JsonValueKind.Object) return null;
+        var entry = root.TryGetProperty(providerJobId, out var byId) ? byId
+            : root.TryGetProperty("outputs", out _) || root.TryGetProperty("status", out _) ? root
+            : default;
+        if (entry.ValueKind != JsonValueKind.Object) return null;
+
+        if (entry.TryGetProperty("status", out var status) && status.ValueKind == JsonValueKind.Object)
+        {
+            var failure = DescribeExecutionFailure(status);
+            if (failure is not null) return new(true, true, failure.Value.Code, failure.Value.Message, []);
+        }
+        if (!entry.TryGetProperty("outputs", out var outputs) || outputs.ValueKind != JsonValueKind.Object) return null;
+        if (!outputs.TryGetProperty(operation.OutputSelector!, out var selected))
+        {
+            var produced = string.Join(", ", outputs.EnumerateObject().Select(x => x.Name));
+            return new(true, true, "output_missing",
+                $"Output node {operation.OutputSelector} did not produce media." +
+                (produced.Length > 0 ? $" Nodes that produced output: {produced}." : " No node produced output."), []);
+        }
+        var items = MediaOutputKeys.Select(key => selected.TryGetProperty(key, out var value) ? value : default)
+            .FirstOrDefault(value => value.ValueKind == JsonValueKind.Array);
+        if (items.ValueKind != JsonValueKind.Array || items.GetArrayLength() == 0)
+            return new(true, true, "output_missing", $"Output node {operation.OutputSelector} ran but returned no image or video files.", []);
+
+        var results = new List<GenAiAdapterOutput>();
+        try
+        {
+            foreach (var item in items.EnumerateArray())
+            {
+                var fileName = item.GetProperty("filename").GetString()!;
+                var subfolder = item.TryGetProperty("subfolder", out var sf) ? sf.GetString() : "";
+                var type = item.TryGetProperty("type", out var ty) ? ty.GetString() : "output";
+                var path = $"{Route("/view")}?filename={Uri.EscapeDataString(fileName)}&subfolder={Uri.EscapeDataString(subfolder ?? "")}&type={Uri.EscapeDataString(type ?? "output")}";
+                using var download = Request(profile, HttpMethod.Get, path, apiKey);
+                using var media = await client.SendAsync(download, cancellationToken);
+                if (!media.IsSuccessStatusCode)
+                    throw await RejectionAsync(media, $"ComfyUI could not return output file {fileName}", cancellationToken);
+                var stream = new MemoryStream();
+                await media.Content.CopyToAsync(stream, cancellationToken);
+                stream.Position = 0;
+                var contentType = media.Content.Headers.ContentType?.MediaType;
+                results.Add(new(fileName, string.IsNullOrWhiteSpace(contentType) || contentType == "application/octet-stream"
+                    ? GuessType(fileName) : contentType, stream));
+            }
+        }
+        catch
+        {
+            foreach (var result in results) await result.Content.DisposeAsync();
+            throw;
+        }
+        return new(true, false, null, null, results);
+    }
+
+    private async Task<(bool Running, bool Pending)> ReadQueueAsync(HttpClient client, GenAiProviderProfile profile,
+        string providerJobId, string? apiKey, CancellationToken cancellationToken)
+    {
+        using var request = Request(profile, HttpMethod.Get, Route("/queue"), apiKey);
+        using var response = await client.SendAsync(request, cancellationToken);
+        if (!response.IsSuccessStatusCode)
+            throw await RejectionAsync(response, "ComfyUI could not report its queue", cancellationToken);
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
+        return (Contains(json.RootElement, "queue_running", providerJobId), Contains(json.RootElement, "queue_pending", providerJobId));
+
+        static bool Contains(JsonElement root, string key, string id) =>
+            root.ValueKind == JsonValueKind.Object && root.TryGetProperty(key, out var queue) && queue.ValueKind == JsonValueKind.Array &&
+            queue.EnumerateArray().Any(item => item.ValueKind == JsonValueKind.Array && item.GetArrayLength() > 1 &&
+                item[1].ValueKind == JsonValueKind.String && item[1].GetString() == id);
+    }
+
+    /// <summary>
+    /// 4xx responses are definitive and carry ComfyUI's own explanation; 5xx responses are transient.
+    /// </summary>
+    internal static async Task<Exception> RejectionAsync(HttpResponseMessage response, string action, CancellationToken cancellationToken)
+    {
+        var status = (int)response.StatusCode;
+        if (status >= 500 || status is 408 or 429)
+            return new HttpRequestException($"{action}: HTTP {status}.", null, response.StatusCode);
+        var body = await response.Content.ReadAsStringAsync(cancellationToken);
+        var detail = DescribeErrorBody(body);
+        return new GenAiProviderException("provider_rejected",
+            Cap(string.IsNullOrWhiteSpace(detail) ? $"{action} (HTTP {status})." : $"{action}. {detail}"));
+    }
+
+    internal static string DescribeErrorBody(string body)
+    {
+        if (string.IsNullOrWhiteSpace(body)) return string.Empty;
+        try
+        {
+            using var json = JsonDocument.Parse(body);
+            var root = json.RootElement;
+            if (root.ValueKind != JsonValueKind.Object) return Cap(body.Trim());
+            var parts = new List<string>();
+            if (root.TryGetProperty("error", out var error))
+            {
+                if (error.ValueKind == JsonValueKind.String) parts.Add(error.GetString()!.TrimEnd('.') + ".");
+                else if (error.ValueKind == JsonValueKind.Object)
+                {
+                    var message = Text(error, "message");
+                    var details = Text(error, "details");
+                    if (!string.IsNullOrWhiteSpace(message)) parts.Add(message.TrimEnd('.') + (string.IsNullOrWhiteSpace(details) ? "." : $": {details}"));
+                }
+            }
+            if (root.TryGetProperty("node_errors", out var nodeErrors) && nodeErrors.ValueKind == JsonValueKind.Object)
+            {
+                var nodes = DescribeNodeErrors(nodeErrors);
+                if (nodes.Length > 0) parts.Add(nodes);
+            }
+            return parts.Count > 0 ? string.Join(" ", parts) : Cap(body.Trim());
+        }
+        catch (JsonException)
+        {
+            return Cap(body.Trim());
+        }
+    }
+
+    internal static string DescribeNodeErrors(JsonElement nodeErrors) => string.Join(" ", nodeErrors.EnumerateObject().Select(node =>
+    {
+        var classType = node.Value.ValueKind == JsonValueKind.Object ? Text(node.Value, "class_type") : null;
+        var messages = node.Value.ValueKind == JsonValueKind.Object && node.Value.TryGetProperty("errors", out var errors) &&
+                       errors.ValueKind == JsonValueKind.Array
+            ? errors.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.Object).Select(x =>
+            {
+                var message = Text(x, "message");
+                var details = Text(x, "details");
+                return string.IsNullOrWhiteSpace(details) ? message : $"{message}: {details}";
+            }).Where(x => !string.IsNullOrWhiteSpace(x))
+            : Enumerable.Empty<string?>();
+        return $"Node {node.Name}{(string.IsNullOrWhiteSpace(classType) ? "" : $" ({classType})")}: {string.Join("; ", messages)}.";
+    }));
+
+    internal static (string Code, string Message)? DescribeExecutionFailure(JsonElement status)
+    {
+        var messages = status.TryGetProperty("messages", out var list) && list.ValueKind == JsonValueKind.Array ? list : default;
+        if (messages.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var message in messages.EnumerateArray())
+            {
+                if (message.ValueKind != JsonValueKind.Array || message.GetArrayLength() < 2 || message[1].ValueKind != JsonValueKind.Object) continue;
+                var kind = message[0].GetString();
+                var data = message[1];
+                if (kind == "execution_error")
+                {
+                    var node = Text(data, "node_id");
+                    var nodeType = Text(data, "node_type");
+                    var exception = Text(data, "exception_message")?.Trim();
+                    return ("provider_execution_error", Cap(
+                        $"ComfyUI failed while running node {node}{(string.IsNullOrWhiteSpace(nodeType) ? "" : $" ({nodeType})")}: " +
+                        (string.IsNullOrWhiteSpace(exception) ? "no error message was reported." : exception)));
+                }
+                if (kind == "execution_interrupted")
+                    return ("provider_interrupted", "ComfyUI interrupted the job before it finished.");
+            }
+        }
+        return Text(status, "status_str") == "error"
+            ? ("provider_execution_error", "ComfyUI reported an error while running the workflow.")
+            : null;
+    }
+
+    private static async Task<string> UploadedNameAsync(HttpResponseMessage response, string fallback, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
+            var name = Text(json.RootElement, "name");
+            if (string.IsNullOrWhiteSpace(name)) return fallback;
+            var subfolder = Text(json.RootElement, "subfolder");
+            return string.IsNullOrWhiteSpace(subfolder) ? name : $"{subfolder}/{name}";
+        }
+        catch (JsonException)
+        {
+            return fallback;
+        }
+    }
+
+    private static string? Text(JsonElement element, string property) =>
+        element.ValueKind == JsonValueKind.Object && element.TryGetProperty(property, out var value)
+            ? value.ValueKind == JsonValueKind.String ? value.GetString() : value.ValueKind is JsonValueKind.Number ? value.GetRawText() : null
+            : null;
+
+    private static string Cap(string value) => value.Length <= MaximumErrorCharacters ? value : value[..MaximumErrorCharacters] + "…";
+
+    private string Route(string path) => Cloud ? "/api" + path : path;
 
     private static HttpRequestMessage Request(GenAiProviderProfile profile, HttpMethod method, string path, string? apiKey)
     {
@@ -198,7 +418,8 @@ public abstract class ComfyUiGenAiProviderAdapter(IHttpClientFactory clients) : 
 
     private static string GuessType(string name) => Path.GetExtension(name).ToLowerInvariant() switch
     {
-        ".jpg" or ".jpeg" => "image/jpeg", ".webp" => "image/webp", ".mp4" => "video/mp4", ".webm" => "video/webm", _ => "image/png"
+        ".jpg" or ".jpeg" => "image/jpeg", ".webp" => "image/webp", ".gif" => "image/gif",
+        ".mp4" => "video/mp4", ".webm" => "video/webm", _ => "image/png"
     };
 }
 
@@ -417,6 +638,16 @@ public sealed class ReplicateGenAiProviderAdapter(IHttpClientFactory clients) : 
         if (!operation.TemplateJson.Contains("{{prompt}}", StringComparison.Ordinal))
             throw new InvalidOperationException("Replicate input template must contain a {{prompt}} placeholder.");
         return Task.CompletedTask;
+    }
+
+    public Task<string> RenderRequestAsync(GenAiProviderProfile profile, GenAiOperationConfiguration operation, GenAiMediaRequest request,
+        IReadOnlyList<string> sourceFileNames, CancellationToken cancellationToken)
+    {
+        var rendered = GenAiAdapterHelpers.RenderTemplate(operation.TemplateJson!, request);
+        for (var index = 0; index < sourceFileNames.Count; index++)
+            rendered = rendered.Replace($"{{{{source_asset_{index}}}}}", GenAiAdapterHelpers.JsonStringContent(sourceFileNames[index]), StringComparison.Ordinal);
+        var body = JsonNode.Parse($"{{\"input\":{rendered}}}") ?? throw new InvalidOperationException("The rendered input is empty.");
+        return Task.FromResult(body.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
     }
 
     public async Task<GenAiAdapterSubmission> SubmitAsync(GenAiProviderProfile profile, GenAiOperationConfiguration operation, GenAiMediaRequest request,

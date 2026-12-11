@@ -1,4 +1,5 @@
 using CSweet.Contracts.Core;
+using System.Web;
 
 namespace CSweet.UI.Services;
 
@@ -7,12 +8,29 @@ public static class BusinessNavigation
     public static Guid? OrganizationIdFromPath(string? path)
     {
         var segments = PathSegments(path);
-        return segments.Length >= 2 &&
-               string.Equals(segments[0], "organizations", StringComparison.OrdinalIgnoreCase) &&
-               Guid.TryParse(segments[1], out var id)
-            ? id
-            : null;
+        if (segments.Length >= 2 &&
+            (segments[0].Equals("organizations", StringComparison.OrdinalIgnoreCase) ||
+             segments[0].Equals("businesses", StringComparison.OrdinalIgnoreCase)) &&
+            Guid.TryParse(segments[1], out var id)) return id;
+
+        if (segments.Length == 5 &&
+            segments.Take(4).SequenceEqual(["settings", "communications", "providers", "discord"], StringComparer.OrdinalIgnoreCase) &&
+            Guid.TryParse(segments[4], out id)) return id;
+
+        if (segments.Length != 2 || !segments[0].Equals("settings", StringComparison.OrdinalIgnoreCase)) return null;
+        var key = segments[1].ToLowerInvariant() switch
+        {
+            "agents" or "toolchains" => "businessId",
+            "source-control" => "business",
+            _ => null
+        };
+        var query = path?.Split('#', 2)[0].Split('?', 2);
+        return key is not null && query is { Length: 2 } &&
+            Guid.TryParse(HttpUtility.ParseQueryString(query[1])[key], out id) ? id : null;
     }
+
+    public static string OverviewDestination(OrganizationResponse? business) =>
+        business is null ? "/" : $"/organizations/{business.Id}/command-center";
 
     public static Guid? ResolveSelection(
         string? path,

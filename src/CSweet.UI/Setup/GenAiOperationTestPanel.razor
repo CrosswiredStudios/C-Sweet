@@ -1,0 +1,510 @@
+@using CSweet.Contracts.Core
+@using CSweet.Contracts.GenAi
+@using CSweet.Domain.Setup
+@implements IAsyncDisposable
+@inject IGenAiProviderApiClient Api
+@inject IOrganizationApiClient Organizations
+@inject IAppLocalizer L
+
+<section class="genai-test-panel" aria-labelledby="genai-test-panel-title">
+    <header class="genai-test-header">
+        <div>
+            <span class="genai-test-kicker">@L["GenAiOperationTestPanel.Kicker"]</span>
+            <h2 id="genai-test-panel-title">@L["GenAiOperationTestPanel.Title"]</h2>
+            <p>@L["GenAiOperationTestPanel.Description"]</p>
+        </div>
+        <MudButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small"
+                   StartIcon="@Icons.Material.Outlined.Refresh" Disabled="@_loading" OnClick="LoadAsync">
+            @L["GenAiOperationTestPanel.Refresh"]
+        </MudButton>
+    </header>
+
+    @if (!string.IsNullOrWhiteSpace(_error))
+    {
+        <MudAlert Severity="Severity.Error" Dense="true" Class="genai-test-alert">@_error</MudAlert>
+    }
+
+    @if (_loading && _operations.Count == 0)
+    {
+        <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+    }
+    else if (_operations.Count == 0)
+    {
+        <div class="genai-test-empty">
+            <MudIcon Icon="@Icons.Material.Outlined.Science" />
+            <span>@L["GenAiOperationTestPanel.NoOperations"]</span>
+        </div>
+    }
+    else if (_organizations.Count == 0)
+    {
+        <div class="genai-test-empty">
+            <MudIcon Icon="@Icons.Material.Outlined.Business" />
+            <span>@L["GenAiOperationTestPanel.NoBusinesses"]</span>
+        </div>
+    }
+    else
+    {
+        <div class="genai-test-form">
+            <MudSelect T="Guid" Label="@L["GenAiOperationTestPanel.Business"]" Value="_organizationId"
+                       ValueChanged="OrganizationChangedAsync" Variant="Variant.Outlined" Disabled="@Busy"
+                       HelperText="@L["GenAiOperationTestPanel.BusinessHelp"]">
+                @foreach (var organization in _organizations)
+                {
+                    <MudSelectItem Value="@organization.Id">@organization.Name</MudSelectItem>
+                }
+            </MudSelect>
+            <MudSelect T="Guid" Label="@L["GenAiOperationTestPanel.Operation"]" Value="_operationId"
+                       ValueChanged="OperationChanged" Variant="Variant.Outlined" Disabled="@Busy">
+                @foreach (var option in _operations)
+                {
+                    <MudSelectItem Value="@option.Operation.Id">@option.Label</MudSelectItem>
+                }
+            </MudSelect>
+            <MudTextField T="string" Class="genai-test-wide" Label="@L["GenAiOperationTestPanel.Prompt"]"
+                          @bind-Value="_prompt" Lines="3" Variant="Variant.Outlined" Disabled="@Busy" Immediate="true" />
+            <MudTextField T="string" Class="genai-test-wide" Label="@L["GenAiOperationTestPanel.NegativePrompt"]"
+                          @bind-Value="_negativePrompt" Variant="Variant.Outlined" Disabled="@Busy" />
+            <MudNumericField T="int?" Label="@L["GenAiOperationTestPanel.Seed"]" @bind-Value="_seed"
+                             HelperText="@L["GenAiOperationTestPanel.SeedHelp"]" Variant="Variant.Outlined" Disabled="@Busy" Min="0" />
+            <div class="genai-test-dimensions">
+                <MudNumericField T="int?" Label="@L["GenAiOperationTestPanel.Width"]" @bind-Value="_width"
+                                 Variant="Variant.Outlined" Disabled="@Busy" Min="64" Max="8192" />
+                <MudNumericField T="int?" Label="@L["GenAiOperationTestPanel.Height"]" @bind-Value="_height"
+                                 Variant="Variant.Outlined" Disabled="@Busy" Min="64" Max="8192" />
+            </div>
+            @if (IsVideo)
+            {
+                <MudNumericField T="double?" Label="@L["GenAiOperationTestPanel.Duration"]" @bind-Value="_duration"
+                                 Variant="Variant.Outlined" Disabled="@Busy" Min="0.5" Max="600" Step="0.5" />
+            }
+            @if (IsEdit)
+            {
+                <div class="genai-test-wide genai-test-sources">
+                    <label for="genai-test-source-input">@L["GenAiOperationTestPanel.SourceFiles"]</label>
+                    <InputFile id="genai-test-source-input" OnChange="UploadSourcesAsync" multiple
+                               accept="image/png,image/jpeg,image/webp,video/mp4,video/webm" disabled="@Busy" />
+                    @if (_sources.Count > 0)
+                    {
+                        <ul>
+                            @foreach (var source in _sources)
+                            {
+                                <li>
+                                    <span>@source.FileName</span>
+                                    <MudIconButton Icon="@Icons.Material.Outlined.Close" Size="Size.Small" Disabled="@Busy"
+                                                   aria-label="@(L.Format("GenAiOperationTestPanel.RemoveSource", new { name = source.FileName }))"
+                                                   OnClick="() => _sources.Remove(source)" />
+                                </li>
+                            }
+                        </ul>
+                    }
+                    <small>@L["GenAiOperationTestPanel.SourceFilesHelp"]</small>
+                </div>
+            }
+        </div>
+
+        <div class="genai-test-actions">
+            <MudButton Variant="Variant.Outlined" Color="Color.Secondary" Disabled="@(!CanSubmit)" OnClick="PreviewAsync"
+                       StartIcon="@Icons.Material.Outlined.DataObject">
+                @L["GenAiOperationTestPanel.PreviewRequest"]
+            </MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@(!CanSubmit)" OnClick="RunAsync"
+                       StartIcon="@Icons.Material.Filled.PlayArrow">
+                @(_starting ? L["GenAiOperationTestPanel.Starting"] : L["GenAiOperationTestPanel.RunTest"])
+            </MudButton>
+            @if (_current is not null && IsActive(_current))
+            {
+                <MudButton Variant="Variant.Text" Color="Color.Error" OnClick="CancelAsync" Disabled="@_canceling">
+                    @L["GenAiOperationTestPanel.CancelRun"]
+                </MudButton>
+            }
+        </div>
+
+        @if (_preview is not null)
+        {
+            <div class="genai-test-preview">
+                <div class="genai-test-subheading">
+                    <strong>@L.Format("GenAiOperationTestPanel.PreviewTitle", new { operation = _preview.OperationName })</strong>
+                    <MudIconButton Icon="@Icons.Material.Outlined.Close" Size="Size.Small" OnClick="() => _preview = null"
+                                   aria-label="@L["GenAiOperationTestPanel.ClosePreview"]" />
+                </div>
+                <pre>@_preview.Payload</pre>
+                <small>@L["GenAiOperationTestPanel.PreviewNote"]</small>
+            </div>
+        }
+
+        @if (_current is not null)
+        {
+            <article class="genai-test-run" aria-live="polite">
+                <div class="genai-test-subheading">
+                    <div>
+                        <strong>@(_current.OperationName ?? L["GenAiOperationTestPanel.TestRun"])</strong>
+                        <small>@L.Format("GenAiOperationTestPanel.Started", new { time = _current.CreatedAt.ToLocalTime().ToString("g") })</small>
+                    </div>
+                    <MudChip T="string" Size="Size.Small" Variant="Variant.Filled" Color="@StatusColor(_current.Status)">
+                        @StatusLabel(_current.Status)
+                    </MudChip>
+                </div>
+                @if (IsActive(_current))
+                {
+                    <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="genai-test-progress" />
+                }
+                <dl class="genai-test-facts">
+                    <dt>@L["GenAiOperationTestPanel.Elapsed"]</dt>
+                    <dd>@Elapsed(_current)</dd>
+                    <dt>@L["GenAiOperationTestPanel.Attempts"]</dt>
+                    <dd>@_current.AttemptCount</dd>
+                    @if (!string.IsNullOrWhiteSpace(_current.ProviderJobId))
+                    {
+                        <dt>@L["GenAiOperationTestPanel.ProviderJob"]</dt>
+                        <dd><code>@_current.ProviderJobId</code></dd>
+                    }
+                </dl>
+                @if (_current.Status == GenAiJobStatus.Failed)
+                {
+                    <MudAlert Severity="Severity.Error" Dense="true">
+                        <strong>@_current.ErrorCode</strong>
+                        <div class="genai-test-error-message">@_current.ErrorMessage</div>
+                    </MudAlert>
+                }
+                @if (_current.Assets.Count > 0)
+                {
+                    <div class="genai-test-results">
+                        @foreach (var asset in _current.Assets)
+                        {
+                            var url = Api.MediaContentUrl(asset.Id, _organizationId);
+                            <figure>
+                                @if (asset.ContentType.StartsWith("video/", StringComparison.Ordinal))
+                                {
+                                    <video src="@url" controls loop muted playsinline aria-label="@asset.FileName"></video>
+                                }
+                                else
+                                {
+                                    <img src="@url" alt="@(L.Format("GenAiOperationTestPanel.OutputAlt", new { name = asset.FileName }))" loading="lazy" />
+                                }
+                                <figcaption>
+                                    <span class="genai-test-filename">@asset.FileName</span>
+                                    <small>@asset.ContentType · @FormatSize(asset.SizeBytes)</small>
+                                    <span class="genai-test-ai-label">@L["GenAiOperationTestPanel.AiGenerated"]</span>
+                                    <span class="genai-test-file-actions">
+                                        <a href="@url" download="@asset.FileName">@L["GenAiOperationTestPanel.Download"]</a>
+                                        <MudButton Variant="Variant.Text" Size="Size.Small" Color="Color.Error"
+                                                   Disabled="@Busy" OnClick="() => DeleteAssetAsync(asset)">
+                                            @L["GenAiOperationTestPanel.Delete"]
+                                        </MudButton>
+                                    </span>
+                                </figcaption>
+                            </figure>
+                        }
+                    </div>
+                }
+            </article>
+        }
+
+        @if (_recent.Count > 0)
+        {
+            <div class="genai-test-recent">
+                <h3>@L["GenAiOperationTestPanel.RecentRuns"]</h3>
+                <ul>
+                    @foreach (var run in _recent)
+                    {
+                        <li class="@(run.Id == _current?.Id ? "selected" : null)">
+                            <button type="button" @onclick="() => SelectRunAsync(run)">
+                                <span class="genai-test-recent-name">@(run.OperationName ?? L["GenAiOperationTestPanel.TestRun"])</span>
+                                <small>@run.CreatedAt.ToLocalTime().ToString("g") · @Elapsed(run)</small>
+                                <span class="genai-test-status @run.Status.ToString().ToLowerInvariant()">@StatusLabel(run.Status)</span>
+                            </button>
+                        </li>
+                    }
+                </ul>
+            </div>
+        }
+    }
+</section>
+
+@code {
+    private const long MaximumSourceBytes = 256L * 1024 * 1024;
+
+    private sealed record OperationOption(GenAiOperationConfigurationResponse Operation, string Label);
+
+    private readonly CancellationTokenSource _disposed = new();
+    private List<OperationOption> _operations = [];
+    private List<OrganizationResponse> _organizations = [];
+    private List<GenAiJobResponse> _recent = [];
+    private readonly List<MediaAssetResponse> _sources = [];
+    private Guid _organizationId;
+    private Guid _operationId;
+    private string _prompt = string.Empty;
+    private string? _negativePrompt;
+    private int? _seed;
+    private int? _width;
+    private int? _height;
+    private double? _duration;
+    private GenAiRequestPreviewResponse? _preview;
+    private GenAiJobResponse? _current;
+    private string? _error;
+    private bool _loading;
+    private bool _starting;
+    private bool _uploading;
+    private bool _canceling;
+    private Task? _pollTask;
+
+    private GenAiOperationConfigurationResponse? SelectedOperation =>
+        _operations.FirstOrDefault(x => x.Operation.Id == _operationId)?.Operation;
+    private bool IsVideo => SelectedOperation?.OperationType is GenAiOperationType.VideoGeneration or GenAiOperationType.VideoEditing;
+    private bool IsEdit => SelectedOperation?.OperationType is GenAiOperationType.ImageEditing or GenAiOperationType.VideoEditing;
+    private bool Busy => _starting || _uploading;
+    private bool CanSubmit => !Busy && _organizationId != Guid.Empty && SelectedOperation is not null &&
+                              !string.IsNullOrWhiteSpace(_prompt) && (!IsEdit || _sources.Count > 0);
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        _error = null;
+        try
+        {
+            var profiles = await Api.ListAsync(_disposed.Token);
+            _operations = profiles.Where(p => p.IsEnabled)
+                .SelectMany(p => p.Operations.Where(o => o.IsEnabled).Select(o => new OperationOption(o,
+                    $"{p.Name} · {o.Name} ({OperationLabel(o.OperationType)})")))
+                .OrderBy(x => x.Label, StringComparer.CurrentCultureIgnoreCase).ToList();
+            if (SelectedOperation is null) _operationId = _operations.FirstOrDefault()?.Operation.Id ?? Guid.Empty;
+            if (_operations.Count == 0) return; // nothing to test yet; the empty state explains what to do
+            _organizations = (await Organizations.ListAsync(_disposed.Token)).OrderBy(x => x.Name).ToList();
+            if (_organizations.All(x => x.Id != _organizationId)) _organizationId = _organizations.FirstOrDefault()?.Id ?? Guid.Empty;
+            await LoadRecentAsync();
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception exception)
+        {
+            _error = exception.Message;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task LoadRecentAsync()
+    {
+        if (_organizationId == Guid.Empty) { _recent = []; return; }
+        _recent = (await Api.ListTestRunsAsync(_organizationId, 10, _disposed.Token)).ToList();
+    }
+
+    private async Task OrganizationChangedAsync(Guid organizationId)
+    {
+        _organizationId = organizationId;
+        _sources.Clear();
+        _current = null;
+        _preview = null;
+        try { await LoadRecentAsync(); }
+        catch (Exception exception) when (exception is not OperationCanceledException) { _error = exception.Message; }
+    }
+
+    private void OperationChanged(Guid operationId)
+    {
+        _operationId = operationId;
+        _preview = null;
+        if (!IsEdit) _sources.Clear();
+    }
+
+    private GenAiMediaRequest BuildRequest() => new(
+        _prompt.Trim(),
+        _operationId,
+        string.IsNullOrWhiteSpace(_negativePrompt) ? null : _negativePrompt.Trim(),
+        _seed,
+        _width,
+        _height,
+        null,
+        IsVideo ? _duration : null,
+        null,
+        IsEdit ? _sources.Select(x => x.Id).ToList() : null);
+
+    private async Task PreviewAsync()
+    {
+        _error = null;
+        try
+        {
+            _preview = await Api.PreviewTestRunAsync(new PreviewGenAiTestRunRequest(_operationId, BuildRequest(), _organizationId), _disposed.Token);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            _preview = null;
+            _error = exception.Message;
+        }
+    }
+
+    private async Task RunAsync()
+    {
+        _error = null;
+        _starting = true;
+        try
+        {
+            _current = await Api.StartTestRunAsync(new StartGenAiTestRunRequest(_organizationId, _operationId, BuildRequest()), _disposed.Token);
+            await LoadRecentAsync();
+            StartPolling();
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            _error = exception.Message;
+        }
+        finally
+        {
+            _starting = false;
+        }
+    }
+
+    private async Task SelectRunAsync(GenAiJobResponse run)
+    {
+        _error = null;
+        try
+        {
+            _current = await Api.GetJobAsync(run.Id, _organizationId, _disposed.Token);
+            StartPolling();
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            _error = exception.Message;
+        }
+    }
+
+    private async Task CancelAsync()
+    {
+        if (_current is null) return;
+        _canceling = true;
+        try
+        {
+            _current = await Api.CancelJobAsync(_current.Id, _organizationId, _disposed.Token);
+            await LoadRecentAsync();
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            _error = exception.Message;
+        }
+        finally
+        {
+            _canceling = false;
+        }
+    }
+
+    private void StartPolling()
+    {
+        if (_current is null || !IsActive(_current) || _pollTask is { IsCompleted: false }) return;
+        _pollTask = PollAsync();
+    }
+
+    private async Task PollAsync()
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(2));
+        try
+        {
+            while (_current is not null && IsActive(_current) && await timer.WaitForNextTickAsync(_disposed.Token))
+            {
+                var jobId = _current.Id;
+                var latest = await Api.GetJobAsync(jobId, _organizationId, _disposed.Token);
+                if (_current?.Id != jobId) continue; // another run was selected; keep polling that one
+                _current = latest;
+                if (!IsActive(latest)) await LoadRecentAsync();
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception exception)
+        {
+            _error = exception.Message;
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private async Task UploadSourcesAsync(InputFileChangeEventArgs e)
+    {
+        _error = null;
+        _uploading = true;
+        try
+        {
+            foreach (var file in e.GetMultipleFiles(8))
+            {
+                await using var content = file.OpenReadStream(MaximumSourceBytes, _disposed.Token);
+                _sources.Add(await Api.UploadMediaAsync(_organizationId, content, file.Name,
+                    string.IsNullOrWhiteSpace(file.ContentType) ? "application/octet-stream" : file.ContentType, _disposed.Token));
+            }
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            _error = exception.Message;
+        }
+        finally
+        {
+            _uploading = false;
+        }
+    }
+
+    private async Task DeleteAssetAsync(MediaAssetResponse asset)
+    {
+        if (_current is null) return;
+        _error = null;
+        try
+        {
+            await Api.DeleteMediaAsync(asset.Id, _organizationId, _disposed.Token);
+            _current = _current with { Assets = _current.Assets.Where(x => x.Id != asset.Id).ToList() };
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            _error = exception.Message;
+        }
+    }
+
+    private static bool IsActive(GenAiJobResponse job) => job.Status is GenAiJobStatus.Queued or GenAiJobStatus.Running;
+
+    private string StatusLabel(GenAiJobStatus status) => status switch
+    {
+        GenAiJobStatus.Queued => L["GenAiOperationTestPanel.Status.Queued"],
+        GenAiJobStatus.Running => L["GenAiOperationTestPanel.Status.Running"],
+        GenAiJobStatus.Succeeded => L["GenAiOperationTestPanel.Status.Succeeded"],
+        GenAiJobStatus.Failed => L["GenAiOperationTestPanel.Status.Failed"],
+        _ => L["GenAiOperationTestPanel.Status.Canceled"]
+    };
+
+    private static Color StatusColor(GenAiJobStatus status) => status switch
+    {
+        GenAiJobStatus.Succeeded => Color.Success,
+        GenAiJobStatus.Failed => Color.Error,
+        GenAiJobStatus.Canceled => Color.Default,
+        _ => Color.Info
+    };
+
+    private string OperationLabel(GenAiOperationType type) => type switch
+    {
+        GenAiOperationType.ImageGeneration => L["GenAiOperationTestPanel.Type.ImageGeneration"],
+        GenAiOperationType.ImageEditing => L["GenAiOperationTestPanel.Type.ImageEditing"],
+        GenAiOperationType.VideoGeneration => L["GenAiOperationTestPanel.Type.VideoGeneration"],
+        _ => L["GenAiOperationTestPanel.Type.VideoEditing"]
+    };
+
+    private static string Elapsed(GenAiJobResponse job)
+    {
+        var start = job.StartedAt ?? job.CreatedAt;
+        var end = job.CompletedAt ?? (IsActive(job) ? DateTimeOffset.UtcNow : job.UpdatedAt);
+        var span = end - start;
+        if (span < TimeSpan.Zero) span = TimeSpan.Zero;
+        return span.TotalMinutes >= 1 ? $"{(int)span.TotalMinutes}m {span.Seconds:00}s" : $"{span.TotalSeconds:0.0}s";
+    }
+
+    private static string FormatSize(long bytes) => bytes switch
+    {
+        >= 1024 * 1024 => $"{bytes / (1024d * 1024):0.0} MB",
+        >= 1024 => $"{bytes / 1024d:0} KB",
+        _ => $"{bytes} B"
+    };
+
+    public async ValueTask DisposeAsync()
+    {
+        await _disposed.CancelAsync();
+        if (_pollTask is not null)
+        {
+            try { await _pollTask; } catch (OperationCanceledException) { }
+        }
+        _disposed.Dispose();
+    }
+}

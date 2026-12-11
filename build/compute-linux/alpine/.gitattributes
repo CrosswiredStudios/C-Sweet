@@ -1,4 +1,0 @@
-*.sh text eol=lf
-*.init text eol=lf
-*.py text eol=lf
-Dockerfile text eol=lf

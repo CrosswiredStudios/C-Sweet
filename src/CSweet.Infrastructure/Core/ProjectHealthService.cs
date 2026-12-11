@@ -196,12 +196,13 @@ public sealed partial class ProjectHealthService(CSweetDbContext db, ProjectHeal
                 .DistinctBy(x => new { x.Kind, x.SourceId, x.Detail }).OrderBy(x => x.OccurredAt).TakeLast(100).ToArray();
             if (existing is not null)
             {
-                if (await TechnicalPlanningDiagnosticAsync(existing, token) is { } diagnostic)
-                    RetainTechnicalPlanningDiagnosis(existing, diagnostic);
+                var correctOwnerReport = await TechnicalPlanningFailureAsync(existing, token) is { } planningFailure &&
+                    RetainTechnicalPlanningDiagnosis(existing, planningFailure.Diagnostic) &&
+                    planningFailure.IsHandoff && OwnerReport(existing) is { RequiresOwnerInput: true };
                 var combined = Deserialize<ProjectDiagnosticEvidence>(existing.EvidenceJson).Concat(evidence)
                     .DistinctBy(x => new { x.Kind, x.SourceId, x.Detail }).OrderBy(x => x.OccurredAt).TakeLast(100).ToArray();
                 var serialized = JsonSerializer.Serialize(combined, Json);
-                if (serialized != existing.EvidenceJson)
+                if (serialized != existing.EvidenceJson || correctOwnerReport)
                 {
                     existing.EvidenceJson = serialized; existing.ReviewAt = null; existing.Revision++;
                     await NotifyAsync(existing, token); // Does not extend the hop deadline.

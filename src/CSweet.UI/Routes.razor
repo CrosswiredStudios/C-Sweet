@@ -2,6 +2,8 @@
 @using CSweet.Contracts.Setup
 @inject HttpClient Http
 @inject IAuthenticationApiClient AuthenticationApi
+@inject IBusinessContext Businesses
+@inject BusinessWorkspaceAccess BusinessAccess
 @inject NavigationManager Navigation
 @inject AuthSessionStore Session
 @inject AppCulture Culture
@@ -106,22 +108,38 @@
             return;
         }
 
-        if (auth.HostedWebSignIn)
+        if (auth.HostedWebSignIn && !auth.HostedOfficesReviewed)
         {
-            if (!auth.HostedOfficesReviewed) RedirectUnless(path, "offices", "/offices");
+            RedirectUnless(path, "offices", "/offices");
             return;
         }
-        try
+        if (!auth.HostedWebSignIn)
         {
-            var status = await Http.GetFromJsonAsync<SetupStatusResponse>("api/setup/status", cancellationToken);
-            if (status is { IsFirstRunComplete: false })
+            try
             {
-                RedirectUnless(path, "setup", "/setup");
+                var status = await Http.GetFromJsonAsync<SetupStatusResponse>("api/setup/status", cancellationToken);
+                if (status is { IsFirstRunComplete: false })
+                {
+                    RedirectUnless(path, "setup", "/setup");
+                    return;
+                }
+            }
+            catch
+            {
+                // Signed in, but setup state is unavailable: pages show connectivity state.
             }
         }
-        catch
+
+        try
         {
-            // Signed in, but setup state is unavailable: keep the route; pages show connectivity state.
+            var redirect = await BusinessAccess.RedirectForRouteAsync(path, Businesses, cancellationToken);
+            if (redirect is not null && !context.CancellationToken.IsCancellationRequested)
+                Navigation.NavigateTo(redirect, replace: true);
+        }
+        catch (OperationCanceledException) when (context.CancellationToken.IsCancellationRequested) { }
+        catch (Exception exception) when (exception is HttpRequestException or OperationCanceledException or ApiClientException)
+        {
+            if (!context.CancellationToken.IsCancellationRequested) Navigation.NavigateTo("/", replace: true);
         }
     }
 
