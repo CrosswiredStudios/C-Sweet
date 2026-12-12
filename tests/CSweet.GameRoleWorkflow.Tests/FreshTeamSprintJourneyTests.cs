@@ -86,8 +86,10 @@ public sealed partial class FreshTeamSprintJourneyTests(Xunit.Abstractions.ITest
             e.IdempotencyKey.StartsWith("sprint-completed:")).ToListAsync());
     }
 
-    [Fact, Trait("Category", "AgentHarness")]
-    public async Task Malformed_review_proof_resumes_the_assigned_developer_once_from_checkpoint()
+    [Theory, Trait("Category", "AgentHarness")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Malformed_review_proof_resumes_the_assigned_developer_once_from_checkpoint(bool reviewUpdate)
     {
         var model = new FirstSprintModel(false);
         await using var platform = new FreshTeamSprintPlatform(useSoftwareDeveloper: true);
@@ -125,6 +127,37 @@ public sealed partial class FreshTeamSprintJourneyTests(Xunit.Abstractions.ITest
         var reviewAssignment = review.Payload.Deserialize<WorkExecutionAssignment>(JsonSerializerOptions.Web)!;
         Assert.Contains(reviewAssignment.PriorOutcomes!, o => o.AttemptId == published.AttemptId &&
             o.Evidence.Any(e => e.Kind == "commit" && e.Value == published.Evidence.Single(c => c.Kind == "commit").Value));
+        if (reviewUpdate)
+        {
+            const string failure = "File evidence did not compact enough for a reliable final review.";
+            await platform.ReportExecutionAsync(review, AgentWorkResult.Success(new WorkExecutionOutcomeV1(
+                reviewAssignment.StageExecutionId, reviewAssignment.AttemptId, WorkExecutionDispositions.Blocked, "blocked",
+                failure, JsonSerializer.SerializeToElement(new { reviewProcessingError = failure }), [], [failure])));
+            var stage = await platform.Db.WorkStageExecutions.SingleAsync(x => x.Id == reviewAssignment.StageExecutionId);
+            var install = await platform.Db.AgentInstallations.Include(i => i.PackageVersion)
+                .SingleAsync(i => i.Id == platform.Victor.AgentInstallationId);
+            platform.Db.AgentRunLogs.Add(new() { Id = Guid.NewGuid(), AgentInstallationId = install.Id,
+                AgentWorkItemId = review.WorkId, AgentPackageVersion = "6.15.42", StartedAt = DateTimeOffset.UtcNow });
+            install.UpdatedAt = stage.UpdatedAt.AddSeconds(1);
+            install.PackageVersion!.Version = "6.15.42";
+            install.ConfigurationSyncStatus = CSweet.Domain.Setup.AgentConfigurationSyncStatus.Current;
+            await platform.Db.SaveChangesAsync();
+            Assert.Null(await platform.ClaimAsync(platform.Victor));
+            Assert.Equal(WorkStageExecutionStatus.Blocked, stage.Status);
+            install.PackageVersion.Version = "6.15.43";
+            await platform.Db.SaveChangesAsync();
+            await team.StartHostsAsync();
+            var claimed = Assert.IsType<CSweet.Infrastructure.Setup.ClaimedAgentWork>(await platform.ClaimAsync(platform.Victor));
+            var resumed = claimed.Payload.Deserialize<WorkExecutionAssignment>(JsonSerializerOptions.Web)!;
+            Assert.Equal(stage.Id, resumed.StageExecutionId);
+            Assert.NotEqual(reviewAssignment.AttemptId, resumed.AttemptId);
+            Assert.Contains(resumed.PriorOutcomes!, o => o.AttemptId == published.AttemptId &&
+                o.Evidence.Any(e => e.Kind == "commit" && e.Value == published.Evidence.Single(c => c.Kind == "commit").Value));
+            await team.StartHostsAsync();
+            Assert.Null(await platform.ClaimAsync(platform.Victor));
+            Assert.Single(await platform.Db.WorkOrchestrationEvents.Where(e =>
+                e.StageExecutionId == stage.Id && e.EventType == "stage.executor-update.recovery").ToListAsync());
+        }
         Assert.Null(await platform.ClaimAsync(platform.Engineer));
     }
 

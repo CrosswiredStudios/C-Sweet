@@ -39,6 +39,20 @@ public sealed partial class WorkOrchestrator
         catch (JsonException) { return false; }
     }
 
+    // A pre-6.15.43 review could stop before verdict when the notes failed a
+    // compression ratio check. Do not generalize this to findings or other stops.
+    private static bool IsLegacyReviewCompaction(WorkStageExecution stage)
+    {
+        const string error = "File evidence did not compact enough for a reliable final review.";
+        if (stage is not { StageKey: "technical-review", StageType: WorkOrchestrationStageType.AgentExecution,
+            Status: WorkStageExecutionStatus.Blocked, LastError: error }) return false;
+        return WorkOrchestrationService.ReadCompletedOutcome(stage) is
+            { Disposition: "Blocked", OutcomeCode: "blocked", Summary: error, Diagnostics: [error],
+                Evidence: [], Output: { ValueKind: JsonValueKind.Object } output } &&
+            output.EnumerateObject().Count() == 1 && output.TryGetProperty("reviewProcessingError", out var cause) &&
+            cause.ValueKind == JsonValueKind.String && cause.GetString() == error;
+    }
+
     internal async Task RecoverUpdatedExecutorsAsync(WorkSprintExecution execution,
         WorkOrchestrationPolicyRevision policy, DateTimeOffset now, CancellationToken token)
     {
@@ -53,7 +67,8 @@ public sealed partial class WorkOrchestrator
             var last = stage.Attempts.OrderByDescending(a => a.Attempt).FirstOrDefault();
             if (last?.AgentWorkItemId is not { } workId || last.CompletedAt is null) continue;
             var fixture = LegacyQaImageFailure(stage, last);
-            if (fixture is null && !IsPackageRecoverable(stage)) continue;
+            var review = IsLegacyReviewCompaction(stage);
+            if (!review && fixture is null && !IsPackageRecoverable(stage)) continue;
             var installation = await db.AgentInstallations.Include(i => i.PackageVersion).SingleOrDefaultAsync(i =>
                 i.Id == stage.AgentInstallationId && i.BusinessId == execution.OrganizationId.ToString() && i.IsEnabled &&
                 i.RevisionStatus == PluginRevisionStatus.Active && i.SetupState == PluginSetupState.Ready &&
@@ -72,6 +87,8 @@ public sealed partial class WorkOrchestrator
                     l.AgentInstallationId == installation.Id && l.AgentPackageVersion != null)
                 .OrderByDescending(l => l.StartedAt).Select(l => l.AgentPackageVersion).FirstOrDefaultAsync(token);
             if (string.IsNullOrWhiteSpace(priorVersion) || !IsNewerExecutor(package.Version, priorVersion)) continue;
+            if (review && (package.AgentId != "com.csweet.video-game-technical-director" ||
+                IsNewerExecutor("6.15.43", package.Version) || !IsNewerExecutor("6.15.43", priorVersion))) continue;
             if (fixture is not null)
             {
                 if (package.AgentId != "com.csweet.video-game-qa" || IsNewerExecutor("5.10.8", package.Version) ||
