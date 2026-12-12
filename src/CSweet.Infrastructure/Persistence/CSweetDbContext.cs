@@ -927,6 +927,24 @@ public sealed partial class CSweetDbContext : IdentityDbContext<ApplicationUser,
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
+        modelBuilder.Entity<AffairsRegister>(b =>
+        {
+            b.ToTable("AffairsRegisters").HasKey(x => x.OrganizationId);
+            b.Property(x => x.OrganizationId).ValueGeneratedNever();
+            b.Property(x => x.Revision).IsConcurrencyToken();
+            b.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<AffairsOriginal>(b =>
+        {
+            b.ToTable("AffairsOriginals").HasKey(x => x.Id);
+            b.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<AffairsAccess>(b =>
+        {
+            b.ToTable("AffairsAccess").HasKey(x => x.Id);
+            b.HasIndex(x => new { x.OrganizationId, x.At });
+            b.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Cascade);
+        });
         modelBuilder.Entity<PersonalBankConnection>(bank =>
         {
             bank.HasKey(x => new { x.OrganizationId, x.OwnerId });

@@ -1,0 +1,19 @@
+name: Business Affairs source review
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '27 15 * * 2'
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 scripts/test-business-affairs-sources.py

@@ -118,10 +118,10 @@ public sealed partial class BusinessAffairsJourneyTests
         return Encoding.UTF8.GetBytes($"<html><body>{content}<aside>private-history</aside></body></html>");
     }
 
-    private async Task<string> Say(string input, Guid? replay = null)
+    private async Task<string> Say(string input, Guid? replay = null, CSweetAgentBase? manager = null)
     {
         var turn = replay ?? Guid.NewGuid();
-        var host = new AgentTestHost(new BusinessAffairsOfficer(), platform,
+        var host = new AgentTestHost(manager ?? new BusinessAffairsOfficer(), platform,
             new(self.ToString(), "Manager", null, "Manager", null, [], null, null, null));
         var result = await host.DeliverEventAsync(CommunicationEvents.MessageReceived, new
         {

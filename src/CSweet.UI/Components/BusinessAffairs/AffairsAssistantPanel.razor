@@ -1,0 +1,380 @@
+@using CSweet.Contracts.BusinessAffairs
+@using CSweet.Contracts.Communications
+@using CSweet.Contracts.Core
+@using CSweet.Contracts.Realtime
+@using System.Text.RegularExpressions
+@inject HttpClient Http
+@inject IChatTurnApiClient Turns
+@inject AppRealtimeState Realtime
+@implements IDisposable
+
+<aside class="assistant" id="affairs-help" tabindex="-1" aria-label="Business Affairs assistant">
+    <header>
+        <MudIcon Icon="@Icons.Material.Outlined.Forum" />
+        <strong>@(Agent?.Name ?? "Business Affairs assistant")</strong>
+        @if (_chat != null)
+        {
+            <a href="@($"/organizations/{Workspace.OrganizationId}/communications/{_chat.Id}")">History</a>
+        }
+    </header>
+    @if (Agent == null)
+    {
+        <p>Hire and enable a Business Affairs manager to get help here. You can still manage company records.</p>
+        <a href="@($"/organizations/{Workspace.OrganizationId}/employees/marketplace?role=chief-business-affairs-officer")">Find a Business Affairs manager</a>
+    }
+    else
+    {
+        @if (Workspace.Assistants.Length > 1)
+        {
+            <label>Assistant
+                <select disabled="@Busy" value="@Agent.EmployeeId" @onchange="ChangeAgent">
+                    @foreach (var option in Workspace.Assistants)
+                    {
+                        <option value="@option.EmployeeId">@option.Name</option>
+                    }
+                </select>
+            </label>
+        }
+        <p class="small">Private conversation · Messages stay in Communications. Keep tax IDs, names and confidential details out of chat.</p>
+        <div class="suggestions">
+            @foreach (var option in Suggestions())
+            {
+                <button disabled="@Busy" @onclick="() => Send(option.Command)">@option.Label</button>
+            }
+        </div>
+        @if (Record != null && Agent.SupportsPreparation)
+        {
+            <div class="prepare">
+                <strong>@Record.Title</strong>
+                <p class="small">Shares @SharedFields and an opaque reference. The title, notes, dates and files stay here.</p>
+                <button class="primary" disabled="@Busy" @onclick="() => Send(AffairsConversation.Prepare(Record, Workspace.Company))">Prepare @AffairsOptions.Label(Record.Topic).ToLowerInvariant() packet</button>
+                @if (Record.Stage is "Submitted" or "Accepted" or "Returned")
+                {
+                    <p class="small">Saved status · @Record.Stage. Open the packet to share progress with your assistant after reviewing the filing steps.</p>
+                }
+            </div>
+        }
+        else if (!Agent.SupportsPreparation)
+        {
+            <p class="small">Update the manager through Installed Agents to prepare linked packets and use the EIN guide here.</p>
+        }
+        <form @onsubmit="Ask" @onsubmit:preventDefault>
+            <label for="affairs-question">Ask a general question</label>
+            <div class="question">
+                <input id="affairs-question" @bind="_question" @bind:event="oninput" maxlength="450" placeholder="@Placeholder" disabled="@Busy" />
+                <button class="primary" type="submit" disabled="@(Busy || string.IsNullOrWhiteSpace(_question))">Send</button>
+            </div>
+        </form>
+        <div aria-live="polite">
+            @if (_error != null) { <p class="error">@_error</p> }
+            @if (_waiting) { <p>Waiting for @Agent.Name…</p> }
+            @if (_retryMessage != null)
+            {
+                <button disabled="@Busy" @onclick="Resend">Retry the same message</button>
+            }
+            @if (_failed != null)
+            {
+                <p>The last reply did not finish.</p>
+                <button disabled="@Busy" @onclick="RetryTurn">Retry reply</button>
+            }
+            @if (_chat != null || _error != null)
+            {
+                <button class="refresh" disabled="@_sending" @onclick="Refresh">Refresh conversation</button>
+            }
+        </div>
+        @if (_messages.Length > 0)
+        {
+            var latest = _messages[^1];
+            <div class="answer">
+                <span class="small">Latest in this conversation · @latest.SenderDisplayName</span>
+                <div class="reply"><ChatMarkdown Content="@latest.Content" /></div>
+                @if (latest.SenderOrganizationUserId == Agent.EmployeeId && !Busy && MatchesSelection)
+                {
+                    <div class="suggestions">
+                        @foreach (var choice in Choices(latest.Content))
+                        {
+                            <button @onclick="() => _pending = choice">@choice.Label</button>
+                        }
+                    </div>
+                }
+                @if (_pending is { } pending && !Busy && MatchesSelection)
+                {
+                    <div class="confirm">
+                        <strong>@pending.Label</strong><p>@pending.Detail</p>
+                        <div class="suggestions">
+                            <button class="primary" @onclick="() => Send(pending.Command)">Confirm</button>
+                            <button @onclick="() => _pending = null">Cancel</button>
+                        </div>
+                    </div>
+                }
+            </div>
+            @if (_messages.Length > 1)
+            {
+                <details><summary>Earlier messages</summary>
+                    @foreach (var message in _messages.SkipLast(1).Reverse().Take(5))
+                    {
+                        <div class="excerpt"><strong>@message.SenderDisplayName</strong><ChatMarkdown Content="@message.Content" /></div>
+                    }
+                </details>
+            }
+        }
+    }
+</aside>
+
+@code {
+    [Parameter, EditorRequired] public AffairsWorkspace Workspace { get; set; } = default!;
+    [Parameter] public AffairsRecord? Record { get; set; }
+    [Parameter] public string Section { get; set; } = "";
+    private readonly CancellationTokenSource _lifetime = new();
+    private CancellationToken Token => _lifetime.Token;
+    private string Hub => $"api/organizations/{Workspace.OrganizationId}/communications/hub";
+    private Guid? _agentId;
+    private AffairsAssistant? Agent => Workspace.Assistants.FirstOrDefault(x => x.EmployeeId == _agentId) ?? Workspace.Assistants.FirstOrDefault();
+    private CommunicationChatResponse? _chat;
+    private CommunicationHubMessageResponse[] _messages = [];
+    private string? _linkedRequest;
+    private bool MatchesSelection => Record == null
+        ? _linkedRequest?.StartsWith("Prepare ", StringComparison.OrdinalIgnoreCase) != true
+        : _linkedRequest == AffairsConversation.Prepare(Record, Workspace.Company);
+    private bool _sending, _waiting, _loading, _reload;
+    private Guid? _failed, _observed;
+    private SendCommunicationMessageRequest? _retryMessage;
+    private string? _error;
+    private string _question = "";
+    private Choice? _pending;
+    private (string Section, Guid? Record, long Revision)? _context;
+    private bool Busy => _sending || _waiting || _loading;
+    private string Placeholder => Section switch
+    {
+        "ein" => "How do I get an EIN?", "ip" => "What records help with a patent?",
+        "dates" => "How do I track permit renewals?", _ => "How do I set up an LLC?"
+    };
+    private static string Display(string value) => value.Length == 0 ? "unset" : value;
+    private string SharedFields => Record?.Topic switch
+    {
+        "formation" => $"the formation category, state ({Display(Workspace.Company.State)}) and structure ({Display(Workspace.Company.Structure)})",
+        "patent" => $"the patent category, applicant ({Record.Applicant}) and disclosure flag ({Record.Disclosed})",
+        _ => "the record category"
+    };
+
+    private IEnumerable<(string Label, string Command)> Suggestions() => Section switch
+    {
+        "ein" when Agent?.SupportsPreparation == true => [("Prepare for the IRS", "ein prepare"), ("Find an existing EIN", "ein recover"), ("Other application options", "ein alternatives")],
+        "documents" => [("Review current packet", "packet"), ("My checklists", "cases")],
+        "dates" => [("My checklists", "cases"), ("Check chat reminder", "reminder")],
+        "filings" when Record != null => [("My checklists", "cases"), ("Review active checklist", "status")],
+        "ip" => [("Patent preparation", "How do I prepare for a patent?"), ("Brand records", "How do I track a trademark?")],
+        _ => [("Compare structures", "compare"), ("My checklists", "cases"), ("Review current packet", "packet")]
+    };
+
+    private sealed record Choice(string Label, string Command, string Detail);
+    private IEnumerable<Choice> Choices(string reply)
+    {
+        if (Record is { } record && Agent?.SupportsPreparation == true &&
+            AffairsConversation.ProgressCommand(record, Workspace.Company, _linkedRequest, reply) is { } progress)
+        {
+            var (label, message) = progress.Split(' ')[0] switch
+            {
+                "sent" => ("Share submission", "Confirm that you submitted this filing outside C-Sweet."),
+                "accepted" => ("Share acceptance", "Confirm the agency accepted the filing based on the response you received."),
+                _ => ("Share return", "Confirm the agency returned the filing based on the response you received.")
+            };
+            yield return new(label, progress, $"{message} Only the reported step and packet code go to your assistant. This sends nothing to an agency.");
+        }
+        foreach (Match match in Regex.Matches(reply, @"`((share|document|research|guide) [0-9a-f]{12})`"))
+        {
+            var command = match.Groups[1].Value;
+            yield return match.Groups[2].Value switch
+            {
+                "share" => new("Request specialist review", command, "Send the displayed categories and evidence flags to the approved specialist."),
+                "research" => new("Check official source", command, "Request the listed agency page through the research provider."),
+                "guide" => new("Get filing steps", command, "Send procedure, page code and both hashes to the filing provider. No filing takes place."),
+                _ => new("Create company draft", command, "Save this packet in shared company Documents. Company access rules apply.")
+            };
+        }
+    }
+
+    protected override void OnParametersSet()
+    {
+        var current = (Section, Record?.Id, Workspace.Revision);
+        if (_context != current)
+        {
+            _pending = null;
+            _retryMessage = null;
+        }
+        _context = current;
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        Realtime.EventReceived += OnEvent;
+        Realtime.Reconnected += OnReconnect;
+        await Refresh();
+    }
+
+    private void OnEvent(AppRealtimeEventEnvelope e)
+    {
+        if (e.OrganizationId == Workspace.OrganizationId && e.EventType.StartsWith("com.csweet.communication.", StringComparison.Ordinal))
+            OnReconnect();
+    }
+    private void OnReconnect() => _ = InvokeAsync(Refresh);
+
+    private async Task ChangeAgent(ChangeEventArgs e)
+    {
+        if (Busy || !Guid.TryParse(e.Value?.ToString(), out var selected)) return;
+        _agentId = selected;
+        _retryMessage = null;
+        _pending = null;
+        _messages = [];
+        _chat = null;
+        _failed = null;
+        _question = "";
+        await Refresh();
+    }
+
+    private bool Private(CommunicationChatResponse chat, Guid employee) =>
+        chat is { IsPrivate: true, IsDirect: true, Participants.Count: 2 } &&
+        chat.Participants.Any(p => p.OrganizationUserId == employee && p.EmployeeType == "Agent") &&
+        chat.Participants.Any(p => p.OrganizationUserId == Workspace.ActorId && p.EmployeeType == "Human");
+
+    private async Task<CommunicationChatResponse?> FindChat(Guid employee)
+    {
+        var hub = await Http.GetFromJsonAsync<CommunicationHubResponse>(Hub, Token);
+        if (hub == null || hub.IsReadOnlyPerspective || hub.CurrentOrganizationUserId != Workspace.ActorId ||
+            hub.ViewedOrganizationUserId != Workspace.ActorId) throw new InvalidOperationException();
+        return hub.Chats.FirstOrDefault(c => Private(c, employee));
+    }
+
+    private async Task Refresh()
+    {
+        if (Agent == null || _lifetime.IsCancellationRequested) return;
+        if (_loading) { _reload = true; return; }
+        _loading = true;
+        try
+        {
+            do
+            {
+                _reload = false;
+                _chat = await FindChat(Agent.EmployeeId);
+                var last = _messages.LastOrDefault()?.Id;
+                if (_retryMessage == null) _error = null;
+                if (_chat == null)
+                {
+                    _messages = [];
+                    _waiting = false;
+                    _failed = null;
+                    _pending = null;
+                    continue;
+                }
+                var path = $"{Hub}/chats/{_chat.Id}";
+                var turns = await Turns.ListTurnsAsync(Workspace.OrganizationId, _chat.Id, Token);
+                var history = (await Http.GetFromJsonAsync<CommunicationHubMessageResponse[]>($"{path}/messages", Token) ?? [])
+                    .Where(m => m.ChatId == _chat.Id && (m.SenderOrganizationUserId == Workspace.ActorId ||
+                        m.SenderOrganizationUserId == Agent.EmployeeId)).OrderBy(m => m.Sequence).ToArray();
+                // The conversation is shared across this owner's records. Never offer a
+                // previous packet's approvals next to a different selected record.
+                _linkedRequest = history.LastOrDefault(m => m.SenderOrganizationUserId == Workspace.ActorId &&
+                    Regex.IsMatch(m.Content, @"^\s*(prepare|start|open|forget)\b", RegexOptions.IgnoreCase))?.Content;
+                _messages = history.TakeLast(6).ToArray();
+                if (last != _messages.LastOrDefault()?.Id) _pending = null;
+                var active = turns.OrderByDescending(t => t.CreatedAt).FirstOrDefault();
+                _waiting = active != null && active.Status is not ("Completed" or "CompletedWithWarnings" or "Failed" or "Cancelled");
+                _failed = active?.Status is "Failed" or "Cancelled" ? active.Id : null;
+                if (_waiting && active != null && active.Id != _observed)
+                {
+                    _observed = active.Id;
+                    _ = Observe(active);
+                }
+            } while (_reload && !_lifetime.IsCancellationRequested);
+        }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
+        catch (Exception)
+        {
+            _messages = [];
+            _pending = null;
+            _failed = null;
+            _waiting = false;
+            _chat = null;
+            _error = "Could not load private messages. Check access and refresh.";
+        }
+        finally { _loading = false; if (!_lifetime.IsCancellationRequested) StateHasChanged(); }
+    }
+
+    private async Task Observe(ChatTurnResponse turn)
+    {
+        try
+        {
+            await foreach (var evt in Turns.StreamTurnEventsAsync(Workspace.OrganizationId, turn.ConversationId, turn.Id, turn.LastSequence, Token))
+                if (evt.Status is "Completed" or "CompletedWithWarnings" or "Failed" or "Cancelled") break;
+        }
+        catch (Exception) { /* Messages and turn status are authoritative after a disconnect. */ }
+        if (!_lifetime.IsCancellationRequested && _chat?.Id == turn.ConversationId) await InvokeAsync(Refresh);
+    }
+
+    private async Task Ask()
+    {
+        var input = _question.Trim();
+        if (input.Length is < 1 or > 450 || Regex.IsMatch(input, @"\d|@|https?://|\b(password|secret|ssn|itin|credential)\b", RegexOptions.IgnoreCase))
+        {
+            _error = "Ask a general question without numbers, credentials, email or links.";
+            return;
+        }
+        await Send(input);
+    }
+
+    private Task Resend() => Send(_retryMessage!.Content, _retryMessage);
+    private async Task Send(string text, SendCommunicationMessageRequest? retry = null)
+    {
+        if (Busy || Agent == null) return;
+        _sending = true;
+        _error = null;
+        _pending = null;
+        var request = retry ?? new SendCommunicationMessageRequest(text, $"affairs:{Guid.NewGuid():N}");
+        try
+        {
+            var employee = Agent.EmployeeId;
+            var chat = await FindChat(employee);
+            if (chat == null)
+            {
+                using var creation = await Http.PostAsJsonAsync($"{Hub}/chats",
+                    new CreateCommunicationChatRequest(null, null, true, true, [employee]), Token);
+                creation.EnsureSuccessStatusCode();
+                chat = await creation.Content.ReadFromJsonAsync<CommunicationChatResponse>(Token);
+            }
+            if (chat == null || !Private(chat, employee)) throw new InvalidOperationException();
+            _chat = chat;
+            _retryMessage = request;
+            using var response = await Http.PostAsJsonAsync($"{Hub}/chats/{chat.Id}/messages", request, Token);
+            response.EnsureSuccessStatusCode();
+            _retryMessage = null;
+            _question = "";
+            _observed = null;
+            await Refresh();
+        }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
+        catch (Exception) { _error = "Could not confirm delivery. Refresh or retry this request. Check that the agent is available."; }
+        finally { _sending = false; }
+    }
+
+    private async Task RetryTurn()
+    {
+        if (_failed == null || _chat == null || Busy) return;
+        _sending = true;
+        try
+        {
+            _observed = null;
+            await Turns.RetryTurnAsync(Workspace.OrganizationId, _chat.Id, _failed.Value, Token);
+            await Refresh();
+        }
+        catch (Exception) { _error = "The reply could not be retried. Refresh the conversation."; }
+        finally { _sending = false; }
+    }
+
+    public void Dispose()
+    {
+        Realtime.EventReceived -= OnEvent;
+        Realtime.Reconnected -= OnReconnect;
+        _lifetime.Cancel();
+        _lifetime.Dispose();
+    }
+}

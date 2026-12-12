@@ -1,0 +1,11 @@
+@page "/organizations/{OrganizationId:guid}/business-affairs"
+@page "/organizations/{OrganizationId:guid}/business-affairs/{Section}"
+@using CSweet.UI.Components.BusinessAffairs
+
+<PageTitle>Business Affairs · C-Sweet</PageTitle>
+<AffairsDesk @key="OrganizationId" OrganizationId="OrganizationId" Section="@(Section ?? "overview")" />
+
+@code {
+    [Parameter] public Guid OrganizationId { get; set; }
+    [Parameter] public string? Section { get; set; }
+}

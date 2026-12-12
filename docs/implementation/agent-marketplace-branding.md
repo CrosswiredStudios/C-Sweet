@@ -64,37 +64,46 @@ unfinished. The intended long-term sources are the live marketplace and download
 locally installed agents for air-gapped systems. This artwork update does not change
 catalog discovery or implement that future migration.
 
-All 22 current entries in `src/CSweet.Api/first-party-agents.json` have a unique
-portrait and a clothing-coordinated accent. Portraits are bundled as 768 × 768 JPEGs
-in `src/CSweet.UI/wwwroot/images/agents/`, with versioned filenames. These temporary
-entries use `_content/CSweet.UI/images/agents/<slug>-v1.jpg` so images work without an
-external image host. The UI permits only that narrowly defined local portrait path
-in addition to HTTPS URLs; publisher manifest validation is unchanged. This does
-not yet add a general offline asset importer for downloaded agent packages.
+The bundled listings in `src/CSweet.Api/first-party-agents.json` use unique portraits
+and coordinated accents. OpenHands Developer intentionally uses the default avatar.
+JPEG and PNG portraits live in `src/CSweet.UI/wwwroot/images/agents/` and are served
+from `_content/CSweet.UI/images/agents/<slug>-v1.jpg` or the corresponding PNG path.
+The UI accepts these local paths alongside HTTPS URLs. Publisher manifests still
+require HTTPS for images.
 
 The collection was generated with the built-in image generation tool. Reproducible
 art direction, individual prompts, roles, and accent colors are recorded in
 [the portrait prompt set](../design/agent-portrait-prompts.json). Missing or failed
 portraits still use the default avatar; missing logos still show the company name.
 
+For new portraits, use Evelyn Brooks (`chief-of-staff-v1.jpg`) and Victor Lin
+(`video-game-technical-director-v1.jpg`) as visual references. Match their natural
+adult proportions, individual hair strands, subtle skin texture and soft studio
+lighting. Frame the subject from mid-chest up, with the full hairstyle visible
+and a muted background. Compare the result at card size alongside both references.
+
 ## Agent names and portable branding
 
-The 22 first-party entries now use realistic fictional names; `RoleName`, role keys,
-agent IDs, and listing slugs retain their existing meaning. The corresponding root
-agent manifests use the same names, and agents with a compiled default display name
-have that default synchronized. Existing installed metadata is refreshed through
-the normal import/update flow.
+Bundled display names are independent of role keys and agent IDs. The six Business
+Affairs listings use fictional names here while their source manifests use role titles.
+Their `LicenseRef-Unspecified` value records the absence of a declared license.
+Local source listings read their own manifest metadata. See the
+[Development catalog guide](../../Plugins/Agents/README.md) for setup.
 
-Every catalog agent repository includes `assets/branding/portrait-v1.jpg`,
-`assets/branding/csweet-icon.svg`, and an asset README. Manifest `catalog.imageUrl`
-and `catalog.companyLogoUrl` point to those files on the repository's `main` branch,
-with the matching `catalog.accentColor`. These links become available after pushing
-the changes; this update does not publish them. The embedded catalog continues to
-use bundled assets, including the shared `_content/CSweet.UI/images/csweet-icon.svg`.
-The logo is byte-for-byte identical to the app's `/images/icon.svg`.
+Publishers can provide `assets/branding/portrait-v1.jpg` and
+`assets/branding/csweet-icon.svg` via `catalog.imageUrl` and `catalog.companyLogoUrl`.
+The embedded catalog uses bundled assets, including `_content/CSweet.UI/images/csweet-icon.svg`.
 
 | Agent | Role |
 | --- | --- |
+| Simone Walker | Chief Business Affairs Officer |
+| Theo Park | Formation Coordinator |
+| Nora Flynn | Filing Coordinator |
+| Vikram Rao | IP Records Specialist |
+| Iris Tran | Public Research Specialist |
+| Elias Brooks | Records Coordinator |
+| RealtyLeadsAI Lead Research Analyst | Lead Research Analyst |
+| RealtyLeadsAI Acquisitions Manager | Acquisitions Manager |
 | Arjun Mehta | Infrastructure Engineer |
 | Evelyn Brooks | Chief of Staff |
 | Maya Patel | Product Manager |

@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text.Encodings.Web;
+using CSweet.Contracts.BusinessAffairs;
 using CSweet.Contracts.Core;
 using CSweet.Domain.Core;
 using CSweet.Infrastructure.Persistence;
@@ -20,6 +21,63 @@ namespace CSweet.IntegrationTests;
 
 public class CoreBusinessDomainTests
 {
+    [Fact]
+    public async Task BusinessAffairsHttpChecksTheCurrentOfficerAndNeverCachesSensitiveResponses()
+    {
+        await using var factory = CreateFactory();
+        using var client = factory.CreateClient(new() { AllowAutoRedirect = false });
+        var org = await CreateOrganizationAsync(client);
+        var api = $"/api/organizations/{org.Id}/business-affairs";
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync(api)).StatusCode);
+        await AuthorizeOwnerAsync(factory, client, org.Id);
+        var account = Guid.Parse(client.DefaultRequestHeaders.GetValues("X-Core-Test-UserId").Single());
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(api)).StatusCode);
+
+        var appointment = Guid.NewGuid();
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<CSweetDbContext>();
+            var actor = await db.CoreOrganizationUsers.SingleAsync(x => x.OrganizationId == org.Id && x.ApplicationUserId == account);
+            db.LeadershipAssignments.Add(new LeadershipAssignment { Id = appointment, OrganizationId = org.Id,
+                OrganizationUserId = actor.Id, PositionKey = LeadershipPositionKeys.ChiefExecutiveOfficer,
+                StartsAt = DateTimeOffset.UtcNow.AddHours(-1) });
+            await db.SaveChangesAsync();
+        }
+
+        var change = new AffairsChange(0, Guid.NewGuid(), Ein: new("Issued", "12-3456789"));
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsJsonAsync(api + "/changes", change)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsJsonAsync(api + "/changes", change)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync(api + "/changes",
+            change with { Ein = new("Issued", "98-7654321") })).StatusCode);
+        var upload = new AffairsChange(1, Guid.NewGuid(), Upload: new("confirmation.pdf", "ein", null, "%PDF-1.5 sample"u8.ToArray()));
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsJsonAsync(api + "/changes", upload)).StatusCode);
+        var view = await client.GetAsync(api);
+        Assert.True(view.Headers.CacheControl is { Private: true, NoStore: true });
+        Assert.DoesNotContain("123456789", (await view.Content.ReadAsStringAsync()).Replace("-", ""));
+        var saved = await view.Content.ReadFromJsonAsync<AffairsWorkspace>();
+        Assert.Equal("6789", saved!.EinLastFour);
+        var download = $"{api}/originals/{Assert.Single(saved.Documents).Id}";
+        var revealed = await client.PostAsJsonAsync(api + "/ein/reveal", new { });
+        Assert.True(revealed.Headers.CacheControl is { Private: true, NoStore: true });
+        Assert.Equal("12-3456789", (await revealed.Content.ReadFromJsonAsync<RevealedEin>())!.Number);
+        var file = await client.PostAsJsonAsync(download, new { });
+        Assert.True(file.Headers.CacheControl is { Private: true, NoStore: true });
+        Assert.Equal(upload.Upload!.Content, (await file.Content.ReadFromJsonAsync<AffairsDownload>())!.Content);
+
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<CSweetDbContext>();
+            (await db.LeadershipAssignments.SingleAsync(x => x.Id == appointment)).EndsAt = DateTimeOffset.UtcNow;
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(api)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync(download, new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync(api + "/ein/reveal", new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync(api + "/changes", change)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync(api + "/reminder",
+            new AffairsReminder(saved.Revision, Guid.NewGuid(), 7))).StatusCode);
+    }
+
     [Fact]
     public async Task CreateOrganization_ReturnsCreated()
     {
