@@ -228,7 +228,26 @@ public sealed partial class PlatformLlmCapabilityHandlerTests
     }
 
     [Fact]
-    public async Task StreamAsync_ResolvesVerifiedOpaqueAttachmentAndDeniesForgedDigest()
+    public Task StreamAsync_ResolvesVerifiedOpaqueAttachmentAndDeniesForgedDigest() =>
+        CheckAttachmentAsync(Encoding.UTF8.GetBytes("# Reference\n\nA clockwork ocean world."),"world.md","text/markdown","creative-pitch");
+
+    private sealed class FramingFixtureAttribute : FactAttribute
+    {
+        public FramingFixtureAttribute()
+        {
+            if (Environment.GetEnvironmentVariable("CSWEET_EXPORT_FIXTURES")==null)
+                Skip="Set CSWEET_EXPORT_FIXTURES to a directory containing image-to-video.mp4.";
+        }
+    }
+
+    [FramingFixture]
+    public async Task StreamAsync_FramingOnlySendsSixVerifiedImagesAndRejectsForgedVideo()
+    {
+        var clip=Path.Combine(Environment.GetEnvironmentVariable("CSWEET_EXPORT_FIXTURES")!,"image-to-video.mp4");
+        await CheckAttachmentAsync(await File.ReadAllBytesAsync(clip),"clip.mp4","video/mp4","video-framing");
+    }
+
+    private static async Task CheckAttachmentAsync(byte[] bytes,string fileName,string contentType,string invocationKind)
     {
         await using var db = new CSweetDbContext(
             new DbContextOptionsBuilder<CSweetDbContext>()
@@ -240,7 +259,6 @@ public sealed partial class PlatformLlmCapabilityHandlerTests
         var conversationId = Guid.NewGuid();
         var messageId = Guid.NewGuid();
         var attachmentId = Guid.NewGuid();
-        var bytes = Encoding.UTF8.GetBytes("# Reference\n\nA clockwork ocean world.");
         var digest = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
         db.CoreOrganizationUsers.Add(new OrganizationUser
         {
@@ -264,11 +282,12 @@ public sealed partial class PlatformLlmCapabilityHandlerTests
         var resolver = new TestAttachmentResolver(
             attachmentId,
             new CommunicationMessageAttachmentResponse(
-                attachmentId, messageId, "world.md", "text/markdown", bytes.Length, digest),
+                attachmentId, messageId, fileName, contentType, bytes.Length, digest),
             conversationId,
             bytes);
+        var client = new StreamingChatClient();
         var handler = new PlatformLlmCapabilityHandler(
-            db, new StreamingProviderFactory(), new AgentEmployeeIdentityResolver(db),
+            db, new StreamingProviderFactory(client), new AgentEmployeeIdentityResolver(db),
             new AgentInstallationConfigurationService(db, new TestAuditEventWriter()), [resolver],
             new TestMediaAssetService(),
             NullLogger<PlatformLlmCapabilityHandler>.Instance);
@@ -290,10 +309,10 @@ public sealed partial class PlatformLlmCapabilityHandlerTests
                 messages = new[] { new { role = "user", contents = new[] { new
                 {
                     kind = "media_reference", attachmentId, messageId, conversationId,
-                    fileName = "world.md", contentType = "text/markdown",
+                    fileName, contentType,
                     sizeBytes = bytes.Length, sha256 = suppliedDigest
                 } } } },
-                telemetry = new { conversationId, chatTurnId = Guid.NewGuid(), invocationKind = "creative-pitch" }
+                telemetry = new { conversationId, chatTurnId = Guid.NewGuid(), invocationKind }
             }, JsonOptions))
         };
 
@@ -303,6 +322,13 @@ public sealed partial class PlatformLlmCapabilityHandlerTests
             accepted.Add(result);
         Assert.True(resolver.ResolutionCount > 0);
         Assert.All(accepted, result => Assert.True(result.Succeeded, result.Error));
+
+        if (invocationKind=="video-framing")
+        {
+            var samples=client.ReceivedMessages.SelectMany(m=>m.Contents).OfType<DataContent>().ToArray();
+            Assert.Equal(6,samples.Length);
+            Assert.All(samples,image=>Assert.Equal("image/jpeg",image.MediaType));
+        }
 
         var denied = new List<CapabilityResult>();
         await SeedDispatchAuthorityAsync(db, session);

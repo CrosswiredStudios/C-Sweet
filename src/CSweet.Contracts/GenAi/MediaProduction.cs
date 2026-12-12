@@ -9,7 +9,12 @@ public sealed record MediaExport(int? Width = null, int? Height = null, string F
     int? MaxBytes = null, double AnchorX = .5, double AnchorY = .5, int Border = 0,
     bool Interpolate = false, double Fade = 0, string? KeyColor = null,
     int? CropX = null, int? CropY = null, int? CropWidth = null, int? CropHeight = null,
-    int OffsetX = 0, int OffsetY = 0, string Font = "Sans", bool Shadow = true);
+    int OffsetX = 0, int OffsetY = 0, string Font = "Sans", bool Shadow = true,
+    bool Stabilize = false, IReadOnlyList<SubjectPoint>? SubjectPath = null);
+
+/// <summary>Visual center relative to the active frame, measured from the top left.</summary>
+public sealed record SubjectPoint(double X, double Y);
+
 public sealed record MediaProduction(IReadOnlyList<MediaExport> Exports, bool Local = false,
     string Combine = "single", int Variants = 1, string Quality = "standard", bool LocalOnly = false,
     string? Style = null, int DelayMinutes = 0);

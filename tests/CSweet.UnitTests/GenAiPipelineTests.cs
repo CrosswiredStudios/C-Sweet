@@ -368,6 +368,7 @@ public sealed class GenAiPipelineTests
         var catalog = await Call(PlatformCapabilities.MediaProviderCatalogRead, new W.ReadMediaProviderCatalogRequest());
         var summary = Assert.Single(JsonSerializer.Deserialize<W.MediaProviderSummary[]>(catalog.Payload.Span, JsonSerializerOptions.Web)!);
         Assert.Equal(preferred.Id, Assert.Single(summary.Operations, x => x.IsDefault).Id);
+        Assert.True(summary.ConfigurationSchemas.GetProperty("media.production.v1").GetProperty("videoMotion").GetBoolean());
         Assert.Equal(4,summary.ConfigurationSchemas.GetProperty("media.production.v1").GetProperty("maxOutputs").GetInt32());
         var request = new W.RequestMediaJobRequest(Guid.Empty, null, provider.Id, preferred.OperationTypeKey,
             JsonSerializer.SerializeToElement(new { prompt = "Warmer", sourceAssetIds = new[] { source.Id } }),

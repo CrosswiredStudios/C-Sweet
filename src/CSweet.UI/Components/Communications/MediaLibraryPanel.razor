@@ -86,6 +86,10 @@
                                             <option value="contain">Pad to fit</option>
                                             <option value="cover">Center crop</option>
                                             <option value="smart">Smart crop</option>
+                                            @if (video)
+                                            {
+                                                <option value="follow">Follow subject</option>
+                                            }
                                             <option value="stretch">Stretch</option>
                                         </select>
                                     </label>
@@ -147,6 +151,7 @@
     };
     private static readonly Dictionary<string,string> VideoActions = new()
     {
+        ["Stabilize"]="Stabilize this video.",
         ["Trim"]="Trim this video from 0 to 3 seconds.", ["Extract frame"]="Extract the last frame as PNG.",
         ["Speed"]="Convert this video to half speed.", ["Resize"]="Resize this video to 1080p without cropping.",
         ["GIF"]="Convert this video to a GIF at 12 fps.", ["Extend"]="Extend this video by five seconds.",
@@ -183,6 +188,7 @@
         var size=$"{_exportWidth}x{_exportHeight}";
         var kind=video?"video":"image";
         return DraftAsync(_fit switch {
+            "follow" when video => $"Crop this video to {size} and follow the main subject.",
             "smart" => $"Smart crop this {kind} to {size}.",
             "cover" => $"Center crop this {kind} to {size}.",
             "stretch" => $"Resize this {kind} and stretch to {size}.",
@@ -204,6 +210,7 @@
     private void Select(LibraryAsset? item)
     {
         _selected=item; _name=item?.Review?.Name ?? item?.Asset.FileName ?? ""; _tags=item?.Review?.Tags ?? "";
+        _fit="contain";
         _approve=item?.Review?.Approved == true; _crop=false; _left=_top=0;
         _width=item?.Asset.Width ?? 0; _height=item?.Asset.Height ?? 0; _prompt=null; _parents=[];
         if (item == null) return;

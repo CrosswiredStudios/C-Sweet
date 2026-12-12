@@ -43,6 +43,15 @@ public static class MediaFinisher
                 e.Border is < 0 or > 256 || e.Fade is < 0 or > 10 || (e.Loop && e.Seconds == null) ||
                 e.OffsetX is < -8192 or > 8192 || e.OffsetY is < -8192 or > 8192)
                 throw new ArgumentException("Unsupported export settings. Check size, format, duration, quality and placement.");
+            if ((e.Stabilize || e.SubjectPath != null) &&
+                (!plan.Local || plan.Combine != "single" || e.Frame != null || e.Loop ||
+                 e.Format is not (null or "mp4" or "webm" or "gif")))
+                throw new ArgumentException("Motion edits need one existing video without looping or frame extraction.");
+            if (e.SubjectPath is { } path && (path.Count != 6 || e.Width == null || e.Fit != "cover" ||
+                e.CropX != null || e.Rotate != 0 || e.Flip != null ||
+                path.Any(point => point == null || !double.IsFinite(point.X) || !double.IsFinite(point.Y) ||
+                    point.X is < 0 or > 1 || point.Y is < 0 or > 1)))
+                throw new ArgumentException("Following a subject requires six valid positions and a sized crop without rotation or flipping.");
             if (plan.Combine == "extend" && (e.Start != 0 || e.Loop || e.Reverse || e.Frame != null ||
                 e.Speed != 1 || e.Format is not (null or "mp4" or "webm")))
                 throw new ArgumentException("Extend a single video, then apply other time edits separately.");
@@ -126,6 +135,10 @@ public static class MediaFinisher
     }
 
     public static async Task<byte[]> ReviewFramesAsync(byte[] data, string contentType, CancellationToken ct)
+        => (await SampleFramesAsync(data,contentType,ct,contactSheet:true)).Single();
+
+    public static async Task<IReadOnlyList<byte[]>> SampleFramesAsync(byte[] data, string contentType,
+        CancellationToken ct, bool contactSheet = false)
     {
         var demux = contentType switch { "video/mp4" => "mov", "video/webm" => "matroska", _ => throw Error("Unsupported video.") };
         if (data.Length > 25*1024*1024) throw Error("Select a clip smaller than 25 MiB.");
@@ -139,10 +152,19 @@ public static class MediaFinisher
             var probe = await Inspect(dir.FullName,"clip",demux,token);
             if (probe.Seconds is <= 0 or > 120 || (long)probe.Width * probe.Height > 16777216)
                 throw Error("Select a video of up to two minutes.");
+            var filter = $"fps={N(6/probe.Seconds)},scale=480:320:force_original_aspect_ratio=decrease" +
+                (contactSheet ? ",pad=480:320:(ow-iw)/2:(oh-ih)/2,tile=3x2" : "");
+            int count = contactSheet ? 1 : 6;
             await Run(dir.FullName,"ffmpeg",["-nostdin","-v","error","-protocol_whitelist","file","-threads","2",
-                "-f",demux,"-i","clip","-vf",$"fps={N(6/probe.Seconds)},scale=480:320:force_original_aspect_ratio=decrease,pad=480:320:(ow-iw)/2:(oh-ih)/2,tile=3x2",
-                "-frames:v","1","-q:v","2","review.jpg"],token);
-            return await File.ReadAllBytesAsync(Path.Combine(dir.FullName,"review.jpg"),token);
+                "-f",demux,"-i","clip","-vf",filter,"-frames:v",N(count),"-q:v","2","sample-%d.jpg"],token);
+            var samples = new List<byte[]>(count);
+            for (int i=1;i<=count;i++)
+            {
+                var path=Path.Combine(dir.FullName,$"sample-{i}.jpg");
+                if (!File.Exists(path)) throw Error("Unable to sample the clip for review.");
+                samples.Add(await File.ReadAllBytesAsync(path,token));
+            }
+            return samples;
         }
         finally { dir.Delete(true); }
     }
@@ -180,6 +202,24 @@ public static class MediaFinisher
             streams.Any(x => x.GetProperty("codec_type").GetString() == "audio"));
     }
 
+    // ReviewFramesAsync samples six equal intervals. Keep the first and last
+    // positions outside the sample centers and interpolate along the source clock.
+    private static string FollowExpression(IReadOnlyList<SubjectPoint> points, bool horizontal,
+        double seconds, double start)
+    {
+        var position = points.Select(p => horizontal ? p.X : p.Y).ToArray();
+        var axis = horizontal ? "iw" : "ih";
+        var size = horizontal ? "ow" : "oh";
+        var value = N(position[0]);
+        for (int i = 1; i < position.Length; i++)
+        {
+            var delta = position[i] - position[i-1];
+            if (delta != 0)
+                value += $"+({N(delta)})*clip((t+{N(start)})*6/{N(seconds)}-{N(i-.5)},0,1)";
+        }
+        return $"'clip({axis}*({value})-{size}/2,0,{axis}-{size})'";
+    }
+
     private static async Task<GenAiAdapterOutput> Encode(string dir, List<(string File, string Demux, Probe Info)> files,
         MediaProduction plan, MediaExport e, int index, CancellationToken ct)
     {
@@ -213,6 +253,13 @@ public static class MediaFinisher
             args.AddRange(["-threads","2","-protocol_whitelist","file","-f",f.Demux,"-i",f.File]);
         }
         var filters = new List<string>();
+        if (e.Stabilize || e.SubjectPath != null)
+        {
+            if (files[0].Demux is not ("mov" or "matroska") || src.Seconds is <= 0 or > 120 ||
+                (long)src.Width * src.Height > 16777216)
+                throw Error("Select an MP4 or WebM up to two minutes and 16 megapixels for motion edits.");
+            if (e.Stabilize) filters.Add("deshake=rx=16:ry=16:edge=mirror");
+        }
         if (e.Frame == "best") filters.Add("thumbnail=12");
         if (e.Frame == "last") filters.Add("reverse");
         if (e.CropX != null) filters.Add($"crop={e.CropWidth}:{e.CropHeight}:{e.CropX}:{e.CropY}:exact=1");
@@ -225,6 +272,10 @@ public static class MediaFinisher
             var scale = $"scale={w}:{h}:flags=lanczos";
             filters.Add(e.Fit switch
             {
+                "cover" when e.SubjectPath is { } points =>
+                    $"crop=w='min(iw,ih*{w}/{h})':h='min(ih,iw*{h}/{w})':" +
+                    $"x={FollowExpression(points,true,src.Seconds,e.Start)}:" +
+                    $"y={FollowExpression(points,false,src.Seconds,e.Start)}:exact=1," + scale,
                 "cover" => scale + $":force_original_aspect_ratio=increase,crop={w}:{h}:(iw-ow)*{N(e.AnchorX)}:(ih-oh)*{N(e.AnchorY)}:exact=1",
                 "contain" => scale + $":force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)*{N(e.AnchorX)}:(oh-ih)*{N(e.AnchorY)}:0x{e.Background}",
                 _ => scale

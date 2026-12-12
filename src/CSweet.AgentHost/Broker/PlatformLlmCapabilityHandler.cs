@@ -933,7 +933,24 @@ public sealed partial class PlatformLlmCapabilityHandler
                 x.OrganizationUserId == employeeId && x.LeftAt == null, cancellationToken))
             throw new InvalidOperationException("The agent is not an active participant in the attachment conversation.");
 
-        var resolved = new Dictionary<Guid, AIContent>();
+        var framing = request.Telemetry?.InvocationKind == "video-framing";
+        if (framing && mediaReferences.Count + assetReferences.Count != 1)
+            throw new InvalidOperationException("Video framing requires exactly one authorized reference.");
+
+        async Task<IReadOnlyList<AIContent>> ResolveBinaryAsync(byte[] data, string type)
+        {
+            if (framing)
+            {
+                var samples = await CSweet.Infrastructure.GenAi.MediaFinisher.SampleFramesAsync(data,type,cancellationToken);
+                return samples.Select(frame => (AIContent)new DataContent(frame,"image/jpeg")).ToArray();
+            }
+            if (request.Telemetry?.InvocationKind == "visual-review" && type.StartsWith("video/"))
+                return [new DataContent(await CSweet.Infrastructure.GenAi.MediaFinisher.ReviewFramesAsync(
+                    data,type,cancellationToken), "image/jpeg")];
+            return [new DataContent(data,type)];
+        }
+
+        var resolved = new Dictionary<Guid, IReadOnlyList<AIContent>>();
         long totalBytes = 0;
         foreach (var reference in mediaReferences)
         {
@@ -965,15 +982,12 @@ public sealed partial class PlatformLlmCapabilityHandler
                         descriptor.Sha256, StringComparison.OrdinalIgnoreCase))
                     throw new InvalidOperationException("The attachment content failed size or digest verification.");
                 resolved[attachmentId] = descriptor.ContentType is "text/plain" or "text/markdown"
-                    ? new TextContent($"<attachment name=\"{descriptor.FileName}\" type=\"{descriptor.ContentType}\">\n{new UTF8Encoding(false, true).GetString(bytes)}\n</attachment>")
-                    : request.Telemetry?.InvocationKind == "visual-review" && descriptor.ContentType.StartsWith("video/")
-                        ? new DataContent(await CSweet.Infrastructure.GenAi.MediaFinisher.ReviewFramesAsync(
-                            bytes, descriptor.ContentType, cancellationToken), "image/jpeg")
-                        : new DataContent(bytes, descriptor.ContentType);
+                    ? [new TextContent($"<attachment name=\"{descriptor.FileName}\" type=\"{descriptor.ContentType}\">\n{new UTF8Encoding(false, true).GetString(bytes)}\n</attachment>")]
+                    : await ResolveBinaryAsync(bytes,descriptor.ContentType);
             }
         }
 
-        var resolvedAssets = new Dictionary<Guid, AIContent>();
+        var resolvedAssets = new Dictionary<Guid, IReadOnlyList<AIContent>>();
         foreach (var reference in assetReferences)
         {
             if (reference.AssetId is not { } assetId || reference.WorkstreamId is not { } workstreamId ||
@@ -1001,7 +1015,7 @@ public sealed partial class PlatformLlmCapabilityHandler
                 throw new InvalidOperationException("The project media reference failed authentication.");
             if (workstreamId == Guid.Empty)
             {
-                if (grant.PurposeTypeKey != "media.visual-review.v1" || request.Telemetry?.InvocationKind != "visual-review" ||
+                if (grant.PurposeTypeKey != "media.visual-review.v1" || request.Telemetry?.InvocationKind is not ("visual-review" or "video-framing") ||
                     telemetryConversationId is not Guid chat || !await (
                         from asset in _dbContext.MediaAssets
                         join job in _dbContext.GenAiJobs on asset.GenAiJobId equals job.Id
@@ -1042,11 +1056,8 @@ public sealed partial class PlatformLlmCapabilityHandler
                     Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant(), descriptor.Sha256, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("The project media content failed digest verification.");
             resolvedAssets[assetId] = descriptor.ContentType is "text/plain" or "text/markdown"
-                ? new TextContent($"<project-media name=\"{descriptor.FileName}\" type=\"{descriptor.ContentType}\">\n{new UTF8Encoding(false, true).GetString(bytes)}\n</project-media>")
-                : request.Telemetry?.InvocationKind == "visual-review" && descriptor.ContentType.StartsWith("video/")
-                    ? new DataContent(await CSweet.Infrastructure.GenAi.MediaFinisher.ReviewFramesAsync(
-                        bytes, descriptor.ContentType, cancellationToken), "image/jpeg")
-                    : new DataContent((ReadOnlyMemory<byte>)bytes, descriptor.ContentType);
+                ? [new TextContent($"<project-media name=\"{descriptor.FileName}\" type=\"{descriptor.ContentType}\">\n{new UTF8Encoding(false, true).GetString(bytes)}\n</project-media>")]
+                : await ResolveBinaryAsync(bytes,descriptor.ContentType);
             grant.LastUsedAt = now;
         }
         if (assetReferences.Count > 0) await _dbContext.SaveChangesAsync(cancellationToken);
@@ -1054,12 +1065,12 @@ public sealed partial class PlatformLlmCapabilityHandler
         return request.Messages.Select(message => new ChatMessage(
             ParseRole(message.Role),
             message.Contents is { Count: > 0 }
-                ? message.Contents.Select(content =>
+                ? message.Contents.SelectMany(content =>
                     string.Equals(content.Kind, "media_reference", StringComparison.Ordinal) && content.AttachmentId is { } id
                         ? resolved[id]
                         : string.Equals(content.Kind, "media_asset_reference", StringComparison.Ordinal) && content.AssetId is { } assetId
                             ? resolvedAssets[assetId]
-                            : ToAiContent(content)).ToList()
+                            : new[] { ToAiContent(content) }).ToList()
                 : [new TextContent(message.Text ?? string.Empty)])).ToList();
     }
 

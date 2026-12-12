@@ -26,6 +26,65 @@ public class MediaFinisherTests
     }
 
     [Fact]
+    public void Subject_follow_rejects_untrusted_or_conflicting_motion_settings()
+    {
+        var points = Enumerable.Repeat(new SubjectPoint(.5,.5),6).ToArray();
+        var valid = new MediaExport(96,96,SubjectPath:points);
+        MediaFinisher.Validate(new([valid],Local:true),1);
+        foreach (var invalid in new[] { valid with { SubjectPath = points[..5] },
+            valid with { SubjectPath = [..points[..5],new(double.NaN,0)] },
+            valid with { SubjectPath = [..points[..5],new(1.1,0)] },
+            valid with { Fit="contain" }, valid with { Rotate=90 }, valid with { Loop=true,Seconds=3 } })
+            Assert.Throws<ArgumentException>(()=>MediaFinisher.Validate(new([invalid],Local:true),1));
+        Assert.Throws<ArgumentException>(()=>MediaFinisher.Validate(new([valid]),1));
+    }
+
+    [FixtureTheory]
+    [InlineData(0)]
+    [InlineData(2)]
+    public async Task Subject_follow_keeps_a_moving_target_centered_even_after_trim(int start)
+    {
+        var folder = Directory.CreateTempSubdirectory("follow-video-");
+        try
+        {
+            async Task Ffmpeg(params string[] args)
+            {
+                var info = new System.Diagnostics.ProcessStartInfo("ffmpeg")
+                    { UseShellExecute=false, CreateNoWindow=true, WorkingDirectory=folder.FullName };
+                foreach (var value in new[] { "-nostdin","-v","error" }.Concat(args)) info.ArgumentList.Add(value);
+                using var process = System.Diagnostics.Process.Start(info)!;
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+                await process.WaitForExitAsync(timeout.Token);
+                Assert.Equal(0,process.ExitCode);
+            }
+
+            // The 16px target travels 40 pixels per second on a 400px canvas.
+            await Ffmpeg("-f","lavfi","-i","color=black:s=400x120:r=24:d=6",
+                "-f","lavfi","-i","color=white:s=16x16:r=24:d=6",
+                "-filter_complex","[0][1]overlay=x=72+40*t:y=52","-c:v","libx264","target.mp4");
+            var points = Enumerable.Range(0,6).Select(i=>new SubjectPoint(.25+.1*i,.5)).ToArray();
+            await using var clip = File.OpenRead(Path.Combine(folder.FullName,"target.mp4"));
+            var result = Assert.Single(await MediaFinisher.ProcessAsync(
+                new([new(120,120,Start:start,SubjectPath:points)],Local:true),
+                [new("target.mp4","video/mp4",clip)],default));
+            await using var content = result.Content;
+            await using (var file = File.Create(Path.Combine(folder.FullName,"follow.mp4")))
+                await content.CopyToAsync(file);
+            await Ffmpeg("-i","follow.mp4","-f","rawvideo","-pix_fmt","gray","frames.raw");
+            var pixels=await File.ReadAllBytesAsync(Path.Combine(folder.FullName,"frames.raw"));
+            Assert.Equal((6-start)*24*120*120,pixels.Length);
+            for (int f=12;f<(6-start)*24-12;f+=6)
+            {
+                var row=(f*120+60)*120;
+                var white=Enumerable.Range(0,120).Where(i=>pixels[row+i]>200).ToArray();
+                Assert.InRange(white.Length,14,18);
+                Assert.InRange(white.Average(),56,62);
+            }
+        }
+        finally { folder.Delete(true); }
+    }
+
+    [Fact]
     public void Variants_use_one_workflow_and_unique_reproducible_branches()
     {
         var operation = new GenAiOperationConfiguration { TemplateJson = """
@@ -36,6 +95,42 @@ public class MediaFinisherTests
         Assert.Equal(6,graph.RootElement.EnumerateObject().Count());
         Assert.Equal("25",graph.RootElement.GetProperty("variant2_1").GetProperty("inputs").GetProperty("seed").GetString());
         Assert.Equal("variant1_1",graph.RootElement.GetProperty("variant1_9").GetProperty("inputs").GetProperty("image")[0].GetString());
+    }
+
+    private sealed class LiveMotionPlanAttribute : FactAttribute
+    {
+        public LiveMotionPlanAttribute()
+        {
+            if (Environment.GetEnvironmentVariable("CSWEET_EXPORT_FIXTURES") == null ||
+                Environment.GetEnvironmentVariable("KAI_MOTION_PLAN") == null)
+                Skip = "Set CSWEET_EXPORT_FIXTURES and KAI_MOTION_PLAN from the live lighthouse framing harness.";
+        }
+    }
+
+    [LiveMotionPlan]
+    public async Task Live_lighthouse_plan_reframes_the_retained_clip()
+    {
+        var root=Environment.GetEnvironmentVariable("CSWEET_EXPORT_FIXTURES")!;
+        var json=await File.ReadAllTextAsync(Environment.GetEnvironmentVariable("KAI_MOTION_PLAN")!);
+        var plan=JsonSerializer.Deserialize<MediaProduction>(json,JsonSerializerOptions.Web)!;
+        var export=Assert.Single(plan.Exports);
+        Assert.True(plan.Local);
+        Assert.Equal(6,export.SubjectPath!.Count);
+        // In the retained lighthouse sheet the tower is about one quarter from the left.
+        Assert.All(export.SubjectPath,p=>Assert.InRange(p.X,.15,.34));
+        await using var source=File.OpenRead(Path.Combine(root,"image-to-video.mp4"));
+        var output=Assert.Single(await MediaFinisher.ProcessAsync(plan,[new("clip.mp4","video/mp4",source)],default));
+        await using var content=output.Content;
+        Assert.Equal(540,output.Width);
+        Assert.Equal(960,output.Height);
+        Assert.InRange(output.DurationSeconds!.Value,5.1,5.25);
+        using var video=new MemoryStream();
+        await content.CopyToAsync(video);
+        var bytes=video.ToArray();
+        var samples=await MediaFinisher.ReviewFramesAsync(bytes,"video/mp4",default);
+        var folder=Directory.CreateDirectory(Path.Combine(root,"exports"));
+        await File.WriteAllBytesAsync(Path.Combine(folder.FullName,"follow.mp4"),bytes);
+        await File.WriteAllBytesAsync(Path.Combine(folder.FullName,"follow.review.jpg"),samples);
     }
 
     private sealed class FixtureTheoryAttribute : TheoryAttribute
@@ -54,6 +149,11 @@ public class MediaFinisherTests
     {
         var root = Environment.GetEnvironmentVariable("CSWEET_EXPORT_FIXTURES")!;
         var bytes = await File.ReadAllBytesAsync(Path.Combine(root,file));
+        var samples = await MediaFinisher.SampleFramesAsync(bytes,"video/mp4",CancellationToken.None);
+        Assert.Equal(6,samples.Count);
+        var directory=Directory.CreateDirectory(Path.Combine(root,file+".frames"));
+        for (int i=0;i<samples.Count;i++)
+            await File.WriteAllBytesAsync(Path.Combine(directory.FullName,$"{i}.jpg"),samples[i]);
         var sheet = await MediaFinisher.ReviewFramesAsync(bytes,"video/mp4",CancellationToken.None);
         Assert.True(sheet.Length < bytes.Length);
         Assert.Equal(0xff,sheet[0]);
@@ -138,6 +238,7 @@ public class MediaFinisherTests
     }
 
     [FixtureTheory]
+    [InlineData("stabilize", "video/mp4", 320, 180)]
     [InlineData("crop", "image/png", 800, 800)]
     [InlineData("text", "image/webp", 640, 360)]
     [InlineData("pad", "image/jpeg", 320, 240)]
@@ -159,6 +260,7 @@ public class MediaFinisherTests
         List<GenAiAdapterOutput> sources = [Input(image ? "text-to-image.png" : "text-to-video.mp4")];
         if (mode is "grid" or "overlay" or "crossfade") sources.Add(Input(image ? "image-to-image.png" : "image-to-video.mp4"));
         var export = mode switch {
+            "stabilize" => new MediaExport(w,h,Stabilize:true),
             "crop" => new MediaExport(w,h,CropX:10,CropY:10,CropWidth:490,CropHeight:460),
             "text" => new(w,h,Format:"webp",Text:"Title '100%': %{metadata:test}",MaxBytes:500000),
             "pad" => new(w,h,"contain","jpg",Rotate:90,Flip:"horizontal"),
