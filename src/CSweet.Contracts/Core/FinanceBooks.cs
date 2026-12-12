@@ -8,6 +8,9 @@ public sealed record Journal(Guid Id, DateOnly Date, string Memo, LedgerLine[] L
 public sealed record BookPosting(string Reference, DateOnly Date, string CashAccount, decimal Amount,
     string Description, string? Suggested, bool TaxReview, bool Evidence, string Origin);
 public sealed record BookRule(string Merchant, string Account, string? Unit);
+public sealed record SettlementLink(Guid Entry, Guid Request);
+public sealed record PostedPayment(Guid Entry, DateOnly Date, string CashAccount, string Offset,
+    string Description, decimal Amount, string? Unit);
 public sealed record Reconciliation(string Account, DateOnly Through, decimal Balance, Guid Actor);
 public sealed record BookEvent(Guid RequestId, string Digest, Guid Actor, DateTimeOffset At, string Action,
     string Detail, Guid Revision);
@@ -39,6 +42,7 @@ public sealed class BookData
     ];
     public List<BookPosting> Postings { get; init; } = [];
     public List<Journal> Journal { get; init; } = [];
+    public Dictionary<Guid,SettlementLink> SettlementLinks { get; init; } = [];
     public List<BookItem> Items { get; init; } = [];
     public List<BookRule> Rules { get; init; } = [];
     public List<ReviewDecision> Decisions { get; init; } = [];

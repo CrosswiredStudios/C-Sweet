@@ -115,6 +115,23 @@ public sealed class FinanceDeliveryEndpointTests
         Assert.True(access.Headers.CacheControl?.NoStore);
         Assert.DoesNotContain("Electric",await access.Content.ReadAsStringAsync());
         Assert.Equal("Sample",Assert.Single((await access.Content.ReadFromJsonAsync<ExternalReview[]>())!).Label);
+        var csv = "Date,Account,Currency,Amount,Description,Reference\n" +
+            FormattableString.Invariant($"{view.Today:yyyy-MM-dd},Checking,USD,-250,Power company,utility-1\n");
+        view = await Apply(new(view.Revision, Guid.NewGuid(), "csv", view.Today, Csv: csv));
+        var entry = new BookChange(view.Revision, Guid.NewGuid(), "post", view.Today,
+            Reference: Assert.Single(view.Data.Postings).Reference, Lines: [new("Utilities", 250, 0)]);
+        view = await Apply(entry);
+        var link = new BookChange(view.Revision, Guid.NewGuid(), "link-settlement", view.Today,
+            Reference: entry.RequestId.ToString("N"), Target: due.RequestId);
+        Assert.Equal(HttpStatusCode.Forbidden, (await guest.PostAsJsonAsync(books, link)).StatusCode);
+        view = await Apply(link);
+        Assert.Equal(view.Revision, (await Apply(link)).Revision);
+        Assert.Equal(entry.RequestId, Assert.Single(view.Data.SettlementLinks).Value.Entry);
+        Assert.Single(view.Data.Journal);
+        Assert.True(Assert.Single(view.Data.Items).Done);
+        Assert.DoesNotContain("Power company", await guest.GetStringAsync(reports));
+        Assert.Equal(HttpStatusCode.BadRequest, (await owner.PostAsJsonAsync(books + "/review-packet",
+            export with { Revision = view.Revision })).StatusCode);
         await Apply(new(view.Revision,Guid.NewGuid(),"revoke-external",view.Today,Target:grant.RequestId));
         Assert.Empty((await guest.GetFromJsonAsync<ExternalReview[]>(reports))!);
     }

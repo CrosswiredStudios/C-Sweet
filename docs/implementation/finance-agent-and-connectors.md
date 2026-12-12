@@ -1,6 +1,6 @@
 # Finance Agent and financial connectors
 
-The Finance workspace uses the Headquarters SimpleFIN connector. Its contextual actions target CFO 0.6.0 and TaxPrep 0.4.0 with Agent SDK 5.56.0. See [Books and planning](features/finance-books.md) for the journal, operational registers, specialist reviews, year organizer and remaining release work. The original roadmap below is historical.
+The Finance workspace uses the Headquarters SimpleFIN connector. Its contextual actions target CFO 0.6.1 and TaxPrep 0.5.0 with Agent SDK 5.56.0. See [Books and planning](features/finance-books.md) for the journal, operational registers, specialist reviews, year organizer and remaining release work. The original roadmap below is historical.
 
 ## Finance workspace
 
@@ -14,6 +14,8 @@ Open **Finance** for the selected organization at `/organizations/{organizationI
 4. In **Reports**, check reviewed cash movement, compare monthly inflows and outflows, set a monthly outflow limit per currency or download Markdown. Current balances and the 13-week projection use the latest snapshot even when viewing a past month. The projection extends the average daily net movement across the available window, including transfers. A bank statement alone cannot establish profitability or a balance sheet.
 5. Save a company draft, then use **Documents** to check the revision and grant explicit view access. Check existing permissions before replacing a recipient's grants. A tax review request sends the document reference. The preparer selects the accepted revision if present, otherwise the latest, and rechecks it on later reads. Personal reports download locally and stay out of company Documents.
 6. In **Tax prep**, check the recipient, case and year before sending. The checklist, publication editions, redacted W-2 upload, manual answers, business evidence requests and workpapers use the existing private conversation. For a first test use the synthetic image in the TaxPrep repository. Compare boxes before confirming. The agent prepares review drafts only. It does not file a return, pay tax or guarantee jurisdictional completeness.
+
+Use **Review W-2 totals by state** to check confirmed amounts, missing rows and discrepancies. A duplicate warning requires a separate decision. Follow the interview instructions to discard a repeat or explicitly approve a distinct job. Revisit the affected state liabilities and payments after corrections. No amounts are applied to a state return automatically.
 
 `FinanceRecord` encrypts annotations and receipt bytes separately. Each review is bound to the source, member or business, account, currency and exact posting. A changed entry requires a fresh review. Replacing a snapshot can leave old reviews inaccessible until the same posting returns. Disconnect cascades to local records. It leaves prior exports, chat history, data already sent to the configured provider and documents in place. An edit invalidates the snapshot revision for stale readers.
 

@@ -58,6 +58,8 @@ public sealed partial class BankAccountsRenderingTests
             Assert.NotEqual(chat.Id, personal.Id);
             Assert.StartsWith("[personal ", personal.Instance.Prefix);
             Assert.Equal("read w2", personal.Instance.AttachmentCommand);
+            Assert.Equal("review w2s", personal.Instance.Suggestions["Review W-2 totals by state"]);
+            Assert.DoesNotContain("confirm distinct w2", personal.Instance.Suggestions.Values);
             Assert.DoesNotContain(personal.Instance.Suggestions.Values, text => text.Contains("posting"));
         });
     }

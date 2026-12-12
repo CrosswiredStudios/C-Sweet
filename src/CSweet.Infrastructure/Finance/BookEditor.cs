@@ -120,7 +120,14 @@ internal sealed partial class BookEditor(BookData data, BookChange change, strin
         if(i<0) throw Invalid("This record is no longer open.");
         var item=data.Items[i];
         if(BookAnalysis.Units.Contains(item.Kind) || item.Kind is "Buy" or "Sell") throw Invalid("Select a task.");
-        if(item.Kind is "Invoice" or "Bill" or "Payroll" or "Subscription" or "Lease")
+        if (c.Action == "link-settlement")
+        {
+            if (!BookAnalysis.CanSettle(item) || !Guid.TryParseExact(c.Reference, "N", out var entry) ||
+                !BookAnalysis.SettlementCandidates(data, item).Any(p => p.Entry == entry) ||
+                !data.SettlementLinks.TryAdd(item.Id, new(entry, c.RequestId)))
+                throw Invalid("Choose an unused posted bank payment for the same amount, direction and unit in an open period.");
+        }
+        else if(BookAnalysis.CanSettle(item))
         {
             var inflow=item.Kind is "Invoice" or "Lease";
             var cash=Account(Required(c.Account));
@@ -147,7 +154,33 @@ internal sealed partial class BookEditor(BookData data, BookChange change, strin
                 throw Invalid("Next occurrence already exists.");
             data.Items.Add(item with {Id=c.RequestId,Date=next});
         }
-        return item.Kind+" · "+item.Name;
+        var detail = item.Kind+" · "+item.Name;
+        return c.Action == "link-settlement" ? $"{detail} · linked to {c.Reference}" : detail;
+    }
+
+    private void Reopen(BookItem item, int index, Guid settlement)
+    {
+        if (item.RepeatMonths != 0)
+        {
+            var next = data.Items.SingleOrDefault(i => i.Id == settlement && i.Kind == item.Kind && (!i.Done || i.Cancelled));
+            if (next == null) throw Invalid("Reverse later installments first.");
+            data.Items.Remove(next);
+        }
+        data.Items[index] = item with { Done = false };
+    }
+
+    private string UnlinkSettlement(Guid itemId)
+    {
+        var index = data.Items.FindIndex(i => i.Id == itemId && i.Done && !i.Cancelled);
+        if (index < 0 || !data.SettlementLinks.TryGetValue(itemId, out var link))
+            throw Invalid("Choose a linked settlement.");
+        var entry = BookAnalysis.Active(data).SingleOrDefault(j => j.Id == link.Entry)
+            ?? throw Invalid("The linked bank journal is unavailable.");
+        foreach (var line in entry.Lines) Open(entry.Date, line.Account);
+        var item = data.Items[index];
+        Reopen(item, index, link.Request);
+        data.SettlementLinks.Remove(itemId);
+        return $"{item.Kind} · {item.Name} · unlinked from {entry.Id:N}";
     }
 
     private string Trade()
@@ -186,6 +219,8 @@ internal sealed partial class BookEditor(BookData data, BookChange change, strin
     {
         var original=BookAnalysis.Active(data).SingleOrDefault(j=>j.Id==c.Target)
             ?? throw Invalid("Select an unreversed entry.");
+        var linked = data.SettlementLinks.SingleOrDefault(p => p.Value.Entry == original.Id);
+        if (linked.Value != null) UnlinkSettlement(linked.Key);
         if(original.Item is Guid itemId)
         {
             var index=data.Items.FindIndex(i=>i.Id==itemId);
@@ -198,16 +233,7 @@ internal sealed partial class BookEditor(BookData data, BookChange change, strin
                     throw Invalid("Reverse associated sales in reverse order first.");
                 data.Items.RemoveAt(index);
             }
-            else
-            {
-                if(item.RepeatMonths!=0)
-                {
-                    var next=data.Items.SingleOrDefault(i=>i.Id==original.Id && i.Kind==item.Kind && (!i.Done || i.Cancelled));
-                    if(next==null) throw Invalid("Reverse later installments first.");
-                    data.Items.Remove(next);
-                }
-                data.Items[index]=item with {Done=false};
-            }
+            else Reopen(item, index, original.Id);
         }
         foreach(var duplicate in data.Duplicates.Where(d=>original.References.Contains(d.Value)).ToArray())
             Unmatch(duplicate.Key);
@@ -353,7 +379,8 @@ internal sealed partial class BookEditor(BookData data, BookChange change, strin
                 if(c.Action=="rule") data.Rules.Add(new(Name,Account(Required(c.Account)).Name,c.Unit));
                 return Name;
             case "item": return AddItem();
-            case "finish": return Finish();
+            case "finish": case "link-settlement": return Finish();
+            case "unlink-settlement": return UnlinkSettlement(c.Target ?? Guid.Empty);
             case "buy": case "sell": return Trade();
             case "reconcile":
                 var cash=Account(Required(c.Account));

@@ -34,6 +34,35 @@ public static class BookAnalysis
         return book.Journal.Where(j => j.Reverses == null && !reversed.Contains(j.Id));
     }
 
+    public static bool CanSettle(BookItem item) => !item.Done && !item.Cancelled &&
+        item.Kind is "Bill" or "Subscription" or "Payroll" or "Invoice" or "Lease";
+
+    public static decimal SettlementAmount(BookItem item) =>
+        item.Kind is "Invoice" or "Lease" ? item.Amount : -item.Amount;
+
+    // Only a single, unsplit bank posting can settle one obligation. Transfers,
+    // manual journals and settlements with an existing owner cannot be reused.
+    public static IEnumerable<PostedPayment> PostedPayments(BookData book)
+    {
+        var used = book.SettlementLinks.Values.Select(link => link.Entry).ToHashSet();
+        var bank = book.Postings.ToDictionary(row => row.Reference);
+        var cash = book.Accounts.Where(a => a.Cash).Select(a => a.Name).ToHashSet();
+        foreach (var entry in Active(book))
+        {
+            if (entry.Item != null || used.Contains(entry.Id) || entry.References is not [var reference] ||
+                !bank.TryGetValue(reference, out var posting) || entry.Date != posting.Date ||
+                entry.Lines is not [var payment, var offset] || payment.Account != posting.CashAccount ||
+                !cash.Contains(payment.Account) || cash.Contains(offset.Account) || payment.Unit != offset.Unit ||
+                payment.Debit - payment.Credit != posting.Amount || offset.Credit - offset.Debit != posting.Amount)
+                continue;
+            yield return new(entry.Id, entry.Date, payment.Account, offset.Account, entry.Memo, posting.Amount, payment.Unit);
+        }
+    }
+
+    public static IEnumerable<PostedPayment> SettlementCandidates(BookData book, BookItem item) =>
+        PostedPayments(book).Where(p => CanSettle(item) && p.Unit == item.Unit && p.Amount == SettlementAmount(item) &&
+            !(p.Date <= book.ClosedThrough) && !book.Reconciled.Any(r => r.Account == p.CashAccount && p.Date <= r.Through));
+
     public static BookPosting[] Pending(BookData book)
     {
         var used = Active(book).SelectMany(j => j.References).ToHashSet();

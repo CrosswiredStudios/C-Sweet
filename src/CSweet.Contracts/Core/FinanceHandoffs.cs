@@ -95,6 +95,9 @@ public static class FinanceHandoffs
             var debits = BookAnalysis.Pending(book.Data).Select(p=>(p.Date,p.Amount)).ToHashSet();
             if (lines.Any(i=>debits.Contains((i.Date,-i.Amount))))
                 checks.Add("A pending bank debit matches a selected amount and date. Check for prior payment.");
+            var posted = BookAnalysis.PostedPayments(book.Data).Select(p => (p.Date, p.Amount, p.Unit)).ToHashSet();
+            if (lines.Any(i => posted.Contains((i.Date, -i.Amount, i.Unit))))
+                checks.Add("An already posted bank debit matches a selected amount, date and unit. Review existing settlements before paying.");
             checks.Add(request.Purpose==Payroll
                 ? "Confirm the pay period, employee records, gross-to-net calculations and withholding with the payroll provider."
                 : "Confirm payees, prior settlements, amounts and due dates with the payment provider.");

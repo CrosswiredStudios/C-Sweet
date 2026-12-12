@@ -57,6 +57,7 @@ public partial class FinanceBooksPanel : IDisposable
     private BookIssue[] _issues=[];
     private BookPosting? Selection=>_pending.FirstOrDefault(p=>p.Reference==_selected);
     private BookItem? _pay;
+    private string _postedEntry = "";
     private IEnumerable<string> Units=>Data.Items.Where(i=>BookAnalysis.Units.Contains(i.Kind)).Select(i=>i.Name);
     private IEnumerable<string> Cash=>Data.Accounts.Where(a=>a.Cash).Select(a=>a.Name);
     private string Endpoint=>$"{Root}/{Scope}/books/{_currency}";
@@ -197,9 +198,13 @@ public partial class FinanceBooksPanel : IDisposable
     private void Pay(BookItem item)
     {
         _pay=item;_match=null;
+        _postedEntry = "";
         _offset=item.Kind switch {"Invoice"=>"Sales","Lease"=>"Rent received","Payroll"=>"Payroll",_=>"Other expense"};
     }
     private Task Settle(BookItem i)=>Apply(Command("finish") with {Target=i.Id,Name=_offset,Reference=Null(_match)});
+    private Task ChangeLink(BookItem item, bool unlink) => Apply(new BookChange(
+        _book!.Revision, Guid.NewGuid(), unlink ? "unlink-settlement" : "link-settlement",
+        _book.Today, Reference: unlink ? null : _postedEntry, Target: item.Id));
     private bool Hidden(BookIssue i)=>Data.Decisions.Any(d=>d.Key==i.Key &&
         (d.Status=="Dismissed" || d.Status=="Snoozed" && d.Until>_book!.Today));
     private Task Decision(BookIssue i,string status)=>Apply(Command("decision") with {Reference=i.Key,Kind=status,Date=_book!.Today.AddDays(7)});

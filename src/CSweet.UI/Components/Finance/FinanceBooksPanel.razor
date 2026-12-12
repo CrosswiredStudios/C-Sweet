@@ -489,6 +489,14 @@
                         else if(i.Kind=="Mileage"){<p>@i.Quantity miles</p>}
                         @if(i.Kind=="Loan"){<button @onclick="()=>LoadLoan(i)">Use in payoff illustration</button>}
                         @if(i.Kind=="Invoice" && !i.Cancelled){<button class="link" @onclick="()=>Invoice(i)">Download invoice draft</button>}
+                        @if(Data.SettlementLinks.TryGetValue(i.Id, out var link))
+                        {
+                            <details>
+                                <summary>Linked to posted bank entry · @(link.Entry.ToString("N")[..8])</summary>
+                                <p>Remove the link to reopen this item. The bank journal will stay posted. Any open follow-up occurrence will be removed.</p>
+                                <button @onclick="()=>ChangeLink(i, true)">Remove link and reopen</button>
+                            </details>
+                        }
                         @if(!i.Done && !BookAnalysis.Units.Contains(i.Kind))
                         {
                             @if(i.Kind is "Bill" or "Invoice" or "Lease" or "Payroll" or "Subscription")
@@ -496,12 +504,34 @@
                                 <button @onclick="()=>Pay(i)">Record settlement</button>
                                 @if(_pay==i)
                                 {
-                                    <div class="controls">@DateField @CashField<label>Offset<select @bind="_offset">@Accounts</select></label></div>
-                                    <label>Match posting<select @bind="_match"><option value="">Record manually</option>
-                                        @foreach(var p in _pending.Where(p=>p.Date==_date && p.CashAccount==_cash && Math.Abs(p.Amount)==i.Amount)){<option value="@p.Reference">@p.Description · @F(p.Amount)</option>}
-                                    </select></label>
-                                    <small>Only record a payment already made. This does not move funds or run payroll.</small>
-                                    <button @onclick="()=>Settle(i)">Confirm journal entry</button>
+                                    var existing = BookAnalysis.SettlementCandidates(Data, i)
+                                        .OrderBy(p => Math.Abs(i.Date.DayNumber - p.Date.DayNumber)).ToArray();
+                                    @if(existing.Length > 0)
+                                    {
+                                        <label>Already posted? Check @existing.Length possible matches
+                                            <select @bind="_postedEntry">
+                                                <option value="">Choose an existing entry or record a new one below</option>
+                                                @foreach(var payment in existing)
+                                                {
+                                                    <option value="@payment.Entry.ToString("N")">@payment.Date · @payment.Description · @payment.CashAccount · @payment.Offset · @F(payment.Amount) · @(payment.Entry.ToString("N")[..8])</option>
+                                                }
+                                            </select>
+                                        </label>
+                                    }
+                                    @if(_postedEntry.Length > 0)
+                                    {
+                                        <small>Verify the payee, date and account. Linking closes this item without creating another journal entry.</small>
+                                        <button @onclick="()=>ChangeLink(i, false)">Link posted payment</button>
+                                    }
+                                    else
+                                    {
+                                        <div class="controls">@DateField @CashField<label>Offset<select @bind="_offset">@Accounts</select></label></div>
+                                        <label>Match unposted transaction<select @bind="_match"><option value="">Record manually</option>
+                                            @foreach(var p in _pending.Where(p=>p.Date==_date && p.CashAccount==_cash && p.Amount==BookAnalysis.SettlementAmount(i))){<option value="@p.Reference">@p.Description · @F(p.Amount)</option>}
+                                        </select></label>
+                                        <small>Only record a payment already made. This does not move funds or run payroll.</small>
+                                        <button @onclick="()=>Settle(i)">Confirm new journal entry</button>
+                                    }
                                 }
                             }
                             else {<button @onclick="()=>Settle(i)">Mark reviewed</button>}
