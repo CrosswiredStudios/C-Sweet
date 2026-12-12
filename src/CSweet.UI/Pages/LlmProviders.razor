@@ -61,6 +61,8 @@
             @if (CurrentDefault is { } currentDefault)
             {
                 <MudText Class="mt-2">@currentDefault.Name · @currentDefault.DefaultChatModel</MudText>
+                var reasoning = ReasoningCapabilityResolver.Resolve(currentDefault.ProviderType, currentDefault.DefaultChatModel, currentDefault.Reasoning);
+                <MudText Typo="Typo.caption">Default reasoning effort: @ReasoningCapabilityResolver.Label(reasoning.Effort) (@reasoning.Source)</MudText>
             }
             else
             {
@@ -264,6 +266,8 @@
                         <MudSelectItem T="string" Value="@model.Id">@model.Id</MudSelectItem>
                     }
                 </MudSelect>
+                <ProviderReasoningEditor Type="_providerType" ProfileId="@(_selectedProfile?.Id)" BaseUrl="@_baseUrl" ApiKey="@_apiKey" Models="_availableChatModels" Model="@_defaultChatModel"
+                    @bind-Value="_reasoning" Disabled="@(_isBusy || _isCheckingModelCatalog)" />
                 @if (_modelCatalogSucceeded == true && _availableChatModels.FirstOrDefault(x => x.Id == _defaultChatModel) is { } selectedPrice)
                 { <ModelPriceCaption Model="selectedPrice" Recheck="PreviewModelCatalogAsync" /> }
                 <MudButton Variant="Variant.Text" Size="Size.Small"
@@ -421,6 +425,7 @@
     private string _baseUrl = "http://localhost:1234/v1";
     private string _apiKey = "lm-studio";
     private bool _replaceApiKey;
+    private ProviderReasoningSettings _reasoning = new();
     private string _defaultChatModel = string.Empty;
     private string _defaultEmbeddingModel = string.Empty;
     private int? _contextWindowTokens;
@@ -506,6 +511,7 @@
         _modelCatalogMessage = null;
         _modelCatalogSucceeded = null;
         _providerType = LlmProviderType.LmStudio;
+        _reasoning = new();
         ApplyProviderPreset();
         _replaceApiKey = false;
         _defaultEmbeddingModel = string.Empty;
@@ -540,6 +546,7 @@
     {
         InvalidateModelCatalog();
         _providerType = profile.ProviderType;
+        _reasoning = profile.Reasoning ?? new();
         _providerName = profile.Name;
         _baseUrl = profile.BaseUrl;
         _apiKey = string.Empty;
@@ -581,7 +588,7 @@
                     _supportsToolCalling,
                     _supportsStructuredOutput,
                     _supportsVision,
-                    _maximumConcurrentRequests));
+                    _maximumConcurrentRequests, Reasoning: _reasoning));
 
                 _profiles = await LlmProviderApi.ListAsync();
                 _selectedProfile = _profiles.FirstOrDefault(profile => profile.Id == created.Id);
@@ -611,7 +618,7 @@
                         _supportsStructuredOutput,
                         _supportsVision,
                         _isEnabled,
-                        _maximumConcurrentRequests));
+                        _maximumConcurrentRequests, Reasoning: _reasoning));
 
                 _profiles = await LlmProviderApi.ListAsync();
                 _status = await SetupApi.GetStatusAsync();
@@ -708,6 +715,7 @@
 
             _modelCatalogSucceeded = result.Succeeded;
             _availableChatModels = result.Succeeded ? result.Models : [];
+            if (result.Succeeded) _reasoning = _reasoning.WithCatalog(_providerType, _availableChatModels);
             _modelCatalogMessage = result.Message ?? (result.Succeeded
                 ? $"Found {result.Models.Count} model(s)."
                 : "Unable to load models from this provider.");
@@ -881,6 +889,7 @@
         if (_providerType == providerType) return;
         InvalidateModelCatalog();
         _providerType = providerType;
+        _reasoning = new();
 
         if (_selectedProfile is null)
         {

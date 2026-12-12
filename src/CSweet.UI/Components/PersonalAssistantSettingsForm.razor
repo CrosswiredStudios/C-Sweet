@@ -24,6 +24,8 @@
     else if (_loaded && _provider.HasValue && !_providers.Any(x => x.Id == _provider && x.IsEnabled))
     { <MudAlert Severity="Severity.Warning">@L["PersonalAssistantSettingsForm.TheSavedProviderIsUnavailable"]</MudAlert> }
     <MudAutocomplete T="string" Label="@L["PersonalAssistantSettingsForm.Model"]" @bind-Value="_model" @bind-Value:after="DirtyAsync" SearchFunc="SearchModels" CoerceValue="true" CoerceText="false" Immediate="true" ResetValueOnEmptyText="true" Variant="Variant.Outlined" Disabled="@(Locked || !_provider.HasValue)" HelperText="@L["PersonalAssistantSettingsForm.ChooseAModelOrEnter"]" />
+    <ReasoningPicker Provider="_providers.FirstOrDefault(x => x.Id == _provider)" Model="@_model" Instance="true" Disabled="Locked"
+        Value="@_effort" ValueChanged="@(async value => { _effort = value; await DirtyAsync(); })" />
     @if (_modelNotice is not null) { <p class="assistant-field-note" role="status">@_modelNotice</p> }
     <div class="assistant-budget-fields">
         <MudNumericField T="int" Label="Context window (tokens)" @bind-Value="_context" @bind-Value:after="DirtyAsync" Immediate="true" Min="4097" HideSpinButtons="true" Variant="Variant.Outlined" Disabled="@Locked" />
@@ -56,6 +58,7 @@
     private IReadOnlyList<LlmProviderProfileResponse> _providers = [];
     private IReadOnlyList<ModelDescriptor> _models = [];
     private Guid? _provider;
+    private string _effort = "";
     private string _name = "AI Assistant", _model = "";
     private int _context = 256000, _output = 128000;
     private long _revision;
@@ -78,6 +81,7 @@
             _detail = settings.InstallationId.HasValue ? settings.Detail : null;
             _name = settings.Name;
             _revision = settings.Revision; _provider = settings.ProviderId; _model = settings.Model ?? "";
+            _effort = ReasoningCapabilityResolver.Read(settings.Settings) ?? "";
             _context = settings.Settings.TryGetValue("maxContextWindowTokens", out var context) ? context.GetInt32() : 256000;
             _output = settings.Settings.TryGetValue("maxOutputTokens", out var output) ? output.GetInt32() : 128000;
             if (!_provider.HasValue)
@@ -120,7 +124,7 @@
         _busy = true; _error = null;
         try
         {
-            var settings = await Assistant.ConfigureAsync(new(_provider!.Value, _model.Trim(), _revision, _context, _output, SetInstallationDefault, _name.Trim()));
+            var settings = await Assistant.ConfigureAsync(new(_provider!.Value, _model.Trim(), _revision, _context, _output, SetInstallationDefault, _name.Trim(), _effort));
             _detail = settings.Detail; _name = settings.Name;
             _revision = settings.Revision; _saved = true;
             await NameChanged.InvokeAsync(_name);

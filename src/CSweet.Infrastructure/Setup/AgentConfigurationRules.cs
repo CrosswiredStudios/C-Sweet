@@ -4,6 +4,7 @@ using System.Text.Json;
 using CSweet.Application.Setup;
 using CSweet.AI.Providers;
 using CSweet.Contracts.Agents;
+using CSweet.Contracts.Llm;
 using CSweet.Contracts.Plugins;
 using CSweet.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -61,7 +62,7 @@ internal static class AgentConfigurationRules
         bool requireRequired,
         CancellationToken cancellationToken,
         IModelCatalogClient? modelCatalog = null,
-        bool validateSupportedModels = false)
+        bool validateSupportedModels = false, bool validateEffort = true)
     {
         var fields = AgentTokenBudget.Fields(manifest).Where(x => !x.Secret)
             .ToDictionary(x => x.Key, StringComparer.Ordinal);
@@ -115,6 +116,8 @@ internal static class AgentConfigurationRules
                 throw new AgentInstallationException($"'{field.Label}' must reference an enabled LLM provider profile.");
         }
 
+        if (validateEffort) await ValidateEffortAsync(db, manifest, settings, cancellationToken);
+
         var providerField = fields.Values.FirstOrDefault(x => NormalizeType(x.Type) == AgentConfigurationFieldTypes.LlmProvider);
         var modelField = fields.Values.FirstOrDefault(x => NormalizeType(x.Type) == AgentConfigurationFieldTypes.LlmModel);
         if (providerField is not null && modelField is not null &&
@@ -147,6 +150,23 @@ internal static class AgentConfigurationRules
         }
     }
 
+    internal static async Task ValidateEffortAsync(CSweetDbContext db, PluginManifest manifest,
+        IReadOnlyDictionary<string, JsonElement> settings, CancellationToken token)
+    {
+        if (!settings.TryGetValue(ReasoningCapabilityResolver.Key, out var raw) || !HasValue(raw)) return;
+        var effort = ReasoningCapabilityResolver.Read(settings);
+        var modelField = manifest.Configuration.FirstOrDefault(x => NormalizeType(x.Type) == AgentConfigurationFieldTypes.LlmModel);
+        var providerKey = modelField?.DependsOnFieldKey ?? manifest.Configuration.FirstOrDefault(x =>
+            NormalizeType(x.Type) == AgentConfigurationFieldTypes.LlmProvider)?.Key;
+        if (effort != null && modelField != null && providerKey != null &&
+            settings.TryGetValue(providerKey, out var provider) && Guid.TryParse(provider.ToString(), out var id) &&
+            settings.TryGetValue(modelField.Key, out var model) &&
+            await db.LlmProviderProfiles.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id && x.IsEnabled, token) is { } profile &&
+            ReasoningCapabilityResolver.Capability(profile.ProviderType, model.ToString(),
+                ProviderReasoningSettings.Read(profile))?.Levels.Contains(effort) == true) return;
+        throw new AgentInstallationException("Choose a supported reasoning effort for this model or select Automatic.");
+    }
+
     public static string Digest(IReadOnlyDictionary<string, JsonElement> settings)
     {
         var canonical = string.Join("\n", settings.OrderBy(x => x.Key, StringComparer.Ordinal)
@@ -162,7 +182,7 @@ internal static class AgentConfigurationRules
     {
         try
         {
-            await ValidateAsync(db, manifest, settings, requireRequired: true, cancellationToken);
+            await ValidateAsync(db, manifest, settings, requireRequired: true, cancellationToken, validateEffort: false);
             return true;
         }
         catch (AgentInstallationException)

@@ -20,4 +20,5 @@ public sealed record LlmProviderProfileResponse(
     DateTimeOffset? LastSuccessfulConnectionAt,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
-    int MaximumConcurrentRequests = LlmProviderProfile.DefaultMaximumConcurrentRequests);
+    int MaximumConcurrentRequests = LlmProviderProfile.DefaultMaximumConcurrentRequests,
+    ProviderReasoningSettings? Reasoning = null);

@@ -1483,6 +1483,8 @@ public sealed class AgentInstallationService : IAgentInstallationService, IPlugi
         }
 
         if (AgentTokenBudget.AppliesTo(manifest)) AgentTokenBudget.ResolveOutput(settings);
+        if (!allowUnknownSettings)
+            await AgentConfigurationRules.ValidateEffortAsync(_dbContext, manifest, settings, cancellationToken);
 
         foreach (var field in publicFields.Values)
         {

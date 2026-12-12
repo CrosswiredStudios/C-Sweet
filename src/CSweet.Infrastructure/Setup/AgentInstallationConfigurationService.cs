@@ -2,6 +2,7 @@ using System.Text.Json;
 using CSweet.Application.Setup;
 using CSweet.AI.Providers;
 using CSweet.Contracts.Agents;
+using CSweet.Contracts.Llm;
 using CSweet.Domain.Setup;
 using CSweet.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -128,10 +129,11 @@ public sealed partial class AgentInstallationConfigurationService(
         var previousEffective = Merge(defaults, previousOverrides);
         var effective = Merge(defaults, request.Overrides);
         await AgentConfigurationRules.ValidateAsync(db, manifest, effective, requireRequired: true,
-            cancellationToken, modelCatalog, validateSupportedModels: true);
+            cancellationToken, modelCatalog, validateSupportedModels: true,
+            validateEffort: request.Overrides.ContainsKey(ReasoningCapabilityResolver.Key));
 
         var sparse = request.Overrides
-            .Where(pair => !defaults.TryGetValue(pair.Key, out var defaultValue) || !JsonEqual(pair.Value, defaultValue))
+            .Where(pair => pair.Key == ReasoningCapabilityResolver.Key || !defaults.TryGetValue(pair.Key, out var defaultValue) || !JsonEqual(pair.Value, defaultValue))
             .ToDictionary(x => x.Key, x => x.Value.Clone(), StringComparer.Ordinal);
         if (SettingsEqual(previousOverrides, sparse))
             return ToEmployeeView(employee);
@@ -226,10 +228,13 @@ public sealed partial class AgentInstallationConfigurationService(
             .Include(x => x.AgentDefinition)!.ThenInclude(x => x!.Configuration)
             .SingleOrDefaultAsync(x => x.Id == installationId, cancellationToken)
             ?? throw new AgentInstallationException("The agent installation was not found.");
-        var settings = installation.AgentDefinition is null
-            ? Deserialize(installation.Configuration?.SettingsJson)
-            : Merge(Deserialize(installation.AgentDefinition.Configuration?.SettingsJson),
-                Deserialize(installation.Configuration?.SettingsJson));
+        var defaults = Deserialize(installation.AgentDefinition?.Configuration?.SettingsJson);
+        var overrides = Deserialize(installation.Configuration?.SettingsJson);
+        var settings = Merge(defaults, overrides);
+        var instance = ReasoningCapabilityResolver.Read(overrides);
+        // A null override preserves a previously automatic instance during a defaults-only migration.
+        var bypassAgent = overrides.ContainsKey(ReasoningCapabilityResolver.Key) && instance == null;
+        var reasoning = new AgentEffortDefaults(instance, bypassAgent ? null : ReasoningCapabilityResolver.Read(defaults));
         var manifestJson = await db.AgentPackageVersions.AsNoTracking()
             .Where(x => x.Id == installation.PackageVersionId).Select(x => x.ManifestJson)
             .SingleOrDefaultAsync(cancellationToken);
@@ -240,7 +245,7 @@ public sealed partial class AgentInstallationConfigurationService(
         await CSweet.Infrastructure.Analytics.BenchmarkModelPolicy.ApplyAsync(db, installationId,
             installation.BusinessId, settings, cancellationToken);
         return new EffectiveAgentConfiguration(installation.Id, schemaVersion, settings,
-            installation.DesiredConfigurationRevision, AgentConfigurationRules.Digest(settings));
+            installation.DesiredConfigurationRevision, AgentConfigurationRules.Digest(settings)) { ReasoningDefaults = reasoning };
     }
 
     // Legacy installation facade. It remains control-plane-only and converts full snapshots into sparse overrides.
@@ -253,7 +258,7 @@ public sealed partial class AgentInstallationConfigurationService(
         var effective = await ResolveInstallationAsync(installationId, cancellationToken);
         return new AgentInstallationConfigurationSnapshot(installationId, effective.SchemaVersion, effective.Settings,
             installation.Configuration?.CreatedAt ?? installation.CreatedAt,
-            installation.Configuration?.UpdatedAt ?? installation.UpdatedAt);
+            installation.Configuration?.UpdatedAt ?? installation.UpdatedAt) { ReasoningDefaults = effective.ReasoningDefaults };
     }
 
     public async Task<AgentInstallationConfigurationSnapshot> SaveAsync(Guid installationId, string schemaVersion,

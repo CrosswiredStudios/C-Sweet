@@ -106,6 +106,43 @@ public sealed class AgentProviderMigrationTests
         Assert.Empty(await new AgentInstallationConfigurationService(db, new TestAuditEventWriter()).ListMigrationCandidatesAsync());
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task EffortMigrationHonorsInstanceChoiceSkipsUnmappedAndRestoresInheritance(bool includeInstances)
+    {
+        await using var db = CreateDb();
+        var definition = Seed(db);
+        var other = Seed(db);
+        var profile = new LlmProviderProfile { Id = Guid.NewGuid(), IsEnabled = true,
+            ProviderType = LlmProviderType.Ollama, DefaultChatModel = "gpt-oss:20b" };
+        db.Add(profile);
+        await db.SaveChangesAsync();
+        var service = new AgentInstallationConfigurationService(db, new TestAuditEventWriter());
+        await service.MigrateProvidersAsync(new(profile.Id, profile.DefaultChatModel, [new(definition.Id, 1)],
+            true, ChangeEffort: true, Effort: "high"));
+        var instances = definition.Installations.Select(x => x.Id).ToArray();
+        var selected = new AgentProviderMigrationSelection[] { new(definition.Id, 2), new(other.Id, 1) };
+        var result = await service.MigrateProvidersAsync(new(Guid.Empty, "", selected, includeInstances,
+            ChangeModel: false, ChangeEffort: true, Effort: "medium"));
+        Assert.Equal(1, result.AgentCount);
+        Assert.Equal(other.AgentId, Assert.Single(result.SkippedAgents!));
+        Assert.Equal(1, other.Configuration!.Revision);
+        db.ChangeTracker.Clear();
+        foreach (var id in instances)
+        {
+            var current = await service.ResolveInstallationAsync(id);
+            Assert.Equal("medium", current.ReasoningDefaults!.Agent);
+            Assert.Equal(includeInstances ? null : "high", current.ReasoningDefaults.Instance);
+            Assert.Equal("gpt-oss:20b", current.Settings["model"].GetString());
+            Assert.Equal("custom-tone", current.Settings["tone"].GetString());
+        }
+        await service.MigrateProvidersAsync(new(Guid.Empty, "", [new(definition.Id, 3)], true,
+            ChangeModel: false, ChangeEffort: true));
+        Assert.Null((await service.ResolveInstallationAsync(instances[0])).ReasoningDefaults!.Instance);
+        Assert.False((await service.GetDefinitionAsync(definition.Id)).DefaultValues.ContainsKey(ReasoningCapabilityResolver.Key));
+    }
+
     private static CSweetDbContext CreateDb() => new(new DbContextOptionsBuilder<CSweetDbContext>()
         .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
 

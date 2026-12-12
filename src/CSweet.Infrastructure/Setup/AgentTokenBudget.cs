@@ -1,4 +1,5 @@
 using System.Text.Json;
+using CSweet.Contracts.Llm;
 using CSweet.Application.Setup;
 using CSweet.Contracts.Plugins;
 
@@ -17,12 +18,25 @@ public static class AgentTokenBudget
         manifest.Configuration.Any(x => x.Type == "llm-provider" || AgentConfigurationRules.NormalizeType(x.Type) ==
             CSweet.Contracts.Agents.AgentConfigurationFieldTypes.LlmProvider || x.Key == ContextKey || x.Key == OutputKey);
 
+    public static IReadOnlyList<PluginConfigurationField> WithReasoning(PluginManifest manifest)
+    {
+        if (!AppliesTo(manifest) || !manifest.Configuration.Any(x =>
+            AgentConfigurationRules.NormalizeType(x.Type) == CSweet.Contracts.Agents.AgentConfigurationFieldTypes.LlmModel))
+            return manifest.Configuration;
+        return [.. manifest.Configuration.Where(x => x.Key != ReasoningCapabilityResolver.Key),
+            new PluginConfigurationField
+            {
+                Key = ReasoningCapabilityResolver.Key, Type = "select", Label = "Default reasoning effort",
+                Description = "Used when the agent does not request a specific effort."
+            }];
+    }
+
     public static IReadOnlyList<PluginConfigurationField> Fields(PluginManifest manifest)
     {
         if (!AppliesTo(manifest)) return manifest.Configuration;
         // These are platform settings, including for packages predating the token-budget fields.
         // Signed package limits must not turn a user-editable budget into a hidden workflow cap.
-        return manifest.Configuration.Where(x => x.Key is not (ContextKey or OutputKey)).Concat([
+        return WithReasoning(manifest).Where(x => x.Key is not (ContextKey or OutputKey)).Concat([
             new PluginConfigurationField
             {
                 Key = ContextKey, Type = "number", Label = "Maximum context-window tokens",
@@ -57,7 +71,7 @@ public static class AgentTokenBudget
     {
         var manifest = AgentConfigurationRules.DeserializeManifest(manifestJson);
         var declared = manifest.Configuration.Select(x => x.Key).ToHashSet(StringComparer.Ordinal);
-        var settings = effective.Settings.Where(x => x.Key is not (ContextKey or OutputKey) || declared.Contains(x.Key))
+        var settings = effective.Settings.Where(x => x.Key != ReasoningCapabilityResolver.Key && (x.Key is not (ContextKey or OutputKey) || declared.Contains(x.Key)))
             .ToDictionary(x => x.Key, x => x.Value.Clone(), StringComparer.Ordinal);
         return effective with { Settings = settings, Digest = AgentConfigurationRules.Digest(settings) };
     }

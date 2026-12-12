@@ -12670,6 +12670,9 @@ namespace CSweet.Infrastructure.Persistence.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
+                    b.Property<string>("ReasoningSettingsJson")
+                        .HasColumnType("text");
+
                     b.Property<bool>("SupportsStreaming")
                         .HasColumnType("boolean");
 

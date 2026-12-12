@@ -8,6 +8,7 @@ public interface ILlmProviderApiClient
     Task<MigrateAgentProvidersResponse> MigrateAgentsAsync(MigrateAgentProvidersRequest request, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<LlmProviderProfileResponse>> ListAsync(CancellationToken cancellationToken = default);
     Task<LocalLlmProviderDiscoveryResponse> DiscoverLocalAsync(CancellationToken cancellationToken = default);
+    Task<ReasoningCapability?> InspectReasoningAsync(InspectReasoningRequest request, CancellationToken cancellationToken = default);
     Task<PreviewModelCatalogResponse> PreviewModelCatalogAsync(PreviewModelCatalogRequest request, CancellationToken cancellationToken = default);
     Task<PreviewModelCatalogResponse> GetModelCatalogAsync(Guid providerProfileId, CancellationToken cancellationToken = default);
     Task<LlmProviderProfileResponse> CreateAsync(CreateLlmProviderProfileRequest request, CancellationToken cancellationToken = default);

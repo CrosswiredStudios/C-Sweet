@@ -706,7 +706,8 @@ public sealed class OrganizationUserService : IOrganizationUserService
             effective[pair.Key] = pair.Value.Clone();
         await AgentConfigurationRules.ValidateAsync(db,
             AgentConfigurationRules.DeserializeManifest(definition.PackageVersion!.ManifestJson),
-            effective, requireRequired: true, cancellationToken, modelCatalog, validateSupportedModels: true);
+            effective, requireRequired: true, cancellationToken, modelCatalog, validateSupportedModels: true,
+            validateEffort: overrides.ContainsKey(CSweet.Contracts.Llm.ReasoningCapabilityResolver.Key));
         // Preserve explicit choices even when they currently equal a shared default.
         installation.Configuration!.SettingsJson = JsonSerializer.Serialize(overrides);
         installation.Configuration.Revision = 1;

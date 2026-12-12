@@ -137,7 +137,7 @@ public sealed class PluginArchiveImportService(
         {
             PluginKind = version.PluginKind.ToString(), ManifestFileName = "csweet-plugin.json",
             RequestedCapabilities = AgentImportPreviewService.GrantRequiredCapabilities(manifest), WebAccess = manifest.WebAccess,
-            ConfigurationFields = manifest.Configuration, CredentialBindings = manifest.Credentials
+            ConfigurationFields = AgentTokenBudget.WithReasoning(manifest), CredentialBindings = manifest.Credentials
         };
     }
 

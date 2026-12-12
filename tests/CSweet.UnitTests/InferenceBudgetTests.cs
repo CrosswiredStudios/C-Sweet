@@ -34,12 +34,14 @@ public sealed partial class InferenceBudgetTests
         public int Calls => calls;
         public System.Collections.Concurrent.ConcurrentQueue<Uri> Requests { get; } = new();
         public IEnumerable<string> Hosts => Requests.Select(uri => uri.Host);
+        public Action<HttpRequestMessage>? Observe { get; init; }
         public bool RetryFirst { get; init; }
         public HttpStatusCode? Rejection { get; init; }
         public string? RejectionHost { get; init; }
         public string RejectionCode { get; init; } = "";
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
+            Observe?.Invoke(request);
             Requests.Enqueue(request.RequestUri!);
             var n = Interlocked.Increment(ref calls);
             if (Rejection.HasValue && (RejectionHost == null || RejectionHost == request.RequestUri!.Host))

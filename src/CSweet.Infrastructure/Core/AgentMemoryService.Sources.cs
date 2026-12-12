@@ -8,7 +8,7 @@ namespace CSweet.Infrastructure.Core;
 
 public sealed partial class AgentMemoryService
 {
-    private sealed record EnrichmentProvider(Guid Id, string Model, string ConfigurationHash);
+    private sealed record EnrichmentProvider(Guid Id, string Model, string ConfigurationHash, CSweet.Contracts.Llm.AgentEffortDefaults? Reasoning);
     private sealed record SourceFingerprint(Guid Id, ConversationRole Role, string Checksum,
         DateTimeOffset CreatedAt, Guid? ChatTurnId);
     private sealed record EnrichmentSources(Guid ConversationId, Guid InstallationId, SourceFingerprint[] Messages);

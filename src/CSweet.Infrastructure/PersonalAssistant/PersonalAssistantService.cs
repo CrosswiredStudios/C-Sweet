@@ -76,6 +76,10 @@ public sealed class PersonalAssistantService(CSweetDbContext db, BundledPersonal
             var before = await GetSettingsAsync(userId, token);
             if (request.ExpectedRevision.HasValue && request.ExpectedRevision != before.Revision)
                 throw new DbUpdateConcurrencyException("The assistant's configuration changed. Reload before saving.");
+            if (request.ReasoningEffort is null && before.Settings.TryGetValue(CSweet.Contracts.Llm.ReasoningCapabilityResolver.Key, out var previous))
+                settings[CSweet.Contracts.Llm.ReasoningCapabilityResolver.Key] = previous.Clone();
+            else if (!string.IsNullOrWhiteSpace(request.ReasoningEffort))
+                settings[CSweet.Contracts.Llm.ReasoningCapabilityResolver.Key] = JsonSerializer.SerializeToElement(request.ReasoningEffort);
             var installationId = await installer.EnsureAsync(userId, settings, token);
             await configurations.SaveAsync(installationId, "1.0", settings, token);
             var profile = await db.PersonalAssistantProfiles.SingleAsync(x => x.ApplicationUserId == userId, token);

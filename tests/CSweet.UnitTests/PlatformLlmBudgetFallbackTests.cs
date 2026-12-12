@@ -5,6 +5,7 @@ using CSweet.Agent.Testing;
 using CSweet.AgentHost.Broker;
 using CSweet.Domain.Core;
 using CSweet.Domain.Setup;
+using CSweet.Contracts.Llm;
 using CSweet.Infrastructure.Llm;
 using CSweet.Infrastructure.Persistence;
 using CSweet.Infrastructure.Setup;
@@ -17,14 +18,15 @@ namespace CSweet.UnitTests;
 
 public sealed partial class PlatformLlmCapabilityHandlerTests
 {
-    private sealed class FinanceWorker(Guid provider) : CSweetAgentBase
+    private sealed class FinanceWorker(Guid provider, bool explicitEffort = false) : CSweetAgentBase
     {
         public override string AgentId => "test.finance-worker";
         public override string Version => "1.0.0";
         public override async Task HandleEventAsync(AgentEventEnvelope envelope, AgentRuntimeContext context, CancellationToken ct)
         {
             using var client = context.CreateChatClient(new(provider, InferenceBudgetTests.Model));
-            await client.GetResponseAsync("Review work", cancellationToken: ct);
+            await client.GetResponseAsync("Review work", explicitEffort
+                ? new ChatOptions { Reasoning = new() { Effort = ReasoningEffort.High } } : null, cancellationToken: ct);
         }
     }
 
@@ -41,6 +43,8 @@ public sealed partial class PlatformLlmCapabilityHandlerTests
         var paid = InferenceBudgetTests.Provider();
         var local = new LlmProviderProfile { Id = Guid.NewGuid(), BaseUrl = "http://office.invalid/v1/", Name = "Office", IsEnabled = true,
             ProviderType = LlmProviderType.Ollama, DefaultChatModel = "office-local" };
+        local.ReasoningSettingsJson = JsonSerializer.Serialize(new ProviderReasoningSettings("medium",
+            [new("office-local", null, new("reasoning_effort", ["medium", "high"]))]));
         var session = new AgentSession(Guid.NewGuid().ToString("N"), "test.finance-worker", Guid.NewGuid().ToString("D"),
             org.Id.ToString("D"), Guid.NewGuid().ToString("D"), Guid.NewGuid().ToString("D"),
             new AuthorizedAgentGrant(new HashSet<string>(), new HashSet<string>(), new HashSet<string>([PlatformCapabilities.LlmChatStream]), 1));
@@ -63,7 +67,16 @@ public sealed partial class PlatformLlmCapabilityHandlerTests
             [$"{prefix}:Models:0:ValidUntil"] = DateTimeOffset.UtcNow.AddDays(1).ToString("O") }).Build();
         var finance = new InferenceBudgetService(db, config);
         await finance.SaveFallbackAsync(org.Id, ceo.Id, new(mode == "Local" ? staff.Id : null, mode, mode == "Local" ? local.Id : null, notify, 0), default);
-        using var wire = new InferenceBudgetTests.Wire();
+        var efforts = new List<string>();
+        using var wire = new InferenceBudgetTests.Wire
+        {
+            Observe = request =>
+            {
+                if (request.RequestUri!.Host != "office.invalid") return;
+                using var body = JsonDocument.Parse(request.Content!.ReadAsStream());
+                efforts.Add(body.RootElement.GetProperty("reasoning_effort").GetString()!);
+            }
+        };
         using var http = new HttpClient(wire);
         var keys = new InMemoryLlmProviderSecretStore();
         await keys.StoreAsync(paid.ApiKeySecretName!, "test");
@@ -90,7 +103,7 @@ public sealed partial class PlatformLlmCapabilityHandlerTests
                     Assert.Equal("Ready", reply);
                     return JsonSerializer.SerializeToElement(new { text = reply, role = "assistant" });
                 });
-            var host = new AgentTestHost(new FinanceWorker(paid.Id), platform, businessId: session.BusinessId, installationId: session.InstallationId);
+            var host = new AgentTestHost(new FinanceWorker(paid.Id, explicitEffort: notify), platform, businessId: session.BusinessId, installationId: session.InstallationId);
             Assert.True((await host.DeliverEventAsync("work.ready", JsonSerializer.SerializeToElement(new { }), Guid.NewGuid())).Succeeded);
         }
 
@@ -101,9 +114,13 @@ public sealed partial class PlatformLlmCapabilityHandlerTests
         Assert.Equal(notify ? 1 : 0, await db.InferenceBudgetProposals.CountAsync());
         var locals = await db.AgentRunLogs.AsNoTracking().Where(x => x.FallbackPreferenceId != null).ToListAsync();
         Assert.Equal(2, locals.Count);
+        Assert.Equal(2, efforts.Count);
+        Assert.All(efforts, value => Assert.Equal(notify ? "high" : "medium", value));
         foreach (var receipt in locals)
         {
             Assert.Equal(local.Id, receipt.ProviderProfileId);
+            using var settings = JsonDocument.Parse(receipt.InferenceSettingsJson!);
+            Assert.Equal(notify ? "SDK" : "Provider", settings.RootElement.GetProperty("ReasoningSource").GetString());
             Assert.Equal(0m, receipt.EstimatedCostLowUsd);
             Assert.Equal(0m, receipt.EstimatedCostHighUsd);
             Assert.Equal(100, receipt.ReportedInputTokens);

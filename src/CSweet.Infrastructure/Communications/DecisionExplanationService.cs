@@ -79,7 +79,7 @@ public sealed class DecisionExplanationService(CSweetDbContext db, IExecutiveDec
             ? configured : await conversations.GetDefaultProviderProfileIdAsync(token)
                 ?? throw new InvalidOperationException("No model is configured for this decision.");
         var model = Setting("llmModel");
-        using var client = await providers.CreateChatClientAsync(provider, model, token);
+        using var client = await providers.CreateAgentChatClientAsync(provider, model, configuration?.ReasoningDefaults, token);
         var log = new AgentRunLog { Id = Guid.NewGuid(), OrganizationId = organizationId, ConversationId = chatId,
             AgentInstallationId = context.Speaker.Installation, EmployeeId = context.Speaker.Employee,
             AgentKey = "csweet.decision-explanation", InvocationKind = "decision-explanation",

@@ -91,6 +91,9 @@ approval, published tool acquisition, verified readiness and restart-safe projec
 tracks durable correction handoffs, reporting separation, findings, dependency
 contracts, proportional planning, verification and the Prism Break rollout.
 
+[Reasoning effort](reasoning-effort.md) covers model support, provider and employee defaults,
+bulk updates, per-call preferences and provider request formats.
+
 [Agent model capacity](agent-token-budgets.md) maps configured model capacity, removal of
 hidden task limits, context preservation and incomplete-generation diagnostics.
 

@@ -69,7 +69,7 @@ public static class ProviderDispatchConfiguration
     public static string Fingerprint(LlmProviderProfile profile) => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
     {
         profile.Id, profile.ProviderType, profile.BaseUrl, profile.ApiKeySecretName, profile.DefaultChatModel,
-        profile.DefaultEmbeddingModel, profile.ContextWindowTokens, profile.MaxOutputTokens, profile.SupportsStreaming,
+        profile.DefaultEmbeddingModel, profile.ReasoningSettingsJson, profile.ContextWindowTokens, profile.MaxOutputTokens, profile.SupportsStreaming,
         profile.SupportsToolCalling, profile.SupportsStructuredOutput, profile.SupportsVision, profile.IsEnabled, profile.UpdatedAt
     })));
 }

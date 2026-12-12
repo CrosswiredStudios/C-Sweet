@@ -1,4 +1,5 @@
 @using CSweet.Contracts.Agents
+@using CSweet.Contracts.Llm
 @inject IAppLocalizer L
 
 <section class="employee-configuration" aria-labelledby="employee-configuration-title" aria-busy="@(_loadingConfiguration || _savingConfiguration)">
@@ -43,7 +44,14 @@
                                         <MudButton Variant="Variant.Text" Size="Size.Small" Disabled="@(_savingConfiguration || _hasChanges || _loadingProviderModels.Count > 0)" OnClick="() => RestoreConfigurationKeyAsync(field.Key)">@L["EmployeeConfigurationPanel.UseDefault"]</MudButton>
                                     }
                                 </div>
-                                @if (field.Type == AgentConfigurationFieldTypes.Boolean)
+                                @if (field.Key == ReasoningCapabilityResolver.Key)
+                                {
+                                    var modelField = _configurationSchema.Fields.First(f => f.Type == AgentConfigurationFieldTypes.LlmModel);
+                                    <ReasoningPicker Provider="ConfigurationProvider(modelField)" Model="@ConfigurationString(modelField.Key)"
+                                        Value="@ConfigurationString(field.Key)" ValueChanged="@(value => SetConfigurationValue(field.Key, value))"
+                                        Instance="true" AgentDefault="@InheritedEffort" Disabled="_savingConfiguration" />
+                                }
+                                else if (field.Type == AgentConfigurationFieldTypes.Boolean)
                                 {
                                     <MudSwitch T="bool" Label="@field.Label" Value="@ConfigurationBoolean(field.Key)" ValueChanged="@(value => SetConfigurationValue(field.Key, value))" Color="Color.Primary" />
                                 }

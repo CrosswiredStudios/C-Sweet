@@ -129,7 +129,7 @@ public sealed partial class AgentMemoryService
                 try
                 {
                     await CheckEpisodeJobAsync(job, lease, source, receipt: true, attempt.Token);
-                    var (enrichment, version) = await EnrichWithTelemetryAsync(source.Episode, provider.Id, provider.Model, async ct =>
+                    var (enrichment, version) = await EnrichWithTelemetryAsync(source.Episode, provider.Id, provider.Model, provider.Reasoning, async ct =>
                     {
                         await CheckEpisodeJobAsync(job, lease, source, receipt: false, ct);
                         if (await ResolveInstallationEnrichmentProviderAsync(job.InstallationId, ct) != provider)

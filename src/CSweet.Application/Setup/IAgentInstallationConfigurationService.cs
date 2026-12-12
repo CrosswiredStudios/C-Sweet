@@ -20,4 +20,8 @@ public sealed record AgentInstallationConfigurationSnapshot(
     string SchemaVersion,
     IReadOnlyDictionary<string, JsonElement> Settings,
     DateTimeOffset CreatedAt,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public CSweet.Contracts.Llm.AgentEffortDefaults? ReasoningDefaults { get; init; }
+}

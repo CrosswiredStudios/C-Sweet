@@ -76,6 +76,31 @@ public static class LlmProviderProfileEndpoints
                 : ToProviderActionError(result);
         });
 
+        group.MapPost("/model-catalog/reasoning", async (InspectReasoningRequest request,
+            CSweet.Infrastructure.Persistence.CSweetDbContext db, ILlmProviderSecretStore secrets,
+            OpenAiCompatibleProviderClient client, CancellationToken token) =>
+        {
+            if (request.Connection == null || string.IsNullOrWhiteSpace(request.Model) ||
+                !TryCreateProviderPreview(request.Connection, out var profile, out _)) return Results.BadRequest();
+            var key = request.Connection.ApiKey;
+            if (request.ProfileId is Guid id && string.IsNullOrEmpty(key))
+            {
+                var saved = await db.LlmProviderProfiles.FindAsync([id], token);
+                if (saved == null || saved.ProviderType != profile.ProviderType ||
+                    saved.BaseUrl != profile.BaseUrl) return Results.BadRequest();
+                if (saved.ApiKeySecretName is { } name) key = await secrets.GetAsync(name, token);
+            }
+            try
+            {
+                var result = await client.InspectReasoningAsync(profile, request.Model, key ?? "", token);
+                return result == null ? Results.NoContent() : Results.Ok(result);
+            }
+            catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException)
+            {
+                return Results.NoContent();
+            }
+        }).RequireAuthorization("PluginAdministration");
+
         group.MapPost("/model-catalog/preview", async (
             PreviewModelCatalogRequest request,
             OpenAiCompatibleProviderClient providerClient,

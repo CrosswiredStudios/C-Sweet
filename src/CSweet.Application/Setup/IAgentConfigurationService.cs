@@ -24,4 +24,8 @@ public sealed record EffectiveAgentConfiguration(
     string SchemaVersion,
     IReadOnlyDictionary<string, System.Text.Json.JsonElement> Settings,
     long Revision,
-    string Digest);
+    string Digest)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public CSweet.Contracts.Llm.AgentEffortDefaults? ReasoningDefaults { get; init; }
+}
