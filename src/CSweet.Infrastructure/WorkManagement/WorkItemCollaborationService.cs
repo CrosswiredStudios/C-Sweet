@@ -144,6 +144,7 @@ public sealed class WorkItemCollaborationService(
             organizationId, boardId, itemId, "comment.created", item.Revision,
             cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
+        if (comment.Kind == "discussion.reply") WorkItemDiscussion.SignalOrchestration();
         await WriteAuditAsync(
             organizationId, boardId, itemId, member, WorkItemActions.Comment,
             decision, new { commentId = comment.Id }, cancellationToken);

@@ -744,6 +744,7 @@ public sealed partial class AgentWorkInbox(
         await CSweet.Infrastructure.WorkManagement.ChiefWorkCards.SettleAsync(db, item, now, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
+        if (item.SourceType == "WorkStageExecution") CSweet.Infrastructure.WorkManagement.WorkItemDiscussion.SignalOrchestration();
         if (item.Kind == AgentWorkKind.ConfigurationUpdate && audit is not null)
             await audit.WriteAsync(
                 "agent-installation.configuration.refresh-acknowledged",

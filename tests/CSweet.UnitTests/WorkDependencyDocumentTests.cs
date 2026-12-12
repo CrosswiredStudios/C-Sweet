@@ -15,8 +15,25 @@ public sealed class WorkDependencyDocumentTests
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
+    [Fact]
+    public void Work_input_refuses_a_prerequisite_that_depends_on_the_requester()
+    {
+        var consumer = Guid.NewGuid();
+        var source = new WorkTask { Id = Guid.NewGuid() };
+        var middle = new WorkTask { Id = Guid.NewGuid() };
+        source.Dependencies.Add(new() { DependsOnWorkItemId = middle.Id });
+        middle.Dependencies.Add(new() { DependsOnWorkItemId = consumer });
+        var execution = new WorkSprintExecution { Items = [
+            new WorkItemExecution { WorkItemId = source.Id, WorkItem = source },
+            new WorkItemExecution { WorkItemId = middle.Id, WorkItem = middle }
+        ] };
+        Assert.True(WorkOrchestrator.WouldCycle(execution, consumer, source.Id));
+        Assert.False(WorkOrchestrator.WouldCycle(execution, Guid.NewGuid(), source.Id));
+    }
+
     [Theory]
     [InlineData("valid")]
+    [InlineData("large")]
     [InlineData("foreign-organization")]
     [InlineData("foreign-board")]
     [InlineData("unapproved")]
@@ -56,7 +73,7 @@ public sealed class WorkDependencyDocumentTests
             StageKey = "producer-review", Status = WorkStageExecutionStatus.Completed, LastOutcomeCode = "approved",
             OrganizationUserId = board.ManagerOrganizationUserId };
         itemExecution.Stages.Add(worker); itemExecution.Stages.Add(review);
-        const string content = "Acceptance run on 2026-12-01, Chromium major version 142, stable channel.";
+        var content = (condition == "large" ? new string('x', 300_000) : "") + "Acceptance run on 2026-12-01, Chromium major version 142, stable channel.";
         var sha = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(content))).ToLowerInvariant();
         var document = new Artifact { Id = Guid.NewGuid(), OrganizationId = org, OriginWorkItemId = dependency.Id,
             CreatedByOrganizationUserId = author, WorkstreamId = board.WorkstreamId, TeamId = board.TeamId,
@@ -87,7 +104,7 @@ public sealed class WorkDependencyDocumentTests
         await db.SaveChangesAsync();
         var orchestrator = new WorkOrchestrator(db, null!, null!, null!, [], TimeProvider.System, NullLogger<WorkOrchestrator>.Instance);
         var errors = await BrowserObservationPreflight.ValidateAsync(db, board, [consumer], consumer.Dependencies.ToArray(), default);
-        if (condition != "valid")
+        if (condition is not ("valid" or "large"))
         {
             Assert.Contains(errors, e => e.ItemId == consumer.Id && e.Code == "item.browser_observation_source");
             await Assert.ThrowsAsync<InvalidOperationException>(() => orchestrator.DependencyDocumentsAsync(org, board, consumer, CancellationToken.None));

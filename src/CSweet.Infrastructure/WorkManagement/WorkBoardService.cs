@@ -827,6 +827,7 @@ public sealed partial class WorkBoardService(
             : CSweet.WorkManagement.Contracts.WorkItemExecutionModes.Container,
         PlanningRevision = item.PlanningRevision,
         Identifier = item.Identifier,
+        InputWaitReason = item.WaitingDependencyJson is null ? null : item.WaitingReason,
         DependencyItemIds = item.Dependencies.Select(x => x.DependsOnWorkItemId).ToArray(),
         AccountableOrganizationUserId = item.AccountableOrganizationUserId,
         StageAssignments = item.StageAssignments.Select(ToAssignmentContract).ToList(),

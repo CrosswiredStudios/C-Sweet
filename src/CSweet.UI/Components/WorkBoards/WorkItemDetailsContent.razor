@@ -13,6 +13,10 @@
     <div class="ticket-editorial-hero">
         <div class="ticket-eyebrow"><MudIcon Icon="@Icons.Material.Outlined.Assignment" Size="Size.Small" />@WorkBoardWorkspacePresentation.TypeLabel(Item)</div>
         <h2>@DisplayTitle(Item)</h2>
+        @if (Item.InputWaitReason is { Length: > 0 } reason)
+        {
+            <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true">@reason</MudAlert>
+        }
         <div class="ticket-title-context">
             <span>Planning revision @Item.PlanningRevision</span>
         </div>
