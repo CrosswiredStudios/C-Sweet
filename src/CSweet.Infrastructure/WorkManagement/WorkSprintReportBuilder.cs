@@ -14,11 +14,13 @@ public static class WorkSprintReportBuilder
         Guid boardId,
         CancellationToken cancellationToken)
     {
+        var acceptance = await SprintAcceptance.ReadAsync(db, organizationId, boardId, cancellationToken);
         var snapshots = await db.WorkSprintSnapshots.AsNoTracking()
             .Where(x => x.OrganizationId == organizationId && x.BoardId == boardId)
             .OrderByDescending(x => x.CompletedAt)
             .Take(20)
             .ToListAsync(cancellationToken);
+        snapshots.RemoveAll(s => acceptance.Pending(s.SprintId));
         var averageVelocity = snapshots.Count == 0
             ? 0
             : Math.Round(snapshots.Average(x => x.CompletedPoints), 2);
@@ -46,7 +48,7 @@ public static class WorkSprintReportBuilder
             .Select(sprint => new WorkSprintBurndownSeriesResponse(
                 sprint.Id,
                 sprint.Name,
-                sprint.Status.ToString(),
+                sprint.Status == WorkSprintStatus.Completed && acceptance.Pending(sprint.Id) ? "Active" : sprint.Status.ToString(),
                 sprint.CapacityPoints,
                 metrics.Where(x => x.SprintId == sprint.Id)
                     .Select(x => new WorkSprintMetricPointResponse(

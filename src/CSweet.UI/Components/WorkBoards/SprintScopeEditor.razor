@@ -30,5 +30,5 @@
     [Parameter] public string? Error { get; set; }
     [Parameter] public EventCallback<WorkSprintAssignment> OnAssign { get; set; }
     private string _search = "";
-    private IEnumerable<WorkBoardItemResponse> VisibleItems => Items.Where(x => WorkBoardWorkspacePresentation.Matches(x, _search));
+    private IEnumerable<WorkBoardItemResponse> VisibleItems => Items.Where(x => x.Planning?.Workflow is null && WorkBoardWorkspacePresentation.Matches(x, _search));
 }

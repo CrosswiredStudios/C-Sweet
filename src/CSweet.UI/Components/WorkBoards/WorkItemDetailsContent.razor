@@ -15,7 +15,13 @@
         <h2>@DisplayTitle(Item)</h2>
         @if (Item.InputWaitReason is { Length: > 0 } reason)
         {
-            <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true">@reason</MudAlert>
+            <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true">
+                @reason
+                @if (Item.WaitingForCompute)
+                {
+                    <a href="@($"/organizations/{Board.Board.OrganizationId:D}/compute?tab=instances")">Review compute access</a>
+                }
+            </MudAlert>
         }
         <div class="ticket-title-context">
             <span>Planning revision @Item.PlanningRevision</span>
@@ -196,7 +202,7 @@
     {
         var request = ++_executionRequest;
         _executionError = null;
-        if (!Open || Item.SprintId is null || !Board.Board.AllowedActions.Contains(WorkOrchestrationActions.Read)) { _execution = null; _executionLoading = false; return; }
+        if (!Open || Item.Planning?.Workflow is not null || Item.SprintId is null || !Board.Board.AllowedActions.Contains(WorkOrchestrationActions.Read)) { _execution = null; _executionLoading = false; return; }
         _executionLoading = true;
         var itemId = Item.Id;
         try

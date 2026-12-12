@@ -13,6 +13,28 @@ namespace CSweet.UnitTests;
 
 public sealed class ComputeExplicitNetworkGrantTests
 {
+    internal static async Task ApprovePendingRestoreAsync(ComputeDispatchTests.Fixture fixture, Guid operationId)
+    {
+        var store = fixture.Broker;
+        var db = store.Db;
+        var environment = await db.ComputeEnvironments.SingleAsync();
+        var user = Guid.NewGuid();
+        db.CoreOrganizationUsers.Add(new OrganizationUser { Id = Guid.NewGuid(), ApplicationUserId = user,
+            OrganizationId = store.Organization, EmployeeType = EmployeeType.Human,
+            PermissionLevel = OrganizationPermissionLevel.Owner, IsActive = true });
+        await db.SaveChangesAsync();
+        var dashboard = await ComputeDashboardEndpoints.ReadAsync(db, store.Organization, user, "", "", default, details: true);
+        Assert.True(dashboard!.CanManageNetwork);
+        var resource = Assert.Single(dashboard.Resources);
+        Assert.Equal(operationId, resource.LatestOperation!.Id);
+        Assert.Equal(ComputeNodeDependencyTests.Dependencies().LockfileSha256, resource.RecoverableLockfileSha256);
+        Assert.Null(resource.ActiveRestoreGrantId);
+        var admin = new ComputeGrantAdministration(db, fixture.Time, new AuditExecutionContextAccessor());
+        for (var i = 0; i < 2; i++)
+            await ComputeNetworkGrantEndpoints.SetRestoreAsync(db, admin, store.Organization, user, environment.Id, operationId, true, default);
+        Assert.Single(await db.AgentPlatformEventOutbox.Where(e => e.IdempotencyKey.StartsWith($"compute-grant:{operationId:N}:")).ToListAsync());
+    }
+
     [Fact]
     public async Task Owner_approves_one_recorded_manifest_and_can_revoke_it_during_recovery()
     {

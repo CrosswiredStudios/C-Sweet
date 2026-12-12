@@ -77,9 +77,21 @@ public sealed partial class ComputeBroker
             var grants = await GrantsAsync(organizationId, installationId, environment.WorkstreamId, token);
             var now = clock.GetUtcNow();
             var authority = new List<ComputeActionAuthorization>();
+            var needsRestoreApproval = false;
             foreach (var required in actions)
             {
                 await RequireActorAsync(organizationId, installationId, environment.WorkstreamId, required, token, environment.Id);
+                // Hold an offline restore for its first owner grant. An existing
+                // grant with incompatible constraints still fails admission.
+                if (prior is null && required == InfrastructureActions.Outbound &&
+                    !grants.Any(g => g.Action == required) &&
+                    workload is { NodeDependencies: not null, Command: not null } &&
+                    spec.NetworkPolicy.Mode == ComputeNetworkMode.None && spec.OperatingSystem == "linux" &&
+                    spec.Persistence != ComputePersistence.Persistent)
+                {
+                    needsRestoreApproval = true;
+                    continue;
+                }
                 RequireAction(grants, required, now);
                 var grant = grants.Where(g => g.Action == required && g.Id != Guid.Empty && g.Revision > 0)
                     .Select(g => (Grant: g, Scope: Match(g.ConstraintsJson, required, g.ExpiresAt)))
@@ -124,10 +136,19 @@ public sealed partial class ComputeBroker
             var operation = new ComputeOperation { Id = Guid.NewGuid(), OrganizationId = organizationId, InstallationId = installationId,
                 EnvironmentId = environment.Id, Generation = environment.Generation, Action = action, IdempotencyKey = request.IdempotencyKey,
                 RequestDigest = digest, WorkloadJson = json, AuthorityJson = JsonSerializer.Serialize(authority, Json), CreatedAt = now, NextAttemptAt = now };
+            if (needsRestoreApproval)
+            {
+                operation.Status = "Blocked";
+                operation.FailureCode = "dispatch-authority-denied";
+            }
             db.ComputeOperations.Add(operation);
-            QueueAudit(environment, "Accepted", authority, action);
+            QueueAudit(environment, needsRestoreApproval ? "Blocked" : "Accepted", authority, action);
             await db.SaveChangesAsync(token);
             if (transaction is not null) await transaction.CommitAsync(token);
+            // The SDK retains the original request on denial. Returning an operation
+            // would switch it to read-only receipt recovery and prevent resubmission.
+            if (needsRestoreApproval)
+                throw new UnauthorizedAccessException("Package restore requires owner approval.");
             return OperationView(operation);
 
             ComputeGrantConstraints? Match(string constraintsJson, string required, DateTimeOffset? grantExpiry)

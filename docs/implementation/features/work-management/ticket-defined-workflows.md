@@ -14,9 +14,18 @@ SDK `TicketWorkflowPlanning.ConfigureAsync` creates real board tickets before co
 
 Activated graphs are immutable; follow-up work uses a new graph. No adoption path retrofits legacy running reviews. Broader existing task-amendment and recovery APIs are retained rather than removed in this refactor. The discarded game's processes are not a compatibility target or a prerequisite for fresh-business validation.
 
+## Sprint acceptance
+
+`SprintAcceptance.ReadAsync` follows each activated ticket's declared predecessors within its board and current plan revision. A ticket follows a sprint when all paths lead to executable tasks in that one sprint. Reviews with mixed or unscheduled inputs remain separate. `WorkBoardService.ResolveCardOwnersAsync` projects the link on board reads. The delivery service retains execution ownership. Task estimates, velocity, assignments and leases stay unchanged.
+
+`WorkOrchestrator.ReconcileExecutionAsync` saves terminal tasks and records `sprint.awaiting-acceptance` once while linked reviews remain open. The execution stays active, preserving the board's single-active-sprint constraint. `WorkSprintService.ListAsync` displays **Awaiting Acceptance**. The orchestrator writes the completion snapshot and completion wake after the linked reviews finish. For an older sprint already closed while reviews were pending, the read path preserves the snapshot and withholds it from completion reports until the reviews finish. Successor preflight checks the same dependency.
+
+`ComputeBroker.SubmitWorkloadAsync` retains an offline Linux package restore when the agent has declared outbound access and has execute authority but lacks its first scoped outbound grant. The blocked operation has no dispatch attempts. The owner can review the lockfile on **Compute** and select **Allow this package restore**. The grant binds the environment, package manifest and command. The agent resubmits its original saved request and the broker checks authorization again. A conflicting grant, an attempted operation or an uncertain result cannot use this automatic retry.
+
 ## Verification
 
 - `TicketWorkflowTests`: flat readiness, custom ordering, rejection isolation, changed criteria, duplicate/restart behavior, and the real SDK → board service → delivery service path.
+- `FreshTeamSprintJourneyTests.Orchestrated_completion_exposes_the_final_ticket_in_the_producers_sprint_report_after_restart` checks the wait, snapshot and completion wake across restart. `AgentDeliveryJourneyTests.Victor_retries_a_pinned_restore_with_the_owners_grant_on_an_indefinite_workspace` covers denial, the dashboard request, owner approval, redelivery and dispatch.
 - `HierarchicalDeliveryServiceTests`: an explicitly authored example plan, exact candidates, quality operations, cross-board/repository authorization, retained source receipts, and cancellation.
 - Producer `ProgressiveSprintHandoffTests.Accepted_increment_recovers_planning_and_starts_successor_once_across_restart_and_duplicate_wakes`: acceptance discovery, planning continuation, successor refinement and Sprint 2 activation through agent callbacks.
 - SDK `IncrementDeliveryPlanningTests` and `SingleQaStaffingTests`: explicit source initialization, ticket creation, staffing and draft retries.

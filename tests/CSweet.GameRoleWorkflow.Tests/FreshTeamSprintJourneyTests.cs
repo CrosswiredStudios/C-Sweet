@@ -8,6 +8,7 @@ using System.Text.Json;
 using CSweet.Agent.SDK;
 using CSweet.Agent.Testing;
 using CSweet.Domain.WorkManagement;
+using CSweet.Infrastructure.WorkManagement;
 using CSweet.WorkManagement.Contracts;
 using Microsoft.EntityFrameworkCore;
 using GameProducer = Producer::CSweet.Agent.Producer.VideoGame;
@@ -73,6 +74,24 @@ public sealed partial class FreshTeamSprintJourneyTests(Xunit.Abstractions.ITest
         await platform.Db.SaveChangesAsync();
         await platform.ClaimAsync();
         await team.StartHostsAsync();
+        Assert.Empty((await team.ReadSprintReportAsync()).Sprints);
+        var acceptance = await SprintAcceptance.ReadAsync(platform.Db, platform.Organization, platform.Board, default);
+        Assert.True(acceptance.Pending(run.SprintId));
+        var plan = await platform.Db.WorkDeliveryPlans.Include(p => p.Executions).SingleAsync();
+        var tickets = WorkDeliveryService.Scopes(plan).Select(s => s.TicketWorkflow!.TicketId).ToArray();
+        Assert.NotEmpty(tickets);
+        Assert.All(tickets, ticket => Assert.Equal(run.SprintId, acceptance.SprintFor(ticket)));
+        Assert.Null(await platform.ClaimAsync());
+        Assert.Single(await platform.Db.WorkOrchestrationEvents.Where(e => e.EventType == "sprint.awaiting-acceptance").ToListAsync());
+        Assert.Empty(await platform.Db.WorkSprintSnapshots.ToListAsync());
+        Assert.Empty(await platform.Db.AgentPlatformEventOutbox.Where(e => e.IdempotencyKey.StartsWith("sprint-completed:")).ToListAsync());
+        // Model a retained successful delivery receipt. This scenario tests the
+        // sprint boundary, independent of the reviewers' judgments.
+        foreach (var execution in plan.Executions) execution.Status = "Completed";
+        plan.Status = "Completed";
+        await platform.Db.SaveChangesAsync();
+        await team.StartHostsAsync();
+        Assert.Null(await platform.ClaimAsync());
         var snapshot = Assert.Single((await team.ReadSprintReportAsync()).Sprints);
         Assert.Equal(run.SprintId, snapshot.SprintId);
         var last = Assert.Single(snapshot.Items);

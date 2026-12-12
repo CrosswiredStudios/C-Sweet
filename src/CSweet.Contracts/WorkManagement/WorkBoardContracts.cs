@@ -284,6 +284,7 @@ public sealed record WorkBoardItemResponse(
     public long PlanningRevision { get; init; }
     public string? Identifier { get; init; }
     public string? InputWaitReason { get; init; }
+    public bool WaitingForCompute { get; init; }
     public IReadOnlyList<Guid> DependencyItemIds { get; init; } = [];
     public Guid? AccountableOrganizationUserId { get; init; }
     public IReadOnlyList<WorkStageAssignment> StageAssignments { get; init; } = [];

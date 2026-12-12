@@ -553,6 +553,8 @@ public sealed partial class WorkOrchestrationService(
         if (await db.WorkSprintExecutions.AnyAsync(x => x.BoardId == boardId &&
                 (x.Status == WorkSprintExecutionStatus.Active || x.Status == WorkSprintExecutionStatus.Paused), cancellationToken))
             errors.Add(new("sprint.active_exists", "The board already has an Active or Paused sprint."));
+        else if (await SprintAcceptance.HasPendingCompletionAsync(db, organizationId, boardId, cancellationToken))
+            errors.Add(new("sprint.awaiting_acceptance", "The previous sprint is awaiting delivery acceptance."));
         var policyId = await db.WorkOrchestrationPolicies.AsNoTracking().Where(x => x.BoardId == boardId)
             .Select(x => x.PublishedRevisionId).SingleOrDefaultAsync(cancellationToken);
         if (!policyId.HasValue)
