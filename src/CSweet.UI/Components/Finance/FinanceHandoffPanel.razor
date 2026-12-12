@@ -1,0 +1,145 @@
+@using CSweet.Contracts.Core
+@using System.Net.Http.Json
+@using System.Text.Json
+@inject HttpClient Http
+@implements IDisposable
+
+@if (Tax)
+{
+    <details class="panel">
+        <summary>Jurisdiction checks · @Year</summary>
+        <p>Choose the federal, state, district and territory reviews you need. Each selection adds four manual checks. The preparer must verify which returns and local obligations apply.</p>
+        <div class="areas">
+            @foreach(var code in FinanceHandoffs.Jurisdictions)
+            {
+                <label><input type="checkbox" checked="@_codes.Contains(code)" @onchange="e=>Toggle(_codes,code,e)" /> @(code)</label>
+            }
+        </div>
+        <button disabled="@(_codes.Count==0)" @onclick="()=>AddChecks.InvokeAsync(_codes.Order().ToArray())">Add checks for @_codes.Count jurisdictions</button>
+    </details>
+}
+<details class="panel">
+    <summary>@(Tax?"Prepare a tax review file":"Prepare a bill or payroll review file") · @Year</summary>
+    <p>This creates an unencrypted JSON file for manual review. No funds move, no payroll runs and no return is filed. Recorded amounts and labels are included. Notes and attachments stay out.</p>
+    <fieldset disabled="@_busy">
+        @if(!Tax)
+        {
+            <label>Review type
+                <select @bind="_purpose" @bind:after="Clear">
+                    <option value="@FinanceHandoffs.Payments">Bills and subscriptions</option>
+                    <option value="@FinanceHandoffs.Payroll">Payroll</option>
+                </select>
+            </label>
+        }
+        @if(_eligible.Length==0)
+        {
+            <p>No matching records for @Year. Check the selected report year.</p>
+        }
+        else
+        {
+            @if(!Tax)
+            {
+                <div class="rows">
+                    @foreach(var item in _eligible)
+                    {
+                        <label><input type="checkbox" checked="@_selected.Contains(item.Id)" @onchange="e=>Select(item.Id,e)"/>
+                            @item.Date · @item.Name · @item.Unit · @Book.Currency @item.Amount.ToString("N2")
+                        </label>
+                    }
+                </div>
+            }
+            @if(_preview is {} packet)
+            {
+                <p>@packet.Rows.Length records · @(Tax?"Recorded payments":"Selected total") · @Book.Currency @packet.Total.ToString("N2")</p>
+                @foreach(var check in packet.Checks){<p>@check</p>}
+                @if(packet.OpenJurisdictions.Length>0)
+                {
+                    <p>Open jurisdiction reviews · @string.Join(", ",packet.OpenJurisdictions)</p>
+                }
+                <details>
+                    <summary>Preview the complete file</summary>
+                    <pre>@Serialize(packet)</pre>
+                </details>
+                <button @onclick="Export">Download review file</button>
+            }
+            else if(_selected.Count>1000)
+            {
+                <p>Review files support up to 1,000 rows.</p>
+            }
+        }
+    </fieldset>
+    @if(_error!=null){<p role="alert">@_error</p>}
+</details>
+
+@code {
+    [Parameter,EditorRequired] public BookView Book {get;set;}=default!;
+    [Parameter,EditorRequired] public string Endpoint {get;set;}="";
+    [Parameter] public bool Tax {get;set;}
+    [Parameter] public bool Personal {get;set;}
+    [Parameter] public int Year {get;set;}
+    [Parameter] public EventCallback<string[]> AddChecks {get;set;}
+    [Parameter] public EventCallback<(string Name,string Text)> Download {get;set;}
+    private readonly CancellationTokenSource _life=new();
+    private readonly HashSet<Guid> _selected=[];
+    private readonly HashSet<string> _codes=["US"];
+    private string _purpose=FinanceHandoffs.Payments;
+    private BookItem[] _eligible=[];
+    private FinanceReviewPacket? _preview;
+    private string? _error;
+    private bool _busy;
+    private static readonly JsonSerializerOptions Json=new(JsonSerializerDefaults.Web){WriteIndented=true};
+    private static string Serialize(FinanceReviewPacket packet)=>JsonSerializer.Serialize(packet,Json);
+    private static void Toggle<T>(HashSet<T> set,T value,ChangeEventArgs change)
+    {
+        if(change.Value is true) set.Add(value);
+        else set.Remove(value);
+    }
+    protected override void OnInitialized()
+    {
+        if(Tax) _purpose=FinanceHandoffs.Tax;
+        Clear();
+    }
+    private void Clear()
+    {
+        _selected.Clear();
+        _eligible=Book.Data.Items.Where(i=>FinanceHandoffs.Eligible(i,Year,_purpose)).OrderBy(i=>i.Date).ToArray();
+        if(Tax) _selected.UnionWith(_eligible.Select(i=>i.Id));
+        Preview();
+    }
+    private void Select(Guid item,ChangeEventArgs e)
+    {
+        Toggle(_selected,item,e);
+        Preview();
+    }
+    private FinanceReviewRequest Request()=>new(Book.Revision,Year,_purpose,_selected.ToArray());
+    private void Preview()
+    {
+        _error=null;
+        _preview=_selected.Count is >0 and <=1000?FinanceHandoffs.Prepare(Book,Personal,Request()):null;
+    }
+    private async Task Export()
+    {
+        if(_busy || _preview==null) return;
+        _busy=true;
+        _error=null;
+        try
+        {
+            using var response=await Http.PostAsJsonAsync(Endpoint+"/review-packet",Request(),_life.Token);
+            response.EnsureSuccessStatusCode();
+            var packet=await response.Content.ReadFromJsonAsync<FinanceReviewPacket>(_life.Token);
+            if(packet==null || Serialize(packet)!=Serialize(_preview))
+            {
+                _error="The records changed. Reload the book and review the selection.";
+                return;
+            }
+            if(!_life.IsCancellationRequested)
+                await Download.InvokeAsync(($"review-{packet.Scope}-{_purpose}-{Year}-{Book.Currency}.json",Serialize(packet)));
+        }
+        catch(Exception e) when(e is HttpRequestException or OperationCanceledException or JsonException)
+        {
+            _error="Could not verify the current records. Check access and reload the book.";
+        }
+        finally { _busy=false; }
+    }
+    public void Dispose(){_life.Cancel();_life.Dispose();}
+}

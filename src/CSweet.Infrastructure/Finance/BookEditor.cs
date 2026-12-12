@@ -295,6 +295,9 @@ internal sealed partial class BookEditor(BookData data, BookChange change, strin
         Money(c.Amount,false);
         switch(c.Action)
         {
+            case "jurisdictions":
+                var newChecks=FinanceHandoffs.AddJurisdictionChecks(data,c.Date.Year,c.Topics);
+                return $"{newChecks} jurisdiction checks added for {c.Date.Year}";
             case "organize":
                 if(c.Topics is not { Length:<=30 } || c.Topics.Any(key=>!FinanceOrganizer.Topics.Any(t=>t.Key==key)))
                     throw Invalid("Select the topics to review.");

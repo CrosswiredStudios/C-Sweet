@@ -1,0 +1,7 @@
+summary {cursor:pointer;font-weight:600;color:var(--accent);}
+fieldset {border:0;padding:0;margin:0;min-width:0;}
+p,button,details[open] > :not(summary) {margin-top:.75rem;}
+.areas {display:grid;grid-template-columns:repeat(auto-fill, minmax(4rem,1fr));gap:.25rem;}
+.areas label,.rows label {display:flex;align-items:center;gap:.4rem;min-height:2.5rem;}
+.rows,pre {max-height:20rem;overflow:auto;overflow-wrap:anywhere;}
+pre {white-space:pre-wrap;font-size:.84rem;}

@@ -78,6 +78,14 @@ public static class FinanceEndpoints
             CSweetDbContext db, BankFeedService banks, CancellationToken ct) =>
             Execute(organizationId,http,db,async (actor,_) => Results.Ok(await banks.PreviewTradesAsync(organizationId,actor,Personal(scope),currency,change,ct)),ct))
             .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(6000000));
+        books.MapPost("/review-packet", (Guid organizationId, string scope, string currency,
+            FinanceReviewRequest request, HttpContext http, CSweetDbContext db, BankFeedService banks, CancellationToken ct) =>
+            Execute(organizationId,http,db,async (actor,_) =>
+            {
+                var personal=Personal(scope);
+                var view=await banks.ReadBookAsync(organizationId,actor,personal,currency,ct);
+                return Results.Ok(FinanceHandoffs.Prepare(view,personal,request));
+            },ct)).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(64000));
         books.MapGet("/backup", (Guid organizationId, string scope, string currency, HttpContext http,
             CSweetDbContext db, BankFeedService banks, CancellationToken ct) =>
             Execute(organizationId,http,db,async (actor,_) => Results.Ok(await banks.BackupAsync(organizationId,actor,Personal(scope),currency,ct)),ct));

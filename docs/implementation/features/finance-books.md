@@ -53,6 +53,14 @@ Under **Review → Private reminders**, subscribe for the active currency and sc
 3. The reviewer refreshes the portal to see active summaries. It shows up to 100 snapshots by expiration. Each contains the alias, year, currency, expiration date, income, expenses, assets, liabilities, cash and pending count. No bank grants or organization membership change. The client can revoke a grant or replace that year's snapshot.
 4. Each read checks the verified account, email, expiration and issuer's current authority. Losing access stops new reads. An already viewed copy or open page cannot be recalled. Use a private channel to exchange pairing details.
 
+### Preparing a review file
+
+Choose the report year and currency, then open **Operations → Prepare a bill or payroll review file**. Choose one register and select open entries. Review the total and warnings about matching bank activity and possible duplicates. Confirm compensation and deductions with a payroll provider separately. The file cannot initiate a payment or run payroll.
+
+In **Tax center → Jurisdiction checks**, add manual reviews for the federal return, selected states, DC or territories. Each selection requests an applicability check, year-specific source and form review, reconciliation and human sign-off. The selection is a user decision. Repeating the selection preserves prior checks. The tax export includes all organizer items for the year and shows incomplete jurisdictions and book coverage. It always requests a federal check and only checks the regional jurisdictions added to the organizer. These checks cannot determine tax liability or filing eligibility.
+
+`FinanceHandoffs.Prepare` generates the `csweet.finance.review.v1` preview. The server checks authorization, year, original revision, item identity, status and membership in the selected register on download. The UI compares the server response to the preview before saving. An expired selection requires a refresh. A file includes up to 1,000 records with labels, unit names, reference IDs, dates, values and review flags. Free-text notes and attachments stay in the book. The JSON file is unencrypted. Use aliases, inspect it before sharing and confirm any subsequent external activity independently.
+
 ### Correcting mistakes and planning ahead
 
 * In **Review → Matched duplicates**, return a transaction to review to correct a mistaken match. Reversing the original also releases its matches. Reopen any affected locked periods first.
@@ -87,6 +95,8 @@ Financial Document Reviewer uses `AgentAttachmentRequest` from the SDK. Send one
 * For a production rollout, verify key recovery and the upgrade on a staging copy. Exercise live document extraction with synthetic data. Provider-specific connections and jurisdiction-by-jurisdiction validation of filing workflows remain open. No payment execution or electronic filing is enabled.
 
 ## Regression coverage
+
+`FinanceDeliveryEndpointTests.ReviewerGetsOnlySharedTotalsAndOwnerExportsOnlyTheReviewedRevision` runs the HTTP routes in a configured test installation. It checks anonymous and cross-organization refusals, private cache headers, review scope, stale exports and grant withdrawal.
 
 Run `./scripts/Test-FinancePostgres.ps1` in PowerShell 7 with a local Docker engine and a cached `postgres:17-alpine` image. The test starts a disposable loopback database, seeds an encrypted pre-upgrade book, migrates, exercises competing writers and notification workers, verifies grant revocation and stops the container. No host directories are mounted. The script restores prior process environment settings.
 

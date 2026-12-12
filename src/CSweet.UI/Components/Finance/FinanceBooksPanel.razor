@@ -420,11 +420,15 @@
                         <tbody>@foreach(var d in due){<tr><td>@d.Label</td><td>@d.Incoming.ToString("N2")</td><td>@d.Outgoing.ToString("N2")</td><td>@((d.Incoming-d.Outgoing).ToString("N2"))</td></tr>}</tbody>
                     </table></div>
                 </section>
+                <FinanceHandoffPanel @key="(book.Revision, _year, _page)" Year="_year" Book="book" Endpoint="@Endpoint"
+                    Download="Download" Personal="@(Scope=="personal")" />
             }
             @if(_page=="Tax center")
             {
                 var taxRows=Register().Where(i=>i.Kind is "Document" or "Tax question" or "Opportunity" or "Filing review").ToArray();
                 <FinanceOrganizerInterview @key="_year" Year="_year" Data="Data" Submit="Organize" />
+                <FinanceHandoffPanel @key="(book.Revision, _year, _page)" Year="_year" Book="book" Endpoint="@Endpoint"
+                    Download="Download" Personal="@(Scope=="personal")" Tax="true" AddChecks="AddChecks"/>
                 <section class="panel stack">
                     <h2>Tax organizer · @_year</h2>
                     <p>@taxRows.Count(i=>i.Done) of @taxRows.Length tracked checks complete. This counts your list only. Check eligibility, dated publications and unsupported forms with your preparer.</p>
@@ -558,6 +562,8 @@
     private Task TaxDraft(string command)=>Discuss($"[{Scope} {_year}] {command}");
     private Task Organize((string[] Keys,bool Prior) input)=>Apply(Command("organize") with
         {Date=new DateOnly(_year,12,31),Topics=input.Keys,IncludePrior=input.Prior});
+    private Task AddChecks(string[] codes)=>Apply(new(_book!.Revision,Guid.NewGuid(),"jurisdictions",
+        new DateOnly(_year,12,31),Topics:codes));
     private decimal Remaining(BookItem lot)=>lot.Quantity-Data.Items.Where(i=>i.Kind=="Sell"&&i.Note==lot.Id.ToString("N")).Sum(i=>i.Quantity);
     private static int Bar(ProjectionPoint[] points,ProjectionPoint point)=>(int)Math.Max(2,100*Math.Abs(point.Balance)/Math.Max(1,points.Max(p=>Math.Abs(p.Balance))));
     private string[] Kinds()=>_page switch
