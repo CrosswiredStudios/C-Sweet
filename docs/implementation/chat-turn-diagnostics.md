@@ -218,37 +218,45 @@ bounded by the configured concurrency/queue limits, and admits one waiting
 conversational request after three delivery admissions. A running generation still
 occupies its slot until completion or cancellation.
 
-`PlatformLlmCapabilityHandler.StreamAsync` uses `ModelStreamCoalescer.ReadAsync`
-to combine ordinary text fragments before audit writes and forwarding. The first
-update is immediate; accumulated text flushes on the next update after 500 ms,
-32 fragments, 4096 characters, or a message/nontext/terminal boundary. Reasoning,
-tools, usage and terminal updates keep their boundaries. Buffered text is retained
-before a stream failure, and every forwarded chunk is persisted first.
+`AgentWorkInbox.CheckpointChatAsync` replaces the protected snapshot of text,
+draft and agent reasoning for one work attempt. `ChatTurnWorker` reads the
+latest attempt and publishes a `chat.text` replacement through independent
+bounded `ChatTurnEventRouter` subscriptions. The trace stores a reference to
+the checkpoint. Reconnecting readers receive the latest snapshot and durable
+tool, reset, decision and final events. Apply replacements by ID and sequence.
+Chat membership still controls this view.
 
-`PlatformLlmCapabilityHandler.ReleasePersistedStreamAudits` detaches only the current
-model run's successfully saved audit outbox receipts from its long-lived EF context.
-The database still holds those receipts for normal audit delivery. Run/authority
-entities remain tracked; failed saves retain pending receipts for the next save,
-and an explicit outer transaction retains its tracked receipts until its owner commits.
-Without this cleanup, every streamed fragment adds another tracked row and later
-`CSweetDbContext.SaveChangesAsync` calls repeatedly scan the entire accumulated set.
-An idle inference server can then coexist with a `Running` model log and fresh
-`model.response.chunk` timestamps while the application slowly drains buffered output.
-Current Activity treats those timestamps as progress, so its working indicator does
-not establish that the provider is still generating.
+Provider inspection is separate. `ModelOutputCapture` observes provider updates
+before batching for agent delivery. `ModelRunEvidence` stores one protected
+payload with permitted input, readable reasoning, ordered output and usage.
+The two model lifecycle receipts carry no prompt or response text. Check
+`AgentRunLog.GenerationObservedAt` for progress while inference is active.
+See [employee audit timeline](features/employee-audit-timeline.md) for access
+and erasure behavior.
 
-The October 15 Adrian investigation reproduced this through the production handler:
-2,048 reasoning fragments retained 2,053 audit rows and took 39.5 seconds. The first
-fixed run retained at most two and took 4.1 seconds, without changing fragment
-boundaries. `PlatformLlmStreamPersistenceTests` covers bounded tracking, complete
-output/usage, encrypted audit receipts and recovery after an injected save failure.
+### Checking consolidated inference history
+
+`PlatformLlmStreamPersistenceTests` covers bounded tracking, complete output
+and usage, protected evidence, and recovery after an injected save failure.
 `PlatformLlmStreamLiveTests` is opt-in with `CSWEET_STREAM_TEST_PROVIDER`,
-`CSWEET_STREAM_TEST_MODEL` and `CSWEET_STREAM_TEST_DATABASE`; it requires loopback
+`CSWEET_STREAM_TEST_MODEL` and `CSWEET_STREAM_TEST_DATABASE`. It requires loopback
 services, creates/deletes only its own randomly named PostgreSQL database and uses
 the real provider adapter and stream handler with synthetic work. The application
-database and active employee work are not used. A rebuilt AgentHost must be loaded
-at a safe restart to apply the fix to installed work; restarting during an inference
-call can lose its process-local response buffer and expire the old work lease.
+database and active employee work are excluded. The test reports the live call
+and a separate 10,000-fragment comparison against replayed chunk receipt writes.
+Compare protected payload sizes separately from physical PostgreSQL storage.
+Expect two lifecycle receipts, zero chunk receipts and one evidence row.
+
+On AgentHost restart, abandoned runs appear as interrupted. In-memory
+generation that never reached terminal persistence cannot be reconstructed.
+Check the work lease and the next attempt before retrying manually.
+
+### Historical measurements before consolidation
+
+The October 15 Adrian investigation reproduced this through the production handler.
+2,048 reasoning fragments retained 2,053 audit rows and took 39.5 seconds. The first
+fixed run retained at most two and took 4.1 seconds, without changing fragment
+boundaries.
 
 Verification on October 15: 105 focused inference/queue/authority/audit/activity
 regressions passed, followed by the opt-in live test using `qwen3.8-27b` and a

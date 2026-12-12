@@ -508,7 +508,7 @@ public sealed partial class PlatformLlmCapabilityHandlerTests
     }
 
     [Fact]
-    public async Task StreamAsync_DoesNotFailInferenceWhenTelemetryPersistenceFails()
+    public async Task StreamAsync_RequiresEvidenceBeforeAcknowledgingInference()
     {
         var interceptor = new ThrowingRunLogSaveInterceptor();
         await using var db = new CSweetDbContext(
@@ -530,8 +530,9 @@ public sealed partial class PlatformLlmCapabilityHandlerTests
         var results = await ReadAsync(db, handler, providerId);
 
         Assert.Equal(7, results.Count);
-        Assert.All(results, result => Assert.True(result.Succeeded));
-        Assert.False(results[^1].HasMore);
+        Assert.All(results.SkipLast(1), result => Assert.True(result.Succeeded));
+        Assert.False(results[^1].Succeeded);
+        Assert.Equal("llm.audit_persistence_failed", results[^1].FailureCode);
         Assert.Empty(await db.AgentRunLogs.AsNoTracking().ToListAsync());
     }
 
@@ -557,7 +558,7 @@ public sealed partial class PlatformLlmCapabilityHandlerTests
         Assert.Empty(await db.AgentRunLogs.ToListAsync());
     }
 
-    private static async Task<Guid> AddProviderAsync(CSweetDbContext db)
+    internal static async Task<Guid> AddProviderAsync(CSweetDbContext db)
     {
         var providerId = Guid.NewGuid();
         db.LlmProviderProfiles.Add(new LlmProviderProfile

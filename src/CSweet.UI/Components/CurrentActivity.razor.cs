@@ -34,6 +34,16 @@ public partial class CurrentActivity
     private DotNetObjectReference<CurrentActivity>? _reference;
     private PeriodicTimer? _clock;
     private bool _animate = true;
+    private DateTimeOffset? _keepUntil;
+    private void ReleaseExpiredCard()
+    {
+        if (_keepUntil <= DateTimeOffset.UtcNow)
+        {
+            _rows.RemoveAll(x => x.Key == _selected?.Key);
+            CloseDetails();
+        }
+    }
+    private Task StreamChangedAsync() => InvokeAsync(StateHasChanged);
 
     private IEnumerable<OverviewIssueCard> VisibleTeamIssues => TeamIssues.Where(x => !_projectsOnly || x.WorkstreamId is not null);
     private IEnumerable<CurrentActivityItem> VisibleRows
@@ -108,11 +118,24 @@ public partial class CurrentActivity
                 var updated = _rows.FirstOrDefault(x => x.Key == selected.Key);
                 if (updated is not null)
                 {
+                    _keepUntil = null;
                     if (updated.AttemptId != selected.AttemptId || updated.WorkItemId != selected.WorkItemId || updated.ModelRunId != selected.ModelRunId) await OpenAsync(updated);
-                    else { _selected = updated; if (!updated.CanInspect) ResetFeed(); }
+                    else
+                    {
+                        _selected = updated.CanInspect && selected.AttemptId != null && selected.InspectionRunId != null
+                            ? updated with { InspectionRunId = selected.InspectionRunId, Model = selected.Model }
+                            : updated;
+                        if (!updated.CanInspect) ResetFeed();
+                    }
                 }
-                else if (page.NextOffset is null)
-                    CloseDetails(); // An inline stream cannot outlive its containing card.
+                else if (selected.InspectionRunId.HasValue && selected.CanInspect)
+                {
+                    _keepUntil ??= DateTimeOffset.UtcNow.AddSeconds(60);
+                    _selected = selected with { State = "Finished", CurrentAction = "Inspection history", Generation = null };
+                    _rows.Add(_selected);
+                    ReleaseExpiredCard();
+                }
+                else CloseDetails();
                 await RefreshFeedAsync();
             }
         }
@@ -137,14 +160,56 @@ public partial class CurrentActivity
         return Task.CompletedTask;
     }
 
-    private async Task OpenAsync(CurrentActivityItem item) { ResetFeed(); _selected = item; _wide = false; _follow = true; await RefreshFeedAsync(); }
+    private async Task OpenAsync(CurrentActivityItem item)
+    {
+        if (_keepUntil != null) CloseDetails();
+        ResetFeed();
+        _selected = item;
+        _wide = false;
+        _follow = true;
+        if (item.CanInspect && item.AttemptId != null) _ = FollowAttemptAsync(item, _feedRequests.Token);
+        await RefreshFeedAsync();
+    }
+
+    private async Task FollowAttemptAsync(CurrentActivityItem item, CancellationToken token)
+    {
+        while (!token.IsCancellationRequested)
+        {
+            var delay = 1000;
+            try
+            {
+                var runs = await Inspection.DiscoverAsync(OrganizationId, item.EmployeeId, item.AttemptId, item.WorkItemId, token);
+                if (token.IsCancellationRequested || _selected is not { CanInspect: true } card) return;
+                if (_keepUntil == null && runs.FirstOrDefault()?.CompletedAt != null) delay = 300;
+                if (runs.Length == 0) delay = 300;
+                if (runs.FirstOrDefault() is { } last && last.Id != card.InspectionRunId)
+                {
+                    _selected = card with { InspectionRunId = last.Id, Model = last.Model };
+                    StateHasChanged();
+                }
+            }
+            catch (HttpRequestException ex) when (ex.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.Unauthorized or HttpStatusCode.NotFound)
+            {
+                if (!token.IsCancellationRequested) CloseDetails();
+                return;
+            }
+            catch (Exception ex) when (ex is OperationCanceledException or HttpRequestException or JsonException)
+            {
+                if (token.IsCancellationRequested) return;
+            }
+            try { await Task.Delay(delay, token); }
+            catch (OperationCanceledException) { return; }
+        }
+    }
+
     private void ResetFeed()
     {
         _feedRequests.Cancel(); _feedRequests.Dispose(); _feedRequests = new();
         _feed.Clear(); _seen.Clear(); _sequence = 0; _feedLoading = false; _feedError = null;
         _feedHasMore = _feedOmitted = _evidenceUnavailable = false;
     }
-    [JSInvokable] public void CloseDetails() { _selected = null; ResetFeed(); if (!_disposed) StateHasChanged(); }
+    [JSInvokable] public void CloseDetails() { if (_keepUntil != null) _rows.RemoveAll(x => x.Key == _selected?.Key);
+        _keepUntil = null; _selected = null; ResetFeed(); if (!_disposed) StateHasChanged(); }
     [JSInvokable] public void StopFollowing() { _follow = false; if (!_disposed) StateHasChanged(); }
     private void FollowChanged(ChangeEventArgs e) => _follow = e.Value is true;
 
@@ -180,7 +245,7 @@ public partial class CurrentActivity
             if (!token.IsCancellationRequested)
             {
                 _feedError = L["CurrentActivity.Feed.Error"];
-                if (error is HttpRequestException { StatusCode: HttpStatusCode.Forbidden or HttpStatusCode.Unauthorized or HttpStatusCode.NotFound }) { _feed.Clear(); _seen.Clear(); _sequence = 0; }
+                if (error is HttpRequestException { StatusCode: HttpStatusCode.Forbidden or HttpStatusCode.Unauthorized or HttpStatusCode.NotFound }) { if (selected.InspectionRunId.HasValue) CloseDetails(); _feed.Clear(); _seen.Clear(); _sequence = 0; }
             }
         }
         finally { if (!token.IsCancellationRequested) _feedLoading = false; }
@@ -217,7 +282,7 @@ public partial class CurrentActivity
     }
     private async Task UpdateClockAsync()
     {
-        try { while (await _clock!.WaitForNextTickAsync()) { if (_disposed) return; await InvokeAsync(() => { _connected = Realtime.IsConnected; StateHasChanged(); }); } }
+        try { while (await _clock!.WaitForNextTickAsync()) { if (_disposed) return; await InvokeAsync(() => { _connected = Realtime.IsConnected; ReleaseExpiredCard(); StateHasChanged(); }); } }
         catch (OperationCanceledException) { }
     }
     protected override async Task OnAfterRenderAsync(bool firstRender)

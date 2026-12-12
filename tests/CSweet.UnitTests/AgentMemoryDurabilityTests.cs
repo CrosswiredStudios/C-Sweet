@@ -265,8 +265,12 @@ public sealed partial class AgentMemoryServiceTests
             this.contextDataSource = contextDataSource;
         }
 
+        // Keep the same test key ring across worker restarts, independently of
+        // fixtures exercising plaintext and protected audit-outbox permutations.
+        private readonly Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider evidenceKeys = new();
         public CSweetDbContext Context(params Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor[] interceptors) =>
-            new(new DbContextOptionsBuilder<CSweetDbContext>(options).AddInterceptors(interceptors).Options);
+            new(new DbContextOptionsBuilder<CSweetDbContext>(options).AddInterceptors(interceptors).Options)
+                { EvidenceProtection = evidenceKeys };
 
         public NpgsqlConnection IndependentConnection() => contextDataSource?.CreateConnection() ?? throw new NotSupportedException();
         public AgentMemoryService Service(CSweetDbContext db, ILlmProviderFactory factory) => new(db, Store, factory,

@@ -16,6 +16,7 @@ public sealed record CurrentActivityItem(string Key, Guid? WorkItemId, Guid? Boa
     CurrentActivityCompute? Compute = null, CurrentActivityGeneration? Generation = null)
 {
     public IReadOnlyList<CurrentActivityRelatedWork> RelatedWork { get; init; } = [];
+    public Guid? InspectionRunId { get; init; }
     public Guid? HiringRecommendationId { get; init; }
     public int? RoadmapEpicNumber { get; init; }
     public int? RoadmapStoryNumber { get; init; }

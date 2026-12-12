@@ -658,7 +658,7 @@ public sealed partial class AgentMemoryService(
                     ChatTurnId = correlation?.ChatTurnId, AgentKey = correlation?.AgentKey ?? "csweet.memory.enrichment",
                     ProviderProfileId = providerId, Model = model, StartedAt = call.StartedAt,
                     InvocationKind = "memory-enrichment",
-                    PromptHash = Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes($"memory-enrichment:{episode.Id:D}")))
+                    PromptHash = EnrichmentPromptHash(episode.Id)
                 };
                 if (correlation?.ConversationId is { } chat)
                     runLog.WorkstreamId = await db.CoreConversations.Where(x => x.Id == chat && x.OrganizationId == runLog.OrganizationId)
@@ -692,6 +692,7 @@ public sealed partial class AgentMemoryService(
             runLog.PromptToolCharacters = call.ToolCharacters;
             runLog.UsageAdditionalCountsJson = additional is { Count: > 0 } ? JsonSerializer.Serialize(additional) : null;
             runLog.DurationMs = call.CompletedAt.HasValue ? (long)(call.CompletedAt.Value - call.StartedAt).TotalMilliseconds : 0;
+            call.StageEvidence(db, runLog);
             // Persist before dispatch as well as after completion. A crash leaves visible missing usage.
             if (runLog.AttributionKind == "ChiefMemoryCard" && runLog.WorkItemId is { } memoryCardId)
             {
@@ -700,9 +701,13 @@ public sealed partial class AgentMemoryService(
                     call.CompletedAt is null ? WorkTaskStatus.Running : call.Status == "Completed" ? WorkTaskStatus.Completed : WorkTaskStatus.Blocked,
                     $"Memory enrichment: {call.Status}.", CancellationToken.None);
             }
-            await db.SaveChangesAsync(CancellationToken.None);
+            if (runLog.EvidenceDigest != null) await ModelEvidenceCodec.CommitAsync(db, runLog);
+            else await db.SaveChangesAsync(CancellationToken.None);
         }
     }
+
+    internal static string EnrichmentPromptHash(Guid episodeId) =>
+        Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes($"memory-enrichment:{episodeId:D}")));
 
     private static int? ToTokenCount(long? value) => value switch
     {

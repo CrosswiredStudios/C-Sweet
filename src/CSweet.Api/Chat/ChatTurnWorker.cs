@@ -95,6 +95,13 @@ public sealed class ChatTurnWorker(
         var deferred = false;
         try
         {
+            if (turn.AssistantMessageId is Guid saved)
+            {
+                // A previous worker committed the reply, delivery and memory outbox.
+                // Resume finalization only. Pending memory capture has its own worker.
+                await turns.CompleteAsync(turnId, saved, memoryWarning: true, stoppingToken);
+                return;
+            }
             var dispatchKey = $"chat-turn:{turnId:D}:attempt:{turn.Attempt}";
             var existingDispatch = await db.AgentWorkItems.AsNoTracking().SingleOrDefaultAsync(x =>
                 x.OrganizationId == turn.OrganizationId.ToString("D") && x.SourceType == "chat-turn" &&
@@ -248,8 +255,6 @@ public sealed class ChatTurnWorker(
                 await turns.SetStatusAsync(turnId, ChatTurnStatus.Running.ToString(), cancellationToken: hardTimeout.Token);
                 workPump = PumpAgentWorkAsync(work.Id, turnId, turn.Attempt, hardTimeout, budgetWait);
 
-                var pendingOutput = new System.Text.StringBuilder();
-                var outputFlush = Stopwatch.StartNew();
                 await using var chunks = reader.ReadAllAsync(hardTimeout.Token).GetAsyncEnumerator(hardTimeout.Token);
                 while (true)
                 {
@@ -277,7 +282,6 @@ public sealed class ChatTurnWorker(
                     {
                         terminalQuestionMessageId = questionMessageId;
                         output.Clear();
-                        pendingOutput.Clear();
                         await turns.ReplaceOutputAsync(turnId, string.Empty, hardTimeout.Token);
                         break;
                     }
@@ -290,19 +294,19 @@ public sealed class ChatTurnWorker(
                             new { resourceChangeRequestId }, cancellationToken: hardTimeout.Token);
                         break;
                     }
+                    if (chunk.Checkpoint is { } checkpoint)
+                    {
+                        output.Clear().Append(checkpoint.Output);
+                        var snapshot = await turns.TraceAsync(turnId, "output", "chat.text", "running", "Agent response",
+                            details: checkpoint, sensitivity: NormalizeSensitivity(checkpoint.Sensitivity), cancellationToken: hardTimeout.Token);
+                        eventRouter.Publish(snapshot);
+                        continue;
+                    }
                     if (chunk.Kind == "progress")
                     {
                         await PublishTraceAsync(turns, turnId, "model", "agent.progress", "running", chunk.Delta,
                             details: chunk.Metadata, cancellationToken: hardTimeout.Token);
                         if (chunk.IsFinal) break;
-                        continue;
-                    }
-                    if (chunk.Kind == AgentTurnStreamKinds.ReasoningDelta)
-                    {
-                        await PublishTraceAsync(turns, turnId, "reasoning", chunk.Kind, "running", "Agent reasoning",
-                            ChatTraceSanitizer.SanitizeText(chunk.Delta),
-                            sensitivity: NormalizeSensitivity(chunk.Sensitivity),
-                            cancellationToken: hardTimeout.Token);
                         continue;
                     }
                     if (chunk.Kind == AgentTurnStreamKinds.ReasoningCompleted)
@@ -330,11 +334,11 @@ public sealed class ChatTurnWorker(
                             cancellationToken: hardTimeout.Token);
                         continue;
                     }
-                    if (chunk.Kind is AgentTurnStreamKinds.DraftDelta or AgentTurnStreamKinds.DraftReset)
+                    if (chunk.Kind == AgentTurnStreamKinds.DraftReset)
                     {
-                        if (chunk.Kind == AgentTurnStreamKinds.DraftReset) DraftResets.Add(1);
+                        DraftResets.Add(1);
                         await PublishTraceAsync(turns, turnId, "draft", chunk.Kind, "running",
-                            chunk.Kind == AgentTurnStreamKinds.DraftReset ? "Draft restarted" : "Answer draft",
+                            "Draft restarted",
                             ChatTraceSanitizer.SanitizeText(chunk.Delta),
                             sensitivity: NormalizeSensitivity(chunk.Sensitivity),
                             cancellationToken: hardTimeout.Token);
@@ -345,7 +349,6 @@ public sealed class ChatTurnWorker(
                         StreamCommits.Add(1);
                         output.Clear();
                         output.Append(chunk.Delta);
-                        pendingOutput.Clear();
                         await turns.ReplaceOutputAsync(turnId, chunk.Delta, hardTimeout.Token);
                         await PublishTraceAsync(turns, turnId, "output", chunk.Kind, "completed", "Answer committed",
                             ChatTraceSanitizer.SanitizeText(chunk.Delta),
@@ -354,28 +357,11 @@ public sealed class ChatTurnWorker(
                             cancellationToken: hardTimeout.Token);
                         break;
                     }
-                    if (!chunk.IsFinal && chunk.Delta.Length > 0)
+                    if (chunk.IsFinal)
                     {
-                        output.Append(chunk.Delta);
-                        pendingOutput.Append(chunk.Delta);
-                        if (pendingOutput.Length >= 512 || outputFlush.Elapsed >= TimeSpan.FromMilliseconds(250))
-                        {
-                            var delta = pendingOutput.ToString();
-                            pendingOutput.Clear();
-                            outputFlush.Restart();
-                            await turns.AppendOutputAsync(turnId, delta, hardTimeout.Token);
-                            await PublishTraceAsync(turns, turnId, "output", "output.delta", "running", "Assistant output",
-                                ChatTraceSanitizer.SanitizeText(delta), cancellationToken: hardTimeout.Token);
-                        }
+                        if (output.Length != 0) await turns.ReplaceOutputAsync(turnId, output.ToString(), hardTimeout.Token);
+                        break;
                     }
-                    if (chunk.IsFinal) break;
-                }
-                if (pendingOutput.Length > 0)
-                {
-                    var delta = pendingOutput.ToString();
-                    await turns.AppendOutputAsync(turnId, delta, hardTimeout.Token);
-                    await PublishTraceAsync(turns, turnId, "output", "output.delta", "running", "Assistant output",
-                        ChatTraceSanitizer.SanitizeText(delta), cancellationToken: hardTimeout.Token);
                 }
                 if (output.Length == 0 && terminalResourceChangeRequestId is null && terminalQuestionMessageId is null)
                     throw new InvalidOperationException("The model provider returned an empty response.");
@@ -389,34 +375,9 @@ public sealed class ChatTurnWorker(
             if (await IsCancelledAsync(db, turnId, hardTimeout.Token))
                 return;
 
-            ConversationMessage assistantEntity;
-            if (terminalQuestionMessageId is { } questionId)
-            {
-                assistantEntity = await ResolveTerminalQuestionMessageAsync(db, turn, installationId, questionId, hardTimeout.Token)
-                    ?? throw new InvalidOperationException("The durable question message could not be resolved for this turn.");
-                assistantEntity.ChatTurnId = turnId;
-            }
-            else if (terminalResourceChangeRequestId is { } requestId)
-            {
-                assistantEntity = await db.CoreConversationMessages.SingleOrDefaultAsync(x =>
-                    x.ConversationId == conversation.Id &&
-                    x.ChatTurnId == turnId &&
-                    x.CorrelationId == requestId &&
-                    x.SourceProvider == ResourceChangeService.MessageSource,
-                    hardTimeout.Token) ?? throw new InvalidOperationException(
-                    "The durable hiring-plan approval message could not be resolved for this turn.");
-            }
-            else
-            {
-                var assistant = await conversations.AppendMessageAsync(
-                    conversation.Id, ConversationRole.Assistant, output.ToString(), hardTimeout.Token);
-                assistantEntity = await db.CoreConversationMessages.SingleAsync(
-                    x => x.Id == assistant.Id, hardTimeout.Token);
-                assistantEntity.ChatTurnId = turnId;
-                assistantEntity.SenderOrganizationUserId = turn.TargetAgentOrganizationUserId;
-            }
-            await QueueCommunicationReplyAsync(db, turn, userMessage, assistantEntity, hardTimeout.Token);
-            await db.SaveChangesAsync(hardTimeout.Token);
+            var assistantEntity = await CommitReplyAsync(db, turn, conversations, output.ToString(),
+                installationId, terminalQuestionMessageId, terminalResourceChangeRequestId, hardTimeout.Token);
+            if (assistantEntity == null) return;
             await AuditAssistantMessageAsync(
                 db, audit, conversation, turn, assistantEntity, hardTimeout.Token);
             await turns.SetStatusAsync(turnId, ChatTurnStatus.FinalizingMemory.ToString(), cancellationToken: hardTimeout.Token);
@@ -623,6 +584,7 @@ public sealed class ChatTurnWorker(
     {
         var cancellationToken = turnDeadline.Token;
         long sequence = 0;
+        Guid? activeAttempt = null;
         while (!cancellationToken.IsCancellationRequested)
         {
             await using var scope = scopeFactory.CreateAsyncScope();
@@ -651,10 +613,19 @@ public sealed class ChatTurnWorker(
                 if (remaining <= TimeSpan.Zero) { turnDeadline.Cancel(); return; }
                 turnDeadline.CancelAfter(remaining);
             }
-            var progress = await inbox.ReadProgressAfterAsync(workId, sequence, cancellationToken);
+            var latest = await db.AgentWorkAttempts.AsNoTracking().Where(x => x.AgentWorkItemId == workId)
+                .OrderByDescending(x => x.Attempt).Select(x => (Guid?)x.Id).FirstOrDefaultAsync(cancellationToken);
+            if (latest != activeAttempt) { activeAttempt = latest; sequence = 0; }
+            var progress = await inbox.ReadProgressAfterAsync(workId, sequence, cancellationToken, activeAttempt);
             foreach (var record in progress)
             {
                 sequence = record.Sequence;
+                if (record.Checkpoint is { } checkpoint)
+                {
+                    outputRouter.Publish(turnId, new ChatStreamChunk(checked((int)record.Sequence), "", false,
+                        Kind: "chat.text", Attempt: checkpoint.Attempt == 0 ? attempt : checkpoint.Attempt, Checkpoint: checkpoint));
+                    continue;
+                }
                 var chunk = record.Value.Deserialize<AssistantResponseChunk>(JsonOptions);
                 if (chunk is null)
                     continue;
@@ -677,6 +648,8 @@ public sealed class ChatTurnWorker(
             var state = await inbox.ReadStateAsync(workId, cancellationToken);
             if (state.Status == AgentWorkStatus.Completed)
             {
+                // A commit may have raced the progress query. Read its final page before deciding.
+                if (work.Status != AgentWorkStatus.Completed) continue;
                 if (state.Completion is { Succeeded: false })
                     outputRouter.Publish(turnId, new ChatStreamChunk(
                         checked((int)sequence + 1),
@@ -685,7 +658,7 @@ public sealed class ChatTurnWorker(
                         "agent_work_failed",
                         "error",
                         Attempt: attempt));
-                else if (progress.All(x =>
+                else if (progress.All(x => x.Checkpoint != null ||
                              x.Value.Deserialize<AssistantResponseChunk>(JsonOptions)?.IsFinal != true))
                     outputRouter.Publish(turnId, new ChatStreamChunk(
                         checked((int)sequence + 1),
@@ -725,6 +698,11 @@ public sealed class ChatTurnWorker(
         string? detail = null)
     {
         var current = await db.ChatTurns.SingleAsync(x => x.Id == turnId, cancellationToken);
+        if (current.AssistantMessageId is Guid saved)
+        {
+            await turns.CompleteAsync(turnId, saved, memoryWarning: true, cancellationToken);
+            return;
+        }
         if (current.Status is ChatTurnStatus.Cancelled or ChatTurnStatus.Completed or
             ChatTurnStatus.CompletedWithWarnings or ChatTurnStatus.Failed)
             return;
@@ -735,17 +713,14 @@ public sealed class ChatTurnWorker(
         var separator = string.IsNullOrWhiteSpace(current.PartialResponse) ? string.Empty : "\n\n";
         var delta = separator + message;
         await turns.AppendOutputAsync(turnId, delta, cancellationToken);
-        await PublishTraceAsync(turns, turnId, "output", "output.delta", "warning", "Assistant fallback message",
+        await PublishTraceAsync(turns, turnId, "output", "output.fallback", "warning", "Assistant fallback message",
             delta, new { source = "deterministic_failure_fallback", memoryUsed = false, code, detail = current.ErrorMessage }, cancellationToken: cancellationToken);
 
         var conversations = services.GetRequiredService<IConversationService>();
         var assistantContent = current.PartialResponse;
-        var assistant = await conversations.AppendMessageAsync(conversation.Id, ConversationRole.Assistant, assistantContent, cancellationToken);
-        var assistantEntity = await db.CoreConversationMessages.SingleAsync(x => x.Id == assistant.Id, cancellationToken);
-        assistantEntity.ChatTurnId = turnId;
-        assistantEntity.SenderOrganizationUserId = current.TargetAgentOrganizationUserId;
-        await QueueCommunicationReplyAsync(db, current, current.UserMessage!, assistantEntity, cancellationToken);
-        await db.SaveChangesAsync(cancellationToken);
+        var assistantEntity = await CommitReplyAsync(db, current, conversations, assistantContent, Guid.Empty,
+            null, null, cancellationToken, fallback: true);
+        if (assistantEntity == null) return;
         await AuditAssistantMessageAsync(
             db,
             services.GetRequiredService<IAuditEventWriter>(),
@@ -753,13 +728,12 @@ public sealed class ChatTurnWorker(
             current,
             assistantEntity,
             cancellationToken);
-        await MarkMemoryCaptureBypassedAsync(db, assistant.Id, "Deterministic failure responses are excluded from memory.", cancellationToken);
 
         await PublishTraceAsync(turns, turnId, "memory", "capture.bypassed", "warning", "Memory capture bypassed",
             "The deterministic failure response was intentionally excluded from memory.", new { code }, cancellationToken: cancellationToken);
         await PublishTraceAsync(turns, turnId, "system", "turn.completed", "warning", "Turn completed with a fallback message",
             "The normal agent and memory-aware response path did not complete.", new { code, detail = current.ErrorMessage }, cancellationToken: cancellationToken);
-        await turns.CompleteAsync(turnId, assistant.Id, memoryWarning: true, cancellationToken);
+        await turns.CompleteAsync(turnId, assistantEntity.Id, memoryWarning: true, cancellationToken);
         TurnFailures.Add(1, new KeyValuePair<string, object?>("code", code));
     }
 
@@ -837,6 +811,54 @@ public sealed class ChatTurnWorker(
     private static string? GetConfiguredString(AgentInstallationConfigurationSnapshot? configuration, string key) =>
         configuration?.Settings.TryGetValue(key, out var value) == true && value.ValueKind == JsonValueKind.String
             ? value.GetString() : null;
+
+    private async Task<ConversationMessage?> CommitReplyAsync(CSweetDbContext db, ChatTurn turn, IConversationService conversations,
+        string output, Guid installationId, Guid? questionId, Guid? approvalId, CancellationToken ct, bool fallback = false)
+    {
+        await using var transaction = db.Database.IsRelational() ? await db.Database.BeginTransactionAsync(ct) : null;
+        try
+        {
+            // Serialize the final write against cancellation, takeover and duplicate delivery.
+            if (transaction != null && await db.ChatTurns.Where(x => x.Id == turn.Id && x.Attempt == turn.Attempt &&
+                    x.LeaseOwner == _leaseOwner && x.AssistantMessageId == null && x.MemoryErasedAt == null &&
+                    x.Status != ChatTurnStatus.Cancelled)
+                .ExecuteUpdateAsync(set => set.SetProperty(x => x.LeaseUntil, DateTimeOffset.UtcNow.AddMinutes(1)), ct) != 1)
+                return null;
+            ConversationMessage message;
+            if (questionId.HasValue)
+            {
+                message = await ResolveTerminalQuestionMessageAsync(db, turn, installationId, questionId.Value, ct)
+                    ?? throw new InvalidOperationException("The durable question message could not be resolved for this turn.");
+            }
+            else if (approvalId.HasValue)
+            {
+                message = await db.CoreConversationMessages.SingleOrDefaultAsync(x => x.ConversationId == turn.ConversationId &&
+                    x.ChatTurnId == turn.Id && x.CorrelationId == approvalId.Value &&
+                    x.SourceProvider == ResourceChangeService.MessageSource, ct)
+                    ?? throw new InvalidOperationException("The durable hiring-plan approval message could not be resolved for this turn.");
+            }
+            else
+            {
+                var reply = await conversations.AppendMessageAsync(turn.ConversationId, ConversationRole.Assistant, output, ct);
+                message = await db.CoreConversationMessages.SingleAsync(x => x.Id == reply.Id, ct);
+                message.SenderOrganizationUserId = turn.TargetAgentOrganizationUserId;
+            }
+            message.ChatTurnId = turn.Id;
+            turn.AssistantMessageId = message.Id;
+            await QueueCommunicationReplyAsync(db, turn, turn.UserMessage, message, ct);
+            if (fallback)
+                await MarkMemoryCaptureBypassedAsync(db, message.Id, "Deterministic failure responses are excluded from memory.", ct);
+            await db.SaveChangesAsync(ct);
+            if (transaction != null) await transaction.CommitAsync(ct);
+            return message;
+        }
+        catch
+        {
+            // Do not allow a later fallback save to flush rolled-back reply or delivery entities.
+            db.ChangeTracker.Clear();
+            throw;
+        }
+    }
 
     private static async Task QueueCommunicationReplyAsync(CSweetDbContext db, ChatTurn turn, ConversationMessage? userMessage,
         ConversationMessage assistantMessage, CancellationToken cancellationToken)

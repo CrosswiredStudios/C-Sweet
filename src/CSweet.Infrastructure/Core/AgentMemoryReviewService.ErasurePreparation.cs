@@ -219,6 +219,7 @@ public sealed partial class AgentMemoryReviewService
             UNION ALL SELECT 'work',to_jsonb(t)::text FROM "AgentWorkItems" t WHERE t."Id"=ANY(@works)
             UNION ALL SELECT 'attempt',to_jsonb(t)::text FROM "AgentWorkAttempts" t WHERE t."AgentWorkItemId"=ANY(@works)
             UNION ALL SELECT 'progress',to_jsonb(t)::text FROM "AgentWorkProgress" t WHERE t."AgentWorkItemId"=ANY(@works)
+            UNION ALL SELECT 'model-transcript',jsonb_build_object('Id',t."Id",'digest',encode(sha256(t."ProtectedPayload"),'hex'))::text FROM "ModelRunEvidence" t WHERE t."Id"=ANY(@models)
             UNION ALL SELECT 'model-run',to_jsonb(t)::text FROM "AgentRunLogs" t WHERE t."Id"=ANY(@models)
             UNION ALL SELECT 'model-outbox',to_jsonb(t)::text FROM "ComputeAuditOutbox" t WHERE t."SourceEntityId"=ANY(@models)
             UNION ALL SELECT 'model-audit',to_jsonb(t)::text FROM "AuditEvents" t WHERE t."EntityId"=ANY(@models)

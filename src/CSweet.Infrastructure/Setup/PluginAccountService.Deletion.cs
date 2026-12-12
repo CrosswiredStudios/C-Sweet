@@ -107,7 +107,8 @@ public sealed partial class PluginAccountService
             protectedTurn.Status=ChatTurnStatus.Cancelled;protectedTurn.LeaseOwner=null;protectedTurn.LeaseUntil=null;
             return false;
         }
-        if(entity is AgentRunLog protectedLog) return protectedLog.MemoryErasedAt!=null;
+        if(entity is AgentRunLog protectedLog) return protectedLog.MemoryErasedAt!=null &&
+            !await db.ModelRunEvidence.AnyAsync(x => x.Id == id, ct);
         if(entity is PluginOperationalState state) { db.PluginOperationalStates.Remove(state); return true; }
         if(entity is Artifact artifact)
             foreach(var revision in await db.ArtifactRevisions.Where(x=>x.ArtifactId==artifact.Id).Select(x=>x.Id).ToArrayAsync(ct))

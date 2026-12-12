@@ -192,13 +192,50 @@ public sealed partial class AgentMemoryServiceTests
         var host = new AgentTestHost(new FundedChatEmployee(), platform, businessId: session.BusinessId, installationId: session.InstallationId);
         var result = await host.DeliverEventAsync(lease.Name, lease.Payload, lease.WorkId);
         Assert.True(result.Succeeded);
-        await inbox.AppendProgressAsync(delivery, lease.WorkId, lease.Attempt, lease.LeaseToken, 1, Assert.Single(platform.Progress), default);
+        var redelivered = new CSweet.Agent.SDK.AgentTestRuntime();
+        var fresh = new AgentTestHost(new FundedChatEmployee(), redelivered, businessId: session.BusinessId, installationId: session.InstallationId);
+        Assert.True((await fresh.DeliverEventAsync(lease.Name, lease.Payload, lease.WorkId)).Succeeded);
+        foreach (var source in new[] { platform, redelivered })
+        {
+            long number = 0;
+            foreach (var entry in source.Progress)
+                await inbox.AppendProgressAsync(delivery, lease.WorkId, lease.Attempt, lease.LeaseToken, ++number, entry, default);
+        }
+        var progress = await inbox.ReadProgressAfterAsync(lease.WorkId, 0, default);
+        var checkpoint = Assert.Single(progress, x => x.Checkpoint != null).Checkpoint!;
+        Assert.Equal("thinking", checkpoint.Reasoning);
+        Assert.Equal("corrected", checkpoint.Draft);
+        Assert.Equal("discard", Assert.Single(checkpoint.PreviousDrafts));
+        Assert.Equal(3, progress.Count); // checkpoint, draft reset, terminal commit
         await inbox.CompleteAsync(delivery, lease.WorkId, lease.Attempt, lease.LeaseToken, new(true, null, null), default);
         await using var replay = provider.CreateAsyncScope();
         await worker.ProcessAsync(replay.ServiceProvider, turn.Id, default).WaitAsync(TimeSpan.FromSeconds(15));
         await db.Entry(current).ReloadAsync();
         Assert.Equal(ChatTurnStatus.Completed, current.Status);
+        Assert.Single(await db.ChatTurnTraceEvents.Where(x => x.ChatTurnId == turn.Id && x.EventType == "chat.text").ToListAsync());
+        Assert.False(await db.ChatTurnTraceEvents.AnyAsync(x => x.ChatTurnId == turn.Id && x.EventType.EndsWith(".delta")));
+        var history = await replay.ServiceProvider.GetRequiredService<IChatTurnService>().ListEventsAsync(fixture.OrganizationId, turn.Id);
+        var saved = Assert.Single(history, x => x.EventType == "chat.text").Details!.Value;
+        Assert.Equal("thinking", saved.GetProperty("reasoning").GetString());
+        Assert.Equal("corrected", saved.GetProperty("draft").GetString());
+        Assert.Equal("discard", saved.GetProperty("previousDrafts")[0].GetString());
         Assert.Equal("Receipt saved.", (await db.CoreConversationMessages.SingleAsync(x => x.Id == current.AssistantMessageId)).Content);
+        Assert.Null(await inbox.ClaimAsync(delivery, default));
+
+        // Simulate losing the worker after committing the reply but before completing the turn.
+        var messageId = current.AssistantMessageId;
+        current.Status = ChatTurnStatus.FinalizingMemory;
+        current.LeaseUntil = DateTimeOffset.UtcNow.AddMinutes(-1);
+        await db.SaveChangesAsync();
+        await using var afterCommit = provider.CreateAsyncScope();
+        var recovery = afterCommit.ServiceProvider.GetRequiredService<IChatTurnService>();
+        Assert.Equal(turn.Id, await recovery.ClaimNextAsync(owner));
+        await worker.ProcessAsync(afterCommit.ServiceProvider, turn.Id, default);
+        await db.Entry(current).ReloadAsync();
+        Assert.Equal(messageId, current.AssistantMessageId);
+        Assert.Equal(ChatTurnStatus.CompletedWithWarnings, current.Status);
+        Assert.Equal(1, await db.CoreConversationMessages.CountAsync(x => x.ChatTurnId == turn.Id && x.Role == ConversationRole.Assistant));
+        Assert.Equal(1, await db.MemoryCaptureOutbox.CountAsync(x => x.ConversationMessageId == messageId));
         Assert.Null(await inbox.ClaimAsync(delivery, default));
     }
 
@@ -206,10 +243,15 @@ public sealed partial class AgentMemoryServiceTests
     {
         public override string AgentId => "memory.test";
         public override string Version => "1.0.0";
-        public override Task HandleEventAsync(CSweet.Agent.SDK.AgentEventEnvelope envelope, CSweet.Agent.SDK.AgentRuntimeContext context, CancellationToken ct)
+        public override async Task HandleEventAsync(CSweet.Agent.SDK.AgentEventEnvelope envelope, CSweet.Agent.SDK.AgentRuntimeContext context, CancellationToken ct)
         {
             var message = envelope.Data.Deserialize<UserMessageReceived>(JsonSerializerOptions.Web)!;
-            return context.ReportProgressAsync(new AssistantResponseChunk(message.ConversationId, 1, "Receipt saved.", true,
+            var seq = 0;
+            foreach (var (kind, text) in new[] { ("reasoning.delta", "think"), ("reasoning.delta", "ing"),
+                ("draft.delta", "discard"), ("draft.reset", ""), ("draft.delta", "corrected") })
+                await context.ReportProgressAsync(new AssistantResponseChunk(message.ConversationId, ++seq, text, false,
+                    TurnId: message.TurnId, Kind: kind, Attempt: message.Attempt), ct);
+            await context.ReportProgressAsync(new AssistantResponseChunk(message.ConversationId, ++seq, "Receipt saved.", true,
                 TurnId: message.TurnId, Kind: "final.commit", Attempt: message.Attempt), ct);
         }
     }
@@ -218,7 +260,7 @@ public sealed partial class AgentMemoryServiceTests
     {
         var services = new ServiceCollection();
         services.AddScoped(_ => fixture.Context());
-        services.AddScoped<IChatTurnService>(p => new ChatTurnService(p.GetRequiredService<CSweetDbContext>()));
+        services.AddScoped<IChatTurnService>(p => new ChatTurnService(p.GetRequiredService<CSweetDbContext>(), chatProtection: protection));
         services.AddScoped<IConversationService>(p => new ConversationService(p.GetRequiredService<CSweetDbContext>()));
         services.AddScoped<IAgentMemoryService>(p => fixture.Service(p.GetRequiredService<CSweetDbContext>(), new UsageProviderFactory()));
         services.AddScoped<AgentWorkInbox>(p => new AgentWorkInbox(p.GetRequiredService<CSweetDbContext>(), protection, TimeProvider.System));

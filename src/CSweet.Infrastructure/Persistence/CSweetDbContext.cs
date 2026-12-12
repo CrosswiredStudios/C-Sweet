@@ -28,6 +28,7 @@ public sealed partial class CSweetDbContext : IdentityDbContext<ApplicationUser,
         : base(options)
     {
         AuditProtection = auditProtection;
+        EvidenceProtection = auditProtection;
         ExecutionClock = executionClock ?? TimeProvider.System;
         if (fleetOptions?.Value is { PublicLaunchEnabled: false, CombinedOfficeEnrollmentId: { } enrollment })
         {
@@ -65,6 +66,7 @@ public sealed partial class CSweetDbContext : IdentityDbContext<ApplicationUser,
     }
 
     internal IDataProtectionProvider? AuditProtection { get; }
+    internal IDataProtectionProvider? EvidenceProtection { get; init; }
 
     public DbSet<SourceControlBusinessSettings> SourceControlBusinessSettings => Set<SourceControlBusinessSettings>();
 
@@ -98,6 +100,7 @@ public sealed partial class CSweetDbContext : IdentityDbContext<ApplicationUser,
     public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
     public DbSet<AuditEventEmployee> AuditEventEmployees => Set<AuditEventEmployee>();
     public DbSet<AuditEventPayload> AuditEventPayloads => Set<AuditEventPayload>();
+    public DbSet<ModelRunEvidence> ModelRunEvidence => Set<ModelRunEvidence>();
     public DbSet<AgentRunLog> AgentRunLogs => Set<AgentRunLog>();
     public DbSet<ModelPriceVersion> ModelPrices => Set<ModelPriceVersion>();
     public DbSet<InferenceRequestDecision> InferenceRequestDecisions => Set<InferenceRequestDecision>();
@@ -1193,6 +1196,11 @@ public sealed partial class CSweetDbContext : IdentityDbContext<ApplicationUser,
 
         modelBuilder.Entity<ModelPriceRefresh>().HasKey(x => x.Provider);
         modelBuilder.Entity<ModelPriceVersion>().HasIndex(x => new { x.Provider, x.Model, x.ObservedAt }).IsUnique();
+        modelBuilder.Entity<ModelRunEvidence>(entity =>
+        {
+            entity.HasKey(x => x.Id);
+            entity.HasOne<AgentRunLog>().WithOne().HasForeignKey<ModelRunEvidence>(x => x.Id).OnDelete(DeleteBehavior.Cascade);
+        });
         modelBuilder.Entity<AgentRunLog>(entity =>
         {
             entity.HasKey(x => x.Id);

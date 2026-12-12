@@ -675,7 +675,7 @@ public sealed partial class CurrentActivityTests
         public WorkTask Ticket { get; private set; } = null!;
         public AgentWorkAttempt Attempt { get; private set; } = null!;
         private readonly ServiceProvider services;
-        private readonly IDataProtectionProvider protection = new EphemeralDataProtectionProvider();
+        public readonly IDataProtectionProvider protection = new EphemeralDataProtectionProvider();
         public Fixture(TimeProvider? time = null)
         {
             var options = new DbContextOptionsBuilder<CSweetDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;

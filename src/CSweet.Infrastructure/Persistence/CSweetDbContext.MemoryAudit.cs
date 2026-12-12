@@ -18,7 +18,7 @@ public sealed partial class CSweetDbContext
     };
     private static readonly HashSet<string> ContentFreeModelAuditFields = new(ContentFreeWorkAuditFields.Concat(new[]
     {
-        "TaskRunId", "WorkItemId", "WorkstreamId", "QueueJobId", "BenchmarkTrialId", "EmployeeId", "ProviderProfileId",
+        "EvidenceDigest", "TaskRunId", "WorkItemId", "WorkstreamId", "QueueJobId", "BenchmarkTrialId", "EmployeeId", "ProviderProfileId",
         "ConversationId", "ChatTurnId", "StartedAt", "ProviderStartedAt", "MemoryErasedAt", "DurationMs",
         "ReportedInputTokens", "ReportedOutputTokens", "TokenInputCount", "TokenOutputCount", "TokenCachedInputCount",
         "TokenReasoningCount", "PromptMessageCharacters", "PromptInstructionCharacters", "PromptToolCharacters", "PromptMemoryCharacters",

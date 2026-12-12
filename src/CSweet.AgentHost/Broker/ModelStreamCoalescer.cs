@@ -10,9 +10,10 @@ internal static class ModelStreamCoalescer
 {
     // Coalesce plain text or plain reasoning of the same kind. Signed/protected
     // reasoning, metadata, tool, usage and terminal updates retain their boundaries.
-    // The caller persists each resulting chunk before forwarding it.
+    // Inspection observes raw updates immediately, independently of agent batching.
     internal static async IAsyncEnumerable<ChatResponseUpdate> ReadAsync(
-        IAsyncEnumerable<ChatResponseUpdate> source, [EnumeratorCancellation] CancellationToken token)
+        IAsyncEnumerable<ChatResponseUpdate> source, [EnumeratorCancellation] CancellationToken token,
+        Action<ChatResponseUpdate>? observe = null)
     {
         await using var iterator = source.GetAsyncEnumerator(token);
         var text = new StringBuilder();
@@ -26,6 +27,7 @@ internal static class ModelStreamCoalescer
             Exception? failure = null;
             try { if (await iterator.MoveNextAsync()) update = iterator.Current; }
             catch (Exception error) { failure = error; }
+            if (update != null) observe?.Invoke(update);
             var ordinary = IsPlainFragment(update);
             if (text.Length > 0 && (!ordinary || update!.Role != template!.Role ||
                 update.ResponseId != template.ResponseId || update.MessageId != template.MessageId ||
@@ -40,7 +42,7 @@ internal static class ModelStreamCoalescer
             if (!ordinary || first) { first = false; yield return update; sinceFlush.Restart(); continue; }
             if (text.Length == 0) template = update;
             text.Append(update.Contents[0] is TextReasoningContent reasoning ? reasoning.Text : update.Text); count++;
-            if (count >= 32 || text.Length >= 4096 || sinceFlush.Elapsed >= TimeSpan.FromMilliseconds(500))
+            if (count >= 32 || text.Length >= 4096 || sinceFlush.Elapsed >= TimeSpan.FromMilliseconds(100))
             {
                 yield return Chunk(template!, text.ToString());
                 text.Clear(); count = 0; sinceFlush.Restart();

@@ -51,7 +51,7 @@ Chief `ChiefOfStaffProfileTests.StartupDoesNotPerformUnleasedActions`.
 - `CSweetDbContext.QueueAudit` uses the shared `AuditOutbox`. The existing physical `ComputeAuditOutbox` table and entity name remain for migration compatibility; compute and agent producers use the same dispatcher. New evidence is sanitized and protected at rest when the runtime data-protection provider is present. Preserve the application's data-protection keys with database backups.
 - `AuditOutboxDispatcher` retries each record with bounded backoff; a failed record remains pending and does not prevent other records being delivered. Stable event IDs prevent duplicate ledger appends after a lost acknowledgement. `AuditOutboxWorker` also performs bounded historical discovery; agents do not poll for audit delivery.
 - `AuditEventWriter` appends one canonical event, its employee associations, a protected full payload, and a realtime outbox hint together. Integrity v2 seals the association JSON and full sanitized payload hash in addition to the v1 evidence. Existing v1 records retain their original seals and remain verifiable.
-- `PlatformLlmCapabilityHandler` captures effective request instructions and readable response chunks, including tool content and supplied reasoning artifacts, with their sequence. Existing telemetry failure behavior remains: a persistence failure is logged and does not abort inference. Such a failure can leave a capture gap.
+- `PlatformLlmCapabilityHandler` records one protected `ModelRunEvidence` per provider attempt. It acknowledges success only after saving the payload, terminal status and audit outbox receipt. A cancelled or failed stream retains its partial content. No model text goes into lifecycle audit events.
 - MCP capability calls record a start and correlated terminal result, including arguments and results. A process loss before the terminal record leaves the start as evidence of an incomplete invocation.
 - Message receipt means availability to a participant at that moment, not proof that the agent processed it. The same message record appears as sent for its actor and received for its recipients. Work and tool records describe processing separately.
 
@@ -65,9 +65,31 @@ Chief `ChiefOfStaffProfileTests.StartupDoesNotPerformUnleasedActions`.
 
 `EmployeeEndpoints` exposes `GET /api/core/organizations/{organizationId}/employees/{employeeId}/timeline` and `GET .../timeline/{eventId}`. List filters are `from`, `to`, `category`, `outcome`, `search`, and exact `correlationId`, with opaque `cursor` and `limit` (default 50, maximum 200). Timeline pages sort by occurrence time then ledger sequence, descending. The Security page retains its sequence ordering and individual audit records.
 
-`SecurityEventQuery.GroupModelResponses` is enabled for the employee timeline. `SecurityAuditService.BrowseAsync` groups `model.response.chunk` and the terminal `model.call.completed` receipt by organization, employee scope, and `AgentRunLog` entity ID before filtering/pagination. The latest receipt represents one **Model response** row; separate model calls in the same correlated turn stay separate. The row includes a chunk count and the terminal outcome when recorded.
+`SecurityAuditService.BrowseAsync` projects one response per terminal
+`AgentRunLog`, with duration, usage and status. `AuditEventInspector` uses
+`ModelInspector` on both the timeline and Security page. The event carries
+the run ID. Only a separate authorized inspection read returns the model body.
 
-`SecurityAuditService.AssembleModelResponseAsync` reads the original protected chunk evidence at a stable ledger watermark, orders it by stream sequence, concatenates text without duplicating text content parts, and retains tool/reasoning content and latest token usage. It checks each receipt and payload. `ModelResponseEvidence` displays the assembled response and expandable source links; no synthetic event or parallel history is persisted. Inspection is bounded to 10,000 chunks and 2 million payload characters, with an explicit incomplete indicator for limits, missing, or damaged evidence; the first 100 source links are listed. All original chunks remain in the shared audit log. Metadata-only streaming updates have no response text; newly captured chunks include role, finish reason, and additional usage to explain them.
+`ModelInspectionAuthorization` rechecks the active human, installation, reporting
+hierarchy and applicable board access. This privilege includes model inputs
+from private conversations, memory and connected accounts. It grants no direct
+access to the original sources. `ModelInspectionEndpoints` records content-free
+access receipts and checks live access every two seconds. AgentHost requires
+a short-lived, purpose-specific protected grant bound to the run. Its responses
+are protected for the individual subscription. No agent tool exposes this route.
+
+`UsageCapturingChatClient` also captures the history of employee memory
+enrichment and decision explanations. These calls return a single response.
+Reviewed erasure matches enrichment through the server-generated episode hash,
+organization, employee and installation, including calls without a work lease.
+
+`ModelEvidenceCodec` protects Brotli-compressed JSON with a run-specific purpose.
+Reads verify SHA-256 against the committed digest and the sealed receipt once
+delivered. Reviewed erasure removes the payload in the work cleanup transaction,
+leaving accounting and the ledger intact. AgentHost checks erasure every two
+seconds to clear replay. A process crash before commit can lose model text.
+`PlatformLlmJobService.CloseOrphanedJobsAsync` marks prior-host calls interrupted
+without fabricating content. Use the normal work lease recovery path.
 
 `EmployeeAuditAccess` permits active human organization owners and human reporting ancestors of the active agent. It fails closed for hierarchy cycles. This is explicit diagnostic access to private interaction evidence; normal chat endpoints still enforce conversation membership. Detail reads are themselves audited. The UI shows audit-page links only to roles already permitted to use that page.
 
@@ -94,7 +116,7 @@ check requires every suite to pass; each suite publishes its own test-result art
 
 Mutable historical records are labelled `audit.source.snapshot`. They cannot recover previous message versions, missing work transitions, full model requests omitted by older logging, or absent reasoning artifacts. Available immutable traces/attempts retain their recorded evidence and timestamps. The UI identifies preview-only or missing payloads.
 
-All ledger records and full diagnostic payloads are retained under the existing audit behavior. **90 days is only the default timeline viewing window.** Choose **All history** to inspect older retained events. There is no timeline-specific deletion job.
+**90 days is the default timeline viewing window.** Choose **All history** to inspect older retained events. There is no timeline-specific deletion job. Memory and account erasure remove the associated model evidence. The content-free ledger receipts remain verifiable.
 
 ## Deployment and verification
 
