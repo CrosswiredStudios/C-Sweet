@@ -216,8 +216,8 @@ internal static class CrashSupervisionExtensions
     /// Asks the .NET runtime to write a minidump with heap when the process crashes, so native faults
     /// such as 0xC0000005 can be analysed (dotnet-dump analyze / WinDbg) instead of only seen as exit codes.
     /// </summary>
-    public static IResourceBuilder<ProjectResource> WithCrashDumps(
-        this IResourceBuilder<ProjectResource> resource, string dumpDirectory) =>
+    public static IResourceBuilder<T> WithCrashDumps<T>(
+        this IResourceBuilder<T> resource, string dumpDirectory) where T : IResourceWithEnvironment =>
         resource
             .WithEnvironment("DOTNET_DbgEnableMiniDump", "1")
             .WithEnvironment("DOTNET_DbgMiniDumpType", "2")

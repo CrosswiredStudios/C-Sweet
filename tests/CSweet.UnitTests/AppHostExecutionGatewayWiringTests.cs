@@ -21,11 +21,12 @@ public sealed class AppHostExecutionGatewayWiringTests
     {
         var source = File.ReadAllText(Path.Combine(FindRepositoryRoot(), "src/CSweet.AppHost/Program.cs"));
         var gatewayStart = source.IndexOf(
-            "builder.AddProject<Projects.CSweet_ExecutionGateway>",
+            "builder.AddDotnetProject(\"executiongateway\", \"../CSweet.ExecutionGateway/CSweet.ExecutionGateway.csproj\"",
             StringComparison.Ordinal);
+        Assert.True(gatewayStart >= 0, "ExecutionGateway AppHost registration was not found.");
         var gatewayEnd = source.IndexOf("var executionGatewayEndpoint", gatewayStart, StringComparison.Ordinal);
 
-        Assert.True(gatewayStart >= 0 && gatewayEnd > gatewayStart, "ExecutionGateway AppHost registration was not found.");
+        Assert.True(gatewayEnd > gatewayStart, "ExecutionGateway endpoint was not found.");
         var registration = source[gatewayStart..gatewayEnd];
         Assert.Contains(".WithReference(agentHostEndpoint)", registration, StringComparison.Ordinal);
         Assert.Contains(

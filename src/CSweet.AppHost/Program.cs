@@ -28,7 +28,9 @@ var postgresPassword = builder.AddParameterFromConfiguration(
 var postgresDatabaseName = builder.Configuration["CSweet:Postgres:Database"]
     ?? throw new InvalidOperationException("CSweet:Postgres:Database must be configured for AppHost.");
 
-var postgresServer = builder.AddPostgres("postgres", userName: postgresUserName, password: postgresPassword);
+// Keep the image used by existing development volumes independent of Aspire's default.
+var postgresServer = builder.AddPostgres("postgres", userName: postgresUserName, password: postgresPassword)
+    .WithImageTag("18.3");
 var postgresDirectory = HostDirectory("CSweet:Postgres:DataDirectory");
 if (postgresDirectory is null) postgresServer.WithDataVolume("csweet-aspire-postgres");
 else postgresServer.WithDataBindMount(postgresDirectory);
@@ -85,13 +87,13 @@ var sourceAccessClientSecret = builder.Configuration["CSweet:SourceControl:Sourc
 var provisionerClientId = builder.Configuration["CSweet:SourceControl:ProvisionerClientId"];
 var provisionerClientSecret = builder.Configuration["CSweet:SourceControl:ProvisionerClientSecret"];
 
-var migrator = builder.AddProject<Projects.CSweet_Migrator>("migrator")
+var migrator = builder.AddDotnetProject("migrator", "../CSweet.Migrator/CSweet.Migrator.csproj")
     .WithReference(postgres)
     .WaitFor(postgres);
 
 // AgentHost is an unprivileged broker/control-plane process. It has no hypervisor,
 // host filesystem, or Docker authority; privileged VM lifecycle is isolated in RuntimeHost.
-var agentHost = builder.AddProject<Projects.CSweet_AgentHost>("agenthost")
+var agentHost = builder.AddDotnetProject("agenthost", "../CSweet.AgentHost/CSweet.AgentHost.csproj")
     .WithHttpEndpoint(name: "http")
     .WithHttpEndpoint(name: "mcp")
     .WithReference(searxng.GetEndpoint("http"))
@@ -107,7 +109,7 @@ var agentHost = builder.AddProject<Projects.CSweet_AgentHost>("agenthost")
 var agentHostEndpoint = agentHost.GetEndpoint("mcp");
 agentHost.WithEnvironment("Mcp__PublicEndpoint", agentHostEndpoint);
 
-var api = builder.AddProject<Projects.CSweet_Api>("api")
+var api = builder.AddDotnetProject("api", "../CSweet.Api/CSweet.Api.csproj")
     .WithReference(postgres)
     .WithReference(agentHostEndpoint)
     .WithEnvironment("CSweet__AgentRuntime__AgentHostBroker__BaseUrl", agentHostEndpoint)
@@ -145,7 +147,7 @@ if (OperatingSystem.IsWindows())
     }
 }
 
-var executionGateway = builder.AddProject<Projects.CSweet_ExecutionGateway>("executiongateway")
+var executionGateway = builder.AddDotnetProject("executiongateway", "../CSweet.ExecutionGateway/CSweet.ExecutionGateway.csproj")
     .WithHttpsEndpoint(name: "https")
     .WithEnvironment("ASPNETCORE_Kestrel__Certificates__Default__Path", executionGatewayCertificate.Path)
     .WithReference(postgres)
@@ -167,7 +169,7 @@ api.WithReference(executionGateway)
     .WithEnvironment("CSweet__ExecutionFleet__AllowUnpinnedDevelopmentImages", "true")
     .WaitFor(executionGateway);
 
-var workerHost = builder.AddProject<Projects.CSweet_WorkerHost>("workerhost")
+var workerHost = builder.AddDotnetProject("workerhost", "../CSweet.WorkerHost/CSweet.WorkerHost.csproj")
     .WithReference(api)
     .WithReference(postgres)
     .WithReference(agentHostEndpoint)
@@ -193,7 +195,7 @@ if (OperatingSystem.IsWindows())
     if (updateBootstrap is not null && File.Exists(updateBootstrap)) workerHost.WithEnvironment("CSweet__ExecutionFleet__WindowsDevelopmentOfficeBootstrapScript", updateBootstrap);
 }
 
-var gitHost = builder.AddProject<Projects.CSweet_GitHost>("githost")
+var gitHost = builder.AddDotnetProject("githost", "../CSweet.GitHost/CSweet.GitHost.csproj")
     .WithEnvironment("TrustedServiceAuthentication__KeyId", "core")
     .WithEnvironment("TrustedServiceAuthentication__SharedKeyBase64", trustedServiceKey);
 if (HasGitHubAppConfiguration(sourceAccessAppId, sourceAccessPrivateKey))
@@ -252,7 +254,8 @@ agentHost.WithReference(gitHost)
     .WithEnvironment("CSweet__SourceControl__GitHostBaseUrl", gitHostEndpoint)
     .WaitFor(gitHost);
 
-var provisionerHost = builder.AddProject<Projects.CSweet_SourceControlProvisionerHost>("provisionerhost")
+var provisionerHost = builder.AddDotnetProject("provisionerhost",
+    "../CSweet.SourceControlProvisionerHost/CSweet.SourceControlProvisionerHost.csproj")
     .WithEnvironment("TrustedServiceAuthentication__KeyId", "core")
     .WithEnvironment("TrustedServiceAuthentication__SharedKeyBase64", trustedServiceKey);
 if (HasGitHubAppConfiguration(provisionerAppId, provisionerPrivateKey))
@@ -279,7 +282,7 @@ workerHost.WithReference(provisionerHost)
     .WithEnvironment("CSweet__SourceControl__ProvisionerHostBaseUrl", provisionerHostEndpoint)
     .WaitFor(provisionerHost);
 
-builder.AddProject<Projects.CSweet_App>("app", launchProfileName: appLaunchProfile)
+builder.AddDotnetProject("app", "../CSweet.App/CSweet.App.csproj", options => options.LaunchProfileName = appLaunchProfile)
     .WithHttpEndpoint(port: 5097, name: "http")
     .WithReference(api)
     .WaitFor(api);
