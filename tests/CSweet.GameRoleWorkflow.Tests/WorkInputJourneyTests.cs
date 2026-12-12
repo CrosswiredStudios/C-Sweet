@@ -37,6 +37,14 @@ public sealed partial class FreshTeamSprintJourneyTests
             e.IdempotencyKey == $"ticket-discussion:{question.Id:N}:1:{platform.Gabriel.AgentInstallationId:N}");
         Assert.True(JsonDocument.Parse(hint.DataJson).RootElement.GetProperty("requiresResponse").GetBoolean());
         Assert.Null(await platform.ClaimAsync(platform.Engineer));
+        var waiting = await db.WorkStageExecutions.SingleAsync(s => s.Id == stage.Id);
+        waiting.UpdatedAt = waiting.UpdatedAt.AddDays(-1);
+        await db.SaveChangesAsync();
+        await team.StartHostsAsync();
+        Assert.Null(await platform.ClaimAsync(platform.Engineer));
+        Assert.Null(await platform.ClaimAsync(platform.Engineer));
+        Assert.Single(await db.WorkOrchestrationEvents.Where(e => e.StageExecutionId == stage.Id &&
+            e.EventType == "work.owner.alerted").ToListAsync());
         await team.AnswerInputAsync(hint.DataJson, hint.Id);
         await team.StartHostsAsync();
         await team.AnswerInputAsync(hint.DataJson, hint.Id);
@@ -82,13 +90,14 @@ public sealed partial class FreshTeamSprintJourneyTests
         await comments.AddCommentAsync(platform.Organization, platform.Board, ticket.Id, human.ApplicationUserId.Value,
             new("I will check.", "update"));
         Assert.Null(await platform.ClaimAsync(platform.Engineer));
+        var answer = "Use JSON. " + new string('z', 16384) + " End of specification.";
         for (var delivery = 0; delivery < 2; delivery++)
             await comments.AddCommentAsync(platform.Organization, platform.Board, ticket.Id, human.ApplicationUserId.Value,
-                new("Use JSON.", "answer") { ReplyToCommentId = question.Id, ReplyToCommentRevision = question.Revision });
+                new(answer, "answer") { ReplyToCommentId = question.Id, ReplyToCommentRevision = question.Revision });
         var lease = Assert.IsType<CSweet.Infrastructure.Setup.ClaimedAgentWork>(await platform.ClaimAsync(platform.Engineer));
         var resumed = lease.Payload.Deserialize<WorkExecutionAssignment>(JsonSerializerOptions.Web)!;
         Assert.Equal(assignment.StageExecutionId, resumed.StageExecutionId);
-        Assert.Contains("Use JSON.", Assert.Single(resumed.Evidence!, e => e.Kind == WorkInputRequest.EvidenceKind).Value);
+        Assert.Contains(answer, Assert.Single(resumed.Evidence!, e => e.Kind == WorkInputRequest.EvidenceKind).Value);
         Assert.Null(await platform.ClaimAsync(platform.Engineer));
     }
 
@@ -124,7 +133,7 @@ public sealed partial class FreshTeamSprintJourneyTests
         var lease = Assert.IsType<CSweet.Infrastructure.Setup.ClaimedAgentWork>(await platform.ClaimAsync(platform.Engineer));
         var resumed = lease.Payload.Deserialize<WorkExecutionAssignment>(JsonSerializerOptions.Web)!;
         Assert.Equal(assignment.StageExecutionId, resumed.StageExecutionId);
-        Assert.Contains(task.Identifier, Assert.Single(resumed.Evidence!, e => e.Kind == WorkInputRequest.EvidenceKind).Value);
+        Assert.Contains(task.Identifier!, Assert.Single(resumed.Evidence!, e => e.Kind == WorkInputRequest.EvidenceKind).Value);
         Assert.Null(await platform.ClaimAsync(platform.Engineer));
     }
 

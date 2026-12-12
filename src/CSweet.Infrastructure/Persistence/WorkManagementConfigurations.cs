@@ -299,7 +299,7 @@ internal static class WorkManagementConfigurations
             entity.HasKey(x => x.Id);
             entity.Property(x => x.AuthorKind).HasConversion<string>().HasMaxLength(32).IsRequired();
             entity.Property(x => x.AuthorDisplayName).HasMaxLength(160).IsRequired();
-            entity.Property(x => x.Body).HasMaxLength(8192).IsRequired();
+            entity.Property(x => x.Body).HasColumnType("text").IsRequired();
             entity.Property(x => x.Kind).HasMaxLength(80);
             entity.Property(x => x.CausationId).HasMaxLength(160);
             entity.Property(x => x.ArtifactDigest).HasMaxLength(128);

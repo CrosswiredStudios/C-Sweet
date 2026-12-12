@@ -501,6 +501,24 @@ public sealed class WorkBoardWorkspaceTests
         Assert.DoesNotContain("Cancelled backlog", html);
     }
 
+    [Fact]
+    public async Task ShowsPendingQuestionsAndHistoryWithSourceTicket()
+    {
+        var pending = Item("Export") with { InputWaitReason = "Which format was approved?" };
+        var closed = Item("Delivered") with { Status = "Completed", InputWaitReason = "Stale wait", Identifier = "GAME-2" };
+        var board = Detail([pending, closed], [WorkItemActions.Read, WorkOrchestrationActions.Read]) with
+        {
+            History = [new("decision", Guid.NewGuid(), 2, DateTimeOffset.UtcNow, BoardId, null, null, "Export policy", "Use metric units"),
+                new("recovery", Guid.NewGuid(), 1, DateTimeOffset.UtcNow, BoardId, closed.Id, "build", "Prior delivery", "Check conversions")]
+        };
+        var (html, _) = await Render(board, []);
+        Assert.Contains("Which format was approved?", html);
+        Assert.Contains("Use metric units", html);
+        Assert.Contains("Check conversions", html);
+        Assert.Contains("Open source ticket", html);
+        Assert.DoesNotContain("Stale wait", html);
+    }
+
     private static WorkSprintResponse Sprint(string status) => new(Guid.NewGuid(), BoardId, $"Sprint {status}", "Deliver the core loop", status,
         null, null, null, null, null, 8, 2, 20, 5, 1, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
     private static WorkBoardItemResponse Item(string title, Guid? sprint = null) => new(Guid.NewGuid(), BoardId, ColumnId, null, sprint, "Task", title,

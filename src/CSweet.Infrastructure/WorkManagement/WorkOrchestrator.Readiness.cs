@@ -1,0 +1,80 @@
+using CSweet.Domain.Core;
+using CSweet.Domain.WorkManagement;
+using CSweet.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Shared = CSweet.WorkManagement.Contracts;
+
+namespace CSweet.Infrastructure.WorkManagement;
+
+public sealed partial class WorkOrchestrator
+{
+    // Fill one slot per available worker before queuing another lease for the same worker.
+    // A high-priority task still wins. Break ties in favor of work that releases other tasks.
+    internal static List<WorkStageExecution> OrderReadyWork(WorkSprintExecution run, IEnumerable<WorkStageExecution> ready)
+    {
+        var downstream = new Dictionary<Guid, int>();
+        foreach (var item in run.Items.Where(i => i.Status is WorkItemExecutionStatus.Pending or WorkItemExecutionStatus.Running))
+        {
+            var sources = item.WorkItem!.Dependencies.Select(d => d.DependsOnWorkItemId).ToHashSet();
+            if (CurrentInputSource(item) is { } runtime) sources.Add(runtime);
+            foreach (var source in sources)
+                downstream[source] = downstream.GetValueOrDefault(source) + 1;
+        }
+        var active = run.Items.SelectMany(i => i.Stages).Where(s => s.AgentInstallationId.HasValue &&
+            s.Status is WorkStageExecutionStatus.Dispatching or WorkStageExecutionStatus.Running)
+            .GroupBy(s => s.AgentInstallationId!.Value).ToDictionary(g => g.Key, g => g.Count());
+        var queues = ready.GroupBy(s => new { s.ItemExecution!.WorkItem!.Priority, s.AgentInstallationId });
+        return queues.SelectMany(group => group
+            .OrderByDescending(s => downstream.GetValueOrDefault(s.ItemExecution!.WorkItemId))
+            .ThenBy(s => s.ItemExecution!.WorkItem!.BoardRank)
+            .ThenBy(s => s.ItemExecution!.WorkItem!.CreatedAt)
+            .ThenBy(s => s.ItemExecution!.ItemIdentifier, StringComparer.Ordinal)
+            .Select((stage, index) => new { stage, group.Key.Priority,
+                load = index + active.GetValueOrDefault(group.Key.AgentInstallationId.GetValueOrDefault()),
+                unlocks = downstream.GetValueOrDefault(stage.ItemExecution!.WorkItemId) }))
+            .OrderByDescending(x => x.Priority).ThenBy(x => x.load).ThenByDescending(x => x.unlocks)
+            .ThenBy(x => x.stage.ItemExecution!.WorkItem!.BoardRank)
+            .ThenBy(x => x.stage.ItemExecution!.WorkItem!.CreatedAt)
+            .ThenBy(x => x.stage.ItemExecution!.ItemIdentifier, StringComparer.Ordinal)
+            .Select(x => x.stage).ToList();
+    }
+
+    private static Guid? CurrentInputSource(WorkItemExecution item) =>
+        item.Stages.Any(s => s.StageKey == item.CurrentStageKey && s.Traversal == item.Traversal &&
+            s.LastOutcomeCode == CSweet.Agent.SDK.WorkInputRequest.OutcomeCode) &&
+        ReadInput(item.WorkItem!) is { Request: { WaitForCompletion: true } request } ? request.SourceItemId : null;
+
+    // Re-read the same source evidence at start and immediately before creating a lease.
+    internal static async Task<IReadOnlyList<Shared.WorkExecutionEvidence>> ReadPrerequisitesAsync(
+        CSweetDbContext db, WorkBoard board, Shared.WorkItemPlanningSpecification? planning, Guid[] sources, bool includeCode, CancellationToken ct)
+    {
+        var plan = await ValidatePlanningPackageAsync(db, board.OrganizationId, board, planning?.ArtifactPackageDigest, ct);
+        var inputs = await ReadDependencyEvidenceAsync(db, board.OrganizationId, board, sources, ct, includeCode);
+        return [.. plan, .. inputs];
+    }
+
+    private const string PrerequisiteHold = "prerequisite-unavailable";
+
+    private async Task HoldPrerequisiteAsync(WorkSprintExecution run, WorkStageExecution stage, DateTimeOffset now,
+        string reason, CancellationToken ct)
+    {
+        var item = stage.ItemExecution!;
+        var ticket = item.WorkItem!;
+        if (stage.LastOutcomeCode == PrerequisiteHold && stage.LastSummary == reason) return;
+        // A missing source must not overwrite a pending reply or compute continuation.
+        if (stage.LastOutcomeCode is CSweet.Agent.SDK.WorkInputRequest.OutcomeCode or "awaiting-compute" or ComputePreparationWait)
+        {
+            if (stage.LastOutcomeCode == CSweet.Agent.SDK.WorkInputRequest.OutcomeCode && ReadInput(ticket) is { } input)
+                StopInput(run, stage, input, reason, now);
+            else Block(stage, reason, now);
+            return;
+        }
+        stage.LastOutcomeCode = PrerequisiteHold;
+        stage.LastSummary = ticket.WaitingReason = reason;
+        stage.UpdatedAt = item.UpdatedAt = ticket.UpdatedAt = now;
+        ticket.Revision++;
+        run.Revision++;
+        AddEvent(run, item.Id, stage.Id, null, "stage.prerequisite.missing", new { reason });
+        await NotifyOwnerAsync(run, stage, "prerequisite", now, ct);
+    }
+}

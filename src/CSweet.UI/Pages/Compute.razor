@@ -36,10 +36,10 @@
     }
     @if (_dashboard is { } dashboard)
     {
-        @foreach (var resource in dashboard.Resources.Where(r => dashboard.CanManageNetwork && r.ActiveRestoreGrantId is null &&
-            r.RecoverableLockfileSha256 is not null && r.LatestOperation is not null && r.LeaseExpiresAt > dashboard.CheckedAt))
+        @foreach (var resource in CSweet.UI.Services.OverviewAttentionItems.ComputeRequests(dashboard)
+            .Where(CSweet.UI.Services.OverviewAttentionItems.NeedsPackageRestore))
         {
-            <MudAlert Severity="Severity.Warning" Class="mb-3" @key="resource.Id">
+            <MudAlert id="@($"restore-{resource.Id:N}")" Severity="Severity.Warning" Class="mb-3" @key="resource.Id">
                 <strong>@resource.Project · @resource.Agent needs package restore approval</strong>
                 <p>Allow the Office to fetch only the packages pinned by lockfile <code>@(resource.RecoverableLockfileSha256![..12])</code>
                     from registry.npmjs.org for workspace <code>@(resource.Id.ToString("N")[..8])</code>. Access ends when the restore succeeds. The workspace stays offline.</p>

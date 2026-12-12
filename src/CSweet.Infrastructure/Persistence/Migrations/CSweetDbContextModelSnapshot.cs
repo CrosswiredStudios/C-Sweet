@@ -16989,8 +16989,7 @@ namespace CSweet.Infrastructure.Persistence.Migrations
 
                     b.Property<string>("Body")
                         .IsRequired()
-                        .HasMaxLength(8192)
-                        .HasColumnType("character varying(8192)");
+                        .HasColumnType("text");
 
                     b.Property<string>("CausationId")
                         .HasMaxLength(160)

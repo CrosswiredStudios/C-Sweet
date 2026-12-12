@@ -97,7 +97,7 @@ public sealed partial class WorkOrchestrator(
         }
 
         // Consume newly committed replies and this pulse's terminal transitions before dispatch.
-        await ReconcileInputsAsync(execution, now, cancellationToken);
+        await ReconcileInputsAsync(execution, policy, now, cancellationToken);
 
         // Repair cards placed in execution columns by older scheduler versions as well.
         foreach (var item in execution.Items)
@@ -143,34 +143,35 @@ public sealed partial class WorkOrchestrator(
             return;
         }
 
+        foreach (var stopped in execution.Items.Select(WorkOrchestrationBoardState.CurrentStage).Where(s =>
+                     s.UpdatedAt == now && s.Status is WorkStageExecutionStatus.Blocked or WorkStageExecutionStatus.Failed))
+            await NotifyOwnerAsync(execution, stopped, "stopped", now, cancellationToken);
+
         // Dispatch reads committed dependency evidence and may fail independently of completed work.
         // Persist completion and its outbox records before entering a new dispatch transaction.
         await WorkOrchestrationBoardState.SaveBoardChangesAsync(db, execution, now, cancellationToken);
 
-        var candidates = execution.Items
+        var candidates = OrderReadyWork(execution, execution.Items
             .Where(item => item.Status == WorkItemExecutionStatus.Pending && DependenciesComplete(item, execution.Items))
             .Select(WorkOrchestrationBoardState.CurrentStage)
             .Where(stage => stage.Status == WorkStageExecutionStatus.Pending &&
                             (stage.StageType == WorkOrchestrationStageType.AgentExecution ||
                              (stage.StageType == WorkOrchestrationStageType.MemberExecution &&
-                              stage.PrincipalKind == WorkOrchestrationPrincipalKind.AgentInstallation)))
-            .OrderByDescending(stage => stage.ItemExecution!.WorkItem!.Priority)
-            .ThenBy(stage => stage.ItemExecution!.WorkItem!.BoardRank)
-            .ThenBy(stage => stage.ItemExecution!.WorkItem!.CreatedAt)
-            .ThenBy(stage => stage.ItemExecution!.ItemIdentifier, StringComparer.Ordinal)
-            .ToList();
+                              stage.PrincipalKind == WorkOrchestrationPrincipalKind.AgentInstallation))));
         var blockers = await ProjectAssignmentBlockersAsync(execution, candidates, cancellationToken);
         foreach (var stage in candidates)
         {
             if (blockers.TryGetValue(stage.Id, out var blocker))
             {
-                // Park it with the reason; WakeDecisionMakersAsync wakes the board manager for it below.
                 Block(stage, blocker, now);
+                await NotifyOwnerAsync(execution, stage, "stopped", now, cancellationToken);
                 AddEvent(execution, stage.ItemExecutionId, stage.Id, null, "stage.dispatch.blocked", new { reason = blocker });
                 continue;
             }
             if (!await HasCapacityAsync(execution, policy, stage, cancellationToken)) continue;
             await DispatchAsync(execution, policy, stage, now, cancellationToken);
+            if (stage.Status is WorkStageExecutionStatus.Blocked or WorkStageExecutionStatus.Failed)
+                await NotifyOwnerAsync(execution, stage, "stopped", now, cancellationToken);
         }
         await WorkOrchestrationBoardState.SaveBoardChangesAsync(db, execution, now, cancellationToken);
         foreach (var stage in execution.Items.SelectMany(x => x.Stages).Where(x =>
@@ -191,8 +192,7 @@ public sealed partial class WorkOrchestrator(
     /// <summary>
     /// Work that just stopped on an agent's decision wakes that agent now instead of waiting for its next
     /// periodic attention review (five minutes by default), so a finished ticket reaches review, and the
-    /// tickets that depend on it reach their owners, without idle gaps. A new manager-approval stage wakes its
-    /// approver; a stage that became Blocked or Failed wakes the board manager, who decides how to proceed.
+    /// tickets that depend on it reach their owners, without idle gaps. Stopped work uses NotifyOwnerAsync.
     /// </summary>
     private async Task WakeDecisionMakersAsync(
         WorkSprintExecution execution, DateTimeOffset now, CancellationToken cancellationToken)
@@ -201,16 +201,8 @@ public sealed partial class WorkOrchestrator(
         var approvers = stages.Where(x => x.CreatedAt == now &&
                 x.StageType == WorkOrchestrationStageType.ManagerApproval && x.OrganizationUserId.HasValue)
             .Select(x => (UserId: x.OrganizationUserId!.Value, StageId: x.Id)).ToList();
-        var stopped = stages.Where(x => x.UpdatedAt == now &&
-            x.Status is WorkStageExecutionStatus.Blocked or WorkStageExecutionStatus.Failed).Select(x => x.Id).ToList();
-        if (approvers.Count == 0 && stopped.Count == 0) return;
-        var managerId = stopped.Count == 0 ? null : await db.WorkBoards.AsNoTracking()
-            .Where(x => x.Id == execution.BoardId && x.OrganizationId == execution.OrganizationId)
-            .Select(x => x.ManagerOrganizationUserId).SingleOrDefaultAsync(cancellationToken);
-        var wakes = approvers.Select(x => (x.UserId, Category: "work.approval-requested", Correlation: x.StageId))
-            .Concat(managerId is { } manager
-                ? stopped.Select(id => (UserId: manager, Category: "work.stage-stopped", Correlation: id))
-                : []).ToList();
+        if (approvers.Count == 0) return;
+        var wakes = approvers.Select(x => (x.UserId, Category: "work.approval-requested", Correlation: x.StageId)).ToList();
         var userIds = wakes.Select(x => x.UserId).Distinct().ToList();
         var installations = await db.CoreOrganizationUsers.AsNoTracking()
             .Where(x => userIds.Contains(x.Id) && x.OrganizationId == execution.OrganizationId &&
@@ -547,7 +539,6 @@ public sealed partial class WorkOrchestrator(
                 if (text.Length == 0) continue;
                 directions.Add(new Shared.WorkExecutionEvidence("manager-direction", "Authorized retry direction",
                     text));
-                if (directions.Count == 3) break;
             }
             catch (JsonException) { }
         }
@@ -751,17 +742,37 @@ public sealed partial class WorkOrchestrator(
         }
         var board = await db.WorkBoards.AsNoTracking().SingleAsync(x =>
             x.Id == execution.BoardId && x.OrganizationId == execution.OrganizationId, cancellationToken);
-        var planning = string.IsNullOrWhiteSpace(item.PlanningSpecificationJson)
-            ? null
-            : JsonSerializer.Deserialize<Shared.WorkItemPlanningSpecification>(item.PlanningSpecificationJson, JsonOptions);
-        var deliverySpecification = string.IsNullOrWhiteSpace(item.DeliverySpecificationJson) ? null :
-            JsonSerializer.Deserialize<Shared.WorkItemDeliverySpecification>(item.DeliverySpecificationJson, JsonOptions);
-        var evidence = await ValidatePlanningPackageAsync(
-            execution.OrganizationId, board, planning?.ArtifactPackageDigest, cancellationToken);
-        var dependencyEvidence = await DependencyDocumentsAsync(execution.OrganizationId, board, item, cancellationToken,
-            includeCode: stage.StageKey == "specialist-execution" &&
-                (deliverySpecification?.DeliveryKind ?? planning?.DeliveryKind) == "Artifact");
-        evidence = evidence.Concat(dependencyEvidence).Concat(await ManagerDirectionsAsync(stage.Id, board.ManagerOrganizationUserId, cancellationToken)).ToArray();
+        Shared.WorkItemPlanningSpecification? planning;
+        Shared.WorkItemDeliverySpecification? deliverySpecification;
+        IReadOnlyList<Shared.WorkExecutionEvidence> evidence;
+        try
+        {
+            planning = string.IsNullOrWhiteSpace(item.PlanningSpecificationJson) ? null :
+                JsonSerializer.Deserialize<Shared.WorkItemPlanningSpecification>(item.PlanningSpecificationJson, JsonOptions);
+            deliverySpecification = string.IsNullOrWhiteSpace(item.DeliverySpecificationJson) ? null :
+                JsonSerializer.Deserialize<Shared.WorkItemDeliverySpecification>(item.DeliverySpecificationJson, JsonOptions);
+            evidence = await ReadPrerequisitesAsync(db, board, planning,
+                item.Dependencies.Select(d => d.DependsOnWorkItemId).Distinct().Order().ToArray(),
+                stage.StageKey == "specialist-execution" && (deliverySpecification?.DeliveryKind ?? planning?.DeliveryKind) == "Artifact",
+                cancellationToken);
+        }
+        catch (Exception error) when (error is InvalidOperationException or JsonException or ArgumentException)
+        {
+            var reason = error is InvalidOperationException ? error.Message : "Check the planning and prerequisite records.";
+            execution.Revision--; // No lease. Only advance the run when its hold changes.
+            await HoldPrerequisiteAsync(execution, stage, now, reason, cancellationToken);
+            await WorkOrchestrationBoardState.SaveBoardChangesAsync(db, execution, now, cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return;
+        }
+        if (stage.LastOutcomeCode == PrerequisiteHold)
+        {
+            stage.LastOutcomeCode = stage.LastSummary = item.WaitingReason = null;
+            item.Revision++;
+            item.UpdatedAt = now;
+            AddEvent(execution, stage.ItemExecutionId, stage.Id, null, "stage.prerequisite.restored", new { item.Id });
+        }
+        evidence = [.. evidence, .. await ManagerDirectionsAsync(stage.Id, board.ManagerOrganizationUserId, cancellationToken)];
         if (await TimeoutEvidenceAsync(stage, execution.OrganizationId, item.Id, item.AssignmentRevision, installationId, cancellationToken) is { } timeout)
             evidence = [.. evidence, timeout];
         var assignmentSnapshot = JsonSerializer.Deserialize<List<AssignmentSnapshot>>(
@@ -846,6 +857,15 @@ public sealed partial class WorkOrchestrator(
             ClearInput(item);
             stage.LastOutcomeCode = null;
         }
+        var workerId = await db.CoreOrganizationUsers.AsNoTracking().Where(u => u.OrganizationId == execution.OrganizationId &&
+                u.IsActive && u.AgentInstallationId == installationId).Select(u => (Guid?)u.Id).SingleOrDefaultAsync(cancellationToken);
+        if (workerId.HasValue)
+        {
+            var history = await ProjectWorkflowHistory.ReadAsync(db, board, workerId.Value, installationId,
+                stage.StageKey, item.TypeKey, cancellationToken);
+            if (history.Count > 0)
+                assignment = assignment with { Evidence = [.. assignment.Evidence, ProjectWorkflowHistory.Evidence(history)] };
+        }
         var payload = JsonSerializer.SerializeToElement(assignment, JsonOptions);
         var work = await inbox.EnqueueAsync(
             execution.OrganizationId.ToString(), installationId, AgentWorkKind.Capability,
@@ -877,8 +897,8 @@ public sealed partial class WorkOrchestrator(
             $"Board orchestration {item.Identifier} stage {stage.StageKey}", cancellationToken: cancellationToken);
     }
 
-    private async Task<IReadOnlyList<Shared.WorkExecutionEvidence>> ValidatePlanningPackageAsync(
-        Guid organizationId,
+    private static async Task<IReadOnlyList<Shared.WorkExecutionEvidence>> ValidatePlanningPackageAsync(
+        CSweetDbContext db, Guid organizationId,
         WorkBoard board,
         Shared.ArtifactPackageDigest? expected,
         CancellationToken token)
@@ -894,6 +914,8 @@ public sealed partial class WorkOrchestrator(
             throw new InvalidOperationException("The planning artifact package belongs to another workstream.");
         if (package.TeamId.HasValue && package.TeamId != board.TeamId)
             throw new InvalidOperationException("The planning artifact package belongs to another team.");
+        if (expected.Members is null || expected.Members.Any(m => m is null))
+            throw new InvalidOperationException("The approved planning package has missing members.");
         var expectedByRevision = expected.Members.ToDictionary(x => x.AcceptedRevisionId);
         if (package.Members.Count != expectedByRevision.Count || package.Members.Any(x =>
                 !x.AcceptedRevisionId.HasValue || !expectedByRevision.ContainsKey(x.AcceptedRevisionId.Value)))
@@ -1256,9 +1278,7 @@ public sealed partial class WorkOrchestrator(
         return item.WorkItem!.Dependencies.All(dependency =>
             executions.TryGetValue(dependency.DependsOnWorkItemId, out var execution)
                 ? execution.Status == WorkItemExecutionStatus.Completed
-                // Sprint preflight requires every dependency outside this execution to
-                // already be complete. Treat it as satisfied from the immutable start
-                // snapshot instead of relying on an optional navigation property.
+                // External prerequisites are checked from the database inside dispatch.
                 : true);
     }
 

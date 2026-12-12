@@ -101,9 +101,13 @@ public static class OverviewAttentionItems
         }).ToArray());
     }
 
+    public static bool NeedsPackageRestore(ComputeResourceStatus resource) =>
+        resource.RecoverableLockfileSha256 is { Length: 64 } digest && digest.All(Uri.IsHexDigit) && resource.LatestOperation is not null &&
+        resource.ActiveRestoreGrantId is null;
+
     public static IReadOnlyList<ComputeResourceStatus> ComputeRequests(ComputeDashboard? dashboard) =>
         dashboard is { CanManageNetwork: true } compute
-            ? compute.Resources.Where(x => x.LocalLinkRequested && !x.LocalLinkAllowed && x.LeaseExpiresAt > compute.CheckedAt &&
+            ? compute.Resources.Where(x => (NeedsPackageRestore(x) || x.LocalLinkRequested && !x.LocalLinkAllowed) && x.LeaseExpiresAt > compute.CheckedAt &&
                 x.State is not ("Destroyed" or "Destroying") && x.DesiredState != "Destroyed")
                 .OrderBy(x => x.UpdatedAt).ToList()
             : [];
