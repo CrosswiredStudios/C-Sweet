@@ -291,6 +291,7 @@ app.MapProjectSetupEndpoints();
 app.MapToolchainCertificationEndpoints();
 app.MapExecutiveBriefingEndpoints();
 app.MapCompanyDashboardEndpoints();
+app.MapModelInspection();
 app.MapRoleEndpoints();
 app.MapStrategicObjectiveEndpoints();
 app.MapWorkerEndpoints();

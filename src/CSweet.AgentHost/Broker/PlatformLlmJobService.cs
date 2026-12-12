@@ -357,20 +357,21 @@ public sealed class PlatformLlmJobService(IServiceScopeFactory scopes, PlatformL
     // Jobs live in memory. Rows left open by a previous AgentHost process (crash or restart) can never
     // complete, and activity views would show them as phantom "waiting for model capacity" work. The
     // owning agent work recovers through its durable lease, so the stale rows are only closed here.
-    private async Task CloseOrphanedJobsAsync(CancellationToken token)
+    internal async Task CloseOrphanedJobsAsync(CancellationToken token)
     {
         try
         {
             var startedAt = clock.GetUtcNow();
             await using var scope = scopes.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<CSweetDbContext>();
-            var open = await db.AgentRunLogs.Where(x => x.InvocationKind == "llm-queue" &&
+            var open = await db.AgentRunLogs.Where(x => (x.InvocationKind == "llm-queue" ||
+                x.InspectionHostId != null && x.InspectionHostId != ModelStreamRegistry.HostId) &&
                 x.CompletedAt == null && x.StartedAt < startedAt).ToListAsync(token);
             var orphans = open.Where(x => !jobs.ContainsKey(x.Id)).ToList();
             if (orphans.Count == 0) return;
             foreach (var row in orphans)
             {
-                row.Status = "Cancelled";
+                row.Status = row.InspectionHostId.HasValue ? "Interrupted" : "Cancelled";
                 row.FailureMessage ??= "AgentHost restarted before this inference finished; the owning work retries through its durable lease.";
                 row.CompletedAt = startedAt;
             }

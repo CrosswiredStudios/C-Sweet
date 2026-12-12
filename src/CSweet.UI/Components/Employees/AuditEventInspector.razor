@@ -5,13 +5,17 @@
 @if (Event is not null)
 {
 <section class="audit-inspector" aria-label="@L["AuditEventInspector.EventDetails"]">
-    <div class="inspector-heading"><h3>@(Event.ModelResponse is null ? Label(Event.EventType) : "Model response")</h3><span class="audit-outcome">@Event.Outcome</span></div>
+    <div class="inspector-heading"><h3>@(Event.ModelResponse is null && Event.InspectionRunId is null ? Label(Event.EventType) : "Model response")</h3><span class="audit-outcome">@Event.Outcome</span></div>
     <div class="audit-secondary">@Event.OccurredAt.ToLocalTime().ToString("MMM d, yyyy · HH:mm:ss.fff zzz")</div>
     <div class="audit-integrity @(Event.IntegrityStatus == "Verified" ? "verified" : "unverified")">@Event.IntegrityStatus integrity</div>
     @if (!string.IsNullOrWhiteSpace(Event.ErrorMessage)) { <MudAlert Severity="Severity.Error" Dense="true">@Event.ErrorCode: @Event.ErrorMessage</MudAlert> }
     <MudTabs Elevation="0" Rounded="true">
         <MudTabPanel Text="@L["AuditEventInspector.Payload"]">
-            @if (Event.ModelResponse is { } response)
+            @if (Event.InspectionRunId is Guid runId)
+            {
+                <ModelInspector OrganizationId="OrganizationId" RunId="runId" />
+            }
+            else if (Event.ModelResponse is { } response)
             {
                 <ModelResponseEvidence Response="response" OrganizationId="OrganizationId" ShowAuditLink="ShowAuditLink" />
                 <details><summary>@L["AuditEventInspector.SelectedAuditRecord"]</summary>

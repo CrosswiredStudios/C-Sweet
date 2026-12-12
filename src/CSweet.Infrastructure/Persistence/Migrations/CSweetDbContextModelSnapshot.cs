@@ -17,7 +17,7 @@ namespace CSweet.Infrastructure.Persistence.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.9")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -10547,6 +10547,9 @@ namespace CSweet.Infrastructure.Persistence.Migrations
                     b.Property<decimal?>("EstimatedCostLowUsd")
                         .HasColumnType("numeric");
 
+                    b.Property<string>("EvidenceDigest")
+                        .HasColumnType("text");
+
                     b.Property<string>("FailureMessage")
                         .HasMaxLength(2048)
                         .HasColumnType("character varying(2048)");
@@ -10571,6 +10574,9 @@ namespace CSweet.Infrastructure.Persistence.Migrations
 
                     b.Property<string>("InferenceSettingsJson")
                         .HasColumnType("text");
+
+                    b.Property<Guid?>("InspectionHostId")
+                        .HasColumnType("uuid");
 
                     b.Property<string>("InvocationKind")
                         .IsRequired()
@@ -13258,6 +13264,20 @@ namespace CSweet.Infrastructure.Persistence.Migrations
                         .IsUnique();
 
                     b.ToTable("ModelPrices");
+                });
+
+            modelBuilder.Entity("CSweet.Domain.Setup.ModelRunEvidence", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<byte[]>("ProtectedPayload")
+                        .IsRequired()
+                        .HasColumnType("bytea");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("ModelRunEvidence");
                 });
 
             modelBuilder.Entity("CSweet.Domain.Setup.OfficeUpdateJob", b =>
@@ -20276,6 +20296,15 @@ namespace CSweet.Infrastructure.Persistence.Migrations
                         .IsRequired();
 
                     b.Navigation("ProviderProfile");
+                });
+
+            modelBuilder.Entity("CSweet.Domain.Setup.ModelRunEvidence", b =>
+                {
+                    b.HasOne("CSweet.Domain.Setup.AgentRunLog", null)
+                        .WithOne()
+                        .HasForeignKey("CSweet.Domain.Setup.ModelRunEvidence", "Id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("CSweet.Domain.Setup.OfficeUpdateJob", b =>

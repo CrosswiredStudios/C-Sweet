@@ -819,7 +819,24 @@
                         <div class="chat-trace-event" role="listitem">
                             <div><strong>@traceEvent.Title</strong><small>@traceEvent.OccurredAt.ToLocalTime().ToString("T") @if (traceEvent.DurationMs.HasValue) { <span>· @traceEvent.DurationMs ms</span> }</small></div>
                             @if (!string.IsNullOrWhiteSpace(traceEvent.Summary)) { <pre>@traceEvent.Summary</pre> }
-                            @if (traceEvent.Details.HasValue) { <details><summary>@L["Communications.Thinking.StructuredDetails"]</summary><pre>@traceEvent.Details.Value.ToString()</pre></details> }
+                            @if (traceEvent.EventType == "chat.text" && traceEvent.Details is { } snapshot)
+                            {
+                                @foreach (var part in new[] { ("reasoning", "Agent reasoning"), ("draft", "Latest draft"), ("output", "Output") })
+                                {
+                                    if (snapshot.TryGetProperty(part.Item1, out var text) && !string.IsNullOrEmpty(text.GetString()))
+                                    {
+                                        <details><summary>@part.Item2</summary><pre>@text.GetString()</pre></details>
+                                    }
+                                }
+                                @if (snapshot.TryGetProperty("previousDrafts", out var drafts))
+                                {
+                                    @foreach (var draft in drafts.EnumerateArray())
+                                    {
+                                        <details><summary>Earlier draft</summary><pre>@draft.GetString()</pre></details>
+                                    }
+                                }
+                            }
+                            else if (traceEvent.Details.HasValue) { <details><summary>@L["Communications.Thinking.StructuredDetails"]</summary><pre>@traceEvent.Details.Value.ToString()</pre></details> }
                         </div>
                     }
                     @if (dialogTurn.Events.Count == 0)
@@ -1827,24 +1844,7 @@
                     await foreach (var traceEvent in ChatTurns.StreamTurnEventsAsync(
                         OrganizationId, chatId, view.Turn.Id, cursor, cancellationToken))
                     {
-                        if (view.Events.All(x => x.Sequence != traceEvent.Sequence)) view.Events.Add(traceEvent);
-                        if (traceEvent.EventType == "turn.restarted") view.StreamingText = string.Empty;
-                        if (traceEvent.EventType == "output.delta" && !string.IsNullOrEmpty(traceEvent.Summary))
-                            view.StreamingText += traceEvent.Summary;
-                        if (traceEvent.EventType == "reasoning.delta" && !string.IsNullOrEmpty(traceEvent.Summary))
-                            view.ReasoningText += traceEvent.Summary;
-                        if (traceEvent.EventType == "reasoning.completed")
-                            view.ReasoningComplete = true;
-                        if (traceEvent.EventType == "draft.delta" && !string.IsNullOrEmpty(traceEvent.Summary))
-                            view.DraftText += traceEvent.Summary;
-                        if (traceEvent.EventType == "draft.reset")
-                            view.DraftText = string.Empty;
-                        if (traceEvent.EventType == "final.commit" && !string.IsNullOrEmpty(traceEvent.Summary))
-                        {
-                            view.StreamingText = traceEvent.Summary;
-                            view.DraftText = string.Empty;
-                            view.ReasoningComplete = true;
-                        }
+                        view.ApplyTrace(traceEvent);
                         await InvokeAsync(StateHasChanged);
                     }
                 }
@@ -1893,7 +1893,7 @@
             var latest = await ChatTurns.GetTurnTraceAsync(OrganizationId, chatId, view.Turn.Id, _disposeCts.Token);
             foreach (var traceEvent in latest)
             {
-                if (view.Events.All(x => x.Sequence != traceEvent.Sequence)) view.Events.Add(traceEvent);
+                view.ApplyTrace(traceEvent);
             }
             view.Turn = await ChatTurns.GetTurnAsync(OrganizationId, chatId, view.Turn.Id, _disposeCts.Token) ?? view.Turn;
         }
@@ -2134,6 +2134,35 @@
     {
         public ChatTurnResponse Turn { get; set; } = turn;
         public List<ChatTurnTraceEventResponse> Events { get; } = [];
+        public void ApplyTrace(ChatTurnTraceEventResponse trace)
+        {
+            if (Events.Any(x => x.Sequence == trace.Sequence || x.Id == trace.Id && x.Sequence >= trace.Sequence)) return;
+            if (trace.EventType == "turn.restarted")
+            {
+                StreamingText = DraftText = ReasoningText = string.Empty;
+                ReasoningComplete = false;
+            }
+            if (trace.EventType == "output.fallback") StreamingText += trace.Summary;
+            if (trace.EventType == "reasoning.completed") ReasoningComplete = true;
+            if (trace.EventType == "draft.reset") DraftText = string.Empty;
+            if (trace.EventType == "final.commit" && !string.IsNullOrEmpty(trace.Summary))
+            {
+                StreamingText = trace.Summary;
+                DraftText = string.Empty;
+                ReasoningComplete = true;
+            }
+            if (trace.EventType == "chat.text" && trace.Details is { } text)
+            {
+                Events.RemoveAll(x => x.Id == trace.Id);
+                ReasoningText = text.GetProperty("reasoning").GetString() ?? "";
+                if (!Events.Any(x => x.EventType == "final.commit" && x.Sequence > trace.Sequence))
+                {
+                    DraftText = text.GetProperty("draft").GetString() ?? "";
+                    StreamingText = text.GetProperty("output").GetString() ?? "";
+                }
+            }
+            Events.Add(trace);
+        }
         public string StreamingText { get; set; } = string.Empty;
         public string ReasoningText { get; set; } = string.Empty;
         public bool ReasoningComplete { get; set; }

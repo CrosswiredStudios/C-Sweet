@@ -427,6 +427,7 @@ public sealed class CurrentActivityRenderingTests
             var registrations = new ServiceCollection().AddLogging(); registrations.AddMudServices(); registrations.AddCSweetLocalization();
             registrations.AddSingleton<IJSRuntime, NoJavaScript>(); registrations.AddSingleton<NavigationManager, Navigation>();
             registrations.AddSingleton(new HttpClient(Handler) { BaseAddress = new Uri("http://localhost") });
+            registrations.AddScoped<IModelInspectionClient, ModelInspectionClient>();
             registrations.AddScoped<AppRealtimeState>(); services = registrations.BuildServiceProvider();
             renderer = new(services, services.GetRequiredService<ILoggerFactory>());
         }
@@ -471,7 +472,8 @@ public sealed class CurrentActivityRenderingTests
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             object result;
-            if (request.RequestUri!.AbsolutePath.EndsWith("/feed"))
+            if (request.RequestUri!.AbsolutePath.EndsWith("/model-inspection/runs")) result = Array.Empty<ModelRunSummary>();
+            else if (request.RequestUri.AbsolutePath.EndsWith("/feed"))
             {
                 FeedRequests++;
                 if (Forbidden) return new HttpResponseMessage(HttpStatusCode.Forbidden);

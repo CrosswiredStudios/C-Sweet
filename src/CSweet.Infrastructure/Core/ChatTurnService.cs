@@ -1,4 +1,6 @@
 using System.Text.Json;
+using CSweet.Infrastructure.Setup;
+using Microsoft.AspNetCore.DataProtection;
 using CSweet.Application.Core;
 using CSweet.Contracts.Core;
 using CSweet.Contracts.GenAi;
@@ -12,7 +14,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CSweet.Infrastructure.Core;
 
-public sealed class ChatTurnService(CSweetDbContext db, IOptions<MediaAssetStorageOptions>? mediaOptions = null) : IChatTurnService
+public sealed class ChatTurnService(CSweetDbContext db, IOptions<MediaAssetStorageOptions>? mediaOptions = null,
+    IDataProtectionProvider? chatProtection = null) : IChatTurnService
 {
     private static readonly TimeSpan InitialLeaseDuration = TimeSpan.FromMinutes(3);
     private static readonly HashSet<ChatTurnStatus> ActiveStatuses =
@@ -117,9 +120,30 @@ public sealed class ChatTurnService(CSweetDbContext db, IOptions<MediaAssetStora
             .Select(x => ToResponse(x))
             .ToListAsync(cancellationToken);
 
-    public async Task<IReadOnlyList<ChatTurnTraceEventResponse>> ListEventsAsync(Guid organizationId, Guid turnId, long afterSequence = -1, CancellationToken cancellationToken = default) =>
-        await db.ChatTurnTraceEvents.Where(x => x.ChatTurnId == turnId && x.ChatTurn!.OrganizationId == organizationId && x.Sequence > afterSequence)
-            .OrderBy(x => x.Sequence).Select(x => ToResponse(x)).ToListAsync(cancellationToken);
+    public async Task<IReadOnlyList<ChatTurnTraceEventResponse>> ListEventsAsync(Guid organizationId, Guid turnId, long afterSequence = -1, CancellationToken cancellationToken = default)
+    {
+        var rows = await db.ChatTurnTraceEvents.AsNoTracking().Where(x => x.ChatTurnId == turnId &&
+            x.ChatTurn!.OrganizationId == organizationId && x.Sequence > afterSequence).OrderBy(x => x.Sequence).ToListAsync(cancellationToken);
+        var events = new List<ChatTurnTraceEventResponse>();
+        foreach (var trace in rows)
+        {
+            var response = ToResponse(trace);
+            if (trace.EventType == "chat.text")
+            {
+                if (!Guid.TryParse(trace.DetailsJson?.Trim('"'), out var checkpointId)) continue;
+                var row = await db.AgentWorkProgress.AsNoTracking().SingleOrDefaultAsync(x => x.Id == checkpointId &&
+                    x.AgentWorkItem!.SourceType == "chat-turn" && x.AgentWorkItem.SourceId == turnId.ToString() &&
+                    x.AgentWorkItem.OrganizationId == organizationId.ToString(), cancellationToken);
+                var protection = chatProtection ?? db.AuditProtection;
+                if (row == null || protection == null || row.Id != ChatTextCheckpoint.Key(row.AgentWorkAttemptId)) continue;
+                var body = protection.CreateProtector("CSweet.AgentWorkInbox.v1").Unprotect(row.ProtectedValue);
+                var checkpoint = JsonSerializer.Deserialize<ChatTextCheckpoint>(body, JsonSerializerOptions.Web)!;
+                response = response with { Details = JsonSerializer.SerializeToElement(checkpoint.Presentation()) };
+            }
+            events.Add(response);
+        }
+        return events;
+    }
 
     public async Task<bool> CancelAsync(Guid organizationId, Guid turnId, CancellationToken cancellationToken = default)
     {
@@ -188,6 +212,12 @@ public sealed class ChatTurnService(CSweetDbContext db, IOptions<MediaAssetStora
             x.IdempotencyKey == $"chat-turn:{turn.Id:D}:attempt:{turn.Attempt}", cancellationToken);
         // Recover the original durable dispatch, including its final progress, instead of
         // issuing a new side-effecting request because the response relay lost its lease.
+        if (turn.AssistantMessageId != null)
+        {
+            turn.Status = ChatTurnStatus.FinalizingMemory;
+            await db.SaveChangesAsync(cancellationToken);
+            return turn.Id;
+        }
         if (turn.Attempt == 0 || (recovering && !existingDispatch)) turn.Attempt++;
         if (recovering || existingDispatch)
         {
@@ -236,6 +266,25 @@ public sealed class ChatTurnService(CSweetDbContext db, IOptions<MediaAssetStora
     {
         var turn = await db.ChatTurns.SingleAsync(x => x.Id == turnId, cancellationToken);
         var now = DateTimeOffset.UtcNow;
+        if (details is ChatTextCheckpoint checkpoint)
+        {
+            var traceId = CSweetDbContext.AuditSourceId($"turn-snapshot:{turnId:D}:{checkpoint.Id:D}");
+            var snapshot = await db.ChatTurnTraceEvents.FindAsync([traceId], cancellationToken);
+            if (snapshot == null)
+            {
+                snapshot = new() { Id = traceId, DetailsJson = JsonSerializer.Serialize(checkpoint.Id), ChatTurnId = turnId, Category = category, EventType = "chat.text",
+                    Status = status, Title = title, Sensitivity = sensitivity };
+                db.ChatTurnTraceEvents.Add(snapshot);
+            }
+            if (snapshot.ChatTurnId != turnId || turn.MemoryErasedAt != null || TerminalStatuses.Contains(turn.Status))
+                throw new InvalidOperationException("Chat checkpoint is no longer current.");
+            snapshot.Sequence = await ChatTurnTraceSequence.NextAsync(db, turn, cancellationToken);
+            snapshot.OccurredAt = now;
+            turn.LastActivityAt = turn.UpdatedAt = now;
+            if (checkpoint.Output.Length != 0) turn.FirstOutputAt ??= now;
+            await db.SaveChangesAsync(cancellationToken);
+            return ToResponse(snapshot) with { Details = JsonSerializer.SerializeToElement(checkpoint.Presentation()) };
+        }
         var traceEvent = new ChatTurnTraceEvent
         {
             Id = Guid.NewGuid(), ChatTurnId = turnId, Sequence = await ChatTurnTraceSequence.NextAsync(db, turn, cancellationToken), Category = category,

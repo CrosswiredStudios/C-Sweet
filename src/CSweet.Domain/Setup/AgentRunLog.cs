@@ -3,6 +3,8 @@ namespace CSweet.Domain.Setup;
 public sealed class AgentRunLog
 {
     public Guid Id { get; set; }
+    public Guid? InspectionHostId { get; set; }
+    public string? EvidenceDigest { get; set; }
     // Permanent content-free diagnostic tombstone created by reviewed memory cleanup.
     public DateTimeOffset? MemoryErasedAt { get; set; }
     // Content-free, pre-reviewed audit IDs/digests allowed to finish outbox delivery.

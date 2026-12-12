@@ -1,5 +1,6 @@
 @using CSweet.Contracts.Core
 @implements IAsyncDisposable
+@inject IModelInspectionClient Inspection
 @inject HttpClient Http
 @inject AppRealtimeState Realtime
 @inject IJSRuntime JavaScript
@@ -56,15 +57,20 @@
                     {
                         <article class="activity-feed-entry" @key="entry.Key"><div><span>@entry.Label</span><time title="@entry.OccurredAt.ToLocalTime().ToString("g")">@entry.OccurredAt.ToLocalTime().ToString("HH:mm:ss")</time></div><p>@entry.Text</p></article>
                     }
-                    @if (!_feedLoading && _feed.Count == 0) { <p class="activity-notice">@L["CurrentActivity.Feed.Empty"]</p> }
+                    @if (selected.InspectionRunId is Guid runId)
+                    {
+                        <ModelInspector OrganizationId="OrganizationId" RunId="runId" Live="true" Changed="StreamChangedAsync" />
+                    }
+                    else if (!_feedLoading && _feed.Count == 0) { <p class="activity-notice">@L["CurrentActivity.Feed.Empty"]</p> }
                 </div>
                 <div class="activity-feed-controls"><label><input type="checkbox" checked="@_follow" @onchange="FollowChanged" />@L["CurrentActivity.Feed.FollowLatest"]</label><button type="button" @onclick="RefreshFeedAsync" disabled="@_feedLoading">@(_feedHasMore ? "Load newer activity" : "Refresh feed")</button></div>
-                @if (!_feed.Any(x => x.Kind == "Reasoning")) { <p class="activity-notice">@L["CurrentActivity.Feed.NoReasoning"]</p> }
+                @if (!selected.InspectionRunId.HasValue && !_feed.Any(x => x.Kind == "Reasoning")) { <p class="activity-notice">@L["CurrentActivity.Feed.NoReasoning"]</p> }
                 @if (_feedOmitted) { <p class="activity-notice">@L["CurrentActivity.Feed.Bounded"]</p> }
                 @if (_evidenceUnavailable) { <p class="activity-notice">@L["CurrentActivity.Feed.EvidenceUnavailable"]</p> }
             }
             <div class="activity-detail-links">
                 @if (selected.BoardId.HasValue) { <a href="@CurrentActivityNavigation.WorkItemHref(OrganizationId, selected)">@L["CurrentActivity.OpenWorkItem"]</a> }
+                @if (selected.InspectionRunId.HasValue) { <a href="@($"/organizations/{OrganizationId}/employees/{selected.EmployeeId}?tab=timeline")">Open history</a> }
                 <a href="@($"/organizations/{OrganizationId}/employees/{selected.EmployeeId}")">@L["CurrentActivity.EmployeeDetails"]</a>
             </div>
         </section>

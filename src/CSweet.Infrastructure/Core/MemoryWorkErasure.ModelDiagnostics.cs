@@ -14,17 +14,26 @@ internal sealed partial class MemoryWorkErasure
 {
     private const string ModelReviewRequired = "memory_erasure_diagnostics_review_required";
 
-    private async Task<ModelDiagnostics> ReadModelDiagnosticsAsync(Guid organization, Guid[] works, CancellationToken token)
+    private async Task<ModelDiagnostics> ReadModelDiagnosticsAsync(Guid organization, Guid[] works,
+        (Guid EpisodeId, Guid EmployeeId)[] enrichmentSources, CancellationToken token)
     {
-        if (works.Length == 0) return new([], new Dictionary<Guid, string>());
+        var enrichment = enrichmentSources.Select(s => (Hash: AgentMemoryService.EnrichmentPromptHash(s.EpisodeId), s.EmployeeId)).ToHashSet();
+        var hashes = enrichment.Select(s => s.Hash).ToArray();
+        if (works.Length == 0 && hashes.Length == 0) return new([], new Dictionary<Guid, string>());
         var sourceIds = await db.AgentWorkItems.AsNoTracking().Where(x => works.Contains(x.Id) && x.SourceType == "chat-turn")
             .Select(x => x.SourceId).ToArrayAsync(token);
         var turns = sourceIds.Select(x => Guid.TryParseExact(x, "D", out var id) ? id : Guid.Empty).Where(x => x != Guid.Empty).Distinct().ToArray();
         var logs = await db.AgentRunLogs.AsNoTracking().Where(x => x.AgentWorkItemId != null && works.Contains(x.AgentWorkItemId.Value) ||
-            x.ChatTurnId != null && turns.Contains(x.ChatTurnId.Value)).OrderBy(x => x.Id).Take(1025).ToArrayAsync(token);
+            x.ChatTurnId != null && turns.Contains(x.ChatTurnId.Value) ||
+            x.OrganizationId == organization && x.InvocationKind == "memory-enrichment" && hashes.Contains(x.PromptHash)).OrderBy(x => x.Id).Take(1025).ToArrayAsync(token);
         if (logs.Length > 1024) throw Limit();
         foreach (var log in logs)
         {
+            // Enrichment uses a server-computed episode hash and has no agent work lease.
+            if (log.InvocationKind == "memory-enrichment" && log.OrganizationId == organization &&
+                log.AgentWorkItemId == null && log.EmployeeId is Guid owner && log.AgentInstallationId is Guid source &&
+                enrichment.Contains((log.PromptHash, owner)) && await db.CoreOrganizationUsers.AnyAsync(x =>
+                    x.OrganizationId == organization && x.Id == owner && x.AgentInstallationId == source, token)) continue;
             // Caller chat telemetry is a discovery hint, not authority to scrub another
             // work's inference or to invent missing attribution in a historical model run.
             if (log.AgentWorkItemId is not { } workId || !works.Contains(workId) || log.OrganizationId != organization ||
@@ -155,6 +164,8 @@ internal sealed partial class MemoryWorkErasure
     {
         if (receipts.Count == 0) return;
         var now = (clock ?? TimeProvider.System).GetUtcNow();
+        var runIds = receipts.Keys.ToArray();
+        await db.ModelRunEvidence.Where(x => runIds.Contains(x.Id)).ExecuteDeleteAsync(token);
         foreach (var (id, receipt) in receipts)
         await db.AgentRunLogs.Where(x => x.Id == id && x.MemoryErasedAt == null).ExecuteUpdateAsync(s => s
             .SetProperty(x => x.MemoryErasedAt, now).SetProperty(x => x.MemoryErasureAuditJson, receipt).SetProperty(x => x.PromptPreview, (string?)null)

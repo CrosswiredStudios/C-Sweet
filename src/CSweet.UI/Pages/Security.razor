@@ -79,7 +79,11 @@
                         else
                         { <strong>@ActivityLabel(context)</strong> }
                     </MudText>
-                    @if (context.ModelResponseChunkCount is int chunks)
+                    @if (context.ModelRun is { } metrics)
+                    {
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">@metrics.Status · @metrics.DurationMs ms · @(metrics.InputTokens?.ToString("N0") ?? "—") in · @(metrics.OutputTokens?.ToString("N0") ?? "—") out</MudText>
+                    }
+                    else if (context.ModelResponseChunkCount is int chunks)
                     {
                         <MudText Typo="Typo.caption" Color="Color.Secondary">@L.Format("Security.PartsCombined", new { count = chunks })</MudText>
                     }

@@ -113,8 +113,9 @@ provider response in `AgentRunLog.GenerationStartedAt`, `GenerationObservedAt`,
 `GenerationOutputTokens`, and `GenerationIsEstimated`. These nullable fields have
 their own additive migration; historical calls retain unknown live measurements.
 They never replace `ReportedOutputTokens` or other inference accounting totals.
-Stream counters commit with the existing audit receipts and notification outbox;
-counter-only updates do not produce additional model lifecycle events.
+AgentHost samples counters at most once every two seconds during generation
+and saves the final measurements with the terminal receipt. Counter updates
+can wake the dashboard without adding model audit entries.
 
 `CurrentActivityItem.Generation` supplies the exactly correlated, authorized running
 response's model-run ID, average tokens per second, estimate flag and observation
@@ -240,36 +241,21 @@ waiting card's real counters/timestamps without an executing portrait or fake pr
 
 ## Reasoning and actions
 
-`CurrentActivityFeedReader` projects existing audit evidence into timestamped
-provider reasoning, model output, tool requests, tool results, and agent progress.
-Tool requests describe model intent; only recorded results describe returned
-tool evidence. Private/protected reasoning is never decrypted for presentation,
-and unavailable reasoning is stated explicitly rather than fabricated.
+**Peek at provider stream** opens `ModelInspector` for the selected run. Its
+`IModelInspectionClient` subscribes immediately over browser SSE. For a work
+attempt, `CurrentActivity.FollowAttemptAsync` discovers subsequent calls even
+when dashboard updates or audit delivery stall. `CurrentActivityFeedReader`
+supplies progress and lifecycle entries separately. Generation speed uses the
+sampled counters on `AgentRunLog`, including when the inspector is closed.
 
-Attempt feeds select model records by organization, installation, attempt, and
-exact work item. Task progress must explicitly identify the selected item.
-Standalone feeds select one authorized model run. Neither endpoint searches an
-employee's recent events by time as a substitute for execution correlation.
-
-Audit payloads are unprotected using the existing audit keys, checked against
-their evidence hash and seal, and projected through an allowlist of readable
-fields with the shared redaction policy. Invalid or missing evidence produces
-an availability notice. Existing producers continue saving their audit outbox
-records atomically with source changes; this feature adds no parallel history.
-
-Each page reads at most 150 audit receipts. Initial reads show the most recent
-receipts and identify omitted earlier content; subsequent reads advance a
-durable ledger watermark. The client deduplicates event IDs and stream keys,
-orders model fragments by their provider stream sequence, and combines fragments
-into one entry per response kind. The client retains at most 1,000 fragments and
-32,000 displayed characters per combined entry, with explicit truncation notices.
-The employee timeline retains access to older evidence.
-
-The inline stream supports expand, follow latest, manual refresh, Escape within
-the widget, explicit dismissal, and focus restoration. Clicking elsewhere keeps
-the stream open. Scrolling back pauses following without stopping capture.
-The stream closes when its card leaves the current list. Plain Razor text rendering
-keeps model/tool content inert.
+`ModelStreamRegistry` sees provider updates before `ModelStreamCoalescer`
+batches delivery to the requesting agent. A viewer receives a snapshot and
+ordered changes. Slow viewers can skip to a bounded snapshot with an explicit
+gap. The registry keeps up to 256 KiB of recent output per run plus input,
+and expires finished streams after 60 seconds. A retained expanded card
+remains dismissible during that interval. The inspector loads the complete
+record on completion and links to the employee timeline. Manual scrolling
+pauses follow-latest. Razor encodes generated text and tool data.
 
 ## Authorization and updates
 
@@ -288,7 +274,7 @@ filters, or attempts cancels stale requests.
 
 `CSweetDbContext.QueueCurrentActivityWake` commits content-free
 `AppRealtimeEvents.CurrentActivityChanged` hints with model lifecycle, progress and
-stream audit source receipts. Streaming hints are coalesced to at most one per five
+generation samples. Streaming hints are coalesced to at most one per five
 seconds per organization in the streaming context; lifecycle transitions remain
 immediate. `ApplicationRealtimeOutboxDispatcher.ResolveRecipientsAsync` rechecks
 employee diagnostic access for these hints just as for sealed audit notifications.
@@ -302,8 +288,14 @@ October 20 diagnosis: Victor Lin's technical-planning provider call completed at
 collaboration. Model receipts were present, but over 108,000 model audit receipts
 were awaiting delivery. Missing SDK activity-delta recognition and ignoring provider
 lifecycle/pending receipt timestamps allowed the older callback to appear unconfirmed.
-The platform and frontend require rebuilding/restarting to activate these changes;
-no agent package update or database migration is required.
+
+## Fresh installation
+
+Initialize the database through the normal EF migrator including
+`ConsolidatedModelRunEvidence`. Deploy the matching API, AgentHost and UI
+together. API and AgentHost must share the application data protection keys
+to authenticate inspection requests and read protected evidence. Agent
+packages keep the existing model delivery contract.
 
 ## Code and verification
 

@@ -54,6 +54,8 @@ public sealed class PluginRetainedEvidenceDeletionParticipant(IServiceScopeFacto
             var models=copies.Where(c=>c.Store==nameof(AgentRunLog)).Select(c=>c.RecordId).Except(plan.ModelRuns).ToArray();
             if(await db.AgentRunLogs.AnyAsync(m=>models.Contains(m.Id) && m.MemoryErasedAt==null,ct))return false;
             await work.StageAsync(plan,ct);
+            var modelIds = copies.Where(c => c.Store == nameof(AgentRunLog)).Select(c => c.RecordId).ToArray();
+            if (await db.ModelRunEvidence.AnyAsync(e => modelIds.Contains(e.Id), ct)) return false;
             db.QueueAudit(new AuditEventWriteRequest("plugin-account.protected-evidence.erased","Plugin",OrganizationId:organization,
                 EntityType:"PluginAccountDataCopy",EntityId:accountId,Summary:"Scoped generated work erased; immutable audit content omission verified.",UseAmbientOrganization:false));
             await db.SaveChangesAsync(ct);await tx.CommitAsync(ct);return true;

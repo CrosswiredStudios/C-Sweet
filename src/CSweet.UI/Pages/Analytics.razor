@@ -61,7 +61,9 @@
                 </section>
                 @if (_analytics.Totals.Coverage.FullyReportedCalls < _analytics.Totals.RequestCount)
                 {
-                    <MudText Typo="Typo.body2" Color="Color.Secondary">@L.Format("Analytics.TokenCoverage", new { complete = _analytics.Totals.Coverage.FullyReportedCalls.ToString("N0"), calls = _analytics.Totals.RequestCount.ToString("N0") })</MudText>
+                    <MudText Typo="Typo.body2" Color="Color.Secondary">@L.Format("Analytics.TokenCoverage", new { complete = _analytics.Totals.Coverage.FullyReportedCalls.ToString("N0"), calls = _analytics.Totals.RequestCount.ToString("N0") })
+                        · @_analytics.Totals.Coverage.PendingCalls.ToString("N0") pending · @_analytics.Totals.Coverage.UnknownCalls.ToString("N0") unknown
+                    </MudText>
                 }
 
                 <MudLink Href="@History()">View call costs and historical prices</MudLink>

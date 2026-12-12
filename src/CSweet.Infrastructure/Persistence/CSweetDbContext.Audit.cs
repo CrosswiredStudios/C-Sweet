@@ -46,15 +46,21 @@ public sealed partial class CSweetDbContext
         QueueCurrentActivityWake(request);
     }
 
+    public void NotifyGeneration(AgentRunLog run)
+    {
+        if (run.EmployeeId is Guid employee)
+            QueueCurrentActivityWake(new("model.generation.sample", OrganizationId: run.OrganizationId, Employees: [new(employee, "Actor")]));
+    }
+
     private void QueueCurrentActivityWake(AuditEventWriteRequest request)
     {
         if (request.OrganizationId is not { } organization || request.Employees is not { Count: > 0 } ||
-            request.EventType is not ("model.response.chunk" or "model.call.started" or "model.call.completed" or
+            request.EventType is not ("model.generation.sample" or "model.response.chunk" or "model.call.started" or "model.call.completed" or
                 "agent.work.progress" or "agent.work.attempt.started" or "agent.work.attempt.stopped" or "qa.compute.waiting")) return;
         var now = DateTimeOffset.UtcNow;
         // The streaming context is long lived. Bound wake hints independently of token
         // rate, while lifecycle/progress transitions always wake the authorized reader.
-        if (request.EventType == "model.response.chunk")
+        if (request.EventType is "model.generation.sample" or "model.response.chunk")
         {
             if (activityStreamWakes.TryGetValue(organization, out var previous) && now - previous < TimeSpan.FromSeconds(5)) return;
             activityStreamWakes[organization] = now;
@@ -197,7 +203,8 @@ public sealed partial class CSweetDbContext
                 if (Find<CSweet.Domain.Analytics.WorkExecutionContext>(progress.AgentWorkAttemptId) is { } progressContext)
                     activityWorkItemId = progressContext.WorkItemId ?? progressContext.RootWorkItemId;
                 eventType = "agent.work.progress"; when = progress.OccurredAt; outcome = "Running";
-                contentFreeWork = historical || RequiresContentFreeWorkAudit(Find<AgentWorkItem>(progress.AgentWorkItemId));
+                contentFreeWork = historical || progress.Id == ChatTextCheckpoint.Key(progress.AgentWorkAttemptId) ||
+                    RequiresContentFreeWorkAudit(Find<AgentWorkItem>(progress.AgentWorkItemId));
                 if (!contentFreeWork) extra = DecodeWork(progress.ProtectedValue);
                 break;
             case WorkTask ticket:
@@ -237,8 +244,9 @@ public sealed partial class CSweetDbContext
                 activityPerspectiveEmployeeId = run.EmployeeId;
                 category = "Model"; eventType = run.CompletedAt.HasValue ? "model.call.completed" : "model.call.started";
                 outcome = run.Status; when = run.CompletedAt ?? run.StartedAt; correlation = run.ChatTurnId?.ToString("D") ?? run.Id.ToString("D");
-                contentFreeWork = historical || RequiresContentFreeModelAudit(run);
-                if (!contentFreeWork) extra = run.RequestEvidenceJson is null ? null : JsonSerializer.Deserialize<JsonElement>(run.RequestEvidenceJson);
+                // Inspection payloads have their own erasable store. Only identifiers, counters
+                // and the digest of the exact consolidated payload belong in the immutable ledger.
+                contentFreeWork = true;
                 break;
             case AgentRuntimeEvent runtimeEvent:
                 if (entry.State != EntityState.Added && !historical) return null;

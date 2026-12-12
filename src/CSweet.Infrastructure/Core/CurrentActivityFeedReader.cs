@@ -15,7 +15,8 @@ public sealed class CurrentActivityFeedReader(CSweetDbContext db, IDataProtectio
 {
     public async Task<IReadOnlyList<CurrentActivityStep>> ProgressAsync(Guid attemptId, Guid? taskId, int limit, CancellationToken token)
     {
-        var records = await db.AgentWorkProgress.AsNoTracking().Where(x => x.AgentWorkAttemptId == attemptId)
+        var checkpointId = ChatTextCheckpoint.Key(attemptId);
+        var records = await db.AgentWorkProgress.AsNoTracking().Where(x => x.AgentWorkAttemptId == attemptId && x.Id != checkpointId)
             .OrderByDescending(x => x.Sequence).Take(150).ToListAsync(token);
         var steps = new List<CurrentActivityStep>();
         foreach (var record in records)
@@ -41,7 +42,8 @@ public sealed class CurrentActivityFeedReader(CSweetDbContext db, IDataProtectio
         var runs = db.AgentRunLogs.AsNoTracking().Where(x => x.OrganizationId == organizationId && x.WorkItemId == taskId &&
             (runId.HasValue ? x.Id == runId : x.AgentWorkAttemptId == attemptId && x.AgentInstallationId == installationId));
         var runIds = runs.Select(x => x.Id);
-        var progressIds = db.AgentWorkProgress.Where(x => attempt != null && x.AgentWorkAttemptId == attemptId).Select(x => x.Id);
+        var checkpointId = ChatTextCheckpoint.Key(attemptId);
+        var progressIds = db.AgentWorkProgress.Where(x => attempt != null && x.AgentWorkAttemptId == attemptId && x.Id != checkpointId).Select(x => x.Id);
         var query = db.AuditEvents.AsNoTracking().Where(x => x.OrganizationId == organizationId && x.EntityId.HasValue &&
             ((x.EntityType == "AgentRunLog" && runIds.Contains(x.EntityId.Value) &&
                 (x.EventType == "model.response.chunk" || x.EventType == "model.call.started" || x.EventType == "model.call.completed")) ||

@@ -121,34 +121,45 @@ internal static class CommunicationChatTurnEndpoints
 
         var cursor = afterSequence ?? ParseLastEventId(http.Request.Headers["Last-Event-ID"].FirstOrDefault());
         var reader = router.Subscribe(turnId);
-        foreach (var traceEvent in await turns.ListEventsAsync(organizationId, turnId, cursor, cancellationToken))
+        try
         {
-            await WriteAsync(http, traceEvent, cancellationToken);
-            cursor = traceEvent.Sequence;
-        }
-        snapshot = await turns.GetAsync(organizationId, turnId, cancellationToken);
-        if (snapshot is null || IsTerminal(snapshot.Status)) return;
-
-        while (!cancellationToken.IsCancellationRequested)
-        {
+            async Task CatchUpAsync()
+            {
+                foreach (var traceEvent in await turns.ListEventsAsync(organizationId, turnId, cursor, cancellationToken))
+                {
+                    await WriteAsync(http, traceEvent, cancellationToken);
+                    cursor = traceEvent.Sequence;
+                }
+            }
+            await CatchUpAsync();
+            snapshot = await turns.GetAsync(organizationId, turnId, cancellationToken);
+            if (snapshot is null || IsTerminal(snapshot.Status)) { await CatchUpAsync(); return; }
+            using var timer = new PeriodicTimer(options.Value.StreamHeartbeatInterval);
+            var tick = timer.WaitForNextTickAsync(cancellationToken).AsTask();
             var wait = reader.WaitToReadAsync(cancellationToken).AsTask();
-            var completed = await Task.WhenAny(wait, Task.Delay(options.Value.StreamHeartbeatInterval, cancellationToken));
-            if (completed != wait)
+            while (!cancellationToken.IsCancellationRequested)
             {
-                await http.Response.WriteAsync(": heartbeat\n\n", cancellationToken);
-                await http.Response.Body.FlushAsync(cancellationToken);
-                snapshot = await turns.GetAsync(organizationId, turnId, cancellationToken);
-                if (snapshot is null || IsTerminal(snapshot.Status)) return;
-                continue;
-            }
-            if (!await wait) return;
-            while (reader.TryRead(out var traceEvent))
-            {
-                if (traceEvent.Sequence <= cursor) continue;
-                await WriteAsync(http, traceEvent, cancellationToken);
-                cursor = traceEvent.Sequence;
+                if (await Task.WhenAny(wait, tick) == tick)
+                {
+                    if (!await tick || !await CanAccessAsync(organizationId, chatId, http, hub, cancellationToken)) return;
+                    tick = timer.WaitForNextTickAsync(cancellationToken).AsTask();
+                    await http.Response.WriteAsync(": heartbeat\n\n", cancellationToken);
+                    await http.Response.Body.FlushAsync(cancellationToken);
+                    snapshot = await turns.GetAsync(organizationId, turnId, cancellationToken);
+                    if (snapshot is null || IsTerminal(snapshot.Status)) { await CatchUpAsync(); return; }
+                    continue;
+                }
+                if (!await wait) { await CatchUpAsync(); return; }
+                while (reader.TryRead(out var traceEvent))
+                {
+                    if (traceEvent.Sequence <= cursor) continue;
+                    await WriteAsync(http, traceEvent, cancellationToken);
+                    cursor = traceEvent.Sequence;
+                }
+                wait = reader.WaitToReadAsync(cancellationToken).AsTask();
             }
         }
+        finally { router.Unsubscribe(turnId, reader); }
     }
 
     private static async Task<bool> CanAccessAsync(

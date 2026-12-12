@@ -102,7 +102,9 @@ public sealed class DecisionExplanationService(CSweetDbContext db, IExecutiveDec
             InferenceTokenDetails.Capture(log, call.Usage);
             log.Status = call.Status;
             if (call.CompletedAt is { } end) log.DurationMs = (long)(end - call.StartedAt).TotalMilliseconds;
-            await db.SaveChangesAsync(CancellationToken.None);
+            call.StageEvidence(db, log);
+            if (log.EvidenceDigest != null) await ModelEvidenceCodec.CommitAsync(db, log);
+            else await db.SaveChangesAsync(CancellationToken.None);
         }, async ct => { if (!await context.Access.AnyAsync(ct)) throw new ProviderDispatchDeniedException(); });
         var response = await measured.GetResponseAsync([
             new(ChatRole.System, DecisionWriting.Voice + "\n" + """

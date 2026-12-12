@@ -581,6 +581,7 @@ public static class DependencyInjection
         builder.Services.AddScoped<IExecutiveBriefingService, ExecutiveBriefingService>();
         builder.Services.AddScoped<CompanyDashboardService>();
         builder.Services.AddScoped<CurrentActivityService>();
+        builder.Services.AddScoped<ModelInspectionAuthorization>();
         builder.Services.AddScoped<CSweet.Infrastructure.WorkManagement.BlockedWorkAttentionReader>();
         builder.Services.AddScoped<CSweet.Infrastructure.WorkManagement.WorkIssueService>();
         builder.Services.AddScoped<CSweet.Infrastructure.WorkManagement.WorkRecoveryService>();

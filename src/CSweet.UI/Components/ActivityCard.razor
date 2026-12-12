@@ -128,7 +128,7 @@
         new { rate = generation.TokensPerSecond.ToString("N1", System.Globalization.CultureInfo.CurrentCulture) });
     private bool HasLinkedTicket => Item.WorkItemId.HasValue && Item.BoardId.HasValue;
     private bool IsQueued => State == "Waiting" && (Action.StartsWith("Queued", StringComparison.Ordinal) || Action == "Waiting for an agent claim");
-    private string FriendlyState => State == "Executing" ? "Working" : IsQueued ? "Queued" : State;
+    private string FriendlyState => State == "Executing" ? "Working" : State == "Finished" ? "Finished" : IsQueued ? "Queued" : State;
     private string StateClass => State == "Executing" ? "working" : State is "Needs attention" or "Recovering" or "Unconfirmed" ? "attention" : "waiting";
     private string AgentStatus => State == "Executing" ? Item.ActivityKind switch
     {

@@ -31,6 +31,7 @@ public sealed partial class PlatformLlmCapabilityHandler
     private readonly TimeSpan _generationTimeout;
     private readonly PlatformLlmJobOptions _options;
     private readonly PlatformLlmJobService? _jobs;
+    private readonly ModelStreamRegistry? _streams;
     private readonly IConfiguration? _configuration;
 
     public PlatformLlmCapabilityHandler(
@@ -42,7 +43,7 @@ public sealed partial class PlatformLlmCapabilityHandler
         IMediaAssetService mediaAssets,
         ILogger<PlatformLlmCapabilityHandler> logger,
         PlatformLlmJobOptions? jobOptions = null,
-        PlatformLlmJobService? jobs = null, IConfiguration? configuration = null)
+        PlatformLlmJobService? jobs = null, IConfiguration? configuration = null, ModelStreamRegistry? streams = null)
     {
         _dbContext = dbContext;
         _providerFactory = providerFactory;
@@ -57,6 +58,7 @@ public sealed partial class PlatformLlmCapabilityHandler
             ? TimeSpan.FromSeconds(_options.GenerationTimeoutSeconds)
             : Timeout.InfiniteTimeSpan;
         _jobs = jobs;
+        _streams = streams;
         _configuration = configuration;
     }
 
@@ -362,17 +364,13 @@ public sealed partial class PlatformLlmCapabilityHandler
         }
         var omitInstructionEvidence = caseInstructions?.Episodes.Count > 0 || _dbContext.RequiresContentFreeModelAudit(runLog);
         runLog.OmitMemoryAuditContent = omitInstructionEvidence;
-        // The dispatch receipt carries lineage. Diagnostics retain identifiers/counts, never an extra copy
-        // of automatically projected memory which an erasure inventory cannot independently account for.
-        var diagnosticInstructions = omitInstructionEvidence
-            ? identity is null ? callerInstructions : AgentEmployeeIdentityResolver.ApplyToInstructions(session, identity, callerInstructions)
-            : options.Instructions;
-        runLog.RequestEvidenceJson = JsonSerializer.Serialize(new { request = input, effectiveInstructions = diagnosticInstructions,
-            effectiveMaxOutputTokens, model = selectedModel, caseMemory = caseInstructions is null ? null : new
-            { contentPolicy = "memory-content-omitted-v1", caseInstructions.CaseId, caseInstructions.SourceHash,
-                sourceIds = caseInstructions.Episodes.Select(x => x.Id).ToArray(), characters = caseInstructions.Text.Length } }, JsonOptions);
+        runLog.InspectionHostId = ModelStreamRegistry.HostId;
+        var capture = new ModelOutputCapture(ModelOutputCapture.SanitizeInput(JsonSerializer.Serialize(new
+        {
+            request = input, effectiveInstructions = options.Instructions, effectiveMaxOutputTokens, model = selectedModel
+        }, JsonOptions))!);
+        var nextSample = DateTimeOffset.MinValue;
         await TryPersistRunLogAsync(runLog, requestToken);
-        var responseText = new StringBuilder();
         long? inputTokenCount = null;
         long? outputTokenCount = null;
         var streamSequence = 0;
@@ -380,289 +378,283 @@ public sealed partial class PlatformLlmCapabilityHandler
 
         // Older SDKs still serialize with queued jobs, but need an SDK update for
         // short polling and acknowledged-wait deadline accounting.
-        using var providerPermit = providerSlotAcquired || _jobs is null ? null :
-            await _jobs.AcquireProviderAsync(input.ProviderProfileId, requestToken);
-        var instructionReadRecorded = false;
-        using var receipt = CSweet.AI.Providers.InferenceReceiptScope.Enter(runLog.Id);
-        var needs = (toolCount > 0 ? FallbackModelRequirements.Tools : 0)
-            | (input.ResponseSchema.HasValue ? FallbackModelRequirements.StructuredOutput : 0)
-            | (hasMediaReferences || messages.Any(m => m.Contents.Any(c => c is DataContent or UriContent)) ? FallbackModelRequirements.Vision : 0);
-        using var fallback = hasEmployeeIdentity && hasOrganization && benchmarkModel == null ? attempt.Enter(runLog.Id, needs) : null;
-        using var dispatch = new ProviderDispatchScope(
-            async token =>
-            {
-                await AuthorizeDispatchAsync(session, profile, selectedModel, identity?.EmployeeId, token);
-                if (local != null)
-                    await new InferenceBudgetService(_dbContext, _configuration).ValidateLocalAsync(local, organizationId, employeeId, installationId, needs, token);
-                if (caseInstructions is null || instructionInvocation is null) return;
-                var work = await _dbContext.AgentWorkItems.AsNoTracking().SingleAsync(x => x.Id == instructionInvocation.WorkId, token);
-                await new MemoryRecallDispatchEvidence(_dbContext).ValidateCaseInstructionsAsync(caseInstructions, work, employeeId, token);
-                // A server-prepared prompt has not contaminated the agent while it waits for a provider.
-                // Record its provenance only when dispatch is authorized, before any response can reach the agent.
-                if (!instructionReadRecorded && caseInstructions.Episodes.Count > 0)
-                {
-                    await new PlatformMemoryReadEvidence(_dbContext).RecordAsync(session, PlatformChatCapabilities.ChatStream,
-                        instructionInvocation, caseInstructions.Episodes, null, token);
-                    instructionReadRecorded = true;
-                }
-            },
-            () => runLog.ProviderStartedAt ??= DateTimeOffset.UtcNow);
-
-        IAsyncEnumerator<ChatResponseUpdate>? updates = null;
-        string? providerError = null;
-        string? providerFailureCode = null;
-        var providerRetryable = false;
         try
         {
-            _logger.LogInformation(
-                "Starting platform LLM request {RequestId} for agent {AgentId}, installation {InstallationId}, provider {ProviderProfileId}, model {Model}. Messages {MessageCount}, tools {ToolCount}, text units {MessageSize}.",
-                request.RequestId,
-                session.AgentId,
-                session.InstallationId,
-                input.ProviderProfileId,
-                selectedModel,
-                input.Messages.Count,
-                input.Tools?.Count ?? 0,
-                input.Messages.Sum(MessageSize));
-            var chatClient = await _providerFactory.CreateChatClientAsync(
-                input.ProviderProfileId,
-                selectedModel,
-                requestToken);
-            await CSweet.Infrastructure.Analytics.InferenceAttribution.CaptureAsync(_dbContext, runLog,
-                InferenceExecutionAttribution.Current?.WorkId, requestToken, InferenceExecutionAttribution.Current?.Attempt);
-            if (Guid.TryParse(session.RuntimeInstanceId, out var chiefRuntime))
-                await CSweet.Infrastructure.WorkManagement.ChiefWorkCards.BindInferenceAsync(_dbContext, runLog, chiefRuntime, requestToken);
-            updates = ModelStreamCoalescer.ReadAsync(DispatchUpdatesAsync(chatClient,
-                messages,
-                options,
-                () => runLog.ProviderStartedAt ??= DateTimeOffset.UtcNow,
-                requestToken), requestToken).GetAsyncEnumerator(requestToken);
-            await TryPersistRunLogAsync(runLog, CancellationToken.None);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            CompleteRunLog(
-                runLog,
-                runStopwatch,
-                "Cancelled",
-                inputTokenCount,
-                outputTokenCount,
-                responseText,
-                "The platform LLM request was cancelled.", omitMemoryContent: omitInstructionEvidence);
-            await TryPersistRunLogAsync(runLog, CancellationToken.None);
-            throw;
-        }
-        catch (OperationCanceledException) when (requestToken.IsCancellationRequested)
-        {
-            providerError = "The platform LLM request timed out.";
-            providerRetryable = true;
-        }
-        catch (Exception exception)
-        {
-            _logger.LogWarning(
-                exception,
-                "Platform LLM request {RequestId} failed to start for agent {AgentId}, installation {InstallationId}, provider {ProviderProfileId}, model {Model}.",
-                request.RequestId,
-                session.AgentId,
-                session.InstallationId,
-                input.ProviderProfileId,
-                selectedModel);
-            providerError = LlmProviderFailureMessage.From(exception);
-            providerRetryable = LlmProviderFailureMessage.IsTransient(exception);
-            providerFailureCode = LlmProviderFailureMessage.CodeFrom(exception);
-        }
-
-        if (providerError is not null || updates is null)
-        {
-            CompleteRunLog(
-                runLog,
-                runStopwatch,
-                providerFailureCode is "llm.dispatch_denied" or "llm.budget_denied" ? "Denied" : "Failed",
-                inputTokenCount,
-                outputTokenCount,
-                responseText,
-                providerError, omitMemoryContent: omitInstructionEvidence);
-            await TryPersistRunLogAsync(runLog, CancellationToken.None);
-            yield return Failure(request.RequestId, providerError ?? "The platform LLM provider could not start the request.", providerRetryable, providerFailureCode);
-            yield break;
-        }
-
-        ChatFinishReason? finishReason = null;
-        var hasUsableContent = false;
-        ChatRole? lastRole = null;
-        string? lastMessageId = null, lastResponseId = null;
-        await using (updates)
-        {
-            while (true)
-            {
-                ChatResponseUpdate? update = null;
-                var moved = false;
-                try
+            using var providerPermit = providerSlotAcquired || _jobs is null ? null :
+                await _jobs.AcquireProviderAsync(input.ProviderProfileId, requestToken);
+            var instructionReadRecorded = false;
+            using var receipt = CSweet.AI.Providers.InferenceReceiptScope.Enter(runLog.Id);
+            var needs = (toolCount > 0 ? FallbackModelRequirements.Tools : 0)
+                | (input.ResponseSchema.HasValue ? FallbackModelRequirements.StructuredOutput : 0)
+                | (hasMediaReferences || messages.Any(m => m.Contents.Any(c => c is DataContent or UriContent)) ? FallbackModelRequirements.Vision : 0);
+            using var fallback = hasEmployeeIdentity && hasOrganization && benchmarkModel == null ? attempt.Enter(runLog.Id, needs) : null;
+            using var dispatch = new ProviderDispatchScope(
+                async token =>
                 {
-                    moved = await updates.MoveNextAsync();
-                    if (moved)
+                    await AuthorizeDispatchAsync(session, profile, selectedModel, identity?.EmployeeId, token);
+                    if (local != null)
+                        await new InferenceBudgetService(_dbContext, _configuration).ValidateLocalAsync(local, organizationId, employeeId, installationId, needs, token);
+                    if (caseInstructions is null || instructionInvocation is null) return;
+                    var work = await _dbContext.AgentWorkItems.AsNoTracking().SingleAsync(x => x.Id == instructionInvocation.WorkId, token);
+                    await new MemoryRecallDispatchEvidence(_dbContext).ValidateCaseInstructionsAsync(caseInstructions, work, employeeId, token);
+                    // A server-prepared prompt has not contaminated the agent while it waits for a provider.
+                    // Record its provenance only when dispatch is authorized, before any response can reach the agent.
+                    if (!instructionReadRecorded && caseInstructions.Episodes.Count > 0)
                     {
-                        update = updates.Current;
+                        await new PlatformMemoryReadEvidence(_dbContext).RecordAsync(session, PlatformChatCapabilities.ChatStream,
+                            instructionInvocation, caseInstructions.Episodes, null, token);
+                        instructionReadRecorded = true;
                     }
-                    // Do not release a late answer or tool call derived from an edited/withdrawn instruction.
-                    if (caseInstructions is not null) await ProviderDispatchScope.AuthorizeCurrentAsync(requestToken);
-                }
-                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-                {
-                    CompleteRunLog(
-                        runLog,
-                        runStopwatch,
-                        "Cancelled",
-                        inputTokenCount,
-                        outputTokenCount,
-                        responseText,
-                        "The platform LLM request was cancelled.", omitMemoryContent: omitInstructionEvidence);
-                    await TryPersistRunLogAsync(runLog, CancellationToken.None);
-                    throw;
-                }
-                catch (OperationCanceledException) when (requestToken.IsCancellationRequested)
-                {
-                    providerError = "The platform LLM request timed out.";
-                    providerRetryable = true;
-                }
-                catch (Exception exception)
-                {
-                    _logger.LogWarning(
-                        exception,
-                        "Platform LLM stream {RequestId} failed for agent {AgentId}, installation {InstallationId}, provider {ProviderProfileId}, model {Model}.",
-                        request.RequestId,
-                        session.AgentId,
-                        session.InstallationId,
-                        input.ProviderProfileId,
-                        selectedModel);
-                    providerError = LlmProviderFailureMessage.From(exception);
-                    providerRetryable = LlmProviderFailureMessage.IsTransient(exception);
-                    providerFailureCode = LlmProviderFailureMessage.CodeFrom(exception);
-                }
+                },
+                () => runLog.ProviderStartedAt ??= DateTimeOffset.UtcNow);
 
-                if (providerError is not null)
-                {
-                    CompleteRunLog(
-                        runLog,
-                        runStopwatch,
-                        providerFailureCode is "llm.dispatch_denied" or "llm.budget_denied" ? "Denied" : "Failed",
-                        inputTokenCount,
-                        outputTokenCount,
-                        responseText,
-                        providerError, omitMemoryContent: omitInstructionEvidence);
-                    await TryPersistRunLogAsync(runLog, CancellationToken.None);
-                    yield return Failure(request.RequestId, providerError, providerRetryable, providerFailureCode);
-                    yield break;
-                }
+            IAsyncEnumerator<ChatResponseUpdate>? updates = null;
+            string? providerError = null;
+            string? providerFailureCode = null;
+            var providerRetryable = false;
+            try
+            {
+                _logger.LogInformation(
+                    "Starting platform LLM request {RequestId} for agent {AgentId}, installation {InstallationId}, provider {ProviderProfileId}, model {Model}. Messages {MessageCount}, tools {ToolCount}, text units {MessageSize}.",
+                    request.RequestId,
+                    session.AgentId,
+                    session.InstallationId,
+                    input.ProviderProfileId,
+                    selectedModel,
+                    input.Messages.Count,
+                    input.Tools?.Count ?? 0,
+                    input.Messages.Sum(MessageSize));
+                var chatClient = await _providerFactory.CreateChatClientAsync(
+                    input.ProviderProfileId,
+                    selectedModel,
+                    requestToken);
+                await CSweet.Infrastructure.Analytics.InferenceAttribution.CaptureAsync(_dbContext, runLog,
+                    InferenceExecutionAttribution.Current?.WorkId, requestToken, InferenceExecutionAttribution.Current?.Attempt);
+                if (Guid.TryParse(session.RuntimeInstanceId, out var chiefRuntime))
+                    await CSweet.Infrastructure.WorkManagement.ChiefWorkCards.BindInferenceAsync(_dbContext, runLog, chiefRuntime, requestToken);
+                updates = ModelStreamCoalescer.ReadAsync(DispatchUpdatesAsync(chatClient,
+                    messages,
+                    options,
+                    () => runLog.ProviderStartedAt ??= DateTimeOffset.UtcNow,
+                    requestToken), requestToken, capture.Observe).GetAsyncEnumerator(requestToken);
+                await TryPersistRunLogAsync(runLog, CancellationToken.None);
+                capture.Live = _streams?.Start(runLog, capture.Input);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                CompleteRunLog(
+                    runLog,
+                    runStopwatch,
+                    "Cancelled",
+                    inputTokenCount,
+                    outputTokenCount,
+                    "The platform LLM request was cancelled.");
+                await PersistTerminalAsync(runLog, capture);
+                throw;
+            }
+            catch (OperationCanceledException) when (requestToken.IsCancellationRequested)
+            {
+                providerError = "The platform LLM request timed out.";
+                providerRetryable = true;
+            }
+            catch (Exception exception)
+            {
+                _logger.LogWarning(
+                    "Platform LLM request {RequestId} failed to start for agent {AgentId}, installation {InstallationId}, provider {ProviderProfileId}, model {Model}.",
+                    request.RequestId,
+                    session.AgentId,
+                    session.InstallationId,
+                    input.ProviderProfileId,
+                    selectedModel);
+                providerError = LlmProviderFailureMessage.From(exception);
+                providerRetryable = LlmProviderFailureMessage.IsTransient(exception);
+                providerFailureCode = LlmProviderFailureMessage.CodeFrom(exception);
+            }
 
-                if (!moved || update is null)
-                {
-                    break;
-                }
+            if (providerError is not null || updates is null)
+            {
+                CompleteRunLog(
+                    runLog,
+                    runStopwatch,
+                    providerFailureCode is "llm.dispatch_denied" or "llm.budget_denied" ? "Denied" : "Failed",
+                    inputTokenCount,
+                    outputTokenCount,
+                    providerError);
+                await PersistTerminalAsync(runLog, capture);
+                yield return Failure(request.RequestId, providerError ?? "The platform LLM provider could not start the request.", providerRetryable, providerFailureCode);
+                yield break;
+            }
 
-                var usage = update.Contents.OfType<UsageContent>().FirstOrDefault()?.Details;
-                finishReason = update.FinishReason ?? finishReason;
-                hasUsableContent |= !string.IsNullOrWhiteSpace(update.Text) ||
-                    update.Contents.OfType<FunctionCallContent>().Any();
-                var observedAt = DateTimeOffset.UtcNow;
-                generation.Observe(update, observedAt);
-                if (usage is not null)
+            ChatFinishReason? finishReason = null;
+            var hasUsableContent = false;
+            ChatRole? lastRole = null;
+            string? lastMessageId = null, lastResponseId = null;
+            await using (updates)
+            {
+                while (true)
                 {
-                    inputTokenCount = usage.InputTokenCount ?? inputTokenCount;
-                    outputTokenCount = usage.OutputTokenCount ?? outputTokenCount;
-                    CaptureAdditionalUsage(runLog, usage.AdditionalCounts);
-                    InferenceTokenDetails.Capture(runLog, usage);
-                }
-                if (!string.IsNullOrEmpty(update.Text))
-                    responseText.Append(update.Text);
-                var contents = update.Contents
-                    .Where(content => content is TextContent or TextReasoningContent or FunctionCallContent or FunctionResultContent)
-                    .Select(ToPlatformContent)
-                    .ToList();
-                if ((update.MessageId is not null && update.MessageId != lastMessageId) ||
-                    (update.ResponseId is not null && update.ResponseId != lastResponseId))
-                    lastRole = null;
-                lastMessageId = update.MessageId ?? lastMessageId;
-                lastResponseId = update.ResponseId ?? lastResponseId;
-                var roleChanged = update.Role is { } role && role != lastRole;
-                lastRole = update.Role ?? lastRole;
-                if (contents.Count > 0 || usage is not null || roleChanged || update.FinishReason is not null)
-                {
-                    _dbContext.QueueAudit(new AuditEventWriteRequest("model.response.chunk", "Model", Outcome: "Running",
-                        OrganizationId: hasOrganization ? organizationId : null, EntityType: "AgentRunLog", EntityId: runLog.Id,
-                        OccurredAt: observedAt, CorrelationId: runLog.ChatTurnId?.ToString("D") ?? runLog.Id.ToString("D"),
-                        Actor: RuntimeAuditIdentity.Actor(session), ContentType: "application/json",
-                        Payload: omitInstructionEvidence ? JsonSerializer.SerializeToUtf8Bytes(new { sequence = streamSequence,
-                            contentPolicy = "memory-content-omitted-v1", inputTokens = usage?.InputTokenCount,
-                            outputTokens = usage?.OutputTokenCount }, JsonOptions)
-                            : JsonSerializer.SerializeToUtf8Bytes(new { sequence = streamSequence, update.Text, contents,
-                            inputTokens = usage?.InputTokenCount, outputTokens = usage?.OutputTokenCount,
-                            role = update.Role?.ToString(), finishReason = update.FinishReason?.ToString(),
-                            additionalUsage = usage is null ? null : ToAdditionalUsage(usage.AdditionalCounts) }, JsonOptions),
-                        EventId: CSweetDbContext.AuditSourceId($"model:{runLog.Id:D}:chunk:{streamSequence}"),
-                        Employees: hasEmployeeIdentity ? [new(employeeId, "Actor")] : []));
-                    if (!await PersistStreamAuditAsync(runLog.Id))
+                    ChatResponseUpdate? update = null;
+                    var moved = false;
+                    try
                     {
-                        const string auditError = "The model stream stopped because its audit evidence could not be persisted.";
-                        CompleteRunLog(runLog, runStopwatch, "Failed", inputTokenCount, outputTokenCount,
-                            responseText, auditError, omitMemoryContent: omitInstructionEvidence);
-                        await TryPersistRunLogAsync(runLog, CancellationToken.None);
-                        yield return Failure(request.RequestId, auditError, retryable: true, "llm.audit_persistence_failed");
+                        moved = await updates.MoveNextAsync();
+                        if (moved)
+                        {
+                            update = updates.Current;
+                        }
+                        // Do not release a late answer or tool call derived from an edited/withdrawn instruction.
+                        if (caseInstructions is not null) await ProviderDispatchScope.AuthorizeCurrentAsync(requestToken);
+                    }
+                    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                    {
+                        CompleteRunLog(
+                            runLog,
+                            runStopwatch,
+                            "Cancelled",
+                            inputTokenCount,
+                            outputTokenCount,
+                            "The platform LLM request was cancelled.");
+                        await PersistTerminalAsync(runLog, capture);
+                        throw;
+                    }
+                    catch (OperationCanceledException) when (requestToken.IsCancellationRequested)
+                    {
+                        providerError = "The platform LLM request timed out.";
+                        providerRetryable = true;
+                    }
+                    catch (Exception exception)
+                    {
+                        _logger.LogWarning(
+                            "Platform LLM stream {RequestId} failed for agent {AgentId}, installation {InstallationId}, provider {ProviderProfileId}, model {Model}.",
+                            request.RequestId,
+                            session.AgentId,
+                            session.InstallationId,
+                            input.ProviderProfileId,
+                            selectedModel);
+                        providerError = LlmProviderFailureMessage.From(exception);
+                        providerRetryable = LlmProviderFailureMessage.IsTransient(exception);
+                        providerFailureCode = LlmProviderFailureMessage.CodeFrom(exception);
+                    }
+
+                    if (providerError is not null)
+                    {
+                        CompleteRunLog(
+                            runLog,
+                            runStopwatch,
+                            providerFailureCode is "llm.dispatch_denied" or "llm.budget_denied" ? "Denied" : "Failed",
+                            inputTokenCount,
+                            outputTokenCount,
+                            providerError);
+                        await PersistTerminalAsync(runLog, capture);
+                        yield return Failure(request.RequestId, providerError, providerRetryable, providerFailureCode);
                         yield break;
                     }
-                    yield return Success(
-                        request.RequestId,
-                        new PlatformChatChunk(
-                            update.Text,
-                            usage?.InputTokenCount,
-                            usage?.OutputTokenCount,
-                            update.Role?.ToString(),
-                            contents,
-                            usage is null ? null : ToAdditionalUsage(usage.AdditionalCounts),
-                            update.FinishReason?.ToString()),
-                        streamSequence++,
-                        hasMore: true);
+
+                    if (!moved || update is null)
+                    {
+                        break;
+                    }
+
+                    var usage = update.Contents.OfType<UsageContent>().FirstOrDefault()?.Details;
+                    finishReason = update.FinishReason ?? finishReason;
+                    hasUsableContent |= !string.IsNullOrWhiteSpace(update.Text) ||
+                        update.Contents.OfType<FunctionCallContent>().Any();
+                    var observedAt = DateTimeOffset.UtcNow;
+                    generation.Observe(update, observedAt);
+                    if (usage is not null)
+                    {
+                        inputTokenCount = usage.InputTokenCount ?? inputTokenCount;
+                        outputTokenCount = usage.OutputTokenCount ?? outputTokenCount;
+                        CaptureAdditionalUsage(runLog, usage.AdditionalCounts);
+                        InferenceTokenDetails.Capture(runLog, usage);
+                    }
+                    var contents = update.Contents
+                        .Where(content => content is TextContent or TextReasoningContent or FunctionCallContent or FunctionResultContent)
+                        .Select(ToPlatformContent)
+                        .ToList();
+                    if ((update.MessageId is not null && update.MessageId != lastMessageId) ||
+                        (update.ResponseId is not null && update.ResponseId != lastResponseId))
+                        lastRole = null;
+                    lastMessageId = update.MessageId ?? lastMessageId;
+                    lastResponseId = update.ResponseId ?? lastResponseId;
+                    var roleChanged = update.Role is { } role && role != lastRole;
+                    lastRole = update.Role ?? lastRole;
+                    if (contents.Count > 0 || usage is not null || roleChanged || update.FinishReason is not null)
+                    {
+                        capture.FinishReason = finishReason?.ToString();
+                        if (observedAt >= nextSample && runLog.GenerationObservedAt != null)
+                        {
+                            nextSample = observedAt.AddSeconds(2);
+                            _dbContext.NotifyGeneration(runLog);
+                            await TryPersistRunLogAsync(runLog, CancellationToken.None);
+                        }
+                        yield return Success(
+                            request.RequestId,
+                            new PlatformChatChunk(
+                                update.Text,
+                                usage?.InputTokenCount,
+                                usage?.OutputTokenCount,
+                                update.Role?.ToString(),
+                                contents,
+                                usage is null ? null : ToAdditionalUsage(usage.AdditionalCounts),
+                                update.FinishReason?.ToString()),
+                            streamSequence++,
+                            hasMore: true);
+                    }
                 }
             }
-        }
 
-        // A reasoning-only or truncated generation is not a completed answer. Preserve
-        // its streamed evidence and usage, but fail explicitly for the durable caller.
-        if (finishReason == ChatFinishReason.Length || !hasUsableContent)
-        {
-            var exhausted = finishReason == ChatFinishReason.Length;
-            var message = exhausted
-                ? "The model exhausted its configured generation capacity before completing its answer. Work remains incomplete."
-                : "The model returned no answer or tool call. Work remains incomplete.";
-            CompleteRunLog(runLog, runStopwatch, "Failed", inputTokenCount, outputTokenCount,
-                responseText, message, omitMemoryContent: omitInstructionEvidence);
-            await TryPersistRunLogAsync(runLog, CancellationToken.None);
-            yield return Failure(request.RequestId, message, retryable: false,
-                exhausted ? "llm.output_incomplete" : "llm.empty_response");
-            yield break;
-        }
+            // A reasoning-only or truncated generation is not a completed answer. Preserve
+            // its streamed evidence and usage, but fail explicitly for the durable caller.
+            if (finishReason == ChatFinishReason.Length || !hasUsableContent)
+            {
+                var exhausted = finishReason == ChatFinishReason.Length;
+                var message = exhausted
+                    ? "The model exhausted its configured generation capacity before completing its answer. Work remains incomplete."
+                    : "The model returned no answer or tool call. Work remains incomplete.";
+                CompleteRunLog(runLog, runStopwatch, "Failed", inputTokenCount, outputTokenCount,
+                    message);
+                await PersistTerminalAsync(runLog, capture);
+                yield return Failure(request.RequestId, message, retryable: false,
+                    exhausted ? "llm.output_incomplete" : "llm.empty_response");
+                yield break;
+            }
 
-        CompleteRunLog(
-            runLog,
-            runStopwatch,
-            "Completed",
-            inputTokenCount,
-            outputTokenCount,
-            responseText,
-            failureMessage: null, omitMemoryContent: omitInstructionEvidence);
-        await TryPersistRunLogAsync(runLog, CancellationToken.None);
-
-        yield return Success(
-            request.RequestId,
-            new PlatformChatChunk(
-                null,
+            CompleteRunLog(
+                runLog,
+                runStopwatch,
+                "Completed",
                 inputTokenCount,
                 outputTokenCount,
-                null,
-                null,
-                ReadAdditionalUsage(runLog.UsageAdditionalCountsJson)),
-            sequence: streamSequence,
-            hasMore: false);
+                failureMessage: null);
+            if (!await PersistTerminalAsync(runLog, capture))
+            {
+                yield return Failure(request.RequestId, "Could not commit model evidence.", true, "llm.audit_persistence_failed");
+                yield break;
+            }
+
+            yield return Success(
+                request.RequestId,
+                new PlatformChatChunk(
+                    null,
+                    inputTokenCount,
+                    outputTokenCount,
+                    null,
+                    null,
+                    ReadAdditionalUsage(runLog.UsageAdditionalCountsJson)),
+                sequence: streamSequence,
+                hasMore: false);
+        }
+        finally
+        {
+            // Disposing the enumerator while waiting or between updates must close the run too.
+            if (runLog.CompletedAt == null)
+            {
+                CompleteRunLog(runLog, runStopwatch, "Cancelled", inputTokenCount, outputTokenCount,
+                    "The model stream was interrupted.");
+                await PersistTerminalAsync(runLog, capture);
+            }
+        }
     }
 
     private static AgentRunLog CreateRunLog(
@@ -708,8 +700,7 @@ public sealed partial class PlatformLlmCapabilityHandler
         string status,
         long? inputTokenCount,
         long? outputTokenCount,
-        StringBuilder responseText,
-        string? failureMessage, bool omitMemoryContent = false)
+        string? failureMessage)
     {
         stopwatch.Stop();
         runLog.CompletedAt = DateTimeOffset.UtcNow;
@@ -718,11 +709,21 @@ public sealed partial class PlatformLlmCapabilityHandler
         runLog.TokenOutputCount = ToNullableInt(outputTokenCount);
         runLog.ReportedInputTokens = inputTokenCount;
         runLog.ReportedOutputTokens = outputTokenCount;
-        runLog.OutputPreview = omitMemoryContent || responseText.Length == 0
-            ? null
-            : Truncate(responseText.ToString(), 500);
-        runLog.FailureMessage = Truncate(failureMessage, 2048);
+        runLog.FailureMessage = failureMessage == null ? null : Truncate(AuditPayloadSanitizer.RedactText(failureMessage), 2048);
         runLog.DurationMs = stopwatch.ElapsedMilliseconds;
+    }
+
+    private async Task TrackRunAsync(AgentRunLog run, CancellationToken ct)
+    {
+        if (_dbContext.Entry(run).State != EntityState.Detached) return;
+        var previous = await _dbContext.AgentRunLogs.AsNoTracking().SingleOrDefaultAsync(x => x.Id == run.Id, ct);
+        if (previous == null) _dbContext.AgentRunLogs.Add(run);
+        else
+        {
+            if (previous.MemoryErasedAt != null || previous.CompletedAt != null)
+                throw new InvalidOperationException("Model run already closed.");
+            _dbContext.Attach(run).OriginalValues.SetValues(previous);
+        }
     }
 
     private async Task TryPersistRunLogAsync(
@@ -731,13 +732,11 @@ public sealed partial class PlatformLlmCapabilityHandler
     {
         try
         {
-            if (_dbContext.Entry(runLog).State == EntityState.Detached)
-            {
-                var existing = await _dbContext.AgentRunLogs.FindAsync([runLog.Id], cancellationToken);
-                if (existing is null) _dbContext.AgentRunLogs.Add(runLog);
-                else _dbContext.Entry(existing).CurrentValues.SetValues(runLog);
-            }
+            await TrackRunAsync(runLog, cancellationToken);
             await _dbContext.SaveChangesAsync(cancellationToken);
+            foreach (var wake in _dbContext.ApplicationRealtimeOutbox.Local
+                .Where(x => x.EventType == CSweet.Contracts.Realtime.AppRealtimeEvents.CurrentActivityChanged).ToArray())
+                _dbContext.Entry(wake).State = EntityState.Detached;
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
@@ -757,46 +756,26 @@ public sealed partial class PlatformLlmCapabilityHandler
         }
     }
 
-    private async Task<bool> PersistStreamAuditAsync(Guid runId)
+    private async Task<bool> PersistTerminalAsync(AgentRunLog run, ModelOutputCapture capture)
     {
-        // Keep the same queued receipt/id across retries; never release an unaudited
-        // chunk. The database/outbox remains the durability boundary, not a background
-        // task or an in-memory buffer. Bound retries so an outage cannot hang a stream.
-        for (var attempt = 1; attempt <= 3; attempt++)
+        var row = ModelEvidenceCodec.Seal(_dbContext, run, capture.Build(run));
+        try
         {
-            try
-            {
-                await _dbContext.SaveChangesAsync(CancellationToken.None);
-                ReleasePersistedStreamAudits(runId);
-                return true;
-            }
-            catch (Exception error)
-            {
-                _logger.LogWarning(error, "Could not persist model stream audit evidence for {RunId} (attempt {Attempt}).", runId, attempt);
-                if (attempt < 3) await Task.Delay(TimeSpan.FromMilliseconds(100 * attempt), CancellationToken.None);
-            }
+            await TrackRunAsync(run, CancellationToken.None);
+            _dbContext.ModelRunEvidence.Add(row);
+            await ModelEvidenceCodec.CommitAsync(_dbContext, run, (attempt, error) =>
+                _logger.LogWarning("Model evidence commit {RunId} attempt {Attempt} failed ({Error}).", run.Id, attempt, error));
+            capture.Live?.End(run.Status);
+            return true;
         }
-        return false;
-    }
-
-    private void ReleasePersistedStreamAudits(Guid runId)
-    {
-        // The stream owns one long-lived context. Keeping every committed fragment
-        // tracked makes each later SaveChanges scan all earlier fragments repeatedly.
-        // Detach only this run's successfully saved outbox receipts: durable delivery
-        // reads them from the database, and the run/authority entities must stay tracked.
-        // Failed saves keep Added receipts for retry; an outer transaction still owns
-        // its commit, so it must retain its tracked state as well.
-        if (_dbContext.Database.CurrentTransaction is not null) return;
-        foreach (var entry in _dbContext.ChangeTracker.Entries<CSweet.Domain.Compute.ComputeAuditOutbox>()
-                     .Where(x => x.State == EntityState.Unchanged &&
-                         x.Entity.SourceEntityType == nameof(AgentRunLog) && x.Entity.SourceEntityId == runId).ToArray())
-            entry.State = EntityState.Detached;
-        var organization = _dbContext.AgentRunLogs.Local.FirstOrDefault(x => x.Id == runId)?.OrganizationId;
-        foreach (var entry in _dbContext.ChangeTracker.Entries<CSweet.Domain.Notifications.ApplicationRealtimeOutboxItem>()
-                     .Where(x => x.State == EntityState.Unchanged && x.Entity.OrganizationId == organization &&
-                         x.Entity.EventType == CSweet.Contracts.Realtime.AppRealtimeEvents.CurrentActivityChanged).ToArray())
-            entry.State = EntityState.Detached;
+        catch (Exception error)
+        {
+            _logger.LogWarning("Unable to persist terminal evidence for {RunId} ({Error}).", run.Id, error.GetType().Name);
+            _dbContext.Entry(row).State = EntityState.Detached;
+            _dbContext.Entry(run).State = EntityState.Detached;
+            capture.Live?.End("Unavailable");
+            return false;
+        }
     }
 
     private static int? ToNullableInt(long? value) => value switch
@@ -1084,7 +1063,7 @@ public sealed partial class PlatformLlmCapabilityHandler
             $"The broker request contains unsupported or incomplete '{content.Kind}' content.")
     };
 
-    private static PlatformChatContent ToPlatformContent(AIContent content) => content switch
+    internal static PlatformChatContent ToPlatformContent(AIContent content) => content switch
     {
         TextContent text => new PlatformChatContent("text", Text: text.Text),
         TextReasoningContent reasoning => new PlatformChatContent(

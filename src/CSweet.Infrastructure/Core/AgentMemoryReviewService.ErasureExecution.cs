@@ -58,7 +58,9 @@ public sealed partial class AgentMemoryReviewService
         var initialWorks = reads.WorkIds.Concat(reads.Queued.Where(x => IncludesPrompt(x.Read)).Select(x => x.WorkId)).Distinct().ToArray();
         var initialRuntimes = reads.RuntimeIds.Concat(reads.Delivered.Where(x => IncludesPrompt(x.Read))
             .Select(x => x.RuntimeId)).Distinct().ToArray();
-        var plan = await work.PrepareAsync(organization, initialWorks, initialRuntimes, token);
+        var enrichmentSources = sources.Select(s => (EpisodeId: s.MessageId, s.EmployeeId))
+            .Concat(episodes.Entries.Select(e => (e.Job.EpisodeId, e.Job.EmployeeId))).Distinct().ToArray();
+        var plan = await work.PrepareAsync(organization, initialWorks, initialRuntimes, token, enrichmentSources);
         var works = plan.Works.Select(x => x.Id).ToHashSet(); var runtimes = plan.Runtimes.Select(x => x.Id).ToHashSet();
         var queued = reads.Queued.Where(x => works.Contains(x.WorkId)).ToArray();
         var delivered = reads.Delivered.Where(x => runtimes.Contains(x.RuntimeId)).ToArray();

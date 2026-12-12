@@ -52,7 +52,7 @@ internal sealed partial class MemoryWorkErasure(CSweetDbContext db, IDataProtect
             // read may own the memory barrier. Fail/rollback rather than reversing either.
             await db.Database.ExecuteSqlRawAsync("""
                 LOCK TABLE "AgentWorkItems", "AgentWorkAttempts", "AgentWorkProgress",
-                    "AgentRuntimeInstances", "McpAgentSessions", "AgentMemoryReadReceipts", "AgentRunLogs",
+                    "AgentRuntimeInstances", "McpAgentSessions", "AgentMemoryReadReceipts", "AgentRunLogs", "ModelRunEvidence",
                     "ComputeAuditOutbox", "AuditEvents", "AuditEventPayloads" IN EXCLUSIVE MODE NOWAIT;
                 LOCK TABLE "AgentInstallations" IN SHARE MODE NOWAIT;
                 """, token);
@@ -63,7 +63,8 @@ internal sealed partial class MemoryWorkErasure(CSweetDbContext db, IDataProtect
     }
 
     internal async Task<Plan> PrepareAsync(Guid organization, IReadOnlyCollection<Guid> initialWorkIds,
-        IReadOnlyCollection<Guid> initialRuntimeIds, CancellationToken token)
+        IReadOnlyCollection<Guid> initialRuntimeIds, CancellationToken token,
+        (Guid EpisodeId, Guid EmployeeId)[]? enrichmentSources = null)
     {
         var transaction = RequireTransaction();
         if (organization == Guid.Empty || initialWorkIds.Count > MaximumWorks || initialRuntimeIds.Count > MaximumRuntimes ||
@@ -113,7 +114,7 @@ internal sealed partial class MemoryWorkErasure(CSweetDbContext db, IDataProtect
             }
             catch { gate.Release(); throw; }
         }
-        var modelRuns = await ReadModelDiagnosticsAsync(organization, selectedWorks, token);
+        var modelRuns = await ReadModelDiagnosticsAsync(organization, selectedWorks, enrichmentSources ?? [], token);
         var plan = new Plan(this, transaction, organization,
             workRows.OrderBy(x => x.Id).Select(x => new Work(x.Id, x.AgentInstallationId)).ToList().AsReadOnly(),
             runtimeRows.OrderBy(x => x.Id).ToList().AsReadOnly(), modelRuns);

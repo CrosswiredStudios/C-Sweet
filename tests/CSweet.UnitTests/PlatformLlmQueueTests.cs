@@ -18,6 +18,33 @@ namespace CSweet.UnitTests;
 public sealed class PlatformLlmQueueTests
 {
     [Fact]
+    public async Task RestartClosesOnlyPriorHostRunsAndPreservesUsageWithoutInventingEvidence()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await using var scope = fixture.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<CSweetDbContext>();
+        AgentRunLog Run(Guid host) => new()
+        {
+            Id = Guid.NewGuid(), InspectionHostId = host, StartedAt = DateTimeOffset.UtcNow.AddHours(-1),
+            Status = "Running", ReportedInputTokens = 734, ReportedOutputTokens = 15
+        };
+        var abandoned = Run(Guid.NewGuid());
+        var active = Run(ModelStreamRegistry.HostId);
+        db.AddRange(abandoned, active);
+        await db.SaveChangesAsync();
+        await fixture.Service.CloseOrphanedJobsAsync(default);
+        await fixture.Service.CloseOrphanedJobsAsync(default);
+        await db.Entry(abandoned).ReloadAsync();
+        await db.Entry(active).ReloadAsync();
+        Assert.Equal("Interrupted", abandoned.Status);
+        Assert.Equal(734, abandoned.ReportedInputTokens);
+        Assert.Equal(15, abandoned.ReportedOutputTokens);
+        Assert.Null(abandoned.EvidenceDigest);
+        Assert.False(await db.ModelRunEvidence.AnyAsync());
+        Assert.Null(active.CompletedAt);
+    }
+
+    [Fact]
     public async Task Default_provider_admits_four_requests_and_other_profiles_have_independent_slots()
     {
         await using var fixture = await Fixture.CreateAsync();

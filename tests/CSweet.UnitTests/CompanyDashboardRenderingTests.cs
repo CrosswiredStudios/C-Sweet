@@ -156,7 +156,7 @@ public sealed class CompanyDashboardRenderingTests
     public async Task NewBusinessShowsAnOptionalLimitAndExplicitZeroShowsItsSpendingDecision()
     {
         var unlimited = await Render(false, budget: new(null));
-        Assert.Contains("No limit set", unlimited);
+        Assert.Contains("No business limit", unlimited);
         Assert.DoesNotContain("Review spending decisions", unlimited);
         var limited = await Render(false, budget: new(0m), spending: 1);
         Assert.Contains("USD 0.00", limited);
@@ -468,6 +468,7 @@ public sealed class CompanyDashboardRenderingTests
         services.AddCSweetApiClients();
         services.AddSingleton<IJSRuntime, NoJavaScript>(); services.AddSingleton<NavigationManager, TestNavigation>();
         services.AddSingleton(new HttpClient(new Handler(populated, failReports, approvals, recommendations, failApprovals, failHiring, compute, failCompute, incidents, blockedWork, failBlockedWork, corrections, activity, budget, spending)) { BaseAddress = new Uri("http://localhost") });
+        services.AddScoped<IModelInspectionClient, ModelInspectionClient>();
         services.AddScoped<AppRealtimeState>();
         services.AddScoped<IAgentApiClient, AgentApiClient>();
         await using var provider = services.BuildServiceProvider();
@@ -509,6 +510,9 @@ public sealed class CompanyDashboardRenderingTests
                 if (failBlockedWork) return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.ServiceUnavailable));
                 result = blockedWork ?? [];
             }
+            else if (path.EndsWith("/inference-budgets/finance"))
+                result = new BusinessFinance(DateTimeOffset.UtcNow, budget?.LimitUsd, true, budget?.LimitUsd,
+                    null, null, false, [], [], 0);
             else if (path.EndsWith("/dashboard/layout")) result = new DashboardLayoutRequest(["legal", "approvals", "finance", "projects"]);
             else if (path.EndsWith("/compute"))
             {

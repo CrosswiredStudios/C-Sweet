@@ -164,6 +164,9 @@ public sealed partial class AgentMemoryServiceTests
             Assert.Equal(1, await service.ProcessPendingAsync());
             var enrichmentRun = Assert.Single(await db.AgentRunLogs.ToListAsync());
             Assert.Equal("memory-enrichment", enrichmentRun.InvocationKind);
+            var evidence = ModelEvidenceCodec.Open(db, await db.ModelRunEvidence.SingleAsync(), enrichmentRun.EvidenceDigest!);
+            Assert.Contains("Alice", evidence.Input);
+            Assert.False(evidence.Partial);
             if (chief)
             {
                 var card = await db.CoreWorkTasks.SingleAsync(x => x.Id == enrichmentRun.WorkItemId);

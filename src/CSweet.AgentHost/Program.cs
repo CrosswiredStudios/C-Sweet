@@ -62,6 +62,8 @@ if (llmQueue.MaximumQueuedRequests < 1 ||
     throw new InvalidOperationException("The LLM queue limits are invalid.");
 builder.Services.AddSingleton(llmQueue);
 builder.Services.AddScoped<IPlatformLlmJobExecutor, PlatformLlmJobExecutor>();
+builder.Services.AddSingleton<ModelStreamRegistry>();
+builder.Services.AddHostedService(services => services.GetRequiredService<ModelStreamRegistry>());
 builder.Services.AddSingleton<PlatformLlmJobService>();
 builder.Services.AddHostedService(services => services.GetRequiredService<PlatformLlmJobService>());
 builder.Services.AddScoped<IPlatformCapabilityHandler, PlatformGenAiCapabilityHandler>();
@@ -162,6 +164,9 @@ app.Use(async (context, next) =>
     await next(context);
 });
 app.UseRateLimiter();
+app.MapGet("/internal/model-stream", (HttpContext http, ModelStreamRegistry streams,
+    Microsoft.AspNetCore.DataProtection.IDataProtectionProvider protection, CancellationToken ct) =>
+    streams.ServeAsync(http, protection, ct));
 app.MapCSweetMcpGateway();
 app.MapAgentWorkspaceGitEndpoints();
 app.MapHealthChecks("/health");

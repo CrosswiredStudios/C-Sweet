@@ -35,7 +35,7 @@ public sealed record AgentWorkCompletion(
     string? Error,
     string? FailureCode = null,
     bool? Retryable = null);
-public sealed record AgentWorkProgressValue(long Sequence, JsonElement Value);
+public sealed record AgentWorkProgressValue(long Sequence, JsonElement Value, ChatTextCheckpoint? Checkpoint = null);
 public sealed record AgentWorkState(AgentWorkStatus Status, AgentWorkCompletion? Completion, string? Error)
 {
     public DateTimeOffset? BudgetAdjustedDeadline { get; init; }
@@ -646,6 +646,11 @@ public sealed partial class AgentWorkInbox(
             await db.SaveChangesAsync(cancellationToken);
             return;
         }
+        if (await CheckpointChatAsync(attempt, sequence, value, cancellationToken))
+        {
+            await db.SaveChangesAsync(cancellationToken);
+            return;
+        }
         db.AgentWorkProgress.Add(new AgentWorkProgress
         {
             Id = Guid.NewGuid(),
@@ -1012,17 +1017,21 @@ public sealed partial class AgentWorkInbox(
     public async Task<IReadOnlyList<AgentWorkProgressValue>> ReadProgressAfterAsync(
         Guid workId,
         long sequence,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Guid? attemptId = null)
     {
         var records = await db.AgentWorkProgress.AsNoTracking()
-            .Where(x => x.AgentWorkItemId == workId && x.Sequence > sequence)
+            .Where(x => x.AgentWorkItemId == workId && x.Sequence > sequence &&
+                (attemptId == null || x.AgentWorkAttemptId == attemptId))
             .OrderBy(x => x.Sequence)
             .Take(100)
             .ToListAsync(cancellationToken);
-        return records.Select(x => new AgentWorkProgressValue(
-            x.Sequence,
-            JsonDocument.Parse(_protector.Unprotect(x.ProtectedValue)).RootElement.Clone()))
-            .ToList();
+        return records.Select(x =>
+        {
+            var value = JsonSerializer.Deserialize<JsonElement>(_protector.Unprotect(x.ProtectedValue));
+            return new AgentWorkProgressValue(x.Sequence, value, x.Id == ChatTextCheckpoint.Key(x.AgentWorkAttemptId)
+                ? value.Deserialize<ChatTextCheckpoint>(JsonOptions) : null);
+        }).ToList();
     }
 
     internal JsonElement ReadPayload(AgentWorkItem item)

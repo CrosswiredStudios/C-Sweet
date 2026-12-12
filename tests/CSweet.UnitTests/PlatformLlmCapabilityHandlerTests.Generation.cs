@@ -54,8 +54,8 @@ public sealed partial class PlatformLlmCapabilityHandlerTests
             Observations++;
             yield return new(ChatRole.Assistant, [new UsageContent(new UsageDetails { OutputTokenCount = 50 })]);
             var second = await db.AgentRunLogs.AsNoTracking().SingleAsync(cancellationToken);
-            Assert.Equal(50d, second.GenerationOutputTokens);
-            Assert.False(second.GenerationIsEstimated);
+            Assert.Equal(2d, second.GenerationOutputTokens); // Within the two-second sample window.
+            Assert.True(second.GenerationIsEstimated);
             Assert.Null(second.ReportedOutputTokens);
             Observations++;
             if (fail) throw new InvalidOperationException("Provider interrupted after streaming.");

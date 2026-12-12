@@ -1,0 +1,147 @@
+@using CSweet.Contracts.Core
+@using System.Net
+@using System.Text
+@using System.Text.Json
+@implements IDisposable
+@inject IModelInspectionClient Client
+
+<section class="model-inspection" aria-label="Model inspection">
+    <strong>@_state</strong>
+    @if (_gap) { <p>Earlier output omitted from live replay. Open history after completion.</p> }
+    @if (_input != null)
+    {
+        <details><summary>Input and instructions</summary><pre>@_input</pre></details>
+        <details open><summary>Provider reasoning</summary>
+            @if (_reasoning.Length > 0) { <pre>@_reasoning.ToString()</pre> }
+            else { <p>No readable reasoning received.</p> }
+        </details>
+        <details open><summary>Model output</summary><pre>@_output.ToString()</pre></details>
+        @if (_tools.Count != 0)
+        {
+            <details><summary>Tool activity (@_tools.Count)</summary>
+                @foreach (var part in _tools) { <strong>@part.Kind</strong><pre>@part.Text</pre> }
+            </details>
+        }
+        @if (_record is { } data)
+        {
+            <details><summary>Usage · @data.DurationMs ms</summary>
+                <p>@data.Model · @(data.InputTokens?.ToString("N0") ?? "Unknown") input tokens · @(data.OutputTokens?.ToString("N0") ?? "Unknown") output tokens</p>
+                <p>Provider profile @data.ProviderId</p>
+                <p>@data.StartedAt.ToLocalTime() · @data.FinishReason @data.Error</p>
+                @if (data.AdditionalUsage != null) { <pre>@data.AdditionalUsage</pre> }
+            </details>
+            @if (data.Parts.Count > 1)
+            {
+                <details><summary>Generation order</summary>
+                    @foreach (var part in data.Parts) { <strong>@part.Kind</strong><pre>@part.Text</pre> }
+                </details>
+            }
+        }
+    }
+</section>
+
+@code {
+    [Parameter] public Guid OrganizationId { get; set; }
+    [Parameter] public Guid RunId { get; set; }
+    [Parameter] public bool Live { get; set; }
+    [Parameter] public EventCallback Changed { get; set; }
+    private (Guid, Guid, bool) _identity;
+    private CancellationTokenSource? _requests;
+    private string? _input;
+    private readonly StringBuilder _reasoning = new(), _output = new();
+    private readonly List<ModelPart> _tools = [];
+    private ModelRunEvidenceResponse? _record;
+    private string _state = "Waiting for model";
+    private bool _gap;
+
+    protected override void OnParametersSet()
+    {
+        if (_identity == (OrganizationId, RunId, Live)) return;
+        _identity = (OrganizationId, RunId, Live);
+        Dispose();
+        Clear("Waiting for model");
+        _requests = new();
+        _ = ObserveAsync(OrganizationId, RunId, Live, _requests.Token);
+    }
+
+    private void Clear(string state)
+    {
+        _state = state; _record = null; _input = null; _gap = false;
+        _output.Clear(); _reasoning.Clear(); _tools.Clear();
+    }
+
+    private void Append(IEnumerable<ModelPart> parts)
+    {
+        foreach (var part in parts)
+            if (part.Kind == "text") _output.Append(part.Text);
+            else if (part.Kind == "reasoning") _reasoning.Append(part.Text);
+            else _tools.Add(part);
+    }
+
+    private async Task RenderAsync()
+    {
+        await InvokeAsync(StateHasChanged);
+        if (Changed.HasDelegate) await Changed.InvokeAsync();
+    }
+
+    private async Task ObserveAsync(Guid org, Guid run, bool live, CancellationToken ct)
+    {
+        for (var retry = 0; !ct.IsCancellationRequested; retry++)
+        {
+            try
+            {
+                if (live)
+                {
+                    await foreach (var frame in Client.WatchAsync(org, run, ct))
+                    {
+                        if (ct.IsCancellationRequested) return;
+                        if (frame.Status is "Revoked" or "Erased" or "Unavailable")
+                        {
+                            Clear(frame.Status); await RenderAsync(); return;
+                        }
+                        if (frame.Snapshot is { } snapshot)
+                        {
+                            Clear("Generating");
+                            _gap = snapshot.EarlierOmitted; _input = snapshot.Input;
+                            Append(snapshot.Parts);
+                        }
+                        Append(frame.Changes);
+                        await RenderAsync();
+                    }
+                    live = false;
+                }
+                var evidence = await Client.ReadAsync(org, run, ct);
+                if (ct.IsCancellationRequested) return;
+                Clear(evidence == null ? "Interrupted · no saved evidence" : evidence.Status + (evidence.Partial ? " · partial" : ""));
+                if (evidence != null)
+                {
+                    _record = evidence; _input = evidence.Input; Append(evidence.Parts);
+                }
+                await RenderAsync();
+                return;
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
+            catch (Exception e) when (e is HttpRequestException or IOException or JsonException or OperationCanceledException)
+            {
+                if (ct.IsCancellationRequested) return;
+                var status = (e as HttpRequestException)?.StatusCode;
+                Clear(status switch
+                {
+                    HttpStatusCode.Gone => "Evidence erased",
+                    HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => "Inspection access revoked",
+                    HttpStatusCode.NotFound => "Evidence unavailable",
+                    HttpStatusCode.Conflict => "Evidence integrity check failed",
+                    HttpStatusCode.ServiceUnavailable => "Waiting for model stream",
+                    _ => "Disconnected"
+                });
+                await RenderAsync();
+                if (!live || status is HttpStatusCode.Gone or HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden
+                    or HttpStatusCode.NotFound or HttpStatusCode.Conflict) return;
+                try { await Task.Delay(Math.Min(250 + retry * 250, 3000), ct); }
+                catch (OperationCanceledException) { return; }
+            }
+        }
+    }
+
+    public void Dispose() { _requests?.Cancel(); _requests?.Dispose(); _requests = null; }
+}

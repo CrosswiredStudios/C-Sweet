@@ -168,7 +168,7 @@ public sealed partial class CurrentActivityService(CSweetDbContext db, IScopedAc
             x.AgentInstallationId.HasValue && installations.Contains(x.AgentInstallationId.Value) && x.AgentWorkAttemptId == null &&
             x.CompletedAt == null && (x.Status == "Running" || x.Status == "Queued") &&
             (!x.AgentWorkItemId.HasValue || !workIds.Contains(x.AgentWorkItemId.Value)))
-            .Select(x => new AgentRunLog { Id = x.Id, AgentInstallationId = x.AgentInstallationId, EmployeeId = x.EmployeeId,
+            .Select(x => new AgentRunLog { Id = x.Id, InspectionHostId = x.InspectionHostId, AgentInstallationId = x.AgentInstallationId, EmployeeId = x.EmployeeId,
                 AgentWorkItemId = x.AgentWorkItemId, WorkItemId = x.WorkItemId, StartedAt = x.StartedAt,
                 ProviderStartedAt = x.ProviderStartedAt, Status = x.Status, ProviderProfileId = x.ProviderProfileId, Model = x.Model,
                 GenerationStartedAt = x.GenerationStartedAt, GenerationObservedAt = x.GenerationObservedAt,
@@ -346,7 +346,7 @@ public sealed partial class CurrentActivityService(CSweetDbContext db, IScopedAc
         var inspect = EmployeeAuditAccess.CanRead(people, c.Employee.Id, actor.Id);
         List<AgentRunLog> runs = c.StandaloneRun is not null ? [c.StandaloneRun] : c.Attempt is null ? [] : await db.AgentRunLogs.AsNoTracking().Where(x => x.OrganizationId == actor.OrganizationId &&
             x.AgentWorkAttemptId == c.Attempt.Id && x.AgentInstallationId == c.Employee.AgentInstallationId && x.WorkItemId == (c.Ticket == null ? null : c.Ticket.Id))
-            .OrderByDescending(x => x.StartedAt).Take(3).ToListAsync(token);
+            .OrderByDescending(x => x.StartedAt).ThenByDescending(x => x.InspectionHostId.HasValue).Take(3).ToListAsync(token);
         var run = runs.FirstOrDefault();
         var steps = new List<CurrentActivityStep>();
         DateTimeOffset? lastProgress = null;
@@ -363,20 +363,20 @@ public sealed partial class CurrentActivityService(CSweetDbContext db, IScopedAc
         {
             // Provider lifecycle transitions are progress even before the first streamed
             // chunk. A later call must not inherit the original callback's age.
-            var modelTime = runs.Max(x => x.CompletedAt ?? x.ProviderStartedAt ?? x.StartedAt);
+            var modelTime = runs.Max(x => x.CompletedAt ?? x.GenerationObservedAt ?? x.ProviderStartedAt ?? x.StartedAt);
             if (lastProgress is null || modelTime > lastProgress) lastProgress = modelTime;
-            var ids = runs.Select(x => x.Id).ToArray();
-            var initialReceipts = ids.Select(id => CSweetDbContext.AuditSourceId($"source:AgentRunLog:{id:D}")).ToArray();
-            var chunkTime = await db.AuditEvents.AsNoTracking().Where(x => x.OrganizationId == actor.OrganizationId && x.EntityType == "AgentRunLog" &&
-                x.EntityId.HasValue && ids.Contains(x.EntityId.Value) && x.EventType == "model.response.chunk").MaxAsync(x => (DateTimeOffset?)x.OccurredAt, token);
-            if (chunkTime > lastProgress || lastProgress is null) lastProgress = chunkTime ?? lastProgress;
-            // Source receipts commit with each fragment. Ledger delivery can lag under
-            // load; use only timestamps from these exactly bound receipts, never their
-            // protected content, to establish freshness before sealing catches up.
-            var pendingTime = await db.AuditOutbox.AsNoTracking().Where(x => x.SourceEntityType == nameof(AgentRunLog) &&
-                x.SourceEntityId.HasValue && ids.Contains(x.SourceEntityId.Value) && x.DeliveredAt == null && !initialReceipts.Contains(x.Id))
-                .MaxAsync(x => (DateTimeOffset?)x.CreatedAt, token);
-            if (pendingTime > lastProgress) lastProgress = pendingTime;
+            var ids = runs.Where(x => x.InspectionHostId == null && x.InvocationKind != "llm-queue").Select(x => x.Id).ToArray();
+            if (ids.Length > 0)
+            {
+                var initialReceipts = ids.Select(id => CSweetDbContext.AuditSourceId($"source:AgentRunLog:{id:D}")).ToArray();
+                var chunkTime = await db.AuditEvents.AsNoTracking().Where(x => x.OrganizationId == actor.OrganizationId && x.EntityType == "AgentRunLog" &&
+                    x.EntityId.HasValue && ids.Contains(x.EntityId.Value) && x.EventType == "model.response.chunk").MaxAsync(x => (DateTimeOffset?)x.OccurredAt, token);
+                if (chunkTime > lastProgress || lastProgress is null) lastProgress = chunkTime ?? lastProgress;
+                var pendingTime = await db.AuditOutbox.AsNoTracking().Where(x => x.SourceEntityType == nameof(AgentRunLog) &&
+                    x.SourceEntityId.HasValue && ids.Contains(x.SourceEntityId.Value) && x.DeliveredAt == null && !initialReceipts.Contains(x.Id))
+                    .MaxAsync(x => (DateTimeOffset?)x.CreatedAt, token);
+                if (pendingTime > lastProgress) lastProgress = pendingTime;
+            }
         }
         var state = BaseState(c, now);
         if (c.Compute is { } compute && state != "Waiting for budget") return new(runs, steps, compute.ObservedAt, compute.State);
@@ -462,6 +462,7 @@ public sealed partial class CurrentActivityService(CSweetDbContext db, IScopedAc
             c.Delivery?.ProjectId ?? c.Ticket?.Board?.WorkstreamId, inspect ? Safe(c.Coordination?.Subject) : null, label,
             Safe(c.Ticket?.Description), inspect ? c.Compute?.Progress : null, generation)
         {
+            InspectionRunId = inspect && run?.InspectionHostId != null ? run.Id : null,
             RoadmapEpicNumber = ticket.Epic,
             RoadmapStoryNumber = ticket.Story
         };
@@ -549,6 +550,13 @@ public sealed partial class CurrentActivityService(CSweetDbContext db, IScopedAc
     public async Task<CurrentActivityFeedPage> FeedAsync(Guid organizationId, Guid userId, Guid employeeId,
         Guid attemptId, Guid? workItemId, long afterSequence, CancellationToken token)
     {
+        var attempt = await RequireAttemptAsync(organizationId, userId, employeeId, attemptId, workItemId, token);
+        return await feed.ReadAsync(organizationId, employeeId, attempt, workItemId, Math.Max(0, afterSequence), token);
+    }
+
+    internal async Task<AgentWorkAttempt> RequireAttemptAsync(Guid organizationId, Guid userId, Guid employeeId,
+        Guid attemptId, Guid? workItemId, CancellationToken token)
+    {
         var (actor, people) = await ActorAsync(organizationId, userId, token);
         if (!EmployeeAuditAccess.CanRead(people, employeeId, actor.Id)) throw new UnauthorizedAccessException();
         var employee = people.Single(x => x.Id == employeeId);
@@ -587,7 +595,7 @@ public sealed partial class CurrentActivityService(CSweetDbContext db, IScopedAc
         }
         else if (context?.RootWorkItemId is not null || context?.WorkItemId is not null || collaborationTask is not null || delivery?.WorkItemId is not null || sourceTicket is not null || attempt.AgentWorkItem!.SourceType == "WorkStageExecution")
             throw new UnauthorizedAccessException();
-        return await feed.ReadAsync(organizationId, employeeId, attempt, workItemId, Math.Max(0, afterSequence), token);
+        return attempt;
     }
 
     private static string? Safe(string? text)
@@ -605,14 +613,19 @@ public sealed partial class CurrentActivityService(CSweetDbContext db, IScopedAc
         var installation = people.Single(x => x.Id == employeeId).AgentInstallationId;
         var run = await db.AgentRunLogs.AsNoTracking().SingleOrDefaultAsync(x => x.OrganizationId == organizationId &&
             x.Id == runId && x.AgentInstallationId == installation && x.AgentWorkAttemptId == null, token) ?? throw new KeyNotFoundException();
-        if (run.WorkItemId is Guid taskId)
+        await RequireBoardAsync(organizationId, actor.Id, run.WorkItemId, token);
+        return await feed.ReadAsync(organizationId, employeeId, null, run.WorkItemId, Math.Max(0, afterSequence), token, runId);
+    }
+
+    internal async Task RequireBoardAsync(Guid organizationId, Guid actorId, Guid? workItemId, CancellationToken token)
+    {
+        if (workItemId is Guid taskId)
         {
             var task = await db.CoreWorkTasks.AsNoTracking().Include(x => x.Board).SingleOrDefaultAsync(x => x.Id == taskId && x.OrganizationId == organizationId && x.ArchivedAt == null, token);
             if (task?.Board is not { ArchivedAt: null } board) throw new KeyNotFoundException();
-            if (!(await authorization.AuthorizeAsync(organizationId, GrantSubjectKind.OrganizationUser, actor.Id,
+            if (!(await authorization.AuthorizeAsync(organizationId, GrantSubjectKind.OrganizationUser, actorId,
                 board.Kind == WorkBoardKind.Personal ? PersonalTodoActions.Read : WorkBoardActions.Read, GrantScopeKind.Board, board.Id, token)).Allowed)
                 throw new UnauthorizedAccessException();
         }
-        return await feed.ReadAsync(organizationId, employeeId, null, run.WorkItemId, Math.Max(0, afterSequence), token, runId);
     }
 }

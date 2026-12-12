@@ -24,9 +24,9 @@ public sealed partial class PlatformLlmCapabilityHandlerTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Long_reasoning_stream_keeps_tracking_bounded_and_persists_every_chunk(bool failOnce)
+    public async Task Long_reasoning_stream_commits_one_consolidated_response_before_success(bool failOnce)
     {
-        const int fragments = 2048;
+        const int fragments = 10000;
         var protection = failOnce ? new EphemeralDataProtectionProvider() : null;
         var probe = new StreamPersistenceProbe(streamOutput, failOnce, protection: protection);
         var options = new DbContextOptionsBuilder<CSweetDbContext>()
@@ -37,21 +37,17 @@ public sealed partial class PlatformLlmCapabilityHandlerTests
             new AgentEmployeeIdentityResolver(db), new AgentInstallationConfigurationService(db, new TestAuditEventWriter()),
             [], new TestMediaAssetService(), NullLogger<PlatformLlmCapabilityHandler>.Instance);
         var timer = Stopwatch.StartNew();
-        var forwarded = 0;
         var results = await ReadAsync(db, handler, provider, observeResult: async result =>
         {
-            if (!result.HasMore || !result.Succeeded) return;
+            if (result.HasMore || !result.Succeeded) return;
             await using var committed = new CSweetDbContext(options, protection);
-            // A separate context must see the receipt before the consumer receives
-            // this chunk, including immediately after a transient save failure.
-            Assert.Equal(++forwarded, (await committed.AuditOutbox.AsNoTracking().ToListAsync())
-                .Count(x => ReadAuditRequest(x, protection).EventType == "model.response.chunk"));
+            Assert.Single(await committed.ModelRunEvidence.AsNoTracking().ToListAsync());
         });
         streamOutput.WriteLine($"Total: {timer.ElapsedMilliseconds} ms; peak tracked audit rows: {probe.PeakAuditRows}");
         Assert.All(results, x => Assert.True(x.Succeeded, x.Error));
         Assert.False(results[^1].HasMore);
         var chunks = results.Where(x => x.HasMore).Select(x => JsonSerializer.Deserialize<ObservedStreamChunk>(x.Payload.Span, JsonOptions)!).ToArray();
-        Assert.InRange(chunks.Length, 65, 75); // More than 95% fewer durable writes than per-fragment persistence.
+        Assert.InRange(chunks.Length, 313, fragments + 4);
         Assert.Equal(string.Concat(Enumerable.Range(0, fragments).Select(i => $"r{i},")),
             string.Concat(chunks.SelectMany(x => x.Contents ?? []).Where(x => x.Kind == "reasoning").Select(x => x.Text)));
         Assert.Contains(chunks, x => x.FinishReason == "stop");
@@ -62,17 +58,15 @@ public sealed partial class PlatformLlmCapabilityHandlerTests
         var persisted = await verify.AuditOutbox.AsNoTracking().ToListAsync();
         var chunkAudits = persisted.Select(x => ReadAuditRequest(x, protection))
             .Where(x => x.EventType == "model.response.chunk").ToArray();
-        Assert.Equal(chunks.Length, chunkAudits.Length);
-        Assert.Equal(chunks.Length, chunkAudits.Select(x => x.EventId).Distinct().Count());
-        var orderedAudits = chunkAudits.Select(x =>
-        {
-            using var payload = JsonDocument.Parse(x.Payload!.Value);
-            return (Sequence: payload.RootElement.GetProperty("sequence").GetInt32(),
-                Chunk: JsonSerializer.Deserialize<ObservedStreamChunk>(x.Payload.Value.Span, JsonOptions)!);
-        }).OrderBy(x => x.Sequence).ToArray();
-        Assert.Equal(Enumerable.Range(0, chunks.Length), orderedAudits.Select(x => x.Sequence));
-        Assert.Equal(string.Concat(Enumerable.Range(0, fragments).Select(i => $"r{i},")),
-            string.Concat(orderedAudits.SelectMany(x => x.Chunk.Contents ?? []).Where(x => x.Kind == "reasoning").Select(x => x.Text)));
+        Assert.Empty(chunkAudits);
+        var model = await verify.AgentRunLogs.SingleAsync();
+        var record = await verify.ModelRunEvidence.SingleAsync();
+        var stored = CSweet.Infrastructure.Core.ModelEvidenceCodec.Open(verify, record, model.EvidenceDigest!);
+        Assert.Equal(string.Concat(Enumerable.Range(0, fragments).Select(i => $"r{i},")), stored.Parts[0].Text);
+        Assert.Equal("done", stored.Parts[1].Text);
+        Assert.Equal("stop", stored.FinishReason);
+        Assert.Single(persisted, x => ReadAuditRequest(x, protection).EventType == "model.call.completed");
+        streamOutput.WriteLine($"frames={chunks.Length} protectedBytes={record.ProtectedPayload.Length} receipts={persisted.Count}");
         if (failOnce) Assert.All(persisted, x => { Assert.Equal("{}", x.RequestJson); Assert.NotNull(x.ProtectedRequest); });
         var run = await verify.AgentRunLogs.SingleAsync();
         Assert.Equal("Completed", run.Status);
@@ -83,7 +77,28 @@ public sealed partial class PlatformLlmCapabilityHandlerTests
     }
 
     [Fact]
-    public async Task Persistent_stream_audit_failure_stops_before_forwarding_unaudited_content()
+    public async Task DisposingAnActiveStreamCommitsOnlyThePartialResponse()
+    {
+        var options = new DbContextOptionsBuilder<CSweetDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
+        await using var db = new CSweetDbContext(options);
+        var provider = await AddProviderAsync(db);
+        var handler = new PlatformLlmCapabilityHandler(db, new StreamingProviderFactory(new FragmentedReasoningClient(10000)),
+            new AgentEmployeeIdentityResolver(db), new AgentInstallationConfigurationService(db, new TestAuditEventWriter()),
+            [], new TestMediaAssetService(), NullLogger<PlatformLlmCapabilityHandler>.Instance);
+        await Assert.ThrowsAsync<OperationCanceledException>(() => ReadAsync(db, handler, provider,
+            observeResult: _ => throw new OperationCanceledException()));
+        await using var verify = new CSweetDbContext(options);
+        var run = await verify.AgentRunLogs.SingleAsync();
+        var payload = CSweet.Infrastructure.Core.ModelEvidenceCodec.Open(verify,
+            await verify.ModelRunEvidence.SingleAsync(), run.EvidenceDigest!);
+        Assert.Equal("Cancelled", run.Status);
+        Assert.True(payload.Partial);
+        Assert.Equal("r0,", Assert.Single(payload.Parts).Text);
+        Assert.Equal(2, await verify.AuditOutbox.CountAsync(x => x.SourceEntityId == run.Id));
+    }
+
+    [Fact]
+    public async Task Persistent_terminal_failure_never_acknowledges_success()
     {
         var probe = new StreamPersistenceProbe(streamOutput, failOnce: false, alwaysFail: true);
         var options = new DbContextOptionsBuilder<CSweetDbContext>()
@@ -95,7 +110,7 @@ public sealed partial class PlatformLlmCapabilityHandlerTests
             [], new TestMediaAssetService(), NullLogger<PlatformLlmCapabilityHandler>.Instance);
         var results = await ReadAsync(db, handler, provider);
         Assert.True(probe.FailureInjected);
-        var failure = Assert.Single(results);
+        var failure = results[^1];
         Assert.False(failure.Succeeded); Assert.True(failure.Retryable);
         Assert.Equal("llm.audit_persistence_failed", failure.FailureCode);
         await using var verify = new CSweetDbContext(options);
@@ -131,28 +146,17 @@ public sealed partial class PlatformLlmCapabilityHandlerTests
             Assert.Equal("stop", chunks[7].GetProperty("finishReason").GetString());
             Assert.False(results[^1].HasMore);
             await using var replay = new CSweetDbContext(options);
-            var rows = (await replay.AuditOutbox.AsNoTracking().ToListAsync())
-                .Select(x => ReadAuditRequest(x, null)).Where(x => x.EventType == "model.response.chunk").GroupBy(x => x.EntityId);
-            Assert.Equal(attempt + 1, rows.Count());
-            foreach (var run in rows)
+            Assert.Equal(attempt + 1, await replay.ModelRunEvidence.CountAsync());
+            foreach (var run in await replay.AgentRunLogs.ToListAsync())
             {
-                var persisted = run.Select(x => JsonSerializer.Deserialize<JsonElement>(x.Payload!.Value.Span))
-                    .OrderBy(x => x.GetProperty("sequence").GetInt32()).ToArray();
-                Assert.Equal(Enumerable.Range(0, chunks.Length), persisted.Select(x => x.GetProperty("sequence").GetInt32()));
-                for (var i = 0; i < chunks.Length; i++)
-                {
-                    var delivered = chunks[i].GetProperty("contents");
-                    var retained = persisted[i].GetProperty("contents");
-                    // The audit projection redacts protectedData, including null placeholders.
-                    // Compare the public content and ordering across the transport and storage formats.
-                    static IEnumerable<string> ReplayContent(JsonElement array) => array.EnumerateArray().Select(c =>
-                        string.Join("|", new[] { "kind", "text", "callId", "name", "arguments", "result" }
-                            .Select(field => c.GetProperty(field).GetRawText())));
-                    Assert.Equal(ReplayContent(delivered), ReplayContent(retained));
-                    Assert.Equal(chunks[i].GetProperty("role").GetRawText(), persisted[i].GetProperty("role").GetRawText());
-                    Assert.Equal(chunks[i].GetProperty("finishReason").GetRawText(), persisted[i].GetProperty("finishReason").GetRawText());
-                    Assert.Equal(chunks[i].GetProperty("outputTokenCount").GetRawText(), persisted[i].GetProperty("outputTokens").GetRawText());
-                }
+                var row = await replay.ModelRunEvidence.SingleAsync(x => x.Id == run.Id);
+                var retained = CSweet.Infrastructure.Core.ModelEvidenceCodec.Open(replay, row, run.EvidenceDigest!);
+                Assert.Equal(new[] { "reasoning", "function_call", "function_result", "text" }, retained.Parts.Select(x => x.Kind));
+                Assert.Equal("thinking", retained.Parts[0].Text);
+                Assert.Contains("file", retained.Parts[1].Text);
+                Assert.Contains("ok", retained.Parts[2].Text);
+                Assert.Equal("done", retained.Parts[3].Text);
+                Assert.Equal(17, retained.OutputTokens);
             }
         }
     }
@@ -249,17 +253,29 @@ public sealed partial class PlatformLlmCapabilityHandlerTests
                 output.WriteLine($"Saves {saves}: block {block.ElapsedMilliseconds} ms; tracked audit rows {count}");
                 block.Restart();
             }
-            // The run record is created before streaming; inject only when a chunk
+            // The run record is created before streaming. Inject only when a terminal
             // receipt is queued, including encrypted outbox payloads.
-            var pendingChunk = (failOnce || alwaysFail) && eventData.Context.ChangeTracker.Entries<ComputeAuditOutbox>()
-                .Any(x => x.State == EntityState.Added && ReadAuditRequest(x.Entity, protection).EventType == "model.response.chunk");
-            if (pendingChunk && (alwaysFail || (failOnce && !FailureInjected)))
+            var pendingTerminal = (failOnce || alwaysFail) && eventData.Context.ChangeTracker.Entries<ComputeAuditOutbox>()
+                .Any(x => x.State == EntityState.Added && ReadAuditRequest(x.Entity, protection).EventType == "model.call.completed");
+            if (pendingTerminal && (alwaysFail || (failOnce && !FailureInjected)))
             {
                 FailureInjected = true;
                 throw new InvalidOperationException("Injected transient stream audit save failure.");
             }
             return ValueTask.FromResult(result);
         }
+    }
+
+    internal static async Task<JsonElement> DeliverProviderAsync(CSweetDbContext db, Guid provider)
+    {
+        var handler = new PlatformLlmCapabilityHandler(db, new StreamingProviderFactory(new FragmentedReasoningClient(10000)),
+            new AgentEmployeeIdentityResolver(db), new AgentInstallationConfigurationService(db, new TestAuditEventWriter()),
+            [], new TestMediaAssetService(), NullLogger<PlatformLlmCapabilityHandler>.Instance);
+        var replies = await ReadAsync(db, handler, provider);
+        Assert.True(replies[^1].Succeeded);
+        Assert.False(replies[^1].HasMore);
+        return replies.Where(x => x.HasMore).Select(x => JsonSerializer.Deserialize<JsonElement>(x.Payload.Span))
+            .Single(x => x.GetProperty("text").GetString() == "done");
     }
 
     private sealed class FragmentedReasoningClient(int count) : IChatClient

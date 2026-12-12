@@ -76,7 +76,13 @@ public sealed partial class SecurityAuditService(
         var roles = query.EmployeeId is Guid employeeFilter
             ? await db.AuditEventEmployees.AsNoTracking().Where(x => x.OrganizationId == organizationId && x.EmployeeId == employeeFilter && pageIds.Contains(x.AuditEventId)).ToListAsync(cancellationToken)
             : [];
-        var responseIds = query.GroupModelResponses ? page.Where(IsModelResponse).Select(x => x.EntityId!.Value).ToArray() : [];
+        var modelIds = page.Where(IsModelResponse).Select(x => x.EntityId!.Value).ToArray();
+        var metrics = modelIds.Length == 0 ? new Dictionary<Guid, ModelRunMetrics>() :
+            await db.AgentRunLogs.AsNoTracking().Where(r => r.OrganizationId == organizationId &&
+                modelIds.Contains(r.Id) && (r.InspectionHostId != null || r.EvidenceDigest != null))
+                .Select(r => new { r.Id, r.DurationMs, r.ReportedInputTokens, r.ReportedOutputTokens, r.Status })
+                .ToDictionaryAsync(r => r.Id, r => new ModelRunMetrics(r.DurationMs, r.ReportedInputTokens, r.ReportedOutputTokens, r.Status), cancellationToken);
+        var responseIds = query.GroupModelResponses ? modelIds.Except(metrics.Keys).ToArray() : [];
         var chunkCounts = responseIds.Length == 0 ? new Dictionary<Guid, int>() :
             await scopedEvents.Where(x => x.EntityType == "AgentRunLog" && x.EntityId.HasValue && responseIds.Contains(x.EntityId.Value) && x.EventType == "model.response.chunk")
                 .GroupBy(x => x.EntityId!.Value).Select(x => new { Id = x.Key, Count = x.Count() }).ToDictionaryAsync(x => x.Id, x => x.Count, cancellationToken);
@@ -97,9 +103,9 @@ public sealed partial class SecurityAuditService(
             x.CorrelationId, IntegrityStatus(x, x.PreviousRecordHash is null || existingHashes.Contains(x.PreviousRecordHash)),
             x.EntityType, x.EntityId, x.ActorOrganizationUserId == query.EmployeeId && query.EmployeeId.HasValue ? "Actor" :
                 roles.Where(a => a.AuditEventId == x.Id).OrderBy(a => a.Role == "Actor" ? 0 : a.Role == "Recipient" ? 1 : 2).FirstOrDefault()?.Role,
-            query.GroupModelResponses && IsModelResponse(x) ? chunkCounts.GetValueOrDefault(x.EntityId!.Value) : null,
+            query.GroupModelResponses && IsModelResponse(x) ? chunkCounts.TryGetValue(x.EntityId!.Value, out var count) ? count : null : null,
             actorEmployees[x.Id]?.Id, AuditActivityDescriptions.Describe(x, query.GroupModelResponses && IsModelResponse(x)),
-            activityLinks.GetValueOrDefault(x.Id))).ToList();
+            activityLinks.GetValueOrDefault(x.Id), IsModelResponse(x) ? metrics.GetValueOrDefault(x.EntityId!.Value) : null)).ToList();
         return new SecurityEventPageResponse(items,
             hasMore && page.Count > 0 ? (query.OrderByOccurrence ? Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(new OccurrenceCursor(page[^1].OccurredAt, page[^1].Sequence))) : EncodeCursor(page[^1].Sequence)) : null);
     }
@@ -133,9 +139,14 @@ public sealed partial class SecurityAuditService(
             }
             catch (CryptographicException) { availability = "ProtectionUnavailable"; integrity = "Invalid"; }
         }
+        var inspectable = x.EventType == "model.call.completed" && x.EntityType == nameof(AgentRunLog) &&
+            await db.AgentRunLogs.AnyAsync(r => r.Id == x.EntityId && r.OrganizationId == organizationId &&
+                (r.InspectionHostId != null || r.EvidenceDigest != null), cancellationToken);
         return new SecurityEventDetailResponse
         {
-            ModelResponse = groupModelResponse && IsModelResponse(x) ? await AssembleModelResponseAsync(organizationId, x.EntityId!.Value, employeeId, cancellationToken) : null,
+            InspectionRunId = inspectable ? x.EntityId : null,
+            ModelResponse = !inspectable && groupModelResponse && IsModelResponse(x)
+                ? await AssembleModelResponseAsync(organizationId, x.EntityId!.Value, employeeId, cancellationToken) : null,
             Id = x.Id, Sequence = x.Sequence, OrganizationId = organizationId,
             OccurredAt = x.OccurredAt, RecordedAt = x.CreatedAt, Category = x.Category,
             Direction = x.Direction, Outcome = x.Outcome, EventType = x.EventType,

@@ -39,10 +39,14 @@ public sealed record SecurityEventSummaryResponse(
     int? ModelResponseChunkCount = null,
     Guid? ActorEmployeeId = null,
     string? ActivityDescription = null,
-    string? ActivityHref = null);
+    string? ActivityHref = null,
+    ModelRunMetrics? ModelRun = null);
+
+public sealed record ModelRunMetrics(long DurationMs, long? InputTokens, long? OutputTokens, string Status);
 
 public sealed class SecurityEventDetailResponse
 {
+    public Guid? InspectionRunId { get; init; }
     public ModelResponseAuditResponse? ModelResponse { get; init; }
     public Guid Id { get; init; }
     public long Sequence { get; init; }

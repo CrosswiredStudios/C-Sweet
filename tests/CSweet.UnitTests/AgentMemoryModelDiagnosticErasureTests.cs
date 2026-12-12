@@ -43,6 +43,14 @@ public sealed partial class AgentMemoryServiceTests
         var (actor, turn, work) = await SeedErasureWorkflowAsync(f);
         await using var db = f.Context(); await db.Database.ExecuteSqlRawAsync(MemoryModelDiagnosticErasure.InstallGuards);
         var log = await SeedModelDiagnosticAsync(f, db, work, turn.Id);
+        db.ModelRunEvidence.Add(new() { Id = log.Id, ProtectedPayload = [1, 2, 3] });
+        var enrichment = new AgentRunLog { Id = Guid.NewGuid(), OrganizationId = f.OrganizationId, EmployeeId = f.EmployeeId,
+            AgentInstallationId = f.InstallationId, ProviderProfileId = f.ProviderId, AgentKey = "test-agent",
+            StartedAt = DateTimeOffset.UtcNow.AddSeconds(-2), CompletedAt = DateTimeOffset.UtcNow, Status = "Completed",
+            InvocationKind = "memory-enrichment", PromptHash = CSweet.Infrastructure.Core.AgentMemoryService.EnrichmentPromptHash(f.MessageId),
+            EvidenceDigest = new string('A', 64) };
+        db.Add(enrichment);
+        db.ModelRunEvidence.Add(new() { Id = enrichment.Id, ProtectedPayload = [4, 5, 6] });
         var before = await db.AgentRunLogs.ProviderCalls().SumAsync(default);
         var unrelated = new AgentRunLog { Id = Guid.NewGuid(), OrganizationId = f.OrganizationId, EmployeeId = f.EmployeeId,
             AgentInstallationId = f.InstallationId, ProviderProfileId = f.ProviderId, AgentKey = "unrelated",
@@ -55,19 +63,21 @@ public sealed partial class AgentMemoryServiceTests
             """);
         var service = ErasureService(f, db);
         var preview = await service.GetErasureImpactAsync(f.OrganizationId, f.EmployeeId, f.MessageId, actor);
-        Assert.Null(preview.ApplyBlockedReason); Assert.Equal(1, preview.Execution!.ModelRuns);
+        Assert.Null(preview.ApplyBlockedReason); Assert.Equal(2, preview.Execution!.ModelRuns);
         Assert.DoesNotContain(ModelDiagnosticSecret, JsonSerializer.Serialize(preview));
         var request = new EraseMemorySourceRequest(Guid.NewGuid(), Assert.IsType<string>(preview.EvidenceToken));
         if (failAudit) await Assert.ThrowsAsync<DbUpdateException>(() => service.EraseSourceAsync(f.OrganizationId, f.EmployeeId, f.MessageId, actor, request));
         else
         {
             var response = await service.EraseSourceAsync(f.OrganizationId, f.EmployeeId, f.MessageId, actor, request);
-            Assert.Equal(1, response.ClearedModelRuns); Assert.Equal("completed", response.Status);
-            Assert.Equal(1, (await service.GetErasureStatusAsync(f.OrganizationId, f.EmployeeId, request.OperationId, actor)).ClearedModelRuns);
+            Assert.Equal(2, response.ClearedModelRuns); Assert.Equal("completed", response.Status);
+            Assert.Equal(2, (await service.GetErasureStatusAsync(f.OrganizationId, f.EmployeeId, request.OperationId, actor)).ClearedModelRuns);
             var replay = await service.EraseSourceAsync(f.OrganizationId, f.EmployeeId, f.MessageId, actor, request);
-            Assert.True(replay.WasReplay); Assert.Equal(1, replay.ClearedModelRuns);
+            Assert.True(replay.WasReplay); Assert.Equal(2, replay.ClearedModelRuns);
         }
         await using var check = f.Context(); var current = await check.AgentRunLogs.SingleAsync(x => x.Id == log.Id);
+        Assert.Equal(failAudit, await check.ModelRunEvidence.AnyAsync(x => x.Id == log.Id));
+        Assert.Equal(failAudit, await check.ModelRunEvidence.AnyAsync(x => x.Id == enrichment.Id));
         if (failAudit)
         {
             Assert.Null(current.MemoryErasedAt); Assert.Equal(ModelDiagnosticSecret, current.OutputPreview);

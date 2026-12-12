@@ -30,7 +30,11 @@
                     <button type="button" class="timeline-row @(_selectedId == item.Id ? "selected" : "")" @onclick="@(() => SelectAsync(item.Id))" aria-pressed="@((_selectedId == item.Id).ToString().ToLowerInvariant())">
                         <time title="@item.OccurredAt.UtcDateTime.ToString("O")">@item.OccurredAt.ToLocalTime().ToString("HH:mm:ss")</time>
                         <span class="timeline-symbol"><MudIcon Icon="@Icon(item.Category)" Size="Size.Small" /></span>
-                        <span class="timeline-row-text"><strong>@RowLabel(item)</strong>@if (item.ModelResponseChunkCount is int chunks) { <span>@chunks.ToString("N0") chunks · combined response</span> }<span>@(item.Summary is not null && item.Summary != item.EventType ? item.Summary : item.ActorDisplayName) @(!string.IsNullOrWhiteSpace(item.TargetDisplayName) ? $"→ {item.TargetDisplayName}" : "")</span></span>
+                        <span class="timeline-row-text"><strong>@RowLabel(item)</strong>@if (item.ModelRun is { } metrics)
+                            {
+                                <span>@metrics.Status · @metrics.DurationMs ms · @(metrics.InputTokens?.ToString("N0") ?? "—") in · @(metrics.OutputTokens?.ToString("N0") ?? "—") out</span>
+                            }
+                            else if (item.ModelResponseChunkCount is int chunks) { <span>@chunks.ToString("N0") chunks · combined response</span> }<span>@(item.Summary is not null && item.Summary != item.EventType ? item.Summary : item.ActorDisplayName) @(!string.IsNullOrWhiteSpace(item.TargetDisplayName) ? $"→ {item.TargetDisplayName}" : "")</span></span>
                         <span class="timeline-status @(IsFailure(item.Outcome) ? "failure" : "")">@item.Outcome</span>
                     </button>
                     @if (_selectedId == item.Id) { <div class="timeline-mobile-detail">@Inspector()</div> }
