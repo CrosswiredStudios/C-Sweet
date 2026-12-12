@@ -22,6 +22,10 @@ public static class MediaFinisher
             plan.Exports.Count * plan.Variants > 4 || plan.Quality is not ("draft" or "standard" or "production") ||
             sources is < 0 or > 8 || plan.Style?.Length > 500 || plan.DelayMinutes is < 0 or > 1440)
             throw new ArgumentException("Choose a quality mode and one to four total outputs.");
+        if (plan.ImageTool != null && (plan.ImageTool is not ("cutout" or "upscale2x" or "upscale4x") ||
+            !plan.LocalOnly || plan.Local || plan.Combine != "single" || plan.Exports.Any(e => e == null ||
+                e.Format is not (null or "png" or "webp") || e.KeyColor != null || e.Frame != null || e.Seconds != null)))
+            throw new ArgumentException("Use local AI image tools with PNG or WebP and no color key.");
         if (plan.Local && (plan.Variants != 1 || plan.Combine switch {
             "single" => sources != 1, "overlay" or "crossfade" => sources != 2,
             "grid" or "join" => sources < 2, _ => true }) || !plan.Local && plan.Combine != "single" &&
@@ -110,6 +114,7 @@ public static class MediaFinisher
                     var info = await Inspect(dir.FullName, file, demux, token);
                     if ((long)info.Width * info.Height > 33554432 || info.Seconds > 3600)
                         throw Error("Please provide a smaller source.");
+                    if (plan.ImageTool == "cutout") await VerifyCutout(dir.FullName,file,demux,token);
                     files.Add((file, demux, info));
                 }
                 if (plan.Combine is "join" or "crossfade" && (files.Any(f => f.Info.Seconds <= 0) ||
@@ -187,6 +192,42 @@ public static class MediaFinisher
         return stdout.Result;
     }
 
+    internal static async Task CheckImageInputAsync(GenAiAdapterInput input, string tool, CancellationToken ct)
+    {
+        var demux = input.ContentType switch
+        {
+            "image/png" => "png_pipe", "image/jpeg" => "jpeg_pipe", "image/webp" => "webp_pipe",
+            _ => throw Error("Choose a still PNG, JPEG or WebP image.")
+        };
+        if (!input.Content.CanSeek || input.Content.Length > MaxFile)
+            throw Error("Choose an image under 128 MiB.");
+        var dir = Directory.CreateTempSubdirectory();
+        try
+        {
+            input.Content.Position = 0;
+            await using (var dest = File.Create(Path.Combine(dir.FullName,"source")))
+                await input.Content.CopyToAsync(dest,ct);
+            var info = await Inspect(dir.FullName,"source",demux,ct);
+            // The 2x path also computes a 4x intermediate before downsampling.
+            var factor = tool == "cutout" ? 1 : 4;
+            if (info.Width > 8192 / factor || info.Height > 8192 / factor ||
+                (long)info.Width * info.Height > 16777216 / (factor * factor))
+                throw Error(factor == 1 ? "Reduce the source to 16 megapixels." :
+                    "Resize to at most 1,048,576 pixels and 2048 per side before AI enlargement.");
+        }
+        finally { input.Content.Position = 0; dir.Delete(true); }
+    }
+
+    private static async Task VerifyCutout(string dir, string file, string demux, CancellationToken ct)
+    {
+        // Verify both the matte before padding and the actual encoded delivery.
+        await Run(dir,"ffmpeg",["-nostdin","-y","-v","error","-protocol_whitelist","file","-f",demux,
+            "-i",file,"-vf","format=rgba,alphaextract","-frames:v","1","-f","rawvideo","-pix_fmt","gray","alpha.raw"],ct);
+        var alpha = await File.ReadAllBytesAsync(Path.Combine(dir,"alpha.raw"),ct);
+        if (!alpha.Any(x => x < 32) || !alpha.Any(x => x > 223))
+            throw Error("No clear foreground and transparent background were detected. Choose a subject with stronger contrast.");
+    }
+
     private static async Task<Probe> Inspect(string dir, string file, string demux, CancellationToken ct)
     {
         var json = await Run(dir, "ffprobe", ["-v","error","-protocol_whitelist","file","-f",demux,
@@ -253,6 +294,7 @@ public static class MediaFinisher
             args.AddRange(["-threads","2","-protocol_whitelist","file","-f",f.Demux,"-i",f.File]);
         }
         var filters = new List<string>();
+        if (plan.ImageTool != null) filters.Add("format=rgba");
         if (e.Stabilize || e.SubjectPath != null)
         {
             if (files[0].Demux is not ("mov" or "matroska") || src.Seconds is <= 0 or > 120 ||
@@ -277,7 +319,7 @@ public static class MediaFinisher
                     $"x={FollowExpression(points,true,src.Seconds,e.Start)}:" +
                     $"y={FollowExpression(points,false,src.Seconds,e.Start)}:exact=1," + scale,
                 "cover" => scale + $":force_original_aspect_ratio=increase,crop={w}:{h}:(iw-ow)*{N(e.AnchorX)}:(ih-oh)*{N(e.AnchorY)}:exact=1",
-                "contain" => scale + $":force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)*{N(e.AnchorX)}:(oh-ih)*{N(e.AnchorY)}:0x{e.Background}",
+                "contain" => scale + $":force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)*{N(e.AnchorX)}:(oh-ih)*{N(e.AnchorY)}:0x{e.Background}" + (plan.ImageTool == null ? "" : "00"),
                 _ => scale
             });
         }
@@ -374,6 +416,7 @@ public static class MediaFinisher
                 continue;
             }
             var info = await Inspect(dir, file, demux, ct);
+            if (plan.ImageTool == "cutout") await VerifyCutout(dir,file,demux,ct);
             if (combineAudio && !info.Audio) throw Error("The export did not preserve the soundtrack.");
             if (e.Width != null && (info.Width != e.Width || info.Height != e.Height) ||
                 moving && (info.Seconds <= 0 || e.Seconds.HasValue && Math.Abs(info.Seconds-e.Seconds.Value) > 1d/fps+.002))

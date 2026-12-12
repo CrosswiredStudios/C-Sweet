@@ -17,4 +17,4 @@ public sealed record SubjectPoint(double X, double Y);
 
 public sealed record MediaProduction(IReadOnlyList<MediaExport> Exports, bool Local = false,
     string Combine = "single", int Variants = 1, string Quality = "standard", bool LocalOnly = false,
-    string? Style = null, int DelayMinutes = 0);
+    string? Style = null, int DelayMinutes = 0, string? ImageTool = null);

@@ -76,6 +76,7 @@ public sealed class GenericMediaCapabilityHandler(CSweetDbContext db, IGenAiJobS
                 localProvider = profile.ProviderType == GenAiProviderType.ComfyUiLocal,
                 maxVariants = profile.ProviderType == GenAiProviderType.ComfyUiLocal ? 4 : 1,
                 videoMotion = true,
+                imageTools = profile.ProviderType == GenAiProviderType.ComfyUiLocal,
                 maxOutputs = 4
             });
             return new W.MediaProviderSummary(profile.Id, $"core.media-provider.{profile.ProviderType.ToString().ToLowerInvariant()}",

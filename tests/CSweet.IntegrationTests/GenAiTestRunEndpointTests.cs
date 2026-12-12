@@ -116,6 +116,23 @@ public sealed partial class GenAiTestRunEndpointTests
     }
 
     [Theory]
+    [InlineData("cutout","jpg",true)]
+    [InlineData("cutout","png",false)]
+    [InlineData("upscale2x","png",true)]
+    [InlineData("untrusted","webp",true)]
+    public async Task Invalid_image_tool_does_not_queue(string tool,string format,bool localOnly)
+    {
+        await using var factory = await CreateFactoryAsync();
+        using var client = Client(factory,true);
+        using var response = await client.PostAsJsonAsync("/api/genai-test-runs",
+            new StartGenAiTestRunRequest(OrganizationId,OperationId,new GenAiMediaRequest("a lighthouse",
+                Production:new([new(Format:format)],LocalOnly:localOnly,ImageTool:tool))));
+        Assert.Equal(HttpStatusCode.BadRequest,response.StatusCode);
+        using var scope = factory.Services.CreateScope();
+        Assert.False(await scope.ServiceProvider.GetRequiredService<CSweetDbContext>().GenAiJobs.AnyAsync());
+    }
+
+    [Theory]
     [InlineData("disabled")]
     [InlineData("empty-prompt")]
     public async Task Start_InvalidRequest_ExplainsWhy(string scenario)

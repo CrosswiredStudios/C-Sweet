@@ -84,6 +84,45 @@ public class MediaFinisherTests
         finally { folder.Delete(true); }
     }
 
+    [Theory]
+    [InlineData("cutout",false,"RemoveBackground")]
+    [InlineData("cutout",true,"RemoveBackground")]
+    [InlineData("upscale2x",true,"ImageUpscaleWithModel")]
+    [InlineData("upscale4x",true,"ImageUpscaleWithModel")]
+    public void Image_tools_bind_uploaded_names_and_preserve_the_selected_output(string tool,bool edit,string expected)
+    {
+        var operation = new GenAiOperationConfiguration { OutputSelector="9", TemplateJson = """
+            {"1":{"class_type":"Sampler","inputs":{"seed":"{{seed}}"}},"9":{"class_type":"SaveImage","inputs":{"images":["1",0],"filename_prefix":"art"}}}
+            """ };
+        var request = new GenAiMediaRequest("test",Seed:37,
+            Production:new([new()],Variants:edit ? 1 : 2,LocalOnly:true,ImageTool:tool));
+        const string upload = "source (2).png";
+        using var json = JsonDocument.Parse(ComfyUiGenAiProviderAdapter.RenderWorkflow(operation,request,edit ? [upload] : []));
+        var graph = json.RootElement;
+        JsonElement Inputs(string node) => graph.GetProperty(node).GetProperty("inputs");
+        Assert.Equal("art",Inputs("9").GetProperty("filename_prefix").GetString());
+        Assert.Equal("csweet_JoinImageWithAlpha",Inputs("9").GetProperty("images")[0].GetString());
+        Assert.Equal(!edit,graph.TryGetProperty("1",out _));
+        Assert.Equal(tool=="upscale2x",graph.TryGetProperty("csweet_ImageScaleBy",out _));
+        Assert.Equal(edit ? "csweet_LoadImage" : "1",Inputs("csweet_"+expected).GetProperty("image")[0].GetString());
+        if (edit) Assert.Equal(upload,Inputs("csweet_LoadImage").GetProperty("image").GetString());
+        else Assert.Equal("variant1_csweet_JoinImageWithAlpha",Inputs("variant1_9").GetProperty("images")[0].GetString());
+        var alpha = Inputs("csweet_JoinImageWithAlpha").GetProperty("alpha");
+        Assert.Equal(tool=="cutout" ? "csweet_InvertMask" : "csweet_LoadImage",alpha[0].GetString());
+        Assert.Equal(tool=="cutout" ? 0 : 1,alpha[1].GetInt32());
+    }
+
+    [FixtureTheory]
+    [InlineData("text-to-image.png")]
+    public async Task Opaque_input_cannot_pass_cutout_validation_by_adding_padding(string source)
+    {
+        var path = Path.Combine(Environment.GetEnvironmentVariable("CSWEET_EXPORT_FIXTURES")!,source);
+        await using var data = File.OpenRead(path);
+        var error = await Assert.ThrowsAsync<GenAiProviderException>(() => MediaFinisher.ProcessAsync(
+            new([new(640,640,Fit:"contain")],LocalOnly:true,ImageTool:"cutout"),[new(source,"image/png",data)],default));
+        Assert.Contains("foreground",error.Message);
+    }
+
     [Fact]
     public void Variants_use_one_workflow_and_unique_reproducible_branches()
     {

@@ -551,6 +551,12 @@ public sealed class GenAiJobService(
         {
             try { MediaFinisher.Validate(plan, sourceIds.Count); }
             catch (ArgumentException error) { throw new InvalidOperationException(error.Message, error); }
+            if (plan.ImageTool != null && (operation.ProviderProfile.ProviderType != GenAiProviderType.ComfyUiLocal ||
+                request.MaskAssetId.HasValue || request.DurationSeconds.HasValue ||
+                (operationType == GenAiOperationType.ImageGeneration
+                    ? sourceIds.Count != 0 || plan.ImageTool != "cutout"
+                    : operationType != GenAiOperationType.ImageEditing || sourceIds.Count != 1 || plan.Variants != 1)))
+                throw new InvalidOperationException("Choose local image generation for a new cutout or local editing with one still image.");
             if (plan.DelayMinutes > 0 && scope?.AssignmentWorkId != null)
                 throw new InvalidOperationException("Schedule the work item instead of delaying its assigned execution.");
             if (plan.Combine == "extend" && (operationType != GenAiOperationType.VideoEditing ||

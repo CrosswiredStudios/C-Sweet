@@ -145,6 +145,8 @@ public abstract class ComfyUiGenAiProviderAdapter(IHttpClientFactory clients) : 
         var workflow = GenAiAdapterHelpers.RenderTemplate(operation.TemplateJson!, request);
         for (var index = 0; index < sourceFileNames.Count; index++)
             workflow = workflow.Replace($"{{{{source_asset_{index}}}}}", GenAiAdapterHelpers.JsonStringContent(sourceFileNames[index]), StringComparison.Ordinal);
+        if (request.Production?.ImageTool is { } tool)
+            workflow = ComfyImageTools.Render(workflow, operation.OutputSelector!, sourceFileNames, tool);
         if (request.Production is not { Variants: > 1 } plan) return workflow;
         // One provider submission. Independent branches reuse ComfyUI's loaded models.
         var graph = JsonNode.Parse(workflow)!.AsObject();
@@ -152,7 +154,7 @@ public abstract class ComfyUiGenAiProviderAdapter(IHttpClientFactory clients) : 
         for (int i = 1; i < plan.Variants; i++)
         {
             var branch = JsonNode.Parse(RenderWorkflow(operation, request with
-                { Production = null, Seed = (int)(((long)seed + i) & int.MaxValue) }, sourceFileNames))!.AsObject();
+                { Production = plan with { Variants = 1 }, Seed = (int)(((long)seed + i) & int.MaxValue) }, sourceFileNames))!.AsObject();
             string Prefix(string id) => $"variant{i}_{id}";
             foreach (var (id, node) in branch)
             {
@@ -175,6 +177,8 @@ public abstract class ComfyUiGenAiProviderAdapter(IHttpClientFactory clients) : 
         var uploadedNames = new List<string>(inputs.Count);
         foreach (var input in inputs.Values)
         {
+            if (request.Production?.ImageTool is { } tool)
+                await MediaFinisher.CheckImageInputAsync(input, tool, cancellationToken);
             using var upload = Request(profile, HttpMethod.Post, Route("/upload/image"), apiKey);
             using var form = new MultipartFormDataContent();
             form.Add(new StreamContent(input.Content), "image", input.FileName);

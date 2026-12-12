@@ -143,10 +143,16 @@ public sealed partial class GenAiTestRunEndpointTests
 
     [LocalH3Fact]
     [Trait("Category", "LocalComfy")]
-    public async Task H3_operator_bench_runs_serially()
+    public Task H3_operator_bench_runs_serially() => BenchAsync(false);
+
+    [LocalH3Fact]
+    [Trait("Category", "LocalComfy")]
+    public Task H3_operator_image_tools_preserve_alpha_and_dimensions() => BenchAsync(true);
+
+    private static async Task BenchAsync(bool imageTools)
     {
         var root = Environment.GetEnvironmentVariable("CSWEET_H3_TEST_ROOT")!;
-        var output = Directory.CreateDirectory(Path.Combine(root, "artifacts", "h3")).FullName;
+        var output = Directory.CreateDirectory(Path.Combine(root, "artifacts", "h3", imageTools ? "image-tools" : "")).FullName;
         if (Directory.EnumerateFileSystemEntries(output).Any())
             output = Directory.CreateDirectory(Path.Combine(output, Guid.NewGuid().ToString("N"))).FullName;
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(45));
@@ -157,7 +163,14 @@ public sealed partial class GenAiTestRunEndpointTests
         var db = scope.ServiceProvider.GetRequiredService<CSweetDbContext>();
         var adapter = new ComfyUiLocalGenAiProviderAdapter(scope.ServiceProvider.GetRequiredService<IHttpClientFactory>());
         var profile = await db.GenAiProviderProfiles.SingleAsync(ct);
-        var cases = new[]
+        Assert.Equal("http://127.0.0.1:8188",profile.BaseUrl);
+        var cases = imageTools ? new[]
+        {
+            ("transparent", GenAiOperationType.ImageGeneration, "Studio product photo of a single bright red ceramic teapot, handle and spout visible, isolated on plain white, no shadows, centered with ample margins."),
+            ("background-removed", GenAiOperationType.ImageEditing, "Remove the background."),
+            ("upscale2x", GenAiOperationType.ImageEditing, "AI upscale 2x."),
+            ("upscale4x", GenAiOperationType.ImageEditing, "AI upscale 4x.")
+        } : new[]
         {
             ("text-to-image", GenAiOperationType.ImageGeneration, "A cinematic white lighthouse on a rocky coast overlooking a stormy ocean at sunset, golden light breaking through clouds."),
             ("image-to-image", GenAiOperationType.ImageEditing, "Keep the lighthouse and rocky coast, change the storm to a calm morning with warm sunlight, clear sky, gentle waves."),
@@ -170,13 +183,16 @@ public sealed partial class GenAiTestRunEndpointTests
             var video = name.EndsWith("video");
             var path = Path.Combine(output, name + (video ? ".mp4" : ".png"));
             var operation = Operation(Guid.NewGuid(), name, true, DateTimeOffset.UtcNow);
+            var workflow = !imageTools ? name : previous == null ? "text-to-image" : "image-to-image";
+            var tool = name.StartsWith("upscale") ? name : "cutout";
             operation.OperationType = type;
             operation.OutputSelector = "9";
-            operation.TemplateJson = await File.ReadAllTextAsync(Path.Combine(root, "samples", "comfyui", "minimax-h3", name + ".json"), ct);
+            operation.TemplateJson = await File.ReadAllTextAsync(Path.Combine(root, "samples", "comfyui", "minimax-h3", workflow + ".json"), ct);
             db.GenAiOperationConfigurations.Add(operation);
             await db.SaveChangesAsync(ct);
-            var source = name.StartsWith("image-") ? previous! : null;
+            var source = workflow.StartsWith("image-") ? previous! : null;
             var request = new GenAiMediaRequest(prompt, Seed: 5128, Width: 1024, Height: 576,
+                Production: imageTools ? new([new()],LocalOnly:true,ImageTool:tool) : null,
                 DurationSeconds: video ? 5 : null, SourceAssetIds: source is null ? null : [source.Id]);
             {
                 using var queued = await client.PostAsJsonAsync("/api/genai-test-runs",
@@ -201,12 +217,33 @@ public sealed partial class GenAiTestRunEndpointTests
                 Assert.Equal(video ? "video/mp4" : "image/png", file.ContentType);
                 await using var data = file.Output.Content;
                 await using var dest = File.Create(path);
-                await data.CopyToAsync(dest, ct);
+                if (submitted.Production is { } plan)
+                {
+                    var result = Assert.Single(await MediaFinisher.ProcessAsync(plan,poll.Outputs,ct));
+                    await using var content = result.Content;
+                    int factor = tool switch { "upscale2x" => 2, "upscale4x" => 4, _ => 1 };
+                    Assert.Equal(1024 * factor,result.Width);
+                    Assert.Equal(576 * factor,result.Height);
+                    await content.CopyToAsync(dest,ct);
+                }
+                else await data.CopyToAsync(dest, ct);
             }
-            if (!video)
+            if (!video && (!imageTools || tool == "cutout"))
             {
+                // Start removal with an opaque photograph, then upscale the resulting cutout.
+                var opaque = name == "transparent";
+                if (opaque)
+                {
+                    await using var original = File.OpenRead(path);
+                    var jpeg = Assert.Single(await MediaFinisher.ProcessAsync(new([new(Format:"jpg")],Local:true),
+                        [new("original.png","image/png",original)],ct));
+                    await using var content = jpeg.Content;
+                    path = Path.Combine(output,"opaque.jpg");
+                    await using var destination = File.Create(path);
+                    await content.CopyToAsync(destination,ct);
+                }
                 previous = new MediaAsset { Id = Guid.NewGuid(), OrganizationId = OrganizationId,
-                    FileName = Path.GetFileName(path), ContentType = "image/png", SizeBytes = new FileInfo(path).Length };
+                    FileName = Path.GetFileName(path), ContentType = opaque ? "image/jpeg" : "image/png", SizeBytes = new FileInfo(path).Length };
                 db.MediaAssets.Add(previous);
                 await db.SaveChangesAsync(ct);
             }
