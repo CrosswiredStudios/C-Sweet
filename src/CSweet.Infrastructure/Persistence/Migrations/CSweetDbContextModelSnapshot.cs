@@ -2784,6 +2784,22 @@ namespace CSweet.Infrastructure.Persistence.Migrations
                     b.ToTable("ArtifactRevisions");
                 });
 
+            modelBuilder.Entity("CSweet.Domain.Core.FinanceDelivery", b =>
+                {
+                    b.Property<Guid>("OrganizationId").HasColumnType("uuid");
+                    b.Property<Guid>("MemberKey").HasColumnType("uuid");
+                    b.Property<string>("Currency").HasMaxLength(3).HasColumnType("character varying(3)");
+                    b.Property<Guid>("Recipient").HasColumnType("uuid");
+                    b.Property<Guid>("Source").HasColumnType("uuid");
+                    b.Property<bool>("External").HasColumnType("boolean");
+                    b.Property<bool>("Ready").IsConcurrencyToken().HasColumnType("boolean");
+                    b.Property<DateOnly>("Due").HasColumnType("date");
+                    b.HasKey("OrganizationId", "MemberKey", "Currency", "Recipient", "Source", "External");
+                    b.HasIndex("Ready", "Due");
+                    b.HasIndex("Recipient", "External", "Ready", "Due");
+                    b.ToTable("FinanceDelivery");
+                });
+
             modelBuilder.Entity("CSweet.Domain.Core.FinanceBook", b =>
                 {
                     b.Property<Guid>("OrganizationId").HasColumnType("uuid");
@@ -18994,6 +19010,12 @@ namespace CSweet.Infrastructure.Persistence.Migrations
                         .IsRequired();
 
                     b.Navigation("Artifact");
+                });
+
+            modelBuilder.Entity("CSweet.Domain.Core.FinanceDelivery", b =>
+                {
+                    b.HasOne("CSweet.Domain.Core.FinanceBook", null).WithMany().HasForeignKey("OrganizationId", "MemberKey", "Currency")
+                        .OnDelete(DeleteBehavior.Cascade).IsRequired();
                 });
 
             modelBuilder.Entity("CSweet.Domain.Core.FinanceBook", b =>

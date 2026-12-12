@@ -4,7 +4,7 @@ The Finance workspace uses the Headquarters SimpleFIN connector. Its contextual 
 
 ## Finance workspace
 
-Apply the normal Headquarters migrations through `20261212234000_FinanceBooks` and deploy the API and UI together. Keep the existing data protection key ring. Update the agents through their published releases and Installed Agents. There is no separate connector plugin. Viewing and annotating transactions does not require an agent.
+Apply the normal Headquarters migrations through `20261212235500_FinanceDeliveries` and deploy the API and UI together. Keep the existing data protection key ring. Update the agents through their published releases and Installed Agents. There is no separate connector plugin. Viewing and annotating transactions does not require an agent.
 
 Open **Finance** for the selected organization at `/organizations/{organizationId}/finance`. `FinanceEndpoints` derives the active human member from the signed-in application user. A human CEO can switch between company records and their own personal data. Other active human members start in their own personal workspace. The scope switch discards the prior selection, local chat draft, filters and company document list.
 

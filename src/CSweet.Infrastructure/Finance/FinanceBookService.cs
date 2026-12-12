@@ -93,6 +93,8 @@ public sealed partial class BankFeedService
         catch(CryptographicException){throw new ArgumentException("Backup is damaged or belongs to another book or key ring.");}
         if(data.Events.LastOrDefault()?.Revision!=backup.Revision) throw RefreshWorkspace();
         data.Grants.Clear();
+        data.ExternalReviews.Clear();
+        data.ReminderRecipients.Clear();
         return await SaveBook(row,data,actor,Guid.NewGuid(),"restore",backup.Revision.ToString("N"),"Encrypted recovery",token);
     }
 
@@ -122,7 +124,9 @@ public sealed partial class BankFeedService
             throw new UnauthorizedAccessException();
         var editor=new BookEditor(data,change,currency,actor,Today);
         string detail;
-        if(change.Action=="snapshot")
+        if(change.Action=="external-review")
+            detail=await GrantReviewAsync(row,data,actor,change,token);
+        else if(change.Action=="snapshot")
         {
             if(change.Snapshot.GetValueOrDefault()==Guid.Empty) throw RefreshWorkspace();
             var view=await WorkspaceAsync(org,actor,personal,new("all",currency,change.Account,Revision:change.Snapshot),token,true);
@@ -147,7 +151,11 @@ public sealed partial class BankFeedService
         if(row.Revision==Guid.Empty) db.Add(row); else db.Attach(row);
         row.Payload=BooksKey(row).Protect(bytes);
         row.Revision=revision;
-        try { await db.SaveChangesAsync(token); }
+        try
+        {
+            await ScheduleDeliveriesAsync(row,data,token);
+            await db.SaveChangesAsync(token);
+        }
         finally { db.Entry(row).State=EntityState.Detached; }
         return new(row.Revision,row.Currency,Today,data);
     }

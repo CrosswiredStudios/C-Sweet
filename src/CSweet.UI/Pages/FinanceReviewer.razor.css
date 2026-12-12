@@ -1,0 +1,12 @@
+.reviewer {max-width:48rem; margin:2rem auto; padding:0 1rem;}
+section {margin-top:1rem; padding:1.3rem; border:1px solid var(--mud-palette-divider); border-radius:1rem;}
+h1 {font-size:1.8rem; font-weight:650;}
+h2 {font-size:1.15rem; font-weight:600;}
+h3 {font-weight:600; overflow-wrap:anywhere;}
+p, dl {margin:.8rem 0;}
+button {background:var(--mud-palette-primary); color:var(--mud-palette-primary-text); border-radius:.5rem; padding:.6rem .9rem;}
+button:disabled {opacity:.6;}
+textarea {display:block; width:100%; font-family:monospace; margin:.5rem 0; border:1px solid var(--mud-palette-divider); padding:.6rem;}
+article {border-top:1px solid var(--mud-palette-divider); margin-top:1rem; padding-top:1rem;}
+dl {display:grid; grid-template-columns:1fr auto; gap:.35rem;}
+dd {text-align:right; font-variant-numeric:tabular-nums;}

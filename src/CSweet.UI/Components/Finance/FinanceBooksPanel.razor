@@ -105,6 +105,14 @@
             }
             <section class="panel stack">
                 <div class="between"><h2>Needs attention</h2><label class="check"><input type="checkbox" @bind="_hidden" @bind:after="FirstPage"/> Include hidden</label></div>
+                <details>
+                    <summary>Private reminders · @(Data.ReminderRecipients.Contains(Directory.MemberId)?"On":"Off")</summary>
+                    <p>Show a private count beside Finance starting seven days before obligations, goals and document checks are due in this book. Snoozing, dismissing and completing items updates the count. No email or calendar event is sent.</p>
+                    @if(Data.ReminderRecipients.Contains(Directory.MemberId))
+                    {<button @onclick='()=>Apply(Command("reminders") with {Kind="Off"})'>Turn off reminders</button>}
+                    else
+                    {<button @onclick='()=>Apply(Command("reminders") with {Kind="On"})'>Turn on reminders</button>}
+                </details>
                 <label>Find a transaction or reminder<input type="search" @bind="_filter" @bind:event="oninput" @bind:after="FirstPage"/></label>
                 @{ var issues=VisibleIssues(); }
                 @if(issues.Length==0){<p>No matching requests. @_pending.Length pending postings remain across all years.</p>}
@@ -303,6 +311,27 @@
                 </div>
                 @foreach(var grant in Data.Grants)
                 {<div class="between">@Member(grant.Member) · @grant.Year · until @grant.Through <button @onclick='()=>Apply(Command("revoke") with {Delegate=grant.Member,Amount=grant.Year})'>Revoke</button></div>}
+                <details>
+                    <summary>Share totals with an external accountant</summary>
+                    <p>Ask the reviewer to sign in to this installation at <a href="/finance/reviewer">Finance reviewer</a> and give you their verified email address and 24-hour pairing code. No organization membership is required.</p>
+                    <div class="controls">
+                        <label>Reviewer email<input type="email" autocomplete="off" maxlength="320" @bind="_reviewEmail" @bind:after="ClearApproval"/></label>
+                        <label>Pairing code<input type="password" autocomplete="off" maxlength="2048" @bind="_reviewCode" @bind:after="ClearApproval"/></label>
+                        <label>Client alias<input maxlength="60" @bind="_reviewAlias" @bind:after="ClearApproval"/></label>
+                        <label>Through · UTC<input type="date" min="@book.Today.ToString("yyyy-MM-dd")" max="@book.Today.AddDays(30).ToString("yyyy-MM-dd")" @bind="_externalThrough" @bind:after="ClearApproval"/></label>
+                    </div>
+                    @{var preview=Report(_year);}
+                    <p>@_reviewAlias · @_year · @_currency · Income @F(preview.Income) · Expenses @F(preview.Expense) · Assets @F(preview.Assets) · Liabilities @F(preview.Liabilities) · Cash @F(preview.Cash) · @preview.Pending pending</p>
+                    <p>The recipient sees this fixed summary for up to 30 days. A new share replaces their prior snapshot for this year and book. Revocation stops future reads. Copies already saved remain with the recipient.</p>
+                    <label class="check"><input type="checkbox" @bind="_approveReview"/> I checked the recipient, year and amounts.</label>
+                    <button disabled="@(!_approveReview || string.IsNullOrWhiteSpace(_reviewAlias) || string.IsNullOrWhiteSpace(_reviewEmail) || string.IsNullOrWhiteSpace(_reviewCode))" @onclick="ShareExternally">Share totals with @_reviewEmail</button>
+                    @foreach(var grant in Data.ExternalReviews)
+                    {
+                        <div class="between">@grant.Email · @grant.Summary.Year · through @grant.Summary.Through
+                            <button @onclick='()=>Apply(Command("revoke-external") with {Target=grant.Id})'>Revoke external review</button>
+                        </div>
+                    }
+                </details>
                 <h3>Shared with me</h3>
                 @foreach(var s in _shares)
                 {
@@ -500,11 +529,13 @@
     private Task Export()=>Download.InvokeAsync(($"workpapers-{Scope}-{_currency}-{_year}.txt",BookAnalysis.Workpapers(_book!,_year)));
     private Task Invoice(BookItem i)=>Download.InvokeAsync(($"invoice-{i.Id:N}.txt",$"Invoice draft · {i.Id:N}\n{i.Name}\nDue {i.Date:yyyy-MM-dd}\n{i.Unit}\n{i.Note}\nTotal {F(i.Amount)}"));
     private void FirstPage()=>_offsetPage=0;
+    private void ClearApproval()=>_approveReview=false;
     private void SetYear(object? value)
     {
         if(int.TryParse(value?.ToString(),out int year) && year is >=1901 and <=9900)
         {
             _year=year;
+            ClearApproval();
             FirstPage();
             _companies=null;
             if(_page=="Tax center") _date=new(year,12,31);

@@ -386,6 +386,14 @@ internal sealed partial class BookEditor(BookData data, BookChange change, strin
             case "revoke":
                 data.Grants.RemoveAll(g=>g.Member==c.Delegate && g.Year==c.Amount);
                 return $"{c.Delegate} · {c.Amount}";
+            case "revoke-external":
+                if(data.ExternalReviews.RemoveAll(g=>g.Id==c.Target)!=1) throw Invalid("Choose a current review.");
+                return $"External review revoked · {c.Target}";
+            case "reminders":
+                if(c.Kind is not ("On" or "Off")) throw Invalid("Choose a reminder preference.");
+                data.ReminderRecipients.RemoveAll(id=>id==actor);
+                if(c.Kind=="On") data.ReminderRecipients.Add(actor);
+                return $"Private reminders · {c.Kind}";
             case "decision":
                 if(!BookAnalysis.Issues(data,today).Any(i=>i.Key==c.Reference) ||
                     c.Kind is not ("Dismissed" or "Snoozed" or "Open" or "Delegated") ||

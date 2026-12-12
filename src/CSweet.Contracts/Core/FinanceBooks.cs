@@ -45,6 +45,8 @@ public sealed class BookData
     public List<Reconciliation> Reconciled { get; init; } = [];
     public List<BookEvent> Events { get; init; } = [];
     public List<BookGrant> Grants { get; init; } = [];
+    public List<ExternalReviewGrant> ExternalReviews { get; init; } = [];
+    public List<Guid> ReminderRecipients { get; init; } = [];
     public Dictionary<string,string> Duplicates { get; init; } = [];
     public Dictionary<string,ImportedTrade> ImportedTrades { get; init; } = [];
     public DateOnly? ClosedThrough { get; set; }
@@ -70,6 +72,11 @@ public sealed record ImportedTrade(Guid Entry,string Fingerprint);
 public sealed record TradePreview(int NewCount,int KnownCount,int ReversedCount,decimal CashChange,decimal Gain,
     DateOnly From,DateOnly To,string[] Securities);
 public sealed record BookGrant(Guid Member, int Year, DateOnly Through, BookReport Summary);
+public sealed record ReviewPairing(string Email, string Code, DateTimeOffset Expires);
+public sealed record ExternalReview(string Label, int Year, string Currency, DateOnly Through,
+    decimal Income, decimal Expenses, decimal Cash, decimal Assets, decimal Liabilities, int Pending);
+public sealed record ExternalReviewGrant(Guid Id, Guid Issuer, Guid Recipient, string Email, ExternalReview Summary);
+public sealed record FinanceAlert(Guid Item, bool Personal, string Currency, DateOnly Due);
 public sealed record BookMember(Guid Id, string Name);
 public sealed record SharedBooks(Guid Owner, string Currency, BookGrant Grant);
 public sealed record CompanyFigures(string Company, decimal Income, decimal Expenses, decimal Cash, int Pending);

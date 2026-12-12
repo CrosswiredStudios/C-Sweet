@@ -927,6 +927,16 @@ public sealed partial class CSweetDbContext : IdentityDbContext<ApplicationUser,
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
+        modelBuilder.Entity<FinanceDelivery>(delivery =>
+        {
+            delivery.HasKey(d => new { d.OrganizationId, d.MemberKey, d.Currency, d.Recipient, d.Source, d.External });
+            delivery.Property(d => d.Currency).HasMaxLength(3);
+            delivery.Property(d => d.Ready).IsConcurrencyToken();
+            delivery.HasIndex(d => new { d.Ready, d.Due });
+            delivery.HasIndex(d => new { d.Recipient, d.External, d.Ready, d.Due });
+            delivery.HasOne<FinanceBook>().WithMany()
+                .HasForeignKey(d => new { d.OrganizationId, d.MemberKey, d.Currency }).OnDelete(DeleteBehavior.Cascade);
+        });
         modelBuilder.Entity<FinanceBook>(book =>
         {
             book.HasKey(x => new { x.OrganizationId, x.MemberKey, x.Currency });

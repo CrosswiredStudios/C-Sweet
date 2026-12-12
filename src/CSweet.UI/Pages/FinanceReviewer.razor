@@ -1,0 +1,83 @@
+@page "/finance/reviewer"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@using CSweet.Contracts.Core
+@using System.Net.Http.Json
+@inject HttpClient Http
+@implements IDisposable
+<PageTitle>Finance reviewer · C-Sweet</PageTitle>
+
+<main class="reviewer">
+    <h1>Finance reviewer</h1>
+    <p>Use a verified account to receive read-only summaries. You can review totals without joining the client's organization.</p>
+    <section>
+        <h2>Pair with a client</h2>
+        <p>Give your verified email and code to the person sharing a report. The code expires in 24 hours. It lets the client send a report to your account. It cannot open a report.</p>
+        <button disabled="@_busy" @onclick="Pair">Create pairing code</button>
+        @if (_pairing is {} pairing)
+        {
+            <p>@pairing.Email · expires @pairing.Expires.UtcDateTime.ToString("u")</p>
+            <label>Pairing code<textarea rows="4" spellcheck="false" readonly value="@pairing.Code"></textarea></label>
+            <button @onclick="()=>_pairing=null">Hide code</button>
+        }
+    </section>
+    <section>
+        <h2>Shared summaries</h2>
+        <button disabled="@_busy" @onclick="Reload">Refresh reports</button>
+        @if (_error != null) { <p role="alert">@_error</p> }
+        @if (_busy) { <p role="status">Checking access…</p> }
+        else if (_reports is { Length:0 }) { <p>No active summaries for this account.</p> }
+        @foreach (var report in _reports ?? [])
+        {
+            <article>
+                <h3>@report.Label · @report.Year · @report.Currency</h3>
+                <small>Snapshot available through @report.Through UTC · @report.Pending pending entries</small>
+                <dl>
+                    <dt>Income</dt><dd>@report.Income.ToString("N2")</dd>
+                    <dt>Expenses</dt><dd>@report.Expenses.ToString("N2")</dd>
+                    <dt>Result</dt><dd>@((report.Income-report.Expenses).ToString("N2"))</dd>
+                    <dt>Assets</dt><dd>@report.Assets.ToString("N2")</dd>
+                    <dt>Liabilities</dt><dd>@report.Liabilities.ToString("N2")</dd>
+                    <dt>Cash</dt><dd>@report.Cash.ToString("N2")</dd>
+                </dl>
+            </article>
+        }
+        <p>Client-supplied aliases and posted totals only. Confirm the sender and check completeness independently.</p>
+    </section>
+</main>
+
+@code {
+    private readonly CancellationTokenSource _stop = new();
+    private ReviewPairing? _pairing;
+    private ExternalReview[]? _reports;
+    private bool _busy;
+    private string? _error;
+    protected override Task OnInitializedAsync() => Reload();
+    private Task Reload() => Request(false);
+    private Task Pair() => Request(true);
+    private async Task Request(bool pair)
+    {
+        if (_busy) return;
+        _busy = true;
+        _error = null;
+        if (pair) _pairing = null;
+        else _reports = null;
+        try
+        {
+            if (pair)
+            {
+                using var response = await Http.PostAsJsonAsync("api/finance/reviewer/pair", new {}, _stop.Token);
+                response.EnsureSuccessStatusCode();
+                _pairing = await response.Content.ReadFromJsonAsync<ReviewPairing>(_stop.Token);
+            }
+            else _reports = await Http.GetFromJsonAsync<ExternalReview[]>("api/finance/reviewer/reports", _stop.Token);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException)
+        {
+            _pairing = null;
+            _reports = null;
+            _error = "Could not verify access. Check your sign-in and verified email, then retry.";
+        }
+        finally { _busy = false; }
+    }
+    public void Dispose() { _stop.Cancel(); _stop.Dispose(); }
+}

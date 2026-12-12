@@ -4,7 +4,7 @@ Open **Finance → Books & planning**. Choose Business or Personal first. Each b
 
 ## Setup
 
-Deploy the API and UI together. Use the normal migration path through `20261212221000_FinanceWorkspace` and `20261212234000_FinanceBooks`. Back up the database and preserve the existing ASP.NET Core Data Protection key ring. The book and its recovery file depend on those keys.
+Deploy the API and UI together. Use the normal migration path through `20261212221000_FinanceWorkspace`, `20261212234000_FinanceBooks` and `20261212235500_FinanceDeliveries`. Back up the database and preserve the existing ASP.NET Core Data Protection key ring. The book and its recovery file depend on those keys.
 
 In Development, run `./scripts/Add-LocalCatalogAgents.ps1` in PowerShell 7 with the configured repository roots, or run `./scripts/Add-FinanceSpecialists.ps1` for the nine profiles alone. The latter assembles one source tree per manifest from `agents/FinanceSpecialists`. The shared project expects a manifest in the assembled root. The scripts preserve existing source directories. Installation, grants and subsequent published updates are separate steps. See the [Finance agent guide](../finance-agent-and-connectors.md) for SimpleFIN, wage documents and the CFO and preparer handoff.
 
@@ -33,12 +33,25 @@ Date,Account,Currency,Amount,Description,Reference
 | Area | What the user can do | Boundary |
 | --- | --- | --- |
 | Books | Stage a bank snapshot or historical CSV, split a posting, match a transfer, mark a duplicate, record a journal, reconcile, close and reopen | Only confirmed entries affect statements. A transfer across different dates needs separate entries through a clearing account. |
-| Review | Find unposted rows, missing tax evidence, potential duplicates and approaching or overdue obligations. Snooze or restore a decision. | The list is calculated on open or refresh. Dismissal never posts a row or settles a bill. |
+| Review | Find unposted rows, missing tax evidence, potential duplicates and approaching or overdue obligations. Enable private reminders. Snooze or restore a decision. | The list is calculated on open or refresh. The navigation count updates in the background. Dismissal never posts a row or settles a bill. |
 | Operations | Compare incoming and outgoing amounts overdue, in the next seven days, in days 8–30 and later. Track invoices, bills, payroll totals, subscriptions, leases and maintenance. Download invoice drafts. Match a settlement to a pending bank posting or record it manually. | Open items stay outside the ledger. Repeated items advance one interval on completion. No transfers, payroll processing or customer delivery occur. |
 | Personal, property and business | Use separate units, record ownership, review results by activity, track goals, mileage, loans and asset schedules. Compare companies where the user holds current CEO access. | Tag entries with the owner's share. Company comparison keeps one currency and does not eliminate transactions between companies. |
 | Investments and planning | Record lots and sales, or preview the brokerage template below. Compare monthly scenarios against current assumptions and save a scenario. | Book gains are computed on the selected lot. Prices, tax adjustments, withholding and corporate actions require separate review. Scenarios use the entered assumptions. |
 | Tax preparation | Build a year-specific organizer, track payments and follow-ups, export workpapers and request the preparer's source review. | An organizer completion count describes the user's list. It cannot certify a filing, tax code coverage or a deduction. A return draft still needs independent review. |
-| Collaboration | Share account totals, save the company review in Documents, prepare a private message or export a workpaper package. | Document grants, summary grants, feed permissions and chat retention are independent. This version has no external guest portal. |
+| Collaboration | Share account totals, save the company review in Documents, prepare a private message or export a workpaper package. | Document grants, summary grants, feed permissions and chat retention are independent. External reviewers receive only the previewed totals. |
+
+### Private reminders
+
+Under **Review → Private reminders**, subscribe for the active currency and scope. The badge beside Finance counts open obligations, reminders, goals, document requests, tax questions and filing checks starting seven days ahead. This is an in-app reminder. It sends no email or calendar invite. Only the subscriber sees the badge. Business book decisions still apply to all authorized operators of that book.
+
+`BankFeedService.ScheduleDeliveriesAsync` saves the book and routing rows atomically. `FinanceReminderWorker` activates up to 250 due rows per minute using UTC dates. The navigation indicator refreshes once per minute. The queue survives restarts. Snoozing or clearing an item updates it on the same write. Authorization is checked again on reads. Backup recovery resets subscriptions and grants. The routing table contains the organization, member key, currency, recipient ID, item or grant ID, date and delivery flags.
+
+### Reviewing outside the client organization
+
+1. Sign in to the same C-Sweet installation with a verified account at `/finance/reviewer`. Generate a pairing code and provide it to the client with the verified email. The pairing code expires in 24 hours and only permits receiving a new share.
+2. In **Access & history → Share totals with an external accountant**, enter the email, code, a non-identifying alias and a UTC end date within 30 days. Check the recipient and exact preview. Confirm only the intended year and currency.
+3. The reviewer refreshes the portal to see active summaries. It shows up to 100 snapshots by expiration. Each contains the alias, year, currency, expiration date, income, expenses, assets, liabilities, cash and pending count. No bank grants or organization membership change. The client can revoke a grant or replace that year's snapshot.
+4. Each read checks the verified account, email, expiration and issuer's current authority. Losing access stops new reads. An already viewed copy or open page cannot be recalled. Use a private channel to exchange pairing details.
 
 ### Correcting mistakes and planning ahead
 
@@ -71,9 +84,11 @@ Financial Document Reviewer uses `AgentAttachmentRequest` from the SDK. Send one
 * Statement files support up to 50,000 rows per batch. Brokerage files support 2,000. Both have a 3 MB UI limit. Each book is a single encrypted aggregate limited to 24 MB of serialized data, intended for small books. Review scale before using large histories. Dates use UTC and amounts have at most two decimal places.
 * Staging creates an independent copy. Repeating the same snapshot refreshes review and evidence indicators without copying attachments or private notes. A feed disconnect leaves staged rows, journal, past exports and messages in place. Evidence flags describe the last staging. Verify source availability before relying on them.
 * Workpapers are plain text containing descriptions, notes and unit names. The encrypted backup includes the book, excluding the original feed and attachments. Restore accepts an empty book with the same keys, organization, member scope and currency. Restore clears grants. Preserve separate source documents and backups.
-* For a production rollout, verify key recovery, database migration and concurrency in a staging installation. Exercise live document extraction with synthetic data. Further work includes background notifications, external accountant invitations, provider-specific connections and jurisdiction-by-jurisdiction validation of filing workflows. No payment execution or electronic filing is enabled.
+* For a production rollout, verify key recovery and the upgrade on a staging copy. Exercise live document extraction with synthetic data. Provider-specific connections and jurisdiction-by-jurisdiction validation of filing workflows remain open. No payment execution or electronic filing is enabled.
 
 ## Regression coverage
+
+Run `./scripts/Test-FinancePostgres.ps1` in PowerShell 7 with a local Docker engine and a cached `postgres:17-alpine` image. The test starts a disposable loopback database, seeds an encrypted pre-upgrade book, migrates, exercises competing writers and notification workers, verifies grant revocation and stops the container. No host directories are mounted. The script restores prior process environment settings.
 
 Run the Headquarters Release tests for `BankFeedTests`, `FinanceWorkspaceRenderingTests`, `FinanceSpecialistTests` and `AgentCatalogServiceTests`. `FinanceBookPostgresModelAndRecoveryMigrationAgree` checks the PostgreSQL model against migrations offline. The recovery and import tests use separate in-memory contexts. The specialist tests use `AgentTestHost` with the actual summary draft and a scripted model for attachment responses. A live provider check needs separate configuration.
 

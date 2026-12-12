@@ -37,6 +37,9 @@ public partial class FinanceBooksPanel : IDisposable
     private TradePreview? _preview;
     private DateOnly _date=DateOnly.FromDateTime(DateTime.UtcNow),_through=DateOnly.FromDateTime(DateTime.UtcNow).AddDays(7);
     private Guid? _reviewer;
+    private string _reviewEmail="",_reviewCode="",_reviewAlias="";
+    private DateOnly _externalThrough;
+    private bool _approveReview;
     private int _year=DateTime.UtcNow.Year,_repeat,_offsetPage;
     private bool _busy,_hidden;
     private decimal _amount,_quantity,_starting,_income,_expenses,_change,_extra,_upfront;
@@ -90,6 +93,9 @@ public partial class FinanceBooksPanel : IDisposable
         _cash="Cash";_offset="Other expense";_reviewer=null;
         _date=_book?.Today??DateOnly.FromDateTime(DateTime.UtcNow);
         _through=_date.AddDays(7);
+        _externalThrough=_through;
+        _reviewEmail=_reviewCode=_reviewAlias="";
+        _approveReview=false;
         if(_page=="Tax center" && _date.Year!=_year) _date=new(_year,12,31);
     }
     private void Navigate(string page)
@@ -198,6 +204,8 @@ public partial class FinanceBooksPanel : IDisposable
         (d.Status=="Dismissed" || d.Status=="Snoozed" && d.Until>_book!.Today));
     private Task Decision(BookIssue i,string status)=>Apply(Command("decision") with {Reference=i.Key,Kind=status,Date=_book!.Today.AddDays(7)});
     private Task Discuss(string question)=>Stage.InvokeAsync(question);
+    private Task ShareExternally()=>Apply(new BookChange(_book!.Revision,Guid.NewGuid(),
+        "external-review",_externalThrough,_reviewAlias,_year,_reviewEmail,Reference:_reviewCode));
     private string Member(Guid key)=>key==Guid.Empty?"Company":_members.FirstOrDefault(m=>m.Id==key)?.Name??"Former member";
     private Task Trade(bool sell)
     {

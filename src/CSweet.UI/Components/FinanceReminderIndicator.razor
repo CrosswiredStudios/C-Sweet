@@ -1,0 +1,68 @@
+@using CSweet.Contracts.Core
+@using System.Net.Http.Json
+@inject IBusinessContext BusinessContext
+@inject HttpClient Http
+@implements IAsyncDisposable
+
+@if (_count > 0)
+{
+    <span class="communications-nav-badge" title="@_description" aria-label="@_description">@(_count > 100 ? "100+" : _count.ToString())</span>
+}
+
+@code {
+    private int _count;
+    private string _description = "";
+    private readonly CancellationTokenSource _stop = new();
+    private Task? _updates;
+    private long _version;
+
+    protected override void OnInitialized()
+    {
+        BusinessContext.Changed += Changed;
+        _updates = RunAsync();
+    }
+    private void Changed() => _ = InvokeAsync(async () =>
+    {
+        _count = 0;
+        _description = "";
+        StateHasChanged();
+        await Refresh();
+    });
+
+    private async Task Refresh()
+    {
+        var version = ++_version;
+        var id = BusinessContext.SelectedBusiness?.Id;
+        if (id == null || _stop.IsCancellationRequested) return;
+        FinanceAlert[] alerts;
+        try
+        {
+            alerts = await Http.GetFromJsonAsync<FinanceAlert[]>($"api/organizations/{id}/finance/alerts", _stop.Token) ?? [];
+        }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException)
+        {
+            alerts = [];
+        }
+        if (version != _version || _stop.IsCancellationRequested || id != BusinessContext.SelectedBusiness?.Id) return;
+        _count = alerts.Length;
+        var books = alerts.Select(a => (a.Personal ? "Personal " : "Business ") + a.Currency).Distinct();
+        _description = "Finance reminders · Books & planning · Review · " + string.Join(", ", books);
+        StateHasChanged();
+    }
+    private async Task RunAsync()
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1));
+        try
+        {
+            do { await Refresh(); } while (await timer.WaitForNextTickAsync(_stop.Token));
+        }
+        catch (OperationCanceledException) when (_stop.IsCancellationRequested) { }
+    }
+    public async ValueTask DisposeAsync()
+    {
+        BusinessContext.Changed -= Changed;
+        _stop.Cancel();
+        if (_updates != null) await _updates;
+        _stop.Dispose();
+    }
+}

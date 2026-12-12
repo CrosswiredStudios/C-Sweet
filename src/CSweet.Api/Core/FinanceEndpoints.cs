@@ -13,6 +13,13 @@ public static class FinanceEndpoints
     public static IEndpointRouteBuilder MapFinanceEndpoints(this IEndpointRouteBuilder routes)
     {
         var group = routes.MapGroup("/api/organizations/{organizationId:guid}/finance").RequireAuthorization();
+        var portal = routes.MapGroup("/api/finance/reviewer").RequireAuthorization();
+        portal.MapPost("/pair", (HttpContext http, BankFeedService banks, CancellationToken ct) =>
+            Verified(http, async user => Results.Ok(await banks.CreatePairingAsync(user,ct))));
+        portal.MapGet("/reports", (HttpContext http, BankFeedService banks, CancellationToken ct) =>
+            Verified(http, async user => Results.Ok(await banks.ExternalReviewsAsync(user,ct))));
+        group.MapGet("/alerts", (Guid organizationId, HttpContext http, CSweetDbContext db, BankFeedService banks, CancellationToken ct) =>
+            Execute(organizationId,http,db,async (actor,_) => Results.Ok(await banks.FinanceAlertsAsync(organizationId,actor,ct)),ct));
         group.MapGet("/directory", (Guid organizationId, HttpContext http, CSweetDbContext db, BankFeedService banks, CancellationToken ct) =>
             Execute(organizationId, http, db, async (actor, _) => Results.Ok(await banks.DirectoryAsync(organizationId, actor, ct)), ct));
         // POST searches keep merchant names and notes out of URLs and request logs.
@@ -79,6 +86,14 @@ public static class FinanceEndpoints
             Execute(organizationId,http,db,async (actor,_) => Results.Ok(await banks.RestoreBookAsync(organizationId,actor,Personal(scope),currency,backup,ct)),ct))
             .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(35000000));
         return routes;
+    }
+
+    private static async Task<IResult> Verified(HttpContext http, Func<Guid, Task<IResult>> operation)
+    {
+        http.Response.Headers.CacheControl = "private, no-store";
+        if (http.User.GetApplicationUserId() is not Guid user) return Results.Unauthorized();
+        try { return await operation(user); }
+        catch (UnauthorizedAccessException) { return Results.Forbid(); }
     }
 
     private static bool Personal(string scope) => scope switch
