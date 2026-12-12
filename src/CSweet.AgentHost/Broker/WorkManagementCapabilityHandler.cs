@@ -923,12 +923,16 @@ public sealed partial class WorkManagementCapabilityHandler(
                     .Sum(item => item.EstimatePoints ?? 0)
             })
             .ToDictionaryAsync(x => x.SprintId, cancellationToken);
+        var acceptance = await SprintAcceptance.ReadAsync(db, organizationId, input.BoardId, cancellationToken);
         var result = sprints.Select(x =>
         {
             counts.TryGetValue(x.Id, out var count);
-            return ToAgentSprint(
+            var response = ToAgentSprint(
                 x, count?.Total ?? 0, count?.Completed ?? 0,
                 count?.PlannedPoints ?? 0, count?.CompletedPoints ?? 0);
+            // Keep the existing agent lifecycle vocabulary across upgrades.
+            return x.Status == WorkSprintStatus.Completed && acceptance.Pending(x.Id)
+                ? response with { Status = "Active", CompletedAt = null } : response;
         }).ToList();
         await WriteAuditAsync(
             organizationId, installationId, input.BoardId, WorkSprintActions.Read,
@@ -1038,12 +1042,15 @@ public sealed partial class WorkManagementCapabilityHandler(
                         x.Id != sprint.Id, cancellationToken))
                     throw new InvalidOperationException(
                         "This board already has an active sprint.");
+                if (await SprintAcceptance.HasPendingCompletionAsync(db, organizationId, input.BoardId, cancellationToken))
+                    throw new InvalidOperationException("The previous sprint is awaiting delivery acceptance.");
                 sprint.Status = WorkSprintStatus.Active;
                 sprint.StartedAt = now;
                 break;
             case WorkSprintActions.Complete:
                 if (sprint.Status != WorkSprintStatus.Active)
                     throw new InvalidOperationException("Only an active sprint can be completed.");
+                await SprintAcceptance.RequireAcceptedAsync(db, sprint, cancellationToken);
                 sprint.Status = WorkSprintStatus.Completed;
                 sprint.CompletedAt = now;
                 break;

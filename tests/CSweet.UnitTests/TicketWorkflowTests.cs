@@ -160,6 +160,24 @@ public sealed class TicketWorkflowTests
     }
 
     [Fact]
+    public async Task SharedReviewAcrossSprintsDoesNotHoldEitherSprintOpen()
+    {
+        await using var f = await HierarchicalDeliveryServiceTests.Fixture.Create(true);
+        var other = new WorkTask { Id = Guid.NewGuid(), OrganizationId = f.Org, BoardId = f.Board.Id,
+            SprintId = Guid.NewGuid(), IsExecutable = true, Title = "Later slice" };
+        f.Task.SprintId = Guid.NewGuid();
+        f.Db.CoreWorkTasks.Add(other);
+        var ticket = await Ticket(f, f.Task.Id, other.Id);
+        var request = Request(f, new WorkDeliveryTicketWorkflow(ticket.Id, [Step("assess", f.Technical.Id)]));
+        var plan = await f.Service.ConfigureAsync(f.Org, f.Manager.Id, request);
+        await f.Activate(plan);
+        var links = await SprintAcceptance.ReadAsync(f.Db, f.Org, f.Board.Id, default, includeCards: true);
+        Assert.Null(links.SprintFor(ticket.Id));
+        Assert.False(links.Pending(f.Task.SprintId.Value));
+        Assert.False(links.Pending(other.SprintId.Value));
+    }
+
+    [Fact]
     public async Task AgentSdkCreatesRealBoardTicketsAndDeliveryFinishesWithoutSynthesizedReviews()
     {
         await using var f=await HierarchicalDeliveryServiceTests.Fixture.Create(true);
@@ -167,8 +185,17 @@ public sealed class TicketWorkflowTests
         f.Db.WorkBoardColumns.Add(new() {Id=Guid.NewGuid(),BoardId=f.Board.Id,Name="Ready",Category=WorkBoardColumnCategory.ToDo});
         f.Db.ScopedActionGrants.Add(new() {Id=Guid.NewGuid(),OrganizationId=f.Org,SubjectKind=GrantSubjectKind.OrganizationUser,
             SubjectId=f.Manager.Id,ScopeKind=GrantScopeKind.Board,ScopeId=f.Board.Id,Action=CSweet.Contracts.WorkManagement.WorkItemActions.Create});
+        foreach (var action in new[] { CSweet.Contracts.WorkManagement.WorkBoardActions.Read,
+            CSweet.Contracts.WorkManagement.WorkSprintActions.Read })
+            f.Db.ScopedActionGrants.Add(new() { Id=Guid.NewGuid(), OrganizationId=f.Org, SubjectKind=GrantSubjectKind.OrganizationUser,
+                SubjectId=f.Manager.Id, ScopeKind=GrantScopeKind.Board, ScopeId=f.Board.Id, Action=action });
+        var sprint = new CSweet.Domain.WorkManagement.WorkSprint { Id = Guid.NewGuid(), OrganizationId = f.Org,
+            BoardId = f.Board.Id, Name = "Implementation", Status = WorkSprintStatus.Active };
+        f.Db.WorkSprints.Add(sprint);
+        f.Task.SprintId = sprint.Id;
         await f.Db.SaveChangesAsync();
         var boards=new WorkBoardService(f.Db,new ScopedActionAuthorizationService(f.Db),new Audit());
+        var sprints = new WorkSprintService(f.Db, new ScopedActionAuthorizationService(f.Db), new Audit());
         var runtime=new AgentTestRuntime()
             .RegisterCapability<CreateWorkItemRequest,WorkItem>(WorkItemCapabilities.Create,async(r,ct)=> {
                 var item=await boards.CreateItemAsync(f.Org,r.BoardId,user,new(r.Title,r.Description,r.Kind,r.Priority) {
@@ -199,7 +226,28 @@ public sealed class TicketWorkflowTests
         for(var i=0;i<4;i++)await f.Service.PulseAsync();
         var review=(await f.Read()).Executions.Single(e=>e.Scope=="Release");
         Assert.Equal("assess-outcome",review.CurrentStageKey);
+        var waiting = Assert.Single(await sprints.ListAsync(f.Org,f.Board.Id,user));
+        Assert.Equal(("AwaitingAcceptance", 1, 1), (waiting.Status, waiting.ItemCount, waiting.CompletedItemCount));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => SprintAcceptance.RequireAcceptedAsync(f.Db, sprint, default));
+        // A previous scheduler stored completion before the review. Reading this
+        // historical sprint must preserve the original snapshot and ticket graph.
+        sprint.Status = WorkSprintStatus.Completed;
+        sprint.CompletedAt = DateTimeOffset.UtcNow;
+        var snapshot = await WorkSprintSnapshotFactory.EnsureAsync(f.Db, sprint, default);
+        await f.Db.SaveChangesAsync();
+        Assert.True(await SprintAcceptance.HasPendingCompletionAsync(f.Db, f.Org, f.Board.Id, default));
+        Assert.Equal("AwaitingAcceptance", Assert.Single(await sprints.ListAsync(f.Org,f.Board.Id,user)).Status);
+        Assert.Empty((await WorkSprintReportBuilder.BuildAsync(f.Db, f.Org, f.Board.Id, default)).Sprints);
+        var board = await boards.GetAsync(f.Org, f.Board.Id, user);
+        foreach (var ticket in tickets)
+        {
+            Assert.Equal(sprint.Id, board!.Items.Single(i => i.Id == ticket.Id).SprintId);
+            Assert.Null(ticket.SprintId);
+        }
         await f.Approve(review);await f.Service.PulseAsync();
+        Assert.False(await SprintAcceptance.HasPendingCompletionAsync(f.Db, f.Org, f.Board.Id, default));
+        Assert.Equal("Completed", Assert.Single(await sprints.ListAsync(f.Org,f.Board.Id,user)).Status);
+        Assert.Equal(snapshot.Id, Assert.Single((await WorkSprintReportBuilder.BuildAsync(f.Db, f.Org, f.Board.Id, default)).Sprints).Id);
         Assert.Equal("Completed",(await f.Read()).Status);
         Assert.Equal(WorkTaskStatus.Completed,f.Epic.Status);
         Assert.Equal(WorkTaskStatus.Completed,f.Story.Status);

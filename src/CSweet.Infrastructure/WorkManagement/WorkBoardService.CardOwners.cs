@@ -10,6 +10,8 @@ public sealed partial class WorkBoardService
         Guid organizationId, Guid boardId, IReadOnlyList<WorkBoardItemResponse> items, CancellationToken token)
     {
         var ids = items.Select(x => x.Id).ToList();
+        var acceptance = items.Any(i => i.Planning?.Workflow != null)
+            ? await SprintAcceptance.ReadAsync(db, organizationId, boardId, token, includeCards: true) : null;
         var executions = await db.WorkItemExecutions.AsNoTracking().Include(x => x.Stages)
             .Where(x => ids.Contains(x.WorkItemId) && x.SprintExecution!.OrganizationId == organizationId &&
                 x.SprintExecution.BoardId == boardId &&
@@ -38,6 +40,9 @@ public sealed partial class WorkBoardService
                 workerId.HasValue && x.WorkerId == workerId);
             return item with
             {
+                SprintId = item.SprintId ?? acceptance?.SprintFor(item.Id),
+                WaitingForCompute = acceptance?.ComputeWait(item.Id) != null,
+                InputWaitReason = acceptance?.ComputeWait(item.Id) ?? item.InputWaitReason,
                 AssignedEmployeeId = member?.Id ?? employeeId,
                 AssignedInstallationId = installationId ?? member?.AgentInstallationId,
                 AssignedWorkerId = workerId ?? member?.WorkerId,

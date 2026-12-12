@@ -316,6 +316,27 @@ public sealed class WorkBoardWorkspaceTests
     }
 
     [Fact]
+    public async Task AwaitingAcceptanceShowsWorkflowAndComputeAccessAlongsideCompletedTasks()
+    {
+        var sprint = Sprint("AwaitingAcceptance") with { ItemCount = 1, CompletedItemCount = 1 };
+        var task = Item("Finished task", sprint.Id) with { Status = "Completed" };
+        var ticket = Item("Increment acceptance", sprint.Id) with
+        {
+            TypeKey = Wire.WorkItemTypeKeys.WorkflowTicketV1, ExecutionMode = Wire.WorkItemExecutionModes.Container,
+            Planning = new Wire.WorkItemPlanningSpecification([], []) { Workflow = new([]) },
+            Status = "WaitingForApproval", WaitingForCompute = true, InputWaitReason = "Restore needs permission."
+        };
+        var (html, _) = await Render(Detail([task, ticket], [WorkSprintActions.Read]), [sprint], HttpStatusCode.OK);
+        Assert.Contains("Finished task", html);
+        Assert.Contains("Increment acceptance", html);
+        Assert.Contains("Awaiting Acceptance", html);
+        Assert.Contains("Restore needs permission.", html);
+        Assert.Contains("/compute?tab=instances", html);
+        Assert.DoesNotContain("No active sprint", html);
+        Assert.Empty(WorkBoardWorkspacePresentation.ScopeItems([ticket], WorkBoardView.Backlog, null));
+    }
+
+    [Fact]
     public void SprintAndBacklogScopesDoNotMixUnscheduledPlannedAndFinishedWork()
     {
         var sprint = Sprint("Active"); var planned = Sprint("Planned");

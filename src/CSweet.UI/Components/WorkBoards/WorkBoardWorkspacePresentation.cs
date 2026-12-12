@@ -31,11 +31,15 @@ public static class WorkBoardWorkspacePresentation
         return maximumLength == 1 ? "…" : value[..boundaries[maximumLength - 1]].TrimEnd() + "…";
     }
 
+    public static string SprintLabel(WorkSprintResponse sprint) =>
+        sprint.Status == "AwaitingAcceptance" ? "Awaiting Acceptance" : sprint.Status;
+
     public static Guid? SelectSprint(IEnumerable<WorkSprintResponse> sprints, Guid? selectedId)
     {
         var available = sprints.ToList();
         return available.FirstOrDefault(x => x.Id == selectedId)?.Id ??
                available.FirstOrDefault(x => x.Status == "Active")?.Id ??
+               available.FirstOrDefault(x => x.Status == "AwaitingAcceptance")?.Id ??
                available.FirstOrDefault(x => x.Status == "Paused")?.Id;
     }
 
@@ -43,7 +47,8 @@ public static class WorkBoardWorkspacePresentation
         IEnumerable<WorkBoardItemResponse> items, WorkBoardView view, Guid? sprintId) =>
         items.Where(item => view switch
         {
-            WorkBoardView.Sprint => sprintId.HasValue && item.SprintId == sprintId && item.ExecutionMode == Wire.WorkItemExecutionModes.Executable,
+            WorkBoardView.Sprint => sprintId.HasValue && item.SprintId == sprintId &&
+                (item.ExecutionMode == Wire.WorkItemExecutionModes.Executable || item.Planning?.Workflow is not null),
             WorkBoardView.Backlog => item.SprintId is null && item.Status is not ("Completed" or "Cancelled"),
             WorkBoardView.Leadership => false,
             _ => true
@@ -67,6 +72,7 @@ public static class WorkBoardWorkspacePresentation
     public static string? AttentionReason(WorkBoardItemResponse item, Wire.WorkItemExecutionResponse? execution)
     {
         if (item.Status is "Completed" or "Cancelled") return null;
+        if (item.WaitingForCompute) return item.InputWaitReason ?? "Waiting for compute";
         if (!string.IsNullOrWhiteSpace(execution?.BlockedReason)) return execution.BlockedReason;
         if (execution?.Status is "Blocked" or "Failed") return $"Execution {execution.Status.ToLowerInvariant()}";
         if (item.Approvals.Any(x => x.PlanningRevision == item.PlanningRevision && x.Status == Wire.WorkItemApprovalStatuses.ChangesRequested))

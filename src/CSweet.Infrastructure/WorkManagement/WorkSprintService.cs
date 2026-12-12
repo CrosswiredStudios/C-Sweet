@@ -61,12 +61,17 @@ public sealed class WorkSprintService(
             organizationId, boardId, boardId, "WorkBoard", member,
             WorkSprintActions.Read, decision, new { count = sprints.Count },
             cancellationToken);
+        var acceptance = await SprintAcceptance.ReadAsync(db, organizationId, boardId, cancellationToken);
         return sprints.Select(x =>
         {
             counts.TryGetValue(x.Id, out var count);
-            return ToResponse(
+            var response = ToResponse(
                 x, count?.Total ?? 0, count?.Completed ?? 0,
                 count?.PlannedPoints ?? 0, count?.CompletedPoints ?? 0);
+            // Older schedulers already recorded completion. Keep that snapshot intact.
+            return x.Status is WorkSprintStatus.Active or WorkSprintStatus.Completed &&
+                count is not null && count.Total == count.Completed && acceptance.Pending(x.Id)
+                ? response with { Status = "AwaitingAcceptance", CompletedAt = null } : response;
         }).ToList();
     }
 
@@ -193,12 +198,15 @@ public sealed class WorkSprintService(
                         x.Id != sprint.Id, cancellationToken))
                     throw new InvalidOperationException(
                         "This board already has an active sprint.");
+                if (await SprintAcceptance.HasPendingCompletionAsync(db, organizationId, boardId, cancellationToken))
+                    throw new InvalidOperationException("The previous sprint is awaiting delivery acceptance.");
                 sprint.Status = WorkSprintStatus.Active;
                 sprint.StartedAt = now;
                 break;
             case WorkSprintActions.Complete:
                 if (sprint.Status != WorkSprintStatus.Active)
                     throw new InvalidOperationException("Only an active sprint can be completed.");
+                await SprintAcceptance.RequireAcceptedAsync(db, sprint, cancellationToken);
                 sprint.Status = WorkSprintStatus.Completed;
                 sprint.CompletedAt = now;
                 break;
@@ -269,6 +277,8 @@ public sealed class WorkSprintService(
         if (item.Revision != request.ExpectedItemRevision)
             throw new DbUpdateConcurrencyException(
                 $"Expected work item revision {request.ExpectedItemRevision}, current revision is {item.Revision}.");
+        if (item.TypeKey == CSweet.WorkManagement.Contracts.WorkItemTypeKeys.WorkflowTicketV1)
+            throw new InvalidOperationException("Workflow tickets follow the sprint of their declared prerequisites.");
         if (request.SprintId.HasValue && !await db.WorkSprints.AnyAsync(x =>
                 x.Id == request.SprintId.Value &&
                 x.OrganizationId == organizationId &&

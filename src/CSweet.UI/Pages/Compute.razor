@@ -36,6 +36,17 @@
     }
     @if (_dashboard is { } dashboard)
     {
+        @foreach (var resource in dashboard.Resources.Where(r => dashboard.CanManageNetwork && r.ActiveRestoreGrantId is null &&
+            r.RecoverableLockfileSha256 is not null && r.LatestOperation is not null && r.LeaseExpiresAt > dashboard.CheckedAt))
+        {
+            <MudAlert Severity="Severity.Warning" Class="mb-3" @key="resource.Id">
+                <strong>@resource.Project · @resource.Agent needs package restore approval</strong>
+                <p>Allow the Office to fetch only the packages pinned by lockfile <code>@(resource.RecoverableLockfileSha256![..12])</code>
+                    from registry.npmjs.org for workspace <code>@(resource.Id.ToString("N")[..8])</code>. Access ends when the restore succeeds. The workspace stays offline.</p>
+                <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="_grantBusy.HasValue"
+                           OnClick="@(() => SetRestoreAsync(resource.Id, resource.LatestOperation!.Id, true))">Allow this package restore</MudButton>
+            </MudAlert>
+        }
         <MudTabs @bind-ActivePanelIndex="_tab" KeepPanelsAlive="true" Elevation="0" Class="compute-tabs">
         <MudTabPanel Text="@L["Compute.ComputeTypes"]">
         @if (!dashboard.LegacyLocalSetupEnabled && dashboard.Offices.Count > 0)
@@ -234,11 +245,6 @@
                                     @if (context.ActiveRestoreGrantId is { } activeRestore)
                                     {
                                         <MudButton Size="Size.Small" Disabled="_grantBusy.HasValue" OnClick="@(() => SetRestoreAsync(context.Id, activeRestore, false))">Revoke package restore access</MudButton>
-                                    }
-                                    else if (context.RecoverableLockfileSha256 is { } lockfile && context.LatestOperation is { } restore)
-                                    {
-                                        <p>Allow the Office to fetch the npm packages pinned by lockfile <code>@lockfile[..12]</code> for this workspace until the restore succeeds.</p>
-                                        <MudButton Size="Size.Small" Disabled="_grantBusy.HasValue" OnClick="@(() => SetRestoreAsync(context.Id, restore.Id, true))">Allow this package restore</MudButton>
                                     }
                                     <div class="compute-access-action">
                                         <MudButton Variant="@(context.LocalLinkAllowed ? Variant.Outlined : Variant.Filled)"
@@ -503,7 +509,7 @@
         {
             using var response = await Http.PutAsync($"api/organizations/{OrganizationId}/compute/{workspace}/restore-grants/{operation}?enabled={enabled}", null, _stop.Token);
             response.EnsureSuccessStatusCode();
-            _creationNotice = enabled ? "Package restore authorized for this workspace until it succeeds." : "Package restore access revoked.";
+            _actionNotice = enabled ? "Package restore authorized for this workspace until it succeeds." : "Package restore access revoked.";
             await LoadAsync();
         }
         catch (HttpRequestException) { _error = "Could not authorize the current restore. Refresh the workspace and try again."; }

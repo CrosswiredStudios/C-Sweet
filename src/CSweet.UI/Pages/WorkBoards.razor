@@ -1,4 +1,4 @@
-﻿@page "/organizations/{OrganizationId:guid}/work"
+@page "/organizations/{OrganizationId:guid}/work"
 @page "/organizations/{OrganizationId:guid}/work/boards/{BoardId:guid}"
 @page "/organizations/{OrganizationId:guid}/projects/boards/{BoardId:guid}"
 @using System.Net
@@ -411,11 +411,11 @@
                     {
                         <MudButton Variant="Variant.Outlined" OnClick="@(() => OpenDeveloperAssignmentAsync(detailItem))">@L["WorkBoards.AssignSoftwareDeveloper"]</MudButton>
                     }
-                    @if (CanManageSprintScope)
+                    @if (CanManageSprintScope && detailItem.Planning?.Workflow is null)
                     {
                         <MudSelect T="Guid?" Label="@L["WorkBoards.Sprint"]" Value="detailItem.SprintId" ValueChanged="@(id => SetItemSprintAsync(detailItem, id))" Disabled="_saving" Variant="Variant.Outlined" Margin="Margin.Dense" HelperText="@L["WorkBoards.ChooseASprintOrReturn"]">
                             <MudSelectItem T="Guid?" Value="@((Guid?)null)">@L["WorkBoards.Backlog"]</MudSelectItem>
-                            @foreach (var sprint in AssignableSprints) { <MudSelectItem T="Guid?" Value="@((Guid?)sprint.Id)">@sprint.Name · @sprint.Status</MudSelectItem> }
+                            @foreach (var sprint in AssignableSprints) { <MudSelectItem T="Guid?" Value="@((Guid?)sprint.Id)">@sprint.Name · @WorkBoardWorkspacePresentation.SprintLabel(sprint)</MudSelectItem> }
                             @if (detailItem.SprintId.HasValue && !AssignableSprints.Any(x => x.Id == detailItem.SprintId)) { <MudSelectItem T="Guid?" Value="detailItem.SprintId" Disabled="true">@(SprintFor(detailItem.SprintId)?.Name ?? "Unavailable sprint")</MudSelectItem> }
                         </MudSelect>
                         @if (!string.IsNullOrWhiteSpace(_scopeError)) { <MudAlert Severity="Severity.Error">@_scopeError</MudAlert> }
@@ -650,7 +650,7 @@
                         <MudText Typo="Typo.subtitle1">@sprint.Name</MudText>
                         <MudText Typo="Typo.body2">@sprint.Goal</MudText>
                         <MudText Typo="Typo.caption" Color="Color.Secondary">
-                            @sprint.Status · @sprint.CompletedItemCount/@sprint.ItemCount completed
+                            @WorkBoardWorkspacePresentation.SprintLabel(sprint) · @sprint.CompletedItemCount/@sprint.ItemCount completed
                         </MudText>
                         <MudText Typo="Typo.caption" Color="Color.Secondary">
                             @sprint.CompletedPoints.ToString("0.##")/@sprint.PlannedPoints.ToString("0.##") points
@@ -662,7 +662,7 @@
                     </div>
                     <MudChip T="string" Size="Size.Small"
                              Color="@(sprint.Status == "Active" ? Color.Success : Color.Default)">
-                        @sprint.Status
+                        @WorkBoardWorkspacePresentation.SprintLabel(sprint)
                     </MudChip>
                 </MudStack>
                 <MudStack Row="true" Class="mt-2">
@@ -718,7 +718,7 @@
                             @L["WorkBoards.CarryOver"]
                         </MudButton>
                     }
-                    @if (sprint.Status is "Active" or "Paused" or "Completed" or "Cancelled")
+                    @if (sprint.Status is "Active" or "AwaitingAcceptance" or "Paused" or "Completed" or "Cancelled")
                     {
                         <MudButton Variant="Variant.Text" OnClick="@(() => OpenExecutionAsync(sprint))">@L["WorkBoards.Execution"]</MudButton>
                     }
@@ -2414,7 +2414,7 @@
     }
 
     private bool CanStartSprint(WorkSprintResponse sprint) => _detail?.Board is { IsArchived: false } board
-        && sprint.Status == "Planned" && !_sprints.Any(x => x.Status is "Active" or "Paused")
+        && sprint.Status == "Planned" && !_sprints.Any(x => x.Status is "Active" or "AwaitingAcceptance" or "Paused")
         && board.AllowedActions.Contains(WorkOrchestrationActions.Start);
 
     private async Task StartOrchestratedSprintAsync(WorkSprintResponse sprint)

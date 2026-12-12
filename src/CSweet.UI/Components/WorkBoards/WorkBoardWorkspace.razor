@@ -80,11 +80,11 @@
                 @if (Sprints.Count > 0)
                 {
                     <div class="sprint-selection">
-                        <select aria-label="@L["WorkBoardWorkspace.SelectSprint"]" title="@(SelectedSprint is { } selected ? $"{selected.Name} · {selected.Status}" : "Select sprint")" value="@_sprintId" @onchange="SelectSprintAsync">
+                        <select aria-label="@L["WorkBoardWorkspace.SelectSprint"]" title="@(SelectedSprint is { } selected ? $"{selected.Name} · {Present.SprintLabel(selected)}" : "Select sprint")" value="@_sprintId" @onchange="SelectSprintAsync">
                             @if (!_sprintId.HasValue) { <option value="">@L["WorkBoardWorkspace.ChooseAPlannedOrPast"]</option> }
                             @foreach (var sprint in OrderedSprints)
                             {
-                                <option value="@sprint.Id">@sprint.Name · @sprint.Status</option>
+                                <option value="@sprint.Id">@sprint.Name · @Present.SprintLabel(sprint)</option>
                             }
                         </select>
                     </div>
@@ -92,7 +92,7 @@
                 @if (SelectedSprint is { } progress)
                 {
                     <div class="sprint-progress" tabindex="0" title="@($"{Present.CompletionPercent(progress):0}% complete · {SprintDates(progress)}")" aria-label="@($"{progress.CompletedItemCount} of {progress.ItemCount} complete. {SprintDates(progress)}")">
-                        <strong>@progress.CompletedItemCount / @progress.ItemCount complete</strong>
+                        <strong>@progress.CompletedItemCount / @progress.ItemCount @(progress.Status == "AwaitingAcceptance" ? "tasks complete · Awaiting Acceptance" : "complete")</strong>
                         <progress max="100" value="@Present.CompletionPercent(progress)" aria-label="@L["WorkBoardWorkspace.SprintCompletion"]"></progress>
                     </div>
                 }
@@ -132,7 +132,7 @@
                         {
                             <button type="button" disabled="@Busy" @onclick="@(() => OnAddTickets.InvokeAsync(scopeSprint))">@L["WorkBoardWorkspace.AddTickets"]</button>
                         }
-                        @if (_view == WorkBoardView.Sprint && SelectedSprint is { Status: "Active" or "Paused" or "Completed" or "Cancelled" } executionSprint && CanReadExecution)
+                        @if (_view == WorkBoardView.Sprint && SelectedSprint is { Status: "Active" or "AwaitingAcceptance" or "Paused" or "Completed" or "Cancelled" } executionSprint && CanReadExecution)
                         {
                             <button type="button" @onclick="@(() => OnExecution.InvokeAsync(executionSprint))">@L["WorkBoardWorkspace.Execution"]</button>
                         }
@@ -154,7 +154,7 @@
             <div class="sprint-directory">
                 @foreach (var sprint in OrderedSprints)
                 {
-                    <article class="sprint-directory-row" @key="sprint.Id"><div><h3>@sprint.Name</h3><p>@sprint.Goal</p><small>@SprintDates(sprint) · @sprint.CompletedItemCount / @sprint.ItemCount complete</small></div><span class="status-label @StatusClass(sprint.Status)">@sprint.Status</span><div class="board-actions"><button type="button" class="quiet-button" @onclick="@(() => OpenSprintAsync(sprint.Id))">@L["WorkBoardWorkspace.ViewSprint"]</button>
+                    <article class="sprint-directory-row" @key="sprint.Id"><div><h3>@sprint.Name</h3><p>@sprint.Goal</p><small>@SprintDates(sprint) · @sprint.CompletedItemCount / @sprint.ItemCount complete</small></div><span class="status-label @StatusClass(sprint.Status)">@Present.SprintLabel(sprint)</span><div class="board-actions"><button type="button" class="quiet-button" @onclick="@(() => OpenSprintAsync(sprint.Id))">@L["WorkBoardWorkspace.ViewSprint"]</button>
                         @if (CanPlan(sprint)) { <button type="button" class="quiet-button" disabled="@Busy" @onclick="@(() => OnAddTickets.InvokeAsync(sprint))">@L["WorkBoardWorkspace.AddTickets"]</button> }
                         @if (CanStart(sprint)) { <button type="button" class="primary-button" disabled="@Busy" @onclick="@(() => OnStartSprint.InvokeAsync(sprint))">Preflight &amp; start</button> }
                         </div></article>
@@ -183,7 +183,7 @@
         }
         else
         {
-            @if (_view == WorkBoardView.All && CanReadSprints && !Sprints.Any(s => s.Status is "Active" or "Paused"))
+            @if (_view == WorkBoardView.All && CanReadSprints && !Sprints.Any(s => s.Status is "Active" or "AwaitingAcceptance" or "Paused"))
             { <p class="board-notice" role="status">No active sprint. This view includes backlog, completed sprints, and work outside a sprint.</p> }
             @if (HasFilters && VisibleItems.Count == 0) { <p class="board-notice" role="status">@L["WorkBoardWorkspace.NoWorkMatchesTheseFilters"] <button type="button" @onclick="ClearFilters">@L["WorkBoardWorkspace.ClearFilters"]</button></p> }
             <div class="workflow-columns" aria-label="@L["WorkBoardWorkspace.WorkBoardColumns"]">
@@ -226,10 +226,14 @@
                                     {
                                         <span class="ticket-attention" title="@dependencyWait"><MudIcon Icon="@Icons.Material.Outlined.ErrorOutline" Size="Size.Small" /><span class="ticket-dependency-label">@dependencyWait</span></span>
                                     }
-                                    @if (_view == WorkBoardView.All && Sprints.FirstOrDefault(x => x.Id == item.SprintId) is { } sprint) { <span class="ticket-sprint" title="@($"{sprint.Name} · {sprint.Status}")">@Present.CardText($"{sprint.Name} · {sprint.Status}")</span> }
+                                    @if (_view == WorkBoardView.All && Sprints.FirstOrDefault(x => x.Id == item.SprintId) is { } sprint) { <span class="ticket-sprint" title="@($"{sprint.Name} · {Present.SprintLabel(sprint)}")">@Present.CardText($"{sprint.Name} · {Present.SprintLabel(sprint)}")</span> }
                                     else if (_view == WorkBoardView.All && item.SprintId is null && item.Planning?.Workflow is not null) { <span class="ticket-sprint">Outside sprints</span> }
                                 </Details>
                                 <FooterContent>
+                                    @if (item.WaitingForCompute)
+                                    {
+                                        <a href="@($"/organizations/{Detail.Board.OrganizationId:D}/compute?tab=instances")">Review compute access</a>
+                                    }
                                     @if (execution is not null)
                                     {
                                         <WorkEvidenceLinks OrganizationId="Detail.Board.OrganizationId" Evidence="@(execution.Stages.SelectMany(x => x.LatestOutcome?.Evidence ?? []))" />
@@ -296,17 +300,17 @@
     private IReadOnlyDictionary<Guid, Wire.WorkItemExecutionResponse> _executionItems = new Dictionary<Guid, Wire.WorkItemExecutionResponse>();
     private IReadOnlyDictionary<Guid, WorkDependencyState> _dependencyStates = new Dictionary<Guid, WorkDependencyState>();
     private bool CanPlan(WorkSprintResponse sprint) => !Detail.Board.IsArchived && sprint.Status is "Planned" or "Active" && Detail.Board.AllowedActions.Contains(WorkSprintActions.ManageScope);
-    private bool CanStart(WorkSprintResponse sprint) => !Detail.Board.IsArchived && sprint.Status == "Planned" && !Sprints.Any(x => x.Status is "Active" or "Paused") && Detail.Board.AllowedActions.Contains(WorkOrchestrationActions.Start);
+    private bool CanStart(WorkSprintResponse sprint) => !Detail.Board.IsArchived && sprint.Status == "Planned" && !Sprints.Any(x => x.Status is "Active" or "AwaitingAcceptance" or "Paused") && Detail.Board.AllowedActions.Contains(WorkOrchestrationActions.Start);
     private bool CanReadSprints => Detail.Board.AllowedActions.Contains(WorkSprintActions.Read);
     private bool CanReadExecution => Detail.Board.AllowedActions.Contains(WorkOrchestrationActions.Read);
     private WorkSprintResponse? SelectedSprint => Sprints.FirstOrDefault(x => x.Id == _sprintId);
     internal bool WaitingForActiveSprint => !_disposed && CanReadSprints && !Detail.Board.IsArchived &&
         _view == WorkBoardView.Sprint && SelectedSprint is null;
-    private IEnumerable<WorkSprintResponse> OrderedSprints => Sprints.OrderBy(x => x.Status switch { "Active" => 0, "Paused" => 1, "Planned" => 2, _ => 3 }).ThenByDescending(x => x.StartsAt ?? x.CreatedAt);
+    private IEnumerable<WorkSprintResponse> OrderedSprints => Sprints.OrderBy(x => x.Status switch { "Active" or "AwaitingAcceptance" => 0, "Paused" => 1, "Planned" => 2, _ => 3 }).ThenByDescending(x => x.StartsAt ?? x.CreatedAt);
     private IReadOnlyList<WorkBoardItemResponse> ScopedItems => Present.ScopeItems(Detail.Items, _view, _sprintId);
     // Use the full sprint scope so search and attention filters cannot hide an occupied backlog.
     private IEnumerable<WorkBoardColumnResponse> VisibleColumns => Detail.Columns.Where(column =>
-        _view != WorkBoardView.Sprint || SelectedSprint?.Status is not ("Active" or "Paused") ||
+        _view != WorkBoardView.Sprint || SelectedSprint?.Status is not ("Active" or "AwaitingAcceptance" or "Paused") ||
         column.Category != "ToDo" || !string.Equals(column.Name.Trim(), "Backlog", StringComparison.OrdinalIgnoreCase) ||
         ScopedItems.Any(item => item.ColumnId == column.Id));
     private IReadOnlyList<WorkBoardItemResponse> VisibleItems => ScopedItems.Where(x => Present.Matches(x, _search) && (!_attentionOnly || Attention(x) is not null)).ToList();
@@ -348,7 +352,7 @@
         _loadedSprintId = _sprintId;
         _executionItems = new Dictionary<Guid, Wire.WorkItemExecutionResponse>();
         _executionError = null;
-        if (_view != WorkBoardView.Sprint || !CanReadExecution || SelectedSprint is not { Status: "Active" or "Paused" or "Completed" or "Cancelled" } sprint) return;
+        if (_view != WorkBoardView.Sprint || !CanReadExecution || SelectedSprint is not { Status: "Active" or "AwaitingAcceptance" or "Paused" or "Completed" or "Cancelled" } sprint) return;
         try
         {
             using var response = await Http.GetAsync($"api/organizations/{Detail.Board.OrganizationId:D}/work/boards/{Detail.Board.Id:D}/orchestration/sprints/{sprint.Id:D}/execution");
@@ -387,7 +391,7 @@
     private string ColumnName(WorkBoardItemResponse item) => item.Status == "Cancelled" ? "Cancelled" : Detail.Columns.FirstOrDefault(x => x.Id == item.ColumnId)?.Name ?? item.Status;
     private string TabClass(WorkBoardView view) => _view == view ? "is-active" : "";
     private string? Current(WorkBoardView view) => _view == view ? "page" : null;
-    private static string StatusClass(string status) => status switch { "Active" or "Completed" => "is-success", "Paused" => "is-warning", _ => "" };
+    private static string StatusClass(string status) => status switch { "Active" or "Completed" => "is-success", "Paused" or "AwaitingAcceptance" => "is-warning", _ => "" };
     private static string SprintDates(WorkSprintResponse sprint)
     {
         var start = sprint.StartsAt ?? sprint.StartedAt;

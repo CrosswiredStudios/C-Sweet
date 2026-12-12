@@ -123,7 +123,8 @@ public static class ComputeDashboardEndpoints
         var environmentIds = environments.Take(100).Select(x => x.Id).ToArray();
         var operations = details && environmentIds.Length > 0
             ? await db.ComputeOperations.AsNoTracking().Where(x => x.OrganizationId == organizationId && environmentIds.Contains(x.EnvironmentId))
-                .GroupBy(x => x.EnvironmentId).Select(group => group.OrderByDescending(x => x.CreatedAt).ThenByDescending(x => x.Id).First())
+                .GroupBy(x => x.EnvironmentId).Select(group => group.OrderByDescending(x => x.Generation)
+                    .ThenByDescending(x => x.CreatedAt).ThenByDescending(x => x.Id).First())
                 .ToDictionaryAsync(x => x.EnvironmentId, token)
             : [];
         var networkGrants = await db.ScopedActionGrants.AsNoTracking().Where(x => x.OrganizationId == organizationId &&

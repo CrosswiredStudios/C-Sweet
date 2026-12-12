@@ -106,9 +106,23 @@ public sealed partial class WorkOrchestrator(
 
         if (execution.Items.All(x => x.Status is WorkItemExecutionStatus.Completed or WorkItemExecutionStatus.Cancelled))
         {
+            var sprint = await db.WorkSprints.SingleAsync(x => x.Id == execution.SprintId, cancellationToken);
+            var acceptance = await SprintAcceptance.ReadAsync(db, execution.OrganizationId, execution.BoardId, cancellationToken);
+            if (acceptance.Pending(sprint.Id))
+            {
+                if (!await db.WorkOrchestrationEvents.AnyAsync(e => e.SprintExecutionId == execution.Id &&
+                    e.EventType == "sprint.awaiting-acceptance", cancellationToken))
+                {
+                    sprint.UpdatedAt = now;
+                    sprint.Revision++;
+                    AddEvent(execution, null, null, null, "sprint.awaiting-acceptance", new { execution.SprintId });
+                    await WorkOrchestrationBoardState.QueueSprintChangedAsync(db, sprint, "sprint.awaiting-acceptance", now, cancellationToken);
+                }
+                await WorkOrchestrationBoardState.SaveBoardChangesAsync(db, execution, now, cancellationToken);
+                return;
+            }
             execution.Status = WorkSprintExecutionStatus.Completed;
             execution.CompletedAt = now; execution.UpdatedAt = now; execution.Revision++;
-            var sprint = await db.WorkSprints.SingleAsync(x => x.Id == execution.SprintId, cancellationToken);
             sprint.Status = WorkSprintStatus.Completed; sprint.CompletedAt = now; sprint.UpdatedAt = now; sprint.Revision++;
             await WorkSprintSnapshotFactory.EnsureAsync(db, sprint, cancellationToken);
             AddEvent(execution, null, null, null, "sprint.execution.completed", new { execution.SprintId });

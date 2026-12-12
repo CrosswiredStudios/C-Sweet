@@ -34,17 +34,23 @@ public sealed partial class AgentDeliveryJourneyTests
         (await db.ComputeOperations.SingleAsync()).Status = "Completed";
         await db.SaveChangesAsync();
         var dependencies = ComputeNodeDependencyTests.Dependencies();
-        var restoreCommand = new ComputeGuestCommand(Guid.NewGuid(), "/bin/sh", "/tmp", ["-c", "npm ci --offline"], 30, 8192);
         foreach (var action in new[] { InfrastructureActions.Execute, InfrastructureActions.Outbound })
         {
+            if (untilRestored && action == InfrastructureActions.Outbound)
+            {
+                var manifest = (await db.AgentInstallations.Include(i => i.Grant).SingleAsync()).Grant!;
+                var capabilities = JsonSerializer.Deserialize<List<string>>(manifest.RequiredCapabilitiesJson)!;
+                capabilities.Add(action);
+                manifest.RequiredCapabilitiesJson = JsonSerializer.Serialize(capabilities);
+                await db.SaveChangesAsync();
+                continue;
+            }
             await ComputeWorkloadTests.GrantAsync(store, action);
             var grant = await db.ScopedActionGrants.SingleAsync(g => g.Action == action);
             var constraints = JsonSerializer.Deserialize<ComputeGrantConstraints>(grant.ConstraintsJson, ComputeProtocol.Json)!;
             var outbound = action == InfrastructureActions.Outbound;
-            grant.ExpiresAt = outbound && !untilRestored ? f.Time.Now.AddHours(2) : DateTimeOffset.MaxValue;
+            grant.ExpiresAt = outbound ? f.Time.Now.AddHours(2) : DateTimeOffset.MaxValue;
             grant.ConstraintsJson = JsonSerializer.Serialize(constraints with { EnvironmentId = environment.Id,
-                Version = outbound && untilRestored ? 2 : 1,
-                DependencyManifestDigest = outbound && untilRestored ? ComputeGrantConstraints.RestoreDigest(dependencies, restoreCommand) : null,
                 AllowedPublishedPorts = outbound ? null : constraints.AllowedPublishedPorts,
                 MaximumLifetimeSeconds = 0, AllowOutbound = outbound, AllowedDependencyRegistries = outbound ? [ComputeNodeDependencies.Registry] : null }, ComputeProtocol.Json);
             await db.SaveChangesAsync();
@@ -90,7 +96,33 @@ public sealed partial class AgentDeliveryJourneyTests
                 "running", current.State.ToString().ToLowerInvariant(), "ephemeral", current.CreatedAt, current.LeaseExpiresAt, null), Json);
         });
         runtime.RegisterCapability<RequestComputeWorkload, ComputeOperationView>(AgentCompute.ComputeCapabilities.Execute,
-            (request, ct) => store.Broker.SubmitWorkloadAsync(store.Organization, store.Installation, request, ct));
+            async (request, ct) =>
+            {
+                try { return await store.Broker.SubmitWorkloadAsync(store.Organization, store.Installation, request, ct); }
+                catch (UnauthorizedAccessException ex)
+                { throw new PlatformCapabilityException(AgentCompute.ComputeCapabilities.Execute, PlatformCapabilityErrorCode.Denied, ex.Message); }
+            });
+
+        Guid? approvalId = null;
+        if (untilRestored)
+        {
+            for (var i = 0; i < 2; i++)
+            {
+                var host = new AgentTestHost(new TechnicalAgent(), runtime, installationId: store.Installation.ToString(), businessId: store.Organization.ToString());
+                var reply = await host.ExecuteCapabilityAsync(WorkManagementCapabilityNames.ExecutionRun, assignment);
+                Assert.True(reply.Succeeded, reply.Error);
+                var wait = reply.Value!.Value.Deserialize<WorkExecutionOutcomeV1>(Json)!;
+                Assert.Equal("awaiting-compute", wait.OutcomeCode);
+                Assert.Empty(wait.Output.Deserialize<WorkDeliveryComputePending>(Json)!.OperationIds);
+                var held = await db.ComputeOperations.SingleAsync(o => o.Action == InfrastructureActions.Execute);
+                approvalId ??= held.Id;
+                Assert.Equal(approvalId, held.Id);
+                Assert.True(ComputeBroker.WasDeniedBeforeDispatch(held));
+                Assert.Null(await f.Authorizer().ClaimAsync(held.Id, default));
+                Assert.Empty(f.Signing.Claims);
+            }
+            await ComputeExplicitNetworkGrantTests.ApprovePendingRestoreAsync(f, approvalId!.Value);
+        }
 
         // Redeliver the actual callback on a fresh host over the saved operation receipt.
         for (var delivery = 0; delivery < 2; delivery++)
@@ -101,6 +133,7 @@ public sealed partial class AgentDeliveryJourneyTests
             var outcome = reply.Value!.Value.Deserialize<WorkExecutionOutcomeV1>(Json)!;
             Assert.True(outcome.OutcomeCode == "awaiting-compute", outcome.Summary);
             var id = Assert.Single(outcome.Output.Deserialize<WorkDeliveryComputePending>(Json)!.OperationIds);
+            if (approvalId.HasValue) Assert.Equal(approvalId.Value, id);
             var operation = await db.ComputeOperations.SingleAsync(o => o.Action == InfrastructureActions.Execute);
             Assert.Equal((pending.IdempotencyKey, environment.Id, id), (operation.IdempotencyKey, operation.EnvironmentId, operation.Id));
         }
