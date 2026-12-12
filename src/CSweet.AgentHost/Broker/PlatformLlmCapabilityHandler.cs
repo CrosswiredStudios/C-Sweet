@@ -9,6 +9,7 @@ using CSweet.Application.GenAi;
 using CSweet.Application.Setup;
 using CSweet.AI.Providers;
 using CSweet.Domain.Setup;
+using CSweet.Contracts.Llm;
 using CSweet.Infrastructure.Persistence;
 using CSweet.Infrastructure.Llm;
 using CSweet.Infrastructure.Core;
@@ -181,6 +182,7 @@ public sealed partial class PlatformLlmCapabilityHandler
         // Use the installation's model capacity on every call. Legacy task-specific
         // hints remain wire-compatible but must not silently shrink that capacity.
         // Omitting the provider option would instead restore its often smaller default.
+        AgentEffortDefaults? reasoningDefaults = null;
         int effectiveMaxOutputTokens = 0;
         string? budgetError = null;
         if (!Guid.TryParse(session.InstallationId, out var budgetInstallationId))
@@ -191,6 +193,8 @@ public sealed partial class PlatformLlmCapabilityHandler
             {
                 var configuration = await _configurations.ResolveInstallationAsync(budgetInstallationId, requestToken);
                 effectiveMaxOutputTokens = AgentTokenBudget.ResolveOutput(configuration.Settings);
+                reasoningDefaults = configuration.ReasoningDefaults ??
+                    new AgentEffortDefaults(Agent: ReasoningCapabilityResolver.Read(configuration.Settings));
             }
             catch (AgentInstallationException exception)
             {
@@ -326,6 +330,9 @@ public sealed partial class PlatformLlmCapabilityHandler
         runLog.FallbackPreferenceId = local?.Preference;
         runLog.FallbackFromReceiptId = local?.OriginalReceipt;
         var runStopwatch = Stopwatch.StartNew();
+        var reasoningRoute = new ReasoningRoute(profile.ProviderType, selectedModel,
+            ProviderReasoningSettings.Read(profile), reasoningDefaults);
+        var selectedEffort = reasoningRoute.Resolve(input.ReasoningEffort);
         var options = new ChatOptions
         {
             Temperature = input.Temperature,
@@ -353,7 +360,13 @@ public sealed partial class PlatformLlmCapabilityHandler
         runLog.MeasurementKind = "ProviderAttempt";
         runLog.QueueJobId = InferenceExecutionAttribution.Current?.QueueJobId;
         runLog.InferenceSettingsJson = JsonSerializer.Serialize(new
-        { input.Temperature, MaxOutputTokens = effectiveMaxOutputTokens, input.ReasoningEffort, input.ReasoningOutput });
+        {
+            input.Temperature, MaxOutputTokens = effectiveMaxOutputTokens, input.ReasoningOutput,
+            RequestedReasoningEffort = input.ReasoningEffort?.ToString(),
+            ConfiguredReasoningEffort = reasoningRoute.Resolve(null).Effort,
+            ReasoningEffort = selectedEffort.Effort, ReasoningSource = selectedEffort.Source,
+            ReasoningWarning = selectedEffort.Warning
+        });
         // Bind the first diagnostic write to authenticated durable work as well. Full
         // analytics attribution is captured later; caller telemetry cannot supply this ID.
         if (InferenceExecutionAttribution.Current is { } diagnosticAttribution && runLog.OrganizationId is { } diagnosticOrganization)
@@ -424,9 +437,9 @@ public sealed partial class PlatformLlmCapabilityHandler
                     input.Messages.Count,
                     input.Tools?.Count ?? 0,
                     input.Messages.Sum(MessageSize));
-                var chatClient = await _providerFactory.CreateChatClientAsync(
+                var chatClient = await _providerFactory.CreateAgentChatClientAsync(
                     input.ProviderProfileId,
-                    selectedModel,
+                    selectedModel, reasoningDefaults,
                     requestToken);
                 await CSweet.Infrastructure.Analytics.InferenceAttribution.CaptureAsync(_dbContext, runLog,
                     InferenceExecutionAttribution.Current?.WorkId, requestToken, InferenceExecutionAttribution.Current?.Attempt);

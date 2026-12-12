@@ -196,6 +196,46 @@ public sealed class AgentInstallationConfigurationServiceTests
             ["llmProviderId"] = JsonSerializer.SerializeToElement(providerId)
         };
 
+    [Fact]
+    public async Task ReasoningOverridesSurviveMatchingDefaultsAndRestartUntilRestored()
+    {
+        await using var db = CreateDbContext();
+        var installation = await SeedInstallationAsync(db, "reasoning");
+        var profile = new LlmProviderProfile { Id = Guid.NewGuid(), ProviderType = LlmProviderType.Ollama,
+            DefaultChatModel = "gpt-oss:20b", IsEnabled = true };
+        db.Add(profile);
+        installation.PackageVersion!.ManifestJson = """
+            {"configuration":[{"key":"p","type":"llmProvider","label":"Provider"},
+             {"key":"m","type":"llmModel","label":"Model","dependsOnFieldKey":"p"}]}
+            """;
+        await db.SaveChangesAsync();
+        var employee = await db.CoreOrganizationUsers.SingleAsync();
+        var service = new AgentInstallationConfigurationService(db, new TestAuditEventWriter());
+        var defaults = new Dictionary<string, JsonElement>
+        {
+            ["p"] = JsonSerializer.SerializeToElement(profile.Id),
+            ["m"] = JsonSerializer.SerializeToElement(profile.DefaultChatModel),
+            ["llmReasoningEffort"] = JsonSerializer.SerializeToElement("high")
+        };
+        var view = await service.SaveDefinitionAsync(installation.AgentDefinitionId!.Value, new("1.0", defaults, 1));
+        Assert.Contains(view.Fields, x => x.Key == "llmReasoningEffort");
+        var overrides = new Dictionary<string, JsonElement> { ["llmReasoningEffort"] = JsonSerializer.SerializeToElement("xhigh") };
+        await Assert.ThrowsAsync<AgentInstallationException>(() => service.SaveEmployeeOverridesAsync(
+            employee.OrganizationId, employee.Id, new(overrides, 0)));
+        overrides["llmReasoningEffort"] = defaults["llmReasoningEffort"];
+        await service.SaveEmployeeOverridesAsync(employee.OrganizationId, employee.Id, new(overrides, 0));
+        defaults["llmReasoningEffort"] = JsonSerializer.SerializeToElement("medium");
+        await service.SaveDefinitionAsync(installation.AgentDefinitionId.Value, new("1.0", defaults, 2));
+        db.ChangeTracker.Clear();
+        var fresh = new AgentInstallationConfigurationService(db, new TestAuditEventWriter());
+        var current = await fresh.ResolveInstallationAsync(installation.Id);
+        Assert.Equal("high", current.ReasoningDefaults!.Instance);
+        Assert.Equal("medium", current.ReasoningDefaults.Agent);
+        Assert.False(AgentTokenBudget.ForRuntime(installation.PackageVersion.ManifestJson, current).Settings.ContainsKey("llmReasoningEffort"));
+        await fresh.RestoreEmployeeOverrideAsync(employee.OrganizationId, employee.Id, "llmReasoningEffort", 1);
+        Assert.Equal("medium", (await fresh.ResolveInstallationAsync(installation.Id)).Settings["llmReasoningEffort"].GetString());
+    }
+
     private static async Task<AgentInstallation> SeedInstallationAsync(
         CSweetDbContext dbContext,
         string businessLabel)

@@ -302,6 +302,8 @@
 
             @if (_priceModels.Count > 0)
             {
+                <ProviderReasoningEditor Type="_providerType" ProfileId="@(_editingProviderId)" BaseUrl="@_baseUrl" ApiKey="@_apiKey" Models="_priceModels" Model="@_priceModel"
+                    @bind-Value="_reasoning" Disabled="_isBusy" />
                 <MudSelect T="string" Label="Preview model pricing" @bind-Value="_priceModel" Dense="true">
                     @foreach (var model in _priceModels) { <MudSelectItem T="string" Value="@model.Id">@model.Id</MudSelectItem> }
                 </MudSelect>
@@ -447,6 +449,7 @@
     private string _apiKey = string.Empty;
     private IReadOnlyList<ModelDescriptor> _priceModels = [];
     private string? _priceModel;
+    private ProviderReasoningSettings _reasoning = new();
     private string _defaultChatModel = string.Empty;
     private string _defaultEmbeddingModel = string.Empty;
     private int _discoveredModelCount;
@@ -573,6 +576,7 @@
         _activePreset = preset;
         _editingProviderId = null;
         _providerType = preset.ProviderType;
+        _reasoning = new();
         _providerName = preset.ProviderName;
         _baseUrl = preset.BaseUrl;
         _apiKey = preset.IsHosted ? string.Empty : preset.ApiKeyPlaceholder;
@@ -605,6 +609,7 @@
         _editingProviderId = profile.Id;
         _selectedProviderId = profile.Id;
         _providerType = profile.ProviderType;
+        _reasoning = profile.Reasoning ?? new();
         _providerName = profile.Name;
         _baseUrl = profile.BaseUrl;
         _apiKey = string.Empty;
@@ -786,6 +791,7 @@
 
             _discoveredModelCount = result.Models.Count;
             _priceModels = result.Succeeded ? result.Models : [];
+            if (result.Succeeded) _reasoning = _reasoning.WithCatalog(_providerType, _priceModels);
             if (!_priceModels.Any(x => x.Id == _priceModel)) _priceModel = _priceModels.FirstOrDefault()?.Id;
             _catalogSucceeded = result.Succeeded && result.Models.Count > 0;
             if (_catalogSucceeded == true && result.ResolvedBaseUrl != null)
@@ -841,7 +847,7 @@
                     _supportsToolCalling,
                     _supportsStructuredOutput,
                     _supportsVision,
-                    _maximumConcurrentRequests));
+                    _maximumConcurrentRequests, Reasoning: _reasoning));
                 savedProviderId = created.Id;
             }
             else
@@ -863,7 +869,7 @@
                         _supportsStructuredOutput,
                         _supportsVision,
                         IsEnabled: true,
-                        MaximumConcurrentRequests: _maximumConcurrentRequests));
+                        MaximumConcurrentRequests: _maximumConcurrentRequests, Reasoning: _reasoning));
                 savedProviderId = _editingProviderId.Value;
             }
 

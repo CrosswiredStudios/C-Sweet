@@ -1590,7 +1590,7 @@ CompleteWorkflow:
                     currentGrants,
                     ReadStrings(definition?.DefaultEventSubscriptionsJson ?? installation.Grant?.EventSubscriptionsJson), [],
                     ReadStrings(definition?.DefaultNetworkAccessJson ?? installation.Grant?.NetworkAccessJson),
-                    manifest.Configuration.Where(field => !field.Secret).ToArray(),
+                    AgentTokenBudget.WithReasoning(manifest).Where(field => !field.Secret).ToArray(),
                     manifest.Setup?.Required == true, IsLocalArchive: true,
                     DefinitionId: definition?.Id);
             }

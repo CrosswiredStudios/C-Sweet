@@ -332,6 +332,45 @@ public class LlmProviderEndpointTests
             Assert.Equal(LocalLlmProviderDiscoveryStatuses.NotFound, item.Status));
     }
 
+    [Fact]
+    public async Task ReasoningInspectionUsesSavedConnectionAndNeverDispatchesChat()
+    {
+        var handler = new ReasoningMetadataHandler();
+        await using var factory = CreateFactory(handler);
+        using var client = factory.CreateClient();
+        var profile = await CreateProfileAsync(client);
+        const string path = "/api/llm-provider-profiles/model-catalog/reasoning";
+        var request = new InspectReasoningRequest(new(profile.ProviderType, profile.BaseUrl, null),
+            profile.DefaultChatModel, profile.Id);
+        using var result = await client.PostAsJsonAsync(path, request);
+        result.EnsureSuccessStatusCode();
+        var mapping = await result.Content.ReadFromJsonAsync<ReasoningCapability>();
+        Assert.Equal(new[] { "low", "high" }, mapping!.Levels);
+        using var rejected = await client.PostAsJsonAsync(path, request with
+        {
+            Connection = request.Connection with { BaseUrl = "http://other.invalid/v1" }
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+        Assert.Equal(1, handler.Calls);
+    }
+
+    private sealed class ReasoningMetadataHandler : HttpMessageHandler
+    {
+        public int Calls { get; private set; }
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            Calls++;
+            Assert.Equal(HttpMethod.Get, request.Method);
+            Assert.Equal("http://fake-provider/api/v1/models", request.RequestUri!.AbsoluteUri);
+            Assert.Equal("secret-test-key", request.Headers.Authorization!.Parameter);
+            return Task.FromResult(JsonResponse(new
+            {
+                models = new[] { new { key = "local-model", capabilities = new
+                    { reasoning = new { allowed_options = new[] { "low", "high" } } } } }
+            }));
+        }
+    }
+
     private static async Task<LlmProviderProfileResponse> CreateProfileAsync(HttpClient client)
     {
         var response = await client.PostAsJsonAsync(

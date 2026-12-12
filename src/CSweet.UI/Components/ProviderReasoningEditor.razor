@@ -1,0 +1,137 @@
+@using CSweet.Contracts.Llm
+@inject ILlmProviderApiClient Providers
+@using CSweet.Domain.Setup
+@using R = CSweet.Contracts.Llm.ReasoningCapabilityResolver
+
+<MudStack Spacing="2" Class="mt-3">
+    <ReasoningPicker Title="Provider reasoning default" Levels="ProviderLevels" Value="@Value.DefaultEffort"
+        ValueChanged="ChangeProvider" Disabled="Disabled" />
+    <MudExpansionPanels Elevation="0" Outlined="true">
+        <MudExpansionPanel Text="Per-model reasoning settings">
+            <MudStack Spacing="2">
+                <MudSelect T="string" Variant="Variant.Outlined" Label="Model to configure" Value="@Selected"
+                           ValueChanged="@(v => { _selected = v; _inspection = null; })" Disabled="Disabled">
+                    @foreach (var id in Ids)
+                    {
+                        <MudSelectItem T="string" Value="@id">@id</MudSelectItem>
+                    }
+                </MudSelect>
+                @if (Selected is { } model)
+                {
+                    @if (Type is LlmProviderType.LmStudio or LlmProviderType.Ollama)
+                    {
+                        <MudButton Variant="Variant.Outlined" Disabled="@(Disabled || _checking)" OnClick="InspectAsync">
+                            Read model settings from engine
+                        </MudButton>
+                        @if (_inspection != null)
+                        {
+                            <MudText Typo="Typo.caption">@_inspection</MudText>
+                        }
+                    }
+                    @if (Entry.Engine != null && Entry.Mapping == null)
+                    {
+                        <MudText Typo="Typo.caption">Engine detected from the model catalog: @Entry.Engine</MudText>
+                    }
+                    <ReasoningPicker Title="Model reasoning default" Type="Type" Model="@model" Settings="Value"
+                        Value="@Entry.DefaultEffort" ValueChanged="ChangeDefault" Disabled="Disabled" />
+                    <MudSelect T="string" Label="Request format" Value="@(Entry.Mapping?.Format ?? "")"
+                               ValueChanged="ChangeFormat" Variant="Variant.Outlined" Disabled="Disabled">
+                        <MudSelectItem T="string" Value="@string.Empty">@($"Automatic ({BuiltIn?.Format ?? "unknown"})")</MudSelectItem>
+                        @foreach (var format in R.Formats)
+                        {
+                            <MudSelectItem T="string" Value="@format">@format</MudSelectItem>
+                        }
+                    </MudSelect>
+                    @if (Entry.Mapping is { } mapping && mapping.Format != R.Disabled)
+                    {
+                        <MudText Typo="Typo.caption">Select the levels accepted by this model and endpoint.</MudText>
+                        <MudStack Row="true" Wrap="Wrap.Wrap" Spacing="1">
+                            @foreach (var level in R.Allowed(mapping.Format))
+                            {
+                                <MudCheckBox T="bool" Label="@R.Label(level)" Value="@mapping.Levels.Contains(level)"
+                                    ValueChanged="@((bool enabled) => Toggle(level, enabled))" Disabled="Disabled" />
+                            }
+                        </MudStack>
+                    }
+                    else if (BuiltIn != null && Entry.Mapping == null)
+                    {
+                        <MudText Typo="Typo.caption">Supported levels: @string.Join(", ", BuiltIn.Levels.Select(R.Label))</MudText>
+                    }
+                }
+            </MudStack>
+        </MudExpansionPanel>
+    </MudExpansionPanels>
+</MudStack>
+
+@code {
+    [Parameter] public LlmProviderType Type { get; set; }
+    [Parameter] public string? Model { get; set; }
+    [Parameter] public IReadOnlyList<ModelDescriptor> Models { get; set; } = [];
+    [Parameter] public ProviderReasoningSettings Value { get; set; } = new();
+    [Parameter] public EventCallback<ProviderReasoningSettings> ValueChanged { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public Guid? ProfileId { get; set; }
+    [Parameter] public string BaseUrl { get; set; } = "";
+    [Parameter] public string? ApiKey { get; set; }
+    private string? _selected, _inspection;
+    private bool _checking;
+    private async Task InspectAsync()
+    {
+        var model = Selected!;
+        var endpoint = new PreviewModelCatalogRequest(Type, BaseUrl, ApiKey);
+        _checking = true;
+        _inspection = null;
+        try
+        {
+            var result = await Providers.InspectReasoningAsync(new(endpoint, model, ProfileId));
+            if (model != Selected || endpoint.ProviderType != Type || endpoint.BaseUrl != BaseUrl) return;
+            if (result == null)
+            {
+                _inspection = "The engine did not report supported levels. Existing settings were preserved.";
+                return;
+            }
+            await Save(Entry with { Mapping = result,
+                DefaultEffort = result.Levels.Contains(Entry.DefaultEffort) ? Entry.DefaultEffort : null });
+            _inspection = "Review the detected levels and confirm the request format before saving.";
+        }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException)
+        {
+            _inspection = "Could not read model metadata. Existing settings were preserved.";
+        }
+        finally { _checking = false; }
+    }
+
+    private string[] Ids => Models.Select(x => x.Id).Concat((Value.Models ?? []).Select(x => x.Model))
+        .Append(Model ?? "").Where(x => x.Length > 0).Distinct().ToArray();
+    private string? Selected => _selected != null && Ids.Contains(_selected) ? _selected :
+        !string.IsNullOrEmpty(Model) ? Model : Ids.FirstOrDefault();
+    private ModelReasoningSettings Entry => Value.For(Selected!) ?? new(Selected!, null, null);
+    private ReasoningCapability? BuiltIn => R.Capability(Type, Selected!, engine: Entry.Engine);
+    private string[] ProviderLevels => Ids.SelectMany(id => R.Capability(Type, id, Value)?.Levels ?? []).Distinct().ToArray();
+
+    private Task ChangeProvider(string level) => ValueChanged.InvokeAsync(Value with { DefaultEffort = Empty(level) });
+    private Task ChangeDefault(string level) => Save(Entry with { DefaultEffort = Empty(level) });
+    private static string? Empty(string level) => string.IsNullOrEmpty(level) ? null : level;
+
+    private Task ChangeFormat(string format)
+    {
+        var levels = BuiltIn?.Levels.Intersect(R.Allowed(format)).ToArray() ?? [];
+        var mapping = string.IsNullOrEmpty(format) ? null : new ReasoningCapability(format, levels);
+        return Save(Entry with { Mapping = mapping, DefaultEffort = null });
+    }
+
+    private Task Toggle(string level, bool enabled)
+    {
+        var mapping = Entry.Mapping!;
+        var levels = enabled ? mapping.Levels.Append(level).Distinct().ToArray() : mapping.Levels.Where(x => x != level).ToArray();
+        return Save(Entry with { Mapping = mapping with { Levels = levels },
+            DefaultEffort = !enabled && Entry.DefaultEffort == level ? null : Entry.DefaultEffort });
+    }
+
+    private Task Save(ModelReasoningSettings entry)
+    {
+        var models = (Value.Models ?? []).Where(x => x.Model != entry.Model).ToList();
+        if (entry.Engine != null || entry.Mapping != null || entry.DefaultEffort != null) models.Add(entry);
+        return ValueChanged.InvokeAsync(Value with { Models = models.ToArray() });
+    }
+}

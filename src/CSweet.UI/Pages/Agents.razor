@@ -205,6 +205,11 @@
                                                              Variant="Variant.Outlined" />
                                             break;
 
+                                        case AgentConfigurationFieldTypes.Select when field.Key == ReasoningCapabilityResolver.Key:
+                                            var modelField = _schema.Fields.First(f => f.Type == AgentConfigurationFieldTypes.LlmModel);
+                                            <ReasoningPicker Provider="FindProvider(GetStringValue(ProviderFieldKey(modelField)))" Model="@GetStringValue(modelField.Key)"
+                                                Value="@GetStringValue(field.Key)" ValueChanged="@(value => SetFormValue(field.Key, value))" />
+                                            break;
                                         case AgentConfigurationFieldTypes.Select:
                                             <MudSelect T="string"
                                                        Label="@field.Label"
@@ -455,7 +460,13 @@
                                     @foreach (var field in _importPreview.ConfigurationFields.Where(field => !field.Secret && IsImportConfigurationFieldVisible(field)))
                                     {
                                         <div class="agent-configuration-field">
-                                            @if (IsImportProviderField(field))
+                                            @if (field.Key == ReasoningCapabilityResolver.Key)
+                                            {
+                                                var modelKey = _importPreview.ConfigurationFields.First(IsImportModelField).Key;
+                                                <ReasoningPicker Provider="ImportModelProvider()" Model="@ImportConfigurationString(modelKey)"
+                                                    Value="@ImportConfigurationString(field.Key)" ValueChanged="@(value => SetImportConfiguration(field.Key, value))" Disabled="_isInstallingImport" />
+                                            }
+                                            else if (IsImportProviderField(field))
                                             {
                                                 <MudSelect T="string" Label="@ImportFieldLabel(field)" Value="@ImportConfigurationString(field.Key)"
                                                            ValueChanged="@(value => SetImportProviderAsync(field.Key, value))"

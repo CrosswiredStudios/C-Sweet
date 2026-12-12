@@ -30,6 +30,8 @@ public sealed class LlmProviderProfileService : ILlmProviderProfileService
         CancellationToken cancellationToken = default)
     {
         await using var transaction = await BeginDefaultMutationAsync(cancellationToken);
+        if (ReasoningCapabilityResolver.Validate(request.ProviderType, request.Reasoning) is { } error)
+            return Failure("invalid_reasoning", error);
         var validationFailure = Validate(request.Name, request.BaseUrl, request.MaximumConcurrentRequests);
         if (validationFailure is not null)
         {
@@ -54,6 +56,7 @@ public sealed class LlmProviderProfileService : ILlmProviderProfileService
             BaseUrl = request.BaseUrl.Trim(),
             ApiKeySecretName = apiKeySecretName,
             DefaultChatModel = request.DefaultChatModel.Trim(),
+            ReasoningSettingsJson = request.Reasoning == null ? null : System.Text.Json.JsonSerializer.Serialize(request.Reasoning),
             DefaultEmbeddingModel = string.IsNullOrWhiteSpace(request.DefaultEmbeddingModel)
                 ? null
                 : request.DefaultEmbeddingModel.Trim(),
@@ -93,6 +96,8 @@ public sealed class LlmProviderProfileService : ILlmProviderProfileService
         CancellationToken cancellationToken = default)
     {
         await using var transaction = await BeginDefaultMutationAsync(cancellationToken);
+        if (ReasoningCapabilityResolver.Validate(request.ProviderType, request.Reasoning) is { } error)
+            return Failure("invalid_reasoning", error);
         var validationFailure = Validate(request.Name, request.BaseUrl, request.MaximumConcurrentRequests);
         if (validationFailure is not null)
         {
@@ -113,6 +118,7 @@ public sealed class LlmProviderProfileService : ILlmProviderProfileService
             await _dbContext.SystemConfigurations.AnyAsync(x => x.DefaultChatProviderId == profile.Id, cancellationToken))
             return Failure("default_model_required", "Choose a model for the default provider before saving.");
 
+        var engineChanged = profile.ProviderType != request.ProviderType;
         var connectionChanged =
             profile.ProviderType != request.ProviderType ||
             !string.Equals(profile.BaseUrl, request.BaseUrl.Trim(), StringComparison.Ordinal) ||
@@ -140,6 +146,10 @@ public sealed class LlmProviderProfileService : ILlmProviderProfileService
         profile.ProviderType = request.ProviderType;
         profile.BaseUrl = request.BaseUrl.Trim();
         profile.DefaultChatModel = request.DefaultChatModel.Trim();
+        if (request.Reasoning != null)
+            profile.ReasoningSettingsJson = System.Text.Json.JsonSerializer.Serialize(request.Reasoning);
+        else if (engineChanged)
+            profile.ReasoningSettingsJson = null;
         profile.DefaultEmbeddingModel = NormalizeOptional(request.DefaultEmbeddingModel);
         profile.ContextWindowTokens = request.ContextWindowTokens;
         profile.MaxOutputTokens = request.MaxOutputTokens;

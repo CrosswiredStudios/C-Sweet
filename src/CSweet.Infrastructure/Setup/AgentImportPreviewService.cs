@@ -444,7 +444,7 @@ public sealed partial class AgentImportPreviewService : IPluginImportService
             ManifestFileName = version.ManifestFileName,
             RequestedCapabilities = GrantRequiredCapabilities(manifest),
             WebAccess = manifest.WebAccess,
-            ConfigurationFields = manifest.Configuration,
+            ConfigurationFields = AgentTokenBudget.WithReasoning(manifest),
             CredentialBindings = manifest.Credentials,
             Connections = manifest.Connections,
             Setup = manifest.Setup,

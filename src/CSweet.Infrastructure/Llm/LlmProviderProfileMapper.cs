@@ -25,6 +25,6 @@ internal static class LlmProviderProfileMapper
             profile.LastSuccessfulConnectionAt,
             profile.CreatedAt,
             profile.UpdatedAt,
-            profile.MaximumConcurrentRequests);
+            profile.MaximumConcurrentRequests, ProviderReasoningSettings.Read(profile));
     }
 }

@@ -34,7 +34,7 @@ public sealed class OpenAiCompatibleProviderClient
             var versioned = new Uri(address, "v1").AbsoluteUri;
             try
             {
-                var models = await ListModelsAsync(versioned, apiKey, cancellationToken);
+                var models = await ListModelsAsync(profile, versioned, apiKey, cancellationToken);
                 if (models.Count > 0) return (versioned, models);
             }
             catch (Exception ex) when (ex is LlmProviderHttpException or JsonException)
@@ -49,10 +49,10 @@ public sealed class OpenAiCompatibleProviderClient
     public Task<IReadOnlyList<ModelDescriptor>> ListModelsAsync(
         LlmProviderProfile profile,
         string apiKey,
-        CancellationToken cancellationToken) => ListModelsAsync(profile.BaseUrl, apiKey, cancellationToken);
+        CancellationToken cancellationToken) => ListModelsAsync(profile, profile.BaseUrl, apiKey, cancellationToken);
 
     private async Task<IReadOnlyList<ModelDescriptor>> ListModelsAsync(
-        string baseUrl,
+        LlmProviderProfile profile, string baseUrl,
         string apiKey,
         CancellationToken cancellationToken)
     {
@@ -75,6 +75,7 @@ public sealed class OpenAiCompatibleProviderClient
             return [];
         }
 
+        var settings = ProviderReasoningSettings.Read(profile);
         var models = new List<ModelDescriptor>();
         foreach (var item in data.EnumerateArray())
         {
@@ -95,10 +96,52 @@ public sealed class OpenAiCompatibleProviderClient
                 ownedBy = ownedByProperty.GetString();
             }
 
-            models.Add(new ModelDescriptor(id, ownedBy));
+            models.Add(new ModelDescriptor(id, ownedBy)
+            {
+                Reasoning = ReasoningCapabilityResolver.Capability(profile.ProviderType, id, settings, ownedBy)
+            });
         }
 
         return models;
+    }
+
+    // Native model metadata is opt-in. Never fan out requests to every model in a catalog.
+    public async Task<ReasoningCapability?> InspectReasoningAsync(LlmProviderProfile profile, string model,
+        string apiKey, CancellationToken token)
+    {
+        if (profile.ProviderType is not (LlmProviderType.Ollama or LlmProviderType.LmStudio)) return null;
+        var ollama = profile.ProviderType == LlmProviderType.Ollama;
+        var root = profile.BaseUrl.TrimEnd('/');
+        if (root.EndsWith("/v1", StringComparison.OrdinalIgnoreCase)) root = root[..^3];
+        using var request = CreateRequest(root, apiKey, ollama ? HttpMethod.Post : HttpMethod.Get,
+            ollama ? "api/show" : "api/v1/models");
+        if (ollama) request.Content = JsonContent.Create(new { model });
+        using var response = await _httpClient.SendAsync(request, token);
+        if (!response.IsSuccessStatusCode) return null;
+        using var metadata = JsonDocument.Parse(await response.Content.ReadAsStringAsync(token));
+        return FromMetadata(metadata.RootElement, model, ollama);
+    }
+
+    internal static ReasoningCapability? FromMetadata(JsonElement data, string model, bool ollama)
+    {
+        if (data.ValueKind != JsonValueKind.Object) return null;
+        if (!ollama)
+        {
+            if (!data.TryGetProperty("models", out var models) || models.ValueKind != JsonValueKind.Array) return null;
+            data = models.EnumerateArray().FirstOrDefault(m => m.ValueKind == JsonValueKind.Object &&
+                m.TryGetProperty("key", out var key) && key.ToString() == model);
+            if (data.ValueKind != JsonValueKind.Object || !data.TryGetProperty("capabilities", out data) ||
+                data.ValueKind != JsonValueKind.Object) return null;
+        }
+        if (!data.TryGetProperty(ollama ? "thinking" : "reasoning", out var config) ||
+            config.ValueKind != JsonValueKind.Object ||
+            !config.TryGetProperty(ollama ? "values" : "allowed_options", out var values) ||
+            values.ValueKind != JsonValueKind.Array) return null;
+        var levels = values.EnumerateArray().Select(x => x.ToString().ToLowerInvariant() switch
+        {
+            "false" or "off" => "none", "true" => "on", var name => name
+        }).Where(ReasoningCapabilityResolver.Levels.Contains).Distinct().ToArray();
+        return levels.Length == 0 ? null : new(ReasoningCapabilityResolver.Flat, levels);
     }
 
     public async Task<string> CompleteChatAsync(
@@ -208,7 +251,10 @@ public sealed class OpenAiCompatibleProviderClient
     {
         if (!CanRunUnscopedProbe(profile)) throw new InferenceBudgetException("Paid generation tests need a funded business.");
         var request = CreateRequest(profile.BaseUrl, apiKey, HttpMethod.Post, relativePath);
-        request.Content = JsonContent.Create(body, options: SerializerOptions);
+        var payload = JsonSerializer.SerializeToNode(body, SerializerOptions)!.AsObject();
+        ReasoningRoute.Apply(payload, new ReasoningRoute(profile.ProviderType, profile.DefaultChatModel,
+            ProviderReasoningSettings.Read(profile), null).Resolve(null));
+        request.Content = JsonContent.Create(payload, options: SerializerOptions);
         return request;
     }
 

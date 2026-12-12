@@ -1,5 +1,6 @@
 using CSweet.AI.Providers;
 using CSweet.Domain.Setup;
+using CSweet.Contracts.Llm;
 using CSweet.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.AI;
@@ -56,7 +57,11 @@ public sealed class OpenAiCompatibleLlmProviderFactory : ILlmProviderFactory
     public async Task<IChatClient> CreateChatClientAsync(
         Guid providerProfileId,
         string? model,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        await CreateAgentChatClientAsync(providerProfileId, model, null, cancellationToken);
+
+    public async Task<IChatClient> CreateAgentChatClientAsync(Guid providerProfileId, string? model,
+        AgentEffortDefaults? defaults, CancellationToken cancellationToken)
     {
         var profile = await _dbContext.LlmProviderProfiles.AsNoTracking()
             .SingleOrDefaultAsync(x => x.Id == providerProfileId, cancellationToken);
@@ -152,7 +157,8 @@ public sealed class OpenAiCompatibleLlmProviderFactory : ILlmProviderFactory
         }), PipelinePosition.BeforeTransport);
         var chatClient = new ChatClient(selectedModel, new ApiKeyCredential(apiKey), options);
 
-        IChatClient adapted = AdaptChatClient(chatClient, profile.SupportsStreaming, _logger);
+        IChatClient adapted = AdaptChatClient(chatClient, profile.SupportsStreaming, _logger,
+            new ReasoningRoute(profile.ProviderType, selectedModel, ProviderReasoningSettings.Read(profile), defaults));
         var ensureUserQuery = _configuration?.GetValue<bool?>(
             $"CSweet:Llm:Compatibility:Providers:{profile.Id:D}:EnsureUserMessage") ??
             _configuration?.GetValue<bool?>("CSweet:Llm:Compatibility:EnsureUserMessage") ??
@@ -161,9 +167,10 @@ public sealed class OpenAiCompatibleLlmProviderFactory : ILlmProviderFactory
         return new DispatchManagedChatClient(ApplyProviderDefaults(adapted, profile.MaxOutputTokens));
     }
 
-    internal static IChatClient AdaptChatClient(ChatClient client, bool supportsStreaming = true, ILogger? logger = null) =>
+    internal static IChatClient AdaptChatClient(ChatClient client, bool supportsStreaming = true, ILogger? logger = null,
+        ReasoningRoute? route = null) =>
         new ProviderResponseContractChatClient(
-            new ProviderOutputLimitChatClient(new ReasoningContentChatClient(client), logger), supportsStreaming);
+            new ProviderOutputLimitChatClient(new ReasoningContentChatClient(client, route), logger), supportsStreaming);
 
     internal static IChatClient ApplyProviderDefaults(IChatClient client, int? maxOutputTokens) =>
         new ConfigureOptionsChatClient(client, options =>

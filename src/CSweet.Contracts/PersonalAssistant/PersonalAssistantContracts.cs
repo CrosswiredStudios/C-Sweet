@@ -14,7 +14,7 @@ public static class PersonalAssistantCapabilities
 
 public sealed record ConfigurePersonalAssistantRequest(Guid ProviderId, [Required, StringLength(256)] string Model,
     long? ExpectedRevision = null, int MaxContextWindowTokens = 256000, int MaxOutputTokens = 128000,
-    bool SetInstallationDefault = false, [StringLength(100)] string? Name = null);
+    bool SetInstallationDefault = false, [StringLength(100)] string? Name = null, string? ReasoningEffort = null);
 public sealed record PersonalAssistantSettings(Guid? InstallationId, Guid? ProviderId, string? Model,
     long Revision, bool Ready, string? Detail, IReadOnlyList<PluginConfigurationField> Fields,
     IReadOnlyDictionary<string, JsonElement> Settings, string Name = "AI Assistant");

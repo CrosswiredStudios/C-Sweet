@@ -55,6 +55,14 @@ public sealed class LlmProviderApiClient : ILlmProviderApiClient
         throw new ApiClientException(response.StatusCode, "Local provider discovery failed.");
     }
 
+    public async Task<ReasoningCapability?> InspectReasoningAsync(InspectReasoningRequest request, CancellationToken cancellationToken = default)
+    {
+        using var response = await _httpClient.PostAsJsonAsync("api/llm-provider-profiles/model-catalog/reasoning", request, cancellationToken);
+        response.EnsureSuccessStatusCode();
+        return response.StatusCode == HttpStatusCode.NoContent ? null :
+            await response.Content.ReadFromJsonAsync<ReasoningCapability>(cancellationToken);
+    }
+
     public async Task<PreviewModelCatalogResponse> PreviewModelCatalogAsync(
         PreviewModelCatalogRequest request,
         CancellationToken cancellationToken = default)

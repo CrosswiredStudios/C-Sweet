@@ -1,4 +1,6 @@
 using System.Net;
+using CSweet.Contracts.Llm;
+using CSweet.Domain.Setup;
 using System.Text;
 using System.Text.Json;
 using CSweet.Infrastructure.Llm;
@@ -11,6 +13,86 @@ namespace CSweet.UnitTests;
 
 public sealed class ReasoningContentChatClientTests
 {
+    [Theory]
+    [InlineData("reasoning_effort", "high", true)]
+    [InlineData("reasoning_effort", "xhigh", false)]
+    [InlineData("reasoning.effort", "medium", true)]
+    [InlineData("thinking.type", "max", false)]
+    [InlineData("thinking.type", "none", true)]
+    [InlineData("chat_template_kwargs.enable_thinking", "none", false)]
+    [InlineData("chat_template_kwargs.enable_thinking", "on", true)]
+    [InlineData("disabled", null, false)]
+    public async Task MappedEffortUsesOnlyEngineFields(string format, string? level, bool streaming)
+    {
+        var requests = new List<JsonElement>();
+        using var transport = new HttpClient(new RecordingHandler(async request =>
+        {
+            requests.Add(JsonSerializer.Deserialize<JsonElement>(await request.Content!.ReadAsStringAsync()));
+            return Reply(streaming);
+        }));
+        var sdk = new OpenAI.Chat.ChatClient("model", new ApiKeyCredential("test"),
+            new OpenAIClientOptions { Endpoint = new Uri("https://provider.invalid/v1/"), Transport = new HttpClientPipelineTransport(transport) });
+        var mapping = new ReasoningCapability(format, level == null ? [] : [level]);
+        var route = new ReasoningRoute(LlmProviderType.Custom, "model",
+            new(null, [new("model", level, mapping)]), null);
+        using var client = OpenAiCompatibleLlmProviderFactory.AdaptChatClient(sdk, route: route);
+        var options = new ChatOptions { Reasoning = new() { Effort = ReasoningEffort.Low } };
+        ChatMessage[] messages = [new(ChatRole.User, "Inspect the project")];
+        if (streaming) await client.GetStreamingResponseAsync(messages, options).ToChatResponseAsync();
+        else await client.GetResponseAsync(messages, options);
+        var body = Assert.Single(requests);
+        Assert.Equal(ReasoningEffort.Low, options.Reasoning.Effort);
+        Assert.Equal(format == "reasoning_effort" || format == "thinking.type" && level != "none" ? level : null,
+            body.TryGetProperty("reasoning_effort", out var effort) ? effort.GetString() : null);
+        if (format == "thinking.type") Assert.Equal(level == "none" ? "disabled" : "enabled", body.GetProperty("thinking").GetProperty("type").GetString());
+        if (format == "reasoning.effort") Assert.Equal(level, body.GetProperty("reasoning").GetProperty("effort").GetString());
+        if (format == "chat_template_kwargs.enable_thinking")
+            Assert.Equal(level == "on", body.GetProperty("chat_template_kwargs").GetProperty("enable_thinking").GetBoolean());
+    }
+
+    [Fact]
+    public void BasaltMappingSurvivesRestartAndRemainsScopedToTheEngine()
+    {
+        const string model = "qwen4-35b-a3b";
+        var profile = new LlmProviderProfile { ProviderType = LlmProviderType.Custom };
+        Assert.Null(ReasoningCapabilityResolver.Capability(profile.ProviderType, model));
+        var detected = new ProviderReasoningSettings().WithCatalog(profile.ProviderType, [new(model, "basalt")]);
+        profile.ReasoningSettingsJson = JsonSerializer.Serialize(detected);
+        var settings = ProviderReasoningSettings.Read(profile);
+        Assert.Equal(new[] { "none", "low", "high", "xhigh" },
+            ReasoningCapabilityResolver.Capability(profile.ProviderType, model, settings)!.Levels);
+        Assert.Null(ReasoningCapabilityResolver.Capability(profile.ProviderType, model,
+            settings.WithCatalog(profile.ProviderType, [new(model, "another-server")])));
+    }
+
+    [Fact]
+    public void MetadataIsScopedToTheSelectedLocalModel()
+    {
+        using var lm = JsonDocument.Parse("""{"models":[{"key":"other"},{"key":"alias","capabilities":{"reasoning":{"allowed_options":["off","on"]}}}]}""");
+        Assert.Equal(new[] { "none", "on" }, OpenAiCompatibleProviderClient.FromMetadata(lm.RootElement, "alias", false)!.Levels);
+        Assert.Null(OpenAiCompatibleProviderClient.FromMetadata(lm.RootElement, "unknown", false));
+        using var ollama = JsonDocument.Parse("""{"thinking":{"values":[false,"low","high","unrecognized"]}}""");
+        Assert.Equal(new[] { "none", "low", "high" }, OpenAiCompatibleProviderClient.FromMetadata(ollama.RootElement, "alias", true)!.Levels);
+    }
+
+    [Fact]
+    public void ExplicitRequestsWinAndUnsupportedLevelsFallThroughWithoutSubstitution()
+    {
+        var settings = new ProviderReasoningSettings("medium", [new("gpt-oss:20b", "low", null)]);
+        ReasoningSelection Resolve(string? instance, string? agent, string? request = null) =>
+            ReasoningCapabilityResolver.Resolve(LlmProviderType.Ollama, "gpt-oss:20b", settings, new(instance, agent), request);
+        Assert.Equal("SDK", Resolve("high", "medium", "low").Source);
+        Assert.Equal("Instance", Resolve("high", "low").Source);
+        var fallback = Resolve("xhigh", "low", "none");
+        Assert.Equal("Agent", fallback.Source);
+        Assert.Equal("low", fallback.Effort);
+        Assert.Contains("Extra high", fallback.Warning!, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("Model", Resolve(null, null).Source);
+        Assert.Equal("Provider", ReasoningCapabilityResolver.Resolve(LlmProviderType.Ollama, "gpt-oss:120b", settings).Source);
+        Assert.Equal("Engine", ReasoningCapabilityResolver.Resolve(LlmProviderType.Custom, "alias", settings).Source);
+        Assert.Equal("SDK", ReasoningCapabilityResolver.Resolve(LlmProviderType.Custom, "alias", settings, requested: "low").Source);
+    }
+
     [Theory]
     [InlineData(false, true)]
     [InlineData(true, true)]

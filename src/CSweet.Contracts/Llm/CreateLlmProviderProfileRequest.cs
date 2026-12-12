@@ -15,4 +15,5 @@ public sealed record CreateLlmProviderProfileRequest(
     bool SupportsToolCalling,
     bool SupportsStructuredOutput,
     bool SupportsVision,
-    int MaximumConcurrentRequests = LlmProviderProfile.DefaultMaximumConcurrentRequests);
+    int MaximumConcurrentRequests = LlmProviderProfile.DefaultMaximumConcurrentRequests,
+    ProviderReasoningSettings? Reasoning = null);

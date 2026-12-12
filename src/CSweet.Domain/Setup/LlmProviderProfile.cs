@@ -9,6 +9,7 @@ public sealed class LlmProviderProfile
     public string BaseUrl { get; set; } = string.Empty;
     public string? ApiKeySecretName { get; set; }
     public string DefaultChatModel { get; set; } = string.Empty;
+    public string? ReasoningSettingsJson { get; set; }
     public string? DefaultEmbeddingModel { get; set; }
     public int? ContextWindowTokens { get; set; }
     public int? MaxOutputTokens { get; set; }

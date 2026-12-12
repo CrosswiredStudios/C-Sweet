@@ -1,0 +1,43 @@
+@using CSweet.Contracts.Llm
+@using CSweet.Domain.Setup
+
+<MudSelect T="string" Label="@Title" Value="@(Value ?? "")" ValueChanged="ValueChanged"
+           Disabled="@(Disabled || (Choices.Length == 0 && string.IsNullOrEmpty(Value)))" Variant="Variant.Outlined"
+           HelperText="@Description">
+    <MudSelectItem T="string" Value="@string.Empty">Automatic</MudSelectItem>
+    @foreach (var level in Choices)
+    {
+        <MudSelectItem T="string" Value="@level">@ReasoningCapabilityResolver.Label(level)</MudSelectItem>
+    }
+    @if (!string.IsNullOrEmpty(Value) && !Choices.Contains(Value))
+    {
+        <MudSelectItem T="string" Value="@Value" Disabled="true">@ReasoningCapabilityResolver.Label(Value) (unavailable)</MudSelectItem>
+    }
+</MudSelect>
+@if (Selection?.Warning is { } warning)
+{
+    <MudText Color="Color.Warning" Typo="Typo.caption">@warning</MudText>
+}
+
+@code {
+    [Parameter] public string Title { get; set; } = "Default reasoning effort";
+    [Parameter] public LlmProviderProfileResponse? Provider { get; set; }
+    [Parameter] public LlmProviderType? Type { get; set; }
+    [Parameter] public ProviderReasoningSettings? Settings { get; set; }
+    [Parameter] public string? Model { get; set; }
+    [Parameter] public string? Value { get; set; }
+    [Parameter] public string? AgentDefault { get; set; }
+    [Parameter] public bool Instance { get; set; }
+    [Parameter] public string[]? Levels { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public EventCallback<string> ValueChanged { get; set; }
+
+    private ReasoningSelection? Selection => (Type ?? Provider?.ProviderType) is { } type && !string.IsNullOrEmpty(Model)
+        ? ReasoningCapabilityResolver.Resolve(type, Model, Settings ?? Provider?.Reasoning,
+            Type.HasValue ? null : Instance ? new(Value, AgentDefault) : new(null, Value)) : null;
+    private string[] Choices => Levels ?? Selection?.Capability?.Levels ?? [];
+    private string Description => Selection is not { } selected ? "Applies when the agent leaves effort unspecified."
+        : selected.Capability == null ? "No known mapping. Configure this model in LLM Providers."
+        : selected.Capability.Levels.Length == 0 ? "Reasoning controls are disabled for this model."
+        : $"Default: {(selected.Effort == null ? "engine setting" : ReasoningCapabilityResolver.Label(selected.Effort) + " (" + selected.Source + ")")}. A task-specific agent request takes priority.";
+}

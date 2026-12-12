@@ -17,4 +17,5 @@ public sealed record UpdateLlmProviderProfileRequest(
     bool SupportsStructuredOutput,
     bool SupportsVision,
     bool IsEnabled,
-    int? MaximumConcurrentRequests = null);
+    int? MaximumConcurrentRequests = null,
+    ProviderReasoningSettings? Reasoning = null);

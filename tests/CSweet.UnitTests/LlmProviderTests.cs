@@ -70,6 +70,29 @@ public partial class LlmProviderTests
     }
 
     [Fact]
+    public async Task ReasoningMappingRoundTripsAndRejectsUnrecognizedWireFields()
+    {
+        await using var db = CreateDbContext();
+        var service = new LlmProviderProfileService(db, new InMemoryLlmProviderSecretStore(),
+            CreateTester(db, CreateReadyHandler()));
+        var mapping = new ModelReasoningSettings("alias", "high", new("reasoning_effort", ["low", "high"]));
+        var created = await service.CreateAsync(new("vLLM", LlmProviderType.Vllm, "http://fake-provider/v1",
+            null, "alias", null, null, null, true, false, false, false, Reasoning: new("low", [mapping])));
+        Assert.True(created.Succeeded);
+        db.ChangeTracker.Clear();
+        var request = new UpdateLlmProviderProfileRequest("vLLM", LlmProviderType.Vllm, "http://fake-provider/v1",
+            null, false, "alias", null, null, null, true, false, false, false, true);
+        var updated = await service.UpdateAsync(created.Profile!.Id, request);
+        Assert.Equal("high", updated.Profile!.Reasoning!.For("alias")!.DefaultEffort);
+        var invalid = await service.UpdateAsync(created.Profile.Id, request with
+        {
+            Reasoning = new(null, [mapping with { Mapping = new("model", ["high"]) }])
+        });
+        Assert.False(invalid.Succeeded);
+        Assert.Equal("low", ProviderReasoningSettings.Read(await db.LlmProviderProfiles.SingleAsync()).DefaultEffort);
+    }
+
+    [Fact]
     public async Task ConcurrencyDefaultsToFourAndSavedOverrideSurvivesOlderUpdates()
     {
         await using var db = CreateDbContext();

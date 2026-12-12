@@ -47,7 +47,13 @@
             <MudText Typo="Typo.subtitle2" Class="mt-3">@L["HiringWorkflowApprovalCard.RequiredConfiguration"]</MudText>
             @foreach (var field in Workflow.ConfigurationFields.Where(IsConfigurationFieldVisible))
             {
-                @if (IsProviderField(field))
+                @if (field.Key == ReasoningCapabilityResolver.Key)
+                {
+                    var modelKey = Workflow.ConfigurationFields.First(IsModelField).Key;
+                    <ReasoningPicker Provider="SelectedProvider" Model="@ConfigurationString(modelKey)" Disabled="@(_busy || _loadingModels)"
+                        Value="@ConfigurationString(field.Key)" ValueChanged="@(value => SetConfiguration(field.Key, string.IsNullOrEmpty(value) ? null : value))" />
+                }
+                else if (IsProviderField(field))
                 {
                     <MudSelect T="string" Label="@FieldLabel(field)" Value="@ConfigurationString(field.Key)"
                                ValueChanged="@(value => SetProviderAsync(field.Key, value))"

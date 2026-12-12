@@ -78,8 +78,15 @@ public partial class EmployeeConfigurationPanel : IDisposable
         _configurationView = view;
         _configurationSchema = ToSchema(view);
         HydrateConfigurationValues(_configurationSchema);
+        _configurationValues[ReasoningCapabilityResolver.Key] = ReasoningCapabilityResolver.Read(view.Overrides);
+        _reasoningChanged = false;
         _hasChanges = false;
     }
+
+    private bool _reasoningChanged;
+    private string? InheritedEffort => !_reasoningChanged &&
+        _configurationView?.Overrides.TryGetValue(ReasoningCapabilityResolver.Key, out var previous) == true &&
+        previous.ValueKind == JsonValueKind.Null ? null : ReasoningCapabilityResolver.Read(_configurationView?.DefaultValues);
 
     private async Task SaveConfigurationAsync()
     {
@@ -87,6 +94,9 @@ public partial class EmployeeConfigurationPanel : IDisposable
         if (_form is not null) { await _form.ValidateAsync(); if (!_form.IsValid) return; }
         var settings = _configurationSchema.Fields.ToDictionary(f => f.Key,
             f => JsonSerializer.SerializeToElement(_configurationValues.GetValueOrDefault(f.Key), SerializerOptions), StringComparer.Ordinal);
+        if (string.IsNullOrEmpty(ConfigurationString(ReasoningCapabilityResolver.Key)) &&
+            (_reasoningChanged || !_configurationView.Overrides.ContainsKey(ReasoningCapabilityResolver.Key)))
+            settings.Remove(ReasoningCapabilityResolver.Key);
         await MutateConfigurationAsync(() => AgentApi.UpdateEmployeeConfigurationAsync(OrganizationId, EmployeeId,
             new PutAgentConfigurationOverridesRequest(settings, _configurationView.ExpectedRevision), _disposeCts.Token),
             "Settings saved. Running agents refresh automatically; stopped agents use them on their next start.");
@@ -158,6 +168,7 @@ public partial class EmployeeConfigurationPanel : IDisposable
         AgentConfigurationVisibility.IsVisible(field, _configurationValues);
     private void SetConfigurationValue(string key, object? value)
     {
+        if (key == ReasoningCapabilityResolver.Key) _reasoningChanged = true;
         _configurationValues[key] = value;
         _hasChanges = true;
         _configurationMessage = null;

@@ -29,29 +29,63 @@
                 {
                     <MudText>@L["AgentProviderMigrationDialog.NoAgents"]</MudText>
                 }
-                <MudSelect T="Guid?" Label="@L["AgentProviderMigrationDialog.Provider"]" Value="_providerId" ValueChanged="ChangeProviderAsync"
-                           Variant="Variant.Outlined" Disabled="@(_busy || _modelsLoading)">
-                    @foreach (var provider in Providers.Where(x => x.IsEnabled))
-                    {
-                        <MudSelectItem T="Guid?" Value="@((Guid?)provider.Id)">@provider.Name</MudSelectItem>
-                    }
+                <MudSelect T="ChangeMode" Label="Update" @bind-Value="_mode" Disabled="_busy" Variant="Variant.Outlined">
+                    <MudSelectItem Value="ChangeMode.Model">Provider and model</MudSelectItem>
+                    <MudSelectItem Value="ChangeMode.Effort">Reasoning effort only</MudSelectItem>
+                    <MudSelectItem Value="ChangeMode.Both">Provider, model and reasoning effort</MudSelectItem>
                 </MudSelect>
-                <MudSelect T="string" Label="@L["AgentProviderMigrationDialog.Model"]" @bind-Value="_model" Variant="Variant.Outlined"
-                           Disabled="@(_busy || _modelsLoading || _providerId is null)">
-                    @foreach (var model in _models)
-                    {
-                        <MudSelectItem T="string" Value="@model">@model</MudSelectItem>
-                    }
-                </MudSelect>
-                @if (_modelsLoading) { <MudProgressLinear Indeterminate="true" /> }
-                @if (_catalogWarning is not null) { <MudAlert Severity="Severity.Warning">@_catalogWarning</MudAlert> }
+                @if (ChangeModel)
+                {
+                    <MudSelect T="Guid?" Label="@L["AgentProviderMigrationDialog.Provider"]" Value="_providerId" ValueChanged="ChangeProviderAsync"
+                               Variant="Variant.Outlined" Disabled="@(_busy || _modelsLoading)">
+                        @foreach (var provider in Providers.Where(x => x.IsEnabled))
+                        {
+                            <MudSelectItem T="Guid?" Value="@((Guid?)provider.Id)">@provider.Name</MudSelectItem>
+                        }
+                    </MudSelect>
+                    <MudSelect T="string" Label="@L["AgentProviderMigrationDialog.Model"]" @bind-Value="_model" Variant="Variant.Outlined"
+                               Disabled="@(_busy || _modelsLoading || _providerId is null)">
+                        @foreach (var model in _models)
+                        {
+                            <MudSelectItem T="string" Value="@model">@model</MudSelectItem>
+                        }
+                    </MudSelect>
+                    @if (_modelsLoading) { <MudProgressLinear Indeterminate="true" /> }
+                    @if (_catalogWarning is not null) { <MudAlert Severity="Severity.Warning">@_catalogWarning</MudAlert> }
+                }
+                @if (ChangeEffort)
+                {
+                    <ReasoningPicker Provider="TargetProvider" Model="@(ChangeModel ? _model : null)"
+                        Levels="@(ChangeModel ? null : EffortLevels)" Value="@_effort"
+                        ValueChanged="@(value => _effort = string.IsNullOrEmpty(value) ? null : value)" Disabled="_busy" />
+                }
+                @if (Skipped.Length > 0)
+                {
+                    <MudAlert Severity="Severity.Warning">Unsupported effort. Skipping @string.Join(", ", Skipped.Select(x => x.Name)).</MudAlert>
+                }
+                @if (Targets.Length > 0 && !InvalidSelection)
+                {
+                    <MudExpansionPanels Elevation="0" Outlined="true">
+                        <MudExpansionPanel Text="Preview resulting agent defaults">
+                            @foreach (var agent in Targets)
+                            {
+                                var after = Preview(agent);
+                                <MudText Typo="Typo.body2">@agent.Name · @(ChangeModel ? _model : agent.Model) · @ReasoningCapabilityResolver.Label(after.Effort) (@after.Source)</MudText>
+                                @if (after.Warning != null)
+                                {
+                                    <MudText Typo="Typo.caption" Color="Color.Warning">@after.Warning</MudText>
+                                }
+                            }
+                        </MudExpansionPanel>
+                    </MudExpansionPanels>
+                }
                 <MudCheckBox T="bool" Label="@L["AgentProviderMigrationDialog.IncludeInstances"]"
                              @bind-Value="_includeInstances" Disabled="@_busy" />
                 <MudText Typo="Typo.body2" Color="Color.Secondary">
                     @L[_includeInstances ? "AgentProviderMigrationDialog.IncludeInstancesHint" : "AgentProviderMigrationDialog.KeepInstancesHint"]
                     @L["AgentProviderMigrationDialog.OtherSettingsPreserved"]
                 </MudText>
-                <MudText Typo="Typo.body2">@L.Format("AgentProviderMigrationDialog.SelectionSummary", new { agents = _selected.Count, instances = _includeInstances ? _agents.Where(x => _selected.Contains(x.DefinitionId)).Sum(x => x.InstanceCount) : 0 })</MudText>
+                <MudText Typo="Typo.body2">@L.Format("AgentProviderMigrationDialog.SelectionSummary", new { agents = Targets.Length, instances = _includeInstances ? Targets.Sum(x => x.InstanceCount) : 0 })</MudText>
             }
             @if (_error is not null) { <MudAlert Severity="Severity.Error">@_error</MudAlert> }
             @if (_success is not null) { <MudAlert Severity="Severity.Success">@_success</MudAlert> }
@@ -60,7 +94,7 @@
     <DialogActions>
         <MudButton OnClick="CloseAsync" Disabled="@_busy">@L["Common.Close"]</MudButton>
         <MudButton OnClick="UpdateAsync" Color="Color.Primary" Variant="Variant.Filled"
-                   Disabled="@(_busy || _loading || _modelsLoading || _selected.Count == 0 || _providerId is null || string.IsNullOrWhiteSpace(_model))">
+                   Disabled="@(_busy || _loading || _modelsLoading || Targets.Length == 0 || InvalidSelection)">
             @L[_busy ? "AgentProviderMigrationDialog.Updating" : "AgentProviderMigrationDialog.Update"]
         </MudButton>
     </DialogActions>
@@ -75,6 +109,29 @@
     private IReadOnlyList<AgentProviderMigrationCandidate> _agents = [];
     private readonly HashSet<Guid> _selected = [];
     private IReadOnlyList<string> _models = [];
+    private enum ChangeMode { Model, Effort, Both }
+    private ChangeMode _mode;
+    private string? _effort;
+    private bool ChangeModel => _mode != ChangeMode.Effort;
+    private bool ChangeEffort => _mode != ChangeMode.Model;
+    private LlmProviderProfileResponse? TargetProvider => ChangeModel ? Providers.FirstOrDefault(x => x.Id == _providerId) : null;
+    private bool InvalidSelection => ChangeModel && (_providerId == null || string.IsNullOrWhiteSpace(_model) ||
+        ChangeEffort && _effort != null && !Supported(_providerId, _model).Contains(_effort));
+    private string[] Supported(Guid? id, string? model) =>
+        Providers.FirstOrDefault(x => x.Id == id && x.IsEnabled) is { } profile && model != null
+            ? ReasoningCapabilityResolver.Capability(profile.ProviderType, model, profile.Reasoning)?.Levels ?? [] : [];
+    private IEnumerable<AgentProviderMigrationCandidate> Selected => _agents.Where(x => _selected.Contains(x.DefinitionId));
+    private string[] EffortLevels => Selected.SelectMany(x => Supported(x.ProviderId, x.Model)).Distinct().ToArray();
+    private AgentProviderMigrationCandidate[] Skipped => !ChangeModel && _effort != null
+        ? Selected.Where(x => !Supported(x.ProviderId, x.Model).Contains(_effort)).ToArray() : [];
+    private AgentProviderMigrationCandidate[] Targets => Selected.Except(Skipped).ToArray();
+    private ReasoningSelection Preview(AgentProviderMigrationCandidate agent)
+    {
+        var profile = ChangeModel ? TargetProvider : Providers.FirstOrDefault(x => x.Id == agent.ProviderId);
+        return profile == null ? new(null, "Unavailable", "No provider selected.", null)
+            : ReasoningCapabilityResolver.Resolve(profile.ProviderType, (ChangeModel ? _model : agent.Model) ?? "",
+                profile.Reasoning, new(Agent: ChangeEffort ? _effort : agent.Effort));
+    }
     private Guid? _providerId;
     private string? _model, _error, _success, _catalogWarning;
 
@@ -85,6 +142,8 @@
             _wasVisible = true;
             _selected.Clear();
             _providerId = null;
+            _mode = ChangeMode.Model;
+            _effort = null;
             _model = _error = _success = _catalogWarning = null;
             _models = [];
             _includeInstances = false;
@@ -133,10 +192,12 @@
         _error = _success = null;
         try
         {
-            var result = await ProviderApi.MigrateAgentsAsync(new(_providerId!.Value, _model!,
-                _agents.Where(x => _selected.Contains(x.DefinitionId))
-                    .Select(x => new AgentProviderMigrationSelection(x.DefinitionId, x.Revision)).ToArray(), _includeInstances));
+            var result = await ProviderApi.MigrateAgentsAsync(new(_providerId ?? Guid.Empty, _model ?? "",
+                Targets.Select(x => new AgentProviderMigrationSelection(x.DefinitionId, x.Revision)).ToArray(),
+                _includeInstances, ChangeModel, ChangeEffort, ChangeEffort ? _effort : null));
             _success = L.Format("AgentProviderMigrationDialog.Success", new { agents = result.AgentCount, instances = result.InstanceCount });
+            if (result.SkippedAgents is { Length: > 0 })
+                _success += " Skipped: " + string.Join(", ", result.SkippedAgents);
             _selected.Clear();
             await LoadAsync();
         }

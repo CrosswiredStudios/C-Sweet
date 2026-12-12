@@ -201,6 +201,12 @@
                                  ValueChanged="@(value => SetConfiguration(field.Key, value))"
                                  Variant="Variant.Outlined" Disabled="_reviewBusy" />
             }
+            else if (field.Key == ReasoningCapabilityResolver.Key)
+            {
+                var modelKey = _preview!.ConfigurationFields.First(IsModelField).Key;
+                <ReasoningPicker Provider="SelectedProvider" Model="@ConfigurationString(modelKey)" Disabled="@(_reviewBusy || _loadingModels)"
+                    Value="@ConfigurationString(field.Key)" ValueChanged="@(value => SetConfiguration(field.Key, string.IsNullOrEmpty(value) ? null : value))" />
+            }
             else if (field.Type.Equals(ContractAgentConfigurationFieldTypes.Select, StringComparison.OrdinalIgnoreCase))
             {
                 <MudSelect T="string" Label="@FieldLabel(field)" Value="@ConfigurationString(field.Key)"
@@ -253,8 +259,8 @@
         ? _selectedAgent!.ImageUrl! : MarketplaceAgentPresentation.DefaultImageUrl;
     private IEnumerable<PluginConfigurationField> VisibleFields => _preview?.ConfigurationFields.Where(IsConfigurationFieldVisible) ?? [];
     private bool HasModelSettings => VisibleFields.Any(IsModelField);
-    private IEnumerable<PluginConfigurationField> ModelFields => VisibleFields.Where(f => IsModelField(f) || IsProviderField(f));
-    private IEnumerable<PluginConfigurationField> OtherFields => VisibleFields.Where(f => !HasModelSettings || (!IsModelField(f) && !IsProviderField(f)));
+    private IEnumerable<PluginConfigurationField> ModelFields => VisibleFields.Where(f => IsModelField(f) || IsProviderField(f) || f.Key == ReasoningCapabilityResolver.Key);
+    private IEnumerable<PluginConfigurationField> OtherFields => VisibleFields.Where(f => !HasModelSettings || (!IsModelField(f) && !IsProviderField(f) && f.Key != ReasoningCapabilityResolver.Key));
     private string ModelSummary => string.Join(", ", ModelFields.Where(IsModelField).Select(f => ConfigurationString(f.Key)).Where(v => !string.IsNullOrWhiteSpace(v))) is { Length: > 0 } value ? value : "Choose a model";
 
     private void BeginNameEdit() { _nameDraft = _employeeDisplayName; _editingName = true; }

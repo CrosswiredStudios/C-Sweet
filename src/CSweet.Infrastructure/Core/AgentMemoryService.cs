@@ -501,8 +501,9 @@ public sealed partial class AgentMemoryService(
         {
             provider.ProviderType, provider.BaseUrl, provider.ApiKeySecretName, provider.ContextWindowTokens,
             provider.MaxOutputTokens, provider.SupportsStreaming, provider.SupportsToolCalling,
-            provider.SupportsStructuredOutput, provider.SupportsVision
-        })));
+            provider.SupportsStructuredOutput, provider.SupportsVision, provider.ReasoningSettingsJson,
+            effectiveConfiguration?.ReasoningDefaults
+        })), effectiveConfiguration?.ReasoningDefaults);
     }
 
     private async Task<AcceptedMemoryExtraction> ExtractEpisodeAsync(EnrichmentInput input,
@@ -514,7 +515,7 @@ public sealed partial class AgentMemoryService(
         {
             await RecordExtractionInputsAsync(input, jobId, leaseToken, requireLease, cancellationToken);
             var (enrichment, extractorVersion) = await EnrichWithTelemetryAsync(
-                input.Episode, provider.Id, provider.Model, async token =>
+                input.Episode, provider.Id, provider.Model, provider.Reasoning, async token =>
                 {
                     await requireLease(token);
                     await ValidateSourcesAsync(input.Episode, input.Sources, store, token);
@@ -621,6 +622,7 @@ public sealed partial class AgentMemoryService(
         MemoryEpisode episode,
         Guid providerId,
         string? model,
+        CSweet.Contracts.Llm.AgentEffortDefaults? reasoning,
         Func<CancellationToken, Task> authorizeDispatch,
         CancellationToken cancellationToken)
     {
@@ -639,7 +641,7 @@ public sealed partial class AgentMemoryService(
         var generic = correlation is null ? await db.MemoryEpisodeEnrichmentJobs.AsNoTracking()
             .Where(x => x.EpisodeId == episode.Id && x.SupersededAt == null).Select(x => new { x.OrganizationId, x.EmployeeId, x.InstallationId })
             .SingleOrDefaultAsync(cancellationToken) : null;
-        using var chatClient = await providerFactory.CreateChatClientAsync(providerId, model, cancellationToken);
+        using var chatClient = await providerFactory.CreateAgentChatClientAsync(providerId, model, reasoning, cancellationToken);
         var capturingClient = new UsageCapturingChatClient(chatClient, PersistCallAsync, authorizeDispatch);
         var enricher = new MicrosoftExtensionsAIMemoryEnricher(capturingClient);
         var enrichment = await enricher.EnrichAsync(episode, cancellationToken);
