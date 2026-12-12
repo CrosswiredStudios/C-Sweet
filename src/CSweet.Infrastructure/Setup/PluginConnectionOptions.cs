@@ -23,6 +23,13 @@ public sealed class ManagedPluginConnectionOptions
 
 public sealed class OAuthProviderProfileOptions
 {
+    public bool ClientSecretBasic { get; set; }
+    public bool CommaSeparatedScopes { get; set; }
+    public int DefaultLifetimeSeconds { get; set; } = 3600;
+    public string? ResourceTokenEndpoint { get; set; }
+    public string? ExtensionEndpoint { get; set; }
+    public string? ExtensionGrant { get; set; }
+    public bool ExtensionBearer { get; set; }
     public string DisplayName { get; set; } = string.Empty;
     public string AuthorizationEndpoint { get; set; } = string.Empty;
     public string TokenEndpoint { get; set; } = string.Empty;

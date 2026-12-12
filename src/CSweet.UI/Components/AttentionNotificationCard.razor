@@ -25,6 +25,9 @@
             <MudButton Href="@($"/organizations/{OrganizationId}/approvals?approvalId={approval.Id}")" Variant="Variant.Outlined" Color="Color.Primary">@L["PendingAgentQuestions.ReviewApproval"]</MudButton>
         </AttentionRequestCard>
         break;
+    case StaffingMatch match:
+        <StaffingMatchCard OrganizationId="OrganizationId" Match="match" Changed="RefreshRequested" />
+        break;
     case HiringRecommendationResponse hiring:
         <OverviewHiringCandidateCard @key="hiring.Id" OrganizationId="OrganizationId" Recommendation="hiring" Hired="RefreshRequested" />
         break;

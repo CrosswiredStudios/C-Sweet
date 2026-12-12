@@ -3,6 +3,28 @@
     "Marketplace": {
       "FirstPartyAgents": [
         {
+          "Id": "761b0384-da99-4b96-ba67-f51de56f4d89",
+          "AgentId": "com.csweet.finance.tax-prep",
+          "ListingSlug": "finance-tax-prep",
+          "ImageUrl": "_content/CSweet.UI/images/agents/finance-tax-prep-v1.png",
+          "CompanyLogoUrl": "_content/CSweet.UI/images/csweet-icon.svg",
+          "AccentColor": "#23635F",
+          "Name": "Elena Morales",
+          "Summary": "Prepares individual and business tax workpapers with year-specific sources, missing-record questions and CFO evidence.",
+          "Category": "Finance",
+          "RoleKey": "tax-preparer",
+          "RoleName": "Tax Preparer",
+          "RoleAliases": ["Tax Preparation Specialist", "Tax Accountant"],
+          "LicenseSpdxId": "MIT",
+          "Capabilities": ["assistant.converse.v1", "tax-preparation"],
+          "SpecializationKeys": ["tax-preparation"],
+          "Keywords": ["tax", "finance", "IRS", "income tax"],
+          "IsFeatured": false,
+          "Availability": "Available",
+          "RepositoryUrl": "https://github.com/CrosswiredStudios/CSweet.Agent.Finance.TaxPrep",
+          "DocumentationUrl": "https://github.com/CrosswiredStudios/CSweet.Agent.Finance.TaxPrep#readme"
+        },
+        {
           "Id": "20a69634-f727-4f28-aa7f-ff17b38e172c",
           "AgentId": "com.csweet.chief-financial-officer",
           "ListingSlug": "chief-financial-officer",
@@ -10,7 +32,7 @@
           "CompanyLogoUrl": "_content/CSweet.UI/images/csweet-icon.svg",
           "AccentColor": "#23635F",
           "Name": "Priya Raman",
-          "Summary": "Explains AI spending, prepares financial reports and proposes budget changes for CEO approval.",
+          "Summary": "Reviews cash flow, bank balances and AI spending and proposes budgets for CEO approval.",
           "Category": "Leadership",
           "RoleKey": "chief-financial-officer",
           "RoleName": "Chief Financial Officer",
@@ -32,6 +54,8 @@
           "Keywords": [
             "finance",
             "financial",
+            "SimpleFIN",
+            "cash flow",
             "budget",
             "reporting",
             "inference"
@@ -390,6 +414,7 @@
           "LicenseSpdxId": "MIT",
           "IconUrls": [],
           "Capabilities": [
+            "work.execution.run",
             "generative-art.create.v1",
             "generative-art.result.v1",
             "agent.configuration.describe.v1",

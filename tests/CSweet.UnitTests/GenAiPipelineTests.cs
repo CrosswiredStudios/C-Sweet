@@ -1,6 +1,10 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using CSweet.AgentHost.Broker;
+using CSweet.Agent.SDK;
+using CSweet.Domain.Core;
+using W = CSweet.WorkManagement.Contracts;
 using CSweet.Application.GenAi;
 using CSweet.Contracts.GenAi;
 using CSweet.Domain.Setup;
@@ -14,6 +18,18 @@ namespace CSweet.UnitTests;
 public sealed class GenAiPipelineTests
 {
     private const string PromptId = "prompt-123";
+
+    [Fact]
+    public void Browser_media_links_use_the_configured_api_origin_and_path_for_previews_and_downloads()
+    {
+        using var http = new HttpClient { BaseAddress = new Uri("https://localhost:7033/headquarters/") };
+        var client = new CSweet.UI.Services.GenAiProviderApiClient(http);
+        var asset = Guid.NewGuid();
+        var organization = Guid.NewGuid();
+        var expected = $"https://localhost:7033/headquarters/api/media-assets/{asset:D}/content?organizationId={organization:D}";
+        Assert.Equal(expected, client.MediaContentUrl(asset, organization));
+        Assert.Equal(expected + "&preview=true", client.MediaContentUrl(asset, organization, preview: true));
+    }
 
     [Fact]
     public async Task Submit_ComfyUiValidationRejection_IsFinalAndNamesTheNode()
@@ -151,10 +167,12 @@ public sealed class GenAiPipelineTests
 
         var output = Assert.Single(result.Outputs);
         Assert.Equal("image/gif", output.ContentType);
-        var error = await Assert.ThrowsAsync<GenAiProviderException>(() => GenAiJobWorker.ValidateOutputsAsync(result.Outputs, CancellationToken.None));
-        Assert.Equal("provider_unsupported_output", error.ErrorCode);
-        Assert.Contains("clip.gif", error.Message);
-        Assert.Contains("video/h264-mp4", error.Message);
+        var accepted = await GenAiJobWorker.ValidateOutputsAsync(result.Outputs, CancellationToken.None);
+        Assert.Equal("image/gif", Assert.Single(accepted).ContentType);
+        var bad = new GenAiAdapterOutput("clip.gif", "image/gif", new MemoryStream("not a gif"u8.ToArray()));
+        var error = await Assert.ThrowsAsync<GenAiProviderException>(() =>
+            GenAiJobWorker.ValidateOutputsAsync([bad], CancellationToken.None));
+        Assert.Equal("provider_invalid_output", error.ErrorCode);
     }
 
     [Fact]
@@ -292,6 +310,90 @@ public sealed class GenAiPipelineTests
         await db.SaveChangesAsync();
 
         Assert.Empty(db.AgentPlatformEventOutbox);
+    }
+
+    [Theory]
+    [InlineData(GenAiJobStatus.Succeeded)]
+    [InlineData(GenAiJobStatus.Failed)]
+    [InlineData(GenAiJobStatus.Canceled)]
+    public async Task CompletionEvent_ForPrivateChatTargetsOnlyRequestingInstallation(GenAiJobStatus status)
+    {
+        await using var db = Db();
+        var job = Job(Guid.NewGuid(), null, status);
+        job.ConversationId = Guid.NewGuid();
+        job.MessageId = Guid.NewGuid();
+        await GenAiJobEvents.AddCompletedAsync(db, job, [], default);
+        await db.SaveChangesAsync();
+        var item = Assert.Single(db.AgentPlatformEventOutbox);
+        Assert.Equal(job.AgentInstallationId, item.TargetInstallationId);
+        Assert.DoesNotContain(job.ConversationId.ToString()!, item.DataJson);
+    }
+
+    [Fact]
+    public async Task Conversation_media_uses_the_default_and_rejects_unrelated_sources_and_revoked_membership()
+    {
+        await using var db = Db();
+        var org = Guid.NewGuid();
+        var installation = Guid.NewGuid();
+        var actor = new OrganizationUser { Id = Guid.NewGuid(), OrganizationId = org, AgentInstallationId = installation,
+            EmployeeType = EmployeeType.Agent, IsActive = true };
+        var chat = new Conversation { Id = Guid.NewGuid(), OrganizationId = org };
+        var member = new ConversationParticipant { Id = Guid.NewGuid(), OrganizationUserId = actor.Id };
+        chat.Participants.Add(member);
+        var message = new ConversationMessage { Id = Guid.NewGuid(), SenderOrganizationUserId = Guid.NewGuid(), Content = "Edit this image" };
+        chat.Messages.Add(message);
+        var source = new MediaAsset { Id = Guid.NewGuid(), OrganizationId = org, ContentType = "image/png", Sha256 = "abc" };
+        var provider = new GenAiProviderProfile { Id = Guid.NewGuid(), IsEnabled = true };
+        GenAiOperationConfiguration Operation() => new() { Id = Guid.NewGuid(), ProviderProfileId = provider.Id,
+            OperationType = GenAiOperationType.ImageEditing, OperationTypeKey = W.MediaOperationTypeKeys.ImageEditV1 };
+        var preferred = Operation();
+        db.AddRange(actor, chat, source, provider, preferred, Operation(), new GenAiOperationDefault
+        {
+            Id = Guid.NewGuid(), OperationType = preferred.OperationType, OperationConfigurationId = preferred.Id
+        });
+        await db.SaveChangesAsync();
+        var handler = new GenericMediaCapabilityHandler(db, new GenAiJobService(db), TimeProvider.System);
+        var session = new AgentSession("s", "artist", installation.ToString(), org.ToString(), "r", "t",
+            new AuthorizedAgentGrant(new HashSet<string>(), new HashSet<string>(), new HashSet<string> { CommunicationCapabilities.ChatRead }, 1));
+        async Task<CapabilityResult> Call(string capability, object input)
+        {
+            var results = new List<CapabilityResult>();
+            await foreach (var result in handler.HandleAsync(session, new RequestCapability
+            {
+                RequestId = Guid.NewGuid().ToString(), Capability = capability,
+                Payload = JsonPayload.From(JsonSerializer.SerializeToUtf8Bytes(input, JsonSerializerOptions.Web))
+            }, default)) results.Add(result);
+            return Assert.Single(results);
+        }
+        var catalog = await Call(PlatformCapabilities.MediaProviderCatalogRead, new W.ReadMediaProviderCatalogRequest());
+        var summary = Assert.Single(JsonSerializer.Deserialize<W.MediaProviderSummary[]>(catalog.Payload.Span, JsonSerializerOptions.Web)!);
+        Assert.Equal(preferred.Id, Assert.Single(summary.Operations, x => x.IsDefault).Id);
+        var request = new W.RequestMediaJobRequest(Guid.Empty, null, provider.Id, preferred.OperationTypeKey,
+            JsonSerializer.SerializeToElement(new { prompt = "Warmer", sourceAssetIds = new[] { source.Id } }),
+            JsonSerializer.SerializeToElement(new { }), "edit") { Origin = new(chat.Id, message.Id) };
+        Assert.False((await Call(PlatformCapabilities.MediaJobRequest, request)).Succeeded);
+        Assert.Empty(db.GenAiJobs);
+        db.ConversationMessageAttachments.Add(new() { Id = Guid.NewGuid(), OrganizationId = org, ConversationId = chat.Id,
+            MessageId = message.Id, MediaAssetId = source.Id, ContentType = source.ContentType, Sha256 = source.Sha256 });
+        await db.SaveChangesAsync();
+        var accepted = await Call(PlatformCapabilities.MediaJobRequest, request);
+        Assert.True(accepted.Succeeded, accepted.Error);
+        Assert.True((await Call(PlatformCapabilities.MediaJobRequest, request)).Succeeded);
+        var job = Assert.Single(db.GenAiJobs);
+        Assert.Null(job.WorkstreamId);
+        Assert.Equal(chat.Id, job.ConversationId);
+        Assert.Equal(preferred.Id, job.OperationConfigurationId);
+        var cancel = new W.CancelMediaJobRequest(job.Id, job.Revision, "Owner canceled", "cancel-edit");
+        var before = job.Revision;
+        Assert.True((await Call(PlatformCapabilities.MediaJobCancel, cancel)).Succeeded);
+        Assert.True((await Call(PlatformCapabilities.MediaJobCancel, cancel)).Succeeded);
+        Assert.Equal(GenAiJobStatus.Canceled, job.Status);
+        Assert.Equal(before + 1, job.Revision);
+        Assert.Single(db.AgentPlatformEventOutbox);
+        member.LeftAt = DateTimeOffset.UtcNow;
+        await db.SaveChangesAsync();
+        Assert.False((await Call(PlatformCapabilities.MediaJobRead, new W.ReadMediaJobRequest(job.Id))).Succeeded);
+        Assert.False((await Call(PlatformCapabilities.MediaJobCancel, cancel)).Succeeded);
     }
 
     [Fact]

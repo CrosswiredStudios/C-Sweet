@@ -5,9 +5,13 @@ namespace CSweet.UI.Components;
 internal static class CurrentActivityNavigation
 {
     public static string WorkItemHref(Guid organizationId, CurrentActivityItem item) =>
-        item.PersonalBoardOwnerId is { } owner
-            ? $"/organizations/{organizationId}/employees/{owner}?tab=personal-board&item={item.WorkItemId}"
-            : item.ProjectId is { } project
-                ? $"/organizations/{organizationId}/projects/{project}?tab=work&board={item.BoardId}&item={item.WorkItemId}"
-                : $"/organizations/{organizationId}/projects/boards/{item.BoardId}?item={item.WorkItemId}";
+        WorkItemHref(organizationId, item.PersonalBoardOwnerId, item.ProjectId, item.BoardId, item.WorkItemId);
+
+    public static string WorkItemHref(Guid organizationId, CurrentActivityRelatedWork item) =>
+        WorkItemHref(organizationId, item.PersonalBoardOwnerId, item.ProjectId, item.BoardId, item.WorkItemId);
+
+    private static string WorkItemHref(Guid org, Guid? owner, Guid? project, Guid? board, Guid? work) =>
+        owner.HasValue ? $"/organizations/{org}/employees/{owner}?tab=personal-board&item={work}" :
+        project.HasValue ? $"/organizations/{org}/projects/{project}?tab=work&board={board}&item={work}" :
+        $"/organizations/{org}/projects/boards/{board}?item={work}";
 }

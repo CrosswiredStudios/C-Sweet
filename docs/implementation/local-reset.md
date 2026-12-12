@@ -123,8 +123,18 @@ exclusively before removal. An open handle preserves the log for a later run.
 `Get-CSweetResetVmPlan` checks VM configuration paths, disks, DVDs, snapshots and parent
 VHD chains. A VM name alone never establishes ownership. A VM outside the reset roots
 using a selected disk/image blocks the reset; an owned VM with external writable storage
-also blocks it. An external base image of an owned VM may be retained. In generated build
-output, reset preserves host-mounted, indirectly attached and unverifiable disks. It keeps
+also blocks it. An external base image of an owned VM may be retained.
+
+Hyper-V can report an Office base image such as `csweet-compute-guest.vhdx` as attached
+when a running guest uses a differencing disk. `Get-CSweetResetVmPlan` follows the current
+disks of running and paused VMs through their parent chains. `Assert-CSweetResetDiskAvailable`
+allows an attached disk in this plan only when Hyper-V reports no host disk number.
+Powered-off VMs and checkpoint-only references cannot explain an attachment. Apply checks
+that runtime disks have detached after removing the planned VMs and before Office uninstall.
+If an attachment remains, inspect the reported path and rerun the preview after its owner
+releases it. Do not force a base image to dismount while a child disk is in use.
+
+In generated build output, reset preserves host-mounted, unexplained and unverifiable disks. It keeps
 the directories leading to each disk and clears eligible siblings in the same tree.
 For example, a mounted `artifacts\prism-breaker-replay\linux-guest\ext4.vhdx` stays in place.
 After its owner releases it, a fresh reset can clear it. An unsafe disk in runtime or

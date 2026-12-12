@@ -372,6 +372,12 @@ public sealed class ApplicationRealtimeEventTests
         await CheckAsync();
         db.Remove(plan);
         await CheckAsync();
+        var membership = new TeamMembership { Id = Guid.NewGuid(), OrganizationId = organizationId,
+            TeamId = Guid.NewGuid(), OrganizationUserId = owner.Id };
+        db.TeamMemberships.Add(membership);
+        await CheckAsync();
+        membership.EndedAt = DateTimeOffset.UtcNow;
+        await CheckAsync();
         var count = await db.ApplicationRealtimeOutbox.CountAsync(x => x.EventType == AppRealtimeEvents.HiringRecommendationsChanged);
         await db.SaveChangesAsync();
         Assert.Equal(count, await db.ApplicationRealtimeOutbox.CountAsync(x => x.EventType == AppRealtimeEvents.HiringRecommendationsChanged));

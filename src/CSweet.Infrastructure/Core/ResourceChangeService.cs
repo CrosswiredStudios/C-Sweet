@@ -140,6 +140,11 @@ public sealed partial class ResourceChangeService(
             foreach (var slot in fulfilled.GroupBy(x => x.RoleKey))
                 if (desired.SingleOrDefault(x => x.RoleKey == slot.Key)?.Headcount is not { } count || count < slot.Sum(x => x.FulfilledHeadcount))
                     throw new ArgumentException("A correction must retain fulfilled staffing positions; it cannot dismiss existing employees.");
+            // The cancelled vacancy is no longer hiring coverage. A manager can
+            // explicitly approve restoring it without changing the role description.
+            var retained = desired.SingleOrDefault(x => x.RoleKey == correction.RoleKey);
+            if (retained is not null)
+                RestoreCorrectedVacancy(deltas, retained, fulfilled.Where(x => x.RoleKey == correction.RoleKey).Sum(x => x.FulfilledHeadcount));
         }
         if (deltas.Count == 0)
             throw new InvalidOperationException("The proposed team matches the currently approved team.");
@@ -280,8 +285,24 @@ public sealed partial class ResourceChangeService(
                 .ToList();
             query = query.Where(x => statuses.Contains(x.Status));
         }
-        return new ResourceChangeReadResponse((await query.OrderByDescending(x => x.CreatedAt).Take(100)
-            .ToListAsync(cancellationToken)).Select(ToResponse).ToList())
+        var requests = (await query.OrderByDescending(x => x.CreatedAt).Take(100)
+            .ToListAsync(cancellationToken)).Select(ToResponse).ToList();
+        await RestoreLegacyCorrectedVacanciesAsync(organizationId, requests, cancellationToken);
+        var scoped = requests.Where(x => x.Status == "Approved" && x.TeamId.HasValue &&
+            (x.RequesterOrganizationUserId == actor.Id || x.ManagerOrganizationUserId == actor.Id)).Select(x => x.Id).ToArray();
+        if (scoped.Length > 0)
+        {
+            // Supply current observations on the existing public read, never on the approved record or team roster.
+            var matches = await new StaffingMatches(db, organizationId).ReadAsync(actor, scoped, cancellationToken);
+            foreach (var group in matches.GroupBy(x => x.RequestId))
+            {
+                var index = requests.FindIndex(x => x.Id == group.Key);
+                requests[index] = requests[index] with { Evidence = [.. requests[index].Evidence,
+                    .. group.Select(m => new ResourceChangeEvidence("available-employee", $"{m.RoleId:N}:{m.EmployeeId:N}:{m.TeamRevision}",
+                        $"{m.Employee} matches {m.RoleKey}. Team assignment is awaiting review in Needs Attention. Do not dispatch until the team roster confirms membership."))] };
+            }
+        }
+        return new ResourceChangeReadResponse(requests)
         { Corrections = await ReadCorrectionsAsync(organizationId, actor.Id, request.RequestId, cancellationToken) };
     }
 
@@ -652,6 +673,9 @@ public sealed partial class ResourceChangeService(
 
     private static bool EquivalentExceptHeadcount(ResourceChangeRole left, ResourceChangeRole right) =>
         Equivalent(left with { Headcount = right.Headcount }, right);
+
+    internal static bool SameHiringRole(ResourceChangeRoleRecord previous, ResourceChangeRoleRecord current) =>
+        EquivalentExceptHeadcount(ToRole(previous), ToRole(current));
 
     private static ResourceChangeRoleRecord ToRecord(Guid requestId, ResourceChangeRoleDelta delta) => new()
     {

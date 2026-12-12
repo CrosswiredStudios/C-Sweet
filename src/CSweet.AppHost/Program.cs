@@ -156,6 +156,10 @@ var executionGateway = builder.AddDotnetProject("executiongateway", "../CSweet.E
     .WaitFor(postgres)
     .WaitFor(agentHost)
     .WaitForCompletion(migrator);
+// Keep Kestrel's Office pin intact when Aspire configures HTTPS for development projects.
+#pragma warning disable ASPIRECERTIFICATES001
+executionGateway.WithoutHttpsCertificate();
+#pragma warning restore ASPIRECERTIFICATES001
 executionGateway
     .WithEnvironment("CSweet__ExecutionFleet__PublicLaunchEnabled", "true")
     .WithEnvironment("CSweet__ExecutionFleet__AllowUnpinnedDevelopmentImages", "true");

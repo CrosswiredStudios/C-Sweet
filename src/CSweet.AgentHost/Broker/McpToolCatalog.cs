@@ -242,7 +242,7 @@ public sealed class McpToolCatalog(
         Read(HiringCapabilities.ListRecommendations, "list_hiring_recommendations",
             "Read this agent installation's role backlog in priority order."),
         Write(HiringCapabilities.UpsertRecommendation, "upsert_hiring_recommendation",
-            "Create or update a prioritized role in this agent installation's hiring backlog. Candidate references may be omitted until sourcing begins."),
+            "Create or update a prioritized role in this agent installation's hiring backlog. For a staffing replacement, reuse the approved resource change and its exact role key and team. Candidate references may be omitted until sourcing begins."),
         Write(HiringCapabilities.ResolveRecommendation, "resolve_hiring_recommendation",
             "Resolve one hiring recommendation owned by this installation after an unambiguous matching employee hire."),
         Write(HiringCapabilities.WithdrawRecommendation, "withdraw_hiring_recommendation",
@@ -478,7 +478,8 @@ public sealed class McpToolCatalog(
                     McpToolExecutionPolicy.PlatformOnly,
                     McpToolAvailability.GrantRequired,
                     ModelVisible: false,
-                    OwningService: "platform")))
+                    OwningService: "platform",
+                    MaximumOutputBytes: capability == WebCapabilities.Fetch ? 6 * 1024 * 1024 : 1024 * 1024)))
             .OrderBy(tool => tool.Name, StringComparer.Ordinal)
             .ToList();
 
@@ -739,7 +740,7 @@ public sealed class McpToolCatalog(
         ArtifactPlatformCapabilities.PackageSubmit or ArtifactPlatformCapabilities.PackageDecide => Schema("""
             {"type":"object","required":["packageId","idempotencyKey"],"properties":{"packageId":{"type":"string","format":"uuid"},"idempotencyKey":{"type":"string","minLength":1,"maxLength":200}},"additionalProperties":false}
             """),
-        PlatformCapabilities.FinanceProfileRead => Schema("""{"type":"object","properties":{"inferenceBudgets":{"type":"boolean"},"financialBriefing":{"type":"boolean"},"employeeBudgets":{"type":"boolean"},"alertId":{"type":"string","format":"uuid"},"afterAlertId":{"type":"string","format":"uuid"}},"additionalProperties":false}"""),
+        PlatformCapabilities.FinanceProfileRead => Schema("""{"type":"object","properties":{"personalTurnId":{"type":"string","format":"uuid"},"year":{"type":"integer","minimum":2000,"maximum":9998},"financeContacts":{"type":"boolean"},"bankActivity":{"type":"boolean"},"offset":{"type":"integer","minimum":0},"revision":{"type":"string","format":"uuid"},"inferenceBudgets":{"type":"boolean"},"financialBriefing":{"type":"boolean"},"employeeBudgets":{"type":"boolean"},"alertId":{"type":"string","format":"uuid"},"afterAlertId":{"type":"string","format":"uuid"}},"additionalProperties":false}"""),
         PlatformCapabilities.BusinessProfileRead or
         PlatformCapabilities.OrganizationSnapshotRead or
         PlatformCapabilities.ManagementCycleRead or
@@ -766,7 +767,7 @@ public sealed class McpToolCatalog(
             {"type":"object","required":["chatId"],"properties":{"chatId":{"type":"string","format":"uuid"}},"additionalProperties":false}
             """),
         CommunicationCapabilities.MessageSend => Schema("""
-            {"type":"object","required":["chatId","content"],"properties":{"chatId":{"type":"string","format":"uuid"},"content":{"type":"string","minLength":1,"maxLength":32768},"idempotencyKey":{"type":["string","null"],"maxLength":160}},"additionalProperties":false}
+            {"type":"object","required":["chatId","content"],"properties":{"chatId":{"type":"string","format":"uuid"},"content":{"type":"string","minLength":1,"maxLength":32768},"idempotencyKey":{"type":["string","null"],"maxLength":160},"attachmentMediaAssetIds":{"type":"array","items":{"type":"string","format":"uuid"}}},"additionalProperties":false}
             """),
         CommunicationCapabilities.CoordinationStart => Schema("""
             {"type":"object","required":["targetOrganizationUserId","subject","objective","successCriteria","initialMessage","sourceConversationId","sourceChatTurnId","sourceMessageId","idempotencyKey"],"properties":{"targetOrganizationUserId":{"type":"string","format":"uuid"},"subject":{"type":"string","minLength":1,"maxLength":256},"objective":{"type":"string","minLength":1,"maxLength":4096},"successCriteria":{"type":"array","minItems":1,"maxItems":20,"items":{"type":"string","minLength":1,"maxLength":2048}},"initialMessage":{"type":"string","minLength":1,"maxLength":32768},"sourceConversationId":{"type":"string","format":"uuid"},"sourceChatTurnId":{"type":"string","format":"uuid"},"sourceMessageId":{"type":"string","format":"uuid"},"sourceIntakeId":{"type":["string","null"],"format":"uuid"},"idempotencyKey":{"type":"string","minLength":1,"maxLength":160},"artifact":{"type":["object","null"],"required":["type","schemaVersion","key","pageOrdinal","isFinalPage","payload"],"properties":{"type":{"type":"string","minLength":1,"maxLength":200},"schemaVersion":{"type":"string","minLength":1,"maxLength":50},"key":{"type":"string","minLength":1,"maxLength":500},"pageOrdinal":{"type":"integer","minimum":0},"isFinalPage":{"type":"boolean"},"payload":{}},"additionalProperties":false},"workContext":{"type":["object","null"],"required":["organizationId","workstreamId","correlationId"],"properties":{"organizationId":{"type":"string","format":"uuid"},"workstreamId":{"type":"string","format":"uuid"},"teamId":{"type":["string","null"],"format":"uuid"},"boardId":{"type":["string","null"],"format":"uuid"},"workItemId":{"type":["string","null"],"format":"uuid"},"milestoneId":{"type":["string","null"],"format":"uuid"},"gateId":{"type":["string","null"],"format":"uuid"},"correlationId":{"type":"string","format":"uuid"},"causationId":{"type":["string","null"],"format":"uuid"},"profileKey":{"type":["string","null"],"maxLength":200}},"additionalProperties":false}},"additionalProperties":false}

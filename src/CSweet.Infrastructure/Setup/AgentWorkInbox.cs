@@ -710,6 +710,27 @@ public sealed partial class AgentWorkInbox(
         }
         ValidateLease(session, item, attempt, leaseToken);
         var now = timeProvider.GetUtcNow();
+        if (completion.FailureCode == "runtime.media.wait")
+        {
+            if (item.SourceType != "WorkStageExecution" || item.Name != "work.execution.run" ||
+                completion.Value is not { } value || !value.TryGetProperty("jobId", out var id) || !id.TryGetGuid(out var jobId))
+                throw new InvalidOperationException("A media wait requires an assigned execution and job.");
+            var job = await db.GenAiJobs.AsNoTracking().SingleOrDefaultAsync(x => x.Id == jobId &&
+                x.AssignmentWorkId == item.Id && x.AgentInstallationId == item.AgentInstallationId, cancellationToken);
+            if (job is null || job.OrganizationId.ToString() != item.OrganizationId ||
+                item.Attempts.Any(x => x.Error == "runtime.media.wait"))
+                throw new InvalidOperationException("Invalid or repeated media wait.");
+            attempt.LastConfirmedAt = now;
+            attempt.FinishedAt = now;
+            attempt.CompletionHash = completionHash;
+            attempt.Error = "runtime.media.wait";
+            item.Status = AgentWorkStatus.Pending;
+            item.AvailableAt = job.CompletedAt.HasValue ? now : item.DeadlineAt;
+            item.LastError = job.CompletedAt.HasValue ? null : "runtime.media.wait";
+            await db.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return;
+        }
         if (completion.FailureCode == "runtime.resources.handoff")
         {
             await StageResourceHandoffAsync(session, item, attempt, completion, completionHash, now, cancellationToken);

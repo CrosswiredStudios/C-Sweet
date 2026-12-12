@@ -1,3 +1,5 @@
+param([switch]$LiveGateway)
+
 $ErrorActionPreference = 'Stop'
 $source = Join-Path $PSScriptRoot '../../src/CSweet.Api/Setup/Start-CSweetDevelopmentOfficeSetup.ps1'
 $tokens = $null; $parseErrors = $null
@@ -39,6 +41,25 @@ $assignment = $ast.Find({ param($node)
 $origin = 'http://localhost:47083'
 $originUri = [uri]$origin
 $redemption = [pscustomobject]@{ controlPlaneUrl = 'https://localhost:47082' }
+if ($LiveGateway) {
+    # Run in a fresh Windows PowerShell process, like the elevated installer. A pooled
+    # TLS connection could skip the certificate callback. Never send a real receipt.
+    if ($PSVersionTable.PSEdition -ne 'Desktop') { throw 'Use powershell.exe -NoProfile -File for the live gateway check.' }
+    $path = Join-Path $env:LOCALAPPDATA 'CSweet\development-execution-gateway.pfx'
+    $certificate = [Security.Cryptography.X509Certificates.X509Certificate2]::new(
+        $path, [string]::Empty, [Security.Cryptography.X509Certificates.X509KeyStorageFlags]::EphemeralKeySet)
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { $controlPlaneCertificateSha256 = [BitConverter]::ToString($sha.ComputeHash($certificate.RawData)).Replace('-', '') }
+    finally { $sha.Dispose(); $certificate.Dispose() }
+    $computeRequest = '{}'
+    try {
+        Invoke-Expression $assignment.Extent.Text
+        throw 'The gateway accepted an empty Office setup request.'
+    } catch {
+        if ($_.Exception.Message -ne 'Office request /api/offices/local-sessions/compute-plan returned HTTP 401.') { throw }
+    }
+    Write-Output 'Live gateway matched the AppHost pin and rejected the empty receipt.'
+}
 $controlPlaneCertificateSha256 = 'a' * 64
 $computeRequest = '{"setupReceipt":"fixture"}'
 $script:requests = 0

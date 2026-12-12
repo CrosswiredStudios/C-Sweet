@@ -8,6 +8,55 @@ namespace CSweet.UnitTests;
 
 public sealed partial class ResourceChangeServiceTests
 {
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(1, false)]
+    [InlineData(0, true)]
+    public async Task ReapprovingCorrectedRoleReopensOnlyCancelledCapacity(int occupied, bool legacy)
+    {
+        await using var db = CreateDb();
+        var f = SeedManagerConversation(db);
+        await db.SaveChangesAsync();
+        var manager = await db.CoreOrganizationUsers.SingleAsync(x => x.AgentInstallationId == f.ManagerInstallationId);
+        manager.ApplicationUserId = Guid.NewGuid();
+        await db.SaveChangesAsync();
+        var resources = new ResourceChangeService(db, new TestAuditEventWriter());
+        var proposal = Proposal(f, "baseline");
+        var first = await resources.ProposeAsync(f.OrganizationId, f.RequesterInstallationId, proposal with
+            { Roles = [proposal.Roles[0] with { Headcount = occupied + 1 }, proposal.Roles[1]] });
+        (await db.ResourceChangeRequests.SingleAsync()).Status = ResourceChangeRequestStatus.Approved;
+        var plan = new WorkforcePlan { Id = Guid.NewGuid(), OrganizationId = f.OrganizationId, RequestingInstallationId = f.ManagerInstallationId,
+            SourceResourceChangeRequestId = first.Id, RoleKey = first.Roles[0].RoleKey, Title = first.Roles[0].Title,
+            Headcount = occupied + 1, FulfilledHeadcount = occupied, Status = ProposalStatus.Pending };
+        db.Add(plan);
+        await db.SaveChangesAsync();
+        var correction = await new StaffingCorrectionService(db).RequestAsync(f.OrganizationId, plan.Id, manager.ApplicationUserId.Value,
+            new(first.ContextRevision, "Request this opening again", "reopen"));
+        var replacement = await resources.ProposeAsync(f.OrganizationId, f.RequesterInstallationId, Proposal(f, "replacement") with
+        {
+            CorrectionId = correction.Id, SupersedesRequestId = first.Id, ChatTurnId = Guid.Empty, Roles = first.Roles,
+            Evidence = [new("staffing-correction", $"{correction.Id:N}:{correction.Revision}", correction.Reason)]
+        });
+        Assert.Equal(occupied == 0 ? "Add" : "Increase", Assert.Single(replacement.Deltas).ChangeKind);
+        if (legacy)
+        {
+            var old = await db.ResourceChangeRoles.SingleAsync(x => x.ResourceChangeRequestId == replacement.Id && x.RoleKey == plan.RoleKey);
+            old.ChangeKind = "Modify";
+            await db.SaveChangesAsync();
+        }
+        await resources.DecideForInstallationAsync(f.OrganizationId, f.ManagerInstallationId, new(replacement.Id, "Approve", "Approved", "approve"));
+        db.ChangeTracker.Clear();
+        foreach (var lookup in new ResourceChangeReadRequest[] { new(replacement.Id), new(Statuses: ["Approved"]) })
+        {
+            var active = Assert.Single((await resources.ReadForInstallationAsync(f.OrganizationId, f.ManagerInstallationId, lookup)).Requests);
+            var opening = Assert.Single(active.Deltas);
+            Assert.Equal(plan.RoleKey, opening.Role.RoleKey);
+            Assert.Equal(occupied == 0 ? "Add" : "Increase", opening.ChangeKind);
+            Assert.Equal(1, opening.Role.Headcount - (opening.PreviousRole?.Headcount ?? 0));
+        }
+        Assert.Equal(ProposalStatus.Cancelled, (await db.WorkforcePlans.SingleAsync()).Status);
+    }
+
     [Fact]
     public async Task OwnerCorrectionStopsOnlyDisputedUnfilledHireAndReplacementUsesNormalApproval()
     {

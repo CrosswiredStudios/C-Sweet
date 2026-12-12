@@ -484,6 +484,7 @@ public sealed partial class CurrentActivityTests
         f.Db.Add(pending); await f.Db.SaveChangesAsync();
         var row = Assert.Single((await f.Service.ReadAsync(f.Org, f.User)).Items, x => x.AgentWorkItemId == pending.Id);
         Assert.Equal("Queued while this employee handles another request", row.CurrentAction);
+        Assert.Equal(CSweet.Contracts.Core.ActivityWaitKind.AgentQueue, row.WaitKind);
     }
 
     [Fact]

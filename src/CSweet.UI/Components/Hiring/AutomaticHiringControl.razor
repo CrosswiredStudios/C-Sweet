@@ -1,8 +1,10 @@
 @using System.Net.Http.Json
 @using System.Text.Json
 @using CSweet.Contracts.Core
+@implements IDisposable
 @inject HttpClient Http
 @inject IAppLocalizer L
+@inject UserTime Time
 
 <div class="automatic-hiring-control" role="status" aria-live="polite">
     <div class="automatic-hiring-copy">
@@ -10,16 +12,18 @@
         @if (Blocked)
         {
             <MudAlert Severity="@(RetryAt is null ? Severity.Error : Severity.Info)" Variant="Variant.Outlined" role="@(RetryAt is null ? "alert" : "status")">@BlockReason</MudAlert>
-            @if (RetryAt is { } retryAt)
+            @if (Waiting && RetryAt is { } retryAt)
             {
-                <span>Automatic retry after @retryAt.ToLocalTime().ToString("g").</span>
+                <span>@L.Format("AutomaticHiringControl.RetryScheduled", new { time = Time.Format(retryAt, "G") })</span>
             }
         }
         else { <span>@L.Format("AutomaticHiringControl.Description", new { name = Name })</span> }
     </div>
     @if (Blocked)
     {
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@(_retrying || _stopping)" OnClick="RetryAsync">@(_retrying ? "Retrying…" : "Retry hiring")</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@(Waiting || _retrying || _stopping)" OnClick="RetryAsync">
+            @L[_retrying ? "AutomaticHiringControl.Retrying" : "AutomaticHiringControl.Retry"]
+        </MudButton>
     }
     <MudButton Variant="Variant.Outlined" Color="Color.Primary" Disabled="_stopping" OnClick="StopAsync">
         @L[_stopping ? "AutomaticHiringControl.Stopping" : "AutomaticHiringControl.ChooseManually"]
@@ -39,10 +43,50 @@
     private bool _stopping;
     private bool _retrying;
     private string? _error;
+    private bool Waiting => Blocked && RetryAt > DateTimeOffset.UtcNow;
+    private DateTimeOffset? _wakeAt;
+    private CancellationTokenSource? _wake;
+
+    protected override void OnParametersSet()
+    {
+        var deadline = Waiting ? RetryAt : null;
+        if (_wakeAt == deadline) return;
+        CancelWake();
+        _wakeAt = deadline;
+        if (deadline is { } at)
+        {
+            _wake = new();
+            _ = EnableRetryWhenDueAsync(at, _wake.Token);
+        }
+    }
+
+    // Only refresh the button. The hiring worker owns the scheduled attempt.
+    private async Task EnableRetryWhenDueAsync(DateTimeOffset at, CancellationToken token)
+    {
+        try
+        {
+            while (at > DateTimeOffset.UtcNow)
+            {
+                var delay = Math.Clamp(Math.Ceiling((at - DateTimeOffset.UtcNow).TotalMilliseconds), 1, int.MaxValue);
+                await Task.Delay((int)delay, token);
+            }
+            if (!token.IsCancellationRequested) await InvokeAsync(StateHasChanged);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+    }
+
+    private void CancelWake()
+    {
+        _wake?.Cancel();
+        _wake?.Dispose();
+        _wake = null;
+    }
+
+    public void Dispose() => CancelWake();
 
     private async Task RetryAsync()
     {
-        if (_retrying || _stopping) return;
+        if (Waiting || _retrying || _stopping) return;
         _retrying = true; _error = null;
         try
         {

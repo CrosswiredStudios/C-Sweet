@@ -1,9 +1,32 @@
-<div class="activity-agent @(Centered ? "centered" : "")">
-    <a class="activity-agent-portrait-link" href="@EmployeeHref" aria-label="@($"View {Name}'s employee details")"><span class="activity-agent-avatar @(IsActive ? "active" : "")" aria-hidden="true"><span class="activity-agent-face"><PersonAvatarContent EmployeeId="EmployeeId" IsAgent="true" Initials="@Initials" /></span></span></a>
-    <div class="activity-agent-identity">
-        <a href="@EmployeeHref">@Name</a>
-        @if (!string.IsNullOrWhiteSpace(RoleTitle)) { <span class="activity-agent-role">@RoleTitle</span> }
-        @if (!string.IsNullOrWhiteSpace(Status)) { <span class="activity-agent-state @(IsActive ? "active" : "")">@Status</span> }
+@using CSweet.Contracts.Core
+@inject IAppLocalizer L
+
+<div class="activity-agent">
+    <div class="portraits">
+        @Portrait(EmployeeId, Name, IsActive)
+        @if (Collaborator is { } other)
+        {
+            <span class="bridge @(IsActive ? "sending" : "")" aria-hidden="true"></span>
+            @Portrait(other.EmployeeId, other.EmployeeName, false)
+        }
+    </div>
+    <div class="identity">
+        <div class="names">
+            <a href="@EmployeeHref(EmployeeId)" title="@Name">@Name</a>
+            @if (Collaborator is { } partner)
+            {
+                <span>&amp;</span>
+                <a href="@EmployeeHref(partner.EmployeeId)" title="@partner.EmployeeName">@partner.EmployeeName</a>
+            }
+        </div>
+        @if (Collaborator != null && IsActive)
+        {
+            <span class="subtitle">@L.Format("ActivityCard.Replying", new { name = Name })</span>
+        }
+        else if (RoleTitle(EmployeeId, Role) is { Length: > 0 } title)
+        {
+            <span class="subtitle" title="@title">@title</span>
+        }
     </div>
 </div>
 
@@ -14,11 +37,17 @@
     [Parameter] public string Name { get; set; } = "";
     [Parameter] public string? Role { get; set; }
     [Parameter] public bool IsActive { get; set; }
-    [Parameter] public bool Centered { get; set; }
-    [Parameter] public string? Status { get; set; }
-    private string? RoleTitle => string.IsNullOrWhiteSpace(Role)
-        ? Portraits?.FindRole(EmployeeId)
-        : Portraits?.RoleTitle(Role, Role) ?? Role;
-    private string EmployeeHref => $"/organizations/{OrganizationId}/employees/{EmployeeId}";
-    private string Initials => string.Concat(Name.Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(2).Select(x => x[0])).ToUpperInvariant();
+    [Parameter] public CurrentActivityParticipant? Collaborator { get; set; }
+
+    private string? RoleTitle(Guid id, string? role) => string.IsNullOrWhiteSpace(role)
+        ? Portraits?.FindRole(id) : Portraits?.RoleTitle(role, role) ?? role;
+    private string EmployeeHref(Guid id) => $"/organizations/{OrganizationId}/employees/{id}";
+
+    private RenderFragment Portrait(Guid id, string name, bool active) => @<a class="portrait" href="@EmployeeHref(id)"
+        title="@RoleTitle(id, id == EmployeeId ? Role : Collaborator?.Role)"
+        aria-label="@L.Format("ActivityCard.ViewEmployee", new { name })">
+        <span class="activity-agent-avatar @(active ? "active" : "")" aria-hidden="true">
+            <PersonAvatarContent EmployeeId="id" IsAgent="true" />
+        </span>
+    </a>;
 }

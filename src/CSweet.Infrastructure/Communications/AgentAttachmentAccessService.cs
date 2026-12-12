@@ -10,10 +10,13 @@ namespace CSweet.Infrastructure.Communications;
 /// <summary>Prevents agents manufacturing visible attachment provenance from guessed organization asset IDs.</summary>
 public sealed class AgentAttachmentAccessService(CSweetDbContext db)
 {
-    public async Task RequireAsync(OrganizationUser actor, IEnumerable<MediaAsset> assets, CancellationToken ct)
+    public async Task RequireAsync(OrganizationUser actor, IEnumerable<MediaAsset> assets, CancellationToken ct, Guid? destination = null)
     {
-        if (actor.EmployeeType != EmployeeType.Agent) return;
         var requested = assets.ToArray();
+        var jobs = requested.Where(x => x.GenAiJobId.HasValue).Select(x => x.GenAiJobId!.Value).ToArray();
+        if (jobs.Length > 0 && await db.GenAiJobs.AnyAsync(j => jobs.Contains(j.Id) &&
+            j.ConversationId != null && j.ConversationId != destination, ct)) throw Denied();
+        if (actor.EmployeeType != EmployeeType.Agent) return;
         if (requested.Length == 0) return;
         if (!actor.IsActive || actor.AgentInstallationId is null)
             throw Denied();

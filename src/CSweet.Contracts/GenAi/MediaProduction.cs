@@ -1,0 +1,15 @@
+namespace CSweet.Contracts.GenAi;
+
+/// <summary>Declarative finishing instructions. Never accepts paths, filter expressions or executable commands.</summary>
+public sealed record MediaExport(int? Width = null, int? Height = null, string Fit = "cover",
+    string? Format = null, double? Seconds = null, double Start = 0, int? Fps = null,
+    double Speed = 1, bool Reverse = false, bool Mute = false, bool Loop = false,
+    string? Frame = null, int Rotate = 0, string? Flip = null, string Background = "000000",
+    string? Text = null, int FontSize = 48, string Color = "FFFFFF", string Position = "center",
+    int? MaxBytes = null, double AnchorX = .5, double AnchorY = .5, int Border = 0,
+    bool Interpolate = false, double Fade = 0, string? KeyColor = null,
+    int? CropX = null, int? CropY = null, int? CropWidth = null, int? CropHeight = null,
+    int OffsetX = 0, int OffsetY = 0, string Font = "Sans", bool Shadow = true);
+public sealed record MediaProduction(IReadOnlyList<MediaExport> Exports, bool Local = false,
+    string Combine = "single", int Variants = 1, string Quality = "standard", bool LocalOnly = false,
+    string? Style = null);

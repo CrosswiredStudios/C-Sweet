@@ -22,7 +22,8 @@ public sealed class WorkforcePlatformCapabilityHandler(
     IStaffingReplenishmentService? staffingReplenishments = null,
     IAgentCatalogService? agentCatalog = null,
     AgentEmployeeIdentityResolver? identityResolver = null,
-    IHiringAutonomyService? hiringAutonomy = null, IConfiguration? configuration = null) : IPlatformCapabilityHandler
+    IHiringAutonomyService? hiringAutonomy = null, IConfiguration? configuration = null,
+    CSweet.Infrastructure.Finance.BankFeedService? banks = null) : IPlatformCapabilityHandler
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private static readonly IReadOnlySet<string> HandledCapabilities = new HashSet<string>(StringComparer.Ordinal)
@@ -107,6 +108,16 @@ public sealed class WorkforcePlatformCapabilityHandler(
                     Read<AvailableAgentSearchQuery>(request),
                     token)),
                 PlatformCapabilities.WorkforcePlanPropose => await PersistProposalAsync<WorkforcePlanProposalRequest>(request, organizationId, installationId, "workforce-plan.apply", "Apply a workforce plan", "Hiring", token),
+                PlatformCapabilities.FinanceProfileRead when !request.Payload.IsEmpty && Read<JsonElement>(request).TryGetProperty("personalTurnId", out _) =>
+                    Success(request.RequestId, await PersonalActivityAsync(organizationId, installationId, Read<PersonalBankRead>(request), token)),
+                PlatformCapabilities.FinanceProfileRead when !request.Payload.IsEmpty && Read<JsonElement>(request).TryGetProperty("financeContacts", out var contacts) && contacts.ValueKind == JsonValueKind.True =>
+                    Success(request.RequestId, await (banks ?? throw new InvalidOperationException("Finance contacts unavailable.")).ContactsAsync(
+                        organizationId, await FinanceActorAsync(organizationId, installationId, token), token)),
+                PlatformCapabilities.FinanceProfileRead when !request.Payload.IsEmpty && Read<JsonElement>(request).TryGetProperty("bankActivity", out var bank) && bank.ValueKind == JsonValueKind.True =>
+                    Success(request.RequestId, await (banks ?? throw new InvalidOperationException("Bank reporting unavailable.")).ReadAsync(organizationId,
+                        await FinanceActorAsync(organizationId, installationId, token),
+                        Read<JsonElement>(request).TryGetProperty("offset", out var offset) ? offset.GetInt32() : 0,
+                        Read<JsonElement>(request).TryGetProperty("revision", out var revision) ? revision.GetGuid() : null, token)),
                 PlatformCapabilities.FinanceProfileRead when !request.Payload.IsEmpty && Read<JsonElement>(request).TryGetProperty("financialBriefing", out var briefing) && briefing.ValueKind == JsonValueKind.True =>
                     Success(request.RequestId, await new CSweet.Infrastructure.Llm.InferenceBudgetService(db).BriefingAsync(organizationId,
                         await FinanceActorAsync(organizationId, installationId, token),
@@ -628,6 +639,19 @@ public sealed class WorkforcePlatformCapabilityHandler(
                 cycle?.StartupBriefingEnabled ?? true, cycle?.ExecutiveBriefingCadence ?? "Weekdays",
                 cycle?.ExecutiveBriefingWeeklyDay ?? "Friday", cycle?.ExecutiveBriefingLocalTime ?? "09:00",
                 cycle?.NextExecutiveBriefingAt)
+        };
+    }
+
+    private async Task<object> PersonalActivityAsync(Guid org, Guid installationId, PersonalBankRead input, CancellationToken token)
+    {
+        var service = banks ?? throw new InvalidOperationException("Personal bank reporting unavailable.");
+        var page = await service.ReadPersonalAsync(org, await FinanceActorAsync(org, installationId, token), input, token);
+        // This grant covers posted activity. Account labels and balances stay in Headquarters.
+        return new
+        {
+            page.Status, page.Revision, page.SyncedAt, page.Since,
+            Accounts = page.Accounts.Select(a => new { a.Key, a.Currency }).ToArray(),
+            page.Entries, page.NextOffset
         };
     }
 

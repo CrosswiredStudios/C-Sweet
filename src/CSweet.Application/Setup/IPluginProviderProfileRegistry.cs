@@ -9,7 +9,17 @@ public sealed record PluginOAuthProviderProfile(
     string TokenEndpoint,
     string? RevocationEndpoint,
     string ClientId,
-    string ClientSecret);
+    string ClientSecret)
+{
+    // Deployment-owned transport choices. Plugin packages never supply endpoints for token exchange.
+    public bool ClientSecretBasic { get; init; }
+    public bool CommaSeparatedScopes { get; init; }
+    public int DefaultLifetimeSeconds { get; init; } = 3600;
+    public string? ResourceTokenEndpoint { get; init; }
+    public string? ExtensionEndpoint { get; init; }
+    public string? ExtensionGrant { get; init; }
+    public bool ExtensionBearer { get; init; }
+}
 
 public interface IPluginProviderProfileRegistry
 {

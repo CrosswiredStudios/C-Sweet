@@ -38,6 +38,20 @@ public sealed record SaveWorkOrchestrationPolicyRequest(
     IReadOnlyList<WorkOrchestrationTransitionDefinition> Transitions,
     string IdempotencyKey);
 
+/// <summary>A single assigned agent completes a task with evidence. Starting the sprint authorizes dispatch.</summary>
+public static class AssignedTaskPolicy
+{
+    public static SaveWorkOrchestrationPolicyRequest Create(Guid working, Guid done, string key) =>
+        new("Assigned tasks", "execute", WorkMergeModes.ManagerApproval, new(100, 25, 1, 1, 1),
+            [
+                new("execute", "Assigned task", WorkOrchestrationStageTypes.AgentExecution, working,
+                    "Follow the task title and description. Return evidence of completion or report the blocker.",
+                    "{}", "{}", 7200, 1, new(2)),
+                new("done", "Done", WorkOrchestrationStageTypes.Terminal, done, "", "{}", "{}", 60, 1,
+                    new(1), IsSuccessfulTerminal: true)
+            ], [new("execute", "completed", "done")], key);
+}
+
 public sealed record PublishWorkOrchestrationPolicyRequest(
     Guid RevisionId,
     string IdempotencyKey);

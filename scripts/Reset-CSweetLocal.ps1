@@ -247,12 +247,19 @@ function Test-CSweetResetPublisherFixture([IO.FileInfo] $File) {
     } finally { $reader.Dispose() }
 }
 
-function Test-CSweetResetDiskAttached([string] $Path) {
+function Assert-CSweetResetDiskAvailable([string] $Path, [Collections.Generic.HashSet[string]] $PlannedVmDisks) {
     try {
         $disk = Get-VHD -Path $Path -ErrorAction Stop
         if ($disk.Attached -isnot [bool]) { throw 'Hyper-V returned no attachment status.' }
-        return $disk.Attached
     } catch { throw "Cannot verify VHD attachment for '$Path'. $($_.Exception.Message)" }
+    if (-not $disk.Attached) { return }
+    if ($null -eq $PlannedVmDisks -or !$PlannedVmDisks.Contains($Path)) {
+        throw "VHD is still attached outside the planned VM teardown. Release it before resetting: $Path"
+    }
+    # A host disk number takes precedence even if a VM also references this image.
+    if (!$disk.PSObject.Properties['DiskNumber'] -or $null -ne $disk.DiskNumber) {
+        throw "Cannot exclude a host mount. Verify and release the host attachment first: $Path"
+    }
 }
 
 function Test-CSweetResetOfficeDownload([IO.FileInfo] $File, [string[]] $OfficeArchives, [string] $DownloadsRoot) {
@@ -294,7 +301,7 @@ function Remove-CSweetResetTarget($Target, [Collections.Generic.HashSet[string]]
             -not ($Target.Repository -and ($RetainedBuildPaths.Contains($_.FullName) -or (Test-CSweetResetPublisherFixture $_)))) {
             $disk = $_.FullName
             try {
-                if (Test-CSweetResetDiskAttached $disk) { throw "Disk remains attached: $disk" }
+                Assert-CSweetResetDiskAvailable $disk
             } catch {
                 if (!$Target.Repository) { throw }
                 Add-CSweetResetRetainedPath $RetainedBuildPaths $disk $Target.Path
@@ -319,19 +326,23 @@ function Get-CSweetResetVmPlan([object[]] $Machines, [string[]] $Roots) {
         try {
             $paths = @($vm.Path, $vm.ConfigurationLocation, $vm.SnapshotFileLocation, $vm.SmartPagingFilePath) |
                 Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -Unique
-            $media = @($vm | Get-VMHardDiskDrive | Select-Object -ExpandProperty Path) +
-                @($vm | Get-VMDvdDrive | Select-Object -ExpandProperty Path)
+            $currentDisks = @($vm | Get-VMHardDiskDrive | Select-Object -ExpandProperty Path)
+            $media = $currentDisks + @($vm | Get-VMDvdDrive | Select-Object -ExpandProperty Path)
             foreach ($snapshot in @($vm | Get-VMSnapshot)) {
                 $media += @($snapshot | Get-VMHardDiskDrive | Select-Object -ExpandProperty Path)
                 $media += @($snapshot | Get-VMDvdDrive | Select-Object -ExpandProperty Path)
             }
             $parents = @()
+            $activeDisks = @()
             # Parent VHDs may live under a selected image cache even if the child is elsewhere.
             foreach ($disk in @($media | Where-Object { $_ -match '\.(a?vhdx?)$' } | Select-Object -Unique)) {
+                # Checkpoint-only references count for ownership but cannot explain an active mount.
+                $active = [string]$vm.State -in @('Running', 'Paused') -and $disk -in $currentDisks
                 $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
                 $parent = $disk
                 while ($parent) {
                     if (-not $seen.Add($parent)) { throw "Cyclic VHD chain: $disk" }
+                    if ($active) { $activeDisks += $parent }
                     try { $parent = (Get-VHD -Path $parent -ErrorAction Stop).ParentPath }
                     catch {
                         # A stale attachment on a powered-off VM has no child VHD to inspect.
@@ -359,7 +370,7 @@ function Get-CSweetResetVmPlan([object[]] $Machines, [string[]] $Roots) {
                 } | Select-Object -Unique)
                 throw "VM '$($vm.Name)' has shared/external paths. Resolve its storage before resetting. External paths: $($external -join '; '). Selected storage references: $(($inside + $sharedParents | Select-Object -Unique) -join '; ')"
             }
-            $plan.Add([pscustomobject]@{ Name = $vm.Name; Id = $vm.Id; Path = $vm.Path; State = [string]$vm.State })
+            $plan.Add([pscustomobject]@{ Name = $vm.Name; Id = $vm.Id; Path = $vm.Path; State = [string]$vm.State; ActiveDisks = $activeDisks })
         } catch { $failures.Add("$($vm.Name): $($_.Exception.Message)") }
     }
     if ($failures.Count -gt 0) { throw ("VM inventory has $($failures.Count) blocker(s):`n" + ($failures -join "`n")) }
@@ -633,14 +644,13 @@ function Invoke-CSweetLocalReset {
     try {
         if ($hyperVAvailable -and $hyperVInventoryComplete) {
             $vms = @(Get-CSweetResetVmPlan $machines @($targets | Select-Object -ExpandProperty Path))
+            $plannedVmDisks = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+            foreach ($vm in $vms) { foreach ($path in $vm.ActiveDisks) { $null = $plannedVmDisks.Add($path) } }
             foreach ($entry in $disks) {
                 if ($unverifiedBuildTargets.Contains($entry.Target)) { continue }
                 $disk = $entry.Path
                 try {
-                    if (-not (Test-CSweetResetDiskAttached $disk)) { continue }
-                    # Running VMs are stopped during apply. Host-mounted disks must be handled explicitly.
-                    $attachedToVm = @(Get-VM | Get-VMHardDiskDrive | Where-Object { $_.Path -eq $disk }).Count -gt 0
-                    if (-not $attachedToVm) { throw "Host-mounted or indirectly attached VHD requires explicit dismount/shutdown first: $disk" }
+                    Assert-CSweetResetDiskAvailable $disk $plannedVmDisks
                 } catch {
                     if (!$entry.Target.Repository) { $blockers.Add("Hyper-V inventory failed for '$disk'. $($_.Exception.Message)"); continue }
                     Add-CSweetResetRetainedPath $retainedBuildPaths $disk $entry.Target.Path
@@ -696,7 +706,7 @@ function Invoke-CSweetLocalReset {
     $targets | Select-Object Kind, @{n='GiB';e={if ($null -ne $_.GiB) { [math]::Round($_.GiB, 2) }}}, Path | Format-Table -AutoSize -Wrap | Out-Host
     $services | Select-Object Name, State | Format-Table -AutoSize -Wrap | Out-Host
     $retirementTasks | Format-Table -AutoSize -Wrap | Out-Host
-    $vms | Format-Table -AutoSize -Wrap | Out-Host
+    $vms | Select-Object Name, Id, Path, State | Format-Table -AutoSize -Wrap | Out-Host
     foreach ($target in $preserved) { Write-Host "PRESERVED (contains tracked files): $($target.Path)" }
     if ($ResetDatabase) {
         if ($null -eq $volumePresent) {
@@ -736,6 +746,13 @@ function Invoke-CSweetLocalReset {
         $current = Get-VM -Id $vm.Id
         if ([string]$current.State -ne 'Off') { Stop-VM -VM $current -TurnOff -Force -Confirm:$false }
         Remove-VM -VM $current -Force -Confirm:$false
+    }
+    # The Office uninstaller can remove disks itself. Require actual detachment before
+    # handing it control, including for a parent shared by several planned VMs.
+    foreach ($entry in $disks) {
+        if (!$entry.Target.Repository -and (Test-Path -LiteralPath $entry.Path -PathType Leaf)) {
+            Assert-CSweetResetDiskAvailable $entry.Path
+        }
     }
     # A remaining system Office data root makes the next fresh-install probe report 'unsafe'.
     # Move its old cache into the regular machine setup cache on the same volume before uninstall.

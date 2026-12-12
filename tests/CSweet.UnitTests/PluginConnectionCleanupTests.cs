@@ -12,6 +12,68 @@ namespace CSweet.UnitTests;
 
 public sealed class PluginConnectionCleanupTests
 {
+    [Theory]
+    [InlineData(false, false, true)]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, true)]
+    [InlineData(true, true, true)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, false)]
+    public async Task OnlyOptionalAgentConnectionsPreserveOfflineWork(bool expired, bool required, bool renewable)
+    {
+        await using var f = await ConnectorPlanServiceTests.Fixture.Create();
+        var agent = f.Connector;
+        agent.PackageVersion!.PluginKind = PluginKind.Agent;
+        var manifest = JsonSerializer.Deserialize<PluginManifest>(agent.PackageVersion.ManifestJson, Json)! with
+        {
+            Kind = "agent", Setup = new() { EntryFlow = "settings", Required = required,
+                Flows = [new() { Id = "settings", Steps = [new() { Id = "connect", Kind = "oauth-connect",
+                    Connection = "account", ScopeSet = "base" }] }] },
+            Ui = [new() { Kind = "personal-settings", Flow = "settings", Id = "account" }]
+        };
+        agent.PackageVersion.ManifestJson = JsonSerializer.Serialize(manifest, Json);
+        agent.SetupState = PluginSetupState.Ready;
+        var draft = new PluginOperationalState { Id = Guid.NewGuid(), OrganizationId = f.Organization,
+            AgentInstallationId = agent.Id, Kind = "agent-operating-state", ExternalKey = "draft" };
+        var cached = new PluginOperationalState { Id = Guid.NewGuid(), OrganizationId = f.Organization,
+            AgentInstallationId = agent.Id, Kind = "checkpoint", ExternalKey = "provider-copy" };
+        f.Db.AddRange(draft, cached);
+        var other = Guid.NewGuid();
+        var attempt = Guid.NewGuid();
+        var generation = PluginOAuthCredentialKeys.Register(f.Db, f.Organization, agent.Id, other, attempt);
+        await PluginOAuthCredentialKeys.SelectAsync(f.Db, f.Organization, agent.Id, other, attempt, default);
+        await f.Db.SaveChangesAsync();
+        var secrets = new Secrets();
+        using var http = new Http { Status = expired ? HttpStatusCode.Unauthorized : HttpStatusCode.OK };
+        var broker = new PluginOAuthTokenBroker(secrets, f.Db, http, new Profiles());
+        if (expired)
+        {
+            http.ExpectedPath = "token";
+            secrets.Values[PluginOAuthCredentialKeys.Legacy(f.Connection.Id)] = JsonSerializer.Serialize(new
+                { accessToken = "expired", refreshToken = renewable ? "refresh" : null, tokenType = "Bearer", expiresAt = DateTimeOffset.UtcNow.AddMinutes(-5) });
+            Assert.Null(await broker.GetAccessTokenAsync(agent.Id, f.Connection));
+            Assert.Equal(PluginConnectionStatus.ReauthorizationRequired, f.Connection.Status);
+        }
+        else
+        {
+            var service = new PluginSetupService(f.Db, secrets, new EphemeralDataProtectionProvider(), http,
+                null!, new Profiles(), null!, null!, new Audit());
+            await service.DisconnectAsync(f.Organization, agent.Id, "account");
+            Assert.Equal(PluginConnectionStatus.Revoked, f.Connection.Status);
+            Assert.Equal(!required, await f.Db.PluginOperationalStates.AnyAsync(x => x.Id == draft.Id));
+            Assert.False(await f.Db.PluginOperationalStates.AnyAsync(x => x.Id == cached.Id));
+            if (!required)
+            {
+                Assert.True(await f.Db.PluginOperationalStates.AnyAsync(x => x.Id == generation.Id));
+                Assert.Equal(PluginOAuthCredentialKeys.Generation(other, attempt),
+                    await PluginOAuthCredentialKeys.ResolveAsync(f.Db, agent.Id, other, default));
+            }
+        }
+        Assert.Null(await broker.GetAccessTokenAsync(agent.Id, f.Connection));
+        Assert.Equal(!required, agent.IsEnabled);
+        Assert.Equal(required ? PluginSetupState.ConnectionRequired : PluginSetupState.Ready, agent.SetupState);
+    }
+
     [Fact]
     public async Task DisconnectPurgesProviderStateButPreservesTheHostOnboardingRetryBudget()
     {
@@ -183,6 +245,28 @@ public sealed class PluginConnectionCleanupTests
     }
 
     [Fact]
+    public async Task WithoutPinnedRevocationEndpointLocalCleanupCompletesWithoutBlockingReconnect()
+    {
+        await using var f = await ConnectorPlanServiceTests.Fixture.Create();
+        f.Connection.Status = PluginConnectionStatus.Revoked;
+        var job = Job(f);
+        var state = JsonSerializer.Deserialize<PluginConnectionCleanupService.Cleanup>(job.PayloadJson, Json)!;
+        PluginConnectionCleanupService.Save(job, state with { RevocationEndpoint = null });
+        f.Db.PluginOperationalStates.Add(job);
+        await f.Db.SaveChangesAsync();
+        var secrets = new Secrets();
+        secrets.Values[PluginOAuthCredentialKeys.Legacy(f.Connection.Id)] = "{\"refreshToken\":\"private\"}";
+        using var http = new Http();
+        await new PluginConnectionCleanupService(f.Db, secrets, http, new Profiles(), new Audit()).ProcessPendingAsync(default);
+        Assert.Empty(secrets.Values);
+        Assert.Equal(0, http.Calls);
+        Assert.Equal(PluginConnectionCleanupService.CompletedKind, job.Kind);
+        var outcome = JsonSerializer.Deserialize<PluginConnectionCleanupService.Cleanup>(job.PayloadJson, Json)!;
+        Assert.False(outcome.RevocationConfirmed);
+        Assert.Equal("RevocationUnconfirmed", outcome.Outcome);
+    }
+
+    [Fact]
     public async Task CleanupQuarantinesSelectedGenerationAndRemovesUnusedAttemptMaterial()
     {
         await using var f = await ConnectorPlanServiceTests.Fixture.Create();
@@ -228,9 +312,10 @@ public sealed class PluginConnectionCleanupTests
         public int Calls { get; private set; }
         public Action? BeforeSend { get; set; } = before;
         public HttpStatusCode Status { get; set; } = HttpStatusCode.OK;
+        public string ExpectedPath { get; set; } = "revoke";
         public HttpClient CreateClient(string name) => new(this, false);
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
-        { Calls++; BeforeSend?.Invoke(); Assert.Equal("https://identity.example.com/revoke", request.RequestUri!.AbsoluteUri); return Task.FromResult(new HttpResponseMessage(Status)); }
+        { Calls++; BeforeSend?.Invoke(); Assert.Equal("https://identity.example.com/" + ExpectedPath, request.RequestUri!.AbsoluteUri); return Task.FromResult(new HttpResponseMessage(Status)); }
     }
     private sealed class Audit : IAuditEventWriter
     {

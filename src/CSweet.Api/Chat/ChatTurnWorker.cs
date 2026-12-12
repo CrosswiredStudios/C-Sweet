@@ -222,7 +222,8 @@ public sealed class ChatTurnWorker(
                 {
                     CurrentMessageContent = preparedRecall.CurrentMessageContent,
                     Attachments = metadata.Attachments.Select(x => new UserMessageAttachment(
-                        x.Id, x.MessageId, x.FileName, x.ContentType, x.SizeBytes, x.Sha256)).ToList(),
+                        x.Id, x.MessageId, x.FileName, x.ContentType, x.SizeBytes, x.Sha256,
+                        turn.UserMessage!.Attachments.FirstOrDefault(a => a.Id == x.Id && a.Sha256 == x.Sha256)?.MediaAssetId)).ToList(),
                     WorkContext = metadata.WorkContext
                 };
 

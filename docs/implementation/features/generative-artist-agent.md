@@ -1,6 +1,20 @@
 # Generative Artist agent and the artist role family
 
-Status: **SDK 5.53.0 published; agent v0.1.0 released; first-party catalog entry added; platform gaps G2–G4 implemented and awaiting local build and test** (2026-12-09). Still open: the portrait, the Producer's SDK upgrade, and Phase 2.
+Kai Nakoa 0.2.0 supports direct messages, delegated briefs and assigned project tasks. The agent depends on CSweet.Agent.SDK 5.55.0 and CSweet.WorkManagement.Contracts 5.15.0.
+
+## Runtime and recovery
+
+- The company owner selects a reasoning service and model during installation. Configure the connected provider separately. See the [local H3 workflows](../../../samples/comfyui/minimax-h3/README.md).
+- `GenerativeArtistAgent.ChatAsync` reads authorized chat history and identifies the current message. The reasoning model interprets intent and drafts prompts. Code binds the source attachment, dimensions, job key and operation.
+- `GenericMediaCapabilityHandler` checks the installation, originating message, chat membership, assigned project and source attachment. `GenAiJobService` saves the scope when it queues the job.
+- `GenAiJobWorker` records terminal events with the job. Kai reads the job before posting a disclosed result to its originating chat. An attention review discovers outstanding replies. The job identity deduplicates chat delivery and delegation reporting.
+- On a project board without a policy, open **More board actions** and **Orchestration**, enable **Assign each task to one agent**, and publish the assigned task policy. Choose the exact employee for each task and start a sprint when ready to authorize execution. `AssignedTaskPolicy.Create` uses a single execution stage with a completed transition, limits the board to one running task, and sets a two-hour stage timeout. The existing software policy remains available.
+- `AgentWorkInbox` releases the worker lease on `AgentWorkResult.WaitForMedia`. `GenAiJobWorker.ResumeAssignmentsAsync` reconciles terminal jobs with pending work after restart. The resumed execution returns the assets as evidence for the original task.
+- `MediaJourneyTests` covers agent callbacks. `GenAiPipelineTests` and `AgentWorkInboxTests` cover platform authorization and execution. Run the opt-in H3 test separately from ordinary tests.
+
+## Historical implementation notes for 0.1.0
+
+The sections below describe the original rollout and its follow-up plan.
 
 ## Decisions
 

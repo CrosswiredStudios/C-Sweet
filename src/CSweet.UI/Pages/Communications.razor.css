@@ -239,3 +239,7 @@
 
 /* The phone switcher preserves conversation names and search instead of hiding them. */
 .hub-mobile-navigation { display:none; }
+
+.hub-media-preview { display: grid; gap: .4rem; min-width: 0; max-width: min(100%, 32rem); }
+.hub-media-preview img, .hub-media-preview video { display: block; width: 100%; max-height: 28rem; object-fit: contain; border-radius: .6rem; }
+.hub-media-preview a { display: flex; align-items: center; gap: .3rem; overflow-wrap: anywhere; }

@@ -5,6 +5,8 @@ public sealed record CurrentActivityPage(DateTimeOffset CheckedAt, int Total,
 
 public sealed record CurrentActivityStep(string Key, string Kind, string Text, DateTimeOffset OccurredAt);
 
+public enum ActivityWaitKind { None, AgentQueue, Approval, ModelCapacity, Dependency, FollowUp, Compute }
+
 public sealed record CurrentActivityItem(string Key, Guid? WorkItemId, Guid? BoardId, Guid? AgentWorkItemId,
     Guid? AttemptId, int Attempt, Guid EmployeeId, string EmployeeName, string Title, string? Identifier,
     string Category, string Context, string State, string CurrentAction, DateTimeOffset StartedAt,
@@ -16,6 +18,7 @@ public sealed record CurrentActivityItem(string Key, Guid? WorkItemId, Guid? Boa
     CurrentActivityCompute? Compute = null, CurrentActivityGeneration? Generation = null)
 {
     public IReadOnlyList<CurrentActivityRelatedWork> RelatedWork { get; init; } = [];
+    public ActivityWaitKind WaitKind { get; init; }
     public Guid? InspectionRunId { get; init; }
     public Guid? HiringRecommendationId { get; init; }
     public int? RoadmapEpicNumber { get; init; }

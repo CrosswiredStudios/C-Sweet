@@ -190,7 +190,7 @@ public sealed class PluginSetupService(
         foreach (var parameter in new Dictionary<string, string>
         {
             ["client_id"] = profile.ClientId, ["redirect_uri"] = redirectUri, ["response_type"] = "code",
-            ["scope"] = string.Join(' ', requestedScopes), ["state"] = state,
+            ["scope"] = string.Join(profile.CommaSeparatedScopes ? ',' : ' ', requestedScopes), ["state"] = state,
             ["code_challenge"] = challenge, ["code_challenge_method"] = "S256"
         }) parameters.Add(parameter.Key, parameter.Value);
         var uri = Query(profile.AuthorizationEndpoint, parameters);
@@ -229,12 +229,13 @@ public sealed class PluginSetupService(
             ?? throw new InvalidOperationException("The administrator has not configured this verified provider profile.");
         await ValidateConnectorProfileAsync(installation, declaration, profile, cancellationToken);
         await RevalidateConsentAsync(payload, installation, profile, cancellationToken);
-        using var response = await httpClients.CreateClient(nameof(PluginSetupService)).PostAsync(profile.TokenEndpoint,
-            new FormUrlEncodedContent(new Dictionary<string, string>
-            {
-                ["code"] = code, ["client_id"] = profile.ClientId, ["client_secret"] = profile.ClientSecret,
-                ["redirect_uri"] = attempt.RedirectUri, ["grant_type"] = "authorization_code", ["code_verifier"] = verifier
-            }), cancellationToken);
+        var client = httpClients.CreateClient(nameof(PluginSetupService));
+        using var exchange = PluginTokenExchange.Request(profile, new()
+        {
+            ["code"] = code, ["redirect_uri"] = attempt.RedirectUri,
+            ["grant_type"] = "authorization_code", ["code_verifier"] = verifier
+        });
+        using var response = await client.SendAsync(exchange, cancellationToken);
         var tokenJson = await response.Content.ReadAsStringAsync(cancellationToken);
         if (!response.IsSuccessStatusCode) throw new InvalidOperationException("The provider rejected authorization.");
         using var token = JsonDocument.Parse(tokenJson, new JsonDocumentOptions { MaxDepth = 8 });
@@ -246,12 +247,15 @@ public sealed class PluginSetupService(
         var refreshToken = token.RootElement.TryGetProperty("refresh_token", out var refresh) ? refresh.GetString() : null;
         if (string.IsNullOrWhiteSpace(accessToken)) throw new InvalidOperationException("The provider did not return an access token.");
         var returnedScopes = token.RootElement.TryGetProperty("scope", out var scopeValue)
-            ? (scopeValue.GetString() ?? string.Empty).Split(' ', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.Ordinal)
+            ? PluginTokenExchange.Scopes(scopeValue.GetString(), payload.RequestedScopes)
             : payload.RequestedScopes.ToHashSet(StringComparer.Ordinal);
         if (payload.RequestedScopes.Except(returnedScopes, StringComparer.Ordinal).Any())
             throw new InvalidOperationException("The provider did not grant every requested permission.");
         // Providers may include previously consented scopes. That is not new host authority.
         returnedScopes.IntersectWith(payload.RequestedScopes);
+        var lifetime = token.RootElement.TryGetProperty("expires_in", out var expiry) ? expiry.GetInt32() : profile.DefaultLifetimeSeconds;
+        if (profile.ExtensionEndpoint != null)
+            (accessToken, lifetime) = await PluginTokenExchange.ExtendAsync(client, profile, accessToken, cancellationToken);
         await RevalidateConsentAsync(payload, installation, profile, cancellationToken);
 
         var connection = await db.PluginConnections.SingleOrDefaultAsync(x =>
@@ -312,7 +316,7 @@ public sealed class PluginSetupService(
         await secrets.SetAsync(installation.Id, generationKey, JsonSerializer.Serialize(new
         {
             accessToken, refreshToken, tokenType = "Bearer",
-            expiresAt = now.AddSeconds(token.RootElement.TryGetProperty("expires_in", out var expiry) ? expiry.GetInt32() : 3600)
+            expiresAt = now.AddSeconds(lifetime)
         }, JsonOptions), cancellationToken);
         await PluginOAuthCredentialKeys.SelectAsync(db, payload.OrganizationId, installation.Id, connection.Id, attempt.Id, cancellationToken);
         connection.Status = PluginConnectionStatus.Connected;
@@ -448,10 +452,20 @@ public sealed class PluginSetupService(
             execution.ResourceId = ""; execution.Revision++; execution.UpdatedAt = now;
         }
         var activeCredentialKey = await PluginOAuthCredentialKeys.ResolveAsync(db, installationId, connection.Id, cancellationToken);
+        // Employee work (including in-flight decision receipts) must survive an optional
+        // disconnect. Continue purging the provider's operational copies and credentials.
+        var optional = IsOptionalAgentConnection(installation, manifest, connectionId);
         var states = await db.PluginOperationalStates.Where(x => x.OrganizationId == organizationId &&
+            (!optional || x.Kind != "agent-operating-state") &&
             x.AgentInstallationId == installationId && x.Kind != PluginConnectionCleanupService.CompletedKind &&
             x.Kind != PluginConnectionCleanupService.PendingKind && x.Kind != OnboardingRecoveryBudget.Kind).ToListAsync(cancellationToken);
-        var keys = manifest.Configuration.Where(x => x.Secret || x.Type.Equals("secret", StringComparison.OrdinalIgnoreCase))
+        // Credential generation references are shared by all connections in an installation.
+        // Only retire this account's generations, including when two logins were started together.
+        if (optional)
+            states.RemoveAll(x => x.Kind == PluginOAuthCredentialKeys.ActiveKind && x.ExternalKey != connection.Id.ToString("N") ||
+                x.Kind == PluginOAuthCredentialKeys.GenerationKind &&
+                JsonSerializer.Deserialize<JsonElement>(x.PayloadJson).GetProperty("connectionId").GetGuid() != connection.Id);
+        var keys = manifest.Configuration.Where(x => !optional && (x.Secret || x.Type.Equals("secret", StringComparison.OrdinalIgnoreCase)))
             .Select(x => ConfigurationSecretKey(x.Key)).ToList();
         foreach (var state in states.Where(x => x.Kind == "response-secret-reference"))
         {
@@ -479,17 +493,20 @@ public sealed class PluginSetupService(
         connection.RevokedAt = connection.UpdatedAt = now;
         connection.ExternalAccountId = connection.ExternalAccountName = connection.BoundResourceId = null;
         connection.GrantedScopesJson = "[]";
-        installation.SetupState = PluginSetupState.ConnectionRequired;
-        installation.IsEnabled = false;
         if (installation.Grant is not null) installation.Grant.GrantRevision++;
-        if (installation.Schedule is not null) installation.Schedule.IsEnabled = false;
-        installation.SetupFlowId = flow.Id;
-        installation.SetupStepId = connectIndex >= 0 ? flow.Steps[connectIndex].Id : flow.Steps.First().Id;
-        installation.SetupDataJson = JsonSerializer.Serialize(new
+        if (!optional)
         {
-            completedStepIds = connectIndex > 0 ? flow.Steps.Take(connectIndex).Select(x => x.Id).ToArray() : [],
-            values = new Dictionary<string, string>()
-        }, JsonOptions);
+            installation.SetupState = PluginSetupState.ConnectionRequired;
+            installation.IsEnabled = false;
+            if (installation.Schedule is not null) installation.Schedule.IsEnabled = false;
+            installation.SetupFlowId = flow.Id;
+            installation.SetupStepId = connectIndex >= 0 ? flow.Steps[connectIndex].Id : flow.Steps.First().Id;
+            installation.SetupDataJson = JsonSerializer.Serialize(new
+            {
+                completedStepIds = connectIndex > 0 ? flow.Steps.Take(connectIndex).Select(x => x.Id).ToArray() : [],
+                values = new Dictionary<string, string>()
+            }, JsonOptions);
+        }
         installation.UpdatedAt = now;
         // One durable save disables access, revokes dependent autonomy, clears broker copies,
         // invalidates approvals and records cleanup BEFORE any remote request or vault mutation.
@@ -499,6 +516,15 @@ public sealed class PluginSetupService(
             cancellationToken: cancellationToken);
         await cleanup.ProcessAsync(job, cancellationToken);
     }
+
+    // The broker independently enforces Connected on each use. Losing an optional
+    // settings connection must not suspend an already configured employee.
+    internal static bool IsOptionalAgentConnection(AgentInstallation installation, PluginManifest? manifest, string id) =>
+        installation.PackageVersion?.PluginKind == PluginKind.Agent && installation.SetupState == PluginSetupState.Ready &&
+        manifest is { Kind: "agent", Setup.Required: false } &&
+        manifest.Connections.Any(c => c.Id == id && c.ScopeSets.Count > 0 && c.ScopeSets.All(s => !s.Required)) &&
+        manifest.Ui.Any(ui => ui.Kind == "personal-settings" && manifest.Setup.Flows.Any(flow =>
+            flow.Id == ui.Flow && flow.Steps.Any(step => step.Kind == "oauth-connect" && step.Connection == id)));
 
     private async Task<AgentInstallation> RequireInstallationAsync(Guid organizationId, Guid installationId,
         CancellationToken cancellationToken) => await db.AgentInstallations
@@ -523,6 +549,15 @@ public sealed class PluginSetupService(
         var data = SetupData.Parse(installation.SetupDataJson);
         var connections = await db.PluginConnections.AsNoTracking().Where(x => x.AgentInstallationId == installation.Id)
             .ToListAsync(cancellationToken);
+        string[] unavailable = [];
+        if (settingsFlow != null && manifest.Setup?.Required == false && flow.Steps.Count(x => x.Kind == "oauth-connect") > 1)
+        {
+            // Only expose the availability of this installation's declarations. No provider
+            // credentials or unrelated deployment profiles belong in a user's settings.
+            var profiles = await providerProfiles.ListAsync(cancellationToken);
+            unavailable = manifest.Connections.Where(c => !profiles.Any(p => p.Id == c.ProviderProfile &&
+                p.IsEnabled && p.HasClientSecret && !string.IsNullOrWhiteSpace(p.ClientId))).Select(c => c.Id).ToArray();
+        }
         var cleanup = await db.PluginOperationalStates.AsNoTracking().Where(x => x.AgentInstallationId == installation.Id &&
             (x.Kind == PluginConnectionCleanupService.PendingKind || x.Kind == PluginConnectionCleanupService.CompletedKind))
             .OrderByDescending(x => x.UpdatedAt).Take(25).ToListAsync(cancellationToken);
@@ -532,6 +567,7 @@ public sealed class PluginSetupService(
                 x.ExternalAccountName, x.BoundResourceId)).ToArray())
         {
             ConnectionDeclarations = manifest.Connections,
+            UnavailableConnectionIds = unavailable,
             Cleanup = cleanup.Select(x => (Record: x, Payload: JsonSerializer.Deserialize<PluginConnectionCleanupService.Cleanup>(x.PayloadJson, JsonOptions)!))
                 .Where(x => connections.Any(c => c.DeclarationId == x.Payload.DeclarationId && c.Status == PluginConnectionStatus.Revoked))
                 .GroupBy(x => x.Payload.DeclarationId).Select(x => x.First()).Select(x => new PluginConnectionCleanupResponse(
@@ -598,6 +634,8 @@ public sealed class PluginSetupService(
             installation.IsEnabled, installation.SetupState, installation.SetupFlowId, installation.SetupStepId,
             setupHash = Hash(installation.SetupDataJson), installation.Grant?.GrantRevision,
             profile.Id, profile.ClientId, profile.AuthorizationEndpoint, profile.TokenEndpoint, profile.RevocationEndpoint,
+            profile.ClientSecretBasic, profile.CommaSeparatedScopes, profile.ExtensionEndpoint, profile.ExtensionGrant,
+            profile.ResourceTokenEndpoint, profile.DefaultLifetimeSeconds, profile.ExtensionBearer,
             connection = connection is null ? null : new
             { connection.Id, connection.Status, connection.BoundResourceId, connection.GrantedScopesJson, connection.UpdatedAt }
         }, JsonOptions));

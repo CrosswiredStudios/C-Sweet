@@ -9,7 +9,9 @@ function Assert-ResetThrows([scriptblock] $Action) {
 }
 
 # Stubs let the VM planner be tested without a Hyper-V host or administrator token.
-function Get-VM { throw 'Unexpected VM inventory in isolated test' }
+function Get-VM { param($Id) throw 'Unexpected VM inventory in isolated test' }
+function Stop-VM { param($VM, [switch]$TurnOff, [switch]$Force, [switch]$Confirm) throw 'Unexpected VM stop' }
+function Remove-VM { param($VM, [switch]$Force, [switch]$Confirm) throw 'Unexpected VM removal' }
 function Get-VMHardDiskDrive { param([Parameter(ValueFromPipeline)] $VM) process { foreach ($path in $VM.Disks) { [pscustomobject]@{ Path = $path } } } }
 function Get-VMDvdDrive { param([Parameter(ValueFromPipeline)] $VM) process { foreach ($path in $VM.Dvds) { [pscustomobject]@{ Path = $path } } } }
 function Get-VMSnapshot { param([Parameter(ValueFromPipeline)] $VM) process {} }
@@ -506,7 +508,7 @@ Describe 'Local reset execution gates' {
     }
 }
 
-Describe 'Office payload retention' {
+Describe 'Office storage reset' {
     BeforeEach {
         $originalProgramData = $env:ProgramData
         $env:ProgramData = Join-Path $TestDrive 'ProgramData'
@@ -540,6 +542,61 @@ Describe 'Office payload retention' {
         Mock Write-Host {}
     }
     AfterEach { $env:ProgramData = $originalProgramData }
+
+    Context 'Office differencing disks' {
+        BeforeEach {
+            $baseImage = Join-Path $office 'csweet-compute-guest.vhdx'
+            $childImage = Join-Path $office 'workload.vhdx'
+            [IO.File]::WriteAllText($baseImage, 'base')
+            [IO.File]::WriteAllText($childImage, 'child')
+            $resetGuest = New-TestVm $office @($childImage)
+            $resetGuest.State = 'Running'
+            $fixture = [pscustomobject]@{ Removed = $false; StillAttached = $false; DiskNumber = $null; Uninstalled = $false }
+            [IO.File]::WriteAllText($uninstaller, 'param([switch]$Force,[switch]$Elevated)
+                $fixture.Uninstalled = $true')
+            Mock Test-CSweetResetHyperVAvailable { $true }
+            Mock Import-Module {} -ParameterFilter { $Name -eq 'Hyper-V' }
+            Mock Get-VM { $resetGuest }
+            Mock Stop-VM {}
+            Mock Remove-VM { $fixture.Removed = $true }
+            Mock Get-VHD {
+                if ($Path -eq $childImage) {
+                    return [pscustomobject]@{ ParentPath=$baseImage; Attached=(!$fixture.Removed); DiskNumber=$null }
+                }
+                if ($Path -ne $baseImage) { throw "Unknown disk: $Path" }
+                [pscustomobject]@{ ParentPath=''; Attached=(!$fixture.Removed -or $fixture.StillAttached); DiskNumber=$fixture.DiskNumber }
+            }
+        }
+        It 'accepts the active parent and removes the guest before Office uninstall' {
+            $warnings = @()
+            Invoke-CSweetLocalReset -RepositoryRoot $checkout -WarningVariable +warnings
+            $warnings.Count | Should Be 0
+            $fixture.Removed | Should Be $false
+            Invoke-CSweetLocalReset -RepositoryRoot $checkout -Apply
+            Assert-MockCalled Stop-VM -Times 1 -Exactly -Scope It
+            Assert-MockCalled Remove-VM -Times 1 -Exactly -Scope It
+            $fixture.Uninstalled | Should Be $true
+            [IO.File]::Exists($baseImage) | Should Be $false
+        }
+        It 'blocks a host-mounted parent before changing the guest' {
+            $fixture.DiskNumber = 0
+            Assert-ResetThrows { Invoke-CSweetLocalReset -RepositoryRoot $checkout -Apply -WarningAction SilentlyContinue }
+            Assert-MockCalled Stop-VM -Times 0 -Exactly -Scope It
+            $fixture.Removed | Should Be $false
+        }
+        It 'does not attribute an attachment to an off guest' {
+            $resetGuest.State = 'Off'
+            Assert-ResetThrows { Invoke-CSweetLocalReset -RepositoryRoot $checkout -Apply -WarningAction SilentlyContinue }
+            $fixture.Removed | Should Be $false
+        }
+        It 'stops before uninstall if the parent remains attached after guest removal' {
+            $fixture.StillAttached = $true
+            Assert-ResetThrows { Invoke-CSweetLocalReset -RepositoryRoot $checkout -Apply }
+            $fixture.Removed | Should Be $true
+            $fixture.Uninstalled | Should Be $false
+            [IO.File]::Exists($baseImage) | Should Be $true
+        }
+    }
 
     It 'keeps both archives across All while clearing the Office root and setup secrets' {
         Invoke-CSweetLocalReset -RepositoryRoot $checkout -All -KeepOfficePayload

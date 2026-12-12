@@ -1001,41 +1001,66 @@
         {
             <MudText Typo="Typo.body2" Class="mt-3">@L["WorkBoards.NoPolicyHasBeenPublished"]</MudText>
         }
-        <MudSelect T="Guid?" Label="@L["WorkBoards.ReadyColumn"]" @bind-Value="_orchestrationReadyColumnId"
-                   Variant="Variant.Outlined" Class="mt-3">
-            @foreach (var column in _detail?.Columns ?? [])
-            {
-                <MudSelectItem T="Guid?" Value="@((Guid?)column.Id)">@column.Name</MudSelectItem>
-            }
-        </MudSelect>
-        <MudSelect T="Guid?" Label="@L["WorkBoards.DevelopmentColumn"]" @bind-Value="_orchestrationDevelopmentColumnId"
-                   Variant="Variant.Outlined" Class="mt-3">
-            @foreach (var column in _detail?.Columns ?? [])
-            {
-                <MudSelectItem T="Guid?" Value="@((Guid?)column.Id)">@column.Name</MudSelectItem>
-            }
-        </MudSelect>
-        <MudSelect T="Guid?" Label="@L["WorkBoards.QAColumn"]" @bind-Value="_orchestrationQualityColumnId"
-                   Variant="Variant.Outlined" Class="mt-3">
-            @foreach (var column in _detail?.Columns ?? [])
-            {
-                <MudSelectItem T="Guid?" Value="@((Guid?)column.Id)">@column.Name</MudSelectItem>
-            }
-        </MudSelect>
-        <MudSelect T="Guid?" Label="@L["WorkBoards.DoneColumn"]" @bind-Value="_orchestrationDoneColumnId"
-                   Variant="Variant.Outlined" Class="mt-3">
-            @foreach (var column in _detail?.Columns ?? [])
-            {
-                <MudSelectItem T="Guid?" Value="@((Guid?)column.Id)">@column.Name</MudSelectItem>
-            }
-        </MudSelect>
-        <MudSelect T="string" Label="@L["WorkBoards.MergePolicy"]" @bind-Value="_orchestrationMergeMode"
-                   Variant="Variant.Outlined" Class="mt-3">
-            <MudSelectItem T="string" Value="@("ManagerApproval")">@L["WorkBoards.ManagerApproval"]</MudSelectItem>
-            <MudSelectItem T="string" Value="@("Automatic")">@L["WorkBoards.GovernedAutomaticMerge"]</MudSelectItem>
-        </MudSelect>
-        <MudNumericField T="int" Label="@L["WorkBoards.MaximumQACycles"]" @bind-Value="_orchestrationQualityCycles"
-                         Min="1" Max="10" Variant="Variant.Outlined" Class="mt-3" />
+        @if (PublishedPolicy is null && _detail?.Board.AllowedActions.Contains(WorkOrchestrationActions.Publish) == true)
+        {
+            <MudSwitch T="bool" @bind-Value="_assignedTasksOnly" Disabled="@_saving"
+                       Label="Assign each task to one agent" />
+        }
+        @if (_assignedTasksOnly)
+        {
+            <MudText Typo="Typo.body2">One task runs at a time. The assigned agent has two hours to deliver evidence.
+                A completed task moves directly to Done. This workflow has no code merge or QA stages.</MudText>
+            <MudSelect T="Guid?" Label="Working column" @bind-Value="_orchestrationDevelopmentColumnId" Variant="Variant.Outlined" Class="mt-3">
+                @foreach (var column in _detail?.Columns.Where(c => c.Category == "InProgress") ?? [])
+                {
+                    <MudSelectItem T="Guid?" Value="@((Guid?)column.Id)">@column.Name</MudSelectItem>
+                }
+            </MudSelect>
+            <MudSelect T="Guid?" Label="@L["WorkBoards.DoneColumn"]" @bind-Value="_orchestrationDoneColumnId" Variant="Variant.Outlined" Class="mt-3">
+                @foreach (var column in _detail?.Columns.Where(c => c.Category == "Done") ?? [])
+                {
+                    <MudSelectItem T="Guid?" Value="@((Guid?)column.Id)">@column.Name</MudSelectItem>
+                }
+            </MudSelect>
+        }
+        else
+        {
+            <MudSelect T="Guid?" Label="@L["WorkBoards.ReadyColumn"]" @bind-Value="_orchestrationReadyColumnId"
+                       Variant="Variant.Outlined" Class="mt-3">
+                @foreach (var column in _detail?.Columns ?? [])
+                {
+                    <MudSelectItem T="Guid?" Value="@((Guid?)column.Id)">@column.Name</MudSelectItem>
+                }
+            </MudSelect>
+            <MudSelect T="Guid?" Label="@L["WorkBoards.DevelopmentColumn"]" @bind-Value="_orchestrationDevelopmentColumnId"
+                       Variant="Variant.Outlined" Class="mt-3">
+                @foreach (var column in _detail?.Columns ?? [])
+                {
+                    <MudSelectItem T="Guid?" Value="@((Guid?)column.Id)">@column.Name</MudSelectItem>
+                }
+            </MudSelect>
+            <MudSelect T="Guid?" Label="@L["WorkBoards.QAColumn"]" @bind-Value="_orchestrationQualityColumnId"
+                       Variant="Variant.Outlined" Class="mt-3">
+                @foreach (var column in _detail?.Columns ?? [])
+                {
+                    <MudSelectItem T="Guid?" Value="@((Guid?)column.Id)">@column.Name</MudSelectItem>
+                }
+            </MudSelect>
+            <MudSelect T="Guid?" Label="@L["WorkBoards.DoneColumn"]" @bind-Value="_orchestrationDoneColumnId"
+                       Variant="Variant.Outlined" Class="mt-3">
+                @foreach (var column in _detail?.Columns ?? [])
+                {
+                    <MudSelectItem T="Guid?" Value="@((Guid?)column.Id)">@column.Name</MudSelectItem>
+                }
+            </MudSelect>
+            <MudSelect T="string" Label="@L["WorkBoards.MergePolicy"]" @bind-Value="_orchestrationMergeMode"
+                       Variant="Variant.Outlined" Class="mt-3">
+                <MudSelectItem T="string" Value="@("ManagerApproval")">@L["WorkBoards.ManagerApproval"]</MudSelectItem>
+                <MudSelectItem T="string" Value="@("Automatic")">@L["WorkBoards.GovernedAutomaticMerge"]</MudSelectItem>
+            </MudSelect>
+            <MudNumericField T="int" Label="@L["WorkBoards.MaximumQACycles"]" @bind-Value="_orchestrationQualityCycles"
+                             Min="1" Max="10" Variant="Variant.Outlined" Class="mt-3" />
+        }
         @if (!string.IsNullOrWhiteSpace(_orchestrationError))
         {
             <MudAlert Severity="Severity.Error" Variant="Variant.Outlined" Class="mt-3">@_orchestrationError</MudAlert>
@@ -1045,8 +1070,18 @@
         <MudButton OnClick="@(() => _orchestrationOpen = false)">@L["Common.Close"]</MudButton>
         @if (_detail?.Board.AllowedActions.Contains(WorkOrchestrationActions.Configure) == true)
         {
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@(_saving || !OrchestrationTemplateComplete)"
-                       OnClick="PublishSoftwarePolicyAsync">@L["WorkBoards.PublishSoftwarePolicy"]</MudButton>
+            @if (_assignedTasksOnly)
+            {
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="PublishAssignedTasksAsync"
+                           Disabled="@(_saving || !_orchestrationDevelopmentColumnId.HasValue || !_orchestrationDoneColumnId.HasValue)">
+                    Publish assigned task policy
+                </MudButton>
+            }
+            else
+            {
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@(_saving || !OrchestrationTemplateComplete)"
+                           OnClick="PublishSoftwarePolicyAsync">@L["WorkBoards.PublishSoftwarePolicy"]</MudButton>
+            }
         }
     </DialogActions>
 </MudDialog>
@@ -1443,6 +1478,7 @@
     private bool _developerAssignmentOpen;
     private bool _deliveryOpen;
     private bool _orchestrationOpen;
+    private bool _assignedTasksOnly;
     private bool _executionOpen;
     private bool _realtimeRefreshRunning;
     private bool _realtimeRefreshPending;
@@ -2097,7 +2133,29 @@
             x.Name.Contains("Quality", StringComparison.OrdinalIgnoreCase))?.Id ?? _orchestrationDevelopmentColumnId;
         _orchestrationDoneColumnId ??= _detail.Columns.FirstOrDefault(x => x.Category == "Done")?.Id;
         _orchestrationMergeMode = PublishedPolicy?.MergeMode ?? "ManagerApproval";
+        _assignedTasksOnly = false;
         _orchestrationOpen = true;
+    }
+
+    private async Task PublishAssignedTasksAsync()
+    {
+        if (_saving || _detail is null || PublishedPolicy is not null ||
+            _orchestrationDevelopmentColumnId is not Guid working || _orchestrationDoneColumnId is not Guid done) return;
+        _saving = true;
+        _orchestrationError = null;
+        try
+        {
+            var url = $"api/organizations/{OrganizationId:D}/work/boards/{_detail.Board.Id:D}/orchestration/policy";
+            using var draft = await Http.PostAsJsonAsync($"{url}/revisions", AssignedTaskPolicy.Create(working, done, Guid.NewGuid().ToString("N")));
+            if (!draft.IsSuccessStatusCode) { _orchestrationError = await ApiErrorAsync(draft); return; }
+            var revision = await draft.Content.ReadFromJsonAsync<WorkOrchestrationPolicyRevision>();
+            using var publish = await Http.PostAsJsonAsync($"{url}/publish",
+                new PublishWorkOrchestrationPolicyRequest(revision!.RevisionId, Guid.NewGuid().ToString("N")));
+            if (!publish.IsSuccessStatusCode) { _orchestrationError = await ApiErrorAsync(publish); return; }
+            await LoadOrchestrationAsync();
+            _orchestrationOpen = false;
+        }
+        finally { _saving = false; }
     }
 
     private async Task PublishSoftwarePolicyAsync()

@@ -34,8 +34,24 @@ public sealed class PluginProviderProfileRegistry(
         ValidateEndpoint(configured.TokenEndpoint, nameof(configured.TokenEndpoint));
         if (!string.IsNullOrWhiteSpace(configured.RevocationEndpoint))
             ValidateEndpoint(configured.RevocationEndpoint, nameof(configured.RevocationEndpoint));
+        if (configured.ResourceTokenEndpoint is { } directory) ValidateEndpoint(directory, nameof(configured.ResourceTokenEndpoint));
+        if (configured.ExtensionEndpoint is { } extension)
+        {
+            ValidateEndpoint(extension, nameof(configured.ExtensionEndpoint));
+            if (new Uri(extension).Authority != new Uri(configured.TokenEndpoint).Authority ||
+                string.IsNullOrWhiteSpace(configured.ExtensionGrant))
+                throw new InvalidOperationException("Token extension requires a grant and the verified token origin.");
+        }
         return new(id, configured.DisplayName, configured.AuthorizationEndpoint, configured.TokenEndpoint,
-            configured.RevocationEndpoint, configured.ClientId, configured.ClientSecret);
+            configured.RevocationEndpoint, configured.ClientId, configured.ClientSecret)
+        {
+            ClientSecretBasic = configured.ClientSecretBasic,
+            CommaSeparatedScopes = configured.CommaSeparatedScopes,
+            DefaultLifetimeSeconds = Math.Clamp(configured.DefaultLifetimeSeconds, 1, 31536000),
+            ResourceTokenEndpoint = configured.ResourceTokenEndpoint,
+            ExtensionEndpoint = configured.ExtensionEndpoint, ExtensionGrant = configured.ExtensionGrant,
+            ExtensionBearer = configured.ExtensionBearer
+        };
     }
 
     public async Task<IReadOnlyList<PluginProviderProfileResponse>> ListAsync(

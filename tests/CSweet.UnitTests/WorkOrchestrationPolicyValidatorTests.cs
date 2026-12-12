@@ -10,6 +10,19 @@ public sealed class WorkOrchestrationPolicyValidatorTests
     private static readonly WorkOrchestrationRetryPolicy Retry = new();
 
     [Fact]
+    public void Assigned_task_policy_accepts_completion_from_one_agent_without_a_repository()
+    {
+        var working = Guid.NewGuid();
+        var done = Guid.NewGuid();
+        var policy = CSweet.Contracts.WorkManagement.AssignedTaskPolicy.Create(working, done, "assigned");
+        Assert.Empty(WorkOrchestrationPolicyValidator.Validate(policy.InitialStageKey, policy.MergeMode,
+            policy.Concurrency, policy.Stages, policy.Transitions, new HashSet<Guid> { working, done }));
+        Assert.Equal("AgentExecution", policy.Stages.Single(s => s.Key == policy.InitialStageKey).StageType);
+        Assert.Equal("completed", Assert.Single(policy.Transitions).OutcomeCode);
+        Assert.Equal(done, policy.Stages.Single(s => s.IsSuccessfulTerminal).ColumnId);
+    }
+
+    [Fact]
     public void ValidSoftwareGraph_WithBoundedQaReturn_IsAccepted()
     {
         var column = Guid.NewGuid();

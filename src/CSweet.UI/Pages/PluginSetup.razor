@@ -26,7 +26,7 @@
     {
         <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
     }
-    else if (!string.IsNullOrWhiteSpace(_error))
+    else if (!string.IsNullOrWhiteSpace(_error) && !AccountList)
     {
         <MudAlert Severity="Severity.Error" Variant="Variant.Outlined">@_error</MudAlert>
     }
@@ -86,6 +86,75 @@
                 <MudButton Variant="Variant.Outlined" Disabled="_busy" OnClick="LoadAsync">@L["PluginSetup.Dependency.RefreshChoices"]</MudButton>
             </MudPaper>
         }
+        @if (AccountList)
+        {
+            @if (!string.IsNullOrWhiteSpace(_error))
+            {
+                <MudAlert Severity="Severity.Error" Variant="Variant.Outlined" Class="mt-3">@_error</MudAlert>
+            }
+            @foreach (var step in _setup.Flow.Steps.Where(s => s.Kind == "oauth-connect"))
+            {
+                var connection = _setup.Connections.FirstOrDefault(c => c.DeclarationId == step.Connection);
+                var remove = _setup.Flow.Steps.FirstOrDefault(s => s.Kind == "disconnect" && s.Connection == step.Connection);
+                var unavailable = _setup.UnavailableConnectionIds.Contains(step.Connection);
+                <MudPaper @key="step.Id" Outlined="true" Class="pa-4 mt-4">
+                    <MudStack Spacing="2">
+                        <MudText Typo="Typo.h6">@step.Title</MudText>
+                        <MudText>@(step.Description ?? PermissionPurpose(step))</MudText>
+                        @if (connection is not null && connection.Status != "Revoked")
+                        {
+                            <MudText Color="@(connection.Status == "Connected" ? Color.Success : Color.Warning)">
+                                @L.Format("PluginSetup.ConnectionStatus", new { status = connection.Status }) @connection.ExternalAccountName
+                            </MudText>
+                        }
+                        @if (unavailable)
+                        {
+                            <MudText Color="Color.Secondary">@L["PluginSetup.Dependency.NotInstalled"]</MudText>
+                        }
+                        else
+                        {
+                            <details>
+                                <summary>@L["PluginSetup.NewPermissions"]</summary>
+                                <MudText Typo="Typo.body2">@PermissionPurpose(step) @PermissionDifference(step)</MudText>
+                            </details>
+                        }
+                        <div>
+                            @if (!unavailable)
+                            {
+                                <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_busy"
+                                           OnClick="@(() => ConnectAsync(step))">@L.Format("PluginSetup.Connect", new { provider = step.Title })</MudButton>
+                            }
+                            @if (remove is not null && connection is not null && connection.Status != "Revoked")
+                            {
+                                <MudButton Color="Color.Error" Disabled="_busy" OnClick="@(() => PreviewDisconnectAsync(remove))">
+                                    @L.Format("PluginSetup.Disconnect", new { provider = step.Title })
+                                </MudButton>
+                            }
+                        </div>
+                        @if (remove is not null && _disconnectStepId == remove.Id)
+                        {
+                            <MudAlert Severity="Severity.Warning">
+                                @remove.Description
+                                @if (_disconnectImpact?.AffectedAgents.Count > 0)
+                                {
+                                    <MudText>@L["PluginSetup.DisconnectImpact"]</MudText>
+                                    @foreach (var name in _disconnectImpact.AffectedAgents)
+                                    {
+                                        <MudText>@name</MudText>
+                                    }
+                                }
+                            </MudAlert>
+                            <div>
+                                <MudButton Color="Color.Error" Variant="Variant.Filled" Disabled="_busy" OnClick="@(() => DisconnectAsync(remove))">@L["PluginSetup.ConfirmDisconnect"]</MudButton>
+                                <MudButton Disabled="_busy" OnClick="@(() => _disconnectStepId = null)">@L["PluginSetup.KeepConnected"]</MudButton>
+                            </div>
+                        }
+                    </MudStack>
+                </MudPaper>
+            }
+        }
+        else
+        {
         <MudStepper ActiveIndex="@ActiveIndex" NonLinear="@(_setup.State == "Ready")" Class="mt-4">
             @foreach (var step in _setup.Flow.Steps)
             {
@@ -235,6 +304,7 @@
                 </MudStep>
             }
         </MudStepper>
+        }
 
         @if (_setup.CurrentStepId is null && _setup.State != "Ready")
         {
@@ -250,7 +320,10 @@
         }
         else if (_setup.State == "Ready")
         {
-            <MudAlert Severity="Severity.Success" Variant="Variant.Filled" Class="mt-4">@L["PluginSetup.Connected"]</MudAlert>
+            @if (!AccountList)
+            {
+                <MudAlert Severity="Severity.Success" Variant="Variant.Filled" Class="mt-4">@L["PluginSetup.Connected"]</MudAlert>
+            }
             <MudButton Href="@($"/organizations/{OrganizationId:D}/employees")" Variant="Variant.Filled" Color="Color.Primary" Class="mt-3">@L["PluginSetup.OpenTeam"]</MudButton>
         }
     }
@@ -273,6 +346,9 @@
     private bool _loadingAccounts;
     private readonly List<SetupAccountOption> _accountOptions = [];
     private readonly Dictionary<string, object?> _values = new(StringComparer.Ordinal);
+    private bool AccountList => _setup?.State == "Ready" &&
+        _setup.Flow.Steps.Count(s => s.Kind == "oauth-connect") > 1 &&
+        _setup.Flow.Steps.All(s => s.Kind is "oauth-connect" or "disconnect");
     private int ActiveIndex => Math.Max(0, _setup?.Flow.Steps.ToList().FindIndex(x => x.Id == _setup.CurrentStepId) ?? 0);
 
     protected override Task OnParametersSetAsync() => LoadAsync();

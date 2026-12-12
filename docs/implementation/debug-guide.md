@@ -647,6 +647,28 @@ Verification: `ReviewDeliveryTests` covers delivery ordering, interrupted delive
 expired or unverified URLs, and retained technical evidence; deployment recovery tests cover
 Node-suite failures entering bounded repair without issuing a review link.
 
+## Windows Office setup reports a TLS trust error
+
+If setup reaches **Applying your Office capacity** and then reports a trust relationship
+error, check the running AppHost before retrying. From the repository root, run this
+in a fresh Windows PowerShell process under the same user who started Visual Studio.
+
+```powershell
+powershell.exe -NoProfile -File scripts/tests/Test-DevelopmentOfficePayload.ps1 -LiveGateway
+```
+
+The check uses the launcher's `Request-CSweetOfficeComputePlan` with the fingerprint
+from `%LOCALAPPDATA%\CSweet\development-execution-gateway.pfx`. An empty request to
+`https://localhost:47082` should pass TLS and return HTTP 401 without reserving capacity.
+Successful HTTP preflight on port 47083 alone cannot verify this connection.
+
+In `CSweet.AppHost/Program.cs`, `EnsureDevelopmentExecutionGatewayCertificate` supplies
+the Kestrel certificate and the pin published to Headquarters. Keep
+`executionGateway.WithoutHttpsCertificate()` so Aspire leaves that Kestrel setting
+intact. After changing AppHost, stop and rebuild it in Visual Studio, launch again,
+and repeat the check. Once it passes, use **Start again** in Office setup with the
+original drive and capacity. Retain the certificate, download cache and database.
+
 ## Office onboarding uses a tagged development bundle
 
 The Windows AppHost launcher no longer needs a sibling Office checkout. Setup, reconnect, repair,

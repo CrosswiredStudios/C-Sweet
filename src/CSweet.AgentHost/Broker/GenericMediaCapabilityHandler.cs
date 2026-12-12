@@ -37,12 +37,13 @@ public sealed class GenericMediaCapabilityHandler(CSweetDbContext db, IGenAiJobS
         CapabilityResult result;
         try
         {
+            var canReadChats = session.Grant.RequiredCapabilities.Contains(CommunicationCapabilities.ChatRead);
             object payload = request.Capability switch
             {
                 W.MediaCapabilityNames.ProviderCatalogReadV1 => await CatalogAsync(Read<W.ReadMediaProviderCatalogRequest>(request), cancellationToken),
-                W.MediaCapabilityNames.JobRequestV1 => await RequestAsync(organizationId, installationId, Read<W.RequestMediaJobRequest>(request), cancellationToken),
-                W.MediaCapabilityNames.JobReadV1 => await ReadAsync(organizationId, installationId, Read<W.ReadMediaJobRequest>(request), cancellationToken),
-                W.MediaCapabilityNames.JobCancelV1 => await CancelAsync(organizationId, installationId, Read<W.CancelMediaJobRequest>(request), cancellationToken),
+                W.MediaCapabilityNames.JobRequestV1 => await RequestAsync(organizationId, installationId, canReadChats, Read<W.RequestMediaJobRequest>(request), cancellationToken),
+                W.MediaCapabilityNames.JobReadV1 => await ReadAsync(organizationId, installationId, canReadChats, Read<W.ReadMediaJobRequest>(request), cancellationToken),
+                W.MediaCapabilityNames.JobCancelV1 => await CancelAsync(organizationId, installationId, canReadChats, Read<W.CancelMediaJobRequest>(request), cancellationToken),
                 W.MediaCapabilityNames.AssetReferenceV1 => await ReferenceAsync(organizationId, installationId, Read<W.ReferenceMediaAssetRequest>(request), cancellationToken),
                 _ => throw new KeyNotFoundException("The media capability is unavailable.")
             };
@@ -61,20 +62,44 @@ public sealed class GenericMediaCapabilityHandler(CSweetDbContext db, IGenAiJobS
         var operations = await db.GenAiOperationConfigurations.AsNoTracking().Include(x => x.ProviderProfile)
             .Where(x => x.IsEnabled && x.ProviderProfile != null && x.ProviderProfile.IsEnabled && x.OperationTypeKey != "")
             .ToListAsync(token);
+        var defaults = (await db.GenAiOperationDefaults.AsNoTracking()
+            .Select(x => x.OperationConfigurationId).ToListAsync(token)).ToHashSet();
         return operations.GroupBy(x => x.ProviderProfileId).Select(group =>
         {
             var profile = group.First().ProviderProfile!;
             var keys = group.Select(x => x.OperationTypeKey).Distinct(StringComparer.Ordinal).OrderBy(x => x).ToList();
             return new W.MediaProviderSummary(profile.Id, $"core.media-provider.{profile.ProviderType.ToString().ToLowerInvariant()}",
-                "1.0.0", keys, JsonSerializer.SerializeToElement(group.ToDictionary(x => x.OperationTypeKey,
-                    x => ParseSchema(x.DefaultsJson))), request.OperationTypeKeys is not { Count: > 0 } ||
-                    request.OperationTypeKeys.All(key => keys.Contains(key, StringComparer.Ordinal)));
+                "1.0.0", keys, JsonSerializer.SerializeToElement(group.GroupBy(x => x.OperationTypeKey)
+                    .ToDictionary(g => g.Key, g => ParseSchema(g.OrderByDescending(x => defaults.Contains(x.Id))
+                        .ThenBy(x => x.Id).First().DefaultsJson))), request.OperationTypeKeys is not { Count: > 0 } ||
+                    request.OperationTypeKeys.All(key => keys.Contains(key, StringComparer.Ordinal)))
+            {
+                Operations = group.OrderBy(x => x.Id).Select(x => new W.MediaProviderOperation(
+                    x.Id, x.Name, x.OperationTypeKey, defaults.Contains(x.Id))).ToArray()
+            };
         }).Where(x => x.Eligible).ToList();
     }
 
-    private async Task<W.MediaJob> RequestAsync(Guid organizationId, Guid installationId, W.RequestMediaJobRequest request, CancellationToken token)
+    private async Task<W.MediaJob> RequestAsync(Guid organizationId, Guid installationId, bool canReadChats, W.RequestMediaJobRequest request, CancellationToken token)
     {
-        await RequireWorkstreamAccessAsync(organizationId, installationId, request.WorkstreamId, token);
+        var origin = request.Origin;
+        if (origin?.ConversationId != null && !canReadChats)
+            throw new UnauthorizedAccessException("Reading the originating conversation requires chat access.");
+        Guid? project = request.WorkstreamId == Guid.Empty ? null : request.WorkstreamId;
+        if (project.HasValue) await RequireWorkstreamAccessAsync(organizationId, installationId, project.Value, token);
+        if (request.WorkItemId is { } item && (project is null || !await (
+            from task in db.CoreWorkTasks join board in db.WorkBoards on task.BoardId equals (Guid?)board.Id
+            where task.Id == item && task.OrganizationId == organizationId && board.OrganizationId == organizationId &&
+                board.WorkstreamId == project select task.Id).AnyAsync(token)))
+            throw new UnauthorizedAccessException("The item does not belong to this project.");
+        if (origin?.ConversationId is { } chat && origin.MessageId is { } message && origin.AssignmentWorkId is null)
+            await RequireConversationAsync(organizationId, installationId, chat, message, origin.DelegationId, project, token);
+        else if (project is null || origin?.ConversationId != null || origin?.MessageId != null || origin?.DelegationId != null)
+            throw new UnauthorizedAccessException("An authorized project or conversation message is required.");
+        if (origin?.AssignmentWorkId is { } work && !await db.AgentWorkItems.AnyAsync(x => x.Id == work &&
+            x.AgentInstallationId == installationId && x.OrganizationId == organizationId.ToString() &&
+            x.Status == AgentWorkStatus.Leased && x.SourceType == "WorkStageExecution" && x.Name == "work.execution.run", token))
+            throw new UnauthorizedAccessException("The assignment is no longer leased.");
         if (string.IsNullOrWhiteSpace(request.OperationTypeKey) || request.Input.ValueKind != JsonValueKind.Object ||
             request.Configuration.ValueKind != JsonValueKind.Object || string.IsNullOrWhiteSpace(request.IdempotencyKey))
             throw new ArgumentException("A media request requires an operation type key, object input/configuration, and idempotency key.");
@@ -85,23 +110,57 @@ public sealed class GenericMediaCapabilityHandler(CSweetDbContext db, IGenAiJobS
             x.IsEnabled && x.ProviderProfile != null && x.ProviderProfile.IsEnabled);
         if (operationId.HasValue) query = query.Where(x => x.Id == operationId.Value);
         var configured = await query.ToListAsync(token);
+        if (configured.Count > 1 && !operationId.HasValue)
+        {
+            var defaults = await db.GenAiOperationDefaults.AsNoTracking().Select(x => x.OperationConfigurationId).ToListAsync(token);
+            var preferred = configured.Where(x => defaults.Contains(x.Id)).ToList();
+            if (preferred.Count == 1) configured = preferred;
+        }
         if (configured.Count != 1) throw new InvalidOperationException(configured.Count == 0
             ? "The selected provider does not offer that operation type key."
             : "Select one exact provider operation configuration.");
         var input = request.Input.Deserialize<GenAiMediaRequest>(JsonOptions)
             ?? throw new ArgumentException("The media input does not match the selected provider schema.");
+        var sources = (input.SourceAssetIds ?? []).Concat(input.MaskAssetId is { } mask ? [mask] : []).Distinct().ToArray();
+        if (sources.Length > 0)
+        {
+            var allowed = db.MediaAssets.AsNoTracking().Where(x => x.OrganizationId == organizationId && sources.Contains(x.Id));
+            if (origin?.ConversationId is { } conversation)
+                allowed = allowed.Where(x => db.ConversationMessageAttachments.Any(a => a.ConversationId == conversation &&
+                    a.MediaAssetId == x.Id && a.OrganizationId == organizationId && a.Sha256 == x.Sha256 &&
+                    a.SizeBytes == x.SizeBytes && a.ContentType == x.ContentType &&
+                    db.CoreConversationMessages.Any(m => m.Id == a.MessageId && m.ConversationId == conversation &&
+                        db.CoreConversationMessages.Any(current => current.Id == origin.MessageId &&
+                            current.ConversationId == conversation && current.Sequence >= m.Sequence))));
+            else allowed = allowed.Where(x => x.WorkstreamId == project &&
+                !db.GenAiJobs.Any(j => j.Id == x.GenAiJobId && j.ConversationId != null));
+            if (await allowed.CountAsync(token) != sources.Length)
+                throw new UnauthorizedAccessException("The source is unavailable in this conversation or project.");
+        }
         input = input with { OperationConfigurationId = configured[0].Id, IdempotencyKey = request.IdempotencyKey };
         // Scope is recorded at creation: updating the job afterwards raced the worker, which could store
         // outputs without their project or hit a revision conflict.
         var response = await jobs.StartAsync(organizationId, installationId, configured[0].OperationType, input, token,
-            new GenAiJobScope(request.WorkstreamId, request.WorkItemId));
+            new GenAiJobScope(project, request.WorkItemId, origin?.ConversationId, origin?.MessageId,
+                origin?.DelegationId, origin?.AssignmentWorkId));
         var job = await db.GenAiJobs.AsNoTracking().SingleAsync(x => x.Id == response.Id, token);
         return await MapAsync(job, token);
     }
 
-    private async Task<IReadOnlyList<W.MediaJob>> ReadAsync(Guid organizationId, Guid installationId, W.ReadMediaJobRequest request, CancellationToken token)
+    private async Task<IReadOnlyList<W.MediaJob>> ReadAsync(Guid organizationId, Guid installationId, bool canReadChats, W.ReadMediaJobRequest request, CancellationToken token)
     {
         var query = db.GenAiJobs.AsNoTracking().Where(x => x.OrganizationId == organizationId && x.AgentInstallationId == installationId);
+        if (!canReadChats) query = query.Where(x => x.ConversationId == null);
+        if (request.IdempotencyKey is { Length: > 0 } key) query = query.Where(x => x.IdempotencyKey == key);
+        if (request.PendingDelivery)
+        {
+            var actor = await db.CoreOrganizationUsers.Where(x => x.OrganizationId == organizationId &&
+                x.AgentInstallationId == installationId && x.IsActive).Select(x => x.Id).SingleAsync(token);
+            var prefix = $"communication-message:{actor:N}:media-result:";
+            query = query.Where(x => x.ConversationId != null && x.CompletedAt != null &&
+                !db.CoreConversationMessages.Any(m => m.ConversationId == x.ConversationId &&
+                    m.SenderOrganizationUserId == actor && m.IdempotencyKey == prefix + x.Id.ToString()));
+        }
         if (request.JobId.HasValue) query = query.Where(x => x.Id == request.JobId);
         if (request.WorkstreamId.HasValue)
         {
@@ -109,19 +168,44 @@ public sealed class GenericMediaCapabilityHandler(CSweetDbContext db, IGenAiJobS
             query = query.Where(x => x.WorkstreamId == request.WorkstreamId);
         }
         var records = await query.OrderByDescending(x => x.CreatedAt).Take(200).ToListAsync(token);
-        var result = new List<W.MediaJob>(); foreach (var job in records) result.Add(await MapAsync(job, token)); return result;
+        var result = new List<W.MediaJob>();
+        foreach (var job in records)
+        {
+            try
+            {
+                if (job.WorkstreamId is { } project)
+                    await RequireWorkstreamAccessAsync(organizationId, installationId, project, token);
+                if (job.ConversationId is { } chat && job.MessageId is { } message)
+                    await RequireConversationAsync(organizationId, installationId, chat, message, job.DelegationId, job.WorkstreamId, token);
+                result.Add(await MapAsync(job, token));
+            }
+            catch (UnauthorizedAccessException) when (!request.JobId.HasValue) { }
+            catch (KeyNotFoundException) when (!request.JobId.HasValue) { }
+        }
+        return result;
     }
 
-    private async Task<W.MediaJob> CancelAsync(Guid organizationId, Guid installationId, W.CancelMediaJobRequest request, CancellationToken token)
+    private async Task<W.MediaJob> CancelAsync(Guid organizationId, Guid installationId, bool canReadChats, W.CancelMediaJobRequest request, CancellationToken token)
     {
         var record = await db.GenAiJobs.SingleOrDefaultAsync(x => x.Id == request.JobId && x.OrganizationId == organizationId &&
             x.AgentInstallationId == installationId, token) ?? throw new KeyNotFoundException("The media job was not found.");
-        if (record.Revision != request.ExpectedRevision) throw new InvalidOperationException("The media job changed before cancellation.");
+        if (record.WorkstreamId is { } project)
+            await RequireWorkstreamAccessAsync(organizationId, installationId, project, token);
+        if (record.ConversationId is { } chat)
+        {
+            if (!canReadChats || record.MessageId is not Guid message)
+                throw new UnauthorizedAccessException("The originating conversation is unavailable.");
+            await RequireConversationAsync(organizationId, installationId, chat, message, record.DelegationId, record.WorkstreamId, token);
+        }
         if (string.IsNullOrWhiteSpace(request.Reason) || string.IsNullOrWhiteSpace(request.IdempotencyKey))
             throw new ArgumentException("Cancellation requires a reason and idempotency key.");
+        if (record.Status == GenAiJobStatus.Canceled) return await MapAsync(record, token);
+        if (record.Revision != request.ExpectedRevision || record.CompletedAt.HasValue)
+            throw new InvalidOperationException("The media job changed before cancellation.");
+        var reason = request.Reason.Trim();
+        record.ErrorMessage = $"Canceled: {reason[..Math.Min(2000, reason.Length)]}";
         await jobs.CancelAsync(record.Id, organizationId, installationId, token);
-        record = await db.GenAiJobs.SingleAsync(x => x.Id == record.Id, token); record.Revision++;
-        record.ErrorMessage = $"Canceled: {request.Reason.Trim()}"; await db.SaveChangesAsync(token); return await MapAsync(record, token);
+        return await MapAsync(record, token);
     }
 
     private async Task<W.MediaAssetReference> ReferenceAsync(Guid organizationId, Guid installationId,
@@ -130,7 +214,8 @@ public sealed class GenericMediaCapabilityHandler(CSweetDbContext db, IGenAiJobS
         await RequireWorkstreamAccessAsync(organizationId, installationId, request.WorkstreamId, token);
         if (string.IsNullOrWhiteSpace(request.PurposeTypeKey)) throw new ArgumentException("A media reference purpose type key is required.");
         var asset = await db.MediaAssets.AsNoTracking().SingleOrDefaultAsync(x => x.Id == request.AssetId &&
-            x.OrganizationId == organizationId && x.WorkstreamId == request.WorkstreamId, token)
+            x.OrganizationId == organizationId && x.WorkstreamId == request.WorkstreamId &&
+            !db.GenAiJobs.Any(j => j.Id == x.GenAiJobId && j.ConversationId != null), token)
             ?? throw new KeyNotFoundException("The project media asset was not found.");
         var secret = RandomNumberGenerator.GetBytes(32); var now = clock.GetUtcNow();
         var grant = new MediaAssetReferenceGrantRecord { Id = Guid.NewGuid(), OrganizationId = organizationId,
@@ -141,6 +226,22 @@ public sealed class GenericMediaCapabilityHandler(CSweetDbContext db, IGenAiJobS
         var opaque = $"csweet-media-ref.v1.{grant.Id:N}.{Convert.ToBase64String(secret).TrimEnd('=').Replace('+', '-').Replace('/', '_')}";
         return new W.MediaAssetReference(asset.Id, request.WorkstreamId, request.PurposeTypeKey, asset.ContentType,
             asset.Sha256, asset.SizeBytes, opaque, grant.ExpiresAt);
+    }
+
+    private async Task RequireConversationAsync(Guid organization, Guid installation, Guid chat, Guid message,
+        Guid? delegation, Guid? project, CancellationToken token)
+    {
+        var actor = await db.CoreOrganizationUsers.AsNoTracking().Where(x => x.OrganizationId == organization &&
+            x.AgentInstallationId == installation && x.IsActive).Select(x => x.Id).SingleOrDefaultAsync(token);
+        if (actor == Guid.Empty || !await db.CoreConversations.AnyAsync(c => c.Id == chat && c.OrganizationId == organization &&
+            c.ArchivedAt == null && (c.WorkstreamId == null || c.WorkstreamId == project) &&
+            c.Participants.Any(p => p.OrganizationUserId == actor && p.LeftAt == null) &&
+            c.Messages.Any(m => m.Id == message && m.SenderOrganizationUserId != actor), token))
+            throw new UnauthorizedAccessException("The conversation is unavailable.");
+        if (delegation is { } id && !await db.TrackedDelegations.AnyAsync(d => d.Id == id &&
+            d.OrganizationId == organization && d.RecipientId == actor && d.RecipientConversationId == chat &&
+            d.ExecutionMessageId == message, token))
+            throw new UnauthorizedAccessException("The delegation is unavailable.");
     }
 
     private async Task RequireWorkstreamAccessAsync(Guid organizationId, Guid installationId, Guid workstreamId, CancellationToken token)
@@ -163,7 +264,12 @@ public sealed class GenericMediaCapabilityHandler(CSweetDbContext db, IGenAiJobS
         return new W.MediaJob(job.Id, job.WorkstreamId ?? Guid.Empty, job.WorkItemId, job.ProviderProfileId,
             job.OperationTypeKey, job.Status.ToString(), assets.Select(x => new W.MediaJobAsset(x.Id, x.FileName,
                 x.ContentType, x.SizeBytes, x.Sha256, x.Width, x.Height, x.DurationSeconds)).ToList(),
-            job.ErrorCode, job.ErrorMessage, job.Revision, job.CreatedAt, job.UpdatedAt);
+            job.ErrorCode, job.ErrorMessage, job.Revision, job.CreatedAt, job.UpdatedAt)
+        {
+            Origin = job.ConversationId == null && job.AssignmentWorkId == null ? null :
+                new(job.ConversationId, job.MessageId, job.DelegationId, job.AssignmentWorkId),
+            OperationConfigurationId = job.OperationConfigurationId
+        };
     }
 
     private static JsonElement ParseSchema(string? value)

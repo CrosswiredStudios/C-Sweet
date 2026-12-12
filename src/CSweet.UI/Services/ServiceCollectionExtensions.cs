@@ -1,6 +1,7 @@
 using CSweet.UI.Localization;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace CSweet.UI.Services;
 
@@ -24,6 +25,9 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IBusinessOnboardingApiClient, BusinessOnboardingApiClient>();
         services.AddScoped<IPlanningApiClient, PlanningApiClient>();
         services.AddScoped<IModelInspectionClient, ModelInspectionClient>();
+        services.AddScoped<ICurrentActivityClient, CurrentActivityClient>();
+        services.AddScoped<IActivityRealtime>(sp => sp.GetRequiredService<AppRealtimeState>());
+        services.TryAddSingleton(TimeProvider.System);
         services.AddScoped<IChatTurnApiClient, ChatTurnApiClient>();
         services.AddScoped<IAgentApiClient, AgentApiClient>();
         services.AddScoped<IPluginApiClient, PluginApiClient>();

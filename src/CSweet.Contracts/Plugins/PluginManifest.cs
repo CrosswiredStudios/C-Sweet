@@ -335,14 +335,22 @@ public sealed record PlatformWebFetchRequest(
     byte[]? Body = null,
     string? ContentType = null,
     string? Connection = null,
-    string? BoundResourceId = null);
+    string? BoundResourceId = null)
+{
+    public string? ExpectedConnectionVersion { get; init; }
+    public string? ResourceTokenId { get; init; }
+}
 
 public sealed record PlatformWebFetchResponse(
     int StatusCode,
     string FinalUrl,
     string ContentType,
     byte[] Body,
-    bool Truncated);
+    bool Truncated)
+{
+    public string? ConnectionVersion { get; init; }
+    public string? CreatedResourceId { get; init; }
+}
 
 public sealed record PlatformWebSocketRequest(
     string Operation,

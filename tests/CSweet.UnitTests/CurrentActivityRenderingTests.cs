@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Http.Json;
-using System.Reflection;
+using Microsoft.AspNetCore.Components.HtmlRendering.Infrastructure;
+using Microsoft.AspNetCore.Components.RenderTree;
+using CSweet.Contracts.Realtime;
 using CSweet.Contracts.Core;
 using CSweet.UI.Components;
 using CSweet.UI.Services;
@@ -17,24 +19,108 @@ namespace CSweet.UnitTests;
 public sealed class CurrentActivityRenderingTests
 {
     [Theory]
+    [InlineData("Work", "Work")]
+    [InlineData("Collaboration", "Collaboration")]
+    [InlineData("Chat", "Chat")]
+    [InlineData("Discussion", "Discussion")]
+    [InlineData("Review", "Review")]
+    [InlineData("Build", "Build")]
+    [InlineData("Testing", "Testing")]
+    [InlineData("Update", "Update")]
+    [InlineData("Model", "Inference")]
+    [InlineData("Background", "Background")]
+    [InlineData("Unrecognized", "Background")]
+    public async Task WorkKindStaysVisibleWhenTheSameActivityStopsExecuting(string kind, string label)
+    {
+        await using var f = new Fixture();
+        f.Handler.Item = f.Handler.Item with { ActivityKind = kind };
+        var working = await f.RenderAsync();
+        Assert.Contains("activity-wave", working);
+        f.Handler.Item = f.Handler.Item with { State = "Waiting", CurrentAction = "Waiting for capacity" };
+        await f.ClickAsync("activity-refresh");
+        var waiting = await f.HtmlAsync();
+        Assert.DoesNotContain("activity-wave", waiting);
+        Assert.Contains("Waiting for capacity", waiting);
+        foreach (var html in new[] { working, waiting })
+        {
+            Assert.Contains($"data-activity-kind=\"{kind}\"", html);
+            Assert.Contains($"{label}</span>", html);
+            Assert.Contains("Activity details", html);
+        }
+        Assert.Equal(0, f.Handler.FeedRequests);
+    }
+
+    [Fact]
+    public async Task StreamStatusIsScopedToTheOpenRunAndIndependentOfWorkState()
+    {
+        await using var f = new Fixture();
+        var runId = Guid.NewGuid();
+        f.Handler.Item = f.Handler.Item with { InspectionRunId = runId };
+        var collapsed = await f.RenderAsync();
+        Assert.DoesNotContain("stream-state", collapsed);
+        Assert.Equal(0, f.Handler.StreamRequests);
+
+        await f.ClickAsync("activity-stream-toggle");
+        var inspected = await f.HtmlAsync();
+        Assert.Contains("activity-card-status working", inspected);
+        Assert.Contains("stream-state", inspected);
+        Assert.Contains("Partial</span>", inspected);
+        Assert.Equal(1, f.Handler.StreamRequests);
+
+        f.Handler.Item = f.Handler.Item with { CanInspect = false, InspectionRunId = null };
+        await f.ClickAsync("activity-refresh");
+        var denied = await f.HtmlAsync();
+        Assert.Contains("Restricted</span>", denied);
+        Assert.DoesNotContain("Partial</span>", denied);
+        Assert.DoesNotContain("model-inspection", denied);
+        Assert.Equal(1, f.Handler.StreamRequests);
+    }
+
+    [Fact]
+    public async Task RelatedWorkKeepsItsOwnDestinationWithoutOpeningTheProviderStream()
+    {
+        await using var f = new Fixture();
+        var owner = Guid.NewGuid();
+        var work = Guid.NewGuid();
+        f.Handler.Item = f.Handler.Item with
+        {
+            RelatedWork = [new("tracking", "Track <result>", "Waiting", owner, "Casey", Guid.NewGuid(), work, owner)]
+        };
+        Assert.DoesNotContain("Related work (1)", await f.RenderAsync());
+        await f.ClickAsync("activity-expand");
+        var html = await f.HtmlAsync();
+        Assert.Contains("Related work (1)", html);
+        Assert.Contains($"/employees/{owner}?tab=personal-board&amp;item={work}", html);
+        Assert.Contains("Track &lt;result&gt;", html);
+        Assert.DoesNotContain("data-activity-stream", html);
+        Assert.Equal(0, f.Handler.FeedRequests);
+    }
+
+    [Theory]
     [InlineData(false, "42.3 tok/s", "Generation speed: 42.3 tokens per second")]
     [InlineData(true, "~42.3 tok/s", "Estimated generation speed: 42.3 tokens per second")]
-    public async Task SpeedIsInlineWithTheCurrentActionWithoutOpeningTheStream(bool estimated, string display, string label)
+    public async Task SpeedIsInTheStreamButtonWithoutASecondActionRowOrSubscription(bool estimated, string display, string label)
     {
         await using var f = new Fixture();
         f.Handler.Item = f.Handler.Item with { CurrentAction = "Generating a response",
-            Generation = new(Guid.NewGuid(), 42.3, estimated, DateTimeOffset.UtcNow) };
-        await f.RenderAsync(); await f.SetConnectedAsync(true);
+            Generation = new(Guid.NewGuid(), 42.3, estimated, Now) };
+        await f.RenderAsync();
         var html = await f.HtmlAsync();
-        Assert.Contains(display, html); Assert.Contains(label, html);
-        var action = html.IndexOf("activity-card-action", StringComparison.Ordinal);
-        var speed = html.IndexOf("activity-generation-speed", StringComparison.Ordinal);
-        Assert.True(speed > action);
-        Assert.True(speed > html.IndexOf("activity-card-summary", StringComparison.Ordinal));
+        var start = html.IndexOf("activity-stream-toggle", StringComparison.Ordinal);
+        Assert.True(start >= 0);
+        var button = html[start..html.IndexOf("</button>", start, StringComparison.Ordinal)];
+        Assert.Contains(display, button);
+        Assert.Contains(label, button);
+        Assert.Contains("activity-generation-speed", button);
+        Assert.DoesNotContain("stream-live", button);
+        Assert.DoesNotContain("activity-card-summary", html);
+        Assert.DoesNotContain("Generating a response", html);
+        Assert.Equal(0, f.Handler.StreamRequests);
         Assert.Equal(0, f.Handler.FeedRequests);
         Assert.DoesNotContain("data-activity-stream", html);
-        await f.SetConnectedAsync(false);
+        await f.DisconnectAsync();
         Assert.DoesNotContain("activity-generation-speed", await f.HtmlAsync());
+        Assert.Contains("Generating a response", await f.HtmlAsync());
     }
 
     [Theory]
@@ -47,18 +133,18 @@ public sealed class CurrentActivityRenderingTests
     public async Task SpeedIsHiddenWhenTheActionIsNoLongerGenerating(string reason)
     {
         await using var f = new Fixture();
-        var row = f.Handler.Item with { Generation = new(Guid.NewGuid(), 42.3, true, DateTimeOffset.UtcNow) };
+        var row = f.Handler.Item with { Generation = new(Guid.NewGuid(), 42.3, true, Now) };
         row = reason switch
         {
-            "stale" => row with { Generation = row.Generation! with { ObservedAt = DateTimeOffset.UtcNow.AddSeconds(-16) } },
+            "stale" => row with { Generation = row.Generation! with { ObservedAt = Now.AddSeconds(-15) } },
             "waiting" => row with { State = "Waiting" },
-            "recovering" => row with { LeaseExpiresAt = DateTimeOffset.UtcNow.AddMinutes(-1) },
-            "unconfirmed" => row with { LastProgressAt = DateTimeOffset.UtcNow.AddMinutes(-6) },
+            "recovering" => row with { LeaseExpiresAt = Now },
+            "unconfirmed" => row with { LastProgressAt = Now.AddMinutes(-6) },
             "no-access" => row with { CanInspect = false },
             _ => row with { Generation = null, CurrentAction = "Running tests" }
         };
         f.Handler.Item = row;
-        await f.RenderAsync(); await f.SetConnectedAsync(true);
+        await f.RenderAsync();
         Assert.DoesNotContain("activity-generation-speed", await f.HtmlAsync());
     }
 
@@ -67,19 +153,23 @@ public sealed class CurrentActivityRenderingTests
     {
         var previous = System.Globalization.CultureInfo.CurrentCulture;
         var previousUi = System.Globalization.CultureInfo.CurrentUICulture;
+        var defaultCulture = System.Globalization.CultureInfo.DefaultThreadCurrentCulture;
+        var defaultUi = System.Globalization.CultureInfo.DefaultThreadCurrentUICulture;
         try
         {
-            System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.GetCultureInfo("de-DE");
-            System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo("de-DE");
             await using var f = new Fixture();
-            f.Handler.Item = f.Handler.Item with { Generation = new(Guid.NewGuid(), 42.3, true, DateTimeOffset.UtcNow) };
-            await f.RenderAsync(); await f.SetConnectedAsync(true);
+            await f.SetLanguageAsync("de");
+            f.Handler.Item = f.Handler.Item with { Generation = new(Guid.NewGuid(), 42.3, true, Now) };
+            await f.RenderAsync();
             Assert.Contains("42,3", await f.HtmlAsync());
+            Assert.Contains("In Arbeit", await f.HtmlAsync());
         }
         finally
         {
             System.Globalization.CultureInfo.CurrentCulture = previous;
             System.Globalization.CultureInfo.CurrentUICulture = previousUi;
+            System.Globalization.CultureInfo.DefaultThreadCurrentCulture = defaultCulture;
+            System.Globalization.CultureInfo.DefaultThreadCurrentUICulture = defaultUi;
         }
     }
 
@@ -89,9 +179,12 @@ public sealed class CurrentActivityRenderingTests
         await using var fixture = new Fixture();
         fixture.Handler.Item = fixture.Handler.Item with { State = "Waiting", CurrentAction = "Compute is running; the agent is waiting for its result",
             AttemptId = null, LeaseExpiresAt = null, Compute = new("Browser testing", "Dispatching", 26,
-                DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow.AddMinutes(4), new('a', 40)) };
-        var html = await fixture.RenderAsync();
+                Now.AddMinutes(-1), Now.AddMinutes(4), new('a', 40)) };
+        Assert.DoesNotContain("Compute progress", await fixture.RenderAsync());
+        await fixture.ClickAsync("activity-expand");
+        var html = await fixture.HtmlAsync();
         Assert.Contains("Compute progress", html);
+        Assert.Contains("Compute and activity details", html);
         Assert.Contains("26 recent compute operations completed", html);
         Assert.Contains("not a QA verdict", html);
         Assert.Contains("Automatic resume eligible from", html);
@@ -158,9 +251,11 @@ public sealed class CurrentActivityRenderingTests
     {
         await using var f = new Fixture();
         f.Handler.Items = [f.Handler.Item with { PreviousSteps = [
-            new("tool-1", "Workspace", "Tests failed (exit 1) <script>alert(1)</script>", DateTimeOffset.UtcNow),
-            new("model-1", "Model", "Model call completed", DateTimeOffset.UtcNow)] }];
-        var html = await f.RenderAsync();
+            new("tool-1", "Workspace", "Tests failed (exit 1) <script>alert(1)</script>", Now),
+            new("model-1", "Model", "Model call completed", Now)] }];
+        Assert.DoesNotContain("Recent workspace operations", await f.RenderAsync());
+        await f.ClickAsync("activity-expand");
+        var html = await f.HtmlAsync();
         Assert.Contains("Recent workspace operations", html);
         Assert.Contains("Tests failed (exit 1)", html);
         Assert.DoesNotContain("<script>alert(1)</script>", html);
@@ -174,9 +269,9 @@ public sealed class CurrentActivityRenderingTests
         await using var f = new Fixture();
         var row = f.Handler.Item;
         f.Handler.Items = [
-            row with { Key = "expired", Title = "Expired work", LeaseExpiresAt = DateTimeOffset.UtcNow.AddMinutes(-1) },
+            row with { Key = "expired", Title = "Expired work", LeaseExpiresAt = Now.AddMinutes(-1) },
             row with { Key = "waiting", Title = "Waiting work", State = "Waiting" },
-            row with { Key = "stale", Title = "Stale work", StartedAt = DateTimeOffset.UtcNow.AddHours(-1), LastProgressAt = null },
+            row with { Key = "stale", Title = "Stale work", StartedAt = Now.AddHours(-1), LastProgressAt = null },
             row with { Key = "running", Title = "Live execution" }];
         var html = await f.RenderAsync();
         Assert.True(html.IndexOf("Live execution", StringComparison.Ordinal) < html.IndexOf("Expired work", StringComparison.Ordinal));
@@ -211,18 +306,18 @@ public sealed class CurrentActivityRenderingTests
         var items = Enumerable.Range(0, 75).Select(i => f.Handler.Item with { Key = $"task:{i}", Title = $"Activity {i}" }).ToArray();
         f.Handler.Items = items;
         await f.RenderAsync();
-        await f.InvokeAsync("OpenAsync", items[^1]);
+        await f.ClickAsync(items[^1].Key, "data-current-activity-open");
         Assert.Contains("data-activity-stream", await f.HtmlAsync());
         f.Handler.Items = items.Take(2).ToArray();
-        await f.InvokeAsync("RefreshAsync");
+        await f.ClickAsync("activity-refresh");
         var html = await f.HtmlAsync();
         Assert.Equal(2, html.Split("data-activity-kind=").Length - 1);
         Assert.DoesNotContain("data-activity-stream", html);
         f.Handler.Items = items;
-        await f.InvokeAsync("RefreshAsync");
+        await f.ClickAsync("activity-refresh");
         Assert.Equal(75, (await f.HtmlAsync()).Split("data-activity-kind=").Length - 1);
         f.Handler.Items = [];
-        await f.InvokeAsync("RefreshAsync");
+        await f.ClickAsync("activity-refresh");
         html = await f.HtmlAsync();
         Assert.Contains("No active agent work", html);
         Assert.Contains("activity-footer", html);
@@ -237,7 +332,7 @@ public sealed class CurrentActivityRenderingTests
         f.Handler.BlockedOffset = 50;
         var rendering = f.RenderAsync();
         await f.Handler.BlockedRead.Task.WaitAsync(TimeSpan.FromSeconds(10));
-        await f.InvokeAsync("FilterAsync", true);
+        await f.ClickAsync("false", "aria-pressed");
         await rendering;
         var html = await f.HtmlAsync();
         Assert.Contains("Project scope", html);
@@ -255,7 +350,7 @@ public sealed class CurrentActivityRenderingTests
         var path = $"/employees/{owner}?tab=personal-board&amp;item={f.Handler.Item.WorkItemId}";
         Assert.Contains(path, html);
         Assert.DoesNotContain($"/work/boards/{f.Handler.Item.BoardId}", html);
-        await f.InvokeAsync("OpenAsync", f.Handler.Item);
+        await f.ClickAsync("activity-stream-toggle");
         html = await f.HtmlAsync();
         Assert.Equal(2, html.Split(path).Length - 1);
     }
@@ -281,6 +376,9 @@ public sealed class CurrentActivityRenderingTests
         Assert.Contains("Collaboration: First playable &lt;plan&gt;", html);
         Assert.Contains($"/projects/{projectId}", html);
         Assert.Contains("Responding now", html);
+        Assert.Contains("bridge sending", html);
+        Assert.Contains("Morgan is replying", html);
+        Assert.Equal(1, html.Split("activity-agent-avatar active").Length - 1);
         Assert.Contains("Casey &lt;script&gt;", html);
         Assert.DoesNotContain("<script>", html);
         Assert.Contains("Architect", html);
@@ -293,7 +391,7 @@ public sealed class CurrentActivityRenderingTests
         Assert.Contains("Peek at provider stream", html);
         Assert.Equal(2, html.Split($"/employees/{partnerId}").Length - 1); // Portrait and name.
         Assert.Equal(0, f.Handler.FeedRequests);
-        await f.InvokeAsync("OpenAsync", f.Handler.Item);
+        await f.ClickAsync("activity-stream-toggle");
         Assert.Equal(2, (await f.HtmlAsync()).Split(taskPath).Length - 1);
         if (Environment.GetEnvironmentVariable("CSWEET_ACTIVITY_CARD_PREVIEW") is string path) await File.WriteAllTextAsync(path, html);
     }
@@ -302,10 +400,12 @@ public sealed class CurrentActivityRenderingTests
     public async Task ExpiredCollaborationNeverMarksAgentActive()
     {
         await using var f = new Fixture();
-        f.Handler.Item = f.Handler.Item with { ActivityKind = "Collaboration", LeaseExpiresAt = DateTimeOffset.UtcNow.AddMinutes(-1) };
+        f.Handler.Item = f.Handler.Item with { ActivityKind = "Collaboration", LeaseExpiresAt = Now.AddMinutes(-1) };
         var html = await f.RenderAsync();
         Assert.Contains("Recovering", html);
         Assert.DoesNotContain("Responding now", html);
+        Assert.DoesNotContain("bridge sending", html);
+        Assert.DoesNotContain("is replying", html);
         Assert.DoesNotContain("activity-agent-avatar active", html);
     }
 
@@ -314,7 +414,7 @@ public sealed class CurrentActivityRenderingTests
     {
         await using var f = new Fixture();
         f.Handler.Item = f.Handler.Item with { ActivityKind = "Review", State = "Waiting", WorkItemId = null, BoardId = null,
-            CurrentAction = "Queued while this employee handles another request" };
+            WaitKind = ActivityWaitKind.AgentQueue, CurrentAction = "En attente de prise en charge" };
         var html = await f.RenderAsync();
         Assert.Contains("Review queued", html);
         Assert.Contains("What&#x27;s needed", html);
@@ -374,8 +474,8 @@ public sealed class CurrentActivityRenderingTests
     public async Task PopoverOrdersFragmentsDeduplicatesReplayAndEncodesUntrustedText()
     {
         await using var f = new Fixture(); await f.RenderAsync();
-        await f.InvokeAsync("OpenAsync", f.Handler.Item);
-        await f.InvokeAsync("RefreshFeedAsync");
+        await f.ClickAsync("activity-stream-toggle");
+        await f.ClickAsync("activity-feed-refresh");
         var html = await f.HtmlAsync();
         Assert.Contains("Provider stream", html);
         Assert.Contains("data-activity-stream", html);
@@ -391,9 +491,9 @@ public sealed class CurrentActivityRenderingTests
     public async Task FeedAuthorizationRevocationClearsPreviouslyDisplayedEvidence()
     {
         await using var f = new Fixture(); await f.RenderAsync();
-        await f.InvokeAsync("OpenAsync", f.Handler.Item);
+        await f.ClickAsync("activity-stream-toggle");
         f.Handler.Forbidden = true;
-        await f.InvokeAsync("RefreshFeedAsync");
+        await f.ClickAsync("activity-feed-refresh");
         var html = await f.HtmlAsync();
         Assert.DoesNotContain("first second", html);
         Assert.Contains("access has changed", html);
@@ -403,58 +503,149 @@ public sealed class CurrentActivityRenderingTests
     public async Task StreamToggleClosesAndUnauthorizedCardsDoNotFetchEvidence()
     {
         await using var f = new Fixture(); await f.RenderAsync();
-        await f.InvokeAsync("ToggleStreamAsync", f.Handler.Item);
+        await f.ClickAsync("activity-stream-toggle");
         Assert.Contains("first second", await f.HtmlAsync());
-        await f.InvokeAsync("ToggleStreamAsync", f.Handler.Item);
+        await f.ClickAsync("activity-stream-toggle");
         Assert.DoesNotContain("data-activity-stream", await f.HtmlAsync());
         var reads = f.Handler.FeedRequests;
         f.Handler.Item = f.Handler.Item with { CanInspect = false };
-        await f.InvokeAsync("RefreshAsync");
-        await f.InvokeAsync("ToggleStreamAsync", f.Handler.Item);
+        await f.ClickAsync("activity-refresh");
+        await f.ClickAsync("activity-stream-toggle");
         Assert.Contains("do not have access", await f.HtmlAsync());
         Assert.Equal(reads, f.Handler.FeedRequests);
+    }
+
+    [Fact]
+    public async Task RestoringAccessRestartsDiscoveryForTheSameAttemptWithoutDuplicatingSubscriptions()
+    {
+        await using var f = new Fixture();
+        var original = f.Handler.Item;
+        await f.RenderAsync();
+        await f.ClickAsync("activity-stream-toggle");
+        Assert.Equal(1, f.Handler.Discoveries);
+
+        f.Handler.Item = original with { CanInspect = false };
+        await f.ClickAsync("activity-refresh");
+        Assert.DoesNotContain("first second", await f.HtmlAsync());
+        Assert.Equal(1, f.Handler.FeedRequests);
+
+        f.Handler.Item = original;
+        f.Handler.DiscoveredRun = Guid.NewGuid();
+        await f.ClickAsync("activity-refresh");
+        await f.ClickAsync("activity-refresh");
+        Assert.Equal(2, f.Handler.Discoveries);
+        Assert.Equal(1, f.Handler.StreamRequests);
+        var html = await f.HtmlAsync();
+        Assert.Contains("model-inspection", html);
+        Assert.Contains("first second", html);
+    }
+
+    [Fact]
+    public async Task WaitingReasonIsIndependentOfActionWording()
+    {
+        await using var f = new Fixture();
+        f.Handler.Item = f.Handler.Item with { WorkItemId = null, State = "Waiting",
+            WaitKind = ActivityWaitKind.Approval, CurrentAction = "Queued behind a decision" };
+        Assert.Contains("Awaiting approval", await f.RenderAsync());
     }
 
     private sealed class Fixture : IAsyncDisposable
     {
         private readonly ServiceProvider services;
-        private readonly HtmlRenderer renderer;
-        private Microsoft.AspNetCore.Components.Web.HtmlRendering.HtmlRootComponent root;
-        private CurrentActivity component = null!;
+        private readonly ActivityRenderer renderer;
+        private readonly TestConnection realtime = new();
         public Handler Handler { get; } = new();
+
         public Fixture()
         {
-            var registrations = new ServiceCollection().AddLogging(); registrations.AddMudServices(); registrations.AddCSweetLocalization();
-            registrations.AddSingleton<IJSRuntime, NoJavaScript>(); registrations.AddSingleton<NavigationManager, Navigation>();
+            var registrations = new ServiceCollection().AddLogging();
+            registrations.AddMudServices();
+            registrations.AddCSweetLocalization();
+            registrations.AddSingleton<IJSRuntime, NoJavaScript>();
+            registrations.AddSingleton<NavigationManager, Navigation>();
             registrations.AddSingleton(new HttpClient(Handler) { BaseAddress = new Uri("http://localhost") });
             registrations.AddScoped<IModelInspectionClient, ModelInspectionClient>();
-            registrations.AddScoped<AppRealtimeState>(); services = registrations.BuildServiceProvider();
+            registrations.AddScoped<ICurrentActivityClient, CurrentActivityClient>();
+            registrations.AddSingleton<IActivityRealtime>(realtime);
+            registrations.AddSingleton<TimeProvider>(new TestClock());
+            services = registrations.BuildServiceProvider();
             renderer = new(services, services.GetRequiredService<ILoggerFactory>());
         }
-        public Task<string> RenderAsync() => renderer.Dispatcher.InvokeAsync(async () =>
-        {
-            root = await renderer.RenderComponentAsync<CaptureActivity>(ParameterView.FromDictionary(new Dictionary<string, object?>
-            { [nameof(CurrentActivity.OrganizationId)] = Guid.NewGuid(), [nameof(CaptureActivity.Capture)] = (Action<CurrentActivity>)(value => component = value) }));
-            return root.ToHtmlString();
-        });
-        public Task InvokeAsync(string method, params object[] values) => renderer.Dispatcher.InvokeAsync(async () =>
-        {
-            await (Task)typeof(CurrentActivity).GetMethod(method, BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(component, values)!;
-            typeof(ComponentBase).GetMethod("StateHasChanged", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(component, null);
-        });
-        public Task<string> HtmlAsync() => renderer.Dispatcher.InvokeAsync(root.ToHtmlString);
-        public Task SetConnectedAsync(bool connected) => renderer.Dispatcher.InvokeAsync(() =>
-        {
-            typeof(CurrentActivity).GetField("_connected", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(component, connected);
-            typeof(ComponentBase).GetMethod("StateHasChanged", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(component, null);
-        });
-        public async ValueTask DisposeAsync() { await renderer.DisposeAsync(); await services.DisposeAsync(); }
+
+        public Task<string> RenderAsync() => renderer.Dispatcher.InvokeAsync(renderer.RenderAsync);
+        public Task ClickAsync(string value, string attribute = "class") =>
+            renderer.Dispatcher.InvokeAsync(() => renderer.ClickAsync(attribute, value));
+        public Task<string> HtmlAsync() => renderer.Dispatcher.InvokeAsync(renderer.Html);
+        public Task DisconnectAsync() => renderer.Dispatcher.InvokeAsync(realtime.Disconnect);
+        public Task SetLanguageAsync(string code) => services.GetRequiredService<AppCulture>().SetLanguageAsync(code);
+        public async ValueTask DisposeAsync() { await ((IAsyncDisposable)renderer).DisposeAsync(); await services.DisposeAsync(); }
     }
-    public sealed class CaptureActivity : CurrentActivity
+
+    private sealed class TestClock : TimeProvider
     {
-        [Parameter] public Action<CurrentActivity>? Capture { get; set; }
-        protected override void OnInitialized() { Capture?.Invoke(this); base.OnInitialized(); }
+        public override DateTimeOffset GetUtcNow() => Now;
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) =>
+            new Timer(callback, state, Timeout.Infinite, Timeout.Infinite);
     }
+
+    private static readonly DateTimeOffset Now = new(2026, 12, 12, 12, 0, 0, TimeSpan.Zero);
+
+    private sealed class TestConnection : IActivityRealtime
+    {
+        public bool IsConnected { get; private set; } = true;
+        public event Action<AppRealtimeEventEnvelope>? EventReceived { add { } remove { } }
+        public event Action? Connected { add { } remove { } }
+        public event Action? Reconnected { add { } remove { } }
+        public event Action? Disconnected;
+        public void Disconnect() { IsConnected = false; Disconnected?.Invoke(); }
+    }
+
+#pragma warning disable BL0006 // Dispatch the actual button handlers in the rendered Blazor tree.
+    private sealed class ActivityRenderer(IServiceProvider services, ILoggerFactory logs) : StaticHtmlRenderer(services, logs)
+    {
+        private int _root;
+        public async Task<string> RenderAsync()
+        {
+            _root = AssignRootComponentId(InstantiateComponent(typeof(CurrentActivity)));
+            await RenderRootComponentAsync(_root, ParameterView.FromDictionary(new Dictionary<string, object?>
+            {
+                [nameof(CurrentActivity.OrganizationId)] = Guid.NewGuid()
+            }));
+            return Html();
+        }
+
+        public string Html()
+        {
+            using var output = new StringWriter();
+            WriteComponentHtml(_root, output);
+            return output.ToString();
+        }
+
+        public Task ClickAsync(string attribute, string value)
+        {
+            var handler = FindButton(_root, attribute, value);
+            Assert.True(handler.HasValue, $"No button with {attribute}={value}");
+            return DispatchEventAsync(handler.Value, null, new MouseEventArgs());
+        }
+
+        private ulong? FindButton(int component, string attribute, string value)
+        {
+            var frames = GetCurrentRenderTreeFrames(component);
+            for (var i = 0; i < frames.Count; i++)
+            {
+                var frame = frames.Array[i];
+                if (frame.FrameType == RenderTreeFrameType.Component &&
+                    FindButton(frame.ComponentId, attribute, value) is ulong child) return child;
+                if (frame.FrameType != RenderTreeFrameType.Element || frame.ElementName != "button") continue;
+                var attributes = frames.Array.Skip(i + 1).TakeWhile(f => f.FrameType == RenderTreeFrameType.Attribute).ToArray();
+                if (attributes.Any(f => f.AttributeName == attribute && f.AttributeValue?.ToString() == value))
+                    return attributes.Single(f => f.AttributeName == "onclick").AttributeEventHandlerId;
+            }
+            return null;
+        }
+    }
+#pragma warning restore BL0006
+
     private sealed class Handler : HttpMessageHandler
     {
         public IReadOnlyList<CurrentActivityItem>? Items { get; set; }
@@ -463,23 +654,40 @@ public sealed class CurrentActivityRenderingTests
         public int? BlockedOffset { get; set; }
         public TaskCompletionSource BlockedRead { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public int FeedRequests { get; private set; }
+        public int Discoveries { get; private set; }
+        public Guid? DiscoveredRun { get; set; }
+        public int StreamRequests { get; private set; }
         public bool Forbidden { get; set; }
         private readonly Guid first = Guid.NewGuid(), second = Guid.NewGuid();
         public CurrentActivityItem Item { get; set; } = new("task:1", Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), 1,
             Guid.NewGuid(), "Morgan", "Keyboard navigation", "ENG-142", "Project", "Customer portal", "Executing", "Running checks",
-            DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddMinutes(3), "Test provider", "test-model", true,
-            [new("a", "Progress", "Read criteria", DateTimeOffset.UtcNow.AddMinutes(-2)), new("b", "Progress", "Updated focus", DateTimeOffset.UtcNow.AddMinutes(-1))]);
+            Now, Now, Now.AddMinutes(3), "Test provider", "test-model", true,
+            [new("a", "Progress", "Read criteria", Now.AddMinutes(-2)), new("b", "Progress", "Updated focus", Now.AddMinutes(-1))]);
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             object result;
-            if (request.RequestUri!.AbsolutePath.EndsWith("/model-inspection/runs")) result = Array.Empty<ModelRunSummary>();
+            if (request.RequestUri!.AbsolutePath.EndsWith("/model-inspection/runs"))
+            {
+                Discoveries++;
+                result = DiscoveredRun is Guid run ? new[] { new ModelRunSummary(run, "test-model", "Running", Now, null) } : Array.Empty<ModelRunSummary>();
+            }
+            else if (request.RequestUri.AbsolutePath.EndsWith("/stream"))
+            {
+                StreamRequests++;
+                return new HttpResponseMessage(HttpStatusCode.NoContent);
+            }
+            else if (request.RequestUri.AbsolutePath.Contains("/model-inspection/") && (Item.InspectionRunId ?? DiscoveredRun) is Guid id)
+            {
+                result = new ModelRunEvidenceResponse(id, "Interrupted", "test-model", Guid.NewGuid(),
+                    Item.StartedAt, Now, 200, null, null, null, null, "test", [], true);
+            }
             else if (request.RequestUri.AbsolutePath.EndsWith("/feed"))
             {
                 FeedRequests++;
                 if (Forbidden) return new HttpResponseMessage(HttpStatusCode.Forbidden);
                 result = new CurrentActivityFeedPage([
-                    new(second, 1, "reasoning", "Reasoning", "Provider reasoning", "second <script>", DateTimeOffset.UtcNow, true, 2),
-                    new(first, 2, "reasoning", "Reasoning", "Provider reasoning", "first ", DateTimeOffset.UtcNow, true, 1)], 2, false, false, false);
+                    new(second, 1, "reasoning", "Reasoning", "Provider reasoning", "second <script>", Now, true, 2),
+                    new(first, 2, "reasoning", "Reasoning", "Provider reasoning", "first ", Now, true, 1)], 2, false, false, false);
             }
             else
             {
@@ -492,7 +700,7 @@ public sealed class CurrentActivityRenderingTests
                 }
                 var items = request.RequestUri.Query.Contains("projectsOnly=true", StringComparison.Ordinal) ? ProjectsItems ?? Items ?? [Item] : Items ?? [Item];
                 var page = items.Skip(offset).Take(50).ToArray();
-                result = new CurrentActivityPage(DateTimeOffset.UtcNow, items.Count, page, offset + page.Length < items.Count ? offset + page.Length : null);
+                result = new CurrentActivityPage(Now, items.Count, page, offset + page.Length < items.Count ? offset + page.Length : null);
             }
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(result, result.GetType()) };
         }

@@ -171,22 +171,22 @@
                     <div class="genai-test-results">
                         @foreach (var asset in _current.Assets)
                         {
-                            var url = Api.MediaContentUrl(asset.Id, _organizationId);
+                            var previewUrl = Api.MediaContentUrl(asset.Id, _organizationId, preview: true);
                             <figure>
                                 @if (asset.ContentType.StartsWith("video/", StringComparison.Ordinal))
                                 {
-                                    <video src="@url" controls loop muted playsinline aria-label="@asset.FileName"></video>
+                                    <video src="@previewUrl" crossorigin="use-credentials" controls loop muted playsinline aria-label="@asset.FileName"></video>
                                 }
                                 else
                                 {
-                                    <img src="@url" alt="@(L.Format("GenAiOperationTestPanel.OutputAlt", new { name = asset.FileName }))" loading="lazy" />
+                                    <img src="@previewUrl" crossorigin="use-credentials" alt="@(L.Format("GenAiOperationTestPanel.OutputAlt", new { name = asset.FileName }))" loading="lazy" />
                                 }
                                 <figcaption>
                                     <span class="genai-test-filename">@asset.FileName</span>
                                     <small>@asset.ContentType · @FormatSize(asset.SizeBytes)</small>
                                     <span class="genai-test-ai-label">@L["GenAiOperationTestPanel.AiGenerated"]</span>
                                     <span class="genai-test-file-actions">
-                                        <a href="@url" download="@asset.FileName">@L["GenAiOperationTestPanel.Download"]</a>
+                                        <a href="@Api.MediaContentUrl(asset.Id, _organizationId)" download="@asset.FileName">@L["GenAiOperationTestPanel.Download"]</a>
                                         <MudButton Variant="Variant.Text" Size="Size.Small" Color="Color.Error"
                                                    Disabled="@Busy" OnClick="() => DeleteAssetAsync(asset)">
                                             @L["GenAiOperationTestPanel.Delete"]

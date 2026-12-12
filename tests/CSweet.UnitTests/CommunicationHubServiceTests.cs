@@ -12,6 +12,53 @@ namespace CSweet.UnitTests;
 public sealed class CommunicationHubServiceTests
 {
     [Fact]
+    public async Task Generated_media_replays_once_in_its_authorized_conversation()
+    {
+        await using var db = CreateDb();
+        var organization = Organization();
+        var owner = User(organization.Id, "Owner", OrganizationPermissionLevel.Owner);
+        var sender = User(organization.Id, "Artist", OrganizationPermissionLevel.Contributor);
+        var other = User(organization.Id, "Other", OrganizationPermissionLevel.Manager);
+        var installation = new AgentInstallation
+        {
+            Id = Guid.NewGuid(), InstallationKey = Guid.NewGuid(), PackageVersionId = Guid.NewGuid(),
+            BusinessId = organization.Id.ToString(), IsEnabled = true, RevisionStatus = PluginRevisionStatus.Active,
+            SetupState = PluginSetupState.Ready
+        };
+        sender.EmployeeType = EmployeeType.Agent;
+        sender.AgentInstallationId = installation.Id;
+        installation.Grant = new AgentInstallationGrant
+        {
+            Id = Guid.NewGuid(), AgentInstallationId = installation.Id,
+            RequiredCapabilitiesJson = """["communication.chat.read.v1","communication.message.send.v1"]"""
+        };
+        db.AddRange(organization, owner, sender, other, installation);
+        await db.SaveChangesAsync();
+        var service = CreateService(db);
+        var chat = (await service.CreateAsync(organization.Id, owner.Id,
+            new CreateCommunicationChatRequest(null, null, true, true, [sender.Id]))).Chat!;
+        var different = (await service.CreateAsync(organization.Id, other.Id,
+            new CreateCommunicationChatRequest(null, null, true, true, [sender.Id]))).Chat!;
+        var job = new GenAiJob { Id = Guid.NewGuid(), AgentInstallationId = installation.Id,
+            OrganizationId = organization.Id, ConversationId = chat.Id, Status = GenAiJobStatus.Succeeded };
+        var asset = new MediaAsset { Id = Guid.NewGuid(), OrganizationId = organization.Id, GenAiJobId = job.Id,
+            FileName = "example.png", ContentType = "image/png", SizeBytes = 100, Sha256 = new string('a', 64) };
+        db.AddRange(job, asset);
+        await db.SaveChangesAsync();
+        var request = new SendCommunicationMessageRequest("AI-generated image", $"media-result:{job.Id:D}", null, [asset.Id]);
+        var sent = await service.SendAsync(organization.Id, chat.Id, sender.Id, request);
+        Assert.NotNull(sent);
+        db.ChangeTracker.Clear();
+        var replay = await CreateService(db).SendAsync(organization.Id, chat.Id, sender.Id, request);
+        Assert.Equal(sent.Message.Id, replay!.Message.Id);
+        var result = Assert.Single((await service.ListMessagesAsync(organization.Id, chat.Id, owner.Id))!);
+        Assert.Equal(asset.Id, Assert.Single(result.Attachments).MediaAssetId);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            service.SendAsync(organization.Id, different.Id, sender.Id, request));
+        Assert.Single(db.ConversationMessageAttachments);
+    }
+
+    [Fact]
     public async Task UnambiguousHumanChatApproval_DecidesSolePendingDocumentWithMessageEvidence()
     {
         await using var db = CreateDb();

@@ -31,7 +31,14 @@ public sealed class PluginOAuthTokenBroker(
         var token = await ReadAsync(installationId, key, cancellationToken);
         if (token is null) return null;
         if (token.ExpiresAt > DateTimeOffset.UtcNow.AddMinutes(2)) return token.AccessToken;
-        if (string.IsNullOrWhiteSpace(token.RefreshToken)) return null;
+        if (string.IsNullOrWhiteSpace(token.RefreshToken))
+        {
+            // A fixed lifetime grant requires a new sign-in. Keep optional accounts
+            // independent, and never suggest a healthy session after it has expired.
+            if (token.ExpiresAt <= DateTimeOffset.UtcNow)
+                await MarkReauthorizationRequiredAsync(installationId, connection.Id, key, cancellationToken);
+            return null;
+        }
         var profile = await providerProfiles.ResolveAsync(connection.ProviderProfile, cancellationToken);
         if (profile is null || !Uri.TryCreate(profile.TokenEndpoint, UriKind.Absolute, out var tokenEndpoint) ||
             tokenEndpoint.Scheme != Uri.UriSchemeHttps) return null;
@@ -50,15 +57,11 @@ public sealed class PluginOAuthTokenBroker(
             token = await ReadAsync(installationId, key, cancellationToken);
             if (token is null) return null;
             if (token.ExpiresAt > DateTimeOffset.UtcNow.AddMinutes(2)) return token.AccessToken;
-            using var refresh = await httpClientFactory.CreateClient(nameof(PluginOAuthTokenBroker)).PostAsync(
-                tokenEndpoint,
-                new FormUrlEncodedContent(new Dictionary<string, string>
-                {
-                    ["client_id"] = profile.ClientId,
-                    ["client_secret"] = profile.ClientSecret,
-                    ["refresh_token"] = token.RefreshToken!,
-                    ["grant_type"] = "refresh_token"
-                }), cancellationToken);
+            using var exchange = PluginTokenExchange.Request(profile, new()
+            {
+                ["refresh_token"] = token.RefreshToken!, ["grant_type"] = "refresh_token"
+            });
+            using var refresh = await httpClientFactory.CreateClient(nameof(PluginOAuthTokenBroker)).SendAsync(exchange, cancellationToken);
             if (!refresh.IsSuccessStatusCode)
             {
                 if (refresh.StatusCode is System.Net.HttpStatusCode.BadRequest or System.Net.HttpStatusCode.Unauthorized)
@@ -119,14 +122,17 @@ public sealed class PluginOAuthTokenBroker(
             !await IsCurrentAsync(installationId, connectionId, tokenKey, cancellationToken)) return;
         tracked.Status = PluginConnectionStatus.ReauthorizationRequired;
         tracked.UpdatedAt = DateTimeOffset.UtcNow;
-        installation.SetupState = PluginSetupState.ConnectionRequired;
-        installation.IsEnabled = false;
-        if (installation.Schedule is not null) installation.Schedule.IsEnabled = false;
         var manifest = JsonSerializer.Deserialize<PluginManifest>(installation.PackageVersion?.ManifestJson ?? "{}", JsonOptions);
-        var flow = manifest?.Setup?.Flows.SingleOrDefault(x => x.Id == manifest.Setup.EntryFlow);
-        installation.SetupFlowId = flow?.Id;
-        installation.SetupStepId = flow?.Steps.FirstOrDefault(x => x.Kind == "oauth-connect" &&
-            x.Connection == tracked.DeclarationId)?.Id;
+        if (!PluginSetupService.IsOptionalAgentConnection(installation, manifest, tracked.DeclarationId))
+        {
+            installation.SetupState = PluginSetupState.ConnectionRequired;
+            installation.IsEnabled = false;
+            if (installation.Schedule is not null) installation.Schedule.IsEnabled = false;
+            var flow = manifest?.Setup?.Flows.SingleOrDefault(x => x.Id == manifest.Setup.EntryFlow);
+            installation.SetupFlowId = flow?.Id;
+            installation.SetupStepId = flow?.Steps.FirstOrDefault(x => x.Kind == "oauth-connect" &&
+                x.Connection == tracked.DeclarationId)?.Id;
+        }
         installation.UpdatedAt = DateTimeOffset.UtcNow;
         await secrets.RemoveAsync(installationId, tokenKey, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);

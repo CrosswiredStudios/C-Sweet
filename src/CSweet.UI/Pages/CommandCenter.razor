@@ -4,6 +4,7 @@
 @using CSweet.Contracts.Realtime
 @inject HttpClient Http
 @inject AppRealtimeState Realtime
+@inject AgentHireOperationState HireOperations
 @inject ApprovalState ApprovalNotifications
 @implements IDisposable
 @inject IAppLocalizer L
@@ -64,6 +65,7 @@
                         <ResourceFulfillmentPanel OrganizationId="OrganizationId" AttentionOnly="true" CountChanged="SetupAttentionChanged" />
                         <PendingAgentQuestions OrganizationId="OrganizationId" SummaryOnly="true" SuggestionCount="_suggestions.Count + _setupAttention" PendingSpendingCount="@(_approvals?.PendingSpendingCount ?? 0)"
                             ProjectIncidents="@(_approvals?.ProjectIncidents ?? [])" Approvals="ActionableApprovals.ToList()" Recommendations="PendingRecommendations.ToList()"
+                            StaffingMatches="@(_hiring?.StaffingMatches ?? [])"
                             ApprovalsLoaded="@(_approvals is not null)" RecommendationsLoaded="@(_hiring is not null)"
                             ComputeResources="ComputeAccessRequests"
                             FailedComputeSetup="@OverviewAttentionItems.FailedComputePreparation(_compute, _issues)" ComputeLoaded="@(_compute is not null)"
@@ -133,7 +135,7 @@
                 else if (widget == "legal" && _dashboard is not null)
                 {
                     var legal = _dashboard.Legal;
-                    <DashboardReportingState OrganizationId="OrganizationId" Area="Legal" RoleName="CLO" Purpose="maintain your business entity, legal status, and important dates" HasReport="@(legal.Report is not null)" Reporters="legal.Reporters" />
+                    <DashboardReportingState OrganizationId="OrganizationId" Area="Business Affairs" RoleName="business affairs reporter" Purpose="report your business registration status and important dates" HasReport="@(legal.Report is not null)" Reporters="legal.Reporters" />
                     @if (legal.Report is { } report)
                     {
                         <div class="legal-content">
@@ -226,8 +228,7 @@
     private IEnumerable<ApprovalDashboardItemResponse> ActionableApprovals => (_approvals?.Items ?? [])
         .Where(OverviewAttentionItems.IsActionable)
         .OrderBy(x => x.CreatedAt);
-    private IEnumerable<HiringRecommendationResponse> PendingRecommendations => (_hiring?.Recommendations ?? [])
-        .Where(OverviewAttentionItems.IsActionable)
+    private IEnumerable<HiringRecommendationResponse> PendingRecommendations => OverviewAttentionItems.PendingHires(_hiring)
         .OrderBy(x => x.Priority).ThenBy(x => x.CreatedAt);
     private IReadOnlyList<ComputeResourceStatus> ComputeAccessRequests => OverviewAttentionItems.ComputeRequests(_compute);
 
@@ -270,8 +271,13 @@
             LoadAsync<IReadOnlyList<BusinessSuggestionResponse>>($"{prefix}/dashboard/suggestions", "suggestions", x => _suggestions = x, token),
             LoadAsync<OrganizationResponse>($"api/organizations/{organizationId}", "organization", x => _organization = x, token),
             LoadAsync<ApprovalDashboardResponse>($"{prefix}/approvals", "approvals", x => _approvals = x, token,
-                () => ApprovalNotifications.LoadAsync(organizationId)),
-            LoadAsync<HiringBacklogResponse>($"{prefix}/dashboard/hiring", "hiring", x => _hiring = x, token),
+                () => ApprovalNotifications.LoadAsync(organizationId), onFailure: () => _approvals = null),
+            LoadAsync<HiringBacklogResponse>($"{prefix}/dashboard/hiring", "hiring", x =>
+            {
+                _hiring = x;
+                HireOperations.ReconcileBacklog(organizationId, x);
+            }, token,
+                onFailure: () => _hiring = null),
             LoadAsync<ComputeDashboard>($"api/organizations/{organizationId}/compute", "compute", x => _compute = x, token,
                 onFailure: () => _compute = null),
             LoadAsync<CompanyDashboardResponse>($"{prefix}/dashboard", "reports", x => _dashboard = x, token),
@@ -287,6 +293,8 @@
         if (_refreshQueued)
         {
             _refreshQueued = false;
+            // Render the completed read even if more notifications keep arriving.
+            StateHasChanged();
             await RefreshAsync();
         }
     }
@@ -357,7 +365,7 @@
         await RefreshAsync();
         if (!_disposed) StateHasChanged();
     });
-    private static string Title(string key) => key switch { "attention" => "Needs your attention", "activity" => "Current Activity", "finance" => "Finances", "legal" => "Legal", _ => "Projects & products" };
+    private static string Title(string key) => key switch { "attention" => "Needs your attention", "activity" => "Current Activity", "finance" => "Finances", "legal" => "Business Affairs", _ => "Projects & products" };
     private static string Money(decimal? value) => value?.ToString("N2") ?? "Not reported";
     private static string DueLabel(DateOnly date)
     {

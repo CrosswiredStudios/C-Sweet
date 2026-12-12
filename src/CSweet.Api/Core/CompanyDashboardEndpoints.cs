@@ -32,14 +32,28 @@ public static class CompanyDashboardEndpoints
             catch (DbUpdateConcurrencyException e) { return Results.Conflict(new { message = e.Message }); }
         });
         group.MapGet("/hiring", async (Guid organizationId, HttpContext http, CSweetDbContext db,
-            CSweet.Application.Core.IHiringService hiring, StaffingCorrectionService corrections, CancellationToken token) =>
+            HiringService hiring, StaffingCorrectionService corrections, CancellationToken token) =>
         {
             var actor = await ActorAsync(organizationId, http, db, token);
-            return actor is null || actor.PermissionLevel < OrganizationPermissionLevel.Manager
-                ? Results.Forbid()
-                : Results.Ok(new HiringBacklogResponse(await corrections.WithActionsAsync(organizationId,
-                    http.User.GetApplicationUserId()!.Value, await hiring.ListRecommendationsAsync(organizationId, token), token))
-                    { PendingCorrections = await corrections.PendingForUserAsync(organizationId, http.User.GetApplicationUserId()!.Value, token) });
+            if (actor is null || actor.ArchivedAt.HasValue || actor.PermissionLevel < OrganizationPermissionLevel.Manager)
+                return Results.Forbid();
+            var user = http.User.GetApplicationUserId()!.Value;
+            var recommendations = await hiring.ListRecommendationsAsync(organizationId, token);
+            return Results.Ok(new HiringBacklogResponse(await corrections.WithActionsAsync(organizationId, user, recommendations, token))
+            {
+                PendingCorrections = await corrections.PendingForUserAsync(organizationId, user, token),
+                StaffingMatches = await hiring.ListStaffingMatchesAsync(organizationId, user, token)
+            });
+        });
+        group.MapPost("/staffing-matches/decide", async (Guid organizationId, HttpContext http,
+            HiringService hiring, DecideStaffingMatch choice, CancellationToken token) =>
+        {
+            if (http.User.GetApplicationUserId() is not Guid user) return Results.Unauthorized();
+            try { await hiring.DecideMatchAsync(organizationId, user, choice, token); return Results.NoContent(); }
+            catch (UnauthorizedAccessException) { return Results.Forbid(); }
+            catch (KeyNotFoundException) { return Results.NotFound(); }
+            catch (DbUpdateConcurrencyException) { return Results.Conflict(); }
+            catch (InvalidOperationException) { return Results.Conflict(); }
         });
         group.MapGet("/activity", async (Guid organizationId, HttpContext http, CurrentActivityService activity,
             int? offset, bool? projectsOnly, CancellationToken token) =>

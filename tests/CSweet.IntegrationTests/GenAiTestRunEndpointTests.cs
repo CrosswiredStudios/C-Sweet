@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using CSweet.Application.GenAi;
 using CSweet.Contracts.GenAi;
 using CSweet.Domain.Core;
 using CSweet.Domain.Setup;
@@ -21,7 +22,7 @@ using Microsoft.Extensions.Options;
 namespace CSweet.IntegrationTests;
 
 /// <summary>Owner test runs drive the real job pipeline for one exact operation and never reach agents.</summary>
-public sealed class GenAiTestRunEndpointTests
+public sealed partial class GenAiTestRunEndpointTests
 {
     private static readonly Guid OrganizationId = Guid.Parse("00000000-0000-0000-0000-00000000a001");
     private static readonly Guid ProviderId = Guid.Parse("00000000-0000-0000-0000-00000000b001");
@@ -110,6 +111,90 @@ public sealed class GenAiTestRunEndpointTests
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Equal("test_run_invalid", error!.ErrorCode);
         Assert.Contains(scenario == "disabled" ? "unavailable" : "prompt", error.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Theory]
+    [InlineData("result.png", "image/png", true)]
+    [InlineData("result.mp4", "video/mp4", true)]
+    [InlineData("notes.txt", "text/plain", false)]
+    public async Task Conversation_result_requires_membership_even_with_organization_access(
+        string fileName, string contentType, bool inline)
+    {
+        await using var factory = await CreateFactoryAsync();
+        using var client = Client(factory, admin: true);
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<CSweetDbContext>();
+        var user = new OrganizationUser { Id = Guid.NewGuid(), OrganizationId = OrganizationId,
+            ApplicationUserId = AdminId, IsActive = true };
+        var chat = new Conversation { Id = Guid.NewGuid(), OrganizationId = OrganizationId };
+        var job = new GenAiJob { Id = Guid.NewGuid(), OrganizationId = OrganizationId,
+            AgentInstallationId = Guid.NewGuid(), ConversationId = chat.Id, OperationConfigurationId = OperationId };
+        var asset = new MediaAsset { Id = Guid.NewGuid(), OrganizationId = OrganizationId, GenAiJobId = job.Id,
+            FileName = fileName, ContentType = contentType, SizeBytes = 17 };
+        db.AddRange(user, chat, job, asset);
+        await db.SaveChangesAsync();
+        job.Status = GenAiJobStatus.Succeeded;
+        await db.SaveChangesAsync();
+        var library = $"/api/media-assets/library?organizationId={OrganizationId}&conversationId={chat.Id}";
+        var review = $"/api/media-assets/{asset.Id}/review?organizationId={OrganizationId}";
+        var approval = new LibraryReview("Lighthouse", "campaign", true, Guid.NewGuid());
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(library)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PutAsJsonAsync(review,approval)).StatusCode);
+        var media = $"/api/media-assets/{asset.Id}?organizationId={OrganizationId}";
+        var result = $"/api/genai-jobs/{job.Id}?organizationId={OrganizationId}";
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(media)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(result)).StatusCode);
+        var download = $"/api/media-assets/{asset.Id}/content?organizationId={OrganizationId}";
+        var preview = download + "&preview=true";
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(download)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(preview)).StatusCode);
+        var membership = new ConversationParticipant { Id = Guid.NewGuid(), OrganizationUserId = user.Id,
+            ConversationId = chat.Id };
+        db.Add(membership);
+        await db.SaveChangesAsync();
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync(media)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PutAsJsonAsync(review,approval)).StatusCode);
+        var page = await client.GetFromJsonAsync<MediaLibraryPage>(library + "&all=true");
+        var entry = Assert.Single(page!.Items);
+        Assert.Equal(asset.Id,entry.Asset.Id);
+        Assert.Equal(AdminId,entry.Review!.Reviewer);
+        Assert.True(entry.Review.Approved);
+        await db.Entry(asset).ReloadAsync();
+        var store = scope.ServiceProvider.GetRequiredService<IMediaAssetStore>();
+        var bytes = Enumerable.Range(0, 17).Select(i => (byte)i).ToArray();
+        using var stream = new MemoryStream(bytes);
+        var saved = await store.SaveAsync(fileName, stream);
+        try
+        {
+            asset.StorageKey = saved.StorageKey;
+            await db.SaveChangesAsync();
+            using var full = await client.GetAsync(download);
+            Assert.Equal(HttpStatusCode.OK, full.StatusCode);
+            Assert.Equal("attachment", full.Content.Headers.ContentDisposition?.DispositionType);
+            Assert.Equal(fileName, full.Content.Headers.ContentDisposition?.FileNameStar);
+            Assert.Equal(bytes, await full.Content.ReadAsByteArrayAsync());
+
+            using var request = new HttpRequestMessage(HttpMethod.Get, preview);
+            request.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(3, 8);
+            using var partial = await client.SendAsync(request);
+            Assert.Equal(HttpStatusCode.PartialContent, partial.StatusCode);
+            Assert.Equal("bytes 3-8/17", partial.Content.Headers.ContentRange?.ToString());
+            Assert.Equal(contentType, partial.Content.Headers.ContentType?.MediaType);
+            Assert.Equal(inline ? null : "attachment", partial.Content.Headers.ContentDisposition?.DispositionType);
+            Assert.True(partial.Headers.CacheControl?.NoStore);
+            Assert.Equal(bytes[3..9], await partial.Content.ReadAsByteArrayAsync());
+
+            membership.LeftAt = DateTimeOffset.UtcNow;
+            await db.SaveChangesAsync();
+            Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(media)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(preview)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(library)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await client.PutAsJsonAsync(review,approval)).StatusCode);
+        }
+        finally
+        {
+            await store.DeleteAsync(saved.StorageKey);
+        }
     }
 
     private static HttpClient Client(WebApplicationFactory<Program> factory, bool admin)

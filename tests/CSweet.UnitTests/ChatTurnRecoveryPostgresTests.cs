@@ -1,4 +1,5 @@
 using System.Reflection;
+using Sdk = CSweet.Agent.SDK;
 using System.Text.Json;
 using CSweet.Agent.Testing;
 using CSweet.Application.Core;
@@ -237,6 +238,61 @@ public sealed partial class AgentMemoryServiceTests
         Assert.Equal(1, await db.CoreConversationMessages.CountAsync(x => x.ChatTurnId == turn.Id && x.Role == ConversationRole.Assistant));
         Assert.Equal(1, await db.MemoryCaptureOutbox.CountAsync(x => x.ConversationMessageId == messageId));
         Assert.Null(await inbox.ClaimAsync(delivery, default));
+    }
+
+    private sealed class MediaChatWorker : Sdk.CSweetAgentBase
+    {
+        public override string AgentId => "com.example.media";
+        public override string Version => "1.0.0";
+        public override async Task HandleEventAsync(Sdk.AgentEventEnvelope envelope, Sdk.AgentRuntimeContext context,
+            CancellationToken token)
+        {
+            var message = envelope.Data.Deserialize<Sdk.CommunicationMessageReceivedEvent>(JsonSerializerOptions.Web)!;
+            await context.ReportProgressAsync(new { stage = "queueing" }, token);
+            await using var stream = context.CreateTurnStream(message.ConversationId, message.TurnId, message.Attempt);
+            await stream.CommitAsync("Queued.", token);
+        }
+    }
+
+    [MemoryPostgresFact, Trait("Category", "AgentHarness")]
+    public async Task Media_chat_final_commit_survives_work_progress()
+    {
+        await using var fixture = await DurabilityFixture.CreateAsync(postgres: true);
+        var turn = await SeedRecallTurnAsync(fixture);
+        var (session, bootstrap) = await SeedBrokerReadLeaseAsync(fixture);
+        var protection = new EphemeralDataProtectionProvider();
+        await using var db = fixture.Context();
+        await db.AgentWorkItems.Where(x => x.Id == bootstrap.Id).ExecuteDeleteAsync();
+        var prepared = await fixture.Service(db, new UsageProviderFactory()).PrepareTurnRecallAsync(turn.Id, includeMemory: false);
+        var inbox = new AgentWorkInbox(db, protection, TimeProvider.System);
+        var work = await inbox.EnqueueAsync(session.BusinessId, fixture.InstallationId, AgentWorkKind.Event,
+            AgentChatEvents.UserMessageReceivedEvent, RecallPayload(prepared, turn), $"chat-turn:{turn.Id:D}:attempt:1",
+            DateTimeOffset.UtcNow.AddMinutes(5), sourceType: "chat-turn", sourceId: turn.Id.ToString("D"),
+            memoryRecallReceiptJson: prepared.ReceiptJson);
+        var delivery = DeliverySession(session);
+        var lease = await inbox.ClaimAsync(delivery, default);
+        Assert.NotNull(lease);
+        Assert.Equal(work.Id, lease.WorkId);
+        var platform = new Sdk.AgentTestRuntime();
+        var host = new AgentTestHost(new MediaChatWorker(), platform, businessId: session.BusinessId, installationId: session.InstallationId);
+        Assert.True((await host.DeliverEventAsync(lease.Name, lease.Payload, lease.WorkId)).Succeeded);
+        long sequence = 0;
+        foreach (var payload in platform.Progress)
+        {
+            // AgentRuntimeWorker.LeaseProgressReporter uses the CLR casing of the SDK event.
+            var value = payload.TryGetProperty("kind", out _)
+                ? JsonSerializer.SerializeToElement(payload.Deserialize<Sdk.AgentTurnStreamEvent>(JsonSerializerOptions.Web))
+                : payload;
+            await inbox.AppendProgressAsync(delivery, work.Id, lease.Attempt, lease.LeaseToken, ++sequence, value, default);
+        }
+        await using var replacement = fixture.Context();
+        var records = await new AgentWorkInbox(replacement, protection, TimeProvider.System)
+            .ReadProgressAfterAsync(work.Id, 0, default);
+        var final = records.Last();
+        Assert.Null(final.Checkpoint);
+        var answer = final.Value.Deserialize<Sdk.AgentTurnStreamEvent>(JsonSerializerOptions.Web)!;
+        Assert.True(answer.IsFinal);
+        Assert.Equal("Queued.", answer.Delta);
     }
 
     private sealed class FundedChatEmployee : CSweet.Agent.SDK.CSweetAgentBase

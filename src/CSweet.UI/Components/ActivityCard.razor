@@ -1,36 +1,76 @@
 @using CSweet.Contracts.Core
 @inject IAppLocalizer L
+@inject UserTime UserClock
 
-<article class="activity-card" data-activity-kind="@Item.ActivityKind">
-    <header class="activity-card-header @(Item.Collaborator is not null ? "collaborating" : "")">
-        <div class="activity-card-agents @(Item.Collaborator is not null ? "collaborating" : "")">
-            <ActivityAgent OrganizationId="OrganizationId" EmployeeId="Item.EmployeeId" Name="@Item.EmployeeName" Role="@Item.EmployeeRole" IsActive="@(State == "Executing")" />
-            @if (Item.Collaborator is { } other)
-            {
-                <span class="activity-card-connector" aria-hidden="true"><MudIcon Icon="@Icons.Material.Outlined.CompareArrows" Size="Size.Small" /></span>
-                <ActivityAgent OrganizationId="OrganizationId" EmployeeId="other.EmployeeId" Name="@other.EmployeeName" Role="@other.Role" Status="@(State == "Executing" ? $"Awaiting {Item.EmployeeName}" : "Collaborator")" />
-            }
+@{
+    var generation = Card.Generation;
+    var status = Card.StatusLabel(L);
+    var heading = Card.HasTicket ? Item.Title : Card.Heading(L);
+    var kind = Card.Kind;
+    var streamLabel = IsSelected ? L["CurrentActivity.Stream.CloseAriaLabel"] : L["ActivityCard.OpenStream"];
+    var streamState = !Item.CanInspect ? StreamStatus.Restricted : IsSelected ? Stream : null;
+    var streamText = streamState.HasValue ? L["ActivityStream." + streamState] : null;
+    var streamDescription = streamState == null ? streamLabel : $"{streamLabel} · {streamText}";
+    if (generation != null) streamDescription += $" · {SpeedLabel(generation)}";
+    var detailsLabel = Item.CanInspect && Item.Compute != null ? L["ActivityCard.ComputeDetails"] : L["ActivityCard.Details"];
+    var hasContext = Item.ProjectId.HasValue || Card.HasTicket;
+    var scope = Card.HasTicket && Item.ActivityKind == "Collaboration" && Item.CollaborationName != Item.Title
+        ? Item.CollaborationName : !Card.HasTicket && Item.ProjectId.HasValue && Item.Title != Item.ActivityLabel ? Item.Title : null;
+}
+<article class="activity-card" data-activity-kind="@Item.ActivityKind" style="--kind: @kind.Accent">
+    <header class="activity-card-header">
+        <div class="activity-card-agents">
+            <ActivityAgent OrganizationId="OrganizationId" EmployeeId="Item.EmployeeId" Name="@Item.EmployeeName"
+                           Role="@Item.EmployeeRole" IsActive="@(Card.IsActive)" Collaborator="Item.Collaborator" />
         </div>
-        <div class="activity-card-controls" role="group" aria-label="@AgentStatus">
-            <span class="activity-card-status @StateClass">@FriendlyState <span aria-hidden="true">·</span> <time title="@Item.StartedAt.ToLocalTime().ToString("g")">@Age</time></span>
+        <div class="activity-card-controls" role="group" aria-label="@(Card.IsActive ? L["ActivityCard.Active." + kind.ActiveLabel] : status)">
+            <span class="activity-card-status @Card.StatusClass">
+                @if (Card.IsActive)
+                {
+                    <span class="activity-wave" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+                }
+                else
+                {
+                    <MudIcon Icon="@Card.StatusIcon" Size="Size.Small" />
+                }
+                @status
+            </span>
+            <time datetime="@Item.StartedAt.ToString("O")" title="@UserClock.Format(Item.StartedAt, "g")">@Card.Age</time>
         </div>
     </header>
-    <div class="activity-card-title"><MudIcon Icon="@HeadingIcon" Size="Size.Small" /><strong>
-        @if (HasLinkedTicket)
+    <div class="activity-card-title">
+        @if (Card.HasTicket)
         {
-            <a class="activity-title-link" href="@CurrentActivityNavigation.WorkItemHref(OrganizationId, Item)" title="@Item.Title"><span class="activity-title-text">@Item.Title</span><MudIcon Icon="@Icons.Material.Outlined.NorthEast" Size="Size.Small" /></a>
+            <a class="activity-title-link" href="@CurrentActivityNavigation.WorkItemHref(OrganizationId, Item)" title="@Item.Title">
+                <span class="activity-title-text">@Item.Title</span><MudIcon Icon="@Icons.Material.Outlined.NorthEast" Size="Size.Small" />
+            </a>
         }
-        else { <span class="activity-title-text" title="@Heading">@Heading</span> }
-    </strong></div>
-    @if (Item.ProjectId.HasValue || HasLinkedTicket)
+        else { <span class="activity-title-text" title="@heading">@heading</span> }
+    </div>
+    @if (!string.IsNullOrWhiteSpace(scope))
     {
+        <div class="activity-card-scope" title="@scope">@(Card.HasTicket ? L.Format("ActivityCard.Collaboration", new { name = scope }) : scope)</div>
+    }
+    @if (generation == null && !string.IsNullOrWhiteSpace(Card.Action) && Card.Action != heading)
+    {
+        <div class="activity-card-summary">
+            @if (Card.State is ActivityState.Waiting or ActivityState.Attention or ActivityState.Budget)
+            {
+                <span class="activity-reason-label">@(L[Card.State == ActivityState.Attention ? "ActivityCard.Attention" : Item.Compute is not null ? "ActivityCard.Workflow" : "ActivityCard.Needed"])</span>
+            }
+            <span class="activity-card-action">@Card.Action</span>
+        </div>
+    }
+    <div class="activity-card-footer">
         <div class="activity-card-metadata">
+            <span class="activity-kind"><MudIcon Icon="@kind.IconPath" Size="Size.Small" />@L[kind.LabelKey]</span>
+            @if (hasContext) { <span aria-hidden="true">·</span> }
             @if (Item.ProjectId is Guid projectId)
             {
                 <a class="activity-project-link" href="@($"/organizations/{OrganizationId}/projects/{projectId}")" title="@Item.Context">@Item.Context</a>
             }
-            else { <span class="activity-card-context" title="@Item.Context">@Item.Context</span> }
-            @if (HasLinkedTicket && Item.RoadmapEpicNumber is int epic)
+            else if (Card.HasTicket) { <span class="activity-card-context" title="@Item.Context">@Item.Context</span> }
+            @if (Card.HasTicket && Item.RoadmapEpicNumber is int epic)
             {
                 <span aria-hidden="true">·</span><span class="activity-roadmap-caption">@L.Format("ActivityCard.Roadmap.Epic", new { number = epic })</span>
                 @if (Item.RoadmapStoryNumber is int story)
@@ -39,70 +79,106 @@
                 }
             }
         </div>
-    }
-    @if (HasLinkedTicket)
-    {
-        @if (Item.ActivityKind == "Collaboration" && !string.IsNullOrWhiteSpace(Item.CollaborationName) && Item.CollaborationName != Item.Title)
-        {
-            <div class="activity-card-context activity-card-scope" title="@Item.CollaborationName">Collaboration: @Item.CollaborationName</div>
-        }
-    }
-    else if (Item.ProjectId.HasValue && Item.Title != Item.ActivityLabel)
-    {
-        <div class="activity-card-context activity-card-scope" title="@Item.Title">@Item.Title</div>
-    }
-    <div class="activity-card-summary">
-        @if (State is "Waiting" or "Needs attention" or "Waiting for budget")
-        {
-            <div class="activity-card-reason"><span>@(State == "Needs attention" ? "What needs attention" : Item.Compute is not null ? "Compute / workflow status" : "What's needed")</span><p>@Action</p></div>
-        }
-        else
-        {
-            <div class="activity-card-now"><MudIcon Icon="@(State == "Executing" ? Icons.Material.Outlined.PlayCircleOutline : Icons.Material.Outlined.Schedule)" Size="Size.Small" /><span class="activity-card-action">@(VisibleGeneration is not null ? L["ActivityCard.Speed.Action"] : Action)</span>
-                @if (VisibleGeneration is { } generation)
+        <div class="activity-card-tools">
+            @if (Card.State == ActivityState.Budget && Item.CanInspect && Item.AgentWorkItemId is Guid task)
+            {
+                <MudLink Href="@($"/organizations/{OrganizationId:D}/approvals?spendTask={task:D}")">@L["ActivityCard.ReviewBudget"]</MudLink>
+            }
+            else if (Card.State != ActivityState.Budget && (Item.Compute is null || Item.AttemptId.HasValue || Item.ModelRunId.HasValue))
+            {
+                <button type="button" class="activity-stream-toggle" data-current-activity-open="@Item.Key"
+                        aria-expanded="@(IsSelected ? "true" : "false")" aria-label="@streamDescription" title="@streamLabel" @onclick="() => Inspect.InvokeAsync(Item)">
+                    @if (streamState == StreamStatus.Live)
+                    {
+                        <span class="stream-live" aria-hidden="true"></span>
+                    }
+                    else
+                    {
+                        <MudIcon Icon="@(Item.CanInspect ? Icons.Material.Outlined.GraphicEq : Icons.Material.Outlined.Lock)" Size="Size.Small" />
+                    }
+                    @L["ActivityCard.Stream"]
+                    @if (streamState != null)
+                    {
+                        <span class="stream-state">· @streamText</span>
+                    }
+                    @if (generation != null)
+                    {
+                        <span class="activity-generation-speed" title="@L[generation.IsEstimated ? "ActivityCard.Speed.EstimatedTooltip" : "ActivityCard.Speed.ReportedTooltip"]">
+                            @L.Format(generation.IsEstimated ? "ActivityCard.Speed.Estimated" : "ActivityCard.Speed.Reported", new { rate = UserClock.FormatNumber(generation.TokensPerSecond, "N1") })
+                        </span>
+                    }
+                </button>
+            }
+            <button type="button" class="activity-expand" aria-label="@detailsLabel" title="@detailsLabel"
+                    aria-expanded="@(_showDetails ? "true" : "false")" @onclick="() => _showDetails = !_showDetails">
+                @if (Item.Compute != null && Item.CanInspect)
                 {
-                    <span class="activity-generation-speed" role="img" aria-label="@SpeedLabel(generation)" title="@L[generation.IsEstimated ? "ActivityCard.Speed.EstimatedTooltip" : "ActivityCard.Speed.ReportedTooltip"]">
-                        <MudIcon Icon="@Icons.Material.Outlined.Speed" Size="Size.Small" />
-                        @L.Format(generation.IsEstimated ? "ActivityCard.Speed.Estimated" : "ActivityCard.Speed.Reported", new { rate = generation.TokensPerSecond.ToString("N1", System.Globalization.CultureInfo.CurrentCulture) })
-                    </span>
+                    <MudIcon Icon="@Icons.Material.Outlined.Computer" Size="Size.Small" />
+                    @L["ActivityCard.Compute"]
+                }
+                <MudIcon Class="detail-chevron" Icon="@Icons.Material.Outlined.ExpandMore" Size="Size.Small" />
+            </button>
+        </div>
+    </div>
+    @if (_showDetails)
+    {
+        <div class="activity-details">
+            <div class="activity-detail-line">
+                <span>@L["ActivityCard.Started"] <time datetime="@Item.StartedAt.ToString("O")">@UserClock.Format(Item.StartedAt, "g")</time></span>
+                @if (Item.LastProgressAt is { } progress)
+                {
+                    <span>@L["ActivityCard.LastProgress"] <time datetime="@progress.ToString("O")">@UserClock.Format(progress, "T")</time></span>
                 }
             </div>
-        }
-    </div>
-    @if (Item.CanInspect && Item.Compute is { } compute)
-    {
-        <div class="activity-card-context activity-compute-progress" aria-label="Compute progress">
-            <div>@compute.Phase · @compute.Status</div>
-            <div>@compute.RecentCompletedOperations recent compute operations completed · not a QA verdict</div>
-            <div>Assigned commit <code>@compute.SourceCommitSha[..8]</code></div>
-            <div>Last confirmed update: <time datetime="@compute.ObservedAt.ToString("O")">@compute.ObservedAt.ToLocalTime().ToString("g")</time></div>
-            @if (compute.ResumeAt is { } resume)
+            @if (Item.ActivityLabel is { } label && Card.HasTicket && label != Card.Action)
             {
-                <div>Automatic resume eligible from <time datetime="@resume.ToString("O")">@resume.ToLocalTime().ToString("T")</time></div>
+                <p>@label</p>
+            }
+            @if (Item.Collaborator is { } partner)
+            {
+                <p>@Item.EmployeeName · @Item.EmployeeRole</p>
+                <p>@partner.EmployeeName · @partner.Role</p>
+            }
+            @if (Item.CanInspect && Item.Compute is { } compute)
+            {
+                <div class="activity-card-context activity-compute-progress" aria-label="@L["ActivityCard.ComputeProgress"]">
+                    <div>@compute.Phase · @compute.Status</div>
+                    <div>@L.Format("ActivityCard.Operations", new { count = compute.RecentCompletedOperations })</div>
+                    <div>@L["ActivityCard.Commit"] <code>@compute.SourceCommitSha[..Math.Min(8, compute.SourceCommitSha.Length)]</code></div>
+                    <div>@L["ActivityCard.Confirmed"] <time datetime="@compute.ObservedAt.ToString("O")">@UserClock.Format(compute.ObservedAt, "g")</time></div>
+                    @if (compute.ResumeAt is { } resume)
+                    {
+                        <div>@L["ActivityCard.Resume"] <time datetime="@resume.ToString("O")">@UserClock.Format(resume, "T")</time></div>
+                    }
+                </div>
+            }
+            @if (Item.CanInspect && Item.PreviousSteps.Any(x => x.Kind == "Workspace"))
+            {
+                <ul class="activity-workspace-progress" aria-label="@L["ActivityCard.WorkspaceAriaLabel"]">
+                    @foreach (var step in Item.PreviousSteps.Where(x => x.Kind == "Workspace"))
+                    {
+                        <li><time datetime="@step.OccurredAt.ToString("O")">@UserClock.Format(step.OccurredAt, "HH:mm:ss")</time> @step.Text</li>
+                    }
+                </ul>
+            }
+
+            @if (Item.RelatedWork.Count > 0)
+            {
+                <strong>@L.Format("ActivityCard.Related", new { count = Item.RelatedWork.Count })</strong>
+                @foreach (var related in Item.RelatedWork)
+                {
+                    <p>@related.EmployeeName · @ActivityPresentation.StateLabel(related.State, L) ·
+                        @if (related.BoardId.HasValue && related.WorkItemId.HasValue)
+                        {
+                            <a href="@CurrentActivityNavigation.WorkItemHref(OrganizationId, related)">@related.Title</a>
+                        }
+                        else { @related.Title }
+                    </p>
+                }
             }
         </div>
     }
-    @if (Item.CanInspect && Item.PreviousSteps.Any(x => x.Kind == "Workspace"))
-    {
-        <ul class="activity-workspace-progress" aria-label="@L["ActivityCard.WorkspaceAriaLabel"]">
-            @foreach (var step in Item.PreviousSteps.Where(x => x.Kind == "Workspace"))
-            {
-                <li><time datetime="@step.OccurredAt.ToString("O")">@step.OccurredAt.ToLocalTime().ToString("HH:mm:ss")</time> @step.Text</li>
-            }
-        </ul>
-    }
     @ItemActions?.Invoke(Item)
-    @if (State == "Waiting for budget" && Item.CanInspect && Item.AgentWorkItemId is Guid task)
-    {
-        <MudLink Href="@($"/organizations/{OrganizationId:D}/approvals?spendTask={task:D}")">Review budget</MudLink>
-    }
-    @if (State != "Waiting for budget" && (Item.Compute is null || Item.AttemptId.HasValue || Item.ModelRunId.HasValue))
-    {
-    <button type="button" class="activity-stream-toggle" data-current-activity-open="@Item.Key" aria-expanded="@(IsSelected ? "true" : "false")" @onclick="() => Inspect.InvokeAsync(Item)">
-        <MudIcon Icon="@(IsSelected ? Icons.Material.Outlined.ExpandLess : Icons.Material.Outlined.ExpandMore)" Size="Size.Small" />
-        @(IsSelected ? "Close provider stream" : "Peek at provider stream")
-    </button>
-    }
     @if (IsSelected)
     {
         @ChildContent
@@ -110,51 +186,18 @@
 </article>
 
 @code {
-    [Parameter, EditorRequired] public CurrentActivityItem Item { get; set; } = null!;
+    [Parameter, EditorRequired] public ActivityPresentation Card { get; set; } = null!;
     [Parameter] public Guid OrganizationId { get; set; }
-    [Parameter] public string State { get; set; } = "";
-    [Parameter] public string Action { get; set; } = "";
-    [Parameter] public string Age { get; set; } = "";
+    [Parameter] public StreamStatus? Stream { get; set; }
     [Parameter] public bool IsSelected { get; set; }
-    [Parameter] public bool IsConnected { get; set; } = true;
     [Parameter] public EventCallback<CurrentActivityItem> Inspect { get; set; }
     [Parameter] public RenderFragment? ChildContent { get; set; }
     [Parameter] public RenderFragment<CurrentActivityItem>? ItemActions { get; set; }
-    private CurrentActivityGeneration? VisibleGeneration => IsConnected && Item.CanInspect && State == "Executing" && Item.Compute is null &&
-        Item.Generation is { TokensPerSecond: > 0 } generation && double.IsFinite(generation.TokensPerSecond) &&
-        generation.ObservedAt <= DateTimeOffset.UtcNow && DateTimeOffset.UtcNow - generation.ObservedAt < TimeSpan.FromSeconds(15) ? generation : null;
+
+    private CurrentActivityItem Item => Card.Item;
+    private bool _showDetails;
+
     private string SpeedLabel(CurrentActivityGeneration generation) => L.Format(
         generation.IsEstimated ? "ActivityCard.Speed.EstimatedLabel" : "ActivityCard.Speed.ReportedLabel",
-        new { rate = generation.TokensPerSecond.ToString("N1", System.Globalization.CultureInfo.CurrentCulture) });
-    private bool HasLinkedTicket => Item.WorkItemId.HasValue && Item.BoardId.HasValue;
-    private bool IsQueued => State == "Waiting" && (Action.StartsWith("Queued", StringComparison.Ordinal) || Action == "Waiting for an agent claim");
-    private string FriendlyState => State == "Executing" ? "Working" : State == "Finished" ? "Finished" : IsQueued ? "Queued" : State;
-    private string StateClass => State == "Executing" ? "working" : State is "Needs attention" or "Recovering" or "Unconfirmed" ? "attention" : "waiting";
-    private string AgentStatus => State == "Executing" ? Item.ActivityKind switch
-    {
-        "Collaboration" or "Chat" or "Discussion" => "Responding now",
-        "Review" => "Reviewing now",
-        "Testing" => "Testing now",
-        _ => "Working now"
-    } : FriendlyState;
-    private string Heading => State == "Waiting for budget" ? "Spending decision needed" : Item.ActivityLabel ?? (Item.ActivityKind switch
-    {
-        "Collaboration" => $"Collaboration: {(!string.IsNullOrWhiteSpace(Item.CollaborationName) ? Item.CollaborationName : Item.Title == "Collaborating" ? "Agent coordination" : Item.Title)}",
-        "Review" => State == "Executing" ? "Reviewing work" : IsQueued ? "Review queued" : "Review waiting",
-        "Chat" => "Responding in Communications",
-        "Model" => "Generating a response",
-        _ => State == "Waiting" ? IsQueued ? "Work queued" : Action.Contains("decision", StringComparison.OrdinalIgnoreCase) ? "Awaiting a decision" :
-            Action.Contains("approval", StringComparison.OrdinalIgnoreCase) ? "Awaiting approval" : Action.Contains("model capacity", StringComparison.OrdinalIgnoreCase) ? "Waiting for capacity" : "Waiting on dependencies" :
-            State == "Needs attention" ? "Needs attention" : Item.WorkItemId.HasValue ? "Working on a task" : "Background activity"
-    });
-    private string HeadingIcon => Item.ActivityKind switch
-    {
-        "Collaboration" => Icons.Material.Outlined.Forum,
-        "Review" => Icons.Material.Outlined.FactCheck,
-        "Testing" => Icons.Material.Outlined.Science,
-        "Build" => Icons.Material.Outlined.Build,
-        "Discussion" => Icons.Material.Outlined.Forum,
-        "Chat" => Icons.Material.Outlined.ChatBubbleOutline,
-        _ => State is "Waiting" or "Needs attention" ? Icons.Material.Outlined.PauseCircleOutline : Icons.Material.Outlined.TaskAlt
-    };
+        new { rate = UserClock.FormatNumber(generation.TokensPerSecond, "N1") });
 }

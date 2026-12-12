@@ -64,11 +64,17 @@ public interface IResumableMediaUploadService
 }
 
 /// <summary>Project and ticket a job belongs to, recorded when the job is created so its outputs are scoped from the start.</summary>
-public sealed record GenAiJobScope(Guid? WorkstreamId, Guid? WorkItemId);
+public sealed record GenAiJobScope(Guid? WorkstreamId, Guid? WorkItemId,
+    Guid? ConversationId = null, Guid? MessageId = null, Guid? DelegationId = null, Guid? AssignmentWorkId = null);
 
 public sealed record GenAiAdapterSubmission(string ProviderJobId, bool IsComplete, IReadOnlyList<GenAiAdapterOutput> Outputs);
 public sealed record GenAiAdapterPollResult(bool IsComplete, bool Failed, string? ErrorCode, string? ErrorMessage, IReadOnlyList<GenAiAdapterOutput> Outputs);
-public sealed record GenAiAdapterOutput(string FileName, string ContentType, Stream Content);
+public sealed record GenAiAdapterOutput(string FileName, string ContentType, Stream Content)
+{
+    public int? Width { get; init; }
+    public int? Height { get; init; }
+    public double? DurationSeconds { get; init; }
+}
 public sealed record GenAiAdapterInput(Guid Id, string FileName, string ContentType, Stream Content);
 
 public interface IGenAiProviderAdapter

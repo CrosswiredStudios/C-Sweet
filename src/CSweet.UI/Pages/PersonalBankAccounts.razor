@@ -1,0 +1,151 @@
+@page "/businesses/{BusinessId:guid}/personal-bank"
+@layout SettingsLayout
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@using CSweet.Contracts.Core
+@using Microsoft.AspNetCore.Components.Forms
+@inject HttpClient Http
+
+<PageTitle>Personal bank activity</PageTitle>
+<main class="pa-4" style="max-width:52rem">
+    <MudStack Spacing="3">
+        <MudText Typo="Typo.h4">Personal bank activity</MudText>
+        <p>Only you choose which accounts to share. This source is separate from company accounts. A selected agent can read the selected transactions, including descriptions, during direct conversations with you. Earlier messages can remain in chat after access ends.</p>
+        @if (_error != null) { <MudAlert Severity="Severity.Error">@_error</MudAlert> }
+        <fieldset disabled="@_busy" style="border:0;padding:0">
+            <MudStack Spacing="2">
+                <label>Calendar year (UTC) <input type="number" min="2000" max="@DateTime.UtcNow.Year" @bind="_year" /></label>
+                @if (_settings is not { } current)
+                {
+                    <button @onclick="Reload">Load personal settings</button>
+                }
+                else
+                {
+                    @if (current.Revision==Guid.Empty)
+                    {
+                        <MudText Typo="Typo.h6">Connect a read-only feed</MudText>
+                        <a href="https://bridge.simplefin.org/simplefin/create" target="_blank" rel="noopener noreferrer">Get a one-time SimpleFIN setup token</a>
+                        <p>Choose only your personal accounts at SimpleFIN. C-Sweet stores encrypted activity for this source. The initial scan and manual refresh request up to one calendar year. Banks may supply less history.</p>
+                        <label>Setup token <input type="password" autocomplete="off" maxlength="4096" @bind="_token" @bind:event="oninput" /></label>
+                        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="Connect" Disabled="@(_busy || string.IsNullOrWhiteSpace(_token))">Connect and scan</MudButton>
+                    }
+                    else
+                    {
+                        <MudText Typo="Typo.h6">@current.Year · @current.Posted posted transactions</MudText>
+                        <div role="status">@current.Status</div>
+                        @if (current.HasConnection)
+                        {
+                            <p>Refreshing a different year replaces the current snapshot and resets sharing. Next refresh available @current.NextRefresh?.ToString("u").</p>
+                            <MudButton OnClick="Refresh" Disabled="@_busy" Variant="Variant.Outlined">Refresh selected year</MudButton>
+                        }
+                        @if (current.Accounts.Length>0)
+                        {
+                            <label>Agent reviewer
+                                <select @bind="_reviewer">
+                                    <option value="">No access</option>
+                                    @foreach(var person in current.Reviewers)
+                                    {
+                                        <option value="@person.Id">@person.Name</option>
+                                    }
+                                </select>
+                            </label>
+                            @foreach(var account in current.Accounts)
+                            {
+                                <label><input type="checkbox" checked="@_keys.Contains(account.Key)" @onchange="e=>Choose(account.Key,e.Value is true)" /> @account.Name · @account.Currency</label>
+                            }
+                            <MudButton OnClick="Share" Disabled="@_busy" Variant="Variant.Filled" Color="Color.Primary">Save read-only access</MudButton>
+                            <MudButton OnClick="Revoke" Disabled="@_busy">Revoke all access</MudButton>
+                            <p>After granting access, open your personal case and send “review bank”. Check any missing months against your statements.</p>
+                        }
+                        <label><input type="checkbox" @bind="_confirm" /> Remove this source and its stored activity</label>
+                        <MudButton OnClick="Disconnect" Disabled="@(_busy || !_confirm)" Color="Color.Error">Disconnect and remove</MudButton>
+                    }
+                    @if(!current.HasConnection)
+                    {
+                        <MudDivider />
+                        <MudText Typo="Typo.h6">Import annual statements instead</MudText>
+                        <p>Use one UTF-8 CSV up to 3 MB. Include all rows for the selected year. Each import replaces any previous statement snapshot and resets sharing. Use account aliases and stable reference IDs. Exclude identifying numbers. Debits are negative.</p>
+                        <pre style="overflow:auto">Date,Account,Currency,Amount,Description,Reference
+2026-01-10,Checking,USD,-125.00,Dental clinic,row-1</pre>
+                        <InputFile OnChange="SelectFile" accept=".csv,text/csv" />
+                        <MudButton OnClick="Import" Disabled="@(_busy || _file==null)" Variant="Variant.Outlined">Import and replace statements</MudButton>
+                    }
+                }
+            </MudStack>
+        </fieldset>
+    </MudStack>
+</main>
+
+@code {
+    [Parameter] public Guid BusinessId {get;set;}
+    private Guid _current;
+    private PersonalBankSettings? _settings;
+    private int _year=DateTime.UtcNow.Year;
+    private bool _busy,_confirm;
+    private string _token="",_reviewer="";
+    private string? _error;
+    private IBrowserFile? _file;
+    private HashSet<string> _keys=[];
+    private string Url=>$"api/core/organizations/{BusinessId}/inference-budgets/bank/personal";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if(_current==BusinessId) return;
+        _current=BusinessId;
+        _settings=null;
+        _file=null;
+        _token="";
+        await Reload();
+    }
+    private void Choose(string key,bool enabled) { if(enabled) _keys.Add(key); else _keys.Remove(key); }
+    private void SelectFile(InputFileChangeEventArgs e)=>_file=e.File;
+    private Task Reload()=>Send(()=>Http.GetAsync(Url));
+    private Task Connect()
+    {
+        var setup=new ConnectBank{Token=_token.Trim()};
+        _token="";
+        return Send(()=>Http.PostAsJsonAsync($"{Url}/connect/{_year}",setup));
+    }
+    private Task Refresh()=>Send(()=>Http.PostAsync($"{Url}/refresh/{_year}/{_settings!.Revision}",null));
+    private Task Disconnect()=>Send(()=>Http.PostAsync($"{Url}/disconnect/{_settings!.Revision}",null));
+    private Task Revoke(){_reviewer="";_keys.Clear();return Share();}
+    private Task Share()
+    {
+        var id=Guid.TryParse(_reviewer,out var v)?v:(Guid?)null;
+        return Send(()=>Http.PostAsJsonAsync($"{Url}/grant",new PersonalBankGrant(_settings!.Revision,id,id==null?[]:_keys.ToArray())));
+    }
+    private Task Import()
+    {
+        var uri=Url+"/import";
+        var revision=_settings!.Revision;
+        int year=_year;
+        var file=_file!;
+        return Send(async()=>{
+            using var reader=new StreamReader(file.OpenReadStream(3000000),new System.Text.UTF8Encoding(false,true));
+            var csv=await reader.ReadToEndAsync();
+            return await Http.PostAsJsonAsync(uri,new PersonalStatement(revision,year,csv));
+        });
+    }
+    private async Task Send(Func<Task<HttpResponseMessage>> request)
+    {
+        var target=BusinessId;
+        _busy=true; _error=null; _confirm=false;
+        try
+        {
+            using var response=await request();
+            response.EnsureSuccessStatusCode();
+            var saved=await response.Content.ReadFromJsonAsync<PersonalBankSettings>() ?? throw new InvalidOperationException();
+            if(BusinessId!=target) return;
+            _settings=saved;
+            _keys=saved.Accounts.Where(a=>a.Selected).Select(a=>a.Key).ToHashSet();
+            _reviewer=saved.ReviewerId?.ToString()??"";
+            _year=saved.Year??_year;
+            _file=null;
+        }
+        catch(Exception) when(BusinessId==target)
+        {
+            _error="Could not confirm the change. Reload settings, check your connection, refresh time or CSV format, and verify sharing.";
+            _settings=null;
+        }
+        finally {if(BusinessId==target) _busy=false;}
+    }
+}

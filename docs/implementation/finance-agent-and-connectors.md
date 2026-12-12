@@ -1,6 +1,42 @@
 # Finance Agent and financial connectors
 
-Status: Draft for iteration. Updated November 25, 2026.
+The SimpleFIN pilot supports CFO 0.5.0 and TaxPrep 0.1.0. The wider roadmap below remains a draft.
+
+## Optional reviewer and preparation workflow
+
+A human CEO can choose a second agent under **Approvals → Bank accounts → Additional agent with read-only access**. Saving grants that reviewer the same selected accounts as the appointed CFO. `BankFeedService.IsCurrentReviewer` verifies the employee, installation, current officer and active selection. Clear the reviewer and save to stop future reads. Separate document grants and prior copies require their own review.
+
+`WorkforcePlatformCapabilityHandler` accepts `financeContacts` through the finance read capability. Agents discover the current human CEOs and CFO in their own organization. The reviewer ID is visible only to the officer and the reviewer. Every page of a bank read requires current access. Other finance commands keep their existing authority checks.
+
+Install Elena Morales as Tax Preparer. In a CEO direct chat send `business 2025`, select an entity, then try `ask CFO`. `TaxPreparer.DispatchAsync` sends the year and correlation identifiers. `FinancialOfficer.ReviewAsync` returns a reference to a CEO-stewarded aggregate report for the available year overlap. The reviewer needs an independent document read grant before attaching a revision. Use `document` to save workpapers. The rolling snapshot is partial. Obtain the annual ledger separately.
+
+For a separate individual case, send `personal 2025` in a direct chat. TaxPrep keeps structured facts in installation operating state by sender, conversation, track and year. Personal answers stay out of company artifacts. Platform retention still applies. Use `years`, `sources`, `fetch US`, `lookup CA credit` and `research education` to check the dated publication cache. Web discovery needs public search and approved HTTPS access. Downloaded publications supply evidence only. Treat all outputs as drafts for human review.
+
+Run `FinanceJourneyReturnsRealCfoReportAndRechecksDocumentAccess` in the TaxPrep harness with the CFO checkout beside it. This journey passes real agent messages and a verified revision through both public callbacks. `BankFeedTests.ReviewerCanOnlyReadTheCfoSelectionUntilRevokedOrReplaced` covers the platform boundary.
+
+## Personal activity and document intake
+
+`PersonalBankAccounts` opens at `/businesses/{BusinessId}/personal-bank` from the agent's `bank` link. Apply the `PersonalBankFeed` migration through the normal Headquarters upgrade. `InferenceBudgetEndpoints.AsMemberAsync` derives the owner from the signed-in human. `BankFeedService.ConnectPersonalAsync` claims a one-use SimpleFIN token. `RefreshPersonalAsync` requests consecutive UTC intervals, keeps a single year per member, and marks failed scans stale. The manual cooldown is six hours. `ImportPersonalAsync` replaces the encrypted statement snapshot after validating all rows. Imported and connected sources are mutually exclusive.
+
+`SharePersonalAsync` binds selected accounts to an active agent and installation. A year change or statement replacement clears sharing. Revocation applies to subsequent reads. Disconnect removes the local encrypted source. Review provider-side authorizations and existing chat history separately. The business CFO grant confers no access here.
+
+`WorkforcePlatformCapabilityHandler.PersonalActivityAsync` accepts `personalTurnId`, `year`, `offset` and a pinned `revision` on the existing finance read capability. Each page requires a current private human-agent conversation, active sender, matching reviewer installation and matching year. Only the selected account keys, currencies, posted entries and snapshot metadata are returned. Use `BankFeedTests.BrokerReleasesOnlyPostedActivityAndOnlyForTheRunningTurn` to exercise the broker boundary.
+
+With TaxPrep 0.3.0 use `personal 2026`, then `w2` or `bank`. For `read w2` the generic SDK `AgentAttachmentRequest` requests fields through the configured model profile. Send only redacted images. The full attachment can be retained by chat and processed by the model provider. Confirm extracted values before use. `review bank` uses local keywords and never applies suggestions to the return. A connected source cannot establish completeness without reconciling statements.
+
+## Running the pilot
+
+Deploy the `ProtectedBankFeed` migration with Headquarters, the API background worker, UI and agent host. Use the published CFO release through Installed Agents. As CEO, appoint an agent CFO in Approvals, then open **Bank accounts**. A [disposable demo token](https://beta-bridge.simplefin.org/info/developers) can exercise setup without connecting a bank. Use a business-only feed for live use. Paste the one-time token in the password field and choose **Connect SimpleFIN**. Review the discovered accounts, select cash accounts only, optionally enter a threshold per account and save the grant. Ask Priya privately for a cash flow document. Check the currency totals against **Export saved selection to CSV**. Remove grants by clearing the selection. Disconnect to delete the local feed and revoke the app at Bridge to disable the credential there. Existing reports and chat messages remain.
+
+- `BankAccountsPanel` and `InferenceBudgetEndpoints` use the business's human CEO membership. `BankFeedService` verifies current appointments, protects both the access URL and the latest snapshot with business-specific Data Protection purposes, and binds grants to a named CFO employee. Protect and back up the shared Data Protection keys with the database. No credential goes into agent settings or capabilities.
+- `SimpleFinBridge` is a built-in adapter. It pins the two Bridge hosts, disables redirects and transport logging, requests version 2 and replaces a rolling 89-day snapshot. Only posted transactions in standard currency codes are included. Source references combine connection, account and transaction identities. The one feed per business may include several institutions. The encrypted snapshot contains all returned accounts. The saved selection limits CFO reads and the CEO review export.
+- `BankSyncWorker` resumes due work after restart. Healthy connections refresh daily, manual refresh is limited to once an hour, and transient failures retain the dated snapshot and retry after three hours. Revoke responses clear access and stop sync. The worker and API use a revision check to prevent stale updates from restoring removed grants. Notifications for a newly low available balance (or current balance if unavailable) and unhealthy feeds use the financial attention outbox in the same database commit.
+- `WorkforcePlatformCapabilityHandler` accepts `bankActivity: true` on `platform.finance-profile.read.v1` with a zero-based offset and, on subsequent pages, the first response's revision. Every page rechecks the authorized officer. Priya computes reports without model inference. A document adds a weekly projection and up to 100 recent transactions per currency. Confirm categories and transfers separately before preparing ledger statements.
+- Run the agent's `Category=AgentHarness` suite and the platform's `BankFeedTests`, `BankAccountsRenderingTests` and `FinanceBriefingToolContractTests`. Set `CSWEET_SIMPLEFIN_DEMO=1` to include the live public demo exchange in `PublicDemoSmoke`.
+
+Separate provider installation, switching providers, multiple Bridge credentials per business and a reviewed accounting ledger remain future work.
+
+## Original roadmap
 
 The [living budgets plan](living-budgets/README.md) covers spending authority, the CFO and CEO
 workflow and how bank, card and supplier evidence reconcile with operating budgets.

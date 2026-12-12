@@ -553,11 +553,29 @@ public sealed partial class HiringService
             var current = await ReadPolicyAsync(plan.OrganizationId, plan.RequestingInstallationId, token);
             return current.SetupComplete ? current.Settings : new();
         }
+        var approval = await ResolveHiringApprovalAsync(plan, token);
+        if (approval is null) return new();
+        if (await HasStaffingMatchAsync(plan, token)) return new(Mode: HiringSelectionMode.ChooseCandidates);
+        var currentBinding = await PolicyAtApprovalAsync(plan, approval, persist, token);
+        if (approval.Id == requestId) return currentBinding;
+
+        // Carrying a seat forward cannot expand the authority granted at either
+        // approval. Differing policies require a new owner review.
+        var original = await db.ResourceChangeRequests.AsNoTracking().SingleAsync(x =>
+            x.OrganizationId == plan.OrganizationId && x.Id == requestId, token);
+        var originalBinding = await PolicyAtApprovalAsync(plan, original, false, token);
+        return JsonSerializer.Serialize(originalBinding, JsonOptions) == JsonSerializer.Serialize(currentBinding, JsonOptions)
+            ? currentBinding : new();
+    }
+
+    private async Task<HiringPolicySettings> PolicyAtApprovalAsync(WorkforcePlan plan,
+        ResourceChangeRequestRecord approved, bool persist, CancellationToken token)
+    {
+        var requestId = approved.Id;
         var existing = await db.HiringPlanDelegations.SingleOrDefaultAsync(x =>
-            x.ResourceChangeRequestId == requestId && x.InstallationId == plan.RequestingInstallationId, token);
+            x.OrganizationId == plan.OrganizationId && x.ResourceChangeRequestId == requestId &&
+            x.InstallationId == plan.RequestingInstallationId, token);
         if (existing is not null) return Policy(existing.SettingsJson);
-        var approved = await db.ResourceChangeRequests.AsNoTracking().SingleAsync(x => x.Id == requestId &&
-            x.OrganizationId == plan.OrganizationId && x.Status == ResourceChangeRequestStatus.Approved, token);
         var revision = approved.DecidedAt is { } at ? await db.ChiefHiringPolicyRevisions.AsNoTracking()
             .Where(x => x.OrganizationId == plan.OrganizationId && x.InstallationId == plan.RequestingInstallationId && x.EffectiveAt <= at)
             .OrderByDescending(x => x.Revision).FirstOrDefaultAsync(token) : null;

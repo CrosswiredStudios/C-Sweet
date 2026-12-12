@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <CSweetSourceRepositoriesRoot Condition="'$(CSweetSourceRepositoriesRoot)' == ''">$(MSBuildThisFileDirectory)..\..\..</CSweetSourceRepositoriesRoot>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="CSweet.Agent.Testing" />
+    <PackageReference Include="CSweet.ConnectionService.Protocol" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+    <Using Include="Xunit" />
+    <ProjectReference Include="$(CSweetSourceRepositoriesRoot)/CSweet.Agent.ChiefBusinessAffairsOfficer/src/CSweet.Agent.ChiefBusinessAffairsOfficer/CSweet.Agent.ChiefBusinessAffairsOfficer.csproj" />
+    <Content Include="$(CSweetSourceRepositoriesRoot)/CSweet.Agent.ChiefBusinessAffairsOfficer/csweet-plugin.json" Link="manifests/CSweet.Agent.ChiefBusinessAffairsOfficer.json" CopyToOutputDirectory="PreserveNewest" />
+    <ProjectReference Include="$(CSweetSourceRepositoriesRoot)/CSweet.Agent.BusinessAffairs.FormationCoordinator/src/CSweet.Agent.BusinessAffairs.FormationCoordinator/CSweet.Agent.BusinessAffairs.FormationCoordinator.csproj" />
+    <Content Include="$(CSweetSourceRepositoriesRoot)/CSweet.Agent.BusinessAffairs.FormationCoordinator/csweet-plugin.json" Link="manifests/CSweet.Agent.BusinessAffairs.FormationCoordinator.json" CopyToOutputDirectory="PreserveNewest" />
+    <ProjectReference Include="$(CSweetSourceRepositoriesRoot)/CSweet.Agent.BusinessAffairs.IPRecordsSpecialist/src/CSweet.Agent.BusinessAffairs.IPRecordsSpecialist/CSweet.Agent.BusinessAffairs.IPRecordsSpecialist.csproj" />
+    <Content Include="$(CSweetSourceRepositoriesRoot)/CSweet.Agent.BusinessAffairs.IPRecordsSpecialist/csweet-plugin.json" Link="manifests/CSweet.Agent.BusinessAffairs.IPRecordsSpecialist.json" CopyToOutputDirectory="PreserveNewest" />
+    <ProjectReference Include="$(CSweetSourceRepositoriesRoot)/CSweet.Agent.BusinessAffairs.RecordsCoordinator/src/CSweet.Agent.BusinessAffairs.RecordsCoordinator/CSweet.Agent.BusinessAffairs.RecordsCoordinator.csproj" />
+    <Content Include="$(CSweetSourceRepositoriesRoot)/CSweet.Agent.BusinessAffairs.RecordsCoordinator/csweet-plugin.json" Link="manifests/CSweet.Agent.BusinessAffairs.RecordsCoordinator.json" CopyToOutputDirectory="PreserveNewest" />
+    <ProjectReference Include="$(CSweetSourceRepositoriesRoot)/CSweet.Agent.BusinessAffairs.PublicResearchSpecialist/src/CSweet.Agent.BusinessAffairs.PublicResearchSpecialist/CSweet.Agent.BusinessAffairs.PublicResearchSpecialist.csproj" />
+    <Content Include="$(CSweetSourceRepositoriesRoot)/CSweet.Agent.BusinessAffairs.PublicResearchSpecialist/csweet-plugin.json" Link="manifests/CSweet.Agent.BusinessAffairs.PublicResearchSpecialist.json" CopyToOutputDirectory="PreserveNewest" />
+    <ProjectReference Include="$(CSweetSourceRepositoriesRoot)/CSweet.Agent.BusinessAffairs.FilingCoordinator/src/CSweet.Agent.BusinessAffairs.FilingCoordinator/CSweet.Agent.BusinessAffairs.FilingCoordinator.csproj" />
+    <Content Include="$(CSweetSourceRepositoriesRoot)/CSweet.Agent.BusinessAffairs.FilingCoordinator/csweet-plugin.json" Link="manifests/CSweet.Agent.BusinessAffairs.FilingCoordinator.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

@@ -66,9 +66,10 @@ public sealed class OverviewHiringCandidateTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task RetryAutomaticHiringPostsTheBoundRoleAndRetainsErrors(bool succeeds)
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task RetryAutomaticHiringRespectsCooldownAndPostsOnlyTheBoundRoleWhenDue(bool waiting, bool succeeds)
     {
         var org = Guid.NewGuid(); var id = Guid.NewGuid(); var refreshed = 0;
         var recommendation = new HiringRecommendationResponse(id, null, "Producer", "Own delivery", "Pending", null, [], DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
@@ -81,12 +82,20 @@ public sealed class OverviewHiringCandidateTests
         await using var renderer = new HtmlRenderer(provider, provider.GetRequiredService<ILoggerFactory>());
         var rendered = await renderer.Dispatcher.InvokeAsync(() => renderer.RenderComponentAsync<AutomaticHiringControl>(ParameterView.FromDictionary(
             new Dictionary<string, object?> { ["OrganizationId"] = org, ["RecommendationId"] = id,
-                ["BlockReason"] = "GitHub rate limit reached", ["RetryAt"] = DateTimeOffset.UtcNow.AddMinutes(3),
+                ["BlockReason"] = "GitHub rate limit reached", ["RetryAt"] = DateTimeOffset.UtcNow.AddMinutes(waiting ? 3 : -3),
                 ["Retried"] = EventCallback.Factory.Create(this, () => refreshed++) })));
         var html = await renderer.Dispatcher.InvokeAsync(rendered.ToHtmlString);
-        Assert.Contains("Automatic retry after", html); Assert.Contains("GitHub rate limit reached", html);
+        Assert.Contains("GitHub rate limit reached", html);
+        Assert.Equal(waiting, html.Contains("Automatic retry after"));
         var retry = Assert.Single(activator.Buttons, x => x.Variant == Variant.Filled);
+        Assert.Equal(waiting, retry.Disabled);
         await renderer.Dispatcher.InvokeAsync(() => retry.OnClick.InvokeAsync(new MouseEventArgs()));
+        if (waiting)
+        {
+            Assert.Null(api.PostedPath);
+            Assert.Equal(0, refreshed);
+            return;
+        }
         Assert.Equal($"/api/core/organizations/{org:D}/hiring/recommendations/{id:D}/retry", api.PostedPath);
         Assert.Equal(succeeds ? 1 : 0, refreshed);
         if (!succeeds) Assert.Contains("Could not retry hiring", await renderer.Dispatcher.InvokeAsync(rendered.ToHtmlString));

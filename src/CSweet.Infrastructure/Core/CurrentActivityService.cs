@@ -396,14 +396,11 @@ public sealed partial class CurrentActivityService(CSweetDbContext db, IScopedAc
         var lastProgress = snapshot.LastProgress;
         var recent = snapshot.Steps.OrderByDescending(x => x.OccurredAt).ToArray();
         var (kind, label) = DescribeActivity(c);
+        var (waitKind, waitAction) = state == "Waiting" ? DescribeWait(c, run) : (ActivityWaitKind.None, string.Empty);
         var action = state switch
         {
             "Waiting for budget" => "Review the spending decision to resume this task.",
-            "Waiting" => (c.Coordination is null && c.Delivery is null ? Safe(c.Ticket?.WaitingReason) : null) ??
-                (c.Coordination is null && c.Delivery is null && c.Ticket?.Status == WorkTaskStatus.WaitingForApproval ? "Waiting for review or approval" :
-                    c.Work is null && c.StandaloneRun is null && c.Ticket?.Status == WorkTaskStatus.Running &&
-                    c.Ticket.Board?.Kind == WorkBoardKind.Personal && c.Ticket.ClaimEventId is null && c.Ticket.ClaimExpiresAt is null
-                        ? "Waiting for follow-up" : run?.Status == "Queued" ? "Waiting for model capacity" : "Waiting for an agent claim"),
+            "Waiting" => waitAction,
             "Finalizing" => "Agent finished; awaiting workflow result processing",
             "Needs attention" when HasReturnedResult(c) => "Agent finished; workflow result processing is delayed",
             "Needs attention" => Safe(c.Ticket?.BlockReason) ?? "Work is blocked",
@@ -426,12 +423,17 @@ public sealed partial class CurrentActivityService(CSweetDbContext db, IScopedAc
             // employee and model activity, without reading another task's content.
             var blocker = people.FirstOrDefault(x => x.AgentInstallationId == visible?.AgentInstallationId);
             action = blocker is null ? "Waiting for model capacity" : $"Waiting for model capacity; {blocker.DisplayName} is generating a response";
+            waitKind = ActivityWaitKind.ModelCapacity;
         }
         else if (inspect && c.Compute is null && c.Work?.Status == AgentWorkStatus.Pending)
         {
             var busy = await db.AgentWorkItems.AsNoTracking().AnyAsync(x => x.OrganizationId == actor.OrganizationId.ToString() &&
                 x.AgentInstallationId == c.Employee.AgentInstallationId && x.Status == AgentWorkStatus.Leased && x.Id != c.Work.Id, token);
-            if (busy) action = "Queued while this employee handles another request";
+            if (busy)
+            {
+                action = "Queued while this employee handles another request";
+                if (state == "Waiting") waitKind = ActivityWaitKind.AgentQueue;
+            }
         }
         CurrentActivityParticipant? collaborator = null;
         if (inspect && c.Coordination is { } session)
@@ -463,6 +465,7 @@ public sealed partial class CurrentActivityService(CSweetDbContext db, IScopedAc
             Safe(c.Ticket?.Description), inspect ? c.Compute?.Progress : null, generation)
         {
             InspectionRunId = inspect && run?.InspectionHostId != null ? run.Id : null,
+            WaitKind = waitKind,
             RoadmapEpicNumber = ticket.Epic,
             RoadmapStoryNumber = ticket.Story
         };
@@ -525,6 +528,24 @@ public sealed partial class CurrentActivityService(CSweetDbContext db, IScopedAc
     // Collaboration and aggregate review can continue while the source task awaits
     // a decision. Their own delivery lease, rather than the ticket state, proves activity.
     private static bool HasReturnedResult(Candidate c) => c.Work?.Status is AgentWorkStatus.Completed or AgentWorkStatus.DeadLetter or AgentWorkStatus.Cancelled;
+
+    private static (ActivityWaitKind Kind, string Action) DescribeWait(Candidate c, AgentRunLog? run)
+    {
+        if (c.Compute is { } compute) return (ActivityWaitKind.Compute, compute.Action);
+        if (c.Coordination is null && c.Delivery is null)
+        {
+            var reason = Safe(c.Ticket?.WaitingReason);
+            if (c.Ticket?.Status == WorkTaskStatus.WaitingForApproval)
+                return (ActivityWaitKind.Approval, reason ?? "Waiting for review or approval");
+            if (reason is not null) return (ActivityWaitKind.Dependency, reason);
+        }
+        if (c.Work is null && c.StandaloneRun is null && c.Ticket?.Status == WorkTaskStatus.Running &&
+            c.Ticket.Board?.Kind == WorkBoardKind.Personal && c.Ticket.ClaimEventId is null && c.Ticket.ClaimExpiresAt is null)
+            return (ActivityWaitKind.FollowUp, "Waiting for follow-up");
+        return run?.Status == "Queued"
+            ? (ActivityWaitKind.ModelCapacity, "Waiting for model capacity")
+            : (ActivityWaitKind.AgentQueue, "Waiting for an agent claim");
+    }
 
     private static string BaseState(Candidate c, DateTimeOffset now) => c.Work?.Status == AgentWorkStatus.WaitingForBudget ? "Waiting for budget" :
         c.Compute is not null ? c.Compute.State : HasReturnedResult(c) ?

@@ -9,12 +9,12 @@ namespace CSweet.Infrastructure.Llm;
 
 public sealed partial class InferenceBudgetService
 {
-    private static IQueryable<OrganizationUser> Officers(CSweetDbContext db, Guid org, string role, DateTimeOffset now) =>
+    internal static IQueryable<OrganizationUser> Officers(CSweetDbContext db, Guid org, string role, DateTimeOffset now) =>
         db.CoreOrganizationUsers.Where(x => x.OrganizationId == org && x.IsActive && x.ArchivedAt == null &&
             db.LeadershipAssignments.Any(a => a.OrganizationId == org && a.OrganizationUserId == x.Id &&
                 a.PositionKey == role && a.StartsAt <= now && (a.EndsAt == null || a.EndsAt > now)));
 
-    private static async Task NotifyAsync(CSweetDbContext db, Guid org, Guid recipient, string key, string title,
+    internal static async Task NotifyAsync(CSweetDbContext db, Guid org, Guid recipient, string key, string title,
         string body, DateTimeOffset now, CancellationToken ct)
     {
         if (db.UserNotifications.Local.Any(x => x.OrganizationId == org && x.RecipientOrganizationUserId == recipient &&

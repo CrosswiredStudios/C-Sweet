@@ -77,6 +77,10 @@ public sealed class GenAiJob
     public Guid Id { get; set; }
     public Guid OrganizationId { get; set; }
     public Guid AgentInstallationId { get; set; }
+    public Guid? ConversationId { get; set; }
+    public Guid? MessageId { get; set; }
+    public Guid? DelegationId { get; set; }
+    public Guid? AssignmentWorkId { get; set; }
     public Guid? WorkstreamId { get; set; }
     public Guid? WorkItemId { get; set; }
     public Guid ProviderProfileId { get; set; }
@@ -112,6 +116,7 @@ public sealed class MediaAsset
     public Guid? ArtifactId { get; set; }
     public Guid? WorkItemId { get; set; }
     public Guid? BuildId { get; set; }
+    public string? LibraryJson { get; set; }
     public string ProvenanceJson { get; set; } = "{}";
     public string FileName { get; set; } = string.Empty;
     public string ContentType { get; set; } = string.Empty;

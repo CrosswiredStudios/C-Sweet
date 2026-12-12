@@ -21,8 +21,8 @@ public interface IGenAiProviderApiClient
     Task<GenAiJobResponse> CancelJobAsync(Guid jobId, Guid organizationId, CancellationToken cancellationToken = default);
     Task<MediaAssetResponse> UploadMediaAsync(Guid organizationId, Stream content, string fileName, string contentType, CancellationToken cancellationToken = default);
     Task DeleteMediaAsync(Guid assetId, Guid organizationId, CancellationToken cancellationToken = default);
-    /// <summary>Relative URL that streams a stored media asset, for img/video elements and downloads.</summary>
-    string MediaContentUrl(Guid assetId, Guid organizationId);
+    /// <summary>Absolute API URL for a browser-native preview or an explicit file download.</summary>
+    string MediaContentUrl(Guid assetId, Guid organizationId, bool preview = false);
 }
 
 public sealed class GenAiProviderApiClient(HttpClient http) : IGenAiProviderApiClient
@@ -129,8 +129,13 @@ public sealed class GenAiProviderApiClient(HttpClient http) : IGenAiProviderApiC
             throw new ApiClientException(response.StatusCode, await ErrorMessageAsync(response, "The file could not be deleted.", cancellationToken));
     }
 
-    public string MediaContentUrl(Guid assetId, Guid organizationId) =>
-        $"api/media-assets/{assetId:D}/content?organizationId={organizationId:D}";
+    public string MediaContentUrl(Guid assetId, Guid organizationId, bool preview = false)
+    {
+        // Native img, video and anchor requests bypass HttpClient. Resolve against the API
+        // here so a separately hosted web frontend cannot serve its HTML fallback instead.
+        var path = $"api/media-assets/{assetId:D}/content?organizationId={organizationId:D}";
+        return new Uri(http.BaseAddress!, preview ? path + "&preview=true" : path).AbsoluteUri;
+    }
 
     private static async Task<T> ReadTestRunAsync<T>(HttpResponseMessage response, string fallback, CancellationToken token)
     {

@@ -11,7 +11,7 @@ namespace CSweet.Infrastructure.Core;
 /// </summary>
 internal sealed class ApprovedStaffingLineage(CSweetDbContext db, Guid organization)
 {
-    internal sealed record Resolution(ResourceChangeRequestRecord Current, IReadOnlySet<Guid> SourceIds);
+    internal sealed record Resolution(ResourceChangeRequestRecord Current, IReadOnlySet<Guid> SourceIds, int Remaining);
     private readonly Dictionary<Guid, ResourceChangeRequestRecord?> _requests = [];
     private readonly Dictionary<Guid, List<ResourceChangeRequestRecord>> _successors = [];
 
@@ -35,7 +35,8 @@ internal sealed class ApprovedStaffingLineage(CSweetDbContext db, Guid organizat
         return children;
     }
 
-    internal async Task<Resolution?> ResolveAsync(Guid? sourceId, string? role, CancellationToken token)
+    internal async Task<Resolution?> ResolveAsync(Guid? sourceId, string? role, CancellationToken token,
+        bool forHiring = false)
     {
         if (sourceId is null || string.IsNullOrWhiteSpace(role)) return null;
         var initial = await ReadAsync(sourceId.Value, token);
@@ -53,6 +54,11 @@ internal sealed class ApprovedStaffingLineage(CSweetDbContext db, Guid organizat
             }
             if (current.Status != ResourceChangeRequestStatus.Superseded || children.Count != 1 ||
                 !SameScope(initial, children[0]) || !Carries(children[0], role)) return null;
+            // A correction can address a modified position. An existing hire can follow
+            // only a continuous series of equivalent approved positions.
+            if (forHiring && !ResourceChangeService.SameHiringRole(
+                current.Roles.Single(x => x.IsDesired && x.RoleKey == role),
+                children[0].Roles.Single(x => x.IsDesired && x.RoleKey == role))) return null;
             current = children[0];
         }
         // Include earlier recommendations for this continuously retained position, even
@@ -72,12 +78,12 @@ internal sealed class ApprovedStaffingLineage(CSweetDbContext db, Guid organizat
         var fulfilled = await db.WorkforcePlans.Where(x => x.OrganizationId == organization && x.RoleKey == role &&
             x.SourceResourceChangeRequestId.HasValue && ids.Contains(x.SourceResourceChangeRequestId.Value))
             .SumAsync(x => x.FulfilledHeadcount, token);
-        if (fulfilled >= current.Roles.Single(x => x.IsDesired && x.RoleKey == role).Headcount) return null;
-        return new(current, seen);
+        var remaining = current.Roles.Single(x => x.IsDesired && x.RoleKey == role).Headcount - fulfilled;
+        return remaining > 0 ? new(current, seen, remaining) : null;
     }
 
     private static bool Carries(ResourceChangeRequestRecord request, string role) =>
-        request.Roles.Any(x => x.IsDesired && x.RoleKey == role && x.Headcount > 0);
+        request.Roles.Where(x => x.IsDesired && x.RoleKey == role).Take(2).ToArray() is [{ Headcount: > 0 }];
 
     private static bool SameScope(ResourceChangeRequestRecord left, ResourceChangeRequestRecord right) =>
         left.OrganizationId == right.OrganizationId && left.TeamId == right.TeamId &&

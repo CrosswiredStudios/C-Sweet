@@ -7,6 +7,26 @@ namespace CSweet.UnitTests;
 
 public sealed class AgentHireOperationStateTests
 {
+    [Fact]
+    public async Task WithdrawalClearsOnlyTheRelatedRejectedRetry()
+    {
+        var org = Guid.NewGuid();
+        var workflow = Guid.NewGuid();
+        var recommendation = Guid.NewGuid();
+        using var http = new HttpClient(new ConfirmationHandler((_, _) => Task.FromResult(
+            new HttpResponseMessage(HttpStatusCode.Conflict) { Content = JsonContent.Create(new { error = "approval_invalidated" }) })))
+            { BaseAddress = new Uri("http://localhost/") };
+        await using var realtime = new AppRealtimeState(http);
+        using var state = new AgentHireOperationState(http, realtime);
+        var rejected = Observe(state, workflow, AgentHireOperationStatuses.Failed);
+        state.Start(org, workflow, "Engineer", "Morgan", new("review"), recommendation);
+        await rejected;
+        state.ReconcileBacklog(Guid.NewGuid(), new([]));
+        Assert.Single(state.Operations);
+        state.ReconcileBacklog(org, new([]));
+        Assert.Empty(state.Operations);
+    }
+
     [Theory]
     [InlineData(400, "invalid_hire", AgentHireOperationStatuses.Failed)]
     [InlineData(403, "owner_required", AgentHireOperationStatuses.Failed)]

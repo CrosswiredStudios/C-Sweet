@@ -7,6 +7,7 @@
 @using Microsoft.AspNetCore.Components.Forms
 @implements IAsyncDisposable
 @inject HttpClient Http
+@inject IGenAiProviderApiClient MediaApi
 @inject IChatTurnApiClient ChatTurns
 @inject AppRealtimeState Realtime
 @inject CommunicationUnreadState Unread
@@ -401,11 +402,37 @@
                                       <div class="hub-message-attachments" aria-label="@L["Communications.Attachments.AriaLabel"]">
                                           @foreach (var attachment in message.Attachments)
                                           {
+                                              @if (attachment.MediaAssetId is Guid assetId &&
+                                                  MediaAttachmentPolicy.CanPreview(attachment.ContentType))
+                                              {
+                                                  var previewUrl = MediaApi.MediaContentUrl(assetId, OrganizationId, preview: true);
+                                                  <div class="hub-media-preview">
+                                                      @if (MediaAttachmentPolicy.IsVideo(attachment.ContentType))
+                                                      {
+                                                          <video src="@previewUrl" crossorigin="use-credentials" controls playsinline preload="metadata" aria-label="@attachment.FileName"></video>
+                                                      }
+                                                      else
+                                                      {
+                                                          <img src="@previewUrl" crossorigin="use-credentials" alt="@attachment.FileName" loading="lazy" />
+                                                      }
+                                                      <a href="@MediaApi.MediaContentUrl(assetId, OrganizationId)" download="@attachment.FileName" title="@attachment.Sha256">
+                                                          <MudIcon Icon="@Icons.Material.Outlined.Download" Size="Size.Small" />
+                                                          @attachment.FileName (@FormatAttachmentBytes(attachment.SizeBytes))
+                                                      </a>
+                                                      @if (_library != null)
+                                                      {
+                                                          <MudButton Size="Size.Small" OnClick="() => _library.OpenAsync(assetId)">Media tools</MudButton>
+                                                      }
+                                                  </div>
+                                              }
+                                              else
+                                              {
                                               <span class="hub-message-attachment" title="@attachment.Sha256">
                                                   <MudIcon Icon="@AttachmentIcon(attachment.ContentType)" Size="Size.Small" />
                                                   <span>@attachment.FileName</span>
                                                   <small>@FormatAttachmentBytes(attachment.SizeBytes)</small>
                                               </span>
+                                              }
                                           }
                                       </div>
                                   }
@@ -673,6 +700,9 @@
                             </div>
                         }
                         <div class="hub-composer-surface">
+                        <MediaLibraryPanel @key="(_selected.Id, PerspectiveAgentId, OrganizationId)" @ref="_library"
+                            ConversationId="_selected.Id" OrganizationId="OrganizationId" Draft="DraftMediaAsync"
+                            ReadOnly="@(_hub?.IsReadOnlyPerspective == true || ComposerBlocked || _sending)" />
                         <ConversationMediaUploader @key="(OrganizationId, _selected.Id, PerspectiveAgentId)"
                             OrganizationId="@OrganizationId" ConversationId="@_selected.Id" Compact="true"
                             Attachments="@_pendingAttachments" Disabled="@(_sending || ComposerBlocked)"
@@ -1436,6 +1466,15 @@
             if (_realtimeRefreshPending)
                 _ = InvokeAsync(RefreshFromRealtimeAsync);
         }
+    }
+
+    private MediaLibraryPanel? _library;
+    private async Task DraftMediaAsync((MediaAssetResponse Asset, string Brief) request)
+    {
+        if (_selected == null || _hub?.IsReadOnlyPerspective == true || ComposerBlocked || _sending) return;
+        if (_pendingAttachments.Count >= 8) { _notice = "Remove an attachment to add this file."; return; }
+        await AttachmentUploadedAsync(new(OrganizationId, _selected.Id, request.Asset));
+        _draft = string.IsNullOrWhiteSpace(_draft) ? request.Brief : _draft + "\n" + request.Brief;
     }
 
     private Task AttachmentUploadedAsync(ConversationMediaUploaded uploaded)

@@ -145,7 +145,27 @@ public abstract class ComfyUiGenAiProviderAdapter(IHttpClientFactory clients) : 
         var workflow = GenAiAdapterHelpers.RenderTemplate(operation.TemplateJson!, request);
         for (var index = 0; index < sourceFileNames.Count; index++)
             workflow = workflow.Replace($"{{{{source_asset_{index}}}}}", GenAiAdapterHelpers.JsonStringContent(sourceFileNames[index]), StringComparison.Ordinal);
-        return workflow;
+        if (request.Production is not { Variants: > 1 } plan) return workflow;
+        // One provider submission. Independent branches reuse ComfyUI's loaded models.
+        var graph = JsonNode.Parse(workflow)!.AsObject();
+        var seed = request.Seed ?? 0;
+        for (int i = 1; i < plan.Variants; i++)
+        {
+            var branch = JsonNode.Parse(RenderWorkflow(operation, request with
+                { Production = null, Seed = (int)(((long)seed + i) & int.MaxValue) }, sourceFileNames))!.AsObject();
+            string Prefix(string id) => $"variant{i}_{id}";
+            foreach (var (id, node) in branch)
+            {
+                if (node?["inputs"] is JsonObject inputs)
+                    foreach (var (_, value) in inputs)
+                        if (value is JsonArray { Count: 2 } link && link[0] is JsonValue key &&
+                            key.TryGetValue<string>(out var from) && branch.ContainsKey(from) &&
+                            link[1] is JsonValue port && port.TryGetValue<int>(out _))
+                            link[0] = Prefix(from);
+                graph.Add(Prefix(id), node!.DeepClone());
+            }
+        }
+        return graph.ToJsonString();
     }
 
     public async Task<GenAiAdapterSubmission> SubmitAsync(GenAiProviderProfile profile, GenAiOperationConfiguration operation, GenAiMediaRequest request,
@@ -253,7 +273,14 @@ public abstract class ComfyUiGenAiProviderAdapter(IHttpClientFactory clients) : 
         var results = new List<GenAiAdapterOutput>();
         try
         {
-            foreach (var item in items.EnumerateArray())
+            var files = items.EnumerateArray().ToList();
+            for (var i = 1; i < 4 && outputs.TryGetProperty($"variant{i}_{operation.OutputSelector}", out var variant); i++)
+            {
+                var extra = MediaOutputKeys.Select(k => variant.TryGetProperty(k, out var value) ? value : default)
+                    .FirstOrDefault(x => x.ValueKind == JsonValueKind.Array);
+                if (extra.ValueKind == JsonValueKind.Array) files.AddRange(extra.EnumerateArray());
+            }
+            foreach (var item in files)
             {
                 var fileName = item.GetProperty("filename").GetString()!;
                 var subfolder = item.TryGetProperty("subfolder", out var sf) ? sf.GetString() : "";

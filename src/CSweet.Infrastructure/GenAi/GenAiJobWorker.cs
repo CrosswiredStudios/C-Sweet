@@ -36,11 +36,38 @@ public sealed class GenAiJobWorker(IServiceScopeFactory scopes, ILogger<GenAiJob
         }
     }
 
+    internal static async Task ResumeAssignmentsAsync(CSweetDbContext db, DateTimeOffset now, CancellationToken token)
+    {
+        // A completion may race lease surrender. Reconcile the persisted pair even after restart.
+        var ready = (from finished in db.GenAiJobs
+            join work in db.AgentWorkItems on finished.AssignmentWorkId equals (Guid?)work.Id
+            where finished.AssignmentWorkId != null && finished.AgentInstallationId == work.AgentInstallationId &&
+                finished.CompletedAt != null && work.Status == AgentWorkStatus.Pending &&
+                work.LastError == "runtime.media.wait" && work.AvailableAt > now && work.DeadlineAt > now
+            select work).Take(20);
+        if (db.Database.IsRelational())
+        {
+            var ids = ready.Select(x => x.Id);
+            await db.AgentWorkItems.Where(x => ids.Contains(x.Id) && x.Status == AgentWorkStatus.Pending &&
+                x.LastError == "runtime.media.wait").ExecuteUpdateAsync(s => s.SetProperty(x => x.AvailableAt, now)
+                    .SetProperty(x => x.LastError, (string?)null), token);
+            return;
+        }
+        var items = await ready.ToListAsync(token);
+        foreach (var work in items)
+        {
+            work.AvailableAt = now;
+            work.LastError = null;
+        }
+        if (items.Count != 0) await db.SaveChangesAsync(token);
+    }
+
     private async Task<bool> ProcessOneAsync(CancellationToken token)
     {
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<CSweetDbContext>();
         var now = DateTimeOffset.UtcNow;
+        await ResumeAssignmentsAsync(db, now, token);
         var candidate = await db.GenAiJobs.AsNoTracking()
             .Where(x => (x.Status == GenAiJobStatus.Queued || x.Status == GenAiJobStatus.Running) &&
                 (!x.LeaseExpiresAt.HasValue || x.LeaseExpiresAt < now))
@@ -59,11 +86,13 @@ public sealed class GenAiJobWorker(IServiceScopeFactory scopes, ILogger<GenAiJob
         var adapter = scope.ServiceProvider.GetServices<IGenAiProviderAdapter>().Single(x => x.ProviderType == profile.ProviderType);
         var secrets = scope.ServiceProvider.GetRequiredService<ILlmProviderSecretStore>();
         var store = scope.ServiceProvider.GetRequiredService<IMediaAssetStore>();
-        var key = profile.ApiKeySecretName is null ? null : await secrets.GetAsync(profile.ApiKeySecretName, token);
+        var original = JsonSerializer.Deserialize<GenAiMediaRequest>(job.RequestJson, JsonOptions);
+        var local = original?.Production?.Local == true;
+        var key = local || profile.ApiKeySecretName is null ? null : await secrets.GetAsync(profile.ApiKeySecretName, token);
 
         try
         {
-            if (job.Status == GenAiJobStatus.Queued)
+            if (job.Status == GenAiJobStatus.Queued || local)
             {
                 job.Status = GenAiJobStatus.Running;
                 job.StartedAt ??= DateTimeOffset.UtcNow;
@@ -76,6 +105,12 @@ public sealed class GenAiJobWorker(IServiceScopeFactory scopes, ILogger<GenAiJob
                 var inputs = await OpenInputsAsync(db, store, job, request, token);
                 try
                 {
+                    if (local)
+                    {
+                        var media = inputs.Values.Select(i => new GenAiAdapterOutput(i.FileName, i.ContentType, i.Content)).ToList();
+                        await CompleteAsync(db, store, job, media, token);
+                        return true;
+                    }
                     var submission = await adapter.SubmitAsync(profile, operation, request, inputs, key, token);
                     job.ProviderJobId = submission.ProviderJobId;
                     if (submission.IsComplete) await CompleteAsync(db, store, job, submission.Outputs, token);
@@ -121,6 +156,13 @@ public sealed class GenAiJobWorker(IServiceScopeFactory scopes, ILogger<GenAiJob
                 if (poll.Failed) await FailAsync(db, job, poll.ErrorCode ?? "provider_error", poll.ErrorMessage ?? "Provider job failed.", token);
                 else await CompleteAsync(db, store, job, poll.Outputs, token);
             }
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // Another worker or a cancellation committed the terminal state and its notification.
+            // Never turn a lost race into a second terminal event.
+            if (!await db.GenAiJobs.AsNoTracking().AnyAsync(j => j.Id == job.Id && j.CompletedAt != null, token))
+                throw;
         }
         catch (Exception exception) when (exception is not OperationCanceledException || !token.IsCancellationRequested)
         {
@@ -178,6 +220,7 @@ public sealed class GenAiJobWorker(IServiceScopeFactory scopes, ILogger<GenAiJob
 
     private static async Task CompleteAsync(CSweetDbContext db, IMediaAssetStore store, GenAiJob job, IReadOnlyList<GenAiAdapterOutput> outputs, CancellationToken token)
     {
+        var originals = outputs;
         try
         {
             if (outputs.Count == 0)
@@ -185,6 +228,13 @@ public sealed class GenAiJobWorker(IServiceScopeFactory scopes, ILogger<GenAiJob
             var persistedStatus = await db.GenAiJobs.AsNoTracking().Where(x => x.Id == job.Id).Select(x => x.Status).SingleAsync(token);
             if (persistedStatus == GenAiJobStatus.Canceled) return;
 
+            var request = JsonSerializer.Deserialize<GenAiMediaRequest>(job.RequestJson, JsonOptions);
+            if (request?.Production is { } plan)
+            {
+                await ValidateOutputsAsync(outputs, token);
+                outputs = await MediaFinisher.ProcessAsync(plan, outputs, token);
+                if (await db.GenAiJobs.AsNoTracking().AnyAsync(j => j.Id == job.Id && j.CompletedAt != null, token)) return;
+            }
             // Validate every file before storing any, so a bad second output never leaves orphaned files behind.
             var accepted = await ValidateOutputsAsync(outputs.Take(4).ToList(), token);
             var provenance = Provenance(job);
@@ -197,12 +247,14 @@ public sealed class GenAiJobWorker(IServiceScopeFactory scopes, ILogger<GenAiJob
                     Id = Guid.NewGuid(), OrganizationId = job.OrganizationId,
                     CreatingAgentInstallationId = job.AgentInstallationId == GenAiJob.OperatorTestInstallationId ? null : job.AgentInstallationId,
                     GenAiJobId = job.Id, WorkstreamId = job.WorkstreamId, WorkItemId = job.WorkItemId, ProvenanceJson = provenance,
+                    Width = output.Width, Height = output.Height, DurationSeconds = output.DurationSeconds,
                     FileName = Path.GetFileName(output.FileName), ContentType = contentType,
                     SizeBytes = saved.SizeBytes, Sha256 = saved.Sha256, StorageKey = saved.StorageKey, CreatedAt = DateTimeOffset.UtcNow
                 };
                 db.MediaAssets.Add(asset);
                 assets.Add(asset);
             }
+            job.Revision++;
             job.Status = GenAiJobStatus.Succeeded;
             job.CompletedAt = job.UpdatedAt = DateTimeOffset.UtcNow;
             job.RequestJson = "{}";
@@ -213,6 +265,8 @@ public sealed class GenAiJobWorker(IServiceScopeFactory scopes, ILogger<GenAiJob
         }
         finally
         {
+            if (!ReferenceEquals(originals, outputs))
+                foreach (var item in originals) await item.Content.DisposeAsync();
             foreach (var output in outputs) await output.Content.DisposeAsync();
         }
     }
@@ -251,6 +305,7 @@ public sealed class GenAiJobWorker(IServiceScopeFactory scopes, ILogger<GenAiJob
 
     private static async Task FailAsync(CSweetDbContext db, GenAiJob job, string code, string message, CancellationToken token)
     {
+        job.Revision++;
         job.Status = GenAiJobStatus.Failed;
         job.ErrorCode = code.Length > 160 ? code[..160] : code;
         job.ErrorMessage = message.Length > 2048 ? message[..2048] : message;
@@ -272,6 +327,10 @@ public sealed class GenAiJobWorker(IServiceScopeFactory scopes, ILogger<GenAiJob
         operationConfigurationId = job.OperationConfigurationId,
         providerProfileId = job.ProviderProfileId,
         providerJobId = job.ProviderJobId,
+        recipe = JsonSerializer.Deserialize<GenAiMediaRequest>(job.RequestJson, JsonOptions) is { Production: not null } recipe
+            ? new { recipe.SourceAssetIds, recipe.Seed, recipe.Width, recipe.Height, recipe.Production,
+                prompt = job.ConversationId != null ? recipe.Prompt : null,
+                negativePrompt = job.ConversationId != null ? recipe.NegativePrompt : null } : null,
         promptSha256 = job.PromptHash
     }, JsonOptions);
 
@@ -359,11 +418,12 @@ public static class GenAiJobEvents
 
     /// <summary>
     /// Adds <c>com.csweet.media-job.completed.v1</c> to the outbox, targeted at the requesting agent. Operator test runs
-    /// and jobs outside a project are not announced. Call before <c>SaveChangesAsync</c>.
+    /// and jobs without an authorized origin are not announced. Call before <c>SaveChangesAsync</c>.
     /// </summary>
     public static async Task AddCompletedAsync(CSweetDbContext db, GenAiJob job, IReadOnlyList<MediaAsset> assets, CancellationToken token)
     {
-        if (job.AgentInstallationId == GenAiJob.OperatorTestInstallationId || job.WorkstreamId is not { } workstreamId) return;
+        if (job.AgentInstallationId == GenAiJob.OperatorTestInstallationId || (job.WorkstreamId is null && job.ConversationId is null)) return;
+        var workstreamId = job.WorkstreamId ?? Guid.Empty;
         var profileKey = await db.Workstreams.AsNoTracking().Where(x => x.Id == workstreamId).Select(x => x.ProfileKey).FirstOrDefaultAsync(token);
         var now = DateTimeOffset.UtcNow;
         var status = job.Status.ToString();

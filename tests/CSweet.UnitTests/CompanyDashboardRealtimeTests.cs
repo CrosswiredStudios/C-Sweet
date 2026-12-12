@@ -22,6 +22,42 @@ namespace CSweet.UnitTests;
 public sealed class CompanyDashboardRealtimeTests
 {
     [Fact]
+    public async Task CancelledHireCannotStayActionableWhenItsRefreshFails()
+    {
+        var org = Guid.NewGuid();
+        var handler = new Handler { ItemCount = 1, Issues = new([]) };
+        await using var fixture = new Fixture(handler);
+        var output = await fixture.RenderAsync(org);
+        Assert.Contains("Suggestion 1", await fixture.Renderer.Dispatcher.InvokeAsync(output.ToHtmlString));
+        handler.ItemCount = 0;
+        handler.FailHiring = true;
+        await fixture.Renderer.Dispatcher.InvokeAsync(() => fixture.Publish(org, AppRealtimeEvents.AgentHireOperationChanged));
+        var failed = await fixture.Renderer.Dispatcher.InvokeAsync(output.ToHtmlString);
+        Assert.DoesNotContain("Suggestion 1", failed);
+        Assert.Contains("This information could not be loaded", failed);
+        Assert.DoesNotContain("Nothing needs your attention", failed);
+        handler.FailHiring = false;
+        await fixture.Renderer.Dispatcher.InvokeAsync(() => fixture.Publish(org));
+        Assert.Contains("Nothing needs your attention", await fixture.Renderer.Dispatcher.InvokeAsync(output.ToHtmlString));
+    }
+
+    [Fact]
+    public async Task StaffingMatchAppearsOnHireAndClearsOnTeamChange()
+    {
+        var org = Guid.NewGuid();
+        var handler = new Handler { ItemCount = 0, Issues = new([]) };
+        await using var fixture = new Fixture(handler);
+        var output = await fixture.RenderAsync(org);
+        handler.Matches = [new(Guid.NewGuid(), Guid.NewGuid(), "engineer", "Engineer", Guid.NewGuid(),
+            "Planning lead", Guid.NewGuid(), "Delivery", 4, null, null, Guid.NewGuid(), "Morgan", Guid.NewGuid())];
+        await fixture.Renderer.Dispatcher.InvokeAsync(() => fixture.Publish(org, AppRealtimeEvents.HiringRecommendationsChanged));
+        Assert.Contains("Add Morgan to Delivery?", await fixture.Renderer.Dispatcher.InvokeAsync(output.ToHtmlString));
+        handler.Matches = [];
+        await fixture.Renderer.Dispatcher.InvokeAsync(() => fixture.Publish(org, AppRealtimeEvents.EmployeeDirectoryChanged));
+        Assert.DoesNotContain("Add Morgan", await fixture.Renderer.Dispatcher.InvokeAsync(output.ToHtmlString));
+    }
+
+    [Fact]
     public async Task NamedComputeBlockerRendersOnceAndClearsOnComputeChange()
     {
         var org = Guid.NewGuid();
@@ -377,12 +413,14 @@ public sealed class CompanyDashboardRealtimeTests
         public Func<Task>? FirstHiringRead { get; set; }
         public CancellationToken FirstToken { get; private set; }
         public int HiringReads { get; private set; }
+        public bool FailHiring { get; set; }
         public int ItemCount { get; set; } = 1;
         public OverviewIssueDirectory? Issues { get; set; }
         public System.Net.HttpStatusCode IssueStatus { get; set; } = System.Net.HttpStatusCode.OK;
         public IReadOnlyList<PendingAgentQuestionResponse> Questions { get; set; } = [];
         public int IssueReads { get; private set; }
         public bool IncludeCompute { get; set; }
+        public IReadOnlyList<StaffingMatch> Matches { get; set; } = [];
         public ComputeSetupStatus? Setup { get; set; }
         public bool IncludeIncident { get; set; }
         public bool ComputeAllowed { get; set; }
@@ -416,6 +454,7 @@ public sealed class CompanyDashboardRealtimeTests
             else if (path.EndsWith("/dashboard/hiring"))
             {
                 var read = ++HiringReads;
+                if (FailHiring) return new(System.Net.HttpStatusCode.ServiceUnavailable);
                 if (read == 1)
                 {
                     FirstToken = token;
@@ -425,8 +464,10 @@ public sealed class CompanyDashboardRealtimeTests
                 result = new HiringBacklogResponse(Enumerable.Range(0, ItemCount).Select(i =>
                     new HiringRecommendationResponse(Guid.NewGuid(), null, $"Suggestion {(ItemCount == 1 ? read : i)}", "Objective",
                         "Pending", null, [], DateTimeOffset.UtcNow, DateTimeOffset.UtcNow)
-                    { RemainingHeadcount = 1, HiringUrl = "/marketplace" }).ToArray());
+                    { RemainingHeadcount = 1, HiringUrl = "/marketplace" }).ToArray()) { StaffingMatches = Matches };
             }
+            else if (path.EndsWith("/inference-budgets/finance"))
+                result = new BusinessFinance(DateTimeOffset.UtcNow, null, true, null, null, null, false, [], [], 0);
             else if (path.EndsWith("/personal-todos/attention")) result = Array.Empty<BlockedWorkAttentionResponse>();
             else if (path.EndsWith("/dashboard/layout")) result = new DashboardLayoutRequest(DashboardWidgets.DefaultOrder);
             else if (path.EndsWith("/compute"))

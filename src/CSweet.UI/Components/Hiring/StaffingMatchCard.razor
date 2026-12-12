@@ -1,0 +1,54 @@
+@using System.Net.Http.Json
+@using CSweet.Contracts.Core
+@inject HttpClient Http
+
+<AttentionRequestCard Kind="Hiring" EmployeeId="Match.RequesterId" Name="@Match.Requester"
+                      Context="@Match.Project" Prompt="@($"Add {Match.Employee} to {Match.Team}?")"
+                      Description="@($"{Match.Employee} is already hired and available for the {Match.Title} role in {Match.Requester}’s approved staffing plan.")"
+                      Status="@Status" RightAlignedActions="true">
+    <BodyContent>
+        @if (_error is not null) { <MudText role="alert" Color="Color.Error">@_error</MudText> }
+    </BodyContent>
+    <ChildContent>
+        @if (_done is null)
+        {
+            <MudButton Href="@($"/organizations/{OrganizationId:D}/employees/{Match.EmployeeId:D}")">View employee</MudButton>
+            <MudButton Disabled="_busy" OnClick="() => DecideAsync(false)">Keep unassigned</MudButton>
+            <MudButton Disabled="_busy" Color="Color.Primary" Variant="Variant.Filled" OnClick="() => DecideAsync(true)">Add to team</MudButton>
+        }
+    </ChildContent>
+</AttentionRequestCard>
+
+@code {
+    [Parameter] public Guid OrganizationId { get; set; }
+    [Parameter, EditorRequired] public StaffingMatch Match { get; set; } = default!;
+    [Parameter] public EventCallback Changed { get; set; }
+    private bool _busy;
+    private string? _error, _done;
+    private string Status => _done ?? (_busy ? "Saving…" :
+        $"Grants team{(Match.ProjectId.HasValue ? " and project" : "")} access. Reporting lines stay the same.");
+
+    private async Task DecideAsync(bool approve)
+    {
+        if (_busy || _done is not null) return;
+        _busy = true;
+        _error = null;
+        try
+        {
+            var choice = new DecideStaffingMatch(Match.RequestId, Match.RoleId, Match.TeamId,
+                Match.TeamRevision, Match.ProjectId, Match.EmployeeId, Match.InstallationId, approve);
+            using var response = await Http.PostAsJsonAsync($"api/core/organizations/{OrganizationId:D}/dashboard/staffing-matches/decide", choice);
+            if (response.IsSuccessStatusCode)
+                _done = approve ? $"{Match.Employee} joined {Match.Team}." : "Employee kept unassigned.";
+            else if (response.StatusCode == System.Net.HttpStatusCode.Conflict)
+                _error = "Staffing has changed. Review the updated team before trying again.";
+            else response.EnsureSuccessStatusCode();
+            await Changed.InvokeAsync();
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
+        {
+            _error = "Couldn’t confirm the decision. Refresh to check the team before retrying.";
+        }
+        finally { _busy = false; }
+    }
+}

@@ -67,13 +67,22 @@ creation time and stable row key. `ReadExecutionAsync` resolves provider queues 
 stale progress for potentially executing candidates before pagination, reusing those
 snapshots during rendering. Full provider stream bodies remain on demand. The client
 reapplies execution priority across the full list as leases and progress age.
-`CurrentActivity.RefreshAsync` automatically follows the authorized 50-item pages
+`CurrentActivityClient.ReadAsync` automatically follows the authorized 50-item pages
 to the end and deduplicates row keys before replacing the displayed list. Filters,
 organization changes, and disposal cancel stale page reads. The full list is always
 available by scrolling, with no Show all, Show fewer, or Load more work action.
 `ActivityCard` places the agent identity and runtime status in a compact top row,
-followed by a single-line, ellipsized ticket-title link, a project or board caption,
-and the current step. Recognized roadmap keys add captions such as **Epic 1** and
+followed by a single-line ticket-title link, the current step, and a footer with the
+work type and project or board context. `CurrentActivityItem.ActivityKind` determines
+the icon, label, card tint, portrait ring and accent edge. The badge follows execution
+state independently. Unknown kinds use the neutral Background presentation.
+`ActivityKindCatalog` groups each work type's icon, palette, and label keys.
+`CurrentActivityService.DescribeWait` supplies `CurrentActivityItem.WaitKind` from
+the queue, task and model state. `ActivityPresentation` uses this value to select
+the waiting heading independently of the action text. A single clock sample
+per render determines lease expiry, progress freshness, speed visibility and age.
+The details button mounts the related links and diagnostics only while expanded.
+Recognized roadmap keys add captions such as **Epic 1** and
 **Story 3**. `CurrentActivityService.TicketPresentation` removes matching proposal
 prefixes from displayed titles, including legacy roadmap prefixes on project tickets.
 The full readable title appears in the link's accessible text and native tooltip.
@@ -93,17 +102,19 @@ Both the portrait and name link to employee details. Collaboration headings use
 the authorized, sanitized session subject, falling back to the linked task title
 or “Agent coordination.” Project links use the authorized task board's WorkstreamId;
 missing associations never produce guessed project links. The active participant
-has a pulsing circle behind their portrait; reduced motion and Pause animation
-retain a static highlight. Waiting, recovering and unconfirmed rows do not pulse.
+has a rotating portrait ring and the connecting dot travels toward the other
+participant. Reduced motion and Pause animation keep the portraits and status
+visible without movement. Only confirmed execution animates.
 `ActivityCard` places the current action or “What's needed” below the ticket metadata;
 needs-attention rows retain their attention label. Agent portraits retain their active
 highlight, and the runtime status's accessible label includes the specific active role
 (for example, “Reviewing now”). Narrow collaboration headers stack the two agents
 using container queries while keeping runtime status in the top row.
-Waiting cards emphasize the reported dependency or queue reason. Cards show recent
-workspace operations with timestamps; generic model-call chatter stays out of this
-compact history. Technical details disclosures have been removed. Peek at provider
-stream opens the existing authorized feed inline and fetches only on demand.
+Waiting cards show the reported dependency or queue reason. **Activity details**
+expands locally to show timing, participants, confirmed compute progress, recent
+workspace operations and links to related work where available. It does not start
+model inspection. The separate **Stream** control opens the authorized feed inline
+on demand. Budget and automatic hiring actions remain outside both disclosures.
 No synthetic progress or percentage completion is generated.
 
 ### Live generation speed
@@ -131,9 +142,10 @@ reading the run, rather than the list request's initial timestamp. A streaming
 sample committed during the awaited list queries is current output, not future
 data; genuinely future-dated and stale samples remain hidden.
 
-`ActivityCard` places the localized `42.3 tok/s` or `~42.3 tok/s` badge beside the
-current **Generating a response** action, with responsive wrapping and an accessible
-measurement label and explanatory tooltip. Earlier workspace steps remain history;
+`ActivityCard` shows a fresh `42.3 tok/s` or `~42.3 tok/s` measurement inside
+**Stream**, with a localized accessible label and explanatory tooltip. This replaces
+the redundant generation row while the measurement is visible. The live dot requires
+an open inspector reporting live output. Earlier workspace steps remain history;
 speed never attaches to a previous tool action or averages across an entire task.
 Tool handoff, a newer workspace observation, completed/failed/cancelled calls,
 waiting/recovery, lost diagnostics, disconnects and observations aged 15 seconds
@@ -241,12 +253,22 @@ waiting card's real counters/timestamps without an executing portrait or fake pr
 
 ## Reasoning and actions
 
-**Peek at provider stream** opens `ModelInspector` for the selected run. Its
+**Stream** opens `ModelInspector` for the selected run. `ActivityFeedSession.StreamChanged`
+accepts status only for the selected authorized run. A new run, closed stream or
+loss of access clears the previous indicator. Generation speed alone cannot mark
+the stream live. The inspector's
 `IModelInspectionClient` subscribes immediately over browser SSE. For a work
-attempt, `CurrentActivity.FollowAttemptAsync` discovers subsequent calls even
+attempt, `ActivityFeedSession.FollowAttemptAsync` discovers subsequent calls even
 when dashboard updates or audit delivery stall. `CurrentActivityFeedReader`
 supplies progress and lifecycle entries separately. Generation speed uses the
 sampled counters on `AgentRunLog`, including when the inspector is closed.
+
+`CurrentActivity.ReconcileAsync` replaces the session on a change of employee,
+work item, attempt, standalone model run, or inspection permission. This cancels
+old reads and restarts discovery when permission returns on the same attempt.
+`ModelInspector` reports typed status transitions to the list while updating
+the output locally. `currentActivity.js` observes the selected feed for new text
+and follows the latest output while the follow control is enabled.
 
 `ModelStreamRegistry` sees provider updates before `ModelStreamCoalescer`
 batches delivery to the requesting agent. A viewer receives a snapshot and
@@ -303,7 +325,9 @@ packages keep the existing model delivery contract.
 - `CSweet.Api/Core/CompanyDashboardEndpoints`: activity list, attempt feed, standalone model feed.
 - `CSweet.Infrastructure/Core/CurrentActivityService`: discovery, scope, authorization, state.
 - `CSweet.Infrastructure/Core/CurrentActivityFeedReader`: evidence projection and watermark paging.
-- `CSweet.UI/Components/CurrentActivity`: card list, inline provider stream, event reconciliation, fragment grouping.
+- `CSweet.UI/Components/CurrentActivity`: card list, selection and event reconciliation.
+- `CSweet.UI/Services/CurrentActivityClient`: paginated activity and feed requests.
+- `CSweet.UI/Components/ActivityFeedSession`, `ActivityStreamPanel`: inspection lifecycle, fragment grouping and stream controls.
 - `CSweet.UI/Components/ActivityCard`, `ActivityAgent`: activity-specific card layouts and employee identities.
 - `CSweet.UI/wwwroot/currentActivity.js`: scroll following, dismissal, focus restoration.
 - `CurrentActivityTests`, `CurrentActivityRenderingTests`, and `CompanyDashboard*Tests`:

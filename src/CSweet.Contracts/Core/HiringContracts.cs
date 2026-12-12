@@ -80,7 +80,15 @@ public sealed record HiringRecommendationResponse(
 public sealed record HiringBacklogResponse(IReadOnlyList<HiringRecommendationResponse> Recommendations)
 {
     public IReadOnlyList<StaffingCorrectionResponse> PendingCorrections { get; init; } = [];
+    public IReadOnlyList<StaffingMatch> StaffingMatches { get; init; } = [];
 }
+
+public sealed record StaffingMatch(Guid RequestId, Guid RoleId, string RoleKey, string Title,
+    Guid RequesterId, string Requester, Guid TeamId, string Team, long TeamRevision,
+    Guid? ProjectId, string? Project, Guid EmployeeId, string Employee, Guid InstallationId);
+
+public sealed record DecideStaffingMatch(Guid RequestId, Guid RoleId, Guid TeamId, long TeamRevision,
+    Guid? ProjectId, Guid EmployeeId, Guid InstallationId, bool Approve);
 
 public sealed record UpsertHiringRecommendationRequest(
     [property: Required] string Title,

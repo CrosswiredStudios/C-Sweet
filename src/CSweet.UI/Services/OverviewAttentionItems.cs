@@ -18,7 +18,8 @@ public static class OverviewAttentionItems
 
     private static bool IsInvalidationEvent(string eventType) => eventType is
         AppRealtimeEvents.SuggestionsChanged or AppRealtimeEvents.ProjectImportChanged or AppRealtimeEvents.ApprovalChanged or
-        AppRealtimeEvents.HiringRecommendationsChanged or AppRealtimeEvents.ProjectIncidentChanged or AppRealtimeEvents.CoordinationFailureChanged or AppRealtimeEvents.ComputeChanged or
+        AppRealtimeEvents.HiringRecommendationsChanged or AppRealtimeEvents.AgentHireOperationChanged or
+        AppRealtimeEvents.ProjectIncidentChanged or AppRealtimeEvents.CoordinationFailureChanged or AppRealtimeEvents.ComputeChanged or
         CommunicationEvents.DecisionUpdated or AppRealtimeEvents.WorkBoardChanged or AppRealtimeEvents.WorkDeliveryChanged or
         AppRealtimeEvents.ResourceChanged or AppRealtimeEvents.EmployeeDirectoryChanged;
     public static bool IsPending(string status) =>
@@ -28,6 +29,10 @@ public static class OverviewAttentionItems
 
     public static bool IsActionable(HiringRecommendationResponse item) =>
         IsPending(item.Status) && item.RemainingHeadcount > 0 && !IsAutomaticHiringActivity(item);
+
+    public static IEnumerable<HiringRecommendationResponse> PendingHires(HiringBacklogResponse? hiring) =>
+        hiring is null ? [] : hiring.Recommendations.Where(item => IsActionable(item) &&
+            !hiring.StaffingMatches.Any(m => m.RequestId == item.SourceResourceChangeRequestId && m.RoleKey == item.RoleKey));
 
     public static bool IsAutomaticHiringActivity(HiringRecommendationResponse item)
     {
@@ -120,7 +125,7 @@ public static class OverviewAttentionItems
         IReadOnlyList<PendingAgentQuestionResponse>? questions, ComputeDashboard? compute,
         IReadOnlyList<BlockedWorkAttentionResponse>? blockedWork = null, OverviewIssueDirectory? issues = null) =>
         (approvals?.Items.Count(IsActionable) ?? 0) + (approvals?.PendingSpendingCount ?? 0) +
-        (hiring?.Recommendations.Count(IsActionable) ?? 0) + ComputeRequests(compute).Count +
+        PendingHires(hiring).Count() + (hiring?.StaffingMatches.Count ?? 0) + ComputeRequests(compute).Count +
         (FailedComputePreparation(compute, issues) is not null ? 1 : 0) +
         (issues ?? FallbackIssues(blockedWork, questions, approvals?.ProjectIncidents)).UserActions.Count;
 }

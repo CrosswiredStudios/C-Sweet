@@ -690,6 +690,10 @@ public sealed partial class CSweetDbContext : IdentityDbContext<ApplicationUser,
                 WorkforcePlan plan => (Guid?)plan.OrganizationId,
                 ChiefHiringPolicy policy => policy.OrganizationId,
                 HiringPlanDelegation delegation => delegation.OrganizationId,
+                // An available employee can replace a hiring card without changing the plan.
+                TeamMembership membership => membership.OrganizationId,
+                OrganizationTeam team => team.OrganizationId,
+                WorkstreamTeamAssignmentRecord assignment => assignment.OrganizationId,
                 _ => null
             })
             .Where(x => x.HasValue).Select(x => x!.Value).Distinct().ToList();
@@ -923,6 +927,19 @@ public sealed partial class CSweetDbContext : IdentityDbContext<ApplicationUser,
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
+        modelBuilder.Entity<PersonalBankConnection>(bank =>
+        {
+            bank.HasKey(x => new { x.OrganizationId, x.OwnerId });
+            bank.HasOne<OrganizationUser>().WithOne().HasForeignKey<PersonalBankConnection>(x => x.OwnerId).OnDelete(DeleteBehavior.Cascade);
+            bank.Property(x => x.Revision).IsConcurrencyToken();
+        });
+        modelBuilder.Entity<BankConnection>(bank =>
+        {
+            bank.HasKey(x => x.OrganizationId);
+            bank.HasOne<Organization>().WithOne().HasForeignKey<BankConnection>(x => x.OrganizationId).OnDelete(DeleteBehavior.Cascade);
+            bank.Property(x => x.Revision).IsConcurrencyToken();
+            bank.HasIndex(x => x.NextAttempt);
+        });
         modelBuilder.Entity<ProviderInferenceLimit>().HasKey(x => new { x.OrganizationId, x.ProviderId });
         modelBuilder.Entity<ProviderInferenceLimit>().HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Cascade);
         modelBuilder.Entity<InferenceFallbackPreference>().HasIndex(x => new { x.OrganizationId, x.EmployeeId, x.Revision });

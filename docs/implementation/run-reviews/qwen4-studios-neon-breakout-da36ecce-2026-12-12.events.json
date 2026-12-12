@@ -1,0 +1,47 @@
+{
+  "organization": "da36ecce-3668-4c85-9790-365a1106b74c",
+  "project": "27fe46a1-888b-45dc-8f59-4fc57d97423a",
+  "note": "Approximate UTC observation times. Original event timestamps were unavailable.",
+  "events": [
+    {
+      "id": "owner-correction-e4f4242a",
+      "observedAt": "2026-12-12T17:41:00Z",
+      "from": "Owner",
+      "to": "Gabriel Reyes",
+      "purpose": "Request a fresh engineer opening",
+      "result": "Staffing correction in progress",
+      "nextOwner": "Gabriel Reyes",
+      "source": "Current Activity and revision 5 rationale"
+    },
+    {
+      "id": "staffing-revision-5",
+      "observedAt": "2026-12-12T17:46:00Z",
+      "from": "Producer",
+      "to": "Staffing manager",
+      "purpose": "Retain one engineer for the playable build",
+      "result": "Approved, no recommendation visible yet",
+      "nextOwner": "Evelyn Brooks",
+      "source": "Employees → Hiring → Team design approvals"
+    },
+    {
+      "id": "recommendation-0ca805c5-304c-44bf-bdef-ba2d8894b7f7",
+      "observedAt": "2026-12-12T17:51:00Z",
+      "from": "Evelyn Brooks",
+      "to": "Owner",
+      "purpose": "Review game-engineer candidate",
+      "result": "Adrian Silva recommended with one of one positions open",
+      "nextOwner": "Owner",
+      "source": "Company overview → Needs your attention"
+    },
+    {
+      "id": "employee-fec677e7-2044-41a7-a66a-1b761e06545f",
+      "observedAt": "2026-12-12T17:54:00Z",
+      "from": "Hiring workflow",
+      "to": "Qwen4 Studios",
+      "purpose": "Fill the engineer opening",
+      "result": "One Adrian Silva shown as Video Game Engineer. Overview had zero pending items.",
+      "nextOwner": "Project team",
+      "source": "Employees → Org chart and Company overview"
+    }
+  ]
+}

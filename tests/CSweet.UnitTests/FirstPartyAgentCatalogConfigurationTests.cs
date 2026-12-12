@@ -12,6 +12,19 @@ namespace CSweet.UnitTests;
 public sealed class FirstPartyAgentCatalogConfigurationTests
 {
     [Fact]
+    public async Task TaxPreparerResolvesToAnIndependentHireWithBundledPortrait()
+    {
+        var config = new ConfigurationBuilder().AddJsonFile(Path.Combine(RepositoryRoot(), "src", "CSweet.Api", "first-party-agents.json")).Build();
+        var options = config.GetSection(MarketplaceOptions.SectionName).Get<MarketplaceOptions>()!;
+        var catalog = new AgentCatalogService([new FirstPartyAgentCatalogProvider(Options.Create(options))], NullLogger<AgentCatalogService>.Instance);
+        var result = await catalog.GetAvailableAgentsAsync(Guid.NewGuid(), new(Role: "tax-preparer"));
+        var preparer = Assert.Single(result.Agents, x => x.AgentId == "com.csweet.finance.tax-prep");
+        Assert.Equal("Elena Morales", preparer.Name);
+        Assert.EndsWith("/finance-tax-prep-v1.png", preparer.ImageUrl);
+        Assert.True(File.Exists(Path.Combine(RepositoryRoot(), "src", "CSweet.UI", "wwwroot", "images", "agents", "finance-tax-prep-v1.png")));
+    }
+
+    [Fact]
     public void GameEngineer_AdvertisesDeveloperCloneCapabilitiesAndKeepsHiringIdentity()
     {
         using var document = JsonDocument.Parse(File.ReadAllText(Path.Combine(
@@ -324,6 +337,7 @@ public sealed class FirstPartyAgentCatalogConfigurationTests
 
         Assert.Equal("Kai Nakoa", artist.GetProperty("Name").GetString());
         Assert.Equal("artist", artist.GetProperty("RoleKey").GetString());
+        Assert.Equal("_content/CSweet.UI/images/agents/generative-artist-v1.jpg", artist.GetProperty("ImageUrl").GetString());
         Assert.Equal("Generative Artist", artist.GetProperty("RoleName").GetString());
         Assert.Equal("Available", artist.GetProperty("Availability").GetString());
         Assert.True(RoleTaxonomy.SatisfiesRole(["artist"], "game-artist"));

@@ -1,0 +1,68 @@
+@inject IAppLocalizer L
+@inject UserTime UserClock
+
+@{ var selected = Session.Selected; }
+<section class="activity-stream @(_wide ? "wide" : "")" role="region" aria-label="@L["CurrentActivity.Stream.Title"]" data-activity-stream>
+    <header class="activity-popover-header">
+        <div>
+            <h3>@L["CurrentActivity.Stream.Title"]</h3>
+            <div class="activity-meta">@(selected.Provider ?? L["CurrentActivity.NoProvider"]) @selected.Model</div>
+        </div>
+        <button type="button" class="activity-icon-button" data-activity-close
+                aria-label="@L["CurrentActivity.Stream.CloseAriaLabel"]" @onclick="Close">
+            <MudIcon Icon="@Icons.Material.Outlined.Close" />
+        </button>
+    </header>
+    <div class="activity-feed-header">
+        <span class="activity-meta">@selected.EmployeeName</span>
+        <button type="button" aria-expanded="@(_wide ? "true" : "false")" @onclick="() => _wide = !_wide">
+            @L[_wide ? "CurrentActivity.Compact" : "CurrentActivity.Expand"]
+        </button>
+    </div>
+    @if (!selected.CanInspect) { <p class="activity-notice">@L[Session.Failed ? "CurrentActivity.Feed.Error" : "CurrentActivity.Stream.NoAccess"]</p> }
+    else if (selected.AttemptId is null && selected.ModelRunId is null) { <p class="activity-notice">@L["CurrentActivity.Stream.NoAttempt"]</p> }
+    else
+    {
+        @if (Session.Failed) { <MudAlert Severity="Severity.Warning" Dense="true">@L["CurrentActivity.Feed.Error"]</MudAlert> }
+        @if (Session.Loading && Session.Rows.Count == 0) { <MudProgressLinear Indeterminate="true" /> }
+        <div class="activity-feed" data-activity-feed role="log" aria-label="@L["CurrentActivity.Feed.AriaLabel"]" aria-live="@(Session.Follow ? "polite" : "off")" aria-relevant="additions text">
+            @foreach (var entry in Session.Rows)
+            {
+                <article class="activity-feed-entry" @key="entry.Key">
+                    <div>
+                        <span>@entry.Label</span>
+                        <time title="@UserClock.Format(entry.OccurredAt)">@UserClock.Format(entry.OccurredAt, "HH:mm:ss")</time>
+                    </div>
+                    <p>@entry.Text</p>
+                </article>
+            }
+            @if (selected.InspectionRunId is Guid runId)
+            {
+                <ModelInspector OrganizationId="OrganizationId" RunId="runId" Live="true" Changed="StatusChanged" />
+            }
+            else if (!Session.Loading && Session.Rows.Count == 0) { <p class="activity-notice">@L["CurrentActivity.Feed.Empty"]</p> }
+        </div>
+        <div class="activity-feed-controls">
+            <label><input type="checkbox" @bind="Session.Follow" />@L["CurrentActivity.Feed.FollowLatest"]</label>
+            <button type="button" class="activity-feed-refresh" @onclick="Session.RefreshAsync" disabled="@Session.Loading">
+                @L[Session.HasMore ? "CurrentActivity.Feed.Newer" : "CurrentActivity.Feed.Refresh"]
+            </button>
+        </div>
+        @if (!selected.InspectionRunId.HasValue && !Session.Rows.Any(x => x.Kind == "Reasoning")) { <p class="activity-notice">@L["CurrentActivity.Feed.NoReasoning"]</p> }
+        @if (Session.Omitted) { <p class="activity-notice">@L["CurrentActivity.Feed.Bounded"]</p> }
+        @if (Session.EvidenceUnavailable) { <p class="activity-notice">@L["CurrentActivity.Feed.EvidenceUnavailable"]</p> }
+    }
+    <div class="activity-detail-links">
+        @if (selected.BoardId.HasValue && selected.WorkItemId.HasValue) { <a href="@CurrentActivityNavigation.WorkItemHref(OrganizationId, selected)">@L["CurrentActivity.OpenWorkItem"]</a> }
+        @if (selected.InspectionRunId.HasValue) { <a href="@($"/organizations/{OrganizationId}/employees/{selected.EmployeeId}?tab=timeline")">@L["CurrentActivity.OpenHistory"]</a> }
+        <a href="@($"/organizations/{OrganizationId}/employees/{selected.EmployeeId}")">@L["CurrentActivity.EmployeeDetails"]</a>
+    </div>
+</section>
+
+@code {
+    [Parameter, EditorRequired] public ActivityFeedSession Session { get; set; } = null!;
+    [Parameter] public Guid OrganizationId { get; set; }
+    [Parameter] public EventCallback Close { get; set; }
+    [Parameter] public EventCallback<StreamUpdate> StatusChanged { get; set; }
+    private bool _wide;
+}

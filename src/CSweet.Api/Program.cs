@@ -50,6 +50,7 @@ if (!builder.Environment.IsEnvironment("Testing"))
 {
     builder.Services.AddHostedService<ModelsDevRefreshWorker>();
     builder.Services.AddHostedService<InferenceBudgetMonthWorker>();
+    builder.Services.AddHostedService<CSweet.Infrastructure.Finance.BankSyncWorker>();
 }
 builder.Services.Configure<CSweet.Infrastructure.Compute.OfficeComputeCatalogOptions>(builder.Configuration.GetSection("CSweet:OfficeCompute"));
 builder.Services.AddHostedService<AgentCatalogWarmupService>();

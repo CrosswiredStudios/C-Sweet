@@ -15,14 +15,16 @@ public sealed class PlatformWebProxyCapabilityHandler(
     IPluginSecretStore secrets,
     IPluginOAuthTokenBroker tokenBroker,
     IAuditEventWriter audit,
-    ILogger<PlatformWebProxyCapabilityHandler> logger)
+    ILogger<PlatformWebProxyCapabilityHandler> logger,
+    IPluginProviderProfileRegistry? profiles = null)
 {
     private const int MaximumResponseBytes = 4 * 1024 * 1024;
     private const int MaximumRedirects = 5;
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private static readonly HashSet<string> ForwardedHeaders = new(StringComparer.OrdinalIgnoreCase)
     {
-        "Accept", "Accept-Language", "If-Modified-Since", "If-None-Match", "User-Agent"
+        "Accept", "Accept-Language", "If-Modified-Since", "If-None-Match", "User-Agent",
+        "Idempotency-Key", "X-Restli-Protocol-Version"
     };
 
     public async Task<CapabilityResult> HandleAsync(
@@ -51,6 +53,9 @@ public sealed class PlatformWebProxyCapabilityHandler(
             return Failure(request.RequestId, "web.request.v1 permits only POST, PUT, PATCH, and DELETE requests.");
         if (input.Body?.Length > 1024 * 1024)
             return Failure(request.RequestId, "The web request body exceeds the 1 MB limit.");
+        if ((input.ExpectedConnectionVersion != null || input.ResourceTokenId != null) &&
+            string.IsNullOrWhiteSpace(input.Connection))
+            return Failure(request.RequestId, "A connection is required for a bound request.");
 
         var installation = await db.AgentInstallations.AsNoTracking()
             .Include(x => x.PackageVersion).Include(x => x.Grant)
@@ -92,6 +97,8 @@ public sealed class PlatformWebProxyCapabilityHandler(
                 using var handler = CreatePinnedHandler(current, addresses[0]);
                 using var client = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
                 using var outbound = new HttpRequestMessage(new HttpMethod(input.Method), current);
+                string? connectionVersion = null;
+                bool hasResourceDirectory = false;
                 if (input.Body is { Length: > 0 })
                 {
                     outbound.Content = new ByteArrayContent(input.Body);
@@ -100,7 +107,11 @@ public sealed class PlatformWebProxyCapabilityHandler(
                 if (input.Headers is not null)
                 {
                     foreach (var header in input.Headers.Where(x => ForwardedHeaders.Contains(x.Key)))
+                    {
+                        if (header.Value is null || header.Value.Length > 2048 || header.Value.Any(char.IsControl))
+                            return Failure(request.RequestId, "Invalid request header.");
                         outbound.Headers.TryAddWithoutValidation(header.Key, header.Value);
+                    }
                 }
                 if (!string.IsNullOrWhiteSpace(input.Credential))
                 {
@@ -122,17 +133,50 @@ public sealed class PlatformWebProxyCapabilityHandler(
                         x.AgentInstallationId == installationId && x.DeclarationId == input.Connection &&
                         x.Status == CSweet.Domain.Setup.PluginConnectionStatus.Connected, timeout.Token);
                     if (connection is null) return Failure(request.RequestId, "The requested connection is unavailable.");
+                    connectionVersion = Version(connection);
+                    if (connection.ProviderProfile != declaration.ProviderProfile ||
+                        input.ExpectedConnectionVersion != null && input.ExpectedConnectionVersion != connectionVersion)
+                        return Failure(request.RequestId, "Account authorization changed. Select the account again.");
                     if (!string.IsNullOrWhiteSpace(connection.BoundResourceId) &&
                         !string.Equals(connection.BoundResourceId, input.BoundResourceId, StringComparison.Ordinal))
                         return Failure(request.RequestId, "The request is not bound to the installation's confirmed external resource.");
                     var accessToken = await tokenBroker.GetAccessTokenAsync(installationId, connection, timeout.Token);
                     if (accessToken is null) return Failure(request.RequestId, "The connection must be reauthorized.");
+                    var profile = profiles == null ? null : await profiles.ResolveAsync(declaration.ProviderProfile, timeout.Token);
+                    hasResourceDirectory = profile?.ResourceTokenEndpoint != null;
+                    if (input.ResourceTokenId is { } resource)
+                    {
+                        if (input.ExpectedConnectionVersion == null || resource.Length is < 1 or > 200 ||
+                            connection.BoundResourceId is not null && connection.BoundResourceId != resource ||
+                            !Uri.TryCreate(profile?.ResourceTokenEndpoint, UriKind.Absolute, out var directory) ||
+                            directory.UserInfo.Length != 0 || directory.Fragment.Length != 0 ||
+                            directory.Scheme != "https" || directory.Scheme != current.Scheme || directory.Authority != current.Authority ||
+                            Authorize(directory, "GET", null, input.Connection, manifest, grantedWeb, false) is null ||
+                            installation.SetupState != CSweet.Domain.Setup.PluginSetupState.Ready)
+                            return Failure(request.RequestId, "The resource directory is not approved.");
+                        // Resolve a child account credential on the same pinned origin. Never
+                        // return a directory token or its raw response to the caller.
+                        using var lookup = new HttpRequestMessage(HttpMethod.Get, directory);
+                        lookup.Headers.Authorization = new("Bearer", accessToken);
+                        using var listing = await client.SendAsync(lookup, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+                        if (!listing.IsSuccessStatusCode) return Failure(request.RequestId, "Resource lookup failed.");
+                        var data = await ReadBoundedAsync(listing.Content, timeout.Token);
+                        if (data.Truncated || ResourceToken(data.Bytes, resource) is not { } child)
+                            return Failure(request.RequestId, "The account no longer grants access to this resource.");
+                        accessToken = child;
+                    }
+                    if (input.ExpectedConnectionVersion != null && !await db.PluginConnections.AsNoTracking().AnyAsync(x =>
+                        x.Id == connection.Id && x.UpdatedAt == connection.UpdatedAt &&
+                        x.Status == CSweet.Domain.Setup.PluginConnectionStatus.Connected, timeout.Token))
+                        return Failure(request.RequestId, "The account changed during verification.");
                     outbound.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
                 }
 
                 using var response = await client.SendAsync(outbound, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
                 if (IsRedirect(response.StatusCode) && response.Headers.Location is { } location)
                 {
+                    if (input.ExpectedConnectionVersion != null || !fetch)
+                        return Failure(request.RequestId, "Refused to replay a bound request or write on redirect.");
                     if (redirect == MaximumRedirects) return Failure(request.RequestId, "The web proxy redirect limit was exceeded.");
                     current = location.IsAbsoluteUri ? location : new Uri(current, location);
                     continue;
@@ -144,8 +188,10 @@ public sealed class PlatformWebProxyCapabilityHandler(
                 if (!string.IsNullOrWhiteSpace(input.Connection) && body.Bytes.Length > 0)
                 {
                     var declaration = manifest.Connections.Single(x => x.Id == input.Connection);
-                    if (body.Truncated && declaration.SecretResponseFields.Count > 0)
+                    if (body.Truncated && (hasResourceDirectory || declaration.SecretResponseFields.Count > 0))
                         return Failure(request.RequestId, "A truncated secret-bearing response was withheld.");
+                    if (hasResourceDirectory)
+                        body = (PublicResourceData(body.Bytes), false);
                     body = (await ExtractSecretFieldsAsync(installationId, declaration, body.Bytes, timeout.Token), body.Truncated);
                 }
                 var result = new PlatformWebFetchResponse(
@@ -153,7 +199,11 @@ public sealed class PlatformWebProxyCapabilityHandler(
                     current.GetLeftPart(UriPartial.Path),
                     response.Content.Headers.ContentType?.ToString() ?? "application/octet-stream",
                     body.Bytes,
-                    body.Truncated);
+                    body.Truncated)
+                {
+                    ConnectionVersion = connectionVersion,
+                    CreatedResourceId = response.Headers.TryGetValues("x-restli-id", out var ids) ? ids.FirstOrDefault() : null
+                };
                 await audit.WriteAsync("plugin.web.fetch", "PluginInstallation", installationId,
                     $"Plugin fetched {current.Scheme}://{current.Host}{current.AbsolutePath} with status {(int)response.StatusCode}.",
                     JsonSerializer.Serialize(new { installationId, host = current.Host, path = current.AbsolutePath, method = input.Method, status = (int)response.StatusCode, bytes = body.Bytes.Length }),
@@ -165,7 +215,7 @@ public sealed class PlatformWebProxyCapabilityHandler(
         {
             return Failure(request.RequestId, "The web proxy request timed out.");
         }
-        catch (InvalidOperationException)
+        catch (Exception ex) when (ex is InvalidOperationException or JsonException or FormatException or ArgumentException)
         {
             return Failure(request.RequestId, "The provider response could not be safely processed.");
         }
@@ -175,6 +225,67 @@ public sealed class PlatformWebProxyCapabilityHandler(
             return Failure(request.RequestId, "The remote web request failed.");
         }
         return Failure(request.RequestId, "The web proxy request failed.");
+    }
+
+    // Resource directories can return account tokens and authenticated pagination
+    // URLs even on ordinary reads. Never pass those fields to the installation.
+    internal static byte[] PublicResourceData(byte[] bytes)
+    {
+        using var document = JsonDocument.Parse(bytes, new JsonDocumentOptions { MaxDepth = 32 });
+        using var stream = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(stream)) Copy(document.RootElement, writer);
+        return stream.ToArray();
+
+        static void Copy(JsonElement value, Utf8JsonWriter writer)
+        {
+            if (value.ValueKind == JsonValueKind.Object)
+            {
+                writer.WriteStartObject();
+                foreach (var field in value.EnumerateObject())
+                {
+                    if (field.Name.Equals("access_token", StringComparison.OrdinalIgnoreCase) ||
+                        field.Name.Equals("refresh_token", StringComparison.OrdinalIgnoreCase) ||
+                        field.Name.Equals("paging", StringComparison.OrdinalIgnoreCase)) continue;
+                    writer.WritePropertyName(field.Name);
+                    Copy(field.Value, writer);
+                }
+                writer.WriteEndObject();
+            }
+            else if (value.ValueKind == JsonValueKind.Array)
+            {
+                writer.WriteStartArray();
+                foreach (var child in value.EnumerateArray()) Copy(child, writer);
+                writer.WriteEndArray();
+            }
+            else value.WriteTo(writer);
+        }
+    }
+
+    internal static string Version(CSweet.Domain.Setup.PluginConnection connection) =>
+        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes($"{connection.Id:N}.{connection.UpdatedAt.UtcTicks}")));
+
+    internal static string? ResourceToken(byte[] bytes, string id)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(bytes, new JsonDocumentOptions { MaxDepth = 12 });
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object || root.EnumerateObject().Count(x => x.Name == "data") != 1 ||
+                root.GetProperty("data").ValueKind != JsonValueKind.Array) return null;
+            string? token = null;
+            foreach (var entry in root.GetProperty("data").EnumerateArray())
+            {
+                if (entry.ValueKind != JsonValueKind.Object ||
+                    entry.EnumerateObject().GroupBy(p => p.Name, StringComparer.OrdinalIgnoreCase).Any(g => g.Count() > 1)) return null;
+                if (!entry.TryGetProperty("id", out var key) || key.ValueKind != JsonValueKind.String || key.GetString() != id) continue;
+                if (token != null || !entry.TryGetProperty("access_token", out var value) || value.ValueKind != JsonValueKind.String ||
+                    string.IsNullOrWhiteSpace(value.GetString()) || value.GetString()!.Any(char.IsControl)) return null;
+                token = value.GetString();
+            }
+            return token;
+        }
+        catch (JsonException) { return null; }
     }
 
     private static PluginWebAccessRule? Authorize(Uri uri, string method, string? credential, string? connection,

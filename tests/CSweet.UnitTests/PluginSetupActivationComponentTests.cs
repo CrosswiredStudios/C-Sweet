@@ -48,21 +48,7 @@ public sealed class PluginSetupActivationComponentTests
             _ => throw new ArgumentOutOfRangeException(nameof(scenario))
         };
         var http = new SetupReads(dependencies);
-        var services = new ServiceCollection().AddLogging();
-        services.AddMudServices();
-        services.AddSingleton(new HttpClient(http) { BaseAddress = new("https://app.example/") });
-        services.AddSingleton<NavigationManager, Navigation>();
-        services.AddSingleton<IAppLocalizer, Labels>();
-        services.AddSingleton<IJSRuntime, NoJs>();
-        await using var provider = services.BuildServiceProvider();
-        await using var renderer = new HtmlRenderer(provider, provider.GetRequiredService<ILoggerFactory>());
-        var html = await renderer.Dispatcher.InvokeAsync(async () =>
-        {
-            await renderer.RenderComponentAsync<MudThemeProvider>();
-            var page = await renderer.RenderComponentAsync<PluginSetup>(ParameterView.FromDictionary(new Dictionary<string, object?>
-            { ["OrganizationId"] = Guid.NewGuid(), ["InstallationId"] = Guid.NewGuid() }));
-            return page.ToHtmlString();
-        });
+        var html = await RenderAsync(http);
         var activate = Regex.Matches(html, "<button\\b[^>]*>.*?</button>", RegexOptions.Singleline)
             .Cast<Match>().Single(x => x.Value.Contains("PluginSetup.Ready.Activate", StringComparison.Ordinal)).Value;
         Assert.Equal(!ready, Regex.IsMatch(activate, "\\bdisabled(?:=|\\s|>)"));
@@ -71,7 +57,50 @@ public sealed class PluginSetupActivationComponentTests
         Assert.Equal(0, http.Writes);
     }
 
-    private sealed class SetupReads(PluginDependencySetupResponse[] dependencies) : HttpMessageHandler
+    [Fact]
+    public async Task OptionalAccountsCanBeChosenIndependentlyOnOnePage()
+    {
+        var http = new SetupReads([], new(Guid.NewGuid(),"Ready","accounts",null,[],new()
+        {
+            Id = "accounts", Title = "Accounts", Steps =
+            [
+                new() { Id = "first", Title = "First network", Connection = "one", Kind = "oauth-connect" },
+                new() { Id = "remove-first", Connection = "one", Kind = "disconnect" },
+                new() { Id = "second", Title = "Second network", Connection = "two", Kind = "oauth-connect" },
+                new() { Id = "remove-second", Connection = "two", Kind = "disconnect" }
+            ]
+        },[new(Guid.NewGuid(),"one","one","Connected",[],null,"My profile",null)]) { UnavailableConnectionIds = ["two"] });
+        var html = await RenderAsync(http);
+        Assert.Contains("First network",html);
+        Assert.Contains("Second network",html);
+        Assert.Contains("My profile",html);
+        Assert.Contains("PluginSetup.Dependency.NotInstalled",html);
+        Assert.Single(Regex.Matches(html,"PluginSetup.Connect\\b").Cast<Match>());
+        Assert.Single(Regex.Matches(html,"PluginSetup.Disconnect\\b").Cast<Match>());
+        Assert.DoesNotContain("PluginSetup.Ready.Activate",html);
+        Assert.Equal(0,http.Writes);
+    }
+
+    private static async Task<string> RenderAsync(SetupReads http)
+    {
+        var services = new ServiceCollection().AddLogging();
+        services.AddMudServices();
+        services.AddSingleton(new HttpClient(http) { BaseAddress = new("https://app.example/") });
+        services.AddSingleton<NavigationManager, Navigation>();
+        services.AddSingleton<IAppLocalizer, Labels>();
+        services.AddSingleton<IJSRuntime, NoJs>();
+        await using var provider = services.BuildServiceProvider();
+        await using var renderer = new HtmlRenderer(provider, provider.GetRequiredService<ILoggerFactory>());
+        return await renderer.Dispatcher.InvokeAsync(async () =>
+        {
+            await renderer.RenderComponentAsync<MudThemeProvider>();
+            var page = await renderer.RenderComponentAsync<PluginSetup>(ParameterView.FromDictionary(new Dictionary<string, object?>
+            { ["OrganizationId"] = Guid.NewGuid(), ["InstallationId"] = Guid.NewGuid() }));
+            return page.ToHtmlString();
+        });
+    }
+
+    private sealed class SetupReads(PluginDependencySetupResponse[] dependencies, PluginSetupResponse? setup = null) : HttpMessageHandler
     {
         public int Reads, Writes;
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
@@ -79,7 +108,7 @@ public sealed class PluginSetupActivationComponentTests
             if (request.Method != HttpMethod.Get) { Writes++; throw new InvalidOperationException("Rendering must not activate, bind or authorize."); }
             Reads++;
             object response = request.RequestUri!.AbsolutePath.EndsWith("/dependencies", StringComparison.Ordinal)
-                ? dependencies : new PluginSetupResponse(Guid.NewGuid(), "NeedsSetup", "setup", null, [],
+                ? dependencies : setup ?? new PluginSetupResponse(Guid.NewGuid(), "NeedsSetup", "setup", null, [],
                     new() { Id = "setup", Title = "Setup", Steps = [] }, []);
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(response, response.GetType()) });
         }

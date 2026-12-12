@@ -475,7 +475,7 @@ public sealed class TeamService(
         CancellationToken cancellationToken)
     {
         if (employee.EmployeeType == EmployeeType.Agent)
-            await LockAgentAssignmentAsync(employee.Id, cancellationToken);
+            await LockAgentAssignmentAsync(db, employee.Id, cancellationToken);
 
         var existing = await db.TeamMemberships.SingleOrDefaultAsync(x =>
             x.TeamId == team.Id && x.OrganizationUserId == employee.Id, cancellationToken);
@@ -720,7 +720,8 @@ public sealed class TeamService(
             await transaction.CommitAsync(cancellationToken);
     }
 
-    private async Task LockAgentAssignmentAsync(
+    internal static async Task LockAgentAssignmentAsync(
+        CSweetDbContext db,
         Guid employeeId,
         CancellationToken cancellationToken)
     {

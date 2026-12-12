@@ -20,8 +20,10 @@ needed. The organization hiring lock serializes recovery and owner retries with 
 manual selection and hire commits. Recovery re-reads the active Chief, recommendation and both
 delegation policies. A saved wait never grants authority. Manual selection cancels its wait immediately.
 
-`AutomaticHiringControl` is shared by Overview and Communications. It shows the actual error as an
-error alert, the automatic retry time when present, and **Retry hiring**. The recommendation-scoped
+`AutomaticHiringControl` is shared by Current Activity, hiring review and Communications. It shows
+the dependency message and the next automatic retry time in the user's time zone. **Retry hiring**
+stays disabled until that time. The control then enables manual retry if the hire is still blocked.
+Only the worker schedules an attempt, so opening multiple cards never adds retries. The recommendation-scoped
 `HiringEndpoints` retry route requires an owner, reuses the existing operation/slot identity, respects
 an outstanding provider cooldown and preserves manual-selection overrides. Fulfilled retries return
 the completed recommendation rather than a misleading 404. Review-required waits resume only after
@@ -152,6 +154,24 @@ marketplace action while an automatic hire succeeds, starts, queues, builds, or 
 Missing authority or required owner configuration retains the review action.
 
 ## Company overview hiring row
+
+### Keeping an open role through a staffing revision
+
+`HiringService.ResolveHiringApprovalAsync` follows explicit approved replacements through
+`ApprovedStaffingLineage` at review and confirmation. `ResourceChangeService.SameHiringRole`
+requires equivalent role terms at every step except headcount. The latest total limits hires
+across all retained recommendations. The original approval still caps its own seats. A change
+of manager, team, requirements or role identity blocks reuse. The original recommendation,
+source ID and package review stay intact. `BoundPolicyAsync` requires matching original and
+current approval policies for a carried position and still checks live delegation.
+
+An explicit correction cancels the earlier opening. When the manager approves the same role
+again, `RestoreCorrectedVacancy` represents only its open seats as Add or Increase. For older
+approved corrections recorded as Modify or Unchanged, `ReadForInstallationAsync` projects the
+opening on both event delivery and reconnect. The Chief uses the ordinary recommendation key
+for the replacement. The earlier cancellation remains final. See `HiringApprovalLineageTests.cs`,
+`ReapprovingCorrectedRoleReopensOnlyCancelledCapacity` and
+`Approved_corrected_vacancy_reaches_one_fresh_recommendation_after_replay`.
 
 ### Correcting an approved, unfilled staffing slot
 
@@ -494,6 +514,47 @@ covers configuration retention through deferred build completion.
 `OrganizationUserService.ConfigureHiredInstallationAsync` before saving the Chief's
 installation. `BusinessOnboardingServiceTests.DurableOperation_ContinuesAfterHandoffAndCreatesOneBusiness`
 also verifies that onboarding another company preserves the first Chief's settings.
+
+## Clearing obsolete hiring cards
+
+`CSweetDbContext.CaptureHiringRecommendationEvents` publishes changes to recommendations,
+teams, memberships and project assignments. `OverviewAttentionItems.IsInvalidationEvent`
+also handles hire-operation changes. The Overview page and badge reread current state.
+If the refresh fails, the page reports the error and drops stale decisions until a
+successful read. `AgentHireOperationState.ReconcileBacklog` clears rejected local retries
+for closed recommendations while retaining unconfirmed submissions.
+
+`HiringRecommendationCancellation.RetireReviewsAsync` retires outstanding reviews on
+withdrawal or final fulfillment, including fulfillment by an existing employee. It keeps
+the accepted workflow and completed hires, dismisses obsolete operations and records
+notifications in the same transaction. Cancelling an interrupted Marketplace review
+also queues an operation change so other tabs can remove its resume action.
+
+## Corrected openings and available employees
+
+`HiringService.BindStaffingRequestAsync` retains existing staffing links when a recommendation
+is updated. For a renewed suggestion, it follows the original installation's correction and
+approved successor in the same scope. An ambiguous match needs the explicit role and request.
+The corrected slot is shared between chat and the resource-change callback.
+
+`StaffingMatches.ReadAsync` compares approved openings with active, unassigned agent employees.
+It checks manifest role, grants, schedule, workload, membership history and project scope.
+The request author and manager can see matching availability through
+`ResourceChangeService.ReadForInstallationAsync`. The `available-employee` observation is
+derived at read time. Only confirmed members appear on the execution roster.
+
+`StaffingMatchCard` uses the approved requester's identity. The owner or the current
+accountable human manager with team-management permission can add the employee or keep
+them unassigned. The latter dismisses this pairing for this approved position. The owner's
+decision is required when the manager is an agent. The dashboard rebuilds suggestions from
+current state on load and reconnect, including for hires that predate the feature.
+
+`HiringService.DecideMatchAsync` rechecks eligibility under the hiring, project and employee
+locks. Approval uses `TeamService.AssignFromWorkflowAsync`, including team grants and enrollment
+in the team's single active project. It leaves reporting lines alone. The placement counts
+against approved headcount, wakes the requester and creates no new installation. The team
+revision also wakes dependent personal work. The Producer still owns assignment and sprint
+readiness. Teams with multiple active projects need explicit project selection outside this flow.
 
 ## Approvals inbox and manager review
 

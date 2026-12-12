@@ -58,7 +58,10 @@ public sealed class PluginConnectionCleanupService(CSweetDbContext db, IPluginSe
 
         var confirmed = state.RevocationConfirmed;
         var outcome = tokenJson is null ? "NoCredentialMaterial" : "RevocationPending";
-        if (tokenJson is not null && !confirmed && now < state.Deadline)
+        // Without a pinned endpoint no retry can revoke the grant. Remove local
+        // credentials immediately, report unconfirmed revocation and allow reconnect.
+        bool canRevoke = !string.IsNullOrWhiteSpace(state.RevocationEndpoint);
+        if (tokenJson is not null && !confirmed && canRevoke && now < state.Deadline)
         {
             var profile = await profiles.ResolveAsync(state.ProfileId, ct);
             // Never send an old credential to a subsequently reconfigured destination.
@@ -83,7 +86,7 @@ public sealed class PluginConnectionCleanupService(CSweetDbContext db, IPluginSe
                 }
             }
         }
-        var complete = tokenJson is null || confirmed || now >= state.Deadline;
+        var complete = tokenJson is null || confirmed || !canRevoke || now >= state.Deadline;
         if (complete)
         {
             await secrets.RemoveAsync(job.AgentInstallationId, quarantineKey, ct);

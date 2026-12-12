@@ -3,6 +3,7 @@ using CSweet.Contracts.Core;
 using CSweet.Domain.Core;
 using CSweet.Infrastructure.Llm;
 using CSweet.Infrastructure.Persistence;
+using CSweet.Infrastructure.Finance;
 using Microsoft.EntityFrameworkCore;
 
 namespace CSweet.Api.Core;
@@ -14,6 +15,32 @@ public static class InferenceBudgetEndpoints
         app.MapPost("/api/finance/receipts/{organizationId:guid}/{providerId:guid}/{holdId:guid}", ReceiveSupplierReceiptAsync).AllowAnonymous();
         var group = app.MapGroup("/api/core/organizations/{organizationId:guid}/inference-budgets").RequireAuthorization();
         var tests = group.MapGroup("/provider-tests").RequireAuthorization("PluginAdministration");
+        var bank = group.MapGroup("/bank");
+        var personal = bank.MapGroup("/personal");
+        personal.MapGet("", (Guid organizationId, HttpContext http, CSweetDbContext db, BankFeedService service, CancellationToken ct) =>
+            AsMemberAsync(organizationId, http, db, (_, actor) => service.PersonalSettingsAsync(organizationId, actor, ct), ct));
+        personal.MapPost("/connect/{year:int}", (Guid organizationId, int year, ConnectBank input, HttpContext http, CSweetDbContext db, BankFeedService service, CancellationToken ct) =>
+            AsMemberAsync(organizationId, http, db, (_, actor) => service.ConnectPersonalAsync(organizationId, actor, year, input, ct), ct));
+        personal.MapPost("/refresh/{year:int}/{revision:guid}", (Guid organizationId, int year, Guid revision, HttpContext http, CSweetDbContext db, BankFeedService service, CancellationToken ct) =>
+            AsMemberAsync(organizationId, http, db, (_, actor) => service.RefreshPersonalAsync(organizationId, actor, year, revision, ct), ct));
+        personal.MapPost("/grant", (Guid organizationId, PersonalBankGrant input, HttpContext http, CSweetDbContext db, BankFeedService service, CancellationToken ct) =>
+            AsMemberAsync(organizationId, http, db, (_, actor) => service.SharePersonalAsync(organizationId, actor, input, ct), ct));
+        personal.MapPost("/import", (Guid organizationId, PersonalStatement input, HttpContext http, CSweetDbContext db, BankFeedService service, CancellationToken ct) =>
+            AsMemberAsync(organizationId, http, db, (_, actor) => service.ImportPersonalAsync(organizationId, actor, input, ct), ct));
+        personal.MapPost("/disconnect/{revision:guid}", (Guid organizationId, Guid revision, HttpContext http, CSweetDbContext db, BankFeedService service, CancellationToken ct) =>
+            AsMemberAsync(organizationId, http, db, (_, actor) => service.DisconnectPersonalAsync(organizationId, actor, revision, ct), ct));
+        bank.MapGet("", (Guid organizationId, HttpContext http, CSweetDbContext db, BankFeedService service, CancellationToken ct) =>
+            AsMemberAsync(organizationId, http, db, (_, actor) => service.SettingsAsync(organizationId, actor, ct), ct));
+        bank.MapPost("/connect", (Guid organizationId, ConnectBank input, HttpContext http, CSweetDbContext db, BankFeedService service, CancellationToken ct) =>
+            AsMemberAsync(organizationId, http, db, (_, actor) => service.ConnectAsync(organizationId, actor, input, ct), ct));
+        bank.MapPost("/grant", (Guid organizationId, BankConsent input, HttpContext http, CSweetDbContext db, BankFeedService service, CancellationToken ct) =>
+            AsMemberAsync(organizationId, http, db, (_, actor) => service.SelectAsync(organizationId, actor, input, ct), ct));
+        bank.MapPost("/disconnect/{revision:guid}", (Guid organizationId, Guid revision, HttpContext http, CSweetDbContext db, BankFeedService service, CancellationToken ct) =>
+            AsMemberAsync(organizationId, http, db, (_, actor) => service.DisconnectAsync(organizationId, actor, revision, ct), ct));
+        bank.MapPost("/refresh/{revision:guid}", (Guid organizationId, Guid revision, HttpContext http, CSweetDbContext db, BankFeedService service, CancellationToken ct) =>
+            AsMemberAsync(organizationId, http, db, (_, actor) => service.RefreshAsync(organizationId, actor, revision, ct), ct));
+        bank.MapPost("/export/{revision:guid}", (Guid organizationId, Guid revision, HttpContext http, CSweetDbContext db, BankFeedService service, CancellationToken ct) =>
+            AsMemberAsync(organizationId, http, db, (_, actor) => service.ExportAsync(organizationId, actor, revision, ct), ct));
         group.MapPost("/finance/purchases/{id:guid}", (Guid organizationId, Guid id, PurchaseReceipt receipt, HttpContext http, CSweetDbContext db, CancellationToken ct) =>
             AsMemberAsync(organizationId, http, db, (s, actor) => s.ReconcilePurchaseAsync(organizationId, actor, id, receipt, ct), ct));
         group.MapGet("/finance", (Guid organizationId, HttpContext http, CSweetDbContext db, CancellationToken ct) =>

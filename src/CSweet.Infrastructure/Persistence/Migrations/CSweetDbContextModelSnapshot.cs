@@ -2784,6 +2784,46 @@ namespace CSweet.Infrastructure.Persistence.Migrations
                     b.ToTable("ArtifactRevisions");
                 });
 
+            modelBuilder.Entity("CSweet.Domain.Core.PersonalBankConnection", b =>
+                {
+                    b.Property<Guid>("OrganizationId").HasColumnType("uuid");
+                    b.Property<Guid>("OwnerId").HasColumnType("uuid");
+                    b.Property<DateTimeOffset?>("NextRefresh").HasColumnType("timestamp with time zone");
+                    b.Property<string>("ProtectedAccess").IsRequired().HasColumnType("text");
+                    b.Property<string>("ProtectedFeed").IsRequired().HasColumnType("text");
+                    b.Property<Guid>("Revision").IsConcurrencyToken().HasColumnType("uuid");
+                    b.HasKey("OrganizationId", "OwnerId");
+                    b.HasIndex("OwnerId").IsUnique();
+                    b.ToTable("PersonalBankConnection");
+                });
+
+            modelBuilder.Entity("CSweet.Domain.Core.BankConnection", b =>
+                {
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("NextAttempt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ProtectedAccess")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("ProtectedFeed")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid");
+
+                    b.HasKey("OrganizationId");
+
+                    b.HasIndex("NextAttempt");
+
+                    b.ToTable("BankConnection");
+                });
+
             modelBuilder.Entity("CSweet.Domain.Core.Budget", b =>
                 {
                     b.Property<Guid>("Id")
@@ -12306,6 +12346,18 @@ namespace CSweet.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("AgentInstallationId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("AssignmentWorkId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("ConversationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("DelegationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("MessageId")
+                        .HasColumnType("uuid");
+
                     b.Property<int>("AttemptCount")
                         .HasColumnType("integer");
 
@@ -13001,6 +13053,9 @@ namespace CSweet.Infrastructure.Persistence.Migrations
 
                     b.Property<int?>("Height")
                         .HasColumnType("integer");
+
+                    b.Property<string>("LibraryJson")
+                        .HasColumnType("text");
 
                     b.Property<Guid>("OrganizationId")
                         .HasColumnType("uuid");
@@ -18913,6 +18968,24 @@ namespace CSweet.Infrastructure.Persistence.Migrations
                         .IsRequired();
 
                     b.Navigation("Artifact");
+                });
+
+            modelBuilder.Entity("CSweet.Domain.Core.PersonalBankConnection", b =>
+                {
+                    b.HasOne("CSweet.Domain.Core.OrganizationUser", null)
+                        .WithOne()
+                        .HasForeignKey("CSweet.Domain.Core.PersonalBankConnection", "OwnerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CSweet.Domain.Core.BankConnection", b =>
+                {
+                    b.HasOne("CSweet.Domain.Core.Organization", null)
+                        .WithOne()
+                        .HasForeignKey("CSweet.Domain.Core.BankConnection", "OrganizationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("CSweet.Domain.Core.BudgetReservation", b =>

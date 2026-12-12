@@ -6,6 +6,10 @@
 
 @if (_overview is { } overview)
 {
+    @if (overview.CanDecide)
+    {
+        <BankAccountsPanel OrganizationId="OrganizationId" @key="(OrganizationId, overview.HasCfo)" />
+    }
     <InferenceFirstSpendPanel OrganizationId="OrganizationId" TaskId="TaskId" CanDecide="overview.CanDecide" HasCfo="overview.HasCfo" Revision="_refreshCount" OnChanged="DecisionChanged" />
     <MudPaper id="inference-budgets" Class="pa-4 mb-4" Elevation="0">
         <MudStack Spacing="2">

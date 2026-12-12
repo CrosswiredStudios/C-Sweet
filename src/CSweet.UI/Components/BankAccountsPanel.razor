@@ -1,0 +1,145 @@
+@using CSweet.Contracts.Core
+@using Microsoft.JSInterop
+@inject HttpClient Http
+@inject IJSRuntime JS
+
+<MudPaper Class="pa-4 mb-4" Elevation="0">
+    <MudStack Spacing="2">
+        <MudText Typo="Typo.h6">Bank accounts</MudText>
+        <MudText Typo="Typo.body2">SimpleFIN Bridge · Read-only · Daily refresh</MudText>
+        @if (_settings is { } settings)
+        {
+            @if (settings.Revision == Guid.Empty)
+            {
+                <p>Link only business accounts. C-Sweet stores an encrypted snapshot of all accounts included in this feed. After connecting, choose which cash accounts the CFO can read.</p>
+                <a href="https://bridge.simplefin.org/simplefin/create" target="_blank" rel="noopener noreferrer">Get a one-time setup token from SimpleFIN</a>
+                <label>Setup token
+                    <input type="password" autocomplete="off" maxlength="4096" @bind="_token" @bind:event="oninput" disabled="@_busy" />
+                </label>
+                <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="@(_busy || string.IsNullOrWhiteSpace(_token))" OnClick="Connect">Connect SimpleFIN</MudButton>
+            }
+            else
+            {
+                <p role="status">@settings.Status · Last sync @(settings.SyncedAt?.ToString("u") ?? "pending") · Next attempt @(settings.NextAttempt?.ToString("u") ?? "disabled")</p>
+                @if (settings.Status == "Revoked")
+                {
+                    <p>Disconnect this feed and use a fresh setup token.</p>
+                }
+                else
+                {
+                    <p>Choose checking and savings accounts for cash reporting. Leave cards and loans unchecked. An optional alert uses available balance when supplied, otherwise current balance.</p>
+                    @if (settings.OfficerId == null)
+                    {
+                        <p>Appoint an agent CFO to share accounts.</p>
+                    }
+                    @foreach (var row in _rows)
+                    {
+                        <MudStack Row="true" AlignItems="AlignItems.Center" @key="row.Key">
+                            <MudCheckBox T="bool" @bind-Value="row.Enabled" Disabled="@(_busy || settings.OfficerId == null)"
+                                Label="@($"{row.Name} · {row.Currency} · {row.Key[..8]}")" />
+                            @if (row.Enabled)
+                            {
+                                <MudNumericField T="decimal?" Label="@($"Alert below ({row.Currency})")" Min="0m" Disabled="_busy" @bind-Value="row.Limit" />
+                            }
+                        </MudStack>
+                    }
+                    @if (settings.Reviewers is { Length: > 0 } && settings.OfficerId != null)
+                    {
+                        <MudSelect T="Guid?" Label="Additional agent with read-only access (optional)" @bind-Value="_reviewer" Clearable="true" Disabled="_busy">
+                            @foreach (var person in settings.Reviewers)
+                            {
+                                <MudSelectItem T="Guid?" Value="@((Guid?)person.Id)">@person.Name · @person.Id.ToString("N")[..8]</MudSelectItem>
+                            }
+                        </MudSelect>
+                        <p>For tax preparation, choose your hired tax preparer. Saving gives this agent access to the same selected balances and transactions as the CFO. Clear the selection and save to revoke.</p>
+                    }
+                    <MudStack Row="true" Wrap="Wrap.Wrap">
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@(_busy || settings.OfficerId == null)" OnClick="Grant">
+                            @(_rows.Any(r => r.Enabled) ? $"Share selected with {settings.OfficerName}" + (_reviewer.HasValue ? " and reviewer" : "") : "Remove CFO access")
+                        </MudButton>
+                        <MudButton Disabled="_busy" OnClick="Refresh">Refresh from bank</MudButton>
+                        <MudButton Disabled="@(_busy || !settings.Accounts.Any(a => a.Selected))" OnClick="Export">Export saved selection to CSV</MudButton>
+                    </MudStack>
+                }
+                <details>
+                    <summary>Disconnect SimpleFIN</summary>
+                    <p>Remove this business's stored access and snapshot. Existing reports and messages remain. Also disable the app in SimpleFIN Bridge.</p>
+                    <MudButton Color="Color.Error" Disabled="_busy" OnClick="Disconnect">Confirm disconnect</MudButton>
+                </details>
+            }
+        }
+        @if (_message != null) { <p role="status">@_message</p> }
+        @if (_settings == null || _message != null)
+        {
+            <MudButton OnClick="Reload" Disabled="_busy">Reload bank settings</MudButton>
+        }
+    </MudStack>
+</MudPaper>
+
+@code {
+    [Parameter] public Guid OrganizationId { get; set; }
+    private string Url => $"api/core/organizations/{OrganizationId:D}/inference-budgets/bank";
+    private BankSettings? _settings;
+    private Guid? _reviewer;
+    private string _token = "";
+    private bool _busy;
+    private string? _message;
+    private Row[] _rows = [];
+    private sealed class Row(BankChoice account)
+    {
+        public string Key => account.Key;
+        public string Name => account.Name;
+        public string Currency => account.Currency;
+        public bool Enabled { get; set; } = account.Selected;
+        public decimal? Limit { get; set; } = account.AlertBelow;
+    }
+    protected override Task OnInitializedAsync() => Reload();
+    private Task Reload() => Request(null);
+    private Task Connect()
+    {
+        var input = new ConnectBank { Token = _token.Trim() };
+        _token = "";
+        return Request("connect", input);
+    }
+    private Task Grant() => Request("grant", new BankConsent(_settings!.Revision, _settings.OfficerId,
+        _rows.Where(x => x.Enabled).Select(x => new BankSelection(x.Key, x.Limit)).ToArray(), _reviewer));
+    private Task Refresh() => Request($"refresh/{_settings!.Revision}");
+    private Task Disconnect() => Request($"disconnect/{_settings!.Revision}");
+    private Task Export() => Request($"export/{_settings!.Revision}");
+    private sealed record Failure(string Error);
+
+    private async Task Request(string? path, object? payload = null)
+    {
+        if (_busy) return;
+        _busy = true;
+        _message = null;
+        try
+        {
+            using var response = path == null ? await Http.GetAsync(Url) :
+                await Http.PostAsJsonAsync($"{Url}/{path}", payload ?? new { });
+            if (!response.IsSuccessStatusCode)
+            {
+                _message = (int)response.StatusCode is 400 or 409
+                    ? (await response.Content.ReadFromJsonAsync<Failure>())?.Error
+                    : "Bank settings unavailable. Check your current CEO appointment and reload.";
+                return;
+            }
+            if (path?.StartsWith("export/") == true)
+            {
+                var csv = await response.Content.ReadFromJsonAsync<string>();
+                await using var module = await JS.InvokeAsync<IJSObjectReference>("import", "./_content/CSweet.UI/js/auth-security.js");
+                await module.InvokeVoidAsync("downloadText", "bank-activity.csv", csv);
+                return;
+            }
+            _settings = await response.Content.ReadFromJsonAsync<BankSettings>();
+            _reviewer = _settings?.ReviewerId;
+            _rows = _settings!.Accounts.Select(a => new Row(a)).ToArray();
+            if (path == "grant") _message = "Bank access saved.";
+        }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException or JSException)
+        {
+            _message = "Bank request could not be confirmed. Reload before trying again.";
+        }
+        finally { _busy = false; }
+    }
+}

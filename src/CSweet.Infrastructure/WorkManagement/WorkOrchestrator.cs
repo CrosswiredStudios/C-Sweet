@@ -861,6 +861,10 @@ public sealed partial class WorkOrchestrator(
                 u.IsActive && u.AgentInstallationId == installationId).Select(u => (Guid?)u.Id).SingleOrDefaultAsync(cancellationToken);
         if (workerId.HasValue)
         {
+            // Installation assignments can omit the employee field. Bind the active employee
+            // deterministically so the recipient can validate the lease against its own identity.
+            if (assignment.OrganizationUserId == Guid.Empty)
+                assignment = assignment with { OrganizationUserId = workerId.Value };
             var history = await ProjectWorkflowHistory.ReadAsync(db, board, workerId.Value, installationId,
                 stage.StageKey, item.TypeKey, cancellationToken);
             if (history.Count > 0)

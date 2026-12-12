@@ -531,7 +531,7 @@ public sealed class CommunicationHubService(
         if (string.IsNullOrWhiteSpace(request.Content) && attachmentAssetIds.Count == 0) return null;
         var attachmentAssets = await LoadAttachmentAssetsAsync(
             organizationId, attachmentAssetIds, cancellationToken);
-        await new AgentAttachmentAccessService(db).RequireAsync(actor, attachmentAssets, cancellationToken);
+        await new AgentAttachmentAccessService(db).RequireAsync(actor, attachmentAssets, cancellationToken, chatId);
         var content = request.Content?.TrimEnd() ?? string.Empty;
         var mentions = await ValidateMentionsAsync(
             organizationId, chat, actor.Id, content, request.Mentions, cancellationToken);

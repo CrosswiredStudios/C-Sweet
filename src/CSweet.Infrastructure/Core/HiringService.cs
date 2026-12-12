@@ -53,6 +53,11 @@ public sealed partial class HiringService(
                 x.ResourceChangeRequestId == requestId && x.RoleKey == plan.RoleKey && x.IsDesired &&
                 x.Request != null && x.Request.OrganizationId == organizationId &&
                 x.Request.Status == ResourceChangeRequestStatus.Approved, cancellationToken);
+            if (role is null)
+            {
+                var approval = await ResolveHiringApprovalAsync(plan, cancellationToken);
+                role = approval?.Roles.SingleOrDefault(x => x.IsDesired && x.RoleKey == plan.RoleKey);
+            }
         }
         var category = string.IsNullOrWhiteSpace(role?.RoleCategoryKey) ? plan.RoleKey : role.RoleCategoryKey;
         return new(plan.Title,
@@ -80,9 +85,15 @@ public sealed partial class HiringService(
         Guid organizationId, Guid requestingInstallationId, UpsertHiringRecommendationRequest request,
         CancellationToken cancellationToken)
     {
+        var key = Required(request.IdempotencyKey, 160, nameof(request.IdempotencyKey));
+        var existing = await db.WorkforcePlans.SingleOrDefaultAsync(x => x.OrganizationId == organizationId &&
+            x.RequestingInstallationId == requestingInstallationId && x.IdempotencyKey == key, cancellationToken);
+        if (existing is { Status: ProposalStatus.Approved or ProposalStatus.Cancelled })
+            return ToRecommendation(existing, await ResolveCandidatesAsync(organizationId,
+                ReadIds(existing.AssignmentsJson).Select(CandidateReference).ToList(), cancellationToken));
+        request = await BindStaffingRequestAsync(organizationId, requestingInstallationId, request, existing, cancellationToken);
         var title = CSweet.Application.Common.AuthoredText.Required(request.Title, nameof(request.Title));
         var objective = CSweet.Application.Common.AuthoredText.Required(request.Objective, nameof(request.Objective));
-        var key = Required(request.IdempotencyKey, 160, nameof(request.IdempotencyKey));
         var references = (request.CandidateReferences ?? []).Distinct(StringComparer.Ordinal).ToList();
         if (references.Count > 3) throw new ArgumentException("A recommendation may contain up to three ranked candidates.");
         if (request.Priority is < 1 or > 100) throw new ArgumentException("Priority must be between 1 and 100, where 1 is highest.");
@@ -146,8 +157,19 @@ public sealed partial class HiringService(
                 cancellationToken))
             throw new ArgumentException("The selected team is not active in this organization.");
 
-        var existing = await db.WorkforcePlans.SingleOrDefaultAsync(x => x.OrganizationId == organizationId &&
-            x.RequestingInstallationId == requestingInstallationId && x.IdempotencyKey == key, cancellationToken);
+        if (existing is null && request.SourceResourceChangeRequestId is Guid source && request.RoleKey is not null &&
+            await db.StaffingCorrections.AnyAsync(x => x.OrganizationId == organizationId &&
+                x.ReplacementRequestId == source && x.Status == "Completed" && x.RoleKey == request.RoleKey, cancellationToken))
+        {
+            // A chat retry and redelivery of the approved replacement can have different keys.
+            var prior = await db.WorkforcePlans.Where(x => x.OrganizationId == organizationId &&
+                x.SourceResourceChangeRequestId == source && x.RoleKey == request.RoleKey &&
+                x.RequestingInstallationId == requestingInstallationId && x.Status != ProposalStatus.Cancelled)
+                .OrderByDescending(x => x.CreatedAt).FirstOrDefaultAsync(cancellationToken);
+            if (prior is not null)
+                return ToRecommendation(prior, await ResolveCandidatesAsync(organizationId,
+                    ReadIds(prior.AssignmentsJson).Select(CandidateReference).ToList(), cancellationToken));
+        }
         var now = DateTimeOffset.UtcNow;
         var orderedIds = references.Select(reference => ParseCandidateReference(reference)).ToList();
         var recommendedId = string.IsNullOrWhiteSpace(request.RecommendedCandidateReference)
@@ -1137,19 +1159,25 @@ public sealed partial class HiringService(
                 await RequireImportedManagerTargetAsync(organizationId, livePlan.WorkstreamId, livePlan.RoleKey, cancellationToken);
             if (livePlan.SourceResourceChangeRequestId is Guid sourcePlanId)
             {
-                var approvedRole = await db.ResourceChangeRoles.AsNoTracking().SingleOrDefaultAsync(x =>
-                    x.ResourceChangeRequestId == sourcePlanId && x.RoleKey == livePlan.RoleKey && x.IsDesired &&
-                    x.Request!.OrganizationId == organizationId && x.Request.Status == ResourceChangeRequestStatus.Approved, cancellationToken)
-                    ?? throw new InvalidOperationException("The approved role is no longer available.");
+                if (await HasStaffingMatchAsync(livePlan, cancellationToken))
+                    throw new InvalidOperationException("Review the available employee in Needs Attention before hiring another person for this role.");
+                var approval = await ResolveHiringApprovalAsync(livePlan, cancellationToken);
+                var approvedRole = approval?.Roles.SingleOrDefault(x => x.RoleKey == livePlan.RoleKey && x.IsDesired)
+                    ?? throw new InvalidOperationException(UnavailableHiringRole);
                 var fulfilledSeats = await db.WorkforcePlans.AsNoTracking().Where(x => x.OrganizationId == organizationId &&
                     x.SourceResourceChangeRequestId == sourcePlanId && x.RoleKey == livePlan.RoleKey).SumAsync(x => x.FulfilledHeadcount, cancellationToken);
                 var previousHeadcount = await db.ResourceChangeRoles.AsNoTracking().Where(x =>
                     x.ResourceChangeRequestId == sourcePlanId && x.RoleKey == livePlan.RoleKey && !x.IsDesired)
                     .Select(x => (int?)x.Headcount).SingleOrDefaultAsync(cancellationToken) ?? 0;
-                var approvedNewSeats = Math.Max(0, approvedRole.Headcount - previousHeadcount);
+                // The lineage check caps cumulative hires at today's total. A later
+                // increase must not enlarge the original recommendation's authority.
+                var originalHeadcount = approval!.Id == sourcePlanId ? approvedRole.Headcount :
+                    await db.ResourceChangeRoles.Where(x => x.ResourceChangeRequestId == sourcePlanId &&
+                        x.RoleKey == livePlan.RoleKey && x.IsDesired).Select(x => x.Headcount).SingleAsync(cancellationToken);
+                var approvedNewSeats = Math.Max(0, originalHeadcount - previousHeadcount);
                 if (fulfilledSeats >= approvedNewSeats || livePlan.Headcount > approvedNewSeats)
                     throw new InvalidOperationException("The hire exceeds the approved role headcount.");
-                var approvedReportsTo = await ResolveApprovedReportsToAsync(organizationId, livePlan, snapshot.ReportsToOrganizationUserId, cancellationToken);
+                var approvedReportsTo = approvedRole.ReportsToOrganizationUserId ?? snapshot.ReportsToOrganizationUserId;
                 if (snapshot.TeamId != livePlan.TeamId || approvedRole.TeamId != livePlan.TeamId ||
                     approvedReportsTo != snapshot.ReportsToOrganizationUserId)
                     throw new InvalidOperationException("The approved team or reporting manager changed; create a new review.");
@@ -1497,6 +1525,7 @@ CompleteWorkflow:
             {
                 interrupted.DismissedAt = DateTimeOffset.UtcNow;
                 interrupted.UpdatedAt = interrupted.DismissedAt.Value;
+                QueueOperationChanged(interrupted);
             }
             await db.SaveChangesAsync(cancellationToken);
         }
@@ -1714,6 +1743,18 @@ CompleteWorkflow:
             roleCategoryKey, preferredSpecializationKeys, AssignAsProjectManager: assignAsProjectManager);
     }
 
+    private const string UnavailableHiringRole =
+        "This position changed or was filled. Refresh hiring to review the current plan before choosing a candidate.";
+
+    private async Task<ResourceChangeRequestRecord?> ResolveHiringApprovalAsync(WorkforcePlan plan, CancellationToken token)
+    {
+        var resolution = await new ApprovedStaffingLineage(db, plan.OrganizationId)
+            .ResolveAsync(plan.SourceResourceChangeRequestId, plan.RoleKey, token, forHiring: true);
+        if (resolution is null || resolution.Current.TeamId != plan.TeamId ||
+            (plan.AssignAsProjectManager && resolution.Current.WorkstreamId != plan.WorkstreamId)) return null;
+        return resolution.Current;
+    }
+
     private async Task<Guid?> ResolveApprovedReportsToAsync(
         Guid organizationId,
         WorkforcePlan? recommendation,
@@ -1723,14 +1764,12 @@ CompleteWorkflow:
         if (recommendation?.SourceResourceChangeRequestId is not { } sourceRequestId)
             return requestedReportsToOrganizationUserId;
 
-        var approvedRequest = await db.ResourceChangeRequests.AsNoTracking()
-            .Include(x => x.Roles)
-            .SingleOrDefaultAsync(x =>
-                x.Id == sourceRequestId &&
-                x.OrganizationId == organizationId &&
-                x.Status == ResourceChangeRequestStatus.Approved,
-                cancellationToken)
-            ?? throw new InvalidOperationException("The approved hiring plan linked to this recommendation is no longer available.");
+        var approvedRequest = string.IsNullOrWhiteSpace(recommendation.RoleKey)
+            ? await db.ResourceChangeRequests.AsNoTracking().Include(x => x.Roles)
+                .SingleOrDefaultAsync(x => x.Id == sourceRequestId && x.OrganizationId == organizationId &&
+                    x.Status == ResourceChangeRequestStatus.Approved, cancellationToken)
+            : await ResolveHiringApprovalAsync(recommendation, cancellationToken);
+        if (approvedRequest is null) throw new InvalidOperationException(UnavailableHiringRole);
         var desiredRoles = approvedRequest.Roles.Where(x => x.IsDesired && x.TeamId == recommendation.TeamId);
         var approvedRole = string.IsNullOrWhiteSpace(recommendation.RoleKey)
             ? desiredRoles.Where(x => x.Title == recommendation.Title).Take(2).ToList() is [var only] ? only : null
@@ -1981,6 +2020,8 @@ CompleteWorkflow:
 
         plan.Status = ProposalStatus.Approved;
         plan.DecidedAt = occurredAt;
+        await HiringRecommendationCancellation.RetireReviewsAsync(db, plan, staffingActionProposalId,
+            "The last opening on this recommendation has been filled.", occurredAt, cancellationToken);
         await new WorkManagement.WorkItemMutationEngine(db, TimeProvider.System)
             .SettleHiringRecommendationAsync(plan, cancellationToken);
         var resultIds = await db.HiringRecommendationFulfillments.AsNoTracking()

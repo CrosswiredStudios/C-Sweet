@@ -7,7 +7,7 @@ public sealed partial class ProjectSetupService
 {
     /// <summary>Team membership sources that record a hire made for that team's delivery.</summary>
     public static readonly IReadOnlySet<string> HireMembershipSources =
-        new HashSet<string>(["HiringWorkflow", "HiringRecommendation"], StringComparer.Ordinal);
+        new HashSet<string>(["HiringWorkflow", "HiringRecommendation", "StaffingMatch"], StringComparer.Ordinal);
 
     /// <summary>
     /// Makes an employee hired into a team a participant of the team's project. A staffing hire is made for

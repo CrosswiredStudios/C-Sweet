@@ -87,6 +87,28 @@ public sealed class BusinessCalendarTests
     }
 
     [Fact]
+    public async Task RetriedOneTimeEventAlertsTheAttendeeOnceAndCancellationSuppressesDelivery()
+    {
+        await using var f = await Fixture.Create();
+        var recipient = await f.Member(OrganizationPermissionLevel.Contributor);
+        var request = new CreateCalendarEventRequest(Event(f.Start) with
+        {
+            AttendeeIds = [recipient.OrganizationUserId!.Value],
+            ReminderMinutes = [0]
+        }, "paperwork-review");
+        var scheduled = await f.Service.CreateAsync(f.Org, f.Actor, request, default);
+        var retried = await f.Service.CreateAsync(f.Org, f.Actor, request, default);
+        Assert.Equal(scheduled.Id, retried.Id);
+        var cancelled = await f.Service.CreateAsync(f.Org, f.Actor, request with { IdempotencyKey = "other-review" }, default);
+        await f.Service.CancelAsync(f.Org, f.Actor, new(cancelled.Id, cancelled.Revision), default);
+        await f.Service.DispatchDueAsync(default);
+        await f.Service.DispatchDueAsync(default);
+        var alert = Assert.Single(await f.Service.RemindersAsync(f.Org, recipient, default));
+        Assert.Equal(scheduled.Id, alert.EventId);
+        Assert.Empty(await f.Db.CoreWorkTasks.ToListAsync());
+    }
+
+    [Fact]
     public async Task SchedulingPeerIsDeniedAndLatestMissedWorkCreatesOnlyOneAssignment()
     {
         await using var f = await Fixture.Create();

@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using CSweet.UI.Components;
+using CSweet.UI.Localization;
 using CSweet.UI.Services;
 using Xunit.Abstractions;
 using System.Text.Json;
@@ -180,10 +181,20 @@ public sealed class ModelStreamTests(ITestOutputHelper output)
     {
         var id = Guid.NewGuid();
         var stream = new ModelStreamRegistry.Stream(new(id, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), null, null), "private input", TimeProvider.System);
-        await using var services = new ServiceCollection().AddLogging().AddSingleton<IModelInspectionClient>(new Viewer(stream)).BuildServiceProvider();
+        var registrations = new ServiceCollection().AddLogging().AddSingleton<IModelInspectionClient>(new Viewer(stream));
+        registrations.AddSingleton(TimeProvider.System);
+        registrations.AddCSweetLocalization();
+        await using var services = registrations.BuildServiceProvider();
         await using var renderer = new HtmlRenderer(services, services.GetRequiredService<ILoggerFactory>());
+        var updates = new List<StreamUpdate>();
         var component = await renderer.Dispatcher.InvokeAsync(() => renderer.RenderComponentAsync<ModelInspector>(
-            ParameterView.FromDictionary(new Dictionary<string, object?> { ["OrganizationId"] = Guid.NewGuid(), ["RunId"] = id, ["Live"] = true })));
+            ParameterView.FromDictionary(new Dictionary<string, object?>
+            {
+                [nameof(ModelInspector.OrganizationId)] = Guid.NewGuid(),
+                [nameof(ModelInspector.RunId)] = id,
+                [nameof(ModelInspector.Live)] = true,
+                [nameof(ModelInspector.Changed)] = EventCallback.Factory.Create<StreamUpdate>(this, updates.Add)
+            })));
         async Task<string> WaitForAsync(string value)
         {
             using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(5));
@@ -207,6 +218,9 @@ public sealed class ModelStreamTests(ITestOutputHelper output)
         output.WriteLine($"Stream registry to Blazor HTML, 20 samples, p95 {elapsed.Order().ElementAt(18):F1} ms");
         stream.End("Revoked");
         Assert.DoesNotContain("private", await WaitForAsync("Revoked"));
+        Assert.Equal([StreamStatus.Live, StreamStatus.Restricted],
+            updates.Where(x => x.Status != StreamStatus.Waiting).Select(x => x.Status));
+        Assert.All(updates, update => Assert.Equal(id, update.RunId));
     }
 
     [Fact]

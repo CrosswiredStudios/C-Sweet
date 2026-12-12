@@ -1,8 +1,9 @@
 @using CSweet.Contracts.Core
 @implements IAsyncDisposable
 @inject IModelInspectionClient Inspection
-@inject HttpClient Http
-@inject AppRealtimeState Realtime
+@inject ICurrentActivityClient Client
+@inject IActivityRealtime Realtime
+@inject TimeProvider Clock
 @inject IJSRuntime JavaScript
 @inject IAppLocalizer L
 
@@ -11,8 +12,8 @@
         <div class="activity-counts">
             @if (_page is not null)
             {
-                <span><strong>@_page.Total</strong> @(_page.Total == 1 ? "activity" : "activities")</span>
-                <span class="activity-connection @(_connected ? "connected" : "")">@(_connected ? "Live" : "Connection interrupted")</span>
+                <span><strong>@_page.Total</strong> @L.Format("CurrentActivity.Count", new { count = _page.Total })</span>
+                <span class="activity-connection @(Realtime.IsConnected ? "connected" : "")">@L[Realtime.IsConnected ? "CurrentActivity.Live" : "CurrentActivity.Disconnected"]</span>
             }
         </div>
         <div class="activity-filters" role="group" aria-label="@L["CurrentActivity.ScopeAriaLabel"]">
@@ -24,57 +25,21 @@
     <div class="activity-rows" role="region" aria-label="@L["CurrentActivity.ListAriaLabel"]" tabindex="0" aria-busy="@(_loading ? "true" : "false")">
         @if (_error is not null) { <MudAlert Severity="Severity.Warning" Dense="true">@_error</MudAlert> }
         @if (_loading && _page is null) { <MudProgressLinear Indeterminate="true" /> }
-        @if (_page is not null && _rows.Count == 0 && !VisibleTeamIssues.Any())
+        @if (_page is not null && _page.Items.Count == 0 && _session is null && !VisibleTeamIssues.Any())
         {
             <div class="activity-empty"><MudIcon Icon="@Icons.Material.Outlined.CheckCircle" /><span>@L["CurrentActivity.Empty"]</span></div>
         }
-        @foreach (var item in VisibleRows)
+        @foreach (var card in VisibleRows)
         {
-            <ActivityCard @key="item.Key" Item="item" OrganizationId="OrganizationId" State="@DisplayState(item)" Action="@DisplayAction(item)" Age="@Age(item.StartedAt)" IsSelected="@(_selected?.Key == item.Key)" IsConnected="@_connected" Inspect="ToggleStreamAsync" ItemActions="ItemActions">
-    @if (item.RelatedWork.Count > 0)
-    {
-        <details class="activity-related"><summary>@item.RelatedWork.Count related work records</summary>
-            @foreach (var related in item.RelatedWork)
-            {
-                <p>@related.EmployeeName · @related.State · @related.Title
-                @if (related.BoardId is Guid board && related.WorkItemId is Guid work) { <a href="@(related.PersonalBoardOwnerId is Guid owner ? $"/organizations/{OrganizationId}/employees/{owner}?tab=personal-board&item={work}" : related.ProjectId is Guid project ? $"/organizations/{OrganizationId}/projects/{project}?tab=work&board={board}&item={work}" : $"/organizations/{OrganizationId}/projects/boards/{board}?item={work}")">Open work</a> }</p>
-            }
-        </details>
-    }
-    @if (_selected is { } selected && selected.Key == item.Key)
-    {
-        <section class="activity-stream @(_wide ? "wide" : "")" role="region" aria-label="@L["CurrentActivity.Stream.Title"]" data-activity-stream>
-            <header class="activity-popover-header"><div><h3>@L["CurrentActivity.Stream.Title"]</h3><div class="activity-meta">@(selected.Provider ?? "No correlated model call") @selected.Model</div></div><button type="button" class="activity-icon-button" data-activity-close aria-label="@L["CurrentActivity.Stream.CloseAriaLabel"]" @onclick="CloseDetails"><MudIcon Icon="@Icons.Material.Outlined.Close" /></button></header>
-            <div class="activity-feed-header"><span class="activity-meta">@selected.EmployeeName</span><button type="button" aria-expanded="@(_wide ? "true" : "false")" @onclick="() => _wide = !_wide">@(_wide ? "Compact" : "Expand")</button></div>
-            @if (!selected.CanInspect) { <p class="activity-notice">@L["CurrentActivity.Stream.NoAccess"]</p> }
-            else if (selected.AttemptId is null && selected.ModelRunId is null) { <p class="activity-notice">@L["CurrentActivity.Stream.NoAttempt"]</p> }
-            else
-            {
-                @if (_feedError is not null) { <MudAlert Severity="Severity.Warning" Dense="true">@_feedError</MudAlert> }
-                @if (_feedLoading && _feed.Count == 0) { <MudProgressLinear Indeterminate="true" /> }
-                <div class="activity-feed" data-activity-feed role="log" aria-label="@L["CurrentActivity.Feed.AriaLabel"]" aria-live="@(_follow ? "polite" : "off")" aria-relevant="additions text">
-                    @foreach (var entry in FeedRows)
-                    {
-                        <article class="activity-feed-entry" @key="entry.Key"><div><span>@entry.Label</span><time title="@entry.OccurredAt.ToLocalTime().ToString("g")">@entry.OccurredAt.ToLocalTime().ToString("HH:mm:ss")</time></div><p>@entry.Text</p></article>
-                    }
-                    @if (selected.InspectionRunId is Guid runId)
-                    {
-                        <ModelInspector OrganizationId="OrganizationId" RunId="runId" Live="true" Changed="StreamChangedAsync" />
-                    }
-                    else if (!_feedLoading && _feed.Count == 0) { <p class="activity-notice">@L["CurrentActivity.Feed.Empty"]</p> }
-                </div>
-                <div class="activity-feed-controls"><label><input type="checkbox" checked="@_follow" @onchange="FollowChanged" />@L["CurrentActivity.Feed.FollowLatest"]</label><button type="button" @onclick="RefreshFeedAsync" disabled="@_feedLoading">@(_feedHasMore ? "Load newer activity" : "Refresh feed")</button></div>
-                @if (!selected.InspectionRunId.HasValue && !_feed.Any(x => x.Kind == "Reasoning")) { <p class="activity-notice">@L["CurrentActivity.Feed.NoReasoning"]</p> }
-                @if (_feedOmitted) { <p class="activity-notice">@L["CurrentActivity.Feed.Bounded"]</p> }
-                @if (_evidenceUnavailable) { <p class="activity-notice">@L["CurrentActivity.Feed.EvidenceUnavailable"]</p> }
-            }
-            <div class="activity-detail-links">
-                @if (selected.BoardId.HasValue) { <a href="@CurrentActivityNavigation.WorkItemHref(OrganizationId, selected)">@L["CurrentActivity.OpenWorkItem"]</a> }
-                @if (selected.InspectionRunId.HasValue) { <a href="@($"/organizations/{OrganizationId}/employees/{selected.EmployeeId}?tab=timeline")">Open history</a> }
-                <a href="@($"/organizations/{OrganizationId}/employees/{selected.EmployeeId}")">@L["CurrentActivity.EmployeeDetails"]</a>
-            </div>
-        </section>
-    }
+            var session = _session?.Selected.Key == card.Item.Key ? _session : null;
+            <ActivityCard @key="card.Item.Key" Card="card" OrganizationId="OrganizationId"
+                          IsSelected="@(session != null)" Stream="session?.Status"
+                          Inspect="ToggleStreamAsync" ItemActions="ItemActions">
+                @if (session != null)
+                {
+                    <ActivityStreamPanel @key="session" Session="session" OrganizationId="OrganizationId"
+                                         Close="CloseDetails" StatusChanged="session.StreamChanged" />
+                }
             </ActivityCard>
         }
         @foreach (var issue in VisibleTeamIssues)
@@ -84,8 +49,8 @@
         @TeamUpdates
     </div>
     <footer class="activity-footer">
-        <span>@if (_page is not null) { <text>Checked @Age(_page.CheckedAt) ago · @_rows.Count of @_page.Total</text> }</span>
-        <button type="button" aria-pressed="@(!_animate ? "true" : "false")" @onclick="() => _animate = !_animate">@(_animate ? "Pause animation" : "Resume animation")</button>
+        <span>@if (_page is not null) { <text>@L.Format("CurrentActivity.Checked", new { age = ActivityPresentation.FormatAge(Clock.GetUtcNow() - _page.CheckedAt, L), count = _page.Items.Count, total = _page.Total })</text> }</span>
+        <button type="button" aria-pressed="@(!_animate ? "true" : "false")" @onclick="() => _animate = !_animate">@(L[_animate ? "CurrentActivity.Pause" : "CurrentActivity.Resume"])</button>
     </footer>
 
 </div>

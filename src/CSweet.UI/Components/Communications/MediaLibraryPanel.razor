@@ -1,0 +1,206 @@
+@using CSweet.Contracts.GenAi
+@using System.Text.Json
+@inject HttpClient Http
+@inject IGenAiProviderApiClient Api
+@inject IJSRuntime JS
+@implements IDisposable
+
+<MudIconButton Icon="@Icons.Material.Outlined.PhotoLibrary" Title="Media library and active jobs" OnClick="() => OpenAsync()" />
+<MudDialog @bind-Visible="_open" Options="@(new DialogOptions { FullWidth = true, MaxWidth = MaxWidth.Large, CloseButton = true })">
+    <TitleContent><MudText Typo="Typo.h6">Media library</MudText></TitleContent>
+    <DialogContent>
+        <div class="library-toolbar">
+            <input placeholder="Search names, tags and formats" aria-label="Search media" @bind="_search" @bind:event="oninput" />
+            <label><input type="checkbox" @bind="_all" @bind:after="ReloadAsync" /> My conversations</label>
+            <label><input type="checkbox" @bind="_approved" /> Approved</label>
+            <MudButton OnClick="ReloadAsync">Refresh</MudButton>
+        </div>
+        @if (_notice != null) { <MudAlert Severity="Severity.Warning">@_notice</MudAlert> }
+        @if (_page != null)
+        {
+            @foreach (var job in _page.Active)
+            {
+                <div class="library-toolbar">
+                    <span>@job.Status since @job.CreatedAt.ToLocalTime().ToString("t")</span>
+                    <MudButton Color="Color.Error" OnClick="() => CancelAsync(job.JobId)">Cancel job</MudButton>
+                </div>
+            }
+            <div class="library-layout">
+                <div class="library-grid">
+                @foreach (var item in _page.Items.Where(Matches))
+                {
+                    var media = item.Asset;
+                    <button @key="media.Id" class="library-tile" aria-pressed="@(_selected == item)" @onclick="() => Select(item)">
+                        @if (MediaAttachmentPolicy.IsVideo(media.ContentType)) { <span>Video</span> }
+                        else { <img src="@Api.MediaContentUrl(media.Id, OrganizationId, true)" crossorigin="use-credentials" alt="" loading="lazy"/> }
+                        <span>@(item.Review?.Approved == true ? "Approved · " : "")@(item.Review?.Name is {Length: > 0} name ? name : media.FileName)</span>
+                        <small>@media.CreatedAt.ToLocalTime().ToString("g")</small>
+                    </button>
+                }
+                @if (!_page.Items.Any(Matches)) { <p>No matching media in the latest 100 results.</p> }
+                </div>
+                @if (_selected is { } current)
+                {
+                    var a = current.Asset;
+                    var video = MediaAttachmentPolicy.IsVideo(a.ContentType);
+                    var preview = Api.MediaContentUrl(a.Id, OrganizationId, true);
+                    <section @key="a.Id">
+                        <div class="library-view">
+                            @if (video) { <video crossorigin="use-credentials" src="@preview" controls playsinline></video> }
+                            else { <img crossorigin="use-credentials" src="@preview" alt="@a.FileName"/> }
+                            @if (_crop && a.Width.HasValue && a.Height.HasValue)
+                            {
+                                <div class="crop-outline" style="@CropStyle(a)"></div>
+                            }
+                        </div>
+                        <div class="library-toolbar">
+                            <a href="@preview" target="_blank" rel="noopener">Full size</a>
+                            <a href="@Api.MediaContentUrl(a.Id, OrganizationId)" download="@a.FileName">Download</a>
+                            @if (a.Width.HasValue) { <span>@a.Width × @a.Height</span> }
+                            @if (a.DurationSeconds.HasValue) { <span>@a.DurationSeconds s</span> }
+                            <span>@a.ContentType · @((a.SizeBytes/1024d).ToString("N0")) KB</span>
+                        </div>
+                        @if (current.ConversationId == ConversationId && !ReadOnly)
+                        {
+                            <div class="library-toolbar">
+                                @if (a.Width.HasValue && a.Height.HasValue)
+                                {
+                                    <MudButton OnClick="() => _crop = !_crop">Crop</MudButton>
+                                }
+                                @foreach (var action in video ? VideoActions : ImageActions)
+                                {
+                                    <MudButton OnClick="() => DraftAsync(action.Value)">@action.Key</MudButton>
+                                }
+                            </div>
+                            @if (_crop && a.Width.HasValue && a.Height.HasValue)
+                            {
+                                <div class="library-toolbar">
+                                    <label>Left <input type="range" min="0" max="@(a.Width - 1)" @bind="_left" @bind:event="oninput"/></label>
+                                    <label>Top <input type="range" min="0" max="@(a.Height - 1)" @bind="_top" @bind:event="oninput"/></label>
+                                    <label>Width <input type="range" min="1" max="@a.Width" @bind="_width" @bind:event="oninput"/></label>
+                                    <label>Height <input type="range" min="1" max="@a.Height" @bind="_height" @bind:event="oninput"/></label>
+                                    <MudButton OnClick="() => DraftCropAsync(a)">Use @Width(a) × @Height(a) crop</MudButton>
+                                </div>
+                            }
+                        }
+                        @if (_page.CanReview && !ReadOnly)
+                        {
+                            <div class="library-toolbar">
+                                <input aria-label="Display name" maxlength="128" @bind="_name"/>
+                                <input aria-label="Tags" placeholder="Tags" maxlength="500" @bind="_tags"/>
+                                <label><input type="checkbox" @bind="_approve" /> Approved</label>
+                                <MudButton OnClick="SaveAsync">Save review</MudButton>
+                            </div>
+                        }
+                        @if (_prompt != null)
+                        {
+                            <MudButton OnClick="CopyAsync">Copy prompt</MudButton>
+                        }
+                        <details><summary>Recipe and source history</summary>
+                            <pre>@current.Provenance</pre>
+                            @foreach (var parent in _page.Items.Where(x => _parents.Contains(x.Asset.Id)))
+                            {
+                                <MudButton OnClick="() => Select(parent)">Source · @parent.Asset.FileName</MudButton>
+                            }
+                        </details>
+                    </section>
+                }
+            </div>
+        }
+    </DialogContent>
+    <DialogActions><MudButton OnClick="() => _open = false">Close</MudButton></DialogActions>
+</MudDialog>
+@code {
+    [Parameter] public Guid OrganizationId { get; set; }
+    [Parameter] public Guid ConversationId { get; set; }
+    [Parameter] public bool ReadOnly { get; set; }
+    [Parameter] public EventCallback<(MediaAssetResponse Asset, string Brief)> Draft { get; set; }
+    private static readonly Dictionary<string,string> ImageActions = new()
+    {
+        ["Resize"]="Resize this image to 1280x720 without cropping.", ["Animate"]="Animate this image for five seconds.",
+        ["Variations"]="Create three variations of this image.", ["Upscale"]="Upscale this image to 4K.",
+        ["Review"]="Review this image for visual artifacts, legibility and composition."
+    };
+    private static readonly Dictionary<string,string> VideoActions = new()
+    {
+        ["Trim"]="Trim this video from 0 to 3 seconds.", ["Extract frame"]="Extract the last frame as PNG.",
+        ["Speed"]="Convert this video to half speed.", ["Resize"]="Resize this video to 1080p without cropping.",
+        ["GIF"]="Convert this video to a GIF at 12 fps."
+    };
+    private readonly CancellationTokenSource _stop = new();
+    private MediaLibraryPage? _page;
+    private LibraryAsset? _selected;
+    private bool _open, _all, _approved, _approve, _crop;
+    private int _left, _top, _width, _height, _revision;
+    private string _name="", _tags="", _search="";
+    private string? _notice, _prompt;
+    private Guid[] _parents = [];
+    private int Width(MediaAssetResponse a) => Math.Min(a.Width!.Value-_left,_width);
+    private int Height(MediaAssetResponse a) => Math.Min(a.Height!.Value-_top,_height);
+    private string CropStyle(MediaAssetResponse a) => FormattableString.Invariant(
+        $"left:{100d*_left/a.Width}%;top:{100d*_top/a.Height}%;width:{100d*Width(a)/a.Width}%;height:{100d*Height(a)/a.Height}%");
+    private Task DraftCropAsync(MediaAssetResponse a) => DraftAsync($"Crop rectangle {_left},{_top},{Width(a)},{Height(a)}");
+    private bool Matches(LibraryAsset item) => (!_approved || item.Review?.Approved == true) &&
+        $"{item.Asset.FileName} {item.Review?.Name} {item.Review?.Tags} {item.Asset.ContentType}".Contains(_search,StringComparison.OrdinalIgnoreCase);
+    private void Select(LibraryAsset? item)
+    {
+        _selected=item; _name=item?.Review?.Name ?? item?.Asset.FileName ?? ""; _tags=item?.Review?.Tags ?? "";
+        _approve=item?.Review?.Approved == true; _crop=false; _left=_top=0;
+        _width=item?.Asset.Width ?? 0; _height=item?.Asset.Height ?? 0; _prompt=null; _parents=[];
+        if (item == null) return;
+        using var doc = JsonDocument.Parse(item.Provenance);
+        if (doc.RootElement.TryGetProperty("recipe",out var recipe) && recipe.ValueKind == JsonValueKind.Object)
+        {
+            if (recipe.TryGetProperty("prompt",out var p)) _prompt=p.GetString();
+            if (recipe.TryGetProperty("sourceAssetIds",out var parents)) _parents=parents.Deserialize<Guid[]>() ?? [];
+        }
+    }
+    public async Task OpenAsync(Guid? asset = null)
+    {
+        _open=true; _all=false; _search=""; _approved=false;
+        await LoadAsync(asset);
+        StateHasChanged();
+    }
+    private Task ReloadAsync() => LoadAsync(_selected?.Asset.Id);
+    private async Task LoadAsync(Guid? id)
+    {
+        var revision=++_revision;
+        _page=null; _notice=null; Select(null);
+        try
+        {
+            var page = await Http.GetFromJsonAsync<MediaLibraryPage>(
+                $"api/media-assets/library?organizationId={OrganizationId}&conversationId={ConversationId}&all={_all}",_stop.Token);
+            if (revision != _revision || page == null) return;
+            _page=page;
+            Select(page.Items.FirstOrDefault(x => x.Asset.Id == id) ?? page.Items.FirstOrDefault());
+        }
+        catch (OperationCanceledException) when (_stop.IsCancellationRequested) { }
+        catch (HttpRequestException) { _notice="Unable to load this media library. Check conversation access."; }
+    }
+    private async Task DraftAsync(string brief)
+    {
+        if (ReadOnly || _selected?.ConversationId != ConversationId) return;
+        await Draft.InvokeAsync((_selected.Asset,brief));
+        _open=false;
+    }
+    private async Task CopyAsync() => await JS.InvokeVoidAsync("navigator.clipboard.writeText",_prompt);
+    private async Task CancelAsync(Guid job)
+    {
+        if (ReadOnly) return;
+        try { await Api.CancelJobAsync(job,OrganizationId,_stop.Token); await ReloadAsync(); }
+        catch (Exception e) when (e is HttpRequestException or ApiClientException) { _notice="Unable to cancel this job."; }
+    }
+    private async Task SaveAsync()
+    {
+        if (ReadOnly || _selected == null || _page?.CanReview != true) return;
+        try
+        {
+            using var r=await Http.PutAsJsonAsync($"api/media-assets/{_selected.Asset.Id}/review?organizationId={OrganizationId}",
+                new LibraryReview(_name,_tags,_approve),_stop.Token);
+            r.EnsureSuccessStatusCode();
+            await ReloadAsync();
+        }
+        catch (HttpRequestException) { _notice="Unable to save this review."; }
+    }
+    public void Dispose() { _stop.Cancel(); _stop.Dispose(); }
+}

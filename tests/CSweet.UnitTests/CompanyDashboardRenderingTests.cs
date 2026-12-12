@@ -204,15 +204,17 @@ public sealed class CompanyDashboardRenderingTests
     {
         var html = await Render(false);
         Assert.Contains("Hire a finance agent", html);
-        Assert.Contains("Hire a legal agent", html);
+        Assert.Contains("Hire a business affairs agent", html);
+        Assert.DoesNotContain("Hire a CLO", html);
         Assert.Contains("Nothing needs your attention", html);
         Assert.Contains("No projects yet", html);
         Assert.Equal(5, System.Text.RegularExpressions.Regex.Matches(html, "class=\"overview-widget ").Count);
         Assert.Contains("Move Current Activity up", html);
         Assert.Contains("No active agent work", html);
         Assert.Contains("Move Needs your attention up", html);
-        Assert.True(html.IndexOf("aria-label=\"Legal\"", StringComparison.Ordinal) < html.IndexOf("aria-label=\"Pending attention items\"", StringComparison.Ordinal));
-        Assert.Contains("Move Legal down", html);
+        Assert.Contains("aria-label=\"Business Affairs\"", html);
+        Assert.True(html.IndexOf("aria-label=\"Business Affairs\"", StringComparison.Ordinal) < html.IndexOf("aria-label=\"Pending attention items\"", StringComparison.Ordinal));
+        Assert.Contains("Move Business Affairs down", html);
         Assert.Contains("Briefing settings", html);
         Assert.DoesNotContain("role=\"tab\"", html);
         Assert.DoesNotContain("role=\"tabpanel\"", html);
@@ -467,19 +469,40 @@ public sealed class CompanyDashboardRenderingTests
         Assert.DoesNotContain("Nothing needs your attention", html);
     }
 
+    [Fact]
+    public async Task ExistingEmployeeMatchReplacesDuplicateHiringAction()
+    {
+        var match = new StaffingMatch(Guid.NewGuid(), Guid.NewGuid(), "game-engineer", "Game Engineer",
+            Guid.NewGuid(), "Gabriel Reyes", Guid.NewGuid(), "Video Game Team", 5,
+            Guid.NewGuid(), "Neon Breakout", Guid.NewGuid(), "Adrian Silva", Guid.NewGuid());
+        var plan = Recommendation("Hire another engineer", 1) with
+            { SourceResourceChangeRequestId = match.RequestId, RoleKey = match.RoleKey, RemainingHeadcount = 1 };
+        var html = await Render(false, recommendations: [plan], matches: [match]);
+        Assert.Contains("Gabriel Reyes", html);
+        Assert.Contains("Add Adrian Silva to Video Game Team?", html);
+        Assert.Contains("Neon Breakout", html);
+        Assert.Contains("Keep unassigned", html);
+        Assert.Contains("Add to team", html);
+        Assert.DoesNotContain(plan.Title, html);
+        Assert.Equal(1, OverviewAttentionItems.Count(null, new([plan]) { StaffingMatches = [match] }, null, null));
+    }
+
     private static async Task<string> Render(bool populated, bool failReports = false,
         IReadOnlyList<ApprovalDashboardItemResponse>? approvals = null, IReadOnlyList<HiringRecommendationResponse>? recommendations = null,
         bool failApprovals = false, bool failHiring = false, ComputeDashboard? compute = null, bool failCompute = false,
         IReadOnlyList<ProjectIncidentAttentionResponse>? incidents = null,
         IReadOnlyList<BlockedWorkAttentionResponse>? blockedWork = null, bool failBlockedWork = false,
         IReadOnlyList<StaffingCorrectionResponse>? corrections = null, CurrentActivityPage? activity = null,
-        BusinessInferenceBudget? budget = null, int spending = 0, OverviewIssueCard? issue = null)
+        BusinessInferenceBudget? budget = null, int spending = 0, OverviewIssueCard? issue = null, IReadOnlyList<StaffingMatch>? matches = null)
     {
         var services = new ServiceCollection().AddLogging(); services.AddMudServices(); services.AddCSweetLocalization();
         services.AddCSweetApiClients();
         services.AddSingleton<IJSRuntime, NoJavaScript>(); services.AddSingleton<NavigationManager, TestNavigation>();
-        services.AddSingleton(new HttpClient(new Handler(populated, failReports, approvals, recommendations, failApprovals, failHiring, compute, failCompute, incidents, blockedWork, failBlockedWork, corrections, activity, budget, spending)) { BaseAddress = new Uri("http://localhost") });
+        services.AddSingleton(new HttpClient(new Handler(populated, failReports, approvals, recommendations, failApprovals, failHiring, compute, failCompute, incidents, blockedWork, failBlockedWork, corrections, activity, budget, spending, matches)) { BaseAddress = new Uri("http://localhost") });
         services.AddScoped<IModelInspectionClient, ModelInspectionClient>();
+        services.AddScoped<ICurrentActivityClient, CurrentActivityClient>();
+        services.AddScoped<IActivityRealtime>(sp => sp.GetRequiredService<AppRealtimeState>());
+        services.AddSingleton(TimeProvider.System);
         services.AddScoped<AppRealtimeState>();
         services.AddScoped<IAgentApiClient, AgentApiClient>();
         await using var provider = services.BuildServiceProvider();
@@ -502,7 +525,7 @@ public sealed class CompanyDashboardRenderingTests
         bool failApprovals, bool failHiring, ComputeDashboard? compute, bool failCompute,
         IReadOnlyList<ProjectIncidentAttentionResponse>? incidents,
         IReadOnlyList<BlockedWorkAttentionResponse>? blockedWork, bool failBlockedWork,
-        IReadOnlyList<StaffingCorrectionResponse>? corrections, CurrentActivityPage? activity, BusinessInferenceBudget? budget, int spending) : HttpMessageHandler
+        IReadOnlyList<StaffingCorrectionResponse>? corrections, CurrentActivityPage? activity, BusinessInferenceBudget? budget, int spending, IReadOnlyList<StaffingMatch>? matches) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
@@ -533,7 +556,7 @@ public sealed class CompanyDashboardRenderingTests
             else if (path.EndsWith("/dashboard/hiring"))
             {
                 if (failHiring) return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.ServiceUnavailable));
-                result = new HiringBacklogResponse(recommendations ?? []) { PendingCorrections = corrections ?? [] };
+                result = new HiringBacklogResponse(recommendations ?? []) { PendingCorrections = corrections ?? [], StaffingMatches = matches ?? [] };
             }
             else if (path.EndsWith("/dashboard/activity")) result = activity ?? new CurrentActivityPage(DateTimeOffset.UtcNow, 0, [], null);
             else if (path.EndsWith("/users") || path.EndsWith("/installations")) result = Array.Empty<object>();

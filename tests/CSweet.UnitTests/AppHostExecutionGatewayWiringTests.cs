@@ -41,9 +41,13 @@ public sealed class AppHostExecutionGatewayWiringTests
     {
         var source = File.ReadAllText(Path.Combine(FindRepositoryRoot(), "src/CSweet.AppHost/Program.cs"));
 
+        var gateway = source[source.IndexOf("var executionGateway =", StringComparison.Ordinal)..
+            source.IndexOf("var executionGatewayEndpoint =", StringComparison.Ordinal)];
+        Assert.Contains(".WithHttpsEndpoint(name: \"https\")", gateway, StringComparison.Ordinal);
+        Assert.Contains(".WithoutHttpsCertificate()", gateway, StringComparison.Ordinal);
         Assert.Contains(
             ".WithEnvironment(\"ASPNETCORE_Kestrel__Certificates__Default__Path\", executionGatewayCertificate.Path)",
-            source,
+            gateway,
             StringComparison.Ordinal);
         Assert.Contains(
             ".WithEnvironment(\"CSweet__ExecutionGateway__PublicCertificateSha256\", executionGatewayCertificate.Sha256)",

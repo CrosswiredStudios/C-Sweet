@@ -4,35 +4,38 @@
 @using System.Text.Json
 @implements IDisposable
 @inject IModelInspectionClient Client
+@inject IAppLocalizer L
+@inject UserTime UserClock
+@inject TimeProvider Clock
 
-<section class="model-inspection" aria-label="Model inspection">
-    <strong>@_state</strong>
-    @if (_gap) { <p>Earlier output omitted from live replay. Open history after completion.</p> }
+<section class="model-inspection" aria-label="@L["Inspection.Title"]">
+    <strong>@StateLabel</strong>
+    @if (_gap) { <p>@L["Inspection.Gap"]</p> }
     @if (_input != null)
     {
-        <details><summary>Input and instructions</summary><pre>@_input</pre></details>
-        <details open><summary>Provider reasoning</summary>
+        <details><summary>@L["Inspection.Input"]</summary><pre>@_input</pre></details>
+        <details open><summary>@L["Inspection.Reasoning"]</summary>
             @if (_reasoning.Length > 0) { <pre>@_reasoning.ToString()</pre> }
-            else { <p>No readable reasoning received.</p> }
+            else { <p>@L["Inspection.Empty"]</p> }
         </details>
-        <details open><summary>Model output</summary><pre>@_output.ToString()</pre></details>
+        <details open><summary>@L["Inspection.Output"]</summary><pre>@_output.ToString()</pre></details>
         @if (_tools.Count != 0)
         {
-            <details><summary>Tool activity (@_tools.Count)</summary>
+            <details><summary>@L.Format("Inspection.Tools", new { count = _tools.Count })</summary>
                 @foreach (var part in _tools) { <strong>@part.Kind</strong><pre>@part.Text</pre> }
             </details>
         }
         @if (_record is { } data)
         {
-            <details><summary>Usage · @data.DurationMs ms</summary>
-                <p>@data.Model · @(data.InputTokens?.ToString("N0") ?? "Unknown") input tokens · @(data.OutputTokens?.ToString("N0") ?? "Unknown") output tokens</p>
-                <p>Provider profile @data.ProviderId</p>
-                <p>@data.StartedAt.ToLocalTime() · @data.FinishReason @data.Error</p>
+            <details><summary>@L.Format("Inspection.Usage", new { duration = data.DurationMs })</summary>
+                <p>@data.Model · @L.Format("Inspection.Tokens", new { input = data.InputTokens?.ToString("N0", UserClock.Culture) ?? L["Inspection.Unknown"], output = data.OutputTokens?.ToString("N0", UserClock.Culture) ?? L["Inspection.Unknown"] })</p>
+                <p>@L["Inspection.Profile"] @data.ProviderId</p>
+                <p>@UserClock.Format(data.StartedAt) · @data.FinishReason @data.Error</p>
                 @if (data.AdditionalUsage != null) { <pre>@data.AdditionalUsage</pre> }
             </details>
             @if (data.Parts.Count > 1)
             {
-                <details><summary>Generation order</summary>
+                <details><summary>@L["Inspection.Order"]</summary>
                     @foreach (var part in data.Parts) { <strong>@part.Kind</strong><pre>@part.Text</pre> }
                 </details>
             }
@@ -44,14 +47,18 @@
     [Parameter] public Guid OrganizationId { get; set; }
     [Parameter] public Guid RunId { get; set; }
     [Parameter] public bool Live { get; set; }
-    [Parameter] public EventCallback Changed { get; set; }
+    [Parameter] public EventCallback<StreamUpdate> Changed { get; set; }
     private (Guid, Guid, bool) _identity;
     private CancellationTokenSource? _requests;
     private string? _input;
     private readonly StringBuilder _reasoning = new(), _output = new();
     private readonly List<ModelPart> _tools = [];
     private ModelRunEvidenceResponse? _record;
-    private string _state = "Waiting for model";
+    private StreamStatus _state = StreamStatus.Waiting;
+    private StreamStatus? _published;
+    private string StateLabel => _record is { } data
+        ? data.Partial ? L.Format("Inspection.Partial", new { status = data.Status }) : data.Status
+        : L["Inspection.State." + _state];
     private bool _gap;
 
     protected override void OnParametersSet()
@@ -59,12 +66,13 @@
         if (_identity == (OrganizationId, RunId, Live)) return;
         _identity = (OrganizationId, RunId, Live);
         Dispose();
-        Clear("Waiting for model");
+        _published = null;
+        Clear(StreamStatus.Waiting);
         _requests = new();
         _ = ObserveAsync(OrganizationId, RunId, Live, _requests.Token);
     }
 
-    private void Clear(string state)
+    private void Clear(StreamStatus state)
     {
         _state = state; _record = null; _input = null; _gap = false;
         _output.Clear(); _reasoning.Clear(); _tools.Clear();
@@ -80,9 +88,23 @@
 
     private async Task RenderAsync()
     {
+        var update = new StreamUpdate(RunId, _state);
+        var notify = Changed.HasDelegate && _published != _state;
+        _published = _state;
         await InvokeAsync(StateHasChanged);
-        if (Changed.HasDelegate) await Changed.InvokeAsync();
+        if (notify) await Changed.InvokeAsync(update);
     }
+
+    private static StreamStatus SavedStatus(ModelRunEvidenceResponse? evidence) => evidence switch
+    {
+        null => StreamStatus.Interrupted,
+        { Partial: true } => StreamStatus.Partial,
+        { Status: "Completed" or "Finished" or "Succeeded" } => StreamStatus.Completed,
+        { Status: "Cancelled" or "Canceled" } => StreamStatus.Cancelled,
+        { Status: "Failed" } => StreamStatus.Failed,
+        { Status: "Interrupted" } => StreamStatus.Interrupted,
+        _ => StreamStatus.Unavailable
+    };
 
     private async Task ObserveAsync(Guid org, Guid run, bool live, CancellationToken ct)
     {
@@ -97,22 +119,30 @@
                         if (ct.IsCancellationRequested) return;
                         if (frame.Status is "Revoked" or "Erased" or "Unavailable")
                         {
-                            Clear(frame.Status); await RenderAsync(); return;
+                            Clear(frame.Status switch
+                            {
+                                "Revoked" => StreamStatus.Restricted,
+                                "Erased" => StreamStatus.Erased,
+                                _ => StreamStatus.Unavailable
+                            });
+                            await RenderAsync();
+                            return;
                         }
                         if (frame.Snapshot is { } snapshot)
                         {
-                            Clear("Generating");
+                            Clear(StreamStatus.Waiting);
                             _gap = snapshot.EarlierOmitted; _input = snapshot.Input;
                             Append(snapshot.Parts);
                         }
                         Append(frame.Changes);
+                        if (_output.Length + _reasoning.Length + _tools.Count > 0) _state = StreamStatus.Live;
                         await RenderAsync();
                     }
                     live = false;
                 }
                 var evidence = await Client.ReadAsync(org, run, ct);
                 if (ct.IsCancellationRequested) return;
-                Clear(evidence == null ? "Interrupted · no saved evidence" : evidence.Status + (evidence.Partial ? " · partial" : ""));
+                Clear(SavedStatus(evidence));
                 if (evidence != null)
                 {
                     _record = evidence; _input = evidence.Input; Append(evidence.Parts);
@@ -127,17 +157,17 @@
                 var status = (e as HttpRequestException)?.StatusCode;
                 Clear(status switch
                 {
-                    HttpStatusCode.Gone => "Evidence erased",
-                    HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => "Inspection access revoked",
-                    HttpStatusCode.NotFound => "Evidence unavailable",
-                    HttpStatusCode.Conflict => "Evidence integrity check failed",
-                    HttpStatusCode.ServiceUnavailable => "Waiting for model stream",
-                    _ => "Disconnected"
+                    HttpStatusCode.Gone => StreamStatus.Erased,
+                    HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => StreamStatus.Restricted,
+                    HttpStatusCode.NotFound => StreamStatus.Unavailable,
+                    HttpStatusCode.Conflict => StreamStatus.IntegrityFailure,
+                    HttpStatusCode.ServiceUnavailable => StreamStatus.Connecting,
+                    _ => StreamStatus.Disconnected
                 });
                 await RenderAsync();
                 if (!live || status is HttpStatusCode.Gone or HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden
                     or HttpStatusCode.NotFound or HttpStatusCode.Conflict) return;
-                try { await Task.Delay(Math.Min(250 + retry * 250, 3000), ct); }
+                try { await Task.Delay(TimeSpan.FromMilliseconds(Math.Min(250 + retry * 250, 3000)), Clock, ct); }
                 catch (OperationCanceledException) { return; }
             }
         }

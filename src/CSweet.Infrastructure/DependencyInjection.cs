@@ -70,6 +70,17 @@ public static class DependencyInjection
         });
 
         builder.Services.AddScoped<BusinessSuggestionService>();
+        builder.Services.AddScoped<Finance.BankFeedService>();
+        builder.Services.AddHttpClient<Finance.SimpleFinBridge>(client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(20);
+            client.MaxResponseContentBufferSize = 16 * 1024 * 1024;
+        }).RemoveAllLoggers().ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+        {
+            UseCookies = false,
+            AllowAutoRedirect = false,
+            ActivityHeadersPropagator = null
+        });
         builder.Services.AddScoped<StaffingCorrectionService>();
         builder.Services.AddScoped<CSweet.Infrastructure.Core.ResourceFulfillmentService>();
         builder.Services.AddScoped<CSweet.Infrastructure.Core.IResourceFulfillmentHandler, CSweet.Infrastructure.Core.NodeToolchainFulfillmentHandler>();

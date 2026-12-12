@@ -19,11 +19,28 @@ public sealed class AgentHireOperationState(HttpClient http, AppRealtimeState re
     public IReadOnlyList<AgentHireOperationResponse> Operations { get; private set; } = [];
     public event Action? Changed;
 
+    // A rejected confirmation can exist only in this tab. An operation refresh alone
+    // cannot distinguish a retryable rejection from a withdrawn recommendation.
+    public void ReconcileBacklog(Guid organizationId, HiringBacklogResponse backlog)
+    {
+        var obsolete = Operations.Where(op => op.OrganizationId == organizationId &&
+            op.Status == AgentHireOperationStatuses.Failed && _pendingStarts.ContainsKey(op.WorkflowId) &&
+            op.RecommendationId is Guid id && !backlog.Recommendations.Any(r => r.Id == id &&
+                OverviewAttentionItems.IsPending(r.Status) && r.RemainingHeadcount > 0 &&
+                !backlog.StaffingMatches.Any(m => m.RequestId == r.SourceResourceChangeRequestId && m.RoleKey == r.RoleKey)))
+            .ToArray();
+        if (obsolete.Length == 0) return;
+        foreach (var op in obsolete) _pendingStarts.Remove(op.WorkflowId);
+        Operations = Operations.Except(obsolete).ToList();
+        Changed?.Invoke();
+    }
+
     public async Task InitializeAsync(CancellationToken cancellationToken = default)
     {
         if (_initialized) return;
         _initialized = true;
         realtime.EventReceived += OnRealtimeEvent;
+        realtime.Connected += OnReconnected;
         realtime.Reconnected += OnReconnected;
         await RefreshAsync(cancellationToken);
     }
@@ -288,6 +305,7 @@ public sealed class AgentHireOperationState(HttpClient http, AppRealtimeState re
     public void Dispose()
     {
         realtime.EventReceived -= OnRealtimeEvent;
+        realtime.Connected -= OnReconnected;
         realtime.Reconnected -= OnReconnected;
         _disposeCts.Cancel();
         _disposeCts.Dispose();

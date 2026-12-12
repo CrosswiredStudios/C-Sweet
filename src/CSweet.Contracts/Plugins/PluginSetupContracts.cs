@@ -12,6 +12,7 @@ public sealed record PluginSetupResponse(
     IReadOnlyList<PluginConnectionResponse> Connections)
 {
     public IReadOnlyList<PluginConnectionDeclaration> ConnectionDeclarations { get; init; } = [];
+    public IReadOnlyList<string> UnavailableConnectionIds { get; init; } = [];
     public IReadOnlyList<PluginConfigurationField> ConfigurationFields { get; init; } = [];
     public IReadOnlyDictionary<string, JsonElement> Values { get; init; } = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
     public IReadOnlyList<PluginConnectionCleanupResponse> Cleanup { get; init; } = [];

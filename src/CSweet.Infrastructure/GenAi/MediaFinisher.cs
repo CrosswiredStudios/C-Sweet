@@ -1,0 +1,265 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using CSweet.Application.GenAi;
+using CSweet.Contracts.GenAi;
+
+namespace CSweet.Infrastructure.GenAi;
+
+/// <summary>Local, bounded, non-destructive exports. All paths, codecs and filter syntax are owned here.</summary>
+public static class MediaFinisher
+{
+    private const int MaxFile = 128 * 1024 * 1024;
+    private static readonly SemaphoreSlim Slots = new(1);
+    private static GenAiProviderException Error(string message) => new("media_export_failed", message);
+    private static string N(double value) => value.ToString("0.######", CultureInfo.InvariantCulture);
+    private sealed record Probe(int Width, int Height, double Seconds, bool Audio);
+    private static bool Color(string? value) => value != null && Regex.IsMatch(value, @"\A[0-9a-fA-F]{6}\z");
+    public static void Validate(MediaProduction plan, int sources)
+    {
+        if (plan.Exports is not { Count: >= 1 and <= 4 } || plan.Variants is < 1 or > 4 ||
+            plan.Exports.Count * plan.Variants > 4 || plan.Quality is not ("draft" or "standard" or "production") ||
+            sources is < 0 or > 8 || plan.Style?.Length > 500)
+            throw new ArgumentException("Choose a quality mode and one to four total outputs.");
+        if (plan.Local && (plan.Variants != 1 || plan.Combine switch {
+            "single" => sources != 1, "overlay" or "crossfade" => sources != 2,
+            "grid" or "join" => sources < 2, _ => true }) || !plan.Local && plan.Combine != "single")
+            throw new ArgumentException("Check the number of source files for this operation.");
+        foreach (var e in plan.Exports)
+        {
+            if (e == null || e.Width.HasValue != e.Height.HasValue || e.Width is < 1 or > 8192 ||
+                e.Height is < 1 or > 8192 || e.Width * e.Height > 16777216 ||
+                e.Fit is not ("cover" or "contain" or "stretch") ||
+                e.Format is not (null or "png" or "jpg" or "webp" or "mp4" or "webm" or "gif") ||
+                e.Seconds is <= 0 or > 120 || e.Start is < 0 or > 3600 || e.Fps is < 1 or > 60 ||
+                e.Speed is < .5 or > 2 || e.Rotate is not (0 or 90 or 180 or 270) ||
+                e.Flip is not (null or "horizontal" or "vertical") || e.Frame is not (null or "first" or "last" or "best") ||
+                e.Font is not ("Sans" or "Serif" or "Monospace") || e.FontSize is < 8 or > 512 ||
+                e.Text?.Length > 500 || e.Position is not ("center" or "top" or "bottom" or "top-right" or "bottom-right") ||
+                !Color(e.Background) || !Color(e.Color) || (e.KeyColor != null && !Color(e.KeyColor)) ||
+                e.MaxBytes is < 1024 or > MaxFile || e.AnchorX is < 0 or > 1 || e.AnchorY is < 0 or > 1 ||
+                e.Border is < 0 or > 256 || e.Fade is < 0 or > 10 || (e.Loop && e.Seconds == null) ||
+                e.OffsetX is < -8192 or > 8192 || e.OffsetY is < -8192 or > 8192)
+                throw new ArgumentException("Unsupported export settings. Check size, format, duration, quality and placement.");
+            if (e.CropX != null || e.CropY != null || e.CropWidth != null || e.CropHeight != null)
+                if (e.CropX is not (>= 0 and <= 8192) || e.CropY is not (>= 0 and <= 8192) ||
+                    e.CropWidth is not (> 0 and <= 8192) || e.CropHeight is not (> 0 and <= 8192))
+                    throw new ArgumentException("Provide a complete positive crop rectangle.");
+        }
+    }
+
+    public static async Task<List<GenAiAdapterOutput>> ProcessAsync(MediaProduction plan,
+        IReadOnlyList<GenAiAdapterOutput> inputs, CancellationToken ct)
+    {
+        Validate(plan, inputs.Count);
+        if (!plan.Local && inputs.Count != plan.Variants) throw Error("The workflow returned an unexpected number of variations.");
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(90));
+        var token = timeout.Token;
+        var output = new List<GenAiAdapterOutput>();
+        await Slots.WaitAsync(token);
+        try
+        {
+            var dir = Directory.CreateTempSubdirectory("csweet-export-");
+            try
+            {
+                var files = new List<(string File, string Demux, Probe Info)>();
+                foreach (var input in inputs)
+                {
+                    var demux = input.ContentType switch
+                    {
+                        "image/png" => "png_pipe", "image/jpeg" => "jpeg_pipe", "image/webp" => "webp_pipe",
+                        "image/gif" => "gif", "video/mp4" => "mov", "video/webm" => "matroska",
+                        _ => throw Error("Use PNG, JPEG, WebP, GIF, MP4 or WebM.")
+                    };
+                    var file = $"input{files.Count}";
+                    if (!input.Content.CanSeek || input.Content.Length > MaxFile)
+                        throw Error("Local editing accepts files up to 128 MiB.");
+                    input.Content.Position = 0;
+                    await using (var dest = File.Create(Path.Combine(dir.FullName, file)))
+                        await input.Content.CopyToAsync(dest, token);
+                    var info = await Inspect(dir.FullName, file, demux, token);
+                    if ((long)info.Width * info.Height > 33554432 || info.Seconds > 3600)
+                        throw Error("Please provide a smaller source.");
+                    files.Add((file, demux, info));
+                }
+                for (int i = 0; i < plan.Variants; i++)
+                    foreach (var export in plan.Exports)
+                        output.Add(await Encode(dir.FullName, plan.Local ? files : [files[i]], plan, export, output.Count + 1, token));
+                return output;
+            }
+            finally { dir.Delete(true); }
+        }
+        catch (System.ComponentModel.Win32Exception) { throw Error("Install FFmpeg and FFprobe on the media worker."); }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw Error("Export timed out. Shorten the clip or reduce its resolution."); }
+        finally { Slots.Release(); }
+    }
+
+    private static async Task<string> Run(string dir, string name, IEnumerable<string> arguments, CancellationToken ct)
+    {
+        var start = new ProcessStartInfo(name) { WorkingDirectory = dir, UseShellExecute = false,
+            CreateNoWindow = true, RedirectStandardError = true, RedirectStandardOutput = true };
+        foreach (var arg in arguments) start.ArgumentList.Add(arg);
+        using var p = Process.Start(start) ?? throw Error("Unable to start the media processor.");
+        using var cancel = ct.Register(() => { try { p.Kill(true); } catch (InvalidOperationException) { } });
+        var stdout = p.StandardOutput.ReadToEndAsync();
+        var stderr = p.StandardError.ReadToEndAsync();
+        await p.WaitForExitAsync(CancellationToken.None);
+        await Task.WhenAll(stdout, stderr);
+        ct.ThrowIfCancellationRequested();
+        if (p.ExitCode != 0) throw new GenAiProviderException("media_export_failed",
+            "The file could not be processed. Check the source, crop, format and time range.", false,
+            new InvalidDataException(stderr.Result[..Math.Min(500, stderr.Result.Length)]));
+        return stdout.Result;
+    }
+
+    private static async Task<Probe> Inspect(string dir, string file, string demux, CancellationToken ct)
+    {
+        var json = await Run(dir, "ffprobe", ["-v","error","-protocol_whitelist","file","-f",demux,
+            "-show_entries","stream=codec_type,width,height:format=duration","-of","json",file], ct);
+        using var doc = JsonDocument.Parse(json);
+        var streams = doc.RootElement.GetProperty("streams").EnumerateArray().ToArray();
+        var v = streams.FirstOrDefault(x => x.GetProperty("codec_type").GetString() == "video");
+        if (v.ValueKind != JsonValueKind.Object || !v.TryGetProperty("width", out var w) || w.GetInt32() < 1)
+            throw Error("No readable video or image stream.");
+        var seconds = doc.RootElement.GetProperty("format").TryGetProperty("duration", out var d)
+            && double.TryParse(d.GetString(), CultureInfo.InvariantCulture, out var value) ? value : 0;
+        return new(w.GetInt32(), v.GetProperty("height").GetInt32(), seconds,
+            streams.Any(x => x.GetProperty("codec_type").GetString() == "audio"));
+    }
+
+    private static async Task<GenAiAdapterOutput> Encode(string dir, List<(string File, string Demux, Probe Info)> files,
+        MediaProduction plan, MediaExport e, int index, CancellationToken ct)
+    {
+        var src = files[0].Info;
+        var format = e.Format ?? (e.Frame == null && src.Seconds > 0 ? "mp4" : "png");
+        var (type, demux) = format switch
+        {
+            "mp4" => ("video/mp4","mov"), "webm" => ("video/webm","matroska"), "gif" => ("image/gif","gif"),
+            "jpg" => ("image/jpeg","jpeg_pipe"), "webp" => ("image/webp","webp_pipe"), _ => ("image/png","png_pipe")
+        };
+        var moving = format is "mp4" or "webm" or "gif";
+        if (moving && (e.Width % 2 == 1 || e.Height % 2 == 1) && format != "gif")
+            throw Error("Choose even video dimensions for H.264 or WebM.");
+        if (e.CropX + e.CropWidth > src.Width || e.CropY + e.CropHeight > src.Height)
+            throw Error("The crop extends outside the original image.");
+        if (e.Start > 0 && e.Start >= src.Seconds) throw Error("The start time exceeds the source length.");
+        if (e.Reverse && (src.Seconds > 15 || (long)src.Width * src.Height > 2073600))
+            throw Error("Reverse is limited to 15 seconds at up to 1080p.");
+        var fps = e.Fps ?? (format == "gif" ? 12 : 24);
+        var duration = e.Seconds ?? (src.Seconds == 0 ? 5 : 120);
+        var file = $"export-{index}.{format}";
+        List<string> args = ["-nostdin","-y","-v","error","-filter_complex_threads","2","-filter_threads","2"];
+        foreach (var f in files)
+        {
+            if (f.File == files[0].File)
+            {
+                if (e.Frame == "last") args.AddRange(["-sseof","-0.2"]);
+                else if (e.Start > 0) args.AddRange(["-ss",N(e.Start)]);
+                if (moving && (e.Loop || src.Seconds == 0)) args.AddRange(["-stream_loop","-1"]);
+            }
+            args.AddRange(["-threads","2","-protocol_whitelist","file","-f",f.Demux,"-i",f.File]);
+        }
+        var filters = new List<string>();
+        if (e.Frame == "best") filters.Add("thumbnail=12");
+        if (e.Frame == "last") filters.Add("reverse");
+        if (e.CropX != null) filters.Add($"crop={e.CropWidth}:{e.CropHeight}:{e.CropX}:{e.CropY}:exact=1");
+        if (e.Rotate == 90) filters.Add("transpose=clock");
+        if (e.Rotate == 270) filters.Add("transpose=cclock");
+        if (e.Rotate == 180) filters.Add("hflip,vflip");
+        if (e.Flip != null) filters.Add(e.Flip == "horizontal" ? "hflip" : "vflip");
+        if (e.Width is int w && e.Height is int h)
+        {
+            var scale = $"scale={w}:{h}:flags=lanczos";
+            filters.Add(e.Fit switch
+            {
+                "cover" => scale + $":force_original_aspect_ratio=increase,crop={w}:{h}:(iw-ow)*{N(e.AnchorX)}:(ih-oh)*{N(e.AnchorY)}:exact=1",
+                "contain" => scale + $":force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)*{N(e.AnchorX)}:(oh-ih)*{N(e.AnchorY)}:0x{e.Background}",
+                _ => scale
+            });
+        }
+        filters.Add("setsar=1");
+        if (e.KeyColor != null) filters.Add($"format=rgba,colorkey=0x{e.KeyColor}:0.15:0.04");
+        if (e.Border > 0) filters.Add($"drawbox=color=0x{e.Color}:t={e.Border}");
+        if (e.Text != null)
+        {
+            await File.WriteAllTextAsync(Path.Combine(dir, "title.txt"), e.Text, ct);
+            var x = e.Position.EndsWith("right", StringComparison.Ordinal) ? "w-text_w-16" : "(w-text_w)/2";
+            var y = e.Position.StartsWith("top", StringComparison.Ordinal) ? "16" :
+                e.Position.StartsWith("bottom", StringComparison.Ordinal) ? "h-text_h-16" : "(h-text_h)/2";
+            var font = $"font={e.Font}";
+            if (OperatingSystem.IsWindows())
+            {
+                var systemFont = e.Font switch { "Serif" => "times.ttf", "Monospace" => "consola.ttf", _ => "arial.ttf" };
+                File.Copy(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts), systemFont),
+                    Path.Combine(dir, "title.ttf"), true);
+                font = "fontfile=title.ttf";
+            }
+            filters.Add($"drawtext=textfile=title.txt:expansion=none:{font}:fontsize={e.FontSize}:fontcolor=0x{e.Color}:x={x}+{e.OffsetX}:y={y}+{e.OffsetY}" +
+                (e.Shadow ? ":shadowx=2:shadowy=2:shadowcolor=black" : ""));
+        }
+        if (moving)
+        {
+            if (e.Reverse) filters.Add("reverse");
+            filters.Add($"setpts=(PTS-STARTPTS)/{N(e.Speed)}");
+            filters.Add(e.Interpolate ? $"minterpolate=fps={fps}" : $"fps={fps}");
+            if (e.Fade > 0)
+            {
+                filters.Add($"fade=t=in:d={N(e.Fade)}");
+                filters.Add($"fade=t=out:st={N(Math.Max(0,(e.Seconds ?? src.Seconds / e.Speed)-e.Fade))}:d={N(e.Fade)}");
+            }
+        }
+        var graph = "[0:v]";
+        if (plan.Combine == "overlay") graph = "[0:v][1:v]overlay=W-w-16:16,";
+        if (plan.Combine is "join" or "crossfade" or "grid")
+        {
+            var grid = plan.Combine == "grid";
+            var size = grid ? "512:512" : $"{e.Width ?? src.Width}:{e.Height ?? src.Height}";
+            graph = string.Concat(files.Select((_, i) =>
+                $"[{i}:v]scale={size}:force_original_aspect_ratio=decrease,pad={size}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fps},settb=AVTB,setpts=PTS-STARTPTS[v{i}];"));
+            graph += string.Concat(files.Select((_, i) => $"[v{i}]"));
+            graph += plan.Combine switch
+            {
+                "grid" => $"xstack=inputs={files.Count}:fill=black:layout=" + string.Join("|",files.Select((_,i)=>$"{512*(i%2)}_{512*(i/2)}")) + ",",
+                "crossfade" => $"xfade=transition=fade:duration=0.5:offset={N(Math.Max(0,src.Seconds-.5))},",
+                _ => $"concat=n={files.Count}:v=1:a=0,"
+            };
+        }
+        args.AddRange(["-filter_complex",graph + string.Join(",",filters) + "[result]","-map","[result]"]);
+        if (moving && format != "gif" && !e.Mute && src.Audio && plan.Combine is "single" or "overlay")
+            args.AddRange(["-map","0:a:0","-af",(e.Reverse ? "areverse," : "") + $"atempo={N(e.Speed)}",
+                "-c:a",format == "mp4" ? "aac" : "libopus"]);
+        else args.Add("-an");
+        if (!moving) args.AddRange(["-frames:v","1"]);
+        else args.AddRange(["-t",N(duration)]);
+        args.AddRange(["-map_metadata","-1","-threads","3","-fs",MaxFile.ToString(CultureInfo.InvariantCulture)]);
+        var quality = plan.Quality switch { "draft" => 30, "production" => 17, _ => 22 };
+        for (int attempt = 0; ; attempt++)
+        {
+            string[] codec = format switch
+            {
+                "mp4" => ["-c:v","libx264","-preset","veryfast","-pix_fmt","yuv420p","-movflags","+faststart","-crf",N(quality+attempt*7)],
+                "webm" => ["-c:v","libvpx-vp9","-deadline","realtime","-crf",N(quality+attempt*7),"-b:v","0"],
+                "webp" => ["-c:v","libwebp","-quality",N(90-attempt*22)],
+                "jpg" => ["-q:v",N(2+attempt*8)],
+                _ => []
+            };
+            await Run(dir, "ffmpeg", [..args,..codec,file], ct);
+            var path = Path.Combine(dir, file);
+            var length = new FileInfo(path).Length;
+            if (length >= MaxFile) throw Error("The export exceeds 128 MiB. Choose a smaller size or shorter clip.");
+            if (length > e.MaxBytes)
+            {
+                if (attempt >= 3 || format is "png" or "gif") throw Error("Could not meet the byte limit. Choose a smaller size or WebP.");
+                continue;
+            }
+            var info = await Inspect(dir, file, demux, ct);
+            if (e.Width != null && (info.Width != e.Width || info.Height != e.Height) ||
+                moving && (info.Seconds <= 0 || e.Seconds.HasValue && Math.Abs(info.Seconds-e.Seconds.Value) > 1d/fps+.002))
+                throw Error("The export missed the requested dimensions or duration. Check the source length or enable looping.");
+            return new(file,type,new MemoryStream(await File.ReadAllBytesAsync(path, ct), false))
+                { Width = info.Width, Height = info.Height, DurationSeconds = moving ? info.Seconds : null };
+        }
+    }
+}

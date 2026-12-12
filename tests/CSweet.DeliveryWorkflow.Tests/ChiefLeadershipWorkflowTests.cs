@@ -54,6 +54,10 @@ public sealed partial class ChiefLeadershipWorkflowTests
     [ChiefPostgresFact]
     public Task LegalFocusTracksLegalCoordinationWithoutADirector() => JourneyAsync("legal-hire", true);
 
+    [Fact, Trait("Category", "AgentHarness")]
+    public Task Approved_corrected_vacancy_reaches_one_fresh_recommendation_after_replay() =>
+        JourneyAsync("corrected-vacancy", false);
+
     private static async Task JourneyAsync(string outcome, bool postgres)
     {
         var creative = outcome == "creative-hire";
@@ -155,6 +159,60 @@ public sealed partial class ChiefLeadershipWorkflowTests
                 RoleKey: role, RoleTitle: title, RoleObjective: "Own creative and product outcomes.");
             ChiefOfStaffAgent Agent() => new(model, NullLogger<ChiefOfStaffAgent>.Instance,
                 new Orchestrator(() => OperatingFixture(db, f.Organization)));
+            if (outcome == "corrected-vacancy")
+            {
+                var resources = new ResourceChangeService(db, audit);
+                T ConvertContract<T>(object value) => JsonSerializer.Deserialize<T>(JsonSerializer.Serialize(value, Json), Json)!;
+                runtime.RegisterCapability<JsonElement, OrganizationSnapshotResponse>(PlatformCapabilities.OrganizationSnapshotRead,
+                    (_, _) => Task.FromResult(OperatingFixture(db, f.Organization).Organization!))
+                    .RegisterCapability<ResourceChangeReadRequest, ResourceChangeReadResponse>(PlatformCapabilities.ResourceChangeRead,
+                        async (read, ct) => ConvertContract<ResourceChangeReadResponse>(await resources.ReadForInstallationAsync(
+                            f.Organization, f.Installation, new(read.RequestId, read.Statuses), ct)))
+                    .RegisterCapability<UpsertHiringRecommendationRequest, HiringRecommendationResponse>(PlatformCapabilities.HiringRecommendationUpsert,
+                        async (write, ct) => ConvertContract<HiringRecommendationResponse>(await hiring.UpsertRecommendationAsync(
+                            f.Organization, f.Installation, ConvertContract<CSweet.Contracts.Core.UpsertHiringRecommendationRequest>(write), ct)));
+                var previous = Guid.NewGuid();
+                var current = Guid.NewGuid();
+                var cancelled = Guid.NewGuid();
+                var correction = Guid.NewGuid();
+                const string position = "game-engineer";
+                ResourceChangeRequestRecord Plan(Guid id, bool active) => new()
+                {
+                    Id = id, OrganizationId = f.Organization, RequesterOrganizationUserId = f.Hire,
+                    RequesterInstallationId = f.Installation, ManagerOrganizationUserId = f.Chief,
+                    Status = active ? ResourceChangeRequestStatus.Approved : ResourceChangeRequestStatus.Superseded,
+                    SupersedesRequestId = active ? previous : null, CorrectionId = active ? correction : null,
+                    Roles = [new() { Id = Guid.NewGuid(), RoleKey = position, Title = "Engineer", Priority = 1,
+                        Purpose = active ? "Build the approved slice" : "Build the game", Headcount = 1,
+                        ChangeKind = active ? "Modify" : "Add" }]
+                };
+                db.AddRange(Plan(previous, false), Plan(current, true),
+                    new WorkforcePlan { Id = cancelled, OrganizationId = f.Organization, RequestingInstallationId = f.Installation,
+                        Status = ProposalStatus.Cancelled, RoleKey = position, Headcount = 1, SourceResourceChangeRequestId = previous },
+                    new StaffingCorrection { Id = correction, OrganizationId = f.Organization, RecommendationId = cancelled,
+                        SourceRequestId = previous, ReplacementRequestId = current, RoleKey = position, Status = "Completed" });
+                await db.SaveChangesAsync();
+                var delivery = Guid.NewGuid();
+                var approved = new ResourceChangeDecisionEvent(current, f.Organization, f.Hire, f.Chief, "Approved", DateTimeOffset.UtcNow);
+                Guid? accepted = null;
+                for (var attempt = 0; attempt < 2; attempt++)
+                {
+                    db.ChangeTracker.Clear();
+                    var host = new CSweet.Agent.Testing.AgentTestHost(Agent(), runtime, context.Identity,
+                        f.Organization.ToString(), f.Installation.ToString());
+                    var result = await host.DeliverEventAsync(ManagementEvents.ResourceChangeDecided, approved, delivery);
+                    Assert.True(result.Succeeded, result.Error);
+                    var open = await db.WorkforcePlans.SingleAsync(x => x.Status == ProposalStatus.Pending);
+                    accepted ??= open.Id;
+                    Assert.Equal(accepted, open.Id);
+                    Assert.Equal(position, open.RoleKey);
+                    Assert.Equal(current, open.SourceResourceChangeRequestId);
+                    Assert.Equal(1, open.Headcount);
+                    Assert.Equal(ProposalStatus.Cancelled, (await db.WorkforcePlans.SingleAsync(x => x.Id == cancelled)).Status);
+                }
+                Assert.Equal(0, model.Calls);
+                return;
+            }
             async Task Wake()
             {
                 var agent = Agent();

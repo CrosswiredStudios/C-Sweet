@@ -28,20 +28,25 @@ public sealed partial class AgentWorkInbox
 {
     private async Task<bool> CheckpointChatAsync(AgentWorkAttempt attempt, long sequence, JsonElement value, CancellationToken ct)
     {
-        if (attempt.AgentWorkItem!.SourceType != "chat-turn" || value.ValueKind != JsonValueKind.Object ||
-            value.TryGetProperty("isFinal", out var final) && final.ValueKind == JsonValueKind.True ||
-            value.TryGetProperty("error", out var error) && error.ValueKind == JsonValueKind.String) return false;
-        var kind = value.TryGetProperty("kind", out var k) ? k.GetString() : "output";
+        if (attempt.AgentWorkItem!.SourceType != "chat-turn" || value.ValueKind != JsonValueKind.Object) return false;
+        // The SDK lease reporter serializes AgentTurnStreamEvent using CLR names.
+        // Web clients use camel case. Never compact final commits or unrelated work telemetry.
+        bool Field(string camel, string clr, out JsonElement result) =>
+            value.TryGetProperty(camel, out result) || value.TryGetProperty(clr, out result);
+        if (Field("isFinal", "IsFinal", out var final) && final.ValueKind == JsonValueKind.True ||
+            Field("error", "Error", out var error) && error.ValueKind == JsonValueKind.String) return false;
+        var kind = Field("kind", "Kind", out var k) ? k.GetString() : "output";
+        if (kind != "draft.reset" && !Field("delta", "Delta", out _)) return false;
         if (kind is not ("reasoning.delta" or "draft.delta" or "output" or "output.delta" or "draft.reset")) return false;
         var id = ChatTextCheckpoint.Key(attempt.Id);
         var row = await db.AgentWorkProgress.FindAsync([id], ct);
         if (row == null && kind == "draft.reset") return false;
-        var number = value.TryGetProperty("attempt", out var n) && n.TryGetInt32(out var a) ? a : 0;
-        var sensitivity = value.TryGetProperty("sensitivity", out var s) ? s.GetString() ?? "Internal" : "Internal";
+        var number = Field("attempt", "Attempt", out var n) && n.TryGetInt32(out var a) ? a : 0;
+        var sensitivity = Field("sensitivity", "Sensitivity", out var s) ? s.GetString() ?? "Internal" : "Internal";
         var state = row == null ? new ChatTextCheckpoint(id, 0, number, "", "", "", sensitivity) :
             JsonSerializer.Deserialize<ChatTextCheckpoint>(_protector.Unprotect(row.ProtectedValue), JsonOptions)!;
         if (state.Attempt != number) return true; // Never merge a foreign turn attempt.
-        var delta = value.TryGetProperty("delta", out var d) ? d.GetString() ?? "" : "";
+        var delta = Field("delta", "Delta", out var d) ? d.GetString() ?? "" : "";
         state = state with { Sequence = sequence };
         state = kind switch
         {

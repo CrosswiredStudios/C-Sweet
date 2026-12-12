@@ -441,7 +441,7 @@ public sealed class MediaAssetService(
 
     internal static string NormalizeContentType(string value) => value.Split(';', 2)[0].Trim().ToLowerInvariant() switch
     {
-        "image/png" => "image/png", "image/jpeg" => "image/jpeg", "image/webp" => "image/webp",
+        "image/png" => "image/png", "image/jpeg" => "image/jpeg", "image/webp" => "image/webp", "image/gif" => "image/gif",
         "video/mp4" => "video/mp4", "video/webm" => "video/webm",
         "text/vtt" => "text/vtt", "application/x-subrip" => "application/x-subrip",
         "text/plain" => "text/plain", "text/markdown" or "text/x-markdown" => "text/markdown",
@@ -457,6 +457,7 @@ public sealed class MediaAssetService(
         stream.Position = 0;
         var valid = contentType switch
         {
+            "image/gif" => read >= 6 && Encoding.ASCII.GetString(header, 0, 6) is "GIF87a" or "GIF89a",
             "image/png" => read >= 8 && header.AsSpan(0, 8).SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }),
             "image/jpeg" => read >= 3 && header[0] == 0xff && header[1] == 0xd8 && header[2] == 0xff,
             "image/webp" => read >= 12 && Encoding.ASCII.GetString(header, 0, 4) == "RIFF" && Encoding.ASCII.GetString(header, 8, 4) == "WEBP",
@@ -523,7 +524,15 @@ public sealed class GenAiJobService(
         {
             var previous = await db.GenAiJobs.SingleOrDefaultAsync(x => x.AgentInstallationId == installationId &&
                 x.OperationType == operationType && x.IdempotencyKey == request.IdempotencyKey.Trim(), cancellationToken);
-            if (previous is not null) return await ToResponseAsync(previous, cancellationToken);
+            if (previous is not null)
+            {
+                if (previous.OrganizationId != organizationId || previous.WorkstreamId != scope?.WorkstreamId ||
+                    previous.WorkItemId != scope?.WorkItemId || previous.ConversationId != scope?.ConversationId ||
+                    previous.MessageId != scope?.MessageId || previous.AssignmentWorkId != scope?.AssignmentWorkId ||
+                    previous.DelegationId != scope?.DelegationId)
+                    throw new InvalidOperationException("The request identity is already in use in another context.");
+                return await ToResponseAsync(previous, cancellationToken);
+            }
         }
         Guid operationId;
         if (request.OperationConfigurationId.HasValue) operationId = request.OperationConfigurationId.Value;
@@ -538,6 +547,22 @@ public sealed class GenAiJobService(
         if (operation?.OperationType != operationType || operation.IsEnabled != true || operation.ProviderProfile?.IsEnabled != true)
             throw new InvalidOperationException("The requested GenAI operation is unavailable. Enable the operation and its provider first.");
         var sourceIds = request.SourceAssetIds ?? [];
+        if (request.Production is { } plan)
+        {
+            try { MediaFinisher.Validate(plan, sourceIds.Count); }
+            catch (ArgumentException error) { throw new InvalidOperationException(error.Message, error); }
+            if (plan.Local && (sourceIds.Distinct().Count() != sourceIds.Count || request.MaskAssetId.HasValue))
+                throw new InvalidOperationException("Use distinct source files for local processing.");
+            if (!plan.Local && plan.LocalOnly && operation.ProviderProfile.ProviderType != GenAiProviderType.ComfyUiLocal)
+                throw new InvalidOperationException("Choose a local workflow for local-only processing.");
+            if (plan.Variants > 1 && (operation.ProviderProfile.ProviderType != GenAiProviderType.ComfyUiLocal ||
+                operation.TemplateJson?.Contains("{{seed}}", StringComparison.Ordinal) != true))
+                throw new InvalidOperationException("Multiple variations require a local workflow with a seed input.");
+            if (!plan.Local && sourceIds.Count > 1 && !Enumerable.Range(0,sourceIds.Count).All(i =>
+                operation.TemplateJson?.Contains("{{source_asset_" + i + "}}", StringComparison.Ordinal) == true))
+                throw new InvalidOperationException("Choose a workflow with enough reference inputs.");
+            if (!plan.Local && request.Seed == null) request = request with { Seed = Random.Shared.Next() };
+        }
         if (operationType is GenAiOperationType.ImageEditing or GenAiOperationType.VideoEditing && sourceIds.Count == 0)
             throw new InvalidOperationException("Editing requires at least one source media asset.");
         var allIds = sourceIds.Concat(request.MaskAssetId is null ? [] : [request.MaskAssetId.Value]).Distinct().ToList();
@@ -548,6 +573,8 @@ public sealed class GenAiJobService(
         {
             Id = Guid.NewGuid(), OrganizationId = organizationId, AgentInstallationId = installationId,
             WorkstreamId = scope?.WorkstreamId, WorkItemId = scope?.WorkItemId,
+            ConversationId = scope?.ConversationId, MessageId = scope?.MessageId,
+            DelegationId = scope?.DelegationId, AssignmentWorkId = scope?.AssignmentWorkId,
             OperationConfigurationId = operation.Id, OperationType = operationType, Status = GenAiJobStatus.Queued,
             ProviderProfileId = operation.ProviderProfileId, OperationTypeKey = operation.OperationTypeKey,
             PromptHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(request.Prompt))).ToLowerInvariant(),
@@ -611,6 +638,7 @@ public sealed class GenAiJobService(
         if (job is null) return null;
         if (job.Status is GenAiJobStatus.Queued or GenAiJobStatus.Running)
         {
+            job.Revision++;
             job.Status = GenAiJobStatus.Canceled;
             job.CompletedAt = job.UpdatedAt = DateTimeOffset.UtcNow;
             job.LeaseOwner = null;

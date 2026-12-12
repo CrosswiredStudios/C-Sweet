@@ -108,17 +108,63 @@ public static class GenAiEndpoints
         jobs.MapGet("/{id:guid}", async (Guid id, Guid organizationId, ClaimsPrincipal user, CSweetDbContext db,
             IGenAiJobService service, CancellationToken token) =>
         {
-            if (!await CanAccessAsync(user, organizationId, db, token)) return Results.Forbid();
+            if (!await CanAccessJobAsync(user, organizationId, id, db, token)) return Results.Forbid();
             return await service.GetAsync(id, organizationId, cancellationToken: token) is { } job ? Results.Ok(job) : Results.NotFound();
         });
         jobs.MapPost("/{id:guid}/cancel", async (Guid id, Guid organizationId, ClaimsPrincipal user, CSweetDbContext db,
             IGenAiJobService service, CancellationToken token) =>
         {
-            if (!await CanAccessAsync(user, organizationId, db, token)) return Results.Forbid();
+            if (!await CanAccessJobAsync(user, organizationId, id, db, token)) return Results.Forbid();
             return await service.CancelAsync(id, organizationId, cancellationToken: token) is { } job ? Results.Ok(job) : Results.NotFound();
         });
 
         var media = endpoints.MapGroup("/api/media-assets");
+        media.MapGet("/library", async (Guid organizationId, Guid conversationId, bool? all, ClaimsPrincipal user,
+            CSweetDbContext db, CancellationToken token) =>
+        {
+            if (!await CanAccessAsync(user, organizationId, db, token) ||
+                !await CanAccessOriginAsync(user, organizationId, conversationId, db, token) ||
+                !Guid.TryParse(user.FindFirstValue(ClaimTypes.NameIdentifier), out var caller)) return Results.Forbid();
+            var chats = from member in db.ConversationParticipants
+                        join person in db.CoreOrganizationUsers on member.OrganizationUserId equals person.Id
+                        join chat in db.CoreConversations on member.ConversationId equals chat.Id
+                        where person.IsActive && person.OrganizationId == organizationId && person.ApplicationUserId == caller
+                            && chat.OrganizationId == organizationId && member.LeftAt == null
+                        select chat.Id;
+            var jobsQuery = db.GenAiJobs.AsNoTracking().Where(j => j.OrganizationId == organizationId &&
+                j.ConversationId != null && (j.ConversationId == conversationId || all == true && chats.Contains(j.ConversationId.Value)));
+            var rows = await (from a in db.MediaAssets.AsNoTracking()
+                join j in jobsQuery on a.GenAiJobId equals j.Id
+                where a.OrganizationId == organizationId && j.Status == CSweet.Domain.Setup.GenAiJobStatus.Succeeded
+                orderby a.CreatedAt descending, a.Id
+                select new { Asset = a, j.ConversationId, j.OperationTypeKey }).Take(100).ToListAsync(token);
+            var running = await jobsQuery.Where(j => j.ConversationId == conversationId &&
+                    (j.Status == CSweet.Domain.Setup.GenAiJobStatus.Queued || j.Status == CSweet.Domain.Setup.GenAiJobStatus.Running))
+                .OrderBy(j => j.CreatedAt).Take(20).Select(j => new { j.Id, j.Status, j.CreatedAt }).ToListAsync(token);
+            return Results.Ok(new MediaLibraryPage(rows.Select(r =>
+            {
+                var a = r.Asset;
+                return new LibraryAsset(new(a.Id, a.FileName, a.ContentType, a.SizeBytes, a.Sha256, a.Width, a.Height,
+                    a.DurationSeconds, a.CreatedAt), a.GenAiJobId!.Value, r.ConversationId!.Value, r.OperationTypeKey,
+                    a.ProvenanceJson, a.LibraryJson == null ? null : System.Text.Json.JsonSerializer.Deserialize<LibraryReview>(a.LibraryJson));
+            }).ToList(), running.Select(j => new LibraryActivity(j.Id, j.Status.ToString(), j.CreatedAt)).ToList(),
+                user.IsInRole(CSweet.Infrastructure.Auth.AuthenticationService.AdministratorRole)));
+        });
+        media.MapPut("/{id:guid}/review", async (Guid id, Guid organizationId, LibraryReview review,
+            ClaimsPrincipal user, CSweetDbContext db, CancellationToken token) =>
+        {
+            if (!user.IsInRole(CSweet.Infrastructure.Auth.AuthenticationService.AdministratorRole) ||
+                !Guid.TryParse(user.FindFirstValue(ClaimTypes.NameIdentifier), out var caller) ||
+                !await CanAccessAssetAsync(user, organizationId, id, db, token)) return Results.Forbid();
+            if (review.Name is null or { Length: > 128 } || review.Tags is null or { Length: > 500 })
+                return Results.BadRequest();
+            var asset = await db.MediaAssets.SingleOrDefaultAsync(a => a.Id == id && a.OrganizationId == organizationId &&
+                db.GenAiJobs.Any(j => j.Id == a.GenAiJobId && j.OrganizationId == organizationId && j.ConversationId != null), token);
+            if (asset == null) return Results.NotFound();
+            asset.LibraryJson = System.Text.Json.JsonSerializer.Serialize(review with { Reviewer = caller, ReviewedAt = DateTimeOffset.UtcNow });
+            await db.SaveChangesAsync(token);
+            return Results.NoContent();
+        });
         media.MapGet("/uploads/policy/organization/{organizationId:guid}", async (Guid organizationId,
             ClaimsPrincipal user, CSweetDbContext db, IOptions<MediaAssetStorageOptions> options, CancellationToken token) =>
         {
@@ -200,25 +246,60 @@ public static class GenAiEndpoints
         media.MapGet("/{id:guid}", async (Guid id, Guid organizationId, ClaimsPrincipal user, CSweetDbContext db,
             IMediaAssetService service, CancellationToken token) =>
         {
-            if (!await CanAccessAsync(user, organizationId, db, token)) return Results.Forbid();
+            if (!await CanAccessAssetAsync(user, organizationId, id, db, token)) return Results.Forbid();
             return await service.GetAsync(id, organizationId, token) is { } asset ? Results.Ok(asset) : Results.NotFound();
         });
-        media.MapGet("/{id:guid}/content", async (Guid id, Guid organizationId, ClaimsPrincipal user, CSweetDbContext db,
-            IMediaAssetService service, CancellationToken token) =>
+        media.MapGet("/{id:guid}/content", async (Guid id, Guid organizationId, bool? preview, ClaimsPrincipal user,
+            CSweetDbContext db, IMediaAssetService service, HttpResponse response, CancellationToken token) =>
         {
-            if (!await CanAccessAsync(user, organizationId, db, token)) return Results.Forbid();
-            return await service.OpenReadAsync(id, organizationId, token) is { } mediaFile
-                ? Results.Stream(mediaFile.Content, mediaFile.Asset.ContentType, mediaFile.Asset.FileName, enableRangeProcessing: true)
-                : Results.NotFound();
+            if (!await CanAccessAssetAsync(user, organizationId, id, db, token)) return Results.Forbid();
+            if (await service.OpenReadAsync(id, organizationId, token) is not { } mediaFile) return Results.NotFound();
+            var asset = mediaFile.Asset;
+            var inline = preview == true && MediaAttachmentPolicy.CanPreview(asset.ContentType);
+            response.Headers.CacheControl = "private, no-store";
+            response.Headers.XContentTypeOptions = "nosniff";
+            return Results.Stream(mediaFile.Content, asset.ContentType, inline ? null : asset.FileName,
+                enableRangeProcessing: true);
         });
         media.MapDelete("/{id:guid}", async (Guid id, Guid organizationId, ClaimsPrincipal user, CSweetDbContext db,
             IMediaAssetService service, CancellationToken token) =>
         {
-            if (!await CanAccessAsync(user, organizationId, db, token)) return Results.Forbid();
+            if (!await CanAccessAssetAsync(user, organizationId, id, db, token)) return Results.Forbid();
             await service.DeleteAsync(id, organizationId, token);
             return Results.NoContent();
         });
         return endpoints;
+    }
+
+    private static async Task<bool> CanAccessAssetAsync(ClaimsPrincipal user, Guid organizationId, Guid assetId,
+        CSweetDbContext db, CancellationToken token)
+    {
+        if (!await CanAccessAsync(user, organizationId, db, token)) return false;
+        var chatId = await (from asset in db.MediaAssets.AsNoTracking()
+            join job in db.GenAiJobs on asset.GenAiJobId equals job.Id
+            where asset.Id == assetId && asset.OrganizationId == organizationId
+            select job.ConversationId).SingleOrDefaultAsync(token);
+        return await CanAccessOriginAsync(user, organizationId, chatId, db, token);
+    }
+
+    private static async Task<bool> CanAccessJobAsync(ClaimsPrincipal user, Guid organizationId, Guid jobId,
+        CSweetDbContext db, CancellationToken token)
+    {
+        if (!await CanAccessAsync(user, organizationId, db, token)) return false;
+        var chatId = await db.GenAiJobs.AsNoTracking().Where(j => j.OrganizationId == organizationId && j.Id == jobId)
+            .Select(j => j.ConversationId).SingleOrDefaultAsync(token);
+        return await CanAccessOriginAsync(user, organizationId, chatId, db, token);
+    }
+
+    private static async Task<bool> CanAccessOriginAsync(ClaimsPrincipal user, Guid organizationId, Guid? chatId,
+        CSweetDbContext db, CancellationToken token)
+    {
+        if (chatId is null) return true;
+        return Guid.TryParse(user.FindFirstValue(ClaimTypes.NameIdentifier), out var userId) &&
+            await db.CoreConversations.AnyAsync(c => c.Id == chatId && c.OrganizationId == organizationId &&
+                c.Participants.Any(p => p.LeftAt == null && db.CoreOrganizationUsers.Any(u =>
+                    u.Id == p.OrganizationUserId && u.OrganizationId == organizationId && u.IsActive &&
+                    u.ApplicationUserId == userId)), token);
     }
 
     private static async Task<bool> CanAccessAsync(ClaimsPrincipal principal, Guid organizationId, CSweetDbContext db, CancellationToken token)
