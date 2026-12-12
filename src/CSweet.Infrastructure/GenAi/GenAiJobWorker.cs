@@ -62,22 +62,47 @@ public sealed class GenAiJobWorker(IServiceScopeFactory scopes, ILogger<GenAiJob
         if (items.Count != 0) await db.SaveChangesAsync(token);
     }
 
+    // Use the same database predicate for selection and the conditional lease update.
+    // Running jobs remain pollable while other organizations wait for the local GPU.
+    internal static IQueryable<GenAiJob> Runnable(IQueryable<GenAiJob> jobs, DateTimeOffset now) =>
+        jobs.Where(job => (job.Status == GenAiJobStatus.Queued || job.Status == GenAiJobStatus.Running) &&
+            (!job.LeaseExpiresAt.HasValue || job.LeaseExpiresAt < now) &&
+            (job.Status == GenAiJobStatus.Running ||
+             job.OperationConfiguration!.ProviderProfile!.ProviderType != GenAiProviderType.ComfyUiLocal ||
+             !jobs.Any(other => other.OperationConfiguration!.ProviderProfile!.ProviderType == GenAiProviderType.ComfyUiLocal &&
+                (other.Status == GenAiJobStatus.Running ||
+                 other.Status == GenAiJobStatus.Queued && other.LeaseOwner != null && other.LeaseExpiresAt >= now))));
+
+    // Serialize the short check-and-claim transaction across all Headquarters workers.
+    // A provider call never runs inside the transaction.
+    private async Task<int> ClaimAsync(CSweetDbContext db, Guid id, GenAiJobStatus status, CancellationToken token)
+    {
+        return await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync(token);
+            if (db.Database.IsNpgsql())
+                await db.Database.ExecuteSqlRawAsync(
+                    "SELECT pg_advisory_xact_lock(hashtextextended('csweet.media-claim', 0))", token);
+            var now = DateTimeOffset.UtcNow;
+            var claimed = await Runnable(db.GenAiJobs, now).Where(x => x.Id == id && x.Status == status)
+                .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(x => x.LeaseOwner, _workerId)
+                    .SetProperty(x => x.LeaseExpiresAt, now.AddMinutes(2)), token);
+            await transaction.CommitAsync(token);
+            return claimed;
+        });
+    }
+
     private async Task<bool> ProcessOneAsync(CancellationToken token)
     {
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<CSweetDbContext>();
         var now = DateTimeOffset.UtcNow;
         await ResumeAssignmentsAsync(db, now, token);
-        var candidate = await db.GenAiJobs.AsNoTracking()
-            .Where(x => (x.Status == GenAiJobStatus.Queued || x.Status == GenAiJobStatus.Running) &&
-                (!x.LeaseExpiresAt.HasValue || x.LeaseExpiresAt < now))
-            .OrderBy(x => x.CreatedAt).Select(x => new { x.Id, x.Status }).FirstOrDefaultAsync(token);
+        var candidate = await Runnable(db.GenAiJobs.AsNoTracking(),now)
+            .OrderBy(x => x.CreatedAt).ThenBy(x=>x.Id).Select(x => new { x.Id, x.Status }).FirstOrDefaultAsync(token);
         if (candidate is null) return false;
-        var claimed = await db.GenAiJobs.Where(x => x.Id == candidate.Id && x.Status == candidate.Status &&
-                (!x.LeaseExpiresAt.HasValue || x.LeaseExpiresAt < now))
-            .ExecuteUpdateAsync(setters => setters
-                .SetProperty(x => x.LeaseOwner, _workerId)
-                .SetProperty(x => x.LeaseExpiresAt, now.AddMinutes(2)), token);
+        var claimed = await ClaimAsync(db,candidate.Id,candidate.Status,token);
         if (claimed == 0) return true;
         var job = await db.GenAiJobs.Include(x => x.OperationConfiguration)!.ThenInclude(x => x!.ProviderProfile)
             .SingleAsync(x => x.Id == candidate.Id, token);
@@ -91,6 +116,10 @@ public sealed class GenAiJobWorker(IServiceScopeFactory scopes, ILogger<GenAiJob
             var request = JsonSerializer.Deserialize<GenAiMediaRequest>(job.RequestJson, JsonOptions)
                 ?? throw new GenAiProviderException("genai_request_invalid", "The stored job request could not be read.");
             var local = request.Production?.Local == true;
+            if (job.Status == GenAiJobStatus.Queued && !local &&
+                (!operation.IsEnabled || !profile.IsEnabled ||
+                 request.WorkflowSha256 is { } expected && GenAiJobService.WorkflowDigest(operation) != expected))
+                throw new GenAiProviderException("workflow_changed","The selected workflow changed or was disabled. Review the configuration and submit again.");
             var key = local || profile.ApiKeySecretName is null ? null : await secrets.GetAsync(profile.ApiKeySecretName, token);
             if (job.Status == GenAiJobStatus.Queued || local)
             {
@@ -201,6 +230,10 @@ public sealed class GenAiJobWorker(IServiceScopeFactory scopes, ILogger<GenAiJob
             {
                 var asset = assets.SingleOrDefault(x => x.Id == id)
                     ?? throw new GenAiProviderException("source_asset_missing", "A source media file for this job no longer exists.");
+                if (request.ApprovedReferenceIds?.Contains(asset.Id) == true &&
+                    (asset.LibraryJson == null || JsonSerializer.Deserialize<LibraryReview>(asset.LibraryJson,JsonOptions)
+                        is not { Approved:true,Rejected:false }))
+                    throw new GenAiProviderException("source_asset_missing","A named source is no longer approved.");
                 inputs[asset.Id] = new(asset.Id, asset.FileName, asset.ContentType, await store.OpenReadAsync(asset.StorageKey, token));
             }
             return inputs;
@@ -343,8 +376,12 @@ public sealed class GenAiJobWorker(IServiceScopeFactory scopes, ILogger<GenAiJob
         operationConfigurationId = job.OperationConfigurationId,
         providerProfileId = job.ProviderProfileId,
         providerJobId = job.ProviderJobId,
+        model = job.OperationConfiguration?.ModelId,
+        startedAt = job.StartedAt,
+        elapsedSeconds = job.StartedAt is { } start ? Math.Max(0,(DateTimeOffset.UtcNow-start).TotalSeconds) : (double?)null,
         recipe = JsonSerializer.Deserialize<GenAiMediaRequest>(job.RequestJson, JsonOptions) is { Production: not null } recipe
-            ? new { recipe.SourceAssetIds, recipe.Seed, recipe.Width, recipe.Height, recipe.Production,
+            ? new { recipe.SourceAssetIds, recipe.MaskAssetId, recipe.Seed, recipe.Width, recipe.Height, recipe.Production,
+                recipe.EstimatedCostUsd, recipe.EstimatedSeconds, recipe.AspectRatio, recipe.DurationSeconds, recipe.EditStrength, recipe.WorkflowSha256, recipe.ApprovedReferenceIds,
                 prompt = job.ConversationId != null ? recipe.Prompt : null,
                 negativePrompt = job.ConversationId != null ? recipe.NegativePrompt : null } : null,
         promptSha256 = job.PromptHash

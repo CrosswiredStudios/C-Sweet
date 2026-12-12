@@ -17,6 +17,16 @@ namespace CSweet.UnitTests;
 /// <summary>Regression coverage for the ComfyUI adapter and job worker rules behind the GenAI test bench.</summary>
 public sealed class GenAiPipelineTests
 {
+    [Fact]
+    public void Local_worker_claim_translates_the_active_queue_guard_to_postgres()
+    {
+        using var db = new CSweetDbContext(new DbContextOptionsBuilder<CSweetDbContext>()
+            .UseNpgsql("Host=localhost;Database=translation_only").Options);
+        var sql = GenAiJobWorker.Runnable(db.GenAiJobs, DateTimeOffset.UtcNow).ToQueryString();
+        Assert.Contains("NOT EXISTS", sql);
+        Assert.Contains("JOIN", sql);
+    }
+
     private const string PromptId = "prompt-123";
 
     [Fact]
@@ -389,8 +399,18 @@ public sealed class GenAiPipelineTests
             OperationConfigurationId=preferred.Id, ConversationId=chat.Id, MessageId=message.Id, Status=GenAiJobStatus.Succeeded };
         var resultAsset = new MediaAsset { Id=Guid.NewGuid(), OrganizationId=org, CreatingAgentInstallationId=installation,
             GenAiJobId=resultJob.Id, ContentType="image/png", Sha256="abc" };
+        resultAsset.LibraryJson=JsonSerializer.Serialize(new LibraryReview("Elena","portrait",true,Feedback:"Private"));
         db.AddRange(resultJob,resultAsset);
         await db.SaveChangesAsync();
+        var discovery = await Call(PlatformCapabilities.MediaJobRead,new W.ReadMediaJobRequest());
+        Assert.True(discovery.Succeeded,discovery.Error);
+        var names = System.Text.Encoding.UTF8.GetString(discovery.Payload.Span);
+        Assert.Contains("Elena",names);
+        Assert.DoesNotContain("Private",names);
+        resultAsset.LibraryJson=JsonSerializer.Serialize(new LibraryReview("Elena","portrait",false));
+        await db.SaveChangesAsync();
+        var revoked=await Call(PlatformCapabilities.MediaJobRead,new W.ReadMediaJobRequest());
+        Assert.DoesNotContain("Elena",System.Text.Encoding.UTF8.GetString(revoked.Payload.Span));
         var review = new W.ReferenceMediaAssetRequest(resultAsset.Id,Guid.Empty,"media.visual-review.v1");
         Assert.True((await Call(PlatformCapabilities.MediaAssetReference,review)).Succeeded);
         Assert.False((await Call(PlatformCapabilities.MediaAssetReference,review with { AssetId=source.Id })).Succeeded);

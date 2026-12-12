@@ -546,16 +546,35 @@ public sealed class GenAiJobService(
             .SingleOrDefaultAsync(x => x.Id == operationId, cancellationToken);
         if (operation?.OperationType != operationType || operation.IsEnabled != true || operation.ProviderProfile?.IsEnabled != true)
             throw new InvalidOperationException("The requested GenAI operation is unavailable. Enable the operation and its provider first.");
+        request = MediaResourcePolicy.Read(operation).Estimate(request,scope?.WorkstreamId)
+            with { WorkflowSha256 = WorkflowDigest(operation) };
         var sourceIds = request.SourceAssetIds ?? [];
         if (request.Production is { } plan)
         {
             try { MediaFinisher.Validate(plan, sourceIds.Count); }
             catch (ArgumentException error) { throw new InvalidOperationException(error.Message, error); }
+            if ((plan.FirstLast || plan.GenerateAudio) &&
+                (operation.ProviderProfile.ProviderType!=GenAiProviderType.ComfyUiLocal ||
+                 operationType is not (GenAiOperationType.VideoGeneration or GenAiOperationType.VideoEditing) ||
+                 request.MaskAssetId!=null || (plan.FirstLast && (operationType!=GenAiOperationType.VideoEditing ||
+                    sourceIds.Count!=2 || sourceIds[0]==sourceIds[1])) ||
+                 operation.TemplateJson?.Contains("MiniMaxH3ImageToVideo",StringComparison.Ordinal)!=true))
+                throw new InvalidOperationException("Use a local video workflow and distinct first and last images for endpoint conditioning.");
+            if (plan.Shots != null && (operation.ProviderProfile.ProviderType!=GenAiProviderType.ComfyUiLocal ||
+                operationType!=GenAiOperationType.VideoGeneration || sourceIds.Count!=0 || request.MaskAssetId.HasValue ||
+                operation.TemplateJson==null || !new[]{"{{prompt}}","{{seed}}","{{duration}}"}.All(operation.TemplateJson.Contains)))
+                throw new InvalidOperationException("Shot sequences require a seeded local text-to-video workflow with duration control.");
+            if (plan.Shots != null) request=request with { DurationSeconds=plan.ShotSeconds };
+            if (plan.Captions != null && operationType is not (GenAiOperationType.VideoGeneration or GenAiOperationType.VideoEditing))
+                throw new InvalidOperationException("Captions require video output.");
             if (plan.ImageTool != null && (operation.ProviderProfile.ProviderType != GenAiProviderType.ComfyUiLocal ||
-                request.MaskAssetId.HasValue || request.DurationSeconds.HasValue ||
+                request.MaskAssetId.HasValue != (plan.ImageTool=="inpaint") || request.DurationSeconds.HasValue ||
+                request.MaskAssetId is { } maskId && sourceIds.Contains(maskId) ||
+                sourceIds.Distinct().Count()!=sourceIds.Count ||
                 (operationType == GenAiOperationType.ImageGeneration
                     ? sourceIds.Count != 0 || plan.ImageTool != "cutout"
-                    : operationType != GenAiOperationType.ImageEditing || sourceIds.Count != 1 || plan.Variants != 1)))
+                    : operationType != GenAiOperationType.ImageEditing || sourceIds.Count < 1 ||
+                      sourceIds.Count > (plan.ImageTool=="reference" ? 4 : 1) || plan.Variants != 1)))
                 throw new InvalidOperationException("Choose local image generation for a new cutout or local editing with one still image.");
             if (plan.DelayMinutes > 0 && scope?.AssignmentWorkId != null)
                 throw new InvalidOperationException("Schedule the work item instead of delaying its assigned execution.");
@@ -571,7 +590,7 @@ public sealed class GenAiJobService(
             if (plan.Variants > 1 && (operation.ProviderProfile.ProviderType != GenAiProviderType.ComfyUiLocal ||
                 operation.TemplateJson?.Contains("{{seed}}", StringComparison.Ordinal) != true))
                 throw new InvalidOperationException("Multiple variations require a local workflow with a seed input.");
-            if (!plan.Local && sourceIds.Count > 1 && !Enumerable.Range(0,sourceIds.Count).All(i =>
+            if (!plan.Local && !plan.FirstLast && plan.ImageTool!="reference" && sourceIds.Count > 1 && !Enumerable.Range(0,sourceIds.Count).All(i =>
                 operation.TemplateJson?.Contains("{{source_asset_" + i + "}}", StringComparison.Ordinal) == true))
                 throw new InvalidOperationException("Choose a workflow with enough reference inputs.");
             if (!plan.Local && request.Seed == null) request = request with { Seed = Random.Shared.Next() };
@@ -603,6 +622,10 @@ public sealed class GenAiJobService(
         await db.SaveChangesAsync(cancellationToken);
         return await ToResponseAsync(job, cancellationToken);
     }
+
+    internal static string WorkflowDigest(GenAiOperationConfiguration operation) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new
+            { operation.TemplateJson, operation.OutputSelector, operation.DefaultsJson, operation.OperationTypeKey, operation.ModelId, operation.ProviderProfileId }))));
 
     public async Task<GenAiRequestPreviewResponse> RenderPreviewAsync(Guid operationConfigurationId, GenAiMediaRequest request,
         Guid? organizationId = null, CancellationToken cancellationToken = default)

@@ -13,6 +13,12 @@
             <input placeholder="Search names, tags and formats" aria-label="Search media" @bind="_search" @bind:event="oninput" />
             <label><input type="checkbox" @bind="_all" @bind:after="ReloadAsync" /> My conversations</label>
             <label><input type="checkbox" @bind="_approved" /> Approved</label>
+            <label><input type="checkbox" @bind="_favorites" /> Favorites</label>
+            <select aria-label="Collection" @bind="_filterCollection">
+                <option value="">All collections</option>
+                @foreach (var group in (_page?.Items ?? []).Select(x=>x.Review?.Collection).Where(x=>!string.IsNullOrWhiteSpace(x)).Distinct().Order())
+                { <option value="@group">@group</option> }
+            </select>
             <MudButton OnClick="ReloadAsync">Refresh</MudButton>
         </div>
         @if (_notice != null) { <MudAlert Severity="Severity.Warning">@_notice</MudAlert> }
@@ -37,6 +43,8 @@
                     <button @key="media.Id" class="library-tile" aria-pressed="@(_selected?.Asset.Id == item.Asset.Id)" @onclick="() => Select(item)">
                         @if (MediaAttachmentPolicy.IsVideo(media.ContentType)) { <span>Video</span> }
                         else { <img src="@Api.MediaContentUrl(media.Id, OrganizationId, true)" crossorigin="use-credentials" alt="" loading="lazy"/> }
+                        @if (item.Review?.Favorite == true) { <small>Favorite</small> }
+                        @if (item.Review?.Rejected == true) { <small>Revision requested</small> }
                         <span>@(item.Review?.Approved == true ? "Approved · " : "")@(item.Review?.Name is {Length: > 0} name ? name : media.FileName)</span>
                         <small>@media.CreatedAt.ToLocalTime().ToString("g")</small>
                     </button>
@@ -52,6 +60,10 @@
                         <div class="library-view">
                             @if (video) { <video @ref="_preview" @onloadedmetadata="() => MeasureAsync(a)" crossorigin="use-credentials" src="@preview" controls playsinline></video> }
                             else { <img @ref="_preview" @onload="() => MeasureAsync(a)" crossorigin="use-credentials" src="@preview" alt="@a.FileName"/> }
+                            @if (_masking)
+                            {
+                                <canvas @ref="_canvas" class="paint-mask" aria-label="Paint areas to regenerate"></canvas>
+                            }
                             @if (_crop && a.Width.HasValue && a.Height.HasValue)
                             {
                                 <div class="crop-outline" style="@CropStyle(a)"></div>
@@ -71,11 +83,36 @@
                                 {
                                     <MudButton OnClick="() => _crop = !_crop">Crop</MudButton>
                                 }
+                                @if (!video && a.Width is > 0 && a.Height is > 0)
+                                {
+                                    <MudButton OnClick="() => ToggleMask(a)">@(_masking ? "Discard mask" : "Paint mask")</MudButton>
+                                }
+                                @if (video)
+                                {
+                                    <label>Preview fps <input type="number" min="1" max="60" @bind="_fps"/></label>
+                                    <MudButton OnClick="() => StepAsync(-1)">Previous frame</MudButton>
+                                    <MudButton OnClick="() => StepAsync(1)">Next frame</MudButton>
+                                    <MudButton OnClick="() => MarkAsync(true)">Mark start</MudButton>
+                                    <MudButton OnClick="() => MarkAsync(false)">Mark end</MudButton>
+                                    @if (_end > _start)
+                                    {
+                                        <MudButton OnClick="TrimAsync">Trim @_start.ToString("F2") to @_end.ToString("F2") s</MudButton>
+                                    }
+                                }
                                 @foreach (var action in video ? VideoActions : ImageActions)
                                 {
                                     <MudButton OnClick="() => DraftAsync(action.Value)">@action.Key</MudButton>
                                 }
                             </div>
+                            @if (_masking)
+                            {
+                                <div class="library-toolbar">
+                                    <label>Brush width <input type="range" min="3" max="100" @bind="_brush" @bind:after="BrushAsync" /></label>
+                                    <MudButton OnClick="ResetMask">Clear mask</MudButton>
+                                    <input placeholder="Describe the replacement" aria-label="Masked edit" @bind="_replacement" maxlength="1500" />
+                                    <MudButton Disabled="@(_saving || string.IsNullOrWhiteSpace(_replacement))" OnClick="SaveMaskAsync">Add masked edit to draft</MudButton>
+                                </div>
+                            }
                             <details>
                                 <summary>Export at exact size</summary>
                                 <div class="library-toolbar">
@@ -111,12 +148,35 @@
                                 </div>
                             }
                         }
+                        <div class="library-toolbar">
+                            <MudButton OnClick="() => _comparison = current">Compare with another</MudButton>
+                            @if (_comparison is { } other && other.Asset.Id != a.Id)
+                            {
+                                <MudButton OnClick="() => _comparison = null">Close comparison</MudButton>
+                                <div class="compare-pair">
+                                    @foreach (var entry in new[] { other, current })
+                                    {
+                                        <figure>
+                                            @if (MediaAttachmentPolicy.IsVideo(entry.Asset.ContentType))
+                                            { <video controls playsinline crossorigin="use-credentials" src="@Api.MediaContentUrl(entry.Asset.Id,OrganizationId,true)"></video> }
+                                            else { <img alt="@entry.Asset.FileName" crossorigin="use-credentials" src="@Api.MediaContentUrl(entry.Asset.Id,OrganizationId,true)" /> }
+                                            <figcaption>@(entry.Review?.Name ?? entry.Asset.FileName)</figcaption>
+                                        </figure>
+                                    }
+                                </div>
+                            }
+                            else if (_comparison != null) { <small>Select another version in the library.</small> }
+                        </div>
                         @if (_page.CanReview && !ReadOnly)
                         {
                             <div class="library-toolbar">
                                 <input aria-label="Display name" maxlength="128" @bind="_name"/>
                                 <input aria-label="Tags" placeholder="Tags" maxlength="500" @bind="_tags"/>
-                                <label><input type="checkbox" @bind="_approve" /> Approved</label>
+                                <input aria-label="Collection name" maxlength="100" placeholder="Collection" @bind="_collection"/>
+                                <input aria-label="Feedback" maxlength="1000" placeholder="Review notes" @bind="_feedback"/>
+                                <label><input type="checkbox" @bind="_favorite" /> Favorite</label>
+                                <label><input type="checkbox" @bind="_approve" @bind:after="ApproveChanged" /> Approved</label>
+                                <label><input type="checkbox" @bind="_rejected" @bind:after="RejectChanged" /> Request revision</label>
                                 <MudButton OnClick="SaveAsync">Save review</MudButton>
                             </div>
                         }
@@ -125,6 +185,11 @@
                             <MudButton OnClick="CopyAsync">Copy prompt</MudButton>
                         }
                         <details><summary>Recipe and source history</summary>
+                            <div class="library-toolbar">
+                                @foreach (var child in _page.Items.Where(x=>Parents(x).Contains(a.Id)))
+                                { <MudButton OnClick="() => Select(child)">Revision @child.Asset.CreatedAt.ToLocalTime().ToString("g")</MudButton> }
+                                <MudButton OnClick="() => CopyRecipeAsync(current)">Copy recipe</MudButton>
+                            </div>
                             <pre>@current.Provenance</pre>
                             @foreach (var parent in _page.Items.Where(x => _parents.Contains(x.Asset.Id)))
                             {
@@ -146,6 +211,8 @@
     private static readonly Dictionary<string,string> ImageActions = new()
     {
         ["Resize"]="Resize this image to 1280x720 without cropping.", ["Animate"]="Animate this image for five seconds.",
+        ["Replace background"]="Replace the background with a sunlit studio.",
+        ["Outpaint"]="Outpaint the left and right edges with a continuation of this scene.",
         ["Variations"]="Create three variations of this image.", ["Upscale"]="Upscale this image to 4K.",
         ["Remove background"]="Remove the background of this image and deliver a transparent PNG.",
         ["AI upscale 2x"]="Use AI to upscale this image 2x.",
@@ -160,6 +227,60 @@
         ["GIF"]="Convert this video to a GIF at 12 fps.", ["Extend"]="Extend this video by five seconds.",
         ["Review"]="Review this video for visual artifacts and composition."
     };
+    [Parameter] public EventCallback<(Guid Chat,MediaAssetResponse Image,MediaAssetResponse Mask,string Brief)> MaskDraft { get; set; }
+    private ElementReference _canvas;
+    private bool _masking,_initializeMask,_saving;
+    private int _brush=24,_fps=24;
+    private string _replacement="";
+    private double _start,_end;
+    private ValueTask<IJSObjectReference> PreviewModule() =>
+        JS.InvokeAsync<IJSObjectReference>("import","./_content/CSweet.UI/js/media-preview.js");
+    private async Task<double> Frame(int step)
+    {
+        await using var module=await PreviewModule();
+        return await module.InvokeAsync<double>("stepFrame",_preview,step,Math.Clamp(_fps,1,60));
+    }
+    private async Task StepAsync(int direction) => _ = await Frame(direction);
+    private async Task MarkAsync(bool start) { if(start) _start=await Frame(0); else _end=await Frame(0); }
+    private Task TrimAsync() => DraftAsync(FormattableString.Invariant($"Trim this video from {_start:F3} to {_end:F3} seconds."));
+    private void ToggleMask(MediaAssetResponse image)
+    {
+        if (image.Width * (long?)image.Height > 16777216) { _notice="Resize the image to 16 megapixels first."; return; }
+        _crop=false; _masking=!_masking; _initializeMask=_masking;
+    }
+    private void ResetMask() => _initializeMask=true;
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_initializeMask || !_masking || _selected == null) return;
+        _initializeMask=false;
+        await using var module=await PreviewModule();
+        await module.InvokeVoidAsync("beginMask",_canvas,_selected.Asset.Width,_selected.Asset.Height,_brush);
+    }
+    private async Task BrushAsync()
+    {
+        await using var module=await PreviewModule();
+        await module.InvokeVoidAsync("brush",_canvas,_brush);
+    }
+    private async Task SaveMaskAsync()
+    {
+        if (ReadOnly || _saving || !_masking || _selected is not { } item || item.ConversationId!=ConversationId) return;
+        _saving=true;
+        try
+        {
+            var brief=_replacement;
+            await using var module=await PreviewModule();
+            var bytes=await module.InvokeAsync<byte[]?>("exportMask",_canvas);
+            if (bytes==null) { _notice="Paint the area you want changed."; return; }
+            using var stream=new MemoryStream(bytes);
+            var mask=await Api.UploadMediaAsync(OrganizationId,stream,"edit-mask.png","image/png",_stop.Token);
+            if (_selected!=item || ReadOnly || !_masking) return;
+            await MaskDraft.InvokeAsync((item.ConversationId,item.Asset,mask,"Inpaint the white area of the attached mask. "+brief));
+            _open=false;
+        }
+        catch(Exception e) when (e is JSException or HttpRequestException or ApiClientException)
+        { _notice="The mask could not be uploaded. Reduce its size and try again."; }
+        finally { _saving=false; }
+    }
     private ElementReference _preview;
     private async Task MeasureAsync(MediaAssetResponse asset)
     {
@@ -202,6 +323,19 @@
     private string _name="", _tags="", _search="";
     private string? _notice, _prompt;
     private Guid[] _parents = [];
+    private string _collection="",_feedback="",_filterCollection="";
+    private bool _favorite,_favorites,_rejected;
+    private LibraryAsset? _comparison;
+    private void ApproveChanged() { if (_approve) _rejected=false; }
+    private void RejectChanged() { if (_rejected) _approve=false; }
+    private async Task CopyRecipeAsync(LibraryAsset entry) =>
+        await JS.InvokeVoidAsync("navigator.clipboard.writeText",entry.Provenance);
+    private static Guid[] Parents(LibraryAsset item)
+    {
+        using var doc=JsonDocument.Parse(item.Provenance);
+        return doc.RootElement.TryGetProperty("recipe",out var recipe) && recipe.ValueKind == JsonValueKind.Object &&
+            recipe.TryGetProperty("sourceAssetIds",out var parents) ? parents.Deserialize<Guid[]>() ?? [] : [];
+    }
     private static int CropSize(int size, MediaAssetResponse a) => MediaAttachmentPolicy.IsVideo(a.ContentType) ? size-size%2 : size;
     private int Width(MediaAssetResponse a) => CropSize(Math.Min(a.Width!.Value-_left,_width),a);
     private int Height(MediaAssetResponse a) => CropSize(Math.Min(a.Height!.Value-_top,_height),a);
@@ -209,11 +343,15 @@
         $"left:{100d*_left/a.Width}%;top:{100d*_top/a.Height}%;width:{100d*Width(a)/a.Width}%;height:{100d*Height(a)/a.Height}%");
     private Task DraftCropAsync(MediaAssetResponse a) => DraftAsync($"Crop rectangle {_left},{_top},{Width(a)},{Height(a)}");
     private bool Matches(LibraryAsset item) => (!_approved || item.Review?.Approved == true) &&
-        $"{item.Asset.FileName} {item.Review?.Name} {item.Review?.Tags} {item.Asset.ContentType}".Contains(_search,StringComparison.OrdinalIgnoreCase);
+        (!_favorites || item.Review?.Favorite == true) && (_filterCollection=="" || item.Review?.Collection==_filterCollection) &&
+        $"{item.Review?.Collection} {item.Asset.FileName} {item.Review?.Name} {item.Review?.Tags} {item.Asset.ContentType}".Contains(_search,StringComparison.OrdinalIgnoreCase);
     private void Select(LibraryAsset? item)
     {
+        _masking=false; _initializeMask=false; _replacement=""; _start=0; _end=0;
         _selected=item; _name=item?.Review?.Name ?? item?.Asset.FileName ?? ""; _tags=item?.Review?.Tags ?? "";
         _fit="contain";
+        _favorite=item?.Review?.Favorite == true; _collection=item?.Review?.Collection ?? "";
+        _feedback=item?.Review?.Feedback ?? ""; _rejected=item?.Review?.Rejected == true;
         _approve=item?.Review?.Approved == true; _crop=false; _left=_top=0;
         _width=item?.Asset.Width ?? 0; _height=item?.Asset.Height ?? 0; _prompt=null; _parents=[];
         if (item == null) return;
@@ -226,7 +364,7 @@
     }
     public async Task OpenAsync(Guid? asset = null)
     {
-        _open=true; _all=false; _search=""; _approved=false;
+        _open=true; _favorites=false; _filterCollection=""; _all=false; _search=""; _approved=false;
         await LoadAsync(asset);
         StateHasChanged();
     }
@@ -234,7 +372,7 @@
     private async Task LoadAsync(Guid? id)
     {
         var revision=++_revision;
-        _page=null; _notice=null; Select(null);
+        _page=null; _comparison=null; _notice=null; Select(null);
         try
         {
             var page = await Http.GetFromJsonAsync<MediaLibraryPage>(
@@ -267,7 +405,7 @@
         try
         {
             using var r=await Http.PutAsJsonAsync($"api/media-assets/{_selected.Asset.Id}/review?organizationId={OrganizationId}",
-                new LibraryReview(_name,_tags,_approve),_stop.Token);
+                new LibraryReview(_name.Trim(),_tags,_approve,Collection:_collection.Trim(),Favorite:_favorite,Feedback:_feedback,Rejected:_rejected),_stop.Token);
             r.EnsureSuccessStatusCode();
             await ReloadAsync();
         }

@@ -142,19 +142,35 @@ public abstract class ComfyUiGenAiProviderAdapter(IHttpClientFactory clients) : 
     /// <summary>Substitutes request values and uploaded source file names into the workflow template.</summary>
     internal static string RenderWorkflow(GenAiOperationConfiguration operation, GenAiMediaRequest request, IReadOnlyList<string> sourceFileNames)
     {
+        var plan = request.Production;
+        // H3 keyframe latents require paired 16-pixel patches. The export remains exact.
+        if (plan!=null && (operation.TemplateJson!.Contains("MiniMaxH3ImageToVideo",StringComparison.Ordinal) ||
+            operation.TemplateJson.Contains("MiniMaxH3ImageConditioning",StringComparison.Ordinal)))
+        {
+            int? Canvas(int? n) => n switch {
+                null => null, >=1 and <=8192 => (n+31)/32*32,
+                _ => throw new GenAiProviderException("invalid_workflow","Choose a canvas between 1 and 8192 pixels.") };
+            request=request with { Width=Canvas(request.Width),Height=Canvas(request.Height) };
+        }
+        if (plan?.Shots is { Count: > 0 } shots)
+            request = request with { Prompt=shots[0], DurationSeconds=plan.ShotSeconds };
         var workflow = GenAiAdapterHelpers.RenderTemplate(operation.TemplateJson!, request);
         for (var index = 0; index < sourceFileNames.Count; index++)
             workflow = workflow.Replace($"{{{{source_asset_{index}}}}}", GenAiAdapterHelpers.JsonStringContent(sourceFileNames[index]), StringComparison.Ordinal);
         if (request.Production?.ImageTool is { } tool)
             workflow = ComfyImageTools.Render(workflow, operation.OutputSelector!, sourceFileNames, tool);
-        if (request.Production is not { Variants: > 1 } plan) return workflow;
+        if (plan is { FirstLast:true } or { GenerateAudio:true })
+            workflow = ComfyVideoTools.Render(workflow,operation.OutputSelector!,sourceFileNames,plan);
+        if (plan == null) return workflow;
+        int branches=plan.Shots?.Count ?? plan.Variants;
+        if (branches<=1) return workflow;
         // One provider submission. Independent branches reuse ComfyUI's loaded models.
         var graph = JsonNode.Parse(workflow)!.AsObject();
         var seed = request.Seed ?? 0;
-        for (int i = 1; i < plan.Variants; i++)
+        for (int i = 1; i < branches; i++)
         {
             var branch = JsonNode.Parse(RenderWorkflow(operation, request with
-                { Production = plan with { Variants = 1 }, Seed = (int)(((long)seed + i) & int.MaxValue) }, sourceFileNames))!.AsObject();
+                { Prompt=plan.Shots?[i] ?? request.Prompt, Production = plan with { Variants = 1, Shots=null }, Seed = (int)(((long)seed + i) & int.MaxValue) }, sourceFileNames))!.AsObject();
             string Prefix(string id) => $"variant{i}_{id}";
             foreach (var (id, node) in branch)
             {
@@ -174,11 +190,29 @@ public abstract class ComfyUiGenAiProviderAdapter(IHttpClientFactory clients) : 
         IReadOnlyDictionary<Guid, GenAiAdapterInput> inputs, string? apiKey, CancellationToken cancellationToken)
     {
         var client = clients.CreateClient("GenAi");
+        if (!Cloud) await CheckResourcesAsync(client,profile,operation,apiKey,cancellationToken);
         var uploadedNames = new List<string>(inputs.Count);
+        if (request.Production?.FirstLast==true)
+            foreach (var input in inputs.Values)
+                await MediaFinisher.CheckImageInputAsync(input,"reference",cancellationToken);
+        if (request.Production?.ImageTool is { } tool)
+        {
+            var geometry = new List<(int Width,int Height)>();
+            foreach (var input in inputs.Values)
+                geometry.Add(await MediaFinisher.CheckImageInputAsync(input, tool, cancellationToken));
+            if (tool == "inpaint" && (geometry.Count != 2 || geometry[0]!=geometry[1]))
+                throw new GenAiProviderException("media_export_failed","Use a black-and-white PNG mask matching the original dimensions.");
+            if (tool is "inpaint" or "outpaint" or "replace-background" && geometry.Count>0)
+            {
+                var (w,h)=geometry[0];
+                if (tool=="outpaint") w+=256;
+                var scale=Math.Min(1536d/Math.Max(w,h),Math.Sqrt(1048576d/(w*h)));
+                int Round(int n) => Math.Max(64,32*(int)Math.Round(n*scale/32));
+                request=request with { Width=Round(w),Height=Round(h) };
+            }
+        }
         foreach (var input in inputs.Values)
         {
-            if (request.Production?.ImageTool is { } tool)
-                await MediaFinisher.CheckImageInputAsync(input, tool, cancellationToken);
             using var upload = Request(profile, HttpMethod.Post, Route("/upload/image"), apiKey);
             using var form = new MultipartFormDataContent();
             form.Add(new StreamContent(input.Content), "image", input.FileName);
@@ -278,7 +312,7 @@ public abstract class ComfyUiGenAiProviderAdapter(IHttpClientFactory clients) : 
         try
         {
             var files = items.EnumerateArray().ToList();
-            for (var i = 1; i < 4 && outputs.TryGetProperty($"variant{i}_{operation.OutputSelector}", out var variant); i++)
+            for (var i = 1; i < 6 && outputs.TryGetProperty($"variant{i}_{operation.OutputSelector}", out var variant); i++)
             {
                 var extra = MediaOutputKeys.Select(k => variant.TryGetProperty(k, out var value) ? value : default)
                     .FirstOrDefault(x => x.ValueKind == JsonValueKind.Array);
@@ -437,6 +471,41 @@ public abstract class ComfyUiGenAiProviderAdapter(IHttpClientFactory clients) : 
             : null;
 
     private static string Cap(string value) => value.Length <= MaximumErrorCharacters ? value : value[..MaximumErrorCharacters] + "…";
+
+    private static async Task CheckResourcesAsync(HttpClient client,GenAiProviderProfile profile,
+        GenAiOperationConfiguration operation,string? key,CancellationToken ct)
+    {
+        var policy=MediaResourcePolicy.Read(operation);
+        if (!policy.RequireIdleQueue && policy.MinimumFreeVramGiB==null) return;
+        async Task<JsonElement> Read(string path)
+        {
+            using var req=Request(profile,HttpMethod.Get,path,key);
+            using var response=await client.SendAsync(req,ct);
+            response.EnsureSuccessStatusCode();
+            return await response.Content.ReadFromJsonAsync<JsonElement>(ct);
+        }
+        async Task RequireIdle()
+        {
+            if (!MediaResourcePolicy.Idle(await Read("/queue")))
+                throw new GenAiProviderException("gpu_busy","The local rendering queue is busy. Retry when it is idle.",true);
+        }
+        if (policy.RequireIdleQueue) await RequireIdle();
+        if (policy.MinimumFreeVramGiB==null || policy.Fits(await Read("/system_stats"))) return;
+        if (policy.ReleaseIdleModels)
+        {
+            await RequireIdle();
+            using var req=Request(profile,HttpMethod.Post,"/free",key);
+            req.Content=JsonContent.Create(new { unload_models=true,free_memory=true });
+            using var response=await client.SendAsync(req,ct);
+            response.EnsureSuccessStatusCode();
+            for (var i=0;i<4;i++)
+            {
+                await Task.Delay(500,ct);
+                if (policy.Fits(await Read("/system_stats"))) return;
+            }
+        }
+        throw new GenAiProviderException("gpu_memory","Insufficient free GPU memory. Release unused models or choose a smaller workflow.");
+    }
 
     private string Route(string path) => Cloud ? "/api" + path : path;
 

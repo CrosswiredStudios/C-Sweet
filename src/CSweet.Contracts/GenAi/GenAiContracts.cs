@@ -127,7 +127,8 @@ public sealed record GenAiMediaRequest(
     IReadOnlyList<Guid>? SourceAssetIds = null,
     Guid? MaskAssetId = null,
     string? IdempotencyKey = null,
-    MediaProduction? Production = null);
+    MediaProduction? Production = null, string? WorkflowSha256 = null, IReadOnlyList<Guid>? ApprovedReferenceIds = null,
+    decimal? EstimatedCostUsd = null, int? EstimatedSeconds = null);
 
 public sealed record GenAiJobLookupRequest(Guid JobId);
 
@@ -203,7 +204,8 @@ public sealed record MediaUploadSessionResponse(
     DateTimeOffset ExpiresAt,
     MediaAssetResponse? Asset = null);
 
-public sealed record LibraryReview(string Name, string Tags, bool Approved, Guid? Reviewer = null, DateTimeOffset? ReviewedAt = null);
+public sealed record LibraryReview(string Name, string Tags, bool Approved, Guid? Reviewer = null, DateTimeOffset? ReviewedAt = null,
+    string? Collection = null, bool Favorite = false, string? Feedback = null, bool Rejected = false);
 public sealed record LibraryAsset(MediaAssetResponse Asset, Guid JobId, Guid ConversationId, string Operation,
     string Provenance, LibraryReview? Review);
 public sealed record LibraryActivity(Guid JobId, string Status, DateTimeOffset CreatedAt, DateTimeOffset? ScheduledAt = null);

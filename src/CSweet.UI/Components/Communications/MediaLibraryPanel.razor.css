@@ -10,3 +10,9 @@
 .crop-outline {position:absolute;border:2px solid white;box-shadow:0 0 0 100vmax #0008;pointer-events:none}
 pre {white-space:pre-wrap;overflow-wrap:anywhere;font-size:.8rem}
 @media(max-width:680px){.library-layout{display:block}.library-grid{grid-template-columns:repeat(2,minmax(0,1fr));max-height:22vh}}
+
+.compare-pair {display:grid;grid-template-columns:1fr 1fr;gap:.6rem;width:100%}
+.compare-pair figure {margin:0;min-width:0;overflow-wrap:anywhere}
+.compare-pair img,.compare-pair video {width:100%;max-height:34vh;object-fit:contain}
+.library-toolbar select {color:inherit;background:var(--mud-palette-surface);padding:.45rem;border-radius:6px}
+.paint-mask {position:absolute;inset:0;width:100%;height:100%;opacity:.6;touch-action:none;cursor:crosshair;filter:drop-shadow(0 0 2px #532aba)}

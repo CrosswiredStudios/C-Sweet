@@ -76,7 +76,21 @@ public sealed class GenericMediaCapabilityHandler(CSweetDbContext db, IGenAiJobS
                 localProvider = profile.ProviderType == GenAiProviderType.ComfyUiLocal,
                 maxVariants = profile.ProviderType == GenAiProviderType.ComfyUiLocal ? 4 : 1,
                 videoMotion = true,
+                timedCaptions = true,
+                motionOperations = group.Where(o=>profile.ProviderType == GenAiProviderType.ComfyUiLocal &&
+                    o.TemplateJson!=null && o.TemplateJson.Contains("MiniMaxH3ImageToVideo",StringComparison.Ordinal) &&
+                    o.TemplateJson.Contains("CreateVideo",StringComparison.Ordinal)).Select(o=>o.Id).ToArray(),
+                sequenceOperations = group.Where(o=>profile.ProviderType == GenAiProviderType.ComfyUiLocal &&
+                    o.OperationType==GenAiOperationType.VideoGeneration && o.TemplateJson != null &&
+                    o.TemplateJson.Contains("{{prompt}}",StringComparison.Ordinal) &&
+                    o.TemplateJson.Contains("{{duration}}",StringComparison.Ordinal) &&
+                    o.TemplateJson.Contains("{{seed}}",StringComparison.Ordinal)).Select(o=>o.Id).ToArray(),
                 imageTools = profile.ProviderType == GenAiProviderType.ComfyUiLocal,
+                referenceOperations = group.Where(o=>profile.ProviderType == GenAiProviderType.ComfyUiLocal &&
+                    o.OperationType==GenAiOperationType.ImageEditing && o.TemplateJson != null &&
+                    o.TemplateJson.Contains("MiniMaxH3ImageConditioning",StringComparison.Ordinal) &&
+                    o.TemplateJson.Contains("images.image_1",StringComparison.Ordinal) &&
+                    o.TemplateJson.Contains("{{source_asset_0}}",StringComparison.Ordinal)).Select(o=>o.Id).ToArray(),
                 maxOutputs = 4
             });
             return new W.MediaProviderSummary(profile.Id, $"core.media-provider.{profile.ProviderType.ToString().ToLowerInvariant()}",
@@ -146,6 +160,16 @@ public sealed class GenericMediaCapabilityHandler(CSweetDbContext db, IGenAiJobS
             if (await allowed.CountAsync(token) != sources.Length)
                 throw new UnauthorizedAccessException("The source is unavailable in this conversation or project.");
         }
+        if (input.ApprovedReferenceIds is { Count: > 0 } named)
+        {
+            if (origin?.ConversationId == null || named.Count > 8 || named.Except(input.SourceAssetIds ?? []).Any())
+                throw new UnauthorizedAccessException("Invalid reference selection.");
+            var reviews = await db.MediaAssets.AsNoTracking().Where(a => a.OrganizationId == organizationId &&
+                a.CreatingAgentInstallationId == installationId && named.Contains(a.Id)).Select(a=>a.LibraryJson).ToListAsync(token);
+            if (reviews.Count != named.Count || reviews.Any(x => x == null ||
+                JsonSerializer.Deserialize<LibraryReview>(x, JsonOptions) is not { Approved:true, Rejected:false }))
+                throw new UnauthorizedAccessException("One of these references is no longer approved.");
+        }
         input = input with { OperationConfigurationId = configured[0].Id, IdempotencyKey = request.IdempotencyKey };
         // Scope is recorded at creation: updating the job afterwards raced the worker, which could store
         // outputs without their project or hit a revision conflict.
@@ -156,7 +180,7 @@ public sealed class GenericMediaCapabilityHandler(CSweetDbContext db, IGenAiJobS
         return await MapAsync(job, token);
     }
 
-    private async Task<IReadOnlyList<W.MediaJob>> ReadAsync(Guid organizationId, Guid installationId, bool canReadChats, W.ReadMediaJobRequest request, CancellationToken token)
+    private async Task<object> ReadAsync(Guid organizationId, Guid installationId, bool canReadChats, W.ReadMediaJobRequest request, CancellationToken token)
     {
         var query = db.GenAiJobs.AsNoTracking().Where(x => x.OrganizationId == organizationId && x.AgentInstallationId == installationId);
         if (!canReadChats) query = query.Where(x => x.ConversationId == null);
@@ -191,7 +215,22 @@ public sealed class GenericMediaCapabilityHandler(CSweetDbContext db, IGenAiJobS
             catch (UnauthorizedAccessException) when (!request.JobId.HasValue) { }
             catch (KeyNotFoundException) when (!request.JobId.HasValue) { }
         }
-        return result;
+        // The SDK exposes job reads as JSON. Enrich bounded discovery only after the
+        // same project, membership and installation checks as individual job reads.
+        if (request.JobId.HasValue || request.PendingDelivery || request.IdempotencyKey != null) return result;
+        var visible = result.Where(j => j.Origin?.ConversationId != null && j.Status == "Succeeded")
+            .SelectMany(j => j.Assets).Select(a => a.Id).Distinct().ToArray();
+        if (visible.Length == 0) return result;
+        var reviews = await db.MediaAssets.AsNoTracking().Where(a => a.OrganizationId == organizationId &&
+            a.CreatingAgentInstallationId == installationId && visible.Contains(a.Id) && a.LibraryJson != null)
+            .Select(a => new { a.Id,a.LibraryJson }).ToListAsync(token);
+        var approved = reviews.ToDictionary(a=>a.Id,a=>JsonSerializer.Deserialize<LibraryReview>(a.LibraryJson!,JsonOptions));
+        var jobsWithNames = JsonSerializer.SerializeToNode(result,JsonOptions)!.AsArray();
+        foreach (var row in jobsWithNames)
+            foreach (var asset in row!["assets"]!.AsArray())
+                if (approved.GetValueOrDefault(asset!["id"]!.GetValue<Guid>()) is { Approved:true, Rejected:false } review)
+                    asset["approvedName"] = review.Name;
+        return jobsWithNames;
     }
 
     private async Task<W.MediaJob> CancelAsync(Guid organizationId, Guid installationId, bool canReadChats, W.CancelMediaJobRequest request, CancellationToken token)

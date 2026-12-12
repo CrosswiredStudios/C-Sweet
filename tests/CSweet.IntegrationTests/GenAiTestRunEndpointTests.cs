@@ -175,7 +175,7 @@ public sealed partial class GenAiTestRunEndpointTests
         await db.SaveChangesAsync();
         var library = $"/api/media-assets/library?organizationId={OrganizationId}&conversationId={chat.Id}";
         var review = $"/api/media-assets/{asset.Id}/review?organizationId={OrganizationId}";
-        var approval = new LibraryReview("Lighthouse", "campaign", true, Guid.NewGuid());
+        var approval = new LibraryReview("Lighthouse", "campaign", true, Guid.NewGuid(), Collection:"Launch", Favorite:true);
         Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(library)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await client.PutAsJsonAsync(review,approval)).StatusCode);
         var media = $"/api/media-assets/{asset.Id}?organizationId={OrganizationId}";
@@ -192,7 +192,10 @@ public sealed partial class GenAiTestRunEndpointTests
         await db.SaveChangesAsync();
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync(media)).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await client.PutAsJsonAsync(review,approval)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest,(await client.PutAsJsonAsync(review,approval with { Rejected=true })).StatusCode);
         var page = await client.GetFromJsonAsync<MediaLibraryPage>(library + "&all=true");
+        Assert.Equal("Launch",Assert.Single(page!.Items).Review?.Collection);
+        Assert.True(page.Items[0].Review?.Favorite);
         var entry = Assert.Single(page!.Items);
         Assert.Equal(asset.Id,entry.Asset.Id);
         Assert.Equal(AdminId,entry.Review!.Reviewer);

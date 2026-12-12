@@ -86,6 +86,83 @@ public sealed partial class GenAiTestRunEndpointTests
 
     [LocalH3Fact]
     [Trait("Category", "LocalComfy")]
+    public Task H3_operator_video_sequence() => SequenceAsync(false);
+
+    [LocalH3Fact]
+    [Trait("Category","LocalComfy")]
+    public Task H3_operator_endpoint_audio() => SequenceAsync(true);
+
+    private static async Task SequenceAsync(bool endpoints)
+    {
+        var root = Environment.GetEnvironmentVariable("CSWEET_H3_TEST_ROOT")!;
+        var output = Directory.CreateDirectory(Path.Combine(root,"artifacts","h3","sequences",Guid.NewGuid().ToString("N")));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(15));
+        var ct = timeout.Token;
+        await using var factory = await CreateFactoryAsync();
+        using var client = Client(factory,true);
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<CSweetDbContext>();
+        var adapter = new ComfyUiLocalGenAiProviderAdapter(scope.ServiceProvider.GetRequiredService<IHttpClientFactory>());
+        var profile = await db.GenAiProviderProfiles.SingleAsync(ct);
+        Assert.Equal("http://127.0.0.1:8188", profile.BaseUrl);
+        var op = Operation(Guid.NewGuid(), "two approved shots", true, DateTimeOffset.UtcNow);
+        op.TemplateJson = await File.ReadAllTextAsync(Path.Combine(root,"samples","comfyui","minimax-h3","text-to-video.json"),ct);
+        op.OperationType=endpoints?GenAiOperationType.VideoEditing:GenAiOperationType.VideoGeneration;
+        op.OperationTypeKey=endpoints?"media.video.edit.v1":"media.video.generate.v1";
+        var media=new Dictionary<Guid,GenAiAdapterInput>();
+        if (endpoints)
+        {
+            op.TemplateJson=await File.ReadAllTextAsync(Path.Combine(root,"samples","comfyui","minimax-h3","image-to-video.json"),ct);
+            foreach (var name in new[]{"text-to-image.png","image-to-image.png"})
+            {
+                var file=File.OpenRead(Path.Combine(root,"artifacts","h3",name));
+                var id=Guid.NewGuid();
+                db.Add(new MediaAsset{Id=id,OrganizationId=OrganizationId,FileName=name,ContentType="image/png",SizeBytes=file.Length});
+                media.Add(id,new(id,name,"image/png",file));
+            }
+        }
+        db.Add(op);
+        await db.SaveChangesAsync(ct);
+        string[] shots=["Wide view of a sunny library. A folded yellow paper plane glides past tall windows.",
+            "Close tracking shot of a folded yellow paper plane floating gently down onto an oak library table in sunlight."];
+        var request = endpoints ? new GenAiMediaRequest("Gentle waves moving as sunrise brightens the lighthouse. Sound of the sea and distant gulls.",
+            Seed:717,Width:768,Height:432,DurationSeconds:5,SourceAssetIds:media.Keys.ToArray(),
+            Production:new([new(768,432,Seconds:5)],LocalOnly:true,FirstLast:true,GenerateAudio:true)) :
+            new GenAiMediaRequest(shots[0],Seed:818,Width:768,Height:432,DurationSeconds:3,
+            Production:new([new(768,432,Seconds:6,Format:"mp4",FontSize:26)],LocalOnly:true,Shots:shots,ShotSeconds:3,
+                Captions:[new(0,2,"A quiet morning"),new(3,5,"A soft landing")]));
+        using var response = await client.PostAsJsonAsync("/api/genai-test-runs",
+            new StartGenAiTestRunRequest(OrganizationId,op.Id,request),ct);
+        response.EnsureSuccessStatusCode();
+        var accepted = await response.Content.ReadFromJsonAsync<GenAiJobResponse>(ct);
+        var job=await db.GenAiJobs.SingleAsync(x=>x.Id==accepted!.Id,ct);
+        var stored=JsonSerializer.Deserialize<GenAiMediaRequest>(job.RequestJson,new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+        GenAiAdapterSubmission receipt;
+        try { receipt=await adapter.SubmitAsync(profile,op,stored,media,null,ct); }
+        finally { foreach(var input in media.Values) await input.Content.DisposeAsync(); }
+        await File.WriteAllTextAsync(Path.Combine(output.FullName,"receipt.txt"),receipt.ProviderJobId,ct);
+        GenAiAdapterPollResult poll;
+        do
+        {
+            await Task.Delay(TimeSpan.FromSeconds(4),ct);
+            poll=await adapter.PollAsync(profile,op,receipt.ProviderJobId,null,ct);
+            Assert.False(poll.Failed,poll.ErrorMessage);
+        } while(!poll.IsComplete);
+        try
+        {
+            var files=await MediaFinisher.ProcessAsync(stored.Production!,poll.Outputs,ct);
+            var file=Assert.Single(files);
+            await using var content=file.Content;
+            Assert.Equal(endpoints?5:6,file.DurationSeconds!.Value,1);
+            Assert.Equal("video/mp4",file.ContentType);
+            await using var dest=File.Create(Path.Combine(output.FullName,endpoints?"sea.mp4":"library.mp4"));
+            await content.CopyToAsync(dest,ct);
+        }
+        finally { foreach (var file in poll.Outputs) await file.Content.DisposeAsync(); }
+    }
+
+    [LocalH3Fact]
+    [Trait("Category", "LocalComfy")]
     public async Task H3_operator_batch_exports_distinct_seeded_variations()
     {
         var root = Environment.GetEnvironmentVariable("CSWEET_H3_TEST_ROOT")!;
@@ -148,6 +225,78 @@ public sealed partial class GenAiTestRunEndpointTests
     [LocalH3Fact]
     [Trait("Category", "LocalComfy")]
     public Task H3_operator_image_tools_preserve_alpha_and_dimensions() => BenchAsync(true);
+
+    [LocalH3Fact]
+    [Trait("Category","LocalComfy")]
+    public async Task H3_operator_art_direction()
+    {
+        var root=Environment.GetEnvironmentVariable("CSWEET_H3_TEST_ROOT")!;
+        var folder=Directory.CreateDirectory(Path.Combine(root,"artifacts","h3","directed",Guid.NewGuid().ToString("N"))).FullName;
+        using var timeout=new CancellationTokenSource(TimeSpan.FromMinutes(25));
+        var ct=timeout.Token;
+        await using var factory=await CreateFactoryAsync();
+        using var client=Client(factory,true);
+        using var scope=factory.Services.CreateScope();
+        var db=scope.ServiceProvider.GetRequiredService<CSweetDbContext>();
+        var adapter=new ComfyUiLocalGenAiProviderAdapter(scope.ServiceProvider.GetRequiredService<IHttpClientFactory>());
+        var profile=await db.GenAiProviderProfiles.SingleAsync(ct);
+        Assert.Equal("http://127.0.0.1:8188",profile.BaseUrl);
+        var op=Operation(Guid.NewGuid(),"Art direction",true,DateTimeOffset.UtcNow);
+        op.OperationType=GenAiOperationType.ImageEditing;
+        op.OperationTypeKey="media.image.edit.v1";
+        op.TemplateJson=await File.ReadAllTextAsync(Path.Combine(root,"samples","comfyui","minimax-h3","image-to-image.json"),ct);
+        db.Add(op);
+        var teapot=Path.Combine(root,"artifacts","h3","image-tools","transparent.png");
+        var coast=Path.Combine(root,"artifacts","h3","text-to-image.png");
+        var mask=Path.Combine(folder,"mask.png");
+        var start=new System.Diagnostics.ProcessStartInfo("ffmpeg"){UseShellExecute=false,CreateNoWindow=true};
+        foreach (var arg in new[]{"-nostdin","-v","error","-f","lavfi","-i","color=black:s=1024x576,drawbox=x=350:y=280:w=310:h=220:c=white:t=fill","-frames:v","1",mask})
+            start.ArgumentList.Add(arg);
+        using var ff=System.Diagnostics.Process.Start(start)!;
+        await ff.WaitForExitAsync(ct);
+        Assert.Equal(0,ff.ExitCode);
+        var assets=new[]{teapot,coast,mask}.ToDictionary(path=>path,path=>new MediaAsset{Id=Guid.NewGuid(),
+            OrganizationId=OrganizationId,FileName=Path.GetFileName(path),ContentType="image/png",SizeBytes=new FileInfo(path).Length});
+        db.AddRange(assets.Values);
+        await db.SaveChangesAsync(ct);
+        foreach (var (tool,prompt) in new[]{
+            ("inpaint","Decorate the body of the teapot with painted gold stars. Preserve its shape."),
+            ("outpaint","Continue the plain white studio setting on both sides, retaining the central subject."),
+            ("replace-background","Place this teapot on a wooden table in a garden of blue flowers."),
+            ("reference","The red teapot from the first image sits on a stone ledge with the second image as the coastal backdrop.")})
+        {
+            string[] paths=tool=="inpaint"?[teapot,mask]:tool=="reference"?[teapot,coast]:[teapot];
+            var request=new GenAiMediaRequest(prompt,Seed:600,Width:1024,Height:576,
+                SourceAssetIds:tool=="reference"?[assets[teapot].Id,assets[coast].Id]:[assets[teapot].Id],
+                MaskAssetId:tool=="inpaint"?assets[mask].Id:null,Production:new([new()],LocalOnly:true,ImageTool:tool));
+            using var response=await client.PostAsJsonAsync("/api/genai-test-runs",new StartGenAiTestRunRequest(OrganizationId,op.Id,request),ct);
+            Assert.True(response.IsSuccessStatusCode,await response.Content.ReadAsStringAsync(ct));
+            var accepted=await response.Content.ReadFromJsonAsync<GenAiJobResponse>(ct);
+            var job=await db.GenAiJobs.AsNoTracking().SingleAsync(j=>j.Id==accepted!.Id,ct);
+            var stored=JsonSerializer.Deserialize<GenAiMediaRequest>(job.RequestJson,JsonSerializerOptions.Web)!;
+            var inputs=paths.ToDictionary(path=>assets[path].Id,path=>new GenAiAdapterInput(assets[path].Id,
+                assets[path].FileName,"image/png",File.OpenRead(path)));
+            GenAiAdapterSubmission receipt;
+            try { receipt=await adapter.SubmitAsync(profile,op,stored,inputs,null,ct); }
+            finally { foreach(var input in inputs.Values) await input.Content.DisposeAsync(); }
+            await File.AppendAllTextAsync(Path.Combine(folder,"receipts.txt"),$"{tool} {job.Id} {receipt.ProviderJobId}\n",ct);
+            GenAiAdapterPollResult poll;
+            do
+            {
+                await Task.Delay(3000,ct);
+                poll=await adapter.PollAsync(profile,op,receipt.ProviderJobId,null,ct);
+                Assert.False(poll.Failed,poll.ErrorMessage);
+            } while(!poll.IsComplete);
+            var raw=Assert.Single(await GenAiJobWorker.ValidateOutputsAsync(poll.Outputs,ct));
+            await using var data=raw.Output.Content;
+            var file=Assert.Single(await MediaFinisher.ProcessAsync(stored.Production!,poll.Outputs,ct));
+            await using var content=file.Content;
+            Assert.Equal(tool=="outpaint"?1280:1024,file.Width);
+            Assert.Equal(576,file.Height);
+            await using var dest=File.Create(Path.Combine(folder,tool+".png"));
+            await content.CopyToAsync(dest,ct);
+        }
+    }
 
     private static async Task BenchAsync(bool imageTools)
     {

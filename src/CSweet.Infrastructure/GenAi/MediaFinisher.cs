@@ -22,7 +22,23 @@ public static class MediaFinisher
             plan.Exports.Count * plan.Variants > 4 || plan.Quality is not ("draft" or "standard" or "production") ||
             sources is < 0 or > 8 || plan.Style?.Length > 500 || plan.DelayMinutes is < 0 or > 1440)
             throw new ArgumentException("Choose a quality mode and one to four total outputs.");
-        if (plan.ImageTool != null && (plan.ImageTool is not ("cutout" or "upscale2x" or "upscale4x") ||
+        if ((plan.FirstLast || plan.GenerateAudio) && (plan.Local || !plan.LocalOnly || plan.ImageTool!=null ||
+            plan.Combine!="single" || plan.FirstLast && plan.Shots!=null ||
+            plan.Exports.Any(e=>e==null || e.Frame!=null || e.Format is not (null or "mp4" or "webm") || e.Mute && plan.GenerateAudio)))
+            throw new ArgumentException("Use a local video generation operation with compatible audio and output settings.");
+        if (plan.Shots is { } sequence && (plan.Local || !plan.LocalOnly || plan.Variants!=1 || plan.ImageTool!=null ||
+            plan.Combine!="single" || sequence.Count is <2 or >6 || plan.ShotSeconds is <2 or >10 ||
+            sequence.Any(s=>string.IsNullOrWhiteSpace(s) || s.Length>1600) || plan.Exports.Any(e=>e==null ||
+                e.Seconds!=sequence.Count*plan.ShotSeconds || e.Frame!=null || e.Speed!=1 || e.Start!=0 || e.Reverse ||
+                e.Loop || e.Format is not (null or "mp4" or "webm"))))
+            throw new ArgumentException("Choose two to six local shots, two to ten seconds each, with matching total duration.");
+        if (plan.Captions is { } captions && (captions.Count is <1 or >100 ||
+            captions.Any(c=>c==null || string.IsNullOrWhiteSpace(c.Text) || c.Text.Length>200 ||
+                !double.IsFinite(c.Start) || !double.IsFinite(c.End) || c.Start<0 || c.End<=c.Start || c.End>120) ||
+            captions.Zip(captions.Skip(1)).Any(pair=>pair.First.End>pair.Second.Start) ||
+            plan.Exports.Any(e=>e==null || e.Frame!=null || captions[^1].End>e.Seconds || e.Format is not (null or "mp4" or "webm"))))
+            throw new ArgumentException("Use ordered, non-overlapping captions inside the clip.");
+        if (plan.ImageTool != null && (plan.ImageTool is not ("cutout" or "upscale2x" or "upscale4x" or "reference" or "inpaint" or "outpaint" or "replace-background") ||
             !plan.LocalOnly || plan.Local || plan.Combine != "single" || plan.Exports.Any(e => e == null ||
                 e.Format is not (null or "png" or "webp") || e.KeyColor != null || e.Frame != null || e.Seconds != null)))
             throw new ArgumentException("Use local AI image tools with PNG or WebP and no color key.");
@@ -85,7 +101,7 @@ public static class MediaFinisher
         IReadOnlyList<GenAiAdapterOutput> inputs, bool append, CancellationToken ct)
     {
         Validate(plan, inputs.Count);
-        if (!plan.Local && inputs.Count != plan.Variants) throw Error("The workflow returned an unexpected number of variations.");
+        if (!plan.Local && inputs.Count != (plan.Shots?.Count ?? plan.Variants)) throw Error("The workflow returned an unexpected number of variations.");
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(90));
         var token = timeout.Token;
@@ -116,6 +132,12 @@ public static class MediaFinisher
                         throw Error("Please provide a smaller source.");
                     if (plan.ImageTool == "cutout") await VerifyCutout(dir.FullName,file,demux,token);
                     files.Add((file, demux, info));
+                }
+                if (plan.Shots!=null)
+                {
+                    if (files.Any(f=>f.Info.Seconds + .05 < plan.ShotSeconds))
+                        throw Error("A generated shot was shorter than requested. Check the video workflow.");
+                    plan=plan with { Local=true,Combine="join" };
                 }
                 if (plan.Combine is "join" or "crossfade" && (files.Any(f => f.Info.Seconds <= 0) ||
                     files.Sum(f => f.Info.Seconds) > 120.5))
@@ -192,7 +214,7 @@ public static class MediaFinisher
         return stdout.Result;
     }
 
-    internal static async Task CheckImageInputAsync(GenAiAdapterInput input, string tool, CancellationToken ct)
+    internal static async Task<(int Width,int Height)> CheckImageInputAsync(GenAiAdapterInput input, string tool, CancellationToken ct)
     {
         var demux = input.ContentType switch
         {
@@ -209,11 +231,14 @@ public static class MediaFinisher
                 await input.Content.CopyToAsync(dest,ct);
             var info = await Inspect(dir.FullName,"source",demux,ct);
             // The 2x path also computes a 4x intermediate before downsampling.
-            var factor = tool == "cutout" ? 1 : 4;
+            var factor = tool is "upscale2x" or "upscale4x" ? 4 : 1;
             if (info.Width > 8192 / factor || info.Height > 8192 / factor ||
                 (long)info.Width * info.Height > 16777216 / (factor * factor))
                 throw Error(factor == 1 ? "Reduce the source to 16 megapixels." :
                     "Resize to at most 1,048,576 pixels and 2048 per side before AI enlargement.");
+            if (tool=="outpaint" && (info.Width+256>8192 || (info.Width+256)*info.Height>16777216))
+                throw Error("Reduce the source to leave room for 128 pixels on each side.");
+            return (info.Width,info.Height);
         }
         finally { input.Content.Position = 0; dir.Delete(true); }
     }
@@ -326,6 +351,24 @@ public static class MediaFinisher
         filters.Add("setsar=1");
         if (e.KeyColor != null) filters.Add($"format=rgba,colorkey=0x{e.KeyColor}:0.15:0.04");
         if (e.Border > 0) filters.Add($"drawbox=color=0x{e.Color}:t={e.Border}");
+        if (plan.Captions is { } cues)
+        {
+            if (!moving || cues[^1].End > (e.Seconds ?? src.Seconds) + .001)
+                throw Error("Caption timing exceeds the video.");
+            var captionFont="font=Sans";
+            if (OperatingSystem.IsWindows())
+            {
+                File.Copy(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts),"arial.ttf"),Path.Combine(dir,"subtitle.ttf"),true);
+                captionFont="fontfile=subtitle.ttf";
+            }
+            for (int k=0;k<cues.Count;k++)
+            {
+                var cue=cues[k];
+                await File.WriteAllTextAsync(Path.Combine(dir,$"cue{k}.txt"),cue.Text,ct);
+                filters.Add($"drawtext=textfile=cue{k}.txt:expansion=none:{captionFont}:fontsize={e.FontSize}:fontcolor=0x{e.Color}:"+
+                    $"box=1:boxcolor=black@0.65:boxborderw=6:x=(w-text_w)/2:y=h-text_h-32:enable='gte(t,{N(cue.Start)})*lt(t,{N(cue.End)})'");
+            }
+        }
         if (e.Text != null)
         {
             await File.WriteAllTextAsync(Path.Combine(dir, "title.txt"), e.Text, ct);
@@ -361,7 +404,7 @@ public static class MediaFinisher
             var grid = plan.Combine == "grid";
             var size = grid ? "512:512" : $"{e.Width ?? src.Width}:{e.Height ?? src.Height}";
             graph = string.Concat(files.Select((_, i) =>
-                $"[{i}:v]scale={size}:force_original_aspect_ratio=decrease,pad={size}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fps},settb=AVTB,setpts=PTS-STARTPTS[v{i}];"));
+                $"[{i}:v]" + (plan.Shots!=null ? $"trim=duration={plan.ShotSeconds}," : "") + $"scale={size}:force_original_aspect_ratio=decrease,pad={size}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fps},settb=AVTB,setpts=PTS-STARTPTS[v{i}];"));
             graph += string.Concat(files.Select((_, i) => $"[v{i}]"));
             graph += plan.Combine switch
             {
@@ -380,7 +423,7 @@ public static class MediaFinisher
                 var clip = files[i].Info;
                 graph += clip.Audio ? $";[{i}:a:0]aresample=48000,aformat=channel_layouts=stereo,apad,"
                     : ";anullsrc=r=48000:cl=stereo,";
-                graph += $"atrim=duration={N(clip.Seconds)},asetpts=PTS-STARTPTS[a{i}]";
+                graph += $"atrim=duration={N(plan.Shots!=null ? plan.ShotSeconds : clip.Seconds)},asetpts=PTS-STARTPTS[a{i}]";
             }
             graph += ";" + string.Concat(files.Select((_,i) => $"[a{i}]")) +
                 (plan.Combine == "crossfade" ? "acrossfade=d=0.5," : $"concat=n={files.Count}:v=0:a=1,") +
@@ -417,7 +460,7 @@ public static class MediaFinisher
             }
             var info = await Inspect(dir, file, demux, ct);
             if (plan.ImageTool == "cutout") await VerifyCutout(dir,file,demux,ct);
-            if (combineAudio && !info.Audio) throw Error("The export did not preserve the soundtrack.");
+            if ((combineAudio || plan.GenerateAudio) && !info.Audio) throw Error("The export did not preserve the soundtrack.");
             if (e.Width != null && (info.Width != e.Width || info.Height != e.Height) ||
                 moving && (info.Seconds <= 0 || e.Seconds.HasValue && Math.Abs(info.Seconds-e.Seconds.Value) > 1d/fps+.002))
                 throw Error("The export missed the requested dimensions or duration. Check the source length or enable looping.");

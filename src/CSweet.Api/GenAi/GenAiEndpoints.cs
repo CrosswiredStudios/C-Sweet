@@ -157,7 +157,8 @@ public static class GenAiEndpoints
             if (!user.IsInRole(CSweet.Infrastructure.Auth.AuthenticationService.AdministratorRole) ||
                 !Guid.TryParse(user.FindFirstValue(ClaimTypes.NameIdentifier), out var caller) ||
                 !await CanAccessAssetAsync(user, organizationId, id, db, token)) return Results.Forbid();
-            if (review.Name is null or { Length: > 128 } || review.Tags is null or { Length: > 500 })
+            if (review.Name is null or { Length: > 128 } || review.Tags is null or { Length: > 500 } ||
+                review.Collection?.Length > 100 || review.Feedback?.Length > 1000 || review.Approved && review.Rejected)
                 return Results.BadRequest();
             var asset = await db.MediaAssets.SingleOrDefaultAsync(a => a.Id == id && a.OrganizationId == organizationId &&
                 db.GenAiJobs.Any(j => j.Id == a.GenAiJobId && j.OrganizationId == organizationId && j.ConversationId != null), token);

@@ -701,7 +701,7 @@
                         }
                         <div class="hub-composer-surface">
                         <MediaLibraryPanel @key="(_selected.Id, PerspectiveAgentId, OrganizationId)" @ref="_library"
-                            ConversationId="_selected.Id" OrganizationId="OrganizationId" Draft="DraftMediaAsync"
+                            ConversationId="_selected.Id" OrganizationId="OrganizationId" Draft="DraftMediaAsync" MaskDraft="DraftMaskAsync"
                             ReadOnly="@(_hub.IsReadOnlyPerspective || ComposerBlocked || _sending)" />
                         <ConversationMediaUploader @key="(OrganizationId, _selected.Id, PerspectiveAgentId)"
                             OrganizationId="@OrganizationId" ConversationId="@_selected.Id" Compact="true"
@@ -1469,6 +1469,14 @@
     }
 
     private MediaLibraryPanel? _library;
+    private async Task DraftMaskAsync((Guid Chat,MediaAssetResponse Image,MediaAssetResponse Mask,string Brief) request)
+    {
+        if (_selected?.Id!=request.Chat || _hub?.IsReadOnlyPerspective==true || ComposerBlocked || _sending) return;
+        if (_pendingAttachments.Count!=0 || _uploadingAttachments || !string.IsNullOrWhiteSpace(_draft))
+        { _notice="Finish your current draft before adding a masked edit."; return; }
+        await DraftMediaAsync((request.Image,request.Brief));
+        await AttachmentUploadedAsync(new(OrganizationId, request.Chat,request.Mask));
+    }
     private async Task DraftMediaAsync((MediaAssetResponse Asset, string Brief) request)
     {
         if (_selected == null || _hub?.IsReadOnlyPerspective == true || ComposerBlocked || _sending) return;
