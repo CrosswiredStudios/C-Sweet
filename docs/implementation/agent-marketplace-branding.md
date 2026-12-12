@@ -82,6 +82,31 @@ adult proportions, individual hair strands, subtle skin texture and soft studio
 lighting. Frame the subject from mid-chest up, with the full hairstyle visible
 and a muted background. Compare the result at card size alongside both references.
 
+## Finance specialist portraits
+
+`MarketplaceAgentPresentation.PortraitUrl` resolves a first-party HTTPS source in the
+C-Sweet main branch's UI artwork directory to the matching bundled portrait for offline
+display. The existing bundled-path validator limits this mapping to versioned JPEG and PNG
+filenames. Unrelated publisher URLs pass through the normal HTTPS checks.
+
+The nine specialist profiles retain their role names. Their manifests declare the colors
+and individual portraits. `Add-FinanceSpecialists.ps1` copies the same bytes into each
+source snapshot and `Test-FinanceSpecialists.ps1` checks the packaged hashes for uniqueness
+and agreement with the UI. Use the original Evelyn and Victor references above with the
+following individual briefs for the built-in image generator. Frame each portrait as a
+square, eye-level studio portrait with softly rendered, natural adult features and a
+small margin above the hair. Avoid props, lettering and frames.
+
+* `bookkeeper` (#316359) — Black woman in her early 40s with swept-back natural braided hair neatly tied into a low bun, warmly amused eyes, small hammered gold earrings, a sage green woven blazer and ivory top on a misty warm gray studio backdrop.
+* `accounts-payable` (#495979) — Mexican American man about 37, medium bronze complexion, dark brown short waves, neat mustache and short beard, defined cheekbones, tailored midnight blue herringbone blazer with pale blue shirt on a soft desaturated blue gray backdrop.
+* `accounts-receivable` (#864E58) — Woman about 46 with a warm fair complexion, subtle freckles, copper red hair in a neat shoulder-length wavy bob with side part, gently smiling hazel eyes, muted wine blazer over dove gray shell, on a warm light stone background.
+* `financial-analyst` (#3B697F) — Korean American woman age 34 with a neat jaw-length black bob tucked behind one ear, confident half-smile, navy blue pinstriped blazer, high neck sea blue blouse, tiny pearl studs on a pale neutral blue studio background.
+* `property-manager` (#795939) — Confident stocky Black man in his early 50s, bald head, close cropped salt-and-pepper beard, expressive eyebrows and relaxed smile. Tobacco brown tweed jacket and open-collar powder blue shirt on a gentle slate-blue background.
+* `payroll-specialist` (#744C72) — Indian American woman in her early 50s with center-parted soft dark brown hair, some wisps of gray, tied back neatly. Delicate thin gold rimmed oval glasses, natural smile, plum jacket, cream blouse on a muted light lavender gray backdrop.
+* `personal-financial-planner` (#305E60) — Approachable white man around age 44 with sandy hair swept to one side with individual strands, kind gray-blue eyes with fine smile lines. Clean shaven, teal-blue softly textured wool blazer over a pale champagne crew neck on a muted ice gray background.
+* `internal-auditor` (#515576) — Older Lebanese American woman in her late 50s, warm olive skin, striking thick silver hair in a sculpted chin-length bob tucked behind ear, arched dark brows, calm closed mouth smile. Structured deep indigo blazer with ivory collared blouse on a subtle pale blue background.
+* `document-reviewer` (#426652) — Young adult Southeast Asian man in his early thirties with slightly tousled natural black hair brushed up, warm complexion, dark fine rectangular eyeglasses, clean shaven and friendly. Moss green soft corduroy jacket over a light gray crew neck on a gray sage background.
+
 ## Agent names and portable branding
 
 Bundled display names are independent of role keys and agent IDs. The six Business

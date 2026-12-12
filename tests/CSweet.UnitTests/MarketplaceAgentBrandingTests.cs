@@ -134,6 +134,19 @@ public sealed class MarketplaceAgentBrandingTests
     }
 
     [Fact]
+    public async Task ManifestPortraitUsesLocalArtworkOnlyForTheBundledDirectory()
+    {
+        const string root = "https://raw.githubusercontent.com/CrosswiredStudios/C-Sweet/main/src/CSweet.UI/wwwroot/images/agents/";
+        const string name = "finance-bookkeeper-v1.jpg";
+        var html = await Render(Agent() with { ImageUrl = root + name });
+        Assert.Contains("src=\"_content/CSweet.UI/images/agents/" + name + "\"", html);
+        Assert.DoesNotContain("raw.githubusercontent.com", html);
+        Assert.Equal(MarketplaceAgentPresentation.DefaultImageUrl, MarketplaceAgentPresentation.PortraitUrl(root + name, true));
+        foreach (var url in new[] { root + "../" + name, root + name + "?x=1", "https://other.example/" + name })
+            Assert.False(MarketplaceAgentPresentation.PortraitUrl(url).StartsWith("_content/CSweet.UI/images/agents/", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task CardUsesBundledCompanyLogoAndRejectsOtherLocalPaths()
     {
         var html = await Render(Agent() with { CompanyLogoUrl = MarketplaceAgentPresentation.CSweetCompanyLogoUrl });

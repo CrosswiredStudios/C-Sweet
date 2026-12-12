@@ -152,8 +152,7 @@
         _recommendations[updated.Id] = updated;
     }
     private string CandidateImage(AvailableAgent agent) =>
-        !_failedImages.Contains(agent.AgentReference) && MarketplaceAgentPresentation.IsAgentImageUrl(agent.ImageUrl)
-            ? agent.ImageUrl! : MarketplaceAgentPresentation.DefaultImageUrl;
+        MarketplaceAgentPresentation.PortraitUrl(agent.ImageUrl, _failedImages.Contains(agent.AgentReference));
     protected override Task OnParametersSetAsync() => RefreshAsync();
     private async Task RefreshAsync()
     {

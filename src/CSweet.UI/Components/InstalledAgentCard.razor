@@ -163,8 +163,7 @@
         _ => Installation.SetupState switch { "Available" => "InstalledAgentCard.Status.Available", "BuildFailed" => "InstalledAgentCard.Status.PackageUnavailable", "NeedsConfiguration" => "InstalledAgentCard.Status.NeedsConfiguration", "Disabled" => "InstalledAgentCard.Status.Disabled", _ => "InstalledAgentCard.Status.Installed" }
     }];
     private Color StatusColor => Installation.Build?.Status is "Failed" or "Cancelled" && !Building ? Color.Error : Color.Secondary;
-    private string PortraitUrl => !_portraitFailed && MarketplaceAgentPresentation.IsAgentImageUrl(Installation.ImageUrl)
-        ? Installation.ImageUrl! : MarketplaceAgentPresentation.DefaultImageUrl;
+    private string PortraitUrl => MarketplaceAgentPresentation.PortraitUrl(Installation.ImageUrl, _portraitFailed);
     private void UseFallbackPortrait() => _portraitFailed = true;
     private void OpenDetails() { _progressPinned = false; _progressOpen = false; _detailsOpen = true; }
     private void ToggleProgress() { _progressPinned = !_progressPinned; _progressOpen = _progressPinned; }

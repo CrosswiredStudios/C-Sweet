@@ -12,6 +12,7 @@ $stage = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot ('../artifacts/finance-
 & (Join-Path $PSScriptRoot 'Add-FinanceSpecialists.ps1') -Destination $stage
 $profiles = @(Get-ChildItem -LiteralPath $stage -Directory)
 if (!$profiles.Count) { throw 'No Finance profiles found.' }
+$portraits = [Collections.Generic.HashSet[string]]::new()
 
 function Read-FinancePackageEntry([IO.Compression.ZipArchive] $Package, [string] $Path) {
     $entry = $Package.GetEntry($Path)
@@ -36,6 +37,16 @@ foreach ($profile in $profiles) {
     try {
         $spec = [xml](Read-FinancePackageEntry $package "$id.nuspec")
         $payload = Read-FinancePackageEntry $package 'contentFiles/any/net10.0/csweet-plugin.json' | ConvertFrom-Json
+        $portrait = $package.GetEntry('contentFiles/any/net10.0/assets/branding/portrait-v1.jpg')
+        if (!$portrait -or !$portrait.Length -or $payload.catalog.imageUrl -cne $manifest.catalog.imageUrl) {
+            throw "Missing artwork for $id"
+        }
+        $stream = $portrait.Open()
+        try { $digest = (Get-FileHash -InputStream $stream).Hash } finally { $stream.Dispose() }
+        $asset = ([uri]$payload.catalog.imageUrl).Segments[-1]
+        if (!$portraits.Add($digest) -or $digest -cne (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot "../src/CSweet.UI/wwwroot/images/agents/$asset")).Hash) {
+            throw "Duplicate or mismatched portrait for $id"
+        }
         if ($spec.package.metadata.version -cne $version -or $spec.package.metadata.id -cne $id -or
             $payload.version -cne $version -or $payload.id -cne $id -or
             !$package.GetEntry('lib/net10.0/FinanceSpecialist.dll')) { throw "Package mismatch for $id $version" }

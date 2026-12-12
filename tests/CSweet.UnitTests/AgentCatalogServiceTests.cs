@@ -493,10 +493,22 @@ public sealed class AgentCatalogServiceTests
         Assert.True(result.Health.Available);
         Assert.Null(result.Health.Message);
         var profiles = Path.GetFullPath(Path.Combine(root, "..", "..", "agents", "FinanceSpecialists", "profiles"));
+        var hashes = new HashSet<string>();
         foreach (var folder in Directory.EnumerateDirectories(profiles))
         {
             var specialist = Assert.Single(result.Agents, a => a.AgentId == "com.csweet.finance." + Path.GetFileName(folder));
             Assert.Contains("assistant.converse.v1", specialist.Capabilities);
+            var file = $"finance-{Path.GetFileName(folder)}-v1.jpg";
+            Assert.Equal("_content/CSweet.UI/images/agents/" + file,
+                CSweet.UI.Services.MarketplaceAgentPresentation.PortraitUrl(specialist.ImageUrl));
+            Assert.True(AgentCatalogBranding.IsAccentColor(specialist.AccentColor));
+            var source = await provider.CreateArchiveAsync(specialist.AgentReference);
+            using var zip = new ZipArchive(new MemoryStream(source.Content), ZipArchiveMode.Read);
+            await using var portrait = zip.GetEntry("assets/branding/portrait-v1.jpg")!.Open();
+            var hash = await System.Security.Cryptography.SHA256.HashDataAsync(portrait);
+            Assert.True(hashes.Add(Convert.ToHexString(hash)));
+            var asset = Path.Combine(root, "..", "CSweet.UI", "wwwroot", "images", "agents", file);
+            Assert.Equal(System.Security.Cryptography.SHA256.HashData(await File.ReadAllBytesAsync(asset)), hash);
         }
         foreach (var listing in configured)
         {

@@ -181,7 +181,7 @@
     private string? _loadedKey;
     private bool _loading;
     private bool _portraitFailed;
-    private string PortraitUrl => !_portraitFailed && MarketplaceAgentPresentation.IsAgentImageUrl(Agent.ImageUrl) ? Agent.ImageUrl! : MarketplaceAgentPresentation.DefaultImageUrl;
+    private string PortraitUrl => MarketplaceAgentPresentation.PortraitUrl(Agent.ImageUrl, _portraitFailed);
     private string RoleLabel => string.IsNullOrWhiteSpace(Agent.RoleName) ? Agent.Category : Agent.RoleName;
     private string PriceLabel => Agent.Price is null ? L["MarketplaceAgentCard.NoListedCost"] : $"{Agent.Price:0.##} {Agent.Currency}";
     private string? DetailsHref => AgentCatalogBranding.IsImageUrl(Agent.DocumentationUrl) ? Agent.DocumentationUrl : AgentCatalogBranding.IsImageUrl(Agent.RepositoryUrl) ? Agent.RepositoryUrl : null;

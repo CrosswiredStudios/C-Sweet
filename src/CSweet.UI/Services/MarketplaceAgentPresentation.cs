@@ -23,6 +23,21 @@ public static partial class MarketplaceAgentPresentation
     [GeneratedRegex(@"\A_content/CSweet\.UI/images/agents/[a-z0-9]+(?:-[a-z0-9]+)*-v[1-9][0-9]*\.(?:jpg|png)\z", RegexOptions.CultureInvariant)]
     private static partial Regex BundledPortraitPath();
 
+    // A portable manifest needs HTTPS. Prefer the exact bundled counterpart in Headquarters
+    // even when a development catalog or installed package is used without network access.
+    private const string ArtworkRoot = "https://raw.githubusercontent.com/CrosswiredStudios/C-Sweet/main/src/CSweet.UI/wwwroot/images/agents/";
+
+    public static string PortraitUrl(string? value, bool failed = false)
+    {
+        if (failed || value is null || !IsAgentImageUrl(value)) return DefaultImageUrl;
+        if (value.StartsWith(ArtworkRoot, StringComparison.Ordinal))
+        {
+            var local = "_content/CSweet.UI/images/agents/" + value[ArtworkRoot.Length..];
+            if (BundledPortraitPath().IsMatch(local)) return local;
+        }
+        return value;
+    }
+
     public static string AccentStyle(string? value)
     {
         var color = AgentCatalogBranding.IsAccentColor(value) ? value! : DefaultAccentColor;

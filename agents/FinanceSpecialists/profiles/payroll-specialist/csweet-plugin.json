@@ -14,7 +14,7 @@
   },
   "id": "com.csweet.finance.payroll-specialist",
   "name": "Payroll Specialist",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "publisher": {
     "id": "com.csweet",
     "name": "C-Sweet"
@@ -69,6 +69,8 @@
   },
   "ui": [],
   "catalog": {
+    "imageUrl": "https://raw.githubusercontent.com/CrosswiredStudios/C-Sweet/main/src/CSweet.UI/wwwroot/images/agents/finance-payroll-specialist-v1.jpg",
+    "accentColor": "#744C72",
     "license": {
       "spdxId": "LicenseRef-Unspecified"
     },

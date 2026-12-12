@@ -255,8 +255,7 @@
     private string _nameDraft = string.Empty;
     private bool _modelSettingsOpen;
     private int _accessTab;
-    private string PortraitUrl => !_portraitFailed && MarketplaceAgentPresentation.IsAgentImageUrl(_selectedAgent?.ImageUrl)
-        ? _selectedAgent!.ImageUrl! : MarketplaceAgentPresentation.DefaultImageUrl;
+    private string PortraitUrl => MarketplaceAgentPresentation.PortraitUrl(_selectedAgent?.ImageUrl, _portraitFailed);
     private IEnumerable<PluginConfigurationField> VisibleFields => _preview?.ConfigurationFields.Where(IsConfigurationFieldVisible) ?? [];
     private bool HasModelSettings => VisibleFields.Any(IsModelField);
     private IEnumerable<PluginConfigurationField> ModelFields => VisibleFields.Where(f => IsModelField(f) || IsProviderField(f) || f.Key == ReasoningCapabilityResolver.Key);

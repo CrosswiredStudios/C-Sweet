@@ -130,8 +130,7 @@
         !string.Equals(Recommendation.RequestingEmployee, Recommender, StringComparison.OrdinalIgnoreCase);
     private string? Context => HasSeparateRequester ? Portraits?.FindRole(RecommenderId)
         : Recommendation.RequestingTeam ?? Portraits?.FindRole(RecommenderId);
-    private string CandidateImage => !_imageFailed && MarketplaceAgentPresentation.IsAgentImageUrl(_candidate?.ImageUrl)
-        ? _candidate!.ImageUrl! : MarketplaceAgentPresentation.DefaultImageUrl;
+    private string CandidateImage => MarketplaceAgentPresentation.PortraitUrl(_candidate?.ImageUrl, _imageFailed);
     protected override void OnParametersSet()
     {
         var candidateJson = IsManualSelection ? null : Recommendation.SelectedCatalogAgentJson;

@@ -32,7 +32,7 @@ public sealed class EmployeePortraits
         var installed = installations.ToDictionary(x => x.Id);
         var images = agents.Where(x => !string.IsNullOrWhiteSpace(x.AgentId) && MarketplaceAgentPresentation.IsAgentImageUrl(x.ImageUrl))
             .GroupBy(x => x.AgentId!, StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(x => x.Key, x => x.First().ImageUrl!, StringComparer.OrdinalIgnoreCase);
+            .ToDictionary(x => x.Key, x => MarketplaceAgentPresentation.PortraitUrl(x.First().ImageUrl), StringComparer.OrdinalIgnoreCase);
         var roles = agents.Where(x => !string.IsNullOrWhiteSpace(x.AgentId) && !string.IsNullOrWhiteSpace(x.RoleName))
             .GroupBy(x => x.AgentId!, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(x => x.Key, x => x.First().RoleName!, StringComparer.OrdinalIgnoreCase);
@@ -43,7 +43,7 @@ public sealed class EmployeePortraits
         {
             if (employee.AgentInstallationId is not { } installationId || !installed.TryGetValue(installationId, out var installation)) continue;
             if (MarketplaceAgentPresentation.IsAgentImageUrl(installation.ImageUrl))
-                result._images[employee.Id] = installation.ImageUrl!;
+                result._images[employee.Id] = MarketplaceAgentPresentation.PortraitUrl(installation.ImageUrl);
             else if (images.TryGetValue(installation.AgentId, out var image))
                 result._images[employee.Id] = image;
             if (!string.IsNullOrWhiteSpace(installation.RoleName))

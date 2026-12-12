@@ -90,8 +90,7 @@
     private bool _profileOpen;
     private bool _disposed;
 
-    private string ImageUrl => !_imageFailed && MarketplaceAgentPresentation.IsAgentImageUrl(Agent.ImageUrl)
-        ? Agent.ImageUrl! : MarketplaceAgentPresentation.DefaultImageUrl;
+    private string ImageUrl => MarketplaceAgentPresentation.PortraitUrl(Agent.ImageUrl, _imageFailed);
     private string? CompanyLogoUrl => !_logoFailed && MarketplaceAgentPresentation.IsCompanyLogoUrl(Agent.CompanyLogoUrl)
         ? Agent.CompanyLogoUrl : null;
     private string AccentStyle => MarketplaceAgentPresentation.AccentStyle(Agent.AccentColor);
