@@ -8,7 +8,7 @@
 > for the current architecture. Docker is still required for trusted development infrastructure;
 > it is no longer an untrusted-agent isolation mechanism.
 
-Last updated: 2026-10-08
+Last updated: 2026-12-11
 
 ## Purpose
 
@@ -19,6 +19,9 @@ The first production goal is not the marketplace. The first production goal is a
 > A user launches C-Sweet through Docker or the developer AppHost, completes first-run system setup, connects to a local or hosted LLM provider, creates their first business, runs a first agent-generated task, and approves the resulting artifact.
 
 ## Document map
+
+[Autonomous company runs](autonomous-company-runs.md) explains how to resume an existing run,
+investigate stalls, verify recovery after an upgrade and assess delivery against the owner's brief.
 
 [Game studio first-sprint implementation plan](game-studio-first-sprint.md) assigns the platform
 and agent changes, gives the recovery sequence for the retained PRISM BREAK proposal, and defines

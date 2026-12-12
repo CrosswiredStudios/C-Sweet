@@ -1,5 +1,22 @@
 # C-Sweet contributor instructions
 
+## Agent autonomy and recovery
+
+- Prefer inference for judgment, deterministic code for guarantees, and durable state for continuity.
+  Let agents inspect outcomes, revise plans, decompose work and seek help. When attempts repeat
+  without progress, reassess the evidence or involve an authorized owner. Preserve retry limits.
+- Keep domain decisions with agents and their profiles. Use small public contracts and discoverable
+  capabilities. Avoid encoding a particular company, role sequence, model phrasing or project in
+  Headquarters. Preserve authorization, validation, idempotency and explicit human decisions.
+- For every agent incident, trace how the bad state arose, address prevention and recovery of
+  existing work, and check other affected roles and workflows. Explain any recovery that requires
+  human action. Verify the next durable outcome and check for duplicate effects.
+- Check for autonomy regressions. Could a different qualified agent fulfill the same responsibility
+  through the public contract? Would the fix still work after a restart or upgrade?
+- During an autonomous company run, improve the system and leave delivery to the company. Preserve
+  the original work. Never manufacture progress by editing stored state or doing the agents' work.
+  Record interventions separately from autonomous recovery in the [run review](docs/implementation/run-reviews/README.md).
+
 ## Local Debug startup
 
 The user starts the C-Sweet Debug instance from Visual Studio. Leave it stopped after builds and ask the user to launch it when a live instance is needed.
@@ -64,6 +81,7 @@ The user starts the C-Sweet Debug instance from Visual Studio. Leave it stopped 
 Start with these before re-discovering behavior from source:
 
 - [implementation plan index](docs/implementation/README.md) - the feature-plan map and reading order.
+- [autonomous company runs](docs/implementation/autonomous-company-runs.md) - incident analysis, recovery verification, session handoff and delivery evidence.
 - [hiring suggestion lifecycle](docs/implementation/features/hiring-suggestion-lifecycle.md) - suggested-action states, dedupe/supersede rules, withdraw cascade, realtime events, and code map.
 - [chat turn diagnostics](docs/implementation/chat-turn-diagnostics.md) - failure branches, persisted error codes, trace/agent records, and console locations for a failed Communications answer.
 - [Chief of Staff refinement](docs/16-chief-of-staff-agent-refinement.md) - executive behavior spec for the Chief agent.
