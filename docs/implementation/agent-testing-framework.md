@@ -6,6 +6,14 @@ An author working in a single agent checkout should be able to start at the call
 
 ## Test a planning handoff
 
+Run `FreshTeamSprintJourneyTests.Recovered_story_admission_wakes_the_same_task_and_leases_once_after_restart`
+with Producer 6.24.19 or later. Set `CSweetGameProducerRepositoryRoot` to the matching checkout when
+the default sibling is older. The two cases retain Victor's Story and an earlier escalation, then exercise
+Marcus's answer before and after Gabriel defers the task. Each requires one new availability event for
+the original task, replays that event after restart and checks the assigned engineer's lease.
+The decision options are scripted. The agents, decision broker, dependency reconciliation and outbox
+use their production code. The test uses the in-memory database and does not measure live queue latency.
+
 The Neon Breaker first-story regression runs in `CSweet.GameRoleWorkflow.Tests` with
 `--filter FullyQualifiedName~Neon_Breaker_ticket_lookup_and_estimation_reach_Adrians_scaffold_lease`.
 It replays a synthetic seven-ticket Story on an isolated board. Set `CSWEET_NEON_BREAKER_FIXTURE` to a local capture to exercise a retained Story offline. It seeds the planning judgments

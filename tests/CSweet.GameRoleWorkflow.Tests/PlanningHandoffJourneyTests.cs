@@ -45,40 +45,7 @@ public sealed partial class FreshTeamSprintJourneyTests
         Assert.Null(decision.TypeData);
         Assert.Equal(question, decision.Summary);
         Assert.Equal(decision.Id, (await RequestAsync()).Id);
-        var runtime = new AgentTestRuntime();
-        var state = new OperatingStateFixture(runtime);
-        state.Seed($"{Manager.VideoGameDirectorAgent.StateKey}:workstream:{platform.Project:N}", new Manager.GameDirectorOperatingState {
-            WorkstreamId = platform.Project, BoardId = platform.Board, TeamId = platform.Team,
-            AcceptedVision = new(1, digest, model.Pitch, platform.PitchId, platform.RevisionId, digest, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), DateTimeOffset.UtcNow) });
-        platform.Connect(runtime, marcus);
-        platform.ConnectDecisions(runtime, marcus);
-        runtime.RegisterCapability<TeamRosterV2Request, TeamRosterV2Response>(PlatformCapabilities.TeamRosterReadV2, (r, _) => {
-            Assert.Equal(platform.Team, r.TeamId);
-            return Task.FromResult(new TeamRosterV2Response(platform.Roster, platform.Project));
-        });
-        runtime.RegisterCapability<ResourceChangeReadRequest, ResourceChangeReadResponse>(PlatformCapabilities.ResourceChangeRead, (_, _) => Task.FromResult(new ResourceChangeReadResponse([])));
-        runtime.RegisterCapability<ResourceRead, IReadOnlyList<ResourceRequestState>>(ResourceCapabilities.Read, (_, _) => Task.FromResult<IReadOnlyList<ResourceRequestState>>([]));
-        new FreshTeamPlanningQueue(marcus.OrganizationUserId).Connect(runtime, marcus.OrganizationUserId);
-        runtime.RegisterCapability<JsonElement, JsonElement>(PlatformCapabilities.LlmChatStream, (input, _) => {
-            var check = input.GetRawText().Contains("selected immediate action");
-            if (!check) Assert.Contains("Adrian", input.GetRawText());
-            object reply = check ? new { change = changeScope ? new { acceptedRequirement = requirement, proposedChange = "Remove the distinct catch feedback." } : null }
-                : new { optionId = "provide-direction", rationale = changeScope ? "Remove the distinct feedback from the deliverable." : direction };
-            return Task.FromResult(JsonSerializer.SerializeToElement(new { text = JsonSerializer.Serialize(reply) }));
-        });
-        var identity = new AgentIdentity(marcus.OrganizationUserId.ToString(), "Marcus", null, marcus.Role, null, [], null, null, null);
-        var notice = new GenericResourceEvent(Guid.NewGuid(), DateTimeOffset.UtcNow, new(platform.Organization, platform.Project, null, null, null, null, null, Guid.NewGuid(), null, null),
-            "Decision", decision.Id, decision.Revision, decision.TypeKey, "requested", JsonSerializer.SerializeToElement(new {}));
-        var eventId = Guid.NewGuid();
-        for (var attempt = 0; attempt < 2; attempt++)
-        {
-            var host = new AgentTestHost(new Manager.VideoGameDirectorAgent(), runtime, identity, platform.Organization.ToString(), marcus.AgentInstallationId.ToString());
-            var configured = await host.ExecuteCapabilityAsync(AgentConfigurationCapabilities.Update, new UpdateAgentConfigurationRequest(new Dictionary<string, JsonElement> {
-                ["llmProviderId"] = JsonSerializer.SerializeToElement(Guid.NewGuid()), ["llmModel"] = JsonSerializer.SerializeToElement("scripted") }));
-            Assert.True(configured.Succeeded, configured.Error);
-            var result = await host.DeliverEventAsync(WorkstreamEventNames.DecisionRequestedV1, notice, eventId);
-            Assert.True(result.Succeeded, result.Error);
-        }
+        var runtime = await AnswerPlanningDecisionAsync(platform, marcus, model, decision, "provide-direction", direction, changeScope, requirement);
         if (changeScope)
         {
             var card = Assert.Single(await platform.Db.ExecutiveDecisions.ToListAsync());
@@ -122,6 +89,48 @@ public sealed partial class FreshTeamSprintJourneyTests
         Assert.Single(await platform.Db.WorkstreamDecisions.ToListAsync());
         Assert.Empty(await platform.Db.ExecutiveDecisions.ToListAsync());
         Assert.Empty(await platform.Db.WorkItemApprovals.ToListAsync());
+    }
+
+    private static async Task<AgentTestRuntime> AnswerPlanningDecisionAsync(FreshTeamSprintPlatform platform,
+        AgentCoordinationParticipant marcus, FirstSprintModel model, DecisionRecord decision, string optionId, string direction,
+        bool changeScope = false, string? requirement = null)
+    {
+        var digest = FreshTeamSprintPlatform.Digest(model.Pitch);
+        var runtime = new AgentTestRuntime();
+        var state = new OperatingStateFixture(runtime);
+        state.Seed($"{Manager.VideoGameDirectorAgent.StateKey}:workstream:{platform.Project:N}", new Manager.GameDirectorOperatingState {
+            WorkstreamId = platform.Project, BoardId = platform.Board, TeamId = platform.Team,
+            AcceptedVision = new(1, digest, model.Pitch, platform.PitchId, platform.RevisionId, digest, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), DateTimeOffset.UtcNow) });
+        platform.Connect(runtime, marcus);
+        platform.ConnectDecisions(runtime, marcus);
+        runtime.RegisterCapability<TeamRosterV2Request, TeamRosterV2Response>(PlatformCapabilities.TeamRosterReadV2, (r, _) => {
+            Assert.Equal(platform.Team, r.TeamId);
+            return Task.FromResult(new TeamRosterV2Response(platform.Roster, platform.Project));
+        });
+        runtime.RegisterCapability<ResourceChangeReadRequest, ResourceChangeReadResponse>(PlatformCapabilities.ResourceChangeRead, (_, _) => Task.FromResult(new ResourceChangeReadResponse([])));
+        runtime.RegisterCapability<ResourceRead, IReadOnlyList<ResourceRequestState>>(ResourceCapabilities.Read, (_, _) => Task.FromResult<IReadOnlyList<ResourceRequestState>>([]));
+        new FreshTeamPlanningQueue(marcus.OrganizationUserId).Connect(runtime, marcus.OrganizationUserId);
+        runtime.RegisterCapability<JsonElement, JsonElement>(PlatformCapabilities.LlmChatStream, (input, _) => {
+            var check = input.GetRawText().Contains("selected immediate action");
+            if (!check) Assert.Contains("Adrian", input.GetRawText());
+            object reply = check ? new { change = changeScope ? new { acceptedRequirement = requirement, proposedChange = "Remove the distinct catch feedback." } : null }
+                : new { optionId, rationale = changeScope ? "Remove the distinct feedback from the deliverable." : direction };
+            return Task.FromResult(JsonSerializer.SerializeToElement(new { text = JsonSerializer.Serialize(reply) }));
+        });
+        var identity = new AgentIdentity(marcus.OrganizationUserId.ToString(), "Marcus", null, marcus.Role, null, [], null, null, null);
+        var notice = new GenericResourceEvent(Guid.NewGuid(), DateTimeOffset.UtcNow, new(platform.Organization, platform.Project, null, null, null, null, null, Guid.NewGuid(), null, null),
+            "Decision", decision.Id, decision.Revision, decision.TypeKey, "requested", JsonSerializer.SerializeToElement(new {}));
+        var eventId = Guid.NewGuid();
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            var host = new AgentTestHost(new Manager.VideoGameDirectorAgent(), runtime, identity, platform.Organization.ToString(), marcus.AgentInstallationId.ToString());
+            var configured = await host.ExecuteCapabilityAsync(AgentConfigurationCapabilities.Update, new UpdateAgentConfigurationRequest(new Dictionary<string, JsonElement> {
+                ["llmProviderId"] = JsonSerializer.SerializeToElement(Guid.NewGuid()), ["llmModel"] = JsonSerializer.SerializeToElement("scripted") }));
+            Assert.True(configured.Succeeded, configured.Error);
+            var result = await host.DeliverEventAsync(WorkstreamEventNames.DecisionRequestedV1, notice, eventId);
+            Assert.True(result.Succeeded, result.Error);
+        }
+        return runtime;
     }
 
     internal sealed partial class PlanningTeam
