@@ -368,6 +368,7 @@ public sealed class GenAiPipelineTests
         var catalog = await Call(PlatformCapabilities.MediaProviderCatalogRead, new W.ReadMediaProviderCatalogRequest());
         var summary = Assert.Single(JsonSerializer.Deserialize<W.MediaProviderSummary[]>(catalog.Payload.Span, JsonSerializerOptions.Web)!);
         Assert.Equal(preferred.Id, Assert.Single(summary.Operations, x => x.IsDefault).Id);
+        Assert.Equal(4,summary.ConfigurationSchemas.GetProperty("media.production.v1").GetProperty("maxOutputs").GetInt32());
         var request = new W.RequestMediaJobRequest(Guid.Empty, null, provider.Id, preferred.OperationTypeKey,
             JsonSerializer.SerializeToElement(new { prompt = "Warmer", sourceAssetIds = new[] { source.Id } }),
             JsonSerializer.SerializeToElement(new { }), "edit") { Origin = new(chat.Id, message.Id) };
@@ -383,6 +384,16 @@ public sealed class GenAiPipelineTests
         Assert.Null(job.WorkstreamId);
         Assert.Equal(chat.Id, job.ConversationId);
         Assert.Equal(preferred.Id, job.OperationConfigurationId);
+        var resultJob = new GenAiJob { Id = Guid.NewGuid(), OrganizationId=org, AgentInstallationId=installation,
+            OperationConfigurationId=preferred.Id, ConversationId=chat.Id, MessageId=message.Id, Status=GenAiJobStatus.Succeeded };
+        var resultAsset = new MediaAsset { Id=Guid.NewGuid(), OrganizationId=org, CreatingAgentInstallationId=installation,
+            GenAiJobId=resultJob.Id, ContentType="image/png", Sha256="abc" };
+        db.AddRange(resultJob,resultAsset);
+        await db.SaveChangesAsync();
+        var review = new W.ReferenceMediaAssetRequest(resultAsset.Id,Guid.Empty,"media.visual-review.v1");
+        Assert.True((await Call(PlatformCapabilities.MediaAssetReference,review)).Succeeded);
+        Assert.False((await Call(PlatformCapabilities.MediaAssetReference,review with { AssetId=source.Id })).Succeeded);
+        Assert.False((await Call(PlatformCapabilities.MediaAssetReference,review with { PurposeTypeKey="publish" })).Succeeded);
         var cancel = new W.CancelMediaJobRequest(job.Id, job.Revision, "Owner canceled", "cancel-edit");
         var before = job.Revision;
         Assert.True((await Call(PlatformCapabilities.MediaJobCancel, cancel)).Succeeded);
@@ -393,6 +404,8 @@ public sealed class GenAiPipelineTests
         member.LeftAt = DateTimeOffset.UtcNow;
         await db.SaveChangesAsync();
         Assert.False((await Call(PlatformCapabilities.MediaJobRead, new W.ReadMediaJobRequest(job.Id))).Succeeded);
+        Assert.False((await Call(PlatformCapabilities.MediaAssetReference,review)).Succeeded);
+        Assert.Single(db.MediaAssetReferenceGrants);
         Assert.False((await Call(PlatformCapabilities.MediaJobCancel, cancel)).Succeeded);
     }
 

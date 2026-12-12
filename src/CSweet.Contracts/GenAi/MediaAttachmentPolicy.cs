@@ -7,7 +7,7 @@ public static class MediaAttachmentPolicy
     public const long AbsoluteMaximumFileBytes = 256L * 1024 * 1024 * 1024;
     public const long SmallFileBytes = 25L * 1024 * 1024;
     public const long SmallTotalBytes = 50L * 1024 * 1024;
-    public const string Accept = "image/png,image/jpeg,image/webp,application/pdf,text/plain,text/markdown,video/mp4,video/webm,text/vtt,application/x-subrip,.md,.markdown,.srt,.vtt";
+    public const string Accept = "image/png,image/jpeg,image/webp,image/gif,application/pdf,text/plain,text/markdown,video/mp4,video/webm,text/vtt,application/x-subrip,.md,.markdown,.srt,.vtt";
     public static bool IsVideo(string type) => type is "video/mp4" or "video/webm";
     public static bool CanPreview(string type) => IsVideo(type) || type is "image/png" or "image/jpeg" or "image/webp" or "image/gif";
     public static bool IsSupported(string type) => CanPreview(type) || type is "application/pdf" or "text/plain" or "text/markdown" or "text/vtt" or "application/x-subrip";

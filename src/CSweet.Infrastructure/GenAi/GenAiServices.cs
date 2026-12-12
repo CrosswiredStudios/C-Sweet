@@ -551,6 +551,13 @@ public sealed class GenAiJobService(
         {
             try { MediaFinisher.Validate(plan, sourceIds.Count); }
             catch (ArgumentException error) { throw new InvalidOperationException(error.Message, error); }
+            if (plan.DelayMinutes > 0 && scope?.AssignmentWorkId != null)
+                throw new InvalidOperationException("Schedule the work item instead of delaying its assigned execution.");
+            if (plan.Combine == "extend" && (operationType != GenAiOperationType.VideoEditing ||
+                request.MaskAssetId.HasValue || !await db.MediaAssets.AsNoTracking().AnyAsync(x =>
+                    x.OrganizationId == organizationId && x.Id == sourceIds[0] &&
+                    (x.ContentType == "video/mp4" || x.ContentType == "video/webm"), cancellationToken)))
+                throw new InvalidOperationException("Extend one authorized MP4 or WebM clip with a video editing workflow.");
             if (plan.Local && (sourceIds.Distinct().Count() != sourceIds.Count || request.MaskAssetId.HasValue))
                 throw new InvalidOperationException("Use distinct source files for local processing.");
             if (!plan.Local && plan.LocalOnly && operation.ProviderProfile.ProviderType != GenAiProviderType.ComfyUiLocal)
@@ -579,6 +586,8 @@ public sealed class GenAiJobService(
             ProviderProfileId = operation.ProviderProfileId, OperationTypeKey = operation.OperationTypeKey,
             PromptHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(request.Prompt))).ToLowerInvariant(),
             RequestJson = JsonSerializer.Serialize(request, JsonOptions), IdempotencyKey = string.IsNullOrWhiteSpace(request.IdempotencyKey) ? null : request.IdempotencyKey.Trim(),
+            // The queue already uses an ownerless expiration for a durable future wake.
+            LeaseExpiresAt = request.Production is { DelayMinutes: > 0 } scheduled ? now.AddMinutes(scheduled.DelayMinutes) : null,
             CreatedAt = now, UpdatedAt = now
         };
         db.GenAiJobs.Add(job);

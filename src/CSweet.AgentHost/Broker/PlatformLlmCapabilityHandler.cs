@@ -966,7 +966,10 @@ public sealed partial class PlatformLlmCapabilityHandler
                     throw new InvalidOperationException("The attachment content failed size or digest verification.");
                 resolved[attachmentId] = descriptor.ContentType is "text/plain" or "text/markdown"
                     ? new TextContent($"<attachment name=\"{descriptor.FileName}\" type=\"{descriptor.ContentType}\">\n{new UTF8Encoding(false, true).GetString(bytes)}\n</attachment>")
-                    : new DataContent(bytes, descriptor.ContentType);
+                    : request.Telemetry?.InvocationKind == "visual-review" && descriptor.ContentType.StartsWith("video/")
+                        ? new DataContent(await CSweet.Infrastructure.GenAi.MediaFinisher.ReviewFramesAsync(
+                            bytes, descriptor.ContentType, cancellationToken), "image/jpeg")
+                        : new DataContent(bytes, descriptor.ContentType);
             }
         }
 
@@ -996,15 +999,34 @@ public sealed partial class PlatformLlmCapabilityHandler
             var secretHash = Convert.ToHexString(SHA256.HashData(secret)).ToLowerInvariant();
             if (!CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(secretHash), Encoding.ASCII.GetBytes(grant.SecretHash)))
                 throw new InvalidOperationException("The project media reference failed authentication.");
-            var teamIds = await _dbContext.WorkstreamTeamAssignments.AsNoTracking().Where(x => x.WorkstreamId == workstreamId && x.EndsAt == null)
-                .Select(x => x.TeamId).ToListAsync(cancellationToken);
-            var projectAuthorized = await _dbContext.Workstreams.AsNoTracking().AnyAsync(x => x.Id == workstreamId &&
-                    x.OrganizationId == organizationId && x.AccountableManagerOrganizationUserId == employeeId, cancellationToken) ||
-                await _dbContext.WorkstreamSupervisionAssignments.AsNoTracking().AnyAsync(x => x.WorkstreamId == workstreamId &&
-                    x.SupervisorOrganizationUserId == employeeId && x.EndsAt == null, cancellationToken) ||
-                await _dbContext.TeamMemberships.AsNoTracking().AnyAsync(x => teamIds.Contains(x.TeamId) &&
-                    x.OrganizationUserId == employeeId && x.EndedAt == null, cancellationToken);
-            if (!projectAuthorized) throw new InvalidOperationException("The agent is no longer authorized for the referenced Workstream.");
+            if (workstreamId == Guid.Empty)
+            {
+                if (grant.PurposeTypeKey != "media.visual-review.v1" || request.Telemetry?.InvocationKind != "visual-review" ||
+                    telemetryConversationId is not Guid chat || !await (
+                        from asset in _dbContext.MediaAssets
+                        join job in _dbContext.GenAiJobs on asset.GenAiJobId equals job.Id
+                        join conversation in _dbContext.CoreConversations on job.ConversationId equals conversation.Id
+                        where asset.Id == assetId && asset.OrganizationId == organizationId && asset.WorkstreamId == null &&
+                            asset.CreatingAgentInstallationId == installationId && job.OrganizationId == organizationId &&
+                            job.AgentInstallationId == installationId && job.WorkstreamId == null && conversation.Id == chat &&
+                            conversation.ArchivedAt == null && conversation.OrganizationId == organizationId &&
+                            conversation.Participants.Any(p => p.OrganizationUserId == employeeId && p.LeftAt == null) &&
+                            conversation.Messages.Any(m => m.Id == job.MessageId)
+                        select asset.Id).AnyAsync(cancellationToken))
+                    throw new InvalidOperationException("The visual review reference is unavailable in this conversation.");
+            }
+            else
+            {
+                var teamIds = await _dbContext.WorkstreamTeamAssignments.AsNoTracking().Where(x => x.WorkstreamId == workstreamId && x.EndsAt == null)
+                    .Select(x => x.TeamId).ToListAsync(cancellationToken);
+                var projectAuthorized = await _dbContext.Workstreams.AsNoTracking().AnyAsync(x => x.Id == workstreamId &&
+                        x.OrganizationId == organizationId && x.AccountableManagerOrganizationUserId == employeeId, cancellationToken) ||
+                    await _dbContext.WorkstreamSupervisionAssignments.AsNoTracking().AnyAsync(x => x.WorkstreamId == workstreamId &&
+                        x.SupervisorOrganizationUserId == employeeId && x.EndsAt == null, cancellationToken) ||
+                    await _dbContext.TeamMemberships.AsNoTracking().AnyAsync(x => teamIds.Contains(x.TeamId) &&
+                        x.OrganizationUserId == employeeId && x.EndedAt == null, cancellationToken);
+                if (!projectAuthorized) throw new InvalidOperationException("The agent is no longer authorized for the referenced Workstream.");
+            }
             var opened = await _mediaAssets.OpenReadAsync(assetId, organizationId, cancellationToken)
                 ?? throw new InvalidOperationException("The referenced project media is unavailable.");
             await using var content = opened.Content;
@@ -1021,7 +1043,10 @@ public sealed partial class PlatformLlmCapabilityHandler
                 throw new InvalidOperationException("The project media content failed digest verification.");
             resolvedAssets[assetId] = descriptor.ContentType is "text/plain" or "text/markdown"
                 ? new TextContent($"<project-media name=\"{descriptor.FileName}\" type=\"{descriptor.ContentType}\">\n{new UTF8Encoding(false, true).GetString(bytes)}\n</project-media>")
-                : new DataContent((ReadOnlyMemory<byte>)bytes, descriptor.ContentType);
+                : request.Telemetry?.InvocationKind == "visual-review" && descriptor.ContentType.StartsWith("video/")
+                    ? new DataContent(await CSweet.Infrastructure.GenAi.MediaFinisher.ReviewFramesAsync(
+                        bytes, descriptor.ContentType, cancellationToken), "image/jpeg")
+                    : new DataContent((ReadOnlyMemory<byte>)bytes, descriptor.ContentType);
             grant.LastUsedAt = now;
         }
         if (assetReferences.Count > 0) await _dbContext.SaveChangesAsync(cancellationToken);

@@ -3,6 +3,10 @@ using CSweet.Contracts.GenAi;
 using CSweet.Infrastructure.GenAi;
 using CSweet.Domain.Setup;
 using System.Text.Json;
+using CSweet.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Options;
 
 namespace CSweet.UnitTests;
 
@@ -11,6 +15,9 @@ public class MediaFinisherTests
     [Fact]
     public void Rejects_unsafe_or_unbounded_recipes()
     {
+        Assert.Throws<ArgumentException>(() => MediaFinisher.Validate(new([new()], Combine:"extend"), 0));
+        Assert.Throws<ArgumentException>(() => MediaFinisher.Validate(new([new(Reverse:true)], Combine:"extend"), 1));
+        Assert.Throws<ArgumentException>(() => MediaFinisher.Validate(new([new()], DelayMinutes:1441), 0));
         foreach (var e in new MediaExport[] { new(8192,8192), new(1), new(Format:"../../file"),
             new(Color:"blue,split"), new(Speed:0), new(Fps:500), new(Font:"file=/etc"), new(CropX:-1) })
             Assert.Throws<ArgumentException>(() => MediaFinisher.Validate(new([e]), 0));
@@ -38,6 +45,96 @@ public class MediaFinisherTests
             if (Environment.GetEnvironmentVariable("CSWEET_EXPORT_FIXTURES") == null)
                 Skip = "Set CSWEET_EXPORT_FIXTURES to a directory of local H3 test bench results.";
         }
+    }
+
+    [FixtureTheory]
+    [InlineData("text-to-video.mp4")]
+    [InlineData("image-to-video.mp4")]
+    public async Task Visual_review_samples_six_frames_without_returning_the_video(string file)
+    {
+        var root = Environment.GetEnvironmentVariable("CSWEET_EXPORT_FIXTURES")!;
+        var bytes = await File.ReadAllBytesAsync(Path.Combine(root,file));
+        var sheet = await MediaFinisher.ReviewFramesAsync(bytes,"video/mp4",CancellationToken.None);
+        Assert.True(sheet.Length < bytes.Length);
+        Assert.Equal(0xff,sheet[0]);
+        Assert.Equal(0xd8,sheet[1]);
+        await File.WriteAllBytesAsync(Path.Combine(root,file+".review.jpg"),sheet);
+    }
+
+    [FixtureTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Completion_persists_exact_exports_and_one_notification_on_replay(bool local)
+    {
+        var root = Environment.GetEnvironmentVariable("CSWEET_EXPORT_FIXTURES")!;
+        var source = Path.Combine(root, "text-to-image.png");
+        var folder = Directory.CreateTempSubdirectory("finish-job-");
+        try
+        {
+            await using var db = new CSweetDbContext(new DbContextOptionsBuilder<CSweetDbContext>()
+                .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+            var store = new FileMediaAssetStore(new ConfigurationBuilder().AddInMemoryCollection(
+                new Dictionary<string,string?> { ["CSweet:GenAi:MediaRoot"] = folder.FullName }).Build(),
+                Options.Create(new MediaAssetStorageOptions()));
+            var parent = Guid.NewGuid();
+            var request = new GenAiMediaRequest("Exact delivery",Seed:321,SourceAssetIds: local ? [parent] : null,
+                Production: new([new(480,320),new(240,160,Format:"webp")],local));
+            var job = new GenAiJob { Id=Guid.NewGuid(), ConversationId=Guid.NewGuid(), MessageId=Guid.NewGuid(),
+                AgentInstallationId=Guid.NewGuid(), OrganizationId=Guid.NewGuid(), Status=GenAiJobStatus.Running,
+                OperationType=local ? GenAiOperationType.ImageEditing : GenAiOperationType.ImageGeneration,
+                RequestJson=JsonSerializer.Serialize(request,new JsonSerializerOptions(JsonSerializerDefaults.Web)) };
+            db.Add(job);
+            await db.SaveChangesAsync();
+            for (var pass = 0; pass < 2; pass++)
+            {
+                db.ChangeTracker.Clear();
+                await GenAiJobWorker.CompleteAsync(db, store, await db.GenAiJobs.SingleAsync(),
+                    [new("source.png","image/png",File.OpenRead(source))], CancellationToken.None);
+            }
+            Assert.Equal(GenAiJobStatus.Succeeded,(await db.GenAiJobs.SingleAsync()).Status);
+            var results = await db.MediaAssets.OrderBy(x => x.Width).ToListAsync();
+            Assert.Equal(new int?[]{240,480}, results.Select(x => x.Width));
+            Assert.Equal(2,folder.GetFiles("*",SearchOption.AllDirectories).Length);
+            Assert.Single(db.AgentPlatformEventOutbox);
+            Assert.All(results,a => {
+                Assert.Contains("321",a.ProvenanceJson);
+                if (local) Assert.Contains(parent.ToString(),a.ProvenanceJson);
+            });
+        }
+        finally { folder.Delete(true); }
+    }
+
+    [FixtureTheory]
+    [InlineData("extend")]
+    [InlineData("crossfade")]
+    public async Task Preserves_audio_when_the_second_clip_is_silent(string mode)
+    {
+        var root = Environment.GetEnvironmentVariable("CSWEET_EXPORT_FIXTURES")!;
+        var folder = Directory.CreateTempSubdirectory("audio-join-");
+        try
+        {
+            var start = new System.Diagnostics.ProcessStartInfo("ffmpeg")
+                { UseShellExecute=false, CreateNoWindow=true, WorkingDirectory=folder.FullName };
+            foreach (var value in new[] {"-v","error","-nostdin","-i",Path.Combine(root,"text-to-video.mp4"),
+                "-f","lavfi","-i","sine=frequency=440:duration=5","-c:v","copy","-c:a","aac","sound.mp4"})
+                start.ArgumentList.Add(value);
+            using var process = System.Diagnostics.Process.Start(start)!;
+            await process.WaitForExitAsync();
+            Assert.Equal(0,process.ExitCode);
+            await using var first = File.OpenRead(Path.Combine(folder.FullName,"sound.mp4"));
+            await using var second = File.OpenRead(Path.Combine(root,"image-to-video.mp4"));
+            var a = new GenAiAdapterOutput("sound.mp4","video/mp4",first);
+            var b = new GenAiAdapterOutput("continuation.mp4","video/mp4",second);
+            var result = Assert.Single(mode == "extend"
+                ? await MediaFinisher.AppendAsync(new([new(320,180,Seconds:2)],Combine:"extend"),a,b,default)
+                : await MediaFinisher.ProcessAsync(new([new(320,180)],true,"crossfade"),[a,b],default));
+            await using var stream=result.Content;
+            Assert.InRange(result.DurationSeconds!.Value,mode=="extend"?7.1:9.7,mode=="extend"?7.25:9.95);
+            Directory.CreateDirectory(Path.Combine(root,"exports"));
+            await using var file=File.Create(Path.Combine(root,"exports",mode+"-audio.mp4"));
+            await stream.CopyToAsync(file);
+        }
+        finally { folder.Delete(true); }
     }
 
     [FixtureTheory]

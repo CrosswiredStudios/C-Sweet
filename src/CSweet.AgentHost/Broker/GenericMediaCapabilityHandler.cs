@@ -44,7 +44,7 @@ public sealed class GenericMediaCapabilityHandler(CSweetDbContext db, IGenAiJobS
                 W.MediaCapabilityNames.JobRequestV1 => await RequestAsync(organizationId, installationId, canReadChats, Read<W.RequestMediaJobRequest>(request), cancellationToken),
                 W.MediaCapabilityNames.JobReadV1 => await ReadAsync(organizationId, installationId, canReadChats, Read<W.ReadMediaJobRequest>(request), cancellationToken),
                 W.MediaCapabilityNames.JobCancelV1 => await CancelAsync(organizationId, installationId, canReadChats, Read<W.CancelMediaJobRequest>(request), cancellationToken),
-                W.MediaCapabilityNames.AssetReferenceV1 => await ReferenceAsync(organizationId, installationId, Read<W.ReferenceMediaAssetRequest>(request), cancellationToken),
+                W.MediaCapabilityNames.AssetReferenceV1 => await ReferenceAsync(organizationId, installationId, canReadChats, Read<W.ReferenceMediaAssetRequest>(request), cancellationToken),
                 _ => throw new KeyNotFoundException("The media capability is unavailable.")
             };
             result = Success(request.RequestId, payload);
@@ -68,10 +68,17 @@ public sealed class GenericMediaCapabilityHandler(CSweetDbContext db, IGenAiJobS
         {
             var profile = group.First().ProviderProfile!;
             var keys = group.Select(x => x.OperationTypeKey).Distinct(StringComparer.Ordinal).OrderBy(x => x).ToList();
+            var schemas = group.GroupBy(x => x.OperationTypeKey)
+                .ToDictionary(g => g.Key,g => ParseSchema(g.OrderByDescending(x => defaults.Contains(x.Id))
+                    .ThenBy(x => x.Id).First().DefaultsJson));
+            schemas["media.production.v1"] = JsonSerializer.SerializeToElement(new
+            {
+                localProvider = profile.ProviderType == GenAiProviderType.ComfyUiLocal,
+                maxVariants = profile.ProviderType == GenAiProviderType.ComfyUiLocal ? 4 : 1,
+                maxOutputs = 4
+            });
             return new W.MediaProviderSummary(profile.Id, $"core.media-provider.{profile.ProviderType.ToString().ToLowerInvariant()}",
-                "1.0.0", keys, JsonSerializer.SerializeToElement(group.GroupBy(x => x.OperationTypeKey)
-                    .ToDictionary(g => g.Key, g => ParseSchema(g.OrderByDescending(x => defaults.Contains(x.Id))
-                        .ThenBy(x => x.Id).First().DefaultsJson))), request.OperationTypeKeys is not { Count: > 0 } ||
+                "1.0.0", keys, JsonSerializer.SerializeToElement(schemas), request.OperationTypeKeys is not { Count: > 0 } ||
                     request.OperationTypeKeys.All(key => keys.Contains(key, StringComparer.Ordinal)))
             {
                 Operations = group.OrderBy(x => x.Id).Select(x => new W.MediaProviderOperation(
@@ -209,14 +216,30 @@ public sealed class GenericMediaCapabilityHandler(CSweetDbContext db, IGenAiJobS
     }
 
     private async Task<W.MediaAssetReference> ReferenceAsync(Guid organizationId, Guid installationId,
-        W.ReferenceMediaAssetRequest request, CancellationToken token)
+        bool canReadChats, W.ReferenceMediaAssetRequest request, CancellationToken token)
     {
-        await RequireWorkstreamAccessAsync(organizationId, installationId, request.WorkstreamId, token);
         if (string.IsNullOrWhiteSpace(request.PurposeTypeKey)) throw new ArgumentException("A media reference purpose type key is required.");
         var asset = await db.MediaAssets.AsNoTracking().SingleOrDefaultAsync(x => x.Id == request.AssetId &&
-            x.OrganizationId == organizationId && x.WorkstreamId == request.WorkstreamId &&
-            !db.GenAiJobs.Any(j => j.Id == x.GenAiJobId && j.ConversationId != null), token)
-            ?? throw new KeyNotFoundException("The project media asset was not found.");
+            x.OrganizationId == organizationId && x.WorkstreamId == (request.WorkstreamId == Guid.Empty ? null : request.WorkstreamId), token)
+            ?? throw new KeyNotFoundException("The media asset was not found.");
+        if (request.WorkstreamId == Guid.Empty)
+        {
+            if (!canReadChats || request.PurposeTypeKey != "media.visual-review.v1" ||
+                asset.CreatingAgentInstallationId != installationId)
+                throw new UnauthorizedAccessException("A conversation review requires the producing installation.");
+            var source = await db.GenAiJobs.AsNoTracking().SingleOrDefaultAsync(j => j.Id == asset.GenAiJobId &&
+                j.OrganizationId == organizationId && j.AgentInstallationId == installationId && j.WorkstreamId == null &&
+                j.Status == GenAiJobStatus.Succeeded, token);
+            if (source?.ConversationId is not Guid chat || source.MessageId is not Guid message)
+                throw new UnauthorizedAccessException("The originating request is unavailable.");
+            await RequireConversationAsync(organizationId, installationId, chat, message, source.DelegationId, null, token);
+        }
+        else
+        {
+            await RequireWorkstreamAccessAsync(organizationId, installationId, request.WorkstreamId, token);
+            if (await db.GenAiJobs.AnyAsync(j => j.Id == asset.GenAiJobId && j.ConversationId != null, token))
+                throw new UnauthorizedAccessException("Private conversation results cannot become project references.");
+        }
         var secret = RandomNumberGenerator.GetBytes(32); var now = clock.GetUtcNow();
         var grant = new MediaAssetReferenceGrantRecord { Id = Guid.NewGuid(), OrganizationId = organizationId,
             AgentInstallationId = installationId, WorkstreamId = request.WorkstreamId, AssetId = asset.Id,

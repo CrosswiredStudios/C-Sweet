@@ -86,12 +86,12 @@ public sealed class GenAiJobWorker(IServiceScopeFactory scopes, ILogger<GenAiJob
         var adapter = scope.ServiceProvider.GetServices<IGenAiProviderAdapter>().Single(x => x.ProviderType == profile.ProviderType);
         var secrets = scope.ServiceProvider.GetRequiredService<ILlmProviderSecretStore>();
         var store = scope.ServiceProvider.GetRequiredService<IMediaAssetStore>();
-        var original = JsonSerializer.Deserialize<GenAiMediaRequest>(job.RequestJson, JsonOptions);
-        var local = original?.Production?.Local == true;
-        var key = local || profile.ApiKeySecretName is null ? null : await secrets.GetAsync(profile.ApiKeySecretName, token);
-
         try
         {
+            var request = JsonSerializer.Deserialize<GenAiMediaRequest>(job.RequestJson, JsonOptions)
+                ?? throw new GenAiProviderException("genai_request_invalid", "The stored job request could not be read.");
+            var local = request.Production?.Local == true;
+            var key = local || profile.ApiKeySecretName is null ? null : await secrets.GetAsync(profile.ApiKeySecretName, token);
             if (job.Status == GenAiJobStatus.Queued || local)
             {
                 job.Status = GenAiJobStatus.Running;
@@ -100,8 +100,6 @@ public sealed class GenAiJobWorker(IServiceScopeFactory scopes, ILogger<GenAiJob
                 job.AttemptCount++;
                 await db.SaveChangesAsync(token);
 
-                var request = JsonSerializer.Deserialize<GenAiMediaRequest>(job.RequestJson, JsonOptions)
-                    ?? throw new GenAiProviderException("genai_request_invalid", "The stored job request could not be read.");
                 var inputs = await OpenInputsAsync(db, store, job, request, token);
                 try
                 {
@@ -110,6 +108,14 @@ public sealed class GenAiJobWorker(IServiceScopeFactory scopes, ILogger<GenAiJob
                         var media = inputs.Values.Select(i => new GenAiAdapterOutput(i.FileName, i.ContentType, i.Content)).ToList();
                         await CompleteAsync(db, store, job, media, token);
                         return true;
+                    }
+                    if (request.Production?.Combine == "extend")
+                    {
+                        var (id, clip) = inputs.Single();
+                        var frame = (await MediaFinisher.ProcessAsync(new([new(Frame:"last")], Local:true),
+                            [new(clip.FileName, clip.ContentType, clip.Content)], token)).Single();
+                        await clip.Content.DisposeAsync();
+                        inputs[id] = new(id, frame.FileName, frame.ContentType, frame.Content);
                     }
                     var submission = await adapter.SubmitAsync(profile, operation, request, inputs, key, token);
                     job.ProviderJobId = submission.ProviderJobId;
@@ -218,7 +224,7 @@ public sealed class GenAiJobWorker(IServiceScopeFactory scopes, ILogger<GenAiJob
         await db.SaveChangesAsync(token);
     }
 
-    private static async Task CompleteAsync(CSweetDbContext db, IMediaAssetStore store, GenAiJob job, IReadOnlyList<GenAiAdapterOutput> outputs, CancellationToken token)
+    internal static async Task CompleteAsync(CSweetDbContext db, IMediaAssetStore store, GenAiJob job, IReadOnlyList<GenAiAdapterOutput> outputs, CancellationToken token)
     {
         var originals = outputs;
         try
@@ -226,13 +232,23 @@ public sealed class GenAiJobWorker(IServiceScopeFactory scopes, ILogger<GenAiJob
             if (outputs.Count == 0)
                 throw new GenAiProviderException("output_missing", "The provider finished but returned no media files.");
             var persistedStatus = await db.GenAiJobs.AsNoTracking().Where(x => x.Id == job.Id).Select(x => x.Status).SingleAsync(token);
-            if (persistedStatus == GenAiJobStatus.Canceled) return;
+            if (persistedStatus != GenAiJobStatus.Running) return;
 
             var request = JsonSerializer.Deserialize<GenAiMediaRequest>(job.RequestJson, JsonOptions);
             if (request?.Production is { } plan)
             {
                 await ValidateOutputsAsync(outputs, token);
-                outputs = await MediaFinisher.ProcessAsync(plan, outputs, token);
+                if (!plan.Local && outputs.Any(x => x.ContentType.StartsWith("video/") !=
+                    (job.OperationType is GenAiOperationType.VideoGeneration or GenAiOperationType.VideoEditing)))
+                    throw new GenAiProviderException("provider_invalid_output", "The provider returned a different media kind.");
+                if (plan.Combine == "extend")
+                {
+                    if (outputs.Count != 1) throw new GenAiProviderException("provider_invalid_output", "Expected one continuation.");
+                    var original = (await OpenInputsAsync(db, store, job, request, token)).Values.Single();
+                    await using var stream = original.Content;
+                    outputs = await MediaFinisher.AppendAsync(plan, new(original.FileName, original.ContentType, stream), outputs[0], token);
+                }
+                else outputs = await MediaFinisher.ProcessAsync(plan, outputs, token);
                 if (await db.GenAiJobs.AsNoTracking().AnyAsync(j => j.Id == job.Id && j.CompletedAt != null, token)) return;
             }
             // Validate every file before storing any, so a bad second output never leaves orphaned files behind.
@@ -287,7 +303,7 @@ public sealed class GenAiJobWorker(IServiceScopeFactory scopes, ILogger<GenAiJob
             {
                 throw new GenAiProviderException("provider_unsupported_output",
                     $"The provider produced {output.ContentType} output ({Path.GetFileName(output.FileName)}), which C-Sweet does not store. " +
-                    "Supported formats are PNG, JPEG, WebP, MP4 and WebM. In ComfyUI, set the save node's format to video/h264-mp4 or WebP.");
+                    "Supported formats are PNG, JPEG, GIF, WebP, MP4 and WebM. In ComfyUI, set the save node's format to video/h264-mp4 or WebP.");
             }
             if (!contentType.StartsWith("image/", StringComparison.Ordinal) && !contentType.StartsWith("video/", StringComparison.Ordinal))
                 throw new GenAiProviderException("provider_unsupported_output",

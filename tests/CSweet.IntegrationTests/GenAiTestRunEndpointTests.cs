@@ -55,6 +55,27 @@ public sealed partial class GenAiTestRunEndpointTests
     }
 
     [Fact]
+    public async Task Scheduled_export_is_durable_and_not_claimed_before_its_start()
+    {
+        await using var factory = await CreateFactoryAsync();
+        using var client = Client(factory, admin:true);
+        var before = DateTimeOffset.UtcNow;
+        using var response = await client.PostAsJsonAsync("/api/genai-test-runs",
+            new StartGenAiTestRunRequest(OrganizationId,OperationId,
+                new GenAiMediaRequest("Harbor",Production:new([new(800,600)],DelayMinutes:30))));
+        response.EnsureSuccessStatusCode();
+        var accepted = await response.Content.ReadFromJsonAsync<GenAiJobResponse>();
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<CSweetDbContext>();
+        var job = await db.GenAiJobs.AsNoTracking().SingleAsync(j=>j.Id==accepted!.Id);
+        Assert.Equal(GenAiJobStatus.Queued,job.Status);
+        Assert.Null(job.LeaseOwner);
+        Assert.Null(job.StartedAt);
+        Assert.InRange(job.LeaseExpiresAt!.Value,before.AddMinutes(30),DateTimeOffset.UtcNow.AddMinutes(30));
+        Assert.Equal(job.CreatedAt.AddMinutes(30),job.LeaseExpiresAt);
+    }
+
+    [Fact]
     public async Task Start_QueuesAnOperatorRun_ListsIt_AndKeepsItAwayFromAgents()
     {
         await using var factory = await CreateFactoryAsync();

@@ -20,11 +20,12 @@ public static class MediaFinisher
     {
         if (plan.Exports is not { Count: >= 1 and <= 4 } || plan.Variants is < 1 or > 4 ||
             plan.Exports.Count * plan.Variants > 4 || plan.Quality is not ("draft" or "standard" or "production") ||
-            sources is < 0 or > 8 || plan.Style?.Length > 500)
+            sources is < 0 or > 8 || plan.Style?.Length > 500 || plan.DelayMinutes is < 0 or > 1440)
             throw new ArgumentException("Choose a quality mode and one to four total outputs.");
         if (plan.Local && (plan.Variants != 1 || plan.Combine switch {
             "single" => sources != 1, "overlay" or "crossfade" => sources != 2,
-            "grid" or "join" => sources < 2, _ => true }) || !plan.Local && plan.Combine != "single")
+            "grid" or "join" => sources < 2, _ => true }) || !plan.Local && plan.Combine != "single" &&
+            !(plan.Combine == "extend" && sources == 1 && plan.Variants == 1))
             throw new ArgumentException("Check the number of source files for this operation.");
         foreach (var e in plan.Exports)
         {
@@ -42,6 +43,9 @@ public static class MediaFinisher
                 e.Border is < 0 or > 256 || e.Fade is < 0 or > 10 || (e.Loop && e.Seconds == null) ||
                 e.OffsetX is < -8192 or > 8192 || e.OffsetY is < -8192 or > 8192)
                 throw new ArgumentException("Unsupported export settings. Check size, format, duration, quality and placement.");
+            if (plan.Combine == "extend" && (e.Start != 0 || e.Loop || e.Reverse || e.Frame != null ||
+                e.Speed != 1 || e.Format is not (null or "mp4" or "webm")))
+                throw new ArgumentException("Extend a single video, then apply other time edits separately.");
             if (e.CropX != null || e.CropY != null || e.CropWidth != null || e.CropHeight != null)
                 if (e.CropX is not (>= 0 and <= 8192) || e.CropY is not (>= 0 and <= 8192) ||
                     e.CropWidth is not (> 0 and <= 8192) || e.CropHeight is not (> 0 and <= 8192))
@@ -51,6 +55,21 @@ public static class MediaFinisher
 
     public static async Task<List<GenAiAdapterOutput>> ProcessAsync(MediaProduction plan,
         IReadOnlyList<GenAiAdapterOutput> inputs, CancellationToken ct)
+    {
+        if (plan.Combine == "extend") throw Error("An extension requires the original clip.");
+        return await ProcessCoreAsync(plan, inputs, false, ct);
+    }
+
+    public static Task<List<GenAiAdapterOutput>> AppendAsync(MediaProduction plan,
+        GenAiAdapterOutput original, GenAiAdapterOutput continuation, CancellationToken ct)
+    {
+        Validate(plan, 1);
+        if (plan.Combine != "extend") throw Error("Choose an extension workflow.");
+        return ProcessCoreAsync(plan with { Local=true, Combine="join" }, [original,continuation], true, ct);
+    }
+
+    private static async Task<List<GenAiAdapterOutput>> ProcessCoreAsync(MediaProduction plan,
+        IReadOnlyList<GenAiAdapterOutput> inputs, bool append, CancellationToken ct)
     {
         Validate(plan, inputs.Count);
         if (!plan.Local && inputs.Count != plan.Variants) throw Error("The workflow returned an unexpected number of variations.");
@@ -84,6 +103,16 @@ public static class MediaFinisher
                         throw Error("Please provide a smaller source.");
                     files.Add((file, demux, info));
                 }
+                if (plan.Combine is "join" or "crossfade" && (files.Any(f => f.Info.Seconds <= 0) ||
+                    files.Sum(f => f.Info.Seconds) > 120.5))
+                    throw Error("Select video clips totaling up to two minutes.");
+                if (append)
+                {
+                    plan = plan with { Exports = plan.Exports.Select(e => e with {
+                        Seconds = files[0].Info.Seconds + (e.Seconds ?? files[1].Info.Seconds)
+                    }).ToArray() };
+                    if (plan.Exports.Any(e => e.Seconds > 120)) throw Error("The extended video exceeds two minutes.");
+                }
                 for (int i = 0; i < plan.Variants; i++)
                     foreach (var export in plan.Exports)
                         output.Add(await Encode(dir.FullName, plan.Local ? files : [files[i]], plan, export, output.Count + 1, token));
@@ -94,6 +123,28 @@ public static class MediaFinisher
         catch (System.ComponentModel.Win32Exception) { throw Error("Install FFmpeg and FFprobe on the media worker."); }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw Error("Export timed out. Shorten the clip or reduce its resolution."); }
         finally { Slots.Release(); }
+    }
+
+    public static async Task<byte[]> ReviewFramesAsync(byte[] data, string contentType, CancellationToken ct)
+    {
+        var demux = contentType switch { "video/mp4" => "mov", "video/webm" => "matroska", _ => throw Error("Unsupported video.") };
+        if (data.Length > 25*1024*1024) throw Error("Select a clip smaller than 25 MiB.");
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        var dir = Directory.CreateTempSubdirectory("csweet-frames-");
+        try
+        {
+            await File.WriteAllBytesAsync(Path.Combine(dir.FullName,"clip"),data,token);
+            var probe = await Inspect(dir.FullName,"clip",demux,token);
+            if (probe.Seconds is <= 0 or > 120 || (long)probe.Width * probe.Height > 16777216)
+                throw Error("Select a video of up to two minutes.");
+            await Run(dir.FullName,"ffmpeg",["-nostdin","-v","error","-protocol_whitelist","file","-threads","2",
+                "-f",demux,"-i","clip","-vf",$"fps={N(6/probe.Seconds)},scale=480:320:force_original_aspect_ratio=decrease,pad=480:320:(ow-iw)/2:(oh-ih)/2,tile=3x2",
+                "-frames:v","1","-q:v","2","review.jpg"],token);
+            return await File.ReadAllBytesAsync(Path.Combine(dir.FullName,"review.jpg"),token);
+        }
+        finally { dir.Delete(true); }
     }
 
     private static async Task<string> Run(string dir, string name, IEnumerable<string> arguments, CancellationToken ct)
@@ -145,7 +196,7 @@ public static class MediaFinisher
         if (e.CropX + e.CropWidth > src.Width || e.CropY + e.CropHeight > src.Height)
             throw Error("The crop extends outside the original image.");
         if (e.Start > 0 && e.Start >= src.Seconds) throw Error("The start time exceeds the source length.");
-        if (e.Reverse && (src.Seconds > 15 || (long)src.Width * src.Height > 2073600))
+        if (e.Reverse && (files.Count > 1 || src.Seconds > 15 || (long)src.Width * src.Height > 2073600))
             throw Error("Reverse is limited to 15 seconds at up to 1080p.");
         var fps = e.Fps ?? (format == "gif" ? 12 : 24);
         var duration = e.Seconds ?? (src.Seconds == 0 ? 5 : 120);
@@ -226,8 +277,25 @@ public static class MediaFinisher
                 _ => $"concat=n={files.Count}:v=1:a=0,"
             };
         }
-        args.AddRange(["-filter_complex",graph + string.Join(",",filters) + "[result]","-map","[result]"]);
-        if (moving && format != "gif" && !e.Mute && src.Audio && plan.Combine is "single" or "overlay")
+        graph += string.Join(",",filters) + "[result]";
+        bool combineAudio = moving && format != "gif" && !e.Mute &&
+            plan.Combine is "join" or "crossfade" && files.Any(f => f.Info.Audio);
+        if (combineAudio)
+        {
+            for (int i = 0; i < files.Count; i++)
+            {
+                var clip = files[i].Info;
+                graph += clip.Audio ? $";[{i}:a:0]aresample=48000,aformat=channel_layouts=stereo,apad,"
+                    : ";anullsrc=r=48000:cl=stereo,";
+                graph += $"atrim=duration={N(clip.Seconds)},asetpts=PTS-STARTPTS[a{i}]";
+            }
+            graph += ";" + string.Concat(files.Select((_,i) => $"[a{i}]")) +
+                (plan.Combine == "crossfade" ? "acrossfade=d=0.5," : $"concat=n={files.Count}:v=0:a=1,") +
+                (e.Reverse ? "areverse," : "") + $"atempo={N(e.Speed)}[audio]";
+        }
+        args.AddRange(["-filter_complex",graph,"-map","[result]"]);
+        if (combineAudio) args.AddRange(["-map","[audio]","-c:a",format == "mp4" ? "aac" : "libopus"]);
+        else if (moving && format != "gif" && !e.Mute && src.Audio && plan.Combine is "single" or "overlay")
             args.AddRange(["-map","0:a:0","-af",(e.Reverse ? "areverse," : "") + $"atempo={N(e.Speed)}",
                 "-c:a",format == "mp4" ? "aac" : "libopus"]);
         else args.Add("-an");
@@ -255,6 +323,7 @@ public static class MediaFinisher
                 continue;
             }
             var info = await Inspect(dir, file, demux, ct);
+            if (combineAudio && !info.Audio) throw Error("The export did not preserve the soundtrack.");
             if (e.Width != null && (info.Width != e.Width || info.Height != e.Height) ||
                 moving && (info.Seconds <= 0 || e.Seconds.HasValue && Math.Abs(info.Seconds-e.Seconds.Value) > 1d/fps+.002))
                 throw Error("The export missed the requested dimensions or duration. Check the source length or enable looping.");

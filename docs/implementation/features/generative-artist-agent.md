@@ -153,3 +153,22 @@ only. Embedding it in the file itself (C2PA or XMP/PNG text metadata) is an open
 - Revision loop ("warmer", "same in 16:9") as edits of the previous asset.
 - Self-review of outputs once vision capability detection exists.
 - Budget: route hosted-provider spend through the existing budget and CFO sign-off rules.
+
+## Kai 0.3.0 production and review
+
+The public agent capability remains generative-art.create.v1. The agent emits a declarative MediaProduction object inside the existing media request. GenericMediaCapabilityHandler advertises media.production.v1 in the catalog. Use an updated host before installing the agent. Legacy requests without a production object keep their existing behavior.
+
+- ExportPlanner reads sizes, frame rate, timeline, encoding, explicit seed, output count and scheduled delay from the brief. CreativeProfiles merges owner guidance and named presets. Tagged techniques select matching workflows, with templates and credentials held by the platform.
+- GenAiJobService validates settings, operation and source membership. A delayed start uses the existing ownerless queue expiration. The timeout starts when work begins. Use the work scheduler for delayed assignment pickup.
+- GenAiJobWorker sends generation to the provider, or opens authorized inputs locally when Local is set. A video extension extracts a final still, submits an image-conditioned continuation and rejoins the stored source. Edits produce new media assets. The original job and any source assets remain traceable through provenance.
+- MediaFinisher validates finite choices for codec, crop, placement, frame extraction and composition. Install FFmpeg and FFprobe on the media worker PATH. The worker uses a private temporary directory, bounded encoding and file sizes, literal text files for titles and an output probe. A failed export is a job failure. Exact output resolution does not imply native generation at that size.
+- VisualQuality checks expiring asset grants and asks the configured vision model for findings. PlatformLlmCapabilityHandler verifies access before loading bytes. ReviewFramesAsync supplies a six-frame contact sheet for video. Only eligible direct-chat generation with explicit permission can request one corrective local job. A review-only assignment never renders.
+- MediaLibraryPanel lists recent accessible generated media and active jobs. It provides previews, downloads, approval, tags, recipe and source navigation, cancel, crop and exact size controls. Edits prepare a message with the selected authorized source attached. Users can inspect or change that draft before sending. Review state belongs to the stored asset.
+
+### Verification entry points
+
+Run the GenerativeArtist repository test suite, including Category=AgentHarness. The live model subset requires KAI_LIVE, CSWEET_TEST_MODEL_URL, CSWEET_TEST_MODEL_MODEL and KAI_VISION_FIXTURE. Use the production prompt with a dedicated test asset.
+
+In Headquarters, run GenAiPipelineTests, MediaFinisherTests, the media lease and delivery regressions and GenAiTestRunEndpointTests. For actual encoding set CSWEET_EXPORT_FIXTURES to a directory with text-to-image.png, image-to-image.png, text-to-video.mp4 and image-to-video.mp4 from the serial H3 bench. The two test clips should each run approximately 5.17 seconds. MediaFinisherTests also uses a generated sine tone to check audio preservation.
+
+The opt-in MiniMaxH3BenchTests use CSWEET_H3_TEST_ROOT pointing at the repository and require local ComfyUI with the configured H3 models. Run H3_operator_batch_exports_distinct_seeded_variations and H3_operator_extend_clip_from_last_frame individually with an idle queue. The second test uses the existing image-to-video.mp4. Preserve previous bench fixtures before rerunning the full four-operation bench.

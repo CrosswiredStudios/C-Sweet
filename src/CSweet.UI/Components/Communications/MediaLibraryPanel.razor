@@ -5,7 +5,7 @@
 @inject IJSRuntime JS
 @implements IDisposable
 
-<MudIconButton Icon="@Icons.Material.Outlined.PhotoLibrary" Title="Media library and active jobs" OnClick="() => OpenAsync()" />
+<MudIconButton Icon="@Icons.Material.Outlined.PhotoLibrary" title="Media library and active jobs" aria-label="Media library and active jobs" OnClick="() => OpenAsync()" />
 <MudDialog @bind-Visible="_open" Options="@(new DialogOptions { FullWidth = true, MaxWidth = MaxWidth.Large, CloseButton = true })">
     <TitleContent><MudText Typo="Typo.h6">Media library</MudText></TitleContent>
     <DialogContent>
@@ -21,8 +21,12 @@
             @foreach (var job in _page.Active)
             {
                 <div class="library-toolbar">
-                    <span>@job.Status since @job.CreatedAt.ToLocalTime().ToString("t")</span>
-                    <MudButton Color="Color.Error" OnClick="() => CancelAsync(job.JobId)">Cancel job</MudButton>
+                    @if (job.ScheduledAt is { } due && due > DateTimeOffset.UtcNow)
+                    {
+                        <span>Scheduled for @due.ToLocalTime().ToString("g")</span>
+                    }
+                    else { <span>@job.Status since @job.CreatedAt.ToLocalTime().ToString("t")</span> }
+                    <MudButton Color="Color.Error" Disabled="ReadOnly" OnClick="() => CancelAsync(job.JobId)">Cancel job</MudButton>
                 </div>
             }
             <div class="library-layout">
@@ -30,7 +34,7 @@
                 @foreach (var item in _page.Items.Where(Matches))
                 {
                     var media = item.Asset;
-                    <button @key="media.Id" class="library-tile" aria-pressed="@(_selected == item)" @onclick="() => Select(item)">
+                    <button @key="media.Id" class="library-tile" aria-pressed="@(_selected?.Asset.Id == item.Asset.Id)" @onclick="() => Select(item)">
                         @if (MediaAttachmentPolicy.IsVideo(media.ContentType)) { <span>Video</span> }
                         else { <img src="@Api.MediaContentUrl(media.Id, OrganizationId, true)" crossorigin="use-credentials" alt="" loading="lazy"/> }
                         <span>@(item.Review?.Approved == true ? "Approved · " : "")@(item.Review?.Name is {Length: > 0} name ? name : media.FileName)</span>
@@ -39,15 +43,15 @@
                 }
                 @if (!_page.Items.Any(Matches)) { <p>No matching media in the latest 100 results.</p> }
                 </div>
-                @if (_selected is { } current)
+                @if (_selected is { } current && Matches(current))
                 {
                     var a = current.Asset;
                     var video = MediaAttachmentPolicy.IsVideo(a.ContentType);
                     var preview = Api.MediaContentUrl(a.Id, OrganizationId, true);
                     <section @key="a.Id">
                         <div class="library-view">
-                            @if (video) { <video crossorigin="use-credentials" src="@preview" controls playsinline></video> }
-                            else { <img crossorigin="use-credentials" src="@preview" alt="@a.FileName"/> }
+                            @if (video) { <video @ref="_preview" @onloadedmetadata="() => MeasureAsync(a)" crossorigin="use-credentials" src="@preview" controls playsinline></video> }
+                            else { <img @ref="_preview" @onload="() => MeasureAsync(a)" crossorigin="use-credentials" src="@preview" alt="@a.FileName"/> }
                             @if (_crop && a.Width.HasValue && a.Height.HasValue)
                             {
                                 <div class="crop-outline" style="@CropStyle(a)"></div>
@@ -72,6 +76,26 @@
                                     <MudButton OnClick="() => DraftAsync(action.Value)">@action.Key</MudButton>
                                 }
                             </div>
+                            <details>
+                                <summary>Export at exact size</summary>
+                                <div class="library-toolbar">
+                                    <label>Width <input type="number" min="1" max="8192" @bind="_exportWidth" /></label>
+                                    <label>Height <input type="number" min="1" max="8192" @bind="_exportHeight" /></label>
+                                    <label>Fit
+                                        <select @bind="_fit">
+                                            <option value="contain">Pad to fit</option>
+                                            <option value="cover">Center crop</option>
+                                            <option value="smart">Smart crop</option>
+                                            <option value="stretch">Stretch</option>
+                                        </select>
+                                    </label>
+                                    <MudButton Disabled="@(!ValidSize(video))" OnClick="() => DraftSizeAsync(video)">Draft export</MudButton>
+                                </div>
+                                @if (!ValidSize(video))
+                                {
+                                    <span>Choose 1 to 8192 pixels per side, up to 16 megapixels. Video needs even dimensions.</span>
+                                }
+                            </details>
                             @if (_crop && a.Width.HasValue && a.Height.HasValue)
                             {
                                 <div class="library-toolbar">
@@ -79,7 +103,7 @@
                                     <label>Top <input type="range" min="0" max="@(a.Height - 1)" @bind="_top" @bind:event="oninput"/></label>
                                     <label>Width <input type="range" min="1" max="@a.Width" @bind="_width" @bind:event="oninput"/></label>
                                     <label>Height <input type="range" min="1" max="@a.Height" @bind="_height" @bind:event="oninput"/></label>
-                                    <MudButton OnClick="() => DraftCropAsync(a)">Use @Width(a) × @Height(a) crop</MudButton>
+                                    <MudButton Disabled="@(Width(a)==0 || Height(a)==0)" OnClick="() => DraftCropAsync(a)">Use @Width(a) × @Height(a) crop</MudButton>
                                 </div>
                             }
                         }
@@ -125,18 +149,53 @@
     {
         ["Trim"]="Trim this video from 0 to 3 seconds.", ["Extract frame"]="Extract the last frame as PNG.",
         ["Speed"]="Convert this video to half speed.", ["Resize"]="Resize this video to 1080p without cropping.",
-        ["GIF"]="Convert this video to a GIF at 12 fps."
+        ["GIF"]="Convert this video to a GIF at 12 fps.", ["Extend"]="Extend this video by five seconds.",
+        ["Review"]="Review this video for visual artifacts and composition."
     };
+    private ElementReference _preview;
+    private async Task MeasureAsync(MediaAssetResponse asset)
+    {
+        // Older deliveries have no stored dimensions. Read the intrinsic size of the
+        // authorized preview only. The worker validates every crop against the file.
+        if (asset.Width.HasValue && asset.Height.HasValue) return;
+        try
+        {
+            await using var module = await JS.InvokeAsync<IJSObjectReference>("import","./_content/CSweet.UI/js/media-preview.js");
+            var size = await module.InvokeAsync<int[]>("measure",_preview);
+            if (_selected?.Asset.Id != asset.Id || size is not [> 0, > 0]) return;
+            _width=size[0]; _height=size[1];
+            _selected=_selected with { Asset=asset with { Width=_width, Height=_height } };
+        }
+        catch (JSException) { _notice="Unable to read the size of this preview."; }
+    }
+
     private readonly CancellationTokenSource _stop = new();
     private MediaLibraryPage? _page;
     private LibraryAsset? _selected;
     private bool _open, _all, _approved, _approve, _crop;
+    private int _exportWidth=1280, _exportHeight=720;
+    private string _fit="contain";
+    private bool ValidSize(bool video) => _exportWidth is >=1 and <=8192 && _exportHeight is >=1 and <=8192 &&
+        _exportWidth*_exportHeight<=16777216 && (!video || (_exportWidth%2==0 && _exportHeight%2==0));
+    private Task DraftSizeAsync(bool video)
+    {
+        if (!ValidSize(video)) return Task.CompletedTask;
+        var size=$"{_exportWidth}x{_exportHeight}";
+        var kind=video?"video":"image";
+        return DraftAsync(_fit switch {
+            "smart" => $"Smart crop this {kind} to {size}.",
+            "cover" => $"Center crop this {kind} to {size}.",
+            "stretch" => $"Resize this {kind} and stretch to {size}.",
+            _ => $"Resize this {kind} to {size} without cropping."
+        });
+    }
     private int _left, _top, _width, _height, _revision;
     private string _name="", _tags="", _search="";
     private string? _notice, _prompt;
     private Guid[] _parents = [];
-    private int Width(MediaAssetResponse a) => Math.Min(a.Width!.Value-_left,_width);
-    private int Height(MediaAssetResponse a) => Math.Min(a.Height!.Value-_top,_height);
+    private static int CropSize(int size, MediaAssetResponse a) => MediaAttachmentPolicy.IsVideo(a.ContentType) ? size-size%2 : size;
+    private int Width(MediaAssetResponse a) => CropSize(Math.Min(a.Width!.Value-_left,_width),a);
+    private int Height(MediaAssetResponse a) => CropSize(Math.Min(a.Height!.Value-_top,_height),a);
     private string CropStyle(MediaAssetResponse a) => FormattableString.Invariant(
         $"left:{100d*_left/a.Width}%;top:{100d*_top/a.Height}%;width:{100d*Width(a)/a.Width}%;height:{100d*Height(a)/a.Height}%");
     private Task DraftCropAsync(MediaAssetResponse a) => DraftAsync($"Crop rectangle {_left},{_top},{Width(a)},{Height(a)}");
@@ -172,7 +231,9 @@
                 $"api/media-assets/library?organizationId={OrganizationId}&conversationId={ConversationId}&all={_all}",_stop.Token);
             if (revision != _revision || page == null) return;
             _page=page;
-            Select(page.Items.FirstOrDefault(x => x.Asset.Id == id) ?? page.Items.FirstOrDefault());
+            if (id != null && !page.Items.Any(x => x.Asset.Id == id))
+                _notice="This attachment is outside the recent generated media library.";
+            else Select(page.Items.FirstOrDefault(x => x.Asset.Id == id) ?? page.Items.FirstOrDefault(Matches));
         }
         catch (OperationCanceledException) when (_stop.IsCancellationRequested) { }
         catch (HttpRequestException) { _notice="Unable to load this media library. Check conversation access."; }

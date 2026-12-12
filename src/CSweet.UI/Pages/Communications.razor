@@ -419,9 +419,9 @@
                                                           <MudIcon Icon="@Icons.Material.Outlined.Download" Size="Size.Small" />
                                                           @attachment.FileName (@FormatAttachmentBytes(attachment.SizeBytes))
                                                       </a>
-                                                      @if (_library != null)
+                                                      @if (_hub.IsReadOnlyPerspective == false)
                                                       {
-                                                          <MudButton Size="Size.Small" OnClick="() => _library.OpenAsync(assetId)">Media tools</MudButton>
+                                                          <MudButton Size="Size.Small" OnClick="() => _library?.OpenAsync(assetId) ?? Task.CompletedTask">Media tools</MudButton>
                                                       }
                                                   </div>
                                               }
@@ -702,7 +702,7 @@
                         <div class="hub-composer-surface">
                         <MediaLibraryPanel @key="(_selected.Id, PerspectiveAgentId, OrganizationId)" @ref="_library"
                             ConversationId="_selected.Id" OrganizationId="OrganizationId" Draft="DraftMediaAsync"
-                            ReadOnly="@(_hub?.IsReadOnlyPerspective == true || ComposerBlocked || _sending)" />
+                            ReadOnly="@(_hub.IsReadOnlyPerspective || ComposerBlocked || _sending)" />
                         <ConversationMediaUploader @key="(OrganizationId, _selected.Id, PerspectiveAgentId)"
                             OrganizationId="@OrganizationId" ConversationId="@_selected.Id" Compact="true"
                             Attachments="@_pendingAttachments" Disabled="@(_sending || ComposerBlocked)"

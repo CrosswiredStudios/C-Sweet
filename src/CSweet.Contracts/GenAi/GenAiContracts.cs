@@ -206,5 +206,5 @@ public sealed record MediaUploadSessionResponse(
 public sealed record LibraryReview(string Name, string Tags, bool Approved, Guid? Reviewer = null, DateTimeOffset? ReviewedAt = null);
 public sealed record LibraryAsset(MediaAssetResponse Asset, Guid JobId, Guid ConversationId, string Operation,
     string Provenance, LibraryReview? Review);
-public sealed record LibraryActivity(Guid JobId, string Status, DateTimeOffset CreatedAt);
+public sealed record LibraryActivity(Guid JobId, string Status, DateTimeOffset CreatedAt, DateTimeOffset? ScheduledAt = null);
 public sealed record MediaLibraryPage(IReadOnlyList<LibraryAsset> Items, IReadOnlyList<LibraryActivity> Active, bool CanReview);

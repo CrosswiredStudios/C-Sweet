@@ -140,14 +140,15 @@ public static class GenAiEndpoints
                 select new { Asset = a, j.ConversationId, j.OperationTypeKey }).Take(100).ToListAsync(token);
             var running = await jobsQuery.Where(j => j.ConversationId == conversationId &&
                     (j.Status == CSweet.Domain.Setup.GenAiJobStatus.Queued || j.Status == CSweet.Domain.Setup.GenAiJobStatus.Running))
-                .OrderBy(j => j.CreatedAt).Take(20).Select(j => new { j.Id, j.Status, j.CreatedAt }).ToListAsync(token);
+                .OrderBy(j => j.CreatedAt).Take(20).Select(j => new { j.Id, j.Status, j.CreatedAt,
+                    ScheduledAt = j.StartedAt == null && j.LeaseOwner == null ? j.LeaseExpiresAt : null }).ToListAsync(token);
             return Results.Ok(new MediaLibraryPage(rows.Select(r =>
             {
                 var a = r.Asset;
                 return new LibraryAsset(new(a.Id, a.FileName, a.ContentType, a.SizeBytes, a.Sha256, a.Width, a.Height,
                     a.DurationSeconds, a.CreatedAt), a.GenAiJobId!.Value, r.ConversationId!.Value, r.OperationTypeKey,
                     a.ProvenanceJson, a.LibraryJson == null ? null : System.Text.Json.JsonSerializer.Deserialize<LibraryReview>(a.LibraryJson));
-            }).ToList(), running.Select(j => new LibraryActivity(j.Id, j.Status.ToString(), j.CreatedAt)).ToList(),
+            }).ToList(), running.Select(j => new LibraryActivity(j.Id, j.Status.ToString(), j.CreatedAt, j.ScheduledAt)).ToList(),
                 user.IsInRole(CSweet.Infrastructure.Auth.AuthenticationService.AdministratorRole)));
         });
         media.MapPut("/{id:guid}/review", async (Guid id, Guid organizationId, LibraryReview review,
