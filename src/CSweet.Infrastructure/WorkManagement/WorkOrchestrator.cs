@@ -83,9 +83,18 @@ public sealed partial class WorkOrchestrator(
         }
 
         foreach (var stage in execution.Items.Select(WorkOrchestrationBoardState.CurrentStage)
-                     .Where(x => x.Status == WorkStageExecutionStatus.Pending &&
-                                 x.StageType == WorkOrchestrationStageType.TrustedPlatformAction).ToList())
+                     .Where(x => x.StageType == WorkOrchestrationStageType.TrustedPlatformAction).ToList())
+        {
+            if (TaskIntegrationWorkActionExecutor.CanRecheckBinding(stage))
+            {
+                var item = stage.ItemExecution!;
+                stage.LastError = item.BlockedReason = item.WorkItem!.BlockReason = null;
+                AddEvent(execution, item.Id, stage.Id, stage.Attempts.Single().Id,
+                    "stage.integration.review-rechecked", new { stage.Traversal });
+            }
+            else if (stage.Status != WorkStageExecutionStatus.Pending) continue;
             await ExecuteTrustedActionAsync(execution, policy, stage, now, cancellationToken);
+        }
 
         // Repair cards placed in execution columns by older scheduler versions as well.
         foreach (var item in execution.Items)
