@@ -236,7 +236,7 @@ public sealed partial class AgentDeliveryJourneyTests
                     PlanningRevision=f.Task.PlanningRevision,DeliveryPlanId=f.PlanId,Deadline=DateTimeOffset.UtcNow.AddMinutes(10),StageKey=stage,Evidence=[],
                     Item=Element(new {id=f.Task.Id,deliverySpecificationJson=f.Task.DeliverySpecificationJson}),Input=Element(input)};
             }
-            await HierarchicalTaskRuntimeTests.RunJourney(f,false,publishCandidate:Publish,technicalReview:Review,qualityReview:Quality);
+            await HierarchicalTaskRuntimeTests.RunJourney(f,false,publishCandidate:Publish,technicalReview:Review,qualityReview:Quality,reviewRetryHistory:true);
             Assert.True(reviewedPages>=15, $"Reviewed {reviewedPages} pages.");
             Assert.True(correctedPage, "The reviewer must correct the malformed fourth page.");
             Assert.Equal(3,qaRuns); // rejected candidate, interrupted QA pass, and a fresh verification after release

@@ -15,7 +15,28 @@ public sealed class TaskIntegrationWorkActionExecutor(CSweetDbContext db, ITrust
 {
     public const string ActionName = "source-control.task.integrate.v1";
     public string Action => ActionName;
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    private const string MissingBinding = "Technical Review must bind the exact published source and current story target commits.";
+
+    private static WorkStageExecution? ApprovedReview(WorkItemExecution item) =>
+        item.Stages.SingleOrDefault(s => s.Traversal == item.Traversal && s.StageKey == "technical-review" &&
+            s.Status == WorkStageExecutionStatus.Completed && s.LastOutcomeCode == "approved");
+
+    // Older versions could consume an earlier blocked result when attempts loaded out of order.
+    // Allow one re-evaluation through the normal executor, including its branch and authority checks.
+    internal static bool CanRecheckBinding(WorkStageExecution stage)
+    {
+        if (stage is not { StageKey: "task-integration", PlatformAction: ActionName, Status: WorkStageExecutionStatus.Blocked,
+            LastError: MissingBinding, Attempts.Count: 1, ItemExecution: { Status: WorkItemExecutionStatus.Blocked,
+                WorkItem.Status: CSweet.Domain.Core.WorkTaskStatus.Blocked } item } ||
+            WorkOrchestrationService.ReadCompletedOutcome(stage) is not
+                { Disposition: "Blocked", OutcomeCode: "blocked", Summary: MissingBinding, Diagnostics: [MissingBinding] } ||
+            ApprovedReview(item) is not { Attempts.Count: > 1 } review ||
+            WorkOrchestrationService.ReadCompletedOutcome(review) is not
+                { Disposition: "Completed", OutcomeCode: "approved", Evidence: { } evidence }) return false;
+        return evidence.Count(e => e.Kind == "commit" && !string.IsNullOrWhiteSpace(e.Value)) == 1 &&
+               evidence.Count(e => e.Kind == "target-commit" && !string.IsNullOrWhiteSpace(e.Value)) == 1;
+    }
+
     public async Task<TrustedWorkActionResult> ExecuteAsync(TrustedWorkActionContext context, CancellationToken ct = default)
     {
         try
@@ -35,18 +56,19 @@ public sealed class TaskIntegrationWorkActionExecutor(CSweetDbContext db, ITrust
                 ?? throw new InvalidOperationException("Publish the exact task candidate before Technical Review.");
             if (publication.RepositoryId != story.RepositoryId || publication.TargetBranch != story.SourceBranch)
                 throw new UnauthorizedAccessException("The publication targets a branch outside its story binding.");
-            var review = execution.Stages.LastOrDefault(x => x.Traversal == execution.Traversal && x.StageKey == "technical-review" &&
-                x.Status == WorkStageExecutionStatus.Completed && x.LastOutcomeCode == "approved")
+            var review = ApprovedReview(execution)
                 ?? throw new InvalidOperationException("Independent Technical Review must approve this task candidate.");
             var authors = execution.Stages.Where(x => x.StageKey is "development" or "specialist-execution").ToList();
             if (authors.Any(x => x.OrganizationUserId.HasValue && x.OrganizationUserId == review.OrganizationUserId ||
                 x.AgentInstallationId.HasValue && x.AgentInstallationId == review.AgentInstallationId))
                 throw new InvalidOperationException("An author cannot approve their own integration.");
-            var outcome = JsonSerializer.Deserialize<WorkExecutionOutcomeV1>(review.Attempts.Last(x => x.Status == WorkExecutionAttemptStatus.Completed).ResultJson!, Json)!;
+            if (WorkOrchestrationService.ReadCompletedOutcome(review) is not
+                { Disposition: "Completed", OutcomeCode: "approved", Evidence: not null } outcome)
+                throw new InvalidOperationException("The latest technical review attempt must supply a matching approval.");
             var sourceSha = outcome.Evidence.SingleOrDefault(x => x.Kind == "commit")?.Value;
             var targetSha = outcome.Evidence.SingleOrDefault(x => x.Kind == "target-commit")?.Value;
             if (sourceSha != publication.CommitSha || string.IsNullOrWhiteSpace(targetSha))
-                throw new InvalidOperationException("Technical Review must bind the exact published source and current story target commits.");
+                throw new InvalidOperationException(MissingBinding);
             var receipt = await db.WorkTaskIntegrationReceipts.SingleOrDefaultAsync(x => x.PublicationId == publication.Id, ct);
             if (receipt?.Status == "Completed") return Completed(receipt.CandidateCommitSha);
             var repository = await db.SourceControlRepositories.AsNoTracking().Include(x => x.Connection).SingleAsync(x => x.Id == publication.RepositoryId && x.OrganizationId == item.OrganizationId, ct);

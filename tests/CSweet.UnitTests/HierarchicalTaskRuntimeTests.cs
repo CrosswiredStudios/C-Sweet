@@ -122,7 +122,7 @@ public sealed class HierarchicalTaskRuntimeTests
         Func<Fixture,string,bool,Task<WorkExecutionOutcomeV1>>? qualityReview = null,
         bool identicalStageTimestamps = false, bool integrationConflict = false, bool oldPolicy = false, bool targetChange = false,
         int publicSprintSequence = 0, AgentInstallation? claimAs = null,
-        Func<Task<CSweet.WorkManagement.Contracts.WorkSprint>>? prepareAgentSprint = null)
+        Func<Task<CSweet.WorkManagement.Contracts.WorkSprint>>? prepareAgentSprint = null, bool reviewRetryHistory = false)
     {
         foreach (var person in new[] { f.Author, f.Qa, f.Technical }.Where(person => person.EmployeeType == EmployeeType.Human))
         {
@@ -323,6 +323,39 @@ public sealed class HierarchicalTaskRuntimeTests
                     await Complete(f.Technical,reviewed.OutcomeCode,reviewed.Output,reviewed.Evidence);
                 }
                 else await Complete(f.Technical, "approved", new { }, [new("commit", "Reviewed source", publication.CommitSha), new("target-commit", "Story target", refs.TargetCommitSha)]);
+                if (reviewRetryHistory)
+                {
+                    var review = item.Stages.Single(s => s.StageKey == "technical-review" && s.Traversal == item.Traversal);
+                    var approval = review.Attempts.Single();
+                    approval.Attempt = 2;
+                    const string error = "File evidence did not compact enough for a reliable final review.";
+                    var stop = new WorkExecutionAttempt { Id = Guid.NewGuid(), StageExecutionId = review.Id, Attempt = 1,
+                        Status = WorkExecutionAttemptStatus.Completed, IdempotencyKey = Guid.NewGuid().ToString("N") };
+                    stop.ResultJson = JsonSerializer.Serialize(new WorkExecutionOutcomeV1(review.Id, stop.Id,
+                        WorkExecutionDispositions.Blocked, "blocked", error,
+                        JsonSerializer.SerializeToElement(new { reviewProcessingError = error }), [], [error]), Json);
+                    f.Db.WorkExecutionAttempts.Add(stop);
+                    review.Attempts = [approval, stop];
+                    if (cycle == 1)
+                    {
+                        // Retained stop from an older executor which consumed the blocked attempt last.
+                        const string reason = "Technical Review must bind the exact published source and current story target commits.";
+                        var action = Current();
+                        Assert.Equal("task-integration", action.StageKey);
+                        var failed = new WorkExecutionAttempt { Id = Guid.NewGuid(), StageExecutionId = action.Id, Attempt = 1,
+                            Status = WorkExecutionAttemptStatus.Completed, IdempotencyKey = $"trusted-action:{action.Id:N}:1" };
+                        failed.ResultJson = JsonSerializer.Serialize(new WorkExecutionOutcomeV1(action.Id, failed.Id,
+                            WorkExecutionDispositions.Blocked, "blocked", reason, JsonSerializer.SerializeToElement(new { }), [], [reason]), Json);
+                        f.Db.WorkExecutionAttempts.Add(failed);
+                        action.Status = WorkStageExecutionStatus.Blocked;
+                        action.LastError = action.LastSummary = reason;
+                        action.LastOutcomeCode = "blocked";
+                        item.Status = WorkItemExecutionStatus.Blocked;
+                        f.Task.Status = WorkTaskStatus.Blocked;
+                        f.Task.BlockReason = item.BlockedReason = reason;
+                    }
+                    await f.Db.SaveChangesAsync();
+                }
                 Assert.Null(cycle == 0 ? f.Task.MergeCommitSha : null);
                 var assignmentBeforeIntegration = f.Task.AssignmentRevision;
                 if (targetChange && cycle == 0) f.Host.AdvanceStory(publication.RepositoryId, publication.TargetBranch);
@@ -357,6 +390,15 @@ public sealed class HierarchicalTaskRuntimeTests
                     conflictReworks++; cycle--; continue;
                 }
                 Assert.Equal("quality", item.CurrentStageKey); Assert.NotNull(f.Task.MergeCommitSha);
+                if (reviewRetryHistory)
+                {
+                    await Pulse();
+                    Assert.Single(await f.Db.WorkTaskIntegrationReceipts.Where(r => r.PublicationId == publication.Id &&
+                        r.SourceCommitSha == publication.CommitSha && r.Status == "Completed").ToListAsync());
+                    var integrated = item.Stages.Single(s => s.StageKey == "task-integration" && s.Traversal == item.Traversal);
+                    Assert.Equal(cycle + 1, integrated.Attempts.Count);
+                    Assert.Equal("merged", integrated.LastOutcomeCode);
+                }
             }
             Assert.Equal("quality", item.CurrentStageKey);
             if (artifact)
