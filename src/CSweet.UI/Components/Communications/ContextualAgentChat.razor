@@ -1,0 +1,104 @@
+@implements IDisposable
+
+<div class="context-chat">
+    <div class="chat-person">
+        <div class="portrait"><PersonAvatarContent EmployeeId="Recipient" IsAgent="true" /></div>
+        <div><strong>@Name</strong><small>@ContextLabel</small></div>
+    </div>
+    @if (_conversation.ChatId is Guid chatId)
+    {
+        <a href="@($"/organizations/{OrganizationId}/communications/{chatId}")" target="_blank" rel="noopener">Open direct conversation ↗</a>
+    }
+    else if (HistoryLimit > 0 || AllowAttachments)
+    {
+        <button class="action" disabled="@Blocked" @onclick="Open">Open private chat</button>
+    }
+    @if (HistoryLimit > 0)
+    {
+        <div class="thread" aria-live="polite">
+            @foreach (var message in _messages)
+            {
+                <article @key="message.Id">
+                    <h3>@message.SenderDisplayName <small>@message.CreatedAt.ToLocalTime().ToString("g")</small></h3>
+                    @if (MessageTemplate != null) { @MessageTemplate(message) }
+                    else { <ChatMarkdown Content="@message.Content" /> }
+                </article>
+            }
+        </div>
+        @if (_historyError != null) { <div role="alert">@_historyError</div> }
+    }
+    else if (_lastQuestion != null)
+    {
+        <div class="question">@_lastQuestion</div>
+    }
+    @if (_preview is { Length: > 0 })
+    {
+        <div class="answer preview-text">@_preview</div>
+    }
+    else if (HistoryLimit == 0 && _conversation.Turn?.PartialResponse is { Length: > 0 } answer)
+    {
+        <div class="answer"><ChatMarkdown Content="@answer" /></div>
+    }
+    @if (_error != null) { <div role="alert">@_error</div> }
+    @if (_busy) { <small role="status">Waiting for @Name…</small> }
+    @if (_conversation.AwaitingReply && !_busy)
+    {
+        <button class="action" @onclick="CheckResponse">Check response</button>
+    }
+    @if (Suggestions.Count > 0)
+    {
+        <small>Suggested questions and actions</small>
+        @foreach (var item in Suggestions)
+        {
+            <button class="action" disabled="@(Blocked || _uploading || _assets.Count != 0)" @onclick="() => Choose(item.Value, item.Key)">@item.Key</button>
+        }
+    }
+    @if (ComposerTools != null)
+    {
+        <fieldset class="composer-tools" disabled="@Blocked">@ComposerTools</fieldset>
+    }
+    @if (AttachmentCommand != null)
+    {
+        <small>@AttachmentNotice</small>
+        @if (!_attach)
+        {
+            <button class="action" @onclick="Attach" disabled="@Blocked">Attach a file</button>
+        }
+    }
+    @if (_conversation.ChatId is Guid room && (_attach || AllowAttachments))
+    {
+        <ConversationMediaUploader @key="room" OrganizationId="OrganizationId" ConversationId="room"
+            Attachments="_assets" Disabled="@(Blocked || _assets.Count >= AttachmentLimit)"
+            StateChanged="UploadState" Uploaded="Uploaded"/>
+        @foreach (var asset in _assets)
+        {
+            <button class="action" disabled="@Blocked" @onclick="() => RemoveAttachment(asset)">Remove @asset.FileName</button>
+        }
+    }
+    @if (_selection is { } selection)
+    {
+        <div class="question">@selection</div>
+        <details><summary>Review message and reference</summary><code>@Outgoing</code></details>
+        <button class="action" disabled="@Blocked" @onclick="ClearSelection">Clear selection</button>
+    }
+    else
+    {
+        <label>
+            <small>@(Prefix.Length == 0 ? "Message" : $"Message · {Prefix.Trim()}")</small>
+            <textarea rows="3" maxlength="@MaxDraftLength" placeholder="Ask a question or choose an action"
+                disabled="@(Blocked || (AttachmentCommand != null && _assets.Count > 0))" @bind="_draft" @bind:event="oninput"></textarea>
+        </label>
+    }
+    @if (AttachmentCommand != null && _assets.Count != 0)
+    {
+        <small>Sending this file authorizes extraction by the configured model.</small>
+    }
+    <button class="send primary" disabled="@(Blocked || _uploading || string.IsNullOrWhiteSpace(_draft))" @onclick="Send">
+        @(AttachmentCommand != null && _assets.Count > 0 ? "Send file for review" : $"Send to {Name}")
+    </button>
+    @if (HistoryLimit > 0 && _conversation.ChatId != null)
+    {
+        <button class="action" @onclick="RefreshHistory">Refresh</button>
+    }
+    <small>Your direct chat retains this conversation and the files you send.</small>
+</div>

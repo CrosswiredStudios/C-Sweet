@@ -127,6 +127,9 @@ screen designs and financial acceptance scenarios.
 pilot, enterprise provider selection, client-owned connections for MSPs, and the path from
 cash monitoring to reconciliation and bookkeeping.
 
+[Books and planning](features/finance-books.md) describes the Finance workspace, specialist
+catalog, synthetic walkthrough, reporting boundaries and recovery tests.
+
 [Build provider setup](toolchain-build-setup.md) maps business-scoped toolchain installation, the administrator certification screen, exact provider/image selection and real fixture validation.
 
 [Game studio startup recovery](game-studio-startup-recovery.md) maps Producer ownership, metadata validation, revised proposal recovery and platform token-budget configuration boundaries.

@@ -1,0 +1,6 @@
+<Project>
+  <!-- Keep standalone package pins when staged below a centrally managed repository. -->
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+</Project>

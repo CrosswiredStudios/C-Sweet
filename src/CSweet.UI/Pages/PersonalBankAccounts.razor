@@ -5,7 +5,7 @@
 @using Microsoft.AspNetCore.Components.Forms
 @inject HttpClient Http
 
-<PageTitle>Personal bank activity</PageTitle>
+@if (!Embedded) { <PageTitle>Personal bank activity</PageTitle> }
 <main class="pa-4" style="max-width:52rem">
     <MudStack Spacing="3">
         <MudText Typo="Typo.h4">Personal bank activity</MudText>
@@ -77,6 +77,8 @@
 
 @code {
     [Parameter] public Guid BusinessId {get;set;}
+    [Parameter] public bool Embedded {get;set;}
+    [Parameter] public EventCallback Changed {get;set;}
     private Guid _current;
     private PersonalBankSettings? _settings;
     private int _year=DateTime.UtcNow.Year;
@@ -98,7 +100,7 @@
     }
     private void Choose(string key,bool enabled) { if(enabled) _keys.Add(key); else _keys.Remove(key); }
     private void SelectFile(InputFileChangeEventArgs e)=>_file=e.File;
-    private Task Reload()=>Send(()=>Http.GetAsync(Url));
+    private Task Reload()=>Send(()=>Http.GetAsync(Url),false);
     private Task Connect()
     {
         var setup=new ConnectBank{Token=_token.Trim()};
@@ -125,7 +127,7 @@
             return await Http.PostAsJsonAsync(uri,new PersonalStatement(revision,year,csv));
         });
     }
-    private async Task Send(Func<Task<HttpResponseMessage>> request)
+    private async Task Send(Func<Task<HttpResponseMessage>> request,bool changed=true)
     {
         var target=BusinessId;
         _busy=true; _error=null; _confirm=false;
@@ -140,6 +142,7 @@
             _reviewer=saved.ReviewerId?.ToString()??"";
             _year=saved.Year??_year;
             _file=null;
+            if(changed) await Changed.InvokeAsync();
         }
         catch(Exception) when(BusinessId==target)
         {

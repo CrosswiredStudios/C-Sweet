@@ -1,0 +1,550 @@
+@using CSweet.Contracts.Core
+@using Microsoft.AspNetCore.Components.Forms
+
+<div class="stack books">
+    <div class="panel stack">
+        <div class="between">
+            <div><div class="eyebrow">@Scope · independent books</div><h2>Books &amp; planning</h2></div>
+            <div class="controls">
+                <label>Currency<input class="currency" maxlength="3" @bind="_chosen" /></label>
+                <button disabled="@_busy" @onclick="Load">@(_chosen==_currency?"Reload":"Open book")</button>
+            </div>
+        </div>
+        @if(_book!=null)
+        {
+            var summary=Report(_year);
+            <div class="controls">
+                <label>Report year<input type="number" min="1901" max="9900" value="@_year" @onchange="e=>SetYear(e.Value)" /></label>
+                <div><small>Income · @_year</small><b>@F(summary.Income)</b></div>
+                <div><small>Expenses</small><b>@F(summary.Expense)</b></div>
+                <div><small>Net result</small><b class="@(summary.Profit>=0?"positive":"")">@F(summary.Profit)</b></div>
+            </div>
+            <small>@summary.Pending unposted through year-end · @(Data.ClosedThrough is {} date?"Closed through "+date:"No period closed") · Recorded entries only</small>
+            <nav class="tabs" aria-label="Book sections">
+                @foreach(var page in Pages)
+                {
+                    <button aria-pressed="@(_page==page?"true":"false")" disabled="@_busy" @onclick="()=>Navigate(page)">@(page) @if(page=="Review"){<span>@_issues.Count(i=>!Hidden(i))</span>}</button>
+                }
+            </nav>
+            <details>
+                <summary>Ask a Finance specialist to review @_year</summary>
+                <p>Select a specialist in the agent panel. Only the summary below goes into your draft. Check the recipient, scope and amounts before sending. The conversation retains sent messages.</p>
+                <pre>@BookBriefing.Draft(_book,_year)</pre>
+                <button @onclick="()=>Discuss(BookBriefing.Draft(_book,_year))">Prepare private message</button>
+                @if(Scope=="business" && _book.Revision!=Guid.Empty)
+                {
+                    <button @onclick="()=>Publish.InvokeAsync((_book,_year))">Save summary in company Documents</button>
+                }
+            </details>
+        }
+    </div>
+    @if(_busy){<progress aria-label="Saving or reading book"></progress>}
+    @if(_error!=null){<div class="notice" role="alert">@_error</div>}
+    @if(_message!=null){<div class="notice" role="status">@_message</div>}
+    @if(_uncertain is {} retry && !_busy){<button @onclick="()=>Apply(retry)">Retry same request</button>}
+    @if(_book is {} book)
+    {
+        <fieldset disabled="@(_busy || _uncertain!=null)" class="stack">
+        @if(_page=="Review")
+        {
+            <section class="panel stack">
+                <h2>Bring in transactions</h2>
+                <small>This saves a separate copy of the selected rows, even if the feed is disconnected. See Access &amp; history for backups. Importing never posts entries automatically.</small>
+                @if(Snapshot is { Report:not null } feed && feed.Accounts.Any(a=>a.Currency==_currency))
+                {
+                    <div class="controls">
+                        <label>Current snapshot<select @bind="_source"><option value="">All @_currency accounts</option>
+                            @foreach(var a in feed.Accounts.Where(a=>a.Currency==_currency)){<option value="@a.Key">@a.Name</option>}
+                        </select></label>
+                        <button class="primary" @onclick='()=>Apply(Command("snapshot") with {Snapshot=feed.Revision,Account=Null(_source)})'>Stage available history</button>
+                    </div>
+                    <small>@feed.From?.ToString("d") to @feed.Until?.AddTicks(-1).ToString("d") · @feed.Status · Staging again refreshes receipt and review flags. Journal entries stay unchanged.</small>
+                }
+                <details>
+                    <summary>Import historical statements · CSV</summary>
+                    <p>One currency per file. Use stable account aliases, signed amounts, dates like 2026-01-31 and unique references. Overlapping sources may have different IDs. Review possible duplicates.</p>
+                    <code>Date,Account,Currency,Amount,Description,Reference</code>
+                    <div class="controls"><InputFile accept=".csv" OnChange="ReadFile" aria-label="Historical CSV"/>
+                    <button disabled="@string.IsNullOrEmpty(_file)" @onclick='()=>Apply(Command("csv") with {Csv=_file})'>Stage CSV</button></div>
+                </details>
+            </section>
+            @if(Selection is {} row)
+            {
+                <section class="panel stack">
+                    <div class="between"><h2>@row.Description</h2><button @onclick="()=>_selected=null">Back</button></div>
+                    <strong>@F(row.Amount) · @row.Date</strong>
+                    <small>@row.CashAccount · @row.Origin · @(BookAnalysis.Match(Data,row) is {} rule?"Rule for "+rule.Merchant:"Review the suggested accounts")</small>
+                    @foreach(var part in _parts)
+                    {
+                        <div class="controls" @key="part">
+                            <label>Offset account<select @bind="part.Account">@foreach(var a in Data.Accounts.Where(a=>a.Name!=row.CashAccount)){<option>@a.Name</option>}</select></label>
+                            <label>Unit<select @bind="part.Unit">@UnitOptions</select></label>
+                            <label>Amount<input type="number" step="0.01" min="0" @bind="part.Amount"/></label>
+                            @if(_parts.Count>1){<button @onclick="()=>_parts.Remove(part)">Remove</button>}
+                        </div>
+                    }
+                    <div class="actions"><button @onclick="()=>_parts.Add(new())">Add split</button>
+                        <button class="primary" disabled="@(_parts.Sum(x=>x.Amount)!=Math.Abs(row.Amount))" @onclick="()=>Post(row)">Confirm posting</button>
+                        <small>@F(Math.Abs(row.Amount)-_parts.Sum(x=>x.Amount)) unallocated</small>
+                    </div>
+                    @if(_pending.Any(b=>BookAnalysis.Transfer(row,b) && b.Date==row.Date))
+                    {
+                        <div class="controls">
+                            <label>Transfer match<select @bind="_transfer"><option value="">Choose other account</option>
+                                @foreach(var b in _pending.Where(b=>BookAnalysis.Transfer(row,b) && b.Date==row.Date)){<option value="@b.Reference">@b.CashAccount · @b.Description</option>}
+                            </select></label>
+                            <button disabled="@string.IsNullOrEmpty(_transfer)" @onclick='()=>Apply(Command("transfer") with {Reference=row.Reference,Account=_transfer})'>Post both legs</button>
+                        </div>
+                    }
+                    <details><summary>Match a duplicate to an existing posting</summary>
+                        <div class="controls"><label>Original<select @bind="_match"><option value="">Choose original</option>
+                        @foreach(var b in PostedMatches(row)){<option value="@b.Reference">@b.CashAccount · @b.Description · @b.Origin</option>}
+                        </select></label><button disabled="@string.IsNullOrEmpty(_match)" @onclick='()=>Apply(Command("duplicate") with {Reference=row.Reference,Account=_match})'>Mark duplicate</button></div>
+                    </details>
+                </section>
+            }
+            <section class="panel stack">
+                <div class="between"><h2>Needs attention</h2><label class="check"><input type="checkbox" @bind="_hidden" @bind:after="FirstPage"/> Include hidden</label></div>
+                <label>Find a transaction or reminder<input type="search" @bind="_filter" @bind:event="oninput" @bind:after="FirstPage"/></label>
+                @{ var issues=VisibleIssues(); }
+                @if(issues.Length==0){<p>No matching requests. @_pending.Length pending postings remain across all years.</p>}
+                @foreach(var issue in issues.Skip(_offsetPage).Take(12))
+                {
+                    <div class="task" @key="issue.Key">
+                        <div class="between"><b>@issue.Title</b><small>@issue.Date</small></div>
+                        <p>@issue.Detail</p>
+                        <div class="actions">
+                            <button @onclick="()=>Open(issue)">@issue.Section</button>
+                            @if(Hidden(issue)){<button @onclick='()=>Decision(issue,"Open")'>Restore</button>}
+                            else
+                            {
+                                <button @onclick='()=>Decision(issue,"Snoozed")'>Snooze 7 days</button>
+                                <button @onclick='()=>Decision(issue,"Dismissed")'>Dismiss</button>
+                            }
+                            <button class="link" @onclick="()=>Ask(issue)">Discuss with agent</button>
+                        </div>
+                    </div>
+                }
+                @if(issues.Length>12){<div class="between">
+                    <button disabled="@(_offsetPage==0)" @onclick="()=>_offsetPage-=12">Previous</button>
+                    <small>@(_offsetPage+1)–@Math.Min(_offsetPage+12,issues.Length) of @issues.Length</small>
+                    <button disabled="@(_offsetPage+12>=issues.Length)" @onclick="()=>_offsetPage+=12">Next</button>
+                </div>}
+                <small>Dismissing a reminder hides it. Unposted items still block reconciliation. Discussions open a draft for you to check before sending.</small>
+                @if(Data.Duplicates.Count>0)
+                {
+                    <details><summary>Matched duplicates · @Data.Duplicates.Count</summary>
+                        @foreach(var matched in Data.Postings.Where(p=>Data.Duplicates.ContainsKey(p.Reference)))
+                        {
+                            <div class="between">
+                                <span>@matched.Date · @matched.CashAccount · @matched.Description · @F(matched.Amount)</span>
+                                <button @onclick='()=>Apply(Command("unmatch") with {Reference=matched.Reference})'>Return to review</button>
+                            </div>
+                        }
+                    </details>
+                }
+            </section>
+        }
+        else if(_page=="Journal")
+        {
+            <section class="panel stack">
+                <h2>Record a journal entry</h2>
+                <div class="controls">@DateField @NameField @AmountField</div>
+                <div class="controls">
+                    <label>Debit<select @bind="_cash">@Accounts</select></label>
+                    <label>Credit<select @bind="_offset">@Accounts</select></label>
+                    @UnitField
+                    <button class="primary" @onclick="Journal" disabled="@(_amount<=0 || string.IsNullOrWhiteSpace(_memo) || _cash==_offset)">Post entry</button>
+                </div>
+                <small>For an opening cash balance, debit the cash account and credit the appropriate opening balance account.</small>
+                <details><summary>Chart of accounts · @Data.Accounts.Count</summary>
+                    <div class="controls">@NameField
+                        <label>Class<select @bind="_newClass"><option>Cash</option>@foreach(var a in Enum.GetNames<AccountClass>()){<option>@a</option>}</select></label>
+                        <button @onclick='()=>Apply(Command("account") with {Kind=_newClass})'>Add account</button>
+                    </div>
+                    @foreach(var a in Data.Accounts){<div class="between"><span>@a.Name</span><small>@(a.Cash?"Cash":a.Class.ToString())</small></div>}
+                </details>
+                <details><summary>Classification rules · @Data.Rules.Count</summary>
+                    <p>Suggest a category when the description contains this text. The longest matching rule wins. Each posting still needs review.</p>
+                    <div class="controls"><label>Merchant text<input @bind="_memo"/></label><label>Suggest<select @bind="_offset">@Accounts</select></label>@UnitField
+                    <button @onclick='()=>Apply(Command("rule") with {Account=_offset})'>Save rule</button></div>
+                    @foreach(var r in Data.Rules){<div class="between">@r.Merchant → @r.Account @r.Unit <button @onclick='()=>Apply(Command("forget") with {Name=r.Merchant})'>Forget</button></div>}
+                </details>
+            </section>
+            <section class="panel stack">
+                <h2>Reconcile &amp; close</h2>
+                <div class="controls">@DateField @CashField
+                    <label>Ending balance<input type="number" step="0.01" @bind="_amount"/></label>
+                    <button @onclick='()=>Apply(Command("reconcile"))'>Match statement</button>
+                </div>
+                <small>Compare the ledger through the selected date to your statement. Reconciliation locks entries for that account.</small>
+                @foreach(var r in Data.Reconciled.TakeLast(8)){<div class="between">@r.Account · @r.Through <b>@F(r.Balance)</b></div>}
+                <div class="actions"><button @onclick='()=>Apply(Command("close"))'>Close through @_date</button></div>
+                <details><summary>Correct a locked period</summary>
+                    <p>Reopening removes reconciliations from the selected date and reopens that month and later periods. The audit log keeps a record.</p>
+                    <div class="controls">@DateField<label>Reason<input @bind="_memo"/></label>
+                    <button @onclick='()=>Apply(Command("reopen"))'>Reopen from @_date</button></div>
+                </details>
+            </section>
+            <section class="panel stack"><h2>Journal · @_year</h2>
+                <label>Reason for reversal<input @bind="_memo" placeholder="Required to reverse an entry"/></label>
+                <label>Find entries<input @bind="_filter" @bind:after="FirstPage" placeholder="Memo, ID, account or unit" /></label>
+                @{var matches=Data.Journal.Where(j=>j.Date.Year==_year && (string.IsNullOrWhiteSpace(_filter) ||
+                    j.Memo.Contains(_filter,StringComparison.OrdinalIgnoreCase) || j.Id.ToString("N").Contains(_filter,StringComparison.OrdinalIgnoreCase) ||
+                    j.Lines.Any(l=>l.Account.Contains(_filter,StringComparison.OrdinalIgnoreCase) || l.Unit?.Contains(_filter,StringComparison.OrdinalIgnoreCase)==true)))
+                    .Reverse().ToArray();}
+                @foreach(var j in matches.Skip(_offsetPage).Take(50))
+                {
+                    <details><summary>@j.Date · @j.Memo · @F(j.Lines.Sum(l=>l.Debit))</summary>
+                        @foreach(var l in j.Lines){<div class="between"><span>@l.Account @l.Unit</span><b>@(l.Debit>0?"Debit":"Credit") @F(l.Debit+l.Credit)</b></div>}
+                        @if(j.Reverses==null && !Data.Journal.Any(x=>x.Reverses==j.Id))
+                        {<button disabled="@string.IsNullOrWhiteSpace(_memo)" @onclick='()=>Apply(Command("reverse") with {Target=j.Id})'>Reverse with reason</button>}
+                    </details>
+                }
+                <div class="actions">
+                    <button disabled="@(_offsetPage==0)" @onclick="()=>_offsetPage-=50">Previous</button>
+                    <small>@matches.Length matching · Download all rows from Statements.</small>
+                    <button disabled="@(_offsetPage+50>=matches.Length)" @onclick="()=>_offsetPage+=50">Next</button>
+                </div>
+            </section>
+        }
+        else if(_page=="Statements")
+        {
+            var current=Report(_year,Null(_unit));
+            var prior=Report(_year-1,Null(_unit));
+            <section class="panel stack">
+                <div class="between"><h2>Income statement</h2>@UnitField</div>
+                <table>
+                    <thead><tr><th>@_currency</th><th>@(_year-1)</th><th>@_year</th></tr></thead>
+                    <tbody>
+                        <tr><td>Income</td><td>@prior.Income.ToString("N2")</td><td>@current.Income.ToString("N2")</td></tr>
+                        <tr><td>Expenses</td><td>@prior.Expense.ToString("N2")</td><td>@current.Expense.ToString("N2")</td></tr>
+                        <tr><th>Result</th><td>@prior.Profit.ToString("N2")</td><td>@current.Profit.ToString("N2")</td></tr>
+                    </tbody>
+                </table>
+                <h2>Balance sheet · Dec 31, @_year</h2>
+                <div class="between">Assets <b>@F(current.Assets)</b></div>
+                <div class="between">Liabilities <b>@F(current.Liabilities)</b></div>
+                <div class="between">Equity including earnings <b>@F(current.Equity+current.Profit)</b></div>
+                <div class="between">Recorded cash <b>@F(current.Cash)</b></div>
+                <details><summary>Account detail</summary>
+                    @foreach(var t in current.Accounts){<div class="between">@t.Account · @t.Class <b>@F(t.Balance)</b></div>}
+                </details>
+                <p>Check opening balances and missing periods. This report includes posted entries only. Open bills and invoices stay outside the ledger until settled.</p>
+                @ExportButton
+            </section>
+            @if(Scope=="business")
+            {
+                <section class="panel stack">
+                    <h2>Across companies</h2>
+                    <p>Compare @_year @_currency books where you currently hold CEO access. All units are included. Totals do not eliminate intercompany transactions.</p>
+                    <button @onclick="CompareCompanies">Load my companies</button>
+                    @if(_companies is {} companies)
+                    {
+                        @foreach(var c in companies)
+                        {
+                            <div class="task"><b>@c.Company · @F(c.Income-c.Expenses) net</b>
+                                <small>Income @F(c.Income) · expenses @F(c.Expenses) · cash @F(c.Cash) · @c.Pending pending</small></div>
+                        }
+                        <div class="between">Total result <b>@F(companies.Sum(c=>c.Income-c.Expenses))</b></div>
+                    }
+                </section>
+            }
+        }
+        else if(_page=="Investments")
+        {
+            <details class="panel">
+                <summary>Import brokerage trades · CSV</summary>
+                <p>Use up to 2,000 trades in date order. Each cash account needs stable, unique references. Enter positive net totals after fees. Leave Lot blank for Buy. For Sell, enter the original Buy reference. Unit is optional.</p>
+                <code>Date,Symbol,Currency,Action,Units,Amount,Lot,Reference,CashAccount,Unit</code>
+                <div class="controls">
+                    <label>Trades · up to 3 MB<InputFile OnChange="ReadFile" accept=".csv"/></label>
+                    <button disabled="@string.IsNullOrEmpty(_file)" @onclick="PreviewTrades">Preview trades</button>
+                </div>
+                @if(_preview is {} preview && _tradeBatch is {} batch)
+                {
+                    <p>@preview.From to @preview.To · @string.Join(", ",preview.Securities)</p>
+                    <p>@preview.NewCount new · @preview.KnownCount already recorded including @preview.ReversedCount reversed</p>
+                    <p>Cash change @F(preview.CashChange) · Realized book gain or loss @F(preview.Gain)</p>
+                    <p>Confirm only after checking for overlaps with manual trades and bank imports. This will post the new trades to the journal.</p>
+                    <button disabled="@(preview.NewCount==0)" @onclick="()=>Apply(batch)">Confirm and post @preview.NewCount trades</button>
+                }
+            </details>
+            <section class="panel stack">
+                <h2>Purchase lots &amp; sales</h2>
+                <small>Enter total costs or proceeds after fees. The ledger tracks the book value of the selected lot. Review tax adjustments separately.</small>
+                <div class="controls">@DateField @CashField @AmountField
+                    <label>Units<input type="number" step="any" @bind="_quantity"/></label>
+                </div>
+                <div class="controls"><label>Security or coin<input @bind="_memo"/></label>@UnitField
+                    <button @onclick="()=>Trade(false)">Record purchase</button>
+                </div>
+                <div class="controls">
+                    <label>Original lot<select @bind="_selectedLot"><option value="">Select a purchase</option>
+                    @foreach(var lot in Data.Items.Where(i=>i.Kind=="Buy")){<option value="@lot.Id">@lot.Name · @lot.Date · @lot.Unit · @Remaining(lot) remaining</option>}
+                    </select></label>
+                    <button disabled="@string.IsNullOrEmpty(_selectedLot)" @onclick="()=>Trade(true)">Record sale</button>
+                </div>
+                @foreach(var t in Data.Items.Where(i=>i.Kind is "Buy" or "Sell").OrderByDescending(i=>i.Date))
+                {<div class="between"><span>@t.Date · @t.Kind · @t.Name × @t.Quantity</span><b>@F(t.Amount)</b></div>}
+            </section>
+        }
+        else if(_page=="Access & history")
+        {
+            <section class="panel stack">
+                <h2>Share a read-only summary</h2>
+                <p>Share a fixed @_year income statement and balance sheet with another human member for up to 90 days. They can see account names and totals. Notes, transaction descriptions, attachments and bank access stay private.</p>
+                <div class="controls">
+                    <label>Recipient<select @bind="_reviewer"><option value="">Choose a member</option>
+                        @foreach(var m in _members.Where(m=>m.Id!=Directory.MemberId)){<option value="@m.Id">@m.Name</option>}
+                    </select></label>
+                    <label>Until · UTC<input type="date" @bind="_through"/></label>
+                    <button disabled="@(_reviewer==null)" @onclick='()=>Apply(Command("share") with {Delegate=_reviewer,Date=_through,Amount=_year})'>Share snapshot</button>
+                </div>
+                @foreach(var grant in Data.Grants)
+                {<div class="between">@Member(grant.Member) · @grant.Year · until @grant.Through <button @onclick='()=>Apply(Command("revoke") with {Delegate=grant.Member,Amount=grant.Year})'>Revoke</button></div>}
+                <h3>Shared with me</h3>
+                @foreach(var s in _shares)
+                {
+                    <details><summary>@Member(s.Owner) · @s.Grant.Year · @s.Currency · expires @s.Grant.Through</summary>
+                        @foreach(var t in s.Grant.Summary.Accounts){<div class="between">@t.Account <b>@t.Balance.ToString("N2")</b></div>}
+                        <div class="between">Result <b>@s.Grant.Summary.Profit.ToString("N2")</b></div>
+                        <div class="between">Net assets <b>@s.Grant.Summary.NetAssets.ToString("N2")</b></div>
+                    </details>
+                }
+            </section>
+            <section class="panel stack">
+                <h2>Backup &amp; recovery</h2>
+                <small>Backups require this installation’s protection keys, organization, scope, currency and personal owner. Restore is available only for an empty book. Access grants are cleared.</small>
+                @if(book.Revision!=Guid.Empty){<button @onclick="Backup">Download encrypted book</button>}
+                else {<label>Restore backup into this empty book<InputFile accept=".json" OnChange="Restore"/></label>}
+                <h3>Change history · @Data.Events.Count</h3>
+                @foreach(var e in Data.Events.AsEnumerable().Reverse().Take(100))
+                {<div class="task"><b>@e.Action · @e.Detail</b><small>@Member(e.Actor) · @e.At.UtcDateTime.ToString("u")</small></div>}
+            </section>
+        }
+        else
+        {
+            @if(_page=="Planning")
+            {
+                var plan=Forecast();
+                <details class="panel">
+                    <summary>Loan payoff illustration</summary>
+                    <p>Assumes monthly payments at a fixed annual rate. Fees and extra payments are excluded. No entry will be posted.</p>
+                    <div class="controls">
+                        <label>Principal · @_currency<input type="number" step="0.01" @bind="_principal"/></label>
+                        <label>Annual rate %<input type="number" step="any" @bind="_rate"/></label>
+                        <label>Term in months<input type="number" min="1" max="600" @bind="_term"/></label>
+                    </div>
+                    @if(_principal>0 && _principal<=1_000_000_000_000m && decimal.Round(_principal,2)==_principal &&
+                        _rate>=0 && _rate<=100 && _term>=1 && _term<=600)
+                    {
+                        var payments=BookAnalysis.LoanPlan(_principal,_rate,_term);
+                        <p>First payment @F(payments[0].Principal+payments[0].Interest) · Total interest @F(payments.Sum(p=>p.Interest))</p>
+                        <details><summary>Monthly schedule</summary>
+                            <div class="scroll"><table><thead><tr><th>Month</th><th>Principal</th><th>Interest</th><th>Remaining</th></tr></thead>
+                                <tbody>@foreach(var p in payments){<tr><td>@p.Month</td><td>@p.Principal.ToString("N2")</td><td>@p.Interest.ToString("N2")</td><td>@p.Balance.ToString("N2")</td></tr>}</tbody>
+                            </table></div>
+                        </details>
+                    }
+                    else {<small>Enter positive principal, an annual rate from 0 to 100 and a term from 1 to 600 months.</small>}
+                </details>
+                <section class="panel stack">
+                    <h2>Cash scenarios</h2>
+                    <p>Compare a steady monthly plan with a change in receipts, a new hire or a one-time purchase. Scenarios leave the journal untouched.</p>
+                    <div class="controls">
+                        <label>Starting cash<input type="number" step="0.01" @bind="_starting"/></label>
+                        <label>Monthly receipts<input type="number" step="0.01" @bind="_income"/></label>
+                        <label>Monthly spending<input type="number" step="0.01" @bind="_expenses"/></label>
+                        <button @onclick="()=>_starting=Report(_year).Cash">Use year-end cash</button>
+                    </div>
+                    <div class="controls">
+                        <label>Receipts change %<input type="number" @bind="_change"/></label>
+                        <label>Added monthly cost<input type="number" step="0.01" @bind="_extra"/></label>
+                        <label>Upfront cost<input type="number" step="0.01" @bind="_upfront"/></label>
+                        <label>Months<input type="number" min="1" max="600" @bind="_months"/></label>
+                    </div>
+                    @if(plan.Length>0)
+                    {
+                        <div class="notice">
+                            <small>Month @_months · scenario ending balance</small>
+                            <b class="amount">@F(plan[^1].Balance)</b>
+                            <p>Baseline @F(_starting+(_income-_expenses)*_months) · @(plan.FirstOrDefault(p=>p.Balance<0) is {} low?"First negative month "+low.Month:"No negative month-end")</p>
+                        </div>
+                        <div class="bars" role="img" aria-label="Projected month-end balances, negative months in amber">
+                            @foreach(var point in plan.Where((p,i)=>i%Math.Max(1,plan.Length/48)==0))
+                            {<span class="@(point.Balance<0?"loss":"")" style="height:@Bar(plan,point)%" title="Month @point.Month · @F(point.Balance)"></span>}
+                        </div>
+                        <div class="controls">@NameField<button @onclick="SaveScenario">Save assumptions</button></div>
+                    }
+                    else {<p role="alert">Check positive amounts, receipt change from −100% to 1000% and 1 to 600 months.</p>}
+                    @foreach(var s in Data.Items.Where(i=>i.Kind=="Scenario")){<button @onclick="()=>UseScenario(s)">Load @s.Name · @s.Date</button>}
+                </section>
+            }
+            @if(_page=="Operations")
+            {
+                var due=BookAnalysis.Obligations(Data,book.Today);
+                <section class="panel stack">
+                    <h2>Open obligations · all units</h2>
+                    <small>As of @book.Today · @_currency · Only recorded occurrences, excluding completed and cancelled items.</small>
+                    <div class="scroll"><table><thead><tr><th>Due</th><th>Incoming</th><th>Outgoing</th><th>Net</th></tr></thead>
+                        <tbody>@foreach(var d in due){<tr><td>@d.Label</td><td>@d.Incoming.ToString("N2")</td><td>@d.Outgoing.ToString("N2")</td><td>@((d.Incoming-d.Outgoing).ToString("N2"))</td></tr>}</tbody>
+                    </table></div>
+                </section>
+            }
+            @if(_page=="Tax center")
+            {
+                var taxRows=Register().Where(i=>i.Kind is "Document" or "Tax question" or "Opportunity" or "Filing review").ToArray();
+                <FinanceOrganizerInterview @key="_year" Year="_year" Data="Data" Submit="Organize" />
+                <section class="panel stack">
+                    <h2>Tax organizer · @_year</h2>
+                    <p>@taxRows.Count(i=>i.Done) of @taxRows.Length tracked checks complete. This counts your list only. Check eligibility, dated publications and unsupported forms with your preparer.</p>
+                    @if(taxRows.Length>0){<progress value="@taxRows.Count(i=>i.Done)" max="@taxRows.Length"></progress>}
+                    <div class="between">Recorded payments <strong>@F(Register().Where(i=>i.Kind=="Payment").Sum(i=>i.Amount))</strong></div>
+                    <small>Use aliases for employers and households. Keep identifiers out of notes. Use Tax prep for the private interview and wage uploads. Filing review records a human check only. No filing or payment occurs.</small>
+                    <div class="actions">
+                        <button @onclick='()=>TaxDraft("questions")'>Ask for missing information</button>
+                        <button @onclick='()=>TaxDraft("savings")'>Review opportunities</button>
+                        <button @onclick='()=>TaxDraft("sources")'>Verify editions</button>
+                    </div>
+                    @ExportButton
+                </section>
+            }
+            <section class="panel stack">
+                <h2>@(_page=="Properties & units"?"Track separate activities":_page=="Tax center"?"Track evidence and questions":_page=="Planning"?"Goals & schedules":"Bills, invoices & reminders")</h2>
+                <div class="controls">
+                    <label>Record<select @bind="_kind" @bind:after="KindChanged">@foreach(var k in Kinds()){<option>@k</option>}</select></label>
+                    @NameField @DateField
+                </div>
+                <div class="controls">
+                    @AmountField
+                    @if(!BookAnalysis.Units.Contains(_kind)){ @UnitField }
+                    @if(_kind is "Property" or "Mileage" or "Asset schedule" or "Goal" or "Loan")
+                    {<label>@QuantityLabel<input type="number" step="any" @bind="_quantity"/></label>}
+                    @if(BookAnalysis.Operations.Contains(_kind))
+                    {<label>Repeat after completion<select @bind="_repeat"><option value="0">Once</option><option value="1">Monthly</option><option value="3">Quarterly</option><option value="12">Yearly</option></select></label>}
+                </div>
+                <label>Notes or evidence reference<input maxlength="500" @bind="_note"/></label>
+                <small>@KindHint</small>
+                <div><button class="primary" @onclick="Create" disabled="@(string.IsNullOrWhiteSpace(_memo) || (_page=="Tax center" && _date.Year!=_year))">Add record</button></div>
+                @if(_page=="Tax center" && _date.Year!=_year){<p role="alert">Choose a date in @_year.</p>}
+            </section>
+            <section class="panel stack">
+                <h2>@(_page=="Tax center"?_year.ToString():"All dates") · @Register().Count() records</h2>
+                @foreach(var i in Register())
+                {
+                    <div class="task">
+                        <div class="between"><b>@i.Name · @i.Kind</b><strong>@F(i.Amount)</strong></div>
+                        <small>@i.Date · @i.Unit @i.Note @(i.Cancelled?" · cancelled":i.Done?" · completed":"")</small>
+                        @if(BookAnalysis.Units.Contains(i.Kind))
+                        {
+                            var r=Report(_year,i.Name);
+                            <p>@_year · Income @F(r.Income) · Expenses @F(r.Expense) · Result @F(r.Profit)</p>
+                            @if(i.Kind=="Property"){<small>Ownership @i.Quantity% · amounts reflect the posted share</small>}
+                        }
+                        else if(i.Kind=="Asset schedule" && i.Quantity>0){<p>Monthly planning amount @F(i.Amount/i.Quantity) · @i.Quantity months</p>}
+                        else if(i.Kind=="Goal")
+                        {
+                            <p>@F(i.Quantity) saved · @F(Math.Max(0,i.Amount-i.Quantity)) remaining</p>
+                            @if(!i.Done)
+                            {
+                                <div class="controls"><label>Updated savings<input type="number" min="0" step="0.01" @bind="_quantity"/></label>
+                                    <button @onclick='()=>Apply(Command("progress") with {Target=i.Id})'>Update progress</button>
+                                </div>
+                            }
+                        }
+                        else if(i.Kind=="Mileage"){<p>@i.Quantity miles</p>}
+                        @if(i.Kind=="Loan"){<button @onclick="()=>LoadLoan(i)">Use in payoff illustration</button>}
+                        @if(i.Kind=="Invoice" && !i.Cancelled){<button class="link" @onclick="()=>Invoice(i)">Download invoice draft</button>}
+                        @if(!i.Done && !BookAnalysis.Units.Contains(i.Kind))
+                        {
+                            @if(i.Kind is "Bill" or "Invoice" or "Lease" or "Payroll" or "Subscription")
+                            {
+                                <button @onclick="()=>Pay(i)">Record settlement</button>
+                                @if(_pay==i)
+                                {
+                                    <div class="controls">@DateField @CashField<label>Offset<select @bind="_offset">@Accounts</select></label></div>
+                                    <label>Match posting<select @bind="_match"><option value="">Record manually</option>
+                                        @foreach(var p in _pending.Where(p=>p.Date==_date && p.CashAccount==_cash && Math.Abs(p.Amount)==i.Amount)){<option value="@p.Reference">@p.Description · @F(p.Amount)</option>}
+                                    </select></label>
+                                    <small>Only record a payment already made. This does not move funds or run payroll.</small>
+                                    <button @onclick="()=>Settle(i)">Confirm journal entry</button>
+                                }
+                            }
+                            else {<button @onclick="()=>Settle(i)">Mark reviewed</button>}
+                            @if(BookAnalysis.Operations.Contains(i.Kind))
+                            {
+                                <details><summary>Cancel this item</summary>
+                                    <p>Stop this reminder and any future repeats. The journal stays unchanged.</p>
+                                    <label>Reason<input maxlength="100" value="@_reasons.GetValueOrDefault(i.Id)" @onchange="e=>_reasons[i.Id]=e.Value?.ToString()??string.Empty" /></label>
+                                    <button disabled="@string.IsNullOrWhiteSpace(_reasons.GetValueOrDefault(i.Id))" @onclick='()=>Apply(Command("cancel") with {Target=i.Id,Name=_reasons[i.Id]})'>Confirm cancellation</button>
+                                </details>
+                            }
+                        }
+                    </div>
+                }
+            </section>
+        }
+        </fieldset>
+    }
+</div>
+@code {
+    private RenderFragment DateField => @<label>Date · UTC<input type="date" @bind="_date"/></label>;
+    private RenderFragment NameField => @<label>Name or description<input maxlength="100" @bind="_memo"/></label>;
+    private RenderFragment AmountField => @<label>Amount · @_currency<input type="number" step="0.01" @bind="_amount"/></label>;
+    private RenderFragment Accounts => @<text>@foreach(var a in Data.Accounts){<option>@a.Name</option>}</text>;
+    private RenderFragment UnitOptions => @<text><option value="">Unassigned</option>@foreach(var u in Units){<option>@u</option>}</text>;
+    private RenderFragment CashField => @<label>Cash account<select @bind="_cash">@foreach(var name in Cash){<option>@name</option>}</select></label>;
+    private RenderFragment UnitField => @<label>Unit<select @bind="_unit">@UnitOptions</select></label>;
+    private RenderFragment ExportButton => @<div class="stack"><small>The unencrypted file includes descriptions, notes, schedules and all unit names. Review before sharing.</small><button @onclick="Export">Download all units · @_year workpapers</button></div>;
+    private Task Export()=>Download.InvokeAsync(($"workpapers-{Scope}-{_currency}-{_year}.txt",BookAnalysis.Workpapers(_book!,_year)));
+    private Task Invoice(BookItem i)=>Download.InvokeAsync(($"invoice-{i.Id:N}.txt",$"Invoice draft · {i.Id:N}\n{i.Name}\nDue {i.Date:yyyy-MM-dd}\n{i.Unit}\n{i.Note}\nTotal {F(i.Amount)}"));
+    private void FirstPage()=>_offsetPage=0;
+    private void SetYear(object? value)
+    {
+        if(int.TryParse(value?.ToString(),out int year) && year is >=1901 and <=9900)
+        {
+            _year=year;
+            FirstPage();
+            _companies=null;
+            if(_page=="Tax center") _date=new(year,12,31);
+        }
+    }
+    private BookIssue[] VisibleIssues()=>_issues.Where(i=>(_hidden||!Hidden(i)) &&
+        (i.Title+" "+i.Detail).Contains(_filter,StringComparison.OrdinalIgnoreCase)).ToArray();
+    private IEnumerable<BookPosting> PostedMatches(BookPosting p)
+    {
+        var used=BookAnalysis.Active(Data).SelectMany(j=>j.References).ToHashSet();
+        return Data.Postings.Where(x=>x.Date==p.Date && x.Amount==p.Amount && used.Contains(x.Reference));
+    }
+    private void Open(BookIssue i)
+    {
+        if(i.Section=="Review"){Pick(_pending.Single(p=>"posting/"+p.Reference==i.Key));return;}
+        if(i.Section=="Tax center") _year=i.Date.Year;
+        Navigate(i.Section);
+    }
+    private Task Ask(BookIssue issue)=>Discuss($"Please help me review this {Scope} record for {_currency} on {issue.Date:yyyy-MM-dd}. {issue.Title}. {issue.Detail}");
+    private Task TaxDraft(string command)=>Discuss($"[{Scope} {_year}] {command}");
+    private Task Organize((string[] Keys,bool Prior) input)=>Apply(Command("organize") with
+        {Date=new DateOnly(_year,12,31),Topics=input.Keys,IncludePrior=input.Prior});
+    private decimal Remaining(BookItem lot)=>lot.Quantity-Data.Items.Where(i=>i.Kind=="Sell"&&i.Note==lot.Id.ToString("N")).Sum(i=>i.Quantity);
+    private static int Bar(ProjectionPoint[] points,ProjectionPoint point)=>(int)Math.Max(2,100*Math.Abs(point.Balance)/Math.Max(1,points.Max(p=>Math.Abs(p.Balance))));
+    private string[] Kinds()=>_page switch
+    {
+        "Properties & units"=>BookAnalysis.Units,
+        "Planning"=>BookAnalysis.Planning.Where(k=>k!="Scenario").ToArray(),
+        "Tax center"=>BookAnalysis.Tax,
+        _=>BookAnalysis.Operations
+    };
+    private IEnumerable<BookItem> Register()=>Data.Items.Where(i=>Kinds().Contains(i.Kind) && (_page!="Tax center"||i.Date.Year==_year)).OrderBy(i=>i.Done).ThenBy(i=>i.Date);
+    private void KindChanged(){_repeat=0;_quantity=_amount=0;_unit=null;_note=_memo="";}
+    private string QuantityLabel=>_kind switch {"Property"=>"Ownership %","Goal"=>"Saved to date","Loan"=>"Rate %","Mileage"=>"Miles",_=>"Life in months"};
+    private string KindHint=>_kind switch
+    {
+        "Property"=>"Record your ownership and cost. Tag journal entries with this unit using only your share.",
+        "Asset schedule"=>"Enter the depreciable book value and months for a straight-line illustration. No tax depreciation is posted.",
+        "Payment"=>"Track a verified payment once. This record does not move money or change the tax return.",
+        "Invoice" or "Bill" or "Lease" or "Subscription" or "Payroll"=>"Use the due date. Confirm actual settlement to post to the cash ledger.",
+        _=>"These records help organize your work. They do not change journal balances."
+    };
+}

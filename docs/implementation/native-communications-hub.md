@@ -12,6 +12,37 @@ The canonical deep link for a conversation is `/organizations/{organizationId}/c
 - Human direct messages and group-channel messages are persisted normally. Merely adding an agent to an in-app channel does not invoke it.
 - Turn list, trace, stream, retry, and cancel operations are scoped beneath the Communications chat API and require active membership in that conversation.
 
+## Shared module agent panel
+
+`ContextualAgentChat` is the reusable direct chat panel. `AddCSweetApiClients` registers
+`AgentConversationService`. Its `Create` method returns a separate `AgentConversation` for
+each panel. Creating a session or selecting a shortcut makes no request. Open, Attach or Send
+resolves the private conversation and verifies the exact human and agent participants.
+The hub still authorizes each operation and owns the durable messages and turns.
+
+To add a module, supply the organization, the signed-in human's organization membership ID
+from the authorized workspace response, and an agent from its eligible directory.
+Use a Blazor `@key` that changes when the record or privacy scope changes so the old draft,
+attachments, previews and in-flight work are discarded. Keep the module's choice of agents,
+access rules and context composition in the module.
+
+| Extension | Use |
+| --- | --- |
+| `Suggestions`, `Prefix`, `Choose` | Stage commands for review. Only Send submits them. |
+| `ComposerTools`, `ComposeMessage` | Show controls and a context preview, then format the user's message with the selected context. |
+| `HistoryLimit`, `MessageTemplate` | Show recent direct messages with module actions. The default displays only the current exchange. Direct history spans modules and records. |
+| `AllowAttachments`, `StageAttachment` | Enable multiple files and stage revisions from the open conversation. Use `AttachmentCommand` for a single file with a fixed command. |
+| `Sent`, `Completed`, `HistoryUpdated` | Clear local inputs after confirmation, reload output after a successful turn, or refresh related files after a history read. |
+
+The session reuses the delivery key for the same unconfirmed text and ordered file IDs.
+It checks the returned chat, sender, user message, turn and target agent. Streamed output is
+a preview. After interruption or completion the panel reads the authorized turn again.
+After leaving a panel, check the direct conversation before resending an uncertain request.
+
+See `FinanceDesk` for scoped commands and `StudioChat` for campaign context, draft comparison
+and media revisions. `AgentConversationTests.LostConfirmationQueuesOneDirectTurnAndRecoversTheAgentsReply`
+exercises delivery through the real hub with a scripted SDK agent.
+
 ## Platform capabilities
 
 Communication access is deny-by-default for agents. A plugin must declare a capability in its manifest and an administrator must grant it to the installed revision.

@@ -78,6 +78,7 @@
 
 @code {
     [Parameter] public Guid OrganizationId { get; set; }
+    [Parameter] public EventCallback Changed { get; set; }
     private string Url => $"api/core/organizations/{OrganizationId:D}/inference-budgets/bank";
     private BankSettings? _settings;
     private Guid? _reviewer;
@@ -135,6 +136,7 @@
             _reviewer = _settings?.ReviewerId;
             _rows = _settings!.Accounts.Select(a => new Row(a)).ToArray();
             if (path == "grant") _message = "Bank access saved.";
+            if (path!=null) await Changed.InvokeAsync();
         }
         catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException or JSException)
         {

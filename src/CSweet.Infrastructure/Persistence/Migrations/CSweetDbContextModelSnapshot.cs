@@ -2784,6 +2784,32 @@ namespace CSweet.Infrastructure.Persistence.Migrations
                     b.ToTable("ArtifactRevisions");
                 });
 
+            modelBuilder.Entity("CSweet.Domain.Core.FinanceBook", b =>
+                {
+                    b.Property<Guid>("OrganizationId").HasColumnType("uuid");
+                    b.Property<Guid>("MemberKey").HasColumnType("uuid");
+                    b.Property<string>("Currency").HasMaxLength(3).HasColumnType("character varying(3)");
+                    b.Property<byte[]>("Payload").IsRequired().HasColumnType("bytea");
+                    b.Property<Guid>("Revision").IsConcurrencyToken().HasColumnType("uuid");
+                    b.HasKey("OrganizationId", "MemberKey", "Currency");
+                    b.ToTable("FinanceBook");
+                });
+
+            modelBuilder.Entity("CSweet.Domain.Core.FinanceRecord", b =>
+                {
+                    b.Property<string>("Id").HasColumnType("text");
+                    b.Property<Guid?>("BusinessId").HasColumnType("uuid");
+                    b.Property<Guid>("OrganizationId").HasColumnType("uuid");
+                    b.Property<Guid?>("OwnerId").HasColumnType("uuid");
+                    b.Property<byte[]>("ProtectedReceipt").HasColumnType("bytea");
+                    b.Property<string>("ProtectedReview").IsRequired().HasColumnType("text");
+                    b.HasKey("Id");
+                    b.HasIndex("BusinessId");
+                    b.HasIndex("OrganizationId", "OwnerId");
+                    b.ToTable("FinanceRecord", t => t.HasCheckConstraint("CK_FinanceRecord_Owner",
+                        """("BusinessId" IS NOT NULL AND "BusinessId" = "OrganizationId" AND "OwnerId" IS NULL) OR ("OwnerId" IS NOT NULL AND "BusinessId" IS NULL)"""));
+                });
+
             modelBuilder.Entity("CSweet.Domain.Core.PersonalBankConnection", b =>
                 {
                     b.Property<Guid>("OrganizationId").HasColumnType("uuid");
@@ -18968,6 +18994,20 @@ namespace CSweet.Infrastructure.Persistence.Migrations
                         .IsRequired();
 
                     b.Navigation("Artifact");
+                });
+
+            modelBuilder.Entity("CSweet.Domain.Core.FinanceBook", b =>
+                {
+                    b.HasOne("CSweet.Domain.Core.Organization", null).WithMany().HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Cascade).IsRequired();
+                });
+
+            modelBuilder.Entity("CSweet.Domain.Core.FinanceRecord", b =>
+                {
+                    b.HasOne("CSweet.Domain.Core.BankConnection", null).WithMany().HasForeignKey("BusinessId")
+                        .OnDelete(DeleteBehavior.Cascade);
+                    b.HasOne("CSweet.Domain.Core.PersonalBankConnection", null).WithMany().HasForeignKey("OrganizationId", "OwnerId")
+                        .OnDelete(DeleteBehavior.Cascade);
                 });
 
             modelBuilder.Entity("CSweet.Domain.Core.PersonalBankConnection", b =>

@@ -12,7 +12,7 @@ using MudBlazor.Services;
 
 namespace CSweet.UnitTests;
 
-public sealed class BankAccountsRenderingTests
+public sealed partial class BankAccountsRenderingTests
 {
     [Theory]
     [InlineData(false)]

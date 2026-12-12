@@ -1,0 +1,22 @@
+.books { min-width:0; }
+.scroll { overflow:auto; max-height:24rem; min-width:0; }
+fieldset { border:0; padding:0; margin:0; min-width:0; }
+.tabs { display:flex; gap:.4rem; flex-wrap:wrap; }
+.tabs button[aria-pressed=true] { background:var(--ink); color:white; border-color:var(--ink); }
+.tabs span { padding:.15rem .38rem; border-radius:1rem; background:var(--tint); color:var(--accent); }
+.task { padding:.8rem 0; border-top:1px solid var(--edge); display:grid; gap:.45rem; min-width:0; }
+.task p,details p { margin:.25rem 0; }
+summary { cursor:pointer; color:var(--accent); font-weight:600; }
+details[open] > :not(summary) { margin-top:.6rem; }
+.currency {max-width:6rem;}
+progress { width:100%; accent-color:var(--accent); }
+table { width:100%; font-variant-numeric:tabular-nums; text-align:right; }
+th,td { padding:.4rem; border-bottom:1px solid var(--edge); }
+th:first-child,td:first-child {text-align:left;}
+.bars { display:flex; height:112px; align-items:end; gap:3px; border-bottom:1px solid var(--edge); }
+.bars span { flex:1; background:#18736a; border-radius:4px 4px 0 0; }
+.bars span.loss { background:#b45d1a; }
+.books ::deep input,.books ::deep select { min-width:0; max-width:100%; }
+.books .controls > div { flex:1; }
+.books small { overflow-wrap:anywhere; }
+.books pre { white-space:pre-wrap; font-size:.84rem; padding:.75rem; background:var(--tint); border-radius:.5rem; }

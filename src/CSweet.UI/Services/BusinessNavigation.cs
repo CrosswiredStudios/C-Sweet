@@ -60,6 +60,7 @@ public static class BusinessNavigation
             if (string.Equals(segments[2], "projects", StringComparison.OrdinalIgnoreCase)) return $"/organizations/{businessId}/projects";
             if (string.Equals(segments[2], "work", StringComparison.OrdinalIgnoreCase)) return $"/organizations/{businessId}/projects?view=boards";
             if (string.Equals(segments[2], "compute", StringComparison.OrdinalIgnoreCase)) return $"/organizations/{businessId}/compute";
+            if (string.Equals(segments[2], "finance", StringComparison.OrdinalIgnoreCase)) return $"/organizations/{businessId}/finance";
             if (string.Equals(segments[2], "calendar", StringComparison.OrdinalIgnoreCase))
             {
                 var query = (currentPath ?? "").Split('?', 2);

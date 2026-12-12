@@ -1,0 +1,27 @@
+@using CSweet.Contracts.Core
+<details class="panel">
+    <summary>Build a checklist for @Year</summary>
+    <div class="stack">
+        <small>Select relevant topics. Previous document names are optional reminders. No amounts or tax rules transfer from a prior year.</small>
+        @foreach(var topic in FinanceOrganizer.Topics)
+        {
+            <label class="check"><input type="checkbox" checked="@_selected.Contains(topic.Key)" @onchange="()=>Toggle(topic.Key)" /> @topic.Question</label>
+        }
+        @if(Data.Items.Any(i=>i.Kind=="Document" && i.Date.Year==Year-1))
+        {
+            <label class="check"><input type="checkbox" @bind="_previous" /> Include prior-year document reminders</label>
+        }
+        <details><summary>Preview requested checks</summary>
+            <ul>@foreach(var item in FinanceOrganizer.Checklist(_selected)){<li>@item.Name</li>}</ul>
+        </details>
+        <button @onclick="()=>Submit.InvokeAsync((_selected.Order().ToArray(),_previous))">Add missing checks for @Year</button>
+    </div>
+</details>
+@code {
+    [Parameter] public int Year {get;set;}
+    [Parameter] public BookData Data {get;set;}=default!;
+    [Parameter] public EventCallback<(string[] Keys,bool Prior)> Submit {get;set;}
+    private readonly HashSet<string> _selected=[];
+    private bool _previous;
+    private void Toggle(string key){if(!_selected.Add(key))_selected.Remove(key);}
+}

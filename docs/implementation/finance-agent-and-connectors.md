@@ -1,6 +1,25 @@
 # Finance Agent and financial connectors
 
-The SimpleFIN pilot supports CFO 0.5.0 and TaxPrep 0.1.0. The wider roadmap below remains a draft.
+The Finance workspace uses the Headquarters SimpleFIN connector. Its contextual actions target CFO 0.6.0 and TaxPrep 0.4.0 with Agent SDK 5.56.0. See [Books and planning](features/finance-books.md) for the journal, operational registers, specialist reviews, year organizer and remaining release work. The original roadmap below is historical.
+
+## Finance workspace
+
+Apply the normal Headquarters migrations through `20261212234000_FinanceBooks` and deploy the API and UI together. Keep the existing data protection key ring. Update the agents through their published releases and Installed Agents. There is no separate connector plugin. Viewing and annotating transactions does not require an agent.
+
+Open **Finance** for the selected organization at `/organizations/{organizationId}/finance`. `FinanceEndpoints` derives the active human member from the signed-in application user. A human CEO can switch between company records and their own personal data. Other active human members start in their own personal workspace. The scope switch discards the prior selection, local chat draft, filters and company document list.
+
+1. In **Accounts & access**, connect SimpleFIN or import an annual personal statement. Choose the accounts for any agent separately. Check the UTC window against the original statements. The business feed covers recent history only. Personal imports replace a single year.
+2. From **Overview**, open a total or an attention item. `BankFeedService.BuildWorkspace` calculates totals across the selected period, account and currency before search and pagination. A debit above three times the median of at least five debits is flagged. A repeated account, description and debit amount in distinct months suggests recurrence. Both checks use the full snapshot for that account selection.
+3. In **Transactions**, set a category, note or review flag. Upload one receipt of up to 4 MB or link an accessible company revision. The bank entry stays intact. CSV export includes all matching rows, including notes. A flag by itself neither shares evidence nor claims a deduction.
+4. In **Reports**, check reviewed cash movement, compare monthly inflows and outflows, set a monthly outflow limit per currency or download Markdown. Current balances and the 13-week projection use the latest snapshot even when viewing a past month. The projection extends the average daily net movement across the available window, including transfers. A bank statement alone cannot establish profitability or a balance sheet.
+5. Save a company draft, then use **Documents** to check the revision and grant explicit view access. Check existing permissions before replacing a recipient's grants. A tax review request sends the document reference. The preparer selects the accepted revision if present, otherwise the latest, and rechecks it on later reads. Personal reports download locally and stay out of company Documents.
+6. In **Tax prep**, check the recipient, case and year before sending. The checklist, publication editions, redacted W-2 upload, manual answers, business evidence requests and workpapers use the existing private conversation. For a first test use the synthetic image in the TaxPrep repository. Compare boxes before confirming. The agent prepares review drafts only. It does not file a return, pay tax or guarantee jurisdictional completeness.
+
+`FinanceRecord` encrypts annotations and receipt bytes separately. Each review is bound to the source, member or business, account, currency and exact posting. A changed entry requires a fresh review. Replacing a snapshot can leave old reviews inaccessible until the same posting returns. Disconnect cascades to local records. It leaves prior exports, chat history, data already sent to the configured provider and documents in place. An edit invalidates the snapshot revision for stale readers.
+
+`FinanceDesk` uses the [shared module agent panel](native-communications-hub.md#shared-module-agent-panel). `ContextualAgentChat` shows the outgoing request and waits for Send. `AgentConversationService` verifies the direct participants and reuses the delivery key for an unchanged, unconfirmed request. Posting shortcuts send a revision and opaque reference. Each agent resolves that reference against its own currently authorized pages. Receipt bytes and review notes stay out of the request. The Finance panel shows its current exchange. Full history lives in Communications and can span multiple years and filing tracks.
+
+Run `BankFeedTests`, `BankAccountsRenderingTests` and `BusinessNavigationTests` in Headquarters. The agent harness scenarios `FinancePostingRequiresTheSelectedSnapshotAndGrant`, `FinanceDeskReviewsOnlyTheBoundPostingWithoutChangingTaxFigures`, `FinanceDeskConfirmsWagesInTheSelectedCaseAcrossRestart` and `LiveSyntheticWageImageBecomesAProposalThenConfirmedIncome` cover the contextual actions. The live image case requires the local inference configuration described in the TaxPrep README.
 
 ## Optional reviewer and preparation workflow
 

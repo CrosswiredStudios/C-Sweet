@@ -1,0 +1,161 @@
+@using CSweet.Contracts.Core
+@using static CSweet.Contracts.Core.FinanceCategories
+
+@if(Selected is {} entry)
+{
+    <section class="panel stack">
+        <div class="between"><button class="link" @onclick="()=>SelectedChanged.InvokeAsync(null)">← Transactions</button><span class="badge">@entry.Posted.ToString("MMM d, yyyy")</span></div>
+        <h2>@entry.Description</h2>
+        <p class="amount">@Workspace.Currency @entry.Amount.ToString("N2")</p>
+        <p>@entry.Name · @(entry.Recurring?"Possible recurring payment · ":"")@(entry.Unusual?"Large debit · ":"")Posted</p>
+        <label>Category
+            <select @bind="_category">
+                <option value="">Select a category</option>
+                @foreach(var key in Personal?FinanceCategories.Personal:Company){<option value="@key">@key</option>}
+            </select>
+        </label>
+        <label class="check"><input type="checkbox" @bind="_tax" disabled="@ExcludedFromTax"/> Flag for tax review</label>
+        <small>Flags are for your review only. No tax amount is applied automatically.</small>
+        <label>Review note<input maxlength="500" @bind="_note" placeholder="Purpose or follow-up, without sensitive numbers"/></label>
+        @if(!Personal)
+        {
+            <label>Match to a company document
+                <select @bind="_document" @bind:after="PickRevision">
+                    <option value="">No linked document</option>
+                    @foreach(var doc in Documents.Where(d=>d.LatestRevisionId.HasValue))
+                    {
+                        <option value="@doc.Id">@doc.Title · v@doc.LatestRevisionNumber</option>
+                    }
+                </select>
+            </label>
+            @if(_document!=null && _revision!=null)
+            {
+                <a href="@($"/organizations/{OrganizationId}/documents?artifact={_document}&revision={_revision}")">Check linked revision ↗</a>
+                <small>Verify vendor, date and amount before saving. Matching does not change document permissions.</small>
+            }
+        }
+        @if(entry.ReceiptType!=null)
+        {
+            <div class="actions">
+                <button disabled="@Busy" @onclick="()=>Download.InvokeAsync(entry)">Download receipt</button>
+                <label class="check"><input type="checkbox" @bind="_remove"/> Remove on save</label>
+            </div>
+        }
+        <label>@(entry.ReceiptType==null?"Attach":"Replace") receipt · PNG, JPEG or PDF up to 4 MB
+            <InputFile accept=".png,.jpg,.jpeg,.pdf" OnChange="ReadReceipt" disabled="@(_reading || Busy)"/>
+        </label>
+        <small>@(Personal?"Only you":"Company finance administrators") can download this receipt. It is excluded from bank grants and reports.</small>
+        @if(_error!=null){<span role="alert">@_error</span>}
+        <div class="actions">
+            <button class="primary" disabled="@(Busy || _reading || _category=="" || _error!=null)" @onclick="Save">Save review</button>
+            @if(entry.Review!=null)
+            {
+                @if(_confirm){<button class="danger" @onclick="()=>Edited.InvokeAsync(new(Workspace.Revision,entry.Reference,null))" disabled="@Busy">Confirm removal including receipt</button>}
+                else{<button @onclick="()=>_confirm=true">Remove review</button>}
+            }
+        </div>
+        @if(entry.ReviewedAt.HasValue){<small>Last reviewed @entry.ReviewedAt.Value.ToString("u")</small>}
+    </section>
+}
+else
+{
+    <section class="panel stack">
+        <div class="between"><h2>Posted activity · @Workspace.Matches.ToString("N0")</h2><button class="link" @onclick="()=>Export.InvokeAsync()" disabled="@(Busy || Workspace.Matches==0)">Export matches ↓</button></div>
+        <div class="controls">
+            <label>Show
+                <select value="@(Query.Filter??"all")" @onchange="ApplyFilter" disabled="@Busy">
+                    @foreach(var pair in Filters){<option value="@pair.Key">@pair.Value</option>}
+                </select>
+            </label>
+            <label>Category
+                <select value="@Query.Category" @onchange="ApplyCategory" disabled="@Busy">
+                    <option value="">All categories</option>
+                    @foreach(var c in Workspace.Report!.Categories){<option value="@c.Name">@c.Name</option>}
+                </select>
+            </label>
+        </div>
+        <form class="controls" @onsubmit="Find" @onsubmit:preventDefault>
+            <label>Description or note<input type="search" maxlength="100" @bind="_search" @bind:event="oninput"/></label>
+            <button disabled="@Busy" type="submit">Search</button>
+            <button class="link" type="button" disabled="@Busy" @onclick="Clear">Reset</button>
+        </form>
+        <div>
+            @foreach(var item in Workspace.Postings)
+            {
+                <button class="line" @key="item.Reference" disabled="@Busy" @onclick="()=>SelectedChanged.InvokeAsync(item)">
+                    <span><b>@item.Description</b><small>@item.Posted.ToString("MMM d") · @item.Name · @(item.Review?.Category??Pending)</small>
+                    @if(item.Recurring){<span class="badge">Recurring?</span>}
+                    @if(item.Unusual){<span class="badge warn">Large</span>}
+                    @if(item.Review?.TaxReview==true){<span class="badge">Tax review</span>}
+                    @if(item.ReceiptType!=null || item.Review?.DocumentId!=null){<span class="badge">Evidence</span>}
+                    </span>
+                    <strong class="@(item.Amount>0?"positive":"")">@item.Amount.ToString("+#,##0.00;-#,##0.00;0.00") →</strong>
+                </button>
+            }
+            @if(Workspace.Matches==0){<p>No matching postings. Check filters and statement coverage.</p>}
+        </div>
+        @if(Workspace.Matches>PageSize)
+        {
+            <div class="between"><button disabled="@(Busy || Query.Offset==0)" @onclick="()=>Page(-1)">Previous</button>
+                <span>@(Query.Offset+1)–@(Query.Offset+Workspace.Postings.Length) of @Workspace.Matches</span>
+                <button disabled="@(Busy || Query.Offset+PageSize>=Workspace.Matches)" @onclick="()=>Page(1)">Next</button>
+            </div>
+        }
+    </section>
+}
+@code {
+    [Parameter] public Guid OrganizationId {get;set;}
+    [Parameter,EditorRequired] public FinanceWorkspace Workspace {get;set;}=default!;
+    [Parameter,EditorRequired] public FinanceQuery Query {get;set;}=default!;
+    [Parameter] public bool Personal{get;set;}
+    [Parameter] public bool Busy{get;set;}
+    [Parameter] public FinancePosting? Selected{get;set;}
+    [Parameter] public EventCallback<FinancePosting?> SelectedChanged{get;set;}
+    [Parameter] public List<ArtifactDocumentSummary> Documents {get;set;}=[];
+    [Parameter] public EventCallback<FinanceQuery> Changed{get;set;}
+    [Parameter] public EventCallback<FinanceChange> Edited{get;set;}
+    [Parameter] public EventCallback<FinancePosting> Download{get;set;}
+    [Parameter] public EventCallback Export{get;set;}
+    private static readonly Dictionary<string,string> Filters=new(){
+        ["all"]="All postings",["in"]="Money in",["out"]="Money out",["review"]="Unreviewed",
+        ["tax"]="Tax review",["unusual"]="Large payments",["recurring"]="Possible recurring",["receipt"]="With evidence",
+        ["transfer"]="Transfers",["classified"]="Reviewed operating activity"};
+    private string _category="",_note="",_search="";
+    private string? _loaded,_error,_lastSearch;
+    private byte[]? _receipt;
+    private Guid? _document,_revision;
+    private bool _remove,_confirm,_tax,_reading;
+    private bool ExcludedFromTax=>_category is Transfer or Excluded;
+    protected override void OnParametersSet()
+    {
+        if(_lastSearch!=Query.Search){_lastSearch=Query.Search;_search=Query.Search??"";}
+        if(_loaded==Selected?.Reference)return;
+        _loaded=Selected?.Reference;
+        _category=Selected?.Review?.Category??"";
+        _tax=Selected?.Review?.TaxReview==true;
+        _note=Selected?.Review?.Note??"";
+        _document=Selected?.Review?.DocumentId;
+        _revision=Selected?.Review?.DocumentRevisionId;
+        _receipt=null;_remove=_confirm=_reading=false;_error=null;
+    }
+    private void PickRevision()=>_revision=Documents.FirstOrDefault(d=>d.Id==_document)?.LatestRevisionId;
+    private Task Save()=>Edited.InvokeAsync(new(Workspace.Revision,Selected!.Reference,
+        new(_category,!ExcludedFromTax && _tax,_note.Trim(),_document,_revision),_remove?null:_receipt,_remove));
+    private async Task ReadReceipt(InputFileChangeEventArgs e)
+    {
+        var row=_loaded;_reading=true;_receipt=null;_error=null;
+        try{
+            await using var stream=e.File.OpenReadStream(MaxReceiptBytes);
+            using var buffer=new MemoryStream();
+            await stream.CopyToAsync(buffer);
+            if(_loaded==row){_receipt=buffer.ToArray();_remove=false;}
+        }
+        catch(Exception){if(row==_loaded)_error="Could not read this receipt. Select a file up to 4 MB.";}
+        finally{if(row==_loaded)_reading=false;}
+    }
+    private Task Page(int delta)=>Changed.InvokeAsync(Query with {Offset=Query.Offset+delta*PageSize});
+    private Task Find()=>Changed.InvokeAsync(Query with {Search=_search.Trim(),Offset=0});
+    private Task ApplyFilter(ChangeEventArgs e)=>Changed.InvokeAsync(Query with {Filter=e.Value?.ToString(),Offset=0});
+    private Task ApplyCategory(ChangeEventArgs e)=>Changed.InvokeAsync(Query with {Category=e.Value?.ToString(),Offset=0});
+    private Task Clear(){_search="";return Changed.InvokeAsync(Query with {Category=null,Filter=null,Search=null,Offset=0});}
+}

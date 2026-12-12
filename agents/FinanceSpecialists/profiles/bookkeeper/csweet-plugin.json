@@ -1,0 +1,89 @@
+{
+  "manifestVersion": "2.0",
+  "kind": "agent",
+  "rolePolicy": {
+    "baseType": "individual-contributor",
+    "profile": "individual-contributor.v1",
+    "requiresProject": false,
+    "declaredRoleKeys": [
+      "bookkeeper"
+    ],
+    "specializationKeys": [
+      "bookkeeper-review"
+    ]
+  },
+  "id": "com.csweet.finance.bookkeeper",
+  "name": "Bookkeeper",
+  "version": "0.1.0",
+  "publisher": {
+    "id": "com.csweet",
+    "name": "C-Sweet"
+  },
+  "runtime": {
+    "type": "dotnet-project",
+    "projectPath": "src/FinanceSpecialist/FinanceSpecialist.csproj",
+    "targetFramework": "net10.0",
+    "defaultActivationMode": "OnDemand",
+    "defaultTickFrequencySeconds": 300,
+    "supportsMultipleInstallations": true,
+    "maximumConcurrentJobs": 1
+  },
+  "protocol": {
+    "minimumVersion": "2.0",
+    "maximumVersion": "2.x"
+  },
+  "provides": [
+    {
+      "name": "assistant.converse.v1",
+      "description": "Find unposted entries and possible duplicates, explain reconciliation and guide the close.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": true
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true
+      },
+      "executionTimeoutSeconds": 60,
+      "idempotency": "work-item"
+    }
+  ],
+  "requires": [
+    {
+      "name": "communication.chat.read.v1",
+      "scope": "organization",
+      "purpose": "Verify membership of a private review.",
+      "modelVisible": false
+    }
+  ],
+  "events": {
+    "subscribes": [
+      "com.csweet.user.message.received.v1"
+    ]
+  },
+  "configuration": [],
+  "credentials": [],
+  "webAccess": {
+    "mode": "None",
+    "rules": []
+  },
+  "ui": [],
+  "catalog": {
+    "license": {
+      "spdxId": "LicenseRef-Unspecified"
+    },
+    "category": "Finance",
+    "role": {
+      "key": "bookkeeper",
+      "name": "Bookkeeper"
+    },
+    "summary": "Find unposted entries and possible duplicates, explain reconciliation and guide the close.",
+    "longDescription": "Find unposted entries and possible duplicates, explain reconciliation and guide the close. Uses only the review summary you explicitly send in a private chat. No remote inference or bank permissions.",
+    "keywords": [
+      "finance",
+      "review",
+      "bookkeeper"
+    ],
+    "documentationUrl": "README.md"
+  }
+}

@@ -1,0 +1,10 @@
+@page "/organizations/{OrganizationId:guid}/finance"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@using CSweet.UI.Components.Finance
+<PageTitle>Finance · C-Sweet</PageTitle>
+<EmployeePortraitScope OrganizationId="OrganizationId" @key="OrganizationId">
+    <FinanceDesk OrganizationId="OrganizationId" />
+</EmployeePortraitScope>
+@code {
+    [Parameter] public Guid OrganizationId {get;set;}
+}

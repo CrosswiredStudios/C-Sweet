@@ -7,6 +7,32 @@ unless `CSweet:AgentCatalog:LocalDirectoryEnabled` is `true`. Only `kind: "agent
 provider plugins (`remote-mcp`, `connector`) are installed by immutable repository import instead.
 `src/CSweet.Api/Plugins/**` is excluded from the host build, so clones placed there do not compile into the API.
 
+## Populate the Development catalog
+
+From the repository root in PowerShell 7, point `Add-LocalCatalogAgents.ps1` at the trusted
+parent directories of your first-party Git checkouts. The default is the parent of this repository.
+
+```powershell
+$roots = @('..', 'D:\Repositories')
+./scripts/Add-LocalCatalogAgents.ps1 -RepositoryRoot $roots -WhatIf
+./scripts/Add-LocalCatalogAgents.ps1 -RepositoryRoot $roots
+
+$env:CSWEET_TEST_LOCAL_CATALOG = (Resolve-Path src/CSweet.Api).Path
+dotnet test tests/CSweet.UnitTests -c Release --filter FullyQualifiedName~LocalDirectory_DiscoversEveryFirstPartyAgent
+```
+
+The script matches repository names and manifest IDs against `src/CSweet.Api/first-party-agents.json`.
+It also calls `Add-FinanceSpecialists.ps1` for the nine local Finance profiles under
+`agents/FinanceSpecialists`. Each profile is an independently reviewable source with its own grants.
+It adds a snapshot of selected working-tree sources and resources, including new, unignored source
+files. Review local changes first. It skips existing IDs, warns about different versions and missing
+repositories, and never updates an installed agent. Snapshots are ignored by Git and do not follow
+future edits. For ongoing development, use a checkout directly in the catalog folder instead.
+The optional test uses `LocalDirectoryAgentCatalogProvider` to check discovery and archive the two
+Finance agents without installing them.
+
+## Add an individual checkout
+
 Place each locally developed agent in its own immediate child folder:
 
 ```text
@@ -54,7 +80,5 @@ folder are rejected.
 Override the folder with `CSweet:AgentCatalog:LocalDirectoryPath` or the corresponding
 `CSweet__AgentCatalog__LocalDirectoryPath` environment variable.
 
-When C-Sweet is launched through the Aspire AppHost, it also detects agent repositories checked
-out beside the C-Sweet repository. This lets contributors review and hire a local first-party
-checkout without requiring anonymous access to its GitHub repository. An explicitly configured
-local directory always takes precedence.
+The bundled first-party listings and the Development directory have separate source identities.
+Choose the local source to review a snapshot before its upstream repository is available.

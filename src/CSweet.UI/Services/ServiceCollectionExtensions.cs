@@ -29,6 +29,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IActivityRealtime>(sp => sp.GetRequiredService<AppRealtimeState>());
         services.TryAddSingleton(TimeProvider.System);
         services.AddScoped<IChatTurnApiClient, ChatTurnApiClient>();
+        services.AddScoped<AgentConversationService>();
         services.AddScoped<IAgentApiClient, AgentApiClient>();
         services.AddScoped<IPluginApiClient, PluginApiClient>();
         services.AddScoped<AuthSessionStore>();

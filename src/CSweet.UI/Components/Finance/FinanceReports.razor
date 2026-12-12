@@ -1,0 +1,131 @@
+@using CSweet.Contracts.Core
+@using System.Globalization
+@using System.Text
+
+<section class="panel stack">
+    <div class="between"><h2>Cash flow</h2><span class="badge">@Workspace.Currency · @Period</span></div>
+    <p>@Report.Posted posted transactions, including transfers and financing.</p>
+    <div>
+        <button class="line" @onclick='()=>Show("in")'><b>Money in</b><strong class="positive">@Money(Report.In) →</strong></button>
+        <button class="line" @onclick='()=>Show("out")'><b>Money out</b><strong>@Money(Report.Out) →</strong></button>
+        <button class="line" @onclick='()=>Show("all")'><b>Net movement</b><strong>@Money(Report.In-Report.Out) →</strong></button>
+    </div>
+    <div class="actions">
+        <button @onclick="()=>Download.InvokeAsync(Summary())" disabled="@Busy">Download report ↓</button>
+        @if(!Personal)
+        {
+            <button class="primary" @onclick="()=>Publish.InvokeAsync(Summary())" disabled="@Busy">Save draft to company Documents</button>
+        }
+    </div>
+</section>
+<section class="panel stack">
+    <h2>Monthly movement</h2>
+    <small>Across the snapshot · Inflows in green, outflows in purple. * Partial period</small>
+    <table class="months">
+        <thead><tr><th>Month</th><th>In</th><th>Out</th></tr></thead>
+        <tbody>
+        @foreach(var row in Report.Periods)
+        {
+            <tr class="@(row.Month==Workspace.Month?"current":"")">
+                <th scope="row">@row.Month@(row.Partial?"*":"")</th>
+                <td>@Money(row.In)<i style="@Width(row.In)"></i></td>
+                <td>@Money(row.Out)<i style="@Width(row.Out)"></i></td>
+            </tr>
+        }
+        </tbody>
+    </table>
+    @if(Report.Forecast is decimal projected)
+    {
+        <h3>13-week projection · @Workspace.Currency @Money(projected)</h3>
+        <p>Latest balances plus 91 days at the average daily net movement across the entire snapshot. This assumes a steady pace, including any transfers or one-time payments.</p>
+        @if(Report.Runway is decimal days){<p>At that pace, balances would last about @days.ToString("N0") days.</p>}
+    }
+    else {<small>A projection requires fresh balances and at least a week of bank history with postings.</small>}
+</section>
+<section class="panel stack">
+    <div class="between"><h2>Categories</h2><button class="link" @onclick='()=>Show("review")'>@Report.Unreviewed unreviewed →</button></div>
+    <p>Reviewed inflows of @Money(Report.Income) less outflows of @Money(Report.Expenses) give @Money(Report.Income-Report.Expenses). This excludes transfers, financing, owner activity and unreviewed entries. It does not establish profit or taxable income.</p>
+    <div>
+        @foreach(var c in Report.Categories)
+        {
+            <button class="line" @onclick='()=>Drill.InvokeAsync(("all",c.Name))'>
+                <span><b>@c.Name</b><small>@c.Entries postings</small></span>
+                <span>+@Money(c.In) / −@Money(c.Out) →</span>
+            </button>
+        }
+    </div>
+</section>
+<section class="panel stack">
+    <h2>Monthly spending limit</h2>
+    @if(SingleAccount || Workspace.Month=="all")
+    {
+        <p>Select all accounts and a single month to set or check your limit.</p>
+    }
+    else
+    {
+        <p>Applies to every month across all @Workspace.Currency accounts in this connection, including transfers.</p>
+        @if(Report.Budget is decimal limit)
+        {
+            <progress aria-label="Monthly spending" value="@Number(Report.Out)" max="@Number(limit)"></progress>
+            <b>@Money(Report.Out) out of @Money(limit) · @Money(Math.Abs(limit-Report.Out)) @(Report.Out>limit?"over":"remaining")</b>
+        }
+        <div class="controls">
+            <label>Monthly limit (@Workspace.Currency)<input type="number" min="0.01" step="0.01" @bind="_limit"/></label>
+            <button class="primary" disabled="@(Busy || _limit is null or <=0)" @onclick="()=>SaveLimit.InvokeAsync(_limit)">Save limit</button>
+            @if(Report.Budget!=null){<button disabled="@Busy" @onclick="()=>SaveLimit.InvokeAsync(null)">Remove limit</button>}
+        </div>
+    }
+</section>
+
+@code {
+    [Parameter,EditorRequired] public FinanceWorkspace Workspace {get;set;}=default!;
+    [Parameter] public bool Personal {get;set;}
+    [Parameter] public bool Busy {get;set;}
+    [Parameter] public bool SingleAccount {get;set;}
+    [Parameter] public EventCallback<(string Filter,string? Category)> Drill {get;set;}
+    [Parameter] public EventCallback<decimal?> SaveLimit {get;set;}
+    [Parameter] public EventCallback<string> Download {get;set;}
+    [Parameter] public EventCallback<string> Publish {get;set;}
+    [Parameter] public string? Account {get;set;}
+    private FinanceCashReport Report=>Workspace.Report!;
+    private string Period=>Workspace.Month=="all"?"Entire snapshot":Workspace.Month;
+    private decimal? _limit;
+    private FinanceWorkspace? _last;
+    protected override void OnParametersSet()
+    {
+        if(!ReferenceEquals(_last,Workspace)){_last=Workspace;_limit=Report.Budget;}
+    }
+    private Task Show(string filter)=>Drill.InvokeAsync((filter,null));
+    private static string Number(decimal n)=>n.ToString(CultureInfo.InvariantCulture);
+    private static string Money(decimal n)=>n.ToString("N2",CultureInfo.InvariantCulture);
+    private string Width(decimal amount)=>"width:"+Number(Math.Round(amount/Math.Max(1,Report.Periods.Max(p=>Math.Max(p.In,p.Out)))*100,2))+"%";
+    private string Summary()
+    {
+        var scope=Personal?"Personal":"Company";
+        var source=Workspace.IsStatement?"Statement":"SimpleFIN";
+        var account=SingleAccount?$"Account {Array.FindIndex(Workspace.Accounts,a=>a.Key==Account)+1} in this snapshot":"All accounts";
+        var from=Workspace.From!.Value;
+        var until=Workspace.Until!.Value;
+        if(Workspace.Month!="all")
+        {
+            var start=DateTimeOffset.ParseExact(Workspace.Month+"-01","yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.AssumeUniversal);
+            if(start>from)from=start;
+            if(start.AddMonths(1)<until)until=start.AddMonths(1);
+        }
+        var sb=new StringBuilder()
+            .AppendLine($"# {scope} cash flow · {Period} · {Workspace.Currency}")
+            .AppendLine($"{source} · {account} · {Workspace.From:u} to {Workspace.Until:u} (exclusive)")
+            .AppendLine($"Snapshot {Workspace.Revision:N} · {Report.Posted} postings · {(Workspace.Partial?"Partial period":"Verify completeness")}")
+            .AppendLine().AppendLine(FormattableString.Invariant($"{from:yyyy-MM-dd HH:mm} to {until:yyyy-MM-dd HH:mm} (UTC)"))
+            .AppendLine($"{Report.Posted} posted · In {Money(Report.In)} {Workspace.Currency} · Out {Money(Report.Out)} {Workspace.Currency} · **Net {Money(Report.In-Report.Out)} {Workspace.Currency}**")
+            .AppendLine($"Reviewed net excluding transfers, financing and owner activity {Money(Report.Income-Report.Expenses)}")
+            .AppendLine($"Unreviewed postings {Report.Unreviewed}. Cash movement alone does not establish profit or taxable income.")
+            .AppendLine().AppendLine("## Categories");
+        foreach(var c in Report.Categories)sb.AppendLine($"- {c.Name} ({c.Entries}) · In {Money(c.In)} · Out {Money(c.Out)}");
+        sb.AppendLine().AppendLine("## Snapshot history");
+        foreach(var m in Report.Periods)sb.AppendLine($"- {m.Month}{(m.Partial?" (partial)":"")} · In {Money(m.In)} · Out {Money(m.Out)}");
+        if(Report.Budget is decimal limit)sb.AppendLine($"\nMonthly outflow limit {Money(limit)} including transfers.");
+        if(Report.Forecast is decimal future)sb.AppendLine($"\n13-week projection {Money(future)} assuming the full snapshot's average daily net movement continues from latest balances of {Money(Report.Balance!.Value)}.");
+        return sb.ToString();
+    }
+}

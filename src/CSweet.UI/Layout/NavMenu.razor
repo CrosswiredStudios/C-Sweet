@@ -56,6 +56,7 @@
                         </span>
                     </MudNavLink>
                     <MudNavLink Href="@CalendarHref" Icon="@Icons.Material.Outlined.CalendarMonth" Class="business-nav-link"><span class="communications-nav-content"><span>@L["NavMenu.Calendar"]</span><CalendarReminderIndicator /></span></MudNavLink>
+                    <MudNavLink Href="@FinanceHref" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Outlined.AccountBalanceWallet" Class="business-nav-link">@L["NavMenu.Finance"]</MudNavLink>
                     <MudNavLink Href="@DocumentsHref" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Outlined.Description" Class="business-nav-link">
                         @L["NavMenu.Documents"]
                     </MudNavLink>
@@ -86,6 +87,7 @@
                     <div class="business-nav-disabled" aria-disabled="true"><MudIcon Icon="@Icons.Material.Outlined.AccountTree" /> @L["NavMenu.SourceControl"]</div>
                     <div class="business-nav-disabled" aria-disabled="true"><MudIcon Icon="@Icons.Material.Outlined.Dns" /> @L["NavMenu.Compute"]</div>
                     <div class="business-nav-disabled" aria-disabled="true"><MudIcon Icon="@Icons.Material.Outlined.Approval" /> @L["NavMenu.Approvals"]</div>
+                    <div class="business-nav-disabled" aria-disabled="true"><MudIcon Icon="@Icons.Material.Outlined.AccountBalanceWallet" /> @L["NavMenu.Finance"]</div>
                     <div class="business-nav-disabled" aria-disabled="true"><MudIcon Icon="@Icons.Material.Outlined.Description" /> @L["NavMenu.Documents"]</div>
                     <div class="business-nav-disabled" aria-disabled="true"><MudIcon Icon="@Icons.Material.Outlined.Groups" /> @L["NavMenu.Employees"]</div>
                     <div class="business-nav-disabled" aria-disabled="true"><MudIcon Icon="@Icons.Material.Outlined.Insights" /> @L["NavMenu.Analytics"]</div>
@@ -117,6 +119,7 @@
 @code {
     private string? ComputeHref => BusinessContext.SelectedBusiness is { } b ? $"/organizations/{b.Id}/compute" : null;
     private string? CalendarHref => BusinessContext.SelectedBusiness is { } b ? $"/organizations/{b.Id}/calendar" : null;
+    private string? FinanceHref => BusinessContext.SelectedBusiness is { } b ? $"/organizations/{b.Id}/finance" : null;
     private string? OverviewHref => BusinessContext.SelectedBusiness is { } business
         ? $"/organizations/{business.Id}/command-center"
         : null;

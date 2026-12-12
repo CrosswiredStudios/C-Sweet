@@ -470,6 +470,54 @@ public sealed class AgentCatalogServiceTests
         Assert.Equal(general.AgentId, result.Agents[1].AgentId);
     }
 
+    private sealed class LocalCatalogFactAttribute : FactAttribute
+    {
+        public LocalCatalogFactAttribute()
+        {
+            if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("CSWEET_TEST_LOCAL_CATALOG")))
+                Skip = "Set CSWEET_TEST_LOCAL_CATALOG to the API content root after adding local agents.";
+        }
+    }
+
+    [LocalCatalogFact]
+    public async Task LocalDirectory_DiscoversEveryFirstPartyAgentOnceAndArchivesFinanceSources()
+    {
+        var root = Environment.GetEnvironmentVariable("CSWEET_TEST_LOCAL_CATALOG")!;
+        using var config = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(root, "first-party-agents.json")));
+        var configured = config.RootElement.GetProperty("CSweet").GetProperty("Marketplace")
+            .Deserialize<MarketplaceOptions>()!.FirstPartyAgents;
+        Assert.NotEmpty(configured);
+        var provider = new LocalDirectoryAgentCatalogProvider(
+            new TestEnvironment(root), Options.Create(new AgentCatalogOptions()), new PluginManifestReader());
+        var result = await provider.SearchAsync(null, new(Limit: 100));
+        Assert.True(result.Health.Available);
+        Assert.Null(result.Health.Message);
+        var profiles = Path.GetFullPath(Path.Combine(root, "..", "..", "agents", "FinanceSpecialists", "profiles"));
+        foreach (var folder in Directory.EnumerateDirectories(profiles))
+        {
+            var specialist = Assert.Single(result.Agents, a => a.AgentId == "com.csweet.finance." + Path.GetFileName(folder));
+            Assert.Contains("assistant.converse.v1", specialist.Capabilities);
+        }
+        foreach (var listing in configured)
+        {
+            var agent = Assert.Single(result.Agents, a => a.AgentId == listing.AgentId);
+            Assert.StartsWith($"local:{listing.AgentId}:", agent.AgentReference);
+            Assert.False(string.IsNullOrWhiteSpace(agent.RoleKey));
+            Assert.False(string.IsNullOrWhiteSpace(agent.LicenseSpdxId));
+            if (listing.AgentId is not ("com.csweet.chief-financial-officer" or "com.csweet.finance.tax-prep"))
+                continue;
+
+            var snapshot = await provider.CreateArchiveAsync(agent.AgentReference);
+            using var archive = new ZipArchive(new MemoryStream(snapshot.Content), ZipArchiveMode.Read);
+            using var manifestStream = archive.GetEntry("csweet-plugin.json")!.Open();
+            using var manifest = await JsonDocument.ParseAsync(manifestStream);
+            Assert.Equal(listing.AgentId, manifest.RootElement.GetProperty("id").GetString());
+            var project = manifest.RootElement.GetProperty("runtime").GetProperty("projectPath").GetString()!;
+            Assert.NotNull(archive.GetEntry(project.Replace('\\', '/')));
+            Assert.Contains(archive.Entries, e => e.FullName.EndsWith(".cs", StringComparison.Ordinal));
+        }
+    }
+
     [Fact]
     public async Task LocalDirectory_DiscoversManifestWithoutExposingPathOrExecutingSource()
     {

@@ -1,0 +1,277 @@
+@using CSweet.Contracts.Core
+@using CSweet.UI.Components.Communications
+@using System.Globalization
+@implements IDisposable
+@inject HttpClient Http
+@inject IJSRuntime JS
+
+<div class="aurora-page business-workspace finance" aria-label="Finance">
+    <header class="toolbar">
+        <div>
+            <div class="eyebrow">@(_personal?"Personal · Private records":"Business · Company records")</div>
+            <h1>Finance</h1>
+        </div>
+        @if(_directory is not null)
+        {
+            <div class="switcher" aria-label="Finance scope">
+                <button class="link" @onclick="FocusAgent"><MudIcon Icon="@Icons.Material.Outlined.ChatBubbleOutline" Size="Size.Small"/> Ask an agent</button>
+                @if(_directory.CanViewBusiness)
+                {
+                    <button aria-pressed="@(!_personal?"true":"false")" disabled="@_busy" @onclick="()=>ChangeScope(false)">Business</button>
+                }
+                <button aria-pressed="@(_personal?"true":"false")" disabled="@_busy" @onclick="()=>ChangeScope(true)"><MudIcon Icon="@Icons.Material.Outlined.Lock" Size="Size.Small" /> Personal</button>
+            </div>
+        }
+    </header>
+    @if(_directory==null)
+    {
+        @if(_error!=null){<p role="alert">@_error</p><button @onclick="Initialize">Retry</button>}
+        else {<p role="status">Checking your finance access…</p>}
+    }
+    else
+    {
+        <nav aria-label="Finance sections" class="sections">
+            @foreach(var tab in Tabs)
+            {
+                <button aria-current="@(_tab==tab.Key?"page":null)" disabled="@_busy" @onclick="()=>Go(tab.Key)">
+                    <MudIcon Icon="@tab.Icon" Size="Size.Small"/>@tab.Name
+                </button>
+            }
+        </nav>
+        @if(_error!=null){<div role="alert" class="notice warning">@_error <button class="link" @onclick="FullReload" disabled="@_busy">Reload</button></div>}
+        @if(_message!=null){<div role="status" class="notice">@_message</div>}
+        @if(_busy){<MudProgressLinear Indeterminate="true" Color="Color.Primary" />}
+        @if(_view is {} view && view.Report is {} report && _tab is "overview" or "activity" or "reports")
+        {
+            <div class="controls">
+                <label>Period · UTC
+                    <select value="@view.Month" disabled="@_busy" @onchange="e=>Filter(month:Text(e))">
+                        <option value="all">Entire snapshot</option>
+                        @foreach(var month in view.Months){<option value="@month">@MonthName(month)</option>}
+                    </select>
+                </label>
+                <label>Account
+                    <select value="@(_query.Account??"")" disabled="@_busy" @onchange="e=>Filter(account:Text(e))">
+                        <option value="">All @view.Currency accounts</option>
+                        @foreach(var a in view.Accounts.Where(x=>x.Currency==view.Currency)){<option value="@a.Key">@a.Name</option>}
+                    </select>
+                </label>
+                <label>Currency
+                    <select value="@view.Currency" disabled="@_busy" @onchange="e=>Filter(currency:Text(e),account:string.Empty)">
+                        @foreach(var c in view.Accounts.Select(a=>a.Currency).Distinct()){<option value="@c">@c</option>}
+                    </select>
+                </label>
+                <button class="link reload" disabled="@_busy" @onclick="FullReload"><MudIcon Icon="@Icons.Material.Outlined.Refresh" Size="Size.Small"/> Reload</button>
+            </div>
+            <div class="source">
+                <span class="@(view.Partial?"badge warn":"badge")">@(view.Partial?"Partial period":"Check completeness")</span>
+                <span>@(view.IsStatement?"Statement import":"SimpleFIN") · Snapshot from @view.From?.ToString("MMM d, yyyy") to @view.Until?.AddTicks(-1).ToString("MMM d, yyyy") · @view.Status</span>
+            </div>
+            @if(_tab=="overview")
+            {
+                <section class="metrics panel">
+                    <button @onclick="()=>Go(Access)">
+                        <span>@(view.IsStatement?"Transactions":"Latest balances") ↗</span>
+                        <b>@(report.Balance is decimal balance?Money(balance):report.Posted.ToString("N0"))</b>
+                        <small>@(view.IsStatement?"Imported rows in this period":"Bank balances across this selection")</small>
+                    </button>
+                    <button @onclick='()=>Activity("in")'>
+                        <span>Money in ↗</span><b>@Money(report.In)</b><small>@MonthName(view.Month)</small>
+                    </button>
+                    <button @onclick='()=>Activity("out")'>
+                        <span>Money out ↗</span><b>@Money(report.Out)</b><small>@Comparison(report)</small>
+                    </button>
+                </section>
+            }
+        }
+        <div class="columns" @key="_personal">
+            <div class="stack">
+                @if(_tab==Access)
+                {
+                    @if(_view is {Accounts.Length:>0} accounts)
+                    {
+                        <section class="panel">
+                            <h2>Source accounts</h2>
+                            @foreach(var a in accounts.Accounts)
+                            {
+                                <button class="line" @onclick="()=>SelectAccount(a)">
+                                    <span><b>@a.Name</b><small>@a.Currency · @(a.Shared?"Shared for agent review":"No bank grant") @(a.BelowLimit?" · Below alert limit":"")</small></span>
+                                    <span>@(a.Balance is decimal b?b.ToString("N2"):"Statement")<small>@a.AsOf?.ToString("MMM d, yyyy")</small></span>
+                                </button>
+                            }
+                        </section>
+                    }
+                    @if(_personal)
+                    {
+                        <CSweet.UI.Pages.PersonalBankAccounts Embedded="true" BusinessId="OrganizationId" Changed="FullReload"/>
+                    }
+                    else
+                    {
+                        <BankAccountsPanel OrganizationId="OrganizationId" Changed="FullReload"/>
+                    }
+                    <p class="muted">Disconnecting removes feed reviews, attachments and spending limits. Separately imported books, messages, documents and exports remain.</p>
+                }
+                else if(_tab=="books")
+                {
+                    <FinanceBooksPanel @key="(OrganizationId, _personal)" Root="@Base" Scope="@Scope" Snapshot="_view" Directory="_directory"
+                        Stage="text => Suggest(text)" Download="file => Download(file.Name,file.Text)" Publish="PublishBooks" />
+                }
+                else if(_tab=="tax")
+                {
+                    <section class="panel stack">
+                        <div class="between"><h2>@(_personal?"Personal return":"Business return")</h2>
+                            <label>Tax year<select @bind="_year" @bind:after="YearChanged">
+                                @for(int y=DateTime.UtcNow.Year;y>=2000;y--){<option value="@y">@y</option>}
+                            </select></label>
+                        </div>
+                        <p>Use your preparer's private interview to complete missing facts and generate review workpapers. Nothing is filed or paid here.</p>
+                        <button class="link" @onclick='()=>Go("books")'>Open books, tax checklist and year-end exports →</button>
+                        @if(_personal)
+                        {
+                            <div class="notice">Redact names, addresses, identifiers, barcodes and account numbers before attaching a W-2. The configured model receives the file and chat history retains it.</div>
+                        }
+                        <div class="actions">
+                            <button class="primary" @onclick='()=>Suggest("questions")'>Get my checklist</button>
+                            <button @onclick='()=>Suggest("draft")'>See draft</button>
+                            <button @onclick='()=>Suggest("savings")'>Check savings</button>
+                            <button @onclick='()=>Suggest("sources")'>Source editions</button>
+                        </div>
+                        <label>Interview field
+                            <select @bind="_field" @bind:after="ClearAnswer">
+                                @foreach(var key in TaxFields){<option value="@key">@Field(key).Title</option>}
+                            </select>
+                        </label>
+                        <label>Answer<input maxlength="160" @bind="_answer" @bind:event="oninput" placeholder="@Field(_field).Hint" /></label>
+                        <small>Enter zero only when verified. Use the agent panel for any follow-up fields on your checklist.</small>
+                        <button disabled="@(string.IsNullOrWhiteSpace(_answer))" @onclick="StageAnswer">Review answer before sending</button>
+                        @if(_personal)
+                        {
+                            <label>Property or trade alias<input maxlength="20" @bind="_alias" @bind:event="oninput" placeholder="For example, cabin or design" /></label>
+                            <div class="actions">
+                                <button disabled="@(!ValidAlias)" @onclick='()=>Suggest("rental "+_alias)'>Open rental worksheet</button>
+                                <button disabled="@(!ValidAlias)" @onclick='()=>Suggest("trade "+_alias)'>Open proprietor worksheet</button>
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="actions">
+                                <button @onclick='()=>Suggest("ask CFO")'>Request CFO evidence</button>
+                                <button @onclick='()=>Suggest("document")'>Prepare company document</button>
+                            </div>
+                        }
+                    </section>
+                    <section class="panel stack">
+                        <h2>Bank evidence</h2>
+                        @if(_view?.Report!=null)
+                        {
+                            <p>Source window · @_view.From?.ToString("MMM d, yyyy") through @_view.Until?.AddTicks(-1).ToString("MMM d, yyyy"). Confirm against statements.</p>
+                            @if(_personal && _view.Year!=_year){<p class="warning">Select @_year in Accounts before requesting a bank review.</p>}
+                            @if(_personal && _view.MissingMonths.Length>0){<p>No postings in @string.Join(", ",_view.MissingMonths.Select(m=>CultureInfo.CurrentCulture.DateTimeFormat.GetAbbreviatedMonthName(m))). Check for missing statements and unfinished months.</p>}
+                            <button @onclick='()=>Suggest("review bank")' disabled="@(_personal && _view.Year!=_year)">Find possible deductions</button>
+                        }
+                        <button class="link" @onclick="()=>Go(Access)">Manage accounts and grants</button>
+                    </section>
+                }
+                else if(_tab=="files")
+                {
+                    <FinanceFiles OrganizationId="OrganizationId" Directory="_directory" Documents="_documents" Selected="_document"
+                        SelectedChanged="SelectDocument" Reload="LoadFiles" ReviewWith="ReviewDocument"/>
+                }
+                else if(_view?.Report is not {} r)
+                {
+                    @if(!_busy && _error==null)
+                    {
+                        <section class="panel stack empty">
+                            <span class="symbol"><MudIcon Icon="@Icons.Material.Outlined.AccountBalance"/></span>
+                            <h2>@(_personal?"Bring in your personal activity":"Connect company cash accounts")</h2>
+                            <button @onclick='()=>Go("books")'>Start with a journal or historical CSV</button>
+                            <p>@(_personal?"Connect a read-only SimpleFIN feed or import your combined annual CSV. You decide which accounts an agent can review.":"Connect SimpleFIN to see cash movement and review transactions. Choose the accounts that your financial officer can read separately.")</p>
+                            @if(_view?.Revision!=Guid.Empty){<p class="warning">@_view?.Status</p>}
+                            <div class="actions"><button class="primary" @onclick="()=>Go(Access)">Manage accounts</button>
+                            <button @onclick='()=>Go("tax")'>Start tax preparation</button></div>
+                        </section>
+                    }
+                }
+                else if(_tab=="overview")
+                {
+                    <section class="panel">
+                        <div class="between"><h2>Needs your attention</h2><span class="badge">@r.Unreviewed to review</span></div>
+                        @if(_view.Accounts.Any(x=>x.BelowLimit)){<button class="line" @onclick="()=>Go(Access)"><b>Low balance alert</b><span>Check accounts →</span></button>}
+                        @if(r.Unusual>0){<button class="line" @onclick='()=>Activity("unusual")'><span><b>Inspect large payments</b><small>More than 3× the median debit in this snapshot</small></span><b>@r.Unusual →</b></button>}
+                        @if(r.Unreviewed>0){<button class="line" @onclick='()=>Activity("review")'><span><b>Categorize postings</b><small>Check evidence, transfers and business use</small></span><b>@r.Unreviewed →</b></button>}
+                        @if(r.Recurring>0){<button class="line" @onclick='()=>Activity("recurring")'><span><b>Possible recurring charges</b><small>Same account, description and amount in multiple months</small></span><b>@r.Recurring →</b></button>}
+                        @if(r.TaxReview>0){<button class="line" @onclick='()=>Activity("tax")'><span><b>Flagged for tax review</b><small>Personal notes stay out of agent messages</small></span><b>@r.TaxReview →</b></button>}
+                        @if(r.Unreviewed+r.Unusual+r.TaxReview+r.Recurring==0){<p>Nothing flagged for this period.</p>}
+                        <button class="line" @onclick='()=>Go("reports")'><span><b>Review cash flow</b><small>@r.Posted postings · Includes transfers</small></span><b>@Money(r.In-r.Out) →</b></button>
+                    </section>
+                    @if(!_personal)
+                    {
+                        <section class="panel">
+                            <div class="between"><h2>Recent reports</h2><button class="link" @onclick='()=>Go("files")'>View files</button></div>
+                            @foreach(var doc in Recent)
+                            {
+                                <button class="line" @onclick="()=>OpenDocument(doc.Id)"><span><b>@doc.Title</b><small>@doc.CreatorDisplayName · v@doc.LatestRevisionNumber</small></span><span>@doc.Status →</span></button>
+                            }
+                            @if(!Recent.Any()){<p>@(_docError??"Save a cash report or request one from your CFO.")</p>}
+                        </section>
+                    }
+                    else
+                    {
+                        <section class="panel"><h2>Tax preparation</h2><button class="line" @onclick='()=>Go("tax")'><span><b>@_year personal workpapers</b><small>W-2 review, rental properties and business income</small></span><b>Open →</b></button></section>
+                    }
+                }
+                else if(_tab=="activity")
+                {
+                    <FinanceActivity @key="_view.Revision" OrganizationId="OrganizationId" Workspace="_view" Query="_query" Personal="_personal" Documents="_documents"
+                        Changed="QueryChanged" Edited="SavePosting" Selected="_posting" SelectedChanged="ChoosePosting" Export="Export" Download="Receipt" Busy="_busy" />
+                }
+                else if(_tab=="reports")
+                {
+                    <FinanceReports Workspace="_view" Personal="_personal" Account="@_query.Account" SingleAccount="@(!string.IsNullOrEmpty(_query.Account))"
+                        Drill="Drill" SaveLimit="SaveBudget" Download="DownloadReport" Publish="Publish" Busy="_busy"/>
+                }
+                @if(_docError!=null && _tab is "files" or "activity"){<p role="alert">@_docError</p>}
+            </div>
+            <aside class="stack side">
+                @if(_view?.Report is {} total && _tab=="overview")
+                {
+                    <section class="panel insight stack">
+                        <div class="eyebrow">Cash briefing</div>
+                        <p>Net movement was <b>@Money(total.In-total.Out)</b> across @total.Posted postings, including transfers.</p>
+                        @if(total.Budget is decimal limit){<p class="@(total.Out>limit?"warning":"")">@Money(Math.Abs(limit-total.Out)) @(total.Out>limit?"over the monthly limit":"left in the monthly limit").</p>}
+                        @if(total.Forecast is decimal projected){<p>At the current pace, balances would reach <b>@Money(projected)</b> in 13 weeks.</p>}
+                        <button class="link" @onclick='()=>Go("reports")'>Inspect calculations →</button>
+                    </section>
+                }
+                <section class="panel stack agent" tabindex="-1" @ref="_agentPanel" aria-label="Agent conversation">
+                    <label>@(TaxMode?"Tax preparer":"Ask an agent")
+                        <select value="@_recipient" @onchange="AgentChanged">
+                            <option value="">Select an employee</option>
+                            @foreach(var a in _directory.Agents){<option value="@a.Id">@a.Name · @a.Role</option>}
+                        </select>
+                    </label>
+                    @if(Agent is {} selected)
+                    {
+                        @if (_posting!=null && !IsShared(_posting))
+                        {
+                            <small>This posting is outside the selected agent's current access or tax year. Check Accounts &amp; access.</small>
+                        }
+                        @if (_posting!=null && !_personal && _view?.Reviewer!=null && !TaxMode)
+                        {
+                            <button class="link" @onclick="()=>ChooseAgent(_view.Reviewer)">Switch to the bank reviewer</button>
+                        }
+                        <ContextualAgentChat @key="ChatKey" @ref="_panel" OrganizationId="OrganizationId"
+                            MemberId="_directory.MemberId" Recipient="selected.Id" Name="@selected.Name" ContextLabel="@ChatLabel"
+                            Suggestions="Prompts" Prefix="@Prefix" Completed="LoadFiles" AttachmentCommand="@(_personal && _tab=="tax"?"read w2":_tab=="books"?"review document":null)"
+                            AttachmentNotice="@(_tab=="books"?"Choose your Financial Document Reviewer first. Redact identifiers. The configured provider receives the whole file and it stays in chat history.":"Choose a redacted W-2 image or PDF up to 10 MB. Check the original before confirming.")"/>
+                    }
+                    else
+                    {
+                        <p>Choose an agent you trust for this workspace. Account access is managed separately.</p>
+                        <a href="@($"/organizations/{OrganizationId}/employees")">Manage employees ↗</a>
+                    }
+                </section>
+            </aside>
+        </div>
+    }
+</div>

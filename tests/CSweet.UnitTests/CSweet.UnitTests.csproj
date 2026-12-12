@@ -32,6 +32,7 @@
     <ProjectReference Include="..\..\src\CSweet.ExecutionArtifacts\CSweet.ExecutionArtifacts.csproj" />
     <Using Include="Xunit" />
     <Compile Remove="PersonalAssistantAgentTests.cs" />
+    <Compile Include="../../agents/FinanceSpecialists/src/FinanceSpecialist/ReviewAgent.cs" Link="FinanceSpecialists/ReviewAgent.cs" />
   </ItemGroup>
 
   <ItemGroup>
@@ -53,6 +54,7 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Fixtures/video-game-production.v2.5.json" />
+    <EmbeddedResource Include="Fixtures/finance-synthetic-wages.png" LogicalName="finance-synthetic-wages.png" />
     <EmbeddedResource Include="Fixtures/qwen-technical-director-hiring-requirements.json" LogicalName="qwen-technical-director-hiring-requirements.json" />
     <EmbeddedResource Include="Fixtures/prism-break-planning-decision.txt" LogicalName="prism-break-planning-decision.txt" />
     <EmbeddedResource Include="Fixtures/youtube-connector.0.2.0.json" LogicalName="YouTubeConnector.0.2.0.json" />

@@ -11,6 +11,42 @@ namespace CSweet.UnitTests;
 
 public sealed class FirstPartyAgentCatalogConfigurationTests
 {
+    [Theory]
+    [InlineData("chief-business-affairs-officer", "ChiefBusinessAffairsOfficer", "assistant.converse.v1", "business-affairs-workspace-v1")]
+    [InlineData("formation-coordinator", "BusinessAffairs.FormationCoordinator", "business-affairs.formation-checklist.v1", "formation-checklist")]
+    [InlineData("filing-coordinator", "BusinessAffairs.FilingCoordinator", "business-affairs.filing-guide.v1", "filing-guide")]
+    [InlineData("ip-records-specialist", "BusinessAffairs.IPRecordsSpecialist", "business-affairs.ip-inventory.v1", "ip-inventory")]
+    [InlineData("public-research-specialist", "BusinessAffairs.PublicResearchSpecialist", "business-affairs.official-source.v1", "official-source")]
+    [InlineData("records-coordinator", "BusinessAffairs.RecordsCoordinator", "business-affairs.record-checklist.v1", "record-checklist")]
+    public async Task BusinessAffairsRolesResolveToTheirPublishedRepositories(
+        string role, string repository, string capability, string specialization)
+    {
+        var config = new ConfigurationBuilder().AddJsonFile(
+            Path.Combine(RepositoryRoot(), "src", "CSweet.Api", "first-party-agents.json")).Build();
+        var options = config.GetSection(MarketplaceOptions.SectionName).Get<MarketplaceOptions>()!;
+        var catalog = new AgentCatalogService([new FirstPartyAgentCatalogProvider(Options.Create(options))],
+            NullLogger<AgentCatalogService>.Instance, Options.Create(options));
+        var org = Guid.NewGuid();
+        var id = role == "chief-business-affairs-officer" ? $"com.csweet.{role}" : $"com.csweet.business-affairs.{role}";
+        var listing = Assert.Single(options.FirstPartyAgents, x => x.AgentId == id);
+        var candidates = await catalog.GetHiringCandidatesAsync(org, new(Role: role, RequiredCapabilities: [capability]), CancellationToken.None);
+        var candidate = Assert.Single(candidates.Agents);
+        Assert.Equal(id, candidate.AgentId);
+        Assert.Equal(AgentAvailabilityState.AvailableToInstall, candidate.Availability);
+        Assert.Contains(specialization, candidate.SpecializationKeys!);
+        Assert.Equal($"https://github.com/CrosswiredStudios/CSweet.Agent.{repository}", candidate.RepositoryUrl);
+        Assert.Equal($"first-party:{listing.Id:N}", candidate.AgentReference);
+        Assert.Equal(id, (await catalog.ResolveAsync(org, candidate.AgentReference))?.AgentId);
+        var team = await catalog.GetAvailableAgentsAsync(org, new(SearchString: "Business Affairs", Limit: 100));
+        Assert.Contains(team.Agents, x => x.AgentReference == candidate.AgentReference);
+        if (role == "chief-business-affairs-officer")
+        {
+            Assert.Equal(id, Assert.Single((await catalog.GetAvailableAgentsAsync(org, new(Role: role))).Agents).AgentId);
+            foreach (var term in new[] { "LLC", "EIN", "employer identification number" })
+                Assert.Contains((await catalog.GetAvailableAgentsAsync(org, new(SearchString: term))).Agents, x => x.AgentId == id);
+        }
+    }
+
     [Fact]
     public async Task TaxPreparerResolvesToAnIndependentHireWithBundledPortrait()
     {
@@ -43,6 +79,35 @@ public sealed class FirstPartyAgentCatalogConfigurationTests
             engineer.GetProperty("Capabilities").EnumerateArray().Select(capability => capability.GetString()!).ToArray());
         Assert.Contains(engineer.GetProperty("SpecializationKeys").EnumerateArray(),
             specialization => specialization.GetString() == "video-game-development");
+    }
+
+    [Theory]
+    [InlineData("chief-marketing-officer", "CMO", "ChiefMarketingOfficer", "marketing.performance.v1")]
+    [InlineData("social-media-manager", "Social Media Manager", "SocialMediaManager", "social.engagement.v1")]
+    public async Task MarketingRolesAreDiscoverableAndResolveToIndependentHires(
+        string role, string search, string repository, string capability)
+    {
+        var config = new ConfigurationBuilder().AddJsonFile(
+            Path.Combine(RepositoryRoot(), "src", "CSweet.Api", "first-party-agents.json")).Build();
+        var options = config.GetSection(MarketplaceOptions.SectionName).Get<MarketplaceOptions>()!;
+        var catalog = new AgentCatalogService([new FirstPartyAgentCatalogProvider(Options.Create(options))],
+            NullLogger<AgentCatalogService>.Instance, Options.Create(options));
+        var org = Guid.NewGuid();
+        var id = $"com.csweet.{role}";
+        var results = await catalog.GetAvailableAgentsAsync(org, new(SearchString: search));
+        var listing = Assert.Single(results.Agents, agent => agent.AgentId == id);
+        var team = await catalog.GetAvailableAgentsAsync(org, new(SearchString: "marketing"));
+        Assert.Contains(team.Agents, agent => agent.AgentReference == listing.AgentReference);
+
+        var candidates = await catalog.GetHiringCandidatesAsync(org, new(Role: role, RequiredCapabilities: [capability]), CancellationToken.None);
+        var candidate = Assert.Single(candidates.Agents);
+        Assert.Equal(listing.AgentReference, candidate.AgentReference);
+        Assert.Equal(AgentAvailabilityState.AvailableToInstall, candidate.Availability);
+        var resolved = await catalog.ResolveAsync(org, candidate.AgentReference);
+        Assert.NotNull(resolved);
+        Assert.Equal(id, resolved.AgentId);
+        Assert.Equal(AgentCatalogSource.FirstPartyCatalog, resolved.Source);
+        Assert.Equal($"https://github.com/CrosswiredStudios/CSweet.Agent.Marketing.{repository}", resolved.RepositoryUrl);
     }
 
     [Theory]
@@ -294,6 +359,7 @@ public sealed class FirstPartyAgentCatalogConfigurationTests
             .Deserialize<MarketplaceOptions>()!;
         Assert.Equal(options.FirstPartyAgents.Count, options.FirstPartyAgents.Select(x => x.Id).Distinct().Count());
         Assert.Equal(options.FirstPartyAgents.Count, options.FirstPartyAgents.Select(x => x.AgentId).Distinct().Count());
+        Assert.Equal(options.FirstPartyAgents.Count, options.FirstPartyAgents.Select(x => x.ListingSlug).Distinct(StringComparer.OrdinalIgnoreCase).Count());
         var provider = new FirstPartyAgentCatalogProvider(Options.Create(options));
         var result = await provider.SearchAsync(null, new AvailableAgentSearchQuery());
         var agent = Assert.Single(result.Agents, x => x.AgentId == agentId);

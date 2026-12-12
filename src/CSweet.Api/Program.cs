@@ -300,6 +300,7 @@ app.MapWorkTaskEndpoints();
 app.MapTaskRunEndpoints();
 app.MapArtifactEndpoints();
 app.MapDocumentEndpoints();
+app.MapFinanceEndpoints();
 app.MapCalendarEndpoints();
 app.MapAgentMemoryEndpoints();
 app.MapCommunicationEndpoints();
