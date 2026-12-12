@@ -72,7 +72,7 @@ public sealed class ComputeLocalSetupWorker(IServiceScopeFactory scopes, IConfig
         }
         // Keep running handoffs and installed providers observable. Only a developer who
         // explicitly opted in on this HQ machine can launch a new elevated installer.
-        if (!allowInteractiveSetup)
+        if (!OperatingSystem.IsWindows() || !allowInteractiveSetup)
         {
             await db.Set<ComputeLocalSetup>().Where(x => x.State == "Pending" && x.ErrorCode != WaitingForOffice)
                 .ExecuteUpdateAsync(s => s.SetProperty(x => x.ErrorCode, WaitingForOffice)

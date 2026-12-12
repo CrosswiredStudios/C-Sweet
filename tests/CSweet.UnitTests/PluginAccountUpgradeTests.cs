@@ -336,12 +336,12 @@ public sealed partial class PluginAccountUpgradeTests
                 Status="Ready",PackageDigest=f.Inner.Digest,ProfileHash=c.CredentialProfileHash,PolicyVersion="v1",CreatedAt=DateTimeOffset.UtcNow,ExpiresAt=DateTimeOffset.UtcNow.AddMinutes(10)};
             db.PluginAccountSetupSessions.Add(f.Original);db.PluginAccountDataCopies.Add(new(){Id=Guid.NewGuid(),AccountGroupId=f.Account.Id,
                 ConsumerInstallationId=f.Source.Id,RecordId=f.Account.Id,Store="external:managed-service-backups",CreatedAt=DateTimeOffset.UtcNow});
-            await db.SaveChangesAsync();f.Store=new(db,f.Protection);f.Gateway=new(f.Source.PackageVersion.ManifestJson,targetPackage.ManifestJson,c.Id,f.Original.Id);
+            await db.SaveChangesAsync();f.Store=new(db,f.Protection);f.Gateway=new(f.Source.PackageVersion.ManifestJson,targetPackage.ManifestJson,f.Original.Id);
             await f.Store.SetAsync(f.Source.Id,$"managed.context.{c.Id:N}",JsonSerializer.Serialize(new ManagedAccountAttempt(f.Gateway.SessionId,f.Gateway.RemoteId,new string('v',43),f.Gateway.Origin),new JsonSerializerOptions(JsonSerializerDefaults.Web)));
             return f;
         }
     }
-    internal sealed class Gateway(string before,string after,Guid local,Guid original):IManagedPluginConnectionGateway
+    internal sealed class Gateway(string before,string after,Guid original):IManagedPluginConnectionGateway
     {
         public Guid RemoteId=Guid.NewGuid(),SessionId=Guid.NewGuid();public string Origin="https://managed.example";public string ProfileBinding=new('b',64);
         public int Adopts,Cancels,ProviderRevocationCalls,Discoveries;public bool LoseAcknowledgment,FailBeforeAdopt,AllowDiscovery;public Guid CancelledAttempt;public long SourceRevision=3;

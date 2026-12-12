@@ -290,8 +290,8 @@ public sealed partial class WorkDispatchRecoveryTests
             Assert.Contains("Review evidence is attached.", comment.Body);
             Assert.Equal(attempt.Id.ToString("D"), comment.CausationId);
             Assert.Single(await db.WorkItemActivities.Where(x => x.EventType == "comment.created").ToListAsync());
-            Assert.Single((await db.ApplicationRealtimeOutbox.ToListAsync()).Where(e =>
-                JsonDocument.Parse(e.DataJson).RootElement.GetProperty("changeType").GetString() == "comment.created"));
+            Assert.Single(await db.ApplicationRealtimeOutbox.ToListAsync(), e =>
+                JsonDocument.Parse(e.DataJson).RootElement.GetProperty("changeType").GetString() == "comment.created");
         }
     }
     [Fact]

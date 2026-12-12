@@ -338,6 +338,7 @@ public sealed class AgentInstallationServiceTests
             package.Id,
             ValidRequest() with { MaxRuntimeSeconds = 86_400 });
 
+        Assert.NotNull(result.Schedule);
         Assert.Equal(600, result.Schedule.MaxRuntimeSeconds);
         var grant = await dbContext.AgentInstallationGrants.SingleAsync();
         var schedule = await dbContext.AgentSchedules.SingleAsync();
@@ -379,6 +380,7 @@ public sealed class AgentInstallationServiceTests
             installation.Id,
             new UpdateAgentScheduleRequest("Scheduled", 900, "Skip", 86_400, true));
 
+        Assert.NotNull(result.Schedule);
         Assert.Equal(600, result.Schedule.MaxRuntimeSeconds);
         Assert.Equal(600, (await dbContext.AgentSchedules.SingleAsync()).MaxRuntimeSeconds);
         Assert.Contains(logger.Entries, entry => entry.Level == LogLevel.Warning);
@@ -411,6 +413,7 @@ public sealed class AgentInstallationServiceTests
         var result = await service.InstallAsync(package.Id, ValidRequest());
 
         Assert.True(result.IsEnabled);
+        Assert.NotNull(result.Schedule);
         Assert.Equal("Scheduled", result.Schedule.ActivationMode);
         Assert.True(result.Schedule.NextTickAt >= before);
         Assert.Single(await dbContext.AgentInstallations.ToListAsync());
@@ -465,6 +468,7 @@ public sealed class AgentInstallationServiceTests
 
         Assert.Equal("Queued", result.Build!.Status);
         Assert.Equal(2, result.Build.Attempt);
+        Assert.NotNull(result.Schedule);
         Assert.Equal(0, result.Schedule.ConsecutiveStartupFailures);
         Assert.Null(result.Schedule.AutomaticStartSuppressedAt);
         Assert.NotNull(result.Schedule.NextTickAt);
@@ -492,6 +496,7 @@ public sealed class AgentInstallationServiceTests
 
         var result = await service.RetryStartupAsync(installed.Id);
 
+        Assert.NotNull(result.Schedule);
         Assert.Equal(0, result.Schedule.ConsecutiveStartupFailures);
         Assert.Null(result.Schedule.AutomaticStartSuppressedAt);
         Assert.NotNull(result.Schedule.NextTickAt);

@@ -43,7 +43,9 @@ public sealed class ProjectStaffingTests
         Assert.Empty(result.Candidates); Assert.NotNull(result.HiringRecommendationId); Assert.Single(f.Hiring.Calls);
         Assert.Equal("AwaitingManagerAssistance", result.Intake.Status); Assert.Empty(f.Db.ProjectManagerReservations);
         var proposal = Assert.IsType<CSweet.Contracts.Core.UpsertHiringRecommendationRequest>(f.Hiring.Calls[0][2]);
-        Assert.Equal("software-product-manager", proposal.RoleKey); Assert.Empty(proposal.CandidateReferences);
+        Assert.Equal("software-product-manager", proposal.RoleKey);
+        Assert.NotNull(proposal.CandidateReferences);
+        Assert.Empty(proposal.CandidateReferences);
         var cancelled = await f.Service.ChooseAsync(f.Org, f.Developer.AgentInstallationId!.Value,
             new(f.Intake.Id, f.Intake.Revision, "cancel", null, f.Intake.SourceMessageId, "cancel"), default);
         Assert.Equal("Cancelled", cancelled.Status);

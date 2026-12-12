@@ -48,7 +48,7 @@ public sealed class McpToolOutputContractTests
     public void Every_declared_result_type_belongs_to_a_registered_tool()
     {
         var registered = McpToolCatalog.Registered.Select(x => x.Capability).ToHashSet(StringComparer.Ordinal);
-        Assert.Empty(McpToolOutputContracts.Types.Keys.Where(x => !registered.Contains(x)));
+        Assert.DoesNotContain(McpToolOutputContracts.Types.Keys, x => !registered.Contains(x));
     }
 
     /// <summary>

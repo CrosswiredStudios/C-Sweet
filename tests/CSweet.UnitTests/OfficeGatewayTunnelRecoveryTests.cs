@@ -58,7 +58,7 @@ public sealed partial class ExecutionWorkloadOrchestratorTests
             {
                 old.Status = ExecutionAssignmentStatus.Cancelled;
                 await db.SaveChangesAsync(token);
-                if (scenario == "fenced-midstream") await stream.ReadAsync(new byte[1], token);
+                if (scenario == "fenced-midstream") await stream.ReadExactlyAsync(new byte[1], token);
             }
             return scenario switch
             {

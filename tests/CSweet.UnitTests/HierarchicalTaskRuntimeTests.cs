@@ -381,7 +381,7 @@ public sealed class HierarchicalTaskRuntimeTests
                     Assert.Equal(authorKey, item.CurrentStageKey); Assert.Equal(1, item.Traversal);
                     Assert.Equal(assignmentBeforeIntegration + 1, f.Task.AssignmentRevision);
                     Assert.Null(f.Task.MergeCommitSha); Assert.Empty(await f.Db.WorkTaskIntegrationReceipts.ToListAsync());
-                    var conflict = Assert.Single(item.Stages.Where(x => x.LastOutcomeCode == "integration_conflicts"));
+                    var conflict = Assert.Single(item.Stages, x => x.LastOutcomeCode == "integration_conflicts");
                     Assert.Equal(WorkStageExecutionStatus.Completed, conflict.Status);
                     Assert.Contains("conflict markers", conflict.LastSummary);
                     var comment = Assert.Single(await f.Db.WorkItemComments.Where(x => x.AuthorDisplayName == "C-Sweet integration").ToListAsync());

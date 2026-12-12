@@ -96,6 +96,9 @@ public sealed partial class WorkOrchestrator(
             await ExecuteTrustedActionAsync(execution, policy, stage, now, cancellationToken);
         }
 
+        // Consume newly committed replies and this pulse's terminal transitions before dispatch.
+        await ReconcileInputsAsync(execution, now, cancellationToken);
+
         // Repair cards placed in execution columns by older scheduler versions as well.
         foreach (var item in execution.Items)
             WorkOrchestrationBoardState.SynchronizeAgentCard(policy, WorkOrchestrationBoardState.CurrentStage(item), now);
@@ -291,7 +294,16 @@ public sealed partial class WorkOrchestrator(
             await RecordInvalidResultAsync(stage, attempt, attempt.ErrorMessage, now, cancellationToken); return;
         }
         string? error;
-        if (outcome?.OutcomeCode == "awaiting-compute")
+        if (outcome?.OutcomeCode == CSweet.Agent.SDK.WorkInputRequest.OutcomeCode)
+        {
+            error = await RegisterInputAsync(execution, stage, attempt, outcome, now, cancellationToken);
+            if (error is null)
+            {
+                await RevokeAttemptGrantsAsync(execution, stage, now, cancellationToken);
+                return;
+            }
+        }
+        else if (outcome?.OutcomeCode == "awaiting-compute")
         {
             error = await AcceptComputeWaitAsync(execution, stage, attempt, outcome, now, cancellationToken);
             if (error is null) return;
@@ -788,6 +800,38 @@ public sealed partial class WorkOrchestrator(
         }
         assignment = assignment with { Evidence = assignment.Evidence.Concat(await QaRecoveryEvidenceAsync(assignment, board, cancellationToken)).ToArray() };
         assignment = assignment with { Evidence = assignment.Evidence.Concat(await IntegratedCandidateResubmission.QaEvidenceAsync(db, stage, cancellationToken)).ToArray() };
+        if (stage.LastOutcomeCode == CSweet.Agent.SDK.WorkInputRequest.OutcomeCode &&
+            ReadInput(item) is { } wait)
+        {
+            var input = await InspectInputAsync(execution, stage, wait, cancellationToken);
+            if (input.Error is not null || input.Evidence is null)
+            {
+                StopInput(execution, stage, wait, input.Error ?? "The input changed before dispatch. Check the request.", now);
+                await WorkOrchestrationBoardState.SaveBoardChangesAsync(db, execution, now, cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
+                return;
+            }
+            IReadOnlyList<Shared.WorkExecutionEvidence> products = [];
+            if (wait.Request.WaitForCompletion && wait.Request.SourceItemId is { } source &&
+                !item.Dependencies.Any(edge => edge.DependsOnWorkItemId == source))
+            {
+                try
+                {
+                    products = await ReadDependencyEvidenceAsync(db, execution.OrganizationId, board, [source], cancellationToken,
+                        includeCode: (deliverySpecification?.DeliveryKind ?? planning?.DeliveryKind) == "Artifact");
+                }
+                catch (Exception error) when (error is InvalidOperationException or JsonException)
+                {
+                    StopInput(execution, stage, wait, "The prerequisite result could not be verified. Review the source task.", now);
+                    await WorkOrchestrationBoardState.SaveBoardChangesAsync(db, execution, now, cancellationToken);
+                    await transaction.CommitAsync(cancellationToken);
+                    return;
+                }
+            }
+            assignment = assignment with { Evidence = [.. assignment.Evidence, input.Evidence, .. products] };
+            ClearInput(item);
+            stage.LastOutcomeCode = null;
+        }
         var payload = JsonSerializer.SerializeToElement(assignment, JsonOptions);
         var work = await inbox.EnqueueAsync(
             execution.OrganizationId.ToString(), installationId, AgentWorkKind.Capability,

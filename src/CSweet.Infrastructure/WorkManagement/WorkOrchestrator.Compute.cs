@@ -18,7 +18,11 @@ public sealed partial class WorkOrchestrator
     internal static int RetryAttemptCount(WorkStageExecution stage) => stage.Attempts.Count(attempt =>
     {
         if (attempt.Status != WorkExecutionAttemptStatus.Completed || attempt.ResultJson is null) return true;
-        try { return !IsComputeWait(JsonSerializer.Deserialize<WorkExecutionOutcomeV1>(attempt.ResultJson, JsonOptions)?.OutcomeCode); }
+        try
+        {
+            var code = JsonSerializer.Deserialize<WorkExecutionOutcomeV1>(attempt.ResultJson, JsonOptions)?.OutcomeCode;
+            return code != CSweet.Agent.SDK.WorkInputRequest.OutcomeCode && !IsComputeWait(code);
+        }
         catch (JsonException) { return true; }
     });
 

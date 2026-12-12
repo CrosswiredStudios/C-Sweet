@@ -8,7 +8,6 @@ public sealed class WorkOrchestrationWorker(
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(5));
         while (!stoppingToken.IsCancellationRequested)
         {
             try
@@ -24,7 +23,7 @@ public sealed class WorkOrchestrationWorker(
             {
                 logger.LogError(exception, "Board work orchestration pulse failed.");
             }
-            if (!await timer.WaitForNextTickAsync(stoppingToken)) break;
+            await CSweet.Infrastructure.WorkManagement.WorkItemDiscussion.WaitForChangeAsync(TimeSpan.FromSeconds(5), stoppingToken);
         }
     }
 }

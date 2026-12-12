@@ -2510,6 +2510,7 @@ public sealed partial class WorkManagementCapabilityHandler(
             organizationId, input.BoardId, item.Id, "comment.created",
             item.Revision, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
+        if (comment.Kind == "discussion.reply") WorkItemDiscussion.SignalOrchestration();
         await WriteAuditAsync(
             organizationId, installation.Id, input.BoardId, WorkItemActions.Comment,
             grant, new { itemId = item.Id, commentId = comment.Id, input.IdempotencyKey },

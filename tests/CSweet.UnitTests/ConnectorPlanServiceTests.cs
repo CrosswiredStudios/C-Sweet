@@ -101,7 +101,8 @@ public sealed class ConnectorPlanServiceTests
     internal sealed class Fixture : IAsyncDisposable
     {
         public const string Capability = "example.api.read.v1";
-        public CSweetDbContext Db { get; } = new(new DbContextOptionsBuilder<CSweetDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+        public CSweetDbContext Db { get; } = new(new DbContextOptionsBuilder<CSweetDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString(), new Microsoft.EntityFrameworkCore.Storage.InMemoryDatabaseRoot()).Options);
         public Guid Organization { get; } = Guid.NewGuid();
         public AgentInstallation Requester { get; private set; } = null!;
         public AgentInstallation Connector { get; private set; } = null!;

@@ -20,9 +20,7 @@ public sealed partial class WorkOrchestrator
     internal static async Task<IReadOnlyList<Shared.WorkExecutionEvidence>> ReadDependencyEvidenceAsync(
         CSweetDbContext db, Guid organizationId, WorkBoard board, Guid[] dependencyIds, CancellationToken token, bool includeCode)
     {
-        if (dependencyIds.Length > 64) throw new InvalidOperationException("Dependency evidence exceeds the bounded assignment limit.");
         var evidence = new List<Shared.WorkExecutionEvidence>();
-        var totalBytes = 0;
         foreach (var dependencyId in dependencyIds)
         {
             var dependency = await db.CoreWorkTasks.AsNoTracking().SingleOrDefaultAsync(x =>
@@ -43,9 +41,6 @@ public sealed partial class WorkOrchestrator
             {
                 if (await CodeDependencyEvidenceAsync(db, dependency, completed, planId, token) is { } code)
                 {
-                    totalBytes += Encoding.UTF8.GetByteCount(code.Value);
-                    if (evidence.Count >= 16 || totalBytes > 262144)
-                        throw new InvalidOperationException("Dependency evidence exceeds the bounded assignment limit; split the work without dropping its requirements.");
                     evidence.Add(code);
                 }
                 continue;
@@ -83,9 +78,6 @@ public sealed partial class WorkOrchestrator
                 !string.Equals(revision.ContentSha256, reference.Sha256, StringComparison.OrdinalIgnoreCase) ||
                 !string.Equals(Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(revision.Content))), reference.Sha256, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("The dependency document does not match its scoped author, origin, revision and content hash.");
-            totalBytes += Encoding.UTF8.GetByteCount(revision.Content);
-            if (evidence.Count >= 16 || totalBytes > 262144)
-                throw new InvalidOperationException("Dependency documents exceed the bounded assignment limit; split the work without dropping its requirements.");
             evidence.Add(new Shared.WorkExecutionEvidence("dependency-document.v1", dependency.Identifier ?? dependency.Title,
                 JsonSerializer.Serialize(new { sourceWorkItemId = dependencyId, stageExecutionId = worker.Id,
                     attemptId = attempt.Id, artifactId = reference.ArtifactId, revisionId = reference.RevisionId,

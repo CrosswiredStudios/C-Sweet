@@ -133,8 +133,8 @@ public sealed class WorkOrchestrationRetryTests
             sql.Contains("FROM \"WorkStageExecutions\"", StringComparison.Ordinal) &&
             sql.Contains("\"WorkExecutionAttempts\"", StringComparison.Ordinal)).ToArray();
         Assert.NotEmpty(stageLoads);
-        Assert.All(stageLoads, sql => Assert.Equal(1,
-            System.Text.RegularExpressions.Regex.Matches(sql, "\"WorkExecutionAttempts\"").Count));
+        Assert.All(stageLoads, sql => Assert.Single(
+            System.Text.RegularExpressions.Regex.Matches(sql, "\"WorkExecutionAttempts\"")));
         db.ChangeTracker.Clear();
         Assert.Equal(500, await db.WorkExecutionAttempts.CountAsync());
         Assert.Single(await db.WorkOrchestrationEvents.Where(x => x.EventType == "stage.retry.requested").ToListAsync());

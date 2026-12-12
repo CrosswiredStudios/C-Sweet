@@ -51,7 +51,7 @@ public sealed partial class InferenceBudgetTests
                 catch (InferenceBudgetException) { return false; }
             }).ToArray();
             gate.SetResult();
-            Assert.Single((await Task.WhenAll(calls)).Where(x => x));
+            Assert.Single(await Task.WhenAll(calls), x => x);
             Assert.Equal(3, wire.Calls);
             var report = await new InferenceBudgetService(db).ReadAsync(org.Id, officer.Id, default);
             Assert.Equal(3, report.Scopes.Single(x => x.EmployeeId == employee.Id).HeldUsd);

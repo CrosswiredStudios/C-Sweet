@@ -112,7 +112,7 @@ public sealed class IntegratedCandidateResubmissionTests
         fixture.Db.ChangeTracker.Clear();
         var current = await fixture.Db.WorkItemExecutions.Include(entry => entry.Stages).ThenInclude(entry => entry.Attempts).SingleAsync();
         Assert.Equal("quality", current.CurrentStageKey);
-        Assert.Single(current.Stages.Where(stage => stage.StageKey == "quality" && stage.Traversal == 1));
+        Assert.Single(current.Stages, stage => stage.StageKey == "quality" && stage.Traversal == 1);
         Assert.DoesNotContain(current.Stages, stage => stage.StageKey == "quality" && stage.LastOutcomeCode == "passed");
         Assert.Single(await fixture.Db.SourceControlPublications.ToListAsync());
         Assert.Single(await fixture.Db.WorkTaskIntegrationReceipts.ToListAsync());

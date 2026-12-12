@@ -45,6 +45,7 @@ catch (Exception ex)
 
 // The installer starts this demand-start virtual account after provisioning its
 // own configuration. It has no listener and accepts no caller-supplied paths.
+[System.Runtime.Versioning.SupportedOSPlatform("windows")]
 internal sealed class InstalledMigration(IServiceProvider services, IHostApplicationLifetime lifetime,
     ILogger<InstalledMigration> logger) : BackgroundService
 {

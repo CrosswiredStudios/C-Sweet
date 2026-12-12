@@ -47,7 +47,7 @@ public sealed class PluginAccountLifecycleTests
         var op=await f.Inner.Db.PluginAccountOperators.SingleAsync();await f.Service.RevokeOperatorAsync(f.Admin,f.Id,op.Id,op.Revision,default);
         await Assert.ThrowsAsync<InvalidOperationException>(()=>f.Service.SaveOperatorAsync(f.Admin,f.Id,new(f.Manager,null,null,f.Digest),default));
         await f.Service.SaveOperatorAsync(f.Admin,f.Id,new(f.Manager,null,op.Revision,f.Digest),default);
-        Assert.Single((await f.Service.GetAsync(f.Admin,f.Id,default)).Administration!.Operators.Where(x=>!x.Revoked));
+        Assert.Single((await f.Service.GetAsync(f.Admin,f.Id,default)).Administration!.Operators, x=>!x.Revoked);
     }
     [Fact]
     public async Task MaintenanceIsSystemOwnedAndRemovesUnseenResourcesOnlyAfterCompleteScan()

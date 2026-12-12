@@ -283,6 +283,7 @@ public sealed record WorkBoardItemResponse(
     public string ExecutionMode { get; init; } = CSweet.WorkManagement.Contracts.WorkItemExecutionModes.Executable;
     public long PlanningRevision { get; init; }
     public string? Identifier { get; init; }
+    public string? InputWaitReason { get; init; }
     public IReadOnlyList<Guid> DependencyItemIds { get; init; } = [];
     public Guid? AccountableOrganizationUserId { get; init; }
     public IReadOnlyList<WorkStageAssignment> StageAssignments { get; init; } = [];

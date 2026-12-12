@@ -357,7 +357,7 @@ public sealed class OperatorOnboardingRecoveryTests
         Assert.Equal(3,routes.Length);
         foreach(var route in routes)
             Assert.Contains(route.Metadata.GetOrderedMetadata<Microsoft.AspNetCore.Authorization.IAuthorizeData>(),x=>x.Policy=="PluginAdministration");
-        Assert.Single(routes.Where(x=>x.Metadata.GetMetadata<Microsoft.AspNetCore.Routing.HttpMethodMetadata>()!.HttpMethods.Contains("POST")));
+        Assert.Single(routes, x=>x.Metadata.GetMetadata<Microsoft.AspNetCore.Routing.HttpMethodMetadata>()!.HttpMethods.Contains("POST"));
     }
 
     private sealed class PauseSave : SaveChangesInterceptor
@@ -392,8 +392,6 @@ public sealed class OperatorOnboardingRecoveryTests
         public AgentOnboardingRecoveryService Service=>new(Db,Protection,Clock,Credentials);
         public DbContextOptions<CSweetDbContext> Options=> (DbContextOptions<CSweetDbContext>)native.Legacy.Db.GetService<IDbContextOptions>();
         public CSweetDbContext Context(IInterceptor? interceptor=null)=>new(new DbContextOptionsBuilder<CSweetDbContext>(Options)
-            .UseInMemoryDatabase(Options.Extensions.OfType<Microsoft.EntityFrameworkCore.InMemory.Infrastructure.Internal.InMemoryOptionsExtension>().Single().StoreName!,
-                native.Legacy.Db.GetService<Microsoft.EntityFrameworkCore.InMemory.Storage.Internal.IInMemoryDatabaseRootCache>().SharedRoot)
             .UseModel(native.Legacy.Db.Model)
             .ConfigureWarnings(x=>x.Ignore(InMemoryEventId.TransactionIgnoredWarning)).AddInterceptors(interceptor is null?[]:[interceptor]).Options);
         public Task<AgentWorkItem> Work()=>Db.AgentWorkItems.AsNoTracking().SingleAsync(x=>x.Id==WorkId);
