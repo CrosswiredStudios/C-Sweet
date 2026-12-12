@@ -37,6 +37,7 @@ Notes for AI assistants:
 | Agent-to-agent chats | Same two calls with `?perspectiveOrganizationUserId={managerId}` |
 | Collaboration state | `/api/organizations/{org}/communications/hub/chats/{chat}/coordination-sessions` (`status`, `canRetry`, turns) |
 | Boards and sprints | `/api/organizations/{org}/work/boards`, `/work/boards/{board}`, `/work/boards/{board}/sprints` |
+| Project decisions, gates, document types and health | `/api/core/organizations/{org}/workstreams/{workstreamId}/inspection` using the board's workstream ID. Inspect `governance` entries of type Decision and their metadata. |
 | Personal boards | `/api/organizations/{org}/work/personal-todos/` |
 | Everything an agent did | `/api/core/organizations/{org}/employees/{id}/timeline?from=…&cursor=…` (50 per page; follow `nextCursor`) |
 | One event in full | `/api/core/organizations/{org}/employees/{id}/timeline/{eventId}` |
@@ -66,6 +67,15 @@ Known defect: the document list `GET /api/organizations/{org}/documents` returne
    submitted. The step where the value changes is the cause.
 8. **Map to source.** Search the platform for the error text, then read the agent's prompt and its
    local validator.
+
+## When a manager answered but planning still waits
+
+1. Join the board's workstream to `WorkstreamInspectionEndpoints.InspectAsync`. Compare the current decision's status, option, authority and revision with the exact draft session and artifact digest in its type data. Distinguish the original escalation from a later admission of a revised draft.
+2. Check the original personal task's `wait.dependency`, `workContext.decisionId`, `updatedAt` and `wait.nextReviewAt`. A reason naming the old decision can remain visible after the new one is decided. Record any missing dependency before retrying anything.
+3. Follow the recipient's timeline from decision creation through the next actual planning claim. Separate a generic decision event claim, personal task availability, task execution, board publication, sprint activation and worker lease. A scheduled review timestamp alone proves none of these.
+4. For an overhead sample, page to both ends of a fixed interval. Count distinct `AgentRunLog` IDs in Running `model.call.started` events. Join the authorized detail's `source.AgentWorkItemId` to the claimed work's `entityId`, including any claim just before the interval. Keep unmatched rows separate. Use analytics for reported tokens and label prompt characters separately. Avoid retaining raw requests or responses.
+
+The [December 11 Prism Breaker review](run-reviews/qwen-games-prism-breaker-029f94b2-2026-12-11.md) shows why this matters even when project health reports zero blocked board items.
 
 ## QA repository contention and browser controls
 
