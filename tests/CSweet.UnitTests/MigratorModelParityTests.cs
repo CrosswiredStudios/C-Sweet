@@ -13,6 +13,22 @@ namespace CSweet.UnitTests;
 public sealed class MigratorModelParityTests
 {
     [Fact]
+    public void WorkItemCommentsUseTextAndRefuseLossyDowngrades()
+    {
+        using var db = new CSweetDbContext(new DbContextOptionsBuilder<CSweetDbContext>()
+            .UseNpgsql("Host=localhost;Database=offline_script_only").Options);
+        var migrations = db.GetService<IMigrationsAssembly>();
+        var migration = migrations.CreateMigration(migrations.Migrations["20261212070000_UnboundWorkItemComments"], db.Database.ProviderName!);
+        var generator = db.GetService<IMigrationsSqlGenerator>();
+        var up = string.Join("\n", generator.Generate(migration.UpOperations).Select(c => c.CommandText));
+        var down = string.Join("\n", generator.Generate(migration.DownOperations).Select(c => c.CommandText));
+        Assert.Contains("ALTER TABLE \"WorkItemComments\" ALTER COLUMN \"Body\" TYPE text", up);
+        Assert.Contains("length(\"Body\") > 8192", down);
+        Assert.Contains("RAISE EXCEPTION", down);
+        Assert.Null(db.Model.FindEntityType(typeof(CSweet.Domain.WorkManagement.WorkItemComment))!.FindProperty("Body")!.GetMaxLength());
+    }
+
+    [Fact]
     public void Real_startup_services_match_the_migration_snapshot_and_design_time_factory()
     {
         var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings

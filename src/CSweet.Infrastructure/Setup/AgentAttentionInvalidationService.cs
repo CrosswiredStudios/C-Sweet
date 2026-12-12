@@ -37,12 +37,19 @@ public sealed class AgentAttentionInvalidationService(
         CancellationToken cancellationToken = default)
     {
         if (installationIds.Count == 0) return;
+        await QueueAsync(db, installationIds, triggerCategory, correlationId, clock.GetUtcNow(), cancellationToken);
+        await db.SaveChangesAsync(cancellationToken);
+    }
+
+    // The caller can persist a schedule wake and the state that caused it in one commit.
+    internal static async Task<bool> QueueAsync(CSweetDbContext db, IReadOnlyCollection<Guid> installationIds,
+        string triggerCategory, Guid correlationId, DateTimeOffset now, CancellationToken cancellationToken)
+    {
         if (string.IsNullOrWhiteSpace(triggerCategory) || triggerCategory.Length > 80)
             throw new ArgumentException("Attention trigger category is required and bounded.", nameof(triggerCategory));
         var ids = installationIds.Where(x => x != Guid.Empty).Distinct().ToList();
         var schedules = await db.AgentSchedules.Where(x => ids.Contains(x.AgentInstallationId) &&
             x.IsEnabled && x.AgentInstallation!.IsEnabled).ToListAsync(cancellationToken);
-        var now = clock.GetUtcNow();
         foreach (var schedule in schedules)
         {
             schedule.PendingAttentionReason = AgentAttentionReasons.StateChanged;
@@ -52,6 +59,6 @@ public sealed class AgentAttentionInvalidationService(
             if (!schedule.NextAttentionReviewAt.HasValue || schedule.NextAttentionReviewAt > now)
                 schedule.NextAttentionReviewAt = now;
         }
-        await db.SaveChangesAsync(cancellationToken);
+        return schedules.Count > 0;
     }
 }

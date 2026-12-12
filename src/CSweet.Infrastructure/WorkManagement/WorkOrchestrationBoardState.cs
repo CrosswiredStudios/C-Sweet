@@ -81,7 +81,8 @@ internal static partial class WorkOrchestrationBoardState
         var preparationWait = stage.LastOutcomeCode == WorkOrchestrator.ComputePreparationWait && stage.LastError is null;
         var computeContinuation = (stage.LastOutcomeCode == "awaiting-compute" || preparationWait) && stage.LastError is null;
         var running = stage.Status == WorkStageExecutionStatus.Running || computeContinuation;
-        var waitingReason = stage.LastOutcomeCode == CSweet.Agent.SDK.WorkInputRequest.OutcomeCode &&
+        var waitingReason = stage.LastOutcomeCode == "prerequisite-unavailable" ? stage.LastSummary :
+            stage.LastOutcomeCode == CSweet.Agent.SDK.WorkInputRequest.OutcomeCode &&
             item.WaitingDependencyJson is not null ? item.WaitingReason : computeContinuation && stage.Status != WorkStageExecutionStatus.Running
             ? stage.Status == WorkStageExecutionStatus.Backoff
                 ? preparationWait ? "Waiting for browser compute preparation" : "Waiting for browser compute"

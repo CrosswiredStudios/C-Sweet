@@ -2455,8 +2455,6 @@ public sealed partial class WorkManagementCapabilityHandler(
         ValidateIdempotencyKey(input.IdempotencyKey);
         if (string.IsNullOrWhiteSpace(input.Body))
             throw new ArgumentException("Comment body is required.");
-        if (input.Body.Trim().Length > 8192)
-            throw new ArgumentException("Comment body cannot exceed 8192 characters.");
         var replay = await ReplayAsync<Wire.WorkItemComment>(
             installation.Id, WorkItemActions.Comment, input.IdempotencyKey, cancellationToken);
         if (replay is not null)
@@ -2538,8 +2536,6 @@ public sealed partial class WorkManagementCapabilityHandler(
         ValidateIdempotencyKey(input.IdempotencyKey);
         if (string.IsNullOrWhiteSpace(input.Body))
             throw new ArgumentException("Comment body is required.");
-        if (input.Body.Trim().Length > 8192)
-            throw new ArgumentException("Comment body cannot exceed 8192 characters.");
         var replay = await ReplayAsync<Wire.WorkItemComment>(
             installation.Id, WorkItemActions.UpdateComment, input.IdempotencyKey, cancellationToken);
         if (replay is not null)

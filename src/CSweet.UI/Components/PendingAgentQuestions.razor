@@ -84,6 +84,17 @@
                 }
                 @foreach (var resource in ComputeResources.Take(_showAll ? ComputeResources.Count : 5))
                 {
+                    @if (CSweet.UI.Services.OverviewAttentionItems.NeedsPackageRestore(resource))
+                    {
+                        <AttentionRequestCard @key="resource.Id" Kind="Compute" EmployeeId="resource.EmployeeId" Name="@resource.Agent" Context="@resource.Project"
+                            Prompt="Review a package restore" PromptMeta="@($"Workspace {resource.Id.ToString("N")[..8]}")"
+                            Description="Testing needs the exact packages listed in the project lockfile."
+                            Status="Review the request in Compute. Approval applies only to this restore.">
+                            <MudButton Href="@($"/organizations/{OrganizationId:D}/compute?tab=instances#restore-{resource.Id:N}")"
+                                Variant="Variant.Outlined" Color="Color.Primary">Review request</MudButton>
+                        </AttentionRequestCard>
+                        continue;
+                    }
                     <AttentionRequestCard @key="resource.Id" Kind="Compute" EmployeeId="resource.EmployeeId" Name="@resource.Agent" Context="@resource.Project"
                         Prompt="Allow a local test link" PromptMeta="@($"{resource.OperatingSystem} · {resource.Id.ToString("N")[..8]}")"
                         Description="@L["PendingAgentQuestions.AllowTheAgentToShare"]"

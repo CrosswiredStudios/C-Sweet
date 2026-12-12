@@ -601,6 +601,7 @@ public sealed partial class WorkOrchestrationService(
         var dependencies = await db.WorkItemDependencies.AsNoTracking()
             .Where(x => sprintIds.Contains(x.WorkItemId)).ToListAsync(cancellationToken);
         var statuses = await db.CoreWorkTasks.AsNoTracking().Where(x =>
+                x.OrganizationId == organizationId && x.BoardId == boardId && x.ArchivedAt == null &&
                 dependencies.Select(d => d.DependsOnWorkItemId).Contains(x.Id))
             .ToDictionaryAsync(x => x.Id, x => x.Status, cancellationToken);
         if (HasDependencyCycle(sprintIds, dependencies))
@@ -611,13 +612,29 @@ public sealed partial class WorkOrchestrationService(
         errors.AddRange(await BrowserObservationPreflight.ValidateAsync(db, board, items, dependencies, cancellationToken));
         foreach (var item in items)
         {
-            var delivery = string.IsNullOrWhiteSpace(item.DeliverySpecificationJson) ? null :
-                JsonSerializer.Deserialize<Shared.WorkItemDeliverySpecification>(item.DeliverySpecificationJson, JsonOptions);
+            Shared.WorkItemDeliverySpecification? delivery = null;
+            var completedInputs = dependencies.Where(d => d.WorkItemId == item.Id && !sprintIds.Contains(d.DependsOnWorkItemId) &&
+                statuses.TryGetValue(d.DependsOnWorkItemId, out var status) && status == WorkTaskStatus.Completed)
+                .Select(d => d.DependsOnWorkItemId).Distinct().ToArray();
+            try
+            {
+                delivery = string.IsNullOrWhiteSpace(item.DeliverySpecificationJson) ? null :
+                    JsonSerializer.Deserialize<Shared.WorkItemDeliverySpecification>(item.DeliverySpecificationJson, JsonOptions);
+                var planning = string.IsNullOrWhiteSpace(item.PlanningSpecificationJson) ? null :
+                    JsonSerializer.Deserialize<Shared.WorkItemPlanningSpecification>(item.PlanningSpecificationJson, JsonOptions);
+                await WorkOrchestrator.ReadPrerequisitesAsync(db, board, planning, completedInputs,
+                    (delivery?.DeliveryKind ?? planning?.DeliveryKind) == "Artifact", cancellationToken);
+            }
+            catch (Exception error) when (error is InvalidOperationException or JsonException or ArgumentException)
+            {
+                errors.Add(new("item.prerequisite_evidence", error is InvalidOperationException ? error.Message :
+                    "Check the planning and prerequisite records.", item.Id));
+            }
             var reachable = ReachableStageKeys(policy, delivery?.DeliveryKind);
             if (policy.Stages.Any(x => x.Key == "task-integration"))
             {
                 try { await WorkDeliveryTaskAuthorization.RequireAsync(db, item, cancellationToken); }
-                catch (Exception error) when (error is InvalidOperationException or UnauthorizedAccessException or ArgumentException)
+                catch (Exception error) when (error is InvalidOperationException or UnauthorizedAccessException or ArgumentException or JsonException)
                 { errors.Add(new("item.delivery_plan", error.Message, item.Id)); }
             }
             if (item.Approvals.Any(x => x.PlanningRevision != item.PlanningRevision ||

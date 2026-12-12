@@ -59,7 +59,7 @@
                         @if (_editingId == comment.Id)
                         {
                             <label class="sr-only" for="@EditFieldId(comment.Id)">@L["WorkItemComments.EditComment"]</label>
-                            <textarea id="@EditFieldId(comment.Id)" class="comment-input" rows="3" maxlength="8192"
+                            <textarea id="@EditFieldId(comment.Id)" class="comment-input" rows="3"
                                       @bind="_editDraft" @bind:event="oninput" disabled="@_busy"></textarea>
                             <div class="comment-actions">
                                 <button type="button" class="ghost-button" disabled="@_busy" @onclick="CancelEdit">@L["Common.Cancel"]</button>
@@ -134,11 +134,11 @@
                 </div>
             }
             <label class="sr-only" for="@ComposerFieldId">@L["WorkItemComments.AddAComment"]</label>
-            <textarea id="@ComposerFieldId" class="comment-input" rows="@(Compact ? 3 : 4)" maxlength="8192"
+            <textarea id="@ComposerFieldId" class="comment-input" rows="@(Compact ? 3 : 4)"
                       placeholder="@L["WorkItemComments.AddAComment2"]" @bind="_draft" @bind:event="oninput" disabled="@_busy"></textarea>
             <div class="comment-hint">Mention a teammate with @@Full Name: followed by your question to request a response.</div>
             <div class="comment-actions">
-                <span class="comment-hint" aria-hidden="true">@(_draft.Length > 0 ? $"{_draft.Length}/8192" : "")</span>
+                <span class="comment-hint" aria-hidden="true">@(_draft.Length > 0 ? _draft.Length.ToString("N0") : "")</span>
                 <button type="button" class="submit-button"
                         disabled="@(_busy || _saving || string.IsNullOrWhiteSpace(_draft))" @onclick="AddAsync">
                     @(_saving ? "Posting…" : "Comment")

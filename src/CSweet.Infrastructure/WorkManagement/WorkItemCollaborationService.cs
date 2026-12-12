@@ -92,8 +92,6 @@ public sealed class WorkItemCollaborationService(
         if (item is null) return null;
         var body = request.Body?.Trim();
         ValidateMutation(body, request.IdempotencyKey, "Comment body");
-        if (body!.Length > 8192)
-            throw new ArgumentException("Comment body cannot exceed 8192 characters.");
         if (request.ReplyToCommentId.HasValue != request.ReplyToCommentRevision.HasValue || request.ReplyToCommentRevision is < 1)
             throw new ArgumentException("A reply requires the exact question and its positive revision.");
         var correlation = request.ReplyToCommentId is { } replyId ? $"{replyId:D}:{request.ReplyToCommentRevision}" : null;
@@ -170,8 +168,6 @@ public sealed class WorkItemCollaborationService(
             return null;
         var body = request.Body?.Trim();
         ValidateMutation(body, request.IdempotencyKey, "Comment body");
-        if (body!.Length > 8192)
-            throw new ArgumentException("Comment body cannot exceed 8192 characters.");
         var comment = await db.WorkItemComments.SingleOrDefaultAsync(x =>
             x.Id == commentId && x.WorkItemId == itemId, cancellationToken);
         if (comment is null) return null;

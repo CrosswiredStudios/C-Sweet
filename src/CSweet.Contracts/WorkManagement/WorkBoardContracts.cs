@@ -167,6 +167,9 @@ public sealed record WorkBoardSummaryResponse(
     public string ProfileKey { get; init; } = WorkBoardProfileKeys.GeneralWorkV1;
 }
 
+public sealed record WorkHistoryEntry(string Kind, Guid SourceId, long Revision, DateTimeOffset At,
+    Guid BoardId, Guid? ItemId, string? StageKey, string Title, string Detail);
+
 public sealed record WorkBoardDetailResponse(
     WorkBoardSummaryResponse Board,
     IReadOnlyList<WorkBoardColumnResponse> Columns,
@@ -176,6 +179,7 @@ public sealed record WorkBoardDetailResponse(
     /// Personal commitments whose work context names this board: leadership and coordination work tracked on an
     /// employee's own agenda. Empty unless the reader is a human manager or owner.
     /// </summary>
+    public IReadOnlyList<WorkHistoryEntry> History { get; init; } = [];
     public IReadOnlyList<WorkBoardLinkedCommitmentResponse> LinkedCommitments { get; init; } = [];
     public IReadOnlyList<WorkBoardPlanningContribution> PlanningContributions { get; init; } = [];
 }
@@ -375,7 +379,7 @@ public sealed record WorkItemCollaborationResponse(
     Guid? CurrentOrganizationUserId = null);
 
 public sealed record AddWorkItemCommentRequest(
-    [property: Required, MaxLength(8192)] string Body,
+    [property: Required] string Body,
     [property: Required, MaxLength(160)] string IdempotencyKey)
 {
     public Guid? ReplyToCommentId { get; init; }
@@ -383,7 +387,7 @@ public sealed record AddWorkItemCommentRequest(
 }
 
 public sealed record UpdateWorkItemCommentRequest(
-    [property: Required, MaxLength(8192)] string Body,
+    [property: Required] string Body,
     [property: Range(1, long.MaxValue)] long ExpectedRevision,
     [property: Required, MaxLength(160)] string IdempotencyKey);
 

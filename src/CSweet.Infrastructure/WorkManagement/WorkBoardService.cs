@@ -827,7 +827,7 @@ public sealed partial class WorkBoardService(
             : CSweet.WorkManagement.Contracts.WorkItemExecutionModes.Container,
         PlanningRevision = item.PlanningRevision,
         Identifier = item.Identifier,
-        InputWaitReason = item.WaitingDependencyJson is null ? null : item.WaitingReason,
+        InputWaitReason = item.WaitingReason,
         DependencyItemIds = item.Dependencies.Select(x => x.DependsOnWorkItemId).ToArray(),
         AccountableOrganizationUserId = item.AccountableOrganizationUserId,
         StageAssignments = item.StageAssignments.Select(ToAssignmentContract).ToList(),
@@ -1200,6 +1200,8 @@ public sealed partial class WorkBoardService(
                 .ToList(),
             items)
         {
+            History = canReadItems && HasActionForBoard(grants, WorkOrchestrationActions.Read, board.Id)
+                ? await ProjectWorkflowHistory.ReadAsync(db, board, memberId, null, null, null, cancellationToken) : [],
             LinkedCommitments = await LinkedCommitmentsAsync(board, memberId, cancellationToken),
             PlanningContributions = canReadItems ? await PlanningContributionsAsync(board, itemRows, cancellationToken) : []
         };

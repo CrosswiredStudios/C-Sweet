@@ -55,6 +55,23 @@ public sealed class OverviewAttentionStateTests
     }
 
     [Fact]
+    public async Task RestoreRequestsRequireALiveLeaseAndApprovalAuthority()
+    {
+        await using var fixture = new Fixture();
+        var dashboard = fixture.Api.Compute;
+        var request = dashboard.Resources.First() with
+        {
+            LocalLinkRequested = false, RecoverableLockfileSha256 = new string('a', 64),
+            LatestOperation = new(Guid.NewGuid(), "restore", "Failed", 1, dashboard.CheckedAt, "approval-required")
+        };
+        dashboard = dashboard with { Resources = [request, request with { LeaseExpiresAt = dashboard.CheckedAt },
+            request with { ActiveRestoreGrantId = Guid.NewGuid() }, request with { LatestOperation = null },
+            request with { RecoverableLockfileSha256 = null }] };
+        Assert.Equal(request, Assert.Single(OverviewAttentionItems.ComputeRequests(dashboard)));
+        Assert.Empty(OverviewAttentionItems.ComputeRequests(dashboard with { CanManageNetwork = false }));
+    }
+
+    [Fact]
     public void OnlyDocumentReassignmentNotificationsInvalidateTheOverview()
     {
         var wake = new AppRealtimeEventEnvelope(Guid.NewGuid(), 1, AppRealtimeEvents.NotificationCreated,

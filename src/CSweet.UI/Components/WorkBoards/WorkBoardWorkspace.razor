@@ -44,6 +44,34 @@
     {
         <section class="board-info"><strong>@Detail.Board.Key</strong><p>@Detail.Board.Description</p></section>
     }
+    @if (!IsLeadershipView && Detail.Items.Any(IsWaitingForInput))
+    {
+        <details class="board-info">
+            <summary>Waiting for input (@Detail.Items.Count(IsWaitingForInput))</summary>
+            @foreach (var waiting in Detail.Items.Where(IsWaitingForInput))
+            {
+                <p @key="waiting.Id"><MudButton Size="Size.Small" OnClick="() => OnOpenItem.InvokeAsync(waiting)">@waiting.Identifier @waiting.Title</MudButton> · @waiting.InputWaitReason</p>
+            }
+        </details>
+    }
+    @if (!IsLeadershipView && Detail.History.Count > 0)
+    {
+        <details class="board-info">
+            <summary>Project decisions and recoveries (@Detail.History.Count)</summary>
+            @foreach (var entry in Detail.History)
+            {
+                <article @key="entry.SourceId">
+                    <strong>@(entry.Kind == "decision" ? "Decision" : "Recovery") · @entry.Title</strong>
+                    <small> · @entry.At.ToLocalTime().ToString("g") · Revision @entry.Revision</small>
+                    <p>@entry.Detail</p>
+                    @if (entry.ItemId.HasValue && Detail.Items.FirstOrDefault(i => i.Id == entry.ItemId) is { } source)
+                    {
+                        <MudButton OnClick="() => OnOpenItem.InvokeAsync(source)" Size="Size.Small">Open source ticket</MudButton>
+                    }
+                </article>
+            }
+        </details>
+    }
     @if (!IsLeadershipView && Detail.PlanningContributions.Count > 0)
     {
         <section class="board-info" aria-label="Proposed increments">
@@ -301,6 +329,9 @@
     private IReadOnlyDictionary<Guid, WorkDependencyState> _dependencyStates = new Dictionary<Guid, WorkDependencyState>();
     private bool CanPlan(WorkSprintResponse sprint) => !Detail.Board.IsArchived && sprint.Status is "Planned" or "Active" && Detail.Board.AllowedActions.Contains(WorkSprintActions.ManageScope);
     private bool CanStart(WorkSprintResponse sprint) => !Detail.Board.IsArchived && sprint.Status == "Planned" && !Sprints.Any(x => x.Status is "Active" or "AwaitingAcceptance" or "Paused") && Detail.Board.AllowedActions.Contains(WorkOrchestrationActions.Start);
+    private static bool IsWaitingForInput(WorkBoardItemResponse item) =>
+        item.Status is not ("Completed" or "Cancelled") && !string.IsNullOrWhiteSpace(item.InputWaitReason);
+
     private bool CanReadSprints => Detail.Board.AllowedActions.Contains(WorkSprintActions.Read);
     private bool CanReadExecution => Detail.Board.AllowedActions.Contains(WorkOrchestrationActions.Read);
     private WorkSprintResponse? SelectedSprint => Sprints.FirstOrDefault(x => x.Id == _sprintId);

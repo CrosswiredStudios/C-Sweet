@@ -16,6 +16,35 @@ public sealed class WorkDependencyDocumentTests
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     [Fact]
+    public void ReadyQueueUsesIndependentWorkersAndFavorsPrerequisitesWithinPriority()
+    {
+        var run = new WorkSprintExecution();
+        WorkStageExecution Add(Guid worker, int rank)
+        {
+            var task = new WorkTask { Id = Guid.NewGuid(), BoardRank = rank };
+            var item = new WorkItemExecution { WorkItem = task, WorkItemId = task.Id };
+            var stage = new WorkStageExecution { ItemExecution = item, AgentInstallationId = worker };
+            item.Stages.Add(stage);
+            run.Items.Add(item);
+            return stage;
+        }
+        var busy = Guid.NewGuid();
+        var active = Add(busy, 0);
+        active.Status = WorkStageExecutionStatus.Running;
+        var idle = Guid.NewGuid();
+        var extra = Add(idle, 1);
+        var source = Add(idle, 2);
+        var other = Add(Guid.NewGuid(), 3);
+        var queued = Add(busy, 4);
+        var dependent = Add(Guid.NewGuid(), 5);
+        dependent.ItemExecution!.WorkItem!.Dependencies.Add(new() { DependsOnWorkItemId = source.ItemExecution!.WorkItemId });
+        WorkStageExecution[] ready = [queued, other, extra, source];
+        Assert.Equal([source, other, extra, queued], WorkOrchestrator.OrderReadyWork(run, ready));
+        queued.ItemExecution!.WorkItem!.Priority = Enum.GetValues<WorkTaskPriority>().Max();
+        Assert.Same(queued, WorkOrchestrator.OrderReadyWork(run, ready).First());
+    }
+
+    [Fact]
     public void Work_input_refuses_a_prerequisite_that_depends_on_the_requester()
     {
         var consumer = Guid.NewGuid();

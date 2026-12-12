@@ -440,6 +440,17 @@ public sealed class CompanyDashboardRenderingTests
         { LocalLinkRequested = true, EmployeeId = Guid.NewGuid() };
 
     [Fact]
+    public async Task PackageRestoreLinksToTheScopedApprovalInsteadOfEnablingNetworkAccess()
+    {
+        var request = ComputeResource() with { LocalLinkRequested = false, RecoverableLockfileSha256 = new string('c', 64),
+            LatestOperation = new(Guid.NewGuid(), "restore", "Failed", 1, DateTimeOffset.UtcNow, "approval-required") };
+        var html = await Render(false, compute: new(DateTimeOffset.UtcNow, null, [request], false, true));
+        Assert.Contains("Review a package restore", html);
+        Assert.Contains($"compute?tab=instances#restore-{request.Id:N}", html);
+        Assert.DoesNotContain("Allow access", html);
+    }
+
+    [Fact]
     public async Task ComputeWithoutAPreviewRequestDoesNotAskForAccess()
     {
         var html = await Render(false, compute: new(DateTimeOffset.UtcNow, null,

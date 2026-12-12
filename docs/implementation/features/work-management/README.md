@@ -1,5 +1,7 @@
 # Universal work management
 
+See [workflow coordination](workflow-coordination.md) for prerequisite checks, parallel dispatch, owner alerts and shared project history.
+
 See [document evidence and owned rework recovery](document-evidence-recovery.md) for shared exact sources, inferred dependency decisions, retained artifact revisions, authorized stagnation recovery and bounded coordination.
 
 See the proposed [issue lifecycle and Overview improvements](issue-lifecycle-and-overview-proposal.md)

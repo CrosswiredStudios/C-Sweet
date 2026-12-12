@@ -108,11 +108,18 @@ public sealed partial class WorkOrchestrator
                 u.IsActive && u.AgentInstallationId == worker, ct);
             if (sender is null) return "The requester is no longer active.";
             OrganizationUser? owner = null;
-            foreach (var id in new[] { source?.WorkItem?.AccountableOrganizationUserId, source?.WorkItem?.AssignedEmployeeId,
-                         ticket.AccountableOrganizationUserId, board.ManagerOrganizationUserId }.OfType<Guid>().Distinct())
+            // A source may have a specialist with the relevant evidence even when its accountable owner is unavailable.
+            var contributors = source is null ? Array.Empty<Guid>() : await db.CoreOrganizationUsers.AsNoTracking()
+                .Where(u => u.OrganizationId == run.OrganizationId && u.AgentInstallationId != null &&
+                    db.WorkStageExecutions.Any(s => s.ItemExecutionId == source.Id && s.Traversal == source.Traversal &&
+                        s.AgentInstallationId == u.AgentInstallationId && s.Status == WorkStageExecutionStatus.Completed))
+                .OrderBy(u => u.Id).Select(u => u.Id).ToArrayAsync(ct);
+            foreach (var id in new[] { source?.WorkItem?.AccountableOrganizationUserId, source?.WorkItem?.AssignedEmployeeId }
+                         .OfType<Guid>().Concat(contributors).Concat(new[] { ticket.AccountableOrganizationUserId,
+                             board.ManagerOrganizationUserId, sender.ReportsToOrganizationUserId }.OfType<Guid>()).Distinct())
             {
                 if (id == sender.Id) continue;
-                var person = await db.CoreOrganizationUsers.SingleOrDefaultAsync(u => u.OrganizationId == run.OrganizationId && u.IsActive && u.Id == id, ct);
+                var person = await db.CoreOrganizationUsers.SingleOrDefaultAsync(u => u.OrganizationId == run.OrganizationId && u.IsActive && u.ArchivedAt == null && u.Id == id, ct);
                 if (person is null || person.AgentInstallationId == worker) continue;
                 var kind = person.AgentInstallationId.HasValue ? GrantSubjectKind.AgentInstallation : GrantSubjectKind.OrganizationUser;
                 var subject = person.AgentInstallationId ?? person.Id;
@@ -125,7 +132,6 @@ public sealed partial class WorkOrchestrator
             }
             if (owner is null) return "No authorized owner can answer on this task. Ask the board manager to review the assignment.";
             var body = $"@{owner.DisplayName}: {request.Need.Trim()}";
-            if (body.Length > 8192) return "The question exceeds the ticket comment storage limit. Link the evidence and ask a focused question.";
             var question = new WorkItemComment
             {
                 Id = Guid.NewGuid(), OrganizationId = run.OrganizationId, WorkItemId = ticket.Id,
@@ -202,7 +208,7 @@ public sealed partial class WorkOrchestrator
     private async Task<InputState> InspectReplyAsync(WorkSprintExecution run, WorkBoard board, WorkTask ticket, InputWait wait, CancellationToken ct)
     {
         var person = await db.CoreOrganizationUsers.SingleOrDefaultAsync(u => u.Id == wait.Recipient &&
-            u.OrganizationId == run.OrganizationId && u.IsActive, ct);
+            u.OrganizationId == run.OrganizationId && u.IsActive && u.ArchivedAt == null, ct);
         var question = db.WorkItemComments.Local.FirstOrDefault(c => c.Id == wait.Question && db.Entry(c).State == EntityState.Added)
             ?? await db.WorkItemComments.AsNoTracking().SingleOrDefaultAsync(c => c.Id == wait.Question && c.OrganizationId == run.OrganizationId, ct);
         if (person is null || question is not { Revision: 1, DeletedAt: null, Kind: "discussion.request" } ||
@@ -224,7 +230,7 @@ public sealed partial class WorkOrchestrator
             { wait.Request.Need, response.Id, response.Revision, response.Body }, JsonOptions), "application/json"));
     }
 
-    private async Task ReconcileInputsAsync(WorkSprintExecution run, DateTimeOffset now, CancellationToken ct)
+    private async Task ReconcileInputsAsync(WorkSprintExecution run, WorkOrchestrationPolicyRevision policy, DateTimeOffset now, CancellationToken ct)
     {
         foreach (var item in run.Items.Where(i => i.Status == WorkItemExecutionStatus.Pending && i.WorkItem!.WaitingDependencyJson != null))
         {
@@ -233,7 +239,13 @@ public sealed partial class WorkOrchestrator
                 ReadInput(item.WorkItem!) is not { } wait) continue;
             var state = await InspectInputAsync(run, stage, wait, ct);
             if (state.Error is { } error) { StopInput(run, stage, wait, error, now); continue; }
-            if (state.Evidence is null) continue;
+            if (state.Evidence is null)
+            {
+                var timeout = policy.Stages.Single(s => s.Key == stage.StageKey).TimeoutSeconds;
+                if (stage.UpdatedAt.AddSeconds(timeout) <= now)
+                    await NotifyOwnerAsync(run, stage, "overdue", now, ct);
+                continue;
+            }
             stage.Status = WorkStageExecutionStatus.Pending;
             stage.LastSummary = item.WorkItem!.WaitingReason = "Input received. Ready to continue.";
             stage.UpdatedAt = item.UpdatedAt = item.WorkItem.UpdatedAt = now;
