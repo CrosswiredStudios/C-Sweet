@@ -125,9 +125,12 @@ public sealed partial class ProjectHealthPostgresTests
             }
             var answers = await Task.WhenAll(Answer(), Answer());
             Assert.All(answers, answer => Assert.True(answer.Succeeded, answer.Message));
-            Assert.Equal(answers[0].Turn!.Id, answers[1].Turn!.Id); Assert.Equal(2, await db.ChatTurns.CountAsync());
+            var turn = answers[0].Turn;
+            Assert.NotNull(turn);
+            Assert.Equal(turn.Id, answers[1].Turn?.Id);
+            Assert.Equal(2, await db.ChatTurns.CountAsync());
             Assert.Equal("Open", (await db.ProjectIncidents.AsNoTracking().SingleAsync()).Status);
-            var resolution = await health.ReadResolutionAsync(organization.Id, reporter.Id, new(attention.ResolutionDecision!.Id, answers[0].Turn.Id), default);
+            var resolution = await health.ReadResolutionAsync(organization.Id, reporter.Id, new(attention.ResolutionDecision.Id, turn.Id), default);
             Assert.Contains("accountable employee", resolution.IntendedOutcome);
             // Rollout discovery closes a legacy pending card whose incident recovered,
             // while retaining an already answered choice and all original messages.

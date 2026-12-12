@@ -327,7 +327,7 @@ public sealed class HierarchicalDeliveryServiceTests
         await f.Service.PulseAsync();
         story = (await f.Read()).Executions.Single(x => x.Scope == "Story");
         Assert.Equal("Completed", story.Status);
-        Assert.Single(story.Promotions.Where(x => x.Status == "Completed"));
+        Assert.Single(story.Promotions, x => x.Status == "Completed");
         Assert.Equal(1, f.Host.SuccessfulPromotions[candidate.RepositoryId]);
     }
     [Theory]
@@ -409,7 +409,7 @@ public sealed class HierarchicalDeliveryServiceTests
         await f.Service.PulseAsync();
         var stopped = (await f.Read()).Executions.Single(x => x.Scope == "Release");
         Assert.Equal("PartiallyPromoted", stopped.Status);
-        Assert.Single(stopped.Promotions.Where(x => x.Status == "Completed"));
+        Assert.Single(stopped.Promotions, x => x.Status == "Completed");
         var success = stopped.Promotions.Single(x => x.Status == "Completed").RepositoryId;
         var successfulCalls = f.Host.SuccessfulPromotions[success];
         f.Host.FailRepository = null;

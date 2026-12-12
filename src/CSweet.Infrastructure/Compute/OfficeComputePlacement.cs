@@ -60,7 +60,7 @@ public static class OfficeComputePlacement
         office.ComputeTemplateId = null;
         office.ComputeCapacityJson = null;
         if (offer is null || office.ApprovedAt is null || office.RevokedAt is not null || office.CertificateExpiresAt is null || office.CertificateExpiresAt <= now ||
-            office.IssuedCertificateBase64 is null ||
+            office.IssuedCertificateBase64 is not { } certificateBase64 ||
             offer.ImageDigest.Length != 71 || !offer.ImageDigest.StartsWith("sha256:", StringComparison.Ordinal) ||
             offer.ImageDigest.AsSpan(7).ContainsAnyExcept("0123456789abcdef") || offer.TemplateId != TemplateId(offer.ImageDigest) ||
             offer.MaximumEnvironments < 1 || offer.CpuCount < 2 || offer.MemoryMib < 2048 || offer.DiskMib < 20480 ||
@@ -89,10 +89,10 @@ public static class OfficeComputePlacement
                 e.Id == enrollment && e.ExecutionNodeId == office.Id && e.Status == ExecutionEnrollmentStatus.Approved && e.ApprovedAt != null, token)
             ? installed : null;
         foreach (var business in businesses.Where(b => Allows(pool, b)))
-            await RegisterBusinessAsync(db, office, offer, now, token, catalog, business, shared, reservation, sharedImage, architecture, providerId);
+            await RegisterBusinessAsync(db, office, certificateBase64, offer, now, token, catalog, business, shared, reservation, sharedImage, architecture, providerId);
     }
 
-    private static async Task RegisterBusinessAsync(CSweetDbContext db, ExecutionNode office, OfficeComputeOffer offer,
+    private static async Task RegisterBusinessAsync(CSweetDbContext db, ExecutionNode office, string certificateBase64, OfficeComputeOffer offer,
         DateTimeOffset now, CancellationToken token, OfficeComputeCatalogOptions? catalog, Guid business, bool shared,
         LocalOfficeSetupSession? reservation, OfficeComputeImageApproval? sharedImage, string architecture, string providerId)
     {
@@ -136,7 +136,7 @@ public static class OfficeComputePlacement
             { OperatingSystem: "linux", Enabled: true } definition ||
             definition.Architecture != architecture || definition.Id != offer.TemplateId || definition.ImageDigest != offer.ImageDigest ||
             !definition.Features.Contains("docker") || !MatchesApprovedImageFeatures(definition.Features, imageFeatures)) return;
-        using var cert = X509CertificateLoader.LoadCertificate(Convert.FromBase64String(office.IssuedCertificateBase64));
+        using var cert = X509CertificateLoader.LoadCertificate(Convert.FromBase64String(certificateBase64));
         using var key = cert.GetECDsaPublicKey();
         if (!cert.Thumbprint.Equals(office.CertificateThumbprint, StringComparison.OrdinalIgnoreCase) ||
             key is null || key.ExportParameters(false).Curve.Oid.Value != ECCurve.NamedCurves.nistP256.Oid.Value) return;

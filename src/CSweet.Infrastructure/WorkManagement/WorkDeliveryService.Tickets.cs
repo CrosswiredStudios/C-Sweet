@@ -145,12 +145,13 @@ public sealed partial class WorkDeliveryService
 
     private async Task ValidateDeclaredTicketAsync(WorkDeliveryPlan plan, WorkDeliveryScopeSnapshot scope, CancellationToken ct)
     {
-        var ticket = await db.CoreWorkTasks.AsNoTracking().SingleAsync(t => t.Id == scope.TicketWorkflow!.TicketId && t.OrganizationId == plan.OrganizationId, ct);
+        var workflow = scope.TicketWorkflow ?? throw new InvalidOperationException("The declared ticket requires a workflow.");
+        var ticket = await db.CoreWorkTasks.AsNoTracking().SingleAsync(t => t.Id == workflow.TicketId && t.OrganizationId == plan.OrganizationId, ct);
         var planning = Decode<WorkItemPlanningSpecification>(ticket.PlanningSpecificationJson!);
         if (ticket.ArchivedAt is not null || ticket.Status == WorkTaskStatus.Cancelled || ticket.BoardId != scope.BoardId ||
             ticket.PlanningRevision != scope.TicketPlanningRevision || !planning.DependencyItemIds.Order().SequenceEqual(scope.PredecessorItemIds.Order()) ||
             Encode(planning with { DependencyItemIds = [], Workflow = null }) != Encode(scope.Planning with { DependencyItemIds = [], Workflow = null }) ||
-            Encode(planning.Workflow) != Encode(scope.TicketWorkflow.Definition()))
+            Encode(planning.Workflow) != Encode(workflow.Definition()))
             throw new InvalidOperationException("The declared workflow ticket changed; reconcile its plan before executing it.");
         foreach (var pair in scope.ChildPlanningRevisions)
             if (!await db.CoreWorkTasks.AnyAsync(t => t.Id == pair.Key && t.OrganizationId == plan.OrganizationId &&

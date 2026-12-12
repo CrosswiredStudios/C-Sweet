@@ -62,11 +62,11 @@ public sealed class WorkItemDetailsContentTests
         var activity = await f.Html();
         Assert.Contains("Moved the ticket", activity);
         Assert.DoesNotContain("sensitive-activity-json", activity);
-        Assert.Single(f.Api.Requests.Where(path => path.EndsWith("/collaboration")));
+        Assert.Single(f.Api.Requests, path => path.EndsWith("/collaboration"));
         Capture(activity, "editorial-ticket-activity.html");
         await f.SelectTab(0);
         await f.SelectTab(1);
-        Assert.Single(f.Api.Requests.Where(path => path.EndsWith("/collaboration")));
+        Assert.Single(f.Api.Requests, path => path.EndsWith("/collaboration"));
     }
 
     [Fact]

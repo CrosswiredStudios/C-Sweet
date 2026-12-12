@@ -46,11 +46,12 @@ public static class ToolchainCertificationScheduler
                 ProfileDataJson = "{}", CreatedAt = now, UpdatedAt = now };
             db.Workstreams.Add(workstream);
         }
+        var packageDigest = installation.PackageVersion?.PackageDigest ??
+            throw new InvalidOperationException("Certification requires a built provider artifact.");
         var run = new ToolchainCertificationRunRecord { Id = runId, OrganizationId = request.OrganizationId,
             ToolchainDefinitionId = definition.Id, ProviderInstallationId = installation.Id,
             EnvironmentProfileKey = request.EnvironmentProfileKey, EnvironmentImageDigest = request.EnvironmentImageDigest,
-            ProviderPackageDigest = NormalizeDigest(installation.PackageVersion.PackageDigest ??
-                throw new InvalidOperationException("Certification requires a built provider artifact.")),
+            ProviderPackageDigest = NormalizeDigest(packageDigest),
             DefinitionDigest = definition.DefinitionDigest,
             Status = W.ToolchainCertificationStatuses.Running, CreatedAt = now, ExpiresAt = now.AddDays(request.ValidForDays) };
         db.ToolchainCertificationRuns.Add(run);
@@ -72,7 +73,7 @@ public static class ToolchainCertificationScheduler
                     RepositoryId = Guid.Empty, CertificationRunId = run.Id, CertificationPass = pass,
                     CertificationFixtureKey = fixtureKey, CertificationFixtureResource = fixtureResource,
                     SourceRevision = Convert.ToHexStringLower(SHA1.HashData(Encoding.UTF8.GetBytes(
-                        $"{installation.PackageVersion.PackageDigest ?? installation.PackageVersion.ManifestDigest}:{fixtureResource}"))),
+                        $"{packageDigest}:{fixtureResource}"))),
                     RecipeKey = recipeKey, TargetKey = target,
                     ConfigurationJson = JsonSerializer.Serialize(new { certification = true, pass, fixtureKey, fixtureResource,
                         expectedCheckKeys = fixture.GetProperty("expectedCheckKeys") }),

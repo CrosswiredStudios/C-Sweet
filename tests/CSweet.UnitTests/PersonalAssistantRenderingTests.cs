@@ -105,11 +105,14 @@ public sealed class PersonalAssistantRenderingTests
     public void LateProfileRefreshRetainsOwnerEditsUntilExplicitReload()
     {
         var project = new ImportedProjectResponse(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "Original", "NotStarted", 1, null, null, null);
-        var editor = new ImportedProjectProfileEditor { Project = project };
+        var editor = new ImportedProjectProfileEditor();
+        void SetProject(ImportedProjectResponse value) => ParameterView.FromDictionary(
+            new Dictionary<string, object?> { [nameof(editor.Project)] = value }).SetParameterProperties(editor);
+        SetProject(project);
         var type = typeof(ImportedProjectProfileEditor); var flags = BindingFlags.Instance | BindingFlags.NonPublic;
         type.GetMethod("OnParametersSet", flags)!.Invoke(editor, null);
         type.GetMethod("Edit", flags)!.Invoke(editor, [new Action(() => type.GetField("_name", flags)!.SetValue(editor, "Owner's current edit"))]);
-        editor.Project = project with { ProfileRevision = 2, ProfileStatus = "Review", InferredProfile = new(project.SourceId.ToString("D"), "Late inferred name", "Purpose", "Technology", "State", []) };
+        SetProject(project with { ProfileRevision = 2, ProfileStatus = "Review", InferredProfile = new(project.SourceId.ToString("D"), "Late inferred name", "Purpose", "Technology", "State", []) });
         type.GetMethod("OnParametersSet", flags)!.Invoke(editor, null);
         Assert.Equal("Owner's current edit", type.GetField("_name", flags)!.GetValue(editor));
         Assert.Equal(1L, type.GetField("_revision", flags)!.GetValue(editor));

@@ -13,7 +13,7 @@ namespace CSweet.UnitTests;
 public sealed partial class WorkDispatchRecoveryTests
 {
     // Used by the real QA callback journey as well as the negative and budget controls below.
-    public static async Task VerifyQaRetryAsync(Func<Guid, Guid, Task<Shared.WorkExecutionOutcomeV1>> run, bool retry,
+    internal static async Task VerifyQaRetryAsync(Func<Guid, Guid, Task<Shared.WorkExecutionOutcomeV1>> run, bool retry,
         Func<Guid, Guid, Task>? onRetry = null)
     {
         await using var db = CreateDb();

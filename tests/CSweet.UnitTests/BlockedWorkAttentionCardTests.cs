@@ -19,9 +19,13 @@ public sealed class BlockedWorkAttentionCardTests
         var org = Guid.NewGuid(); var item = Guid.NewGuid();
         var handler = new RetryHandler(status); using var http = new HttpClient(handler) { BaseAddress = new("http://localhost/") };
         var refreshes = 0;
-        var card = new BlockedWorkAttentionCard { OrganizationId = org,
-            Item = new(item, Guid.NewGuid(), "Producer", "Director", "Resolve planning", "Missing evidence", 7, true, "/work") { RetryKey = "overview-retry:basis" },
-            RefreshRequested = EventCallback.Factory.Create(new object(), () => refreshes++) };
+        var card = new BlockedWorkAttentionCard();
+        ParameterView.FromDictionary(new Dictionary<string, object?>
+        {
+            [nameof(card.OrganizationId)] = org,
+            [nameof(card.Item)] = new BlockedWorkAttentionResponse(item, Guid.NewGuid(), "Producer", "Director", "Resolve planning", "Missing evidence", 7, true, "/work") { RetryKey = "overview-retry:basis" },
+            [nameof(card.RefreshRequested)] = EventCallback.Factory.Create(new object(), () => refreshes++)
+        }).SetParameterProperties(card);
         typeof(BlockedWorkAttentionCard).GetProperty("Http", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(card, http);
         await (Task)typeof(BlockedWorkAttentionCard).GetMethod("RetryAsync", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(card, null)!;
         Assert.Equal($"/api/organizations/{org:D}/work/personal-todos/attention/retry", handler.Path);

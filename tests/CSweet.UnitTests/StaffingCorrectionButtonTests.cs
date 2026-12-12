@@ -19,8 +19,13 @@ public sealed class StaffingCorrectionButtonTests
             { CorrectionSourceRevision = 7, CorrectionSourceRequestId = Guid.NewGuid(), SourceResourceChangeRequestId = Guid.NewGuid(), RemainingHeadcount = 1 };
         var handler = new Handler(status); using var http = new HttpClient(handler) { BaseAddress = new("http://localhost/") };
         var refreshes = 0;
-        var button = new StaffingCorrectionButton { OrganizationId = org, Recommendation = recommendation,
-            Changed = EventCallback.Factory.Create(new object(), () => refreshes++) };
+        var button = new StaffingCorrectionButton();
+        ParameterView.FromDictionary(new Dictionary<string, object?>
+        {
+            [nameof(button.OrganizationId)] = org,
+            [nameof(button.Recommendation)] = recommendation,
+            [nameof(button.Changed)] = EventCallback.Factory.Create(new object(), () => refreshes++)
+        }).SetParameterProperties(button);
         var flags = BindingFlags.Instance | BindingFlags.NonPublic;
         typeof(StaffingCorrectionButton).GetProperty("Http", flags)!.SetValue(button, http);
         typeof(StaffingCorrectionButton).GetField("_reason", flags)!.SetValue(button, "  Request technical planning capacity instead.  ");

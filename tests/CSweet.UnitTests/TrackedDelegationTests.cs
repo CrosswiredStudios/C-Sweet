@@ -30,7 +30,7 @@ public sealed class TrackedDelegationTests
         var ack = Assert.Single(await f.Service.PendingAsync(f.Org, f.Naomi.Id, 20));
         await f.Service.PublishAsync(f.Org, f.Naomi.Id, new(d.Id, ack.Update.Id, "Gabriel is checking staffing readiness.", "ack"));
         clock.Now += TimeSpan.FromHours(24); await f.Service.ReconcileAsync();
-        Assert.Single((await f.Service.PendingAsync(f.Org, f.Naomi.Id, 20)).Where(x => x.Update.Kind == "Attention"));
+        Assert.Single(await f.Service.PendingAsync(f.Org, f.Naomi.Id, 20), x => x.Update.Kind == "Attention");
     }
 
     [Fact]

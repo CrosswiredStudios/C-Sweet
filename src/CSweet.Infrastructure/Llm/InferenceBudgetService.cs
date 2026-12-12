@@ -194,8 +194,8 @@ public sealed partial class InferenceBudgetService(CSweetDbContext source, Micro
                 var blocked = new List<string>();
                 if (providerBlocked) blocked.Add($"provider account {profile.Name}");
                 if (companyLimit.Amount - businessExposure < route.MaximumUsd) blocked.Add($"business {organization.Name}");
-                if (projectLimit?.Amount - projectExposure < route.MaximumUsd) blocked.Add($"project {projectLimit.Name}");
-                if (employee?.InferenceBudgetUsd - employeeExposure < route.MaximumUsd) blocked.Add($"employee {employee.DisplayName}");
+                if (projectLimit is not null && projectLimit.Amount - projectExposure < route.MaximumUsd) blocked.Add($"project {projectLimit.Name}");
+                if (employee is not null && employee.InferenceBudgetUsd - employeeExposure < route.MaximumUsd) blocked.Add($"employee {employee.DisplayName}");
                 var reason = $"The next request needs up to {route.MaximumUsd:G29} USD. Insufficient funds in {string.Join(", ", blocked)}.";
                 var recipient = cfo ?? await Officers(db, org, LeadershipPositionKeys.ChiefExecutiveOfficer, now).FirstOrDefaultAsync(ct);
                 if (recipient is not null)

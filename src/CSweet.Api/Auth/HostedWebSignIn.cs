@@ -95,20 +95,20 @@ internal static class HostedWebSignIn
 
     internal static async Task ValidateSessionAsync(CookieValidatePrincipalContext context)
     {
-        var session = context.Principal?.FindFirstValue(Session);
-        if (session is null) return;
+        if (context.Principal is not { } principal || principal.FindFirstValue(Session) is not { } session) return;
         var services = context.HttpContext.RequestServices;
         var cache = services.GetRequiredService<IMemoryCache>();
         if (!cache.TryGetValue<Grant>(session, out var grant) || grant is null) { context.RejectPrincipal(); return; }
         if (cache.TryGetValue("checked-" + session, out _)) return;
         var tenant = services.GetRequiredService<HostedWebTenant>();
-        var subject = context.Principal!.FindFirstValue("csweet_account_subject");
+        var subject = principal.FindFirstValue("csweet_account_subject");
+        if (subject is null) { context.RejectPrincipal(); return; }
         var users = services.GetRequiredService<UserManager<AppUser>>();
-        var local = await users.GetUserAsync(context.Principal);
+        var local = await users.GetUserAsync(principal);
         var db = services.GetRequiredService<CSweetDbContext>();
         var ct = context.HttpContext.RequestAborted;
         if (local is null || !local.EmailConfirmed || await users.IsLockedOutAsync(local) ||
-            (await users.FindByLoginAsync(tenant.Issuer.AbsoluteUri, subject!))?.Id != local.Id ||
+            (await users.FindByLoginAsync(tenant.Issuer.AbsoluteUri, subject))?.Id != local.Id ||
             !await db.InstallationLinks.AnyAsync(x => x.State == InstallationLinkState.Active && x.Issuer == tenant.Issuer.AbsoluteUri, ct) ||
             (subject != tenant.Owner && !await db.DirectoryPublications.AnyAsync(x => x.Subject == subject &&
                 x.ApplicationUserId == local.Id && x.State == DirectoryPublicationState.Active, ct)))

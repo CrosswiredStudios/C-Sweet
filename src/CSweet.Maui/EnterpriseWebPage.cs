@@ -142,10 +142,11 @@ internal sealed class BridgeListener(string origin, EnterpriseAssets assets) : J
 {
     private sealed record Request(int Id, string Method, string Path, string? ContentType, string? Body, string? OperationKey);
 
-    public void OnPostMessage(Android.Webkit.WebView view, AndroidX.WebKit.WebMessageCompat message, Android.Net.Uri sourceOrigin,
-        bool isMainFrame, AndroidX.WebKit.JavaScriptReplyProxy replyProxy)
+    public void OnPostMessage(Android.Webkit.WebView? view, AndroidX.WebKit.WebMessageCompat? message, Android.Net.Uri? sourceOrigin,
+        bool isMainFrame, AndroidX.WebKit.JavaScriptReplyProxy? replyProxy)
     {
-        if (!isMainFrame || !string.Equals(sourceOrigin.ToString()?.TrimEnd('/'), origin, StringComparison.OrdinalIgnoreCase)) return;
+        if (!isMainFrame || message is null || sourceOrigin is null || replyProxy is null ||
+            !string.Equals(sourceOrigin.ToString()?.TrimEnd('/'), origin, StringComparison.OrdinalIgnoreCase)) return;
         Request? request;
         try { request = System.Text.Json.JsonSerializer.Deserialize<Request>(message.Data ?? "", new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)); }
         catch (System.Text.Json.JsonException) { return; }

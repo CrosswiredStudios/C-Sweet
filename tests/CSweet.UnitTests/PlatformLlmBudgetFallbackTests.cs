@@ -97,7 +97,7 @@ public sealed partial class PlatformLlmCapabilityHandlerTests
         await Deliver();
         await Deliver();
         Assert.Equal(new[] { "office.invalid", "office.invalid" }, wire.Hosts.ToArray());
-        Assert.Equal(notify ? 1 : 0, await db.UserNotifications.CountAsync(n => n.DeduplicationKey.StartsWith("local-switch:")));
+        Assert.Equal(notify ? 1 : 0, await db.UserNotifications.CountAsync(n => n.DeduplicationKey != null && n.DeduplicationKey.StartsWith("local-switch:")));
         Assert.Equal(notify ? 1 : 0, await db.InferenceBudgetProposals.CountAsync());
         var locals = await db.AgentRunLogs.AsNoTracking().Where(x => x.FallbackPreferenceId != null).ToListAsync();
         Assert.Equal(2, locals.Count);

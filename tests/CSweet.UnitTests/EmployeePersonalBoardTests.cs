@@ -102,11 +102,17 @@ public sealed partial class EmployeePersonalBoardTests
         using var http = new HttpClient(new Handler(_ => new(HttpStatusCode.OK)
             { Content = JsonContent.Create(Array.Empty<object>()) })) { BaseAddress = new Uri("http://localhost") };
         var component = Component(item, http);
-        component.CanAdd = false; component.CanExecute = false;
-        component.RequestedItemId = Guid.NewGuid();
+        void RequestItem(Guid id) => ParameterView.FromDictionary(new Dictionary<string, object?>
+        {
+            [nameof(component.CanAdd)] = false,
+            [nameof(component.CanExecute)] = false,
+            [nameof(component.RequestedItemId)] = id
+        }).SetParameterProperties(component);
+
+        RequestItem(Guid.NewGuid());
         await InvokeTask(component, "OnParametersSetAsync");
         Assert.False(Get<bool>(component, "_dialogOpen"));
-        component.RequestedItemId = item.Id;
+        RequestItem(item.Id);
         await InvokeTask(component, "OnParametersSetAsync");
         Assert.True(Get<bool>(component, "_dialogOpen"));
         Assert.Equal(item.Id, Get<Wire.PersonalTodoItem>(component, "_selectedItem").Id);

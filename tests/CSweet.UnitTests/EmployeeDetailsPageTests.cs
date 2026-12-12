@@ -206,7 +206,7 @@ public sealed class EmployeeDetailsPageTests
             else if (path.EndsWith("/operations"))
                 result = JsonSerializer.Deserialize<AgentInstallationResponse>("""
                     {"Id":"00000000-0000-0000-0000-000000000001", "GrantedCapabilities":["work.items.read","work.items.update","communications.send"], "GrantedNetworkAccess":["api.example.com"], "MemoryMb":512,"CpuPercent":50,"Schedule":{"ActivationMode":"OnDemand","MaxRuntimeSeconds":300}}
-                    """);
+                    """) ?? throw new JsonException("Missing installation fixture.");
             else if (path.EndsWith("/memory/summary"))
                 result = new AgentMemorySummaryResponse(OrganizationId, EmployeeId, "Ada Sterling", InstallationId, "creative-director", "Creative Director", 24, 38, 12, 32, 4, DateTimeOffset.UtcNow, 0, "Healthy");
             else if (path.EndsWith("/memory/items")) result = new AgentMemoryPageResponse([], null, 0);
@@ -215,7 +215,8 @@ public sealed class EmployeeDetailsPageTests
             else if (path.EndsWith($"/organizations/{OrganizationId}"))
                 result = new OrganizationResponse(OrganizationId, "Super Awesome Games", null, null, null, null, null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
             else if (path.EndsWith("/hiring"))
-                result = JsonSerializer.Deserialize<HiringDashboardResponse>("""{"Recommendations":[],"ResourceChanges":[]} """);
+                result = JsonSerializer.Deserialize<HiringDashboardResponse>("""{"Recommendations":[],"ResourceChanges":[]} """)
+                    ?? throw new JsonException("Missing hiring fixture.");
             else if (path.EndsWith("/teams"))
                 result = new TeamDirectoryResponse(OrganizationId, true, []);
             else if (path.EndsWith("/workers") || path.EndsWith("/installations") || path.EndsWith("/definitions") || path.EndsWith("/llm-provider-profiles"))

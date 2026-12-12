@@ -4,9 +4,9 @@
 
 <section class="agent-build-progress-content" aria-label="@L["AgentBuildProgressContent.AriaLabel"]" aria-live="polite">
     <MudText Typo="Typo.subtitle2" Class="agent-build-progress-title">@(ProgressTitle ?? BuildTitle)</MudText>
-    @if (string.Equals(Build?.SourceMode, "PrebuiltRelease", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(Build?.ReleaseTag))
+    @if (Build is { SourceMode: "PrebuiltRelease" } release && !string.IsNullOrWhiteSpace(release.ReleaseTag))
     {
-        <MudText Typo="Typo.caption" Color="Color.Secondary">@(string.IsNullOrWhiteSpace(Build?.ReleaseAssetName) ? L.Format("AgentBuildProgressContent.PrebuiltRelease", new { tag = Build.ReleaseTag }) : L.Format("AgentBuildProgressContent.PrebuiltReleaseWithAsset", new { tag = Build.ReleaseTag, asset = Build.ReleaseAssetName }))</MudText>
+        <MudText Typo="Typo.caption" Color="Color.Secondary">@(string.IsNullOrWhiteSpace(release.ReleaseAssetName) ? L.Format("AgentBuildProgressContent.PrebuiltRelease", new { tag = release.ReleaseTag }) : L.Format("AgentBuildProgressContent.PrebuiltReleaseWithAsset", new { tag = release.ReleaseTag, asset = release.ReleaseAssetName }))</MudText>
     }
     @if (!string.IsNullOrWhiteSpace(ProgressDetail))
     {

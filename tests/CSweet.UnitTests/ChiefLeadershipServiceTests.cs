@@ -322,7 +322,7 @@ public sealed partial class UserActionServiceTests
         await AssertConflict(command with { ExpectedRevision = row.Revision, IdempotencyKey = "preempted-assessment" });
         var after = await Leadership(db).ReadAsync(f.Organization, f.Installation, new());
         Assert.Equal("Ready", after.Assessments.Single(x => x.Id == row.Id).ExecutionStatus);
-        Assert.Empty(after.Assessments.Where(x => x.ExecutionStatus == "Blocked"));
+        Assert.DoesNotContain(after.Assessments, x => x.ExecutionStatus == "Blocked");
     }
 
     [Fact]

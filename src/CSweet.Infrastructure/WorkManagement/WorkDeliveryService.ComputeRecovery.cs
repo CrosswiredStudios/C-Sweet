@@ -298,8 +298,8 @@ public sealed partial class WorkDeliveryService
             Decode<ComputeWorkloadResult>(operation.ResultJson) is not { ErrorCode: null, Command: { ExitCode: 1, TimedOut: false, ErrorCode: null } result }) return false;
         var workload = Decode<ComputeWorkload>(operation.WorkloadJson!);
         var operationPrefix = $"delivery-compute:{execution.Id:N}:{candidate.Digest}:cmd:";
-        if (!operation.IdempotencyKey.StartsWith(operationPrefix, StringComparison.Ordinal) ||
-            !int.TryParse(operation.IdempotencyKey[operationPrefix.Length..], out var step) || step < 0 || result.StandardError is null) return false;
+        if (operation.IdempotencyKey is not { } key || !key.StartsWith(operationPrefix, StringComparison.Ordinal) ||
+            !int.TryParse(key.AsSpan(operationPrefix.Length), out var step) || step < 0 || result.StandardError is null) return false;
         if (workload.NodeDependencies is not null || workload.Command is not { } command || command.RequestId != result.RequestId || command.Arguments.Count != 2 ||
             command.Arguments[0] != "-c" || command.Executable != "/bin/sh" || command.WorkingDirectory != "/var/lib/csweet-compute/work" ||
             "Compute validation failed or its result is unknown: " + System.Text.Encoding.UTF8.GetString(result.StandardError).TrimEnd() != execution.BlockedReason!.TrimEnd()) return false;

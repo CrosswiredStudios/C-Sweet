@@ -203,7 +203,7 @@
                             </div>
                             @if (unavailableAgent.PresenceStatus == CommunicationPresenceStatuses.Unhealthy)
                             {
-                                @if (_hub?.IsReadOnlyPerspective == false && unavailableAgent.CanRetryStartup && unavailableAgent.AgentInstallationId is { } installationId)
+                                @if (!_hub.IsReadOnlyPerspective && unavailableAgent.CanRetryStartup && unavailableAgent.AgentInstallationId is { } installationId)
                                 {
                                     <MudButton Variant="Variant.Outlined" Color="Color.Primary" Disabled="_retryingStartup"
                                                OnClick="@(() => RetryAgentStartupAsync(installationId))">
