@@ -26,12 +26,14 @@ public static class MediaFinisher
             plan.Combine!="single" || plan.FirstLast && plan.Shots!=null ||
             plan.Exports.Any(e=>e==null || e.Frame!=null || e.Format is not (null or "mp4" or "webm") || e.Mute && plan.GenerateAudio)))
             throw new ArgumentException("Use a local video generation operation with compatible audio and output settings.");
+        if (plan.ContinuousShots && plan.Shots == null)
+            throw new ArgumentException("Continuity requires an approved shot sequence.");
         if (plan.Shots is { } sequence && (plan.Local || !plan.LocalOnly || plan.Variants!=1 || plan.ImageTool!=null ||
-            plan.Combine!="single" || sequence.Count is <2 or >6 || plan.ShotSeconds is <2 or >10 ||
+            plan.Combine!="single" || sequence.Count is <2 or >12 || plan.ShotSeconds is <2 or >10 ||
             sequence.Any(s=>string.IsNullOrWhiteSpace(s) || s.Length>1600) || plan.Exports.Any(e=>e==null ||
                 e.Seconds!=sequence.Count*plan.ShotSeconds || e.Frame!=null || e.Speed!=1 || e.Start!=0 || e.Reverse ||
                 e.Loop || e.Format is not (null or "mp4" or "webm"))))
-            throw new ArgumentException("Choose two to six local shots, two to ten seconds each, with matching total duration.");
+            throw new ArgumentException("Choose two to twelve local shots, two to ten seconds each, with matching total duration.");
         if (plan.Captions is { } captions && (captions.Count is <1 or >100 ||
             captions.Any(c=>c==null || string.IsNullOrWhiteSpace(c.Text) || c.Text.Length>200 ||
                 !double.IsFinite(c.Start) || !double.IsFinite(c.End) || c.Start<0 || c.End<=c.Start || c.End>120) ||

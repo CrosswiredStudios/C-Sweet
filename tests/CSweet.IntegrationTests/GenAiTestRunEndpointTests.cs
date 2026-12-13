@@ -238,6 +238,94 @@ public sealed partial class GenAiTestRunEndpointTests
         }
     }
 
+    [Fact]
+    public async Task Project_media_requires_current_project_authority_even_for_a_chat_participant()
+    {
+        await using var factory = await CreateFactoryAsync();
+        using var client = Client(factory, admin: true);
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<CSweetDbContext>();
+        var user = new OrganizationUser { Id = Guid.NewGuid(), OrganizationId = OrganizationId,
+            ApplicationUserId = AdminId, IsActive = true };
+        var chat = new Conversation { Id = Guid.NewGuid(), OrganizationId = OrganizationId };
+        var project = new Workstream { Id = Guid.NewGuid(), OrganizationId = OrganizationId };
+        var member = new ConversationParticipant { Id = Guid.NewGuid(), OrganizationUserId = user.Id, ConversationId = chat.Id };
+        var job = new GenAiJob { Id = Guid.NewGuid(), OrganizationId = OrganizationId, WorkstreamId = project.Id,
+            Status = GenAiJobStatus.Succeeded, AgentInstallationId = Guid.NewGuid(), ConversationId = chat.Id, OperationConfigurationId = OperationId };
+        var asset = new MediaAsset { Id = Guid.NewGuid(), OrganizationId = OrganizationId, GenAiJobId = job.Id,
+            FileName = "evidence.png", ContentType = "image/png", SizeBytes = 17 };
+        db.AddRange(user, chat, project, member, job, asset);
+        await db.SaveChangesAsync();
+        var library = $"/api/media-assets/library?organizationId={OrganizationId}&conversationId={chat.Id}&all=true";
+        var media = $"/api/media-assets/{asset.Id}?organizationId={OrganizationId}";
+        var result = $"/api/genai-jobs/{job.Id}?organizationId={OrganizationId}";
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(result)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(media)).StatusCode);
+        Assert.Empty((await client.GetFromJsonAsync<MediaLibraryPage>(library))!.Items);
+        project.AccountableManagerOrganizationUserId = user.Id;
+        await db.SaveChangesAsync();
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync(media)).StatusCode);
+        Assert.Single((await client.GetFromJsonAsync<MediaLibraryPage>(library))!.Items);
+        project.AccountableManagerOrganizationUserId = null;
+        job.ConversationId = null;
+        await db.SaveChangesAsync();
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(media)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Reference_copy_requires_both_memberships_approval_and_original_bytes()
+    {
+        await using var factory = await CreateFactoryAsync();
+        using var client = Client(factory, admin: true);
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<CSweetDbContext>();
+        var user = new OrganizationUser { Id = Guid.NewGuid(), OrganizationId = OrganizationId,
+            ApplicationUserId = AdminId, IsActive = true };
+        var from = new Conversation { Id = Guid.NewGuid(), OrganizationId = OrganizationId };
+        var to = new Conversation { Id = Guid.NewGuid(), OrganizationId = OrganizationId };
+        var source = new ConversationParticipant { Id = Guid.NewGuid(), OrganizationUserId = user.Id, ConversationId = from.Id };
+        var target = new ConversationParticipant { Id = Guid.NewGuid(), OrganizationUserId = user.Id, ConversationId = to.Id };
+        var job = new GenAiJob { Id = Guid.NewGuid(), OrganizationId = OrganizationId, Status = GenAiJobStatus.Succeeded,
+            AgentInstallationId = Guid.NewGuid(), ConversationId = from.Id, OperationConfigurationId = OperationId };
+        var store = scope.ServiceProvider.GetRequiredService<IMediaAssetStore>();
+        using var data = new MemoryStream(Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a4qQAAAAASUVORK5CYII="));
+        var saved = await store.SaveAsync("source.png",data);
+        var asset = new MediaAsset { Id = Guid.NewGuid(), OrganizationId = OrganizationId, GenAiJobId = job.Id,
+            FileName = "source.png", ContentType = "image/png", SizeBytes = saved.SizeBytes, StorageKey = saved.StorageKey };
+        db.AddRange(user, from, to, source, job, asset);
+        await db.SaveChangesAsync();
+        var url = $"/api/media-assets/{asset.Id}/reference-copy?organizationId={OrganizationId}&conversationId={to.Id}";
+        try
+        {
+            Assert.Equal(HttpStatusCode.Forbidden,(await client.PostAsync(url,null)).StatusCode);
+            db.Add(target);
+            await db.SaveChangesAsync();
+            Assert.Equal(HttpStatusCode.Forbidden,(await client.PostAsync(url,null)).StatusCode);
+            asset.LibraryJson = JsonSerializer.Serialize(new LibraryReview("Subject","person",true,AdminId));
+            await db.SaveChangesAsync();
+            Assert.Equal(HttpStatusCode.Conflict,(await client.PostAsync(url,null)).StatusCode);
+            asset.Sha256 = saved.Sha256;
+            await db.SaveChangesAsync();
+            var result = await client.PostAsync(url,null);
+            Assert.Equal(HttpStatusCode.OK,result.StatusCode);
+            var copy = await result.Content.ReadFromJsonAsync<MediaAssetResponse>();
+            Assert.NotEqual(asset.Id,copy!.Id);
+            var row = await db.MediaAssets.SingleAsync(a=>a.Id==copy.Id);
+            Assert.Equal(asset.Sha256,row.Sha256);
+            Assert.Null(row.LibraryJson);
+            Assert.Null(row.GenAiJobId);
+            source.LeftAt = DateTimeOffset.UtcNow;
+            await db.SaveChangesAsync();
+            Assert.Equal(HttpStatusCode.Forbidden,(await client.PostAsync(url,null)).StatusCode);
+            Assert.Equal(2,await db.MediaAssets.CountAsync());
+        }
+        finally
+        {
+            foreach (var key in await db.MediaAssets.Select(a=>a.StorageKey).Distinct().ToListAsync())
+                await store.DeleteAsync(key);
+        }
+    }
+
     private static HttpClient Client(WebApplicationFactory<Program> factory, bool admin)
     {
         var client = factory.CreateClient();

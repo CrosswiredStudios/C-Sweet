@@ -19,6 +19,9 @@ public sealed record MediaProduction(IReadOnlyList<MediaExport> Exports, bool Lo
     string Combine = "single", int Variants = 1, string Quality = "standard", bool LocalOnly = false,
     string? Style = null, int DelayMinutes = 0, string? ImageTool = null,
     IReadOnlyList<string>? Shots = null, int ShotSeconds = 5,
-    IReadOnlyList<MediaCaption>? Captions = null, bool FirstLast = false, bool GenerateAudio = false);
+    IReadOnlyList<MediaCaption>? Captions = null, bool FirstLast = false, bool GenerateAudio = false)
+{
+    public bool ContinuousShots { get; init; }
+}
 
 public sealed record MediaCaption(double Start, double End, string Text);

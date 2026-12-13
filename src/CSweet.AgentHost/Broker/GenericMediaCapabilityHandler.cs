@@ -40,7 +40,7 @@ public sealed class GenericMediaCapabilityHandler(CSweetDbContext db, IGenAiJobS
             var canReadChats = session.Grant.RequiredCapabilities.Contains(CommunicationCapabilities.ChatRead);
             object payload = request.Capability switch
             {
-                W.MediaCapabilityNames.ProviderCatalogReadV1 => await CatalogAsync(Read<W.ReadMediaProviderCatalogRequest>(request), cancellationToken),
+                W.MediaCapabilityNames.ProviderCatalogReadV1 => await CatalogAsync(organizationId, installationId, Read<W.ReadMediaProviderCatalogRequest>(request), cancellationToken),
                 W.MediaCapabilityNames.JobRequestV1 => await RequestAsync(organizationId, installationId, canReadChats, Read<W.RequestMediaJobRequest>(request), cancellationToken),
                 W.MediaCapabilityNames.JobReadV1 => await ReadAsync(organizationId, installationId, canReadChats, Read<W.ReadMediaJobRequest>(request), cancellationToken),
                 W.MediaCapabilityNames.JobCancelV1 => await CancelAsync(organizationId, installationId, canReadChats, Read<W.CancelMediaJobRequest>(request), cancellationToken),
@@ -57,13 +57,25 @@ public sealed class GenericMediaCapabilityHandler(CSweetDbContext db, IGenAiJobS
         yield return result;
     }
 
-    private async Task<IReadOnlyList<W.MediaProviderSummary>> CatalogAsync(W.ReadMediaProviderCatalogRequest request, CancellationToken token)
+    private async Task<IReadOnlyList<W.MediaProviderSummary>> CatalogAsync(Guid organizationId, Guid installationId, W.ReadMediaProviderCatalogRequest request, CancellationToken token)
     {
         var operations = await db.GenAiOperationConfigurations.AsNoTracking().Include(x => x.ProviderProfile)
             .Where(x => x.IsEnabled && x.ProviderProfile != null && x.ProviderProfile.IsEnabled && x.OperationTypeKey != "")
             .ToListAsync(token);
         var defaults = (await db.GenAiOperationDefaults.AsNoTracking()
             .Select(x => x.OperationConfigurationId).ToListAsync(token)).ToHashSet();
+        // Only aggregate timings from this installation. Do not expose another employee's jobs or charges.
+        var timings = await db.GenAiJobs.AsNoTracking().Where(j => j.OrganizationId == organizationId &&
+            j.AgentInstallationId == installationId && j.Status == GenAiJobStatus.Succeeded &&
+            j.StartedAt != null && j.CompletedAt != null && j.ProviderJobId != null)
+            .OrderByDescending(j => j.CompletedAt).Take(80)
+            .Select(j => new { j.OperationConfigurationId, j.StartedAt, j.CompletedAt }).ToListAsync(token);
+        var seconds = timings.GroupBy(x => x.OperationConfigurationId).ToDictionary(g => g.Key, g =>
+        {
+            var samples = g.Select(x => (x.CompletedAt!.Value - x.StartedAt!.Value).TotalSeconds)
+                .Where(x => x is > 0 and <= 86400).Take(15).Order().ToArray();
+            return samples.Length < 3 ? (int?)null : (int)Math.Ceiling(samples[samples.Length/2]);
+        });
         return operations.GroupBy(x => x.ProviderProfileId).Select(group =>
         {
             var profile = group.First().ProviderProfile!;
@@ -91,6 +103,11 @@ public sealed class GenericMediaCapabilityHandler(CSweetDbContext db, IGenAiJobS
                     o.TemplateJson.Contains("MiniMaxH3ImageConditioning",StringComparison.Ordinal) &&
                     o.TemplateJson.Contains("images.image_1",StringComparison.Ordinal) &&
                     o.TemplateJson.Contains("{{source_asset_0}}",StringComparison.Ordinal)).Select(o=>o.Id).ToArray(),
+                renderEstimates = group.Select(op => RenderEstimate(op,seconds.GetValueOrDefault(op.Id))).ToArray(),
+                continuousOperations = group.Where(op => profile.ProviderType == GenAiProviderType.ComfyUiLocal &&
+                    op.OperationType == GenAiOperationType.VideoGeneration &&
+                    op.TemplateJson?.Contains("MiniMaxH3ImageToVideo",StringComparison.Ordinal) == true &&
+                    op.TemplateJson.Contains("CreateVideo", StringComparison.Ordinal)).Select(op=>op.Id).ToArray(),
                 maxOutputs = 4
             });
             return new W.MediaProviderSummary(profile.Id, $"core.media-provider.{profile.ProviderType.ToString().ToLowerInvariant()}",
@@ -334,6 +351,19 @@ public sealed class GenericMediaCapabilityHandler(CSweetDbContext db, IGenAiJobS
                 new(job.ConversationId, job.MessageId, job.DelegationId, job.AssignmentWorkId),
             OperationConfigurationId = job.OperationConfigurationId
         };
+    }
+
+    private static object RenderEstimate(GenAiOperationConfiguration operation, int? observedSeconds)
+    {
+        var defaults = ParseSchema(operation.DefaultsJson);
+        var policy = defaults.ValueKind == JsonValueKind.Object && defaults.TryGetProperty("mediaPolicy",out var p) &&
+            p.ValueKind == JsonValueKind.Object ? p : default;
+        decimal? Read(string name, decimal max) => policy.ValueKind == JsonValueKind.Object &&
+            policy.TryGetProperty(name,out var field) && field.ValueKind == JsonValueKind.Number &&
+            field.TryGetDecimal(out var value) && value >= 0 && value <= max ? value : null;
+        return new { id=operation.Id, usdPerRender=Read("usdPerRender",1000000),
+            secondsPerRender=Read("secondsPerRender",86400), observedJobSeconds=observedSeconds,
+            maxRenders=Read("maxRenders",12) ?? 6 };
     }
 
     private static JsonElement ParseSchema(string? value)
