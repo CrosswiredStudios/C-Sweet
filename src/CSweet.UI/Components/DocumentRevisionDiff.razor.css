@@ -1,0 +1,6 @@
+.revision-comparison { padding: 1rem; }
+select { color: inherit; background: var(--mud-palette-surface); padding: .4rem; border: 1px solid var(--mud-palette-lines-default); border-radius: .4rem; max-width: 100%; }
+.diff { margin-top: .75rem; max-height: 45vh; overflow: auto; border-radius: .4rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.diff > * { display: block; padding: .2rem .6rem; border-inline-start: .25rem solid transparent; }
+.diff > ins { border-color: #239864; background: #23986420; text-decoration: none; }
+.diff > del { border-color: #df524d; background: #df524d20; }

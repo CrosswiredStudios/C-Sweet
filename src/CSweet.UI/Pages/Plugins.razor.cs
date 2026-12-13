@@ -20,7 +20,9 @@ public partial class Plugins
     private Guid? _removePending;
     private AgentInstallationResponse? _updateTarget;
     private Guid? _stagedUpdateId;
-    private bool UpdateMatches => _updateTarget is null || (_preview is { PluginKind: "Service", Accounts: null, PackageSourceMode: "PluginBundle" } &&
+    private bool IsDocumentTool => _preview?.PackageSourceMode == "DocumentTool";
+    private bool UpdateMatches => _updateTarget is null || (_preview is { PluginKind: "Service", Accounts: null, PackageSourceMode: "PluginBundle" or "DocumentTool" } &&
+        _updateTarget.IsDocumentTool == IsDocumentTool &&
         _preview.AgentId == _updateTarget.AgentId && (_updateTarget.InstallationScope == "System" ||
             _businessId?.ToString("D") == _updateTarget.BusinessId));
     private bool _acknowledgeAllPublic;
@@ -31,7 +33,7 @@ public partial class Plugins
         (_catalogCategory == "All" || x.Category == _catalogCategory) &&
         $"{x.Name} {L[x.DescriptionKey]} {L[$"Plugins.Catalog.Category.{x.Category}"]}".Contains(_catalogSearch, StringComparison.OrdinalIgnoreCase));
     private bool CanInstall => !_busy && !_loading && _installationPolicy?.ImportedPluginsEnabled == true && _preview is not null && _approve && !HasMissingConfiguration && UpdateMatches &&
-        ((!IsToolchainProvider && (_preview.PluginKind != "Connector" || _preview.Accounts is not null)) || _businessId.HasValue) &&
+        ((!IsToolchainProvider && !IsDocumentTool && (_preview.PluginKind != "Connector" || _preview.Accounts is not null)) || _businessId.HasValue) &&
         (_preview.WebAccess.Mode != PluginWebAccessMode.AllPublic || _acknowledgeAllPublic);
     private string InstallationScope(AgentInstallationResponse installation) => installation.InstallationScope == "System"
         ? L["Plugins.Import.SystemScope"]
@@ -78,8 +80,10 @@ public partial class Plugins
     {
         ClearPreview(); _message = null; _bundle = null;
         var file = args.File;
-        if (!file.Name.EndsWith(".cspb", StringComparison.OrdinalIgnoreCase))
+        if (!file.Name.EndsWith(".cspb", StringComparison.OrdinalIgnoreCase) && !file.Name.EndsWith(".csdt", StringComparison.OrdinalIgnoreCase))
             ShowError(new InvalidOperationException(L["Plugins.Import.Error.BundleType"]));
+        else if (file.Name.EndsWith(".csdt", StringComparison.OrdinalIgnoreCase) && file.Size > 32 * 1024)
+            ShowError(new InvalidOperationException("Document tools cannot exceed 32 KiB."));
         else if (file.Size > MaximumBundleBytes)
             ShowError(new InvalidOperationException(L["Plugins.Import.Error.BundleSize"]));
         else _bundle = file;
@@ -257,9 +261,9 @@ public partial class Plugins
         try
         {
             var service = _preview.PluginKind == "Service";
-            var brokerOnly = _preview.PluginKind == "Connector";
-            var enterprise = service && !IsToolchainProvider || _preview.Accounts is not null;
-            var bundle = _preview.PackageSourceMode == "PluginBundle";
+            var brokerOnly = _preview.PluginKind == "Connector" || IsDocumentTool;
+            var enterprise = service && !IsToolchainProvider && !IsDocumentTool || _preview.Accounts is not null;
+            var bundle = _preview.PackageSourceMode == "PluginBundle" || IsDocumentTool;
             var memoryMb = brokerOnly ? 0 : string.Equals(_preview.PublisherId, "com.csweet", StringComparison.Ordinal) ? 1024 : 512;
             var request = new InstallAgentRequest(
                 enterprise ? "enterprise" : _businessId!.Value.ToString("D"),
@@ -274,7 +278,7 @@ public partial class Plugins
                 brokerOnly ? 0 : 300, memoryMb, brokerOnly ? 0 : 50)
             {
                 PluginScope = enterprise ? "System" : "Organization",
-                ExpectedPackageDigest = _updateTarget is null ? null : _preview.BundleDigest,
+                ExpectedPackageDigest = _updateTarget is null && !IsDocumentTool ? null : _preview.BundleDigest,
                 AllPublicWebAccessAcknowledged = _acknowledgeAllPublic,
                 GrantedRequestedCapabilities = _preview.RequestedCapabilities,
                 ConfigurationSettings = _configurationValues
@@ -295,9 +299,10 @@ public partial class Plugins
             _updateTarget = null; _stagedUpdateId = null;
             if (_preview.Accounts is not null) { Navigation.NavigateTo($"/settings/plugins/{installed.Id:D}"); return; }
             _managedId = installed.Id;
+            var success = IsDocumentTool ? "Plugins.Import.ToolInstalled" : bundle ? "Plugins.Import.BundleInstalled" : "Plugins.Import.Installed";
             ClearPreview(); _bundle = null; _repositoryUrl = string.Empty; _commitSha = string.Empty;
             _activeTab = 0;
-            ShowSuccess(L[bundle ? "Plugins.Import.BundleInstalled" : "Plugins.Import.Installed"]);
+            ShowSuccess(L[success]);
             await LoadAsync();
         }
         catch (Exception exception) { ShowError(exception); }

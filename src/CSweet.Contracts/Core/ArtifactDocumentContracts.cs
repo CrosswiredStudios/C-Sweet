@@ -108,6 +108,8 @@ public sealed record ArtifactDocumentDetail(
     IReadOnlyList<ArtifactAccessRequestResponse> AccessRequests)
 {
     public string? DocumentTypeDisplayName { get; init; }
+    public IReadOnlyList<Plugins.InstalledDocumentView> Views { get; init; } = [];
+    public bool CanRevise { get; init; }
 }
 
 public sealed record CreateArtifactDocumentRequest(

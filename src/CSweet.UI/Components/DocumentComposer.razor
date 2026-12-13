@@ -1,0 +1,291 @@
+@using CSweet.Contracts.Core
+@using CSweet.Contracts.Plugins
+@using Glyph = MudBlazor.Icons.Material.Outlined
+@inject IAppLocalizer L
+@inject HttpClient Http
+@inject IJSRuntime JS
+@implements IAsyncDisposable
+
+<form class="doc-form" @onsubmit="CreateAsync" @onsubmit:preventDefault>
+    <header>
+        <span class="doc-icon tone-@(Selected?.Tone ?? "violet")"><MudIcon Icon="@(Selected?.Icon ?? Glyph.Description)" /></span>
+        <h2>@L["Documents.NewDocument"]</h2>
+        <button class="doc-btn quiet" type="button" disabled="@_saving" aria-label="@L["Common.Close"]" @onclick="Closed">
+            <MudIcon Icon="@Glyph.Close" />
+        </button>
+    </header>
+    <div class="doc-body">
+        <fieldset disabled="@_saving">
+            <legend>@L["Documents.StartWith"]</legend>
+            <DocumentStarters Items="_items" SelectedType="@(_type ?? string.Empty)" Pick="SelectStarter" />
+            @if (_pending is { } replacement)
+            {
+                <div role="alert" class="replace">
+                    <span>@L["Documents.ReplacePrompt"]</span>
+                    <button type="button" class="doc-btn quiet" @onclick="() => _pending = null">@L["Documents.Keep"]</button>
+                    <button type="button" class="doc-btn" @onclick="() => ApplyStarter(replacement)">@L["Documents.Replace"]</button>
+                </div>
+            }
+            <label class="doc-field">
+                @L["Documents.Title"]
+                <input class="doc-control title-input" @ref="_titleInput" placeholder="@L["Documents.TitleHint"]"
+                       required maxlength="512" @bind="_title" @bind:event="oninput" />
+            </label>
+            <div class="metadata">
+                <label class="doc-field">
+                    @L["Documents.Folder"]
+                    <span class="doc-select">
+                        <MudIcon Icon="@Glyph.FolderOpen" />
+                        <select @bind="_folderId">
+                            <option value="">@L["Documents.Unfiled"]</option>
+                            @foreach (var folder in Folders)
+                            {
+                                <option value="@folder.Id">@folder.Path</option>
+                            }
+                        </select>
+                        <MudIcon Icon="@Glyph.ExpandMore" />
+                    </span>
+                </label>
+                <label class="doc-field">
+                    @L["Documents.DocumentType"]
+                    <span class="doc-select">
+                        <MudIcon Icon="@Glyph.Category" />
+                        <select @bind="_type" @bind:after="TypeChanged">
+                            @foreach (var starter in DocumentStarter.All)
+                            {
+                                <option value="@starter.Type">@(starter == DocumentStarter.Blank ? L["Documents.Standard"] : starter.Label(L))</option>
+                            }
+                            @if (_items.Any(x => x.Installed))
+                            {
+                                <optgroup label="@L["Documents.Installed"]">
+                                    @foreach (var item in _items.Where(x => x.Installed))
+                                    {
+                                        <option value="@item.Type" title="@item.Description">@item.Label(L)</option>
+                                    }
+                                </optgroup>
+                            }
+                            @if (MissingType) { <option value="@_type" disabled>@DocumentStarter.FriendlyName(_type)</option> }
+                            <option value="">@L["Documents.Custom"]</option>
+                        </select>
+                        <MudIcon Icon="@Glyph.ExpandMore" />
+                    </span>
+                </label>
+            </div>
+            @if (string.IsNullOrEmpty(_type))
+            {
+                <label class="doc-field">
+                    @L["Documents.CustomType"]
+                    <input class="doc-control" required maxlength="160" placeholder="@L["Documents.TypeHint"]" @bind="_customType" @bind:event="oninput" />
+                </label>
+            }
+            @if (MissingType || _toolsUnavailable)
+            {
+                <small role="status">@L[_toolsUnavailable ? "Documents.ToolLoadFailed" : "Documents.TypeUnavailable"]</small>
+            }
+            @if (Selected is { Views.Count: > 0 } chosen && OpenIn is { } target)
+            {
+                <div class="tool-hint" role="group" aria-label="@L["Documents.OpenIn"]">
+                    <span>@L["Documents.OpenIn"]</span>
+                    @foreach (var tool in chosen.Views)
+                    {
+                        @if (chosen.Views.Count == 1)
+                        {
+                            <strong><MudIcon Icon="@DocumentStarter.ViewIcon(tool.View)" />@tool.View.Title</strong>
+                        }
+                        else
+                        {
+                            <button type="button" title="@tool.PluginName" aria-pressed="@(target == tool ? "true" : "false")"
+                                    @onclick="() => _preferred = tool">
+                                <MudIcon Icon="@DocumentStarter.ViewIcon(tool.View)" />@tool.View.Title
+                            </button>
+                        }
+                    }
+                    <code>@(new string('#', target.View.HeadingLevel)) @target.View.ItemLabel 1</code>
+                </div>
+            }
+            <div class="editor">
+                <div class="editor-bar">
+                    <button type="button" aria-pressed="@(!_preview ? "true" : "false")" @onclick="() => _preview = false">
+                        <MudIcon Icon="@Glyph.Edit" />@L["Documents.Write"]
+                    </button>
+                    <button type="button" aria-pressed="@(_preview ? "true" : "false")" @onclick="() => _preview = true">
+                        <MudIcon Icon="@Glyph.Visibility" />@L["Documents.Preview"]
+                    </button>
+                    @if (!_preview)
+                    {
+                        <span class="formats">
+                            @foreach (var format in Formats)
+                            {
+                                <button type="button" title="@L[format.Label]" aria-label="@L[format.Label]"
+                                        @onclick="() => FormatAsync(format.Marker)">
+                                    <MudIcon Icon="@format.Icon" />
+                                </button>
+                            }
+                        </span>
+                    }
+                    @{ var words = WordCount; }
+                    <small>@words @(words == 1 ? L["Documents.Word"] : L["Documents.Words"])</small>
+                </div>
+                @if (_preview)
+                {
+                    <div class="preview" tabindex="0">
+                        @if (string.IsNullOrWhiteSpace(_content) && string.IsNullOrWhiteSpace(_title))
+                        {
+                            <small>@L["Documents.EmptyPreview"]</small>
+                        }
+                        else
+                        {
+                            <ChatMarkdown Content="@Content" />
+                        }
+                    </div>
+                }
+                else
+                {
+                    <textarea @ref="_editor" aria-label="@L["Documents.Markdown"]" placeholder="@L["Documents.ContentHint"]"
+                              @bind="_content" @bind:event="oninput"></textarea>
+                }
+            </div>
+        </fieldset>
+    </div>
+    <footer>
+        @if (_error is not null) { <div class="doc-error" role="alert">@_error</div> }
+        <button class="doc-btn quiet" type="button" disabled="@_saving" @onclick="Closed">@L["Common.Cancel"]</button>
+        <button class="doc-btn primary" type="submit" disabled="@(!CanCreate)">
+            @if (_saving) { <MudProgressCircular Size="Size.Small" Indeterminate="true" /> }
+            else { <MudIcon Icon="@Glyph.Add" /> }
+            @L["Documents.CreateDocument"]
+        </button>
+    </footer>
+</form>
+
+@code {
+    [Parameter] public Guid OrganizationId { get; set; }
+    [Parameter] public Guid? FolderId { get; set; }
+    [Parameter] public IReadOnlyList<(Guid Id, string Path)> Folders { get; set; } = [];
+    [Parameter] public DocumentStarter Initial { get; set; } = DocumentStarter.Blank;
+    [Parameter] public IReadOnlyList<DocumentStarter> InitialItems { get; set; } = DocumentStarter.All;
+    [Parameter] public EventCallback<CreatedDraft> Created { get; set; }
+    [Parameter] public EventCallback Closed { get; set; }
+
+    public readonly record struct CreatedDraft(Guid OrganizationId, Guid Id, InstalledDocumentView? OpenIn);
+    private IReadOnlyList<DocumentStarter> _items = DocumentStarter.All;
+    private string _templateContent = "";
+    private DocumentStarter? _pending;
+    private InstalledDocumentView? _preferred;
+    private DocumentStarter? Selected => _items.FirstOrDefault(x => x.Type == _type);
+    private InstalledDocumentView? OpenIn => Selected?.Views.FirstOrDefault(x => x == _preferred) ?? Selected?.Views.FirstOrDefault();
+    private bool MissingType => !string.IsNullOrEmpty(_type) && Selected is null;
+    private bool _discovering;
+    private Guid? _folderId;
+    private string _title = "", _type = "", _customType = "", _content = "";
+    private bool _preview, _saving, _toolsUnavailable;
+    private string? _error;
+    private ElementReference _titleInput;
+    private ElementReference _editor;
+    private IJSObjectReference? _formatting;
+    private static readonly (string Marker, string Icon, string Label)[] Formats =
+    [
+        ("## ", Glyph.Title, "Documents.Heading"),
+        ("**", Glyph.FormatBold, "Documents.Bold"),
+        ("*", Glyph.FormatItalic, "Documents.Italic"),
+        ("- ", Glyph.FormatListBulleted, "Documents.Bullets")
+    ];
+    private CreateArtifactDocumentRequest? _lastRequest;
+
+    private string DocumentType => string.IsNullOrEmpty(_type) ? _customType.Trim() : _type;
+    private string Content => string.IsNullOrWhiteSpace(_content) ? $"# {_title.Trim()}\n" : _content;
+    private bool CanCreate => !_saving && _pending is null && _title.Trim().Length > 0 && DocumentType.Length > 0
+        && !MissingType && !(_discovering && Selected?.Installed == true);
+    private int WordCount => System.Text.RegularExpressions.Regex.Count(_content, @"[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*");
+
+    protected override async Task OnInitializedAsync()
+    {
+        _folderId = FolderId;
+        _items = InitialItems;
+        ApplyStarter(Initial);
+        // Recheck a library shortcut in case a provider was disabled while the page was open.
+        _discovering = true;
+        var current = await DocumentStarter.LoadAsync(Http, OrganizationId);
+        _items = current ?? DocumentStarter.All;
+        _toolsUnavailable = current is null;
+        _discovering = false;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender) await _titleInput.FocusAsync();
+    }
+
+    private string Template(DocumentStarter starter) => starter.ContentKey is null ? "" : L[starter.ContentKey];
+
+    private async Task FormatAsync(string marker)
+    {
+        if (marker == "## " && OpenIn is { } tool) marker = new string('#', tool.View.HeadingLevel) + " ";
+        _formatting ??= await JS.InvokeAsync<IJSObjectReference>("import", "./_content/CSweet.UI/js/documentFormatting.js");
+        await _formatting.InvokeVoidAsync("format", _editor, marker);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_formatting is null) return;
+        try { await _formatting.DisposeAsync(); }
+        catch (JSDisconnectedException) { }
+    }
+
+    private void SelectStarter(DocumentStarter starter)
+    {
+        if (Selected == starter && _templateContent == Template(starter)) _pending = null;
+        else if (!string.IsNullOrWhiteSpace(_content) && _content != _templateContent) _pending = starter;
+        else ApplyStarter(starter);
+    }
+
+    private void TypeChanged()
+    {
+        _pending = null;
+        _preferred = null;
+        if (_content == _templateContent && Selected is { } starter)
+            _content = _templateContent = Template(starter);
+    }
+
+    private void ApplyStarter(DocumentStarter starter)
+    {
+        _preferred = null;
+        _pending = null;
+        _content = _templateContent = Template(starter);
+        _type = starter.Type;
+        _preview = false;
+    }
+
+    private async Task CreateAsync()
+    {
+        if (!CanCreate) return;
+        _error = null;
+        _saving = true;
+        var openIn = OpenIn;
+        Guid createdId;
+        try
+        {
+            var request = new CreateArtifactDocumentRequest(_title.Trim(), Content, DocumentType, "", _folderId);
+            if (_lastRequest is null || (_lastRequest with { IdempotencyKey = "" }) != request)
+                _lastRequest = request with { IdempotencyKey = $"ui-create:{Guid.NewGuid():N}" };
+
+            using var response = await Http.PostAsJsonAsync($"api/organizations/{OrganizationId:D}/documents", _lastRequest);
+            if (!response.IsSuccessStatusCode)
+            {
+                _error = await DocumentRequestError.ReadAsync(response, L["Documents.SaveFailed"]);
+                return;
+            }
+            var created = await response.Content.ReadFromJsonAsync<ArtifactDocumentDetail>();
+            if (created is null) { _error = L["Documents.SaveFailed"]; return; }
+            createdId = created.Document.Id;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
+        {
+            _error = L["Documents.SaveFailed"];
+            return;
+        }
+        finally { _saving = false; }
+
+        await Created.InvokeAsync(new(OrganizationId, createdId, openIn));
+    }
+}

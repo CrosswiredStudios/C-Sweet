@@ -200,6 +200,8 @@ Current onboarding: [Personal Assistant and repository business onboarding](feat
 
 ## Feature plans
 
+- [Creator Studio](features/creator-studio.md) describes the daily STEM show. The [workflow harness](../../tests/CSweet.CreatorWorkflow.Tests/README.md) exercises a tracked editorial review, Kai's storyboard, two vertical videos and separate manual publication checklists.
+
 - [Focused plugin account setup](features/focused-plugin-setup.md) maps the generic native account renderer, declaration/authority boundary, adapter limits and synthetic acceptance coverage.
 
 - [Project names and continuity](features/project-naming.md) - human rename controls, approved agent changes, stable execution and memory identity, audit history and current chat context.

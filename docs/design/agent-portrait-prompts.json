@@ -158,6 +158,18 @@
       "name": "Jordan Mitchell"
     },
     {
+      "slug": "series-producer",
+      "accent": "#5945BB",
+      "role": "Series Producer",
+      "prompt": "Square studio headshot of Tess Okafor, a fictional series producer, looking straight into the camera. Black woman in her mid thirties, natural high puff, small gold hoops, violet cotton jacket on pale lavender. Warm smile, eye-level camera, soft studio lighting, realistic skin texture. No lettering or props."
+    },
+    {
+      "slug": "editorial-reviewer",
+      "accent": "#14766F",
+      "role": "Editorial Reviewer",
+      "prompt": "Square studio headshot of Julian Costa, a fictional editorial reviewer, looking straight into the camera. Portuguese man in his early forties, wavy dark hair with grey temples, round tortoiseshell glasses, teal overshirt on soft mint. Warm smile, eye-level camera, soft studio lighting, realistic skin texture. No lettering or props."
+    },
+    {
       "slug": "generative-artist",
       "accent": "#7C8B2F",
       "role": "Generative Artist",

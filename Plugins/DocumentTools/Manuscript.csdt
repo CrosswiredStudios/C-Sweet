@@ -1,0 +1,10 @@
+{
+  "format": "document-tools.v1",
+  "id": "com.csweet.manuscript",
+  "name": "Manuscript outline",
+  "version": "1.0.0",
+  "publisher": { "id": "com.csweet", "name": "C-Sweet" },
+  "views": [
+    { "capability": "manuscript.outline.v1", "documentType": "manuscript", "title": "Outline", "layout": "outline", "itemLabel": "Chapter", "headingLevel": 2 }
+  ]
+}

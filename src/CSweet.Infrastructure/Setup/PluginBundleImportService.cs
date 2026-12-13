@@ -24,8 +24,12 @@ public sealed class PluginBundleImportService(
     {
         if (string.IsNullOrWhiteSpace(fileName) || fileName.Length > 255 ||
             fileName != Path.GetFileName(fileName) || fileName.Contains('/') || fileName.Contains('\\') ||
-            fileName.Any(char.IsControl) || !fileName.EndsWith(".cspb", StringComparison.OrdinalIgnoreCase))
-            throw new AgentImportPreviewException("Choose a C-Sweet plugin bundle (.cspb).");
+            fileName.Any(char.IsControl))
+            throw new AgentImportPreviewException("Invalid plugin file name.");
+        if (fileName.EndsWith(".csdt", StringComparison.OrdinalIgnoreCase))
+            return await DocumentToolCatalog.PreviewAsync(db, audit, bundle, cancellationToken);
+        if (!fileName.EndsWith(".cspb", StringComparison.OrdinalIgnoreCase))
+            throw new AgentImportPreviewException("Choose a plugin bundle (.cspb) or document tool (.csdt).");
         var root = options.Value.SourceArchiveStorePath;
         if (string.IsNullOrWhiteSpace(root) || !Path.IsPathFullyQualified(root) ||
             Path.TrimEndingDirectorySeparator(Path.GetFullPath(root)) == Path.GetPathRoot(Path.GetFullPath(root)))

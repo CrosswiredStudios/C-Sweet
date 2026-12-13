@@ -307,6 +307,8 @@ public sealed partial class AgentImportPreviewService : IPluginImportService
                 errors.Add($"Required work item type '{typeKey}' has no available provider.");
         ValidateWorkstreamProfileManifest(manifest.WorkstreamProfiles, errors);
         ValidateToolchainAdapterManifest(manifest.ToolchainAdapters, errors);
+        if (!DocumentToolCatalog.ValidDependencies(manifest.DocumentTools))
+            errors.Add("Document tool requirements must be distinct versioned capabilities. Only data-only .csdt files provide document views.");
         if (manifest.Protocol is null ||
             string.IsNullOrWhiteSpace(manifest.Protocol.MinimumVersion) ||
             string.IsNullOrWhiteSpace(manifest.Protocol.MaximumVersion))
@@ -374,6 +376,10 @@ public sealed partial class AgentImportPreviewService : IPluginImportService
     internal static IReadOnlyList<AgentManifestWarningResponse> CreateWarnings(PluginManifest manifest)
     {
         var warnings = new List<AgentManifestWarningResponse>();
+        foreach (var key in manifest.DocumentTools.Requires)
+            warnings.Add(new("document_tool_required", $"Requires an installed document tool providing {key} in each hiring business."));
+        foreach (var key in manifest.DocumentTools.Optional)
+            warnings.Add(new("document_tool_optional", $"Optional document tool: {key}."));
         if (manifest.Requires.Any(x => x.Name == CSweet.Contracts.Compute.ComputePermissions.LocalTestLinks))
             warnings.Add(new("local_test_links_requested", "Share local test links lets this agent open browser previews on this computer, on port 8080, for the lifetime of its test instance."));
         if (manifest.Requires.Any(x => x.Name == CSweet.Agent.SDK.RuntimePermissions.PublicInternet))
@@ -450,6 +456,7 @@ public sealed partial class AgentImportPreviewService : IPluginImportService
             Setup = manifest.Setup,
             Accounts = manifest.Accounts,
             ToolchainAdapters = manifest.ToolchainAdapters,
+            DocumentTools = manifest.DocumentTools,
             RemoteMcpEndpoint = manifest.Kind == "remote-mcp" ? manifest.ReviewedRemoteMcp?.Endpoint : null,
             DefaultTickFrequencySeconds = manifest.Runtime.DefaultTickFrequencySeconds,
             PackageSourceMode = source.SourceType == "PluginBundle" ? "PluginBundle" : prebuilt ? "PrebuiltRelease" : "SourceBuild",

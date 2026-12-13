@@ -81,6 +81,13 @@ internal sealed class AgentDefinitionInstallationSynchronizer(
                 .Where(installation => installation.PackageVersionId != definition.PackageVersionId)
                 .Select(installation => (Definition: definition, Installation: installation)))
             .ToList();
+        // Keep the previous installation and sessions until this business can use the new views.
+        foreach (var deployment in deployments.ToArray())
+        {
+            var manifest = AgentConfigurationRules.DeserializeManifest(deployment.Definition.PackageVersion!.ManifestJson);
+            if (await DocumentToolCatalog.MissingAsync(db, manifest, deployment.Installation.BusinessId, cancellationToken) is not null)
+                deployments.Remove(deployment);
+        }
         if (deployments.Count == 0)
         {
             var teamGrantChanges = await ReconcileApprovedTeamGrantsAsync(cancellationToken);
