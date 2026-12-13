@@ -10,7 +10,11 @@ public sealed record MediaExport(int? Width = null, int? Height = null, string F
     bool Interpolate = false, double Fade = 0, string? KeyColor = null,
     int? CropX = null, int? CropY = null, int? CropWidth = null, int? CropHeight = null,
     int OffsetX = 0, int OffsetY = 0, string Font = "Sans", bool Shadow = true,
-    bool Stabilize = false, IReadOnlyList<SubjectPoint>? SubjectPath = null);
+    bool Stabilize = false, IReadOnlyList<SubjectPoint>? SubjectPath = null)
+{
+    /// <summary>Optional inset from the bottom of the sized output, in pixels. Omission preserves the standard placement.</summary>
+    public int? CaptionBottomInset { get; init; }
+}
 
 /// <summary>Visual center relative to the active frame, measured from the top left.</summary>
 public sealed record SubjectPoint(double X, double Y);
@@ -19,6 +23,12 @@ public sealed record MediaProduction(IReadOnlyList<MediaExport> Exports, bool Lo
     string Combine = "single", int Variants = 1, string Quality = "standard", bool LocalOnly = false,
     string? Style = null, int DelayMinutes = 0, string? ImageTool = null,
     IReadOnlyList<string>? Shots = null, int ShotSeconds = 5,
-    IReadOnlyList<MediaCaption>? Captions = null, bool FirstLast = false, bool GenerateAudio = false);
+    IReadOnlyList<MediaCaption>? Captions = null, bool FirstLast = false, bool GenerateAudio = false)
+{
+    public bool ContinuousShots { get; init; }
+}
 
-public sealed record MediaCaption(double Start, double End, string Text);
+public sealed record MediaCaption(double Start, double End, string Text)
+{
+    public bool Callout { get; init; }
+}

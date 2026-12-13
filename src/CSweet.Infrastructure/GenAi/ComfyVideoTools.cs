@@ -7,6 +7,34 @@ namespace CSweet.Infrastructure.GenAi;
 
 internal static class ComfyVideoTools
 {
+    // Each new H3 clip starts from the preceding decoded frame, never an unrelated variation.
+    internal static void Chain(JsonObject graph, string output, int count, int seconds)
+    {
+        static GenAiProviderException Invalid() => new("invalid_workflow",
+            "Continuous shots require one H3 text-to-video node and a SaveVideo output with a fixed frame rate.");
+        var roots = graph.Where(x => x.Value?["class_type"]?.GetValue<string>() == "MiniMaxH3ImageToVideo").ToArray();
+        if (roots.Length != count || count is < 2 or > 12) throw Invalid();
+        var root = roots.SingleOrDefault(x => !x.Key.StartsWith("variant",StringComparison.Ordinal)).Key;
+        if (root == null || graph[root]?["inputs"] is not JsonObject initial || initial.ContainsKey("first_frame")) throw Invalid();
+        for (var i = 1; i < count; i++)
+        {
+            var previous = i == 1 ? "" : $"variant{i-1}_";
+            if (graph[previous+output]?["inputs"]?["video"] is not JsonArray {Count:2} video ||
+                graph[video[0]!.GetValue<string>()]?["inputs"] is not JsonObject create ||
+                create["images"] is not JsonArray {Count:2} frames ||
+                create["fps"] is not JsonValue rate || !rate.TryGetValue<double>(out var fps) || fps is < 1 or > 60 ||
+                graph[$"variant{i}_{root}"]?["inputs"] is not JsonObject target) throw Invalid();
+            var id = $"csweet_tail_{i}";
+            if (graph.ContainsKey(id)) throw Invalid();
+            graph[id] = new JsonObject
+            {
+                ["class_type"]="ImageFromBatch",
+                ["inputs"]=new JsonObject { ["image"]=frames.DeepClone(), ["batch_index"]=(int)Math.Round(seconds*fps)-1, ["length"]=1 }
+            };
+            target["first_frame"]=new JsonArray(id,0);
+        }
+    }
+
     internal static string Render(string workflow,string output,IReadOnlyList<string> uploads,MediaProduction plan)
     {
         var graph=JsonNode.Parse(workflow)!.AsObject();

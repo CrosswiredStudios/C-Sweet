@@ -20,7 +20,7 @@ internal sealed record MediaResourcePolicy(decimal? UsdPerRender=null, decimal? 
             var policy=node.Deserialize<MediaResourcePolicy>(JsonSerializerOptions.Web);
             if (policy==null || policy.UsdPerRender is <0 or >1000000 || policy.MaxJobUsd is <0 or >1000000 ||
                 policy.SecondsPerRender is <1 or >86400 || policy.MinimumFreeVramGiB is <1 or >1024 ||
-                policy.MaxRenders is <1 or >6 || policy.ProjectMaxRenders is <1 or >6 ||
+                policy.MaxRenders is <1 or >12 || policy.ProjectMaxRenders is <1 or >12 ||
                 policy.MaxJobUsd!=null && policy.UsdPerRender==null)
                 throw new InvalidOperationException("Correct the owner media policy limits and unit price.");
             return policy;

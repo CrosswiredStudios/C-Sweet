@@ -13,6 +13,20 @@ namespace CSweet.UnitTests;
 public class MediaFinisherTests
 {
     [Fact]
+    public void Caption_inset_requires_a_sized_captioned_export_and_stays_in_the_lower_half()
+    {
+        var sized = new MediaExport(320, 640, Seconds: 6);
+        MediaProduction Recipe(MediaExport export) => new([export], Local:true, Captions:[new(0, 3, "Test")]);
+        MediaFinisher.Validate(Recipe(sized), 1);
+        MediaFinisher.Validate(Recipe(sized with { CaptionBottomInset = 320 }), 1);
+        foreach (var invalid in new[] { sized with { CaptionBottomInset = -1 }, sized with { CaptionBottomInset = 321 },
+            new MediaExport { CaptionBottomInset = 1 } })
+            Assert.Throws<ArgumentException>(() => MediaFinisher.Validate(Recipe(invalid), 1));
+        Assert.Throws<ArgumentException>(() => MediaFinisher.Validate(
+            new([sized with { CaptionBottomInset = 120 }], Local:true), 1));
+    }
+
+    [Fact]
     public void Rejects_unsafe_or_unbounded_recipes()
     {
         Assert.Throws<ArgumentException>(() => MediaFinisher.Validate(new([new()], Combine:"extend"), 0));
