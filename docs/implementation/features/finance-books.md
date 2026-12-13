@@ -61,6 +61,19 @@ In **Tax center → Jurisdiction checks**, add manual reviews for the federal re
 
 `FinanceHandoffs.Prepare` generates the `csweet.finance.review.v1` preview. The server checks authorization, year, original revision, item identity, status and membership in the selected register on download. The UI compares the server response to the preview before saving. An expired selection requires a refresh. A file includes up to 1,000 records with labels, unit names, reference IDs, dates, values and review flags. Free-text notes and attachments stay in the book. The JSON file is unencrypted. Use aliases, inspect it before sharing and confirm any subsequent external activity independently.
 
+### Comparing Stripe payouts and Gusto payroll
+
+In a business USD book, post the bank entries, then open **Operations → Compare Stripe payouts and Gusto payroll with the bank**. Choose the provider and month. Review excluded records, amounts and dates. Use **Hide matched transactions** to work through the remainder. Check the bank account and the destination in the provider before confirming. **Remove match only** removes the association. Reversing the journal removes the match as well. Neither action changes the provider.
+
+An administrator must configure each connection on the API server. Use a server secret store with configuration prefix `CSweet:Finance:Providers:<organization>:<provider>:`. Substitute the lowercase, 32-character organization GUID without hyphens. In environment variables replace each colon with a double underscore. Keep secrets out of the client, source tree, chat and agent configuration. Remove the configuration and revoke the provider token to disconnect. Saved associations stay in the encrypted book until removed.
+
+| Provider | Settings under its prefix | What is compared |
+| --- | --- | --- |
+| Stripe | `Mode` of `Test` or `Live`, `AccessToken` with a restricted key for that mode and read access to payouts | [Paid positive USD payouts](https://docs.stripe.com/api/payouts/list) by expected arrival date. Verify reversals and returns separately. A payout can combine multiple sales, fees and refunds. |
+| Gusto | `Mode` of `Test` or `Live`, externally maintained `AccessToken` with `payrolls:read`, `CompanyId` with the provider company UUID | [Processed regular payrolls](https://docs.gusto.com/embedded-payroll/v2026-02-01/reference/get-v1-companies-company_id-payrolls) by check date. [Debit components](https://docs.gusto.com/embedded-payroll/v2024-04-01/docs/payroll-fundamentals) must sum to the total company debit. Review corrections and off-cycle runs separately. |
+
+Only the business CEO can request a comparison. Test mode allows previews only. `FinanceProviderClient` uses read-only requests and rejects incomplete responses and reports over 20 pages. Renew expired credentials on the server. For a live confirmation, `BankFeedService.MatchProviderAsync` checks authorization and book revision and re-reads the provider first. `ProviderReconciliation.BankEntries` requires an unused, active journal with one bank source. The signed amount must match exactly and the dates must fall within seven days. A suggestion alone never posts a journal, changes payroll or confirms a payment. If the confirmation response is lost, use **Retry the same confirmation**. On a later comparison, investigate saved transactions that changed or disappeared.
+
 ### Linking an existing bank payment
 
 Under **Operations**, choose **Record settlement**. If the payment has already posted, check the possible matches ordered by proximity to the due date. Verify the payee, date and account before choosing **Link posted payment**. This records a link and closes the item without adding a journal entry. A review file warns when an available posted debit matches a selected obligation on the same date.
@@ -98,7 +111,7 @@ Financial Document Reviewer uses `AgentAttachmentRequest` from the SDK. Send one
 * Statement files support up to 50,000 rows per batch. Brokerage files support 2,000. Both have a 3 MB UI limit. Each book is a single encrypted aggregate limited to 24 MB of serialized data, intended for small books. Review scale before using large histories. Dates use UTC and amounts have at most two decimal places.
 * Staging creates an independent copy. Repeating the same snapshot refreshes review and evidence indicators without copying attachments or private notes. A feed disconnect leaves staged rows, journal, past exports and messages in place. Evidence flags describe the last staging. Verify source availability before relying on them.
 * Workpapers are plain text containing descriptions, notes and unit names. The encrypted backup includes the book, excluding the original feed and attachments. Restore accepts an empty book with the same keys, organization, member scope and currency. Restore clears grants. Preserve separate source documents and backups.
-* For a production rollout, verify key recovery and the upgrade on a staging copy. Exercise live document extraction with synthetic data. Provider-specific connections and jurisdiction-by-jurisdiction validation of filing workflows remain open. No payment execution or electronic filing is enabled.
+* For a production rollout, verify key recovery and the upgrade on a staging copy. Exercise live document extraction with synthetic data. Verify read-only provider access in a configured test account before using live credentials. Automatic credential renewal, provider write operations and jurisdiction-by-jurisdiction validation of filing workflows remain open. Payment execution and electronic filing are disabled.
 
 ## Regression coverage
 

@@ -85,6 +85,14 @@ public sealed class FinanceDeliveryEndpointTests
         owner.DefaultRequestHeaders.Add("X-Core-Test-UserId",account.ToString("D"));
         guest.DefaultRequestHeaders.Add("X-Core-Test-UserId",external.ToString("D"));
         Assert.Equal(HttpStatusCode.Forbidden,(await guest.GetAsync(books)).StatusCode);
+        var period = new ProviderPeriod("Stripe", 2026, 1, Guid.NewGuid());
+        var claim = new ProviderMatchRequest(period, Guid.NewGuid(),
+            new ProviderMovement("sample", "Payout", new DateOnly(2026, 1, 4), 10m, "demo"), Guid.NewGuid());
+        foreach (string path in new[] { books, root + "/business/books/USD" })
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, (await owner.PostAsJsonAsync(path + "/provider-report", period)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await owner.PostAsJsonAsync(path + "/provider-match", claim)).StatusCode);
+        }
         using var pair=await guest.PostAsJsonAsync("/api/finance/reviewer/pair",new {});
         pair.EnsureSuccessStatusCode();
         Assert.True(pair.Headers.CacheControl?.NoStore);

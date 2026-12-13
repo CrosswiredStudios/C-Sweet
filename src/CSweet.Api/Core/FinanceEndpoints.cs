@@ -58,6 +58,16 @@ public static class FinanceEndpoints
                 return Results.File(file.Content, "application/octet-stream", "receipt." + file.Type.Split('/')[1]);
             }, ct));
         var books = group.MapGroup("/{scope}/books/{currency}");
+        books.MapPost("/provider-report", (Guid organizationId, string scope, string currency, ProviderPeriod period,
+            HttpContext http, CSweetDbContext db, BankFeedService banks, FinanceProviderClient provider, CancellationToken ct) =>
+            Execute(organizationId,http,db,async (actor,_) => Results.Ok(await banks.ProviderReportAsync(
+                organizationId,actor,Personal(scope),currency,period,provider,ct)),ct))
+            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(4096));
+        books.MapPost("/provider-match", (Guid organizationId, string scope, string currency, ProviderMatchRequest request,
+            HttpContext http, CSweetDbContext db, BankFeedService banks, FinanceProviderClient provider, CancellationToken ct) =>
+            Execute(organizationId,http,db,async (actor,_) => Results.Ok(await banks.MatchProviderAsync(
+                organizationId,actor,Personal(scope),currency,request,provider,ct)),ct))
+            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(4096));
         group.MapGet("/portfolio/{currency}/{year:int}", (Guid organizationId, string currency, int year, HttpContext http,
             CSweetDbContext db, BankFeedService banks, CancellationToken ct) =>
             Execute(organizationId,http,db,async (actor,_) => Results.Ok(await banks.CompanyFiguresAsync(organizationId,actor,currency,year,ct)),ct));

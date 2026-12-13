@@ -221,6 +221,7 @@ internal sealed partial class BookEditor(BookData data, BookChange change, strin
             ?? throw Invalid("Select an unreversed entry.");
         var linked = data.SettlementLinks.SingleOrDefault(p => p.Value.Entry == original.Id);
         if (linked.Value != null) UnlinkSettlement(linked.Key);
+        data.ProviderMatches.RemoveAll(m => m.Journal == original.Id);
         if(original.Item is Guid itemId)
         {
             var index=data.Items.FindIndex(i=>i.Id==itemId);
@@ -381,6 +382,11 @@ internal sealed partial class BookEditor(BookData data, BookChange change, strin
             case "item": return AddItem();
             case "finish": case "link-settlement": return Finish();
             case "unlink-settlement": return UnlinkSettlement(c.Target ?? Guid.Empty);
+            case "unlink-provider":
+                var match = data.ProviderMatches.SingleOrDefault(m => m.Id == c.Target)
+                    ?? throw Invalid("Choose an existing provider match.");
+                data.ProviderMatches.Remove(match);
+                return $"{match.Provider} · {match.Movement.Kind} · removed match {match.Id:N} from {match.Journal:N}";
             case "buy": case "sell": return Trade();
             case "reconcile":
                 var cash=Account(Required(c.Account));

@@ -59,6 +59,7 @@ public sealed partial class BankAccountsRenderingTests
             Assert.StartsWith("[personal ", personal.Instance.Prefix);
             Assert.Equal("read w2", personal.Instance.AttachmentCommand);
             Assert.Equal("review w2s", personal.Instance.Suggestions["Review W-2 totals by state"]);
+            Assert.Equal("check return", personal.Instance.Suggestions["Check return"]);
             Assert.DoesNotContain("confirm distinct w2", personal.Instance.Suggestions.Values);
             Assert.DoesNotContain(personal.Instance.Suggestions.Values, text => text.Contains("posting"));
         });
@@ -184,6 +185,28 @@ public sealed partial class BankAccountsRenderingTests
             await RenderRootComponentAsync(id, ParameterView.FromDictionary(new Dictionary<string, object?>
                 { ["OrganizationId"] = org }));
             return id;
+        }
+        public async Task<int> OpenProviders(BookView book, Action<BookView> updated, int? existing = null)
+        {
+            int id = existing ?? AssignRootComponentId(InstantiateComponent(typeof(FinanceProviderPanel)));
+            await RenderRootComponentAsync(id, ParameterView.FromDictionary(new Dictionary<string, object?>
+            {
+                ["Book"] = book, ["Endpoint"] = "/business/books/USD", ["Year"] = 2026,
+                ["Updated"] = EventCallback.Factory.Create(this, updated)
+            }));
+            return id;
+        }
+        public Task Select(int id, int index, string value)
+        {
+            var frames = GetCurrentRenderTreeFrames(id);
+            var handler = frames.Array.Take(frames.Count)
+                .Where(f => f.FrameType == RenderTreeFrameType.Attribute && f.AttributeName == "onchange").ElementAt(index);
+            return DispatchEventAsync(handler.AttributeEventHandlerId, null!, new ChangeEventArgs { Value = value });
+        }
+        public bool Shows(int id, string phrase)
+        {
+            var frames = GetCurrentRenderTreeFrames(id);
+            return frames.Array.Take(frames.Count).Any(f => f.FrameType == RenderTreeFrameType.Text && f.TextContent.Contains(phrase));
         }
         private IEnumerable<RenderTreeFrame> Children<T>(int id)
         {

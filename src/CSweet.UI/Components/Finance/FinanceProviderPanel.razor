@@ -1,0 +1,227 @@
+@using CSweet.Contracts.Core
+@using System.Net.Http.Json
+@using System.Text.Json
+@inject HttpClient Http
+@implements IDisposable
+
+<details class="panel">
+    <summary>Compare Stripe payouts and Gusto payroll with the bank</summary>
+    <p>Use a server connection for this business. Only you can select and confirm a posted bank match.
+        No money moves, payroll runs or journal entries are created.</p>
+    <fieldset disabled="@_busy">
+        <div class="choices">
+            <label>Source
+                <select disabled="@(_retry != null)" @bind="_source" @bind:after="Clear">
+                    <option value="Stripe">Stripe payouts</option>
+                    <option value="Gusto">Gusto payroll debits</option>
+                </select>
+            </label>
+            <label>Month in @Year
+                <select disabled="@(_retry != null)" @bind="_month" @bind:after="Clear">
+                    @for (int m = 1; m <= 12; m++)
+                    {
+                        <option disabled="@(Year == Book.Today.Year && m > Book.Today.Month)" value="@m">@System.Globalization.CultureInfo.CurrentCulture.DateTimeFormat.GetMonthName(m)</option>
+                    }
+                </select>
+            </label>
+            <button @onclick="Load" disabled="@(_retry != null)">Compare with bank</button>
+        </div>
+        <p>@(_source == "Stripe" ? "Paid USD payouts by expected arrival date. A deposit can cover multiple sales and fees." :
+            "Processed regular payroll by check date. Debits are separated by type. Verify off-cycle runs, reversals and corrections separately.")</p>
+        @if (_report is { } report)
+        {
+            <p role="status">@(report.Live ? "Live records" : "Test data · preview only") · @report.Rows.Length movements ·
+                USD @report.Rows.Sum(r => r.Amount).ToString("N2") · @report.Excluded excluded records</p>
+            @if (_exceptions > 0)
+            {
+                <p role="alert">@_exceptions saved matches differ from this report or are missing. Check the provider before removing a link.</p>
+            }
+            @if (report.Rows.Length > 0)
+            {
+                <p>@_matched matched · @_suggested with possible matches · @(report.Rows.Length - _matched - _suggested) need investigation</p>
+                <label><input type="checkbox" @bind="_hideMatched" disabled="@(_retry != null)" /> Hide matched transactions</label>
+                <p>Check the payee and account. Suggestions require the same signed USD amount within seven days.</p>
+                <div class="rows">
+                    @foreach (var movement in report.Rows.Where(m => !_hideMatched || !Matched(m)).OrderByDescending(x => x.Date))
+                    {
+                        <div class="line">
+                            <div><strong>@movement.Kind · USD @movement.Amount.ToString("N2")</strong>
+                                <div>@movement.Date · ending @movement.Hint</div>
+                            </div>
+                            @if (_saved.TryGetValue(movement.Key, out var saved))
+                            {
+                                <span>@(saved.Movement == movement ? "Matched" : "Changed · check source")</span>
+                            }
+                            else if (!_candidates.TryGetValue(movement.Key, out var matches))
+                            {
+                                <span>No unused posted match</span>
+                            }
+                            else if (_choice != movement)
+                            {
+                                <button disabled="@(_retry != null)" @onclick="()=>Choose(movement)">Review @(matches.Length == 1 ? "one possible match" : $"{matches.Length} possible matches")</button>
+                            }
+                            else
+                            {
+                                <label>Bank entry
+                                    <select disabled="@(_retry != null)" @bind="_entry">
+                                        <option value="">Choose a payment</option>
+                                        @foreach (var option in matches)
+                                        {
+                                            <option value="@option.Entry">@option.Date · @option.CashAccount · @option.Description · @option.Offset · @(option.Entry.ToString("N")[..8])</option>
+                                        }
+                                    </select>
+                                </label>
+                                <button disabled="@(!report.Live || _entry == null || _retry != null)" @onclick="Confirm">Confirm match</button>
+                            }
+                        </div>
+                    }
+                </div>
+            }
+        }
+        @if (_retry != null)
+        {
+            <button @onclick="Confirm">Retry the same confirmation</button>
+            <button @onclick="Reload">Reload the book</button>
+        }
+        @if (SavedForPeriod().Any())
+        {
+            <details>
+                <summary>Saved matches for this month</summary>
+                @foreach (var link in SavedForPeriod())
+                {
+                    <div class="line">
+                        <span>@link.Movement.Date · @link.Movement.Kind · USD @link.Movement.Amount.ToString("N2") · @link.Movement.Hint → @(link.Journal.ToString("N")[..8])</span>
+                        <button disabled="@(_retry != null)" @onclick="()=>Remove.InvokeAsync(link.Id)">Remove match only</button>
+                    </div>
+                }
+            </details>
+        }
+    </fieldset>
+    @if (_busy) { <p role="status">Checking provider records…</p> }
+    @if (_notice != null) { <p role="status">@_notice</p> }
+    @if (_error != null) { <p role="alert">@_error</p> }
+</details>
+
+@code {
+    [Parameter, EditorRequired] public BookView Book { get; set; } = default!;
+    [Parameter, EditorRequired] public string Endpoint { get; set; } = "";
+    [Parameter] public int Year { get; set; }
+    [Parameter] public EventCallback<BookView> Updated { get; set; }
+    [Parameter] public EventCallback Reload { get; set; }
+    [Parameter] public EventCallback<Guid> Remove { get; set; }
+    private readonly CancellationTokenSource _life = new();
+    private string _source = "Stripe";
+    private int _month, _exceptions, _matched, _suggested;
+    private bool _hideMatched;
+    private bool _busy;
+    private string? _error, _notice;
+    private Guid? _revision;
+    private Guid? _entry;
+    private ProviderMovement? _choice;
+    private ProviderReport? _report;
+    private ProviderMatchRequest? _retry;
+    private Dictionary<string, ProviderMatch> _saved = [];
+    private Dictionary<string, PostedPayment[]> _candidates = [];
+    private ProviderPeriod Period => new(_source, Year, _month, Book.Revision);
+    private bool Matched(ProviderMovement movement) =>
+        _saved.TryGetValue(movement.Key, out var saved) && saved.Movement == movement;
+    private IEnumerable<ProviderMatch> SavedForPeriod() => Book.Data.ProviderMatches.Where(m =>
+        m.Provider == _source && m.Movement.Date.Year == Year && m.Movement.Date.Month == _month);
+
+    protected override void OnParametersSet()
+    {
+        if (_revision == Book.Revision) return;
+        if (_revision == null) _month = Book.Today.Month;
+        bool saved = _retry is { } request && Book.Data.ProviderMatches.Any(m => m.Id == request.RequestId);
+        _revision = Book.Revision;
+        _retry = null;
+        Clear();
+        if (saved) _notice = "Match saved. Compare again for the latest provider records.";
+        _saved = Book.Data.ProviderMatches.ToDictionary(m => m.Movement.Key);
+    }
+
+    private void Clear()
+    {
+        _report = null;
+        _notice = null;
+        _error = null;
+        _choice = null;
+        _entry = null;
+        _candidates.Clear();
+    }
+
+    private void Choose(ProviderMovement row) { _choice = row; _entry = null; }
+
+    private async Task Load()
+    {
+        if (_busy || _retry != null) return;
+        Clear();
+        _busy = true;
+        var period = Period;
+        try
+        {
+            using var response = await Http.PostAsJsonAsync(Endpoint + "/provider-report", period, _life.Token);
+            if (!await Success(response)) return;
+            var report = await response.Content.ReadFromJsonAsync<ProviderReport>(_life.Token);
+            if (report == null || _life.IsCancellationRequested || Period != period) return;
+            var movements = report.Rows.ToHashSet();
+            _exceptions = report.Live ? SavedForPeriod().Count(m => !movements.Contains(m.Movement)) : 0;
+            var payments = ProviderReconciliation.BankEntries(Book.Data).ToLookup(p => p.Amount);
+            foreach (var row in report.Rows)
+            {
+                if (_saved.ContainsKey(row.Key)) continue;
+                var matches = payments[row.Amount].Where(p => ProviderReconciliation.Matches(row, p))
+                    .OrderBy(p => Math.Abs(p.Date.DayNumber - row.Date.DayNumber)).ToArray();
+                if (matches.Length > 0) _candidates[row.Key] = matches;
+            }
+            _matched = report.Rows.Count(Matched);
+            _suggested = _candidates.Count;
+            _hideMatched = false;
+            _report = report;
+        }
+        catch (Exception e) when (e is HttpRequestException or OperationCanceledException or JsonException)
+        { _error = "The provider report was unavailable. Try again."; }
+        finally { _busy = false; }
+    }
+
+    private async Task Confirm()
+    {
+        if (_busy || _report?.Live != true || _choice == null || _entry == null) return;
+        _busy = true;
+        _error = null;
+        _retry ??= new(Period, Guid.NewGuid(), _choice, _entry.Value);
+        var request = _retry;
+        try
+        {
+            using var response = await Http.PostAsJsonAsync(Endpoint + "/provider-match", request, _life.Token);
+            if (!await Success(response)) return;
+            var next = await response.Content.ReadFromJsonAsync<BookView>(_life.Token);
+            if (next == null) throw new JsonException();
+            if (_life.IsCancellationRequested) return;
+            if (Period != request.Period) { _error = "The book changed during confirmation. Reload to verify the match."; return; }
+            await Updated.InvokeAsync(next);
+        }
+        catch (Exception e) when (e is HttpRequestException or OperationCanceledException or JsonException)
+        { _error = "Confirmation could not be verified. Retry the same request or reload."; }
+        finally { _busy = false; }
+    }
+
+    private async Task<bool> Success(HttpResponseMessage response)
+    {
+        if (response.IsSuccessStatusCode) return true;
+        if ((int)response.StatusCode < 500) ClearRetry();
+        _error = response.StatusCode == System.Net.HttpStatusCode.BadRequest
+            ? (await response.Content.ReadFromJsonAsync<JsonElement>(_life.Token)).GetProperty("message").GetString()
+            : "Access, book or provider records changed. Reload and review again.";
+        return false;
+    }
+
+    private void ClearRetry()
+    {
+        _retry = null;
+        _choice = null;
+        _entry = null;
+    }
+
+    public void Dispose() { _life.Cancel(); _life.Dispose(); }
+}

@@ -1,0 +1,8 @@
+summary {font-weight:600;cursor:pointer;color:var(--accent)}
+fieldset {border:0;margin:0;padding:0;min-width:0}
+.choices,.line {display:flex;gap:.75rem;flex-wrap:wrap;align-items:end}
+.choices label,.line label {display:grid;gap:.25rem;min-width:0;max-width:100%}
+.rows {max-height:24rem;overflow:auto}
+.line {align-items:center;justify-content:space-between;padding:.7rem 0;border-bottom:1px solid var(--border);overflow-wrap:anywhere}
+select {min-width:0;max-width:100%}
+p, fieldset details {margin:.7rem 0}

@@ -43,6 +43,7 @@ public sealed class BookData
     public List<BookPosting> Postings { get; init; } = [];
     public List<Journal> Journal { get; init; } = [];
     public Dictionary<Guid,SettlementLink> SettlementLinks { get; init; } = [];
+    public List<ProviderMatch> ProviderMatches { get; init; } = [];
     public List<BookItem> Items { get; init; } = [];
     public List<BookRule> Rules { get; init; } = [];
     public List<ReviewDecision> Decisions { get; init; } = [];

@@ -71,6 +71,16 @@ public static class DependencyInjection
 
         builder.Services.AddScoped<BusinessSuggestionService>();
         builder.Services.AddScoped<Finance.BankFeedService>();
+        builder.Services.AddHttpClient<Finance.FinanceProviderClient>(client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(15);
+            client.MaxResponseContentBufferSize = 4 * 1024 * 1024;
+        }).RemoveAllLoggers().ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+        {
+            UseCookies = false,
+            AllowAutoRedirect = false,
+            ActivityHeadersPropagator = null
+        });
         builder.Services.AddHttpClient<Finance.SimpleFinBridge>(client =>
         {
             client.Timeout = TimeSpan.FromSeconds(20);

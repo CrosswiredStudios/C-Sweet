@@ -202,6 +202,8 @@ public partial class FinanceBooksPanel : IDisposable
         _offset=item.Kind switch {"Invoice"=>"Sales","Lease"=>"Rent received","Payroll"=>"Payroll",_=>"Other expense"};
     }
     private Task Settle(BookItem i)=>Apply(Command("finish") with {Target=i.Id,Name=_offset,Reference=Null(_match)});
+    private Task RemoveProviderMatch(Guid id) => Apply(new BookChange(
+        _book!.Revision, Guid.NewGuid(), "unlink-provider", _book.Today, Target:id));
     private Task ChangeLink(BookItem item, bool unlink) => Apply(new BookChange(
         _book!.Revision, Guid.NewGuid(), unlink ? "unlink-settlement" : "link-settlement",
         _book.Today, Reference: unlink ? null : _postedEntry, Target: item.Id));

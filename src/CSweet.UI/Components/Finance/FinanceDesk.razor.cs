@@ -85,6 +85,7 @@ public partial class FinanceDesk
             if (TaxMode)
             {
                 prompts["Continue interview"] = "status";
+                prompts["Check return"] = "check return";
                 if (_personal && _tab == "tax")
                 {
                     prompts["Review W-2 totals by state"] = "review w2s";

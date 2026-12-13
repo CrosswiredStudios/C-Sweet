@@ -422,6 +422,11 @@
                 </section>
                 <FinanceHandoffPanel @key="(book.Revision, _year, _page)" Year="_year" Book="book" Endpoint="@Endpoint"
                     Download="Download" Personal="@(Scope=="personal")" />
+                @if (Scope == "business" && _currency == "USD")
+                {
+                    <FinanceProviderPanel @key="(Endpoint, _year)" Year="_year" Book="book" Endpoint="@Endpoint"
+                        Updated="Set" Reload="Load" Remove="RemoveProviderMatch" />
+                }
             }
             @if(_page=="Tax center")
             {

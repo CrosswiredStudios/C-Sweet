@@ -1,6 +1,8 @@
 # Finance Agent and financial connectors
 
-The Finance workspace uses the Headquarters SimpleFIN connector. Its contextual actions target CFO 0.6.1 and TaxPrep 0.5.0 with Agent SDK 5.56.0. See [Books and planning](features/finance-books.md) for the journal, operational registers, specialist reviews, year organizer and remaining release work. The original roadmap below is historical.
+The Finance workspace uses the Headquarters SimpleFIN connector. Its contextual actions target CFO 0.6.1 and TaxPrep 0.6.0 with Agent SDK 5.56.0. See [Books and planning](features/finance-books.md) for the journal, read-only Stripe and Gusto reconciliation, specialist reviews, year organizer and remaining release work. The original roadmap below is historical.
+
+In **Tax prep**, select the year and the personal or business case. **Check return** stages a private message for the preparer. Review the unanswered questions, W-2 evidence, source editions and worksheet differences. Use `check return PA` to inspect a single jurisdiction or `refresh PA` to search for a more recent edition for this case. Older cached research needs a fresh edition check. The preparer works from the interview and locally cached publications. The check leaves answers, book entries and sign-off decisions unchanged. Verify the official forms, jurisdiction obligations and any differences before filing separately.
 
 ## Finance workspace
 
