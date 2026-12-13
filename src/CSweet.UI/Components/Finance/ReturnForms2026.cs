@@ -7,9 +7,9 @@ namespace CSweet.UI.Components.Finance;
 
 // Browser-only review copies. Only canonical numbers can reach a pinned
 // AcroForm slot. Filenames, resource names and offsets are owned by code.
-public static class ReturnForms2026
+public static partial class ReturnForms2026
 {
-    private const string Pin = "1B10A7B62F22EBA24019B51C7BED47814F463EC6F5C999C5B97217EE5C435AB4";
+    private const string Pin = "95E7C0ED2CAED8CD334F4F768F3E55992FC7C43C8A9F4211E2EF864A4E1749C0";
     private const string State = "\n## State worksheet · ";
     private const string Start = "\n```text\nCSWEET-2026/1\n";
     private const string End = "\nEND\n```";
@@ -35,7 +35,7 @@ public static class ReturnForms2026
     private static Sheet Parse(string line)
     {
         var fields = line.Split(' ');
-        if (fields.Length is < 2 or > 90) throw Invalid();
+        if (fields.Length is < 2 or > 108) throw Invalid();
         var sheet = new Sheet(fields[0], []);
         foreach (string token in fields.Skip(1))
         {
@@ -88,7 +88,7 @@ public static class ReturnForms2026
         var income = Find("S1");
         var rentals = sheets.Where(x => x.Kind == "E").ToArray();
         var jobs = sheets.Where(x => x.Kind is "SE-primary" or "SE-spouse").ToArray();
-        if (sheets.Any(x => x.Kind is not ("1040" or "8812" or "S1" or "S2" or "E" or "SE-primary" or "SE-spouse")) ||
+        if (sheets.Any(x => x.Kind is not ("1040" or "8812" or "S1" or "S2" or "E" or "SE-primary" or "SE-spouse" or "8959" or "8960" or "S1A")) ||
             main.Get("status") is not (1 or 2 or 4 or 5) || main.Get("status") != 2 && Find("SE-spouse") != null ||
             main.Get("1a") != main.Get("1z") || main.Get("9") - main.Get("10") != main.Get("11a") ||
             main.Get("11a") != main.Get("11b") || Math.Max(0, main.Get("11b") - main.Get("14")) != main.Get("15") ||
@@ -98,9 +98,9 @@ public static class ReturnForms2026
             family != null && family.Get("1") != main.Get("11b") ||
             main.Get("10") != (income?.Get("26") ?? 0) ||
             jobs.Sum(x => x.Get("13")) != (income?.Get("15") ?? 0) ||
-            jobs.Sum(x => x.Get("12")) != main.Get("23") ||
             (Find("S2")?.Get("21") ?? 0) != main.Get("23") ||
-            (Find("S2")?.Get("4") ?? 0) != main.Get("23")) throw Invalid();
+            (Find("S2")?.Get("4") ?? 0) != jobs.Sum(x => x.Get("12"))) throw Invalid();
+        ReconcileAdditional(main, income, Find("S2"), Find("S1A"), Find("8959"), Find("8960"), jobs);
         if (main.HasAny("25b", "25c", "25d", "26"))
         {
             decimal payments = main.Cost("25d") + main.Cost("26");
@@ -116,9 +116,24 @@ public static class ReturnForms2026
         var first = rentals.FirstOrDefault();
         decimal net = rentals.Sum(x => "ABC".Sum(c => Math.Max(0, x.OrZero(c + "21")) - x.OrZero(c + "22")));
         if (net != (first?.OrZero("26") ?? 0) ||
-            rentals.Skip(1).Any(s => s.Values.Keys.Any(k => k.Length == 0 || k[0] is not ('A' or 'B' or 'C'))) ||
+            rentals.Skip(1).Any(s => s.Values.Keys.Any(k => k.Length == 0 || k[0] is not ('A' or 'B' or 'C' or 'P'))) ||
             net + (first?.OrZero("32") ?? 0) != (income?.Get("5") ?? 0) ||
             first?.Values.ContainsKey("32") == true && first.Get("41") != income?.Get("5")) throw Invalid();
+        if (first != null && rentals.Any(r => r.Values.Keys.Any(k => k.StartsWith('P') || k.StartsWith("29") || k is "30" or "31")))
+        {
+            decimal g = 0, h = 0, i = 0, k = 0;
+            foreach (var page in rentals)
+                foreach (var row in new[] { "PA", "PB", "PC", "PD" })
+                    if (page.HasAny(row + "g", row + "h", row + "i", row + "k"))
+                    {
+                        g += page.Cost(row + "g");
+                        h += page.Cost(row + "h");
+                        i += page.Cost(row + "i");
+                        k += page.Cost(row + "k");
+                    }
+            if (g != first.Get("29bg") || h != first.Get("29ah") || i != first.Get("29bi") || k != first.Get("29ak") ||
+                h + k != first.Get("30") || g + i != first.Get("31") || h + k - g - i != first.Get("32")) throw Invalid();
+        }
         if (main.Values.TryGetValue("8", out var more) &&
             (more != (income?.Get("10") ?? 0) || main.Get("1z") + main.Get("2b") + more != main.Get("9"))) throw Invalid();
     }
@@ -134,6 +149,11 @@ public static class ReturnForms2026
         if (sections[1] != $"{title} · {(pieces.Length - 1).ToString(Invariant)} state worksheets") throw Invalid();
         var header = pieces[0].Split(Start, StringSplitOptions.None);
         if (header.Length != 2 || pieces.Length > 52) throw Invalid();
+        // The user's previously saved facts can be used to regenerate a historical draft.
+        // Never silently apply today's validation rules to an unidentified edition.
+        var editions = header[0].Split('\n').Where(s => s.StartsWith("Tax rules · ", StringComparison.Ordinal)).ToArray();
+        var expected = FormattableString.Invariant($"Tax rules · 2026 revision {TaxLimits2026.Revision} · {TaxLimits2026.Fingerprint}");
+        if (editions.Length != 1 || editions[0] != expected) throw Invalid();
         var block = header[1].Split(End, StringSplitOptions.None);
         if (block.Length != 2) throw Invalid();
         var rows = block[0].Split('\n');
@@ -159,6 +179,12 @@ public static class ReturnForms2026
             {
                 if (piece.Split('\n', 2) is not [var code, var body] || code.Length != 2 ||
                     !code.All(char.IsAsciiLetterUpper) || !codes.Add(code) || body.Length == 0) throw Invalid();
+                if (body.StartsWith("CSWEET-STATE/", StringComparison.Ordinal))
+                {
+                    if (body.Split('\n', 2) is not [var line, var notes] || notes.Length == 0) throw Invalid();
+                    Write($"State/{code}.pdf", StatePdf(templates, code, line, sheets));
+                    body = notes;
+                }
                 Write($"Worksheets/{code}.txt", Encoding.UTF8.GetBytes($"{code} · DO NOT FILE\n" + body));
             }
             int e = 0, k = 0;
@@ -169,7 +195,8 @@ public static class ReturnForms2026
                     "K1" => $"Schedule-K-1-{++k:00}", "E" => $"Schedule-E-{++e:00}",
                     "S1" => "Schedule-1", "S2" => "Schedule-2", "8812" => "Schedule-8812",
                     "SE-primary" or "SE-spouse" => "Schedule-" + sheet.Kind,
-                    "1040" or "1065" => "Form-" + sheet.Kind, _ => throw Invalid()
+                    "S1A" => "Schedule-1-A",
+                    "1040" or "1065" or "8959" or "8960" => "Form-" + sheet.Kind, _ => throw Invalid()
                 };
                 Write($"Federal/{name}.pdf", Fill(templates, sheet));
             }

@@ -7,6 +7,8 @@ Each source is https://www.irs.gov/pub/irs-pdf/<name>.pdf. Never provide returns
 import hashlib
 import io
 import logging
+import re
+import json
 import sys
 import zipfile
 from pathlib import Path
@@ -14,44 +16,38 @@ from pathlib import Path
 from pypdf import PdfReader, PdfWriter
 from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject as N, NumberObject, RectangleObject
 from reportlab.pdfgen import canvas
+from reportlab.lib.colors import HexColor
 
-PINS = {
-    "1040": ("f1040", "B9C7D6F6027374FDD5DC4688BD9C8B1098084FABE719910AA2607C8E897EE2EF"),
-    "S1": ("f1040s1", "975A0829BF951D2FD8E9120A7E24B795EED4D7651B0FD5969CCA2C7188CB62C7"),
-    "S2": ("f1040s2", "F77ECDF5D4CD5096E544E4F93C3263BBB0BD444F4DC20B08C627B6D01190AE88"),
-    "E": ("f1040se", "E42733CB9E7E8DE228A0D8D98A0194600D62D344DB5E41C77FE3F8B66E64DAFA"),
-    "SE": ("f1040sse", "A42F5A19C0E84A966A49B5F4CA021D3F49C4FDA2E087DA0B00BF2003525F8655"),
-    "8812": ("f1040s8", "05B96BD809B37CFD0C223AC0909D2D82645EB8BFD6244701189F40AB8A4AB45C"),
-    "1065": ("f1065", "8CDECDA303779FCB1FBA87596B8D91BEF3D875661F114E8D3CE41BABECAC59E6"),
-    "K1": ("f1065sk1", "A58D19AC9F6833957A1B76BF405578A6B72BED6F9F4F8542ECE1CF2ED4DA56B5"),
-}
+def unique(pairs):
+    result = dict(pairs)
+    if len(pairs) != len(result):
+        raise ValueError("Duplicate profile property")
+    return result
 
 
-def lines(keys, page, numbers):
-    return {key: (page, n) for key, n in zip(keys.split(), numbers, strict=True)}
+def profile(year):
+    path = Path(__file__).with_name("return-forms") / f"{year}.json"
+    data = json.loads(path.read_text("utf-8"), object_pairs_hook=unique)
+    if data["Schema"] != 1 or data["Year"] != year or data["Revision"] < 1:
+        raise ValueError("Invalid form profile")
+    pins = data["Sources"]
+    fields = data["Fields"]
+    if not pins or set(fields) != set(pins) | {"STATE"}:
+        raise ValueError("Missing form source or mapping")
+    for kind, (name, digest) in pins.items():
+        if not re.fullmatch("[A-Z0-9]+", kind) or not re.fullmatch("f[a-z0-9]+", name) or not re.fullmatch("[A-F0-9]{64}", digest):
+            raise ValueError("Invalid public source pin")
+    for kind, mapping in fields.items():
+        for key, pair in mapping.items():
+            if not re.fullmatch("[a-zA-Z0-9]+", key) or len(pair) != 2 or any(type(n) is not int or n < 1 for n in pair):
+                raise ValueError("Invalid field coordinate")
+            mapping[key] = tuple(pair)
+        if not mapping or len(set(mapping.values())) != len(mapping):
+            raise ValueError(f"Ambiguous mapping for {kind}")
+    return pins, fields
 
 
-MAP = {
-    "1040": lines("1a 1z 2b 8 9 10 11a", 1, [47, 57, 59, 72, 73, 74, 75])
-            | lines("11b 12e 12f 13a 14 15 16 18 19 21 22 23 24a 24c 25a 25b 25c 25d 26 28 33 34 37", 2,
-                    [1, 2, 3, 4, 6, 7, 9, 11, 12, 14, 15, 16, 17, 19, 20, 21, 22, 23, 24, 27, 34, 35, 40]),
-    "S1": lines("3 5 10", 1, [7, 9, 38]) | lines("15 26", 2, [5, 30]),
-    "S2": lines("4", 1, [15]) | lines("15 21", 2, [7, 20]),
-    "SE": lines("2 3 4a 4c 6 8d 9 10 11 12 13", 1, [5, 6, 7, 9, 12, 17, 18, 19, 20, 21, 22]),
-    "E": lines("23a 23c 23d 23e", 1, [95, 97, 98, 99]) | lines("24 25 26 32", 2, [3, 4, 5, 50])
-         | lines("41", 3, [4]),
-    "8812": lines("1 2d 3 4 5 6 7 8 9 10 11 12 13 14", 1, [3, *range(7, 20)])
-            | lines("16a count 16b 17 18a 19 20 21 22 23 24 25 26 27", 2, [*range(2, 7), *range(8, 17)]),
-    "1065": lines("1a 1b 1c 2 3 7 8 9 10 11 12 13 14 15 16c 17 18 19 20 21 22 23", 1,
-                  [*range(19, 24), *range(27, 36), *range(38, 46)])
-            | lines("K1 K4a K4b K4c", 5, [1, 6, 7, 8]),
-    "K1": lines("1 4a 4b 4c L1 L2 L3 L4 L5 L6", 1, [34, 37, 38, 39, *range(26, 32)]),
-}
-for index, column in enumerate("ABC"):
-    MAP["E"].update(lines(f"{column}days {column}use", 1, [21 + index * 2, 22 + index * 2]))
-    for row, (_, number) in lines("3 5 6 7 8 9 10 11 12 13a 13b 14 15 16 17 18 19 20 21 22", 1,
-                                  [28, *range(34, 56, 3), *range(61, 80, 3), 83, 86, 89, 92]).items():
-        MAP["E"][column + row] = (1, number + index)
+PINS, MAP = profile(2026)
 
 
 def check(condition, description):
@@ -66,8 +62,9 @@ def widgets(document, kind):
         for ref in page["/Annots"]:
             obj = ref.get_object()
             name = ids[ref.idnum]
-            check(obj["/Subtype"] == "/Widget" and name.endswith("." + obj["/T"])
-                  and ref in obj["/Parent"]["/Kids"], name)
+            check(obj["/Subtype"] == "/Widget" and
+                  (name == obj["/T"] if kind == "STATE" else
+                   name.endswith("." + obj["/T"]) and ref in obj["/Parent"]["/Kids"]), name)
             tag = obj["/T"].split("[")[0]
             if tag.startswith(f"f{page_no}_") and tag.split("_")[1].isdigit():
                 key = page_no, int(tag.split("_")[1])
@@ -95,8 +92,49 @@ def status(writer):
         obj[N("/AS")] = obj[N("/V")] = N("/Choice" + on[1:])
 
 
+def state_page():
+    buffer = io.BytesIO()
+    page = canvas.Canvas(buffer, pagesize=(612, 792), invariant=1, pageCompression=0)
+    navy = HexColor("#102D43")
+    teal = HexColor("#00685D")
+    pale = HexColor("#EAF4F2")
+    def label(x, y, message, color=navy, size=10, font="Helvetica"):
+        page.setFillColor(color)
+        page.setFont(font, size)
+        page.drawString(x, y, message)
+    label(47, 735, "2026    /    STATE WORKSHEET    /    ZZ", teal, 11, "Helvetica-Bold")
+    label(46, 703, "Tax and payment reconciliation", navy, 23, "Helvetica-Bold")
+    label(47, 681, "CALCULATION-METHOD-AND-SCOPE-MARKER-2026", teal, 10, "Helvetica-Bold")
+    label(47, 658, "Amounts in USD. Blank fields require separate review or do not apply. See the state notes for sources.")
+    labels = [
+        "Federal adjusted gross income", "State subtractions", "State additions", "State adjusted gross income",
+        "State deduction", "Taxable base", "Regular tax before credits", "Nonrefundable credits",
+        "California behavioral health services tax", "Other additional taxes", "California income from Schedule IW",
+        "Regular annual tax", "LLC fee", "Total state liability", "Payments, withholding and refundable credits",
+        "Overpayment before allocation", "Balance before penalties and interest"]
+    y = 623
+    for index, text in enumerate(labels, 1):
+        section = {1: "01    RESIDENT INCOME", 7: "02    RESIDENT TAX", 11: "03    CALIFORNIA LLC", 14: "04    SETTLEMENT"}
+        if index in section:
+            page.setFillColor(pale)
+            page.rect(45, y-6, 521, 20, fill=1, stroke=0)
+            label(51, y, section[index], teal, 9, "Helvetica-Bold")
+            y -= 23
+        label(52, y, text, navy, 10, "Helvetica-Bold" if index in (6, 14, 16, 17) else "Helvetica")
+        page.acroForm.textfield(name=f"f1_{index}[0]", tooltip=text, x=418, y=y-3, width=142, height=15,
+                                borderWidth=0, fontSize=9, fillColor=HexColor("#F3F6F9"), maxlen=13)
+        y -= 22
+    label(47, 104, "This C-Sweet worksheet is not an agency return. Verify all applicable state forms and attachments.", teal, 10, "Helvetica-Bold")
+    label(47, 85, "Check residency, sourcing, dependent and exemption limits, local obligations, elections and estimates.")
+    label(47, 68, "A calculated balance does not initiate a payment, refund or electronic filing.")
+    page.showPage()
+    page.save()
+    return buffer.getvalue()
+
+
 def build(kind, source):
-    check(hashlib.sha256(source).hexdigest().upper() == PINS[kind][1], f"Unreviewed edition of {kind}")
+    if kind != "STATE":
+        check(hashlib.sha256(source).hexdigest().upper() == PINS[kind][1], f"Unreviewed edition of {kind}")
     reader = PdfReader(io.BytesIO(source))
     widgets(reader, kind)
     for key in ("/Names", "/Perms", "/OpenAction"):
@@ -122,7 +160,7 @@ def build(kind, source):
     markers = {}
     for i, key in enumerate(MAP[kind].values()):
         name, obj = fields[key]
-        check(not obj.get("/V") and obj.get("/Q") in (1, 2), name)
+        check(not obj.get("/V") and (kind == "STATE" or obj.get("/Q") in (1, 2)), name)
         obj[N("/Q")] = NumberObject(2)
         markers[name] = (f"CS26{i:09}", "/DraftMono", 8)
     writer.update_page_form_field_values(None, markers, auto_regenerate=False)
@@ -131,6 +169,9 @@ def build(kind, source):
     stream = io.BytesIO()
     writer.write(stream)
     data = stream.getvalue()
+    if kind == "STATE":
+        for marker in [b"STATE WORKSHEET    /    ZZ", b"CALCULATION-METHOD-AND-SCOPE-MARKER-2026"]:
+            check(data.count(marker) == 1, marker)
     check(all(flag not in data for flag in (b"/JavaScript", b"/XFA", b"/Launch", b"/OpenAction")), kind)
     offsets = []
     for line, (slot, _, _) in zip(MAP[kind], markers.values(), strict=True):
@@ -146,9 +187,13 @@ if __name__ == "__main__":
     target = Path("src/CSweet.UI/Components/Finance/Forms/ReturnForms2026.bin")
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as archive:
-        for kind, (name, _) in PINS.items():
-            pdf, offsets = build(kind, (Path(sys.argv[1]) / (name + ".pdf")).read_bytes())
+        for kind in [*PINS, "STATE"]:
+            source = state_page() if kind == "STATE" else (Path(sys.argv[1]) / (PINS[kind][0] + ".pdf")).read_bytes()
+            pdf, offsets = build(kind, source)
             for file, content in [(kind + ".pdf", pdf), (kind + ".map", offsets)]:
                 archive.writestr(zipfile.ZipInfo(file), content, compress_type=zipfile.ZIP_DEFLATED)
-    target.write_bytes(buffer.getvalue())
+    if "--check" in sys.argv:
+        check(target.read_bytes() == buffer.getvalue(), "Rebuilt form kit differs from the reviewed release")
+    else:
+        target.write_bytes(buffer.getvalue())
     print(target, buffer.tell(), hashlib.sha256(buffer.getvalue()).hexdigest().upper())

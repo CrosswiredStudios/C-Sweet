@@ -14,6 +14,7 @@ from pypdf import PdfReader
 builder = runpy.run_path(str(Path(__file__).with_name("build-return-forms.py")))
 check = builder["check"]
 files = {"1040": "Form-1040", "S1": "Schedule-1", "S2": "Schedule-2", "8812": "Schedule-8812",
+         "S1A": "Schedule-1-A", "8959": "Form-8959", "8960": "Form-8960",
          "SE-primary": "Schedule-SE-primary", "SE-spouse": "Schedule-SE-spouse",
          "1065": "Form-1065", "E": "Schedule-E", "K1": "Schedule-K-1"}
 
@@ -22,7 +23,27 @@ def verify(folder, example):
     reply = (folder / f"forms-{example}.txt").read_text(encoding="utf-8")
     rows = reply.split("CSWEET-2026/1\n")[1].split("\nEND\n")[0].splitlines()
     with zipfile.ZipFile(folder / f"forms-{example}.zip") as archive:
-        check(len(rows) == sum(n.endswith(".pdf") for n in archive.namelist()), example)
+        check(len(rows) == sum(n.startswith("Federal/") and n.endswith(".pdf") for n in archive.namelist()), example)
+        regions = [line for line in reply.splitlines() if line.startswith("CSWEET-STATE/1 ")]
+        check(len(regions) == sum(n.startswith("State/") for n in archive.namelist()), example)
+        for line in regions:
+            _, code, scope, method, kind, *entries = line.split()
+            fields = dict(item.split("=") for item in entries)
+            raw = archive.read(f"State/{code}.pdf")
+            doc = PdfReader(io.BytesIO(raw), strict=True)
+            check(len(doc.pages) == 1 and kind == "STATE", code)
+            text = doc.pages[0].extract_text()
+            check(f"STATE WORKSHEET    /    {code}" in text and "DO NOT FILE" in text, code)
+            check(b"CS26000" not in raw and b"/JavaScript" not in raw, code)
+            canonical = doc.get_fields()
+            nodes = builder["widgets"](doc, kind)
+            for key, cell in builder["MAP"][kind].items():
+                value = fields.pop(key, "")
+                path, widget = nodes[cell]
+                check(canonical[path]["/V"] == widget["/V"] == value, (code, key, path))
+                check(f"({value:>13}) Tj".encode() in widget["/AP"]["/N"].get_data(), (code, key))
+            check(not fields, (example, code))
+            print(example, code, scope, method, len(nodes), "fields OK")
         copies = {}
         for row in rows:
             category, *entries = row.split()
@@ -55,5 +76,6 @@ def verify(folder, example):
 
 if __name__ == "__main__":
     logging.getLogger("pypdf").setLevel(logging.ERROR)
-    for case in ("household", "family", "partnership", "wage-lines", "member-lines", "split-lines"):
+    for case in ("household", "family", "partnership", "wage-lines", "member-lines", "split-lines",
+                 "additional", "resident", "llc", "surtaxes", "activities"):
         verify(Path(sys.argv[1]), case)

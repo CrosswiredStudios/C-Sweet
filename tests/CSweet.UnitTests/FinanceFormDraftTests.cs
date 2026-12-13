@@ -8,6 +8,7 @@ public sealed partial class BankAccountsRenderingTests
 {
     private const string PersonalForms = """
         # 2026 form drafts · personal 2026
+        Tax rules · 2026 revision 1 · 34032594144975342783E3BA3828A6749C1550AD0DE0ED413066ADA5DE25C24D
         Synthetic review
         ```text
         CSWEET-2026/1
@@ -26,6 +27,7 @@ public sealed partial class BankAccountsRenderingTests
         """;
     private const string PartnershipForms = """
         # 2026 form drafts · business 2026 north
+        Tax rules · 2026 revision 1 · 34032594144975342783E3BA3828A6749C1550AD0DE0ED413066ADA5DE25C24D
         Synthetic partnership
         ```text
         CSWEET-2026/1
@@ -40,6 +42,7 @@ public sealed partial class BankAccountsRenderingTests
         """;
     private const string FamilyForms = """
         # 2026 form drafts · personal 2026
+        Tax rules · 2026 revision 1 · 34032594144975342783E3BA3828A6749C1550AD0DE0ED413066ADA5DE25C24D
         Synthetic family
         ```text
         CSWEET-2026/1
@@ -61,13 +64,19 @@ public sealed partial class BankAccountsRenderingTests
     [InlineData("member-lines", "business 2026 boats", 4)]
     [InlineData("split-lines", "business 2026 sample", 3)]
     [InlineData("wage-lines", "personal 2026", 1)]
+    [InlineData("additional", "personal 2026", 2)]
+    [InlineData("resident", "personal 2026", 1)]
+    [InlineData("llc", "business 2026 north", 3)]
+    [InlineData("surtaxes", "personal 2026", 7)]
+    [InlineData("activities", "personal 2026", 4)]
     public void FinanceWorkspaceDownloadsOnlyMatchingNumericReviewForms(string name, string title, int count)
     {
         var reply = DraftReply(name);
         var bytes = ReturnForms2026.CreateZip(title, reply);
         using var zip = new ZipArchive(new MemoryStream(bytes));
-        Assert.Equal(count, zip.Entries.Count(e => e.Name.EndsWith(".pdf")));
-        Assert.Equal(name is "household" or "partnership", zip.GetEntry("Worksheets/CA.txt") != null);
+        Assert.Equal(count, zip.Entries.Count(e => e.FullName.StartsWith("Federal/") && e.Name.EndsWith(".pdf")));
+        Assert.Equal(name is "household" or "partnership" or "resident" or "llc", zip.GetEntry("Worksheets/CA.txt") != null);
+        Assert.Equal(reply.Contains("CSWEET-STATE/1 CA"), zip.GetEntry("State/CA.pdf") != null);
         Assert.NotNull(zip.GetEntry("Read-me-DO-NOT-FILE.txt"));
         foreach (var file in zip.Entries.Where(e => e.Name.EndsWith(".pdf")))
         {
@@ -78,7 +87,12 @@ public sealed partial class BankAccountsRenderingTests
             Assert.DoesNotContain("/Choice1", pdf);
             Assert.DoesNotContain("/JavaScript", pdf);
             Assert.DoesNotContain("/XFA", pdf);
-            if (file.Name == "Form-1040.pdf")
+            if (file.Name == "CA.pdf")
+            {
+                Assert.Contains("STATE WORKSHEET    /    CA", pdf);
+                Assert.DoesNotContain("CALCULATION-METHOD", pdf);
+            }
+            if (file.Name == "Form-1040.pdf" && name is "family" or "wage-lines" or "household")
                 Assert.Contains(name switch { "family" => "/V (100)", "wage-lines" => "/V (6385)", _ => "/V (167767.43)" }, pdf);
         }
         if (Environment.GetEnvironmentVariable("CSWEET_TEST_PACKET_DIR") is { Length: > 0 } folder)
@@ -87,8 +101,82 @@ public sealed partial class BankAccountsRenderingTests
 
     private static string DraftReply(string name) => FormReply(name, name switch
     {
+            "activities" => """
+                # 2026 form drafts · personal 2026
+                Tax rules · 2026 revision 1 · 34032594144975342783E3BA3828A6749C1550AD0DE0ED413066ADA5DE25C24D
+                Synthetic worksheet
+                ```text
+                CSWEET-2026/1
+                1040 status=1 1a=50000 1z=50000 2b=0 8=2000 9=52000 10=0 11a=52000 11b=52000 12e=16100 12f=0 13a=0 14=16100 15=35900 16=4063 18=4063 19=0 21=0 22=4063 23=0 24a=4063 24c=4063 28=0 33=3000 37=1063
+                S1 3=0 5=2000 10=2000 15=0 26=0
+                E PAg=200 PAh=0 PAi=0 PAk=600 PBg=200 PBh=0 PBi=0 PBk=600 PCg=200 PCh=0 PCi=0 PCk=600 PDg=200 PDh=0 PDi=0 PDk=600 32=2000 41=2000 29ah=0 29ak=3000 29bg=1000 29bi=0 30=3000 31=1000
+                E PAg=200 PAh=0 PAi=0 PAk=600
+                END
+                ```
+                End of review · personal 2026 · 0 state worksheets
+                """,
+            "surtaxes" => """
+                # 2026 form drafts · personal 2026
+                Tax rules · 2026 revision 1 · 34032594144975342783E3BA3828A6749C1550AD0DE0ED413066ADA5DE25C24D
+                Synthetic fixture
+                ```text
+                CSWEET-2026/1
+                SE-primary 2=10000 3=10000 4a=9235 4c=9235 6=9235 8d=184500 9=0 10=0 11=267.82 12=267.82 13=133.91
+                8959 1=260000 2=0 3=0 4=260000 5=250000 6=10000 7=90 8=0 9=250000 10=0 11=0 12=90 13=9235 14=250000 15=260000 16=0 17=9235 18=83.12 19=4310 20=260000 21=3770 22=540 23=0 24=540
+                8960 1=1000 2=0 3=0 4a=24000 4b=-10000 4c=14000 5d=0 6=0 7=0 8=15000 9a=100 9b=200 9c=0 9d=300 10=0 11=300 12=14700 13=284866.09 14=250000 15=34866.09 16=14700 17=558.6
+                1040 status=2 1a=260000 1z=260000 2b=1000 8=24000 9=285000 10=133.91 11a=284866.09 11b=284866.09 12e=32200 12f=0 13a=0 14=32200 15=252666.09 16=45835.86 18=45835.86 19=0 21=0 22=45835.86 23=999.54 24a=46835.4 24c=46835.4 25a=30000 25b=0 25c=540 25d=30540 26=0 28=0 33=30540 37=16295.4
+                S1 3=0 5=24000 10=24000 15=133.91 26=133.91
+                S2 4=267.82 6=558.6 11=83.12 15=909.54 17b=90 17d=90 20=90 21=999.54
+                E Adays=310 Ause=0 A3=24000 A12=3000 A14=1000 A18=4000 A20=10000 A21=14000 23a=24000 23c=3000 23d=4000 23e=10000 24=14000 25=0 26=14000 32=10000 41=24000
+                END
+                ```
+                End of review · personal 2026 · 0 state worksheets
+                """,
+            "additional" => """
+                # 2026 form drafts · personal 2026
+                Tax rules · 2026 revision 1 · 34032594144975342783E3BA3828A6749C1550AD0DE0ED413066ADA5DE25C24D
+                Synthetic fixture
+                ```text
+                CSWEET-2026/1
+                S1A 1=300501 2e=0 3=300501 8=5000 9=5000 10=300501 11=300000 12=501 13=0 14=0 15=5000 20=1000 21=1000 22=300501 23=300000 24=501 25=0 26=0 27=1000 29=5000 30=5000 31=300501 32=200000 33=100501 34=101 35=20200 36=0 37=300501 38=150000 39=150501 40=9030.06 41=0 42a=0 42b=0 43=0 44=6000
+                1040 status=2 1a=300501 1z=300501 2b=0 8=0 9=300501 10=0 11a=300501 11b=300501 12e=35500 12f=0 13a=6000 14=41500 15=259001 16=47356.24 18=47356.24 19=0 21=0 22=47356.24 23=0 24a=47356.24 24c=47356.24 28=0 33=3000 37=44356.24
+                END
+                ```
+                End of review · personal 2026 · 0 state worksheets
+                """,
+            "resident" => """
+                # 2026 form drafts · personal 2026
+                Tax rules · 2026 revision 1 · 34032594144975342783E3BA3828A6749C1550AD0DE0ED413066ADA5DE25C24D
+                Synthetic fixture
+                ```text
+                CSWEET-2026/1
+                1040 status=2 1a=140000 1z=140000 2b=0 8=0 9=140000 10=0 11a=140000 11b=140000 12e=32200 12f=0 13a=0 14=32200 15=107800 16=13140 18=13140 19=0 21=0 22=13140 23=0 24a=13140 24c=13140 28=0 33=3000 37=10140
+                END
+                ```
+                ## State worksheet · CA
+                CSWEET-STATE/1 CA resident california STATE federal=140000 sub=5000 add=2000 agi=137000 deduction=12000 basis=125000 regular=4590 credits=100 health=0 other=20 tax=4510 paid=4900 over=390 due=0
+                Synthetic worksheet
+                End of review · personal 2026 · 1 state worksheets
+                """,
+            "llc" => """
+                # 2026 form drafts · business 2026 north
+                Tax rules · 2026 revision 1 · 34032594144975342783E3BA3828A6749C1550AD0DE0ED413066ADA5DE25C24D
+                Synthetic fixture
+                ```text
+                CSWEET-2026/1
+                1065 1a=40000 1b=0 1c=40000 2=0 3=40000 7=0 8=40000 10=0 16c=0 22=20000 23=20000 K1=20000 K4c=0 K4a=0 K4b=0
+                K1 1=10000 4c=0
+                K1 1=10000 4c=0
+                END
+                ```
+                ## State worksheet · CA
+                CSWEET-STATE/1 CA nexus llc STATE revenue=500000 annual=800 fee=2500 tax=3300 paid=3000 over=0 due=300
+                Synthetic worksheet
+                End of review · business 2026 north · 1 state worksheets
+                """,
             "member-lines" => """
                 # 2026 form drafts · business 2026 boats
+                Tax rules · 2026 revision 1 · 34032594144975342783E3BA3828A6749C1550AD0DE0ED413066ADA5DE25C24D
                 Synthetic draft
                 ```text
                 CSWEET-2026/1
@@ -102,6 +190,7 @@ public sealed partial class BankAccountsRenderingTests
                 """,
             "wage-lines" => """
                 # 2026 form drafts · personal 2026
+                Tax rules · 2026 revision 1 · 34032594144975342783E3BA3828A6749C1550AD0DE0ED413066ADA5DE25C24D
                 Synthetic draft
                 ```text
                 CSWEET-2026/1
@@ -112,6 +201,7 @@ public sealed partial class BankAccountsRenderingTests
                 """,
             "split-lines" => """
                 # 2026 form drafts · business 2026 sample
+                Tax rules · 2026 revision 1 · 34032594144975342783E3BA3828A6749C1550AD0DE0ED413066ADA5DE25C24D
                 Synthetic draft
                 ```text
                 CSWEET-2026/1
@@ -137,6 +227,18 @@ public sealed partial class BankAccountsRenderingTests
     [InlineData("wage-lines", "25b=0", "25b=200")]
     [InlineData("wage-lines", "26=0", "26=400")]
     [InlineData("wage-lines", " 25c=0", "")]
+    [InlineData("surtaxes", "18=83.12", "18=83.13")]
+    [InlineData("surtaxes", "24=540", "24=541")]
+    [InlineData("surtaxes", "16=14700", "16=14000")]
+    [InlineData("surtaxes", "17b=90", "17b=91")]
+    [InlineData("additional", "34=101", "34=100")]
+    [InlineData("additional", "44=6000", "44=6001")]
+    [InlineData("llc", "fee=2500", "fee=900")]
+    [InlineData("resident", "federal=140000", "federal=130000")]
+    [InlineData("resident", "over=390", "over=500")]
+    [InlineData("resident", "CA resident california", "AZ resident california")]
+    [InlineData("activities", "PAk=600", "PAk=601")]
+    [InlineData("activities", "31=1000", "31=1100")]
     public void FinanceWorkspaceRejectsUnbalancedLineDetails(string name, string original, string revised)
     {
         var draft = DraftReply(name);
@@ -160,6 +262,15 @@ public sealed partial class BankAccountsRenderingTests
     [InlineData("1 state worksheets", "2 state worksheets")]
     public void FinanceWorkspaceRejectsBrokenOrInjectedFormBlocks(string original, string altered) =>
         Assert.Throws<InvalidDataException>(() => ReturnForms2026.CreateZip("personal 2026", PersonalForms.Replace(original, altered)));
+
+    [Fact]
+    public void FinanceWorkspaceRejectsAConflictingAnnualEdition()
+    {
+        const string original = "Tax rules · 2026 revision 1 · 34032594144975342783E3BA3828A6749C1550AD0DE0ED413066ADA5DE25C24D";
+        Assert.Contains(original, PersonalForms);
+        foreach (var replacement in new[] { "", original + "\n" + original, original[..^1] + "0", original.Replace("revision 1", "revision 2") })
+            Assert.Throws<InvalidDataException>(() => ReturnForms2026.CreateZip("personal 2026", PersonalForms.Replace(original, replacement)));
+    }
 
     [Fact]
     public void FinanceWorkspaceRefusesMismatchedCaseAllocationOrUnreviewedRefund()

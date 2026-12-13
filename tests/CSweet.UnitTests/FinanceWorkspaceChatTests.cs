@@ -94,6 +94,8 @@ public sealed partial class BankAccountsRenderingTests
             await renderer.Select(business.Id, 0, "250000", "oninput");
             await renderer.Click(business.Id, "Review California income");
             Assert.True(renderer.HasInput(chat.Id, "state CA revenue 250000"));
+            await renderer.Click(business.Id, "Review regular LLC tax and fee");
+            Assert.True(renderer.HasInput(chat.Id, "llctax calculate"));
             await renderer.Select(id, 0, "South", "oninput");
             await renderer.Click(id, "Select business case");
             var second = renderer.Child<ContextualAgentChat>(id);
@@ -115,6 +117,16 @@ public sealed partial class BankAccountsRenderingTests
             for (int i = 0; i < payment.Length; i++) await renderer.Select(sheet, i, payment[i], "oninput");
             await renderer.Click(sheet, "Review worksheet");
             Assert.True(renderer.HasInput(personal.Id, "payments 10268 0 0 1500"));
+            foreach (var command in new[] { "medicare 260000 4310 0 0", "niit -10000 100 200 0 0", "resident CA 5000 2000 12000 100 20" })
+            {
+                var parts = command.Split(' ');
+                await renderer.Select(sheet, 0, parts[0]);
+                for (int i = 1; i < parts.Length; i++) await renderer.Select(sheet, i - 1, parts[i], "oninput");
+                await renderer.Click(sheet, "Review worksheet");
+                Assert.True(renderer.HasInput(personal.Id, command));
+            }
+            await renderer.Select(sheet, 0, "NY", "oninput");
+            Assert.False(renderer.HasInput(sheet, "12000"));
             await renderer.Select(sheet, 0, "family");
             Assert.False(renderer.HasInput(sheet, "10268"));
             await renderer.Select(sheet, 0, "2", "oninput");
@@ -127,6 +139,10 @@ public sealed partial class BankAccountsRenderingTests
             for (int i = 0; i < row.Length; i++) await renderer.Select(sheet, i, row[i], "oninput");
             await renderer.Click(sheet, "Review K-1 entry");
             Assert.True(renderer.HasInput(personal.Id, "k1 north spouse 1065 12000 0 500 12500"));
+            await renderer.Select(sheet, 3, "nonpassive");
+            await renderer.Select(sheet, 4, "passive");
+            await renderer.Click(sheet, "Review Schedule E columns");
+            Assert.True(renderer.HasInput(personal.Id, "k1 north spouse treatment nonpassive passive"));
             await renderer.Select(sheet, 0, "south", "oninput");
             Assert.False(renderer.HasInput(sheet, "12000"));
             await renderer.Select(sheet, 0, "rental");

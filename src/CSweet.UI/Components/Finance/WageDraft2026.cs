@@ -26,7 +26,7 @@ public sealed class WageDraft2026
         Filing = filing;
         Wages = wages;
         Withholding = withholding;
-        Standard = filing == "single" ? 16100 : 32200;
+        Standard = filing == "single" ? TaxLimits2026.SingleStandard : TaxLimits2026.JointStandard;
         if (wages < 40000 || Taxable >= 100000)
             throw new ArgumentException("This draft covers rounded wages of at least $40,000 and taxable income below $100,000. Use the full review for other cases.");
         // Publication 1040 (2026), pp. 3–13. The two unsigned 16-bit columns

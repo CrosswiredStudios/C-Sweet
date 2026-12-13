@@ -1,7 +1,7 @@
 @using System.Text.RegularExpressions
 
 <details class="panel organizer">
-    <summary>@(Personal ? "Dependents, rentals, K-1s and payments" : "Partnership costs and allocations")</summary>
+    <summary>@(Personal ? "Federal and state worksheets" : "Partnership costs and allocations")</summary>
     <div class="stack">
         <small>Use aliases, verified amounts and counts only. Keep names, addresses and tax IDs offline. Review each entry in private chat before sending it. Sent entries stay in chat history.</small>
         <label>Worksheet
@@ -12,6 +12,9 @@
                     <option value="k1">Owner's K-1 · Schedule E</option>
                     <option value="rental">Rental property · Schedule E</option>
                     <option value="payments">Federal payments · Form 1040</option>
+                    <option value="medicare">Additional Medicare Tax · Form 8959</option>
+                    <option value="niit">Net investment income · Form 8960</option>
+                    <option value="resident">Full-year resident · State tax</option>
                 }
                 else
                 {
@@ -23,15 +26,22 @@
                 }
             </select>
         </label>
-        @if (_section is not ("family" or "california" or "payments" or "deductions"))
+        @if (_section is "partner" or "capital" or "split" or "rental" or "k1")
         {
             <label>@(!Personal ? "Member" : _section == "rental" ? "Property" : "Entity") alias
                 <input autocomplete="off" maxlength="20" placeholder="For example, north" @bind="_name" @bind:event="oninput" @bind:after="ResetAmounts" />
             </label>
         }
-        @if (_section is "payments" or "deductions" or "split" or "capital")
+        @if (_section is "payments" or "deductions" or "split" or "capital" or "medicare" or "niit" or "resident")
         {
             <p>@DetailInstructions</p>
+            @if (_section == "resident")
+            {
+                <label>State or DC
+                    <input autocomplete="off" maxlength="2" placeholder="Two-letter code" @bind="_state" @bind:event="oninput" @bind:after="ResetAmounts" />
+                </label>
+                <small>Choose a state already marked resident. Check the filing status and federal interview first. Enter zero for unused amounts.</small>
+            }
             <div class="pair">
                 @foreach (var (key, label) in DetailFields)
                 {
@@ -43,6 +53,10 @@
             </div>
             <small>Use USD with up to two decimal places. @(Personal ? "Include zero for each unused field." : "Use commas for amounts of 100,000,000 or more.")</small>
             <button disabled="@(DetailCommand == null)" @onclick="ReviewDetail">Review worksheet</button>
+            @if (_section is "medicare" or "niit")
+            {
+                <button @onclick='() => Stage.InvokeAsync("surtaxes")'>Check supported income and exclusions</button>
+            }
         }
         else if (_section == "california")
         {
@@ -53,6 +67,8 @@
             </label>
             <small>Use the California amount after sourcing. Verify the annual tax and estimated fee payments before entering the reviewed liability.</small>
             <button disabled="@(!Number(_a))" @onclick='() => Stage.InvokeAsync($"state CA revenue {_a}")'>Review California income</button>
+            <small>After saving Schedule IW income, use this calculation only if the regular annual tax and fee cover all LLC liability. This replaces the entered tax amount.</small>
+            <button @onclick='() => Stage.InvokeAsync("llctax calculate")'>Review regular LLC tax and fee</button>
         }
         else if (_section == "family")
         {
@@ -110,6 +126,16 @@
             </div>
             <small>For partnerships check box 14 code A after adjustments. Verify other boxes, basis, at-risk and passive loss limits and state differences separately.</small>
             <button disabled="@(!ValidShare)" @onclick="ReviewShare">Review K-1 entry</button>
+            <small>After saving the entry, check passive activity rules for each box. This step assumes guaranteed payments belong in column k. Verify losses first. Empty boxes have no effect.</small>
+            <div class="pair">
+                <label>Box 1 treatment
+                    <select @bind="_ordinary"><option value="">Choose…</option><option value="nonpassive">Nonpassive</option><option value="passive">Passive</option></select>
+                </label>
+                <label>Box 2 treatment
+                    <select @bind="_rent"><option value="">Choose…</option><option value="nonpassive">Nonpassive</option><option value="passive">Passive</option></select>
+                </label>
+            </div>
+            <button disabled="@(!ValidName || _ordinary.Length == 0 || _rent.Length == 0)" @onclick='() => Stage.InvokeAsync($"k1 {Alias} {_person} treatment {_ordinary} {_rent}")'>Review Schedule E columns</button>
             <button disabled="@(!ValidName)" @onclick='() => Stage.InvokeAsync($"k1 {Alias} {_person} confirm")'>Review K-1 confirmation</button>
         }
         else
@@ -149,8 +175,10 @@
         Regex.IsMatch(value, (signed ? "^-?" : "^") + @"[0-9]{1,8}(?:\.[0-9]{1,2})?$");
     protected override void OnInitialized() => _section = Personal ? "family" : "partner";
     private void ClearAmount() => _a = "";
-    private void ResetAmounts() { _a = _b = _c = _d = ""; _inputs.Clear(); }
-    private void Reset() { _name = ""; ResetAmounts(); }
+    private string _ordinary = "", _rent = "";
+    private void ResetAmounts() { _ordinary = _rent = _a = _b = _c = _d = ""; _inputs.Clear(); }
+    private string _state = "";
+    private void Reset() { _state = _name = ""; ResetAmounts(); }
     private Task ReviewShare() => Stage.InvokeAsync($"k1 {Alias} {_person} {_form} {_a} {_b} " +
         (_form == "1065" ? $"{_c} {_d}" : "0 0"));
 
@@ -159,6 +187,9 @@
         Regex.IsMatch(value, (signed ? "^-?" : "^") + @"[1-9][0-9]{0,2}(?:,[0-9]{3}){1,2}(?:\.[0-9]{1,2})?$");
     private string DetailInstructions => _section switch
     {
+        "resident" => "For full-year returns that start with federal AGI. Replace the tax base and credits. California calculates liability and adds the 1% behavioral health tax. Exclude that tax here. Other states require a separately reviewed liability.",
+        "medicare" => "Total both spouses’ W-2 boxes on a joint return. Enter railroad compensation and its additional withholding separately. Review Forms 4137 and 8919 outside this worksheet. Include the calculated additional withholding once in line 25c.",
+        "niit" => "For domestic ordinary income with MAGI equal to AGI. Check passive rentals and partnership treatment first. Use signed adjustments on lines 4b and 10. Review gains, dividends, annuities and foreign income separately.",
         "payments" => "Replace the total paid. Use confirmed federal withholding and estimates including last year's overpayment applied to 2026. Exclude credits and state payments.",
         "capital" => "Enter item L for an existing member. Check tax capital separately from outside basis. Beginning, net and other changes may be negative. Enter zeros where needed.",
         "split" => "Replace this member's allocation. Enter ordinary income or loss and both parts of guaranteed payments. Enter zeros where needed.",
@@ -166,6 +197,12 @@
     };
     private (string Key, string Label)[] DetailFields => _section switch
     {
+        "resident" => [("sub", "State subtractions"), ("add", "State additions"), ("deduction", "Allowable deduction"),
+            ("credits", "Exemption and other nonrefundable credits"), ("additional", "Other additional taxes")],
+        "medicare" => [("box5", "Box 5 · Medicare wages"), ("box6", "Box 6 · Medicare tax withheld"),
+            ("rrta", "Railroad compensation"), ("withheld", "Additional railroad withholding")],
+        "niit" => [("4b", "4b · Business adjustment"), ("9a", "9a · Investment interest"), ("9b", "9b · Allocable taxes"),
+            ("9c", "9c · Other investment expenses"), ("10", "10 · Modifications")],
         "payments" => [("25a", "25a · W-2"), ("25b", "25b · 1099"), ("25c", "25c · Other withholding"), ("26", "26 · Estimates and applied overpayment")],
         "capital" => [("opening", "Beginning capital"), ("in", "Contributions"), ("net", "Net income or loss"), ("other", "Other changes"), ("out", "Withdrawals and distributions")],
         "split" => [("ordinary", "Box 1 · Ordinary income or loss"), ("4a", "4a · Services"), ("4b", "4b · Use of capital")],
@@ -183,15 +220,17 @@
         get
         {
             if (_section is "capital" or "split" && !ValidName) return null;
+            if (_section == "resident" && !Regex.IsMatch(_state, "^[a-zA-Z]{2}$")) return null;
             List<string> values = [];
             foreach (var (key, _) in DetailFields)
             {
                 var value = _inputs.GetValueOrDefault(key, "").Trim();
                 if (_section == "deductions" && value.Length == 0) continue;
-                if (Personal ? !Number(value) : !MemberNumber(value, key is "opening" or "net" or "other" or "ordinary")) return null;
+                if (Personal ? !Number(value, key is "4b" or "10") : !MemberNumber(value, key is "opening" or "net" or "other" or "ordinary")) return null;
                 values.Add(_section == "deductions" ? $"{key}={value}" : value);
             }
-            var command = _section switch { "capital" => $"partner {Alias} capital", "split" => $"partner {Alias}", _ => _section };
+            var command = _section switch { "capital" => $"partner {Alias} capital", "split" => $"partner {Alias}",
+                "resident" => $"resident {_state.ToUpperInvariant()}", _ => _section };
             return values.Count == 0 ? null : command + " " + string.Join(' ', values);
         }
     }
