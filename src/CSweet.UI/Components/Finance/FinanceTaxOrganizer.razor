@@ -1,0 +1,126 @@
+@using System.Text.RegularExpressions
+
+<details class="panel organizer">
+    <summary>@(Personal ? "Dependents, rentals and K-1s" : "Partnership allocations")</summary>
+    <div class="stack">
+        <small>Use aliases, verified amounts and counts only. Keep names, addresses and tax IDs offline. Review each entry in private chat before sending it. Sent entries stay in chat history.</small>
+        <label>Worksheet
+            <select @bind="_section" @bind:after="Reset">
+                @if (Personal)
+                {
+                    <option value="family">Dependent credits · Schedule 8812</option>
+                    <option value="k1">Owner's K-1 · Schedule E</option>
+                    <option value="rental">Rental property · Schedule E</option>
+                }
+                else
+                {
+                    <option value="partner">Member allocations · Form 1065</option>
+                }
+            </select>
+        </label>
+        @if (_section != "family")
+        {
+            <label>@(_section == "partner" ? "Member" : _section == "rental" ? "Property" : "Entity") alias
+                <input autocomplete="off" maxlength="20" placeholder="For example, north" @bind="_name" @bind:event="oninput" @bind:after="ResetAmounts" />
+            </label>
+        }
+        @if (_section == "family")
+        {
+            <p>Count each eligible dependent once. Check residency, support, age, custody, competing claims and ID eligibility. Exclude credits calculated here from your other credits and payments.</p>
+            <div class="pair">
+                <label>Qualifying children under 17<input inputmode="numeric" maxlength="2" @bind="_a" @bind:event="oninput" /></label>
+                <label>Other eligible dependents<input inputmode="numeric" maxlength="2" @bind="_b" @bind:event="oninput" /></label>
+            </div>
+            <button disabled="@(!ValidCounts)" @onclick='() => Stage.InvokeAsync($"family {_a} {_b}")'>Review dependent counts</button>
+            <small>Use the follow-up questions for earned income, the credit limit and any payroll test. Confirm only after verifying all the rules.</small>
+            <button @onclick='() => Stage.InvokeAsync("family")'>Check eligibility steps</button>
+        }
+        else if (_section == "rental")
+        {
+            <small>Use a separate alias per property. Enter one reviewed line at a time. Report personal use, significant services, short stays and carryovers for separate review. Check land, basis, improvements and depreciation records.</small>
+            <div class="pair">
+                <label>Property line
+                    <select @bind="_line" @bind:after="ClearAmount">
+                        @foreach (var item in Lines) { <option value="@item.Key">@item.Value</option> }
+                    </select>
+                </label>
+                <label>@(_line is "personal" or "rented" ? "Days" : "Amount in USD")
+                    <input inputmode="decimal" autocomplete="off" maxlength="11" @bind="_a" @bind:event="oninput" />
+                </label>
+            </div>
+            <button disabled="@(!ValidName || !ValidLine)" @onclick='() => Stage.InvokeAsync($"rental {Alias} {_line} {_a}")'>Review rental line</button>
+            <small>For itemized expenses send a complete replacement such as “rental north costs 9=600 16=1200 17=200”. That replaces other expenses. Keep mortgage interest, repairs and depreciation separate.</small>
+            <button disabled="@(!ValidName)" @onclick='() => Stage.InvokeAsync($"rental {Alias} confirm")'>Review property confirmation</button>
+        }
+        else if (_section == "k1")
+        {
+            <div class="pair">
+                <label>Owner
+                    <select @bind="_person" @bind:after="ResetAmounts">
+                        <option value="primary">Primary filer</option>
+                        <option value="spouse">Spouse on joint return</option>
+                    </select>
+                </label>
+                <label>Final Schedule K-1
+                    <select @bind="_form" @bind:after="ResetAmounts">
+                        <option value="1065">Partnership · 1065</option>
+                        <option value="1120s">S corporation · 1120-S</option>
+                    </select>
+                </label>
+            </div>
+            <small>One entry per entity and recipient. Repeat to correct it. Verify zeros and use a minus sign for losses. Keep these amounts out of other income and directly owned properties.</small>
+            <div class="pair">
+                <label>Box 1 · Ordinary income<input autocomplete="off" maxlength="12" @bind="_a" @bind:event="oninput" /></label>
+                <label>Box 2 · Rental real estate<input autocomplete="off" maxlength="12" @bind="_b" @bind:event="oninput" /></label>
+                @if (_form == "1065")
+                {
+                    <label>Box 4c · Guaranteed payments<input autocomplete="off" maxlength="11" @bind="_c" @bind:event="oninput" /></label>
+                    <label>Schedule SE line 2 share<input autocomplete="off" maxlength="12" @bind="_d" @bind:event="oninput" /></label>
+                }
+            </div>
+            <small>For partnerships check box 14 code A after adjustments. Verify other boxes, basis, at-risk and passive loss limits and state differences separately.</small>
+            <button disabled="@(!ValidShare)" @onclick="ReviewShare">Review K-1 entry</button>
+            <button disabled="@(!ValidName)" @onclick='() => Stage.InvokeAsync($"k1 {Alias} {_person} confirm")'>Review K-1 confirmation</button>
+        }
+        else
+        {
+            <p>Choose the business case and confirm partnership classification first. Enter each member's reviewed allocations separately. Do not include the business's total as personal income.</p>
+            <div class="pair">
+                <label>Box 1 · Ordinary income<input autocomplete="off" maxlength="12" @bind="_a" @bind:event="oninput" /></label>
+                <label>Box 4c · Guaranteed payments<input autocomplete="off" maxlength="11" @bind="_b" @bind:event="oninput" /></label>
+            </div>
+            <button disabled="@(!ValidName || !Number(_a, true) || !Number(_b))" @onclick='() => Stage.InvokeAsync($"partner {Alias} {_a} {_b}")'>Review allocation</button>
+        }
+        <button @onclick='() => Stage.InvokeAsync("questions")'>Check missing items</button>
+    </div>
+</details>
+
+@code {
+    [Parameter] public bool Personal { get; set; }
+    [Parameter] public EventCallback<string> Stage { get; set; }
+
+    private static readonly Dictionary<string, string> Lines = new()
+    {
+        ["rent"] = "Gross rents", ["rented"] = "Fair rental days", ["personal"] = "Personal use days",
+        ["interest"] = "Mortgage interest", ["repairs"] = "Repairs", ["expenses"] = "Other expenses",
+        ["improvements"] = "Capital improvements", ["depreciation"] = "Reviewed depreciation",
+        ["allowed"] = "Allowed loss after limits"
+    };
+    private string _section = "", _line = "rent", _person = "primary", _form = "1065";
+    private string _name = "", _a = "", _b = "", _c = "", _d = "";
+    private string Alias => _name.Trim().ToLowerInvariant();
+    private bool ValidName => Regex.IsMatch(Alias, @"^[a-z][a-z-]{0,19}$");
+    private bool ValidLine => _line is "personal" or "rented" ? Regex.IsMatch(_a, "^[0-9]{1,3}$") && int.Parse(_a) <= 365 : Number(_a);
+    private bool ValidCounts => Regex.IsMatch(_a, "^[0-9]{1,2}$") && Regex.IsMatch(_b, "^[0-9]{1,2}$")
+        && int.Parse(_a) + int.Parse(_b) is > 0 and <= 30;
+    private bool ValidShare => ValidName && Number(_a, true) && Number(_b, true) &&
+        (_form == "1120s" || Number(_c) && Number(_d, true));
+    private static bool Number(string value, bool signed = false) =>
+        Regex.IsMatch(value, (signed ? "^-?" : "^") + @"[0-9]{1,8}(?:\.[0-9]{1,2})?$");
+    protected override void OnInitialized() => _section = Personal ? "family" : "partner";
+    private void ClearAmount() => _a = "";
+    private void ResetAmounts() => _a = _b = _c = _d = "";
+    private void Reset() { _name = ""; ResetAmounts(); }
+    private Task ReviewShare() => Stage.InvokeAsync($"k1 {Alias} {_person} {_form} {_a} {_b} " +
+        (_form == "1065" ? $"{_c} {_d}" : "0 0"));
+}

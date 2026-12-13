@@ -18,6 +18,108 @@ namespace CSweet.UnitTests;
 
 public sealed partial class BankAccountsRenderingTests
 {
+    private sealed class PacketDownload : IJSRuntime, IJSObjectReference
+    {
+        public List<(string Name, string Content)> Downloads { get; } = [];
+        public ValueTask<T> InvokeAsync<T>(string identifier, object?[]? args) =>
+            InvokeAsync<T>(identifier, default, args);
+        public ValueTask<T> InvokeAsync<T>(string identifier, CancellationToken token, object?[]? args)
+        {
+            if (identifier == "import") return ValueTask.FromResult((T)(object)this);
+            if (identifier == "downloadText") Downloads.Add(((string)args![0]!, (string)args[1]!));
+            return ValueTask.FromResult(default(T)!);
+        }
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    private sealed class CompletedAnswer(RenderFragment body) : ComponentBase
+    {
+        protected override void BuildRenderTree(Microsoft.AspNetCore.Components.Rendering.RenderTreeBuilder builder) => body(builder);
+    }
+
+    [Fact]
+    public async Task FinanceWorkspaceSeparatesEntityCasesAndStagesHouseholdCommandsWithoutSending()
+    {
+        var org = Guid.NewGuid();
+        var handler = new FinanceHandler(org, true);
+        var services = new ServiceCollection().AddLogging();
+        services.AddMudServices();
+        services.AddCSweetApiClients();
+        var download = new PacketDownload();
+        services.AddSingleton<IJSRuntime>(download);
+        services.AddSingleton<NavigationManager, Navigation>();
+        services.AddSingleton(new HttpClient(handler) { BaseAddress = new Uri("https://localhost") });
+        await using var provider = services.BuildServiceProvider();
+        await using var renderer = new ChatEvents(provider, provider.GetRequiredService<ILoggerFactory>());
+        await renderer.Dispatcher.InvokeAsync(async () =>
+        {
+            int id = await renderer.OpenDesk(org);
+            await renderer.Click(id, "Tax prep");
+            await renderer.Select(id, 0, "2026");
+            await renderer.Select(id, 0, "North", "oninput");
+            await renderer.Click(id, "Select business case");
+            var chat = renderer.Child<ContextualAgentChat>(id);
+            Assert.Equal("[business 2026 north] ", chat.Instance.Prefix);
+            Assert.DoesNotContain("review bank", chat.Instance.Suggestions.Values);
+            var business = renderer.Child<FinanceTaxOrganizer>(id);
+            Assert.False(business.Instance.Personal);
+            await renderer.Select(business.Id, 0, "member", "oninput");
+            await renderer.Select(business.Id, 1, "5500", "oninput");
+            await renderer.Select(business.Id, 2, "200", "oninput");
+            await renderer.Click(business.Id, "Review allocation");
+            Assert.True(renderer.HasInput(chat.Id, "partner member 5500 200"));
+            await renderer.Select(id, 0, "South", "oninput");
+            await renderer.Click(id, "Select business case");
+            var second = renderer.Child<ContextualAgentChat>(id);
+            Assert.NotEqual(chat.Id, second.Id);
+            Assert.Equal("[business 2026 south] ", second.Instance.Prefix);
+            Assert.False(renderer.HasInput(second.Id, "partner member 5500 200"));
+            await renderer.Click(id, "Use original case");
+            Assert.Equal("[business 2026] ", renderer.Child<ContextualAgentChat>(id).Instance.Prefix);
+            await renderer.Click(id, "Personal");
+            await renderer.Click(id, "Tax prep");
+            await renderer.Select(id, 0, "2026");
+            var personal = renderer.Child<ContextualAgentChat>(id);
+            Assert.Equal("[personal 2026] ", personal.Instance.Prefix);
+            Assert.Equal("filing packet", personal.Instance.Suggestions["Prepare filing review packet"]);
+            int sheet = renderer.Child<FinanceTaxOrganizer>(id).Id;
+            await renderer.Select(sheet, 0, "2", "oninput");
+            await renderer.Select(sheet, 1, "0", "oninput");
+            await renderer.Click(sheet, "Review dependent counts");
+            Assert.True(renderer.HasInput(personal.Id, "family 2 0"));
+            await renderer.Select(sheet, 0, "k1");
+            await renderer.Select(sheet, 1, "spouse");
+            string[] row = ["North", "12000", "0", "500", "12500"];
+            for (int i = 0; i < row.Length; i++) await renderer.Select(sheet, i, row[i], "oninput");
+            await renderer.Click(sheet, "Review K-1 entry");
+            Assert.True(renderer.HasInput(personal.Id, "k1 north spouse 1065 12000 0 500 12500"));
+            await renderer.Select(sheet, 0, "south", "oninput");
+            Assert.False(renderer.HasInput(sheet, "12000"));
+            await renderer.Select(sheet, 0, "rental");
+            await renderer.Select(sheet, 0, "loft", "oninput");
+            await renderer.Select(sheet, 1, "repairs");
+            await renderer.Select(sheet, 1, "450", "oninput");
+            await renderer.Click(sheet, "Review rental line");
+            Assert.True(renderer.HasInput(personal.Id, "rental loft repairs 450"));
+            string packet = "# Filing review · personal 2026\nSynthetic household";
+            if (Environment.GetEnvironmentVariable("CSWEET_TEST_PACKET_DIR") is { Length: > 0 } folder)
+            {
+                packet = await File.ReadAllTextAsync(Path.Combine(folder, "synthetic-household.txt"));
+                Assert.Contains("line 19 4,400.00", packet);
+                Assert.Contains("line 32 20,500.00", packet);
+            }
+            int wrong = await renderer.RenderTools(personal.Instance, "# Filing review · business 2026 north\nPrivate");
+            Assert.False(renderer.Shows(wrong, "Download review packet"));
+            int tools = await renderer.RenderTools(personal.Instance, packet);
+            Assert.Empty(download.Downloads);
+            await renderer.Click(tools, "Download review packet");
+            Assert.Equal(("tax-review-personal-2026.txt", packet), Assert.Single(download.Downloads));
+            await renderer.Select(id, 0, "2025");
+            Assert.False(renderer.HasChild<FinanceTaxOrganizer>(id));
+            Assert.DoesNotContain(handler.Requests, p => p.Contains("communications"));
+        });
+    }
+
     [Fact]
     public async Task FinanceWorkspaceSwitchingScopeClearsSelectionDraftAndCompanyFiles()
     {
@@ -192,6 +294,12 @@ public sealed partial class BankAccountsRenderingTests
                 { ["OrganizationId"] = org }));
             return id;
         }
+        public async Task<int> RenderTools(ContextualAgentChat chat, string answer)
+        {
+            int id = AssignRootComponentId(new CompletedAnswer(chat.CompletedAnswerTools!(answer)));
+            await RenderRootComponentAsync(id, ParameterView.Empty);
+            return id;
+        }
         public async Task<int> OpenProviders(BookView book, Action<BookView> updated, int? existing = null)
         {
             int id = existing ?? AssignRootComponentId(InstantiateComponent(typeof(FinanceProviderPanel)));
@@ -236,6 +344,12 @@ public sealed partial class BankAccountsRenderingTests
         {
             var frames = GetCurrentRenderTreeFrames(id);
             return frames.Array.Take(frames.Count).Any(f => f.FrameType == RenderTreeFrameType.Text && f.TextContent.Contains(phrase));
+        }
+        public bool HasInput(int id, string expected)
+        {
+            var frames = GetCurrentRenderTreeFrames(id);
+            return frames.Array.Take(frames.Count).Any(f => f.FrameType == RenderTreeFrameType.Attribute &&
+                f.AttributeName == "value" && f.AttributeValue as string == expected);
         }
         private IEnumerable<RenderTreeFrame> Children<T>(int id)
         {

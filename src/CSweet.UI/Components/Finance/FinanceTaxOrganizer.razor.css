@@ -1,0 +1,6 @@
+summary { color:var(--accent); cursor:pointer; font-weight:600; }
+summary + div { margin-top:1rem; }
+.pair { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:.8rem; }
+.pair > label { min-width:0; }
+.pair :is(select,input) { width:100%; box-sizing:border-box; }
+.organizer button { align-self:flex-start; }

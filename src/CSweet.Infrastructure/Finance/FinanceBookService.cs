@@ -110,6 +110,8 @@ public sealed partial class BankFeedService
         var row=await BookAsync(org,actor,personal,currency,token);
         var data=Read(row);
         if(change.RequestId==Guid.Empty) throw new ArgumentException("A unique request ID is required.");
+        if (personal && change.Filing?.Entity != null)
+            throw new ArgumentException("Record each entity return in the business book.");
         var digest=Digest(JsonSerializer.Serialize(change));
         var prior=data.Events.SingleOrDefault(e=>e.RequestId==change.RequestId);
         if(prior!=null)

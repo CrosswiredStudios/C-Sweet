@@ -29,7 +29,10 @@ public partial class FinanceDesk
     private ContextualAgentChat? _panel;
     private ElementReference _agentPanel;
     private bool _focusAgent;
-    private async Task FocusAgent() => await _agentPanel.FocusAsync();
+    private async Task FocusAgent()
+    {
+        if (_agentPanel.Context != null) await _agentPanel.FocusAsync();
+    }
     private (string Message, string? Label)? _stage;
 
     private IEnumerable<(string Key, string Name, string Icon)> Tabs
@@ -47,8 +50,8 @@ public partial class FinanceDesk
     }
     private bool ValidAlias => System.Text.RegularExpressions.Regex.IsMatch(_alias, "^[a-zA-Z][a-zA-Z-]{0,19}$");
     private string[] TaxFields => _personal ?
-        ["states", "filing", "wages", "interest", "other", "profit", "sswages", "adjustments", "itemized", "extra", "credits", "paid", "review", "state", "rental", "trade"] :
-        ["states", "entity", "receipts", "returns", "cogs", "other", "expenses", "depreciation", "additions", "reductions", "credits", "paid", "review", "state"];
+        ["states", "filing", "wages", "interest", "other", "profit", "sswages", "spousewages", "adjustments", "itemized", "extra", "credits", "paid", "review", "state", "rental", "trade"] :
+        ["states", "entity", "receipts", "returns", "cogs", "other", "expenses", "depreciation", "guaranteed", "additions", "reductions", "credits", "paid", "review", "state"];
     private bool TaxMode => (_personal && _tab != "books") || _tab == "tax" || (_tab == "activity" && _recipient != null &&
         _recipient == _view?.Reviewer && _recipient != _view.Officer);
     private static (string Title, string Hint) Field(string name) => name switch
@@ -61,19 +64,36 @@ public partial class FinanceDesk
         "trade" => ("Sole proprietor worksheet", "For example design receipts 21000"),
         "rental" => ("Rental worksheet", "For example cabin rent 24000"),
         "cogs" => ("Cost of goods sold", "Exclude costs counted elsewhere"),
-        "sswages" => ("Social Security wages and tips", "Proprietor's total already subject to the cap"),
+        "sswages" => ("Primary filer's Social Security wages", "Schedule SE line 8d"),
+        "spousewages" => ("Spouse's Social Security wages", "Spouse's Schedule SE line 8d"),
+        "guaranteed" => ("Guaranteed payments", "Form 1065 line 10 already included in expenses"),
         "wages" => ("W-2 wages", "Total from box 1"),
         "profit" => ("Schedule C net profit", "One proprietor"),
-        "paid" => ("Federal payments", "Include withholding and refundable credits"),
+        "paid" => ("Federal payments", "Exclude the additional child credit calculated here"),
         "extra" => ("Other deductions after AGI", "Exclude amounts already counted"),
         "other" => ("Other ordinary income", "Exclude amounts already counted"),
-        "credits" => ("Nonrefundable credits", "Verified usable amount"),
+        "credits" => ("Nonrefundable credits", "Exclude dependent credits calculated here"),
         "returns" => ("Customer returns and allowances", "Enter a verified total"),
         _ => (CultureInfo.CurrentCulture.TextInfo.ToTitleCase(name), "Enter a verified total")
     };
-    private object ChatKey => (_personal, _recipient, _year, TaxMode, _posting?.Reference, _view?.Revision, _tab == "tax");
-    private string Prefix => TaxMode ? $"[{Scope} {_year}] " : "";
-    private string ChatLabel => _tab == "books" ? $"{Scope} · Books & planning" : TaxMode ? $"{Scope} · {_year} · Tax preparation" : _posting != null ? "Selected posting" : _tab == "files" ? "Company documents" : "Company · Cash reporting";
+    private string _entity = "", _entityInput = "";
+    private bool ValidEntity => System.Text.RegularExpressions.Regex.IsMatch(_entityInput, "^[a-zA-Z][a-zA-Z-]{0,19}$");
+    private string SelectedEntity => !_personal && _tab == "tax" ? _entity : "";
+    private string CaseTitle => $"{Scope} {_year}" + (SelectedEntity.Length > 0 ? " " + SelectedEntity : "");
+    private object ChatKey => (_personal, _recipient, _year, TaxMode, _posting?.Reference, _view?.Revision, _tab == "tax", SelectedEntity);
+    private string Prefix => TaxMode ? $"[{CaseTitle}] " : "";
+    private string ChatLabel => _tab == "books" ? $"{Scope} · Books & planning" : TaxMode ? $"{CaseTitle} · Tax preparation" : _posting != null ? "Selected posting" : _tab == "files" ? "Company documents" : "Company · Cash reporting";
+    private void SwitchEntity(bool original)
+    {
+        if (_personal || _busy || (!original && !ValidEntity)) return;
+        var name = original ? "" : _entityInput.ToLowerInvariant();
+        if (name == _entity) return;
+        _entity = name;
+        _entityInput = _answer = _alias = "";
+        _panel = null;
+        _stage = null;
+        _message = "Selected " + CaseTitle + ". Send a message to open or resume this case.";
+    }
     private FinanceColleague? Agent => _directory?.Agents.FirstOrDefault(a => a.Id == _recipient);
     private IEnumerable<ArtifactDocumentSummary> Recent => _documents.Where(d => d.DocumentType == "Report").OrderByDescending(d => d.UpdatedAt).Take(3);
     private Dictionary<string, string> Prompts
@@ -87,6 +107,11 @@ public partial class FinanceDesk
                 prompts["Continue interview"] = "status";
                 prompts["Check return"] = "check return";
                 prompts["Explore filing options"] = "filing options";
+                if (_tab == "tax")
+                {
+                    prompts["Prepare filing review packet"] = "filing packet";
+                    prompts["List my cases"] = "cases";
+                }
                 if (_personal && _tab == "tax")
                 {
                     prompts["Review W-2 totals by state"] = "review w2s";
@@ -95,7 +120,7 @@ public partial class FinanceDesk
                     prompts["Discard proposal"] = "discard w2";
                 }
                 if (_posting != null && IsShared(_posting)) prompts[$"Check {_posting.Posted:MMM d} · {Money(_posting.Amount)}"] = $"review posting {_view!.Revision:N} {_posting.Reference}";
-                prompts["Review bank activity"] = "review bank";
+                if (SelectedEntity == "") prompts["Review bank activity"] = "review bank";
                 prompts["Prepare draft with sources"] = "prepare";
             }
             else
@@ -143,7 +168,7 @@ public partial class FinanceDesk
         YearChanged();
     }
     private void ClearAnswer() => _answer = "";
-    private void YearChanged() { _panel = null; _stage = null; _answer = ""; _alias = ""; _message = null; }
+    private void YearChanged() { _panel = null; _stage = null; _answer = _alias = _entity = _entityInput = ""; _message = null; }
     private void StageAnswer() { Suggest($"{_field} {_answer.Trim()}"); }
     private void Suggest(string text, string? label = null)
     {
@@ -189,7 +214,7 @@ public partial class FinanceDesk
     {
         if (_personal == personal || _busy) return Task.CompletedTask;
         _personal = personal;
-        _panel = null; _recipient = _document = _chosenTaxAgent = null; _answer = _alias = ""; _stage = null; _field = "states";
+        _panel = null; _recipient = _document = _chosenTaxAgent = null; _answer = _alias = _entity = _entityInput = ""; _stage = null; _field = "states";
         _documents = []; _docError = null; _view = null; _query = new(); _year = DateTime.UtcNow.Year;
         Go("overview");
         return Execute(async () =>

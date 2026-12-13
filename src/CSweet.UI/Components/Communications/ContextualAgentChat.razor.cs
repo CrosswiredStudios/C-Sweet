@@ -23,6 +23,7 @@ public partial class ContextualAgentChat
     [Parameter] public Dictionary<string, string> Suggestions { get; set; } = [];
     [Parameter] public int HistoryLimit { get; set; }
     [Parameter] public RenderFragment<CommunicationHubMessageResponse>? MessageTemplate { get; set; }
+    [Parameter] public RenderFragment<string>? CompletedAnswerTools { get; set; }
     [Parameter] public RenderFragment? ComposerTools { get; set; }
     [Parameter] public Func<string, string>? ComposeMessage { get; set; }
     [Parameter] public EventCallback<Guid> HistoryUpdated { get; set; }

@@ -67,7 +67,7 @@ Open **Tax center → Filing options**. The directory works without hiring an ag
 
 To record an original calendar-year return filed elsewhere, use the USD book for that scope, select the completed tax year, choose a jurisdiction and record the actual event date. Check the confirmation box and use **Save to my log**. After a rejection, follow the agency's directions and correct the filing outside C-Sweet. Record a resubmission only after sending it. To fix a mistaken log entry, undo the most recent event for that jurisdiction. The correction stays in the book's audit history.
 
-`FilingLog` and `BookEditor.RecordFiling` keep each year's federal and regional records separate. A log entry has no receipt number, attachment or free-text note. Entries never initiate a filing or payment, clear organizer tasks or establish acceptance with an agency. Preserve the official confirmation securely. This log covers one original return per year, jurisdiction and book. Track amendments, multiple entities and fiscal years separately.
+`FilingLog` and `BookEditor.RecordFiling` keep each year's federal and regional records separate. A log entry has no receipt number, attachment or free-text note. Entries never initiate a filing or payment, clear organizer tasks or establish acceptance with an agency. Preserve the official confirmation securely. The business log also separates entities by optional alias. Use the same alias as in Tax prep and leave it blank for the original case. Each year, jurisdiction, book and alias tracks a single original return. Keep amendments and fiscal years separate. Personal log entries cannot use business aliases.
 
 ### Comparing Stripe payouts and Gusto payroll
 

@@ -10,6 +10,47 @@ namespace CSweet.UnitTests;
 public sealed partial class BankFeedTests
 {
     [Fact]
+    public async Task FinanceBooksKeepMultipleBusinessFilingHistoriesIndependentAfterRestart()
+    {
+        await using var db = new CSweetDbContext(options);
+        await SeedPersonal(db);
+        clock.Now = new DateTimeOffset(2027, 3, 20, 12, 0, 0, TimeSpan.Zero);
+        using var http = new HttpClient(new AnnualWire());
+        var service = new BankFeedService(db, protection, new(http), clock);
+        var book = await service.ReadBookAsync(org, ceo, false, "USD", default);
+        BookChange Record(string? alias, string outcome = "Submitted", string area = "US") =>
+            new(book.Revision, Guid.NewGuid(), "record-filing", new DateOnly(2027, 3, 10),
+                Target: FilingLog.For(book.Data, 2026, area, alias).LastOrDefault()?.Request)
+                { Filing = new(2026, area, outcome) { Entity = alias } };
+        Task<BookView> Apply(BookChange command) => service.ChangeBookAsync(org, ceo, false, "USD", command, default);
+        Assert.DoesNotContain("Entity", JsonSerializer.Serialize(Record(null).Filing));
+        foreach (var invalid in new[] { "", "North", "123456789", "one two", "a/b", new string('a', 21) })
+            await Assert.ThrowsAsync<ArgumentException>(() => Apply(Record(invalid)));
+        var personal = await service.ReadBookAsync(org, owner, true, "USD", default);
+        var north = Record("north");
+        await Assert.ThrowsAsync<ArgumentException>(() => service.ChangeBookAsync(org, owner, true, "USD",
+            north with { Revision = personal.Revision }, default));
+        book = await Apply(north);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Apply(north with { Filing = north.Filing! with { Entity = "south" } }));
+        book = await Apply(Record("south"));
+        book = await Apply(Record("north", area: "CA"));
+        book = await Apply(Record(null));
+        await Assert.ThrowsAsync<ArgumentException>(() => Apply(Record("south", "Accepted") with { Target = north.RequestId }));
+        book = await Apply(Record("north", "Rejected"));
+        book = await Apply(Record("south", "Accepted"));
+        book = await Apply(Record("north", "Resubmitted"));
+        book = await Apply(Record("north", "Undo"));
+        await using var db2 = new CSweetDbContext(options);
+        var fresh = new BankFeedService(db2, protection, new(http), clock);
+        book = await fresh.ChangeBookAsync(org, ceo, false, "USD", north, default);
+        Assert.Equal(new[] { "Submitted", "Rejected" }, FilingLog.For(book.Data, 2026, "US", "north").Select(x => x.Report.Outcome));
+        Assert.Equal("Accepted", FilingLog.For(book.Data, 2026, "US", "south").Last().Report.Outcome);
+        Assert.Single(FilingLog.For(book.Data, 2026, "US"));
+        Assert.Single(FilingLog.For(book.Data, 2026, "CA", "north"));
+        Assert.Equal(8, book.Data.Events.Count);
+    }
+
+    [Fact]
     public async Task FinanceBooksKeepFederalAndStateAcknowledgementsSeparateAcrossRetryAndCorrection()
     {
         await using var db = new CSweetDbContext(options);
@@ -145,6 +186,18 @@ public sealed partial class BankAccountsRenderingTests
             await renderer.Select(business, 1, "Accepted");
             await renderer.Select(business, 0, "US");
             Assert.Single(records);
+            await renderer.Select(business, 0, "North", "oninput");
+            await renderer.Select(business, 1, "Submitted");
+            await renderer.Select(business, 2, "2026-04-02");
+            await renderer.Select(business, 3, true);
+            await renderer.Select(business, 0, "South", "oninput");
+            Assert.False(renderer.Shows(business, "Save to my log"));
+            await renderer.Select(business, 1, "Submitted");
+            await renderer.Select(business, 2, "2026-04-03");
+            await renderer.Select(business, 3, true);
+            await renderer.Click(business, "Save to my log");
+            Assert.Equal("south", records.Last().Filing?.Entity);
+            Assert.Equal(2, records.Count);
         });
     }
 }

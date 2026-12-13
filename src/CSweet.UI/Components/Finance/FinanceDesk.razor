@@ -120,11 +120,30 @@
                 {
                     <section class="panel stack">
                         <div class="between"><h2>@(_personal?"Personal return":"Business return")</h2>
-                            <label>Tax year<select @bind="_year" @bind:after="YearChanged">
+                            <label>Tax year<select @bind:get="_year" @bind:set="SelectYear">
                                 @for(int y=DateTime.UtcNow.Year;y>=2000;y--){<option value="@y">@y</option>}
                             </select></label>
                         </div>
                         <p>Use your preparer's private interview to complete missing facts and generate review workpapers. Nothing is filed or paid here.</p>
+                        @if (!_personal)
+                        {
+                            <div class="notice">
+                                <strong>Active case · @CaseTitle</strong>
+                                <label>Separate business alias<input maxlength="20" autocomplete="off" placeholder="Letters and hyphens only" @bind="_entityInput" @bind:event="oninput" /></label>
+                                <div class="actions">
+                                    <button disabled="@(!ValidEntity || _busy)" @onclick="() => SwitchEntity(false)">Select business case</button>
+                                    @if (_entity != "")
+                                    {
+                                        <button disabled="@_busy" @onclick="() => SwitchEntity(true)">Use original case</button>
+                                    }
+                                </div>
+                                <small>Use one alias per entity. Finish unsent messages before switching. Named cases exclude organization-wide bank summaries. Attach only reports for this entity.</small>
+                            </div>
+                        }
+                        @if (_year == 2026)
+                        {
+                            <FinanceTaxOrganizer @key="(OrganizationId, CaseTitle, _recipient)" Personal="_personal" Stage="text => Suggest(text)" />
+                        }
                         <button class="link" @onclick='()=>Go("books")'>Open books, tax checklist and year-end exports →</button>
                         @if(_personal)
                         {
@@ -159,14 +178,17 @@
                         else
                         {
                             <div class="actions">
-                                <button @onclick='()=>Suggest("ask CFO")'>Request CFO evidence</button>
+                                @if (SelectedEntity == "")
+                                {
+                                    <button @onclick='()=>Suggest("ask CFO")'>Request CFO evidence</button>
+                                }
                                 <button @onclick='()=>Suggest("document")'>Prepare company document</button>
                             </div>
                         }
                     </section>
                     <section class="panel stack">
                         <h2>Bank evidence</h2>
-                        @if(_view?.Report!=null)
+                        @if(_view?.Report!=null && SelectedEntity == "")
                         {
                             <p>Source window · @_view.From?.ToString("MMM d, yyyy") through @_view.Until?.AddTicks(-1).ToString("MMM d, yyyy"). Confirm against statements.</p>
                             @if(_personal && _view.Year!=_year){<p class="warning">Select @_year in Accounts before requesting a bank review.</p>}
@@ -267,7 +289,15 @@
                         <ContextualAgentChat @key="ChatKey" @ref="_panel" OrganizationId="OrganizationId"
                             MemberId="_directory.MemberId" Recipient="selected.Id" Name="@selected.Name" ContextLabel="@ChatLabel"
                             Suggestions="Prompts" Prefix="@Prefix" Completed="LoadFiles" AttachmentCommand="@(_personal && _tab=="tax"?"read w2":_tab=="books"?"review document":null)"
-                            AttachmentNotice="@(_tab=="books"?"Choose your Financial Document Reviewer first. Redact identifiers. The configured provider receives the whole file and it stays in chat history.":"Choose a redacted W-2 image or PDF up to 10 MB. Check the original before confirming.")"/>
+                            AttachmentNotice="@(_tab=="books"?"Choose your Financial Document Reviewer first. Redact identifiers. The configured provider receives the whole file and it stays in chat history.":"Choose a redacted W-2 image or PDF up to 10 MB. Check the original before confirming.")">
+                            <CompletedAnswerTools Context="answer">
+                                @if (_tab == "tax" && answer.Split('\n', 2)[0].TrimEnd('\r') == $"# Filing review · {CaseTitle}")
+                                {
+                                    <small>Unencrypted review copy. Store privately and request a fresh packet after edits.</small>
+                                    <button @onclick='() => Execute(() => Download($"tax-review-{Scope}-{_year}.txt", answer))'>Download review packet</button>
+                                }
+                            </CompletedAnswerTools>
+                        </ContextualAgentChat>
                     }
                     else
                     {

@@ -38,6 +38,10 @@
     else if (HistoryLimit == 0 && _conversation.Turn?.PartialResponse is { Length: > 0 } answer)
     {
         <div class="answer"><ChatMarkdown Content="@answer" /></div>
+        @if (CompletedAnswerTools != null && _conversation.Turn.Status == "Completed" && !Blocked)
+        {
+            @CompletedAnswerTools(answer)
+        }
     }
     @if (_error != null) { <div role="alert">@_error</div> }
     @if (_busy) { <small role="status">Waiting for @Name…</small> }
