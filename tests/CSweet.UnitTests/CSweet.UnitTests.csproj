@@ -1,4 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../CSweet.CreatorWorkflow.Tests/CreatorRepositories.props" />
+  <ItemGroup Condition="'$(CreatorSourcesPresent)' != 'true'">
+    <Compile Remove="DocumentToolTests.Creator.cs" />
+  </ItemGroup>
 
   <PropertyGroup>
     <UsesOfficeContracts>true</UsesOfficeContracts>

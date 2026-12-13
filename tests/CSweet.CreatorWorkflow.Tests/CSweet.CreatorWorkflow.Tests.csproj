@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="CreatorRepositories.props" />
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />
+    <Using Include="Xunit" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(CreatorSourcesPresent)' == 'true'">
+    <None Update="Fixtures/rejected-visual-review.json" CopyToOutputDirectory="PreserveNewest" />
+    <PackageReference Include="CSweet.Agent.Testing" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.InMemory" />
+    <ProjectReference Include="../../src/CSweet.Infrastructure/CSweet.Infrastructure.csproj" />
+    <ProjectReference Include="../../src/CSweet.AgentHost/CSweet.AgentHost.csproj" />
+    <ProjectReference Include="$(SeriesProducerRoot)/src/CSweet.Agent.SeriesProducer/CSweet.Agent.SeriesProducer.csproj" />
+    <ProjectReference Include="$(CSweetCreatorRepositoriesRoot)/CSweet.Agent.Content.EditorialReviewer/src/CSweet.Agent.Content.EditorialReviewer/CSweet.Agent.Content.EditorialReviewer.csproj" />
+    <ProjectReference Include="$(CSweetCreatorRepositoriesRoot)/CSweet.Plugins.Toolchain.MediaProduction/src/CSweet.Plugins.Toolchain.MediaProduction/CSweet.Plugins.Toolchain.MediaProduction.csproj" />
+    <ProjectReference Include="$(CSweetCreatorRepositoriesRoot)/CSweet.Plugins.Platform.TikTok/src/CSweet.Plugins.Platform.TikTok/CSweet.Plugins.Platform.TikTok.csproj" />
+    <ProjectReference Include="$(CSweetCreatorRepositoriesRoot)/CSweet.Agent.GenerativeArtist/src/CSweet.Agent.GenerativeArtist/CSweet.Agent.GenerativeArtist.csproj" Condition="'$(ArtistAssembly)' == ''" />
+    <Reference Include="CSweet.Agent.GenerativeArtist" HintPath="$(ArtistAssembly)" Condition="'$(ArtistAssembly)' != ''" />
+    <Compile Remove="MissingRepositories.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(CreatorSourcesPresent)' != 'true'">
+    <Compile Remove="*Journey.cs" />
+  </ItemGroup>
+</Project>
