@@ -1,0 +1,18 @@
+summary { font-weight:600; color:var(--accent); cursor:pointer; }
+.flow,.review,label { display:grid; gap:.55rem; min-width:0; }
+.flow { margin-top:.75rem; }
+fieldset { margin:0; border:0; padding:0; }
+.row,.actions,.confirm { display:flex; align-items:end; flex-wrap:wrap; gap:.65rem; }
+.row { border-top:1px solid var(--edge); padding-top:.6rem; }
+.row label { flex:1 1 11rem; }
+.row strong { align-self:center; }
+.confirm { flex-wrap:nowrap; align-items:start; }
+.confirm input { flex:none; }
+.review { padding:1rem; border:1px solid var(--edge); border-radius:.75rem; }
+dl { display:grid; gap:.5rem; grid-template-columns:minmax(0,1fr) auto; }
+dd { margin:0; font-variant-numeric:tabular-nums; text-align:right; }
+dt:last-of-type,dd:last-of-type { font-weight:700; border-top:1px solid var(--edge); padding-top:.6rem; }
+input,textarea,select { max-width:100%; min-width:0; }
+h3,p { margin:0; }
+a { color:var(--accent); text-decoration:underline; }
+.review button { justify-self:start; }

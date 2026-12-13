@@ -61,6 +61,11 @@ public sealed partial class BankAccountsRenderingTests
             Assert.Equal("review w2s", personal.Instance.Suggestions["Review W-2 totals by state"]);
             Assert.Equal("check return", personal.Instance.Suggestions["Check return"]);
             Assert.Equal("filing options", personal.Instance.Suggestions["Explore filing options"]);
+            if (personal.Instance.Prefix == "[personal 2026] ")
+            {
+                Assert.Equal("1040 worksheet", personal.Instance.Suggestions["Get wage worksheet"]);
+                Assert.True(renderer.HasChild<FinanceWageDraft>(id));
+            }
             Assert.DoesNotContain("confirm distinct w2", personal.Instance.Suggestions.Values);
             Assert.DoesNotContain(personal.Instance.Suggestions.Values, text => text.Contains("posting"));
         });
@@ -214,11 +219,17 @@ public sealed partial class BankAccountsRenderingTests
                 .Where(f => f.FrameType == RenderTreeFrameType.Attribute && f.AttributeName == "href")
                 .Select(f => (string)f.AttributeValue).ToArray();
         }
-        public Task Select(int id, int index, object value)
+        public async Task<int> OpenWageDraft()
+        {
+            int id = AssignRootComponentId(InstantiateComponent(typeof(FinanceWageDraft)));
+            await RenderRootComponentAsync(id, ParameterView.Empty);
+            return id;
+        }
+        public Task Select(int id, int index, object value, string eventName = "onchange")
         {
             var frames = GetCurrentRenderTreeFrames(id);
             var handler = frames.Array.Take(frames.Count)
-                .Where(f => f.FrameType == RenderTreeFrameType.Attribute && f.AttributeName == "onchange").ElementAt(index);
+                .Where(f => f.FrameType == RenderTreeFrameType.Attribute && f.AttributeName == eventName).ElementAt(index);
             return DispatchEventAsync(handler.AttributeEventHandlerId, null!, new ChangeEventArgs { Value = value });
         }
         public bool Shows(int id, string phrase)

@@ -1,0 +1,158 @@
+@using System.Globalization
+@using Microsoft.JSInterop
+@inject IJSRuntime JS
+@implements IDisposable
+
+<details class="panel wage">
+    <summary>2026 wage draft · Form 1040</summary>
+    <div class="flow">
+        <p>Prepare a federal review copy in this browser. Use single or married filing jointly, W-2 wages only, the basic standard deduction, at least $40,000 of rounded wages and less than $100,000 of taxable income.</p>
+        <small>Enter only boxes 1 and 2. Never paste IDs, full documents or account details. The worksheet stays on this device. Asking the preparer uses private chat and its message history.</small>
+        <fieldset class="flow" disabled="@_busy">
+            <details>
+                <summary>Use confirmed W-2s from TaxPrep</summary>
+                <p>Send <strong>1040 worksheet</strong> to the preparer in the personal 2026 case. Copy only the block starting with W2-2026. Use fresh figures after any change.</p>
+                @if (CanAsk)
+                {
+                    <button @onclick="() => Ask.InvokeAsync()">Prepare private request</button>
+                }
+                <label>Worksheet block
+                    <textarea autocomplete="off" spellcheck="false" maxlength="640" rows="3" @bind="_paste" @bind:event="oninput" @bind:after="Invalidate"></textarea>
+                </label>
+                <button @onclick="Import" disabled="@string.IsNullOrWhiteSpace(_paste)">Replace rows from worksheet</button>
+            </details>
+            <label>Filing status
+                <select @bind="_filing" @bind:after="Invalidate">
+                    <option value="">Choose a status</option>
+                    <option value="single">Single</option>
+                    <option value="joint">Married filing jointly</option>
+                </select>
+            </label>
+            @foreach (var row in _forms)
+            {
+                var num = _forms.IndexOf(row) + 1;
+                <div class="row" @key="row">
+                    <strong>W-2 @num</strong>
+                    <label>Box 1 · Wages
+                        <input inputmode="decimal" autocomplete="off" maxlength="9" @bind="row.Wages" @bind:event="oninput" @bind:after="Invalidate" />
+                    </label>
+                    <label>Box 2 · Federal withholding
+                        <input inputmode="decimal" autocomplete="off" maxlength="9" @bind="row.Withheld" @bind:event="oninput" @bind:after="Invalidate" />
+                    </label>
+                    @if (_forms.Count > 1)
+                    {
+                        <button aria-label="Remove W-2 @num" @onclick="() => Remove(row)">Remove</button>
+                    }
+                </div>
+            }
+            <div class="actions">
+                <button @onclick="Add" disabled="@(_forms.Count >= 20)">Add another W-2</button>
+                <button @onclick="Clear">Clear worksheet</button>
+            </div>
+            <label class="confirm">
+                <input type="checkbox" @bind="_scope" @bind:after="ClearPreview"/>
+                <span>All filers were full-year US residents, born after January 1, 1962, and are not blind. No one can claim a filer as a dependent. We have no dependents or territory filing issues.</span>
+            </label>
+            <label class="confirm">
+                <input type="checkbox" @bind="_simple" @bind:after="ClearPreview"/>
+                <span>There are no other income sources, adjustments, extra deductions, credits, additional taxes or payments. I checked all other W-2 boxes, including tips and overtime, and confirmed no additional forms are needed.</span>
+            </label>
+            <small>If unsure, use the full interview. Check credits and deductions before excluding them. The worksheet cannot decide eligibility.</small>
+            <div><button class="primary" disabled="@(!_scope || !_simple || _paste.Length != 0)" @onclick="Review">Review federal lines</button></div>
+            @if (_paste.Length != 0) { <small>Import or clear the pasted block before reviewing.</small> }
+            @if (_draft is { } draft)
+            {
+                <div class="review">
+                    <h3>Federal preview · @(_filing == "single" ? "Single" : "Married filing jointly")</h3>
+                    <dl>
+                        <dt>1a, 1z, 9, 11a–b · Wages and adjusted gross income</dt><dd>@Usd(draft.Wages)</dd>
+                        <dt>12e, 14 · Standard deduction</dt><dd>@Usd(draft.Standard)</dd>
+                        <dt>15 · Taxable income</dt><dd>@Usd(draft.Taxable)</dd>
+                        <dt>16, 18, 22, 24a, 24c · Tax</dt><dd>@Usd(draft.Tax)</dd>
+                        <dt>25a, 25d, 33 · W-2 withholding</dt><dd>@Usd(draft.Withholding)</dd>
+                        <dt>@(draft.Difference > 0 ? "34 · Potential overpayment" : draft.Difference < 0 ? "37 · Estimated amount owed" : "Payments match tax")</dt><dd>@Usd(Math.Abs(draft.Difference))</dd>
+                    </dl>
+                    @if (_duplicates) { <p role="alert">Two entries have the same amounts. Verify they are distinct W-2s before continuing.</p> }
+                    <p>Totals are rounded after adding cents. Verify against <a href="https://www.irs.gov/pub/irs-pdf/f1040.pdf" target="_blank" rel="noopener noreferrer">2026 Form 1040</a> and the <a href="https://www.irs.gov/publications/p1040" target="_blank" rel="noopener noreferrer">IRS tax table</a>. Check the year on any linked publication.</p>
+                    <p>Review only. Identity, other declarations, banking, refund elections and signatures are blank. The editable PDF is unencrypted. Edits in a PDF reader will not recalculate totals. Never file this draft.</p>
+                    <label class="confirm"><input type="checkbox" @bind="_checked"/> I verified each distinct W-2 and these totals against the originals.</label>
+                    <button class="primary" disabled="@(!_checked)" @onclick="Save">Download review PDF</button>
+                </div>
+            }
+        </fieldset>
+        @if (_error != null) { <p role="alert">@_error</p> }
+        @if (_message != null) { <p role="status">@_message</p> }
+    </div>
+</details>
+
+@code {
+    [Parameter] public bool CanAsk { get; set; }
+    [Parameter] public EventCallback Ask { get; set; }
+    private sealed class Row
+    {
+        public string Wages { get; set; } = "";
+        public string Withheld { get; set; } = "";
+    }
+    private List<Row> _forms = [new()];
+    private string _filing = "", _paste = "";
+    private string? _error, _message;
+    private bool _scope, _simple, _checked, _busy, _duplicates;
+    private WageDraft2026? _draft;
+    private static string Usd(int amount) => "$" + amount.ToString("N0", CultureInfo.InvariantCulture);
+
+    private void ClearPreview() { _draft = null; _checked = false; _error = _message = null; }
+    private void Invalidate() { _scope = _simple = false; ClearPreview(); }
+    private void Add() { if (_forms.Count < 20) _forms.Add(new()); Invalidate(); }
+    private void Remove(Row row) { _forms.Remove(row); Invalidate(); }
+    private void Clear() { _forms = [new()]; _filing = _paste = ""; Invalidate(); }
+    public void Dispose() => Clear();
+
+    private void Import()
+    {
+        Invalidate();
+        try
+        {
+            var imported = WageDraft2026.Import(_paste);
+            _forms = imported.Rows.Select(row => new Row {
+                Wages = row.Wages.ToString("F2", CultureInfo.InvariantCulture),
+                Withheld = row.Withheld.ToString("F2", CultureInfo.InvariantCulture)
+            }).ToList();
+            _filing = imported.Filing;
+            _paste = "";
+            _message = "Rows imported. Verify them before review.";
+        }
+        catch (ArgumentException e) { _error = e.Message; }
+        catch (InvalidDataException) { _error = "The expected 2026 table is unavailable. No draft created."; }
+    }
+
+    private void Review()
+    {
+        ClearPreview();
+        if (!_scope || !_simple || _paste.Length != 0) return;
+        try
+        {
+            var forms = _forms.Select(row => WageDraft2026.Parse(row.Wages, row.Withheld)).ToArray();
+            _duplicates = forms.Distinct().Count() != forms.Length;
+            _draft = WageDraft2026.Calculate(_filing, forms);
+        }
+        catch (ArgumentException e) { _error = e.Message; }
+        catch (InvalidDataException) { _error = "The expected 2026 table is unavailable. No draft created."; }
+    }
+
+    private async Task Save()
+    {
+        if (_busy || !_checked || _draft is not { } draft) return;
+        _error = _message = null;
+        _busy = true;
+        try
+        {
+            await using var module = await JS.InvokeAsync<IJSObjectReference>("import", "./_content/CSweet.UI/js/finance.js");
+            if (_draft != draft || !_checked) return;
+            await module.InvokeVoidAsync("saveWageDraft", draft.CreatePdf());
+            _message = "Download requested. Store the review copy privately.";
+        }
+        catch (Exception e) when (e is JSException or InvalidDataException or OperationCanceledException)
+        { _error = "Could not verify the draft download. Check your downloads and try again."; }
+        finally { _busy = false; }
+    }
+}

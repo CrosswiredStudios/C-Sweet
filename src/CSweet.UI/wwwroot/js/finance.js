@@ -1,3 +1,11 @@
+export function saveWageDraft(bytes) {
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
+    link.download = "2026-wage-review-DO-NOT-FILE.pdf";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+}
+
 export function saveReceipt(type, bytes) {
     const extension = { "image/png": "png", "image/jpeg": "jpg", "application/pdf": "pdf" }[type];
     if (!extension) throw new Error("Unsupported receipt");

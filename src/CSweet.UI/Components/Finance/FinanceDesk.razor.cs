@@ -90,6 +90,7 @@ public partial class FinanceDesk
                 if (_personal && _tab == "tax")
                 {
                     prompts["Review W-2 totals by state"] = "review w2s";
+                    if (_year == 2026) prompts["Get wage worksheet"] = "1040 worksheet";
                     prompts["Confirm pending W-2"] = "confirm w2";
                     prompts["Discard proposal"] = "discard w2";
                 }

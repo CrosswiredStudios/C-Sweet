@@ -129,6 +129,10 @@
                         @if(_personal)
                         {
                             <div class="notice">Redact names, addresses, identifiers, barcodes and account numbers before attaching a W-2. The configured model receives the file and chat history retains it.</div>
+                            @if (_year == 2026)
+                            {
+                                <FinanceWageDraft @key="(OrganizationId, _year, _recipient)" Ask='() => Suggest("1040 worksheet")' CanAsk="@(Agent != null)" />
+                            }
                         }
                         <div class="actions">
                             <button class="primary" @onclick='()=>Suggest("questions")'>Get my checklist</button>
