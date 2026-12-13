@@ -1,6 +1,6 @@
 # Creator Studio proposal · A daily STEM show
 
-**Implemented pilot** · Series Producer 0.3.1, Editorial Reviewer 0.1.2 and Generative Artist 1.2.0 have separate repositories. The producer owns the episode and its decisions. A public research grant, a tracked review and the `generative-art.storyboard.v1` capability let the team prepare a plan from an approved pitch. The optional Creator Studio document plug-in adds calendar, shot list and release checklist views. Media Production supplies timed captions. TikTok Handoff prepares an adult-facing checklist.
+**Implemented pilot** · Series Producer 0.3.2, Editorial Reviewer 0.1.3 and Generative Artist 1.2.0 have separate repositories. The producer owns the episode and its decisions. A public research grant, a tracked review and the `generative-art.storyboard.v1` capability let the team prepare a plan from an approved pitch. The optional Creator Studio document plug-in adds calendar, shot list and release checklist views. Media Production supplies timed captions. TikTok Handoff prepares an adult-facing checklist.
 
 The [live harness](../../../tests/CSweet.CreatorWorkflow.Tests/README.md) uses the public agent callbacks. The owner selects a topic and separately approves the reviewed plan. Local H3 production can then request audio, continuity and callouts. The producer evaluates sampled frames and can use one corrective render. Two local edits of the same approved master return to the private owner conversation. The platform limits unattached input reuse to a local edit from that installation, organization and original request. Agent upgrades require release and installation with the necessary grants. Publication, account verification and moderation remain manual. The Shows screen, automated staffing and scheduled delivery below remain proposals.
 
@@ -11,6 +11,23 @@ The [live harness](../../../tests/CSweet.CreatorWorkflow.Tests/README.md) uses t
 Build around a **show**. A creator should be able to approve next week's ideas in one sitting and come back to finished cuts. The show keeps its audience, voice, visual references, evidence standards, calendar, budget and team across episodes. An episode keeps the lesson, original sources and production history together. Each destination gets its own cut, decision and delivery record.
 
 Start with a **Shows** view alongside Campaigns in Marketing. Surface the same decisions in Overview and the same releases in Calendar. Someone who sells a product can link a campaign to the show. A teacher making a series can start with a learning goal and leave offers, leads and order tracking unused.
+
+## Creator agents in the catalogue
+
+Headquarters ships the listings and portraits for Tess Okafor (Series Producer), Julian Costa (Editorial Reviewer) and Kai Nakoa (Generative Artist). The first-party listings point to their independent [GitHub releases](../../../tests/CSweet.CreatorWorkflow.Tests/README.md#run-the-proof). Select a first-party listing to review the published package. A Development checkout is a separate source, even when it declares the same agent ID. Neither source grants permissions or hires an employee.
+
+To reproduce the local catalogue in a fresh checkout, run these commands from the C-Sweet repository root. Keep existing clones and review any local edits before updating them.
+
+```powershell
+$agents = 'src/CSweet.Api/Plugins/Agents'
+git clone --branch v0.3.2 https://github.com/CrosswiredStudios/CSweet.Agent.Content.SeriesProducer.git "$agents/CSweet.Agent.Content.SeriesProducer"
+git clone --branch v0.1.3 https://github.com/CrosswiredStudios/CSweet.Agent.Content.EditorialReviewer.git "$agents/CSweet.Agent.Content.EditorialReviewer"
+git clone --branch v1.2.0 https://github.com/CrosswiredStudios/CSweet.Agent.GenerativeArtist.git "$agents/CSweet.Agent.GenerativeArtist"
+$env:CSWEET_TEST_CREATOR_CATALOG = (Resolve-Path src/CSweet.Api).Path
+dotnet test tests/CSweet.UnitTests -c Release --filter FullyQualifiedName~LocalDirectory_archives_creator_sources
+```
+
+The [local catalogue guide](../../../Plugins/Agents/README.md) describes the development path and discovery settings. The optional test opens each source archive, compares the identity and capabilities against the shipped listing, and checks that C-Sweet keeps the two origins distinct.
 
 ## From a new business to a staffed pilot
 

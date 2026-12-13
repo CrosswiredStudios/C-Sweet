@@ -17,6 +17,18 @@ public sealed partial class EpisodeJourney : IDisposable
     public void Dispose() => database?.Dispose();
 
     [Fact]
+    public async Task Producer_delegates_once_to_the_released_reviewers_full_display_name()
+    {
+        using var manifest = JsonDocument.Parse(await File.ReadAllTextAsync(
+            Path.Combine(AppContext.BaseDirectory, "manifests", "EditorialReviewer.json")));
+        var name = manifest.RootElement.GetProperty("name").GetString()!;
+        Assert.Equal("Julian Costa", name);
+        await ReviewedEpisode(reviewerName: name);
+        Assert.Contains("Storyboard a silent", await Chat($"Brief {Code}"));
+        Assert.Empty(jobs);
+    }
+
+    [Fact]
     public async Task Independent_review_binds_the_script_and_requires_a_new_production_decision()
     {
         await ReviewedEpisode();
@@ -54,7 +66,7 @@ public sealed partial class EpisodeJourney : IDisposable
         return Chat($"Revise {code} | {outcome.Feedback.Replace('|',' ')}");
     }
 
-    private async Task<ReviewOutcome> ReviewedEpisode(bool correction=false, bool live=false, string? episodeCode=null,string? develop=null)
+    private async Task<ReviewOutcome> ReviewedEpisode(bool correction=false, bool live=false, string? episodeCode=null,string? develop=null,string reviewerName="Ida")
     {
         var code=episodeCode ?? Code;
         database?.Dispose();
@@ -70,7 +82,7 @@ public sealed partial class EpisodeJourney : IDisposable
             new OrganizationUser { Id=owner,OrganizationId=organization,DisplayName="Creator",EmployeeType=EmployeeType.Human,IsActive=true },
             new OrganizationUser { Id=producer,OrganizationId=organization,DisplayName="Producer",EmployeeType=EmployeeType.Agent,
                 ReportsToOrganizationUserId=owner,AgentInstallationId=Guid.NewGuid(),IsActive=true },
-            new OrganizationUser { Id=reviewer,OrganizationId=organization,DisplayName="Ida",EmployeeType=EmployeeType.Agent,
+            new OrganizationUser { Id=reviewer,OrganizationId=organization,DisplayName=reviewerName,EmployeeType=EmployeeType.Agent,
                 ReportsToOrganizationUserId=producer,AgentInstallationId=installation,IsActive=true });
         await db.SaveChangesAsync();
         var turns=new ChatTurnService(db);
@@ -108,7 +120,7 @@ public sealed partial class EpisodeJourney : IDisposable
         Bind(reviewerRuntime,reviewer);
         runtime.RegisterCapability<JsonElement,OrganizationSnapshotResponse>(PlatformCapabilities.OrganizationSnapshotRead,(_,_) =>
             Task.FromResult(new OrganizationSnapshotResponse(organization,"Active",
-                [new(owner,"Creator","Human",role,null,null,true),new(reviewer,"Ida","Agent",null,producer,installation,true)],
+                [new(owner,"Creator","Human",role,null,null,true),new(reviewer,reviewerName,"Agent",null,producer,installation,true)],
                 [new(role,"CEO","","[]")],[],[],[],now)));
         if (episodeCode==null) await StartEpisode(human:false);
         loseDelegation=studio==null && develop==null;
@@ -120,10 +132,10 @@ public sealed partial class EpisodeJourney : IDisposable
         else
         Assert.Contains("reviewer employee name",await Chat($"Brief {code}"));
         var requestId=develop==null ? Guid.NewGuid() : Guid.ParseExact(StudioSession.Hash(develop)[..32],"N");
-        var command=develop ?? $"Review {code} | Ida";
+        var command=develop ?? $"Review {code} | {reviewerName}";
         if (loseDelegation) Assert.Contains("Could not confirm",await Chat(command,requestId));
         var queued=await Chat(command,requestId);
-        Assert.True(queued.Contains("Awaiting Ida"),queued);
+        Assert.True(queued.Contains($"Awaiting {reviewerName}"),queued);
         var handled=new HashSet<Guid>();
         while (handled.Count<3)
         {
@@ -150,7 +162,7 @@ public sealed partial class EpisodeJourney : IDisposable
                 return correction && handled.Count==1 ? """{"verdict":"revise","reason":"Explain the right angles."}""" :
                     """{"verdict":"clear","reason":"Check that right angle markers rotate with the square."}""";
             })
-        },reviewerRuntime,new(reviewer.ToString(),"Ida",null,"Reviewer",null,[],null,null,null),
+        },reviewerRuntime,new(reviewer.ToString(),reviewerName,null,"Reviewer",null,[],null,null,null),
             organization.ToString(),installation.ToString());
         var wakeId=Guid.NewGuid();
         for(var i=0;i<2;i++)

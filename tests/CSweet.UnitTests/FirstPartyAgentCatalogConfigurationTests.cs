@@ -309,6 +309,8 @@ public sealed class FirstPartyAgentCatalogConfigurationTests
     [InlineData("com.csweet.software-qa", "https://github.com/CrosswiredStudios/CSweet.Agent.SoftwareQA")]
     [InlineData("com.csweet.video-game-art-director", "https://github.com/CrosswiredStudios/CSweet.Agent.ArtDirector.VideoGame")]
     [InlineData("com.csweet.video-game-artist", "https://github.com/CrosswiredStudios/CSweet.Agent.Artist.VideoGame")]
+    [InlineData("com.csweet.series-producer", "https://github.com/CrosswiredStudios/CSweet.Agent.Content.SeriesProducer")]
+    [InlineData("com.csweet.editorial-reviewer", "https://github.com/CrosswiredStudios/CSweet.Agent.Content.EditorialReviewer")]
     [InlineData("com.csweet.generative-artist", "https://github.com/CrosswiredStudios/CSweet.Agent.GenerativeArtist")]
     [InlineData("com.csweet.video-game-audio-designer", "https://github.com/CrosswiredStudios/CSweet.Agent.AudioDesigner.VideoGame")]
     [InlineData("com.csweet.video-game-build-release-engineer", "https://github.com/CrosswiredStudios/CSweet.Agent.BuildReleaseEngineer.VideoGame")]
@@ -380,6 +382,28 @@ public sealed class FirstPartyAgentCatalogConfigurationTests
         Assert.True(RoleTaxonomy.SatisfiesRole(["artist"], "game-artist"));
         Assert.Equal(["generative-media", "image-generation", "video-generation"],
             artist.GetProperty("SpecializationKeys").EnumerateArray().Select(x => x.GetString()!).ToArray());
+    }
+
+    [Theory]
+    [InlineData("series-producer", "Tess Okafor", "series-producer", "assistant.converse.v1")]
+    [InlineData("editorial-reviewer", "Julian Costa", "editorial-reviewer", "assistant.converse.v1")]
+    [InlineData("generative-artist", "Kai Nakoa", "artist", "generative-art.storyboard.v1")]
+    public async Task Creator_roles_can_be_found_without_a_local_checkout(
+        string slug, string name, string role, string capability)
+    {
+        var config = new ConfigurationBuilder()
+            .AddJsonFile(Path.Combine(RepositoryRoot(), "src", "CSweet.Api", "first-party-agents.json")).Build();
+        var options = Options.Create(config.GetSection(MarketplaceOptions.SectionName).Get<MarketplaceOptions>()!);
+        var catalog = new AgentCatalogService([new FirstPartyAgentCatalogProvider(options)],
+            NullLogger<AgentCatalogService>.Instance, options);
+        var result = await catalog.GetAvailableAgentsAsync(Guid.NewGuid(),
+            new(Role: role, RequiredCapabilities: [capability]));
+        var agent = Assert.Single(result.Agents, x => x.AgentId == "com.csweet." + slug);
+        Assert.Equal(AgentCatalogSource.FirstPartyCatalog, agent.Source);
+        Assert.Equal(name, agent.Name);
+        Assert.Equal(role, agent.RoleKey);
+        Assert.Equal(AgentAvailabilityState.AvailableToInstall, agent.Availability);
+        Assert.Contains(capability, agent.Capabilities);
     }
 
     [Fact]
