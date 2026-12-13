@@ -16,6 +16,7 @@ public sealed record PluginManifest
     public PluginWorkItemTypes WorkItemTypes { get; init; } = new();
     public PluginWorkstreamProfiles WorkstreamProfiles { get; init; } = new();
     public PluginToolchainAdapters ToolchainAdapters { get; init; } = new();
+    public PluginDocumentTools DocumentTools { get; init; } = new();
     public PluginProtocol Protocol { get; init; } = new();
     public IReadOnlyList<PluginCapabilityDeclaration> Provides { get; init; } = [];
     public IReadOnlyList<PluginCapabilityRequirement> Requires { get; init; } = [];

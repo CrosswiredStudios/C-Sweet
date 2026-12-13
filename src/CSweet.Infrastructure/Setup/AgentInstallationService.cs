@@ -121,7 +121,7 @@ public sealed class AgentInstallationService : IAgentInstallationService, IPlugi
         ValidateBusinessId(request.BusinessId);
         var businessId = Guid.TryParse(request.BusinessId, out var parsedBusiness)
             ? parsedBusiness.ToString("D") : request.BusinessId.Trim();
-        var settings = packageVersion.PluginKind == PluginKind.Connector ? null : await GetSettingsAsync(cancellationToken);
+        var settings = WithoutRuntime(packageVersion) ? null : await GetSettingsAsync(cancellationToken);
 
         var bundled = await _dbContext.AgentPackageSources.AsNoTracking().AnyAsync(x => x.Id == packageVersion.PackageSourceId && x.IsBundled, cancellationToken);
         if (packageVersion.PluginKind == PluginKind.Agent && !settings!.EnableImportedAgents && !bundled)
@@ -138,7 +138,8 @@ public sealed class AgentInstallationService : IAgentInstallationService, IPlugi
             }
 
         var manifest = DeserializeManifest(packageVersion.ManifestJson);
-        var brokerOnly = packageVersion.PluginKind == PluginKind.Connector;
+        var brokerOnly = WithoutRuntime(packageVersion);
+        await DocumentToolCatalog.RequireAsync(_dbContext, manifest, businessId, cancellationToken);
         if (brokerOnly) request = WithoutRuntimeSettings(request);
         if (manifest.Accounts is not null && await _dbContext.AgentInstallations.AnyAsync(x => x.Scope == PluginInstallationScope.System &&
             x.PackageVersion!.AgentId == packageVersion.AgentId && x.RevisionStatus == PluginRevisionStatus.Active, cancellationToken))
@@ -162,7 +163,12 @@ public sealed class AgentInstallationService : IAgentInstallationService, IPlugi
             !Guid.TryParse(businessId, out var toolchainBusiness) || toolchainBusiness == Guid.Empty ||
             activationMode != ActivationMode.OnDemand))
             throw new AgentInstallationException("Build toolchain providers must be installed for one business with on-demand activation; certification and targeted workloads govern execution.");
-        if (packageVersion.PluginKind == PluginKind.Service && !toolchainProvider &&
+        if (DocumentToolCatalog.IsTool(packageVersion) &&
+            (scope != PluginInstallationScope.Organization || !Guid.TryParse(businessId, out var toolBusiness) ||
+             toolBusiness == Guid.Empty || packageVersion.Status != AgentPackageVersionStatus.Built ||
+             string.IsNullOrEmpty(request.ExpectedPackageDigest) || request.ExpectedPackageDigest != packageVersion.PackageDigest))
+            throw new AgentInstallationException("Select a business and approve the exact document tool manifest.");
+        if (packageVersion.PluginKind == PluginKind.Service && !toolchainProvider && !brokerOnly &&
             (scope != PluginInstallationScope.System || activationMode != ActivationMode.AlwaysOn))
             throw new AgentInstallationException("Communication providers must be system-scoped and always-on.");
         var overlapPolicy = brokerOnly ? OverlapPolicy.Skip : ParseOverlapPolicy(request.OverlapPolicy);
@@ -460,7 +466,12 @@ public sealed class AgentInstallationService : IAgentInstallationService, IPlugi
             await _dbContext.AgentPackageSources.CountAsync(x =>
                 (x.Id == currentPackage.PackageSourceId || x.Id == nextPackage.PackageSourceId) && x.SourceType == "PluginBundle", cancellationToken) ==
                 (currentPackage.PackageSourceId == nextPackage.PackageSourceId ? 1 : 2);
-        if (nextPackage.PackageSourceId != currentPackage.PackageSourceId && !serviceBundles ||
+        var documentUpdate = DocumentToolCatalog.IsTool(currentPackage) && DocumentToolCatalog.IsTool(nextPackage) &&
+            currentPackage.PublisherId == nextPackage.PublisherId && nextPackage.Status == AgentPackageVersionStatus.Built &&
+            await _dbContext.AgentPackageSources.AnyAsync(x => x.Id == nextPackage.PackageSourceId &&
+                x.SourceType == "DocumentTool", cancellationToken);
+        if (DocumentToolCatalog.IsTool(currentPackage) != DocumentToolCatalog.IsTool(nextPackage) ||
+            nextPackage.PackageSourceId != currentPackage.PackageSourceId && !serviceBundles && !documentUpdate ||
             !string.Equals(nextPackage.AgentId, currentPackage.AgentId, StringComparison.Ordinal))
         {
             throw new AgentInstallationException("The selected package is not an update for this agent.");
@@ -544,11 +555,11 @@ public sealed class AgentInstallationService : IAgentInstallationService, IPlugi
             RequiredCapabilitiesJson = "[]",
             EventSubscriptionsJson = "[]",
             ResourceLimitsJson = "{}",
-            MaxRuntimeSeconds = nextPackage.PluginKind == PluginKind.Connector ? 0 : installation.Grant!.MaxRuntimeSeconds,
-            MemoryMb = nextPackage.PluginKind == PluginKind.Connector ? 0 : installation.Grant!.MemoryMb,
-            CpuPercent = nextPackage.PluginKind == PluginKind.Connector ? 0 : installation.Grant!.CpuPercent
+            MaxRuntimeSeconds = WithoutRuntime(nextPackage) ? 0 : installation.Grant!.MaxRuntimeSeconds,
+            MemoryMb = WithoutRuntime(nextPackage) ? 0 : installation.Grant!.MemoryMb,
+            CpuPercent = WithoutRuntime(nextPackage) ? 0 : installation.Grant!.CpuPercent
         };
-        staged.Schedule = nextPackage.PluginKind == PluginKind.Connector ? null : new AgentSchedule
+        staged.Schedule = WithoutRuntime(nextPackage) ? null : new AgentSchedule
         {
             Id = Guid.NewGuid(), AgentInstallationId = staged.Id,
             ActivationMode = installation.Schedule!.ActivationMode,
@@ -619,13 +630,14 @@ public sealed class AgentInstallationService : IAgentInstallationService, IPlugi
             throw new AgentInstallationException("The approval business must match the staged revision.");
 
         var manifest = DeserializeManifest(staged.PackageVersion.ManifestJson);
-        var brokerOnly = staged.PackageVersion.PluginKind == PluginKind.Connector;
+        await DocumentToolCatalog.RequireAsync(_dbContext, manifest, staged.BusinessId, cancellationToken);
+        var brokerOnly = WithoutRuntime(staged.PackageVersion);
         if (brokerOnly) request = WithoutRuntimeSettings(request);
         await using var updateTransaction=manifest.Accounts is not null && _dbContext.Database.IsRelational() && _dbContext.Database.CurrentTransaction==null
             ? await _dbContext.Database.BeginTransactionAsync(cancellationToken) : null;
         var reviewedBundle = staged.PackageVersion.PluginKind == PluginKind.Service &&
             await _dbContext.AgentPackageSources.AnyAsync(x => x.Id == staged.PackageVersion.PackageSourceId && x.SourceType == "PluginBundle", cancellationToken);
-        if((manifest.Accounts is not null || reviewedBundle) && (string.IsNullOrWhiteSpace(request.ExpectedPackageDigest) || request.ExpectedPackageDigest!=staged.PackageVersion.PackageDigest))
+        if((manifest.Accounts is not null || reviewedBundle || DocumentToolCatalog.IsTool(staged.PackageVersion)) && (string.IsNullOrWhiteSpace(request.ExpectedPackageDigest) || request.ExpectedPackageDigest!=staged.PackageVersion.PackageDigest))
             throw new AgentInstallationException("The verified update changed after review. Review and approve its exact package digest again.");
         var settings = brokerOnly ? null : await GetSettingsAsync(cancellationToken);
         var activation = brokerOnly ? ActivationMode.OnDemand : ParseActivationMode(request.ActivationMode);
@@ -1036,10 +1048,11 @@ public sealed class AgentInstallationService : IAgentInstallationService, IPlugi
         if (await _dbContext.ResourceCleanupRequests.AnyAsync(x => x.Kind == ResourceCleanupQueue.Runtime &&
             x.ResourceId == installationId && x.CompletedAt == null, cancellationToken))
             throw new AgentInstallationException("Runtime deletion must complete before this installation can be enabled.");
-        var settings = installation.PackageVersion!.PluginKind == PluginKind.Connector ? null : await GetSettingsAsync(cancellationToken);
+        var settings = WithoutRuntime(installation.PackageVersion!) ? null : await GetSettingsAsync(cancellationToken);
         if (installation.PackageVersion!.PluginKind == PluginKind.Agent && !settings!.EnableImportedAgents)
             throw new AgentInstallationException("Imported agents are disabled in global runtime settings.");
         var manifest = DeserializeManifest(installation.PackageVersion!.ManifestJson);
+        await DocumentToolCatalog.RequireAsync(_dbContext, manifest, installation.BusinessId, cancellationToken);
         if(manifest.Accounts is not null)
             throw new AgentInstallationException("Use the enterprise plugin's impact-reviewed resume controls on its account management page.");
         var effectiveConfiguration = await new AgentInstallationConfigurationService(_dbContext, _auditWriter)
@@ -1051,7 +1064,7 @@ public sealed class AgentInstallationService : IAgentInstallationService, IPlugi
             cancellationToken);
         var now = DateTimeOffset.UtcNow;
         installation.IsEnabled = true;
-        if(installation.PackageVersion!.PluginKind != PluginKind.Connector)
+        if(!WithoutRuntime(installation.PackageVersion!))
         {
             installation.Schedule!.IsEnabled = true;
             ResetAutomaticStartupFailures(installation.Schedule);
@@ -1901,8 +1914,13 @@ public sealed class AgentInstallationService : IAgentInstallationService, IPlugi
     private static InstallAgentRequest WithoutRuntimeSettings(InstallAgentRequest request) => request with
     { ActivationMode=string.Empty, TickFrequencySeconds=0, OverlapPolicy=string.Empty, MaxRuntimeSeconds=0, MemoryMb=0, CpuPercent=0 };
 
+    private static bool WithoutRuntime(AgentPackageVersion package) =>
+        package.PluginKind == PluginKind.Connector || DocumentToolCatalog.IsTool(package);
+
     private static void RequireExecutableWorkload(AgentInstallation installation)
     {
+        if (DocumentToolCatalog.IsTool(installation.PackageVersion!))
+            throw new AgentInstallationException("Document tools do not have runtimes or schedules.");
         if(installation.PackageVersion!.PluginKind == PluginKind.Connector)
             throw new AgentInstallationException("Broker-only connectors do not have VM runtimes or schedules. Use the plugin's account and operation controls.");
     }
@@ -1912,7 +1930,7 @@ public sealed class AgentInstallationService : IAgentInstallationService, IPlugi
         var package = installation.PackageVersion!;
         var catalog = DeserializeManifest(package.ManifestJson).Catalog;
         var grant = installation.Grant!;
-        var brokerOnly = package.PluginKind == PluginKind.Connector;
+        var brokerOnly = WithoutRuntime(package);
         var schedule = brokerOnly ? null : installation.Schedule;
         var build = package.BuildJobs.OrderByDescending(x => x.Attempt).FirstOrDefault();
         var runtime = installation.RuntimeInstances.OrderByDescending(x => x.QueuedAt).FirstOrDefault();
@@ -1962,6 +1980,7 @@ public sealed class AgentInstallationService : IAgentInstallationService, IPlugi
             RoleName = catalog.Role?.Name,
             Summary = catalog.Summary,
             PluginKind = package.PluginKind.ToString(),
+            IsDocumentTool = DocumentToolCatalog.IsTool(package),
             InstallationScope = installation.Scope.ToString(),
             InstallationKey = installation.InstallationKey == Guid.Empty ? installation.Id : installation.InstallationKey,
             RevisionNumber = installation.RevisionNumber,

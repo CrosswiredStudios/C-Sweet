@@ -1,0 +1,11 @@
+{
+  "format": "document-tools.v1",
+  "id": "com.csweet.storyboard",
+  "name": "Storyboard",
+  "version": "1.0.0",
+  "publisher": { "id": "com.csweet", "name": "C-Sweet" },
+  "views": [
+    { "capability": "storyboard.manage.v1", "documentType": "storyboard", "title": "Storyboard", "layout": "cards", "itemLabel": "Scene", "headingLevel": 2 },
+    { "capability": "storyboard.manage.v1", "documentType": "manuscript", "title": "Storyboard", "layout": "cards", "itemLabel": "Chapter", "headingLevel": 2 }
+  ]
+}

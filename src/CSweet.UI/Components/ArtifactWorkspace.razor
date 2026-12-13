@@ -1,4 +1,5 @@
 @using CSweet.Contracts.Core
+@using CSweet.Contracts.Plugins
 @using MudBlazor.Extensions
 @implements IAsyncDisposable
 @inject HttpClient Http
@@ -53,8 +54,8 @@
             <MudChip T="string" Size="Size.Small" Color="@StatusColor(detail.Document.Status)" Variant="Variant.Filled">@(IsRetainedEvidence && detail.Document.ArchivedAt is null ? L["ArtifactWorkspace.EvidenceSaved"] : StatusLabel(detail.Document.Status))</MudChip>
             @if (PreviewRevision is { } displayedRevision)
             { <span class="artifact-meta-item"><MudIcon Icon="@Icons.Material.Outlined.HistoryEdu" Size="Size.Small" />@L.Format("ArtifactWorkspace.Revision", new { number = displayedRevision.Number })</span> }
-            @if (!IsRetainedEvidence)
-            { <span class="artifact-meta-item"><MudIcon Icon="@Icons.Material.Outlined.Verified" Size="Size.Small" />@(detail.AcceptedRevision is null ? L["ArtifactWorkspace.AcceptedNone"] : L.Format("ArtifactWorkspace.AcceptedRevision", new { number = detail.AcceptedRevision.Number }))</span> }
+            @if (!IsRetainedEvidence && detail.AcceptedRevision is { } accepted)
+            { <span class="artifact-meta-item"><MudIcon Icon="@Icons.Material.Outlined.Verified" Size="Size.Small" />@L.Format("ArtifactWorkspace.AcceptedRevision", new { number = accepted.Number })</span> }
             @if (detail.Document.PackageId.HasValue)
             {
                 <span class="artifact-meta-item"><MudIcon Icon="@Icons.Material.Outlined.Inventory2" Size="Size.Small" />@L["ArtifactWorkspace.DocumentPackage"]</span>
@@ -66,6 +67,12 @@
         {
             <MudAlert Severity="Severity.Error" Dense="true" Class="mb-3">@_error</MudAlert>
         }
+        @if (DraftConflict)
+        {
+            <MudAlert Severity="Severity.Warning">This document has changed. Copy your edits before replacing this draft with the latest revision.
+                <MudButton OnClick="@(() => ResetDraft(detail))">Discard local edits</MudButton>
+            </MudAlert>
+        }
 
         @if (PreviewRevision is null)
         { <MudAlert Severity="Severity.Warning" Class="ma-3">@L["ArtifactWorkspace.RevisionUnavailable"]</MudAlert> }
@@ -74,7 +81,7 @@
         else if (PreviewRevision.Id != detail.LatestRevision.Id)
         { <p class="artifact-review-caption">@L.Format("ArtifactWorkspace.ShowingRevision", new { number = PreviewRevision.Number, latest = detail.LatestRevision.Number })</p> }
 
-        <MudTabs @bind-ActivePanelIndex="_tab" Class="artifact-workspace-tabs">
+        <MudTabs @bind-ActivePanelIndex="_tab" Class="artifact-workspace-tabs" MinimumTabWidth="84px">
             <MudTabPanel Text="@L["ArtifactWorkspace.Tab.Preview"]" Icon="@Icons.Material.Outlined.Visibility">
                 @if (PreviewRevision is { } preview)
                 {
@@ -100,14 +107,29 @@
             {
             <MudTabPanel Text="@L["Common.Edit"]" Icon="@Icons.Material.Outlined.Edit">
                 <MudTextField @bind-Value="_draft" Label="@L["ArtifactWorkspace.MarkdownLabel"]" Variant="Variant.Outlined"
-                              Lines="22" FullWidth="true" Immediate="true" />
+                              Lines="22" FullWidth="true" Immediate="true" Disabled="@_busy" />
                 <div class="artifact-workspace-actions">
-                    <MudButton Variant="Variant.Outlined" Disabled="@_busy" OnClick="SaveDraftAsync">@L["ArtifactWorkspace.SaveDraft"]</MudButton>
-                    <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@_busy" OnClick="SubmitAsync">@(IsRetainedEvidence ? L["ArtifactWorkspace.SaveEvidence"] : L["ArtifactWorkspace.SubmitForReview"])</MudButton>
+                    <MudButton Variant="Variant.Outlined" Disabled="@(_busy || DraftConflict || !Dirty)" OnClick="SaveDraftAsync">@L["ArtifactWorkspace.SaveDraft"]</MudButton>
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@(_busy || DraftConflict)" OnClick="SubmitAsync">@(IsRetainedEvidence ? L["ArtifactWorkspace.SaveEvidence"] : L["ArtifactWorkspace.SubmitForReview"])</MudButton>
                 </div>
             </MudTabPanel>
             }
+            @if (!ReviewOnly && RevisionId is null)
+            {
+                @foreach (var tool in detail.Views)
+                {
+                    <MudTabPanel @key="tool" Text="@tool.View.Title" Icon="@DocumentStarter.ViewIcon(tool.View)">
+                        <DocumentSectionView View="tool.View" Provider="@tool.PluginName" DocumentTitle="@detail.Document.Title" @bind-Content="_draft" Save="SaveDraftAsync"
+                                             Busy="@(_busy || DraftConflict)" ReadOnly="@(!detail.CanRevise)" Dirty="Dirty" />
+                    </MudTabPanel>
+                }
+            }
             <MudTabPanel Text="@L["ArtifactWorkspace.Tab.History"]" Icon="@Icons.Material.Outlined.History">
+                @if ((ReviewOnly || RevisionId.HasValue ? PreviewRevision : detail.LatestRevision) is { } target &&
+                    detail.Revisions.Any(r => r.Number < target.Number))
+                {
+                    <DocumentRevisionDiff @key="target.Id" Target="target" Revisions="detail.Revisions" />
+                }
                 @if (detail.Revisions.Count == 0)
                 { <MudText Color="Color.Secondary" Class="pa-4">@L["ArtifactWorkspace.NoRevisions"]</MudText> }
                 <MudList T="ArtifactRevisionResponse" Dense="true">
@@ -149,11 +171,24 @@
                 }
                 <MudDivider Class="my-3" />
                 <MudText Typo="Typo.subtitle2">@L["ArtifactWorkspace.ShareTitle"]</MudText>
-                <MudSelect T="string" @bind-Value="_shareSubjectKind" Label="@L["ArtifactWorkspace.ShareWith"]" Variant="Variant.Outlined" Class="mt-2">
+                <MudSelect T="string" @bind-Value="_shareSubjectKind" @bind-Value:after="ResetShareSubject" Label="@L["ArtifactWorkspace.ShareWith"]" Variant="Variant.Outlined" Class="mt-2">
                     <MudSelectItem T="string" Value="@("OrganizationUser")">@L["ArtifactWorkspace.HumanEmployee"]</MudSelectItem>
                     <MudSelectItem T="string" Value="@("AgentInstallation")">@L["ArtifactWorkspace.AgentInstallation"]</MudSelectItem>
                 </MudSelect>
-                <MudTextField @bind-Value="_shareSubjectId" Label="@L["ArtifactWorkspace.SubjectIdLabel"]" Variant="Variant.Outlined" Class="mt-2" />
+                @if (_shareSubjectKind == "AgentInstallation" && InstallationChoices is { Count: > 0 })
+                {
+                    <MudSelect T="string" @bind-Value="_shareSubjectId" Label="@L["ArtifactWorkspace.AgentInstallation"]" Variant="Variant.Outlined" Class="mt-2">
+                        @foreach (var option in InstallationChoices)
+                        {
+                            <MudSelectItem T="string" Value="@option.Key.ToString()">@option.Value</MudSelectItem>
+                        }
+                    </MudSelect>
+                    <small>Granting access replaces this agent's current permissions on this document.</small>
+                }
+                else
+                {
+                    <MudTextField @bind-Value="_shareSubjectId" Label="@L["ArtifactWorkspace.SubjectIdLabel"]" Variant="Variant.Outlined" Class="mt-2" />
+                }
                 <MudSelect T="string" @bind-Value="_shareAction" Label="@L["ArtifactWorkspace.PermissionLabel"]" Variant="Variant.Outlined" Class="mt-2">
                     @foreach (var action in ArtifactActions.FileActions.Order()) { <MudSelectItem T="string" Value="action">@PermissionLabel(action)</MudSelectItem> }
                 </MudSelect>
@@ -193,7 +228,9 @@
     [Parameter, EditorRequired] public Guid OrganizationId { get; set; }
     [Parameter, EditorRequired] public Guid ArtifactId { get; set; }
     [Parameter] public Guid? RevisionId { get; set; }
+    [Parameter] public InstalledDocumentView? InitialView { get; set; }
     [Parameter] public bool ReviewOnly { get; set; }
+    [Parameter] public IReadOnlyDictionary<Guid, string>? InstallationChoices { get; set; }
     [Parameter] public bool CanDecide { get; set; } = true;
     [Parameter] public EventCallback Closed { get; set; }
     [Parameter] public EventCallback<ArtifactDocumentDetail> Changed { get; set; }
@@ -204,6 +241,14 @@
     private ArtifactDocumentDetail? _detail;
     private readonly List<ArtifactFolderResponse> _folders = [];
     private string _draft = string.Empty;
+    private ArtifactRevisionResponse? _draftBase;
+    private bool Dirty => _draftBase is not null && _draft != _draftBase.Content;
+    private bool DraftConflict => Dirty && _draftBase?.Id != _detail?.LatestRevision.Id;
+    private void ResetDraft(ArtifactDocumentDetail detail)
+    {
+        _draftBase = detail.LatestRevision;
+        _draft = _draftBase.Content;
+    }
     private string? _decisionComment, _error;
     private string _shareSubjectKind = "OrganizationUser", _shareSubjectId = "", _shareAction = ArtifactActions.Read;
     private Guid? _moveFolderId;
@@ -231,8 +276,15 @@
         var binding = (OrganizationId, ArtifactId, RevisionId);
         if (_binding == binding) return;
         _binding = binding;
+        _draftBase = null; _draft = ""; _busy = false;
         _detail = null; _error = null; _decisionComment = null; _tab = 0;
         await LoadAsync();
+        if (binding == _binding && !ReviewOnly && RevisionId is null && InitialView is not null && _detail is { } detail)
+        {
+            // Preview and Edit precede the views returned for this particular document.
+            var index = detail.Views.ToList().IndexOf(InitialView);
+            if (index >= 0) _tab = 2 + index;
+        }
     }
 
     protected override void OnInitialized()
@@ -250,12 +302,13 @@
         if (_closeButton is not null) await _closeButton.FocusAsync();
     }
 
-    private async Task LoadAsync()
+    private async Task LoadAsync(bool refresh = false)
     {
         var version = ++_loadVersion;
         var organization = OrganizationId;
         var artifact = ArtifactId;
-        _loading = true; _notFound = false; _error = null;
+        if (!refresh) _loading = true;
+        _notFound = false; _error = null;
         try
         {
             using var response = await Http.GetAsync($"api/organizations/{organization:D}/documents/{artifact:D}");
@@ -266,7 +319,7 @@
             var detail = await response.Content.ReadFromJsonAsync<ArtifactDocumentDetail>();
             if (_disposed || version != _loadVersion) return;
             _detail = detail;
-            _draft = _detail?.LatestRevision.Content ?? string.Empty;
+            if (detail is not null && (!refresh || !Dirty)) ResetDraft(detail);
             _moveFolderId = _detail?.Document.FolderId;
             if (!ReviewOnly)
             {
@@ -276,15 +329,55 @@
                 _folders.Clear(); if (folders is not null) _folders.AddRange(folders);
             }
         }
-        catch (Exception) { if (version == _loadVersion) { _detail = null; _error = L["ArtifactWorkspace.Error.LoadFailed"]; } }
+        catch (Exception) { if (version == _loadVersion) { if (!refresh) _detail = null; _error = L["ArtifactWorkspace.Error.LoadFailed"]; } }
         finally { if (version == _loadVersion) _loading = false; }
     }
 
-    private async Task SaveDraftAsync()
+    private Task SaveDraftAsync() => SaveAsync(submit: false);
+    private Task SubmitAsync() => SaveAsync(submit: true);
+    private async Task SaveAsync(bool submit)
     {
-        if (_detail is null || _draft == _detail.LatestRevision.Content) return;
-        await MutateAsync(Http.PostAsJsonAsync($"api/organizations/{OrganizationId:D}/documents/{ArtifactId:D}/revisions",
-            new CreateArtifactRevisionRequest(_detail.LatestRevision.Id, _draft, $"ui-revision:{Guid.NewGuid():N}")));
+        if (_busy || _detail is null || _draftBase is null || DraftConflict || ReviewOnly || RevisionId.HasValue) return;
+        var binding = _binding;
+        var original = _draftBase;
+        var content = _draft;
+        var revisionId = original.Id;
+        var path = $"api/organizations/{OrganizationId:D}/documents/{ArtifactId:D}";
+        _busy = true; _error = null;
+        try
+        {
+            if (Dirty)
+            {
+                using var response = await Http.PostAsJsonAsync($"{path}/revisions",
+                    new CreateArtifactRevisionRequest(original.Id, content, $"ui-revision:{Guid.NewGuid():N}"));
+                if (_disposed || binding != _binding) return;
+                if (!response.IsSuccessStatusCode)
+                {
+                    if (response.StatusCode == System.Net.HttpStatusCode.Conflict) await LoadAsync(refresh: true);
+                    if (binding == _binding) _error = await response.Content.ReadAsStringAsync();
+                    return;
+                }
+                var saved = await response.Content.ReadFromJsonAsync<ArtifactRevisionResponse>();
+                if (_disposed || binding != _binding) return;
+                if (saved is null || saved.ArtifactId != ArtifactId || saved.BaseRevisionId != original.Id || saved.Content != content)
+                {
+                    _error = "Could not verify the saved revision. Check History before retrying.";
+                    return;
+                }
+                revisionId = saved.Id;
+                _draftBase = saved;
+                await LoadAsync(refresh: true);
+                if (_disposed || binding != _binding || _detail is null || _error is not null) return;
+                if (_detail.LatestRevision.Id != revisionId)
+                    _error = "Saved a revision. A newer revision is now available in History. Nothing was submitted.";
+                await Changed.InvokeAsync(_detail);
+            }
+            if (submit && binding == _binding && !_disposed && _detail?.LatestRevision.Id == revisionId && _draft == content)
+                await MutateAsync(Http.PostAsJsonAsync($"{path}/submit",
+                    new SubmitArtifactRevisionRequest(revisionId, $"ui-submit:{revisionId:D}")));
+        }
+        catch (Exception exception) { if (binding == _binding) _error = exception.Message; }
+        finally { if (binding == _binding) _busy = false; }
     }
 
     private async Task RequestAccessAsync()
@@ -301,15 +394,6 @@
         finally { _busy = false; }
     }
 
-    private async Task SubmitAsync()
-    {
-        if (_detail is null) return;
-        if (_draft != _detail.LatestRevision.Content) await SaveDraftAsync();
-        if (_detail is null) return;
-        await MutateAsync(Http.PostAsJsonAsync($"api/organizations/{OrganizationId:D}/documents/{ArtifactId:D}/submit",
-            new SubmitArtifactRevisionRequest(_detail.LatestRevision.Id, $"ui-submit:{_detail.LatestRevision.Id:D}")));
-    }
-
     private Task AcceptAsync() => DecideAsync("accept");
     private Task RequestChangesAsync() => DecideAsync("request-revision");
     private async Task DecideAsync(string decision)
@@ -323,8 +407,8 @@
         _busy = true;
         try
         {
-            await LoadAsync();
-            if (_disposed || organization != OrganizationId || artifact != ArtifactId) return;
+            await LoadAsync(refresh: true);
+            if (_disposed || _error is not null || organization != OrganizationId || artifact != ArtifactId) return;
             if (!CanReviewDisplayedRevision || PreviewRevision?.Id != revisionId)
             {
                 _error = L["ArtifactWorkspace.Error.NoLongerAwaiting"];
@@ -346,9 +430,21 @@
             new ArtifactArchiveRequest($"ui-{action}:{ArtifactId:N}:{Guid.NewGuid():N}")));
     }
 
+    private void ResetShareSubject()
+    {
+        _shareSubjectId = "";
+        _shareAction = ArtifactActions.Read;
+    }
+
     private async Task ShareAsync()
     {
         if (!Guid.TryParse(_shareSubjectId, out var subjectId)) { _error = L["ArtifactWorkspace.Error.InvalidSubjectId"]; return; }
+        if (_shareSubjectKind == "AgentInstallation" && InstallationChoices != null &&
+            !InstallationChoices.ContainsKey(subjectId))
+        {
+            _error = L["ArtifactWorkspace.Error.InvalidSubjectId"];
+            return;
+        }
         await MutateAsync(Http.PutAsJsonAsync($"api/organizations/{OrganizationId:D}/documents/{ArtifactId:D}/grants",
             new UpsertArtifactGrantRequest(_shareSubjectKind, subjectId, [_shareAction], null,
                 $"ui-share:{ArtifactId:N}:{subjectId:N}:{_shareAction}")));
@@ -385,7 +481,15 @@
                 return;
             }
             var detail = await response.Content.ReadFromJsonAsync<ArtifactDocumentDetail>();
-            if (detail is not null) { _detail = detail; _draft = detail.LatestRevision.Content; await Changed.InvokeAsync(detail); }
+            if (detail is not null)
+            {
+                if (_detail?.Document.Id != detail.Document.Id) return;
+                _detail = detail with { Views = _detail.Views, CanRevise = _detail.CanRevise && detail.Document.ArchivedAt is null };
+                if (!Dirty) ResetDraft(_detail);
+                if (!ReviewOnly) await LoadAsync(refresh: true);
+                if (_detail?.Document.Id != detail.Document.Id) return;
+                await Changed.InvokeAsync(_detail);
+            }
             else await LoadAsync();
         }
         catch (Exception exception) { _error = exception.Message; }
@@ -405,7 +509,7 @@
     }
     private void OnReconnect()
     {
-        if (!_disposed) _ = InvokeAsync(async () => { await LoadAsync(); if (!_disposed) StateHasChanged(); });
+        if (!_disposed && !_busy) _ = InvokeAsync(async () => { await LoadAsync(refresh: true); if (!_disposed) StateHasChanged(); });
     }
     private static Color StatusColor(string status) => status switch
     { "Approved" => Color.Success, "InReview" => Color.Info, "ChangesRequested" => Color.Warning, "Archived" => Color.Default, _ => Color.Primary };

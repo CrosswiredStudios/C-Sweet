@@ -836,8 +836,10 @@ public sealed class BusinessOnboardingService : IBusinessOnboardingService, IBus
         }
 
         var now = DateTimeOffset.UtcNow;
-        await AgentWorkstreamProfileActivation.ActivateAsync(_dbContext,
-            AgentConfigurationRules.DeserializeManifest(definition.PackageVersion!.ManifestJson), cancellationToken);
+        var hiringManifest = AgentConfigurationRules.DeserializeManifest(definition.PackageVersion!.ManifestJson);
+        if (await DocumentToolCatalog.MissingAsync(_dbContext, hiringManifest, organizationId.ToString("D"), cancellationToken) is { } missing)
+            return ChiefAssignmentResult.Failure("document_tool_required", missing);
+        await AgentWorkstreamProfileActivation.ActivateAsync(_dbContext, hiringManifest, cancellationToken);
         var installation = OrganizationUserService.CreateHiredInstallation(definition, organizationId, now);
         await OrganizationUserService.ConfigureHiredInstallationAsync(_dbContext, definition, installation,
             configurationOverrides, _modelCatalog, cancellationToken);
