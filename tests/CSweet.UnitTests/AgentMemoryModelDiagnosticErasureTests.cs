@@ -232,10 +232,15 @@ public sealed partial class AgentMemoryServiceTests
         Assert.All(results, x => Assert.True(x.Succeeded, x.Error)); Assert.Equal(1, provider.Sends);
         Assert.Contains(ModelDiagnosticSecret, provider.Context);
         var log = await db.AgentRunLogs.SingleAsync(); Assert.Equal(work.Id, log.AgentWorkItemId); Assert.Null(log.OutputPreview);
-        var copies = await db.AuditOutbox.Where(x => x.SourceEntityId == log.Id).ToArrayAsync(); Assert.True(copies.Length >= 3);
-        foreach (var copy in copies)
+        // The immutable audit records state transitions. A streaming checkpoint with no
+        // status change need not create another copy. Verify both ends and every payload.
+        var copies = await db.AuditOutbox.Where(x => x.SourceEntityId == log.Id).ToArrayAsync();
+        var requests = copies.Select(copy =>
+            JsonSerializer.Deserialize<CSweet.Application.Setup.AuditEventWriteRequest>(copy.RequestJson)!).ToArray();
+        Assert.Contains(requests, x => x.EventType == "model.call.started" && x.EntityId == log.Id);
+        Assert.Single(requests, x => x.EventType == "model.call.completed" && x.EntityId == log.Id);
+        foreach (var request in requests)
         {
-            var request = JsonSerializer.Deserialize<CSweet.Application.Setup.AuditEventWriteRequest>(copy.RequestJson)!;
             var body = Encoding.UTF8.GetString(request.Payload!.Value.Span);
             Assert.Contains("memory-content-omitted-v1", body); Assert.DoesNotContain(ModelDiagnosticSecret, body);
             Assert.DoesNotContain("Completed the requested paddle change", body);

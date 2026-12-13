@@ -22,7 +22,7 @@
     [Parameter] public IEnumerable<Wire.WorkExecutionEvidence> Evidence { get; set; } = [];
     [Parameter] public bool Collapsed { get; set; } = true;
     private IReadOnlyList<WorkEvidenceEntry> _entries = [];
-    private string Summary => _entries.All(x => x.Commit is null)
+    private string Summary => _entries.All(x => x.Commit is null && x.MediaAssetId is null)
         ? $"{_entries.Count} document revision{(_entries.Count == 1 ? "" : "s")}" : $"{_entries.Count} evidence item{(_entries.Count == 1 ? "" : "s")}";
 
     protected override void OnParametersSet() => _entries = WorkEvidencePresentation.Entries(Evidence);
@@ -31,7 +31,11 @@
         @foreach (var entry in _entries)
         {
             <li>
-                @if (entry.Href(OrganizationId) is { } href)
+                @if (entry.MediaAssetId is Guid mediaId)
+                {
+                    <WorkMediaEvidence OrganizationId="OrganizationId" AssetId="mediaId" Label="@entry.Label" />
+                }
+                else if (entry.Href(OrganizationId) is { } href)
                 {
                     <a href="@href" title="@($"Open {entry.Label}, exact reviewed revision")">
                         <MudIcon Icon="@Icons.Material.Outlined.Description" Size="Size.Small" />
