@@ -9,7 +9,10 @@ namespace CSweet.Finance.FilingCheck;
 internal static partial class Program
 {
     private sealed record Asset(string File, string Sha256);
-    private sealed record Example(Asset Xml, bool ShouldMatch);
+    private sealed record Example(Asset Xml, bool ShouldMatch)
+    {
+        public LineCheck[] Checks { get; init; } = [];
+    }
     private sealed record Suite(int Year, string Authority, string Form, string Version, DateOnly StartUtc,
         DateOnly EndUtc, Asset Schemas, Asset Rules, string Entry, string RootName, string Namespace, Example[] Cases);
 
@@ -65,9 +68,11 @@ internal static partial class Program
             var root = new XmlQualifiedName(suite.RootName, suite.Namespace);
             if (!schemas.GlobalElements.Contains(root)) throw new InvalidDataException();
             int mismatches = 0;
+            int comparisons = 0;
             for (int i = 0; i < suite.Cases.Length; i++)
             {
                 var example = suite.Cases[i];
+                if (!example.ShouldMatch && example.Checks.Length != 0) throw new InvalidDataException();
                 using var fixture = Open(example.Xml, 16 * MiB);
                 // Malformed XML, wrong roots and DTDs never count as a
                 // successful negative schema test. Read to EOF before validation.
@@ -82,12 +87,20 @@ internal static partial class Program
                 bool matches = true;
                 try { Validate(fixture, schemas); }
                 catch (XmlSchemaValidationException) { matches = false; }
-                if (matches == example.ShouldMatch) continue;
-                output.WriteLine($"Unexpected XSD result for case {i + 1}.");
-                mismatches++;
+                if (matches != example.ShouldMatch)
+                {
+                    output.WriteLine($"Unexpected XSD result for case {i + 1}.");
+                    mismatches++;
+                }
+                else if (matches && example.Checks.Length != 0)
+                {
+                    comparisons += example.Checks.Length;
+                    mismatches += CheckAmounts(fixture, root.Namespace, example.Checks, i + 1, output);
+                }
             }
             output.WriteLine($"Local XSD suite checked {suite.Cases.Length} cases. Unexpected results {mismatches}.");
-            output.WriteLine("Rule digest verified only. No business rules executed, agency testing performed or data transmitted.");
+            if (comparisons != 0) output.WriteLine($"Local arithmetic comparisons {comparisons}.");
+            output.WriteLine("Agency rule digest verified only. No business rules executed from agency files, agency testing performed or data transmitted.");
             return mismatches == 0 ? 0 : 1;
         }
         catch (Exception ex) when (ex is JsonException or XmlException or XmlSchemaException or InvalidDataException or

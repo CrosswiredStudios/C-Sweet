@@ -55,5 +55,5 @@ def verify(folder, example):
 
 if __name__ == "__main__":
     logging.getLogger("pypdf").setLevel(logging.ERROR)
-    for case in ("household", "family", "partnership"):
+    for case in ("household", "family", "partnership", "wage-lines", "member-lines", "split-lines"):
         verify(Path(sys.argv[1]), case)

@@ -58,13 +58,16 @@ public sealed partial class BankAccountsRenderingTests
     [InlineData("household", "personal 2026", 7)]
     [InlineData("family", "personal 2026", 2)]
     [InlineData("partnership", "business 2026 north", 3)]
+    [InlineData("member-lines", "business 2026 boats", 4)]
+    [InlineData("split-lines", "business 2026 sample", 3)]
+    [InlineData("wage-lines", "personal 2026", 1)]
     public void FinanceWorkspaceDownloadsOnlyMatchingNumericReviewForms(string name, string title, int count)
     {
-        var reply = FormReply(name, name switch { "household" => PersonalForms, "family" => FamilyForms, _ => PartnershipForms });
+        var reply = DraftReply(name);
         var bytes = ReturnForms2026.CreateZip(title, reply);
         using var zip = new ZipArchive(new MemoryStream(bytes));
         Assert.Equal(count, zip.Entries.Count(e => e.Name.EndsWith(".pdf")));
-        Assert.Equal(name != "family", zip.GetEntry("Worksheets/CA.txt") != null);
+        Assert.Equal(name is "household" or "partnership", zip.GetEntry("Worksheets/CA.txt") != null);
         Assert.NotNull(zip.GetEntry("Read-me-DO-NOT-FILE.txt"));
         foreach (var file in zip.Entries.Where(e => e.Name.EndsWith(".pdf")))
         {
@@ -76,10 +79,70 @@ public sealed partial class BankAccountsRenderingTests
             Assert.DoesNotContain("/JavaScript", pdf);
             Assert.DoesNotContain("/XFA", pdf);
             if (file.Name == "Form-1040.pdf")
-                Assert.Contains(name == "family" ? "/V (100)" : "/V (167767.43)", pdf);
+                Assert.Contains(name switch { "family" => "/V (100)", "wage-lines" => "/V (6385)", _ => "/V (167767.43)" }, pdf);
         }
         if (Environment.GetEnvironmentVariable("CSWEET_TEST_PACKET_DIR") is { Length: > 0 } folder)
             File.WriteAllBytes(Path.Combine(folder, $"forms-{name}.zip"), bytes);
+    }
+
+    private static string DraftReply(string name) => FormReply(name, name switch
+    {
+            "member-lines" => """
+                # 2026 form drafts · business 2026 boats
+                Synthetic draft
+                ```text
+                CSWEET-2026/1
+                1065 1a=435300387 1b=0 1c=435300387 2=0 3=435300387 7=0 8=435300387 10=0 16c=0 22=52122551 23=383177836 K1=383177836 K4c=0 9=0 11=0 12=0 13=0 14=0 15=0 17=0 18=0 19=0 20=0 21=52122551 K4a=0 K4b=0
+                K1 1=114953351 4c=0 L1=741958 L2=0 L3=125187 L4=0 L5=42300 L6=824845
+                K1 1=153271134 4c=0 L1=1189277 L2=0 L3=0 L4=-87834 L5=1650 L6=1099793
+                K1 1=114953351 4c=0 L1=741958 L2=0 L3=125187 L4=0 L5=42300 L6=824845
+                END
+                ```
+                End of review · business 2026 boats · 0 state worksheets
+                """,
+            "wage-lines" => """
+                # 2026 form drafts · personal 2026
+                Synthetic draft
+                ```text
+                CSWEET-2026/1
+                1040 status=1 1a=50510 1z=50510 2b=0 8=0 9=50510 10=0 11a=50510 11b=50510 12e=16100 12f=0 13a=0 14=16100 15=34410 16=3883 18=3883 19=0 21=0 22=3883 23=0 24a=3883 24c=3883 25a=10268 25b=0 25c=0 25d=10268 26=0 28=0 33=10268 34=6385
+                END
+                ```
+                End of review · personal 2026 · 0 state worksheets
+                """,
+            "split-lines" => """
+                # 2026 form drafts · business 2026 sample
+                Synthetic draft
+                ```text
+                CSWEET-2026/1
+                1065 1a=40000 1b=0 1c=40000 2=5000 3=35000 7=0 8=35000 10=500 16c=3000 22=15000 23=20000 K1=20000 K4c=500 9=5000 11=0 12=0 13=6000 14=0 15=0 17=0 18=0 19=0 20=0 21=500 K4a=375 K4b=125
+                K1 1=12000 4c=400 4a=300 4b=100
+                K1 1=8000 4c=100 4a=75 4b=25
+                END
+                ```
+                End of review · business 2026 sample · 0 state worksheets
+                """,
+        "household" => PersonalForms,
+        "family" => FamilyForms,
+        _ => PartnershipForms
+    });
+
+    [Theory]
+    [InlineData("member-lines", "L6=824845", "L6=824846")]
+    [InlineData("member-lines", " L4=-87834", "")]
+    [InlineData("member-lines", "21=52122551", "21=52122552")]
+    [InlineData("split-lines", "4a=75", "4a=76")]
+    [InlineData("split-lines", "K4a=375 K4b=125", "K4a=374 K4b=126")]
+    [InlineData("split-lines", "13=6000", "13=6500")]
+    [InlineData("wage-lines", "25b=0", "25b=200")]
+    [InlineData("wage-lines", "26=0", "26=400")]
+    [InlineData("wage-lines", " 25c=0", "")]
+    public void FinanceWorkspaceRejectsUnbalancedLineDetails(string name, string original, string revised)
+    {
+        var draft = DraftReply(name);
+        Assert.Contains(original, draft);
+        string title = draft.Split('\n')[0].TrimEnd().Split(" · ")[1];
+        Assert.Throws<InvalidDataException>(() => ReturnForms2026.CreateZip(title, draft.Replace(original, revised)));
     }
 
     [Theory]

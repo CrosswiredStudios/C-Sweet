@@ -1,7 +1,7 @@
 @using System.Text.RegularExpressions
 
 <details class="panel organizer">
-    <summary>@(Personal ? "Dependents, rentals and K-1s" : "Partnership allocations")</summary>
+    <summary>@(Personal ? "Dependents, rentals, K-1s and payments" : "Partnership costs and allocations")</summary>
     <div class="stack">
         <small>Use aliases, verified amounts and counts only. Keep names, addresses and tax IDs offline. Review each entry in private chat before sending it. Sent entries stay in chat history.</small>
         <label>Worksheet
@@ -11,21 +11,40 @@
                     <option value="family">Dependent credits · Schedule 8812</option>
                     <option value="k1">Owner's K-1 · Schedule E</option>
                     <option value="rental">Rental property · Schedule E</option>
+                    <option value="payments">Federal payments · Form 1040</option>
                 }
                 else
                 {
                     <option value="partner">Member allocations · Form 1065</option>
+                    <option value="deductions">Operating deductions · Form 1065</option>
+                    <option value="split">Guaranteed payments · Schedule K-1</option>
+                    <option value="capital">Member capital · Schedule K-1</option>
                     <option value="california">California LLC · Form 568</option>
                 }
             </select>
         </label>
-        @if (_section is not ("family" or "california"))
+        @if (_section is not ("family" or "california" or "payments" or "deductions"))
         {
-            <label>@(_section == "partner" ? "Member" : _section == "rental" ? "Property" : "Entity") alias
+            <label>@(!Personal ? "Member" : _section == "rental" ? "Property" : "Entity") alias
                 <input autocomplete="off" maxlength="20" placeholder="For example, north" @bind="_name" @bind:event="oninput" @bind:after="ResetAmounts" />
             </label>
         }
-        @if (_section == "california")
+        @if (_section is "payments" or "deductions" or "split" or "capital")
+        {
+            <p>@DetailInstructions</p>
+            <div class="pair">
+                @foreach (var (key, label) in DetailFields)
+                {
+                    <label @key="key">@label
+                        <input autocomplete="off" maxlength="15" value="@_inputs.GetValueOrDefault(key)"
+                               @oninput="e => _inputs[key] = e.Value?.ToString() ?? string.Empty" />
+                    </label>
+                }
+            </div>
+            <small>Use USD with up to two decimal places. @(Personal ? "Include zero for each unused field." : "Use commas for amounts of 100,000,000 or more.")</small>
+            <button disabled="@(DetailCommand == null)" @onclick="ReviewDetail">Review worksheet</button>
+        }
+        else if (_section == "california")
         {
             <p>Confirm partnership taxation and California nexus first. Use this check only if the regular California LLC tax and fee apply to this entity.</p>
             <button @onclick='() => Stage.InvokeAsync("state CA activity llc")'>Review LLC classification</button>
@@ -97,10 +116,10 @@
         {
             <p>Choose the business case and confirm partnership classification first. Enter each member's reviewed allocations separately. Do not include the business's total as personal income.</p>
             <div class="pair">
-                <label>Box 1 · Ordinary income<input autocomplete="off" maxlength="12" @bind="_a" @bind:event="oninput" /></label>
-                <label>Box 4c · Guaranteed payments<input autocomplete="off" maxlength="11" @bind="_b" @bind:event="oninput" /></label>
+                <label>Box 1 · Ordinary income<input autocomplete="off" maxlength="15" @bind="_a" @bind:event="oninput" /></label>
+                <label>Box 4c · Guaranteed payments<input autocomplete="off" maxlength="15" @bind="_b" @bind:event="oninput" /></label>
             </div>
-            <button disabled="@(!ValidName || !Number(_a, true) || !Number(_b))" @onclick='() => Stage.InvokeAsync($"partner {Alias} {_a} {_b}")'>Review allocation</button>
+            <button disabled="@(!ValidName || !MemberNumber(_a, true) || !MemberNumber(_b))" @onclick='() => Stage.InvokeAsync($"partner {Alias} {_a} {_b}")'>Review allocation</button>
         }
         <button @onclick='() => Stage.InvokeAsync("questions")'>Check missing items</button>
     </div>
@@ -130,8 +149,52 @@
         Regex.IsMatch(value, (signed ? "^-?" : "^") + @"[0-9]{1,8}(?:\.[0-9]{1,2})?$");
     protected override void OnInitialized() => _section = Personal ? "family" : "partner";
     private void ClearAmount() => _a = "";
-    private void ResetAmounts() => _a = _b = _c = _d = "";
+    private void ResetAmounts() { _a = _b = _c = _d = ""; _inputs.Clear(); }
     private void Reset() { _name = ""; ResetAmounts(); }
     private Task ReviewShare() => Stage.InvokeAsync($"k1 {Alias} {_person} {_form} {_a} {_b} " +
         (_form == "1065" ? $"{_c} {_d}" : "0 0"));
+
+    private readonly Dictionary<string, string> _inputs = [];
+    private static bool MemberNumber(string value, bool signed = false) => Number(value, signed) ||
+        Regex.IsMatch(value, (signed ? "^-?" : "^") + @"[1-9][0-9]{0,2}(?:,[0-9]{3}){1,2}(?:\.[0-9]{1,2})?$");
+    private string DetailInstructions => _section switch
+    {
+        "payments" => "Replace the total paid. Use confirmed federal withholding and estimates including last year's overpayment applied to 2026. Exclude credits and state payments.",
+        "capital" => "Enter item L for an existing member. Check tax capital separately from outside basis. Beginning, net and other changes may be negative. Enter zeros where needed.",
+        "split" => "Replace this member's allocation. Enter ordinary income or loss and both parts of guaranteed payments. Enter zeros where needed.",
+        _ => "Replace all itemized costs. Blank lines count as zero. Exclude depreciation and guaranteed payments. Count each cost once. These costs plus guaranteed payments must equal expenses."
+    };
+    private (string Key, string Label)[] DetailFields => _section switch
+    {
+        "payments" => [("25a", "25a · W-2"), ("25b", "25b · 1099"), ("25c", "25c · Other withholding"), ("26", "26 · Estimates and applied overpayment")],
+        "capital" => [("opening", "Beginning capital"), ("in", "Contributions"), ("net", "Net income or loss"), ("other", "Other changes"), ("out", "Withdrawals and distributions")],
+        "split" => [("ordinary", "Box 1 · Ordinary income or loss"), ("4a", "4a · Services"), ("4b", "4b · Use of capital")],
+        "deductions" => [("9", "9 · Employee wages"), ("11", "11 · Repairs"), ("12", "12 · Bad debts"), ("13", "13 · Rent"),
+            ("14", "14 · Taxes and licenses"), ("15", "15 · Interest"), ("17", "17 · Depletion"), ("18", "18 · Retirement plans"),
+            ("19", "19 · Employee benefits"), ("20", "20 · Energy deduction from Form 7205"),
+            ("legal", "21 · Legal and accounting"), ("bank", "21 · Bank fees"), ("professional", "21 · Professional fees"),
+            ("insurance", "21 · Insurance"), ("office", "21 · Office expenses"), ("utilities", "21 · Utilities"),
+            ("advertising", "21 · Advertising"), ("travel", "21 · Travel"), ("software", "21 · Software")],
+        _ => []
+    };
+
+    private string? DetailCommand
+    {
+        get
+        {
+            if (_section is "capital" or "split" && !ValidName) return null;
+            List<string> values = [];
+            foreach (var (key, _) in DetailFields)
+            {
+                var value = _inputs.GetValueOrDefault(key, "").Trim();
+                if (_section == "deductions" && value.Length == 0) continue;
+                if (Personal ? !Number(value) : !MemberNumber(value, key is "opening" or "net" or "other" or "ordinary")) return null;
+                values.Add(_section == "deductions" ? $"{key}={value}" : value);
+            }
+            var command = _section switch { "capital" => $"partner {Alias} capital", "split" => $"partner {Alias}", _ => _section };
+            return values.Count == 0 ? null : command + " " + string.Join(' ', values);
+        }
+    }
+
+    private Task ReviewDetail() => DetailCommand is string text ? Stage.InvokeAsync(text) : Task.CompletedTask;
 }

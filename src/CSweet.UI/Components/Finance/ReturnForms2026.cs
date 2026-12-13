@@ -9,7 +9,7 @@ namespace CSweet.UI.Components.Finance;
 // AcroForm slot. Filenames, resource names and offsets are owned by code.
 public static class ReturnForms2026
 {
-    private const string Pin = "6B75A8932E7BCB5C4248F191CE244F9A55EBB84A1ED54642D82A72A8D360985C";
+    private const string Pin = "1B10A7B62F22EBA24019B51C7BED47814F463EC6F5C999C5B97217EE5C435AB4";
     private const string State = "\n## State worksheet · ";
     private const string Start = "\n```text\nCSWEET-2026/1\n";
     private const string End = "\nEND\n```";
@@ -24,6 +24,12 @@ public static class ReturnForms2026
     {
         public decimal Get(string line) => Values.TryGetValue(line, out var value) ? value : throw Invalid();
         public decimal OrZero(string line) => Values.GetValueOrDefault(line);
+        public bool HasAny(params string[] lines) => lines.Any(Values.ContainsKey);
+        public decimal Cost(string line)
+        {
+            decimal value = Get(line);
+            return value >= 0 ? value : throw Invalid();
+        }
     }
 
     private static Sheet Parse(string line)
@@ -59,6 +65,21 @@ public static class ReturnForms2026
                 entity.Get("23") != entity.Get("K1") || entity.Get("10") != entity.Get("K4c") ||
                 members.Sum(m => m.Get("1")) != entity.Get("23") || members.Sum(m => m.Get("4c")) != entity.Get("10"))
                 throw Invalid();
+            string[] costs = ["9", "11", "12", "13", "14", "15", "17", "18", "19", "20", "21"];
+            if (entity.HasAny(costs) && costs.Sum(entity.Cost) + entity.Cost("10") + entity.Cost("16c") != entity.Get("22"))
+                throw Invalid();
+            foreach (var member in members)
+            {
+                if (member.HasAny("4a", "4b") && member.Cost("4a") + member.Cost("4b") != member.Get("4c"))
+                    throw Invalid();
+                if (member.HasAny("L1", "L2", "L3", "L4", "L5", "L6") &&
+                    member.Get("L1") + member.Cost("L2") + member.Get("L3") + member.Get("L4") - member.Cost("L5") != member.Get("L6"))
+                    throw Invalid();
+            }
+            if (entity.HasAny("K4a", "K4b") &&
+                (entity.Cost("K4a") + entity.Cost("K4b") != entity.Get("K4c") ||
+                 members.Sum(m => m.OrZero("4a")) != entity.Get("K4a") ||
+                 members.Sum(m => m.OrZero("4b")) != entity.Get("K4b"))) throw Invalid();
             return;
         }
 
@@ -80,6 +101,12 @@ public static class ReturnForms2026
             jobs.Sum(x => x.Get("12")) != main.Get("23") ||
             (Find("S2")?.Get("21") ?? 0) != main.Get("23") ||
             (Find("S2")?.Get("4") ?? 0) != main.Get("23")) throw Invalid();
+        if (main.HasAny("25b", "25c", "25d", "26"))
+        {
+            decimal payments = main.Cost("25d") + main.Cost("26");
+            if (main.Cost("25a") + main.Cost("25b") + main.Cost("25c") != main.Get("25d") ||
+                main.Get("28") == 0 && payments != main.Get("33")) throw Invalid();
+        }
         if (main.Get("28") > 0)
         {
             if (main.Values.Keys.Any(k => k is "33" or "34" or "37")) throw Invalid();
