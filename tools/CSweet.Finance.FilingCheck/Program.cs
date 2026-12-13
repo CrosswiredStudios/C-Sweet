@@ -8,7 +8,7 @@ namespace CSweet.Finance.FilingCheck;
 
 // Offline developer check for one XML document. Never load an issuer package
 // into the public client or take validation input from a web request.
-internal static class Program
+internal static partial class Program
 {
     private const int MiB = 1 << 20;
     private const string Root = "https://schemas.invalid/";
@@ -16,6 +16,7 @@ internal static class Program
 
     internal static int Run(string[] args, TextWriter output)
     {
+        if (args is ["suite", ..]) return RunSuite(args, output, DateOnly.FromDateTime(DateTime.UtcNow));
         if (args is not [var zip, var sha256, var entry, var xml] || sha256.Length != 64 ||
             !sha256.All(Uri.IsHexDigit) || !ValidName(entry))
         {
@@ -32,27 +33,10 @@ internal static class Program
                 return 2;
             }
             package.Position = 0;
-            using var archive = new ZipArchive(package, ZipArchiveMode.Read);
-            var resolver = new ArchiveResolver(archive);
-            var schemas = new XmlSchemaSet { XmlResolver = resolver };
-            schemas.ValidationEventHandler += Reject;
-            using (var source = resolver.Open(entry))
-            using (var reader = XmlReader.Create(source, Settings(), new Uri(new Uri(Root), entry).AbsoluteUri))
-                schemas.Add(null, reader);
-            schemas.Compile();
-            if (schemas.GlobalElements.Count == 0) throw new InvalidDataException();
-
+            var schemas = Compile(package, entry);
             using var fixture = LocalFile(xml, 16 * MiB);
-            var settings = Settings();
-            settings.ValidationType = ValidationType.Schema;
-            settings.Schemas = schemas;
-            // Reject missing declarations. Instance hints cannot add new schemas.
-            settings.ValidationFlags = XmlSchemaValidationFlags.ReportValidationWarnings |
-                XmlSchemaValidationFlags.ProcessIdentityConstraints | XmlSchemaValidationFlags.AllowXmlAttributes;
-            settings.ValidationEventHandler += Reject;
             validating = true;
-            using var document = XmlReader.Create(fixture, settings);
-            while (document.Read()) { }
+            Validate(fixture, schemas);
             output.WriteLine("XML matches the supplied schema. Business rules, signatures and filing acceptance were not checked. Nothing was sent.");
             return 0;
         }
@@ -69,6 +53,33 @@ internal static class Program
             output.WriteLine("Could not verify local inputs. Check the package, entry schema, imports and file limits.");
             return 2;
         }
+    }
+
+    private static XmlSchemaSet Compile(Stream package, string entry)
+    {
+        using var archive = new ZipArchive(package, ZipArchiveMode.Read, leaveOpen: true);
+        var resolver = new ArchiveResolver(archive);
+        var schemas = new XmlSchemaSet { XmlResolver = resolver };
+        schemas.ValidationEventHandler += Reject;
+        using (var source = resolver.Open(entry))
+        using (var reader = XmlReader.Create(source, Settings(), new Uri(new Uri(Root), entry).AbsoluteUri))
+            schemas.Add(null, reader);
+        schemas.Compile();
+        if (schemas.GlobalElements.Count == 0) throw new InvalidDataException();
+        return schemas;
+    }
+
+    private static void Validate(Stream fixture, XmlSchemaSet schemas)
+    {
+        var settings = Settings();
+        settings.ValidationType = ValidationType.Schema;
+        settings.Schemas = schemas;
+        // Reject missing declarations. Instance hints cannot add new schemas.
+        settings.ValidationFlags = XmlSchemaValidationFlags.ReportValidationWarnings |
+            XmlSchemaValidationFlags.ProcessIdentityConstraints | XmlSchemaValidationFlags.AllowXmlAttributes;
+        settings.ValidationEventHandler += Reject;
+        using var document = XmlReader.Create(fixture, settings);
+        while (document.Read()) { }
     }
 
     private static XmlReaderSettings Settings() => new()

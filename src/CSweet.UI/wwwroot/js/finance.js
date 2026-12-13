@@ -1,3 +1,11 @@
+export function saveFormDrafts(bytes) {
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob([bytes], { type: "application/zip" }));
+    link.download = "2026-review-DO-NOT-FILE.zip";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+}
+
 export function saveWageDraft(bytes) {
     const link = document.createElement("a");
     link.href = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));

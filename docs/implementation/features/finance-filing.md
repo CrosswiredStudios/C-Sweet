@@ -1,6 +1,6 @@
 # Free filing and direct e-file
 
-Reviewed December 12, 2026 for US calendar-year income tax returns. Tax year 2026 is generally filed in 2027. The [IRS filing page](https://www.irs.gov/filing/individuals/how-to-file) distinguishes the return year from the filing season. Recheck program availability, official editions, due dates and individual eligibility at filing time.
+Reviewed December 13, 2026 for US calendar-year income tax returns. Tax year 2026 is generally filed in 2027. The [IRS filing page](https://www.irs.gov/filing/individuals/how-to-file) distinguishes the return year from the filing season. Recheck program availability, official editions, due dates and individual eligibility at filing time.
 
 ## What users can do today
 
@@ -19,14 +19,14 @@ Treasury [announced the suspension of IRS Direct File](https://home.treasury.gov
 
 `FilingSites.Individual` lists 23 jurisdiction programs that describe a no-fee individual option. Each listing links to the source for review. Examples include [California CalFile](https://www.ftb.ca.gov/file/ways-to-file/online/calfile/), [Pennsylvania myPATH](https://www.pa.gov/services/revenue/file-a-pennsylvania-income-tax-return) and [Direct File Oregon](https://www.oregon.gov/dor/programs/individuals/pages/direct_file_or.aspx). Government pages may use contractors. The directory records neither backend ownership nor eligibility. All other regional routes use the [IRS state directory](https://www.irs.gov/businesses/small-businesses-self-employed/state-government-websites) or a territory authority. Recheck links and costs before each filing season.
 
-TaxPrep 0.9.0 answers `filing options` or `filing options PA` using the selected case. Run `check return` to look for missing information. Retrieve official forms separately, reconcile every amount, review the final return in the chosen channel and keep its receipt. Never submit a C-Sweet JSON review file as a return. The [owner log](finance-books.md#filing-options-and-personal-records) records external events only. For a missing acknowledgement, check the original channel before sending again. Follow a rejection notice promptly.
+TaxPrep 0.10.0 answers `filing options` or `filing options PA` using the selected case. Run `check return` to look for missing information. Retrieve official forms separately, reconcile every amount, review the final return in the chosen channel and keep its receipt. Never submit a C-Sweet JSON review file as a return. The [owner log](finance-books.md#filing-options-and-personal-records) records external events only. For a missing acknowledgement, check the original channel before sending again. Follow a rejection notice promptly.
 
 ## Private federal wage draft for 2026
 
 Open **Finance → Personal → Tax prep**, choose **2026** and expand **2026 wage draft · Form 1040**. The manual path needs no agent, bank connection or filing provider.
 
 1. Select Single or Married filing jointly. Enter boxes 1 and 2 in dollars and cents for each distinct W-2. Include both spouses on a joint worksheet. Verify zero withholding explicitly.
-2. Alternatively, complete the private personal 2026 interview with TaxPrep 0.9.0, confirm each redacted W-2 and request `1040 worksheet`. Copy just the block starting with `W2-2026` and choose **Replace rows from worksheet**. Confirm the row count, status and amounts against the originals. The block is an editable snapshot. Request a fresh one after a correction.
+2. Alternatively, complete the private personal 2026 interview with TaxPrep 0.10.0, confirm each redacted W-2 and request `1040 worksheet`. Copy just the block starting with `W2-2026` and choose **Replace rows from worksheet**. Confirm the row count, status and amounts against the originals. The block is an editable snapshot. Request a fresh one after a correction.
 3. Check the scope and review each displayed line, including the deduction and tax. Verify duplicates before continuing. Changes invalidate the preview and approvals. Confirm the totals to download an editable, unencrypted review PDF. It leaves identity, other declarations, signatures, banking and refund elections blank. It cannot recalculate edits. **Never file the draft.**
 4. Clear the worksheet and any clipboard copy. Keep downloads private. Manual entry, calculations and PDF creation run on the client. Asking TaxPrep uses private chat history and any image analysis uses the configured model. Redact source images before sharing. Clearing the worksheet does not erase chat, case history, downloads or the clipboard.
 
@@ -42,7 +42,7 @@ This first worksheet supports 1–20 W-2s, at least $40,000 in rounded wages and
 
 ## Family and business filing review
 
-Open **Finance → Tax prep** and select 2026 with TaxPrep 0.9.0. Each worksheet prepares a message to review before sending. Use aliases, verified counts and redacted totals only. Chat history retains your entries.
+Open **Finance → Tax prep** and select 2026 with TaxPrep 0.10.0. Each worksheet prepares a message to review before sending. Use aliases, verified counts and redacted totals only. Chat history retains your entries.
 
 1. **Choose Business for each entity.** Select a separate alias per LLC and confirm the actual classification, states and applicable filing obligations. Reconcile [Form 1065](https://www.irs.gov/pub/irs-pdf/f1065.pdf) lines 10 and 23 to every partner's reviewed allocations. Include guaranteed payments in expenses once. Verify other schedules, capital, liabilities, basis, state returns and each [K-1](https://www.irs.gov/pub/irs-pdf/f1065sk1.pdf). For a California LLC check the [FTB requirements](https://www.ftb.ca.gov/file/business/types/limited-liability-company/index.html).
 2. **Choose Personal for the owner return.** Confirm filing status and all jurisdictions. Enter each spouse's W-2s and each final K-1 separately by entity and recipient. Verify adjusted box 14 code A contributions and each [Schedule SE](https://www.irs.gov/pub/irs-pdf/f1040sse.pdf) wage base. Keep rental amounts on a K-1 separate from directly held property. Use one rental worksheet per direct property. Verify [Schedule E](https://www.irs.gov/instructions/i1040se) ownership share, use, services, depreciation, capital work and loss limitations.
@@ -52,11 +52,23 @@ Open **Finance → Tax prep** and select 2026 with TaxPrep 0.9.0. Each worksheet
 
 Named cases share the organization's access controls. Use separate organizations if the owners need different permissions. Organization-wide bank and CFO summaries are excluded from named cases. Attach only verified entity-specific evidence. Transfer final owner allocations separately, including corrections. No packet is a completed return or evidence of filing.
 
+### Multiple federal draft forms
+
+After checking evidence, use `records checked` and **Prepare federal PDF drafts** in the selected 2026 case. This sends `form drafts` to TaxPrep through the private chat. Complete any remaining questions and click **Download draft forms (.zip)** on the completed response. The browser builds the archive using embedded templates without a PDF service. Case figures and aliases remain in chat. Keep the unencrypted ZIP private and regenerate after edits.
+
+Review **Read-me-DO-NOT-FILE.txt** first. **Federal** can contain a partial Form 1040 with applicable Schedules 1, 2, E, SE and 8812, or Form 1065 and a K-1 per partner with boxes 1 and 4c. The first Schedule E holds totals for all property sheets. Each spouse with modeled SE tax has a separate Schedule SE. The [2026 Form 1040](https://www.irs.gov/pub/irs-pdf/f1040.pdf) calls for Schedule 3-A when claiming certain credits. An additional child credit leaves payment and settlement totals pending. Review unclassified amounts, K-1 columns, QBI, carryovers, depreciation, other taxes and supporting schedules. Complete identifiers and signing only in an authorized filing channel.
+
+**Worksheets** contains one text reconciliation per selected state or DC. Verify state liability, exemptions, adjustments and payments. For a California partnership with nexus, open **Partnership allocations → California LLC**. Confirm regular annual tax applies before staging the classification. Enter each LLC's own reviewed Schedule IW total. The [FTB fee table](https://www.ftb.ca.gov/file/business/types/limited-liability-company/index.html), [2026 FTB 3536](https://www.ftb.ca.gov/forms/2026/2026-3536.pdf) and [2026 FTB 3522](https://www.ftb.ca.gov/forms/2026/2026-3522.pdf) support a comparison against the entered liability. Check exceptions and prior payments. Changing the classification or fee basis requires a new liability review. State forms and electronic submission remain separate work.
+
 ### Packet regression
+
+For the full handoff use the same `CSWEET_TEST_PACKET_DIR` for both repositories. Run TaxPrep's `IntakeTests` including the `FormDraftTests.cs` cases, then C-Sweet's `FinanceWorkspace` tests. Run `python scripts/verify-return-forms.py <CSWEET_TEST_PACKET_DIR>` to compare field values, widget links, appearances and page notices with the synthetic replies. For annual maintenance use `scripts/build-return-forms.py` with the eight original IRS PDFs in its pin list. Verify identities, line coordinates and rendered pages before updating the digest in `ReturnForms2026`. Never put completed forms in the template folder.
 
 Set `CSWEET_TEST_PACKET_DIR` to an empty temporary directory. Run TaxPrep's `JointHouseholdReconcilesTwoRentalsTwoPartnershipsAndChildrenOnceAfterRestart`, then C-Sweet's `FinanceWorkspaceSeparatesEntityCasesAndStagesHouseholdCommandsWithoutSending` with the same directory. The second test exercises the controls and downloads the exact synthetic packet through a simulated JavaScript runtime. `FinanceBooksKeepMultipleBusinessFilingHistoriesIndependentAfterRestart` covers rejection, correction, replay and isolation by entity.
 
 ## Direct C-Sweet transmission
+
+Follow the [operator application and test plan](finance-efile-application.md) for provider registration, package intake and synthetic case testing. No agency approval has been obtained.
 
 An in-house transmitter would avoid purchasing an intermediary's submission service. It would still depend on the IRS and the applicable state systems. The [IRS charges no EFIN fee](https://www.irs.gov/e-file-providers/faqs-about-electronic-filing-identification-numbers-efin). Budget for engineering, security, annual testing, rule changes, infrastructure and customer support. No production transmitter is enabled.
 

@@ -110,6 +110,7 @@ public partial class FinanceDesk
                 if (_tab == "tax")
                 {
                     prompts["Prepare filing review packet"] = "filing packet";
+                    if (_year == 2026) prompts["Prepare federal PDF drafts"] = "form drafts";
                     prompts["List my cases"] = "cases";
                 }
                 if (_personal && _tab == "tax")
@@ -294,6 +295,19 @@ public partial class FinanceDesk
         await using var module = await JS.InvokeAsync<IJSObjectReference>("import", "./_content/CSweet.UI/js/auth-security.js");
         await module.InvokeVoidAsync("downloadText", name, text);
     }
+    private Task DownloadForms(string answer) => Execute(async () =>
+    {
+        if (_year != 2026 || !TaxMode || _tab != "tax") return;
+        byte[] bytes;
+        try { bytes = ReturnForms2026.CreateZip(CaseTitle, answer); }
+        catch (InvalidDataException)
+        {
+            _error = "This draft is incomplete or its totals disagree. Review the amounts and request new drafts for this case.";
+            return;
+        }
+        await using var module = await JS.InvokeAsync<IJSObjectReference>("import", "./_content/CSweet.UI/js/finance.js");
+        await module.InvokeVoidAsync("saveFormDrafts", bytes);
+    });
     private Task Receipt(FinancePosting item) => Execute(async () =>
     {
         var data = await Http.GetByteArrayAsync($"{Url}/receipts/{_view!.Revision}/{Uri.EscapeDataString(item.Reference)}", _life.Token);

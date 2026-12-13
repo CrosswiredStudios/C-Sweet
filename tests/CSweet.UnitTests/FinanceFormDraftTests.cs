@@ -1,0 +1,122 @@
+using System.IO.Compression;
+using System.Text;
+using CSweet.UI.Components.Finance;
+
+namespace CSweet.UnitTests;
+
+public sealed partial class BankAccountsRenderingTests
+{
+    private const string PersonalForms = """
+        # 2026 form drafts · personal 2026
+        Synthetic review
+        ```text
+        CSWEET-2026/1
+        1040 status=2 1a=120000 1z=120000 2b=0 8=48500 9=168500 10=732.57 11a=167767.43 11b=167767.43 12e=32200 12f=0 13a=0 14=32200 15=135567.43 16=19248.83 18=19248.83 19=4400 21=4400 22=14848.83 23=1465.13 24a=16313.96 24c=16313.96 28=0 33=3000 37=13313.96
+        SE-primary 2=12500 3=12500 4a=11543.75 4c=11543.75 6=11543.75 8d=184500 9=0 10=0 11=334.77 12=334.77 13=167.39
+        SE-spouse 2=8000 3=8000 4a=7388 4c=7388 6=7388 8d=40000 9=144500 10=916.11 11=214.25 12=1130.36 13=565.18
+        8812 1=167767.43 2d=0 3=167767.43 4=2 5=4400 6=0 7=0 8=4400 9=400000 10=0 11=0 12=4400 13=19248.83 14=4400 16a=0
+        S1 3=0 5=48500 10=48500 15=732.57 26=732.57
+        S2 4=1465.13 15=1465.13 21=1465.13
+        E Adays=310 Ause=0 A3=24000 A12=3000 A14=1000 A18=4000 A16=1200 A17=200 A9=600 A20=10000 A21=14000 Bdays=310 Buse=0 B3=24000 B12=3000 B14=1000 B18=4000 B11=1000 B13b=500 B5=500 B20=10000 B21=14000 23a=48000 23c=6000 23d=8000 23e=20000 24=28000 25=0 26=28000 32=20500 41=48500
+        END
+        ```
+        ## State worksheet · CA
+        State reconciliation
+        End of review · personal 2026 · 1 state worksheets
+        """;
+    private const string PartnershipForms = """
+        # 2026 form drafts · business 2026 north
+        Synthetic partnership
+        ```text
+        CSWEET-2026/1
+        1065 1a=40000 1b=0 1c=40000 2=5000 3=35000 7=0 8=35000 10=500 16c=3000 22=15000 23=20000 K1=20000 K4c=500
+        K1 1=12000 4c=500
+        K1 1=8000 4c=0
+        END
+        ```
+        ## State worksheet · CA
+        Entity review
+        End of review · business 2026 north · 1 state worksheets
+        """;
+    private const string FamilyForms = """
+        # 2026 form drafts · personal 2026
+        Synthetic family
+        ```text
+        CSWEET-2026/1
+        8812 1=2000 2d=0 3=2000 4=3 5=6600 6=0 7=0 8=6600 9=200000 10=0 11=0 12=6600 13=0 14=0 16a=6600 count=3 16b=5100 17=5100 18a=2000 20=0 21=120 22=30 23=150 24=50 25=100 26=100 27=100
+        1040 status=1 1a=2000 1z=2000 2b=0 8=0 9=2000 10=0 11a=2000 11b=2000 12e=16100 12f=0 13a=0 14=16100 15=0 16=0 18=0 19=0 21=0 22=0 23=0 24a=0 24c=0 28=100
+        END
+        ```
+        End of review · personal 2026 · 0 state worksheets
+        """;
+
+    private static string FormReply(string name, string fallback) =>
+        Environment.GetEnvironmentVariable("CSWEET_TEST_PACKET_DIR") is { Length: > 0 } folder
+            ? File.ReadAllText(Path.Combine(folder, $"forms-{name}.txt")) : fallback;
+
+    [Theory]
+    [InlineData("household", "personal 2026", 7)]
+    [InlineData("family", "personal 2026", 2)]
+    [InlineData("partnership", "business 2026 north", 3)]
+    public void FinanceWorkspaceDownloadsOnlyMatchingNumericReviewForms(string name, string title, int count)
+    {
+        var reply = FormReply(name, name switch { "household" => PersonalForms, "family" => FamilyForms, _ => PartnershipForms });
+        var bytes = ReturnForms2026.CreateZip(title, reply);
+        using var zip = new ZipArchive(new MemoryStream(bytes));
+        Assert.Equal(count, zip.Entries.Count(e => e.Name.EndsWith(".pdf")));
+        Assert.Equal(name != "family", zip.GetEntry("Worksheets/CA.txt") != null);
+        Assert.NotNull(zip.GetEntry("Read-me-DO-NOT-FILE.txt"));
+        foreach (var file in zip.Entries.Where(e => e.Name.EndsWith(".pdf")))
+        {
+            using var reader = new StreamReader(file.Open(), Encoding.Latin1);
+            var pdf = reader.ReadToEnd();
+            Assert.StartsWith("%PDF-", pdf);
+            Assert.DoesNotContain("CS26000", pdf);
+            Assert.DoesNotContain("/Choice1", pdf);
+            Assert.DoesNotContain("/JavaScript", pdf);
+            Assert.DoesNotContain("/XFA", pdf);
+            if (file.Name == "Form-1040.pdf")
+                Assert.Contains(name == "family" ? "/V (100)" : "/V (167767.43)", pdf);
+        }
+        if (Environment.GetEnvironmentVariable("CSWEET_TEST_PACKET_DIR") is { Length: > 0 } folder)
+            File.WriteAllBytes(Path.Combine(folder, $"forms-{name}.zip"), bytes);
+    }
+
+    [Theory]
+    [InlineData("A21=14000", "A21=7000")]
+    [InlineData("14=4400", "14=1")]
+    [InlineData("4=1465.13", "4=1465.12")]
+    [InlineData("A16=1200", "A16=12)")]
+    [InlineData("A16=1200", "A16=1200 A16=1200")]
+    [InlineData("A16=1200", "A16=123456789012345")]
+    [InlineData("A16=1200", "unknown=1200")]
+    [InlineData("status=2", "status=1")]
+    [InlineData("SE-primary", "../../fake")]
+    [InlineData("· CA", "· ../bad")]
+    [InlineData("END", "truncated")]
+    [InlineData("1 state worksheets", "2 state worksheets")]
+    public void FinanceWorkspaceRejectsBrokenOrInjectedFormBlocks(string original, string altered) =>
+        Assert.Throws<InvalidDataException>(() => ReturnForms2026.CreateZip("personal 2026", PersonalForms.Replace(original, altered)));
+
+    [Fact]
+    public void FinanceWorkspaceRefusesMismatchedCaseAllocationOrUnreviewedRefund()
+    {
+        Assert.Throws<InvalidDataException>(() => ReturnForms2026.CreateZip("business 2026 south", PartnershipForms));
+        Assert.Throws<InvalidDataException>(() => ReturnForms2026.CreateZip("business 2026 north", PartnershipForms.Replace("1=8000", "1=7000")));
+        Assert.Throws<InvalidDataException>(() => ReturnForms2026.CreateZip("personal 2026", FamilyForms.Replace("28=100", "28=100 33=100")));
+    }
+
+    [Fact]
+    public void FinanceWorkspaceExportsEveryStateAndDcWorksheetSeparately()
+    {
+        const string codes = "AK AL AR AZ CA CO CT DC DE FL GA HI IA ID IL IN KS KY LA MA MD ME MI MN MO MS MT NC ND NE NH NJ NM NV NY OH OK OR PA RI SC SD TN TX UT VA VT WA WI WV WY";
+        var all = codes.Split(' ');
+        string sample = PersonalForms.Split("## State worksheet")[0] +
+            string.Concat(all.Select(code => $"## State worksheet · {code}\nSynthetic review\n")) +
+            "End of review · personal 2026 · 51 state worksheets";
+        var bytes = ReturnForms2026.CreateZip("personal 2026", FormReply("jurisdictions", sample));
+        using var zip = new ZipArchive(new MemoryStream(bytes));
+        foreach (var code in all) Assert.NotNull(zip.GetEntry($"Worksheets/{code}.txt"));
+        Assert.Equal(51, zip.Entries.Count(e => e.FullName.StartsWith("Worksheets/")));
+    }
+}

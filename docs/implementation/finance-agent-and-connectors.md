@@ -1,6 +1,6 @@
 # Finance Agent and financial connectors
 
-The Finance workspace uses the Headquarters SimpleFIN connector. Its contextual actions target CFO 0.6.1 and TaxPrep 0.9.0 with Agent SDK 5.56.0. See [Books and planning](features/finance-books.md) for the journal, read-only Stripe and Gusto reconciliation, specialist reviews, year organizer and remaining release work. The original roadmap below is historical.
+The Finance workspace uses the Headquarters SimpleFIN connector. Its contextual actions target CFO 0.6.1 and TaxPrep 0.10.0 with Agent SDK 5.56.0. See [Books and planning](features/finance-books.md) for the journal, read-only Stripe and Gusto reconciliation, specialist reviews, year organizer and remaining release work. The original roadmap below is historical.
 
 In **Tax prep**, choose **Explore filing options** to stage a private question for the selected year and scope. `filing options` uses local case information. For one jurisdiction, try `filing options US` or `filing options PA`. [Filing options](features/finance-filing.md) in the Tax center also work independently of the agent.
 

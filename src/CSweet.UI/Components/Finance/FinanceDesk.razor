@@ -296,6 +296,11 @@
                                     <small>Unencrypted review copy. Store privately and request a fresh packet after edits.</small>
                                     <button @onclick='() => Execute(() => Download($"tax-review-{Scope}-{_year}.txt", answer))'>Download review packet</button>
                                 }
+                                @if (_tab == "tax" && TaxMode && _year == 2026 && ReturnForms2026.Matches(CaseTitle, answer))
+                                {
+                                    <small>Incomplete federal PDFs and state worksheets for @CaseTitle. Keep the unencrypted ZIP private. Request new drafts after changes. Do not file these copies.</small>
+                                    <button @onclick="() => DownloadForms(answer)">Download draft forms (.zip)</button>
+                                }
                             </CompletedAnswerTools>
                         </ContextualAgentChat>
                     }

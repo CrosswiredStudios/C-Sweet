@@ -15,16 +15,27 @@
                 else
                 {
                     <option value="partner">Member allocations · Form 1065</option>
+                    <option value="california">California LLC · Form 568</option>
                 }
             </select>
         </label>
-        @if (_section != "family")
+        @if (_section is not ("family" or "california"))
         {
             <label>@(_section == "partner" ? "Member" : _section == "rental" ? "Property" : "Entity") alias
                 <input autocomplete="off" maxlength="20" placeholder="For example, north" @bind="_name" @bind:event="oninput" @bind:after="ResetAmounts" />
             </label>
         }
-        @if (_section == "family")
+        @if (_section == "california")
+        {
+            <p>Confirm partnership taxation and California nexus first. Use this check only if the regular California LLC tax and fee apply to this entity.</p>
+            <button @onclick='() => Stage.InvokeAsync("state CA activity llc")'>Review LLC classification</button>
+            <label>California total income · Schedule IW
+                <input autocomplete="off" inputmode="decimal" maxlength="11" @bind="_a" @bind:event="oninput" />
+            </label>
+            <small>Use the California amount after sourcing. Verify the annual tax and estimated fee payments before entering the reviewed liability.</small>
+            <button disabled="@(!Number(_a))" @onclick='() => Stage.InvokeAsync($"state CA revenue {_a}")'>Review California income</button>
+        }
+        else if (_section == "family")
         {
             <p>Count each eligible dependent once. Check residency, support, age, custody, competing claims and ID eligibility. Exclude credits calculated here from your other credits and payments.</p>
             <div class="pair">

@@ -21,12 +21,14 @@ public sealed partial class BankAccountsRenderingTests
     private sealed class PacketDownload : IJSRuntime, IJSObjectReference
     {
         public List<(string Name, string Content)> Downloads { get; } = [];
+        public List<byte[]> FormDownloads { get; } = [];
         public ValueTask<T> InvokeAsync<T>(string identifier, object?[]? args) =>
             InvokeAsync<T>(identifier, default, args);
         public ValueTask<T> InvokeAsync<T>(string identifier, CancellationToken token, object?[]? args)
         {
             if (identifier == "import") return ValueTask.FromResult((T)(object)this);
             if (identifier == "downloadText") Downloads.Add(((string)args![0]!, (string)args[1]!));
+            if (identifier == "saveFormDrafts") FormDownloads.Add((byte[])args![0]!);
             return ValueTask.FromResult(default(T)!);
         }
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
@@ -68,12 +70,19 @@ public sealed partial class BankAccountsRenderingTests
             await renderer.Select(business.Id, 2, "200", "oninput");
             await renderer.Click(business.Id, "Review allocation");
             Assert.True(renderer.HasInput(chat.Id, "partner member 5500 200"));
+            await renderer.Select(business.Id, 0, "california");
+            await renderer.Click(business.Id, "Review LLC classification");
+            Assert.True(renderer.HasInput(chat.Id, "state CA activity llc"));
+            await renderer.Select(business.Id, 0, "250000", "oninput");
+            await renderer.Click(business.Id, "Review California income");
+            Assert.True(renderer.HasInput(chat.Id, "state CA revenue 250000"));
             await renderer.Select(id, 0, "South", "oninput");
             await renderer.Click(id, "Select business case");
             var second = renderer.Child<ContextualAgentChat>(id);
             Assert.NotEqual(chat.Id, second.Id);
             Assert.Equal("[business 2026 south] ", second.Instance.Prefix);
             Assert.False(renderer.HasInput(second.Id, "partner member 5500 200"));
+            Assert.False(renderer.HasInput(second.Id, "state CA revenue 250000"));
             await renderer.Click(id, "Use original case");
             Assert.Equal("[business 2026] ", renderer.Child<ContextualAgentChat>(id).Instance.Prefix);
             await renderer.Click(id, "Personal");
@@ -114,6 +123,13 @@ public sealed partial class BankAccountsRenderingTests
             Assert.Empty(download.Downloads);
             await renderer.Click(tools, "Download review packet");
             Assert.Equal(("tax-review-personal-2026.txt", packet), Assert.Single(download.Downloads));
+            Assert.Equal("form drafts", personal.Instance.Suggestions["Prepare federal PDF drafts"]);
+            int foreign = await renderer.RenderTools(personal.Instance, PartnershipForms);
+            Assert.False(renderer.Shows(foreign, "Download draft forms (.zip)"));
+            int forms = await renderer.RenderTools(personal.Instance, FormReply("household", PersonalForms));
+            Assert.Empty(download.FormDownloads);
+            await renderer.Click(forms, "Download draft forms (.zip)");
+            Assert.True(Assert.Single(download.FormDownloads).Length > 10000);
             await renderer.Select(id, 0, "2025");
             Assert.False(renderer.HasChild<FinanceTaxOrganizer>(id));
             Assert.DoesNotContain(handler.Requests, p => p.Contains("communications"));
