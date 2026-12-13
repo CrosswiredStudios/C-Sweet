@@ -60,6 +60,7 @@ public sealed partial class BankAccountsRenderingTests
             Assert.Equal("read w2", personal.Instance.AttachmentCommand);
             Assert.Equal("review w2s", personal.Instance.Suggestions["Review W-2 totals by state"]);
             Assert.Equal("check return", personal.Instance.Suggestions["Check return"]);
+            Assert.Equal("filing options", personal.Instance.Suggestions["Explore filing options"]);
             Assert.DoesNotContain("confirm distinct w2", personal.Instance.Suggestions.Values);
             Assert.DoesNotContain(personal.Instance.Suggestions.Values, text => text.Contains("posting"));
         });
@@ -196,7 +197,24 @@ public sealed partial class BankAccountsRenderingTests
             }));
             return id;
         }
-        public Task Select(int id, int index, string value)
+        public async Task<int> OpenFiling(BookView book, int year, bool personal, Action<BookChange> save, int? existing = null)
+        {
+            int id = existing ?? AssignRootComponentId(InstantiateComponent(typeof(FinanceFilingPanel)));
+            await RenderRootComponentAsync(id, ParameterView.FromDictionary(new Dictionary<string, object?>
+            {
+                ["Book"] = book, ["Year"] = year, ["Personal"] = personal,
+                ["Save"] = EventCallback.Factory.Create(this, save)
+            }));
+            return id;
+        }
+        public string[] Sites(int id)
+        {
+            var frames = GetCurrentRenderTreeFrames(id);
+            return frames.Array.Take(frames.Count)
+                .Where(f => f.FrameType == RenderTreeFrameType.Attribute && f.AttributeName == "href")
+                .Select(f => (string)f.AttributeValue).ToArray();
+        }
+        public Task Select(int id, int index, object value)
         {
             var frames = GetCurrentRenderTreeFrames(id);
             var handler = frames.Array.Take(frames.Count)

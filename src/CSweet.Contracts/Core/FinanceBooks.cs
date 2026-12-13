@@ -22,7 +22,12 @@ public sealed record BookChange(Guid Revision, Guid RequestId, string Action, Da
     string? Name = null, decimal Amount = 0, string? Account = null, string? Unit = null, string? Note = null,
     string? Reference = null, Guid? Target = null, LedgerLine[]? Lines = null, Guid? Snapshot = null,
     string? Csv = null, decimal Quantity = 0, int RepeatMonths = 0, string? Kind = null, Guid? Delegate = null,
-    string[]? Topics = null, bool IncludePrior = false);
+    string[]? Topics = null, bool IncludePrior = false)
+{
+    // Preserve serialized command digests for retries from before the filing log existed.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public FilingReport? Filing { get; init; }
+}
 
 public sealed class BookData
 {
@@ -44,6 +49,7 @@ public sealed class BookData
     public List<Journal> Journal { get; init; } = [];
     public Dictionary<Guid,SettlementLink> SettlementLinks { get; init; } = [];
     public List<ProviderMatch> ProviderMatches { get; init; } = [];
+    public List<FilingEntry> FilingHistory { get; init; } = [];
     public List<BookItem> Items { get; init; } = [];
     public List<BookRule> Rules { get; init; } = [];
     public List<ReviewDecision> Decisions { get; init; } = [];

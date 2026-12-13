@@ -49,9 +49,11 @@
     <Project Path="tests/CSweet.HostedAccount.Tests/CSweet.HostedAccount.Tests.csproj" />
     <Project Path="tests/CSweet.Mobile.Transport.Tests/CSweet.Mobile.Transport.Tests.csproj" />
     <Project Path="tests/CSweet.IntegrationTests/CSweet.IntegrationTests.csproj" />
+    <Project Path="tests/CSweet.Finance.FilingCheck.Tests/CSweet.Finance.FilingCheck.Tests.csproj" />
     <Project Path="tests/CSweet.UnitTests/CSweet.UnitTests.csproj" />
   </Folder>
   <Folder Name="/tools/">
+    <Project Path="tools/CSweet.Finance.FilingCheck/CSweet.Finance.FilingCheck.csproj" />
     <Project Path="tools/CSweet.RemoteMcp.Probe/CSweet.RemoteMcp.Probe.csproj" />
   </Folder>
 </Solution>

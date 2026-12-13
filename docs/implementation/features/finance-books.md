@@ -61,6 +61,14 @@ In **Tax center → Jurisdiction checks**, add manual reviews for the federal re
 
 `FinanceHandoffs.Prepare` generates the `csweet.finance.review.v1` preview. The server checks authorization, year, original revision, item identity, status and membership in the selected register on download. The UI compares the server response to the preview before saving. An expired selection requires a refresh. A file includes up to 1,000 records with labels, unit names, reference IDs, dates, values and review flags. Free-text notes and attachments stay in the book. The JSON file is unencrypted. Use aliases, inspect it before sharing and confirm any subsequent external activity independently.
 
+### Filing options and personal records
+
+Open **Tax center → Filing options**. The directory works without hiring an agent, connecting a bank or setting up a filing vendor. Choose US for federal resources or select a jurisdiction. The panel separates individual programs from business filing options. Check the applicable return, tax year, eligibility and fees on the linked site before entering data. See [Free filing and direct e-file](finance-filing.md) for program limits and the engineering path to direct transmission.
+
+To record an original calendar-year return filed elsewhere, use the USD book for that scope, select the completed tax year, choose a jurisdiction and record the actual event date. Check the confirmation box and use **Save to my log**. After a rejection, follow the agency's directions and correct the filing outside C-Sweet. Record a resubmission only after sending it. To fix a mistaken log entry, undo the most recent event for that jurisdiction. The correction stays in the book's audit history.
+
+`FilingLog` and `BookEditor.RecordFiling` keep each year's federal and regional records separate. A log entry has no receipt number, attachment or free-text note. Entries never initiate a filing or payment, clear organizer tasks or establish acceptance with an agency. Preserve the official confirmation securely. This log covers one original return per year, jurisdiction and book. Track amendments, multiple entities and fiscal years separately.
+
 ### Comparing Stripe payouts and Gusto payroll
 
 In a business USD book, post the bank entries, then open **Operations → Compare Stripe payouts and Gusto payroll with the bank**. Choose the provider and month. Review excluded records, amounts and dates. Use **Hide matched transactions** to work through the remainder. Check the bank account and the destination in the provider before confirming. **Remove match only** removes the association. Reversing the journal removes the match as well. Neither action changes the provider.

@@ -1,0 +1,14 @@
+.filing, .log, .routes { display:grid; gap:.85rem; min-width:0; }
+.heading, .choices, .attest { display:flex; flex-wrap:wrap; align-items:end; gap:.75rem; }
+.heading { justify-content:space-between; }
+.routes { grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr)); }
+.routes > div { display:grid; align-content:start; gap:.45rem; border:1px solid var(--edge); border-radius:.65rem; padding:.95rem; overflow-wrap:anywhere; }
+h2,h3,p,ol { margin:0; }
+a { color:var(--accent); text-decoration:underline; text-underline-offset:.16rem; }
+label:not(.attest) { display:grid; gap:.3rem; min-width:0; }
+.attest { align-items:center; flex-wrap:nowrap; }
+.choices:empty { display:none; }
+.log { border-top:1px solid var(--edge); padding-top:1rem; }
+.note { padding:.6rem .85rem; background:var(--tint); border-left:3px solid var(--accent); }
+button[aria-pressed="true"] { color:white; background:var(--ink); }
+select,input { min-width:0; max-width:100%; }

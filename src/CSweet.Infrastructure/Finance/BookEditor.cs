@@ -322,6 +322,8 @@ internal sealed partial class BookEditor(BookData data, BookChange change, strin
         Money(c.Amount,false);
         switch(c.Action)
         {
+            case "record-filing":
+                return RecordFiling();
             case "jurisdictions":
                 var newChecks=FinanceHandoffs.AddJurisdictionChecks(data,c.Date.Year,c.Topics);
                 return $"{newChecks} jurisdiction checks added for {c.Date.Year}";

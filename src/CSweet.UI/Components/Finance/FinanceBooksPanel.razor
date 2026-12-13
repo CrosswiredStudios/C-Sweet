@@ -432,6 +432,7 @@
             {
                 var taxRows=Register().Where(i=>i.Kind is "Document" or "Tax question" or "Opportunity" or "Filing review").ToArray();
                 <FinanceOrganizerInterview @key="_year" Year="_year" Data="Data" Submit="Organize" />
+                <FinanceFilingPanel @key="(Endpoint, _year, Scope)" Year="_year" Book="book" Personal="@(Scope=="personal")" Save="Apply" />
                 <FinanceHandoffPanel @key="(book.Revision, _year, _page)" Year="_year" Book="book" Endpoint="@Endpoint"
                     Download="Download" Personal="@(Scope=="personal")" Tax="true" AddChecks="AddChecks"/>
                 <section class="panel stack">
@@ -444,6 +445,7 @@
                         <button @onclick='()=>TaxDraft("questions")'>Ask for missing information</button>
                         <button @onclick='()=>TaxDraft("savings")'>Review opportunities</button>
                         <button @onclick='()=>TaxDraft("sources")'>Verify editions</button>
+                        <button @onclick='()=>TaxDraft("filing options")'>Ask about filing options</button>
                     </div>
                     @ExportButton
                 </section>

@@ -1,0 +1,204 @@
+@using CSweet.Contracts.Core
+
+<section class="panel filing" aria-label="Filing options and personal records">
+    <div class="heading">
+        <div>
+            <div class="eyebrow">@Year · @(Personal ? "Individual" : "Business")</div>
+            <h2>Filing options</h2>
+        </div>
+        <label>Jurisdiction
+            <select @bind="_area" @bind:after="Reset">
+                @foreach (var code in FinanceHandoffs.Jurisdictions.OrderBy(c => c != "US").ThenBy(c => FilingSites.Names[c]))
+                {
+                    <option value="@(code)">@FilingSites.Names[code] · @(code)</option>
+                }
+            </select>
+        </label>
+    </div>
+    <p>Choose where to file. Links open official sites in a new tab. C-Sweet sends no return data and cannot sign or submit a return.</p>
+    @if (Year >= Book.Today.Year)
+    {
+        <p class="note">Calendar year @Year has not ended. Check @Year forms and availability during the @(Year + 1) filing season.</p>
+    }
+    else if (Year < Book.Today.Year - 1)
+    {
+        <p class="note">Prior year · Check whether the authority accepts @Year returns. Current-season programs may exclude earlier years.</p>
+    }
+
+    <div class="routes">
+        @if (_area == "US")
+        {
+            @if (Personal)
+            {
+                @if (Year >= Book.Today.Year - 1 && Year <= Book.Today.Year)
+                {
+                    <div>
+                        <strong>Federal self-entry</strong>
+                        <a href="@FilingSites.Fillable" target="_blank" rel="noopener noreferrer">Free File Fillable Forms ↗</a>
+                        <small>Free for any income level. Check the tax year, schedules and attachment limits. File states separately.</small>
+                    </div>
+                    <div>
+                        <strong>Guided preparation</strong>
+                        <a href="@FilingSites.Guided" target="_blank" rel="noopener noreferrer">IRS Free File ↗</a>
+                        <small>Start on IRS.gov. Check eligibility and partner terms. Some state returns cost extra.</small>
+                    </div>
+                }
+                <div>
+                    <strong>Free help</strong>
+                    <a href="@FilingSites.Volunteer" target="_blank" rel="noopener noreferrer">Volunteer assistance ↗</a>
+                    <small>Ask the site about qualifications, tax years and complex returns before sharing documents.</small>
+                </div>
+            }
+            else
+            {
+                <div>
+                    <strong>Business returns</strong>
+                    <a href="@FilingSites.Business" target="_blank" rel="noopener noreferrer">IRS business filing options ↗</a>
+                    <small>Check the exact entity, form, tax year and fees. For Schedule C, also review the owner's personal filing options.</small>
+                </div>
+                <div>
+                    <strong>Before choosing paper</strong>
+                    <a href="https://www.irs.gov/taxtopics/tc803" target="_blank" rel="noopener noreferrer">E-file requirements ↗</a>
+                    <small>Check electronic filing mandates and any applicable waiver rules for the entity.</small>
+                </div>
+            }
+            <div>
+                <strong>Without commercial software</strong>
+                <a href="https://www.irs.gov/forms-instructions" target="_blank" rel="noopener noreferrer">IRS forms and instructions ↗</a>
+                <small>If permitted, use the correct forms and <a href="https://www.irs.gov/filing/where-to-file-paper-tax-returns-with-or-without-a-payment" target="_blank" rel="noopener noreferrer">mailing address ↗</a>. Printing and postage may cost extra.</small>
+            </div>
+        }
+        else
+        {
+            @if (Personal && FilingSites.Individual(_area) is { } site)
+            {
+                <div>
+                    <strong>@_area · State-listed free option</strong>
+                    <a href="@site.Url" target="_blank" rel="noopener noreferrer">@site.Name ↗</a>
+                    <small>Check that the program accepts your year, residency, filing history and required forms. Check payment fees separately.</small>
+                </div>
+            }
+            else
+            {
+                <div>
+                    <strong>@_area · Ask the authority</strong>
+                    <a href="@FilingSites.Authority(_area)" target="_blank" rel="noopener noreferrer">Find the @FilingSites.Names[_area] tax office ↗</a>
+                    <small>We haven't verified a free program here for this return type. Confirm forms, eligibility and any fees directly.</small>
+                </div>
+            }
+            @if (_area is "AS" or "GU" or "MP" or "PR" or "VI")
+            {
+                <div><strong>Territory returns</strong>
+                    <a href="https://www.irs.gov/publications/p570" target="_blank" rel="noopener noreferrer">IRS territory guidance ↗</a>
+                    <small>Verify residence, sourcing, tax year and filing destination separately.</small>
+                </div>
+            }
+        }
+    </div>
+    @if (Personal && _area == "US" && Year >= Book.Today.Year - 1 && Year <= Book.Today.Year)
+    {
+        <small>Both Free File options are part of an IRS public-private program. Confirm seasonal availability and any costs before continuing.</small>
+    }
+    @if (Book.Currency == "USD")
+    {
+        var history = FilingLog.For(Book.Data, Year, _area).ToArray();
+        var latest = history.LastOrDefault();
+        <div class="log">
+            <h3>Your filing log · @_area</h3>
+            <small>For the original calendar-year return. Entries are your own records. Keep official responses separately. Recording an event never files, retries, pays, or completes organizer checks.</small>
+            <div class="choices">
+                @foreach (var entry in Book.Data.FilingHistory.Where(e => e.Report.Year == Year)
+                    .GroupBy(e => e.Report.Jurisdiction).Select(g => g.Last()).OrderBy(e => e.Report.Jurisdiction))
+                {
+                    <button aria-pressed="@(entry.Report.Jurisdiction == _area ? "true" : "false")"
+                        @onclick="() => SelectArea(entry.Report.Jurisdiction)">@entry.Report.Jurisdiction · @entry.Report.Outcome</button>
+                }
+            </div>
+            @if (latest != null)
+            {
+                <ol>
+                    @foreach (var entry in history)
+                    {
+                        <li>@entry.Date.ToString("yyyy-MM-dd") · @entry.Report.Outcome</li>
+                    }
+                </ol>
+                <p class="note" role="status">@Next(latest.Report.Outcome)</p>
+            }
+            @if (Year < Book.Today.Year)
+            {
+                <div class="choices">
+                    <label>What happened outside C-Sweet?
+                        <select @bind="_outcome" @bind:after="ClearConfirmation">
+                            <option value="">Select an event</option>
+                            @foreach (var action in FilingLog.Choices(latest))
+                            {
+                                <option value="@action">@(action == FilingLog.Undo ? "Correct the last entry" : action)</option>
+                            }
+                        </select>
+                    </label>
+                    @if (_outcome != FilingLog.Undo)
+                    {
+                        <label>Actual event date
+                            <input type="date" @bind="_date" @bind:after="ClearConfirmation" min="@Minimum(latest)" max="@Book.Today.ToString("yyyy-MM-dd")" />
+                        </label>
+                    }
+                </div>
+                @if (_outcome != "")
+                {
+                    <label class="attest">
+                        <input type="checkbox" @bind="_confirmed"/>
+                        @(_outcome == FilingLog.Undo
+                            ? "Remove the last local entry only. This keeps the audit history and changes nothing at the agency."
+                            : $"I verified this {_area} {Year} event against my submission record or the authority's response.")
+                    </label>
+                    <div><button class="primary" disabled="@(!_confirmed || (_outcome != FilingLog.Undo && !_date.HasValue))"
+                        @onclick="() => Record(latest)">Save to my log</button></div>
+                }
+            }
+        </div>
+    }
+    else
+    {
+        <small>Open the USD book to keep the filing log in one place.</small>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public BookView Book { get; set; } = default!;
+    [Parameter] public int Year { get; set; }
+    [Parameter] public bool Personal { get; set; }
+    [Parameter] public EventCallback<BookChange> Save { get; set; }
+    private string _area = "US", _outcome = "";
+    private DateOnly? _date;
+    private bool _confirmed;
+    private Guid? _revision;
+
+    protected override void OnParametersSet()
+    {
+        if (_revision == Book.Revision) return;
+        _revision = Book.Revision;
+        Reset();
+    }
+
+    private void Reset() { _confirmed = false; _date = null; _outcome = ""; }
+    private void ClearConfirmation() => _confirmed = false;
+    private void SelectArea(string area) { _area = area; Reset(); }
+    private string Minimum(FilingEntry? entry) => (entry?.Date ?? new DateOnly(Year + 1, 1, 1)).ToString("yyyy-MM-dd");
+
+    private static string Next(string result) => result switch
+    {
+        FilingLog.Rejected => "Review the rejection notice, correction instructions and deadline promptly. Only record resubmission after sending the correction.",
+        FilingLog.Accepted => "Keep the acceptance notice. Check payment obligations and the status of each other jurisdiction separately.",
+        _ => "Awaiting a response. Check the filing channel before sending again to avoid a duplicate."
+    };
+
+    private Task Record(FilingEntry? latest)
+    {
+        if (!_confirmed || !FilingLog.Choices(latest).Contains(_outcome) ||
+            (_outcome != FilingLog.Undo && _date == null)) return Task.CompletedTask;
+        _confirmed = false;
+        return Save.InvokeAsync(new BookChange(Book.Revision, Guid.NewGuid(), "record-filing",
+            _outcome == FilingLog.Undo ? Book.Today : _date!.Value, Target: latest?.Request)
+            { Filing = new(Year, _area, _outcome) });
+    }
+}
