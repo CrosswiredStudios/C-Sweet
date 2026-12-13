@@ -1,0 +1,13 @@
+@inject IGenAiProviderApiClient Api
+
+<a href="@Api.MediaContentUrl(AssetId, OrganizationId)" download>
+    <MudIcon Icon="@Icons.Material.Outlined.AttachFile" Size="Size.Small" />
+    <span class="evidence-copy"><span class="evidence-name">@WorkBoardWorkspacePresentation.CardText(Label)</span><small>Download media</small></span>
+    <MudIcon Icon="@Icons.Material.Outlined.Download" Size="Size.Small" />
+</a>
+
+@code {
+    [Parameter, EditorRequired] public Guid OrganizationId { get; set; }
+    [Parameter, EditorRequired] public Guid AssetId { get; set; }
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+}
