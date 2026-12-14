@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-__SCRIPT_HASH__'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'; connect-src 'none'; object-src 'none'">
+<title>2025 · Official forms companion</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f7f8;color:#162e39;font:16px/1.5 system-ui,sans-serif}main{max-width:880px;margin:2rem auto;padding:0 1rem}header,section{margin:1rem 0;padding:clamp(16px,4vw,32px);border-radius:14px;background:white;border:1px solid #d1dedf}
+header{color:white;background:#103945}h1{font-size:clamp(24px,5vw,36px);line-height:1.2;margin:.4rem 0}h2{font-size:21px;margin:0 0 .5rem}p{margin:.6rem 0}label{display:flex;align-items:flex-start;gap:.65rem;margin:.8rem 0}input[type=checkbox]{accent-color:#00695e;flex-shrink:0;width:19px;height:19px}fieldset{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,215px),1fr));gap:.7rem;padding:.9rem;border:1px solid #bed0d3;border-radius:9px;margin:1rem 0;min-width:0}fieldset label{display:grid;gap:.2rem;margin:0;font-size:.9rem;font-weight:550}legend,summary{font-weight:650}input,select,button{min-width:0;font:inherit;padding:.55rem;border-radius:6px;border:1px solid #859ba1}button{background:#04685e;color:white;cursor:pointer;border:0;font-weight:650;padding:.8rem 1.1rem;margin:.5rem .5rem .5rem 0}.clear{color:#123846;background:#e5edee}table{width:100%;font-size:.95rem;border-collapse:collapse;font-variant-numeric:tabular-nums}td,th{padding:.42rem;text-align:right;border-bottom:1px solid #dfebed}td:first-child,th:first-child{text-align:left}details{margin:1.2rem 0}summary{cursor:pointer}a{color:#065f56}#error{color:#8b2506;font-weight:bold}.brief{background:#f1f7f6;border-radius:6px;padding:12px}.scroll{overflow:auto}small{letter-spacing:.07rem}
+@media print{button,input,fieldset,#profile{display:none}body:before{content:"Private transfer guide only • Do not file";font-weight:bold}}
+</style>
+</head>
+<body><main>
+<header><small>C-SWEET &nbsp; / &nbsp; PERSONAL &nbsp; / &nbsp; 2025</small>
+<h1>Complete your official forms</h1>
+<p id="summary"></p>
+<p>This offline guide and its data files cannot be filed. Extract the entire ZIP first. Open the blank agency PDFs in a compatible desktop PDF viewer and verify the 2025 edition.</p></header>
+<noscript>Enable JavaScript in a trusted local viewer or use the original forms and agency instructions directly.</noscript>
+<section><h2>1 &nbsp; Check every W-2</h2><p>Compare each row with your original. Correct any difference in your private TaxPrep case and download a new kit.</p>
+<div class="scroll"><table><thead><tr><th>Job</th><th>1 · Wages</th><th>2 · Federal</th><th>16 · CA wages</th><th>17 · CA tax</th></tr></thead><tbody id="jobs"></tbody></table></div>
+<p class="brief" id="balances"></p></section>
+<section><h2>2 &nbsp; Confirm the filing assumptions</h2>
+<p>Stop if any statement is inaccurate or uncertain. Use the complete agency instructions or get help with exceptions.</p>
+<div id="checks"></div></section>
+<section id="profile"><h2>3 &nbsp; Choose how to add personal details</h2>
+<p>Keep identity, bank details and IP PINs out of chat. The default option leaves identity fields for you to enter directly in the PDFs. No information is sent by this page.</p>
+<label><input id="personal" type="checkbox">Also include identity in the unencrypted form data downloads on this device. I am using a private computer and can keep those files secure.</label>
+<div id="identity" hidden></div>
+<p>Enter bank instructions, any required IP PINs and signatures only on the official forms. This page has no autosave. Keep the ZIP and downloads out of shared or synced folders.</p>
+<button type="button" id="review">Show form entries</button><button class="clear" id="clear" type="button">Clear private fields</button>
+<p id="error" role="alert"></p></section>
+<section id="result" hidden><h2>4 &nbsp; Transfer and verify</h2>
+<p>Open each original PDF. Enter the listed values by hand for free, or use Import Data in a compatible desktop PDF editor with the matching XFDF file. Some viewers lack import support or ignore fields. Compare every page after saving and again in print preview. Some viewers leave checked boxes looking empty. Check the filing status, all selections and repeated names on the actual printed copy. If anything is missing, complete a fresh original manually.</p>
+<p id="missing" class="brief"></p>
+<div id="documents"></div>
+<h2>5 &nbsp; Finish each return separately</h2>
+<ul>
+<li>Check your address, dates of birth, occupations, tax IDs, dependent details, all elections and any IP PINs. Follow the current refund or payment instructions. This guide applies the full overpayment to a refund.</li>
+<li id="attachments"></li>
+<li>Check original return deadlines, extensions, any payments already made and late charges before using these figures. For a balance due, check estimated tax penalties separately. Download a new kit if the facts change.</li>
+<li>Review the final tax-year instructions for Form 1040 and California Form 540 for signatures, attachment order and current mailing destinations. Both spouses sign a joint return. Keep separate copies and proof of mailing. This tool does not transmit or pay.</li>
+</ul></section></main>
+<script type="application/json" id="source">__TRANSFER__</script>
+<script>
+"use strict";
+function prepare(data, person) {
+  const docs = {};
+  const add = (doc, key, value) => {
+    if (value === "") return;
+    const field = data.maps[doc][key];
+    if (!field || (value === true && !field[1])) throw Error("Unknown field. Get a new kit.");
+    docs[doc].push({key, name:field[0], value:value === true ? field[1] : String(value)});
+  };
+  for (const [doc, entries] of Object.entries(data.lines)) {
+    docs[doc] = [];
+    for (const [key, amount] of Object.entries(entries)) add(doc,key,amount);
+  }
+  const flag = (doc,...keys) => keys.forEach(key => add(doc,key,true));
+  const status = data.joint ? "joint" : "single";
+  flag("1040",status,"home","noDigital","noDesignee");
+  flag("CA540",status,"same","table","coverage","noUseTax","noSharing","noDesignee");
+  if (docs["8812"]) {
+    flag("8812","12yes");
+    if (data.lines["8812"]["17"] > 0) flag("8812","19yes","16bNo");
+  }
+  for (let i=0; i<data.kids; i++) flag("1040","resident"+i,"us"+i,"ctc"+i);
+  if (!person) return docs;
+  const used = new Set();
+  function validate(p,child) {
+    if (!/^\d{9}$/.test(p.ssn) || /^(000|666|9)|^...00|0000$/.test(p.ssn) || used.has(p.ssn))
+      throw Error("Check the format and uniqueness of every SSN.");
+    used.add(p.ssn);
+    if (child && (p.dob < "2009-01-01" || p.dob > "2025-12-31" ||
+        ![person.primary, person.spouse].some(a => a && a.dob < p.dob)))
+      throw Error("Verify each child's age against the 2025 eligibility rules.");
+    if (!child && (p.dob <= "1961-01-01" || p.dob > "2007-12-31"))
+      throw Error("This guide covers adult filers under 65 for 2025 only.");
+  }
+  const first = p => [p.first,p.middle].filter(Boolean).join(" ");
+  const full = p => first(p)+" "+p.last;
+  const dashed = n => n.slice(0,3)+"-"+n.slice(3,5)+"-"+n.slice(5);
+  const date = n => n.slice(5,7)+"/"+n.slice(8)+"/"+n.slice(0,4);
+  for (const [a,prefix] of [[person.primary,""],[person.spouse,"spouse"]]) {
+    if (!a) continue;
+    validate(a,false);
+    const key = k => prefix ? prefix+k[0].toUpperCase()+k.slice(1) : k;
+    add("1040",key("first"),first(a));
+    add("1040",key("last"),a.last);
+    add("1040",key("ssn"),a.ssn);
+    add("1040",key("occupation"),a.occupation);
+    for (const k of ["first","middle","last"]) add("CA540",key(k),a[k]);
+    add("CA540",key("ssn"),dashed(a.ssn));
+    add("CA540",key("dob"),date(a.dob));
+  }
+  for (const doc of ["1040","CA540"]) {
+    for (const k of ["street","unit","city","zip"]) add(doc,k,person.address[k]);
+    add(doc,"state","CA");
+  }
+  add("CA540","county",person.address.county);
+  add("CA540","repeatName",full(person.primary));
+  add("CA540","repeatSsn",dashed(person.primary.ssn));
+  for (const doc of ["8812","EIC"]) if (docs[doc]) {
+    add(doc,"names",full(person.primary)+(data.joint ? " & "+full(person.spouse) : ""));
+    add(doc,"ssn",dashed(person.primary.ssn));
+  }
+  person.children.forEach((c,i) => {
+    validate(c,true);
+    for (const doc of ["1040","CA540"]) {
+      for (const key of ["first","last","relation"]) add(doc,key+i,c[key]);
+      add(doc,"ssn"+i,doc==="1040" ? c.ssn : dashed(c.ssn));
+    }
+    if (docs.EIC) {
+      add("EIC","name"+i,full(c));
+      add("EIC","ssn"+i,dashed(c.ssn));
+      for (let digit=0;digit<4;digit++) add("EIC","birth"+i+digit,c.dob[digit]);
+      add("EIC","relation"+i,c.relation);
+      add("EIC","months"+i,"12");
+    }
+  });
+  return docs;
+}
+function xfdf(doc,entries) {
+  const escape = v => v.replaceAll("&","&amp;").replaceAll('"',"&quot;").replaceAll("<","&lt;").replaceAll(">","&gt;");
+  const root = new Map();
+  for (const {name,value} of entries) {
+    let node = root;
+    const parts = name.split(".");
+    for (const part of parts.slice(0,-1)) {
+      if (!node.has(part)) node.set(part,new Map());
+      node = node.get(part);
+    }
+    if (node.has(parts.at(-1))) throw Error("Duplicate form field.");
+    node.set(parts.at(-1),value);
+  }
+  function xml(node) {
+    return [...node].map(([name,v]) => '<field name="'+escape(name)+'">'+
+      (v instanceof Map ? xml(v) : "<value>"+escape(v)+"</value>")+"</field>").join("");
+  }
+  return '<?xml version="1.0" encoding="UTF-8"?><xfdf xmlns="http://ns.adobe.com/xfdf/" xml:space="preserve"><f href="'+doc+'.pdf"/><fields>'+xml(root)+'</fields></xfdf>';
+}
+function start() {
+  const el = id => document.getElementById(id);
+  const data = JSON.parse(el("source").textContent);
+  const put = (p,tag,text) => {const a=document.createElement(tag);a.textContent=text;p.append(a);return a;};
+  const money = n => n.toLocaleString("en-US",{style:"currency",currency:"USD"});
+  el("summary").textContent=(data.joint?"Married filing jointly":"Single")+" · California full-year resident · "+data.kids+(data.kids===1?" qualifying child":" qualifying children");
+  for (const [i,job] of data.jobs.entries()) {
+    const tr=put(el("jobs"),"tr","");
+    for (const v of [i+1,...job.map(money)]) put(tr,"td",v);
+  }
+  const fed=data.lines["1040"], ca=data.lines.CA540;
+  const balance=(refund,due) => due ? "balance "+money(due) : "refund "+money(refund || 0);
+  el("balances").textContent="Federal "+balance(fed["35a"],fed["37"])+" · California "+balance(ca["115"],ca["114"])+" · Before any penalties or interest";
+  const checks=[
+    "These are all of our 2025 W-2s. I verified every box and payment, including corrections. There is no other income, rental activity, business, K-1, estimated payment or prior-year overpayment.",
+    "I confirmed the filing status shown above. All filers are adult U.S. residents under 65, with valid SSNs, full-year principal homes in California, no blindness and no dependency claims against them. The current mailing address is the principal residence.",
+    "I checked federal and state deductions, including tips, overtime, vehicle interest and itemizing. Only the standard deductions shown apply. No state adjustments, use tax, additional taxes, uncovered months, marketplace reconciliation, special filings or additional credits including renter’s credit apply.",
+    "I reviewed the digital asset question and answer No. I want any overpayment refunded in full. I decline the election fund, third-party designees, optional donations, voter and donor elections and California health information sharing.",
+    "I checked the filing date, extensions, payments and penalty instructions. No additional return entries for penalties or interest apply.",
+    "I verified EIC and child credit eligibility separately, including SSN rules and prior denials. No Form 8862 is required. I have no other dependents."
+  ];
+  if (fed["27a"]===0) checks.push("I checked the 2025 earned income credit instructions and verified that no EIC is due.");
+  if (data.kids) checks.push("Each child qualifies for both federal credits and the California exemption, is under 17 at year-end, lived with us in the U.S. all year and has no competing claim. I will check student and disability boxes separately.");
+  for (const text of checks) {
+    const l=put(el("checks"),"label",text), c=document.createElement("input");
+    c.type="checkbox";c.autocomplete="off";l.prepend(c);
+  }
+  function group(title,fields) {
+    const box=put(el("identity"),"fieldset","");
+    put(box,"legend",title);
+    const inputs={};
+    for (const [key,label] of Object.entries(fields)) {
+      const input=put(put(box,"label",label),"input","");
+      input.autocomplete="off";input.spellcheck=false;input.required=!["middle","unit"].includes(key);
+      input.type=key==="dob"?"date":key==="ssn"?"password":"text";
+      input.maxLength=({middle:1,zip:5,ssn:9,first:16,last:20,relation:12,occupation:20,unit:8})[key]||32;
+      if (key==="zip") input.pattern="9[0-6][0-9]{3}";
+      if (key==="ssn") {input.pattern="[0-9]{9}";input.inputMode="numeric";}
+      if (key==="dob") {input.min="1900-01-01";input.max="2025-12-31";}
+      inputs[key]=input;
+    }
+    return () => Object.fromEntries(Object.entries(inputs).map(([key,input])=>{
+      if (!input.checkValidity() || (input.required && !input.value.trim())) {
+        input.focus();throw Error("Check the highlighted field in "+title+".");
+      }
+      return [key,input.value.trim()];
+    }));
+  }
+  const basic={first:"First name",last:"Last name",ssn:"SSN · 9 digits",dob:"Birth date"};
+  const adult={...basic,middle:"Middle initial if any",occupation:"Occupation"};
+  const primary=group("You",adult), spouse=data.joint?group("Spouse",adult):null;
+  const address=group("California address",{street:"Number and street",unit:"Unit if any",city:"City",zip:"California ZIP",county:"County"});
+  const children=Array.from({length:data.kids},(_,i)=>group("Child "+(i+1),{...basic,relation:"Relationship"}));
+  function hide() {
+    el("result").hidden=true;el("documents").replaceChildren();el("error").textContent="";
+  }
+  function clear() {
+    hide();
+    for (const field of el("identity").querySelectorAll("input")) field.value="";
+  }
+  document.addEventListener("input",hide);
+  el("personal").onchange=()=>{clear();el("identity").hidden=!el("personal").checked;};
+  function reset() {
+    clear();el("identity").hidden=true;
+    for (const c of document.querySelectorAll("input[type=checkbox]")) c.checked=false;
+  }
+  el("clear").onclick=reset;
+  window.addEventListener("pagehide",reset);
+  reset();
+  el("review").onclick=()=>{
+    hide();
+    try {
+      if (el("checks").querySelector("input:not(:checked)")) throw Error("Review each assumption first. Stop if any do not apply.");
+      const p=el("personal").checked?{primary:primary(),spouse:spouse?.(),address:address(),children:children.map(f=>f())}:null;
+      const docs=prepare(data,p);
+      el("missing").textContent=(p?"Verify every imported personal field. ":"Enter names, SSNs, birth dates, occupation, county, address and all dependent details directly on the original forms. ")+
+        "Check main home, status, digital assets, use tax, full-year coverage and designee choices. Fill in all other required declarations.";
+      el("attachments").textContent="Federal · Attach the correct W-2 copies"+(docs["8812"]?", Schedule 8812":"")+(docs.EIC?" and Schedule EIC":"")+
+        ". California · Include the state copies of each W-2"+(docs["8812"]?" and the required federal return and schedules.":" and check the Form 540 attachment instructions.");
+      for (const [doc,entries] of Object.entries(docs)) {
+        const row=put(el("documents"),"details","");
+        const title=({"1040":"Federal Form 1040","8812":"Schedule 8812","CA540":"California Form 540","EIC":"Schedule EIC"})[doc];
+        put(row,"summary",title);
+        const link=put(row,"a","Open original "+doc+".pdf");
+        link.href="./"+doc+".pdf";link.target="_blank";link.rel="noopener noreferrer";
+        put(row,"br","");
+        const button=put(row,"button","Save "+doc+" data (.xfdf)");
+        button.onclick=()=>{
+          const url=URL.createObjectURL(new Blob([xfdf(doc,entries)],{type:"application/vnd.adobe.xfdf"}));
+          const a=document.createElement("a");a.href=url;a.download=doc+".xfdf";a.click();
+          setTimeout(()=>URL.revokeObjectURL(url),30000);
+        };
+        const table=put(row,"table","");
+        const order = k => /^(\d+)/.test(k) ? parseInt(k,10) : 0;
+        for (const {key,value} of entries.slice().sort((a,b)=>order(a.key)-order(b.key))) {
+          const tr=put(table,"tr","");
+          const label=({taxpayers:"7 · Personal count",personal:"7 · Exemptions",dependents:"10 · Dependent count",dependentCredit:"10 · Credit",count:"16b · Children",home:"U.S. main home",noDigital:"Digital assets · No",noDesignee:"Designee · No",same:"Same residence",table:"31 · Tax table",coverage:"92 · Full year",noSharing:"Health information · No",noUseTax:"91 · None owed","19yes":"19 · Yes","12yes":"12 · Yes","16bNo":"16b below $5,100 · No"})[key] || key;
+          const dependent = /^(first|last|ssn|relation|resident|us|ctc|name|months)([01])$/.exec(key);
+          const birth = /^birth([01])([0-3])$/.exec(key);
+          const words = {first:"First name",last:"Last name",ssn:"SSN",relation:"Relationship",resident:"Lived together",us:"In U.S.",ctc:"Child tax credit",name:"Name",months:"Months"};
+          put(tr,"td",dependent ? "Child "+(+dependent[2]+1)+" · "+words[dependent[1]] :
+              birth ? "Child "+(+birth[1]+1)+" · Birth year digit "+(+birth[2]+1) :
+              label.replace(/([a-z])([A-Z])/g,"$1 $2"));
+          put(tr,"td",data.maps[doc][key][1]?"Check":/ssn/i.test(key)?"•••-••-"+value.slice(-4):value);
+        }
+        if (doc==="EIC") put(row,"p","Complete each child's name, SSN, year of birth, relationship and qualifying months. Check the age and residency instructions before skipping lines 4a and 4b.");
+      }
+      el("result").hidden=false;el("result").scrollIntoView({behavior:"smooth"});
+    } catch (err) {
+      hide();el("error").textContent=err.message;
+    }
+  };
+}
+start();
+</script>
+</body></html>

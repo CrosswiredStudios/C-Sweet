@@ -17,13 +17,13 @@ A normal build uses the files in Git. A user needs a compatible Finance client a
 | Location | Supplied by |
 | --- | --- |
 | TaxPrep `src/CSweet.Agent.Finance.TaxPrep/Rules/<year>.json` and the federal, earned credit and California CSVs | The agent repository. The build embeds these reviewed resources. |
-| `src/CSweet.UI/Components/Finance/Forms/ReturnForms<year>.bin` and `TaxLimits<year>.g.cs` in the Finance component | The C-Sweet repository. The client uses the reviewed templates and checks the edition of the agent reply before export. |
+| `src/CSweet.UI/Components/Finance/Forms/ReturnForms<year>.bin` and `TaxLimits<year>.g.cs` in the Finance component | The C-Sweet repository. The client uses the reviewed templates and checks the edition of the agent reply before export. The separate `OfficialTransfer2025.bin` embeds four unchanged agency PDFs, their original field names and the tables needed for an independent calculation. |
 | `scripts/return-forms/<year>.json` | The C-Sweet repository. This is the reviewed manifest for rebuilding templates and locating source documents. |
 | `artifacts/public-forms/<year>` | Optional, ignored cache of public sources for verification. Never put a taxpayer document here. |
 
 ## Rebuilding and checking a release
 
-Use PowerShell 7, .NET 10, restored C-Sweet dependencies and Python 3.13 with pypdf 6.21.4 and ReportLab 4.4.9. From C-Sweet, point `-TaxPrepRoot` at a checkout of the corresponding agent. This command can start with an empty cache.
+Use PowerShell 7, .NET 10, restored C-Sweet dependencies, Node.js 22 or later for the 2025 companion checks, and Python 3.13 with pypdf 6.21.4 and ReportLab 4.4.9. From C-Sweet, point `-TaxPrepRoot` at a checkout of the corresponding agent. This command can start with an empty cache.
 
 ```powershell
 ./scripts/Test-TaxEdition.ps1 -Year 2025 -TaxPrepRoot ../CSweet.Agent.Finance.TaxPrep -DownloadPublicForms
@@ -42,5 +42,18 @@ python scripts/build-return-forms.py artifacts/public-forms/2025 --year 2025 --c
 Use `--output <folder>` and `-PublicForms <folder>` for a custom cache. Without `-DownloadPublicForms` the annual check only reads cached public documents. NuGet restore may still need package feeds. The downloader derives HTTPS paths only for approved IRS and California FTB documents, rejects redirects and verifies PDF headers, sizes and SHA-256 hashes before caching. A verified file is reused. A changed, unrecognized or corrupt file stops the check and stays untouched. Inspect any agency revision before changing pins. If the agency removes an old file, supply a previously verified copy in the cache. Do not accept new hashes automatically.
 
 The check compares generated limits, imported table data and template bytes, runs the agent harness, passes fresh synthetic replies to the client tests and inspects their exported PDF archives. Reports and examples go under `artifacts/tax-editions/<year>/<run>`. Run live vision checks separately. Repeat the gate before release without `-SkipClientBuild`.
+
+## Testing the 2025 transfer
+
+Use TaxPrep 0.14.0 with this client. `scripts/build-official-kit.py` consumes the same pinned 2025 files including the additional Schedule EIC attachment and checks the agent table digests. After reviewing a new edition, regenerate the original form resource separately, inspect each widget and update `ReturnForms2026.OfficialPin` only after verification. Use `--check` for read-only comparison.
+
+```powershell
+python scripts/build-official-kit.py artifacts/public-forms/2025 ../CSweet.Agent.Finance.TaxPrep --check
+./scripts/Test-TaxEdition.ps1 -Year 2025 -TaxPrepRoot ../CSweet.Agent.Finance.TaxPrep -WindowsOcr
+```
+
+The optional Windows run uses Windows PowerShell 5.1 and local OCR with the agent's fixed synthetic image. The test adapter binds the extracted fields to the image digest and verifies the real attachment reference at the model boundary. The coordinates describe this fixture only. Separately use `Live2025WageImageToFederalAndCaliforniaForms` for model inference with an approved local endpoint. Neither test accepts taxpayer images. The ordinary release check works without Windows OCR.
+
+`verify-official-kit.py` compares the original PDFs byte for byte, checks the offline page against source, runs the repository's transfer functions on synthetic examples in Node, and parses each generated XFDF against the PDF field definitions. For an actual import round trip, supply `-PdfBoxJar path/to/pdfbox-app-3.0.8.jar` to the annual script with Java available. The test checks the [published SHA-512](https://downloads.apache.org/pdfbox/3.0.8/pdfbox-app-3.0.8.jar.sha512) before running the [local Apache PDFBox importer](https://pdfbox.apache.org/3.0/commandline.html). It reloads each synthetic PDF, checks text and button values and confirms the selected widget state. The JAR is optional and does not ship with the product. Rendering can differ even when all fields match. Inspect checkmarks and text at print size. Paper acceptance and live electronic filing remain separate.
 
 A passing run verifies the supported draft paths. Remaining work includes federal schedules for additional credits and business activity, state-specific adjustments and official returns, authorized versioned schemas, agency tests, signing, submission and acknowledgments. See [e-file application](finance-efile-application.md).

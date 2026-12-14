@@ -51,10 +51,119 @@ public sealed partial class BankAccountsRenderingTests
         Assert.Throws<InvalidDataException>(() => ReturnForms2026.CreateZip("personal 2025", data.Replace(original, revised)));
     }
 
+    [Theory]
+    [Trait("Category", "AgentHarness")]
+    [InlineData("single25", 3)]
+    [InlineData("wages25", 3)]
+    [InlineData("family25", 5)]
+    public void Finance2025OfficialKitUsesOriginalFormsAndOfflineInputs(string sample, int count)
+    {
+        var reply = Reply2025(sample);
+        var bytes = ReturnForms2026.CreateOfficialTransfer("personal 2025", reply);
+        using var zip = new ZipArchive(new MemoryStream(bytes));
+        Assert.Equal(count, zip.Entries.Count);
+        foreach (var name in new[] { "1040.pdf", "CA540.pdf", "Start.html" }) Assert.NotNull(zip.GetEntry(name));
+        Assert.Equal(count == 5, zip.GetEntry("EIC.pdf") != null);
+        Assert.Equal(count == 5, zip.GetEntry("8812.pdf") != null);
+        using var reader = new StreamReader(zip.GetEntry("Start.html")!.Open());
+        string page = reader.ReadToEnd();
+        Assert.Contains("connect-src 'none'", page);
+        Assert.DoesNotContain("__TRANSFER__", page);
+        Assert.DoesNotContain("__SCRIPT_HASH__", page);
+        Assert.DoesNotContain("localStorage", page);
+        Assert.DoesNotContain("fetch(", page);
+        if (sample == "single25")
+        {
+            Assert.Contains("\"37\":6954", page);
+            Assert.Contains("\"114\":2474", page);
+            Assert.Contains("\"25a\":1001", page);
+            Assert.Contains("\"71\":301", page);
+            using var review = new ZipArchive(new MemoryStream(ReturnForms2026.CreateZip("personal 2025", reply)));
+            using var california = new StreamReader(review.GetEntry("State/CA-540.pdf")!.Open(), Encoding.Latin1);
+            Assert.Contains("2474", california.ReadToEnd());
+        }
+        else
+        {
+            Assert.Contains(count == 5 ? "\"35a\":8382" : "\"35a\":3054", page);
+            Assert.Contains(count == 5 ? "\"115\":1800" : "\"115\":1356", page);
+        }
+        if (Environment.GetEnvironmentVariable("CSWEET_TEST_PACKET_DIR") is { Length: > 0 } folder)
+        {
+            File.WriteAllBytes(Path.Combine(folder, $"official-{sample}.zip"), bytes);
+            if (sample == "family25" && !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CSWEET_TAX_FIXTURE_OCR")))
+            {
+                string ocr = File.ReadAllText(Path.Combine(folder, "forms-ocr-family25.txt"));
+                Assert.Equal(reply.ReplaceLineEndings(), ocr.ReplaceLineEndings());
+                var fromPixels = ReturnForms2026.CreateOfficialTransfer("personal 2025", ocr);
+                File.WriteAllBytes(Path.Combine(folder, "official-ocr-family25.zip"), fromPixels);
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("CA-W2/1 ", "CA-W2/0 ")]
+    [InlineData("CA-W2/1 2 ", "CA-W2/1 1 ")]
+    [InlineData(",6000.00,", ",7500.00,")]
+    [InlineData("regular=750", "regular=751")]
+    [InlineData("wages=60000", "wages=59999")]
+    [InlineData("60000.00,6000.00", "<script>,6000.00")]
+    [InlineData("CA resident california", "CA nonresident california")]
+    public void Finance2025OfficialKitRejectsInvalidEvidence(string old, string changed)
+    {
+        var reply = Reply2025("family25");
+        Assert.Contains(old, reply);
+        Assert.Throws<InvalidDataException>(() => ReturnForms2026.CreateOfficialTransfer("personal 2025", reply.Replace(old, changed)));
+    }
+
+    [Fact]
+    public void Finance2025OfficialKitRejectsCrossCaseAndActivityIncome()
+    {
+        var reply = Reply2025("wages25");
+        foreach (var title in new[] { "business 2025", "personal 2026" })
+            Assert.Throws<InvalidDataException>(() => ReturnForms2026.CreateOfficialTransfer(title, reply));
+        var injected = Reply2025("household25").Replace("Tax rules ·", "CA-W2/1 2 60000.00,6000.00,60000.00,1800.00\nTax rules ·");
+        Assert.Throws<InvalidDataException>(() => ReturnForms2026.CreateOfficialTransfer("personal 2025", injected));
+    }
+
     // The edition job always reads fresh agent replies. These redacted synthetic
     // fixtures keep the same cases executable in a standalone client checkout.
     private static string Reply2025(string name) => FormReply(name, name switch
     {
+        "single25" => """
+        # 2025 form drafts · personal 2025
+        Incomplete review copy only. Do not file, sign or issue. This snapshot stays in chat. Regenerate after edits.
+        Check the current instructions, missing lines, attachments, names, identifiers and elections offline. Blank fields are unresolved or outside this calculation.
+        Tax rules · 2025 revision 2 · C03C78018DE5DF154F5EE06CFC1EA71D7844BF17395A9E097CC05C5D4A402560
+        Check all identifying fields, dependent details, elections, digital assets, qualified business income, EITC, credits, estimated penalties, refund instructions and signatures separately. California or other state returns may require further schedules.
+        Form 1040 · single. Check age, blindness, dependents, income classifications, deduction eligibility, credit limits, AMT, NIIT and Additional Medicare Tax.
+        Reconcile 1,000.58 USD of payments before the additional child credit.
+        Federal payments · 25a 1,000.58 USD · 25b 0.00 USD · 25c 0.00 USD · 25d 1,000.58 USD · 26 0.00 USD.
+        Open the 2025 official forms kit in Finance to review elections, personal details and required attachments offline. Never send names, tax IDs or bank numbers here.
+        CA-W2/1 0 41000.36,500.29,41000.36,150.25 34000.36,500.29,34000.36,150.25
+        Download in Finance. The private ZIP contains federal PDF drafts and separate state worksheets.
+        ```text
+        CSWEET-2025/1
+        1040 status=1 1a=75000.72 1z=75000.72 2b=0 8=0 9=75000.72 10=0 11a=75000.72 11b=75000.72 12e=15750 13b=0 14=15750 15=59250.72 16=7955 18=7955 19=0 21=0 22=7955 23=0 24=7955 25a=1000.58 25b=0 25c=0 25d=1000.58 26=0 28=0 27a=0 32=0 33=1000.58 37=6954.42
+        END
+        ```
+        ## State worksheet · CA
+        CSWEET-STATE/1 CA resident california STATE federal=75001 sub=0 add=0 agi=75001 deduction=5706 basis=69295 regular=2928 credits=153 health=0 other=0 tax=2775 paid=300.5 over=0 due=2474.5 wages=75001 withheld=301 dependents=0 taxpayers=1
+        2025 · 1040 · single · Review only. Verify state adjustments, taxes and payments separately.
+
+        ### [CA authority](https://www.ftb.ca.gov/forms/) · 2025 · resident
+        Resident reconciliation · single. Federal AGI 75,001.00 USD less 0.00 USD plus 0.00 USD gives state AGI 75,001.00 USD.
+        Deduction 5,706.00 USD · taxable 69,295.00 USD · credits 153.00 USD · other tax 0.00 USD.
+        Form 540 · line 19 69,295.00 USD · line 31 2,928.00 USD · behavioral health tax 0.00 USD. Verify Schedule CA, standard or itemized deduction, exemption phaseout, coverage and other taxes.
+        Reconcile resident and source income, part-year dates, additions, subtractions, credits and local tax.
+        - base · 69,295.00 USD
+        - credits · 153.00 USD
+        - additional · 0.00 USD
+        - tax · 2,775.00 USD
+        - paid · 300.50 USD
+        Using your reviewed state liability and payments
+        Estimated balance due 2,474.50 USD
+        End of review · personal 2025 · 1 state worksheets
+        """,
         "wages25" => """
         # 2025 form drafts · personal 2025
         Incomplete review copy only. Do not file, sign or issue. This snapshot stays in chat. Regenerate after edits.
@@ -64,6 +173,8 @@ public sealed partial class BankAccountsRenderingTests
         Form 1040 · joint. Check age, blindness, dependents, income classifications, deduction eligibility, credit limits, AMT, NIIT and Additional Medicare Tax.
         Reconcile 6,000.00 USD of payments before the additional child credit.
         Federal payments · 25a 6,000.00 USD · 25b 0.00 USD · 25c 0.00 USD · 25d 6,000.00 USD · 26 0.00 USD.
+        Open the 2025 official forms kit in Finance to review elections, personal details and required attachments offline. Never send names, tax IDs or bank numbers here.
+        CA-W2/1 0 60000.00,6000.00,60000.00,1800.00
         Download in Finance. The private ZIP contains federal PDF drafts and separate state worksheets.
         ```text
         CSWEET-2025/1
@@ -77,7 +188,7 @@ public sealed partial class BankAccountsRenderingTests
         ### [CA authority](https://www.ftb.ca.gov/forms/) · 2025 · resident
         Resident reconciliation · joint. Federal AGI 60,000.00 USD less 0.00 USD plus 0.00 USD gives state AGI 60,000.00 USD.
         Deduction 11,412.00 USD · taxable 48,588.00 USD · credits 306.00 USD · other tax 0.00 USD.
-        Form 540 · line 19 48,588.00 USD · line 31 743.00 USD · behavioral health tax 0.00 USD. Verify Schedule CA, standard or itemized deduction, exemption phaseout, coverage and other taxes.
+        Form 540 · line 19 48,588.00 USD · line 31 750.00 USD · behavioral health tax 0.00 USD. Verify Schedule CA, standard or itemized deduction, exemption phaseout, coverage and other taxes.
         Reconcile resident and source income, part-year dates, additions, subtractions, credits and local tax.
         - base · 48,588.00 USD
         - credits · 306.00 USD
@@ -98,6 +209,8 @@ public sealed partial class BankAccountsRenderingTests
         Form 1040 · joint. Check age, blindness, dependents, income classifications, deduction eligibility, credit limits, AMT, NIIT and Additional Medicare Tax.
         Reconcile 6,000.00 USD of payments before the additional child credit.
         Federal payments · 25a 6,000.00 USD · 25b 0.00 USD · 25c 0.00 USD · 25d 6,000.00 USD · 26 0.00 USD.
+        Open the 2025 official forms kit in Finance to review elections, personal details and required attachments offline. Never send names, tax IDs or bank numbers here.
+        CA-W2/1 2 60000.00,6000.00,60000.00,1800.00
         Download in Finance. The private ZIP contains federal PDF drafts and separate state worksheets.
         ```text
         CSWEET-2025/1
@@ -112,7 +225,7 @@ public sealed partial class BankAccountsRenderingTests
         ### [CA authority](https://www.ftb.ca.gov/forms/) · 2025 · resident
         Resident reconciliation · joint. Federal AGI 60,000.00 USD less 0.00 USD plus 0.00 USD gives state AGI 60,000.00 USD.
         Deduction 11,412.00 USD · taxable 48,588.00 USD · credits 1,256.00 USD · other tax 0.00 USD.
-        Form 540 · line 19 48,588.00 USD · line 31 743.00 USD · behavioral health tax 0.00 USD. Verify Schedule CA, standard or itemized deduction, exemption phaseout, coverage and other taxes.
+        Form 540 · line 19 48,588.00 USD · line 31 750.00 USD · behavioral health tax 0.00 USD. Verify Schedule CA, standard or itemized deduction, exemption phaseout, coverage and other taxes.
         Reconcile resident and source income, part-year dates, additions, subtractions, credits and local tax.
         - base · 48,588.00 USD
         - credits · 1,256.00 USD
@@ -145,6 +258,7 @@ public sealed partial class BankAccountsRenderingTests
         Schedule E copy 1 · line 28 row A · north primary
         Schedule E copy 1 · line 28 row B · south spouse
         Totals appear once on the first Schedule E. Verify property details, improvements, depreciation, loss limitations, carryovers and Forms 4562 and 8582.
+        Official form transfer unavailable. Reconcile each activity and K-1, including basis, passive losses, qualified business income and state adjustments. Complete the required schedules separately. Keep this case in review.
         Download in Finance. The private ZIP contains federal PDF drafts and separate state worksheets.
         ```text
         CSWEET-2025/1
@@ -161,7 +275,7 @@ public sealed partial class BankAccountsRenderingTests
         ### [CA authority](https://www.ftb.ca.gov/forms/) · 2025 · resident
         Resident reconciliation · joint. Federal AGI 168,000.00 USD less 0.00 USD plus 0.00 USD gives state AGI 168,000.00 USD.
         Deduction 11,412.00 USD · taxable 156,588.00 USD · credits 1,256.00 USD · other tax 0.00 USD.
-        Form 540 · line 19 156,588.00 USD · line 31 7,198.00 USD · behavioral health tax 0.00 USD. Verify Schedule CA, standard or itemized deduction, exemption phaseout, coverage and other taxes.
+        Form 540 · line 19 156,588.00 USD · line 31 7,440.00 USD · behavioral health tax 0.00 USD. Verify Schedule CA, standard or itemized deduction, exemption phaseout, coverage and other taxes.
         Reconcile resident and source income, part-year dates, additions, subtractions, credits and local tax.
         - base · 156,588.00 USD
         - credits · 1,256.00 USD

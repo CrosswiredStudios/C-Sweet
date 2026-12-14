@@ -11,12 +11,16 @@ param(
     [switch]$DownloadPublicForms,
     [int]$Year = 2026,
     [string]$Python = 'python',
+    [string]$PdfBoxJar,
+    [switch]$WindowsOcr,
     [switch]$SkipClientBuild
 )
 $ErrorActionPreference = 'Stop'
 $source = (Resolve-Path -LiteralPath $TaxPrepRoot).Path
 $root = Split-Path $PSScriptRoot -Parent
 $prior = $env:CSWEET_TEST_PACKET_DIR
+$oldOcr = $env:CSWEET_TAX_FIXTURE_OCR
+if ($WindowsOcr -and (!$IsWindows -or $Year -ne 2025)) { throw 'The OCR fixture requires Windows and tax year 2025.' }
 $network = $env:CSWEET_TAX_DEMO
 $live = $env:CSWEET_TAX_VISION_URL
 # Only editions with a reviewed form implementation may run this release check.
@@ -43,12 +47,21 @@ else {
 }
 Push-Location $root
 try {
+    $env:CSWEET_TAX_FIXTURE_OCR = $null
+    if ($WindowsOcr) {
+        $scan = & powershell.exe -NoProfile -NonInteractive -File (Join-Path $source 'scripts/Read-SyntheticW2.ps1')
+        if ($LASTEXITCODE) { throw 'Windows OCR fixture failed' }
+        $env:CSWEET_TAX_FIXTURE_OCR = Join-Path $run 'ocr.json'
+        $scan | Set-Content $env:CSWEET_TAX_FIXTURE_OCR -Encoding utf8NoBOM
+    }
     & $Python scripts/sync-return-checks.py $edition --year $Year
     if ($LASTEXITCODE) { throw 'Client rule mismatch' }
     $table = if ($Year -eq 2025) { 'ca540-taxtable.pdf' } else { '540-taxtable.pdf' }
     if ($Year -eq 2025) {
         & $Python (Join-Path $source 'scripts/build-federal-table.py') (Join-Path $forms 'p1040.pdf') --check
         if ($LASTEXITCODE) { throw 'Federal tax table mismatch' }
+        & $Python scripts/build-official-kit.py $forms $source --check
+        if ($LASTEXITCODE) { throw '2025 original forms, fields or reference tables changed' }
     }
     & $Python (Join-Path $source 'scripts/build-california-table.py') (Join-Path $forms $table) --check
     if ($LASTEXITCODE) { throw 'California tax table mismatch' }
@@ -65,9 +78,17 @@ try {
     if ($LASTEXITCODE) { throw 'Client test failure' }
     & $Python scripts/verify-return-forms.py $run --year $Year
     if ($LASTEXITCODE) { throw 'Draft verification failed' }
+    if ($Year -eq 2025) {
+        $options = @()
+        if ($WindowsOcr) { $options += '--windows-ocr' }
+        if ($PdfBoxJar) { $options += @('--pdfbox', $PdfBoxJar) }
+        & $Python scripts/verify-official-kit.py $run $forms @options
+        if ($LASTEXITCODE) { throw 'Original forms transfer verification failed' }
+    }
     Write-Output "Local release checks passed. Synthetic evidence in $run"
 } finally {
     Pop-Location
+    $env:CSWEET_TAX_FIXTURE_OCR = $oldOcr
     $env:CSWEET_TEST_PACKET_DIR = $prior
     $env:CSWEET_TAX_DEMO = $network
     $env:CSWEET_TAX_VISION_URL = $live

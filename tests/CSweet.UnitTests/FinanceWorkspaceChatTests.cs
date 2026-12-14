@@ -22,12 +22,14 @@ public sealed partial class BankAccountsRenderingTests
     {
         public List<(string Name, string Content)> Downloads { get; } = [];
         public List<byte[]> FormDownloads { get; } = [];
+        public List<byte[]> OfficialDownloads { get; } = [];
         public ValueTask<T> InvokeAsync<T>(string identifier, object?[]? args) =>
             InvokeAsync<T>(identifier, default, args);
         public ValueTask<T> InvokeAsync<T>(string identifier, CancellationToken token, object?[]? args)
         {
             if (identifier == "import") return ValueTask.FromResult((T)(object)this);
             if (identifier == "downloadText") Downloads.Add(((string)args![0]!, (string)args[1]!));
+            if (identifier == "saveOfficialTransfer") OfficialDownloads.Add((byte[])args![0]!);
             if (identifier == "saveFormDrafts") FormDownloads.Add((byte[])args![0]!);
             return ValueTask.FromResult(default(T)!);
         }
@@ -181,6 +183,10 @@ public sealed partial class BankAccountsRenderingTests
             int priorForms = await renderer.RenderTools(prior.Instance, Reply2025("household25"));
             await renderer.Click(priorForms, "Download draft forms (.zip)");
             Assert.Equal(2, download.FormDownloads.Count);
+            Assert.False(renderer.Shows(priorForms, "Download official forms kit (.zip)"));
+            int eligible = await renderer.RenderTools(prior.Instance, Reply2025("family25"));
+            await renderer.Click(eligible, "Download official forms kit (.zip)");
+            Assert.True(Assert.Single(download.OfficialDownloads).Length > 100_000);
             int wrongYear = await renderer.RenderTools(prior.Instance, PersonalForms);
             Assert.False(renderer.Shows(wrongYear, "Download draft forms (.zip)"));
             await renderer.Click(id, "Show missing information");

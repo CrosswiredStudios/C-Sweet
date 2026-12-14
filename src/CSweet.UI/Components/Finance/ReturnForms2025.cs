@@ -115,8 +115,9 @@ public static partial class ReturnForms2026
             amounts["dependentCredit"] = dependents * TaxLimits2025.CaDependent;
             amounts["11"] = amounts["32"] = N("credits");
             amounts["33"] = amounts["35"] = amounts["48"] = Math.Max(0, N("regular") - N("credits"));
-            amounts["97"] = Total("over");
-            amounts["100"] = Total("due");
+            // Subtract the reported whole-dollar lines, including at half-dollar ties.
+            amounts["97"] = Math.Max(0, Total("paid") - N("tax"));
+            amounts["100"] = Math.Max(0, N("tax") - Total("paid"));
             data.Values.Remove("taxpayers");
             data.Values.Remove("dependents");
         }

@@ -152,7 +152,8 @@ public static partial class ReturnForms2026
             (more != (income?.Get("10") ?? 0) || main.Get("1z") + main.Get("2b") + more != main.Get("9"))) throw Invalid();
     }
 
-    public static byte[] CreateZip(string title, string answer)
+    private static (int Year, string Header, string Notes, string[] States, List<Sheet> Sheets)
+        ReadDraft(string title, string answer)
     {
         if (!Matches(title, answer)) throw Invalid();
         int year = CaseYear(title);
@@ -177,6 +178,12 @@ public static partial class ReturnForms2026
         var sheets = rows.Select(Parse).ToList();
         Reconcile(sheets, title.StartsWith("business ", StringComparison.Ordinal), year);
 
+        return (year, header[0], block[1], pieces[1..], sheets);
+    }
+
+    public static byte[] CreateZip(string title, string answer)
+    {
+        var (year, header, notesText, states, sheets) = ReadDraft(title, answer);
         using var resource = typeof(ReturnForms2026).Assembly.GetManifestResourceStream($"Finance.ReturnForms{year}.bin") ?? throw Invalid();
         if (Convert.ToHexString(SHA256.HashData(resource)) != (year == 2025 ? Pin2025 : Pin)) throw Invalid();
         resource.Position = 0;
@@ -189,9 +196,9 @@ public static partial class ReturnForms2026
                 using var destination = archive.CreateEntry(path, CompressionLevel.Fastest).Open();
                 destination.Write(bytes);
             }
-            Write("Read-me-DO-NOT-FILE.txt", Encoding.UTF8.GetBytes(header[0] + "\n" + block[1]));
+            Write("Read-me-DO-NOT-FILE.txt", Encoding.UTF8.GetBytes(header + "\n" + notesText));
             var codes = new HashSet<string>();
-            foreach (string piece in pieces.Skip(1))
+            foreach (string piece in states)
             {
                 if (piece.Split('\n', 2) is not [var code, var body] || code.Length != 2 ||
                     !code.All(char.IsAsciiLetterUpper) || !codes.Add(code) || body.Length == 0) throw Invalid();

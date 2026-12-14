@@ -312,6 +312,14 @@
                                 {
                                     <small>Review forms for @CaseTitle. State coverage varies. Keep the unencrypted ZIP private. Request new drafts after changes. Do not file these copies.</small>
                                     <button @onclick="() => DownloadForms(answer)">Download draft forms (.zip)</button>
+                                    @if (ReturnForms2026.HasOfficialTransfer(CaseTitle, answer))
+                                    {
+                                        <div class="notice">
+                                            <strong>Complete the official 2025 forms offline</strong>
+                                            <p>Extract the private ZIP and open Start.html. Check the assumptions before transferring your figures to the original PDFs. You can enter personal details offline. No electronic filing.</p>
+                                            <button class="primary" @onclick="() => DownloadOfficialTransfer(answer)">Download official forms kit (.zip)</button>
+                                        </div>
+                                    }
                                 }
                             </CompletedAnswerTools>
                         </ContextualAgentChat>

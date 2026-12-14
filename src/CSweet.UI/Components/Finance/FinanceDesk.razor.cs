@@ -295,6 +295,20 @@ public partial class FinanceDesk
         await using var module = await JS.InvokeAsync<IJSObjectReference>("import", "./_content/CSweet.UI/js/auth-security.js");
         await module.InvokeVoidAsync("downloadText", name, text);
     }
+    private Task DownloadOfficialTransfer(string answer) => Execute(async () =>
+    {
+        if (!TaxMode || _tab != "tax" || !ReturnForms2026.HasOfficialTransfer(CaseTitle, answer)) return;
+        byte[] bytes;
+        try { bytes = ReturnForms2026.CreateOfficialTransfer(CaseTitle, answer); }
+        catch (InvalidDataException)
+        {
+            _error = "This case does not reconcile with the 2025 wage tables or transfer requirements. Verify the W-2s and request fresh drafts.";
+            return;
+        }
+        await using var module = await JS.InvokeAsync<IJSObjectReference>("import", "./_content/CSweet.UI/js/finance.js");
+        await module.InvokeVoidAsync("saveOfficialTransfer", bytes);
+    });
+
     private Task DownloadForms(string answer) => Execute(async () =>
     {
         if (_year is not (2025 or 2026) || !TaxMode || _tab != "tax") return;

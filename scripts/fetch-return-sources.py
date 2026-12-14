@@ -31,7 +31,7 @@ def plan(year):
     if data["Schema"] != 1 or data["Year"] != year or not data["Sources"] or not data["Tables"]:
         raise ValueError("Missing annual source manifest")
     result = {}
-    for name, digest in [*data["Sources"].values(), *data["Tables"].values()]:
+    for name, digest in [*data["Sources"].values(), *data["Tables"].values(), *data.get("Attachments", {}).values()]:
         if name in result or not re.fullmatch(r"[A-F0-9]{64}", digest):
             raise ValueError("Invalid or duplicate reviewed source")
         if re.fullmatch(r"(?:f[0-9a-z]+|p1040)", name):

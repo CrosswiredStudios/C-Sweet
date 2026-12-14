@@ -2,6 +2,12 @@
   "Year": 2025,
   "Schema": 1,
   "Revision": 1,
+  "Attachments": {
+    "EIC": [
+      "f1040sei",
+      "B6DAB52511ECE16E710899542D952DB578BF6C872D2580EE6760FB88ED77C4BA"
+    ]
+  },
   "Tables": {
     "CA": [
       "ca540-taxtable",
