@@ -21,6 +21,9 @@ public static partial class ReturnForms2026
         value.Length <= 8 && int.TryParse(value, NumberStyles.None, Invariant, out int n) &&
         n.ToString(Invariant) == value ? n : throw Invalid();
 
+    private static int SignedWhole(string value) =>
+        value.StartsWith('-') && value != "-0" ? -Whole(value[1..]) : Whole(value);
+
     private static void BuildingForms(ActivityOrder order, Dictionary<string, decimal> e,
         Dictionary<string, Dictionary<string, decimal>> result)
     {
@@ -68,9 +71,10 @@ public static partial class ReturnForms2026
         if (rows.Length != count) throw Invalid();
         return rows.Select((row, i) =>
         {
-            if (row.Split(':') is not [var income, var wages, var ubia] ||
-                Whole(income) != lines[$"K1-{i+1:00}"]["1"]) throw Invalid();
-            return new PartnerStatement(Whole(income), Whole(wages), Whole(ubia));
+            if (row.Split(':') is not [var income, var wages, var ubia]) throw Invalid();
+            int ordinary = SignedWhole(income);
+            if (ordinary != lines[$"K1-{i+1:00}"]["1"]) throw Invalid();
+            return new PartnerStatement(ordinary, Whole(wages), Whole(ubia));
         }).ToArray();
     }
 

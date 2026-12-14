@@ -112,6 +112,16 @@ public sealed partial class BankAccountsRenderingTests
             await renderer.Click(carry, "Review prior loss");
             Assert.True(renderer.HasInput(chat.Id, "passive prior k1 north primary 18000 18000"));
 
+            int basisStep = await Render(FormReply("basis-question25", Step("k1 south spouse losses")));
+            var basis = renderer.Child<FinancePartnerBasis>(basisStep).Id;
+            foreach (var (index, value) in new[] { "7000", "7000", "0", "0" }.Index())
+                await renderer.Select(basis, index, value, "oninput");
+            await renderer.Select(basis, 0, "passive");
+            await renderer.Click(basis, "Review outside basis");
+            Assert.True(renderer.HasInput(chat.Id, "k1 south spouse basis 7000 7000 0 0 passive"));
+            await renderer.Click(basis, "Review clearing basis");
+            Assert.True(renderer.HasInput(chat.Id, "k1 south spouse basis clear"));
+
             int qbi = await Render(FormReply("qbi-question25", Step("qbi")));
             await renderer.Select(qbi, 0, "simplified");
             await renderer.Select(qbi, 0, "0", "oninput");
@@ -184,6 +194,9 @@ public sealed partial class BankAccountsRenderingTests
             for (int i = 0; i < books.Length; i++) await renderer.Select(member, i, books[i], "oninput");
             await renderer.Click(member, "Review worksheet");
             Assert.True(renderer.HasInput(entity.Id, "balance cash 11000 26800 20000 400 300 600 500"));
+            await renderer.Select(member, 2, "-20000", "oninput");
+            await renderer.Click(member, "Review worksheet");
+            Assert.True(renderer.HasInput(entity.Id, "balance cash 11000 26800 -20000 400 300 600 500"));
             Assert.DoesNotContain(handler.Requests, p => p.Contains("communications"));
         });
     }

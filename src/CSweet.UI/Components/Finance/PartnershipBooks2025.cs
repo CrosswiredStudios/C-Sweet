@@ -18,7 +18,8 @@ public static partial class ReturnForms2026
         // Qualified property held at year end conflicts with cash as the only asset.
         if (statements.Any(s => s.Ubia != 0)) throw Invalid();
         if (books.Length != 1 || terms.Length != count || closing.Length != count ||
-            books[0].Split(':').Select(Whole).ToArray() is not
+            books[0].Split(':').Select((value, index) =>
+                index == 2 ? SignedWhole(value) : Whole(value)).ToArray() is not
                 [var open, var end, var income, var shortOpen, var shortEnd, var longOpen, var longEnd]) throw Invalid();
 
         var federal = forms["1065"];

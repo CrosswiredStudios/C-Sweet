@@ -1,0 +1,37 @@
+@using System.Text.RegularExpressions
+<details>
+    <summary>2025 passive partnership loss · outside basis</summary>
+    <p>Use this worksheet for @Source only if box 1 is the only income or loss item and you held the interest all year.
+        Use the partner's basis records, not the K-1 capital account. Verify that all contributions came before withdrawals.</p>
+    @foreach (var (label, index) in Labels.Select((label, i) => (label, i)))
+    {
+        <label>@label<input autocomplete="off" inputmode="numeric" maxlength="8" @bind="_values[index]" @bind:event="oninput" @bind:after="Reset" /></label>
+    }
+    @if (Complete && _values[0] != _values[1])
+    {
+        <p>Different opening amounts will pause the combined calculation for separate review.</p>
+    }
+    <label>Eligibility
+        <select @bind="_choice">
+            <option value="">Check the conditions</option>
+            <option value="passive">Passive, cash only and fully at risk</option>
+        </select>
+    </label>
+    <small>Confirm no liabilities, prior basis or at-risk suspensions, other adjustments or state differences.
+        Use the separate 2024 worksheet for prior passive losses. Enter whole dollars, including zeros.</small>
+    <button disabled="@(!Complete || _choice != "passive")" @onclick="Review">Review outside basis</button>
+    <button @onclick='() => Stage.InvokeAsync($"{Source} basis clear")'>Review clearing basis</button>
+</details>
+
+@code {
+    [Parameter, EditorRequired] public string Source { get; set; } = "";
+    [Parameter] public EventCallback<string> Stage { get; set; }
+    private static readonly string[] Labels = ["Opening federal basis", "Opening California basis", "Cash contributed", "Cash distributed"];
+    private readonly string[] _values = ["", "", "", ""];
+    private bool Complete => _values.All(x => Regex.IsMatch(x, @"\A(0|[1-9][0-9]{0,7})\z"));
+    private string _choice = "";
+    private void Reset() => _choice = "";
+    private Task Review() => Complete && _choice == "passive"
+        ? Stage.InvokeAsync($"{Source} basis {string.Join(' ', _values)} passive")
+        : Task.CompletedTask;
+}

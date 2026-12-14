@@ -226,7 +226,7 @@ function passiveLabels(data, add) {
   });
   const rentals=lossRows.length;
   data.owners.forEach((_,i)=>{
-    const col="ABCD"[i], label="Sch E 28"+col, passive=e["P"+col+"h"]>0;
+    const col="ABCD"[i], label="Sch E 28"+col, passive=e["P"+col+"k"]===0;
     if(passive) {
       const row="V"+other++;
       both(row+"n",label);
@@ -551,7 +551,15 @@ function start() {
       const box=el("activity"), e=data.lines.E;
       put(box,"h3","Schedule E · review the order before adding names");
       data.properties.forEach((alias,i)=>put(box,"p","Property "+"ABC"[i]+" · "+alias+" · net "+money(e["ABC"[i]+"21"])));
-      data.owners.forEach((alias,i)=>put(box,"p","Line 28 row "+"ABCD"[i]+" · "+alias.replace(":"," · ")+" · "+money(e["P"+"ABCD"[i]+"h"]+e["P"+"ABCD"[i]+"k"])));
+      data.owners.forEach((alias,i)=>{
+        const col="P"+"ABCD"[i], b=data.basis[i];
+        put(box,"p","Line 28 row "+"ABCD"[i]+" · "+alias.replace(":"," · ")+" · net "+money(e[col+"h"]+e[col+"k"]-e[col+"g"]));
+        if(!b) return;
+        put(box,"p","Box 1 loss "+money(b.Loss)+" · opening outside basis "+money(b.Opening)+
+          " · cash in "+money(b.Added)+" · cash out "+money(b.Withdrawn)+" · closing outside basis "+money(b.Closing));
+        put(box,"p","Loss entering passive review "+money(b.Admitted)+" · suspended by basis for 2026 "+money(b.Held));
+      });
+      if(data.basis.some(Boolean)) checks.push("I verified each loss against the original box 1 and both outside basis records. Only cash contributions before withdrawals apply. All investment was at risk. No debt, other adjustments, prior basis or at-risk carryovers, or changes in ownership apply. I kept basis and passive suspensions separate.");
       for (const [doc,lines] of Object.entries(data.lines)) {
         if(doc.startsWith("4562-")) {
           put(box,"h3","Form 4562 · rental "+doc.slice(-1)+" · total depreciation "+money(lines["22"]));
@@ -582,15 +590,15 @@ function start() {
         let row=0;
         data.owners.forEach((alias,i)=>{
           const col="P"+"ABCD"[i];
-          if(e[col+"h"]>0) {
-            loss("K-1 · "+alias.replace(":"," · "),pal["V"+row+"c"]||0,0,e[col+"g"]);
+          if(e[col+"k"]===0) {
+            loss("K-1 · "+alias.replace(":"," · "),pal["V"+row+"c"]||0,pal["V"+row+"b"]||0,e[col+"g"]);
             row++;
           }
         });
         put(box,"p","Special allowance "+money(pal["9"]||0)+". Retain these balances for next year's records. Check any qualified business loss tracking separately.");
-        checks.push("I verified the listed prior balances against the 2024 federal and California returns. I confirmed each activity remained passive, rental active participation and at least 10% ownership in the loss years and 2025, full basis and at-risk amounts, modified income and identical California treatment. No unlisted suspensions, passive credits, dispositions, grouped activities, publicly traded partnerships or other passive activities apply.");
+        checks.push("I verified the listed prior balances against the 2024 federal and California returns. I confirmed each activity remained passive, rental active participation and at least 10% ownership in the loss years and 2025, the basis limits shown and full at-risk amounts, modified income and identical California treatment. No unlisted suspensions, passive credits, dispositions, grouped activities, publicly traded partnerships or other passive activities apply.");
       }
-      if(data.owners.length) checks.push("I verified each positive partnership share and its passive treatment. There are no foreign partnerships, basis or at-risk attachments, separately reportable items, unreimbursed expenses, unlisted self-employment income, unlisted prior losses or special line 27 items.");
+      if(data.owners.length) checks.push("I verified each partnership share and its activity classification. There are no foreign partnerships, basis or at-risk attachments, separately reportable items, unreimbursed expenses, unlisted self-employment income, unlisted prior losses or special line 27 items.");
       checks.push("I verified the qualified business income decision and any carryover, all required statements, Medicare wages, investment income tax, AMT, capital gains and other filing obligations. No additional taxes or schedules apply.");
     }
   }

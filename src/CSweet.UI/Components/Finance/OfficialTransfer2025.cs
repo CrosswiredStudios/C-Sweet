@@ -259,7 +259,7 @@ public static partial class ReturnForms2026
         }
         var data = JsonSerializer.Serialize(new
         {
-            statements,
+            statements, basis = order?.Basis ?? [],
             caseTitle = title, business, members, properties = order?.Properties ?? [], owners = order?.Owners ?? [],
             qualified = order?.Qualified ?? 0, joint = !business && sheets.Single(x => x.Kind == "1040").Get("status") == 2,
             kids = evidence?.Children ?? 0, jobs = evidence?.Jobs ?? [], lines,

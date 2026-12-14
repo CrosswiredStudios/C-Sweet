@@ -17,10 +17,11 @@ public static partial class ReturnForms2026
     }
 
     private sealed record ActivityOrder(string[] Properties, string[] Owners, int Qualified, bool WithLosses,
-        string[] Buildings, string[] Earnings, int[] Prior)
+        string[] Buildings, string[] Earnings, int[] Prior, PartnerBasis?[] Basis)
     {
         internal static ActivityOrder Read(string line)
         {
+            var basis = ScheduleRows(ref line, "basis");
             var balances = ScheduleRows(ref line, "prior");
             var earnings = ScheduleRows(ref line, "earn");
             var buildings = ScheduleRows(ref line, "build");
@@ -45,7 +46,7 @@ public static partial class ReturnForms2026
                 }
                 if (prior.All(n => n == 0)) throw Invalid();
             }
-            return new(properties, owners, count[0] - '0', losses, buildings, earnings, prior);
+            return new(properties, owners, count[0] - '0', losses, buildings, earnings, prior, ReadBasis(basis, owners));
         }
     }
 
@@ -104,10 +105,12 @@ public static partial class ReturnForms2026
         {
             string row = "P" + col;
             decimal h = Take(row + "h"), k = Take(row + "k");
-            if ((h == 0) == (k == 0)) throw Invalid();
+            var basis = order.Basis[col - 'A'];
+            if (basis != null ? h != 0 || k != 0 : (h == 0) == (k == 0)) throw Invalid();
             int prior = order.Prior[order.Properties.Length + col - 'A'];
+            decimal grossLoss = prior + (basis?.Admitted ?? 0);
             decimal allowed = Take(row + "g");
-            if (allowed > prior || prior > 0 && h == 0) throw Invalid();
+            if (grossLoss > 99999999 || allowed > grossLoss || prior > 0 && k > 0) throw Invalid();
             released += allowed;
             values[row + "i"] = 0;
             passive += h;
@@ -182,7 +185,7 @@ public static partial class ReturnForms2026
             california[$"J{j}fraction"] = (percent % 1) * 10000;
             california[$"D{j}"] = member[$"D{j}"] = terms[j + 3];
         }
-        if (Math.Abs(member["1"] - terms[0] * profit / 100) > 0.5m || member["L3"] != member["1"] ||
+        if (Math.Abs(member["1"] - (profit < 0 ? terms[1] : terms[0]) * profit / 100) > 0.5m || member["L3"] != member["1"] ||
             member["L4"] != 0 || (member["L1"] <= 0 || member["L6"] <= 0) && terms[2] != 0)
             throw Invalid();
     }
@@ -194,9 +197,9 @@ public static partial class ReturnForms2026
         var members = sheets.Where(s => s.Kind == "K1").ToArray();
         if (members.Length != aliases.Length || ca.Kind != "STATE") throw Invalid();
         decimal N(string line) => entity.Cost(line);
-        decimal gross = N("1c"), profit = N("23");
-        if (gross <= 0 || profit <= 0 || N("2") + N("7") + N("10") + N("16c") + N("K4a") + N("K4b") != 0 ||
-            entity.Values.Any(p => p.Value < 0 || p.Value != decimal.Truncate(p.Value) || p.Value > 99999999) ||
+        decimal gross = N("1c"), profit = entity.Get("23");
+        if (gross <= 0 || profit == 0 || N("2") + N("7") + N("10") + N("16c") + N("K4a") + N("K4b") != 0 ||
+            entity.Values.Any(p => p.Value < 0 && p.Key is not ("23" or "K1") || p.Value != decimal.Truncate(p.Value) || Math.Abs(p.Value) > 99999999) ||
             entity.OrZero("20") != 0 || entity.OrZero("21") != 0) throw Invalid();
         string[] baseKeys = ["1a","1b","1c","2","3","7","8","10","16c","22","23","K1","K4a","K4b","K4c"];
         string[] costs = ["9","11","12","13","14","15","17","18","19","20","21"];
@@ -228,8 +231,8 @@ public static partial class ReturnForms2026
         var result = new Dictionary<string, Dictionary<string, decimal>> { ["1065"] = federal, ["CA568"] = state };
         foreach (var (i, m) in members.Index())
         {
-            decimal share = m.Cost("1");
-            if (share <= 0 || share != decimal.Truncate(share) || m.Cost("4c") != 0 ||
+            decimal share = m.Get("1");
+            if (Math.Sign(share) != Math.Sign(profit) || share != decimal.Truncate(share) || m.Cost("4c") != 0 ||
                 m.Values.Keys.Except(["1","4a","4b","4c","L1","L2","L3","L4","L5","L6"]).Any()) throw Invalid();
             var member = result[$"K1-{i+1:00}"] = new(m.Values);
             var california = result[$"CAK1-{i+1:00}"] = new() { ["1b"] = share, ["1d"] = share, ["1e"] = share };

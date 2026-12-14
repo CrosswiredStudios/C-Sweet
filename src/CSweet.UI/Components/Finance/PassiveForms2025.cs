@@ -30,8 +30,11 @@ public static partial class ReturnForms2026
         for (int i = 0; i < order.Owners.Length; i++)
         {
             string prefix = "P" + "ABCD"[i];
-            if (e[prefix + "h"] > 0)
-                rows.Add(new("V" + (rows.Count - count), e[prefix + "h"], order.Prior[count + i], e[prefix + "g"]));
+            if (e[prefix + "k"] == 0)
+            {
+                decimal current = e[prefix + "h"] - (order.Basis[i]?.Admitted ?? 0);
+                rows.Add(new("V" + (rows.Count - count), current, order.Prior[count + i], e[prefix + "g"]));
+            }
         }
         if (order.WithLosses != rows.Any(x => x.Gross > 0)) throw Invalid();
         if (!order.WithLosses) return;

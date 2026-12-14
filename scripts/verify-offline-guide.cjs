@@ -71,6 +71,15 @@ async function verify(page, sample) {
         assert.match(identified, /Test LLC/);
         assert.match(identified, /12-3456780/);
         assert.doesNotMatch(identified, /123-?45-?6789|234-?56-?7890/);
+    } else if (sample === "basis25") {
+        const text = await page.locator("#activity").innerText();
+        assert.match(text, /Loss entering passive review \$7,000\.00 .*suspended by basis for 2026 \$5,000\.00/);
+        assert.match(text, /south · spouse · prior \$1,000\.00 .*current loss \$7,000\.00 .*allowed \$4,800\.00 .*suspended for 2026 \$3,200\.00/);
+        for (const form of ["8582", "CA3801"]) {
+            const data = await saveData(page, form);
+            assert.match(data, /3200/);
+            assert.match(data, /Sch E 28B/);
+        }
     } else if (sample === "prior25") {
         const reviewText = await page.locator("#activity").innerText();
         assert.match(reviewText, /loft · prior \$13,000\.00 .*allowed \$4,750\.00 .*suspended for 2026 \$8,250\.00/);
@@ -96,7 +105,7 @@ async function verify(page, sample) {
 
 async function main() {
     const [, , file, sample] = process.argv;
-    assert(["books25", "improvements25", "prior25"].includes(sample));
+    assert(["books25", "improvements25", "prior25", "basis25"].includes(sample));
     const browser = await chromium.launch({executablePath:process.env.CSWEET_TEST_CHROMIUM || undefined});
     try {
         const page = await browser.newPage({offline:true, serviceWorkers:"block"});

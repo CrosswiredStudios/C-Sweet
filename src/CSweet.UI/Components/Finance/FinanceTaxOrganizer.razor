@@ -312,7 +312,7 @@
         "payments" => $"Replace the total paid. Use confirmed federal withholding and estimates including last year's overpayment applied to {Year}. Exclude credits and state payments.",
         "balance" => "Enter independent book balances. Use cash as the only asset and third-party recourse notes as the only liabilities. Book, federal and California income must agree. Check the prior closing balances, eligibility for M-1 and cash-only contributions.",
         "closing" => "Review capital and terms first. Verify code D from actual liability changes, including zero. Check outside basis and the federal analysis instructions separately. Only simple cash distributions and one-direction debt changes qualify. Exclude property, securities, fees and guaranteed payments.",
-        "statement" => "For one qualified domestic trade only. All box 1 income must qualify before partner adjustments. Exclude specified service trades, publicly traded partnerships, aggregation, lower tiers, REIT dividends and other QBI items. Verify each member’s allocated wages and unadjusted basis immediately after acquisition (UBIA).",
+        "statement" => "For one qualified domestic trade only. All box 1 income or loss must qualify before partner adjustments. Exclude specified service trades, publicly traded partnerships, aggregation, lower tiers, REIT dividends and other QBI items. Verify each member’s allocated wages and unadjusted basis immediately after acquisition (UBIA).",
         "payroll" => "Enter verified whole-dollar box 14 amounts for each existing member. Check the self-employment worksheet and member classification first. Code A must be zero or the full ordinary share. Code C must reconcile across members to net receipts. No inventory or guaranteed payments.",
         "terms" => "Use one worksheet per member for fixed percentages held all year. Enter percentages from 0 to 100 and whole-dollar liability shares, including zeros. Verify matching California amounts and add member capital separately.",
         "capital" => "Enter item L for an existing member. Check tax capital separately from outside basis. Beginning, net and other changes may be negative. Enter zeros where needed.",
@@ -332,7 +332,7 @@
         "niit" => [("4b", "4b · Business adjustment"), ("9a", "9a · Investment interest"), ("9b", "9b · Allocable taxes"),
             ("9c", "9c · Other investment expenses"), ("10", "10 · Modifications")],
         "payments" => [("25a", "25a · W-2"), ("25b", "25b · 1099"), ("25c", "25c · Other withholding"), ("26", "26 · Estimates and applied overpayment")],
-        "balance" => [("open", "Opening cash"), ("end", "Closing cash"), ("income", "Net income per books"),
+        "balance" => [("open", "Opening cash"), ("end", "Closing cash"), ("income", "Net income per books · use a minus for a loss"),
             ("shortOpen", "Notes due under 1 year · opening"), ("shortEnd", "Notes due under 1 year · closing"),
             ("longOpen", "Notes due in 1 year or more · opening"), ("longEnd", "Notes due in 1 year or more · closing")],
         "closing" => [("deemed", "D · Deemed distribution under section 752(b)")],
@@ -366,8 +366,9 @@
             {
                 var value = _inputs.GetValueOrDefault(key, "").Trim();
                 if (itemized && value.Length == 0) continue;
-                if (Personal ? !Number(value, key is "4b" or "10") : !MemberNumber(value, key is "opening" or "net" or "other" or "ordinary")) return null;
-                if (_section is "payroll" or "statement" or "closing" or "balance" && (Personal || Year != 2025 || !Regex.IsMatch(value, @"\A[0-9]{1,8}\z"))) return null;
+                if (Personal ? !Number(value, key is "4b" or "10") : !MemberNumber(value, key is "opening" or "net" or "other" or "ordinary" or "income")) return null;
+                if (_section is "payroll" or "statement" or "closing" or "balance" && (Personal || Year != 2025 || !Regex.IsMatch(value,
+                    _section == "balance" && key == "income" ? @"\A-?[0-9]{1,8}\z" : @"\A[0-9]{1,8}\z"))) return null;
                 if (_section == "terms" && (Personal || Year != 2025 || (values.Count < 3
                     ? !decimal.TryParse(value, System.Globalization.NumberStyles.AllowDecimalPoint, System.Globalization.CultureInfo.InvariantCulture, out var percent) || percent > 100
                     : !Regex.IsMatch(value, @"\A[0-9]{1,8}\z")))) return null;

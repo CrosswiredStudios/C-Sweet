@@ -170,7 +170,11 @@
     @if (Personal && Year == 2025 && (Field is "prior review" or "records" or "complete" ||
         Field.StartsWith("passive ") || Field.StartsWith("rental ") || Field.StartsWith("k1 ")))
     {
-        <FinancePriorPassive @key="Field" Stage="Stage" />
+        @if (K1("losses") || K1("confirm") || K1("treatment"))
+        {
+            <FinancePartnerBasis @key="Field" Source="@(Field[..Field.LastIndexOf(' ')])" Stage="Stage" />
+        }
+        <FinancePriorPassive @key="(Field, Year)" Stage="Stage" />
     }
     <small>Review the message below. Send it to save this answer and continue.</small>
     <div class="links">
