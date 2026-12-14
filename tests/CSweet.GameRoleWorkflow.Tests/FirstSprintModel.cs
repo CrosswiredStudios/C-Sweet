@@ -153,12 +153,15 @@ internal sealed class FirstSprintModel(bool dependencies)
                     draftAhead = false, keepDraft = false, revisitWhen = "When engineering finishes", feelSummary = "The increment awaits execution.",
                     actions = new[] { new { kind = "proceed", rationale = "The current Story covers the brief.", capability = (string?)null, evidenceIndexes = new[] { 0 } } } };
             return new { disposition = "select", nextGoal = "Ship the first playable interaction", nextCandidate = 0, draftAhead = false, keepDraft = true, singleDeliverableReason = IndivisibleReason,
+                requiredInputs = data.GetProperty("provisional").ValueKind == JsonValueKind.Array ? data.GetProperty("provisional").EnumerateArray().Select(_ => Array.Empty<int>()).ToArray() : null,
                 taskOutcomes = data.GetProperty("provisional").ValueKind == JsonValueKind.Array ? data.GetProperty("provisional").EnumerateArray().Select(t => new[] { t.GetProperty("Title").GetString() }).ToArray() : null,
                 revisitWhen = "After the scene runs", feelSummary = "The first interaction is planned.", actions = new[] { new { kind = "proceed",
                     rationale = "The staffed team can deliver this slice.", capability = (string?)null, evidenceIndexes = new[] { 0 } } }, additionalDraftCandidates = Array.Empty<int>() };
         }
 
         Assert.Equal("game-technical-director", actor.Role);
+        if (messages.Any(m => m.StartsWith("Wire the reviewed outcomes", StringComparison.Ordinal)))
+            return new { routes = Array.Empty<object>(), checkOwners = Array.Empty<int>() };
         if (messages.Any(m => m.StartsWith("Review the provisional task graph", StringComparison.Ordinal)))
         {
             if (messages.Any(m => m.Contains("Return only splits [{sourceIndex,parts}]"))) return new { splits = Array.Empty<object>() };

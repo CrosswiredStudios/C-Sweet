@@ -91,6 +91,7 @@ public sealed partial class FreshTeamSprintJourneyTests
                     browserVerification=t.GetProperty("BrowserVerification"),interactionCriteria=interactive,
                     earlierTaskIndexes=t.GetProperty("DependencyProposalKeys").EnumerateArray().Select(k=>Array.FindIndex(tickets,v=>v.GetProperty("ProposalKey").GetString()==k.GetString())),
                     priorTaskIndexes=Array.Empty<int>() }; }) };
+            else if (prompt.StartsWith("Wire the reviewed outcomes")) value = new { routes = Array.Empty<object>(), checkOwners = Array.Empty<int>() };
             else if (prompt.StartsWith("Review the provisional task graph")) value = new {groups=tickets.Select(_=>Array.Empty<object>())};
             else if (prompt.StartsWith("Return ONLY") && prompt.Contains("Tasks on this page: ")) {
                 var page=JsonDocument.Parse(prompt.Split("Tasks on this page: ")[^1]).RootElement;

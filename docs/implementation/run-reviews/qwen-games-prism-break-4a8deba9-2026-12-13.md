@@ -1,6 +1,6 @@
 # Qwen Games / Prism Break, December 13, 2026
 
-Organization `4a8deba9-9744-4be5-b8fc-d12f670dedca`. The owner requested a desktop browser brick breaker with procedural visuals, responsive audio and Chromium verification. The pitch excludes profiling and stress testing. The team accepted the pitch, hired the initial leads and submitted one project proposal. No project ID, sprint or execution lease existed at observation.
+Organization `4a8deba9-9744-4be5-b8fc-d12f670dedca`. The owner requested a desktop browser brick breaker with procedural visuals, responsive audio and Chromium verification. The pitch excludes profiling and stress testing. After the second restart, the original proposal became project `489d288a-4a6a-4a0c-b1ba-7ead0d334f9d`. The team resumed planning and accepted the game design document.
 
 ## What happened
 
@@ -47,10 +47,78 @@ Read-only local PostgreSQL inspection, with agency and timestamps joined by orga
 
 Source work only. [Authored text inventory](../authored-text-limits.md) covers the field limits. The direct fix removes the project approval comment ceiling in the broker and governance service. A scripted AgentTestHost replay of the actual rejected rationale through the real broker handler and project executor created one project and preserved the full receipt across a fresh host. No live state edits, retries, deployments, owner decisions or agent changes were made by the investigation.
 
-After the owner starts the rebuilt Debug host from Visual Studio, `ReviewAssignedProjectsAsync` can rediscover the pending proposal on the next authorized review. Check for one workstream with the original source proposal, one decision receipt, notifications to the requester and manager, and the next accepted planning action. Check the old blocked tracking card separately. No live recovery or execution is claimed here.
+The recovery path was `ReviewAssignedProjectsAsync` during the Director's next authorized review. The old collaboration and its tracking card have separate lifecycles from the proposal.
 
-## Regression evidence
+## First restart check
+
+By 20:22:43 Pacific on December 13 there were 28 submissions with one payload hash and 28 length errors. The last attempt preceded the 20:22:58 AppHost launch. At 21:06:28 the original proposal remained pending with zero projects. No subsequent audit event existed for the business. PostgreSQL had no other connected sessions and the last applied migration was `PipelineTransfer`.
+
+Aspire and PostgreSQL were running. The API health check timed out and the API, AgentHost and WorkerHost processes were absent. The API assembly still dated from 19:06. The original Aspire build output was inaccessible, so the cause of the failed startup is unconfirmed. All eight service projects subsequently built in Debug with zero errors and warnings. These were build checks only. No company data was changed and no agent action was retried manually.
+
+## Verified recovery after the second restart
+
+Times below are Pacific on December 13. The owner relaunched Debug at 21:28:28. The migration history now included `UnboundAuthoredWorkflowText`. The API, AgentHost and WorkerHost were running. All subsequent company actions were autonomous.
+
+- Marcus's attention event queued at 21:29:00.370. The previous runtimes finished cleanup at 21:29:36.584. New runtimes queued at 21:29:41.565–41.763. The three runtime failures recorded during cleanup were interrupted stops from the old session.
+- Although all four startups recorded the same start timestamp, `AgentRuntimeManager.ReconcileAsync` awaits `TryStartAsync` in a loop with a shared timestamp. The new sessions actually connected at 21:30:12.379 for Evelyn, 21:30:33.647 for Marcus, 21:31:02.641 for Naomi and 21:31:33.785 for Gabriel. Measure each launch separately and evaluate bounded concurrent startup where capacity allows. Keep the shutdown checks and isolation guarantees.
+- Marcus claimed the review at 21:30:33.760 and approved at 21:30:36.351. Submission 29 had the same audit payload hash as the first 28. One project referenced the original proposal. One receipt retained all 4,219 characters. Both decision notifications published at 21:30:37.242. Marcus and Gabriel each completed one delivery.
+- Naomi claimed the design turn at 21:31:02.870 and ran creative inference. Marcus claimed the reply in 139 ms and completed his model review at 21:31:33.499. Session `db443372-269e-447b-8c6a-fa1e4167f9b5` recorded acceptance at 21:31:35.534. The previously exhausted documentation task completed at 21:31:39.284.
+- Gabriel claimed the production brief turn in 163 ms and completed inference at 21:31:59.756. Naomi claimed its creative review in 332 ms. Early delivery-plan reads encountered a missing grant. The Producer handles that case before board creation in `ReconcileDeliveryCorrectionAsync`, and the handoff proceeded.
+- `ProjectHealthReader` treats blocked coordination as a failure. While Naomi was actively reviewing the brief, this generated a “Planning coordination stopped” incident at 21:32:14.246 and a manager inference call. Consider tracking the linked review as an active dependency and waking the waiting session on its completion. Keep recovery for abandoned dependencies. Gabriel claimed the revision in 69 ms. After a second creative review, production brief session `ed49ade9-a8da-4225-94d0-ee6a6eec3a6e` completed at 21:33:25.494. Gabriel started staffing inference at 21:33:26.503. The incident resolved at 21:33:29.303 without intervention.
+- The old proposal card remained blocked against the failed session. Do not request another proposal. On acceptance, reconcile that specific tracker against the linked project. `TrackProposalCollaborationAsync` checks for a project when invoked, but the blocked card had no scheduled review.
+
+## Production Sprint 1 stalled on a revision request
+
+Pacific time, December 13. The project approval remained valid. The following is a separate execution incident. At 23:19:16 there were no active model calls and no unanswered executive decisions. The last inference completed at 23:07:21 and concerned an incident. The two open coordination alerts for technical decomposition and next-increment refinement were separate from the stopped implementation stage.
+
+The sprint `1fbab0da-5934-41dc-acff-02c0a39c1e29` recorded 10 points after selection. The Producer set that value to the selected estimates. It did not exclude the scene and runner because they exceeded a pre-existing 10-point limit. Each of these five tickets had an empty planning dependency list. The board also had no corresponding prerequisite edges for them. The readout and run instructions depended on work described in prose.
+
+| Ticket suffix on VG489D288A4A | Work | Points | Observed outcome |
+|---|---|---:|---|
+| 11 | Clean-checkout toolchain | 3 | Integrated at 22:19:28 and passed QA at 22:21:27. Retain commit `fc2162cb329a`. |
+| 12 | Animated scene | 5 | Ready outside the sprint. |
+| 13 | Shared Chromium scenario runner | 8 | Ready outside the sprint. |
+| 14 | Frame-time readout | 5 | Blocked on implementation attempt 1 of 3. The scene and runner were unavailable. |
+| 15 | Local review instructions | 2 | Ready on the board. Its execution stage is in Backoff with a recorded completion dependency on 14. |
+
+### Handoff evidence
+
+- Adrian posted revision request `10e4d438-ee00-42fe-abcb-bc639d614455` at 22:15:29.360. The stage `4b1b89ff-7062-4658-b2ce-b7521263f4a7` blocked at 22:15:37.153. Victor responded at 22:19:36.593 with a correlated `clarify` reply asking whether the missing prerequisites existed outside the sprint.
+- Gabriel's discussion callback queued at 22:19:37.351, was claimed at 22:20:11.462 and completed at 22:20:17.274. It read the board, orchestration and comments. The reply was delivered. Producer 6.25.0 invokes attention review on `Discussion.Changed`. `AnsweredDiscussionRetry` requires a continue decision for revision requests. `ReplacementDiscussionEscalation` requires replace. Neither takes ownership of the follow-up question in a clarify reply.
+- `UnhandledBlockerEscalation` has a 20-minute grace period. Gabriel sent a generic escalation at 22:37:33.918, still citing the initial question. Marcus requested a recheck at 22:37:39.975. Gabriel acknowledged the existing project without queuing repair. At 23:19:03 Gabriel had completed 17 attention reviews since Victor's reply. The next recovery check at 23:19:08 deferred until 23:39:08. No second attempt or fresh execution lease was recorded on 14.
+
+### Recovery and prevention
+
+Use the original board and preserve the accepted work on 11. Have the board manager review dependencies across the whole board with the technical owner, schedule missing inputs within capacity, and record the resulting dependencies before releasing the readout and then the instructions. The scene and runner alone total 13 points. Revalidate capacity and review requirements before authorizing any replacement sprint. Do not treat a clarification as permission to retry, or exhaust attempts to reach `CanRecoverExhaustedSprint`. A routine restart cannot supply the missing plan.
+
+Before commitment, reconcile prose assumptions against the structured dependency list used by `EligibleCandidateScope`. At runtime, turn a correlated clarification into one owned follow-up on receipt, with discovery of unanswered historical requests on restart. Re-evaluate from current board state on dependency completion. Verify one worker lease for the affected revision, then acceptance of 14 before 15 resumes. No live intervention, new agent release or execution recovery was performed during this inspection.
+
+## Approval regression evidence
 
 - `ProjectApprovalGovernanceTests.LongProjectReviewCreatesOneProjectAndPreservesTheFullDecisionAfterRedelivery` passed one scripted AgentHarness case. It replayed the recorded model verdict on two hosts against retained state. The project referenced the original test proposal, the receipt kept all 4,219 characters and each party received one decision notification in the outbox.
 - `AgentConversationTests.LostConfirmationQueuesOneDirectTurnAndRecoversTheAgentsReply` passed three scripted AgentHarness cases, including a message over 70,000 characters. The tests recovered one direct turn after a lost confirmation.
 - No model judgment changed. The tests reused the observed live verdict without requesting new inference.
+
+## Dependency prevention and recovery, December 14
+
+### Live observations and interventions
+
+At 00:05:14 Pacific, the same sprint still had 11 complete, 14 blocked and 15 waiting on work input. The inbox showed six completed execution calls and no new lease. All five technical proposal tasks had empty dependency arrays before publication. The approval fix restored the earlier handoff. It did not change this separate sprint problem.
+
+The intervention was local source work, packaging and isolated tests. No live agent update, retry, sprint control, board edit or manual company delivery was performed.
+
+### Changes to verify on rollout
+
+- Technical Director 6.17.0 uses `ReviewSegmentationAsync` to review prerequisites even when no task needs splitting. It retains existing dependencies, orders later prerequisites and requests correction of cycles. The implementation brief writer receives direct prerequisite details.
+- Producer 6.26.0 uses `ReviewAdaptivePlanAsync` and `MissingInputs` to compare independently identified inputs with reachable dependencies. An omitted input returns the affected brief to its author before publication. `EligibleCandidateScope` and `SelectDependencyOrderedScope` check dependencies and preserve an explicit positive sprint capacity. Headquarters preflight checks declared edges against persisted dependencies and rejects an over-capacity start.
+- `RetryCorrectableDeliveryFailuresAsync` discovers a correlated clarification on a discussion wake or a subsequent review. `ReconcileInputReviewAsync` compares the question to the board, checks ownership and the current stop, then records scheduling constraints tied to ticket planning revisions. If existing work can resolve the issue and the other unfinished work is waiting on inputs, the manager can cancel the stopped execution through the existing control capability, retain completed work and queue estimation for the remaining tickets. The constraints belong to the Producer's operating state. The approved delivery snapshot stays frozen. Ambiguous scope needs owner review. Running work, pending approvals and exhausted budgets prevent automatic resequencing.
+- `WakeWorkOrchestration` and `WorkOrchestrationListener` notify the API of committed stage results, discussion replies and orchestration events across processes. This cuts the wait for an orchestration scan. It does not change serialized agent startup or guarantee immediate model availability.
+- Apply the Headquarters migration and rebuild before using the updated agents. Publish the two releases and update through Installed Agents. Check for one review of the retained attempt, the same accepted work on 11, and a new estimation commitment. Verify a worker lease on prerequisite work, then confirm the scene and runner finish before the readout, and the readout before the instructions. These production outcomes remain unverified.
+
+### Isolated regression evidence
+
+- `Missing_verification_input_returns_only_the_consumer_then_publishes_its_dependency` passed one scripted AgentHarness case. The receiving planner read the affected ticket's correction from the pinned review, and publication included the missing input. `Unsplit_story_rejects_a_cycle_then_orders_a_later_missing_input` passed one deterministic planner case.
+- `Clarification_resequences_only_unfinished_work_once_across_restart` and `Attention_discovers_the_retained_clarification_when_the_reply_event_was_missed` passed one scripted AgentHarness case each. Replayed callbacks against retained state produced one cancellation, two unfinished ticket returns and one successor preparation. No execution retry was requested.
+- `Live_clarification_identifies_the_missing_scene_runner_and_readout` passed one AgentHarness case using live Qwen inference, the five recorded ticket briefs, reconstructed discussion and simulated platform operations. The initial prompt confused unfinished work with missing scope. The revised prompt asks whether completing existing work can supply the outputs. `Live_review_routes_the_later_prerequisite_into_the_published_ticket_graph` also passed one live case. `Live_first_submission_reaches_Gabriel_without_a_return` failed its first-pass approval expectation. The Producer requested a revision and the test stops there.
+- `General_assigned_task_preflights_and_leases_once_without_a_repository` passed one scripted AgentHarness case including invalid capacity, missing graph binding, one lease, cancellation redelivery and a conflicting command. `OnlyCommittedStageResultsRepliesAndEventsWakeAnotherConnection` passed one isolated PostgreSQL test. It used the migration with two connections and checked rollback, commit and removal.
+- Release verification passed 659 Producer cases, 295 Technical Director cases and 50 Headquarters dispatch and orchestration cases. One Producer and nine Technical Director opt-in cases were skipped. The broader workflow run was not green. Outstanding failures involved the demo pipeline capability fixture, developer history compaction and oversized ownership snapshot assertions.

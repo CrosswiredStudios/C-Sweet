@@ -21,6 +21,13 @@ public sealed partial class WorkOrchestrator
     private static InputWait? ReadInput(WorkTask ticket) => ticket.WaitingDependencyJson is { } json
         ? JsonSerializer.Deserialize<InputWait>(json, JsonOptions) : null;
 
+    internal static void ClearCancelledInput(WorkItemExecution item)
+    {
+        if (item.WorkItem is { } ticket && ReadInput(ticket) is { } wait &&
+            item.Stages.Any(s => s.Id == wait.Stage && s.Attempts.Any(a => a.Id == wait.Attempt)))
+            ClearInput(ticket);
+    }
+
     private static void ClearInput(WorkTask ticket)
     {
         ticket.WaitingDependencyJson = null;

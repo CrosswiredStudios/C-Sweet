@@ -239,6 +239,7 @@ public sealed partial class WorkOrchestrationService(
             existing is null ? "sprint.started" : "sprint.repairs.admitted", now, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
+        WorkItemDiscussion.SignalOrchestration();
         return ToResponse(execution);
     }
 
@@ -251,6 +252,19 @@ public sealed partial class WorkOrchestrationService(
         var member = await RequireManagerAsync(organizationId, boardId, applicationUserId, cancellationToken);
         var execution = await LoadExecutionAsync(organizationId, boardId, sprintId, cancellationToken);
         if (execution is null) return null;
+        // A retained recovery intent may have lost its acknowledgement. Only the same
+        // manager and exact cancellation may resume it, including after a host restart.
+        var cancelling = string.Equals(action, "cancel", StringComparison.OrdinalIgnoreCase);
+        var receipt = new { member.Id, request.Reason, request.IdempotencyKey, request.ExpectedRevision };
+        if (cancelling && execution.Status == WorkSprintExecutionStatus.Cancelled)
+        {
+            var prior = await db.WorkOrchestrationEvents.AsNoTracking().SingleOrDefaultAsync(e =>
+                e.OrganizationId == organizationId && e.BoardId == boardId && e.SprintExecutionId == execution.Id &&
+                e.EventType == "sprint.execution.cancel" && e.IdempotencyKey == request.IdempotencyKey, cancellationToken);
+            if (prior != null && JsonElement.DeepEquals(JsonSerializer.SerializeToElement(receipt, JsonOptions),
+                    JsonSerializer.Deserialize<JsonElement>(prior.DataJson)))
+                return ToResponse(execution);
+        }
         if (execution.Revision != request.ExpectedRevision)
             throw new DbUpdateConcurrencyException("The sprint execution changed since it was loaded.");
         var sprint = await db.WorkSprints.SingleAsync(x => x.Id == sprintId, cancellationToken);
@@ -266,6 +280,7 @@ public sealed partial class WorkOrchestrationService(
                 sprint.Status = WorkSprintStatus.Cancelled; sprint.CompletedAt = now;
                 foreach (var item in execution.Items.Where(x => x.Status is not (WorkItemExecutionStatus.Completed or WorkItemExecutionStatus.Cancelled)))
                 {
+                    WorkOrchestrator.ClearCancelledInput(item);
                     item.Status = WorkItemExecutionStatus.Cancelled; item.UpdatedAt = now;
                     foreach (var stage in item.Stages.Where(x => x.Status is not (WorkStageExecutionStatus.Completed or WorkStageExecutionStatus.Cancelled)))
                     {
@@ -296,7 +311,7 @@ public sealed partial class WorkOrchestrationService(
         }
         execution.Revision++; execution.UpdatedAt = now; sprint.Revision++; sprint.UpdatedAt = now;
         AddEvent(organizationId, boardId, execution.Id, null, null, null,
-            $"sprint.execution.{action.ToLowerInvariant()}", new { member.Id, request.Reason, request.IdempotencyKey });
+            $"sprint.execution.{action.ToLowerInvariant()}", receipt, cancelling ? request.IdempotencyKey : null);
         await WorkOrchestrationBoardState.QueueSprintChangedAsync(db, sprint,
             $"sprint.execution.{action.ToLowerInvariant()}", now, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
@@ -591,6 +606,9 @@ public sealed partial class WorkOrchestrationService(
                 errors.Add(new("sprint.unfinished", "The original sprint still has unfinished execution."));
             items.RemoveAll(t => prior.Any(e => e.WorkItemId == t.Id));
         }
+        // Capacity zero is unconfigured. Acceptance repairs retain the original sprint's estimates.
+        if (held is null && sprint.CapacityPoints > 0 && items.Sum(i => i.EstimatePoints ?? 0) > sprint.CapacityPoints)
+            errors.Add(new("sprint.capacity", "The executable scope exceeds the sprint capacity. Reconcile the estimates or select a smaller dependency-closed scope."));
         if (items.Count == 0) errors.Add(new("sprint.empty", "The sprint has no executable work items."));
         if (board.WorkstreamId is Guid project && items.Any(i => i.ParentWorkTaskId.HasValue))
         {
@@ -648,6 +666,10 @@ public sealed partial class WorkOrchestrationService(
                     JsonSerializer.Deserialize<Shared.WorkItemDeliverySpecification>(item.DeliverySpecificationJson, JsonOptions);
                 var planning = string.IsNullOrWhiteSpace(item.PlanningSpecificationJson) ? null :
                     JsonSerializer.Deserialize<Shared.WorkItemPlanningSpecification>(item.PlanningSpecificationJson, JsonOptions);
+                var declared = (planning?.DependencyItemIds ?? []).Concat(delivery?.DependencyItemIds ?? []).Distinct();
+                if (declared.Except(dependencies.Where(d => d.WorkItemId == item.Id).Select(d => d.DependsOnWorkItemId)).Any() ||
+                    planning is { DependencyItemIds: null } || delivery is { DependencyItemIds: null })
+                    errors.Add(new("item.dependency_binding", "The published dependency graph omits a planned or delivery input. Reconcile the ticket before starting.", item.Id));
                 await WorkOrchestrator.ReadPrerequisitesAsync(db, board, planning, completedInputs,
                     (delivery?.DeliveryKind ?? planning?.DeliveryKind) == "Artifact", cancellationToken);
             }

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
 using CSweet.Agent.Testing;
 using Sdk = CSweet.Agent.SDK;
 using CSweet.Domain.Core;
@@ -67,6 +68,18 @@ public sealed partial class WorkDispatchRecoveryTests
         async Task<Shared.WorkSprintPreflightResult> Check() =>
             await service.PreflightAsync(org, board.Id, sprint.Id, principal);
 
+        var capacity = sprint.CapacityPoints;
+        var estimate = ticket.EstimatePoints;
+        sprint.CapacityPoints = 2;
+        ticket.EstimatePoints = 3;
+        await db.SaveChangesAsync();
+        Assert.Contains((await Check()).Errors, e => e.Code == "sprint.capacity");
+        sprint.CapacityPoints = capacity;
+        ticket.EstimatePoints = estimate;
+        ticket.PlanningSpecificationJson = JsonSerializer.Serialize(new Shared.WorkItemPlanningSpecification(["Input"], ["Verified"])
+            { DependencyItemIds = [Guid.NewGuid()] }, JsonOptions);
+        await db.SaveChangesAsync();
+        Assert.Contains((await Check()).Errors, e => e.Code == "item.dependency_binding" && e.ItemId == ticket.Id);
         ticket.PlanningSpecificationJson = "{}";
         await db.SaveChangesAsync();
         Assert.Contains((await Check()).Errors, e => e.Code == "item.delivery_not_finalized");
@@ -99,6 +112,16 @@ public sealed partial class WorkDispatchRecoveryTests
         Assert.True(result.Succeeded, result.Error);
         Assert.Equal(assignment.AttemptId, result.Value!.Value.GetProperty("accepted").GetGuid());
         Assert.Null(await inbox.ClaimAsync(session, default));
+
+        var execution = await db.WorkSprintExecutions.SingleAsync();
+        var cancel = new CSweet.Contracts.WorkManagement.WorkOrchestrationControlRequest(execution.Revision, "cancel-once", "Replan");
+        await service.ControlAsync(org, board.Id, sprint.Id, principal, "cancel", cancel);
+        db.ChangeTracker.Clear();
+        var replay = await service.ControlAsync(org, board.Id, sprint.Id, principal, "cancel", cancel);
+        Assert.Equal("Cancelled", replay!.Status);
+        Assert.Single(db.WorkOrchestrationEvents.Where(e => e.EventType == "sprint.execution.cancel"));
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() =>
+            service.ControlAsync(org, board.Id, sprint.Id, principal, "cancel", cancel with { Reason = "Different" }));
     }
 
     [Fact, Trait("Category", "AgentHarness")]
