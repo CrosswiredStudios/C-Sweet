@@ -51,7 +51,11 @@ public sealed partial class FreshTeamSprintJourneyTests
     public Task Missing_verification_input_returns_only_the_consumer_then_publishes_its_dependency() =>
         FirstSubmissionAsync(false, focusedFirst: true, missingInput: true);
 
-    private static async Task FirstSubmissionAsync(bool live, bool replayRunnerSplit = false, bool retireDuplicate = false, bool liveRetirement = false, bool focusedFirst = false, bool retainBeforeReview = false, bool laterInput = false, bool liveRouting = false, bool lostReviewLink = false, bool missingInput = false)
+    [Fact, Trait("Category", "AgentHarness")]
+    public Task Repeated_successful_returns_reopen_the_full_graph_then_stop_without_duplicate_dispatch() =>
+        FirstSubmissionAsync(false, focusedFirst: true, repeat: true);
+
+    private static async Task FirstSubmissionAsync(bool live, bool replayRunnerSplit = false, bool retireDuplicate = false, bool liveRetirement = false, bool focusedFirst = false, bool retainBeforeReview = false, bool laterInput = false, bool liveRouting = false, bool lostReviewLink = false, bool missingInput = false, bool repeat = false)
     {
         string[] criteria = ["A clean checkout opens the static canvas shell in desktop Chromium.",
             "A user press produces one code-generated Web Audio tone.",
@@ -66,6 +70,7 @@ public sealed partial class FreshTeamSprintJourneyTests
         await using var platform = new FreshTeamSprintPlatform();
         await platform.OpenAsync(model.Pitch);
         var team = new PlanningTeam(platform, model);
+        if (repeat) team.AllowReturnBlock();
         const string prefix = "CSWEET_NEON_CHECKPOINT";
         var victor = live || liveRetirement || liveRouting ? await CheckpointModelEndpoint.OpenAsync(platform.Db, platform.Victor, platform.Organization, team.ProviderId, prefix) : null;
         var gabriel = live || liveRetirement ? await CheckpointModelEndpoint.OpenAsync(platform.Db, platform.Gabriel, platform.Organization, team.ProviderId, prefix) : null;
@@ -151,7 +156,7 @@ public sealed partial class FreshTeamSprintJourneyTests
                 if (live || liveRetirement && submissions.Count > 0 || liveRouting && submissions.Count == 1)
                     return await Generate(victor!, "wiring", request, token);
                 var ledger = JsonDocument.Parse(messages[0].GetProperty("text").GetString()!).RootElement;
-                if (focusedFirst && submissions.Count == 1)
+                if (focusedFirst && (submissions.Count == 1 || repeat && submissions.Count > 0))
                 {
                     var routes = new[] { new { consumer = 4, inputs = laterInput ? new[] { 0, 1, 3, 5 } : new[] { 0, 1, 3 } } };
                     if (laterInput && correctedRoutes++ == 0) routes = [.. routes, new { consumer = 5, inputs = new[] { 4 } }];
@@ -192,6 +197,19 @@ public sealed partial class FreshTeamSprintJourneyTests
             {
                 submissions.Add(team.StoryAnswer.SessionId);
                 if (gabriel != null && (!liveRetirement || submissions.Count == 1)) return await Generate(gabriel, "admission", request, token);
+                if (repeat)
+                {
+                    var count = input.GetProperty("previousReturns").GetArrayLength();
+                    Assert.Equal(submissions.Count - 1, count);
+                    if (count >= 2) Assert.Equal(5, tasks.GetArrayLength());
+                    var review = System.Text.Json.Nodes.JsonNode.Parse(Reply(model.Answer(platform.Gabriel, request)))!;
+                    var index = tasks.EnumerateArray().ToList().FindIndex(t => t.GetProperty("Title").GetString() == titles[4]);
+                    review["keepDraft"] = false;
+                    review["actions"]![0]!["kind"] = "refine";
+                    review["draftRevisionReason"] = "Clarify the combined observations.";
+                    review["corrections"] = JsonSerializer.SerializeToNode(new[] { new { ticketIndex = index, reason = "Clarify the combined observations." } });
+                    return new { text = review.ToJsonString() };
+                }
                 if (missingInput)
                 {
                     var review = System.Text.Json.Nodes.JsonNode.Parse(Reply(model.Answer(platform.Gabriel, request)))!;
@@ -256,13 +274,14 @@ public sealed partial class FreshTeamSprintJourneyTests
             await team.RestoreReturnedDraftForSelectionAsync(lostReviewLink);
             await team.StartHostsAsync();
         }
-        await team.PlanAsync(reachedWait: () => platform.Db.CoreWorkTasks.Any(t => t.IsExecutable) || revision != null || team.BlockedCoordination != null,
+        await team.PlanAsync(reachedWait: () => platform.Db.CoreWorkTasks.Any(t => t.IsExecutable) || revision != null || team.BlockedCoordination != null || team.PlanningBlock != null,
             deliverSession: s => {
                 if (s.Subject.Contains("estimate", StringComparison.OrdinalIgnoreCase)) return false;
                 if (s.Target == platform.Victor && s.Turns[0].Artifact?.Payload is { } payload &&
                     payload.TryGetProperty("progressivePlanning", out var scope) &&
                     scope.TryGetProperty("previousDraft", out var previous) && previous.ValueKind == JsonValueKind.String)
                 {
+                    if (repeat) return true;
                     if (missingInput)
                     {
                         Assert.Equal(team.StoryAnswer.SessionId, previous.GetGuid());
@@ -295,6 +314,14 @@ public sealed partial class FreshTeamSprintJourneyTests
                 return true;
             }, replayStory: !live);
         var published = await platform.Db.CoreWorkTasks.Where(t => t.BoardId == platform.Board && t.IsExecutable).ToListAsync();
+        if (repeat)
+        {
+            Assert.Contains("must reconcile", team.PlanningBlock);
+            Assert.InRange(submissions.Count, 3, 6);
+            Assert.Equal(1 + submissions.Count, team.CoordinationSessionsTo(platform.Victor));
+            Assert.Empty(published);
+            return;
+        }
         Assert.Null(revision);
         if (laterInput && !liveRouting) Assert.Equal(2, correctedRoutes);
         Assert.True(published.Count > 0, team.BlockedCoordination ?? "No tickets published on the first submission.");
@@ -350,6 +377,7 @@ public sealed partial class FreshTeamSprintJourneyTests
 
     internal sealed partial class PlanningTeam
     {
+        public void AllowReturnBlock() => queue.AllowBlock = true;
         public int ReturnedRetryLookups { get; private set; }
 
         public async Task RestoreReturnedDraftForSelectionAsync(bool lostReviewLink = false)
