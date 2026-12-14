@@ -618,6 +618,8 @@ public sealed partial class WorkOrchestrator(
                 ?? "";
         if (!string.Equals(testedCommit, commitEvidence[0], StringComparison.OrdinalIgnoreCase))
             return "QA evidence does not match the exact current publication SHA.";
+        if (outcome.OutcomeCode == "passed" && !await ProjectPipelines.ValidReceiptAsync(db, stage.Id, outcome.AttemptId, testedCommit, cancellationToken))
+            return "QA did not retrieve the assigned deployment for this attempt.";
         var browserError = await ValidateBrowserEvidenceAsync(execution, stage, outcome, testedCommit, cancellationToken);
         if (browserError is not null) return browserError;
         if (taskDelivery?.DeliveryPlanId.HasValue == true)
@@ -765,13 +767,6 @@ public sealed partial class WorkOrchestrator(
             await transaction.CommitAsync(cancellationToken);
             return;
         }
-        if (stage.LastOutcomeCode == PrerequisiteHold)
-        {
-            stage.LastOutcomeCode = stage.LastSummary = item.WaitingReason = null;
-            item.Revision++;
-            item.UpdatedAt = now;
-            AddEvent(execution, stage.ItemExecutionId, stage.Id, null, "stage.prerequisite.restored", new { item.Id });
-        }
         evidence = [.. evidence, .. await ManagerDirectionsAsync(stage.Id, board.ManagerOrganizationUserId, cancellationToken)];
         if (await TimeoutEvidenceAsync(stage, execution.OrganizationId, item.Id, item.AssignmentRevision, installationId, cancellationToken) is { } timeout)
             evidence = [.. evidence, timeout];
@@ -822,6 +817,28 @@ public sealed partial class WorkOrchestrator(
             if (deliverySpecification.DeliveryKind == "Artifact" && stage.StageKey == "specialist-execution")
                 assignment = assignment with { Candidate = await WorkArtifactRepositoryInput.PinAsync(
                     db, repositoryInputs, item, assignment, cancellationToken) };
+        }
+        if (stage.StageKey == "quality" && deliverySpecification is { DeliveryKind: "Code", DeliveryPlanId: not null } &&
+            item.MergeCommitSha is { Length: 40 } sha && !ProjectPipelines.RequiresSource(planning?.Constraints))
+        {
+            var reservation = await ProjectPipelines.ReserveAsync(db, execution.OrganizationId, assignment.WorkstreamId,
+                deliverySpecification.RepositoryId, sha, sha, stage, installationId, now, cancellationToken);
+            if (reservation.Wait is { } reason)
+            {
+                execution.Revision--;
+                await HoldPrerequisiteAsync(execution, stage, now, reason, cancellationToken);
+                await WorkOrchestrationBoardState.SaveBoardChangesAsync(db, execution, now, cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
+                return;
+            }
+            assignment = assignment with { QualityDeployment = reservation.Deployment };
+        }
+        if (stage.LastOutcomeCode == PrerequisiteHold)
+        {
+            stage.LastOutcomeCode = stage.LastSummary = item.WaitingReason = null;
+            item.Revision++;
+            item.UpdatedAt = now;
+            AddEvent(execution, stage.ItemExecutionId, stage.Id, null, "stage.prerequisite.restored", new { item.Id });
         }
         assignment = assignment with { Evidence = assignment.Evidence.Concat(await QaRecoveryEvidenceAsync(assignment, board, cancellationToken)).ToArray() };
         assignment = assignment with { Evidence = assignment.Evidence.Concat(await IntegratedCandidateResubmission.QaEvidenceAsync(db, stage, cancellationToken)).ToArray() };

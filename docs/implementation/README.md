@@ -20,6 +20,8 @@ The first production goal is not the marketplace. The first production goal is a
 
 ## Document map
 
+[Project pipelines and QA deployments](./project-pipelines.md) covers setup, merge triggers, reservations, demo access, and recovery.
+
 [Autonomous company runs](autonomous-company-runs.md) explains how to resume an existing run,
 investigate stalls, verify recovery after an upgrade and assess delivery against the owner's brief.
 

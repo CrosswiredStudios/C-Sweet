@@ -205,7 +205,12 @@ public sealed partial class WorkDeliveryService
                 outcome.OutcomeCode != (review.Approved ? "approved" : "changes_requested"))
                 throw new InvalidOperationException("The review result does not bind the current candidate and outcome.");
             ValidateCriteria(scope.Planning.AcceptanceCriteria, review.Approved, review.Summary, review.Criteria, review.Findings);
-            if (Handler(scope, stage.StageKey) == "quality") ValidateQualityEvidence(Candidate(execution)!, review);
+            if (Handler(scope, stage.StageKey) == "quality")
+            {
+                ValidateQualityEvidence(Candidate(execution)!, review);
+                if (review.Approved && !await ProjectPipelines.ValidReceiptAsync(db, stage.Id, attempt.Id, review.CandidateDigest, ct))
+                    throw new InvalidOperationException("QA did not retrieve the assigned deployment for this attempt.");
+            }
             if (Handler(scope, stage.StageKey) is "build-readiness" or "compute-test") await ValidateReadinessAsync(plan, execution, stage, review, ct);
             await RequireCandidateCurrentAsync(plan, execution, ct);
             attempt.Status = WorkExecutionAttemptStatus.Completed; attempt.ResultJson = Encode(outcome); attempt.CompletedAt = clock.GetUtcNow();
@@ -306,6 +311,15 @@ public sealed partial class WorkDeliveryService
 
     }
 
+    private Task QueuePromotionBuildAsync(WorkDeliveryPlan plan, WorkDeliveryExecution execution,
+        WorkDeliveryPromotion receipt, string target, string sha, CancellationToken ct)
+    {
+        var shared = Branches(plan).Any(b => b.RepositoryId == receipt.RepositoryId && b.Scope == WorkExecutionScopes.Release &&
+            (b.SourceBranch == target || b.TargetBranch == target));
+        return ProjectPipelines.QueueMergeAsync(db, plan, receipt.RepositoryId, sha, receipt.Id,
+            execution.Scope, shared, clock.GetUtcNow(), ct);
+    }
+
     private async Task DispatchDeliveryAsync(WorkDeliveryPlan plan, WorkDeliveryExecution execution, WorkDeliveryScopeSnapshot scope, WorkStageExecution stage, ISet<Guid> runtimeHints, CancellationToken ct)
     {
         if (inbox is null || stage.AgentInstallationId is not { } installation) return;
@@ -350,6 +364,15 @@ public sealed partial class WorkDeliveryService
               WorkflowTicketId = scope.TicketWorkflow?.TicketId, PermittedOutcomes = Handler(scope,stage.StageKey) is "build-readiness" or "compute-test"
                   ? ["approved", "changes_requested", "awaiting-build", "awaiting-compute"] : Handler(scope,stage.StageKey) == "quality"
                   ? ["approved", "changes_requested", "awaiting-compute"] : ["approved", "changes_requested"] };
+        if (assignment.Handler == "quality" && assignment.Candidate is { Repositories.Count: 1, Documents.Count: 0 } candidate &&
+            !ProjectPipelines.RequiresSource(scope.Planning.Constraints))
+        {
+            var repo = candidate.Repositories[0];
+            var reservation = await ProjectPipelines.ReserveAsync(db, plan.OrganizationId, plan.WorkstreamId,
+                repo.RepositoryId, repo.CandidateCommitSha, candidate.Digest, stage, installation, clock.GetUtcNow(), ct);
+            if (reservation.Wait is { } reason) { stage.LastSummary = reason; return; }
+            assignment = assignment with { QualityDeployment = reservation.Deployment };
+        }
         // Persist the canonical stage before admission checks read it. The outer
         // transaction commits the stage, inbox work and event outbox together.
         await SaveDeliveryAsync(ct);
@@ -387,6 +410,8 @@ public sealed partial class WorkDeliveryService
                 $"promote:{execution.Id:N}:{repository.Id:N}:{Candidate(execution)!.Digest}", candidate.SourceCommitSha, candidate.TargetCommitSha, candidate.CandidateCommitSha), ct);
             receipt.Status = result.Promoted ? "Completed" : "Failed"; receipt.MergeCommitSha = result.Promoted ? result.CandidateCommitSha : null;
             receipt.Error = result.Error; receipt.Revision++;
+            if (result.Promoted && receipt.MergeCommitSha is { } merged)
+                await QueuePromotionBuildAsync(plan, execution, receipt, candidate.TargetBranch, merged, ct);
             if (!result.Promoted)
             { Stop(execution, result.Error ?? "The provider did not confirm promotion."); return; }
         }

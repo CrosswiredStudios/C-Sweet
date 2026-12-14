@@ -154,6 +154,13 @@ public sealed partial class WorkOrchestrator
         var evidenceHashes = bindings.Where(evidence => evidence.Kind == "browser-evidence-sha256").ToArray();
         if (operationIds.Length != 1 || buildHashes.Length != 1 || evidenceHashes.Length != 1 || bindings.Length != 3 ||
             !Guid.TryParse(operationIds[0].Value, out var operationId)) return "Browser evidence needs one exact compute operation, build hash and evidence hash.";
+        var assignedHash = await (from reservation in db.Set<QualityReservation>()
+                                  join run in db.Set<PipelineRun>() on reservation.RunId equals run.Id
+                                  join site in db.Set<PipelineSite>() on run.BuildId equals site.BuildId
+                                  where reservation.StageId == stage.Id && reservation.Status == "Reviewing"
+                                  select site.Sha256).SingleOrDefaultAsync(token);
+        if (assignedHash != null && assignedHash != buildHashes[0].Value)
+            return "The browser tested different bytes from the reserved QA deployment.";
         var operation = await db.ComputeOperations.AsNoTracking().SingleOrDefaultAsync(candidate => candidate.Id == operationId &&
             candidate.OrganizationId == execution.OrganizationId && candidate.InstallationId == stage.AgentInstallationId && candidate.Status == "Completed", token);
         if (operation?.WorkloadJson is null || operation.ResultJson is null) return "The browser compute receipt is unavailable.";

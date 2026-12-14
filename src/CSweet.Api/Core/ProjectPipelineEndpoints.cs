@@ -1,0 +1,85 @@
+using CSweet.Api.Auth;
+using CSweet.Domain.Core;
+using CSweet.Domain.WorkManagement;
+using CSweet.Infrastructure.Persistence;
+using CSweet.Infrastructure.WorkManagement;
+using Microsoft.EntityFrameworkCore;
+
+namespace CSweet.Api.Core;
+
+internal static class ProjectPipelineEndpoints
+{
+    internal static void Map(RouteGroupBuilder group)
+    {
+        group.MapGet("/{workstreamId:guid}/pipeline", ReadAsync);
+        group.MapPost("/{workstreamId:guid}/pipeline/{revision:long}/{action}", ControlAsync);
+    }
+
+    private static async Task<IResult> ReadAsync(Guid organizationId, Guid workstreamId,
+        HttpContext http, CSweetDbContext db, CancellationToken ct)
+    {
+        if (http.User.GetApplicationUserId() is not { } user) return Results.Forbid();
+        var actor = await db.CoreOrganizationUsers.AsNoTracking().SingleOrDefaultAsync(x =>
+            x.OrganizationId == organizationId && x.ApplicationUserId == user && x.IsActive, ct);
+        if (actor == null) return Results.Forbid();
+        var project = await db.Workstreams.BusinessProjects().AsNoTracking().SingleOrDefaultAsync(x =>
+            x.OrganizationId == organizationId && x.Id == workstreamId, ct);
+        if (project == null) return Results.NotFound();
+        if (actor.PermissionLevel < OrganizationPermissionLevel.Manager && project.AccountableManagerOrganizationUserId != actor.Id &&
+            !await db.WorkstreamSupervisionAssignments.AnyAsync(x => x.OrganizationId == organizationId &&
+                x.WorkstreamId == workstreamId && x.SupervisorOrganizationUserId == actor.Id && x.EndsAt == null, ct) &&
+            !await db.WorkstreamTeamAssignments.AnyAsync(x => x.OrganizationId == organizationId && x.WorkstreamId == workstreamId &&
+                x.EndsAt == null && db.TeamMemberships.Any(m => m.OrganizationId == organizationId && m.TeamId == x.TeamId &&
+                m.OrganizationUserId == actor.Id && m.EndedAt == null), ct)) return Results.Forbid();
+        http.Response.Headers.CacheControl = "private, no-store";
+        return Results.Ok(await ProjectPipelines.ReadAsync(db, organizationId, workstreamId, ct));
+    }
+
+    private static async Task<IResult> ControlAsync(Guid organizationId, Guid workstreamId, long revision, string action,
+        HttpContext http, CSweetDbContext db, CancellationToken ct)
+    {
+        if (http.User.GetApplicationUserId() is not { } user) return Results.Forbid();
+        var owner = await db.CoreOrganizationUsers.SingleOrDefaultAsync(x => x.OrganizationId == organizationId &&
+            x.ApplicationUserId == user && x.IsActive && x.PermissionLevel == OrganizationPermissionLevel.Owner, ct);
+        if (owner == null) return Results.Forbid();
+        var p = await db.Set<ProjectPipeline>().AsTracking().SingleOrDefaultAsync(x =>
+            x.WorkstreamId == workstreamId && x.OrganizationId == organizationId && x.Revision == revision, ct);
+        if (p == null) return Results.NotFound();
+        if (action == "activate" && p.Status is "Proposed" or "Paused")
+        {
+            if (!await ProjectPipelines.RepositoryAllowedAsync(db, organizationId, workstreamId, p.RepositoryId, ct) ||
+                await db.Set<ProjectPipeline>().AnyAsync(x => x.WorkstreamId == workstreamId && x.Status == "Active", ct))
+                return Results.Conflict("Check repository access and pause the active pipeline first.");
+            p.Status = "Active";
+            p.ApprovedBy = owner.Id;
+            if (!await db.Set<ProjectEnvironments>().AnyAsync(x => x.WorkstreamId == workstreamId, ct))
+                db.Add(new ProjectEnvironments { WorkstreamId = workstreamId, OrganizationId = organizationId });
+        }
+        else if (action == "pause" && p.Status == "Active")
+        {
+            if (await db.Set<QualityReservation>().AnyAsync(q => q.WorkstreamId == workstreamId && q.Status == "Reviewing", ct))
+                return Results.Conflict("Finish or cancel the current QA review first.");
+            foreach (var queued in await db.Set<QualityReservation>().AsTracking().Where(q =>
+                q.WorkstreamId == workstreamId && q.Status == "Queued").ToListAsync(ct)) queued.Status = "Released";
+            p.Status = "Paused";
+        }
+        else if (action == "retry" && p.Status == "Active" && Guid.TryParse(http.Request.Query["run"], out var runId))
+        {
+            var run = await db.Set<PipelineRun>().AsTracking().SingleOrDefaultAsync(x => x.Id == runId && x.PipelineId == p.Id, ct);
+            if (run?.Status is not ("Blocked" or "Failed")) return Results.Conflict();
+            run.Status = "Queued"; run.Diagnostic = null; run.Failures = 0; run.Revision++;
+            run.DueAt = DateTimeOffset.UtcNow;
+            // Replay an interrupted submission with its original key. Only terminal builds need a fresh key.
+            if (run.BuildId != null && await db.DeliveryBuilds.AnyAsync(b => b.Id == run.BuildId &&
+                b.Status != "Queued" && b.Status != "Claimed" && b.Status != "Running", ct))
+            {
+                run.BuildId = null;
+                run.Retry++;
+            }
+        }
+        else return Results.Conflict();
+        try { await db.SaveChangesAsync(ct); }
+        catch (DbUpdateConcurrencyException) { return Results.Conflict(); }
+        return Results.NoContent();
+    }
+}

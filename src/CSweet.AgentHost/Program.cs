@@ -92,6 +92,7 @@ builder.Services.AddScoped<DeliveryEvidenceCapabilityHandler>();
 builder.Services.AddScoped<IPlatformCapabilityHandler>(services => services.GetRequiredService<DeliveryEvidenceCapabilityHandler>());
  builder.Services.AddScoped<WorkManagementCapabilityHandler>();
 builder.Services.AddHostedService<ToolchainCertificationWorker>();
+builder.Services.AddHostedService<ProjectPipelineWorker>();
 builder.Services.AddHostedService<ResourceFulfillmentWorker>();
 builder.Services.AddScoped<IPlatformCapabilityHandler, ResourceFulfillmentCapabilityHandler>();
 builder.Services.AddHostedService<AgentCoordinationRecoveryDispatcher>();

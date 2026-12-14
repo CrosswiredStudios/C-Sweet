@@ -126,6 +126,10 @@ public sealed class TaskIntegrationWorkActionExecutor(CSweetDbContext db, ITrust
             if (!result.Promoted) { await db.SaveChangesAsync(ct); throw new InvalidOperationException(result.Error ?? "The provider did not confirm task integration."); }
             receipt.CompletedAt = clock.GetUtcNow(); publication.Status = SourceControlPublicationStatus.Merged; publication.UpdatedAt = clock.GetUtcNow(); publication.Revision++;
             item.MergeCommitSha = receipt.CandidateCommitSha; item.MergeStatus = "Merged"; item.MergedAt = clock.GetUtcNow();
+            await ProjectPipelines.QueueMergeAsync(db, plan, receipt.RepositoryId, receipt.CandidateCommitSha,
+                receipt.Id, "Task", WorkDeliveryService.Branches(plan).Any(b => b.RepositoryId == receipt.RepositoryId &&
+                    b.Scope == WorkExecutionScopes.Release && (b.SourceBranch == binding.TargetBranch || b.TargetBranch == binding.TargetBranch)),
+                clock.GetUtcNow(), ct);
             await db.SaveChangesAsync(ct); return Completed(receipt.CandidateCommitSha);
         }
         catch (Exception error) when (error is InvalidOperationException or UnauthorizedAccessException or ArgumentException or HttpRequestException)

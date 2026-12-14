@@ -927,6 +927,33 @@ public sealed partial class CSweetDbContext : IdentityDbContext<ApplicationUser,
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
+        modelBuilder.Entity<ProjectPipeline>(b =>
+        {
+            b.HasIndex(x => new { x.WorkstreamId, x.Revision }).IsUnique();
+            b.HasIndex(x => x.WorkstreamId).IsUnique().HasFilter("\"Status\" = 'Active'");
+            b.Property(x => x.Status).IsConcurrencyToken();
+        });
+        modelBuilder.Entity<PipelineRun>(b =>
+        {
+            b.HasIndex(x => new { x.PipelineId, x.TriggerId, x.CommitSha }).IsUnique();
+            b.HasIndex(x => new { x.Status, x.DueAt });
+            b.HasIndex(x => new { x.WorkstreamId, x.CreatedAt });
+            b.Property(x => x.Revision).IsConcurrencyToken();
+        });
+        modelBuilder.Entity<PipelineSite>().HasKey(x => x.BuildId);
+        modelBuilder.Entity<ProjectEnvironments>(b =>
+        {
+            b.HasKey(x => x.WorkstreamId);
+            b.Property(x => x.Revision).IsConcurrencyToken();
+        });
+        modelBuilder.Entity<QualityReservation>(b =>
+        {
+            b.HasIndex(x => new { x.StageId, x.Digest, x.InstallationId }).IsUnique();
+            b.Property(x => x.TransferAttempt).IsConcurrencyToken();
+            b.Property(x => x.Transferred).IsConcurrencyToken();
+            b.HasIndex(x => new { x.WorkstreamId, x.Status, x.CreatedAt });
+            b.Property(x => x.Status).IsConcurrencyToken();
+        });
         modelBuilder.Entity<FinanceDelivery>(delivery =>
         {
             delivery.HasKey(d => new { d.OrganizationId, d.MemberKey, d.Currency, d.Recipient, d.Source, d.External });

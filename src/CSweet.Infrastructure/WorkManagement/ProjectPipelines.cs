@@ -1,0 +1,179 @@
+using System.IO.Compression;
+using System.Text.Json;
+using CSweet.Domain.WorkManagement;
+using CSweet.Infrastructure.Persistence;
+using CSweet.WorkManagement.Contracts;
+using Microsoft.EntityFrameworkCore;
+
+namespace CSweet.Infrastructure.WorkManagement;
+
+public static class ProjectPipelines
+{
+    public static bool RequiresSource(IReadOnlyList<string>? constraints) =>
+        constraints?.Contains("QA requires source inspection.", StringComparer.Ordinal) == true;
+
+    public static PipelineDefinition Definition(ProjectPipeline p) => new(p.RepositoryId, p.Revision, p.Status,
+        JsonSerializer.Deserialize<WorkDeliveryBuildSpecification>(p.Specification, JsonSerializerOptions.Web)!, p.WebRoot);
+
+    // The run is also the transactional dispatch outbox. Never submit an Office job inside a Git transaction.
+    public static Task QueueMergeAsync(CSweetDbContext db, WorkDeliveryPlan plan, Guid repo, string commit,
+        Guid receipt, string trigger, bool shared, DateTimeOffset now, CancellationToken ct) =>
+        QueueMergeAsync(db, plan.OrganizationId, plan.WorkstreamId, repo, commit, receipt, trigger, shared, now, ct);
+
+    public static async Task QueueMergeAsync(CSweetDbContext db, Guid org, Guid project, Guid repo, string commit,
+        Guid receipt, string trigger, bool shared, DateTimeOffset now, CancellationToken ct)
+    {
+        var pipeline = await db.Set<ProjectPipeline>().AsNoTracking().SingleOrDefaultAsync(p =>
+            p.WorkstreamId == project && p.OrganizationId == org &&
+            p.RepositoryId == repo && p.Status == "Active", ct);
+        if (pipeline == null || db.Set<PipelineRun>().Local.Any(r => r.PipelineId == pipeline.Id &&
+            r.TriggerId == receipt && r.CommitSha == commit) || await db.Set<PipelineRun>().AnyAsync(r => r.PipelineId == pipeline.Id &&
+            r.TriggerId == receipt && r.CommitSha == commit, ct)) return;
+        Enqueue(db, pipeline, commit, receipt, trigger, shared, now);
+    }
+
+    private static PipelineRun Enqueue(CSweetDbContext db, ProjectPipeline pipeline, string sha, Guid triggerId,
+        string trigger, bool promote, DateTimeOffset now)
+    {
+        var run = new PipelineRun { Id = Guid.CreateVersion7(), PipelineId = pipeline.Id, RepositoryId = pipeline.RepositoryId,
+            WorkstreamId = pipeline.WorkstreamId, CommitSha = sha, TriggerId = triggerId, Trigger = trigger,
+            DeployDevelopment = promote, CreatedAt = now, DueAt = now };
+        db.Add(run);
+        return run;
+    }
+
+    public static async Task<ProjectPipelineSnapshot> ReadAsync(CSweetDbContext db, Guid org, Guid project, CancellationToken ct)
+    {
+        var definitions = await db.Set<ProjectPipeline>().AsNoTracking().Where(p => p.OrganizationId == org &&
+            p.WorkstreamId == project && (p.Status == "Active" || p.Status == "Proposed" || p.Status == "Paused")).OrderByDescending(p => p.Revision).ToListAsync(ct);
+        var env = await db.Set<ProjectEnvironments>().AsNoTracking().SingleOrDefaultAsync(e =>
+            e.WorkstreamId == project && e.OrganizationId == org, ct);
+        if (env is null) return new(project, definitions.Select(Definition).ToArray(), [], null, null, null, 0);
+        var runs = await db.Set<PipelineRun>().AsNoTracking().Where(r => r.WorkstreamId == project)
+            .OrderByDescending(r => r.CreatedAt).ThenByDescending(r => r.Id).Take(40)
+            .Select(r => new PipelineRunSummary(r.Id,r.RepositoryId,r.CommitSha,r.Trigger,r.Status,r.BuildId,r.Diagnostic,r.CreatedAt)).ToListAsync(ct);
+        var queue = db.Set<QualityReservation>().Where(q => q.WorkstreamId == project);
+        return new(project, definitions.Select(Definition).ToArray(), runs,
+            await DeploymentAsync(db, env, env.DevelopmentRunId, env.DevelopmentGeneration, ct),
+            await DeploymentAsync(db, env, env.QualityRunId, env.QualityGeneration, ct),
+            await queue.Where(q => q.Id == env.ReservationId).Select(q => (Guid?)q.StageId).SingleOrDefaultAsync(ct),
+            await queue.CountAsync(q => q.Status == "Queued", ct));
+    }
+
+    private static Task<EnvironmentDeployment?> DeploymentAsync(CSweetDbContext db, ProjectEnvironments env,
+        Guid? id, long generation, CancellationToken ct) =>
+        (from r in db.Set<PipelineRun>() join site in db.Set<PipelineSite>() on r.BuildId equals site.BuildId
+         where r.Id == id && r.WorkstreamId == env.WorkstreamId && r.Status == "Succeeded"
+         select new EnvironmentDeployment(r.RepositoryId, site.BuildId, r.CommitSha, site.Sha256, generation,
+             $"/organizations/{env.OrganizationId}/projects/{env.WorkstreamId}/demos/{site.BuildId}")).SingleOrDefaultAsync(ct);
+
+    public static Task<bool> RepositoryAllowedAsync(CSweetDbContext db, Guid org, Guid project, Guid repository, CancellationToken ct) =>
+        db.TeamRepositoryPolicies.AnyAsync(p => p.OrganizationId == org && p.RepositoryId == repository && p.DisabledAt == null &&
+            db.WorkstreamTeamAssignments.Any(a => a.OrganizationId == org && a.WorkstreamId == project && a.TeamId == p.TeamId && a.EndsAt == null), ct);
+
+    public static async Task<bool> GrantedAsync(CSweetDbContext db, Guid installation, Guid org, string capability, CancellationToken ct)
+    {
+        var json = await db.AgentInstallations.Where(a => a.Id == installation && a.BusinessId == org.ToString() &&
+            a.IsEnabled && a.RevisionStatus == Domain.Setup.PluginRevisionStatus.Active && a.SetupState == Domain.Setup.PluginSetupState.Ready &&
+            a.Grant != null).Select(a => a.Grant!.RequiredCapabilitiesJson).SingleOrDefaultAsync(ct);
+        return (JsonSerializer.Deserialize<string[]>(json ?? "[]") ?? []).Contains(capability);
+    }
+
+    // Assign the oldest eligible review. The generation remains stable across reviewer restarts.
+    public static async Task<(QaDeployment? Deployment, string? Wait)> ReserveAsync(CSweetDbContext db, Guid org,
+        Guid project, Guid repo, string sha, string digest, WorkStageExecution stage, Guid installation,
+        DateTimeOffset now, CancellationToken ct)
+    {
+        var pipeline = await db.Set<ProjectPipeline>().AsNoTracking().SingleOrDefaultAsync(p => p.OrganizationId == org &&
+            p.WorkstreamId == project && p.RepositoryId == repo && p.Status == "Active" && p.WebRoot != null, ct);
+        if (pipeline is null) return default;
+        if (!await GrantedAsync(db, installation, org, ProjectPipelineCapabilities.QaArtifact, ct))
+            return (null, "The assigned QA installation needs reviewed pipeline artifact access.");
+        var env = await db.Set<ProjectEnvironments>().AsTracking().SingleAsync(e => e.WorkstreamId == project && e.OrganizationId == org, ct);
+        var reservations = db.Set<QualityReservation>().AsTracking().Where(q => q.WorkstreamId == project);
+        var q = await reservations.SingleOrDefaultAsync(x => x.StageId == stage.Id && x.InstallationId == installation && x.Digest == digest, ct);
+        if (q is null)
+        {
+            var run = await db.Set<PipelineRun>().AsNoTracking().Where(r => r.PipelineId == pipeline.Id && r.CommitSha == sha)
+                .OrderByDescending(r => r.CreatedAt).FirstOrDefaultAsync(ct)
+                ?? Enqueue(db, pipeline, sha, stage.Id, "Candidate", false, now);
+            q = new() { Id = Guid.CreateVersion7(), WorkstreamId = project, StageId = stage.Id, RunId = run.Id,
+                Digest = digest, InstallationId = installation, CreatedAt = now };
+            db.Add(q);
+            return (null, "Queued for the exact QA build.");
+        }
+        if (q.Status == "Released")
+        {
+            q.Status = "Queued";
+            q.CreatedAt = now;
+            q.DownloadedByAttempt = null;
+            q.TransferAttempt = null;
+            q.Transferred = 0;
+            return (null, "Requeued the resumed review.");
+        }
+        var candidate = await db.Set<PipelineRun>().AsNoTracking().SingleAsync(r => r.Id == q.RunId && r.CommitSha == sha, ct);
+        if (candidate.PipelineId != pipeline.Id)
+        {
+            q.RunId = await db.Set<PipelineRun>().Where(r => r.PipelineId == pipeline.Id && r.CommitSha == sha)
+                .OrderByDescending(r => r.CreatedAt).Select(r => (Guid?)r.Id).FirstOrDefaultAsync(ct)
+                ?? Enqueue(db, pipeline, sha, stage.Id, "Candidate", false, now).Id;
+            return (null, "Waiting for a build under the newly approved configuration.");
+        }
+        if (candidate.Status != "Succeeded") return (null, candidate.Diagnostic ?? "Waiting for the exact QA build.");
+        if (env.ReservationId != q.Id)
+        {
+            if (env.ReservationId.HasValue || await reservations.Where(x => x.Status == "Queued" &&
+                db.Set<PipelineRun>().Any(r => r.Id == x.RunId && r.Status == "Succeeded"))
+                .OrderBy(x => x.CreatedAt).ThenBy(x => x.Id).Select(x => x.Id).FirstOrDefaultAsync(ct) != q.Id)
+                return (null, "QA is reserved by an earlier review.");
+            env.ReservationId = q.Id;
+            env.QualityRunId = q.RunId;
+            env.Revision++;
+            q.Generation = ++env.QualityGeneration;
+            q.Status = "Reviewing";
+        }
+        var deployment = await DeploymentAsync(db, env, q.RunId, q.Generation, ct)
+            ?? throw new InvalidOperationException("QA deployment lost its verified package.");
+        var size = await db.Set<PipelineSite>().Where(s => s.BuildId == deployment.BuildId).Select(s => s.Content.Length).SingleAsync(ct);
+        return (new(q.Id, stage.Id, digest, deployment, size), null);
+    }
+
+    public static async Task<bool> ValidReceiptAsync(CSweetDbContext db, Guid stage, Guid attempt, string digest, CancellationToken ct)
+    {
+        var reservation = await db.Set<QualityReservation>().AsNoTracking().SingleOrDefaultAsync(q =>
+            q.StageId == stage && q.Status == "Reviewing", ct);
+        if (reservation == null)
+            return !await db.Set<QualityReservation>().AnyAsync(q => q.StageId == stage && q.Digest == digest && q.Status != "Released", ct);
+        if (reservation.Digest != digest || reservation.DownloadedByAttempt != attempt) return false;
+        var run = await (from r in db.Set<PipelineRun>() join p in db.Set<ProjectPipeline>() on r.PipelineId equals p.Id
+                         where r.Id == reservation.RunId && r.Status == "Succeeded" && p.Status == "Active"
+                         select new { p.OrganizationId, p.RepositoryId }).SingleOrDefaultAsync(ct);
+        return run != null && await GrantedAsync(db, reservation.InstallationId, run.OrganizationId, ProjectPipelineCapabilities.QaArtifact, ct) &&
+            await RepositoryAllowedAsync(db, run.OrganizationId, reservation.WorkstreamId, run.RepositoryId, ct) &&
+            await db.Set<ProjectEnvironments>().AnyAsync(e => e.WorkstreamId == reservation.WorkstreamId &&
+                e.ReservationId == reservation.Id && e.QualityGeneration == reservation.Generation && e.QualityRunId == reservation.RunId, ct);
+    }
+
+    public static byte[] Package(WebPreviewBundle bundle, string webRoot)
+    {
+        if (webRoot != "." && !WebPreviewBundle.ValidPath(webRoot)) throw new InvalidDataException("Invalid site directory.");
+        var prefix = webRoot == "." ? "" : webRoot + "/";
+        if (!bundle.Files.TryGetValue(prefix + "index.html", out var index) || index.Content.Length == 0 ||
+            !index.ContentType.Split(';')[0].Trim().Equals("text/html", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("The selected site directory has no HTML entry point.");
+        using var buffer = new MemoryStream();
+        long size = 0;
+        using (var zip = new ZipArchive(buffer, ZipArchiveMode.Create, true))
+        foreach (var (name, file) in bundle.Files.OrderBy(x => x.Key, StringComparer.Ordinal))
+        {
+            if (!name.StartsWith(prefix, StringComparison.Ordinal)) continue;
+            if ((size += file.Content.Length) > 67108864) throw new InvalidDataException("Site exceeds the QA workspace budget.");
+            var entry = zip.CreateEntry(name[prefix.Length..], CompressionLevel.Fastest);
+            entry.LastWriteTime = DateTimeOffset.UnixEpoch.AddYears(10);
+            using var stream = entry.Open();
+            stream.Write(file.Content);
+        }
+        if (buffer.Length > 16777216) throw new InvalidDataException("Site exceeds the browser transfer budget.");
+        return buffer.ToArray();
+    }
+}

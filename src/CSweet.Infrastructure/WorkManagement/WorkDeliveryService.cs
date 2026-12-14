@@ -76,6 +76,7 @@ public sealed partial class WorkDeliveryService(CSweetDbContext db, IScopedActio
                 if (otherPlans.Any(x => Decode<WorkDeliveryScopeSnapshot[]>(x).Any(s => s.TicketWorkflow is { } w && ticketIds.Contains(w.TicketId))))
                     throw new InvalidOperationException("A workflow ticket already belongs to an activated plan.");
                 await ProvisionBranchesAsync(plan, ct);
+                await SuggestPipelineAsync(plan, ct);
                 foreach (var scope in Scopes(plan))
                 {
                     var execution = new WorkDeliveryExecution { Id = Guid.NewGuid(), PlanId = plan.Id, Scope = scope.Scope, WorkItemId = scope.ItemId, BoardId = scope.BoardId,
@@ -298,6 +299,34 @@ public sealed partial class WorkDeliveryService(CSweetDbContext db, IScopedActio
         .Include(x => x.Executions).ThenInclude(x => x.Promotions);
     internal static IReadOnlyList<WorkDeliveryScopeSnapshot> Scopes(WorkDeliveryPlan plan) => Decode<WorkDeliveryScopeSnapshot[]>(plan.ScopesJson);
     internal static WorkDeliveryCandidate? Candidate(WorkDeliveryExecution execution) => execution.CandidateJson is null ? null : Decode<WorkDeliveryCandidate>(execution.CandidateJson);
+    // Reuse the delivery plan's assigned builder and approved recipe. No build runs until owner activation.
+    private async Task SuggestPipelineAsync(WorkDeliveryPlan plan, CancellationToken ct)
+    {
+        var branches = Branches(plan).Where(b => b.Scope == WorkExecutionScopes.Release).ToArray();
+        if (branches.Length != 1 || branches[0].Build is not { } spec ||
+            await db.Set<ProjectPipeline>().AnyAsync(p => p.WorkstreamId == plan.WorkstreamId, ct)) return;
+        var release = Scopes(plan).FirstOrDefault(s => s.Scope == WorkExecutionScopes.Release);
+        var builder = release?.Stages.FirstOrDefault(s => Handler(release, s.StageKey) == "build-readiness");
+        if (builder?.AgentInstallationId is not Guid installation || builder.OrganizationUserId is not Guid actor ||
+            !await ProjectPipelines.GrantedAsync(db, installation, plan.OrganizationId, ProjectPipelineCapabilities.Propose, ct) ||
+            !await ProjectPipelines.GrantedAsync(db, installation, plan.OrganizationId, DeliveryEvidenceCapabilityNames.BuildRequestV2, ct) ||
+            !await ProjectPipelines.RepositoryAllowedAsync(db, plan.OrganizationId, plan.WorkstreamId, branches[0].RepositoryId, ct))
+            return;
+        var now = clock.GetUtcNow();
+        var definition = await db.ToolchainAdapterDefinitions.Where(d => d.Id == spec.ToolchainDefinitionId &&
+            db.ToolchainInstallationEligibilities.Any(e => e.OrganizationId == plan.OrganizationId &&
+                e.ToolchainDefinitionId == d.Id && e.ProviderInstallationId == spec.ProviderInstallationId &&
+                e.RevokedAt == null && e.ExpiresAt > now)).Select(d => d.DefinitionJson).SingleOrDefaultAsync(ct);
+        if (definition is null) return;
+        using var catalog = JsonDocument.Parse(definition);
+        var modes = catalog.RootElement.TryGetProperty("previewModes", out var previews) && previews.ValueKind == JsonValueKind.Array
+            ? previews.EnumerateArray().Select(x => x.GetString()).ToArray() : [];
+        var webRoot = modes.Contains("web-static") ? "." : modes.Contains("live-web") && spec.TargetKey == "web" ? "dist" : null;
+        db.Add(new ProjectPipeline { Id = Guid.NewGuid(), WorkstreamId = plan.WorkstreamId, OrganizationId = plan.OrganizationId,
+            RepositoryId = branches[0].RepositoryId, InstallationId = installation, ActorId = actor, Revision = 1,
+            Specification = Encode(spec), WebRoot = webRoot, CreatedAt = now });
+    }
+
     internal static IReadOnlyList<WorkDeliveryBranchBinding> Branches(WorkDeliveryPlan plan) => Decode<WorkDeliveryBranchBinding[]>(plan.BranchesJson);
     internal static WorkDeliveryPlanResponse Response(WorkDeliveryPlan plan) => new(plan.Id, plan.WorkstreamId, plan.Name, plan.ManagerOrganizationUserId,
         plan.Status, plan.Revision, plan.ScopeRevision, Decode<Guid[]>(plan.EpicItemIdsJson), Branches(plan), Scopes(plan),

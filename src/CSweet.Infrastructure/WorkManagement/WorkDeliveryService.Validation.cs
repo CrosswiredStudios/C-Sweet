@@ -300,6 +300,8 @@ public sealed partial class WorkDeliveryService
                         execution.Promotions.Add(promoted); db.WorkDeliveryPromotions.Add(promoted);
                     }
                     promoted.Status = "Completed"; promoted.MergeCommitSha = recovered.CandidateCommitSha; promoted.Error = null;
+                    if (promoted.MergeCommitSha is { } merged)
+                        await QueuePromotionBuildAsync(plan, execution, promoted, entry.TargetBranch, merged, ct);
                 }
             }
             if (execution.Promotions.SingleOrDefault(x => x.RepositoryId == entry.RepositoryId && x.Status == "Completed") is { } receipt)

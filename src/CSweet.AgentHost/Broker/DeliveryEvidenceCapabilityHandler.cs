@@ -15,7 +15,7 @@ using W = CSweet.WorkManagement.Contracts;
 namespace CSweet.AgentHost.Broker;
 
 /// <summary>Domain-neutral build, preview, evaluation, and release evidence boundary.</summary>
-public sealed class DeliveryEvidenceCapabilityHandler : IPlatformCapabilityHandler
+public sealed partial class DeliveryEvidenceCapabilityHandler : IPlatformCapabilityHandler
 {
     private readonly CSweetDbContext db;
     private readonly TimeProvider clock;
@@ -43,6 +43,7 @@ public sealed class DeliveryEvidenceCapabilityHandler : IPlatformCapabilityHandl
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private static readonly IReadOnlySet<string> Capabilities = new HashSet<string>(StringComparer.Ordinal)
     {
+        W.ProjectPipelineCapabilities.Read, W.ProjectPipelineCapabilities.Propose, W.ProjectPipelineCapabilities.QaArtifact,
         W.DeliveryEvidenceCapabilityNames.ToolchainCatalogReadV2,
         W.DeliveryEvidenceCapabilityNames.BuildRequestV2,
         W.DeliveryEvidenceCapabilityNames.BuildReadV2,
@@ -83,6 +84,9 @@ public sealed class DeliveryEvidenceCapabilityHandler : IPlatformCapabilityHandl
                 ? await HandleManagedProviderAsync(session, organizationId, installationId, request, token)
                 : request.Capability switch
             {
+                W.ProjectPipelineCapabilities.Read => await PipelineAsync(organizationId, actor.Id, Read<W.ReadProjectPipeline>(request), token),
+                W.ProjectPipelineCapabilities.Propose => await ProposeAsync(organizationId, actor.Id, installationId, Read<W.ProposeProjectPipeline>(request), token),
+                W.ProjectPipelineCapabilities.QaArtifact => await QaPageAsync(organizationId, actor.Id, installationId, Read<W.ReadQaArtifact>(request), token),
                 W.DeliveryEvidenceCapabilityNames.ToolchainCatalogReadV2 => await ReadToolchainsAsync(organizationId, Read<W.ReadToolchainCatalogV2Request>(request), token),
                 W.DeliveryEvidenceCapabilityNames.BuildRequestV2 => await RequestBuildAsync(organizationId, installationId, actor.Id, Read<W.RequestBuildV2Request>(request), token),
                 W.DeliveryEvidenceCapabilityNames.BuildReadV2 => await ReadBuildsAsync(organizationId, actor.Id, Read<W.ReadBuildV2Request>(request), token),
@@ -512,6 +516,12 @@ public sealed class DeliveryEvidenceCapabilityHandler : IPlatformCapabilityHandl
             db.DeliveryValidations.Add(validation);
             AddEvent(W.WorkstreamEventNames.ValidationCompletedV1, workstream, validation.Id, 1,
                 validation.TypeKey, validation.Status.ToLowerInvariant(), new { validation.Id, buildId = build.Id, report.Summary, report.Findings });
+        }
+        if (status != W.DeliveryBuildStatuses.Running)
+        {
+            foreach (var pending in await db.Set<CSweet.Domain.WorkManagement.PipelineRun>().AsTracking()
+                .Where(r => r.BuildId == build.Id && r.Status == "Building").ToListAsync(token))
+                pending.DueAt = now;
         }
         if (status == W.DeliveryBuildStatuses.Succeeded)
             AddEvent(W.WorkstreamEventNames.BuildPublishedV1, workstream, build.Id, build.Revision,

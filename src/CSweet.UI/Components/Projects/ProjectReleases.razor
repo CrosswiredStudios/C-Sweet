@@ -10,6 +10,7 @@
 @inject IAppLocalizer L
 @inject UserTime Time
 
+<ProjectPipelinesPanel OrganizationId="OrganizationId" ProjectId="ProjectId" Owner="_isOwner" />
 <section class="project-releases" aria-label="@L["ProjectReleases.AriaLabel"]">
     <div class="panel-heading"><div><h2>@L["ProjectReleases.Title"]</h2><p>@L["ProjectReleases.Lead"]</p></div></div>
     @if (_error is not null) { <p role="alert" class="project-note">@_error <button type="button" disabled="@_busy" @onclick="LoadAsync">@L["Common.Retry"]</button></p> }

@@ -1,0 +1,95 @@
+@using System.Net.Http.Json
+@using CSweet.WorkManagement.Contracts
+@inject HttpClient Http
+
+<section class="project-releases" aria-label="Project pipelines">
+    <div class="panel-heading">
+        <h2>Pipelines and environments</h2>
+        <MudButton Disabled="_busy" OnClick="LoadAsync">Refresh</MudButton>
+    </div>
+    @if (_problem != null) { <p role="alert">@_problem</p> }
+    @if (_snapshot is { } data)
+    {
+        @if (data.Definitions.Count == 0)
+        {
+            <p>No pipeline configured. An authorized build engineer can propose a certified recipe for owner review.</p>
+        }
+        @foreach (var definition in data.Definitions)
+        {
+            <details>
+                <summary>@definition.Build.RecipeKey · @definition.Build.TargetKey · revision @definition.Revision · @definition.Status</summary>
+                <p>Repository @definition.RepositoryId · site directory @(definition.WebRoot ?? "package only")</p>
+                <p>Toolchain @definition.Build.ToolchainDefinitionId · provider @definition.Build.ProviderInstallationId</p>
+                <pre>@definition.Build.Configuration.GetRawText()</pre>
+                @if (Owner)
+                {
+                    <p>Activation requests certified builds on integration and reserves QA for eligible web reviews.</p>
+                    var action = definition.Status == "Active" ? "pause" : "activate";
+                    <MudButton Disabled="_busy" OnClick="@(() => ControlAsync(definition.Revision, action))">@action</MudButton>
+                }
+            </details>
+        }
+        @if (data.Definitions.Count > 0)
+        {
+            <p>Development · <a href="@DevelopmentUrl">Latest healthy build</a> · @(data.Development?.CommitSha ?? "Awaiting first deployment")</p>
+            <p>QA · @(data.ReviewingStageId.HasValue ? "Reserved" : "Available") · @data.QueueLength waiting</p>
+            @if (data.Quality is { } qa) { <p><a href="@qa.AccessReference">QA build @qa.CommitSha</a> · generation @qa.Generation</p> }
+            <table>
+                <thead><tr><th>Trigger</th><th>Commit</th><th>Run</th><th>Details</th></tr></thead>
+                <tbody>
+                @foreach (var run in data.Runs)
+                {
+                    <tr><td>@run.Trigger</td><td><code>@run.CommitSha[..Math.Min(12, run.CommitSha.Length)]</code></td>
+                    <td>@run.Status</td><td>@run.Diagnostic
+                    @if (Owner && run.Status is "Blocked" or "Failed" && data.Definitions.FirstOrDefault(x => x.Status == "Active") is { } active)
+                    {
+                        <MudButton Disabled="_busy" OnClick="@(() => RetryAsync(active.Revision, run.Id))">Retry</MudButton>
+                    }
+                    </td></tr>
+                }
+                </tbody>
+            </table>
+        }
+    }
+</section>
+
+@code {
+    [Parameter] public Guid OrganizationId { get; set; }
+    [Parameter] public Guid ProjectId { get; set; }
+    [Parameter] public bool Owner { get; set; }
+    private ProjectPipelineSnapshot? _snapshot;
+    private string? _problem;
+    private bool _busy;
+    private string Api => $"api/core/organizations/{OrganizationId}/workstreams/{ProjectId}/pipeline";
+    private string DevelopmentUrl => $"/organizations/{OrganizationId}/projects/{ProjectId}/development";
+    private string? _loaded;
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_loaded == Api) return;
+        _loaded = Api;
+        _snapshot = null;
+        await LoadAsync();
+    }
+    private Task LoadAsync() => RefreshAsync(null);
+    private Task RetryAsync(long revision, Guid id) => ControlAsync(revision, $"retry?run={id}");
+    private Task ControlAsync(long revision, string action) => RefreshAsync($"{revision}/{action}");
+    private async Task RefreshAsync(string? action)
+    {
+        var api = Api;
+        _busy = true;
+        _problem = null;
+        try
+        {
+            if (action != null)
+            {
+                using var result = await Http.PostAsync($"{api}/{action}", null);
+                result.EnsureSuccessStatusCode();
+            }
+            var data = await Http.GetFromJsonAsync<ProjectPipelineSnapshot>(api);
+            if (api == Api) _snapshot = data;
+        }
+        catch (Exception e) when (e is HttpRequestException or System.Text.Json.JsonException or TaskCanceledException)
+        { _problem = "Pipeline request failed. Refresh and check project access or the active review."; }
+        finally { _busy = false; }
+    }
+}

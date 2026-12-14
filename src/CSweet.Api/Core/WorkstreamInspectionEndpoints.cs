@@ -16,6 +16,7 @@ public static class WorkstreamInspectionEndpoints
     public static IEndpointRouteBuilder MapWorkstreamInspectionEndpoints(this IEndpointRouteBuilder endpoints)
     {
         var group = endpoints.MapGroup("/api/core/organizations/{organizationId:guid}/workstreams").RequireAuthorization();
+        ProjectPipelineEndpoints.Map(group);
         group.MapGet("/inspection", InspectPortfolioAsync);
         group.MapGet("/{workstreamId:guid}/inspection", InspectAsync);
         group.MapGet("/{workstreamId:guid}/demos/{buildId:guid}/package", GameDemoPackage.DownloadAsync);

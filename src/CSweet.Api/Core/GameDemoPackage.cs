@@ -33,6 +33,19 @@ internal static class GameDemoPackage
         var build = await db.DeliveryBuilds.AsNoTracking().SingleOrDefaultAsync(x => x.OrganizationId == organizationId &&
             x.WorkstreamId == workstreamId && x.Id == buildId && x.Status == DeliveryBuildStatuses.Succeeded, token);
         if (build is null) return Results.NotFound();
+        var site = await db.Set<CSweet.Domain.WorkManagement.PipelineSite>().AsNoTracking()
+            .SingleOrDefaultAsync(x => x.BuildId == build.Id, token);
+        if (site != null)
+        {
+            if (!await ProjectPipelines.RepositoryAllowedAsync(db, organizationId, workstreamId, build.RepositoryId, token))
+                return Results.Forbid();
+            if (Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(site.Content)) != site.Sha256)
+                return Results.Conflict("The pinned site failed its integrity check.");
+            http.Response.Headers.ETag = $"\"{site.Sha256}\"";
+            http.Response.Headers.CacheControl = "private, no-store";
+            return Results.File(site.Content, "application/zip", $"demo-{build.Id:N}.zip");
+        }
+        if (http.Request.Query.ContainsKey("preview")) return Results.NotFound();
         var digest = await db.ExecutionWorkloadAssignments.AsNoTracking().Where(x => x.DeliveryBuildId == buildId &&
             x.WorkloadKind == ExecutionWorkloadKind.ToolchainBuild && x.ResultArtifactDigest != null)
             .Select(x => x.ResultArtifactDigest).Distinct().SingleOrDefaultAsync(token);

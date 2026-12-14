@@ -283,6 +283,11 @@ public sealed class GovernedMergeWorkActionExecutor(
         item.MergedAt = now;
         item.MergeAuthorizationGrantId = authorization.Id;
         item.MergeAuthorizationGrantRevision = authorization.TeamPolicyRevision;
+        var project = await db.WorkBoards.Where(b => b.OrganizationId == context.OrganizationId && b.Id == item.BoardId)
+            .Select(b => b.WorkstreamId).SingleOrDefaultAsync(cancellationToken);
+        if (project.HasValue)
+            await ProjectPipelines.QueueMergeAsync(db, context.OrganizationId, project.Value, repository.Id,
+                result.MergeCommitSha, job.Id, "GovernedMerge", true, now, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
         return Completed(
             "merged", "The exact QA-approved and lead-authorized SHA was merged.",
