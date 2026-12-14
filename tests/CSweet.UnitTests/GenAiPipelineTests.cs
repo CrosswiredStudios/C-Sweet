@@ -415,6 +415,29 @@ public sealed class GenAiPipelineTests
         Assert.True((await Call(PlatformCapabilities.MediaAssetReference,review)).Succeeded);
         Assert.False((await Call(PlatformCapabilities.MediaAssetReference,review with { AssetId=source.Id })).Succeeded);
         Assert.False((await Call(PlatformCapabilities.MediaAssetReference,review with { PurposeTypeKey="publish" })).Succeeded);
+        var editor = new GenAiOperationConfiguration { Id=Guid.NewGuid(), ProviderProfileId=provider.Id,
+            OperationType=GenAiOperationType.VideoEditing, OperationTypeKey=W.MediaOperationTypeKeys.VideoEditV1 };
+        var master = new MediaAsset { Id=Guid.NewGuid(),OrganizationId=org,CreatingAgentInstallationId=installation,
+            GenAiJobId=resultJob.Id, ContentType="video/mp4",Sha256=new string('a',64),SizeBytes=1234 };
+        var other = new ConversationMessage { Id=Guid.NewGuid(),ConversationId=chat.Id,SenderOrganizationUserId=message.SenderOrganizationUserId,
+            Content="An unrelated request",Sequence=message.Sequence+1 };
+        db.AddRange(editor,master,other);
+        await db.SaveChangesAsync();
+        var cut=request with {OperationTypeKey=editor.OperationTypeKey,IdempotencyKey="local-cut",
+            Input=JsonSerializer.SerializeToElement(new { prompt="Apply captions",sourceAssetIds=new[]{master.Id},
+                production=new {local=true,localOnly=true,exports=new[]{new {width=320,height=480}}} }) };
+        Assert.False((await Call(PlatformCapabilities.MediaJobRequest,cut with {Origin=new(chat.Id,other.Id)})).Succeeded);
+        Assert.False((await Call(PlatformCapabilities.MediaJobRequest,cut with
+            {Input=JsonSerializer.SerializeToElement(new {prompt="Upload",sourceAssetIds=new[]{master.Id}})})).Succeeded);
+        resultJob.Status=GenAiJobStatus.Failed;
+        await db.SaveChangesAsync();
+        Assert.False((await Call(PlatformCapabilities.MediaJobRequest,cut)).Succeeded);
+        resultJob.Status=GenAiJobStatus.Succeeded;
+        await db.SaveChangesAsync();
+        var derivative=await Call(PlatformCapabilities.MediaJobRequest,cut);
+        Assert.True(derivative.Succeeded,derivative.Error);
+        Assert.True((await Call(PlatformCapabilities.MediaJobRequest,cut)).Succeeded);
+        Assert.Single(db.GenAiJobs,x=>x.IdempotencyKey=="local-cut");
         var cancel = new W.CancelMediaJobRequest(job.Id, job.Revision, "Owner canceled", "cancel-edit");
         var before = job.Revision;
         Assert.True((await Call(PlatformCapabilities.MediaJobCancel, cancel)).Succeeded);

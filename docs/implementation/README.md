@@ -203,6 +203,8 @@ Current onboarding: [Personal Assistant and repository business onboarding](feat
 
 ## Feature plans
 
+- [Creator Studio](features/creator-studio.md) describes the daily STEM show. The [workflow harness](../../tests/CSweet.CreatorWorkflow.Tests/README.md) exercises a tracked editorial review, Kai's storyboard, two vertical videos and separate manual publication checklists.
+
 - [Focused plugin account setup](features/focused-plugin-setup.md) maps the generic native account renderer, declaration/authority boundary, adapter limits and synthetic acceptance coverage.
 
 - [Project names and continuity](features/project-naming.md) - human rename controls, approved agent changes, stable execution and memory identity, audit history and current chat context.
@@ -253,6 +255,8 @@ Cross-cutting features are documented as a phased series in their own folder:
 
 - [Work efficiency and business benchmarks](./features/work-efficiency-and-benchmarks.md) -
   inference accounting, historical work rollups, isolated business trials, and quality evidence.
+- [Business Affairs](./features/business-affairs.md) - company records, EIN and filing preparation,
+  restricted originals, calendar reminders and private assistance on each page.
 - [Native Communications Hub](./native-communications-hub.md) - the authoritative in-app
   workspace for human and agent conversations, durable agent turns, unread state, realtime
   updates, and optional external-provider mirrors.

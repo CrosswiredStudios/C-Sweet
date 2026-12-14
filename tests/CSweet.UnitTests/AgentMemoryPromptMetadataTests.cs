@@ -1,3 +1,6 @@
+using CSweet.Agent.Testing;
+using CSweet.Api.Chat;
+using Sdk = CSweet.Agent.SDK;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using CSweet.AgentHost.Broker;
@@ -16,6 +19,64 @@ namespace CSweet.UnitTests;
 
 public sealed partial class AgentMemoryServiceTests
 {
+    private sealed class AttachmentReceiver : Sdk.CSweetAgentBase
+    {
+        public override string AgentId => "com.example.attachment-receiver";
+        public override string Version => "1.0.0";
+        public Guid? ReceivedAsset { get; private set; }
+
+        public override Task HandleEventAsync(Sdk.AgentEventEnvelope envelope, Sdk.AgentRuntimeContext context,
+            CancellationToken token)
+        {
+            var incoming = envelope.Data.Deserialize<Sdk.CommunicationMessageReceivedEvent>(JsonSerializerOptions.Web)!;
+            ReceivedAsset = Assert.Single(incoming.Attachments).MediaAssetId;
+            return Task.CompletedTask;
+        }
+    }
+
+    [MemoryPostgresFact, Trait("Category", "AgentHarness")]
+    public async Task Chat_attachment_reaches_agent_only_with_its_frozen_asset_identity()
+    {
+        await using var fixture = await DurabilityFixture.CreateAsync(postgres: true);
+        var turn = await SeedRecallTurnAsync(fixture);
+        await using var db = fixture.Context();
+        var (_, file) = await SeedPromptMetadataAsync(fixture, turn, db);
+        var assetId = (await db.ConversationMessageAttachments.SingleAsync(a => a.Id == file)).MediaAssetId;
+        var prepared = await fixture.Service(db, new UsageProviderFactory()).PrepareTurnRecallAsync(turn.Id, false);
+        var metadata = prepared.Metadata!;
+        var payload = new UserMessageReceived(fixture.ProviderId, turn.ConversationId.ToString(),
+            fixture.HumanId.ToString(), prepared.AgentPrompt, metadata.Context, turn.Id, turn.Attempt, turn.UserMessageId)
+        {
+            CurrentMessageContent = prepared.CurrentMessageContent,
+            Attachments = metadata.Attachments,
+            WorkContext = metadata.WorkContext
+        };
+        var wire = JsonSerializer.SerializeToElement(payload, MemoryRecallDispatchEvidence.Json);
+        var inbox = new AgentWorkInbox(db, new EphemeralDataProtectionProvider(), TimeProvider.System);
+        var work = await inbox.EnqueueAsync(fixture.OrganizationId.ToString(), fixture.InstallationId,
+            AgentWorkKind.Event, AgentChatEvents.UserMessageReceivedEvent, wire, $"chat-turn:{turn.Id}",
+            DateTimeOffset.UtcNow.AddMinutes(10), correlationId: turn.Id.ToString(),
+            causationId: turn.UserMessageId.ToString(), sourceType: "chat-turn", sourceId: turn.Id.ToString(),
+            memoryRecallReceiptJson: prepared.ReceiptJson);
+        Assert.Equal(work.Id, await db.AgentWorkItems.Select(x => x.Id).SingleAsync());
+        var agent = new AttachmentReceiver();
+        var host = new AgentTestHost(agent, new Sdk.AgentTestRuntime(), businessId: fixture.OrganizationId.ToString());
+        var result = await host.DeliverEventAsync(work.Name, wire, work.Id);
+        Assert.True(result.Succeeded, result.Error);
+        Assert.Equal(assetId, agent.ReceivedAsset);
+        foreach (var key in new[] { "mediaAssetId", "id", "messageId", "sha256", "unexpected" })
+        {
+            var altered = JsonNode.Parse(wire.GetRawText())!;
+            altered["attachments"]![0]![key] = Guid.NewGuid().ToString();
+            Assert.Throws<ProviderDispatchDeniedException>(() => MemoryRecallDispatchEvidence.ValidatePromptPayload(
+                prepared.ReceiptJson, JsonSerializer.SerializeToElement(altered)));
+        }
+        var missing = JsonNode.Parse(wire.GetRawText())!;
+        Assert.True(missing["attachments"]![0]!.AsObject().Remove("mediaAssetId"));
+        Assert.Throws<ProviderDispatchDeniedException>(() => MemoryRecallDispatchEvidence.ValidatePromptPayload(
+            prepared.ReceiptJson, JsonSerializer.SerializeToElement(missing)));
+    }
+
     [MemoryPostgresFact]
     public async Task CurrentMessageFieldMustMatchTheFrozenOwnerMessage()
     {

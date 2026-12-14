@@ -530,6 +530,44 @@ public sealed class AgentCatalogServiceTests
         }
     }
 
+    private sealed class CreatorCatalogFactAttribute : FactAttribute
+    {
+        public CreatorCatalogFactAttribute()
+        {
+            if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("CSWEET_TEST_CREATOR_CATALOG")))
+                Skip = "Set CSWEET_TEST_CREATOR_CATALOG to the development API content root with the three creator checkouts.";
+        }
+    }
+
+    [CreatorCatalogFact]
+    public async Task LocalDirectory_archives_creator_sources_and_preserves_distinct_first_party_origins()
+    {
+        var root = Environment.GetEnvironmentVariable("CSWEET_TEST_CREATOR_CATALOG")!;
+        var local = new LocalDirectoryAgentCatalogProvider(new TestEnvironment(root),
+            Options.Create(new AgentCatalogOptions()), new PluginManifestReader());
+        var options = Options.Create(new MarketplaceOptions { FirstPartyAgents = ReadCurrentFirstPartyAgents() });
+        var firstParty = new FirstPartyAgentCatalogProvider(options);
+        var combined = new AgentCatalogService([firstParty, local], NullLogger<AgentCatalogService>.Instance, options);
+        foreach (var slug in new[] { "series-producer", "editorial-reviewer", "generative-artist" })
+        {
+            var agents = (await combined.GetAvailableAgentsAsync(Guid.NewGuid(), new(Limit: 100))).Agents
+                .Where(a => a.AgentId == "com.csweet." + slug).ToArray();
+            var official = Assert.Single(agents, a => a.Source == AgentCatalogSource.FirstPartyCatalog);
+            var checkout = Assert.Single(agents, a => a.Source == AgentCatalogSource.LocalDirectory);
+            Assert.NotEqual(official.AgentReference, checkout.AgentReference);
+            Assert.Null(checkout.RepositoryUrl);
+            Assert.Equal(official.Name, checkout.Name);
+            Assert.Equal(official.RoleKey, checkout.RoleKey);
+            Assert.Equal(official.Capabilities.Order(), checkout.Capabilities.Order());
+            var source = await local.CreateArchiveAsync(checkout.AgentReference);
+            using var archive = new ZipArchive(new MemoryStream(source.Content), ZipArchiveMode.Read);
+            using var manifest = JsonDocument.Parse(archive.GetEntry("csweet-plugin.json")!.Open());
+            Assert.Equal(official.AgentId, manifest.RootElement.GetProperty("id").GetString());
+            Assert.NotNull(archive.GetEntry(manifest.RootElement.GetProperty("runtime").GetProperty("projectPath").GetString()!));
+            Assert.DoesNotContain(archive.Entries, x => x.FullName.StartsWith(".git/", StringComparison.Ordinal));
+        }
+    }
+
     [Fact]
     public async Task LocalDirectory_DiscoversManifestWithoutExposingPathOrExecutingSource()
     {

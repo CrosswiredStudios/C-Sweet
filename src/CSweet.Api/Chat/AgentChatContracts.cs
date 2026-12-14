@@ -50,17 +50,9 @@ internal sealed record UserMessageReceived(
     Guid MessageId = default)
 {
     public string? CurrentMessageContent { get; init; }
-    public IReadOnlyList<UserMessageAttachment> Attachments { get; init; } = [];
+    public IReadOnlyList<CSweet.Application.Core.PreparedChatAttachment> Attachments { get; init; } = [];
     public AgentWorkContext? WorkContext { get; init; }
 }
-
-internal sealed record UserMessageAttachment(
-    Guid Id,
-    Guid MessageId,
-    string FileName,
-    string ContentType,
-    long SizeBytes,
-    string Sha256, Guid? MediaAssetId = null);
 
 internal sealed record AssistantResponseChunk(
     string ConversationId,

@@ -172,7 +172,8 @@ public sealed class PluginSettingsTests
         {
             Call(page, "ChangeTab", 2); Call(page, "SetSource", true); return Task.CompletedTask;
         }, "plugins-bundle");
-        Assert.Contains("accept=\".cspb\"", html);
+        Assert.Contains("accept=\".cspb,.csdt\"", html);
+        Assert.Contains("32 KiB", html);
         Assert.Contains("512 MB", html);
         Assert.Contains("Preview bundle", html);
         Assert.DoesNotContain("Plugin repository URL", html);
@@ -202,6 +203,35 @@ public sealed class PluginSettingsTests
             Assert.Equal(0,api.InstalledRequest.MemoryMb);Assert.Equal(0,api.InstalledRequest.CpuPercent);
             Assert.Equal(0,api.InstalledRequest.TickFrequencySeconds);Assert.Equal(0,api.InstalledRequest.MaxRuntimeSeconds);
         }
+    }
+
+    [Fact]
+    public async Task DocumentToolReviewBindsSelectedBusinessAndReviewedDigestWithoutRuntime()
+    {
+        var api = new Api();
+        var preview = await api.PreviewAsync(new("https://github.com/example/plugin"));
+        var tool = preview with
+        {
+            PackageSourceMode = "DocumentTool", BundleDigest = "reviewed", RuntimeType = PluginDocumentTools.Runtime,
+            DocumentTools = new() { Provides = [new("test.cards.v1", "brief", "Cards", "cards", "Step", 2)] }
+        };
+        var html = await Render(api, page =>
+        {
+            Call(page, "ChangeTab", 2); Set(page, "_preview", tool); return Task.CompletedTask;
+        });
+        Assert.Contains("test.cards.v1", html);
+        Assert.Contains("runs no code", html);
+        await Render(api, async page =>
+        {
+            Set(page, "_preview", tool); Set(page, "_businessId", null); Set(page, "_approve", true);
+            await Invoke(page, "InstallAsync"); Assert.Null(api.InstalledRequest);
+            Set(page, "_businessId", (Guid?)Business.Id); await Invoke(page, "InstallAsync");
+        });
+        Assert.Equal(Business.Id.ToString("D"), api.InstalledRequest!.BusinessId);
+        Assert.Equal("Organization", api.InstalledRequest.PluginScope);
+        Assert.Equal("reviewed", api.InstalledRequest.ExpectedPackageDigest);
+        Assert.Equal(0, api.InstalledRequest.MaxRuntimeSeconds);
+        Assert.Equal(0, api.InstalledRequest.MemoryMb);
     }
 
     [Fact]

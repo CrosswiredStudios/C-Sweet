@@ -81,7 +81,10 @@
                             @if (_managedId == installation.Id)
                             {
                                 <div class="plugin-management">
-                                    <MudText Typo="Typo.body2">@L.Format("Plugins.Installed.Status", new { build = installation.Build?.Status ?? L["Plugins.Installed.Ready"], runtime = installation.LatestRuntime?.Status ?? L["Plugins.Installed.RuntimeNotStarted"] })</MudText>
+                                    @if (installation.IsDocumentTool)
+                                    { <MudText Typo="Typo.body2">Document view · No runtime required</MudText> }
+                                    else
+                                    { <MudText Typo="Typo.body2">@L.Format("Plugins.Installed.Status", new { build = installation.Build?.Status ?? L["Plugins.Installed.Ready"], runtime = installation.LatestRuntime?.Status ?? L["Plugins.Installed.RuntimeNotStarted"] })</MudText> }
                                     @if (!string.IsNullOrWhiteSpace(installation.Build?.FailureMessage)) { <MudAlert Severity="Severity.Error">@installation.Build.FailureMessage</MudAlert> }
                                     <MudText Typo="Typo.caption">@installation.AgentId · @installation.PublisherName</MudText>
                                     <MudStack Row="true" Wrap="Wrap.Wrap" Class="mt-3">
@@ -209,7 +212,7 @@
                                 <MudIcon Icon="@Icons.Material.Outlined.Inventory2" Size="Size.Large" Color="Color.Primary" />
                                 <MudText Typo="Typo.subtitle1">@L["Plugins.Import.ChooseBundle"]</MudText>
                                 <MudText Typo="Typo.body2" Color="Color.Secondary">@L["Plugins.Import.BundleHelp"]</MudText>
-                                <InputFile OnChange="BundleSelected" accept=".cspb" disabled="@_busy" aria-label="@L["Plugins.Import.ChooseBundle"]" />
+                                <InputFile OnChange="BundleSelected" accept=".cspb,.csdt" disabled="@_busy" aria-label="@L["Plugins.Import.ChooseBundle"]" />
                             </div>
                             <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="PreviewAsync" Disabled="@(_busy || _bundle is null)">@L["Plugins.Import.PreviewBundle"]</MudButton>
                         }
@@ -225,8 +228,8 @@
                     {
                         <MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Outlined.ArrowBack" OnClick="BackToSource" Disabled="_busy">@L["Plugins.Import.Back"]</MudButton>
                         <MudText Typo="Typo.h6" Class="mt-3">@_preview.AgentName</MudText>
-                        <MudText Typo="Typo.body2" Color="Color.Secondary">@_preview.PublisherName · @($"v{_preview.AgentVersion}") · @_preview.PluginKind</MudText>
-                        @if (IsToolchainProvider || _preview.PluginKind == "Connector" && _preview.Accounts is null)
+                        <MudText Typo="Typo.body2" Color="Color.Secondary">@_preview.PublisherName · @($"v{_preview.AgentVersion}") · @(IsDocumentTool ? "Document tool" : _preview.PluginKind)</MudText>
+                        @if (IsToolchainProvider || IsDocumentTool || _preview.PluginKind == "Connector" && _preview.Accounts is null)
                         {
                             <MudSelect T="Guid?" @bind-Value="_businessId" Label="@L["Plugins.Import.Business"]" Variant="Variant.Outlined" Disabled="_busy" Class="mt-4">
                                 @foreach (var business in BusinessContext.Businesses) { <MudSelectItem T="Guid?" Value="@((Guid?)business.Id)">@business.Name</MudSelectItem> }
@@ -234,6 +237,14 @@
                             @if (!_businessId.HasValue) { <MudAlert Severity="Severity.Warning">@L["Plugins.Import.BusinessRequired"]</MudAlert> }
                         }
                         else { <MudText Typo="Typo.body2" Class="mt-3">@L["Plugins.Import.SystemScope"]</MudText> }
+                        @if (IsDocumentTool)
+                        {
+                            <MudAlert Severity="Severity.Info" Class="mt-3">Adds views in Documents for this business. The tool runs no code and receives no document access.</MudAlert>
+                            @foreach (var view in _preview.DocumentTools.Provides)
+                            {
+                                <p><strong>@view.Title</strong> · @view.Layout · @view.DocumentType · @view.Capability · H@view.HeadingLevel · @view.ItemLabel</p>
+                            }
+                        }
                         @if (IsToolchainProvider)
                         {
                             <MudAlert Severity="Severity.Info" Class="mt-3">This build provider serves the selected business. Installing it does not approve game builds. Certify it on an Office image before the Director can select it for a project.</MudAlert>

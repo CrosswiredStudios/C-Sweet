@@ -60,9 +60,27 @@ public sealed class WorkEvidenceLinksTests
         Assert.Equal(revision, entry.RevisionId);
     }
 
+    [Fact]
+    public async Task AssignedMediaIsLinkedOncePerAssetThroughTheAuthenticatedApi()
+    {
+        var organization = Guid.NewGuid();
+        var photo = Guid.NewGuid();
+        var clip = Guid.NewGuid();
+        var file = new Wire.WorkExecutionEvidence("media-asset", "export-1.png", photo.ToString(), "image/png");
+        var html = await Render(organization, [file, file, file with { Value = clip.ToString(), ContentType = "video/mp4" },
+            file with { Value = "javascript:bad" }, file with { Value = Guid.Empty.ToString() }]);
+        Assert.Contains("2 evidence items", html);
+        Assert.Equal(2, html.Split("Download media").Length - 1);
+        foreach (var id in new[] { photo, clip })
+            Assert.Contains($"https://api.example.test/api/media-assets/{id:D}/content?organizationId={organization:D}", html);
+        Assert.DoesNotContain("javascript:", html);
+    }
+
     private static async Task<string> Render(Guid organization, Wire.WorkExecutionEvidence[] evidence)
     {
         var services = new ServiceCollection().AddLogging(); services.AddMudServices(); services.AddCSweetLocalization();
+        services.AddSingleton<CSweet.UI.Services.IGenAiProviderApiClient>(
+            new CSweet.UI.Services.GenAiProviderApiClient(new HttpClient { BaseAddress = new Uri("https://api.example.test/") }));
         services.AddSingleton<IJSRuntime, NoJavaScript>();
         await using var provider = services.BuildServiceProvider();
         await using var renderer = new HtmlRenderer(provider, provider.GetRequiredService<ILoggerFactory>());

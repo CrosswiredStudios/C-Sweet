@@ -584,6 +584,84 @@
           "DocumentationUrl": "https://github.com/CrosswiredStudios/CSweet.Agent.Artist.VideoGame#readme"
         },
         {
+          "Id": "6a3764cf-afd9-44a6-a0c8-63b84846741a",
+          "AgentId": "com.csweet.series-producer",
+          "ListingSlug": "series-producer",
+          "ImageUrl": "_content/CSweet.UI/images/agents/series-producer-v1.png",
+          "CompanyLogoUrl": "_content/CSweet.UI/images/csweet-icon.svg",
+          "AccentColor": "#5945BB",
+          "Name": "Tess Okafor",
+          "Summary": "Produce a daily educational series and prepare reviewed YouTube Shorts and TikTok packages.",
+          "LongDescription": "Tess turns approved ideas into short educational videos. She researches sources, requests editorial review and a storyboard, and prepares private YouTube and TikTok cuts with captions and separate release checklists. A human decides what to publish.",
+          "Category": "Marketing",
+          "RoleKey": "series-producer",
+          "RoleName": "Series Producer",
+          "LicenseSpdxId": "MIT",
+          "IconUrls": [],
+          "Capabilities": [
+            "assistant.converse.v1",
+            "agent.configuration.describe.v1",
+            "agent.configuration.update.v1"
+          ],
+          "RoleAliases": [
+            "Showrunner",
+            "Content Producer"
+          ],
+          "SpecializationKeys": [
+            "educational-shorts",
+            "editorial-production"
+          ],
+          "Keywords": [
+            "education",
+            "shorts",
+            "series",
+            "creator",
+            "video"
+          ],
+          "IsFeatured": false,
+          "Availability": "Available",
+          "RepositoryUrl": "https://github.com/CrosswiredStudios/CSweet.Agent.Content.SeriesProducer",
+          "DocumentationUrl": "https://github.com/CrosswiredStudios/CSweet.Agent.Content.SeriesProducer#readme"
+        },
+        {
+          "Id": "09187c62-f30f-4762-9239-c14fa542e8de",
+          "AgentId": "com.csweet.editorial-reviewer",
+          "ListingSlug": "editorial-reviewer",
+          "ImageUrl": "_content/CSweet.UI/images/agents/editorial-reviewer-v1.png",
+          "CompanyLogoUrl": "_content/CSweet.UI/images/csweet-icon.svg",
+          "AccentColor": "#14766F",
+          "Name": "Julian Costa",
+          "Summary": "Review a sourced script and captions. Flag unsupported claims, unclear explanations and age or safety concerns.",
+          "LongDescription": "Julian checks a script and its captions against the supplied evidence. He flags unsupported claims, confusing explanations and age or safety concerns, then sends a decision and specific revisions back to the producer.",
+          "Category": "Marketing",
+          "RoleKey": "editorial-reviewer",
+          "RoleName": "Editorial Reviewer",
+          "LicenseSpdxId": "NOASSERTION",
+          "IconUrls": [],
+          "Capabilities": [
+            "assistant.converse.v1",
+            "agent.configuration.describe.v1",
+            "agent.configuration.update.v1"
+          ],
+          "RoleAliases": [
+            "Script Reviewer",
+            "Fact Checker"
+          ],
+          "SpecializationKeys": [],
+          "Keywords": [
+            "editorial",
+            "fact checking",
+            "education",
+            "captions",
+            "creator",
+            "video"
+          ],
+          "IsFeatured": false,
+          "Availability": "Available",
+          "RepositoryUrl": "https://github.com/CrosswiredStudios/CSweet.Agent.Content.EditorialReviewer",
+          "DocumentationUrl": "https://github.com/CrosswiredStudios/CSweet.Agent.Content.EditorialReviewer#readme"
+        },
+        {
           "Id": "955f018a-141a-4128-8caa-534809284695",
           "AgentId": "com.csweet.generative-artist",
           "ListingSlug": "generative-artist",
@@ -599,6 +677,7 @@
           "IconUrls": [],
           "Capabilities": [
             "work.execution.run",
+            "generative-art.storyboard.v1",
             "generative-art.create.v1",
             "generative-art.result.v1",
             "agent.configuration.describe.v1",

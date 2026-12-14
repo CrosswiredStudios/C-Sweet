@@ -120,8 +120,10 @@ public sealed class OrganizationUserService : IOrganizationUserService
                     "The selected agent definition is not built, signed, configured, and available for hire.");
             }
 
-            await AgentWorkstreamProfileActivation.ActivateAsync(_dbContext,
-                AgentConfigurationRules.DeserializeManifest(definition.PackageVersion.ManifestJson), cancellationToken);
+            var hiringManifest = AgentConfigurationRules.DeserializeManifest(definition.PackageVersion.ManifestJson);
+            if (await DocumentToolCatalog.MissingAsync(_dbContext, hiringManifest, organizationId.ToString("D"), cancellationToken) is { } missing)
+                return Failure("document_tool_required", missing);
+            await AgentWorkstreamProfileActivation.ActivateAsync(_dbContext, hiringManifest, cancellationToken);
             hiredInstallation = CreateHiredInstallation(definition, organizationId, DateTimeOffset.UtcNow);
             await ConfigureHiredInstallationAsync(_dbContext, definition, hiredInstallation,
                 request.ConfigurationOverrides, _modelCatalog, cancellationToken);
@@ -138,7 +140,7 @@ public sealed class OrganizationUserService : IOrganizationUserService
                 .SingleOrDefaultAsync(
                     x => x.Id == request.AgentInstallationId && x.IsEnabled,
                     cancellationToken);
-            if (installation is null)
+            if (installation is null || installation.PackageVersion is { } selected && DocumentToolCatalog.IsTool(selected))
             {
                 return Failure("invalid_agent_instance", "The selected agent installation is not available.");
             }
@@ -159,6 +161,10 @@ public sealed class OrganizationUserService : IOrganizationUserService
                 return Failure("invalid_agent_instance",
                     "Agent installations are business-scoped and cannot be reassigned between organizations.");
             }
+            if (hiredInstallation is null && installation.PackageVersion is { } package &&
+                await DocumentToolCatalog.MissingAsync(_dbContext, AgentConfigurationRules.DeserializeManifest(package.ManifestJson),
+                    organizationKey, cancellationToken) is { } missingTool)
+                return Failure("document_tool_required", missingTool);
         }
 
         if (request.ReportsToOrganizationUserId.HasValue)

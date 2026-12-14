@@ -21,6 +21,38 @@ namespace CSweet.Infrastructure.Persistence.Migrations
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
+            modelBuilder.Entity("CSweet.Domain.Core.AffairsRegister", b =>
+            {
+                b.Property<Guid>("OrganizationId").HasColumnType("uuid");
+                b.Property<long>("Revision").IsConcurrencyToken().HasColumnType("bigint");
+                b.Property<string>("ProtectedData").IsRequired().HasColumnType("text");
+                b.HasKey("OrganizationId");
+                b.ToTable("AffairsRegisters");
+            });
+            modelBuilder.Entity("CSweet.Domain.Core.AffairsOriginal", b =>
+            {
+                b.Property<Guid>("Id").ValueGeneratedOnAdd().HasColumnType("uuid");
+                b.Property<Guid>("OrganizationId").HasColumnType("uuid");
+                b.Property<byte[]>("ProtectedContent").IsRequired().HasColumnType("bytea");
+                b.HasKey("Id");
+                b.HasIndex("OrganizationId");
+                b.ToTable("AffairsOriginals");
+            });
+            modelBuilder.Entity("CSweet.Domain.Core.AffairsAccess", b =>
+            {
+                b.Property<Guid>("Id").ValueGeneratedOnAdd().HasColumnType("uuid");
+                b.Property<Guid>("OrganizationId").HasColumnType("uuid");
+                b.Property<Guid>("ActorId").HasColumnType("uuid");
+                b.Property<Guid?>("SubjectId").HasColumnType("uuid");
+                b.Property<string>("Action").IsRequired().HasColumnType("text");
+                b.Property<DateTimeOffset>("At").HasColumnType("timestamp with time zone");
+                b.HasKey("Id");
+                b.HasIndex("OrganizationId", "At");
+                b.ToTable("AffairsAccess");
+            });
+            modelBuilder.Entity("CSweet.Domain.Core.AffairsRegister", b => b.HasOne("CSweet.Domain.Core.Organization", null).WithMany().HasForeignKey("OrganizationId").OnDelete(DeleteBehavior.Cascade).IsRequired());
+            modelBuilder.Entity("CSweet.Domain.Core.AffairsOriginal", b => b.HasOne("CSweet.Domain.Core.Organization", null).WithMany().HasForeignKey("OrganizationId").OnDelete(DeleteBehavior.Cascade).IsRequired());
+            modelBuilder.Entity("CSweet.Domain.Core.AffairsAccess", b => b.HasOne("CSweet.Domain.Core.Organization", null).WithMany().HasForeignKey("OrganizationId").OnDelete(DeleteBehavior.Cascade).IsRequired());
 
             modelBuilder.Entity("CSweet.Domain.Analytics.BenchmarkAssessment", b =>
                 {

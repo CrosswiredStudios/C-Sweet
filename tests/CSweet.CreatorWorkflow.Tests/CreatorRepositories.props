@@ -1,0 +1,16 @@
+<Project>
+  <PropertyGroup>
+    <CreatorSourcesPresent Condition="'$(CSweetCreatorRepositoriesRoot)' != ''">true</CreatorSourcesPresent>
+    <CSweetCreatorRepositoriesRoot Condition="'$(CSweetCreatorRepositoriesRoot)' == '' and '$(CSweetSourceRepositoriesRoot)' != ''">$(CSweetSourceRepositoriesRoot)</CSweetCreatorRepositoriesRoot>
+    <CSweetCreatorRepositoriesRoot Condition="'$(CSweetCreatorRepositoriesRoot)' == ''">$(MSBuildThisFileDirectory)../../..</CSweetCreatorRepositoriesRoot>
+    <SeriesProducerRoot>$(CSweetCreatorRepositoriesRoot)/CSweet.Agent.Content.SeriesProducer</SeriesProducerRoot>
+    <CreatorSourcesPresent Condition="Exists('$(SeriesProducerRoot)/csweet-plugin.json')">true</CreatorSourcesPresent>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(CreatorSourcesPresent)' == 'true'">
+    <Content Include="$(CSweetCreatorRepositoriesRoot)/CSweet.Plugins.CreatorStudio/CreatorStudio.csdt" Link="CreatorStudio.csdt" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="$(SeriesProducerRoot)/csweet-plugin.json" Link="manifests/SeriesProducer.json" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="$(CSweetCreatorRepositoriesRoot)/CSweet.Agent.Content.EditorialReviewer/csweet-plugin.json" Link="manifests/EditorialReviewer.json" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="$(CSweetCreatorRepositoriesRoot)/CSweet.Plugins.Toolchain.MediaProduction/csweet-plugin.json" Link="manifests/MediaProduction.json" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="$(CSweetCreatorRepositoriesRoot)/CSweet.Plugins.Platform.TikTok/csweet-plugin.json" Link="manifests/TikTok.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

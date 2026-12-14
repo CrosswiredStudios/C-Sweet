@@ -4,6 +4,8 @@ Track what agents actually exchanged, decided, and completed from business creat
 
 ## Runs
 
+The [Pocket Lab explainer harness](pocket-lab-explainer-2026-12-12.md) records the separate private creator workflow, its agent handoffs and the limits of its verification.
+
 | Run | Installed Producer / Director | Last verified milestone | Interpretation |
 |---|---|---|---|
 | [Qwen4 Studios and Neon Breakout, December 12](qwen4-studios-neon-breakout-da36ecce-2026-12-12.md) | Unknown | After the owner's correction and revision 5 approval, Adrian Silva appeared once as Video Game Engineer. | Live recovery preceded deployment of the prevention fixes. |
@@ -53,4 +55,3 @@ Keep game workload visible: mechanics and their interactions, visual/audio ambit
 ## Fresh business observation checklist
 
 This is a measurement checklist, not additional agent gates. Capture installed versions first, then observe whether the agents can converge on scope, obtain appropriate technical coverage, publish a small executable increment and start Sprint 1 without a CEO nudge. If a manager returns a proposal, record whether a materially revised proposal follows, which requested changes are applied, and whether unaffected work continues. Follow the same record through sprint review, the next sprint and final completion. Do not invent missing timestamps or mark future milestones complete.
-

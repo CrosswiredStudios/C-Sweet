@@ -41,6 +41,10 @@ builder.Configuration.AddJsonFile(
 builder.AddServiceDefaults();
 builder.AddCSweetInfrastructure();
 builder.Services.AddScoped<CSweet.Infrastructure.Llm.ModelsDevCatalog>();
+builder.Services.AddSingleton(sp => CSweet.Infrastructure.BusinessAffairs.AffairsStorage.Create(
+    sp.GetRequiredService<Microsoft.AspNetCore.DataProtection.IDataProtectionProvider>(),
+    sp.GetRequiredService<IConfiguration>(), sp.GetRequiredService<IHostEnvironment>()));
+builder.Services.AddScoped<CSweet.Infrastructure.BusinessAffairs.AffairsService>();
 builder.Services.AddHttpClient(nameof(ModelsDevRefreshWorker), client =>
 {
     client.Timeout = TimeSpan.FromSeconds(30);
@@ -300,6 +304,7 @@ app.MapWorkerEndpoints();
 app.MapWorkTaskEndpoints();
 app.MapTaskRunEndpoints();
 app.MapArtifactEndpoints();
+app.MapBusinessAffairsEndpoints();
 app.MapDocumentEndpoints();
 app.MapFinanceEndpoints();
 app.MapCalendarEndpoints();

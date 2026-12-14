@@ -1,101 +1,200 @@
 @page "/organizations/{OrganizationId:guid}/documents"
 @using CSweet.Contracts.Core
+@using Glyph = MudBlazor.Icons.Material.Outlined
 @inject HttpClient Http
 @inject NavigationManager Navigation
-@inject CSweet.UI.Services.AppRealtimeState Realtime
+@inject AppRealtimeState Realtime
 @implements IDisposable
 @inject IAppLocalizer L
+@inject UserTime Time
 
 <PageTitle>@L["Documents.PageTitle"]</PageTitle>
 
 <div class="aurora-page business-workspace documents-page @(_selectedId.HasValue ? "workspace-open" : null)">
     <main class="documents-library">
-        <header class="documents-heading">
-            <div>
-                <MudText Typo="Typo.overline" Color="Color.Primary">@L["Documents.COMPANYKNOWLEDGE"]</MudText>
-                <MudText Typo="Typo.h4">@L["Documents.Documents"]</MudText>
-                <MudText Color="Color.Secondary">@L["Documents.YourTeamSDocumentsReviews"]</MudText>
-            </div>
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Outlined.NoteAdd" OnClick="@(() => _creating = true)">@L["Documents.NewDocument"]</MudButton>
-        </header>
-
-        <div class="documents-filters">
-            <MudTextField @bind-Value="_search" Label="@L["Documents.SearchDocuments"]" Variant="Variant.Outlined"
-                          Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Outlined.Search" Immediate="true"
-                          DebounceInterval="350" OnDebounceIntervalElapsed="ReloadAsync" />
-            <MudSelect T="string" Label="@L["Documents.Status"]" Value="_status" ValueChanged="StatusChanged" Variant="Variant.Outlined">
-                <MudSelectItem T="string" Value="@string.Empty">@L["Documents.AllStatuses"]</MudSelectItem>
-                @foreach (var value in new[] { "Draft", "InReview", "Approved", "ChangesRequested", "Retained" })
-                { <MudSelectItem T="string" Value="@value">@DocumentStatusLabel(value)</MudSelectItem> }
-            </MudSelect>
-        </div>
-        <details class="business-filter-disclosure">
-            <summary>More filters @if (ExtraFilterCount > 0) { <span>(@ExtraFilterCount active)</span> }</summary>
-            <div class="documents-advanced-filters">
-            <MudSelect T="Guid?" Label="@L["Documents.Package"]" Value="_packageId" ValueChanged="PackageChanged" Variant="Variant.Outlined">
-                <MudSelectItem T="Guid?" Value="@((Guid?)null)">@L["Documents.AllPackages"]</MudSelectItem>
-                @foreach (var package in _packages) { <MudSelectItem T="Guid?" Value="package.Id">@package.Name</MudSelectItem> }
-            </MudSelect>
-            <MudTextField @bind-Value="_documentType" Label="@L["Documents.DocumentType"]" Variant="Variant.Outlined" Immediate="true"
-                          DebounceInterval="350" OnDebounceIntervalElapsed="ReloadAsync" />
-            <MudTextField @bind-Value="_creator" Label="@L["Documents.CreatorOrSteward"]" Variant="Variant.Outlined" Immediate="true"
-                          DebounceInterval="350" OnDebounceIntervalElapsed="ReloadAsync" />
-            <MudCheckBox T="bool" Value="_includeArchived" Label="@L["Documents.IncludeArchived"]" ValueChanged="ArchivedChanged" />
-            </div>
-        </details>
-        @if (HasFilters) { <MudButton Class="mb-3" OnClick="ClearFiltersAsync" StartIcon="@Icons.Material.Outlined.FilterAltOff">@L["Documents.ClearFilters"]</MudButton> }
-
-        @if (_packageId.HasValue && _packages.SingleOrDefault(x => x.Id == _packageId) is { } selectedPackage)
-        {
-            <MudPaper Outlined="true" Class="pa-3 mb-3 d-flex align-center justify-space-between">
-                <div><strong>@selectedPackage.Name</strong><div class="text-secondary">Version @selectedPackage.Version · @selectedPackage.Status · @selectedPackage.Members.Count members</div></div>
-                <div class="d-flex gap-2">
-                    @if (selectedPackage.Status == "Draft")
-                    { <MudButton Variant="Variant.Outlined" OnClick="SubmitPackageAsync">@L["Documents.SubmitPackage"]</MudButton> }
-                    @if (selectedPackage.Status == "InReview")
-                    { <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="AcceptPackageAsync">@L["Documents.AcceptPackage"]</MudButton> }
-                    <MudButton Variant="Variant.Text" Color="Color.Warning" OnClick="ArchivePackageAsync">@L["Documents.Archive"]</MudButton>
+        <div class="library">
+            <header class="library-heading">
+                <div>
+                    <span class="eyebrow"><MudIcon Icon="@Glyph.AutoStories" />@L["Documents.COMPANYKNOWLEDGE"]</span>
+                    <h1>@L["Documents.Documents"]</h1>
                 </div>
-            </MudPaper>
-        }
+                <button class="doc-btn primary" @onclick="NewDocument"><MudIcon Icon="@Glyph.Add" />@L["Documents.NewDocument"]</button>
+            </header>
+            <DocumentStarters @key="OrganizationId" Items="_starters" Pick="StartDocument" />
 
-        <div class="documents-content">
-            <aside class="documents-folders">
-                <button class="@(!_folderId.HasValue ? "active" : null)" @onclick="SelectAllFoldersAsync"><MudIcon Icon="@Icons.Material.Outlined.FolderOpen" />@L["Documents.AllDocuments"]</button>
-                @foreach (var folder in OrderedFolders())
-                {
-                    <button class="@(_folderId == folder.Id ? "active" : null)" style="padding-left:@(1 + FolderDepth(folder) * 1.1)rem" @onclick="@(() => SelectFolderAsync(folder.Id))">
-                        <MudIcon Icon="@Icons.Material.Outlined.Folder" />@folder.Name
-                    </button>
-                }
-                <MudButton Variant="Variant.Text" Size="Size.Small" StartIcon="@Icons.Material.Outlined.CreateNewFolder" OnClick="OpenNewFolder">@L["Documents.NewFolder"]</MudButton>
-                @if (_folderId.HasValue)
-                {
-                    <MudButton Variant="Variant.Text" Size="Size.Small" StartIcon="@Icons.Material.Outlined.DriveFileRenameOutline" OnClick="OpenEditFolder">@L["Documents.RenameOrMove"]</MudButton>
-                    <MudButton Variant="Variant.Text" Color="Color.Warning" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Archive" OnClick="ArchiveFolderAsync">@L["Documents.ArchiveFolder"]</MudButton>
-                }
-            </aside>
-
-            <section class="documents-results">
-                @if (_loading) { <MudProgressLinear Indeterminate="true" /> }
-                else if (!string.IsNullOrWhiteSpace(_error)) { <MudAlert Severity="Severity.Error">@_error</MudAlert> }
-                else if (_documents.Count == 0) { <div class="documents-empty"><MudIcon Icon="@Icons.Material.Outlined.Description" Size="Size.Large" /><strong>@L["Documents.NoDocumentsMatchThisView"]</strong></div> }
-                else
-                {
-                    @foreach (var document in _documents)
-                    {
-                        <button class="document-card @(_selectedId == document.Id ? "active" : null)" @onclick="@(() => Open(document.Id))">
-                            <MudIcon Icon="@Icons.Material.Outlined.Description" />
-                            <span class="document-card-copy">
-                                <strong>@document.Title</strong>
-                                <small>@document.DocumentType · Revision @document.LatestRevisionNumber · Updated @document.UpdatedAt.ToLocalTime().ToString("g")</small>
-                                <small>Created by @document.CreatorDisplayName@(document.CreatorIsFormerEmployee ? " (former employee)" : null)</small>
-                            </span>
-                            <MudChip T="string" Size="Size.Small" Color="@StatusColor(document.Status)">@document.Status</MudChip>
+            <div class="library-shell">
+                <aside aria-label="@L["Documents.Folders"]">
+                    <h2>@L["Documents.Folders"]</h2>
+                    <span class="doc-select folder-picker">
+                        <MudIcon Icon="@Glyph.FolderOpen" />
+                        <select aria-label="@L["Documents.Folder"]" @bind="_folderId" @bind:after="ReloadAsync">
+                            <option value="">@L["Documents.AllDocuments"]</option>
+                            @foreach (var folder in _folderTree) { <option value="@folder.Id">@folder.Path</option> }
+                        </select>
+                        <MudIcon Icon="@Glyph.ExpandMore" />
+                    </span>
+                    <div class="folder-tree">
+                        <button class="folder" aria-pressed="@Pressed(!_folderId.HasValue)" @onclick="SelectAllFoldersAsync">
+                            <MudIcon Icon="@Glyph.FolderCopy" /><span>@L["Documents.AllDocuments"]</span>
                         </button>
+                        @foreach (var folder in _folderTree)
+                        {
+                            <button class="folder" title="@folder.Path" aria-pressed="@Pressed(_folderId == folder.Id)"
+                                    style="--depth:@Math.Min(folder.Depth, 5)" @onclick="() => SelectFolderAsync(folder.Id)">
+                                <MudIcon Icon="@(_folderId == folder.Id ? Glyph.FolderOpen : Glyph.Folder)" /><span>@folder.Name</span>
+                            </button>
+                        }
+                    </div>
+                    <div class="folder-actions">
+                        <button class="doc-btn quiet" title="@L["Documents.NewFolder"]" aria-label="@L["Documents.NewFolder"]" @onclick="OpenNewFolder">
+                            <MudIcon Icon="@Glyph.CreateNewFolder" /><span>@L["Documents.NewFolder"]</span>
+                        </button>
+                        @if (_folderId.HasValue)
+                        {
+                            <button class="doc-btn quiet" title="@L["Documents.RenameOrMove"]" aria-label="@L["Documents.RenameOrMove"]" @onclick="OpenEditFolder">
+                                <MudIcon Icon="@Glyph.DriveFileRenameOutline" /><span>@L["Documents.RenameOrMove"]</span>
+                            </button>
+                            <button class="doc-btn quiet" title="@L["Documents.ArchiveFolder"]" aria-label="@L["Documents.ArchiveFolder"]" @onclick="ArchiveFolderAsync">
+                                <MudIcon Icon="@Glyph.Archive" /><span>@L["Documents.ArchiveFolder"]</span>
+                            </button>
+                        }
+                    </div>
+                </aside>
+
+                <section class="results">
+                    <div class="result-bar">
+                        <h2 title="@FolderName">@FolderName</h2>
+                        <span class="count" aria-live="polite">@(_loading ? "…" : _documents.Count)</span>
+                        <span class="doc-select order">
+                            <MudIcon Icon="@Glyph.Sort" />
+                            <select aria-label="@L["Documents.Sort"]" @bind="_sort">
+                                <option value="">@L["Documents.Recent"]</option>
+                                <option value="asc">@L["Documents.Name"]</option>
+                                <option value="desc">@L["Documents.NameDescending"]</option>
+                            </select>
+                            <MudIcon Icon="@Glyph.ExpandMore" />
+                        </span>
+                        <div class="view-switch">
+                            <button aria-label="@L["Documents.List"]" title="@L["Documents.List"]" aria-pressed="@Pressed(!_grid)" @onclick="() => _grid = false"><MudIcon Icon="@Glyph.ViewList" /></button>
+                            <button aria-label="@L["Documents.Grid"]" title="@L["Documents.Grid"]" aria-pressed="@Pressed(_grid)" @onclick="() => _grid = true"><MudIcon Icon="@Glyph.GridView" /></button>
+                        </div>
+                    </div>
+                    <div class="toolbar">
+                        <label class="search">
+                            <MudIcon Icon="@Glyph.Search" />
+                            <input type="search" placeholder="@L["Documents.SearchDocuments"]" aria-label="@L["Documents.SearchDocuments"]"
+                                   @bind="_search" @bind:event="oninput" @bind:after="SearchAsync" />
+                        </label>
+                        <span class="doc-select">
+                            <select aria-label="@L["Documents.Status"]" @bind="_status" @bind:after="ReloadAsync">
+                                <option value="">@L["Documents.AllStatuses"]</option>
+                                @foreach (var value in new[] { "Draft", "InReview", "Approved", "ChangesRequested", "Retained" })
+                                {
+                                    <option value="@value">@DocumentStatusLabel(value)</option>
+                                }
+                            </select>
+                            <MudIcon Icon="@Glyph.ExpandMore" />
+                        </span>
+                        <button class="doc-btn" aria-controls="library-filters" aria-expanded="@Pressed(_showFilters)" @onclick="() => _showFilters = !_showFilters">
+                            <MudIcon Icon="@Glyph.Tune" />@L["Documents.Filters"]
+                            @if (ExtraFilterCount > 0) { <span class="count">@ExtraFilterCount</span> }
+                        </button>
+                    </div>
+                    <div id="library-filters" hidden="@(!_showFilters)">
+                        <div class="advanced">
+                            <label class="doc-field">
+                                @L["Documents.Package"]
+                                <span class="doc-select">
+                                    <select @bind="_packageId" @bind:after="ReloadAsync">
+                                        <option value="">@L["Documents.AllPackages"]</option>
+                                        @foreach (var package in _packages) { <option value="@package.Id">@package.Name</option> }
+                                    </select>
+                                    <MudIcon Icon="@Glyph.ExpandMore" />
+                                </span>
+                            </label>
+                            <label class="doc-field">
+                                @L["Documents.DocumentType"]
+                                <input class="doc-control" list="library-types" @bind="_documentType" @bind:event="oninput" @bind:after="SearchAsync" />
+                                <datalist id="library-types">
+                                    @foreach (var type in _knownTypes) { <option value="@type">@TypeLabel(type)</option> }
+                                </datalist>
+                            </label>
+                            <label class="doc-field">
+                                @L["Documents.CreatorOrSteward"]
+                                <input class="doc-control" type="search" @bind="_creator" @bind:event="oninput" @bind:after="SearchAsync" />
+                            </label>
+                            <label><input type="checkbox" @bind="_includeArchived" @bind:after="ArchivedChanged" /> @L["Documents.IncludeArchived"]</label>
+                        </div>
+                    </div>
+                    @if (HasFilters)
+                    {
+                        <button class="doc-btn quiet clear" @onclick="ClearFiltersAsync"><MudIcon Icon="@Glyph.FilterAltOff" />@L["Documents.ClearFilters"]</button>
                     }
-                }
-            </section>
+                    @if (_packageId.HasValue && _packages.SingleOrDefault(x => x.Id == _packageId) is { } selectedPackage)
+                    {
+                        <MudPaper Outlined="true" Class="pa-3 mt-3 d-flex flex-wrap align-center justify-space-between">
+                            <div><strong>@selectedPackage.Name</strong><div class="text-secondary">Version @selectedPackage.Version · @selectedPackage.Status · @selectedPackage.Members.Count members</div></div>
+                            <div class="d-flex flex-wrap gap-2">
+                                @if (selectedPackage.Status == "Draft")
+                                { <MudButton Variant="Variant.Outlined" OnClick="SubmitPackageAsync">@L["Documents.SubmitPackage"]</MudButton> }
+                                @if (selectedPackage.Status == "InReview")
+                                { <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="AcceptPackageAsync">@L["Documents.AcceptPackage"]</MudButton> }
+                                <MudButton Variant="Variant.Text" Color="Color.Warning" OnClick="ArchivePackageAsync">@L["Documents.Archive"]</MudButton>
+                            </div>
+                        </MudPaper>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(_error))
+                    {
+                        <MudAlert Severity="Severity.Error" Class="mt-3">@_error</MudAlert>
+                    }
+                    @if (_loading) { <MudProgressLinear Indeterminate="true" Class="mt-3" /> }
+                    else if (_documents.Count == 0 && _error is null)
+                    {
+                        <div class="empty">
+                            @if (HasFilters)
+                            {
+                                <span class="doc-icon tone-violet"><MudIcon Icon="@Glyph.SearchOff" /></span>
+                                <h3>@L["Documents.NoMatches"]</h3>
+                                <p>@L["Documents.NoMatchesHint"]</p>
+                            }
+                            else
+                            {
+                                <DocumentFolderArt />
+                                <h3>@(_folderId.HasValue ? L["Documents.EmptyFolder"] : L["Documents.Empty"])</h3>
+                                <p>@L["Documents.EmptyHint"]</p>
+                                <button class="doc-btn" @onclick="NewDocument"><MudIcon Icon="@Glyph.NoteAdd" />@L["Documents.NewDocument"]</button>
+                            }
+                        </div>
+                    }
+                    else if (_documents.Count > 0)
+                    {
+                        <div class="files @(_grid ? "tiles" : "rows")">
+                            <div class="columns" aria-hidden="true">
+                                <span>@L["Documents.Title"]</span><span>@L["Documents.CreatedBy"]</span>
+                                <span>@L["Documents.Updated"]</span><span>@L["Documents.Status"]</span>
+                            </div>
+                            @foreach (var document in VisibleDocuments)
+                            {
+                                var starter = FindStarter(document.DocumentType);
+                                var creator = document.CreatorDisplayName + (document.CreatorIsFormerEmployee ? $" ({L["Documents.FormerEmployee"]})" : "");
+                                <button @key="document.Id" class="file" aria-pressed="@Pressed(_selectedId == document.Id)" @onclick="() => Open(document.Id)">
+                                    <span class="file-info">
+                                        <span class="doc-icon tone-@(starter?.Tone ?? "violet")"><MudIcon Icon="@(starter?.Icon ?? Glyph.Article)" /></span>
+                                        <span class="file-name">
+                                            <strong title="@document.Title">@document.Title</strong>
+                                            <small>@TypeLabel(document.DocumentType) · @L["Documents.Revision"] @document.LatestRevisionNumber</small>
+                                        </span>
+                                    </span>
+                                    <span class="creator" title="@creator">@creator</span>
+                                    <time title="@Time.Format(document.UpdatedAt)">@Time.Format(document.UpdatedAt, "MMM d, yyyy")</time>
+                                    <span class="status" data-status="@document.Status">@DocumentStatusLabel(document.Status)</span>
+                                    <MudIcon Icon="@Glyph.ChevronRight" />
+                                </button>
+                            }
+                        </div>
+                    }
+                </section>
+            </div>
         </div>
     </main>
 
@@ -103,64 +202,147 @@
     {
         <ArtifactWorkspace OrganizationId="OrganizationId" ArtifactId="selectedId" RevisionId="_selectedRevisionId"
                            ReviewOnly="@_selectedRevisionId.HasValue" CanDecide="@(!_selectedRevisionId.HasValue)"
+                           InitialView="@(_created?.Id == selectedId ? _created?.OpenIn : null)"
                            Closed="CloseWorkspace" Changed="OnDocumentChanged" />
     }
 </div>
 
-<MudDialog @bind-Visible="_creating" Options="@(new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true })">
-    <TitleContent><MudText Typo="Typo.h6">@L["Documents.NewDocument"]</MudText></TitleContent>
+<MudDialog @bind-Visible="_creating" Class="doc-modal" DefaultFocus="DefaultFocus.None" Options="ComposeOptions" aria-label="@L["Documents.NewDocument"]">
     <DialogContent>
-        <MudTextField @bind-Value="_newTitle" Label="@L["Documents.Title"]" Variant="Variant.Outlined" Class="mb-3" />
-        <MudTextField @bind-Value="_newType" Label="@L["Documents.DocumentType"]" Variant="Variant.Outlined" Class="mb-3" />
-        <MudSelect T="Guid?" @bind-Value="_newFolderId" Label="@L["Documents.Folder"]" Variant="Variant.Outlined" Class="mb-3">
-            <MudSelectItem T="Guid?" Value="@((Guid?)null)">@L["Documents.Unfiled"]</MudSelectItem>
-            @foreach (var folder in OrderedFolders()) { <MudSelectItem T="Guid?" Value="folder.Id">@folder.Name</MudSelectItem> }
-        </MudSelect>
-        <MudTextField @bind-Value="_newContent" Label="@L["Documents.Markdown"]" Lines="14" Variant="Variant.Outlined" />
+        <DocumentComposer @key="OrganizationId" OrganizationId="@OrganizationId" Initial="_starter" InitialItems="_starters" FolderId="_folderId" Folders="_folderOptions"
+                          Created="CreatedAsync" Closed="() => _creating = false" />
     </DialogContent>
-    <DialogActions><MudButton OnClick="@(() => _creating = false)">@L["Common.Cancel"]</MudButton><MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="CreateAsync">@L["Common.Create"]</MudButton></DialogActions>
 </MudDialog>
 
-<MudDialog @bind-Visible="_creatingFolder">
-    <TitleContent><MudText Typo="Typo.h6">@(_editingFolder ? "Rename or move folder" : "New folder")</MudText></TitleContent>
+<MudDialog @bind-Visible="_creatingFolder" Class="doc-modal small" DefaultFocus="DefaultFocus.FirstChild" Options="ComposeOptions" aria-label="@FolderDialogTitle">
     <DialogContent>
-        <MudTextField @bind-Value="_newFolderName" Label="@L["Documents.FolderName"]" Variant="Variant.Outlined" Class="mb-3" />
-        <MudSelect T="Guid?" @bind-Value="_folderParentId" Label="@L["Documents.ParentFolder"]" Variant="Variant.Outlined">
-            <MudSelectItem T="Guid?" Value="@((Guid?)null)">@L["Documents.TopLevel"]</MudSelectItem>
-            @foreach (var folder in OrderedFolders().Where(x => x.Id != _folderId))
-            { <MudSelectItem T="Guid?" Value="folder.Id">@folder.Name</MudSelectItem> }
-        </MudSelect>
+        <form class="doc-form" @onsubmit="SaveFolderAsync" @onsubmit:preventDefault>
+            <header>
+                <span class="doc-icon tone-violet"><MudIcon Icon="@Glyph.CreateNewFolder" /></span>
+                <h2>@FolderDialogTitle</h2>
+            </header>
+            <div class="doc-body">
+                <label class="doc-field">
+                    @L["Documents.FolderName"]
+                    <input class="doc-control" required maxlength="160" @bind="_newFolderName" @bind:event="oninput" />
+                </label>
+                <label class="doc-field">
+                    @L["Documents.ParentFolder"]
+                    <span class="doc-select">
+                        <select @bind="_folderParentId">
+                            <option value="">@L["Documents.TopLevel"]</option>
+                            @foreach (var folder in _folderTree.Where(x => !_editingFolder || _folderId is not Guid id || !x.Ancestors.Contains(id)))
+                            {
+                                <option value="@folder.Id">@folder.Path</option>
+                            }
+                        </select>
+                        <MudIcon Icon="@Glyph.ExpandMore" />
+                    </span>
+                </label>
+            </div>
+            <footer>
+                @if (_folderError is not null) { <div class="doc-error" role="alert">@_folderError</div> }
+                <button class="doc-btn quiet" type="button" @onclick="() => _creatingFolder = false">@L["Common.Cancel"]</button>
+                <button class="doc-btn primary" type="submit" disabled="@(_savingFolder || string.IsNullOrWhiteSpace(_newFolderName))">@L["Common.Save"]</button>
+            </footer>
+        </form>
     </DialogContent>
-    <DialogActions><MudButton OnClick="@(() => _creatingFolder = false)">@L["Common.Cancel"]</MudButton><MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SaveFolderAsync">@L["Common.Save"]</MudButton></DialogActions>
 </MudDialog>
 
 @code {
     [Parameter] public Guid OrganizationId { get; set; }
-    private readonly List<ArtifactDocumentSummary> _documents = [];
-    private readonly List<ArtifactFolderResponse> _folders = [];
-    private readonly List<ArtifactPackageResponse> _packages = [];
-    private Guid? _selectedId, _selectedRevisionId, _folderId, _newFolderId, _packageId, _folderParentId;
-    private string _search = "", _status = "", _documentType = "", _creator = "", _newTitle = "", _newType = "document", _newContent = "# New document\n", _newFolderName = "";
-    private bool _includeArchived, _loading, _creating, _creatingFolder, _editingFolder;
-    private string? _error;
+
+    private static readonly DialogOptions ComposeOptions = new()
+    {
+        MaxWidth = MaxWidth.Medium, FullWidth = true, NoHeader = true, BackdropClick = false,
+        CloseOnEscapeKey = true, BackgroundClass = "doc-backdrop"
+    };
+    private sealed record FolderEntry(Guid Id, string Name, string Path, Guid[] Ancestors)
+    {
+        public int Depth => Ancestors.Length - 1;
+    }
+    private IReadOnlyList<ArtifactDocumentSummary> _documents = [];
+    private IReadOnlyList<ArtifactFolderResponse> _folders = [];
+    private IReadOnlyList<ArtifactPackageResponse> _packages = [];
+    private IReadOnlyList<FolderEntry> _folderTree = [];
+    private IReadOnlyList<(Guid Id, string Path)> _folderOptions = [];
+    private readonly SortedSet<string> _knownTypes = new(StringComparer.Ordinal);
+    private Guid _business;
+    private Guid? _selectedId, _selectedRevisionId, _folderId, _packageId, _folderParentId;
+    private string _search = "", _status = "", _documentType = "", _creator = "", _newFolderName = "", _sort = "";
+    private bool _includeArchived, _loading, _creating, _creatingFolder, _editingFolder, _savingFolder, _showFilters, _grid;
+    private string? _error, _folderError;
+    private DocumentStarter _starter = DocumentStarter.Blank;
+    private IReadOnlyList<DocumentStarter> _starters = DocumentStarter.All;
+    private DocumentComposer.CreatedDraft? _created;
+    private int _starterRequest;
+    private int _request, _folderRequest, _packageRequest;
+    private string FolderName => _folders.FirstOrDefault(x => x.Id == _folderId)?.Name ?? L["Documents.AllDocuments"];
+    private string FolderDialogTitle => _editingFolder ? L["Documents.EditFolder"] : L["Documents.NewFolder"];
+    private IEnumerable<ArtifactDocumentSummary> VisibleDocuments => _sort switch
+    {
+        "asc" => _documents.OrderBy(x => x.Title, StringComparer.CurrentCultureIgnoreCase),
+        "desc" => _documents.OrderByDescending(x => x.Title, StringComparer.CurrentCultureIgnoreCase),
+        _ => _documents
+    };
+    private static string Pressed(bool value) => value ? "true" : "false";
+    private DocumentStarter? FindStarter(string type) => _starters.FirstOrDefault(x => x.Type == type);
+    private string TypeLabel(string type) => type == DocumentStarter.Blank.Type ? L["Documents.Standard"]
+        : FindStarter(type)?.Label(L) ?? DocumentStarter.FriendlyName(type);
+
     private int ExtraFilterCount => (_packageId.HasValue ? 1 : 0) + (!string.IsNullOrWhiteSpace(_documentType) ? 1 : 0) + (!string.IsNullOrWhiteSpace(_creator) ? 1 : 0) + (_includeArchived ? 1 : 0);
-    private bool HasFilters => ExtraFilterCount > 0 || !string.IsNullOrWhiteSpace(_search) || !string.IsNullOrWhiteSpace(_status) || _folderId.HasValue;
-    private static string DocumentStatusLabel(string value) => value switch { "InReview" => "In review", "ChangesRequested" => "Changes requested", "Retained" => "Evidence saved", _ => value };
-    private async Task ClearFiltersAsync()
+    private bool HasFilters => ExtraFilterCount > 0 || !string.IsNullOrWhiteSpace(_search) || !string.IsNullOrWhiteSpace(_status);
+    private string DocumentStatusLabel(string value) => value switch
+    {
+        "InReview" or "ChangesRequested" or "Retained" => L[$"Documents.{value}"],
+        _ => value
+    };
+
+    private void ResetFilters()
     {
         _search = _status = _documentType = _creator = "";
-        _packageId = _folderId = null;
+        _packageId = null;
         _includeArchived = false;
-        Navigation.NavigateTo($"/organizations/{OrganizationId:D}/documents" + (_selectedId.HasValue ? $"?artifact={_selectedId:D}" + (_selectedRevisionId.HasValue ? $"&revision={_selectedRevisionId:D}" : "") : ""), false, true);
-        await Task.WhenAll(ReloadAsync(), LoadFoldersAsync(), LoadPackagesAsync());
+    }
+
+    private async Task ClearFiltersAsync()
+    {
+        ResetFilters();
+        if (QueryGuid("packageId").HasValue)
+            Navigation.NavigateTo(Navigation.GetUriWithQueryParameter("packageId", (Guid?)null), false, true);
+        await Task.WhenAll(ReloadAsync(), LoadPackagesAsync());
     }
 
     protected override async Task OnParametersSetAsync()
     {
-        _selectedId = QueryArtifact();
+        if (_business != OrganizationId)
+        {
+            _business = OrganizationId;
+            _folderId = null;
+            _creating = _creatingFolder = _showFilters = false;
+            _documents = [];
+            _folders = [];
+            _folderTree = [];
+            _folderOptions = [];
+            _packages = [];
+            _knownTypes.Clear();
+            _starter = DocumentStarter.Blank;
+            _starters = DocumentStarter.All;
+            _created = null;
+            ResetFilters();
+        }
+        _selectedId = QueryGuid("artifact");
+        if (_created?.Id != _selectedId) _created = null;
         _selectedRevisionId = _selectedId.HasValue ? QueryGuid("revision") : null;
         _packageId = QueryGuid("packageId") ?? _packageId;
-        await Task.WhenAll(ReloadAsync(), LoadFoldersAsync(), LoadPackagesAsync());
+        await Task.WhenAll(ReloadAsync(), LoadFoldersAsync(), LoadPackagesAsync(), LoadStartersAsync());
+    }
+
+    private async Task LoadStartersAsync()
+    {
+        var request = ++_starterRequest;
+        var starters = await DocumentStarter.LoadAsync(Http, OrganizationId);
+        if (request == _starterRequest) _starters = starters ?? DocumentStarter.All;
     }
 
     protected override void OnInitialized() => Realtime.EventReceived += OnRealtimeEvent;
@@ -168,14 +350,32 @@
     private void OnRealtimeEvent(CSweet.Contracts.Realtime.AppRealtimeEventEnvelope envelope)
     {
         if (envelope.OrganizationId == OrganizationId && envelope.EventType == CSweet.Contracts.Realtime.AppRealtimeEvents.DocumentChanged)
-            _ = InvokeAsync(async () => await Task.WhenAll(ReloadAsync(), LoadFoldersAsync()));
+            _ = InvokeAsync(async () =>
+            {
+                await Task.WhenAll(ReloadAsync(), LoadFoldersAsync());
+                StateHasChanged();
+            });
     }
 
-    public void Dispose() => Realtime.EventReceived -= OnRealtimeEvent;
+    public void Dispose()
+    {
+        _request++;
+        _starterRequest++;
+        Realtime.EventReceived -= OnRealtimeEvent;
+    }
+
+    private async Task SearchAsync()
+    {
+        var request = ++_request;
+        await Task.Delay(300);
+        if (request == _request) await ReloadAsync();
+    }
 
     private async Task ReloadAsync()
     {
-        _loading = true; _error = null;
+        var request = ++_request;
+        _loading = true;
+        _error = null;
         try
         {
             var parts = new List<string> { $"includeArchived={_includeArchived.ToString().ToLowerInvariant()}" };
@@ -186,62 +386,122 @@
             if (!string.IsNullOrWhiteSpace(_documentType)) parts.Add($"documentType={Uri.EscapeDataString(_documentType)}");
             if (!string.IsNullOrWhiteSpace(_creator)) parts.Add($"creatorOrSteward={Uri.EscapeDataString(_creator)}");
             var result = await Http.GetFromJsonAsync<List<ArtifactDocumentSummary>>($"api/organizations/{OrganizationId:D}/documents?{string.Join('&', parts)}");
-            _documents.Clear(); if (result is not null) _documents.AddRange(result);
+            if (request != _request) return;
+            _documents = result ?? [];
+            _knownTypes.UnionWith(_documents.Select(x => x.DocumentType));
         }
-        catch (Exception exception) { _error = exception.Message; }
-        finally { _loading = false; }
+        catch (Exception ex)
+        {
+            if (request == _request) { _documents = []; _error = ex.Message; }
+        }
+        finally { if (request == _request) _loading = false; }
     }
 
     private async Task LoadFoldersAsync()
     {
-        var result = await Http.GetFromJsonAsync<List<ArtifactFolderResponse>>($"api/organizations/{OrganizationId:D}/documents/folders?includeArchived=false");
-        _folders.Clear(); if (result is not null) _folders.AddRange(result);
+        var request = ++_folderRequest;
+        try
+        {
+            var result = await Http.GetFromJsonAsync<List<ArtifactFolderResponse>>($"api/organizations/{OrganizationId:D}/documents/folders?includeArchived=false");
+            if (request != _folderRequest) return;
+            _folders = result ?? [];
+            _folderTree = BuildFolderTree(_folders);
+            _folderOptions = _folderTree.Select(x => (x.Id, x.Path)).ToArray();
+            if (_folderId.HasValue && !_folders.Any(x => x.Id == _folderId))
+                await SelectAllFoldersAsync();
+        }
+        catch (Exception ex) { if (request == _folderRequest) _error = ex.Message; }
+    }
+
+    private static List<FolderEntry> BuildFolderTree(IReadOnlyList<ArtifactFolderResponse> folders)
+    {
+        var byId = folders.ToDictionary(x => x.Id);
+        var tree = new List<FolderEntry>();
+        foreach (var folder in folders)
+        {
+            var chain = new Stack<ArtifactFolderResponse>();
+            var current = folder;
+            var seen = new HashSet<Guid>();
+            while (seen.Add(current.Id))
+            {
+                chain.Push(current);
+                if (current.ParentFolderId is not Guid parent || !byId.TryGetValue(parent, out current)) break;
+            }
+            tree.Add(new(folder.Id, folder.Name, string.Join(" / ", chain.Select(x => x.Name)), chain.Select(x => x.Id).ToArray()));
+        }
+        return tree.OrderBy(x => x.Path, StringComparer.CurrentCultureIgnoreCase).ToList();
     }
 
     private async Task LoadPackagesAsync()
     {
-        var result = await Http.GetFromJsonAsync<List<ArtifactPackageResponse>>($"api/organizations/{OrganizationId:D}/documents/packages?includeArchived={_includeArchived.ToString().ToLowerInvariant()}");
-        _packages.Clear(); if (result is not null) _packages.AddRange(result);
+        var request = ++_packageRequest;
+        try
+        {
+            var result = await Http.GetFromJsonAsync<List<ArtifactPackageResponse>>($"api/organizations/{OrganizationId:D}/documents/packages?includeArchived={_includeArchived.ToString().ToLowerInvariant()}");
+            if (request == _packageRequest) _packages = result ?? [];
+        }
+        catch (Exception ex) { if (request == _packageRequest) _error = ex.Message; }
     }
 
-    private async Task CreateAsync()
+    private void NewDocument() => StartDocument(DocumentStarter.Blank);
+    private void StartDocument(DocumentStarter starter)
     {
-        var response = await Http.PostAsJsonAsync($"api/organizations/{OrganizationId:D}/documents",
-            new CreateArtifactDocumentRequest(_newTitle, _newContent, _newType, $"ui-create:{Guid.NewGuid():N}", _newFolderId));
-        if (!response.IsSuccessStatusCode) { _error = await response.Content.ReadAsStringAsync(); return; }
-        var created = await response.Content.ReadFromJsonAsync<ArtifactDocumentDetail>();
-        _creating = false; await ReloadAsync(); if (created is not null) Open(created.Document.Id);
+        _starter = starter;
+        _creating = true;
+    }
+
+    private async Task CreatedAsync(DocumentComposer.CreatedDraft draft)
+    {
+        if (draft.OrganizationId != OrganizationId) return;
+        _creating = false;
+        _created = draft;
+        Open(draft.Id);
+        await ReloadAsync();
     }
 
     private void OpenNewFolder()
     {
-        _editingFolder = false; _newFolderName = ""; _folderParentId = _folderId; _creatingFolder = true;
+        _editingFolder = false; _newFolderName = ""; _folderParentId = _folderId; _folderError = null; _creatingFolder = true;
     }
 
     private void OpenEditFolder()
     {
         var folder = _folders.SingleOrDefault(x => x.Id == _folderId);
         if (folder is null) return;
-        _editingFolder = true; _newFolderName = folder.Name; _folderParentId = folder.ParentFolderId; _creatingFolder = true;
+        _editingFolder = true; _newFolderName = folder.Name; _folderParentId = folder.ParentFolderId; _folderError = null; _creatingFolder = true;
     }
 
     private async Task SaveFolderAsync()
     {
-        var response = _editingFolder && _folderId.HasValue
-            ? await Http.PutAsJsonAsync($"api/organizations/{OrganizationId:D}/documents/folders/{_folderId:D}",
-                new UpdateArtifactFolderRequest(_newFolderName, _folderParentId, $"ui-folder-update:{Guid.NewGuid():N}"))
-            : await Http.PostAsJsonAsync($"api/organizations/{OrganizationId:D}/documents/folders",
-                new CreateArtifactFolderRequest(_newFolderName, _folderParentId, $"ui-folder:{Guid.NewGuid():N}"));
-        if (!response.IsSuccessStatusCode) { _error = await response.Content.ReadAsStringAsync(); return; }
-        _creatingFolder = false; _newFolderName = ""; await LoadFoldersAsync();
+        if (_savingFolder || string.IsNullOrWhiteSpace(_newFolderName)) return;
+        _savingFolder = true;
+        _folderError = null;
+        try
+        {
+            using var response = _editingFolder && _folderId.HasValue
+                ? await Http.PutAsJsonAsync($"api/organizations/{OrganizationId:D}/documents/folders/{_folderId:D}",
+                    new UpdateArtifactFolderRequest(_newFolderName.Trim(), _folderParentId, $"ui-folder-update:{Guid.NewGuid():N}"))
+                : await Http.PostAsJsonAsync($"api/organizations/{OrganizationId:D}/documents/folders",
+                    new CreateArtifactFolderRequest(_newFolderName.Trim(), _folderParentId, $"ui-folder:{Guid.NewGuid():N}"));
+            if (!response.IsSuccessStatusCode)
+            {
+                _folderError = await DocumentRequestError.ReadAsync(response, L["Documents.SaveFailed"]);
+                return;
+            }
+            _creatingFolder = false;
+            await LoadFoldersAsync();
+        }
+        catch (HttpRequestException) { _folderError = L["Documents.SaveFailed"]; }
+        catch (TaskCanceledException) { _folderError = L["Documents.SaveFailed"]; }
+        finally { _savingFolder = false; }
     }
 
     private async Task ArchiveFolderAsync()
     {
         if (!_folderId.HasValue) return;
-        var response = await Http.PostAsJsonAsync($"api/organizations/{OrganizationId:D}/documents/folders/{_folderId:D}/archive",
+        using var response = await Http.PostAsJsonAsync($"api/organizations/{OrganizationId:D}/documents/folders/{_folderId:D}/archive",
             new ArtifactArchiveRequest($"ui-folder-archive:{_folderId:N}:{Guid.NewGuid():N}"));
-        if (!response.IsSuccessStatusCode) { _error = await response.Content.ReadAsStringAsync(); return; }
+        if (!response.IsSuccessStatusCode) { _error = await DocumentRequestError.ReadAsync(response, L["Documents.SaveFailed"]); return; }
         _folderId = null; await Task.WhenAll(LoadFoldersAsync(), ReloadAsync());
     }
 
@@ -250,9 +510,7 @@
     private async Task OnDocumentChanged(ArtifactDocumentDetail _) => await ReloadAsync();
     private async Task SelectFolderAsync(Guid? id) { _folderId = id; await ReloadAsync(); }
     private Task SelectAllFoldersAsync() => SelectFolderAsync(null);
-    private async Task StatusChanged(string value) { _status = value; await ReloadAsync(); }
-    private async Task PackageChanged(Guid? value) { _packageId = value; await ReloadAsync(); }
-    private async Task ArchivedChanged(bool value) { _includeArchived = value; await ReloadAsync(); }
+    private Task ArchivedChanged() => Task.WhenAll(ReloadAsync(), LoadPackagesAsync());
 
     private Task SubmitPackageAsync() => MutatePackageAsync("submit",
         new SubmitArtifactPackageRequest($"ui-package-submit:{_packageId:N}:{Guid.NewGuid():N}"));
@@ -264,22 +522,11 @@
     private async Task MutatePackageAsync<T>(string action, T request)
     {
         if (!_packageId.HasValue) return;
-        var response = await Http.PostAsJsonAsync(
+        using var response = await Http.PostAsJsonAsync(
             $"api/organizations/{OrganizationId:D}/documents/packages/{_packageId:D}/{action}", request);
-        if (!response.IsSuccessStatusCode) { _error = await response.Content.ReadAsStringAsync(); return; }
+        if (!response.IsSuccessStatusCode) { _error = await DocumentRequestError.ReadAsync(response, L["Documents.SaveFailed"]); return; }
         await Task.WhenAll(LoadPackagesAsync(), ReloadAsync());
     }
-
-    private IEnumerable<ArtifactFolderResponse> OrderedFolders() => _folders.OrderBy(x => FolderDepth(x)).ThenBy(x => x.Name);
-    private int FolderDepth(ArtifactFolderResponse folder)
-    {
-        var depth = 0; var parent = folder.ParentFolderId; var seen = new HashSet<Guid>();
-        while (parent.HasValue && seen.Add(parent.Value) && _folders.FirstOrDefault(x => x.Id == parent) is { } item) { depth++; parent = item.ParentFolderId; }
-        return depth;
-    }
-
-    private Guid? QueryArtifact()
-        => QueryGuid("artifact");
 
     private Guid? QueryGuid(string key)
     {
@@ -287,5 +534,4 @@
         foreach (var pair in query) { var parts = pair.Split('=', 2); if (parts.Length == 2 && parts[0] == key && Guid.TryParse(Uri.UnescapeDataString(parts[1]), out var id)) return id; }
         return null;
     }
-    private static Color StatusColor(string status) => status switch { "Approved" => Color.Success, "InReview" => Color.Info, "ChangesRequested" => Color.Warning, "Archived" => Color.Default, _ => Color.Primary };
 }

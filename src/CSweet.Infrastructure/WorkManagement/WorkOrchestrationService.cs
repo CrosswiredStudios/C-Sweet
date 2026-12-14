@@ -642,7 +642,8 @@ public sealed partial class WorkOrchestrationService(
                         CSweet.WorkManagement.Contracts.WorkItemApprovalStatuses.Waived)))
                 errors.Add(new("item.approval_pending",
                     "Every required specialist approval must be current before sprint execution.", item.Id));
-            if (string.IsNullOrWhiteSpace(item.DeliverySpecificationJson))
+            if (string.IsNullOrWhiteSpace(item.DeliverySpecificationJson) &&
+                !CanExecuteFromBrief(board, item, policy))
                 errors.Add(new("item.delivery_not_finalized",
                     "Planning-only work must be finalized with a repository and base branch before sprint execution.",
                     item.Id));
@@ -1027,6 +1028,24 @@ public sealed partial class WorkOrchestrationService(
             return "Assigned installation manifest does not contain valid role and specialization policy.";
         }
         return null;
+    }
+
+    // General assignments can deliver evidence directly from their title and description.
+    // Explicit plans and software workflows still need their finalized delivery contract.
+    private static bool CanExecuteFromBrief(WorkBoard board, WorkTask item, WorkOrchestrationPolicyRevision policy)
+    {
+        if (board.ProfileKey != Shared.WorkBoardProfileKeys.GeneralWorkV1 ||
+            item.TypeKey is not (Shared.WorkItemTypeKeys.GeneralTaskV1 or Shared.WorkItemTypeKeys.GeneralStoryV1) ||
+            item.PlanningSpecificationJson is not null || item.DevelopmentBriefJson is not null ||
+            item.QualityBriefJson is not null || item.ProposalItemKey is not null ||
+            policy.Stages.Count != 2 || policy.Transitions.Count != 1)
+            return false;
+
+        var transition = policy.Transitions.Single();
+        return transition.FromStageKey == policy.InitialStageKey && transition.OutcomeCode == "completed" &&
+            policy.Stages.Any(s => s.Key == transition.FromStageKey && s.Type == WorkOrchestrationStageType.AgentExecution) &&
+            policy.Stages.Any(s => s.Key == transition.ToStageKey && s.Type == WorkOrchestrationStageType.Terminal &&
+                s.IsSuccessfulTerminal);
     }
 
     private static IReadOnlyList<Shared.WorkOrchestrationValidationError> ValidateRevision(

@@ -952,6 +952,24 @@ public sealed partial class CSweetDbContext : IdentityDbContext<ApplicationUser,
             item.HasOne<BankConnection>().WithMany().HasForeignKey(x => x.BusinessId).OnDelete(DeleteBehavior.Cascade);
             item.HasOne<PersonalBankConnection>().WithMany().HasForeignKey(x => new { x.OrganizationId, x.OwnerId }).OnDelete(DeleteBehavior.Cascade);
         });
+        modelBuilder.Entity<AffairsRegister>(b =>
+        {
+            b.ToTable("AffairsRegisters").HasKey(x => x.OrganizationId);
+            b.Property(x => x.OrganizationId).ValueGeneratedNever();
+            b.Property(x => x.Revision).IsConcurrencyToken();
+            b.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<AffairsOriginal>(b =>
+        {
+            b.ToTable("AffairsOriginals").HasKey(x => x.Id);
+            b.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<AffairsAccess>(b =>
+        {
+            b.ToTable("AffairsAccess").HasKey(x => x.Id);
+            b.HasIndex(x => new { x.OrganizationId, x.At });
+            b.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Cascade);
+        });
         modelBuilder.Entity<PersonalBankConnection>(bank =>
         {
             bank.HasKey(x => new { x.OrganizationId, x.OwnerId });

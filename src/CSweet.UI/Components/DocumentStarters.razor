@@ -1,0 +1,99 @@
+@inject IAppLocalizer L
+
+<div class="starters @(SelectedType is null ? "illustrated" : "compact") @(Items.Count > 4 ? "extended" : null)"
+     data-count="@Math.Min(Items.Count, Limit)" role="group" aria-label="@L["Documents.StartWith"]">
+    @foreach (var starter in Visible)
+    {
+        var label = starter.Label(L);
+        <button @key="starter.Type" type="button" class="starter tone-@starter.Tone" aria-label="@label"
+                title="@(starter.Views.Count > 0 ? starter.Description : label)"
+                aria-pressed="@(SelectedType is null ? null : SelectedType == starter.Type ? "true" : "false")"
+                @onclick="() => Pick.InvokeAsync(starter)">
+            <span class="doc-icon"><MudIcon Icon="@starter.Icon" /></span>
+            <span class="caption">
+                <span>@label</span>
+                @if (SelectedType is null && starter.Views.Count > 0)
+                {
+                    var view = starter.Views[0].View;
+                    <small>@L.Format(view.Layout == "cards" ? "Documents.ItemCards" : "Documents.ItemOutline", new { item = view.ItemLabel })</small>
+                }
+            </span>
+            @if (SelectedType is null)
+            {
+                <svg class="paper" viewBox="0 0 96 90" aria-hidden="true" fill="none">
+                    <circle cx="54" cy="60" r="38" fill="currentColor" opacity=".12" />
+                    <path d="M8 46q6 0 6-7 0 7 6 7-6 0-6 7 0-7-6-7M76 14q4 0 4-5 0 5 4 5-4 0-4 5 0-5-4-5" fill="currentColor" />
+                    <g transform="rotate(12 53 66)">
+                        <rect x="28" y="22" width="55" height="78" rx="6" fill="currentColor" opacity=".27"/>
+                        <path d="M22 100V27q0-6 6-6h33l15 15v64" fill="var(--activity-raised)" stroke="currentColor" stroke-width="1.6"/>
+                        <path d="M61 21v10q0 5 5 5h10" stroke="currentColor" fill="var(--wash)" stroke-width="1.5"/>
+                        <g stroke="currentColor" stroke-linecap="round" stroke-width="3">
+                            @switch (starter.Type)
+                            {
+                                case var _ when starter.Installed && starter.Views[0].View.Layout == "outline":
+                                    <path d="M32 35h18"/>
+                                    <path d="M32 47h3m-3 13h3m-3 13h3" stroke-width="4"/>
+                                    <path d="M42 47h22M42 60h18M42 73h22" opacity=".65"/>
+                                    <path d="M42 52h15M42 65h12M42 78h15" opacity=".25" stroke-width="2"/>
+                                    break;
+                                case var _ when starter.Installed:
+                                    <path d="M32 35h18"/>
+                                    <rect x="31" y="43" width="36" height="21" rx="3" fill="var(--wash)" stroke-width="2"/>
+                                    <path d="m32 60 10-9 8 7 5-4 11 8" stroke-width="2" stroke-linejoin="round"/>
+                                    <circle cx="58" cy="49" r="2.5" stroke="none" fill="currentColor" />
+                                    <path d="M32 71h33M32 78h22" opacity=".5"/>
+                                    break;
+                                case "meeting-notes":
+                                    <rect x="32" y="33" width="18" height="16" rx="3" stroke-width="2.2"/>
+                                    <path d="M32 39h18m-14-8v4m10-4v4" stroke-width="2"/>
+                                    <path d="M32 58h33M32 67h25M32 76h32" opacity=".45"/>
+                                    break;
+                                case "project-brief":
+                                    <path d="M33 36h17"/>
+                                    <path d="M33 47h32M33 55h24" opacity=".45"/>
+                                    <path d="M35 77v-6m8 6V66m8 11V69m8 8V62" stroke-width="5"/>
+                                    break;
+                                case "checklist":
+                                    <path d="M32 35h18"/>
+                                    <path d="M32 49l3 3 5-7m-8 17 3 3 5-7m-8 17 3 3 5-7" stroke-width="2.4"/>
+                                    <path d="M47 49h18M47 62h15M47 75h18" opacity=".5"/>
+                                    break;
+                                default:
+                                    <path d="M32 36h18"/>
+                                    <path d="M32 47h30M32 56h20M32 65h24" opacity=".4"/>
+                                    <path d="M56 78l3-11 20-24q3-3 7 0t2 6L67 74Z" fill="var(--wash)" stroke-width="1.8"/>
+                                    <path d="M60 67l7 6M76 47l7 6" stroke-width="2"/>
+                                    break;
+                            }
+                        </g>
+                    </g>
+                </svg>
+            }
+        </button>
+    }
+    @if (Items.Count > Limit)
+    {
+        <button type="button" class="more" aria-expanded="@(_expanded ? "true" : "false")" @onclick="() => _expanded = !_expanded">
+            @(_expanded ? L["Documents.ShowFewer"] : L.Format("Documents.ShowAll", new { count = Items.Count }))
+            <MudIcon Icon="@(_expanded ? Icons.Material.Outlined.ExpandLess : Icons.Material.Outlined.ExpandMore)" />
+        </button>
+    }
+</div>
+
+@code {
+    [Parameter] public IReadOnlyList<DocumentStarter> Items { get; set; } = DocumentStarter.All;
+    [Parameter] public string? SelectedType { get; set; }
+    [Parameter] public EventCallback<DocumentStarter> Pick { get; set; }
+
+    private const int Limit = 6;
+    private bool _expanded;
+    private IEnumerable<DocumentStarter> Visible
+    {
+        get
+        {
+            if (_expanded || Items.Count <= Limit) return Items;
+            var extra = Items.Skip(Limit).FirstOrDefault(x => x.Type == SelectedType);
+            return extra is null ? Items.Take(Limit) : Items.Take(Limit - 1).Append(extra);
+        }
+    }
+}

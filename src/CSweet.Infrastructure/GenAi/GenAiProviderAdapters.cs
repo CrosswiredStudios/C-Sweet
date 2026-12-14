@@ -183,6 +183,8 @@ public abstract class ComfyUiGenAiProviderAdapter(IHttpClientFactory clients) : 
                 graph.Add(Prefix(id), node!.DeepClone());
             }
         }
+        if (plan.ContinuousShots)
+            ComfyVideoTools.Chain(graph, operation.OutputSelector!, branches, plan.ShotSeconds);
         return graph.ToJsonString();
     }
 
@@ -312,7 +314,7 @@ public abstract class ComfyUiGenAiProviderAdapter(IHttpClientFactory clients) : 
         try
         {
             var files = items.EnumerateArray().ToList();
-            for (var i = 1; i < 6 && outputs.TryGetProperty($"variant{i}_{operation.OutputSelector}", out var variant); i++)
+            for (var i = 1; i < 12 && outputs.TryGetProperty($"variant{i}_{operation.OutputSelector}", out var variant); i++)
             {
                 var extra = MediaOutputKeys.Select(k => variant.TryGetProperty(k, out var value) ? value : default)
                     .FirstOrDefault(x => x.ValueKind == JsonValueKind.Array);

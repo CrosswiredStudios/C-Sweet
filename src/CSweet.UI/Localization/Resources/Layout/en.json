@@ -26,6 +26,7 @@
   "NavMenu.Approvals": "Approvals",
   "NavMenu.PendingApprovals": "{count, plural, one {# pending approval} other {# pending approvals}}",
   "NavMenu.Calendar": "Calendar",
+  "NavMenu.BusinessAffairs": "Business Affairs",
   "NavMenu.Documents": "Documents",
   "NavMenu.Finance": "Finance",
   "NavMenu.Employees": "Employees",

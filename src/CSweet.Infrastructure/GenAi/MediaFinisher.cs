@@ -26,14 +26,17 @@ public static class MediaFinisher
             plan.Combine!="single" || plan.FirstLast && plan.Shots!=null ||
             plan.Exports.Any(e=>e==null || e.Frame!=null || e.Format is not (null or "mp4" or "webm") || e.Mute && plan.GenerateAudio)))
             throw new ArgumentException("Use a local video generation operation with compatible audio and output settings.");
+        if (plan.ContinuousShots && plan.Shots == null)
+            throw new ArgumentException("Continuity requires an approved shot sequence.");
         if (plan.Shots is { } sequence && (plan.Local || !plan.LocalOnly || plan.Variants!=1 || plan.ImageTool!=null ||
-            plan.Combine!="single" || sequence.Count is <2 or >6 || plan.ShotSeconds is <2 or >10 ||
+            plan.Combine!="single" || sequence.Count is <2 or >12 || plan.ShotSeconds is <2 or >10 ||
             sequence.Any(s=>string.IsNullOrWhiteSpace(s) || s.Length>1600) || plan.Exports.Any(e=>e==null ||
                 e.Seconds!=sequence.Count*plan.ShotSeconds || e.Frame!=null || e.Speed!=1 || e.Start!=0 || e.Reverse ||
                 e.Loop || e.Format is not (null or "mp4" or "webm"))))
-            throw new ArgumentException("Choose two to six local shots, two to ten seconds each, with matching total duration.");
+            throw new ArgumentException("Choose two to twelve local shots, two to ten seconds each, with matching total duration.");
         if (plan.Captions is { } captions && (captions.Count is <1 or >100 ||
             captions.Any(c=>c==null || string.IsNullOrWhiteSpace(c.Text) || c.Text.Length>200 ||
+                c.Callout && (c.Text.Length>17 || c.Text.Any(char.IsControl)) ||
                 !double.IsFinite(c.Start) || !double.IsFinite(c.End) || c.Start<0 || c.End<=c.Start || c.End>120) ||
             captions.Zip(captions.Skip(1)).Any(pair=>pair.First.End>pair.Second.Start) ||
             plan.Exports.Any(e=>e==null || e.Frame!=null || captions[^1].End>e.Seconds || e.Format is not (null or "mp4" or "webm"))))
@@ -63,6 +66,9 @@ public static class MediaFinisher
                 e.Border is < 0 or > 256 || e.Fade is < 0 or > 10 || (e.Loop && e.Seconds == null) ||
                 e.OffsetX is < -8192 or > 8192 || e.OffsetY is < -8192 or > 8192)
                 throw new ArgumentException("Unsupported export settings. Check size, format, duration, quality and placement.");
+            if (e.CaptionBottomInset is int inset &&
+                (plan.Captions == null || e.Height == null || inset < 0 || inset > e.Height / 2))
+                throw new ArgumentException("Use timed captions and an inset between zero and half the export height.");
             if ((e.Stabilize || e.SubjectPath != null) &&
                 (!plan.Local || plan.Combine != "single" || e.Frame != null || e.Loop ||
                  e.Format is not (null or "mp4" or "webm" or "gif")))
@@ -365,8 +371,20 @@ public static class MediaFinisher
             {
                 var cue=cues[k];
                 await File.WriteAllTextAsync(Path.Combine(dir,$"cue{k}.txt"),cue.Text,ct);
+                if (cue.Callout)
+                {
+                    // Keep the label and section indicator above the focus, clear of later subtitles.
+                    var when=$"enable='gte(t,{N(cue.Start)})*lt(t,{N(cue.End)})'";
+                    var width=N(.72/cues.Count);
+                    filters.Add($"drawbox=x=iw*.14:y=ih*.104:w=iw*.72:h=ih*.07:color=0x09223d@0.92:t=fill:{when}");
+                    filters.Add($"drawbox=x=iw*.14:y=ih*.174:w=iw*.72:h=ih*.005:color=0x33617b:t=fill:{when}");
+                    filters.Add($"drawbox=x=iw*(.14+{k}*{width}):y=ih*.174:w=iw*{width}:h=ih*.005:color=0x41ead4:t=fill:{when}");
+                    filters.Add($"drawtext=textfile=cue{k}.txt:expansion=none:{captionFont}:fontsize=min({e.FontSize}\\,w*.042):"+
+                        $"fontcolor=white:x=(w-text_w)/2:y=h*.139-text_h/2:{when}");
+                    continue;
+                }
                 filters.Add($"drawtext=textfile=cue{k}.txt:expansion=none:{captionFont}:fontsize={e.FontSize}:fontcolor=0x{e.Color}:"+
-                    $"box=1:boxcolor=black@0.65:boxborderw=6:x=(w-text_w)/2:y=h-text_h-32:enable='gte(t,{N(cue.Start)})*lt(t,{N(cue.End)})'");
+                    $"box=1:boxcolor=black@0.65:boxborderw=6:x=(w-text_w)/2:y=h-text_h-{e.CaptionBottomInset ?? 32}:enable='gte(t,{N(cue.Start)})*lt(t,{N(cue.End)})'");
             }
         }
         if (e.Text != null)
@@ -414,6 +432,22 @@ public static class MediaFinisher
             };
         }
         graph += string.Join(",",filters) + "[result]";
+        if (plan.GenerateAudio)
+        {
+            foreach (var clip in files)
+            {
+                if (!clip.Info.Audio) throw Error("A generated clip is missing its requested audio track.");
+                // A valid AAC stream can contain nothing but silence. Decode only the retained
+                // portion and check for a short stretch of signal above the noise floor.
+                var audio=await Run(dir,"ffmpeg",["-nostdin","-v","error","-protocol_whitelist","file",
+                    "-f",clip.Demux,"-ss",N(e.Start),"-t",N(plan.Shots!=null ? plan.ShotSeconds : duration*e.Speed),
+                    "-i",clip.File,"-map","0:a:0","-af","silenceremove=start_periods=1:start_duration=0.02:start_threshold=-65dB",
+                    "-t","0.05","-f","hash","-hash","sha256","-"],ct);
+                if (audio.Trim().Equals("SHA256=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+                    StringComparison.OrdinalIgnoreCase))
+                    throw Error("A generated clip contains no audible signal.");
+            }
+        }
         bool combineAudio = moving && format != "gif" && !e.Mute &&
             plan.Combine is "join" or "crossfade" && files.Any(f => f.Info.Audio);
         if (combineAudio)
@@ -460,7 +494,9 @@ public static class MediaFinisher
             }
             var info = await Inspect(dir, file, demux, ct);
             if (plan.ImageTool == "cutout") await VerifyCutout(dir,file,demux,ct);
-            if ((combineAudio || plan.GenerateAudio) && !info.Audio) throw Error("The export did not preserve the soundtrack.");
+            if ((combineAudio || plan.GenerateAudio || moving && !e.Mute && format!="gif" &&
+                src.Audio && plan.Combine is "single" or "overlay") && !info.Audio)
+                throw Error("The export did not preserve the soundtrack.");
             if (e.Width != null && (info.Width != e.Width || info.Height != e.Height) ||
                 moving && (info.Seconds <= 0 || e.Seconds.HasValue && Math.Abs(info.Seconds-e.Seconds.Value) > 1d/fps+.002))
                 throw Error("The export missed the requested dimensions or duration. Check the source length or enable looping.");

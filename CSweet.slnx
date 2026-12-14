@@ -44,6 +44,7 @@
     <Project Path="src/CSweet.WorkerHost/CSweet.WorkerHost.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/CSweet.CreatorWorkflow.Tests/CSweet.CreatorWorkflow.Tests.csproj" />
     <Project Path="tests/CSweet.RemoteMcp.Tests/CSweet.RemoteMcp.Tests.csproj" />
     <Project Path="tests/CSweet.Compute.GuestFixture/CSweet.Compute.GuestFixture.csproj" />
     <Project Path="tests/CSweet.HostedAccount.Tests/CSweet.HostedAccount.Tests.csproj" />

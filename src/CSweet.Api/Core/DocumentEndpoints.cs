@@ -10,6 +10,11 @@ public static class DocumentEndpoints
     {
         var group = endpoints.MapGroup("/api/organizations/{organizationId:guid}/documents").RequireAuthorization();
 
+        group.MapGet("/views", async (Guid organizationId, HttpContext http,
+            IArtifactDocumentService service, CancellationToken token) =>
+            await ExecuteAsync(http, async actor => Results.Ok(await service.ListViewsAsync(organizationId, actor, token))))
+            .AllowFromMobile(MobileAccess.Read, "ListViewsAsync requires an active organization member.");
+
         group.MapGet("", async (Guid organizationId, string? search, Guid? folderId, Guid? packageId,
             string? status, string? documentType, bool includeArchived, string? creatorOrSteward,
             Guid? originWorkItemId, DateTimeOffset? updatedFrom, DateTimeOffset? updatedTo, HttpContext http,

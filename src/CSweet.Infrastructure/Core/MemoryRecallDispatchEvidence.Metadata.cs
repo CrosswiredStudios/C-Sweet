@@ -59,7 +59,7 @@ public sealed partial class MemoryRecallDispatchEvidence
                     asset.FileName, asset.ContentType, asset.SizeBytes, asset.Sha256, asset.StorageKey, asset.CreatedAt } }));
         }).ToArray();
         var renderedAttachments = attachments.Select(x => new PreparedChatAttachment(x.Id, x.MessageId, x.FileName,
-            x.ContentType, x.SizeBytes, x.Sha256)).ToArray();
+            x.ContentType, x.SizeBytes, x.Sha256, x.MediaAssetId)).ToArray();
         var context = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["messageId"] = binding.MessageId.ToString("D"), ["mentionsJson"] = JsonSerializer.Serialize(renderedMentions, Json),
@@ -131,7 +131,7 @@ public sealed partial class MemoryRecallDispatchEvidence
         }
         var metadata = new PreparedChatMetadata(renderedSender, renderedMentions, renderedAttachments, context, workContext);
         var evidence = new AuxiliaryEvidence(1, sender.Id, PersonHash(sender), mentionInputs, attachmentInputs,
-            ContextHash(context), MetadataHash(renderedAttachments), workContext is null ? null : MetadataHash(workContext), workstreamHash);
+            ContextHash(context), AttachmentMetadataHash(renderedAttachments), workContext is null ? null : MetadataHash(workContext), workstreamHash);
         if (!ValidAuxiliary(binding, evidence) || System.Text.Encoding.UTF8.GetByteCount(JsonSerializer.Serialize(metadata, Json)) > 131072) throw Denied();
         return new(metadata, evidence);
     }
@@ -160,6 +160,20 @@ public sealed partial class MemoryRecallDispatchEvidence
         auxiliary.Mentions.Select(x => x.Id).Distinct().Count() == auxiliary.Mentions.Length &&
         auxiliary.Attachments.Select(x => x.Id).Distinct().Count() == auxiliary.Attachments.Length;
 
+    // Keep the existing receipt digest stable. Asset identity was already frozen separately
+    // in AttachmentInput and must match the same attachment in the dispatched event.
+    private static string AttachmentMetadataHash(PreparedChatAttachment[] files) =>
+        MetadataHash(files.Select(x => new { x.Id, x.MessageId, x.FileName, x.ContentType, x.SizeBytes, x.Sha256 }).ToArray());
+
+    private static bool MatchesAttachments(JsonElement data, AuxiliaryEvidence evidence)
+    {
+        var files = data.Deserialize<PreparedChatAttachment[]>(ErasureJson);
+        return files is not null && files.Length == evidence.Attachments.Length &&
+            files.Zip(evidence.Attachments).All(pair => pair.First is not null &&
+                pair.First.Id == pair.Second.Id && pair.First.MediaAssetId == pair.Second.AssetId) &&
+            AttachmentMetadataHash(files) == evidence.AttachmentsHash;
+    }
+
     private static void ValidateMetadataPayload(Binding binding, AuxiliaryEvidence auxiliary, JsonElement payload)
     {
         if (!payload.TryGetProperty("userId", out var sender) || sender.GetString() != binding.HumanId.ToString("D") ||
@@ -170,7 +184,7 @@ public sealed partial class MemoryRecallDispatchEvidence
             !payload.TryGetProperty("context", out var context) ||
             ContextHash(context.Deserialize<Dictionary<string, string>>(ErasureJson) ?? throw Denied()) != auxiliary.ContextHash ||
             !payload.TryGetProperty("attachments", out var attachments) ||
-            MetadataHash(attachments.Deserialize<PreparedChatAttachment[]>(ErasureJson) ?? throw Denied()) != auxiliary.AttachmentsHash ||
+            !MatchesAttachments(attachments, auxiliary) ||
             !payload.TryGetProperty("workContext", out var work) ||
             (work.ValueKind == JsonValueKind.Null ? null : MetadataHash(work.Deserialize<AgentWorkContext>(ErasureJson) ?? throw Denied())) != auxiliary.WorkContextHash)
             throw Denied();

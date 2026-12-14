@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using CSweet.Contracts.Core;
+using CSweet.Contracts.Plugins;
 using CSweet.UI.Components;
 using CSweet.UI.Localization;
 using CSweet.UI.Pages;
@@ -18,6 +19,194 @@ namespace CSweet.UnitTests;
 
 public sealed class DocumentApprovalRenderingTests
 {
+    [Fact]
+    public async Task InstalledViewsShareOneStarterPerTypeAndPreserveBuiltInTemplates()
+    {
+        await using var f = new Fixture();
+        f.Api.ViewsAvailable = true;
+        f.Api.Tools =
+        [
+            new("a", "Planner", new("plan.cards.v1", "project-plan", "Cards", "cards", "Milestone", 3)),
+            new("b", "Editor", new("plan.outline.v1", "project-plan", "Outline", "outline", "Milestone", 3)),
+            new("b", "Editor", new("notes.outline.v1", "meeting-notes", "Outline", "outline", "Point", 2))
+        ];
+        DocumentStarters? starters = null;
+        f.Configure = component => { if (component is DocumentStarters s) starters = s; };
+        var library = await f.RenderAsync<Documents>(new() { ["OrganizationId"] = f.Api.Organization });
+        var html = await f.Html(library);
+        Assert.Contains("Project plan", html);
+        Assert.Contains("Milestone cards", html);
+        var items = starters!.Items;
+        Assert.Equal(DocumentStarter.All.Count + 1, items.Count);
+        var plan = Assert.Single(items, x => x.Type == "project-plan");
+        Assert.Equal(2, plan.Views.Count);
+        var notes = Assert.Single(items, x => x.Type == "meeting-notes");
+        Assert.Equal("Documents.NotesContent", notes.ContentKey);
+        Assert.Single(notes.Views);
+
+        var composer = await f.RenderAsync<DocumentComposer>(new()
+        {
+            ["OrganizationId"] = f.Api.Organization, ["Initial"] = plan, ["InitialItems"] = items
+        });
+        html = await f.Html(composer);
+        Assert.Equal("project-plan", starters!.SelectedType);
+        Assert.Contains("Open in", html);
+        Assert.Contains("Outline", html);
+        Assert.Contains("### Milestone 1", html);
+        Assert.DoesNotContain("## Attendees", html);
+    }
+
+    [Fact]
+    public async Task RemovedStarterDoesNotSilentlyBecomeAStandardDocument()
+    {
+        await using var f = new Fixture();
+        f.Api.ViewsAvailable = true;
+        f.Api.Tools = [];
+        var previous = DocumentStarter.ForViews([
+            new("old", "Previous", new("old.view.v1", "retired", "Cards", "cards", "Task", 2))
+        ]);
+        DocumentStarters? starters = null;
+        f.Configure = component => { if (component is DocumentStarters s) starters = s; };
+        var composer = await f.RenderAsync<DocumentComposer>(new()
+        {
+            ["OrganizationId"] = f.Api.Organization,
+            ["Initial"] = previous.Single(x => x.Type == "retired"), ["InitialItems"] = previous
+        });
+        Assert.Contains("no longer installed", await f.Html(composer));
+        Assert.DoesNotContain(starters!.Items, x => x.Type == "retired");
+        await f.Renderer.Dispatcher.InvokeAsync(() => starters.Pick.InvokeAsync(DocumentStarter.Blank));
+        Assert.DoesNotContain("no longer installed", await f.Html(composer));
+        Assert.Equal("document", starters.SelectedType);
+    }
+
+    [Theory]
+    [InlineData(true, false, true)]
+    [InlineData(false, false, false)]
+    [InlineData(true, true, false)]
+    public async Task OpenInUsesOnlyCurrentAuthorizedViews(bool installed, bool reviewOnly, bool opens)
+    {
+        await using var f = new Fixture();
+        InstalledDocumentView cards = new("a", "Steps", new("steps.v1", "game-design", "Steps", "cards", "Step", 2));
+        f.Api.Detail = f.Api.Detail with { Views = installed ? [cards] : [], CanRevise = true };
+        var output = await f.RenderAsync<ArtifactWorkspace>(new()
+        {
+            ["OrganizationId"] = f.Api.Organization, ["ArtifactId"] = f.Api.Artifact,
+            ["InitialView"] = cards, ["ReviewOnly"] = reviewOnly
+        });
+        var html = await f.Html(output);
+        Assert.Equal(opens, html.Contains("Add Step", StringComparison.Ordinal));
+        Assert.Equal(opens, html.Contains("Start with your first step", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LibraryOffersStartersAndDistinguishesEmptyFromPopulated(bool populated)
+    {
+        await using var f = new Fixture();
+        f.Api.Populated = populated;
+        var html = await f.Html(await f.RenderAsync<Documents>(new() { ["OrganizationId"] = f.Api.Organization }));
+        Assert.Contains("Blank document", html);
+        Assert.Contains("Meeting notes", html);
+        Assert.Contains("Project brief", html);
+        Assert.Contains("Checklist", html);
+        Assert.Contains("Sort documents", html);
+        Assert.Contains("Grid view", html);
+        Assert.DoesNotContain("No matching documents", html);
+        if (populated)
+        {
+            Assert.DoesNotContain("Create your first document", html);
+            Assert.Contains("Game design document", html);
+            Assert.Contains("Naomi Chen", html);
+            Assert.Contains("Revision 2", html);
+            Assert.Contains("In review", html);
+        }
+        else Assert.Contains("Create your first document", html);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ComposerOffersInstalledTypesAndRemainsUsableWhenDiscoveryFails(bool available)
+    {
+        await using var f = new Fixture();
+        f.Api.ViewsAvailable = available;
+        DocumentStarters? starters = null;
+        f.Configure = component => { if (component is DocumentStarters s) starters = s; };
+        var output = await f.RenderAsync<DocumentComposer>(new()
+        {
+            ["OrganizationId"] = f.Api.Organization,
+            ["Initial"] = DocumentStarter.Find("meeting-notes")
+        });
+        var html = await f.Html(output);
+        Assert.Contains("## Attendees", html);
+        Assert.Contains("Custom type", html);
+        Assert.Contains("Create document", html);
+        if (available)
+        {
+            Assert.Contains("Installed tools", html);
+            Assert.Contains("Example outline", html);
+            Assert.DoesNotContain("Installed types are unavailable", html);
+        }
+        else
+        {
+            Assert.DoesNotContain("Example outline", html);
+            Assert.Contains("Installed types are unavailable", html);
+        }
+        await f.Renderer.Dispatcher.InvokeAsync(() => starters!.Pick.InvokeAsync(DocumentStarter.Find("checklist")));
+        html = await f.Html(output);
+        Assert.DoesNotContain("## Attendees", html);
+        Assert.Contains("## To do", html);
+        await f.Renderer.Dispatcher.InvokeAsync(() => starters!.Pick.InvokeAsync(DocumentStarter.Blank));
+        html = await f.Html(output);
+        Assert.DoesNotContain("## To do", html);
+        Assert.DoesNotContain("# New document", html);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DocumentToolEditsSaveAndSubmitOnlyTheReturnedRevision(bool conflict)
+    {
+        await using var f = new Fixture();
+        f.Api.Detail = f.Api.Detail with
+        {
+            CanRevise = true,
+            Views = [new("test.cards", "Example", new("test.cards.v1", "game-design", "Cards", "cards", "Step", 2))]
+        };
+        f.Api.Conflict = conflict;
+        MudTabs? tabs = null;
+        DocumentSectionView? view = null;
+        f.Configure = component =>
+        {
+            if (component is MudTabs t) tabs = t;
+            if (component is DocumentSectionView v) view = v;
+        };
+        var output = await f.RenderAsync<ArtifactWorkspace>(new()
+            { ["OrganizationId"] = f.Api.Organization, ["ArtifactId"] = f.Api.Artifact });
+        await f.Renderer.Dispatcher.InvokeAsync(() => tabs!.ActivePanelIndexChanged.InvokeAsync(2));
+        Assert.Contains("Add Step", await f.Html(output));
+        const string markdown = "## New direction\nA new draft.";
+        await f.Renderer.Dispatcher.InvokeAsync(() => view!.ContentChanged.InvokeAsync(markdown));
+        await f.Renderer.Dispatcher.InvokeAsync(() => tabs!.ActivePanelIndexChanged.InvokeAsync(1));
+        Assert.Contains("New direction", await f.Html(output));
+        await f.Click(f.Buttons.Last(b => b.Color == Color.Primary && b.Variant == Variant.Filled));
+        var request = Assert.Single(f.Api.Edits);
+        Assert.Equal(f.Api.Latest, request.ExpectedBaseRevisionId);
+        Assert.Equal(markdown, request.Content);
+        if (conflict)
+        {
+            Assert.Empty(f.Api.Submissions);
+            Assert.Contains("New direction", await f.Html(output));
+            Assert.Contains("Discard local edits", await f.Html(output));
+        }
+        else
+        {
+            Assert.Equal(f.Api.Saved, Assert.Single(f.Api.Submissions).RevisionId);
+            Assert.Equal(markdown, f.Api.Detail.LatestRevision.Content);
+        }
+    }
+
     [Fact]
     public async Task DocumentApprovalExplainsTheDecisionAndItsEffect()
     {
@@ -283,6 +472,10 @@ public sealed class DocumentApprovalRenderingTests
     }
     private sealed class ApiHandler : HttpMessageHandler
     {
+        public bool Populated { get; set; }
+        public bool ViewsAvailable { get; set; }
+        public InstalledDocumentView[] Tools { get; set; } =
+            [new("sample", "Example", new("sample.outline", "example", "Example outline", "outline", "Topic", 2))];
         public Guid Organization { get; } = Guid.NewGuid();
         public Guid Artifact { get; } = Guid.NewGuid();
         public Guid Submitted { get; } = Guid.NewGuid();
@@ -291,6 +484,10 @@ public sealed class DocumentApprovalRenderingTests
         public ApprovalDashboardItemResponse Item { get; set; }
         public HttpStatusCode? ReadError { get; set; }
         public List<DecideArtifactRevisionRequest> Decisions { get; } = [];
+        public bool Conflict { get; set; }
+        public Guid Saved { get; } = Guid.NewGuid();
+        public List<CreateArtifactRevisionRequest> Edits { get; } = [];
+        public List<SubmitArtifactRevisionRequest> Submissions { get; } = [];
         public ApiHandler()
         {
             var now = DateTimeOffset.UtcNow;
@@ -308,6 +505,20 @@ public sealed class DocumentApprovalRenderingTests
             var path = request.RequestUri!.AbsolutePath;
             if (request.Method == HttpMethod.Post)
             {
+                if (path.EndsWith("/revisions"))
+                {
+                    var edit = (await request.Content!.ReadFromJsonAsync<CreateArtifactRevisionRequest>(token))!;
+                    Edits.Add(edit);
+                    var saved = Detail.LatestRevision with { Id = Saved, BaseRevisionId = Latest, Number = 3,
+                        Content = Conflict ? "Concurrent edit" : edit.Content };
+                    Detail = Detail with { LatestRevision = saved, Revisions = [saved, .. Detail.Revisions] };
+                    return Conflict ? new(HttpStatusCode.Conflict) : Json(saved);
+                }
+                if (path.EndsWith("/submit"))
+                {
+                    Submissions.Add((await request.Content!.ReadFromJsonAsync<SubmitArtifactRevisionRequest>(token))!);
+                    return Json(Detail);
+                }
                 Assert.Equal($"/api/organizations/{Organization:D}/documents/{Artifact:D}/decisions", path);
                 var decision = (await request.Content!.ReadFromJsonAsync<DecideArtifactRevisionRequest>(token))!;
                 Decisions.Add(decision);
@@ -319,6 +530,10 @@ public sealed class DocumentApprovalRenderingTests
             }
             if (path == $"/api/organizations/{Organization:D}/documents/{Artifact:D}")
                 return ReadError is { } error ? new(error) : Json(Detail);
+            if (path == $"/api/organizations/{Organization:D}/documents" && Populated)
+                return Json(new[] { Detail.Document });
+            if (path == $"/api/organizations/{Organization:D}/documents/views")
+                return ViewsAvailable ? Json(Tools) : new(HttpStatusCode.ServiceUnavailable);
             if (path.EndsWith("/approvals")) return Json(new ApprovalDashboardResponse(Guid.NewGuid(), 1, [Item]));
             if (path.EndsWith("/inference-budgets")) return new(HttpStatusCode.Forbidden);
             return Json(Array.Empty<object>());

@@ -135,6 +135,7 @@
                 else if (widget == "legal" && _dashboard is not null)
                 {
                     var legal = _dashboard.Legal;
+                    <MudButton Href="@($"/organizations/{OrganizationId}/business-affairs")" StartIcon="@Icons.Material.Outlined.BusinessCenter" Variant="Variant.Text">Open Business Affairs</MudButton>
                     <DashboardReportingState OrganizationId="OrganizationId" Area="Business Affairs" RoleName="business affairs reporter" Purpose="report your business registration status and important dates" HasReport="@(legal.Report is not null)" Reporters="legal.Reporters" />
                     @if (legal.Report is { } report)
                     {

@@ -42,6 +42,7 @@ public sealed record AgentInstallationResponse(
     public string RevisionStatus { get; init; } = "Active";
     // Removal has fenced access but still awaits account revocation/cleanup confirmation.
     public bool RemovalPending { get; init; }
+    public bool IsDocumentTool { get; init; }
     public string SetupState { get; init; } = "Ready";
     public string? SetupFlowId { get; init; }
     public string? SetupStepId { get; init; }

@@ -1,0 +1,172 @@
+@using CSweet.Contracts.Plugins
+@using Glyph = MudBlazor.Icons.Material.Outlined
+@inject IAppLocalizer L
+
+<section class="section-tool" aria-label="@View.Title">
+    @if (_sections.Items.Count > 0 || Editing)
+    {
+        <header>
+            <div class="tool-title" title="@Provider">
+                <MudIcon Icon="@DocumentStarter.ViewIcon(View)" />
+                <strong>@View.Title</strong>
+                <span class="total">@_sections.Items.Count</span>
+            </div>
+            @if (!ReadOnly && !Editing) { @AddItem }
+        </header>
+    }
+    @if (!string.IsNullOrWhiteSpace(_sections.Introduction) && _sections.Introduction.Trim() != $"# {DocumentTitle}")
+    {
+        <details><summary>@L["Documents.Intro"]</summary><p>@_sections.Introduction</p></details>
+    }
+    @if (_sections.Items.Count == 0 && !Editing)
+    {
+        <div class="first-item">
+            <span class="mark"><MudIcon Icon="@DocumentStarter.ViewIcon(View)" /></span>
+            @if (ReadOnly)
+            {
+                <strong>@L["Documents.NoSections"]</strong>
+            }
+            else
+            {
+                <strong>@L.Format("Documents.FirstItem", new { item = View.ItemLabel.ToLowerInvariant() })</strong>
+                <p>@L["Documents.SectionHint"]</p>
+                @AddItem
+            }
+        </div>
+    }
+    @if (Editing && !ReadOnly)
+    {
+        <div class="section-editor">
+            <label>@L.Format("Documents.ItemTitle", new { item = View.ItemLabel })
+                <input @ref="_titleInput" @bind="_title" @bind:event="oninput" disabled="@Busy" />
+            </label>
+            <label>@L["Documents.Markdown"]<textarea @bind="_body" rows="6" disabled="@Busy"></textarea></label>
+            <div class="commands">
+                <button type="button" class="apply" disabled="@(Busy || string.IsNullOrWhiteSpace(_title))" @onclick="Apply">
+                    <MudIcon Icon="@Glyph.Check" />@L["Documents.Apply"]
+                </button>
+                <button type="button" @onclick="Cancel">@L["Common.Cancel"]</button>
+            </div>
+        </div>
+    }
+    <ol class="@View.Layout">
+        @for (var i = _page * PageSize; i < Math.Min(_sections.Items.Count, (_page + 1) * PageSize); i++)
+        {
+            var index = i;
+            var item = _sections.Items[index];
+            <li>
+                <div class="item-body">
+                    <span class="index">@View.ItemLabel @((index + 1).ToString("00"))</span>
+                    <strong>@item.Title</strong>
+                    @if (!string.IsNullOrWhiteSpace(item.Body)) { <p>@Excerpt(item.Body)</p> }
+                </div>
+                @if (!ReadOnly)
+                {
+                    <div class="commands">
+                        @if (_delete == index)
+                        {
+                            <button type="button" class="remove" disabled="@Busy" @onclick="() => Update(_sections.Remove(index))">@L["Documents.RemoveItem"]</button>
+                            <button type="button" @onclick="Cancel">@L["Common.Cancel"]</button>
+                        }
+                        else
+                        {
+                            <button type="button" disabled="@(Busy || Editing)" @onclick="() => Edit(index)">
+                                <MudIcon Icon="@Glyph.Edit" />@L["Common.Edit"]
+                            </button>
+                            <button type="button" disabled="@(Busy || Editing || index == 0)" aria-label="@L.Format("Documents.MoveEarlier", new { name = item.Title })" @onclick="() => Update(_sections.Move(index, index - 1))">
+                                <MudIcon Icon="@(View.Layout == "cards" ? Glyph.ArrowBack : Glyph.ArrowUpward)" />
+                            </button>
+                            <button type="button" disabled="@(Busy || Editing || index == _sections.Items.Count - 1)" aria-label="@L.Format("Documents.MoveLater", new { name = item.Title })" @onclick="() => Update(_sections.Move(index, index + 1))">
+                                <MudIcon Icon="@(View.Layout == "cards" ? Glyph.ArrowForward : Glyph.ArrowDownward)" />
+                            </button>
+                            <button type="button" class="remove" disabled="@(Busy || Editing)" aria-label="@L["Common.Remove"]" title="@L["Common.Remove"]" @onclick="() => _delete = index">
+                                <MudIcon Icon="@Glyph.DeleteOutline" />
+                            </button>
+                        }
+                    </div>
+                }
+            </li>
+        }
+    </ol>
+    @if (_sections.Items.Count > PageSize)
+    {
+        <nav class="commands" aria-label="Section pages">
+            <button type="button" disabled="@(_page == 0 || Editing)" @onclick="() => _page--">Previous</button>
+            <span>Page @(_page + 1) of @(LastPage + 1)</span>
+            <button type="button" disabled="@(_page >= LastPage || Editing)" @onclick="() => _page++">Next</button>
+        </nav>
+    }
+    @if (!ReadOnly && !Editing && (_sections.Items.Count > 0 || Dirty))
+    {
+        <footer>
+            <span role="status">@(Dirty ? L["Documents.Unsaved"] : L["Documents.RevisionHint"])</span>
+            <button class="apply" type="button" disabled="@(Busy || !Dirty || string.IsNullOrWhiteSpace(Content))" @onclick="Save">
+                <MudIcon Icon="@Glyph.Save" />@L["ArtifactWorkspace.SaveDraft"]
+            </button>
+        </footer>
+    }
+</section>
+
+@code {
+    [Parameter] public string DocumentTitle { get; set; } = "";
+    private RenderFragment AddItem => @<button type="button" class="apply" disabled="@Busy" @onclick="() => Edit(_sections.Items.Count)">
+        <MudIcon Icon="@Glyph.Add" />@L.Format("Documents.AddItem", new { item = View.ItemLabel })
+    </button>;
+
+    private ElementReference _titleInput;
+    private bool _focusTitle;
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_focusTitle || !Editing || ReadOnly) return;
+        _focusTitle = false;
+        await _titleInput.FocusAsync();
+    }
+
+    [Parameter, EditorRequired] public DocumentViewDeclaration View { get; set; } = default!;
+    [Parameter, EditorRequired] public string Provider { get; set; } = "";
+    [Parameter, EditorRequired] public string Content { get; set; } = "";
+    [Parameter] public EventCallback<string> ContentChanged { get; set; }
+    [Parameter] public EventCallback Save { get; set; }
+    [Parameter] public bool Dirty { get; set; }
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public bool ReadOnly { get; set; }
+    private DocumentSections _sections = default!;
+    private const int PageSize = 36;
+    private int _page;
+    private int LastPage => Math.Max(0, (_sections.Items.Count - 1) / PageSize);
+    private (string, DocumentViewDeclaration)? _binding;
+    private int? _editing, _delete;
+    private bool Editing => _editing.HasValue;
+    private string _title = "", _body = "";
+
+    protected override void OnParametersSet()
+    {
+        if (_binding == (Content, View)) return;
+        _binding = (Content, View);
+        _sections = new DocumentSections(Content, View.HeadingLevel);
+        _page = Math.Min(_page, LastPage);
+        Cancel();
+    }
+    private static string Excerpt(string text) => text.Length <= 320 ? text : text[..320] + "…";
+    private void Edit(int index)
+    {
+        _delete = null;
+        _editing = index;
+        _focusTitle = true;
+        var item = _sections.Items.ElementAtOrDefault(index);
+        _title = item?.Title ?? "";
+        _body = item?.Body ?? "";
+    }
+    private void Cancel() => _editing = _delete = null;
+    private Task Apply()
+    {
+        if (_editing is not int index || string.IsNullOrWhiteSpace(_title)) return Task.CompletedTask;
+        _page = index / PageSize;
+        return Update(_sections.Replace(index, _title, _body));
+    }
+    private Task Update(string content)
+    {
+        Cancel();
+        return ReadOnly || Busy ? Task.CompletedTask : ContentChanged.InvokeAsync(content);
+    }
+}

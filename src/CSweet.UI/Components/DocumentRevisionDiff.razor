@@ -1,0 +1,77 @@
+@using CSweet.Contracts.Core
+
+<section class="revision-comparison" aria-label="Compare revisions">
+    <label>Compare revision @Target.Number with
+        <select @bind="_from" @bind:after="Compare">
+            @foreach (var revision in Revisions.Where(r => r.Number < Target.Number).OrderByDescending(r => r.Number))
+            {
+                <option value="@revision.Id">Revision @revision.Number · @revision.CreatorDisplayName</option>
+            }
+        </select>
+    </label>
+    @if (_lines.Count == 0)
+    { <p>No text changes.</p> }
+    else
+    {
+        <div class="diff" tabindex="0">
+            @foreach (var line in _lines)
+            {
+                @if (line.Kind == '+') { <ins>+ @line.Text</ins> }
+                else if (line.Kind == '-') { <del>− @line.Text</del> }
+                else { <span>  @line.Text</span> }
+            }
+        </div>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public ArtifactRevisionResponse Target { get; set; } = default!;
+    [Parameter, EditorRequired] public IReadOnlyList<ArtifactRevisionResponse> Revisions { get; set; } = [];
+    private Guid _from, _target;
+    private List<(char Kind, string Text)> _lines = [];
+
+    protected override void OnParametersSet()
+    {
+        if (_target == Target.Id) return;
+        _target = Target.Id;
+        _from = Revisions.FirstOrDefault(r => r.Id == Target.BaseRevisionId && r.Number < Target.Number)?.Id
+            ?? Revisions.Where(r => r.Number < Target.Number).MaxBy(r => r.Number)!.Id;
+        Compare();
+    }
+
+    private void Compare()
+    {
+        var previous = Revisions.Single(r => r.Id == _from);
+        _lines = Changes(previous.Content, Target.Content);
+    }
+
+    // Trim common edges before a bounded line comparison. Large rewrites fall back to a single replacement.
+    public static List<(char Kind, string Text)> Changes(string before, string after)
+    {
+        if (before == after) return [];
+        var a = before.Split('\n');
+        var b = after.Split('\n');
+        int start = 0, endA = a.Length, endB = b.Length;
+        while (start < Math.Min(endA, endB) && a[start] == b[start]) start++;
+        while (endA > start && endB > start && a[endA - 1] == b[endB - 1]) { endA--; endB--; }
+        if ((long)(endA - start + 1) * (endB - start + 1) > 500_000 || endA + endB - 2 * start > 2000)
+            return [('-', string.Join('\n', a[start..endA])), ('+', string.Join('\n', b[start..endB]))];
+        var lengths = new int[endA - start + 1, endB - start + 1];
+        for (var i = endA - 1; i >= start; i--)
+            for (var j = endB - 1; j >= start; j--)
+                lengths[i-start,j-start] = a[i] == b[j] ? 1 + lengths[i-start+1,j-start+1]
+                    : Math.Max(lengths[i-start+1,j-start], lengths[i-start,j-start+1]);
+        var result = new List<(char, string)>();
+        int x = start, y = start;
+        if (start > 0) result.Add((' ', a[start-1]));
+        while (x < endA || y < endB)
+        {
+            if (x < endA && y < endB && a[x] == b[y]) { result.Add((' ', a[x++])); y++; }
+            else if (y == endB || x < endA && lengths[x-start+1,y-start] >= lengths[x-start,y-start+1])
+                result.Add(('-', a[x++]));
+            else result.Add(('+', b[y++]));
+        }
+        if (endA < a.Length) result.Add((' ', a[endA]));
+        return result;
+    }
+}

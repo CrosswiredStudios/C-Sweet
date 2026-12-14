@@ -57,6 +57,7 @@
                     </MudNavLink>
                     <MudNavLink Href="@CalendarHref" Icon="@Icons.Material.Outlined.CalendarMonth" Class="business-nav-link"><span class="communications-nav-content"><span>@L["NavMenu.Calendar"]</span><CalendarReminderIndicator /></span></MudNavLink>
                     <MudNavLink Href="@FinanceHref" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Outlined.AccountBalanceWallet" Class="business-nav-link"><span class="communications-nav-content"><span>@L["NavMenu.Finance"]</span><FinanceReminderIndicator /></span></MudNavLink>
+                    <MudNavLink Href="@AffairsHref" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Outlined.BusinessCenter" Class="business-nav-link">@L["NavMenu.BusinessAffairs"]</MudNavLink>
                     <MudNavLink Href="@DocumentsHref" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Outlined.Description" Class="business-nav-link">
                         @L["NavMenu.Documents"]
                     </MudNavLink>
@@ -120,6 +121,7 @@
     private string? ComputeHref => BusinessContext.SelectedBusiness is { } b ? $"/organizations/{b.Id}/compute" : null;
     private string? CalendarHref => BusinessContext.SelectedBusiness is { } b ? $"/organizations/{b.Id}/calendar" : null;
     private string? FinanceHref => BusinessContext.SelectedBusiness is { } b ? $"/organizations/{b.Id}/finance" : null;
+    private string? AffairsHref => BusinessContext.SelectedBusiness is { } b ? $"/organizations/{b.Id}/business-affairs" : null;
     private string? OverviewHref => BusinessContext.SelectedBusiness is { } business
         ? $"/organizations/{business.Id}/command-center"
         : null;

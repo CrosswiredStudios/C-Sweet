@@ -1,4 +1,6 @@
 using CSweet.Infrastructure.WorkManagement;
+using CSweet.Infrastructure.Setup;
+using CSweet.Contracts.Plugins;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -69,6 +71,13 @@ public sealed class ArtifactDocumentService(
         return artifacts.Select(x => Summary(x, activeCreatorIds)).ToList();
     }
 
+    public async Task<IReadOnlyList<InstalledDocumentView>> ListViewsAsync(
+        Guid organizationId, ArtifactHumanActor actor, CancellationToken cancellationToken = default)
+    {
+        await RequireMemberAsync(organizationId, actor.ApplicationUserId, cancellationToken);
+        return await DocumentToolCatalog.ListAsync(db, organizationId, cancellationToken);
+    }
+
     public async Task<ArtifactDocumentDetail?> GetAsync(
         Guid organizationId, ArtifactHumanActor actor, Guid artifactId,
         CancellationToken cancellationToken = default)
@@ -86,7 +95,13 @@ public sealed class ArtifactDocumentService(
         await AuditAsync("artifact.read", "Completed", organizationId, artifactId, member,
             new { artifact.LatestRevisionId, artifact.AcceptedRevisionId, latest.ContentSha256,
                 contentBytes = Encoding.UTF8.GetByteCount(latest.Content) }, cancellationToken);
-        return await DetailAsync(artifact, cancellationToken);
+        var detail = await DetailAsync(artifact, cancellationToken);
+        var views = await DocumentToolCatalog.ListAsync(db, organizationId, cancellationToken);
+        return detail with
+        {
+            Views = views.Where(x => x.View.DocumentType == artifact.DocumentType).ToArray(),
+            CanRevise = artifact.ArchivedAt is null && await CanAsync(organizationId, member, artifactId, ArtifactActions.Revise, cancellationToken)
+        };
     }
 
     public async Task<ArtifactDocumentDetail> CreateAsync(

@@ -1,0 +1,330 @@
+@using CSweet.Contracts.BusinessAffairs
+@using static CSweet.Contracts.BusinessAffairs.AffairsOptions
+
+<div class="aurora-page business-workspace affairs">
+    <header class="head">
+        <div>
+            <div class="eyebrow">@(_workspace?.Company.Name ?? "Company workspace")</div>
+            <h1>Business Affairs</h1>
+        </div>
+        <div class="actions">
+            @if (_workspace?.Assistants.Length > 0) { <a class="ask" href="@(Link(Section) + "#affairs-help")">Ask assistant</a> }
+            <a href="@(Root + "/documents")">Company drafts</a>
+            <button disabled="@_busy" @onclick="Refresh">Refresh</button>
+        </div>
+    </header>
+    @if (_error != null) { <div role="alert" class="notice error">@_error</div> }
+    @if (_notice != null) { <div role="status" class="notice">@_notice</div> }
+    @if (_workspace is { } ws)
+    {
+        <nav aria-label="Business Affairs sections">
+            @foreach (var tab in Pages)
+            {
+                <a href="@Link(tab.Key)" aria-current="@(tab.Key == Section ? "page" : null)">@tab.Name</a>
+            }
+        </nav>
+        <div class="layout">
+            <section class="content" aria-busy="@_busy">
+                <fieldset disabled="@_busy">
+                    @foreach (var alert in ws.Alerts.Where(a => Section == "overview" || Section == a.Destination))
+                    {
+                        <div class="notice">
+                            @alert.Message
+                            @if (alert.Destination != Section && Pages.Any(p => p.Key == alert.Destination))
+                            {
+                                <a href="@Link(alert.Destination)">Review</a>
+                            }
+                        </div>
+                    }
+                    @if (Section is "documents" or "overview" && ws.Protection is { SeparateKeys: true, PendingProtection: > 0 } protection)
+                    {
+                        <div class="notice">
+                            @protection.PendingProtection item(s) still use the previous keys.
+                            <button @onclick="Reprotect">Move next batch to separate keys</button>
+                        </div>
+                    }
+                    @switch (Section)
+                    {
+                        case "company":
+                            <h2>Company profile</h2>
+                            <p>Enter the details on your records, including an existing business formed outside C-Sweet.</p>
+                            <form @onsubmit="SaveCompany" @onsubmit:preventDefault>
+                                <div class="fields">
+                                    <label>Registered name<input required maxlength="180" @bind="_company.Name" /></label>
+                                    <label>Trade name or DBA<input maxlength="240" @bind="_company.TradeName" /></label>
+                                    <label>Structure<select @bind="_company.Structure"><option value="">Undecided</option>
+                                        @foreach (var value in Structures) { <option value="@value">@Label(value)</option> }
+                                    </select></label>
+                                    <label>Formation state<select @bind="_company.State"><option value="">Select a state or DC</option>
+                                        @foreach (var value in States) { <option value="@value">@value</option> }
+                                    </select></label>
+                                    <label>Formation date<input type="date" @bind="_company.Formed" /></label>
+                                    <label>State registration number<input maxlength="240" @bind="_company.RegistryNumber" /></label>
+                                    <label class="wide">Registered agent or service<input maxlength="240" @bind="_company.RegisteredAgent" /></label>
+                                    <label class="wide">Business address<input maxlength="400" @bind="_company.Address" /></label>
+                                    <label class="wide">Officers and ownership notes<textarea rows="3" maxlength="600" @bind="_company.Officers"></textarea></label>
+                                </div>
+                                <p class="hint">Keep personal tax IDs and credentials out of these fields.</p>
+                                <button class="primary" type="submit">Save company</button>
+                            </form>
+                            break;
+                        case "ein":
+                            <h2>Employer identification number</h2>
+                            <div class="highlight">
+                                <div><span class="eyebrow">Federal EIN · @ws.EinStage</span>
+                                    <h3>@(_revealed ?? Mask(ws.EinLastFour))</h3>
+                                    <p>@(ws.Documents.Any(d => d.Category == "ein") ? "A confirmation document is on file." : "No confirmation letter on file.")</p>
+                                </div>
+                                @if (ws.EinLastFour != null) { <button @onclick="Reveal">@(_revealed == null ? "Reveal EIN" : "Hide EIN")</button> }
+                            </div>
+                            <label>What do you need?
+                                <select @bind="_einRoute">
+                                    <option value="new">Prepare a new application</option><option value="existing">Record an existing EIN</option>
+                                    <option value="recover">Find an existing number or check a submission</option><option value="other">Review other application methods</option>
+                                </select>
+                            </label>
+                            @if (_einRoute == "new")
+                            {
+                                <ol>
+                                    <li>Check for an existing number. For a new LLC or corporation, complete state formation first.</li>
+                                    <li>Gather the business name, structure, start date, address and responsible party details privately.</li>
+                                    <li>Check online eligibility and apply in one session. Enter any SSN or ITIN only with the IRS.</li>
+                                </ol>
+                                <a class="primary" href="https://www.irs.gov/businesses/small-businesses-self-employed/get-an-employer-identification-number" target="_blank" rel="noopener noreferrer">Open free IRS application ↗</a>
+                            }
+                            else if (_einRoute == "recover")
+                            {
+                                <p>Check earlier notices and business records. If submission is uncertain, confirm with the IRS before reapplying. Review <a href="https://www.irs.gov/businesses/employer-identification-number" target="_blank" rel="noopener noreferrer">IRS confirmation and recovery options ↗</a>.</p>
+                            }
+                            else if (_einRoute == "other")
+                            {
+                                <p>Review <a href="https://www.irs.gov/instructions/iss4" target="_blank" rel="noopener noreferrer">Form SS-4 instructions ↗</a> for alternative application routes, including international applicants.</p>
+                            }
+                            else
+                            {
+                                <p>Choose Issued below, save the number if desired, then store the original confirmation letter in restricted Documents.</p>
+                            }
+                            <h3>Update your record</h3>
+                            <form @onsubmit="SaveEin" @onsubmit:preventDefault autocomplete="off">
+                                <div class="fields">
+                                    <label>Owner-reported status<select @bind="_einStage">@foreach (var stage in EinStages) { <option>@stage</option> }</select></label>
+                                    @if (ws.Protection?.CanSaveNumber == false)
+                                    {
+                                        <p>You can track status now. An administrator must configure separate encryption keys before you save a number.</p>
+                                    }
+                                    else
+                                    {
+                                        <label>@(ws.EinLastFour == null ? "EIN (optional)" : "Replace EIN (optional)")<input autocomplete="off" type="password" maxlength="10" placeholder="XX-XXXXXXX" @bind="_number" disabled="@_removeNumber" /></label>
+                                    }
+                                </div>
+                                @if (ws.EinLastFour != null) { <label class="check"><input type="checkbox" @bind="_removeNumber" /> Remove the saved number when I save</label> }
+                                <p class="hint">Only enter a business EIN. Never enter an SSN or ITIN. The manager receives no saved numbers.</p>
+                                <div class="actions"><button class="primary" type="submit">Save EIN record</button><a href="@Link("documents")" @onclick:preventDefault @onclick='() => ShowDocuments("ein")'>Manage confirmation letter</a></div>
+                            </form>
+                            break;
+                        case "filings":
+                        case "ip":
+                            <div class="line">
+                                <h2>@(IsIp ? "IP records" : "Filings & records")</h2>
+                                @if (!_editing) { <button class="primary" @onclick="() => Edit()">@(IsIp ? "Add IP record" : "Add filing")</button> }
+                            </div>
+                            <p>Statuses reflect your reports. Saving here does not submit forms, confirm standing or verify rights.</p>
+                            @if (!IsIp && !_editing && AffairsSchedule.For(ws.Company, DateOnly.FromDateTime(DateTime.UtcNow)) is { } schedule)
+                            {
+                                <div class="detail">
+                                    <h3>@ws.Company.State LLC planning dates</h3>
+                                    <p>For a domestic LLC only. Verify the registration date, any exceptions and weekend or holiday changes with the
+                                        <a href="@schedule.Source" target="_blank" rel="noopener noreferrer">state agency</a>.
+                                        Source reviewed @Date(schedule.Reviewed).</p>
+                                    @if (schedule.Candidates.Length == 0)
+                                    {
+                                        <p>Source review is overdue. Check your notice and add dates manually.</p>
+                                    }
+                                    @foreach (var candidate in schedule.Candidates)
+                                    {
+                                        <div class="line row">
+                                            <span><strong>@candidate.Title</strong><small>@Date(candidate.Date) · @candidate.Basis</small></span>
+                                            @if (ws.Records.Any(r => r.Title == candidate.Title && r.Due == candidate.Date))
+                                            {
+                                                <a href="@Link("dates")">Already recorded</a>
+                                            }
+                                            else
+                                            {
+                                                <button @onclick='() => Edit(new AffairsRecord { Topic = "follow-up", Title = candidate.Title,
+                                                    Due = candidate.Date, Source = "planning estimate", Notes = schedule.Source })'>Review estimate</button>
+                                            }
+                                        </div>
+                                    }
+                                </div>
+                            }
+                            @if (_draft is { } draft)
+                            {
+                                <form @onsubmit="SaveRecord" @onsubmit:preventDefault>
+                                    <div class="fields">
+                                        <label class="wide">Record name<input required maxlength="180" @bind="draft.Title" placeholder="A short private label" /></label>
+                                        <label>Category<select @bind="draft.Topic" disabled="@ws.Records.Any(x => x.Id == draft.Id)">
+                                            @foreach (var topic in Topics) { <option value="@topic">@Label(topic)</option> }
+                                        </select></label>
+                                        <label>Owner-reported status<select @bind="draft.Stage">@foreach (var stage in Stages) { <option>@stage</option> }</select></label>
+                                        @if (draft.Topic == "patent")
+                                        {
+                                            <label>Applicant<select @bind="draft.Applicant"><option value="unknown">Unsure</option><option value="company">Company</option><option value="individual">Individual</option></select></label>
+                                            <label>Previously disclosed?<select @bind="draft.Disclosed"><option value="unknown">Unsure</option><option value="yes">Yes</option><option value="no">No</option></select></label>
+                                        }
+                                        <label class="wide">Reference or receipt number<input maxlength="240" @bind="draft.Reference" /></label>
+                                        <label>Follow-up date<input type="date" disabled="@(draft.ReminderId != null)" @bind="draft.Due" /></label>
+                                        <label>Date source<select @bind="draft.Source">@foreach (var source in Sources) { <option value="@source">@Label(source)</option> }</select></label>
+                                        <label class="wide">Private notes<textarea maxlength="1600" rows="3" @bind="draft.Notes"></textarea></label>
+                                    </div>
+                                    @if (draft.ReminderId != null) { <p>Resolve the reminder in Dates &amp; notices to change this date.</p> }
+                                    <div class="actions"><button type="submit" class="primary">Save record</button><button type="button" @onclick="CancelEdit">Cancel</button></div>
+                                </form>
+                            }
+                            else
+                            {
+                                @if (!Items.Any()) { <div class="empty">@(IsIp ? "Organize patents, trademarks, copyrights and licenses." : "Start with a formation, annual report, permit or company record.") Save a record to prepare it with the assistant.</div> }
+                                @foreach (var item in Items)
+                                {
+                                    <button class="record" aria-pressed="@(item.Id == _selectedId ? "true" : "false")" @onclick="() => _selectedId = item.Id">
+                                        <span><strong>@item.Title</strong><small>@Label(item.Topic) · @Date(item.Due)</small></span>
+                                        <span class="tag">@item.Stage</span>
+                                    </button>
+                                }
+                                @if (Selected is { } selected)
+                                {
+                                    <div class="detail">
+                                        <h3>@selected.Title</h3>
+                                        <p>@Label(selected.Topic) · @selected.Stage · @ws.Documents.Count(x => x.RecordId == selected.Id) linked originals</p>
+                                        @if (selected.Reference != "") { <p>Reference · @selected.Reference</p> }
+                                        @if (selected.Notes != "") { <p class="notes">@selected.Notes</p> }
+                                        <div class="actions">
+                                            <button @onclick="() => Edit(selected)">Edit record</button>
+                                            <a href="@Link("documents")" @onclick:preventDefault @onclick="() => ShowDocuments(selected.Id.ToString())">Manage originals</a>
+                                            @if (selected.Due != null) { <a href="@Link("dates")" @onclick:preventDefault @onclick='() => ShowRecord(selected, "dates")'>Manage alert</a> }
+                                        </div>
+                                    </div>
+                                }
+                            }
+                            break;
+                        case "documents":
+                            <h2>Restricted documents</h2>
+                            <p>Originals are available to the current human CEO. They stay separate from agent conversations and <a href="@(Root + "/documents")">shared company drafts</a>.</p>
+                            <div class="detail">
+                                <label>Link original to<select @bind="_destination">
+                                    <option value="company">Company</option><option value="ein">EIN confirmation</option>
+                                    @foreach (var record in ws.Records) { <option value="@record.Id">@record.Title</option> }
+                                </select></label>
+                                @if (ws.Protection?.CanStoreOriginal == false)
+                                {
+                                    <p>To store originals, ask an administrator to configure separate encryption keys and local file scanning. Downloads also require scanning.</p>
+                                }
+                                else
+                                {
+                                    <label>PDF, JPEG or PNG · up to 5 MB<InputFile @key="_fileKey" OnChange="FileChanged" accept=".pdf,.png,.jpeg,.jpg" /></label>
+                                    <button class="primary" @onclick="Upload" disabled="@(_upload == null)">Store original</button>
+                                }
+                            </div>
+                            <label>Find a document<input type="search" @bind="_filter" @bind:event="oninput" placeholder="File name or linked record" /></label>
+                            @if (!FilteredDocuments.Any()) { <p class="empty">No matching originals.</p> }
+                            @foreach (var doc in FilteredDocuments)
+                            {
+                                <div class="line row" @key="doc.Id">
+                                    <div><strong>@doc.Name</strong><small>@Destination(doc) · @doc.AddedAt.ToString("MMM d, yyyy") · @Math.Ceiling(doc.Size / 1024d) KB</small></div>
+                                    <div class="actions">
+                                        @if (doc.ReviewOn != null) { <small>Review @Date(doc.ReviewOn)</small> }
+                                        <button @onclick="() => Download(doc.Id)" disabled="@(ws.Protection is { ScannerConfigured: false, CanStoreOriginal: false })">Download</button>
+                                        <button @onclick="() => Review(doc)">Retention</button>
+                                        @if (doc.Keep) { <small>Removal blocked</small> }
+                                        else { <button @onclick="() => { _retentionId = null; _deleting = doc.Id; }">Remove</button> }
+                                    </div>
+                                </div>
+                                @if (_retentionId == doc.Id)
+                                {
+                                    <div class="detail">
+                                        <label>Review on (optional)<input type="date" @bind="_reviewOn" /></label>
+                                        <label class="check"><input type="checkbox" @bind="_keep" /> Block removal until I change this setting</label>
+                                        <p>Reviews appear on the overview. Originals are never removed automatically.</p>
+                                        <div class="actions"><button @onclick="() => SaveRetention(doc.Id)">Save retention</button><button @onclick="() => _retentionId = null">Cancel</button></div>
+                                    </div>
+                                }
+                                @if (_deleting == doc.Id)
+                                {
+                                    <div class="detail">
+                                        <p>Remove @doc.Name permanently from this register? Keep a copy if you need the original.</p>
+                                        <div class="actions"><button @onclick="() => Remove(doc.Id)">Confirm removal</button><button @onclick="() => _deleting = null">Keep file</button></div>
+                                    </div>
+                                }
+                            }
+                            break;
+                        case "dates":
+                            <div class="line"><h2>Dates &amp; notices</h2><a href="@(Root + "/calendar")">Open Calendar</a></div>
+                            <p>Find planning dates for California, Delaware and Wyoming domestic LLCs in <a href="@Link("filings")">Filings</a> after saving your state and formation date. Other businesses can enter dates from notices.</p>
+                            <p>Use a date from the original notice. An alert adds “Review business paperwork” to the shared calendar at 9 AM in your business time zone. Your record details stay private.</p>
+                            <label>Remind me<select @bind="_lead">
+                                <option value="0">On the recorded date</option><option value="1">1 day before</option><option value="7">7 days before</option><option value="14">14 days before</option><option value="30">30 days before</option>
+                            </select></label>
+                            @if (!ws.Records.Any(r => r.Due != null)) { <p class="empty">Add a date to a <a href="@Link("filings")">filing or notice</a> or <a href="@Link("ip")">IP record</a> to schedule an alert.</p> }
+                            @foreach (var item in ws.Records.Where(r => r.Due != null).OrderByDescending(r => r.Id == _selectedId).ThenBy(r => r.Due))
+                            {
+                                var target = IntellectualProperty.Contains(item.Topic) ? "ip" : "filings";
+                                <div class="detail">
+                                    <div class="line"><h3>@item.Title</h3><a href="@Link(target)" @onclick:preventDefault @onclick="() => ShowRecord(item, target)">Review record</a></div>
+                                    <p>@Date(item.Due) · @Label(item.Source) · @item.Stage</p>
+                                    @if (item.ReminderId == null && item.Source == "planning estimate")
+                                    {
+                                        <a href="@Link("filings")" @onclick:preventDefault @onclick='() => ShowRecord(item, IntellectualProperty.Contains(item.Topic) ? "ip" : "filings")'>Confirm the date source in your record first</a>
+                                    }
+                                    else if (item.ReminderId == null)
+                                    {
+                                        <button @onclick="() => Reminder(item, _lead)">Set alert for @Date(item.Due?.AddDays(-_lead))</button>
+                                    }
+                                    else
+                                    {
+                                        <p>Calendar link · @Date(item.ReminderDate) at 9 AM (@item.ReminderZone)</p>
+                                        <button @onclick="() => Reminder(item, null)">Cancel reminder</button>
+                                        <details><summary>Changed in Calendar?</summary>
+                                            <p>Check Calendar first. Removing this link leaves any remaining event active.</p>
+                                            <button @onclick="() => Reminder(item, null, true)">Remove link only</button>
+                                        </details>
+                                    }
+                                </div>
+                            }
+                            break;
+                        default:
+                            <h2>Company overview</h2>
+                            <div class="highlight">
+                                <div><div class="eyebrow">Next step</div><h3>@Next.Title</h3><p>@Next.Detail</p></div>
+                                <a class="primary" href="@Link(Next.Section)" @onclick:preventDefault @onclick="ShowNext">@Next.Button</a>
+                            </div>
+                            <div class="line row">
+                                <div><strong>@ws.Company.Name</strong><small>@Label(ws.Company.Structure) · @(ws.Company.State == "" ? "No state recorded" : ws.Company.State)</small></div>
+                                <a href="@Link("company")">Edit company</a>
+                            </div>
+                            <div class="line row">
+                                <div><strong>Federal EIN</strong><small>@ws.EinStage · @Mask(ws.EinLastFour)</small></div>
+                                <a href="@Link("ein")">Manage EIN</a>
+                            </div>
+                            <div class="line row"><div><strong>@ws.Records.Length records</strong><small>@ws.Documents.Length restricted originals</small></div><a href="@Link("filings")">Open filings</a></div>
+                            <h3>Upcoming dates</h3>
+                            @if (!Upcoming.Any()) { <p>No follow-up dates recorded. <a href="@Link("filings")">Add a record</a></p> }
+                            @foreach (var item in Upcoming.Take(4))
+                            {
+                                <div class="line row"><span>@item.Title<small>@Date(item.Due) · @Label(item.Source)</small></span><a href="@Link("dates")" @onclick:preventDefault @onclick='() => ShowRecord(item, "dates")'>@(item.Source == "planning estimate" ? "Review date" : item.ReminderId == null ? "Set reminder" : "Calendar link")</a></div>
+                            }
+                            <details><summary>Recent activity</summary>
+                                @if (ws.Activity.Length == 0) { <p>No changes yet.</p> }
+                                @foreach (var entry in ws.Activity)
+                                {
+                                    <div class="line row"><span>@entry.Action<small>@(entry.ActorId == ws.ActorId ? "You" : "Previous officer")</small></span><small>@entry.At.ToString("MMM d, yyyy HH:mm") UTC</small></div>
+                                }
+                            </details>
+                            break;
+                    }
+                </fieldset>
+            </section>
+            <AffairsAssistantPanel @key="PanelKey" Workspace="ws" Record="@AssistantRecord" Section="@Section" />
+        </div>
+        <p class="hint">Administrative self-help only. Have a qualified professional review individual decisions. You control signatures, payments and submissions.</p>
+    }
+    else if (_busy) { <p role="status">Loading company records…</p> }
+</div>
