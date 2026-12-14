@@ -1,0 +1,467 @@
+{
+  "schema": 1,
+  "year": 2025,
+  "revision": 1,
+  "status": "reviewed",
+  "sources": {
+    "1065": "0F19F556E12EF53C41BA27E5930B4373103F3ABCF64693C4EA686451B2A8F56F",
+    "B2": "FE42F9EF2E0901CEAF52C91B262A2A831316FDC807DF4E49934705E43FE14EB6",
+    "CA568": "9E4451F6B68F8B50AB2DB82E701BE68D54DC38803BAE1E10D6AE2CC3981ED4C3"
+  },
+  "limits": {
+    "receiptsBelow": 250000,
+    "assetsBelow": 1000000
+  },
+  "scheduleB": [
+    {
+      "title": "Holdings and books",
+      "questions": [
+        {
+          "id": "3a",
+          "prompt": "Did this LLC own at least 20% of voting power directly or at least 50% directly or indirectly in a corporation at year-end?",
+          "action": "noOnly",
+          "no": [2, 12]
+        },
+        {
+          "id": "3b",
+          "prompt": "At year-end did this LLC hold at least 20% directly or at least 50% directly or indirectly in another partnership or trust? Check profit, loss, capital and beneficial interests.",
+          "action": "noOnly",
+          "no": [2, 34]
+        },
+        {
+          "id": "4",
+          "prompt": "Were all K-1s filed with the return and furnished to partners by the due date, including extensions?",
+          "action": "smallPartnership",
+          "yes": [2, 60],
+          "no": [2, 61]
+        }
+      ]
+    },
+    {
+      "title": "Debt, accounts and basis",
+      "questions": [
+        {
+          "id": "5",
+          "prompt": "Is the partnership publicly traded?",
+          "action": "noOnly",
+          "no": [2, 63]
+        },
+        {
+          "id": "6",
+          "prompt": "Was principal reduced through debt cancellation, forgiveness or modification during {year}?",
+          "action": "noOnly",
+          "no": [2, 65]
+        },
+        {
+          "id": "7",
+          "prompt": "Has the partnership filed or been required to file Form 8918?",
+          "action": "noOnly",
+          "no": [2, 67]
+        },
+        {
+          "id": "8",
+          "prompt": "Did the partnership have a reportable financial interest in or signature or other authority over a foreign account?",
+          "action": "noOnly",
+          "no": [2, 70]
+        },
+        {
+          "id": "9",
+          "prompt": "Did the partnership receive a foreign trust distribution, act as grantor or transfer property to a foreign trust?",
+          "action": "noOnly",
+          "no": [2, 72]
+        },
+        {
+          "id": "10a",
+          "prompt": "Is there a new or continuing section 754 election?",
+          "action": "noOnly",
+          "no": [2, 75]
+        },
+        {
+          "id": "10b",
+          "prompt": "Was an optional section 743(b) basis adjustment made?",
+          "action": "noOnly",
+          "no": [2, 79]
+        },
+        {
+          "id": "10c",
+          "prompt": "Was an optional section 734(b) basis adjustment made?",
+          "action": "noOnly",
+          "no": [3, 3]
+        },
+        {
+          "id": "10d",
+          "prompt": "Is a mandatory basis adjustment required under section 743(b) or 734(b)?",
+          "action": "noOnly",
+          "no": [3, 6]
+        }
+      ]
+    },
+    {
+      "title": "Distributions and foreign interests",
+      "questions": [
+        {
+          "id": "11",
+          "prompt": "Does the like-kind exchange property distribution or contribution checkbox apply? Check prior years too.",
+          "action": "reviewOnly"
+        },
+        {
+          "id": "12",
+          "prompt": "Did any partner receive an undivided property interest, including a tenancy in common?",
+          "action": "noOnly",
+          "no": [3, 11]
+        },
+        {
+          "id": "13a",
+          "prompt": "Is Form 8858 required?",
+          "action": "reviewOnly"
+        },
+        {
+          "id": "14",
+          "prompt": "Were there any foreign partners?",
+          "action": "noOnly",
+          "no": [3, 15]
+        },
+        {
+          "id": "15",
+          "prompt": "Are any Forms 8865 attached?",
+          "action": "zeroCount",
+          "count": [3, 16]
+        },
+        {
+          "id": "17",
+          "prompt": "Are any Forms 5471 attached?",
+          "action": "zeroCount",
+          "count": [3, 21]
+        },
+        {
+          "id": "18",
+          "prompt": "Is any partner a foreign government under section 892?",
+          "action": "zeroCount",
+          "count": [3, 22]
+        }
+      ]
+    },
+    {
+      "title": "Disclosures and limits",
+      "questions": [
+        {
+          "id": "19",
+          "prompt": "Do payments to or amounts allocable to foreign partners require Forms 1042 and 1042-S?",
+          "action": "noOnly",
+          "no": [3, 24]
+        },
+        {
+          "id": "20",
+          "prompt": "Does the partnership have to file Form 8938 as a specified domestic entity?",
+          "action": "noOnly",
+          "no": [3, 26]
+        },
+        {
+          "id": "21",
+          "prompt": "Is this a section 721(c) partnership?",
+          "action": "noOnly",
+          "no": [3, 28]
+        },
+        {
+          "id": "22",
+          "prompt": "Is any interest or royalty deduction disallowed to a partner under section 267A?",
+          "action": "noOnly",
+          "no": [3, 30]
+        },
+        {
+          "id": "23",
+          "prompt": "Was a section 163(j) real property or farming business election in effect?",
+          "action": "noOnly",
+          "no": [3, 33]
+        },
+        {
+          "id": "24",
+          "prompt": "Does any business interest condition in question 24a–c apply? Check all three tests, prior carryovers and tax shelter status.",
+          "action": "noOnly",
+          "no": [3, 35]
+        },
+        {
+          "id": "25",
+          "prompt": "Does the partnership intend to certify as a qualified opportunity fund?",
+          "action": "noOnly",
+          "no": [3, 37]
+        },
+        {
+          "id": "26",
+          "prompt": "Were any foreign partners subject to section 864(c)(8) on a transfer?",
+          "action": "zeroCount",
+          "count": [3, 39]
+        },
+        {
+          "id": "27",
+          "prompt": "Is a transfer subject to disclosure under Regulations section 1.707-8?",
+          "action": "noOnly",
+          "no": [3, 41]
+        }
+      ]
+    },
+    {
+      "title": "Transactions and elections",
+      "questions": [
+        {
+          "id": "28",
+          "prompt": "Does the foreign corporate acquisition and ownership test apply? Check transactions since December 22, 2017.",
+          "action": "noOnly",
+          "no": [4, 3]
+        },
+        {
+          "id": "29a",
+          "prompt": "Is Form 7208 required under the applicable foreign corporation rules?",
+          "action": "noOnly",
+          "no": [4, 5]
+        },
+        {
+          "id": "29b",
+          "prompt": "Is Form 7208 required under the covered surrogate foreign corporation rules?",
+          "action": "noOnly",
+          "no": [4, 7]
+        },
+        {
+          "id": "30",
+          "prompt": "Was there any reportable receipt, sale, exchange or other disposition of digital assets?",
+          "action": "noOnly",
+          "no": [4, 9]
+        },
+        {
+          "id": "32",
+          "prompt": "Is the partnership electing out of subchapter K under section 761?",
+          "action": "reviewOnly"
+        }
+      ]
+    },
+    {
+      "title": "Audit regime and representative",
+      "questions": [
+        {
+          "id": "33",
+          "prompt": "Is the partnership electing out of the centralized partnership audit regime under section 6221(b)?",
+          "action": "auditRegime",
+          "yes": [4, 11],
+          "no": [4, 12],
+          "count": [4, 13]
+        }
+      ]
+    }
+  ],
+  "form568": [
+    {
+      "title": "Side 1 · Ownership and property",
+      "questions": [
+        {
+          "id": "I1",
+          "prompt": "Did the LLC acquire control or majority ownership of an entity with qualifying California property or leases under I(1)?",
+          "action": "noOnly",
+          "radio": 1024
+        },
+        {
+          "id": "I2",
+          "prompt": "Did anyone acquire control or majority ownership of this LLC or a controlled entity with qualifying California property or leases under I(2)?",
+          "action": "noOnly",
+          "radio": 1025
+        },
+        {
+          "id": "I3",
+          "prompt": "Does the cumulative transfer test for property previously excluded from reassessment apply?",
+          "action": "noOnly",
+          "radio": 1026
+        }
+      ]
+    },
+    {
+      "title": "Side 2 · Business and members",
+      "questions": [
+        {
+          "id": "L",
+          "prompt": "Is this an investment partnership?",
+          "action": "noOnly",
+          "radio": 2011
+        },
+        {
+          "id": "M1",
+          "prompt": "Is income apportioned or allocated using Schedule R?",
+          "action": "noOnly",
+          "radio": 2012
+        },
+        {
+          "id": "M2",
+          "prompt": "Was the LLC registered in California without California-source income this year?",
+          "action": "noOnly",
+          "radio": 2013
+        },
+        {
+          "id": "N",
+          "prompt": "Did the LLC distribute property or was an interest transferred? Check distributions against the books and the Form 568 instructions.",
+          "action": "cashDistribution",
+          "radio": 2014
+        },
+        {
+          "id": "P1",
+          "prompt": "Are any members foreign nonresidents?",
+          "action": "noOnly",
+          "radio": 2015
+        },
+        {
+          "id": "P2",
+          "prompt": "Are any members domestic nonresidents?",
+          "action": "noOnly",
+          "radio": 2016
+        },
+        {
+          "id": "P3",
+          "prompt": "Were any of the California withholding forms listed in P(3) filed for these members?",
+          "action": "noOnly",
+          "radio": 2017
+        },
+        {
+          "id": "Q",
+          "prompt": "Is any member an LLC or partnership?",
+          "action": "noOnly",
+          "radio": 2018
+        },
+        {
+          "id": "R",
+          "prompt": "Is the LLC under IRS audit or has it been audited previously?",
+          "action": "answer",
+          "radio": 2019
+        },
+        {
+          "id": "S",
+          "prompt": "Is this LLC a partner in another partnership or a member of a multi-member LLC?",
+          "action": "noOnly",
+          "radio": 2020
+        },
+        {
+          "id": "T",
+          "prompt": "Is this a publicly traded partnership?",
+          "action": "noOnly",
+          "radio": 2021
+        },
+        {
+          "id": "U1",
+          "prompt": "Is the business disregarded for tax purposes?",
+          "action": "noOnly",
+          "radio": 2022
+        }
+      ]
+    },
+    {
+      "title": "Side 2 · Disclosures and related parties",
+      "questions": [
+        {
+          "id": "V",
+          "prompt": "Does the return include a reportable or listed transaction?",
+          "action": "noOnly",
+          "radio": 2025
+        },
+        {
+          "id": "W",
+          "prompt": "Did the LLC file federal Schedule M-3?",
+          "action": "noOnly",
+          "radio": 2026
+        },
+        {
+          "id": "X",
+          "prompt": "Does the LLC directly own an entity that filed Schedule M-3?",
+          "action": "noOnly",
+          "radio": 2027
+        },
+        {
+          "id": "Y",
+          "prompt": "Is the LLC a trust beneficiary or grantor?",
+          "action": "noOnly",
+          "radio": 2028
+        },
+        {
+          "id": "Z",
+          "prompt": "Does the LLC own an interest in a disregarded business?",
+          "action": "noOnly",
+          "radio": 2029
+        },
+        {
+          "id": "AA",
+          "prompt": "Are any members related under section 267(c)(4)? Check family attribution.",
+          "action": "noOnly",
+          "radio": 2030
+        },
+        {
+          "id": "BB",
+          "prompt": "Is a member a trust benefiting someone related to another member?",
+          "action": "noOnly",
+          "radio": 2031
+        }
+      ]
+    },
+    {
+      "title": "Side 3 · Income and business history",
+      "questions": [
+        {
+          "id": "CC1",
+          "prompt": "Is the LLC deferring income from a disposition?",
+          "action": "noOnly",
+          "radio": 3003
+        },
+        {
+          "id": "DD",
+          "prompt": "Is the LLC reporting previously deferred income?",
+          "action": "reviewOnly"
+        },
+        {
+          "id": "EE",
+          "prompt": "Does this business have a separate DBA name?",
+          "action": "tradeName"
+        },
+        {
+          "id": "FF1",
+          "prompt": "Did the LLC operate as another entity type during the last five years?",
+          "action": "noOnly",
+          "radio": 3010
+        }
+      ]
+    },
+    {
+      "title": "Side 3 · Activity and reporting",
+      "questions": [
+        {
+          "id": "GG1",
+          "prompt": "Did the LLC ever operate outside California?",
+          "action": "answer",
+          "radio": 3012
+        },
+        {
+          "id": "GG2",
+          "prompt": "Is {year} its first year doing business in California?",
+          "action": "noOnly",
+          "radio": 3013
+        },
+        {
+          "id": "HH",
+          "prompt": "Is this a section 721(c) partnership?",
+          "action": "noOnly",
+          "radio": 3014
+        },
+        {
+          "id": "II",
+          "prompt": "Are transfers with members subject to disclosure under Regulations section 1.707-8?",
+          "action": "noOnly",
+          "radio": 3015
+        },
+        {
+          "id": "JJ",
+          "prompt": "Did the LLC aggregate at-risk activities or group passive activities?",
+          "action": "reviewOnly"
+        },
+        {
+          "id": "KK1",
+          "prompt": "Has the LLC previously filed an unclaimed property Holder Remit Report with the State Controller?",
+          "action": "remittance",
+          "radio": 3017
+        }
+      ]
+    }
+  ]
+}

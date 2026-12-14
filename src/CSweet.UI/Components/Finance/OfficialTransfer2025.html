@@ -102,43 +102,13 @@ function otherDeductions(data) {
 }
 // These prompts are a checklist for the checked cash-only return. The caller
 // opts in explicitly. Missing answers and exceptions never become "No".
-function scheduleBQuestions() {
-  return [
-    ["3a","Did this LLC own at least 20% of voting power directly or at least 50% directly or indirectly in a corporation at year-end?"],
-    ["3b","At year-end did this LLC hold at least 20% directly or at least 50% directly or indirectly in another partnership or trust? Check profit, loss, capital and beneficial interests."],
-    ["4","Were all K-1s filed with the return and furnished to partners by the due date, including extensions?"],
-    ["5","Is the partnership publicly traded?"],
-    ["6","Was principal reduced through debt cancellation, forgiveness or modification during 2025?"],
-    ["7","Has the partnership filed or been required to file Form 8918?"],
-    ["8","Did the partnership have a reportable financial interest in or signature or other authority over a foreign account?"],
-    ["9","Did the partnership receive a foreign trust distribution, act as grantor or transfer property to a foreign trust?"],
-    ["10a","Is there a new or continuing section 754 election?"],
-    ["10b","Was an optional section 743(b) basis adjustment made?"],
-    ["10c","Was an optional section 734(b) basis adjustment made?"],
-    ["10d","Is a mandatory basis adjustment required under section 743(b) or 734(b)?"],
-    ["11","Does the like-kind exchange property distribution or contribution checkbox apply? Check prior years too."],
-    ["12","Did any partner receive an undivided property interest, including a tenancy in common?"],
-    ["13a","Is Form 8858 required?"],
-    ["14","Were there any foreign partners?"],
-    ["15","Are any Forms 8865 attached?"],
-    ["17","Are any Forms 5471 attached?"],
-    ["18","Is any partner a foreign government under section 892?"],
-    ["19","Do payments to or amounts allocable to foreign partners require Forms 1042 and 1042-S?"],
-    ["20","Does the partnership have to file Form 8938 as a specified domestic entity?"],
-    ["21","Is this a section 721(c) partnership?"],
-    ["22","Is any interest or royalty deduction disallowed to a partner under section 267A?"],
-    ["23","Was a section 163(j) real property or farming business election in effect?"],
-    ["24","Does any business interest condition in question 24a–c apply? Check all three tests, prior carryovers and tax shelter status."],
-    ["25","Does the partnership intend to certify as a qualified opportunity fund?"],
-    ["26","Were any foreign partners subject to section 864(c)(8) on a transfer?"],
-    ["27","Is a transfer subject to disclosure under Regulations section 1.707-8?"],
-    ["28","Does the foreign corporate acquisition and ownership test apply? Check transactions since December 22, 2017."],
-    ["29a","Is Form 7208 required under the applicable foreign corporation rules?"],
-    ["29b","Is Form 7208 required under the covered surrogate foreign corporation rules?"],
-    ["30","Was there any reportable receipt, sale, exchange or other disposition of digital assets?"],
-    ["32","Is the partnership electing out of subchapter K under section 761?"],
-    ["33","Is the partnership electing out of the centralized partnership audit regime under section 6221(b)?"]
-  ];
+function partnershipReview(data) {
+  const review=data.partnershipReview;
+  if(!data.business || review?.year!==2025 || !Number.isInteger(review.revision) || review.revision<1 ||
+     !review.scheduleB?.length || !review.form568?.length ||
+     ![review.limits?.receiptsBelow,review.limits?.assetsBelow].every(n=>Number.isSafeInteger(n) && n>0))
+    throw Error("Regenerate this partnership kit with the reviewed 2025 questions.");
+  return review;
 }
 function checkedBooks(data) {
   return data.business && data.lines["1065"].assets!==undefined && data.lines["K1-01"].J0!==undefined;
@@ -148,22 +118,24 @@ function scheduleB(data,answers,person,docs,add) {
   if(!data.business || !answers) throw Error("Check the partnership return.");
   if(!checkedBooks(data)) return auditRegime(data,answers,person,docs,add);
   const b=data.lines["1065"];
-  for(const [number] of scheduleBQuestions()) {
-    if(number==="33") continue;
+  const {scheduleB:questions,limits}=partnershipReview(data);
+  for(const {id:number,action} of questions) {
+    if(action==="auditRegime") continue;
     const choice=answers[number];
     if(!["yes","no"].includes(choice)) throw Error("Answer Schedule B question "+number+" first.");
-    if(number==="4") {
+    if(action==="smallPartnership") {
       // The transfer excludes other income, gains and M-3. Use gross receipts
       // before returns, not net sales or ordinary business income.
-      const small=b["1a"]<250000 && b.assets<1000000 && choice==="yes";
+      const small=b["1a"]<limits.receiptsBelow && b.assets<limits.assetsBelow && choice==="yes";
       add("1065",small?"scheduleB4Yes":"scheduleB4No",true);
       continue;
     }
     if(choice==="yes") {
       throw Error("Schedule B question "+number+" needs separate preparation. Review any required attachments. Leave this schedule for manual completion.");
     }
-    if(["15","17","18","26"].includes(number)) add("1065","scheduleB"+number+"Count",0);
-    else if(!["11","13a","32"].includes(number)) add("1065","scheduleB"+number+"No",true);
+    if(action==="zeroCount") add("1065","scheduleB"+number+"Count",0);
+    else if(action==="noOnly") add("1065","scheduleB"+number+"No",true);
+    else if(action!=="reviewOnly") throw Error("Unknown Schedule B operation.");
   }
   if(answers.scope!=="verified") throw Error("Verify the Schedule B receipts and Schedule M-3 status.");
   auditRegime(data,answers,person,docs,add);
@@ -384,42 +356,6 @@ function paymentEntries(data,review,add) {
 }
 // Form 568, sides 1–3. An answer can require review even when there is
 // no related checkbox. Do not fill dependent U(2) or (3) for a partnership.
-function californiaQuestions() {
-  return [
-    ["I1","Did the LLC acquire control or majority ownership of an entity with qualifying California property or leases under I(1)?"],
-    ["I2","Did anyone acquire control or majority ownership of this LLC or a controlled entity with qualifying California property or leases under I(2)?"],
-    ["I3","Does the cumulative transfer test for property previously excluded from reassessment apply?"],
-    ["L","Is this an investment partnership?"],
-    ["M1","Is income apportioned or allocated using Schedule R?"],
-    ["M2","Was the LLC registered in California without California-source income this year?"],
-    ["N","Did the LLC distribute property or was an interest transferred? Check distributions against the books and the Form 568 instructions."],
-    ["P1","Are any members foreign nonresidents?"],
-    ["P2","Are any members domestic nonresidents?"],
-    ["P3","Were any of the California withholding forms listed in P(3) filed for these members?"],
-    ["Q","Is any member an LLC or partnership?"],
-    ["R","Is the LLC under IRS audit or has it been audited previously?"],
-    ["S","Is this LLC a partner in another partnership or a member of a multi-member LLC?"],
-    ["T","Is this a publicly traded partnership?"],
-    ["U1","Is the business disregarded for tax purposes?"],
-    ["V","Does the return include a reportable or listed transaction?"],
-    ["W","Did the LLC file federal Schedule M-3?"],
-    ["X","Does the LLC directly own an entity that filed Schedule M-3?"],
-    ["Y","Is the LLC a trust beneficiary or grantor?"],
-    ["Z","Does the LLC own an interest in a disregarded business?"],
-    ["AA","Are any members related under section 267(c)(4)? Check family attribution."],
-    ["BB","Is a member a trust benefiting someone related to another member?"],
-    ["CC1","Is the LLC deferring income from a disposition?"],
-    ["DD","Is the LLC reporting previously deferred income?"],
-    ["EE","Does this business have a separate DBA name?"],
-    ["FF1","Did the LLC operate as another entity type during the last five years?"],
-    ["GG1","Did the LLC ever operate outside California?"],
-    ["GG2","Is 2025 its first year doing business in California?"],
-    ["HH","Is this a section 721(c) partnership?"],
-    ["II","Are transfers with members subject to disclosure under Regulations section 1.707-8?"],
-    ["JJ","Did the LLC aggregate at-risk activities or group passive activities?"],
-    ["KK1","Has the LLC previously filed an unclaimed property Holder Remit Report with the State Controller?"]
-  ];
-}
 function californiaEntries(data,state,person,add) {
   if(!state) return;
   if(!data.business || !data.lines.CA568) throw Error("Use the California LLC worksheet.");
@@ -427,14 +363,16 @@ function californiaEntries(data,state,person,add) {
   if(!answers) return;
   if(answers.scope!=="verified" || !checkedBooks(data))
     throw Error("Verify the California scope and the reconciled LLC books first.");
-  for(const [key] of californiaQuestions()) {
+  for(const {id:key,action} of partnershipReview(data).form568) {
     const choice=answers[key];
     if(!["yes","no"].includes(choice)) throw Error("Answer Form 568 question "+key+" first.");
-    if(choice==="yes" && !["N","R","EE","GG1","KK1"].includes(key))
+    if(!["noOnly","reviewOnly","answer","tradeName","cashDistribution","remittance"].includes(action))
+      throw Error("Unknown Form 568 operation.");
+    if(choice==="yes" && ["noOnly","reviewOnly"].includes(action))
       throw Error("Form 568 question "+key+" needs separate review. Check required statements and schedules.");
-    if(key==="N" && choice==="yes" && (!data.lines["1065"].M2_6a || answers.distribution!=="verified"))
+    if(action==="cashDistribution" && choice==="yes" && (!data.lines["1065"].M2_6a || answers.distribution!=="verified"))
       throw Error("Review the cash distribution, interest transfers and any basis adjustments for question N.");
-    if(!["DD","EE","JJ"].includes(key)) add("CA568","ca"+key+(choice==="yes"?"Yes":"No"),true);
+    if(!["reviewOnly","tradeName"].includes(action)) add("CA568","ca"+key+(choice==="yes"?"Yes":"No"),true);
   }
   if(person && person.company.caStarted>="2025-01-01") throw Error("Check the first California year and initial return separately.");
   if(answers.EE==="yes" && person) {
@@ -1010,25 +948,26 @@ function start() {
     const panel=put(section,"div","");
     panel.id="scheduleBChecks";
     const answers={};
-    let block;
-    for(const [key,text] of scheduleBQuestions()) {
-      if(!detailed && key!=="33") continue;
-      if(["3a","5","11","19","28","33"].includes(key)) {
+    let block,auditBlock,booksBlock,heading;
+    for(const {id:key,prompt:text,group,action} of partnershipReview(data).scheduleB) {
+      if(!detailed && action!=="auditRegime") continue;
+      if(heading!==group) {
         block=put(panel,"fieldset","");
-        put(block,"legend",({"3a":"Holdings and books","5":"Debt, accounts and basis",
-          "11":"Distributions and foreign interests","19":"Disclosures and limits",
-          "28":"Transactions and elections","33":"Audit regime and representative"})[key]);
+        put(block,"legend",group);
+        heading=group;
       }
-      if(key==="4") put(block,"p","Question 4 uses gross receipts of "+money(data.lines["1065"]["1a"])+
+      if(action==="auditRegime") auditBlock=block;
+      if(action==="smallPartnership") booksBlock=block;
+      if(action==="smallPartnership") put(block,"p","Question 4 uses gross receipts of "+money(data.lines["1065"]["1a"])+
         " and closing assets of "+money(data.lines["1065"].assets)+". Verify there are no other receipts and Schedule M-3 is neither required nor filed. Check the actual delivery and filing dates below.");
       const field=answers[key]=select(block,key+" · "+text,[["","Choose…"],["yes","Yes"],["no","No"]]);
       field.id="b"+key;
     }
-    if(detailed) answers.scope=select(panel.querySelector("fieldset"),"Question 4 · Other receipts and Schedule M-3",[
+    if(detailed) answers.scope=select(booksBlock,"Question 4 · Other receipts and Schedule M-3",[
       ["","Choose…"],["verified","I verified that there are no other receipts and that Schedule M-3 is neither required nor filed."]]);
     if(detailed) answers.scope.id="scheduleBScope";
-    put(block,"p","Choose only the partnership’s authorized decision. A representative can bind the partnership. An election out requires an eligible, timely return. Confirm any extension or relief for 2025. If uncertain, complete this decision separately.");
-    const election=put(block,"div","");
+    put(auditBlock,"p","Choose only the partnership’s authorized decision. A representative can bind the partnership. An election out requires an eligible, timely return. Confirm any extension or relief for 2025. If uncertain, complete this decision separately.");
+    const election=put(auditBlock,"div","");
     election.id="electOut";
     for (const [key,label] of [
       ["timely","I checked the actual filing deadline including any valid extension or relief. This election is on a timely filed return."],
@@ -1039,7 +978,7 @@ function start() {
       const control=answers[key]=select(election,label,[["","Choose…"],["verified","Confirmed"]]);
       control.id="audit-"+key;
     }
-    const designated=put(block,"div","");
+    const designated=put(auditBlock,"div","");
     put(designated,"p","Use an authorized individual representative with a California street address. Include the details privately in step 3 or complete the designation on page 4.");
     answers.authority=select(designated,"Representative authorization",[
       ["","Choose…"],["verified","I verified the authorized choice, a US TIN, US street address and phone, and availability to meet the IRS in the US."]]);
@@ -1110,29 +1049,29 @@ function start() {
       fields.scope=select(panel,"Confirm the scope",[
         ["","Choose…"],["verified","I checked an ongoing calendar-year California LLC with unchanged individual resident members, no other state income, no liability adjustments and no other schedules."]]);
       fields.scope.id="caScope";
-      let block;
-      for(const [key,label] of californiaQuestions()) {
-        if(["I1","L","V","CC1","GG1"].includes(key)) {
+      let block,heading;
+      for(const {id:key,prompt:label,group,action} of partnershipReview(data).form568) {
+        if(heading!==group) {
           block=put(panel,"fieldset","");
-          put(block,"legend",({I1:"Side 1 · Ownership and property",L:"Side 2 · Business and members",
-            V:"Side 2 · Disclosures and related parties",CC1:"Side 3 · Income and business history",GG1:"Side 3 · Activity and reporting"})[key]);
+          put(block,"legend",group);
+          heading=group;
         }
         const input=fields[key]=select(block,key+" · "+label,[["","Choose…"],["yes","Yes"],["no","No"]]);
         input.id="ca"+key;
-        if(key==="N") {
+        if(action==="cashDistribution") {
           distribution=put(block,"div","");
           fields.distribution=select(distribution,"Check N against section 754 and the actual transactions",[
             ["","Choose…"],["verified","I checked the cash distributions already recorded. No transfer of an interest, noncash distribution, election or basis adjustment applies."]]);
           input.onchange=()=>{fields.distribution.value="";distribution.hidden=input.value!=="yes";};
         }
-        if(key==="EE") {
+        if(action==="tradeName") {
           put(block,"small","For one separate DBA, add the name privately in step 3 or on the original. Multiple names need a separate statement.");
           dba=put(el("identity"),"div","");
           const field=put(put(dba,"label","Form 568 · Doing business as"),"input","");
           field.maxLength=40;field.autocomplete="off";field.id="llcDba";
           input.onchange=()=>{field.value="";dba.hidden=input.value!=="yes";};
         }
-        if(key==="KK1") {
+        if(action==="remittance") {
           report=put(block,"div","");
           const date=fields.reported=put(put(report,"label","Date last filed"),"input","");
           date.type="date";date.autocomplete="off";date.id="caReported";

@@ -220,7 +220,7 @@ if(data.business) {
     assert.equal(JSON.stringify(data.lines),before);
 }
 if(checkedBooks(data)) {
-    const answers=Object.fromEntries(scheduleBQuestions().map(([key])=>[key,"no"]));
+    const answers=Object.fromEntries(data.partnershipReview.scheduleB.map(({id})=>[id,"no"]));
     answers["4"]="yes";
     answers.authority="verified";
     answers.scope="verified";
@@ -228,7 +228,7 @@ if(checkedBooks(data)) {
     const profile={...person,representative};
     const review=(changes,caseData=data,identity=profile)=>prepare(caseData,identity,{reporting},undefined,{...answers,...changes});
     assert(!completed["1065"].some(f=>f.key.startsWith("scheduleB") || f.key.startsWith("pr_")));
-    for(const [key] of scheduleBQuestions()) {
+    for(const {id:key} of data.partnershipReview.scheduleB) {
         assert.throws(()=>review({[key]:""}),/Schedule B/);
         if(key!=="4") assert.throws(()=>review({[key]:"yes"}),/Schedule B/);
     }
@@ -247,6 +247,20 @@ if(checkedBooks(data)) {
         larger.lines["1065"][k]--;
         assert(review({},larger)["1065"].some(f=>f.key==="scheduleB4Yes"));
     }
+    // Prove that the edition controls both the threshold and question sequence.
+    const revised=structuredClone(data);
+    const plan=revised.partnershipReview;
+    plan.scheduleB.reverse();
+    plan.limits.receiptsBelow=revised.lines["1065"]["1a"];
+    assert(review({},revised)["1065"].some(f=>f.key==="scheduleB4No"));
+    plan.limits.receiptsBelow++;
+    assert(review({},revised)["1065"].some(f=>f.key==="scheduleB4Yes"));
+    plan.scheduleB.push({id:"99",action:"reviewOnly",prompt:"Synthetic extra question"});
+    assert.throws(()=>review({},revised),/question 99/);
+    assert.throws(()=>review({99:"yes"},revised),/question 99/);
+    assert(review({99:"no"},revised)["1065"].some(f=>f.key==="scheduleB4Yes"));
+    plan.year++;
+    assert.throws(()=>review({},revised),/Regenerate/);
     const optOut={...answers,33:"yes",authority:"",timely:"verified",eligible:"verified",elect:"verified",notice:"verified"};
     const opts=(federal=optOut,identity=person,ca=undefined)=>prepare(data,identity,{reporting},undefined,federal,ca);
     for(const key of ["timely","eligible","elect","notice"])
@@ -256,13 +270,13 @@ if(checkedBooks(data)) {
     const anonymous=opts(optOut,null);
     assert.equal(anonymous.B2.length,5);
     assert(!JSON.stringify(anonymous).includes("123456789"));
-    const caAnswers=Object.fromEntries(californiaQuestions().map(([key])=>[key,"no"]));
+    const caAnswers=Object.fromEntries(data.partnershipReview.form568.map(({id})=>[id,"no"]));
     Object.assign(caAnswers,{scope:"verified",N:data.lines["1065"].M2_6a?"yes":"no",distribution:"verified",R:"yes",EE:"yes",GG1:"yes",KK1:"yes",
         reported:"2024-06-01",remitted:"800.07"});
     const local={...person,dba:"Example Consulting"};
     const caCase=(changes={},applied=0,confirmed=false,p=local)=>
         opts(optOut,p,{answers:{...caAnswers,...changes},applied,confirmed});
-    for(const [key] of californiaQuestions()) {
+    for(const {id:key} of data.partnershipReview.form568) {
         assert.throws(()=>caCase({[key]:""}),/Form 568/);
         if(!["N","R","EE","GG1","KK1"].includes(key)) assert.throws(()=>caCase({[key]:"yes"}),/Form 568/);
     }
@@ -502,6 +516,13 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
         raw = re.search(r'<script type="application/json" id="source">([^<]+)</script>', page).group(1)
         check(page == template.replace("__SCRIPT_HASH__", sha).replace("__TRANSFER__", raw), "template or CSP changed")
         data = json.loads(raw)
+        if data["business"]:
+            import partnership_review
+            profile = partnership_review.read(partnership_review.FORMS / "2025.json")
+            _, expected = partnership_review.load_review(profile)
+            check(data["partnershipReview"] == expected, "embedded disclosure edition")
+        else:
+            check(data["partnershipReview"] is None, "unexpected business review")
         label = sample
         roster = sample == "roster25"
         electing = sample == "election25" or roster

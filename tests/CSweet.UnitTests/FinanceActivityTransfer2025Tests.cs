@@ -206,6 +206,15 @@ public sealed partial class BankAccountsRenderingTests
         Assert.Equal(32, archive.Entries.Count(x => x.Name.StartsWith("K1-")));
         Assert.Equal(32, archive.Entries.Count(x => x.Name.StartsWith("CAK1-")));
         Assert.NotNull(archive.GetEntry("B2.pdf"));
+        using var reader = new StreamReader(archive.GetEntry("Start.html")!.Open());
+        const string source = "<script type=\"application/json\" id=\"source\">";
+        using var payload = System.Text.Json.JsonDocument.Parse(reader.ReadToEnd().Split(source)[1].Split("</script>")[0]);
+        var review = payload.RootElement.GetProperty("partnershipReview");
+        Assert.Equal(2025, review.GetProperty("year").GetInt32());
+        Assert.Equal(1, review.GetProperty("revision").GetInt32());
+        Assert.Equal(250000, review.GetProperty("limits").GetProperty("receiptsBelow").GetInt32());
+        Assert.Equal(34, review.GetProperty("scheduleB").GetArrayLength());
+        Assert.Equal(32, review.GetProperty("form568").GetArrayLength());
         Assert.Throws<InvalidDataException>(() => ReturnForms2026.CreateOfficialTransfer(title,
             reply.Replace("ownerbf|", "ownerbf,ownerbg|")));
         if (Environment.GetEnvironmentVariable("CSWEET_TEST_PACKET_DIR") is { Length: > 0 } folder)

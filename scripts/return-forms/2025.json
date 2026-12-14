@@ -2,6 +2,11 @@
   "Year": 2025,
   "Schema": 1,
   "Revision": 3,
+  "PartnershipReview": {
+    "revision": 1,
+    "scheduleB": "3a 3b 4 5 6 7 8 9 10a 10b 10c 10d 11 12 13a 14 15 17 18 19 20 21 22 23 24 25 26 27 28 29a 29b 30 32 33",
+    "form568": "I1 I2 I3 L M1 M2 N P1 P2 P3 Q R S T U1 V W X Y Z AA BB CC1 DD EE FF1 GG1 GG2 HH II JJ KK1"
+  },
   "Attachments": {
     "B2": [
       "f1065sb2",

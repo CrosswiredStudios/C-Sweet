@@ -8,6 +8,7 @@ from pathlib import Path
 import zipfile
 from pypdf import PdfReader
 from official_pdf import compile_plan
+from partnership_review import load_review, rows
 
 ROOT = Path(__file__).resolve().parents[1]
 PROFILE = json.loads((ROOT / "scripts/return-forms/2025.json").read_text(encoding="utf-8"))
@@ -21,7 +22,7 @@ def checked(path, digest, text=False):
     return raw
 
 
-def bindings(kind, raw):
+def bindings(kind, raw, review):
     doc = PdfReader(io.BytesIO(raw), strict=True)
     fields = doc.get_fields()
     names = {v.indirect_reference.idnum: k for k, v in fields.items()}
@@ -186,21 +187,10 @@ def bindings(kind, raw):
         widget("noEntities", 2, 8, "2")
         widget("hasOwners", 2, 9, "1")
         widget("noOwners", 2, 10, "2")
-        # Form 1065 Schedule B. A separate offline review is available for
-        # checked domestic cash books. Never select reserved boxes.
-        for page, questions in [
-                (2, {"3a":12, "3b":34, "5":63, "6":65, "7":67, "8":70, "9":72, "10a":75, "10b":79}),
-                (3, {"10c":3, "10d":6, "12":11, "14":15, "19":24, "20":26, "21":28,
-                     "22":30, "23":33, "24":35, "25":37, "27":41}),
-                (4, {"28":3, "29a":5, "29b":7, "30":9, "33":12})]:
-            for number, index in questions.items():
-                widget("scheduleB" + number + "No", page, index, "2")
-        widget("scheduleB33Yes", 4, 11, "1")
-        widget("scheduleB33Count", 4, 13)
-        widget("scheduleB4Yes", 2, 60, "1")
-        widget("scheduleB4No", 2, 61, "2")
-        for number, index in [(15,16), (17,21), (18,22), (26,39)]:
-            widget(f"scheduleB{number}Count", 3, index)
+        for question in rows(review, "scheduleB"):
+            for target, selected in (("yes", "1"), ("no", "2"), ("count", None)):
+                if target in question:
+                    widget("scheduleB" + question["id"] + target.capitalize(), *question[target], selected)
         for i, key in enumerate(["first", "last", "street", "city", "state", "zip", "phone"], 14):
             widget("pr_" + key, 4, i)
         # Schedule B questions 16a and 16b.
@@ -243,13 +233,13 @@ def bindings(kind, raw):
     elif kind == "CA568":
         # Form 568 exports Yes and No via differently ordered /Opt arrays.
         # Bind the printed choice, never assume index 0 means Yes.
-        for key, number in dict(I1=1024, I2=1025, I3=1026, L=2011, M1=2012, M2=2013, N=2014,
-                                P1=2015, P2=2016, P3=2017, Q=2018, R=2019, S=2020, T=2021, U1=2022,
-                                V=2025, W=2026, X=2027, Y=2028, Z=2029, AA=2030, BB=2031,
-                                CC1=3003, FF1=3010, GG1=3012, GG2=3013, HH=3014, II=3015, KK1=3017).items():
-            name = f"Form 568 - {number} RB"
+        for question in rows(review, "form568"):
+            if "radio" not in question:
+                continue
+            key = question["id"]
+            name = f"Form 568 - {question['radio']} RB"
             options = fields[name].get("/Opt")
-            for answer in (["Yes", "No"] if key in ("N", "R", "GG1", "KK1") else ["No"]):
+            for answer in (["No"] if question["action"] == "noOnly" else ["Yes", "No"]):
                 selected = str(options.index(answer)) if options else answer
                 register("ca" + key + answer, name, selected)
         for key, number in {"10":1035, "18":2003, "19":2004, "21":2006, "dba":3009, "lastReport":3018,
@@ -318,16 +308,18 @@ def build(folder, agent):
     registry = {**PROFILE["Sources"], **PROFILE["Attachments"]}
     buf = io.BytesIO()
     maps = {}
+    review, compiled = load_review(PROFILE)
     with zipfile.ZipFile(buf, 'w') as z:
         def add(name, data):
             z.writestr(zipfile.ZipInfo(name), data, compress_type=zipfile.ZIP_DEFLATED)
         for kind in ("1040", "CA540", "8812", "S1", "E", "8995", "1065", "K1", "CA568", "CAK1", "SE", "S2", "S3", *PROFILE["Attachments"]):
             source, pin = registry[kind]
             raw = checked(folder / (source + ".pdf"), pin)
-            maps[kind] = bindings(kind, raw)
+            maps[kind] = bindings(kind, raw, review)
             plan = compile_plan(kind, raw, maps[kind])
             add(kind + ".plan.json", json.dumps(plan, sort_keys=True, separators=(',', ':')).encode())
             add(kind + ".pdf", raw)
+        add("partnership.json", json.dumps(compiled, sort_keys=True, separators=(',', ':')).encode())
         add("fields.json", json.dumps(maps, sort_keys=True, separators=(',', ':')).encode())
         for name, pin in [('FederalTable', rules['FederalTableSha256']),
                           ('CaliforniaTable', rules['California']['TableSha256']),

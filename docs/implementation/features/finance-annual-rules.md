@@ -10,6 +10,28 @@ The agent owns calculations and evidence. Finance owns the private preview, chec
 4. For changed forms, verify agency, year, revision, SHA-256, field names, page geometry and the official line instructions. Keep hashes and widget mappings in `scripts/return-forms/<year>.json`. Check line producers in TaxPrep, reconciliation in `ReturnSchedules2026` and the PDF writer in `ReturnForms2026`. Use `python scripts/build-return-forms.py <folder> --year <year>` to rebuild after review. Update the corresponding client template digest only after inspecting the result. Verify rendered pages as well as fields.
 5. Register supported years explicitly. The release check targets 2025 and 2026. A new year requires a reviewed interview, form implementation, release script entry and synthetic handoff tests. Keep regional comparisons, state-specific calculations, official forms and agency filing approval separate in coverage reports.
 
+## Updating a partnership interview
+
+Finance bundles the reviewed disclosure flow with the original PDFs. No network lookup or writable configuration on an end user's device is required. The TaxPrep numerical rules and the private Finance interview have separate release checks. Use this process for the private federal Schedule B and California Form 568 questions.
+
+1. Run `python scripts/partnership_review.py check 2025`. The reviewed file is `scripts/return-forms/flows/2025.json`. Compare it with [Form 1065 Schedule B](https://www.irs.gov/pub/irs-prior/f1065--2025.pdf), the [instructions](https://www.irs.gov/pub/irs-prior/i1065--2025.pdf), [Schedule B-2](https://www.irs.gov/pub/irs-pdf/f1065sb2.pdf) and [Form 568](https://www.ftb.ca.gov/forms/2025/2025-568.pdf).
+2. Use `python scripts/partnership_review.py stage 2025 2026` to create a candidate in `artifacts/rule-review/2026/partnership.json`. This leaves reviewed files alone, refuses to overwrite a previous candidate and clears the form digests. Use `python scripts/partnership_review.py compare 2025 artifacts/rule-review/2026/partnership.json` for a normalized diff. Staging grants no coverage for the new year.
+3. Check each limit, prompt, question group, branch, printed page, widget and export value against the new publications. The two Schedule B question 4 limits are exclusive. The `{year}` placeholder uses the edition year. Reorder groups or add a question using an existing operation in the candidate. For a new calculation, conditional statement or required attachment, implement the operation and test its effect in the forms before enabling the branch.
+4. After review, set the new PDF digests, revision and reviewed status. Place the approved file in `scripts/return-forms/flows/<year>.json`. Record the expected question IDs independently under `PartnershipReview` in the annual forms manifest, with the same revision. Check those IDs against the actual numbered form, including questions that have no printed No option. Never remove an ID simply to satisfy validation.
+5. `partnership_review.compile_review` validates the edition and generates the offline prompts and operations. `build-official-kit.py` uses the same definitions to bind the reviewed PDF widgets. The shipped client uses its pinned kit and serializes the flow only for a business. Verify the matching year-specific client, regenerate the kit and compare every changed field before updating its pin. Run the annual checks, the browser workflow and the print checks after changing an edition.
+
+| Operation | When the user answers Yes | When the user answers No |
+| --- | --- | --- |
+| `noOnly` | Requires separate preparation | Select No |
+| `reviewOnly` | Requires separate preparation | Leave the positive-only box empty |
+| `zeroCount` | Requires separate preparation | Enter a count of zero |
+| `smallPartnership` | Test both limits and all other conditions | Select No |
+| `auditRegime` | Check the election and eligible roster | Check representative authority |
+| `answer` | Select Yes | Select No |
+| `cashDistribution`, `tradeName`, `remittance` | Validate the additional information for this question | Omit the dependent details |
+
+All questions in an active review require an answer. None of these operations grants consent or files anything. Federal targets are one-based pages and zero-based widget indices. California targets are numbered radio fields with choices resolved from the original export options.
+
 ## What a clone needs
 
 A normal build uses the files in Git. A user needs a compatible Finance client and installed TaxPrep agent. Building the application, starting the agent and generating a draft do not download public PDFs or require Python. Image reading uses the configured vision provider. Optional publication research is a separate operation and cannot change calculations.
@@ -17,7 +39,7 @@ A normal build uses the files in Git. A user needs a compatible Finance client a
 | Location | Supplied by |
 | --- | --- |
 | TaxPrep `src/CSweet.Agent.Finance.TaxPrep/Rules/<year>.json` and the federal, earned credit and California CSVs | The agent repository. The build embeds these reviewed resources. |
-| `src/CSweet.UI/Components/Finance/Forms/ReturnForms<year>.bin` and `TaxLimits<year>.g.cs` in the Finance component | The C-Sweet repository. The client uses the reviewed templates and checks the edition of the agent reply before export. The separate `OfficialTransfer2025.bin` embeds four unchanged agency PDFs, their original field names and the tables needed for an independent calculation. |
+| `src/CSweet.UI/Components/Finance/Forms/ReturnForms<year>.bin` and `TaxLimits<year>.g.cs` in the Finance component | The C-Sweet repository. The client uses the reviewed templates and checks the edition of the agent reply before export. The separate `OfficialTransfer2025.bin` embeds the unchanged agency PDFs, their original field names and the tables needed for an independent calculation. |
 | `scripts/return-forms/<year>.json` | The C-Sweet repository. This is the reviewed manifest for rebuilding templates and locating source documents. |
 | `artifacts/public-forms/<year>` | Optional, ignored cache of public sources for verification. Never put a taxpayer document here. |
 
