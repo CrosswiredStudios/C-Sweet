@@ -47,7 +47,11 @@ public sealed partial class FreshTeamSprintJourneyTests
     public Task Live_Gabriel_retires_the_superseded_audio_ticket_in_an_open_revision() =>
         FirstSubmissionAsync(false, retireDuplicate: true, liveRetirement: true);
 
-    private static async Task FirstSubmissionAsync(bool live, bool replayRunnerSplit = false, bool retireDuplicate = false, bool liveRetirement = false, bool focusedFirst = false, bool retainBeforeReview = false, bool laterInput = false, bool liveRouting = false, bool lostReviewLink = false)
+    [Fact, Trait("Category", "AgentHarness")]
+    public Task Missing_verification_input_returns_only_the_consumer_then_publishes_its_dependency() =>
+        FirstSubmissionAsync(false, focusedFirst: true, missingInput: true);
+
+    private static async Task FirstSubmissionAsync(bool live, bool replayRunnerSplit = false, bool retireDuplicate = false, bool liveRetirement = false, bool focusedFirst = false, bool retainBeforeReview = false, bool laterInput = false, bool liveRouting = false, bool lostReviewLink = false, bool missingInput = false)
     {
         string[] criteria = ["A clean checkout opens the static canvas shell in desktop Chromium.",
             "A user press produces one code-generated Web Audio tone.",
@@ -119,7 +123,7 @@ public sealed partial class FreshTeamSprintJourneyTests
                 initialDrafts++;
                 if (recorded != null) return new { text = recorded.RootElement.GetProperty("draft").GetRawText() };
                 if (live) return await Generate(victor!, "draft", request, token);
-                var tasks = new List<object> { Draft(0, []), Draft(1, [0]), Draft(2, [0]), Draft(3, [2]), Draft(4, [0, 1, 3]) };
+                var tasks = new List<object> { Draft(0, []), Draft(1, [0]), Draft(2, [0]), Draft(3, [2]), Draft(4, missingInput ? [0, 3] : [0, 1, 3]) };
                 if (retireDuplicate) tasks.Add(Draft(5, []));
                 answer = new { tasks, setupTaskIndex = 0 };
             }
@@ -137,7 +141,11 @@ public sealed partial class FreshTeamSprintJourneyTests
             else if (liveRetirement && phase.StartsWith("Revise only the returned tickets"))
                 return await Generate(victor!, "targeted", request, token);
             else if (focusedFirst && phase.StartsWith("Revise only the returned tickets"))
+            {
+                if (missingInput) Assert.Contains(messages, m => m.GetProperty("text").GetString()!.Contains(
+                    "Reconcile missing inputs from roadmap-epic-1.story-1.task-2", StringComparison.Ordinal));
                 answer = new { groups = new[] { new[] { new { title = titles[4], test = criteria[3], browserVerification = "page", observeInteraction = false } } } };
+            }
             else if (phase.StartsWith("Wire the reviewed outcomes"))
             {
                 if (live || liveRetirement && submissions.Count > 0 || liveRouting && submissions.Count == 1)
@@ -184,6 +192,14 @@ public sealed partial class FreshTeamSprintJourneyTests
             {
                 submissions.Add(team.StoryAnswer.SessionId);
                 if (gabriel != null && (!liveRetirement || submissions.Count == 1)) return await Generate(gabriel, "admission", request, token);
+                if (missingInput)
+                {
+                    var review = System.Text.Json.Nodes.JsonNode.Parse(Reply(model.Answer(platform.Gabriel, request)))!;
+                    Assert.Equal(titles[1], input.GetProperty("inputCatalog")[1].GetProperty("Title").GetString());
+                    review["requiredInputs"] = JsonSerializer.SerializeToNode(tasks.EnumerateArray()
+                        .Select(t => t.GetProperty("Title").GetString() == titles[4] ? new[] { 1 } : Array.Empty<int>()));
+                    return new { text = review.ToJsonString() };
+                }
                 if (retireDuplicate && submissions.Count <= (focusedFirst ? 2 : 1))
                 {
                     var review = System.Text.Json.Nodes.JsonNode.Parse(Reply(model.Answer(platform.Gabriel, request)))!;
@@ -247,6 +263,15 @@ public sealed partial class FreshTeamSprintJourneyTests
                     payload.TryGetProperty("progressivePlanning", out var scope) &&
                     scope.TryGetProperty("previousDraft", out var previous) && previous.ValueKind == JsonValueKind.String)
                 {
+                    if (missingInput)
+                    {
+                        Assert.Equal(team.StoryAnswer.SessionId, previous.GetGuid());
+                        var correction = Assert.Single(scope.GetProperty("ticketCorrections").EnumerateObject());
+                        Assert.Equal("roadmap-epic-1.story-1.task-5", correction.Name);
+                        // The envelope pins the review document. Its content is read by the receiving agent.
+                        Assert.Equal(1, submissions.Count);
+                        return true;
+                    }
                     if (retireDuplicate)
                     {
                         if (focusedFirst && submissions.Count == 1)
@@ -273,7 +298,7 @@ public sealed partial class FreshTeamSprintJourneyTests
         Assert.Null(revision);
         if (laterInput && !liveRouting) Assert.Equal(2, correctedRoutes);
         Assert.True(published.Count > 0, team.BlockedCoordination ?? "No tickets published on the first submission.");
-        Assert.Equal(focusedFirst ? 3 : retireDuplicate ? 2 : 1, submissions.Count);
+        Assert.Equal(missingInput ? 2 : focusedFirst ? 3 : retireDuplicate ? 2 : 1, submissions.Count);
         if (!live)
         {
             Assert.Equal(1, initialDrafts);

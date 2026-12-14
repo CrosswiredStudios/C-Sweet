@@ -197,6 +197,7 @@ builder.Services.AddSignalR();
 builder.Services.AddSingleton<IApplicationRealtimePublisher, SignalRApplicationRealtimePublisher>();
 builder.Services.AddHostedService<ApplicationRealtimeOutboxWorker>();
 builder.Services.AddHostedService<WorkOrchestrationWorker>();
+builder.Services.AddHostedService<WorkOrchestrationListener>();
 builder.Services.AddHostedService<AgentHireOperationWorker>();
 builder.Services.AddHostedService<BusinessOnboardingOperationWorker>();
 builder.Services.AddHostedService<CSweet.Infrastructure.PersonalAssistant.RepositoryOnboardingWorker>();

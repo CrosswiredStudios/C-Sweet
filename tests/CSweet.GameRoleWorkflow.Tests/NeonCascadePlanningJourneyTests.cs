@@ -541,6 +541,7 @@ public sealed partial class FreshTeamSprintJourneyTests
             }
             if (phase.StartsWith("Wire the reviewed outcomes"))
             {
+                if (admissions == 0) return new { routes = Array.Empty<object>(), checkOwners = Array.Empty<int>() };
                 reviews++;
                 if (retireInput)
                 {
