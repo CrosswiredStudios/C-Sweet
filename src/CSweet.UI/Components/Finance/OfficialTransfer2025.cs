@@ -9,29 +9,53 @@ namespace CSweet.UI.Components.Finance;
 
 public static partial class ReturnForms2026
 {
-    private const string OfficialPin = "A3BEDB7EB059F9B05F1480FC3AFF0A46E62C340943D467CF6B468E78B5D7C958";
-    private const string Witness = "CA-W2/1 ";
+    private const string OfficialPin = "CC79B39B86DE09439915D99243EA2D5C3FCC938C4D8AF511DA4324839D542626";
+    private const string Witness = "CA-W2/1 ", WagePayments = "CA-W2/2 ", SchedulePayments = "CA-E/2 ";
 
     private const string ScheduleWitness = "CA-E/1 ", Roster = "CA-ROWS/1 ", EntityWitness = "CA-LLC/1 ";
+    private static bool WageRow(string row, bool activity) =>
+        row.StartsWith(activity ? ScheduleWitness : Witness, StringComparison.Ordinal) ||
+        row.StartsWith(activity ? SchedulePayments : WagePayments, StringComparison.Ordinal);
+
     public static bool HasOfficialTransfer(string title, string answer) =>
         CaseYear(title) == 2025 && Matches(title, answer) && (title == "personal 2025"
-            ? answer.Contains("\n" + Witness, StringComparison.Ordinal) || answer.Contains("\n" + ScheduleWitness, StringComparison.Ordinal)
+            ? answer.Split('\n').Any(row => WageRow(row, false) || WageRow(row, true))
             : answer.Contains("\n" + EntityWitness, StringComparison.Ordinal));
 
-    private sealed record WageEvidence(int Children, decimal[][] Jobs, decimal Wages, decimal Withholding, decimal StatePaid)
+    // The second version carries verified payments separately from the W-2 rows.
+    // A legacy aggregate is never interpreted as an estimated payment.
+    private sealed record Prepayments(decimal Federal, decimal Estimates, decimal Applied, decimal Extension, decimal FederalExtension)
+    {
+        internal decimal California => Estimates + Applied + Extension;
+    }
+
+    private sealed record WageEvidence(int Children, decimal[][] Jobs, decimal Wages, decimal Withholding,
+        decimal StateWithholding, Prepayments Payments)
     {
         internal static WageEvidence Read(string row, bool activity)
         {
-            var parts = row[(activity ? ScheduleWitness.Length : Witness.Length)..].Split(' ');
-            if (parts.Length is < 2 or > 17 || parts[0] is not ("0" or "1" or "2")) throw Invalid();
+            bool detailed = row.StartsWith(activity ? SchedulePayments : WagePayments, StringComparison.Ordinal);
+            var parts = row[(row.IndexOf(' ') + 1)..].Split(' ');
+            int firstJob = detailed ? 2 : 1;
+            if (parts.Length - firstJob is < 1 or > 16 || parts[0] is not ("0" or "1" or "2")) throw Invalid();
             decimal Money(string value) =>
                 value.Length <= 12 && decimal.TryParse(value, NumberStyles.AllowDecimalPoint, Invariant, out decimal n) &&
                 n.ToString("0.00", Invariant) == value ? n : throw Invalid();
-            var jobs = parts.Skip(1).Select(x => x.Split(',').Select(Money).ToArray()).ToArray();
+            var payments = new Prepayments(0, 0, 0, 0, 0);
+            if (detailed)
+            {
+                if (parts[1].Split(',') is not [var fed, var ca, var prior, var extension, var federalExtension]) throw Invalid();
+                payments = new(Money(fed), Money(ca), Money(prior), Money(extension), Money(federalExtension));
+                if (payments.Federal + payments.California + payments.FederalExtension == 0) throw Invalid();
+            }
+            var jobs = parts.Skip(firstJob).Select(x => x.Split(',').Select(Money).ToArray()).ToArray();
             if (jobs.Any(j => j.Length != 4 || j[0] == 0 || j[2] != j[0] || j[1] + j[3] > j[0])) throw Invalid();
             var wages = jobs.Sum(j => j[0]);
             if (activity ? wages != Round(wages, 0) || wages > 250000 : Round(wages, 0) is < 40000 or >= 100000) throw Invalid();
-            return new(parts[0][0] - '0', jobs, wages, jobs.Sum(j => j[1]), jobs.Sum(j => j[3]));
+            decimal withheld = jobs.Sum(j => j[1]), stateWithheld = jobs.Sum(j => j[3]);
+            if (withheld + payments.Federal + payments.FederalExtension > 99_999_999.99m ||
+                stateWithheld + payments.California > 99_999_999.99m) throw Invalid();
+            return new(parts[0][0] - '0', jobs, wages, withheld, stateWithheld, payments);
         }
     }
 
@@ -109,7 +133,7 @@ public static partial class ReturnForms2026
         int wage = (int)Round(evidence.Wages, 0);
         int deduction = joint ? Limits.JointStandard : Limits.SingleStandard;
         var extra = new Dictionary<string, Dictionary<string, decimal>>();
-        if (order == null && sheets.Any(s => s.Kind is not ("1040" or "8812"))) throw Invalid();
+        if (order == null && sheets.Any(s => s.Kind is not ("1040" or "8812" or "S3"))) throw Invalid();
         var (schedule, qbi) = order == null ? (0, 0) : ActivityLines(order, sheets, extra, joint);
         if (order != null) PassiveForms(wage, order, extra["E"], extra);
         var jobs = extra.Where(p => p.Key is "SE-primary" or "SE-spouse").Select(p => p.Value).ToArray();
@@ -129,7 +153,10 @@ public static partial class ReturnForms2026
         decimal additional = Math.Min(remaining, earned);
         decimal eic = order == null ? tables.Earned(wage, joint, kids) : 0;
         decimal withheld = Round(evidence.Withholding, 0);
-        decimal paid = withheld + additional + eic;
+        var payments = evidence.Payments;
+        decimal estimated = Round(payments.Federal, 0);
+        decimal extension = Round(payments.FederalExtension, 0);
+        decimal paid = withheld + estimated + extension + additional + eic;
         decimal net = tax - used + se;
 
         Dictionary<string, decimal> federal = new()
@@ -137,21 +164,34 @@ public static partial class ReturnForms2026
             ["1a"] = wage, ["1z"] = wage, ["9"] = total, ["10"] = half, ["11a"] = income, ["11b"] = income,
             ["12e"] = deduction, ["14"] = deduction + qbi, ["15"] = taxable, ["16"] = tax, ["18"] = tax,
             ["19"] = used, ["21"] = used, ["22"] = tax - used, ["24"] = net, ["25a"] = withheld, ["25d"] = withheld,
-            ["27a"] = eic, ["28"] = additional, ["32"] = eic + additional, ["33"] = paid
+            ["27a"] = eic, ["28"] = additional, ["32"] = eic + additional + extension, ["33"] = paid
         };
+        if (payments.Federal > 0) federal["26"] = estimated;
+        if (payments.FederalExtension > 0)
+        {
+            federal["31"] = extension;
+            extra["S3"] = new() { ["10"] = extension, ["15"] = extension };
+        }
         if (se > 0) federal["23"] = se;
         if (order != null) federal["8"] = schedule;
         if (order?.Qualified > 0) federal["13a"] = qbi;
         if (paid > net) federal["34"] = paid - net;
         if (paid < net) federal["37"] = net - paid;
         if (main.Get("1a") != evidence.Wages || main.Get("25a") != evidence.Withholding ||
-            main.Get("33") != evidence.Withholding + additional + eic ||
-            federal.Any(p => Round(main.Get(p.Key), 0) != p.Value) ||
-            main.Values.Any(p => p.Key != "status" && !federal.ContainsKey(p.Key) && p.Value != 0))
+            main.Get("25d") != evidence.Withholding || main.Cost("26", true) != payments.Federal ||
+            main.Cost("31", true) != payments.FederalExtension ||
+            main.Get("33") != evidence.Withholding + payments.Federal + payments.FederalExtension + additional + eic ||
+            main.Cost("34", true) != Math.Max(0, main.Get("33") - main.Get("24")) ||
+            main.Cost("37", true) != Math.Max(0, main.Get("24") - main.Get("33")) ||
+            // The raw settlement uses cents. The official copy adds the rounded lines.
+            federal.Any(p => p.Key is not ("33" or "34" or "37") && Round(main.Get(p.Key), 0) != p.Value) ||
+            main.Values.Any(p => p.Key is not ("status" or "34" or "37") && !federal.ContainsKey(p.Key) && p.Value != 0))
             throw Invalid();
         if (paid > net) federal["35a"] = paid - net;
 
-        decimal caPaid = Round(evidence.StatePaid, 0);
+        decimal caWithheld = Round(evidence.StateWithholding, 0);
+        decimal caEstimated = Round(payments.California, 0);
+        decimal caPaid = caWithheld + caEstimated;
         decimal standard = joint ? Limits.CaHousehold : Limits.CaSingle;
         int basis = income - (int)standard;
         int regular = tables.California(basis, joint);
@@ -163,10 +203,16 @@ public static partial class ReturnForms2026
             ["wages"] = wage, ["federal"] = income, ["agi"] = income, ["sub"] = 0, ["add"] = 0,
             ["basis"] = basis, ["deduction"] = standard, ["taxpayers"] = adults, ["dependents"] = kids,
             ["credits"] = credit, ["regular"] = regular, ["tax"] = liability, ["health"] = 0, ["other"] = 0,
-            ["withheld"] = caPaid, ["paid"] = ca.Get("paid"), ["over"] = Math.Max(0, ca.Get("paid") - liability),
+            ["withheld"] = caWithheld, ["paid"] = ca.Get("paid"), ["over"] = Math.Max(0, ca.Get("paid") - liability),
             ["due"] = Math.Max(0, liability - ca.Get("paid"))
         };
-        if (Round(ca.Get("paid"), 0) != caPaid || checks.Count != ca.Values.Count ||
+        if (payments.California > 0)
+        {
+            checks["estimates"] = payments.Estimates;
+            checks["applied"] = payments.Applied;
+            checks["extension"] = payments.Extension;
+        }
+        if (ca.Get("paid") != evidence.StateWithholding + payments.California || checks.Count != ca.Values.Count ||
             checks.Any(p => ca.Get(p.Key) != p.Value)) throw Invalid();
 
         Dictionary<string, decimal> state = new()
@@ -175,9 +221,10 @@ public static partial class ReturnForms2026
             ["dependents"] = kids, ["dependentCredit"] = kids * Limits.CaDependent,
             ["11"] = credit, ["12"] = wage, ["13"] = income, ["15"] = income, ["17"] = income, ["18"] = standard,
             ["19"] = basis, ["31"] = regular, ["32"] = credit, ["33"] = liability, ["35"] = liability,
-            ["47"] = 0, ["48"] = liability, ["64"] = liability, ["71"] = caPaid, ["78"] = caPaid,
+            ["47"] = 0, ["48"] = liability, ["64"] = liability, ["71"] = caWithheld, ["78"] = caPaid,
             ["91"] = 0, ["92"] = 0, ["93"] = caPaid, ["95"] = caPaid
         };
+        if (payments.California > 0) state["72"] = caEstimated;
         if (caPaid >= liability) state["97"] = state["99"] = state["115"] = caPaid - liability;
         else state["100"] = state["111"] = state["114"] = liability - caPaid;
 
@@ -217,7 +264,7 @@ public static partial class ReturnForms2026
         string prefix = business ? "CA\nCSWEET-STATE/1 CA nexus llc " : "CA\nCSWEET-STATE/1 CA resident california ";
         if (states.Length != 1 || !states[0].StartsWith(prefix, StringComparison.Ordinal)) throw Invalid();
         var ca = Parse(states[0][prefix.Length..].Split('\n', 2)[0]);
-        var markers = header.Split('\n').Where(l => new[] { Witness, ScheduleWitness, Roster, EntityWitness }
+        var markers = header.Split('\n').Where(l => new[] { Witness, WagePayments, ScheduleWitness, SchedulePayments, Roster, EntityWitness }
             .Any(k => l.StartsWith(k, StringComparison.Ordinal))).ToArray();
         if (markers.Length == 0) throw Invalid();
         ActivityOrder? order = null;
@@ -240,9 +287,9 @@ public static partial class ReturnForms2026
         else
         {
             bool activity = markers.Length == 2 && markers[0].StartsWith(Roster, StringComparison.Ordinal) &&
-                markers[1].StartsWith(ScheduleWitness, StringComparison.Ordinal);
+                WageRow(markers[1], true);
             if (activity) order = ActivityOrder.Read(markers[0][Roster.Length..]);
-            else if (markers.Length != 1 || !markers[0].StartsWith(Witness, StringComparison.Ordinal)) throw Invalid();
+            else if (markers.Length != 1 || !WageRow(markers[0], false)) throw Invalid();
             evidence = WageEvidence.Read(markers[^1], activity);
         }
         using var resource = TransferResource("bin");
@@ -272,7 +319,7 @@ public static partial class ReturnForms2026
         });
         var data = JsonSerializer.Serialize(new
         {
-            originals, statements, basis = order?.Basis ?? [],
+            prepayments = evidence?.Payments, originals, statements, basis = order?.Basis ?? [],
             caseTitle = title, business, members, properties = order?.Properties ?? [], owners = order?.Owners ?? [],
             qualified = order?.Qualified ?? 0, joint = !business && sheets.Single(x => x.Kind == "1040").Get("status") == 2,
             kids = evidence?.Children ?? 0, jobs = evidence?.Jobs ?? [], lines,

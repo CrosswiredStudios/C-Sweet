@@ -59,7 +59,8 @@ class PublicSourceTests(unittest.TestCase):
             self.acquire()
 
     def test_only_approved_sources_and_years(self):
-        for year, count in [(2025, 22), (2026, 12)]:
+        self.assertEqual("https://www.irs.gov/pub/irs-prior/f1040s3--2025.pdf", plan(2025)["f1040s3"][1][0])
+        for year, count in [(2025, 23), (2026, 12)]:
             entries = plan(year)
             self.assertEqual(count, len(entries))
             for _, urls in entries.values():

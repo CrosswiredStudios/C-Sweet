@@ -83,8 +83,8 @@ def dataset_plan(kind, packets, bindings, fields):
     slots = {}
     for label, (name, _) in bindings.items():
         leaf = re.fullmatch(r"([A-Za-z0-9_]+)\[\d+\]", name.split(".")[-1])[1]
-        if kind in ("S1", "S2") and label in ("names", "ssn"):
-            # These two header fields explicitly have bind match="none".
+        if kind in ("S1", "S2", "S3") and label in ("names", "ssn"):
+            # The name and SSN header fields explicitly have bind match="none".
             template = packets[packets.index("template") + 1].get_object().get_data()
             node = ET.fromstring(template).find(f".//{{*}}field[@name='{leaf}']")
             require(node.find("{*}bind").get("match") == "none", "Header binding changed")

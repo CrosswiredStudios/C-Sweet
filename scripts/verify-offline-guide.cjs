@@ -44,6 +44,35 @@ async function verify(page, sample) {
     const output = page.locator("#result");
     const review = page.locator("#review");
     const error = page.locator("#error");
+    if(sample==="estimates25") {
+        assert.match(await page.locator("#activity").innerText(),/FTB 3519 \$299\.25/);
+        for(const check of await page.locator("#checks input").all()) await check.check();
+        const federal=page.locator("#applyFederal"), california=page.locator("#applyCalifornia");
+        const confirm=page.locator("#confirmApplied");
+        await review.click();
+        assert.match(await saveForm(page,"1040"),/3555/);
+        await federal.fill("3556");
+        assert(await output.isHidden());
+        await review.click();
+        assert.match(await error.innerText(),/through 3555/);
+        await federal.fill("1000");
+        await california.fill("500");
+        await review.click();
+        assert.match(await error.innerText(),/Confirm how much/);
+        await confirm.check();
+        await review.click();
+        const bundle=await saveBundle(page,false);
+        for(const n of ["2555","1656"]) assert(bundle.includes("/V <"+Buffer.from(n).toString("hex")+">"));
+        assert.match(await saveForm(page,"CA540"),/1656/);
+        await california.fill("2156");
+        assert(!(await confirm.isChecked()));
+        assert(await output.isHidden());
+        await page.locator("#clear").click();
+        assert.equal(await federal.inputValue(),"");
+        assert.equal(await california.inputValue(),"");
+        assert.equal(await page.locator("#downloads button").count(),0);
+        return;
+    }
     const choice = page.locator("#activity select");
     const description = page.locator("#activity input");
     const business = sample === "books25";
@@ -162,7 +191,7 @@ async function verify(page, sample) {
 
 async function main() {
     const [, , file, sample] = process.argv;
-    assert(["books25", "improvements25", "prior25", "basis25"].includes(sample));
+    assert(["estimates25", "books25", "improvements25", "prior25", "basis25"].includes(sample));
     const browser = await chromium.launch({executablePath:process.env.CSWEET_TEST_CHROMIUM || undefined});
     try {
         const page = await browser.newPage({offline:true, serviceWorkers:"block"});

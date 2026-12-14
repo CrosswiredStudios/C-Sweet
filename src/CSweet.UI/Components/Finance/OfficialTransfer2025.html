@@ -7,7 +7,7 @@
 <title>2025 · Official forms companion</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f5f7f8;color:#162e39;font:16px/1.5 system-ui,sans-serif}main{max-width:880px;margin:2rem auto;padding:0 1rem}header,section{margin:1rem 0;padding:clamp(16px,4vw,32px);border-radius:14px;background:white;border:1px solid #d1dedf}
-header{color:white;background:#103945}h1{font-size:clamp(24px,5vw,36px);line-height:1.2;margin:.4rem 0}h2{font-size:21px;margin:0 0 .5rem}p{margin:.6rem 0}label{display:flex;align-items:flex-start;gap:.65rem;margin:.8rem 0}input[type=checkbox]{accent-color:#00695e;flex-shrink:0;width:19px;height:19px}fieldset{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,215px),1fr));gap:.7rem;padding:.9rem;border:1px solid #bed0d3;border-radius:9px;margin:1rem 0;min-width:0}fieldset label{display:grid;gap:.2rem;margin:0;font-size:.9rem;font-weight:550}legend,summary{font-weight:650}input,select,button{min-width:0;font:inherit;padding:.55rem;border-radius:6px;border:1px solid #859ba1}button{background:#04685e;color:white;cursor:pointer;border:0;font-weight:650;padding:.8rem 1.1rem;margin:.5rem .5rem .5rem 0}.clear{color:#123846;background:#e5edee}table{width:100%;font-size:.95rem;border-collapse:collapse;font-variant-numeric:tabular-nums}td,th{padding:.42rem;text-align:right;border-bottom:1px solid #dfebed}td:first-child,th:first-child{text-align:left}details{margin:1.2rem 0}summary{cursor:pointer}a{color:#065f56}#error{color:#8b2506;font-weight:bold}.brief{background:#f1f7f6;border-radius:6px;padding:12px}.scroll{overflow:auto}small{letter-spacing:.07rem}
+header{color:white;background:#103945}h1{font-size:clamp(24px,5vw,36px);line-height:1.2;margin:.4rem 0}h2{font-size:21px;margin:0 0 .5rem}p{margin:.6rem 0}[hidden]{display:none!important}label{display:flex;align-items:flex-start;gap:.65rem;margin:.8rem 0}input[type=checkbox]{accent-color:#00695e;flex-shrink:0;width:19px;height:19px}fieldset{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,215px),1fr));gap:.7rem;padding:.9rem;border:1px solid #bed0d3;border-radius:9px;margin:1rem 0;min-width:0}fieldset label{display:grid;gap:.2rem;margin:0;font-size:.9rem;font-weight:550}legend,summary{font-weight:650}input,select,button{min-width:0;font:inherit;padding:.55rem;border-radius:6px;border:1px solid #859ba1}button{background:#04685e;color:white;cursor:pointer;border:0;font-weight:650;padding:.8rem 1.1rem;margin:.5rem .5rem .5rem 0}.clear{color:#123846;background:#e5edee}table{width:100%;font-size:.95rem;border-collapse:collapse;font-variant-numeric:tabular-nums}td,th{padding:.42rem;text-align:right;border-bottom:1px solid #dfebed}td:first-child,th:first-child{text-align:left}details{margin:1.2rem 0}summary{cursor:pointer}a{color:#065f56}#error{color:#8b2506;font-weight:bold}.brief{background:#f1f7f6;border-radius:6px;padding:12px}.scroll{overflow:auto}small{letter-spacing:.07rem}
 @media print{button,input,fieldset,#profile{display:none}body:before{content:"Private transfer guide only • Do not file";font-weight:bold}}
 #statement{display:none}
 @media print {
@@ -33,7 +33,7 @@ header{color:white;background:#103945}h1{font-size:clamp(24px,5vw,36px);line-hei
 <p class="brief" id="balances"></p><div id="activity"></div></section>
 <section><h2>2 &nbsp; Confirm the filing assumptions</h2>
 <p>Stop if any statement is inaccurate or uncertain. Use the complete agency instructions or get help with exceptions.</p>
-<div id="checks"></div></section>
+<div id="checks"></div><div id="refundChoices"></div></section>
 <section id="profile"><h2>3 &nbsp; Choose how to add personal details</h2>
 <p>Keep identity, bank details and IP PINs out of chat. The default option leaves identity fields for you to enter directly in the PDFs. No information is sent by this page.</p>
 <label><input id="personal" type="checkbox">Also include identity in the unencrypted PDFs, ZIP and data downloads on this device. I am using a private computer and can keep those files secure.</label>
@@ -52,7 +52,7 @@ header{color:white;background:#103945}h1{font-size:clamp(24px,5vw,36px);line-hei
 <div id="documents"></div>
 <h2>5 &nbsp; Finish each return separately</h2>
 <ul id="finish">
-<li>Check your address, dates of birth, occupations, tax IDs, dependent details, all elections and any IP PINs. Follow the current refund or payment instructions. This guide applies the full overpayment to a refund.</li>
+<li>Check your address, dates of birth, occupations, tax IDs, dependent details, all elections and any IP PINs. Follow the current refund or payment instructions. Check any amount applied to 2026 against your election. A blank election requests the full refund.</li>
 <li id="attachments"></li>
 <li>Check original return deadlines, extensions, any payments already made and late charges before using these figures. For a balance due, check estimated tax penalties separately. Download a new kit if the facts change.</li>
 <li>Review the final tax-year instructions for Form 1040 and California Form 540 for signatures, attachment order and current mailing destinations. Both spouses sign a joint return. Keep separate copies and proof of mailing. This tool does not transmit or pay.</li>
@@ -268,7 +268,78 @@ function paymentEntries(data,review,add) {
     add("E","otherLabel",label);
   }
 }
-function prepare(data, person, paymentReview) {
+function applyToNextYear(data, choice) {
+  if(!choice) return data.lines;
+  if(data.business) throw Error("Use the personal return for these elections.");
+  const forms={...data.lines};
+  for(const [doc,amount,source,apply,refund] of [
+      ["1040",choice.federal,"34","36","35a"],["CA540",choice.california,"97","98","115"]]) {
+    const original=forms[doc], available=original[source]||0;
+    if(!Number.isSafeInteger(amount) || amount<0 || amount>available)
+      throw Error(doc+" · Enter whole dollars from zero through "+available+".");
+    if(amount===0) continue;
+    if(choice.confirmed!==true) throw Error("Confirm how much to apply to 2026 first.");
+    if(original[refund]!==available || (doc==="CA540" && original["99"]!==available))
+      throw Error("Check the original overpayment before making an election.");
+    const remaining=available-amount;
+    forms[doc]={...original,[apply]:amount,[refund]:remaining};
+    if(doc==="CA540") forms[doc]["99"]=remaining;
+  }
+  return forms;
+}
+
+function refundChoices(data, box, put, money) {
+  const fed=data.lines["1040"]["34"]||0, ca=data.lines.CA540["97"]||0;
+  if(!fed && !ca) return null;
+  const group=put(box,"fieldset","");
+  put(group,"legend","Apply part of the overpayment to 2026");
+  const summary=put(box,"p","");
+  summary.setAttribute("aria-live","polite");
+  const confirmLabel=put(box,"label","I reviewed the amounts applied to 2026 above. I understand these elections are binding when filed.");
+  const confirm=put(confirmLabel,"input","");
+  confirm.type="checkbox";
+  confirm.id="confirmApplied";
+  confirmLabel.prepend(confirm);
+  function amount(label,max,id) {
+    if(!max) return null;
+    const input=put(put(group,"label",label+" · Up to "+money(max)),"input","");
+    input.inputMode="numeric";
+    input.autocomplete="off";
+    input.id=id;
+    input.placeholder="0";
+    input.maxLength=8;
+    input.addEventListener("input",update);
+    return input;
+  }
+  const federal=amount("Federal line 36",fed,"applyFederal");
+  const california=amount("California line 98",ca,"applyCalifornia");
+  function read(input) {
+    if(!input || input.value==="") return 0;
+    if(!/^(0|[1-9][0-9]{0,7})$/.test(input.value)) throw Error("Use whole dollars only. Leave blank to request the full refund.");
+    return Number(input.value);
+  }
+  const choice=()=>({federal:read(federal),california:read(california),confirmed:confirm.checked});
+  function update() {
+    confirm.checked=false;
+    confirmLabel.hidden=true;
+    try {
+      const next=choice();
+      const lines=applyToNextYear(data,{...next,confirmed:true});
+      const items=[];
+      if(fed) items.push("Federal "+money(next.federal)+" applied · "+money(lines["1040"]["35a"])+" refund");
+      if(ca) items.push("California "+money(next.california)+" applied · "+money(lines.CA540["115"])+" refund");
+      summary.textContent=items.join(" / ");
+      confirmLabel.hidden=!next.federal && !next.california;
+    } catch(error) {summary.textContent=error.message;}
+  }
+  return {choice,reset() {
+    if(federal) federal.value="";
+    if(california) california.value="";
+    update();
+  }};
+}
+
+function prepare(data, person, paymentReview, election) {
   const docs = {};
   const add = (doc, key, value) => {
     if (value === "") return;
@@ -276,7 +347,7 @@ function prepare(data, person, paymentReview) {
     if (!field || (value === true && !field[1])) throw Error("Unknown field. Get a new kit.");
     docs[doc].push({key, name:field[0], value:value === true ? field[1] : String(value)});
   };
-  for (const [doc, entries] of Object.entries(data.lines)) {
+  for (const [doc, entries] of Object.entries(applyToNextYear(data,election))) {
     docs[doc] = [];
     for (const [key, amount] of Object.entries(entries)) {
       if(doc.startsWith("K1-") && ["19A","19F","19D"].includes(key)) {
@@ -352,7 +423,7 @@ function prepare(data, person, paymentReview) {
   add("CA540","repeatName",full(person.primary));
   add("CA540","repeatSsn",dashed(person.primary.ssn));
   if (docs.E) schedule(data,person,add,full(person.primary)+(data.joint ? " & "+full(person.spouse) : ""),dashed(person.primary.ssn));
-  for (const doc of ["8812","EIC","S1","S2","E","8995","8582","CA3801","4562-A","4562-B","4562-C"]) if (docs[doc] && (doc!=="E" || data.properties.length)) {
+  for (const doc of ["8812","EIC","S1","S2","S3","E","8995","8582","CA3801","4562-A","4562-B","4562-C"]) if (docs[doc] && (doc!=="E" || data.properties.length)) {
     add(doc,"names",full(person.primary)+(data.joint ? " & "+full(person.spouse) : ""));
     add(doc,"ssn",dashed(person.primary.ssn));
   }
@@ -521,7 +592,7 @@ function start() {
   const data = JSON.parse(el("source").textContent);
   const put = (p,tag,text) => {const a=document.createElement(tag);a.textContent=text;p.append(a);return a;};
   const money = n => n.toLocaleString("en-US",{style:"currency",currency:"USD"});
-  let checks;
+  let checks, elections;
   if(data.business) {
     checks=businessSummary(data,el,put,money);
     el("finish").replaceChildren();
@@ -536,16 +607,27 @@ function start() {
       for (const v of [i+1,...job.map(money)]) put(tr,"td",v);
     }
     const fed=data.lines["1040"], ca=data.lines.CA540;
-    const balance=(refund,due) => due ? "balance "+money(due) : "refund "+money(refund || 0);
+    const balance=(refund,due) => due ? "balance "+money(due) : "overpayment "+money(refund || 0);
     el("balances").textContent="Federal "+balance(fed["35a"],fed["37"])+" · California "+balance(ca["115"],ca["114"])+" · Before any penalties or interest";
+    const payments=data.prepayments;
+    if(payments.Federal || payments.FederalExtension || payments.Estimates || payments.Applied || payments.Extension) {
+      const section=el("activity");
+      put(section,"h3","Personal payments beyond W-2 withholding");
+      put(section,"p","Federal line 26 · Estimates including 2024 overpayment applied "+money(payments.Federal));
+      if(payments.FederalExtension) put(section,"p","Schedule 3 line 10 · Federal extension payment "+money(payments.FederalExtension)+" · Check IRS records and exclude fees.");
+      put(section,"p","California line 72 · Estimates "+money(payments.Estimates)+" · 2024 overpayment applied "+money(payments.Applied)+" · FTB 3519 "+money(payments.Extension));
+      put(section,"p","Check both accounts and both spouses’ records where applicable. Verify whole-dollar totals after rounding each line. Correct any difference in TaxPrep and get a new kit.");
+    }
+    elections=refundChoices(data,el("refundChoices"),put,money);
     const hasE=!!data.lines.E;
     checks=[
-      hasE ? "I verified every W-2, directly held rental and final partnership K-1 shown. Only these sources and W-2 withholding apply. I checked federal and California basis, sourcing, full-year residence, prior losses, passive limits and state differences. There are no other payments or adjustments."
-           : "These are all of our 2025 W-2s. I verified every box and payment, including corrections. There is no other income, rental activity, business, K-1, estimated payment or prior-year overpayment.",
+      hasE ? "I verified every W-2, directly held rental and final partnership K-1 shown. Only these income sources apply. I checked federal and California basis, sourcing, full-year residence, prior losses, passive limits and state differences. There are no other adjustments."
+           : "These are all of our 2025 W-2s. I verified every box and payment, including corrections. There is no other income, rental activity, business or K-1.",
+      "I verified W-2 withholding and the personal payments shown, including 2024 amounts applied to 2025. I excluded LLC payments and processing fees. No other payments, former-spouse allocations or extra payment statements are needed on this return.",
       "I confirmed the filing status shown above. All filers are adult U.S. residents under 65, with valid SSNs, full-year principal homes in California, no blindness and no dependency claims against them. The current mailing address is the principal residence.",
       hasE ? "I checked federal and California standard deductions and the separate QBI calculation, if applicable. There are no other deductions, state adjustments, state use tax, uninsured months, marketplace reconciliation, special filings or additional credits."
            : "I checked federal and state deductions, including tips, overtime, vehicle interest and itemizing. Only the standard deductions shown apply. No state adjustments, use tax, additional taxes, uncovered months, marketplace reconciliation, special filings or additional credits including renter’s credit apply.",
-      "I reviewed the digital asset question and answer No. I want any overpayment refunded in full. I decline the election fund, third-party designees, optional donations, voter and donor elections and California health information sharing.",
+      "I reviewed the digital asset question and answer No. I decline the election fund, third-party designees, optional donations, voter and donor elections and California health information sharing.",
       "I checked the filing date, extensions, payments and penalty instructions. No additional return entries for penalties or interest apply.",
       "I verified EIC and child credit eligibility separately, including SSN rules and prior denials. No Form 8862 is required. I have no other dependents."
     ];
@@ -727,6 +809,7 @@ function start() {
   el("personal").onchange=()=>{clear();el("identity").hidden=!el("personal").checked;};
   function reset() {
     clear();
+    elections?.reset();
     if(paymentReporting) paymentReporting.value="";
     if(otherLabel) otherLabel.value="";el("identity").hidden=true;
     for (const c of document.querySelectorAll("input[type=checkbox]")) c.checked=false;
@@ -739,8 +822,10 @@ function start() {
     try {
       if (el("checks").querySelector("input:not(:checked)")) throw Error("Review each assumption first. Stop if any do not apply.");
       const p=el("personal").checked?identity():null;
-      const docs=prepare(data,p,{reporting:paymentReporting?.value,other:otherLabel?.value});
+      const docs=prepare(data,p,{reporting:paymentReporting?.value,other:otherLabel?.value},elections?.choice());
       const files=Object.keys(docs).length;
+      if(elections && (elections.choice().federal || elections.choice().california))
+        put(el("downloads"),"strong",el("refundChoices").querySelector("p").textContent);
       put(el("downloads"),"p",p?"Includes the private identity details you entered.":"Identity omitted. Complete all required identity fields before signing.");
       const bundle=put(el("downloads"),"button","Save all "+files+" review PDFs (.zip)");
       bundle.onclick=()=>download("2025-"+(data.business?"LLC":"personal")+"-review.zip",()=>TaxPdf.bundle(data,docs));
@@ -779,9 +864,10 @@ function start() {
         el("missing").textContent+=" Inspect the printed checkboxes for Schedule E questions A and 27 when applicable. Viewers can hide a stored checkmark. Verify addresses, property types, partnership names, EINs and Form 8995 rows. Complete any omissions manually.";
       }
       }
+      if(docs.S3) el("attachments").textContent+=" Attach Schedule 3 and verify line 15 against Form 1040 line 31.";
       for (const [doc,entries] of Object.entries(docs)) {
         const row=put(el("documents"),"details","");
-        const title=({"1040":"Federal Form 1040","8812":"Schedule 8812","CA540":"California Form 540","EIC":"Schedule EIC","E":"Schedule E","S1":"Schedule 1","S2":"Schedule 2","8995":"Form 8995","8582":"Federal Form 8582","CA3801":"California Form 3801","B1":"Schedule B-1 · ownership","1065":"Form 1065","CA568":"California Form 568"})[doc] ||
+        const title=({"1040":"Federal Form 1040","8812":"Schedule 8812","CA540":"California Form 540","EIC":"Schedule EIC","E":"Schedule E","S1":"Schedule 1","S2":"Schedule 2","S3":"Schedule 3","8995":"Form 8995","8582":"Federal Form 8582","CA3801":"California Form 3801","B1":"Schedule B-1 · ownership","1065":"Form 1065","CA568":"California Form 568"})[doc] ||
           (doc.startsWith("SE-") ? "Schedule SE · "+doc.slice(3) : doc.startsWith("4562-") ? "Form 4562 · rental "+doc.slice(-1) :
           (doc.startsWith("CA")?"California":"Federal")+" K-1 · "+data.members[Number(doc.split("-")[1])-1]);
         put(row,"summary",title);

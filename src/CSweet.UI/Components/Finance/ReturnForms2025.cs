@@ -6,7 +6,7 @@ namespace CSweet.UI.Components.Finance;
 // writer. Keep the exported client API compatible with prior releases.
 public static partial class ReturnForms2026
 {
-    private const string Pin2025 = "DCE82D5C84185F034C67DAF5C60EC8566BE186ABE5C9214CE942A4CBE364C565";
+    private const string Pin2025 = "D367416F424923B335C11CB3D56C546264283AB879EAFF972A8FAA10907C2965";
 
     private static void CheckQbi2025(Sheet main, Sheet? schedule, bool whole)
     {
@@ -39,9 +39,13 @@ public static partial class ReturnForms2026
             throw Invalid();
     }
 
-    private static void CheckSettlement2025(Sheet main, Sheet? family, Sheet? income, Sheet? schedule)
+    private static void CheckSettlement2025(Sheet main, Sheet? family, Sheet? income, Sheet? schedule, Sheet? payments)
     {
-        if (main.Cost("32") != main.Cost("28") + main.Cost("27a") || main.Cost("13b") != (schedule?.Cost("44") ?? 0) ||
+        decimal extension = main.Cost("31", true);
+        if (payments == null ? main.HasAny("31") :
+            extension <= 0 || payments.Values.Count != 2 || payments.Cost("10") != extension || payments.Cost("15") != extension)
+            throw Invalid();
+        if (main.Cost("32") != main.Cost("28") + main.Cost("27a") + extension || main.Cost("13b") != (schedule?.Cost("44") ?? 0) ||
             main.Cost("14") < main.Cost("12e") + main.Cost("13b") ||
             main.Cost("34", true) != Math.Max(0, main.Cost("33") - main.Cost("24")) ||
             main.Cost("37", true) != Math.Max(0, main.Cost("24") - main.Cost("33")) ||
@@ -131,6 +135,16 @@ public static partial class ReturnForms2026
             ["16"] = N("add"), ["17"] = N("agi"), ["18"] = N("deduction"), ["19"] = N("basis"),
             ["31"] = N("regular"), ["62"] = N("health"), ["64"] = N("tax"), ["78"] = Total("paid")
         };
+        if (data.HasAny("estimates", "applied", "extension"))
+        {
+            decimal extra = N("estimates") + N("applied") + N("extension");
+            if (extra == 0 || N("paid") < extra || N("withheld") != Round(N("paid") - extra, 0)) throw Invalid();
+            amounts["72"] = Round(extra, 0);
+            amounts["78"] = N("withheld") + amounts["72"];
+            data.Values.Remove("estimates");
+            data.Values.Remove("applied");
+            data.Values.Remove("extension");
+        }
         if (data.HasAny("taxpayers", "dependents"))
         {
             var people = N("taxpayers");
@@ -147,8 +161,8 @@ public static partial class ReturnForms2026
             amounts["11"] = amounts["32"] = N("credits");
             amounts["33"] = amounts["35"] = amounts["48"] = Math.Max(0, N("regular") - N("credits"));
             // Subtract the reported whole-dollar lines, including at half-dollar ties.
-            amounts["97"] = Math.Max(0, Total("paid") - N("tax"));
-            amounts["100"] = Math.Max(0, N("tax") - Total("paid"));
+            amounts["97"] = Math.Max(0, amounts["78"] - N("tax"));
+            amounts["100"] = Math.Max(0, N("tax") - amounts["78"]);
             data.Values.Remove("taxpayers");
             data.Values.Remove("dependents");
         }

@@ -63,6 +63,16 @@ public sealed partial class BankAccountsRenderingTests
             await renderer.Select(rental, 0, "Loft", "oninput");
             await renderer.Click(rental, "Review answer");
             Assert.True(renderer.HasInput(chat.Id, "rental loft"));
+            var paymentPrompt = Environment.GetEnvironmentVariable("CSWEET_TAX_FIXTURE_OCR") is { Length: > 0 }
+                ? FormReply("state-payments-ocr-family25", Step("state CA paid"))
+                : Step("state CA paid");
+            int california = await Render(paymentPrompt);
+            int estimates = renderer.Child<FinanceTaxOrganizer>(california).Id;
+            await renderer.Select(estimates, 0, "300.25", "oninput");
+            await renderer.Select(estimates, 1, "200", "oninput");
+            await renderer.Select(estimates, 2, "299.25", "oninput");
+            await renderer.Click(estimates, "Review worksheet");
+            Assert.True(renderer.HasInput(chat.Id, "state CA payments 300.25 200 299.25"));
             int costs = await Render(Step("rental loft expenses"));
             int expenses = renderer.Child<FinanceTaxOrganizer>(costs).Id;
             await renderer.Select(expenses, 4, "600", "oninput");
@@ -136,6 +146,9 @@ public sealed partial class BankAccountsRenderingTests
             for (int i = 1; i < 4; i++) await renderer.Select(worksheet, i, "0", "oninput");
             await renderer.Click(worksheet, "Review worksheet");
             Assert.True(renderer.HasInput(chat.Id, "payments 6000 0 0 0"));
+            await renderer.Select(worksheet, 4, "405", "oninput");
+            await renderer.Click(worksheet, "Review worksheet");
+            Assert.True(renderer.HasInput(chat.Id, "payments 6000 0 0 0 405"));
             await renderer.Click(payments, "Switch to chat");
             Assert.True(renderer.HasInput(chat.Id, "leave interview"));
 

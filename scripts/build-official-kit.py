@@ -56,7 +56,7 @@ def bindings(kind, raw):
             name, = [n for n in names.values() if n.endswith(tags)]
             register(label, name)
 
-    if kind in ("SE", "S2"):
+    if kind in ("SE", "S2", "S3"):
         widget("names", 1, 0)
         widget("ssn", 1, 1)
         if kind == "SE":
@@ -117,6 +117,7 @@ def bindings(kind, raw):
             for key, index in [('resident', 62), ('us', 63), ('ctc', 78)]:
                 widget(f"{key}{i}", 1, index + i*2, '1')
         widget('35a', 2, 45)
+        widget('36', 2, 50)
         widget('noDesignee', 2, 54, '2')
         widget('occupation', 2, 58)
         widget('spouseOccupation', 2, 60)
@@ -253,7 +254,7 @@ def bindings(kind, raw):
         for i in range(2):
             for j, key in enumerate(("first", "last", "ssn", "relation")):
                 register(f"{key}{i}", f"540_form_{2003 + 4*i + j}")
-        for key, number in {47:3005, 91:3019, 92:3022, 93:3023, 95:3025, 99:4004, 111:5002,
+        for key, number in {47:3005, 91:3019, 92:3022, 93:3023, 95:3025, 98:4003, 99:4004, 111:5002,
                             114:5006, 115:5007}.items():
             register(str(key), f"540_form_{number}")
         for key, number in dict(same=1029, table=2026, rate=2027, coverage=3021).items():
@@ -276,7 +277,7 @@ def build(folder, agent):
     with zipfile.ZipFile(buf, 'w') as z:
         def add(name, data):
             z.writestr(zipfile.ZipInfo(name), data, compress_type=zipfile.ZIP_DEFLATED)
-        for kind in ("1040", "CA540", "8812", "EIC", "S1", "E", "8995", "1065", "K1", "CA568", "CAK1", "8582", "CA3801", "SE", "S2", "4562", "B1"):
+        for kind in ("1040", "CA540", "8812", "EIC", "S1", "E", "8995", "1065", "K1", "CA568", "CAK1", "8582", "CA3801", "SE", "S2", "S3", "4562", "B1"):
             source, pin = registry[kind]
             raw = checked(folder / (source + ".pdf"), pin)
             maps[kind] = bindings(kind, raw)

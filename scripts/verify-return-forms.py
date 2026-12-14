@@ -14,7 +14,7 @@ from pypdf import PdfReader
 builder = runpy.run_path(str(Path(__file__).with_name("build-return-forms.py")))
 check = builder["check"]
 year = builder["YEAR"]
-files = {"1040": "Form-1040", "S1": "Schedule-1", "S2": "Schedule-2", "8812": "Schedule-8812",
+files = {"1040": "Form-1040", "S1": "Schedule-1", "S2": "Schedule-2", "S3": "Schedule-3", "8812": "Schedule-8812",
          "S1A": "Schedule-1-A", "8995": "Form-8995", "8959": "Form-8959", "8960": "Form-8960",
          "SE-primary": "Schedule-SE-primary", "SE-spouse": "Schedule-SE-spouse",
          "1065": "Form-1065", "E": "Schedule-E", "K1": "Schedule-K-1"}
@@ -44,7 +44,7 @@ def verify(folder, example):
                 check(canonical[path]["/V"] == widget["/V"] == value, (code, key, path))
                 check(f"({value:>13}) Tj".encode() in widget["/AP"]["/N"].get_data(), (code, key))
             if year == 2025 and code == "CA":
-                for key in ("taxpayers", "dependents", "wages", "withheld"):
+                for key in ("taxpayers", "dependents", "wages", "withheld", "estimates", "applied", "extension"):
                     fields.pop(key, None)
             check(not fields, (example, code))
             print(example, code, scope, method, len(nodes), "fields OK")
@@ -94,15 +94,17 @@ def california(folder, example):
                      for index,ordinary in enumerate((member, 20000-member),1)]
     else:
         high = example in ("household25", "qbi25")
-        kids = 0 if example == "wages25" else 2
+        kids = 0 if example in ("wages25", "estimates25", "extension25") else 2
         agi = 168000 if high else 60000
         regular = 7440 if high else 750
         tax = max(0, regular - 306 - kids*475)
+        extra = 800 if example == "estimates25" else 0
+        paid = 1800 + extra
         expected = [("CA540", "CA-540", {"taxpayers":2,"personal":306,"dependents":kids,
                      "dependentCredit":kids*475,"11":306+kids*475,"12":120000 if high else 60000,
                      "13":agi,"14":0,"15":agi,"16":0,"17":agi,"18":11412,"19":agi-11412,
                      "31":regular,"32":306+kids*475,"33":tax,"35":tax,"48":tax,"62":0,"64":tax,
-                     "71":1800,"78":1800,"97":max(0,1800-tax),"100":max(0,tax-1800)})]
+                     "71":1800,"72":extra or "","78":paid,"97":max(0,paid-tax),"100":max(0,tax-paid)})]
     with zipfile.ZipFile(folder / f"forms-{example}.zip") as archive:
         for kind, name, values in expected:
             raw = archive.read(f"State/{name}.pdf")
@@ -121,7 +123,7 @@ def california(folder, example):
 if __name__ == "__main__":
     logging.getLogger("pypdf").setLevel(logging.ERROR)
     if year == 2025:
-        for case in ("household25", "qbi25", "family25", "wages25", "north25", "south25"):
+        for case in ("estimates25", "extension25", "household25", "qbi25", "family25", "wages25", "north25", "south25"):
             verify(Path(sys.argv[1]), case)
             california(Path(sys.argv[1]), case)
         sys.exit(0)
