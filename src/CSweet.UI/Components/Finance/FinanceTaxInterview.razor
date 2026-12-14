@@ -14,6 +14,12 @@
         <strong>Use the attachment control below for one redacted W-2.</strong>
         <button @onclick='() => Stage.InvokeAsync("w2")'>Review image requirements</button>
     }
+    else if (Personal && Year == 2025 && Field == "bankinterest")
+    {
+        <button @onclick='() => Stage.InvokeAsync("bankinterest confirm")'>Confirm domestic interest after review</button>
+        <button @onclick='() => Stage.InvokeAsync("bankinterest clear")'>Clear interest worksheet</button>
+        <FinanceTaxOrganizer Year="Year" Personal="true" Stage="Stage" Focus="bankinterest" />
+    }
     else if (Personal && Year == 2025 && Field == "schedulea")
     {
         <button @onclick='() => Stage.InvokeAsync("schedulea confirm")'>Review Schedule A confirmation</button>
@@ -145,6 +151,11 @@
         @if (supported)
         {
             <button disabled="@(Answer() == null)" @onclick="Review">Review answer</button>
+        }
+        @if (Personal && Year == 2025 && Field == "interest")
+        {
+            <small>Enter zero above for no interest. For ordinary domestic bank interest, review each payer below.</small>
+            <FinanceTaxOrganizer Year="Year" Personal="true" Stage="Stage" Focus="bankinterest" />
         }
         @if (Personal && Year == 2025 && Field == "itemized")
         {

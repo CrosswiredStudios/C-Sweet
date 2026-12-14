@@ -20,7 +20,7 @@ public sealed partial class BankAccountsRenderingTests
                 # 2025 form drafts · personal 2025
                 Incomplete review copy only. Do not file, sign or issue. This snapshot stays in chat. Regenerate after edits.
                 Check the current instructions, missing lines, attachments, names, identifiers and elections offline. Blank fields are unresolved or outside this calculation.
-                Tax rules · 2025 revision 6 · 6CC70CE6007A399694E772198E9BC02FEE4F559C482D26F1F7BB737556A4B00F
+                Tax rules · 2025 revision 7 · 16AEDFE852D4298E8286B253EF3738E0B515DCEDDF8F72C7731D7D9CD5DCC31B
                 CA-ROWS/1 birch,loft|north:primary,south:spouse|0|pal|prior=birch:1000:1000,loft:13000:13000,north:primary:18000:18000,south:spouse:0:0
                 CA-E/1 0 120000.00,12000.00,120000.00,1800.00
                 Download in Finance. The private ZIP contains federal PDF drafts and separate state worksheets.
@@ -53,7 +53,7 @@ public sealed partial class BankAccountsRenderingTests
                 # 2025 form drafts · personal 2025
                 Incomplete review copy only. Do not file, sign or issue. This snapshot stays in chat. Regenerate after edits.
                 Check the current instructions, missing lines, attachments, names, identifiers and elections offline. Blank fields are unresolved or outside this calculation.
-                Tax rules · 2025 revision 6 · 6CC70CE6007A399694E772198E9BC02FEE4F559C482D26F1F7BB737556A4B00F
+                Tax rules · 2025 revision 7 · 16AEDFE852D4298E8286B253EF3738E0B515DCEDDF8F72C7731D7D9CD5DCC31B
                 CA-ROWS/1 birch||0|pal|prior=birch:5000:5000
                 CA-E/1 0 100000.00,12000.00,100000.00,1800.00
                 Download in Finance. The private ZIP contains federal PDF drafts and separate state worksheets.
@@ -86,7 +86,7 @@ public sealed partial class BankAccountsRenderingTests
                 # 2025 form drafts · personal 2025
                 Incomplete review copy only. Do not file, sign or issue. This snapshot stays in chat. Regenerate after edits.
                 Check the current instructions, missing lines, attachments, names, identifiers and elections offline. Blank fields are unresolved or outside this calculation.
-                Tax rules · 2025 revision 6 · 6CC70CE6007A399694E772198E9BC02FEE4F559C482D26F1F7BB737556A4B00F
+                Tax rules · 2025 revision 7 · 16AEDFE852D4298E8286B253EF3738E0B515DCEDDF8F72C7731D7D9CD5DCC31B
                 CA-ROWS/1 |north:spouse|0|pal|prior=north:spouse:18000:18000
                 CA-E/1 0 120000.00,12000.00,120000.00,1800.00
                 Download in Finance. The private ZIP contains federal PDF drafts and separate state worksheets.

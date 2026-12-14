@@ -44,6 +44,35 @@ async function verify(page, sample) {
     const output = page.locator("#result");
     const review = page.locator("#review");
     const error = page.locator("#error");
+    if (sample === "bank25") {
+        for (const check of await page.locator("#checks input").all()) await check.check();
+        await review.click();
+        assert.equal(await error.innerText(), "");
+        const blank = await saveForm(page,"B");
+        assert.match(blank,/2000/);
+        assert(!blank.includes("Example Bank"));
+        assert((await saveBundle(page,false)).includes("Federal/B-review.pdf"));
+        await page.locator("#personal").check();
+        const fields=await page.locator("#identity input").all();
+        const values=["Test","Gray","123456789","1980-03-10","A","Writing",
+            "Demo","Sample","234567890","1985-04-07","","Sales",
+            "77 Example Street","","Sacramento","95814","Sacramento",
+            "First","Child","345678901","2012-01-07","Child","Second","Child","456789012","2013-01-07","Child",
+            "Example Bank One","Example Bank Two"];
+        assert.equal(fields.length,values.length);
+        for(const [i,field] of fields.entries()) await field.fill(values[i]);
+        await review.click();
+        assert.equal(await error.innerText(),"");
+        for(const name of values.slice(-2)) assert((await saveForm(page,"B")).includes(name));
+        const copy=await saveForm(page,"B",true);
+        assert(copy.includes("/V <"+Buffer.from("Example Bank One").toString("hex")+">"));
+        await fields.at(-1).fill("");
+        assert(await output.isHidden());
+        await page.locator("#clear").click();
+        for(const field of fields) assert.equal(await field.inputValue(),"");
+        assert.equal(await page.locator("#downloads button").count(),0);
+        return;
+    }
     if (["ca-only25", "both-itemized25", "ocr-itemized25"].includes(sample)) {
         const stateOnly = sample==="ca-only25", rentals = sample==="ocr-itemized25";
         for (const check of await page.locator("#checks input").all()) await check.check();
@@ -332,7 +361,7 @@ async function verify(page, sample) {
 
 async function main() {
     const [, , file, sample] = process.argv;
-    assert(["ca-only25","both-itemized25","ocr-itemized25","estimates25", "books25", "election25", "improvements25", "prior25", "basis25"].includes(sample));
+    assert(["bank25","ca-only25","both-itemized25","ocr-itemized25","estimates25", "books25", "election25", "improvements25", "prior25", "basis25"].includes(sample));
     const browser = await chromium.launch({executablePath:process.env.CSWEET_TEST_CHROMIUM || undefined});
     try {
         const page = await browser.newPage({offline:true, serviceWorkers:"block"});

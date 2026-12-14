@@ -9,7 +9,7 @@ namespace CSweet.UI.Components.Finance;
 
 public static partial class ReturnForms2026
 {
-    private const string OfficialPin = "BEE2C5995743F83D89A164D89DC790BCAAB4B44605B2096A12D25FC8A7A891B2";
+    private const string OfficialPin = "07054381C949F72E1BA4D9FD7A276B0F166AA5CBE476F9508928B02D27D9D851";
     private const string Witness = "CA-W2/1 ", WagePayments = "CA-W2/2 ", SchedulePayments = "CA-E/2 ";
 
     private const string ScheduleWitness = "CA-E/1 ", Roster = "CA-ROWS/1 ", EntityWitness = "CA-LLC/1 ";
@@ -51,7 +51,7 @@ public static partial class ReturnForms2026
             var jobs = parts.Skip(firstJob).Select(x => x.Split(',').Select(Money).ToArray()).ToArray();
             if (jobs.Any(j => j.Length != 4 || j[0] == 0 || j[2] != j[0] || j[1] + j[3] > j[0])) throw Invalid();
             var wages = jobs.Sum(j => j[0]);
-            if (activity ? wages != Round(wages, 0) || wages > 250000 : Round(wages, 0) is < 40000 or >= 100000) throw Invalid();
+            if (wages > Limits.SeJointThreshold || !activity && Round(wages, 0) < BankRules.MinimumWages) throw Invalid();
             decimal withheld = jobs.Sum(j => j[1]), stateWithheld = jobs.Sum(j => j[3]);
             if (withheld + payments.Federal + payments.FederalExtension > 99_999_999.99m ||
                 stateWithheld + payments.California > 99_999_999.99m) throw Invalid();
@@ -131,7 +131,7 @@ public static partial class ReturnForms2026
     // Author all transfer values from the verified W-2 rows and published tables.
     // Neither chat text nor arbitrary fields from the agent become HTML or PDF input.
     private static Dictionary<string, Dictionary<string, decimal>> TransferLines(
-        WageEvidence evidence, List<Sheet> sheets, Sheet ca, PublishedTables tables, ActivityOrder? order, CSweet.TaxEngine.Calculations.ItemizedExpenses? costs)
+        WageEvidence evidence, List<Sheet> sheets, Sheet ca, PublishedTables tables, ActivityOrder? order, CSweet.TaxEngine.Calculations.ItemizedExpenses? costs, BankEvidence? bank)
     {
         var main = sheets.Single(x => x.Kind == "1040");
         int kids = evidence.Children;
@@ -142,29 +142,35 @@ public static partial class ReturnForms2026
         var extra = new Dictionary<string, Dictionary<string, decimal>>();
         if (order == null && sheets.Any(s => s.Kind is not ("1040" or "8812" or "S3"))) throw Invalid();
         var (schedule, qbi) = order == null ? (0, 0) : ActivityLines(order, sheets, extra, joint, tables);
-        if (order != null) PassiveForms(wage, order, extra["E"], extra);
+        if (evidence.Wages > (joint ? Limits.SeJointThreshold : Limits.SeThreshold)) throw Invalid();
+        int interest = bank?.Totals.Line2b ?? 0;
+        decimal backup = bank?.Totals.Withheld ?? 0;
+        bank?.AddSchedule(extra);
+        if (order != null) PassiveForms(wage + interest, order, extra["E"], extra);
         var jobs = extra.Where(p => p.Key is "SE-primary" or "SE-spouse").Select(p => p.Value).ToArray();
         if (wage + jobs.Sum(j => j["6"]) > (joint ? Limits.SeJointThreshold : Limits.SeThreshold)) throw Invalid();
         decimal se = jobs.Sum(j => j["12"]);
         int half = (int)jobs.Sum(j => j["13"]);
         decimal earnedIncome = wage + jobs.Sum(j => j["2"]) - half;
-        int total = checked(wage + schedule);
+        int total = checked(wage + interest + schedule);
         int income = total - half;
-        if (order != null && (income < tables.HighestEarnedCutoff || income >= (joint ? Limits.JointThreshold : Limits.Threshold)))
+        if (order != null && income < tables.HighestEarnedCutoff || income >= (joint ? Limits.SeJointThreshold : Limits.SeThreshold))
             throw Invalid();
-        var (deduction, standard) = DeductionLines(costs, joint, wage, evidence.StateWithholding, schedule, half, extra);
+        var (deduction, standard) = DeductionLines(costs, joint, wage, interest, evidence.StateWithholding, schedule, half, extra);
         int taxable = Math.Max(0, income - deduction - qbi);
         decimal tax = tables.Federal(taxable, joint);
         decimal used = Math.Min(tax, kids * Limits.Child);
         decimal remaining = Math.Min(kids * Limits.Child - used, kids * Limits.Refundable);
         decimal earned = Round(Math.Max(0, earnedIncome - Limits.EarnedFloor) * Limits.EarnedRate, 0);
         decimal additional = Math.Min(remaining, earned);
-        decimal eic = order == null ? tables.Earned(wage, joint, kids) : 0;
+        int Lookup(int n) => tables.Earned(n, joint, kids);
+        decimal eic = order != null ? 0 : bank == null ? Lookup(wage) :
+            CSweet.TaxEngine.Calculations.BankInterest.Credit(BankRules, wage, bank.Totals, Lookup);
         decimal withheld = Round(evidence.Withholding, 0);
         var payments = evidence.Payments;
         decimal estimated = Round(payments.Federal, 0);
         decimal extension = Round(payments.FederalExtension, 0);
-        decimal paid = withheld + estimated + extension + additional + eic;
+        decimal paid = withheld + (bank?.Totals.Line25b ?? 0) + estimated + extension + additional + eic;
         decimal net = tax - used + se;
 
         Dictionary<string, decimal> federal = new()
@@ -174,6 +180,12 @@ public static partial class ReturnForms2026
             ["19"] = used, ["21"] = used, ["22"] = tax - used, ["24"] = net, ["25a"] = withheld, ["25d"] = withheld,
             ["27a"] = eic, ["28"] = additional, ["32"] = eic + additional + extension, ["33"] = paid
         };
+        if (bank != null)
+        {
+            federal["2b"] = interest;
+            if (backup > 0) federal["25b"] = bank.Totals.Line25b;
+            federal["25d"] += bank.Totals.Line25b;
+        }
         if (payments.Federal > 0) federal["26"] = estimated;
         if (payments.FederalExtension > 0)
         {
@@ -185,14 +197,15 @@ public static partial class ReturnForms2026
         if (order?.Qualified > 0) federal["13a"] = qbi;
         if (paid > net) federal["34"] = paid - net;
         if (paid < net) federal["37"] = net - paid;
-        if (main.Get("1a") != evidence.Wages || main.Get("25a") != evidence.Withholding ||
-            main.Get("25d") != evidence.Withholding || main.Cost("26", true) != payments.Federal ||
+        if (main.Get("1a") != wage || main.Get("25a") != evidence.Withholding ||
+            main.Get("2b") != interest || main.Cost("25b", true) != backup ||
+            main.Get("25d") != evidence.Withholding + backup || main.Cost("26", true) != payments.Federal ||
             main.Cost("31", true) != payments.FederalExtension ||
-            main.Get("33") != evidence.Withholding + payments.Federal + payments.FederalExtension + additional + eic ||
+            main.Get("33") != evidence.Withholding + backup + payments.Federal + payments.FederalExtension + additional + eic ||
             main.Cost("34", true) != Math.Max(0, main.Get("33") - main.Get("24")) ||
             main.Cost("37", true) != Math.Max(0, main.Get("24") - main.Get("33")) ||
             // The raw settlement uses cents. The official copy adds the rounded lines.
-            federal.Any(p => p.Key is not ("33" or "34" or "37") && Round(main.Get(p.Key), 0) != p.Value) ||
+            federal.Any(p => p.Key is not ("25d" or "33" or "34" or "37") && Round(main.Get(p.Key), 0) != p.Value) ||
             main.Values.Any(p => p.Key is not ("status" or "34" or "37") && !federal.ContainsKey(p.Key) && p.Value != 0))
             throw Invalid();
         if (paid > net) federal["35a"] = paid - net;
@@ -272,6 +285,7 @@ public static partial class ReturnForms2026
         if (states.Length != 1 || !states[0].StartsWith(prefix, StringComparison.Ordinal)) throw Invalid();
         var ca = Parse(states[0][prefix.Length..].Split('\n', 2)[0]);
         var costs = ReadItemization(header, business);
+        var bank = BankEvidence.Read(header, business);
         var markers = header.Split('\n').Where(l => new[] { Witness, WagePayments, ScheduleWitness, SchedulePayments, Roster, EntityWitness }
             .Any(k => l.StartsWith(k, StringComparison.Ordinal))).ToArray();
         if (markers.Length == 0) throw Invalid();
@@ -310,7 +324,7 @@ public static partial class ReturnForms2026
             ? JsonSerializer.Deserialize<JsonElement>(ReadSource(source, "partnership.json")) : null;
         var lines = business ? PartnershipLines(members, sheets, ca, terms,
                 partnershipReview!.Value.GetProperty("limits").GetProperty("reportOwnershipAtPercent").GetInt32())
-            : TransferLines(evidence!, sheets, ca, new PublishedTables(source), order, costs);
+            : TransferLines(evidence!, sheets, ca, new PublishedTables(source), order, costs, bank);
         var statements = PartnershipStatements(statementRows, members.Length, lines);
         if (business)
         {
@@ -345,6 +359,7 @@ public static partial class ReturnForms2026
             prepayments = evidence?.Payments, llcPayments, originals, statements, basis = order?.Basis ?? [], assets = order?.Assets ?? [],
             caseTitle = title, business, members, properties = order?.Properties ?? [], owners = order?.Owners ?? [],
             qualified = order?.Qualified ?? 0, joint = !business && sheets.Single(x => x.Kind == "1040").Get("status") == 2,
+            interestPayers = bank?.Payers ?? [],
             kids = evidence?.Children ?? 0, jobs = evidence?.Jobs ?? [], lines,
             maps = JsonSerializer.Deserialize<Dictionary<string, Dictionary<string, string?[]>>>(ReadSource(source, "fields.json"))
         });

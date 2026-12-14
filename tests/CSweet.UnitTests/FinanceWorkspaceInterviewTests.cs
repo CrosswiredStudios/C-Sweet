@@ -160,6 +160,19 @@ public sealed partial class BankAccountsRenderingTests
             await renderer.Select(worksheet, 4, "405", "oninput");
             await renderer.Click(worksheet, "Review worksheet");
             Assert.True(renderer.HasInput(chat.Id, "payments 6000 0 0 0 405"));
+            int bank = renderer.Child<FinanceTaxOrganizer>(await Render(Step("interest"))).Id;
+            await renderer.Select(bank, 0, "1200.25", "oninput");
+            await renderer.Select(bank, 1, "120.10", "oninput");
+            await renderer.Click(bank, "Add interest payer");
+            await renderer.Select(bank, 2, "799.75", "oninput");
+            await renderer.Select(bank, 3, "79.90", "oninput");
+            await renderer.Click(bank, "Review bank interest");
+            Assert.True(renderer.HasInput(chat.Id, "bankinterest 1200.25:120.10 799.75:79.90"));
+            int bankProposal = await Render(FormReply("interest-question25",Step("bankinterest")));
+            await renderer.Click(bankProposal, "Confirm domestic interest after review");
+            Assert.True(renderer.HasInput(chat.Id, "bankinterest confirm"));
+            await renderer.Click(bankProposal, "Clear interest worksheet");
+            Assert.True(renderer.HasInput(chat.Id, "bankinterest clear"));
             int deduction = renderer.Child<FinanceTaxOrganizer>(await Render(Step("itemized"))).Id;
             foreach (var (i, value) in new[] { "0", "0", "6300", "100", "8000", "1000" }.Index())
                 await renderer.Select(deduction, i, value, "oninput");

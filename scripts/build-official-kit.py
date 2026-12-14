@@ -57,7 +57,16 @@ def bindings(kind, raw, review):
             name, = [n for n in names.values() if n.endswith(tags)]
             register(label, name)
 
-    if kind in PROFILE["PersonalDeductions"]:
+    if kind == "B":
+        layout = PROFILE["InterestSchedule"]
+        for key, index in layout["fields"].items():
+            widget(key, 1, index)
+        for key, index in layout["no"].items():
+            widget(key, 1, index, "2")
+        for i in range(layout["rows"]):
+            widget(f"payer{i}", 1, layout["firstName"] + layout["step"] * i)
+            widget(f"amount{i}", 1, layout["firstAmount"] + layout["step"] * i)
+    elif kind in PROFILE["PersonalDeductions"]:
         for key, number in PROFILE["PersonalDeductions"][kind].items():
             if kind == "A":
                 widget(key, 1, number)
@@ -313,6 +322,8 @@ def bindings(kind, raw, review):
 def build(folder, agent):
     root = agent / "src/CSweet.Agent.Finance.TaxPrep"
     rules = json.loads((root / "Rules/2025.json").read_text(encoding="utf-8"))
+    if rules["Bank"]["PayerRows"] != PROFILE["InterestSchedule"]["rows"]:
+        raise ValueError("Different payer counts in Schedule B and annual rules")
     registry = {**PROFILE["Sources"], **PROFILE["Attachments"]}
     buf = io.BytesIO()
     maps = {}

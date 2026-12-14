@@ -20,12 +20,12 @@ public static partial class ReturnForms2026
     }
 
     private static (int Federal, int California) DeductionLines(ItemizedExpenses? costs, bool joint,
-        int wage, decimal withheld, int schedule, int half, Dictionary<string, Dictionary<string, decimal>> forms)
+        int wage, int interest, decimal withheld, int schedule, int half, Dictionary<string, Dictionary<string, decimal>> forms)
     {
         int federal = joint ? Limits.JointStandard : Limits.SingleStandard;
         int state = (int)(joint ? Limits.CaHousehold : Limits.CaSingle);
         if (costs == null) return (federal, state);
-        var agi = wage + schedule - half;
+        var agi = wage + interest + schedule - half;
         var rules = new ItemizationRules(Limits.ItemizedMedicalFloor, Limits.ItemizedSaltLimit,
             Limits.ItemizedSaltPhaseoutStarts, Limits.ItemizedCashGiftLimit, Limits.ItemizedCaliforniaCashGiftLimit,
             Limits.ItemizedCaliforniaMiscFloor);
@@ -47,7 +47,7 @@ public static partial class ReturnForms2026
         {
             var ca = forms["CAAdj"] = new(a)
             {
-                ["I1a"] = wage, ["I1z"] = wage, ["I10"] = wage + schedule, ["I26"] = half, ["I27"] = agi,
+                ["I1a"] = wage, ["I1z"] = wage, ["I10"] = wage + interest + schedule, ["I26"] = half, ["I27"] = agi,
                 ["5aB"] = result.CaliforniaSubtraction, ["5eB"] = result.CaliforniaSubtraction,
                 ["7B"] = result.CaliforniaSubtraction, ["17B"] = result.CaliforniaSubtraction,
                 ["5eC"] = result.CaliforniaAddition, ["7C"] = result.CaliforniaAddition, ["17C"] = result.CaliforniaAddition,
@@ -56,6 +56,7 @@ public static partial class ReturnForms2026
                 ["25"] = result.CaliforniaMiscAllowed, ["26"] = result.CaliforniaTotal,
                 ["28"] = result.CaliforniaTotal, ["29"] = result.CaliforniaTotal, ["30"] = result.CaliforniaTotal
             };
+            if (interest != 0) ca["I2b"] = interest;
             if (forms.ContainsKey("E")) ca["I5"] = schedule;
             if (half != 0) ca["I15"] = half;
         }

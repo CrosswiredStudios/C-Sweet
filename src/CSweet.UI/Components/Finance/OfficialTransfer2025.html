@@ -553,6 +553,7 @@ function prepare(data, person, paymentReview, election, answers, state, family) 
   const status = data.joint ? "joint" : "single";
   flag("1040",status,"home","noDigital","noDesignee");
   flag("CA540",status,"same",data.lines.CA540["19"]>100000?"rate":"table","coverage","noUseTax","noSharing","noDesignee");
+  if (docs.B) flag("B","7aNo","8No");
   if (data.stateOnlyScheduleA) flag("CAAdj","caOnly");
   if (docs["8812"]) {
     flag("8812","12yes");
@@ -602,8 +603,18 @@ function prepare(data, person, paymentReview, election, answers, state, family) 
   add("CA540","county",person.address.county);
   add("CA540","repeatName",full(person.primary));
   add("CA540","repeatSsn",dashed(person.primary.ssn));
+  if (docs.B) {
+    if (!Array.isArray(person.payers) || person.payers.length !== data.interestPayers.length)
+      throw Error("Add every interest payer in source order.");
+    for (const [i,p] of person.payers.entries()) {
+      if (typeof p.name!=="string" || !/^[a-zA-Z0-9][a-zA-Z0-9 .,&'()#/-]{0,39}$/.test(p.name) ||
+          !/[a-zA-Z]/.test(p.name) || /[0-9]{9}/.test(p.name))
+        throw Error("Enter the payer name only, up to 40 characters. Leave out account numbers.");
+      add("B","payer"+i,p.name);
+    }
+  }
   if (docs.E) schedule(data,person,add,full(person.primary)+(data.joint ? " & "+full(person.spouse) : ""),dashed(person.primary.ssn));
-  for (const doc of ["A","CAAdj","8812","EIC","S1","S2","S3","E","8995","8582","CA3801","4562-A","4562-B","4562-C"]) if (docs[doc] && (doc!=="E" || data.properties.length)) {
+  for (const doc of ["A","B","CAAdj","8812","EIC","S1","S2","S3","E","8995","8582","CA3801","4562-A","4562-B","4562-C"]) if (docs[doc] && (doc!=="E" || data.properties.length)) {
     add(doc,"names",full(person.primary)+(data.joint ? " & "+full(person.spouse) : ""));
     add(doc,"ssn",dashed(person.primary.ssn));
   }
@@ -801,8 +812,8 @@ function start() {
     elections=refundChoices(data,el("refundChoices"),put,money);
     const hasE=!!data.lines.E;
     checks=[
-      hasE ? "I verified every W-2, directly held rental and final partnership K-1 shown. Only these income sources apply. I checked federal and California basis, sourcing, full-year residence, prior losses, passive limits and state differences. There are no other adjustments."
-           : "These are all of our 2025 W-2s. I verified every box and payment, including corrections. There is no other income, rental activity, business or K-1.",
+      hasE ? "I verified every W-2, bank interest entry, directly held rental and final partnership K-1 shown. Only these income sources apply. I checked federal and California basis, sourcing, full-year residence, prior losses, passive limits and state differences. There are no other adjustments."
+           : "I verified all 2025 W-2s and any bank interest shown. I verified every box and payment, including corrections. There is no other income, rental activity, business or K-1.",
       "I verified W-2 withholding and the personal payments shown, including 2024 amounts applied to 2025. I excluded LLC payments and processing fees. No other payments, former-spouse allocations or extra payment statements are needed on this return.",
       "I confirmed the filing status shown above. All filers are adult U.S. residents under 65, with valid SSNs, full-year principal homes in California, no blindness and no dependency claims against them. The current mailing address is the principal residence.",
       data.lines.A ? "I checked the deduction choices below. No rental or business costs were counted twice. Medical costs are eligible and unreimbursed, income taxes exclude duplicate withholding, home interest is fully deductible under both laws and the cash gifts have no special limits. I checked personal tax preparation fees and have no other California miscellaneous deductions. No other deductions, income adjustments, credits, other taxes, coverage gaps or special schedules apply."
@@ -816,6 +827,22 @@ function start() {
     if (data.kids) checks.push(hasE
       ? "Each child qualifies for the child tax credit and California exemption, is under 17 at year-end, lived with us in the U.S. all year and has no competing claim. I will check any required student and disability boxes separately."
       : "Each child qualifies for both federal credits and the California exemption, is under 17 at year-end, lived with us in the U.S. all year and has no competing claim. I will check student and disability boxes separately.");
+    if(data.interestPayers.length) {
+      const section=el("activity");
+      put(section,"h3","Bank interest · Form 1099-INT");
+      for(const [i,p] of data.interestPayers.entries())
+        put(section,"p","Payer "+(i+1)+" · taxable "+money(p.Taxable)+" · federal withholding "+money(p.Withheld));
+      put(section,"p","Form 1040 · line 2b "+money(fed["2b"])+" · line 25b "+money(fed["25b"]||0)+
+        ". Totals use the original cents before rounding. Check each amount against your statements.");
+      if(data.lines.B && data.interestPayers.reduce((sum,p,i)=>sum+data.lines.B["amount"+i],0)!==fed["2b"])
+        put(section,"p","The displayed payer rows round separately. Schedule B line 2 uses the sum of the original amounts including cents.");
+      put(section,"p","Total federal withholding on line 25d is "+money(fed["25d"])+
+        ". This adds the rounded W-2 and 1099 lines and can differ from the exact-cent workpaper.");
+      if(data.lines.B) put(section,"p","Schedule B required. Add payer names in this order in the optional identity step or on the saved copy. Check Part III lines 7a and 8 before use.");
+      checks.push("I verified every interest payer and all federal withholding. This ordinary domestic interest is taxable in full in both returns. No foreign accounts, signing authority, foreign trusts, nominee arrangements, state withholding, seller financing, exempt interest, adjustments or other Schedule B triggers apply.");
+    }
+    if(!hasE && fed["1a"]>=100000)
+      checks.push("I checked actual Medicare wages and withholding, investment tax, AMT and any additional payroll taxes. No additional form or payment applies.");
     if(data.lines.A) {
       const section=el("activity"), a=data.lines.A;
       put(section,"h3","Schedule A · Personal deductions");
@@ -944,6 +971,7 @@ function start() {
       input.autocomplete="off";input.spellcheck=false;input.required=!["middle","unit","assets"].includes(key);
       input.type=["dob","started","caStarted"].includes(key)?"date":["ssn","ein","sos","taxId"].includes(key)?"password":"text";
       input.maxLength=({middle:1,zip:5,ssn:9,sos:12,ein:9,taxId:9,kind:1,address:65,first:16,last:20,relation:12,occupation:20,unit:8})[key]||32;
+      if (title.startsWith("Schedule B · Payer ")) input.maxLength=40;
       if (key==="zip") input.pattern="9[0-6][0-9]{3}";
       if(key==="started" || key==="caStarted") {input.min="1800-01-01";input.max="2025-12-31";}
       if(key==="code" || key==="caCode") {input.pattern="[0-9]{6}";input.maxLength=6;}
@@ -970,8 +998,9 @@ function start() {
   const children=Array.from({length:data.kids},(_,i)=>group("Child "+(i+1),{...basic,relation:"Relationship"}));
   const rentals=data.properties.map((alias,i)=>group("Rental "+"ABC"[i]+" · "+alias,{address:"Street, city, state and ZIP",kind:"Type · 1 single-family or 2 multi-family"}));
   const shares=data.owners.map((alias,i)=>group("Partnership "+"ABCD"[i]+" · "+alias.replace(":"," · "),{name:"Partnership name",ein:"EIN · 9 digits"}));
+  const payers=data.lines.B ? data.interestPayers.map((p,i)=>group("Schedule B · Payer "+(i+1)+" · "+money(p.Taxable),{name:"Interest payer name only"})) : [];
   const activities=Array.from({length:data.qualified},(_,i)=>group("Form 8995 · row "+(i+1)+" · "+money(data.lines["8995"]["B"+(i+1)]),{name:"Business name",taxId:"Nine-digit EIN, or enter primary or spouse for that owner’s SSN"}));
-  return ()=>({primary:primary(),spouse:spouse?.(),address:address(),children:children.map(f=>f()),rentals:rentals.map(f=>f()),shares:shares.map(f=>f()),activities:activities.map(f=>f())});
+  return ()=>({primary:primary(),spouse:spouse?.(),address:address(),payers:payers.map(f=>f()),children:children.map(f=>f()),rentals:rentals.map(f=>f()),shares:shares.map(f=>f()),activities:activities.map(f=>f())});
   }
   function businessIdentity() {
     const contact={name:"Legal name",street:"Street and unit",city:"City in California",zip:"California ZIP"};
@@ -1332,13 +1361,14 @@ function start() {
         el("missing").textContent+=" Inspect the printed checkboxes for Schedule E questions A and 27 when applicable. Viewers can hide a stored checkmark. Verify addresses, property types, partnership names, EINs and Form 8995 rows. Complete any omissions manually.";
       }
       }
+      if(docs.B) el("attachments").textContent+=" Include Schedule B with Form 1040 and check every payer name.";
       if(docs.A) el("attachments").textContent+=data.stateOnlyScheduleA?
         " Include Schedule A with the California return only.":" Attach Schedule A to the federal return.";
       if(docs.CAAdj) el("attachments").textContent+=" Include Schedule CA after Form 540 side 6.";
       if(docs.S3) el("attachments").textContent+=" Attach Schedule 3 and verify line 15 against Form 1040 line 31.";
       for (const [doc,entries] of Object.entries(docs)) {
         const row=put(el("documents"),"details","");
-        const title=({"A":data.stateOnlyScheduleA?"Schedule A · California attachment only":"Schedule A · Itemized deductions","CAAdj":"Schedule CA (540) · California adjustments","1040":"Federal Form 1040","8812":"Schedule 8812","CA540":"California Form 540","EIC":"Schedule EIC","E":"Schedule E","S1":"Schedule 1","S2":"Schedule 2","S3":"Schedule 3","8995":"Form 8995","8582":"Federal Form 8582","CA3801":"California Form 3801","B2":"Schedule B-2 · audit election","B1":"Schedule B-1 · ownership","1065":"Form 1065","CA568":"California Form 568"})[doc] ||
+        const title=({"B":"Schedule B · Interest","A":data.stateOnlyScheduleA?"Schedule A · California attachment only":"Schedule A · Itemized deductions","CAAdj":"Schedule CA (540) · California adjustments","1040":"Federal Form 1040","8812":"Schedule 8812","CA540":"California Form 540","EIC":"Schedule EIC","E":"Schedule E","S1":"Schedule 1","S2":"Schedule 2","S3":"Schedule 3","8995":"Form 8995","8582":"Federal Form 8582","CA3801":"California Form 3801","B2":"Schedule B-2 · audit election","B1":"Schedule B-1 · ownership","1065":"Form 1065","CA568":"California Form 568"})[doc] ||
           (doc.startsWith("SE-") ? "Schedule SE · "+doc.slice(3) : doc.startsWith("4562-") ? "Form 4562 · rental "+doc.slice(-1) :
           (doc.startsWith("CA")?"California":"Federal")+" K-1 · "+data.members[Number(doc.split("-")[1])-1]);
         put(row,"summary",title);

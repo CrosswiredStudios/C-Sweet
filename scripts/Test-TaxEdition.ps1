@@ -18,7 +18,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $source = (Resolve-Path -LiteralPath $TaxPrepRoot).Path
 $root = Split-Path $PSScriptRoot -Parent
-foreach ($file in 'CSweet.TaxEngine.Calculations.csproj', 'Itemization.cs') {
+foreach ($file in 'CSweet.TaxEngine.Calculations.csproj', 'Itemization.cs', 'BankInterest.cs') {
     $relative = "src/CSweet.TaxEngine.Calculations/$file"
     $clientCode = [IO.File]::ReadAllText((Join-Path $root $relative)).ReplaceLineEndings()
     $agentCode = [IO.File]::ReadAllText((Join-Path $source $relative)).ReplaceLineEndings()

@@ -15,7 +15,7 @@ public static partial class ReturnForms2026
         internal decimal Overall => Math.Max(0, Prior - Current);
     }
 
-    private static void PassiveForms(int wages, ActivityOrder order, Dictionary<string, decimal> e,
+    private static void PassiveForms(int wagesAndInterest, ActivityOrder order, Dictionary<string, decimal> e,
         Dictionary<string, Dictionary<string, decimal>> result)
     {
         var rows = new List<PassiveActivity>();
@@ -67,7 +67,7 @@ public static partial class ReturnForms2026
             {
                 f["4"] = Math.Min(-net, -f["1d"]);
                 f["5"] = Limits.PassiveCeiling;
-                f["6"] = wages + e.GetValueOrDefault("29ak");
+                f["6"] = wagesAndInterest + e.GetValueOrDefault("29ak");
                 if (f["5"] > f["6"])
                 {
                     f["7"] = f["5"] - f["6"];

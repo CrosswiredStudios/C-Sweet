@@ -153,7 +153,7 @@ public sealed partial class BankAccountsRenderingTests
         # 2025 form drafts · personal 2025
         Incomplete review copy only. Do not file, sign or issue. This snapshot stays in chat. Regenerate after edits.
         Check the current instructions, missing lines, attachments, names, identifiers and elections offline. Blank fields are unresolved or outside this calculation.
-        Tax rules · 2025 revision 6 · 6CC70CE6007A399694E772198E9BC02FEE4F559C482D26F1F7BB737556A4B00F
+        Tax rules · 2025 revision 7 · 16AEDFE852D4298E8286B253EF3738E0B515DCEDDF8F72C7731D7D9CD5DCC31B
         Check all identifying fields, dependent details, elections, digital assets, qualified business income, EITC, credits, estimated penalties, refund instructions and signatures separately. California or other state returns may require further schedules.
         Form 1040 · single. Check age, blindness, dependents, income classifications, deduction eligibility, credit limits, AMT, NIIT and Additional Medicare Tax.
         Reconcile 1,000.58 USD of payments before the additional child credit.
@@ -163,7 +163,7 @@ public sealed partial class BankAccountsRenderingTests
         Download in Finance. The private ZIP contains federal PDF drafts and separate state worksheets.
         ```text
         CSWEET-2025/1
-        1040 status=1 1a=75000.72 1z=75000.72 2b=0 8=0 9=75000.72 10=0 11a=75000.72 11b=75000.72 12e=15750 13b=0 14=15750 15=59250.72 16=7955 18=7955 19=0 21=0 22=7955 23=0 24=7955 25a=1000.58 25b=0 25c=0 25d=1000.58 26=0 28=0 27a=0 32=0 33=1000.58 37=6954.42
+        1040 status=1 1a=75001 1z=75001 2b=0 8=0 9=75001 10=0 11a=75001 11b=75001 12e=15750 13b=0 14=15750 15=59251 16=7955 18=7955 19=0 21=0 22=7955 23=0 24=7955 25a=1000.58 25b=0 25c=0 25d=1000.58 26=0 28=0 27a=0 32=0 33=1000.58 37=6954.42
         END
         ```
         ## State worksheet · CA
@@ -188,7 +188,7 @@ public sealed partial class BankAccountsRenderingTests
         # 2025 form drafts · personal 2025
         Incomplete review copy only. Do not file, sign or issue. This snapshot stays in chat. Regenerate after edits.
         Check the current instructions, missing lines, attachments, names, identifiers and elections offline. Blank fields are unresolved or outside this calculation.
-        Tax rules · 2025 revision 6 · 6CC70CE6007A399694E772198E9BC02FEE4F559C482D26F1F7BB737556A4B00F
+        Tax rules · 2025 revision 7 · 16AEDFE852D4298E8286B253EF3738E0B515DCEDDF8F72C7731D7D9CD5DCC31B
         Check all identifying fields, dependent details, elections, digital assets, qualified business income, EITC, credits, estimated penalties, refund instructions and signatures separately. California or other state returns may require further schedules.
         Form 1040 · joint. Check age, blindness, dependents, income classifications, deduction eligibility, credit limits, AMT, NIIT and Additional Medicare Tax.
         Reconcile 6,000.00 USD of payments before the additional child credit.
@@ -223,7 +223,7 @@ public sealed partial class BankAccountsRenderingTests
         # 2025 form drafts · personal 2025
         Incomplete review copy only. Do not file, sign or issue. This snapshot stays in chat. Regenerate after edits.
         Check the current instructions, missing lines, attachments, names, identifiers and elections offline. Blank fields are unresolved or outside this calculation.
-        Tax rules · 2025 revision 6 · 6CC70CE6007A399694E772198E9BC02FEE4F559C482D26F1F7BB737556A4B00F
+        Tax rules · 2025 revision 7 · 16AEDFE852D4298E8286B253EF3738E0B515DCEDDF8F72C7731D7D9CD5DCC31B
         Check all identifying fields, dependent details, elections, digital assets, qualified business income, EITC, credits, estimated penalties, refund instructions and signatures separately. California or other state returns may require further schedules.
         Complete Schedule EIC for the verified qualifying children before filing. Check any Form 8862 requirement.
         Form 1040 · joint. Check age, blindness, dependents, income classifications, deduction eligibility, credit limits, AMT, NIIT and Additional Medicare Tax.
@@ -260,7 +260,7 @@ public sealed partial class BankAccountsRenderingTests
         # 2025 form drafts · personal 2025
         Incomplete review copy only. Do not file, sign or issue. This snapshot stays in chat. Regenerate after edits.
         Check the current instructions, missing lines, attachments, names, identifiers and elections offline. Blank fields are unresolved or outside this calculation.
-        Tax rules · 2025 revision 6 · 6CC70CE6007A399694E772198E9BC02FEE4F559C482D26F1F7BB737556A4B00F
+        Tax rules · 2025 revision 7 · 16AEDFE852D4298E8286B253EF3738E0B515DCEDDF8F72C7731D7D9CD5DCC31B
         Check all identifying fields, dependent details, elections, digital assets, qualified business income, EITC, credits, estimated penalties, refund instructions and signatures separately. California or other state returns may require further schedules.
         Form 8995 · Enter business names and identifying numbers offline in the reviewed order. Verify each Section 199A amount and retain loss carryover records.
         Form 1040 · joint. Check age, blindness, dependents, income classifications, deduction eligibility, credit limits, AMT, NIIT and Additional Medicare Tax.
@@ -312,7 +312,7 @@ public sealed partial class BankAccountsRenderingTests
         # 2025 form drafts · personal 2025
         Incomplete review copy only. Do not file, sign or issue. This snapshot stays in chat. Regenerate after edits.
         Check the current instructions, missing lines, attachments, names, identifiers and elections offline. Blank fields are unresolved or outside this calculation.
-        Tax rules · 2025 revision 6 · 6CC70CE6007A399694E772198E9BC02FEE4F559C482D26F1F7BB737556A4B00F
+        Tax rules · 2025 revision 7 · 16AEDFE852D4298E8286B253EF3738E0B515DCEDDF8F72C7731D7D9CD5DCC31B
         Check all identifying fields, dependent details, elections, digital assets, qualified business income, EITC, credits, estimated penalties, refund instructions and signatures separately. California or other state returns may require further schedules.
         Form 1040 · joint. Check age, blindness, dependents, income classifications, deduction eligibility, credit limits, AMT, NIIT and Additional Medicare Tax.
         Reconcile 16,500.00 USD of payments before the additional child credit.
@@ -362,7 +362,7 @@ public sealed partial class BankAccountsRenderingTests
         # 2025 form drafts · business 2025 north
         Incomplete review copy only. Do not file, sign or issue. This snapshot stays in chat. Regenerate after edits.
         Check the current instructions, missing lines, attachments, names, identifiers and elections offline. Blank fields are unresolved or outside this calculation.
-        Tax rules · 2025 revision 6 · 6CC70CE6007A399694E772198E9BC02FEE4F559C482D26F1F7BB737556A4B00F
+        Tax rules · 2025 revision 7 · 16AEDFE852D4298E8286B253EF3738E0B515DCEDDF8F72C7731D7D9CD5DCC31B
         Check all identifying fields, dependent details, elections, digital assets, qualified business income, EITC, credits, estimated penalties, refund instructions and signatures separately. California or other state returns may require further schedules.
         - Form 1065 line 13 · 10,000.00 USD
         Form 1065 line 21 · Other deductions · 0.00 USD
@@ -398,7 +398,7 @@ public sealed partial class BankAccountsRenderingTests
         # 2025 form drafts · business 2025 south
         Incomplete review copy only. Do not file, sign or issue. This snapshot stays in chat. Regenerate after edits.
         Check the current instructions, missing lines, attachments, names, identifiers and elections offline. Blank fields are unresolved or outside this calculation.
-        Tax rules · 2025 revision 6 · 6CC70CE6007A399694E772198E9BC02FEE4F559C482D26F1F7BB737556A4B00F
+        Tax rules · 2025 revision 7 · 16AEDFE852D4298E8286B253EF3738E0B515DCEDDF8F72C7731D7D9CD5DCC31B
         Check all identifying fields, dependent details, elections, digital assets, qualified business income, EITC, credits, estimated penalties, refund instructions and signatures separately. California or other state returns may require further schedules.
         - Form 1065 line 13 · 10,000.00 USD
         Form 1065 line 21 · Other deductions · 0.00 USD

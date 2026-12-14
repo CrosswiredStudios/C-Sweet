@@ -1,7 +1,7 @@
 @using System.Text.RegularExpressions
 
 <details class="panel organizer" open="@(Focus != null)">
-    <summary>@(Focus == "schedulea" ? "Compare personal deductions · Schedule A" : Focus == "llcPayments" ? "LLC payments · Form 568" : Focus == "caPayments" ? "California payments · Form 540" : Focus == "rentalcosts" ? "Itemize rental costs" : Focus == "building" ? "Residential rental · Form 4562" : Personal ? "Federal and state worksheets" : "Partnership costs and allocations")</summary>
+    <summary>@(Focus == "bankinterest" ? "Bank interest · Form 1099-INT" : Focus == "schedulea" ? "Compare personal deductions · Schedule A" : Focus == "llcPayments" ? "LLC payments · Form 568" : Focus == "caPayments" ? "California payments · Form 540" : Focus == "rentalcosts" ? "Itemize rental costs" : Focus == "building" ? "Residential rental · Form 4562" : Personal ? "Federal and state worksheets" : "Partnership costs and allocations")</summary>
     <div class="stack">
         <small>Use aliases, verified amounts and counts only. Keep names, addresses and tax IDs offline. Review each entry in private chat before sending it. Sent entries stay in chat history.</small>
         <label hidden="@(Focus != null)">Worksheet
@@ -14,6 +14,7 @@
                     <option value="payments">Federal payments · Form 1040</option>
                     @if (Year == 2025)
                     {
+                        <option value="bankinterest">Bank interest · Form 1099-INT</option>
                         <option value="schedulea">Compare personal deductions · Schedule A</option>
                         <option value="caPayments">California payments · Form 540</option>
                     }
@@ -46,7 +47,26 @@
                 <input autocomplete="off" maxlength="20" placeholder="For example, north" @bind="_name" @bind:event="oninput" @bind:after="ResetAmounts" />
             </label>
         }
-        @if (_section is "schedulea" or "balance" or "payments" or "caPayments" or "llcPayments" or "deductions" or "rentalcosts" or "payroll" or "statement" or "closing" or "terms" or "split" or "capital" or "medicare" or "niit" or "resident")
+        @if (Personal && Year == 2025 && _section == "bankinterest")
+        {
+            <p>Use one row per payer in statement order. Combine payments from the same payer. Include only ordinary domestic interest taxable in full federally and in California. Keep payer names and account numbers offline.</p>
+            @foreach (var (i,row) in _payers.Index())
+            {
+                <div class="pair" @key="row">
+                    <label>Payer @(i+1) · Box 1 interest
+                        <input autocomplete="off" inputmode="decimal" maxlength="11" @bind="row.Interest" @bind:event="oninput" />
+                    </label>
+                    <label>Box 4 federal withholding, if any
+                        <input autocomplete="off" inputmode="decimal" maxlength="11" @bind="row.Withheld" @bind:event="oninput" />
+                    </label>
+                </div>
+            }
+            <small>Replace the full list each time. Enter federal withholding again in the 1099 payment total. Other boxes and foreign accounts need separate review.</small>
+            <button disabled="@(_payers.Count >= TaxLimits2025.BankPayerRows)" @onclick="() => _payers.Add(new())">Add interest payer</button>
+            <button disabled="@(_payers.Count < 2)" @onclick="() => _payers.RemoveAt(_payers.Count-1)">Remove last payer</button>
+            <button disabled="@(BankCommand() == null)" @onclick="() => Stage.InvokeAsync(BankCommand()!)">Review bank interest</button>
+        }
+        else if (_section is "schedulea" or "balance" or "payments" or "caPayments" or "llcPayments" or "deductions" or "rentalcosts" or "payroll" or "statement" or "closing" or "terms" or "split" or "capital" or "medicare" or "niit" or "resident")
         {
             <p>@DetailInstructions</p>
             @if (_section == "closing")
@@ -361,7 +381,28 @@
     private void ClearAmount() => _a = "";
     private string _ordinary = "", _rent = "";
     private string _distribution = "", _analysis = "";
-    private void ResetAmounts() { _earlier.Clear(); _method = _opening = _distribution = _analysis = _ordinary = _rent = _a = _b = _c = _d = ""; Array.Fill(_bases, ""); Array.Fill(_months, ""); _inputs.Clear(); }
+    private sealed class PayerEntry
+    {
+        public string Interest { get; set; } = "";
+        public string Withheld { get; set; } = "";
+    }
+    private readonly List<PayerEntry> _payers = [new()];
+    private string? BankCommand()
+    {
+        if (!Personal || Year != 2025 || _payers.Count > TaxLimits2025.BankPayerRows) return null;
+        var entries = new List<string>();
+        foreach (var payer in _payers)
+        {
+            string interest = payer.Interest.Trim(), withheld = payer.Withheld.Trim();
+            if (!Number(interest) || !decimal.TryParse(interest, System.Globalization.CultureInfo.InvariantCulture, out var amount) ||
+                amount <= 0 || (withheld.Length > 0 && (!Number(withheld) ||
+                !decimal.TryParse(withheld, System.Globalization.CultureInfo.InvariantCulture, out var tax) || tax > amount))) return null;
+            entries.Add(withheld.Length == 0 ? interest : interest + ":" + withheld);
+        }
+        return "bankinterest " + string.Join(' ', entries);
+    }
+
+    private void ResetAmounts() { _payers.Clear(); _payers.Add(new()); _earlier.Clear(); _method = _opening = _distribution = _analysis = _ordinary = _rent = _a = _b = _c = _d = ""; Array.Fill(_bases, ""); Array.Fill(_months, ""); _inputs.Clear(); }
     private string _state = "";
     private void Reset() { _state = _name = ""; ResetAmounts(); }
     private Task ReviewShare() => Stage.InvokeAsync($"k1 {Alias} {_person} {_form} {_a} {_b} " +
