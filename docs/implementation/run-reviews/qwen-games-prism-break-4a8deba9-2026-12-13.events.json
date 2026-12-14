@@ -1,0 +1,147 @@
+{
+  "organization": "4a8deba9-9744-4be5-b8fc-d12f670dedca",
+  "project": "489d288a-4a6a-4a0c-b1ba-7ead0d334f9d",
+  "note": "December 14 rollout through verified execution pickup. Earlier observations are in the run review.",
+  "events": [
+    {
+      "id": "update-victor",
+      "observedAt": "2026-12-14T16:30:03.586Z",
+      "from": "Operator",
+      "to": "Victor",
+      "purpose": "Install Technical Director 6.17.0",
+      "result": "Connected at 08:31:30 Pacific and acknowledged configuration",
+      "nextOwner": "Victor",
+      "source": "AgentInstallations and AgentRuntimeInstances, commit 61d2e35"
+    },
+    {
+      "id": "update-gabriel",
+      "observedAt": "2026-12-14T16:30:25.246Z",
+      "from": "Operator",
+      "to": "Gabriel",
+      "purpose": "Install Producer 6.26.0",
+      "result": "Pending until next start",
+      "nextOwner": "Headquarters",
+      "source": "AgentInstallations, commit 3b1167c"
+    },
+    {
+      "id": "producer-review",
+      "observedAt": "2026-12-14T16:33:20.936Z",
+      "from": "Headquarters",
+      "to": "Gabriel",
+      "purpose": "Run scheduled review",
+      "result": "Connected at 08:34:06 Pacific and discovered the retained clarification",
+      "nextOwner": "Gabriel",
+      "source": "AgentWorkItems and AgentRuntimeInstances"
+    },
+    {
+      "id": "review-4b1b89ff",
+      "observedAt": "2026-12-14T16:34:10.923Z",
+      "from": "Gabriel",
+      "to": "Gabriel",
+      "purpose": "Resolve missing ticket 14 inputs",
+      "result": "One input review queued and completed at 08:34:22 Pacific",
+      "nextOwner": "Gabriel",
+      "source": "CoreWorkTasks producer-input-review:4b1b89ff70624658b2ceb7521263f4a7"
+    },
+    {
+      "id": "cancel-1fbab0da",
+      "observedAt": "2026-12-14T16:34:20.867Z",
+      "from": "Gabriel",
+      "to": "Headquarters",
+      "purpose": "Stop the stalled sprint",
+      "result": "One cancellation, 11 preserved and unfinished 14 and 15 returned to the backlog",
+      "nextOwner": "Gabriel",
+      "source": "WorkSprints 1fbab0da-5934-41dc-acff-02c0a39c1e29 and WorkOrchestrationEvents"
+    },
+    {
+      "id": "schedule-de8ce54c",
+      "observedAt": "2026-12-14T16:34:21.720Z",
+      "from": "Gabriel",
+      "to": "Gabriel",
+      "purpose": "Order missing inputs",
+      "result": "Active scheduling constraints order 11, 12, 13, 14, 15",
+      "nextOwner": "Gabriel",
+      "source": "PluginOperationalStates producer-input-schedule:de8ce54c02294718bf52affe4d8273a8 revision 2"
+    },
+    {
+      "id": "prepare-ee18b9d3",
+      "observedAt": "2026-12-14T16:34:23.035Z",
+      "from": "Headquarters",
+      "to": "Gabriel",
+      "purpose": "Prepare Sprint 2",
+      "result": "One successor preparation queued",
+      "nextOwner": "Gabriel",
+      "source": "AgentWorkItems ee18b9d3-003c-4099-b58a-4d50a3dd8410"
+    },
+    {
+      "id": "estimate-f8f2e9b7",
+      "observedAt": "2026-12-14T16:34:23.809Z",
+      "from": "Gabriel",
+      "to": "Adrian",
+      "purpose": "Estimate candidate work",
+      "result": "Claimed 08:35:42.345 Pacific on first attempt and completed 08:35:50.566",
+      "nextOwner": "Gabriel",
+      "source": "AgentWorkItems f8f2e9b7-7ee7-4eef-9405-ee3b8a56e6fc and AgentWorkAttempts"
+    },
+    {
+      "id": "receive-fe9aa244",
+      "observedAt": "2026-12-14T16:35:50.433Z",
+      "from": "Adrian",
+      "to": "Gabriel",
+      "purpose": "Return estimate",
+      "result": "Claimed in 263 ms and completed on first attempt",
+      "nextOwner": "Gabriel",
+      "source": "AgentWorkItems fe9aa244-11b7-4e5f-a27b-d63068b3fc2e"
+    },
+    {
+      "id": "sprint-62c35408",
+      "observedAt": "2026-12-14T16:35:54.462Z",
+      "from": "Gabriel",
+      "to": "Headquarters",
+      "purpose": "Create Production Sprint 2",
+      "result": "Planned",
+      "nextOwner": "Gabriel",
+      "source": "WorkSprints 62c35408-6d1e-48c4-9c9e-33613b6b219b"
+    },
+    {
+      "id": "scope-62c35408",
+      "observedAt": "2026-12-14T16:37:14.137Z",
+      "from": "Gabriel",
+      "to": "Headquarters",
+      "purpose": "Select prerequisite work",
+      "result": "Only ticket 12 assigned to Sprint 2",
+      "nextOwner": "Gabriel",
+      "source": "CoreWorkTasks VG489D288A4A-12"
+    },
+    {
+      "id": "start-62c35408",
+      "observedAt": "2026-12-14T16:37:17.528Z",
+      "from": "Gabriel",
+      "to": "Headquarters",
+      "purpose": "Start Sprint 2",
+      "result": "One start after preflight",
+      "nextOwner": "Headquarters",
+      "source": "WorkSprints 62c35408-6d1e-48c4-9c9e-33613b6b219b and WorkOrchestrationEvents"
+    },
+    {
+      "id": "lease-31cf1f78",
+      "observedAt": "2026-12-14T16:37:18.359Z",
+      "from": "Headquarters",
+      "to": "Adrian",
+      "purpose": "Execute ticket 12",
+      "result": "One lease 358 ms after queueing",
+      "nextOwner": "Adrian",
+      "source": "WorkExecutionAttempts d1ae55f7-303a-4e55-a34f-5e26fe47995b and AgentWorkItems 31cf1f78-6fe9-4f6a-b186-572ea120b8df"
+    },
+    {
+      "id": "generate-56bfe424",
+      "observedAt": "2026-12-14T16:37:43.984Z",
+      "from": "Inference provider",
+      "to": "Adrian",
+      "purpose": "Generate output on ticket 12",
+      "result": "Completed model call with 1,934 output tokens",
+      "nextOwner": "Adrian",
+      "source": "AgentRunLogs 56bfe424-e5d2-4a8e-aaca-7e733faf4225"
+    }
+  ]
+}
