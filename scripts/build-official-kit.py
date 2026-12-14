@@ -61,7 +61,9 @@ def bindings(kind, raw):
         if kind == "SE":
             widget("8a", 1, 14)
     elif kind == "4562":
-        for label, index in {"names":0, "activity":1, "ssn":2, "19iDate":74, "19iBasis":75, "19i":79}.items():
+        for label, index in {"names":0, "activity":1, "ssn":2, "17":24,
+                             "19iDate":74, "19iBasis":75, "19i":79,
+                             "19iSecondDate":80, "19iSecondBasis":81, "19iSecond":85}.items():
             widget(label, 1, index)
         for index, label in enumerate(("22", "23a", "23b"), 1):
             widget(label, 2, index)
@@ -176,6 +178,8 @@ def bindings(kind, raw):
         widget("domestic", 1, 15, "1")
         widget("individual", 1, 20)
         widget("noBuiltIn", 1, 45, "2")
+        widget("codeZ", 1, 100)
+        widget("statement", 1, 101)
         for index, label in enumerate(("codeA", "14a", "codeC", "14c"), 75):
             widget(label, 1, index)
         for i in range(6):

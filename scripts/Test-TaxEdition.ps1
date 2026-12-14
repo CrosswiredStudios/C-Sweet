@@ -40,11 +40,9 @@ $env:CSWEET_TEST_PACKET_DIR = $run
 $env:CSWEET_TAX_DEMO = $null
 $env:CSWEET_TAX_VISION_URL = $null
 $flags = @('--no-restore', '-c', 'Release', '-p:UseSharedCompilation=false', '-m:3')
+# Never switch to a stale default Release binary when reusing the last edition build.
+$flags += '-p:BaseOutputPath=bin/TaxEdition/'
 if ($SkipClientBuild) { $flags += '--no-build' }
-else {
-    # A separate test host may keep the default Release binaries locked on Windows.
-    $flags += '-p:BaseOutputPath=bin/TaxEdition/'
-}
 Push-Location $root
 try {
     $env:CSWEET_TAX_FIXTURE_OCR = $null

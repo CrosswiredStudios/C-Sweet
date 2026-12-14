@@ -78,6 +78,15 @@ public sealed partial class BankAccountsRenderingTests
             await renderer.Select(building, 2, "7", "oninput");
             await renderer.Click(building, "Review depreciation");
             Assert.True(renderer.HasInput(chat.Id, "rental birch building 330000 2025 7"));
+            await renderer.Select(building, 3, "66000", "oninput");
+            await renderer.Select(building, 4, "12", "oninput");
+            await renderer.Click(building, "Review depreciation");
+            Assert.True(renderer.HasInput(chat.Id, "rental birch building 330000 2025 7 addition 66000 12"));
+            await renderer.Select(building, 1, "2021", "oninput");
+            await renderer.Select(building, 5, "13200", "oninput");
+            await renderer.Select(building, 6, "10", "oninput");
+            await renderer.Click(building, "Review depreciation");
+            Assert.True(renderer.HasInput(chat.Id, "rental birch building 330000 2021 7 addition 66000 12 addition 13200 10"));
 
             int treatment = await Render(FormReply("treatment25", Step("k1 north spouse treatment")));
             await renderer.Select(treatment, 0, "nonpassive");
@@ -137,6 +146,14 @@ public sealed partial class BankAccountsRenderingTests
             await renderer.Select(member, 2, "12000", "oninput");
             await renderer.Click(member, "Review worksheet");
             Assert.True(renderer.HasInput(entity.Id, "partner beta se 8000 12000"));
+            prompt = FormReply("statement-question25", Step("partner statement").Replace("personal 2025", "business 2025 north"));
+            panel = await renderer.RenderTools(entity.Instance, prompt);
+            member = renderer.Child<FinanceTaxOrganizer>(renderer.Child<FinanceTaxInterview>(panel).Id).Id;
+            await renderer.Select(member, 0, "Beta", "oninput");
+            await renderer.Select(member, 1, "0", "oninput");
+            await renderer.Select(member, 2, "6000", "oninput");
+            await renderer.Click(member, "Review worksheet");
+            Assert.True(renderer.HasInput(entity.Id, "partner beta statement ordinary 0 6000"));
             Assert.DoesNotContain(handler.Requests, p => p.Contains("communications"));
         });
     }

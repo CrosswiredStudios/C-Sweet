@@ -24,6 +24,7 @@
                     <option value="capital">Member capital · Schedule K-1</option>
                     @if (Year == 2025)
                     {
+                        <option value="statement">Statement A · Schedule K-1 box 20</option>
                         <option value="payroll">Nonfarm earnings · Schedule K-1 box 14</option>
                         <option value="terms">Ownership and liabilities · Schedule K-1</option>
                     }
@@ -31,13 +32,13 @@
                 }
             </select>
         </label>
-        @if (_section is "partner" or "payroll" or "terms" or "capital" or "split" or "rental" or "k1")
+        @if (_section is "partner" or "payroll" or "statement" or "terms" or "capital" or "split" or "rental" or "k1")
         {
             <label>@(!Personal ? "Member" : _section == "rental" ? "Property" : "Entity") alias
                 <input autocomplete="off" maxlength="20" placeholder="For example, north" @bind="_name" @bind:event="oninput" @bind:after="ResetAmounts" />
             </label>
         }
-        @if (_section is "payments" or "deductions" or "rentalcosts" or "payroll" or "terms" or "split" or "capital" or "medicare" or "niit" or "resident")
+        @if (_section is "payments" or "deductions" or "rentalcosts" or "payroll" or "statement" or "terms" or "split" or "capital" or "medicare" or "niit" or "resident")
         {
             <p>@DetailInstructions</p>
             @if (_section == "resident")
@@ -60,7 +61,7 @@
             {
                 <small>Enter percentages to two decimal places. Use whole dollars for each balance. Verify federal and California debt classifications separately.</small>
             }
-            else if (_section == "payroll")
+            else if (_section is "payroll" or "statement")
             {
                 <small>Enter whole dollars, using zero where applicable.</small>
             }
@@ -130,7 +131,7 @@
             }
             <details open="@(_section == "building")">
                 <summary>Calculate residential building depreciation</summary>
-                <p>Use only for a fully rented residential building held through year-end under 27.5-year GDS. Exclude land, conversions, improvements, mixed use and dispositions. Verify the placed-in-service date and prior depreciation.</p>
+                <p>Use only for a fully rented residential building held through year-end under 27.5-year GDS. Exclude land, conversions, mixed use and dispositions. Keep improvements out of the building basis. Verify the placed-in-service date and prior depreciation.</p>
                 @if (Year == 2025)
                 {
                     <small>For a building placed in service in 2025, use whole dollars for Form 4562. This replaces the depreciation amount for @Alias.</small>
@@ -140,7 +141,19 @@
                     <label>Service year<input autocomplete="off" inputmode="numeric" maxlength="4" @bind="_c" @bind:event="oninput" /></label>
                     <label>Service month (1–12)<input autocomplete="off" inputmode="numeric" maxlength="2" @bind="_d" @bind:event="oninput" /></label>
                 </div>
-                <button disabled="@(!BuildingReady)" @onclick='() => Stage.InvokeAsync($"rental {Alias} building {_b} {_c} {_d}")'>Review depreciation</button>
+                @if (Year == 2025)
+                {
+                    <small>Optional 2025 structural improvements must qualify for the same 27.5-year method. Match the improvement total already entered. Exclude appliances and equipment. Each new asset uses one of two Form 4562 rows.</small>
+                    @for (int i = 0; i < 2; i++)
+                    {
+                        int row = i;
+                        <div class="pair">
+                            <label>Improvement @(row+1) basis<input autocomplete="off" inputmode="numeric" maxlength="8" @bind="_bases[row]" @bind:event="oninput" /></label>
+                            <label>2025 service month<input autocomplete="off" inputmode="numeric" maxlength="2" @bind="_months[row]" @bind:event="oninput" /></label>
+                        </div>
+                    }
+                }
+                <button disabled="@(BuildingCommand == null)" @onclick="ReviewBuilding">Review depreciation</button>
             </details>
             @if (_section == "rental")
             {
@@ -223,10 +236,29 @@
     private string Alias => _name.Trim().ToLowerInvariant();
     private bool ValidName => Regex.IsMatch(Alias, @"^[a-z][a-z-]{0,19}$");
     private bool ValidLine => _line is "personal" or "rented" ? Regex.IsMatch(_a, "^[0-9]{1,3}$") && int.Parse(_a) <= 365 : Number(_a);
-    private bool BuildingReady => ValidName && Number(_b) &&
-        decimal.TryParse(_b, System.Globalization.NumberStyles.AllowDecimalPoint, System.Globalization.CultureInfo.InvariantCulture, out var basis) &&
-        basis > 0 && Regex.IsMatch(_c, @"\A[0-9]{4}\z") && int.TryParse(_c, out int year) && year >= 1987 && year <= Year &&
-        (Year != 2025 || year != Year || basis == decimal.Truncate(basis)) && Regex.IsMatch(_d, @"\A(0?[1-9]|1[012])\z");
+    private readonly string[] _bases = ["", ""], _months = ["", ""];
+    private string? BuildingCommand
+    {
+        get
+        {
+            static bool Month(string value) => Regex.IsMatch(value, @"\A(0?[1-9]|1[012])\z");
+            if (!ValidName || !Number(_b) || !decimal.TryParse(_b, System.Globalization.NumberStyles.AllowDecimalPoint,
+                System.Globalization.CultureInfo.InvariantCulture, out var basis) || basis <= 0 ||
+                !Regex.IsMatch(_c, @"\A[0-9]{4}\z") || !int.TryParse(_c, out int year) || year < 1987 || year > Year ||
+                !Month(_d) || Year == 2025 && (year == Year || _bases[0] != "") && basis != decimal.Truncate(basis)) return null;
+            string command = $"rental {Alias} building {_b} {_c} {_d}";
+            for (int i = 0; i < _bases.Length; i++)
+            {
+                if (_bases[i] == "" && _months[i] == "") continue;
+                if (Year != 2025 || i == 1 && (_bases[0] == "" || year == Year) ||
+                    !Regex.IsMatch(_bases[i], @"\A[1-9][0-9]{0,7}\z") || !Month(_months[i]) ||
+                    year == Year && int.Parse(_months[i]) < int.Parse(_d)) return null;
+                command += $" addition {_bases[i]} {_months[i]}";
+            }
+            return command;
+        }
+    }
+    private Task ReviewBuilding() => BuildingCommand is { } command ? Stage.InvokeAsync(command) : Task.CompletedTask;
     private bool ValidCounts => Regex.IsMatch(_a, "^[0-9]{1,2}$") && Regex.IsMatch(_b, "^[0-9]{1,2}$")
         && int.Parse(_a) + int.Parse(_b) is > 0 and <= 30;
     private bool ValidShare => ValidName && Number(_a, true) && Number(_b, true) &&
@@ -241,7 +273,7 @@
     }
     private void ClearAmount() => _a = "";
     private string _ordinary = "", _rent = "";
-    private void ResetAmounts() { _ordinary = _rent = _a = _b = _c = _d = ""; _inputs.Clear(); }
+    private void ResetAmounts() { _ordinary = _rent = _a = _b = _c = _d = ""; Array.Fill(_bases, ""); Array.Fill(_months, ""); _inputs.Clear(); }
     private string _state = "";
     private void Reset() { _state = _name = ""; ResetAmounts(); }
     private Task ReviewShare() => Stage.InvokeAsync($"k1 {Alias} {_person} {_form} {_a} {_b} " +
@@ -257,6 +289,7 @@
         "medicare" => "Total both spouses’ W-2 boxes on a joint return. Enter railroad compensation and its additional withholding separately. Review Forms 4137 and 8919 outside this worksheet. Include the calculated additional withholding once in line 25c.",
         "niit" => "For domestic ordinary income with MAGI equal to AGI. Check passive rentals and partnership treatment first. Use signed adjustments on lines 4b and 10. Review gains, dividends, annuities and foreign income separately.",
         "payments" => $"Replace the total paid. Use confirmed federal withholding and estimates including last year's overpayment applied to {Year}. Exclude credits and state payments.",
+        "statement" => "For one qualified domestic trade only. All box 1 income must qualify before partner adjustments. Exclude specified service trades, publicly traded partnerships, aggregation, lower tiers, REIT dividends and other QBI items. Verify each member’s allocated wages and unadjusted basis immediately after acquisition (UBIA).",
         "payroll" => "Enter verified whole-dollar box 14 amounts for each existing member. Check the self-employment worksheet and member classification first. Code A must be zero or the full ordinary share. Code C must reconcile across members to net receipts. No inventory or guaranteed payments.",
         "terms" => "Use one worksheet per member for fixed percentages held all year. Enter percentages from 0 to 100 and whole-dollar liability shares, including zeros. Verify matching California amounts and add member capital separately.",
         "capital" => "Enter item L for an existing member. Check tax capital separately from outside basis. Beginning, net and other changes may be negative. Enter zeros where needed.",
@@ -276,6 +309,7 @@
         "niit" => [("4b", "4b · Business adjustment"), ("9a", "9a · Investment interest"), ("9b", "9b · Allocable taxes"),
             ("9c", "9c · Other investment expenses"), ("10", "10 · Modifications")],
         "payments" => [("25a", "25a · W-2"), ("25b", "25b · 1099"), ("25c", "25c · Other withholding"), ("26", "26 · Estimates and applied overpayment")],
+        "statement" => [("wages", "Section 199A W-2 wages"), ("ubia", "UBIA of qualified property")],
         "payroll" => [("a", "A · Net earnings"), ("c", "C · Gross nonfarm income")],
         "terms" => [("profit", "Profit %"), ("loss", "Loss %"), ("share", "Capital %"),
             ("nr1", "Nonrecourse · beginning"), ("nr2", "Nonrecourse · ending"),
@@ -298,7 +332,7 @@
         {
             if (_section == "rentalcosts" && (!Personal || Year != 2025 || !ValidName)) return null;
             bool itemized = _section is "rentalcosts" or "deductions";
-            if (_section is "payroll" or "terms" or "capital" or "split" && !ValidName) return null;
+            if (_section is "payroll" or "statement" or "terms" or "capital" or "split" && !ValidName) return null;
             if (_section == "resident" && (Year == 2025 ? !_state.Equals("CA", StringComparison.OrdinalIgnoreCase) : !Regex.IsMatch(_state, "^[a-zA-Z]{2}$"))) return null;
             List<string> values = [];
             foreach (var (key, _) in DetailFields)
@@ -306,14 +340,14 @@
                 var value = _inputs.GetValueOrDefault(key, "").Trim();
                 if (itemized && value.Length == 0) continue;
                 if (Personal ? !Number(value, key is "4b" or "10") : !MemberNumber(value, key is "opening" or "net" or "other" or "ordinary")) return null;
-                if (_section == "payroll" && (Personal || Year != 2025 || !Regex.IsMatch(value, @"\A[0-9]{1,8}\z"))) return null;
+                if (_section is "payroll" or "statement" && (Personal || Year != 2025 || !Regex.IsMatch(value, @"\A[0-9]{1,8}\z"))) return null;
                 if (_section == "terms" && (Personal || Year != 2025 || (values.Count < 3
                     ? !decimal.TryParse(value, System.Globalization.NumberStyles.AllowDecimalPoint, System.Globalization.CultureInfo.InvariantCulture, out var percent) || percent > 100
                     : !Regex.IsMatch(value, @"\A[0-9]{1,8}\z")))) return null;
                 values.Add(itemized ? $"{key}={value}" : value);
             }
             if (_section == "payroll" && int.Parse(values[0]) > int.Parse(values[1])) return null;
-            var command = _section switch { "payroll" => $"partner {Alias} se", "terms" => $"partner {Alias} terms", "rentalcosts" => $"rental {Alias} costs", "capital" => $"partner {Alias} capital", "split" => $"partner {Alias}",
+            var command = _section switch { "statement" => $"partner {Alias} statement ordinary", "payroll" => $"partner {Alias} se", "terms" => $"partner {Alias} terms", "rentalcosts" => $"rental {Alias} costs", "capital" => $"partner {Alias} capital", "split" => $"partner {Alias}",
                 "resident" => $"resident {_state.ToUpperInvariant()}", _ => _section };
             return values.Count == 0 ? null : command + " " + string.Join(' ', values);
         }

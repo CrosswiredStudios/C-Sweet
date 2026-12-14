@@ -25,6 +25,7 @@ const assert = require("node:assert/strict");
 const data = JSON.parse(require('node:fs').readFileSync(0, "utf8"));
 const company={activity:"Consulting",product:"Design",code:"541611",caCode:"541611",method:"cash",
     started:"2021-04-07",caStarted:"2022-06-08",assets:"25000",name:"Test LLC",ein:"123456780",sos:"202500001234",street:"123 Demo",city:"Fresno",zip:"93701"};
+if(data.statements.length) Object.assign(company,{activity:"Retail",product:"Household goods",code:"455219",caCode:"455219"});
 const person = data.business ? {
   company, members:data.members.map((alias,i)=>({name:"Partner "+(i+1),role:i?"otherMember":"manager",country:"United States",ssn:i?"234567890":"123456789",street:"1 Test",city:"Fresno",zip:"93701"}))
 } : {
@@ -78,6 +79,46 @@ if (data.business) {
         printDeductions(data,company,(_,tag,text)=>output.push(text),String);
         assert(printed && classes.size===0 && output.length===0);
     }
+    if(data.statements.length) {
+        const altered=structuredClone(data);
+        altered.statements[0].Ordinary++;
+        assert.throws(()=>prepare(altered,person));
+        const output=[], classes=new Set();
+        const page={replaceChildren:()=>output.splice(0)};
+        globalThis.document={getElementById:()=>page,body:{classList:{add:v=>classes.add(v),remove:v=>classes.delete(v)}}};
+        let printed=0;
+        for(const [i,m] of person.members.entries()) {
+            const other=person.members[1-i];
+            const item=data.statements[i];
+            globalThis.window={print:()=>{
+                assert(classes.has("print-statement"));
+                assert(output.includes("Partnership · Test LLC · EIN 12-3456780"));
+                assert(output.includes("Partner · "+m.name+" · ID "+m.ssn));
+                assert(!output.some(v=>String(v).includes(other.name)||String(v).includes(other.ssn)));
+                assert.equal(output[output.indexOf("Ordinary business income (loss)")+1],String(item.Ordinary));
+                assert.equal(output[output.indexOf("UBIA of qualified property")+1],i?"6000":"9000");
+                assert.equal(output[output.indexOf("W-2 wages")+1],"0");
+                printed++;
+            }};
+            printStatementA(data,person,i,(_,tag,text)=>output.push(text),String);
+            assert(classes.size===0 && output.length===0);
+        }
+        assert.equal(printed,2);
+        assert.throws(()=>statementTotals(altered));
+        let summary=false;
+        globalThis.window={print:()=>{
+            assert(output.includes("2025 Form 1065 · Schedule K, line 20c"));
+            assert.equal(output[output.indexOf("Ordinary business income (loss)")+1],"20000");
+            assert.equal(output[output.indexOf("UBIA of qualified property")+1],"15000");
+            assert(!output.some(v=>person.members.some(m=>String(v).includes(m.ssn)||String(v).includes(m.name))));
+            summary=true;
+        }};
+        printStatementA(data,person,null,(_,tag,text)=>output.push(text),String);
+        assert(summary && classes.size===0 && output.length===0);
+        globalThis.window={print:()=>{throw Error("cancelled")}};
+        assert.throws(()=>printStatementA(data,person,0,(_,tag,text)=>output.push(text),String));
+        assert(classes.size===0 && output.length===0);
+    }
     const duplicate = structuredClone(person);
     duplicate.members[1].ssn = person.members[0].ssn;
     assert.throws(()=>prepare(data,duplicate));
@@ -120,7 +161,7 @@ def unpack(node, prefix=""):
 PDFBOX_SHA512 = "768847238f683568507bf73570a2b6fedcbe58b25c7b4f97fba536ba110b290fe96ba065aed58629d41fb94857d76bc1978c2f31d294b553c69f287f71ee9600"
 
 
-def roundtrip(jar, original, xml, values):
+def roundtrip(jar, original, xml, values, form):
     """Optional integration check against the pinned Apache PDFBox 3.0.8 CLI."""
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
@@ -131,7 +172,13 @@ def roundtrip(jar, original, xml, values):
                                   "import:xfdf", "-i", str(src), "--data", str(data), "-o", str(target)],
                                  capture_output=True, timeout=75)
         check(process.returncode == 0 and target.is_file(), "PDFBox import failed")
-        fields = PdfReader(io.BytesIO(target.read_bytes()), strict=True).get_fields()
+        imported = PdfReader(io.BytesIO(target.read_bytes()), strict=True)
+        fields = imported.get_fields()
+        # For the federal building and member sheets also verify the displayed text
+        # widget on the page, independently of the canonical AcroForm value.
+        inspect_text = form.startswith(("4562-", "K1-"))
+        visible = {ref.idnum: ref.get_object() for page in imported.pages
+                   for ref in page.get("/Annots", [])} if inspect_text else {}
         for key, value in values.items():
             f = fields[key]
             if f.get("/FT") == "/Btn":
@@ -140,6 +187,11 @@ def roundtrip(jar, original, xml, values):
                 value = "/" + value
                 widgets = [w.get_object() for w in f.get("/Kids", [f.indirect_reference])]
                 check(any(w.get("/AS") == value for w in widgets), "appearance " + key)
+            elif inspect_text and f.get("/FT") == "/Tx":
+                widget = visible.get(f.indirect_reference.idnum)
+                check(widget is not None and str(widget.get("/V")) == value, "page widget " + key)
+                appearance = widget.get("/AP", {}).get("/N")
+                check(appearance and appearance.get_object().get_data(), "text appearance " + key)
             check(str(f.get("/V")) == value, "import " + key)
 
 
@@ -217,22 +269,37 @@ def verify(folder, forms, sample, jar):
                     check(field("f1_73") == "117000" and field("f2_31") == "2214", "loss case AGI and refund")
                 if key == "CA540":
                     check(values["540_form_5006"] == "1299", "loss case state tax due")
-            earnings = sample in ("earnings25", "ocr-earnings25")
-            if earnings or sample == "payroll25":
+            improvements = sample in ("improvements25", "ocr-improvements25")
+            earnings = improvements or sample in ("earnings25", "ocr-earnings25")
+            if earnings or sample in ("payroll25", "statement25"):
                 def at(tag):
                     return next(v for n,v in pairs if n.endswith("." + tag + "[0]"))
-                ocr = sample == "ocr-earnings25"
+                ocr = sample.startswith("ocr-")
+                net = "44950" if improvements else "49500"
                 if key == "1040":
                     check(at("f1_74") == "1413" and at("f2_15") == "2825", "1040 taxes")
-                    check(at("f2_35") == ("693" if ocr else "984"), "federal balance")
+                    if improvements:
+                        check(at("f2_35" if ocr else "f2_31") == ("147" if ocr else "17"), "revised settlement")
+                    else:
+                        check(at("f2_35") == ("693" if ocr else "984"), "federal balance")
                 if key == "CA540":
-                    check(values["540_form_5007" if ocr else "540_form_5006"] == ("184" if ocr else "4392"), "CA settlement")
+                    amount = ("460" if ocr else "3969") if improvements else ("184" if ocr else "4392")
+                    check(values["540_form_5007" if ocr else "540_form_5006"] == amount, "CA settlement")
                 if key == "E":
-                    check(at("f1_71") == "12500" and at("f1_72") == "17000", "rental depreciation")
-                    check(at("f2_19") == "12000" and at("f2_24") == "8000" and at("f2_78") == "49500", "active income")
+                    check([at("f1_71"),at("f1_72")] == (["12400","12550"] if improvements else ["12500","17000"]), "net rents")
+                    check(at("f2_19") == "12000" and at("f2_24") == "8000" and at("f2_78") == net, "active income")
                 if key in ("4562-A", "4562-B"):
-                    month, basis, amount = ("07/2025","330000","5500") if key.endswith("A") else ("10/2025","132000","1000")
-                    check(at("f1_74") == month and at("f1_75") == basis and at("f1_79") == at("f2_2") == amount, "building")
+                    first = key.endswith("A")
+                    if improvements:
+                        check([at("f1_" + str(i)) for i in (74,75,79,80,81,85)] ==
+                              (["07/2025","330000","5500","12/2025","66000","100"] if first else
+                               ["07/2025","33000","550","10/2025","13200","100"]), "line 19i rows")
+                        if not first:
+                            check(at("f1_25") == "4800", "prior building line 17")
+                        check(at("f2_2") == ("5600" if first else "5450"), "line 22 depreciation")
+                    else:
+                        month, basis, amount = ("07/2025","330000","5500") if first else ("10/2025","132000","1000")
+                        check(at("f1_74") == month and at("f1_75") == basis and at("f1_79") == at("f2_2") == amount, "building")
                     check(at("f1_2").endswith("rental " + key[-1]), "building identity")
                 if key.startswith("SE-"):
                     spouse = key.endswith("spouse")
@@ -240,12 +307,16 @@ def verify(folder, forms, sample, jar):
                     check(at("f1_14") == ("0" if spouse else "60000" if ocr else "120000"), "SE wage base")
                     check(at("f1_21") == ("1130" if spouse else "1695") and at("f1_22") == ("565" if spouse else "848"), "SE tax")
                 if key == "S1":
-                    check(at("f1_09") == "49500" and at("f2_05") == at("f2_30") == "1413", "SE deduction")
+                    check(at("f1_09") == net and at("f2_05") == at("f2_30") == "1413", "SE deduction")
                 if key == "S2":
                     check(at("f1_15") == at("f2_24") == "2825", "SE tax transfer")
                 if key == "1065":
                     check(at("f5_29") == "20000" and at("f5_31") == "30000", "Schedule K")
                 if key.startswith("K1-"):
+                    if sample == "statement25":
+                        check(at("Line20") == "Z*" and at("f1_92") == "STMT", "box 20 statement")
+                    else:
+                        check("STMT" not in values.values(), "unrequested statement")
                     a, c = ("12000","18000") if key.endswith("01") else ("8000","12000")
                     check(at("Line14") == "A" and at("f1_60") == a and at("f1_61") == "C" and at("f1_62") == c, "K-1 box 14")
             if sample == "cap25" and key == "SE-primary":
@@ -271,7 +342,7 @@ def verify(folder, forms, sample, jar):
                 check(values["540_form_5006"] == "4384" and values["540_form_2030"] == "7440", "CA liability")
                 check("540_form_2027 CB" in values and "540_form_2026 CB" not in values, "CA schedule selection")
             if key.startswith(("K1-", "CAK1-")):
-                amount = "12000" if (sample in ("north25","members25","payroll25")) == key.endswith("-01") else "8000"
+                amount = "12000" if (sample in ("north25","members25","payroll25","statement25")) == key.endswith("-01") else "8000"
                 if key.startswith("CA"):
                     check(all(values["Sch K-1 (568) Form - "+n] == amount for n in ("2012","2014","2015")), "CA allocation")
                 else:
@@ -281,7 +352,8 @@ def verify(folder, forms, sample, jar):
                 check(any(n.endswith(".f1_15[0]") and v == "04/07/2021" for n,v in pairs), "business date")
                 check(any(n.endswith(".c2_3[0]") and v == "1" for n,v in pairs) == (sample == "members25"), "question 2b")
             if key == "CA568":
-                check(values["Form 568 - 1018"] == "06/08/2022" and values["Form 568 - 2007"] == "541611", "California details")
+                check(values["Form 568 - 1018"] == "06/08/2022" and
+                      values["Form 568 - 2007"] == ("455219" if sample == "statement25" else "541611"), "California details")
                 check(values["Form 568 - 1015 RB"] == "(1) Cash", "LLC accounting method")
             if key == "B1":
                 check(sample == "members25", "unexpected disclosure")
@@ -308,7 +380,7 @@ def verify(folder, forms, sample, jar):
                 for number,value in [(4041,"10000"), (4043,"20000"), (2010,"2"), (5003,"20000"), (7001,"30000"), (7011,"30000"), (7025,"30000")]:
                     check(values["Form 568 - "+str(number)] == value, "California LLC line")
             if jar:
-                roundtrip(jar, binary, xml, values)
+                roundtrip(jar, binary, xml, values, key)
             print(sample, key, len(pairs), "original and field data verified", "with PDFBox" if jar else "")
 
 
@@ -322,5 +394,5 @@ if __name__ == "__main__":
     opts = cli.parse_args()
     if opts.pdfbox:
         check(hashlib.sha512(opts.pdfbox.read_bytes()).hexdigest() == PDFBOX_SHA512, "Unrecognized PDFBox binary")
-    for sample in ["wages25", "family25", "single25", "household25", "qbi25", "north25", "south25", "loss25", "members25", "payroll25", "earnings25", "cap25"] + (["ocr-family25", "ocr-activity25", "ocr-earnings25"] if opts.windows_ocr else []):
+    for sample in ["wages25", "family25", "single25", "household25", "qbi25", "north25", "south25", "loss25", "members25", "payroll25", "earnings25", "cap25", "improvements25", "statement25"] + (["ocr-family25", "ocr-activity25", "ocr-earnings25", "ocr-improvements25"] if opts.windows_ocr else []):
         verify(opts.folder, opts.forms, sample, opts.pdfbox)

@@ -29,19 +29,49 @@ public static partial class ReturnForms2026
         foreach (var (i, row) in order.Buildings.Index())
         {
             if (row == "0") continue;
-            if (row.Split(':') is not [var start, var amount]) throw Invalid();
-            int month = Whole(start), basis = Whole(amount);
+            // Month:basis pairs are assets placed this year. A leading year
+            // denotes an older building followed by one or two new additions.
+            int[] parts = row.Split(':').Select(Whole).ToArray();
+            bool prior = parts.Length is 5 or 7;
+            if (!prior && parts.Length is not (2 or 4)) throw Invalid();
+            int year = prior ? parts[0] : 2025;
+            int month = parts[prior ? 1 : 0], basis = parts[prior ? 2 : 1];
             char col = "ABC"[i];
-            if (month is < 1 or > 12 || basis == 0 ||
-                e[col + "days"] > 366 - new DateTime(2025, month, 1).DayOfYear) throw Invalid();
-            decimal expense = Round(basis * (12.5m - month) / Limits.ResidentialRecoveryMonths, 0);
-            if (expense != e[col + "18"]) throw Invalid();
-            result["4562-" + col] = new()
+            if (year < 1987 || prior && year >= 2025 || month is < 1 or > 12 || basis == 0 ||
+                (2025 - year) * 12 - month >= Limits.ResidentialRecoveryMonths - 12 ||
+                !prior && e[col + "days"] > 366 - new DateTime(2025, month, 1).DayOfYear) throw Invalid();
+            Dictionary<string, decimal> form = new() { ["23a"] = 0, ["23b"] = 0 };
+            decimal total = 0;
+            if (prior) total = form["17"] = Round(basis * 12m / Limits.ResidentialRecoveryMonths, 0);
+            int first = prior ? 3 : 0;
+            for (int index = first; index < parts.Length; index += 2)
             {
-                ["19iDate"] = month, ["19iBasis"] = basis, ["19i"] = expense,
-                ["22"] = expense, ["23a"] = 0, ["23b"] = 0
-            };
+                int service = parts[index], cost = parts[index + 1];
+                if (service is < 1 or > 12 || !prior && service < month || cost == 0) throw Invalid();
+                string line = index == first ? "19i" : "19iSecond";
+                form[line + "Date"] = service;
+                form[line + "Basis"] = cost;
+                total += form[line] = Round(cost * (12.5m - service) / Limits.ResidentialRecoveryMonths, 0);
+            }
+            if (total != e[col + "18"]) throw Invalid();
+            form["22"] = total;
+            result["4562-" + col] = form;
         }
+    }
+
+    private sealed record PartnerStatement(decimal Ordinary, decimal Wages, decimal Ubia);
+
+    private static PartnerStatement[] PartnershipStatements(string[] rows, int count,
+        Dictionary<string, Dictionary<string, decimal>> lines)
+    {
+        if (rows.Length == 0) return [];
+        if (rows.Length != count) throw Invalid();
+        return rows.Select((row, i) =>
+        {
+            if (row.Split(':') is not [var income, var wages, var ubia] ||
+                Whole(income) != lines[$"K1-{i+1:00}"]["1"]) throw Invalid();
+            return new PartnerStatement(Whole(income), Whole(wages), Whole(ubia));
+        }).ToArray();
     }
 
     private static decimal MemberForms(ActivityOrder order, List<Sheet> sheets, Dictionary<string, decimal> e,

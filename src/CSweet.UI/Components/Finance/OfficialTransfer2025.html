@@ -15,7 +15,9 @@ header{color:white;background:#103945}h1{font-size:clamp(24px,5vw,36px);line-hei
   body.print-statement:before,body.print-statement main{display:none}
   body.print-statement #statement{display:block;margin:.35in;font-size:12pt}
   #statement h1{font-size:19pt}
-  #statement table{margin-top:2em}
+  #statement table{margin-top:1em}
+  #statement td{padding:.27rem}
+  #statement p{overflow-wrap:anywhere}
   #statement tr:last-child{font-weight:bold}
 }
 </style>
@@ -101,6 +103,14 @@ function partnership(data,person,add) {
   }
   for(const [i] of data.members.entries()) {
     const fed=memberCopy("K1",i), ca=memberCopy("CAK1",i);
+    if(data.statements.length) {
+      const item=data.statements[i];
+      if(data.statements.length!==data.members.length || item.Ordinary!==data.lines[fed]["1"] ||
+         ![item.Wages,item.Ubia].every(v=>Number.isInteger(v) && v>=0 && v<=99999999))
+        throw Error("Recheck each Statement A against the K-1 and books.");
+      add(fed,"codeZ","Z*");
+      add(fed,"statement","STMT");
+    }
     add(fed,"individual","INDIVIDUAL");
     add(ca,"individual",true);
     add(ca,"resident",true);
@@ -234,7 +244,7 @@ function prepare(data, person) {
   for (const [doc, entries] of Object.entries(data.lines)) {
     docs[doc] = [];
     for (const [key, amount] of Object.entries(entries))
-      add(doc,key,key==="19iDate" ? String(amount).padStart(2,"0")+"/2025" :
+      add(doc,key,(key==="19iDate" || key==="19iSecondDate") ? String(amount).padStart(2,"0")+"/2025" :
         key.endsWith("fraction") ? String(amount).padStart(4,"0") : amount);
     if(doc.startsWith("4562-")) add(doc,"activity","Schedule E rental "+doc.slice(-1));
     if(doc.startsWith("K1-") && entries["14a"]!==undefined) {
@@ -352,11 +362,20 @@ function businessSummary(data,el,put,money) {
     const member=data.lines[memberCopy("K1",i)];
     put(box,"p","Member "+(i+1)+" · "+alias+" · Box 1 "+money(member["1"]));
     if(member["14a"]!==undefined) put(box,"p","K-1 box 14 · A net earnings "+money(member["14a"])+" · C gross nonfarm income "+money(member["14c"]));
+    if(data.statements.length) {
+      const q=data.statements[i];
+      put(box,"p","Box 20 · Z* STMT · Section 199A before partner adjustments · Ordinary income "+money(q.Ordinary)+" · W-2 wages "+money(q.Wages)+" · UBIA "+money(q.Ubia));
+    }
     if(member.J0!==undefined) {
       put(box,"p","Fixed profit "+member.J0+"% · loss "+member.J2+"% · capital "+member.J4+"% · ending tax capital "+money(member.L6));
       ["Nonrecourse","Qualified nonrecourse","Recourse"].forEach((label,j)=>
         put(box,"p",label+" liabilities · "+money(member["D"+(j*2)])+" to "+money(member["D"+(j*2+1)])));
     }
+  }
+  if(data.statements.length) {
+    const totals=statementTotals(data);
+    put(box,"h3","Schedule K · line 20c attachment");
+    put(box,"p","Compare to entity records · Ordinary income "+money(totals.Ordinary)+" · W-2 wages "+money(totals.Wages)+" · UBIA "+money(totals.Ubia));
   }
   const owners=reportableOwners(data);
   if(b.members && data.lines["K1-01"].J0!==undefined) {
@@ -378,15 +397,16 @@ function businessSummary(data,el,put,money) {
     "The books support the receipts, returns, itemized expenses and allocations shown. I checked federal and California treatment including taxes and fees. I checked the agreement, unchanged percentages, liabilities, capital accounts and California conformity. No California adjustments, other income, inventory, guaranteed payments, depreciation, additional taxes, elective tax, use tax or other payment types apply. All California payments shown belong on line 8.",
     b.K14a===undefined ? "I will complete Schedule K line 14 and each K-1 box 14 separately." :
       "I checked each member’s classification and codes A and C against the partnership self-employment worksheet. No other box 14 adjustments apply.",
-    "I will complete Schedule B questions, classifications, capital accounts, liabilities, member percentages, self-employment and section 199A statements, tax representative information and any required ownership disclosures on the original forms. I will check balance sheets, reconciliation schedules, K-2 and K-3 requirements and any additional attachments.",
+    data.statements.length ?
+      "I verified one domestic qualified trade, all box 1 amounts before partner adjustments, W-2 wage and UBIA allocations, and no SSTB, PTP, aggregation, lower tiers, REIT dividends or additional items. I checked entity totals, will attach the line 20c statement to Form 1065 and will attach each Statement A to its matching K-1." :
+      "I will check section 199A and complete any required box 20 disclosures and attachments separately.",
+    "I will complete Schedule B questions, classifications, capital accounts, liabilities, member percentages, self-employment details, tax representative information and any required ownership disclosures on the original forms. I will check balance sheets, reconciliation schedules, K-2 and K-3 requirements and any additional attachments.",
     "I verified deadlines, extensions, penalties and filing mandates. I will use an authorized filing channel and deliver each completed K-1 only to the correct member."
   ];
 }
 function printDeductions(data,company,put,money) {
   const rows=otherDeductions(data);
-  const page=document.getElementById("statement");
-  page.replaceChildren();
-  try {
+  printAttachment(page=>{
     put(page,"h1","2025 California Form 568");
     put(page,"h2","Schedule B, line 21 · Other deductions");
     put(page,"p","Calendar year ending December 31, 2025");
@@ -397,6 +417,45 @@ function printDeductions(data,company,put,money) {
       const row=put(table,"tr","");
       put(row,"td",label);put(row,"td",money(amount));
     }
+  });
+}
+function statementTotals(data) {
+  if(!data.statements.length || data.members.length!==data.statements.length)
+    throw Error("Check the number of statements.");
+  const sum=key=>data.statements.reduce((n,s)=>n+s[key],0);
+  const totals={Ordinary:sum("Ordinary"),Wages:sum("Wages"),Ubia:sum("Ubia")};
+  if(totals.Ordinary!==data.lines["1065"]["K1"]) throw Error("Check Schedule K line 1.");
+  return totals;
+}
+function printStatementA(data,person,i,put,money) {
+  const company=person.company, summary=i===null;
+  const member=summary?null:person.members[i], item=summary?statementTotals(data):data.statements[i];
+  if(!summary && (!member || !item || item.Ordinary!==data.lines[memberCopy("K1",i)]["1"]))
+    throw Error("Check the member and statement order.");
+  printAttachment(page=>{
+    put(page,"h1",summary?"2025 Form 1065 · Schedule K, line 20c":"Statement A · QBI Pass-Through Entity Reporting");
+    put(page,"h2",summary?"Other items and amounts · Section 199A":"2025 Schedule K-1 (Form 1065) · Box 20 · Code Z");
+    put(page,"p","Partnership · "+company.name+" · EIN "+displayEin(company.ein));
+    if(!summary) put(page,"p","Partner · "+member.name+" · ID "+member.ssn);
+    put(page,"p","Trade or business · "+company.activity+" · "+company.product);
+    put(page,"p","PTP · No     Aggregated · No     SSTB · No");
+    put(page,"p",summary?"Partnership totals · Code Z · Before partner adjustments":"Partner’s share of QBI items subject to partner-specific determinations");
+    const table=put(page,"table","");
+    for(const [label,amount] of [
+      ["Ordinary business income (loss)",item.Ordinary],["Rental income (loss)",0],["Royalty income (loss)",0],
+      ["Section 1231 gain (loss)",0],["Other income (loss)",0],["Section 179 deduction",0],["Other deductions",0],
+      ["W-2 wages",item.Wages],["UBIA of qualified property",item.Ubia],["Qualified REIT dividends",0]
+    ]) {
+      const row=put(table,"tr","");
+      put(row,"td",label);put(row,"td",money(amount));
+    }
+  });
+}
+function printAttachment(render) {
+  const page=document.getElementById("statement");
+  page.replaceChildren();
+  try {
+    render(page);
     document.body.classList.add("print-statement");
     window.print();
   } finally {
@@ -447,11 +506,18 @@ function start() {
       data.properties.forEach((alias,i)=>put(box,"p","Property "+"ABC"[i]+" · "+alias+" · net "+money(e["ABC"[i]+"21"])));
       data.owners.forEach((alias,i)=>put(box,"p","Line 28 row "+"ABCD"[i]+" · "+alias.replace(":"," · ")+" · "+money(e["P"+"ABCD"[i]+"h"]+e["P"+"ABCD"[i]+"k"])));
       for (const [doc,lines] of Object.entries(data.lines)) {
-        if(doc.startsWith("4562-")) put(box,"p","Form 4562 · rental "+doc.slice(-1)+" · placed in service "+lines["19iDate"]+"/2025 · basis "+money(lines["19iBasis"])+" · depreciation "+money(lines["19i"]));
+        if(doc.startsWith("4562-")) {
+          put(box,"h3","Form 4562 · rental "+doc.slice(-1)+" · total depreciation "+money(lines["22"]));
+          if(lines["17"]!==undefined) put(box,"p","Line 17 · prior building · "+money(lines["17"]));
+          for(const row of ["19i","19iSecond"]) if(lines[row]!==undefined) {
+            const label=row==="19i" && lines["17"]===undefined ? "Building" : "Structural improvement";
+            put(box,"p","Line 19i · "+label+" · "+lines[row+"Date"]+"/2025 · basis "+money(lines[row+"Basis"])+" · depreciation "+money(lines[row]));
+          }
+        }
         if(doc.startsWith("SE-")) put(box,"p","Schedule SE · "+doc.slice(3)+" · net earnings before adjustment "+money(lines["2"])+" · Social Security wages and tips "+money(lines["8a"])+" · tax "+money(lines["12"])+" · deduction "+money(lines["13"]));
       }
       if(data.lines.S2) checks.push("I checked each recipient’s final K-1 box 14 code A, W-2 boxes 3 and 7, actual Medicare wages and withholding, child credit earned income and QBI adjustments. No other self-employment income, optional method, railroad pay, unreported tips, Form 8919 or additional payroll tax applies.");
-      if(Object.keys(data.lines).some(doc=>doc.startsWith("4562-"))) checks.push("Each Form 4562 covers one new residential rental building held through year-end. I checked first availability, rental days and depreciable basis excluding land. The 27.5-year mid-month straight-line method applies, with identical California treatment and no other assets or section 263A costs.");
+      if(Object.keys(data.lines).some(doc=>doc.startsWith("4562-"))) checks.push("I checked the residential building, any separate structural improvements and prior depreciation records. Each asset was held through year-end. I checked first availability, rental days and depreciable basis excluding land. The 27.5-year mid-month straight-line method applies, with identical California treatment and no other assets or section 263A costs.");
       if(data.qualified) put(box,"p","Form 8995 deduction "+money(fed["13a"])+". Add each business in the same order as the verified line 1 amounts.");
       if(data.properties.length) checks.push("I verified ordinary residential rentals without real estate professional treatment, property types, ownership, expenses, prior depreciation and rental days. No personal use, substantial services, required rental 1099 filings, dispositions, unlisted new assets, changes in use or other unlisted schedules are required.");
       if(data.lines["8582"]) {
@@ -552,6 +618,21 @@ function start() {
       if (el("checks").querySelector("input:not(:checked)")) throw Error("Review each assumption first. Stop if any do not apply.");
       const p=el("personal").checked?identity():null;
       const docs=prepare(data,p);
+      if(data.business && data.statements.length) {
+        put(el("documents"),"h3","Schedule K-1 · Statement A");
+        put(el("documents"),"p",p ?
+          "Check the private printer destination. Turn off headers and footers. Confirm that the preview contains only this member’s statement. Attach it to that member’s K-1. Never send the full kit to a member." :
+          "Include identity above to print each attachment, or prepare separately using the reviewed amounts. Attach a separate statement to every K-1 marked Z* STMT.");
+        put(el("documents"),"p","Attach the partnership totals to Form 1065, Schedule K line 20c. Keep this attachment with the business return.");
+        if(p) {
+          const summary=put(el("documents"),"button","Print Schedule K line 20c with EIN");
+          summary.onclick=()=>printStatementA(data,p,null,put,money);
+        }
+        if(p) data.members.forEach((alias,i)=>{
+          const button=put(el("documents"),"button","Print Statement A · K-1 "+(i+1)+" · "+alias+" with full IDs");
+          button.onclick=()=>printStatementA(data,p,i,put,money);
+        });
+      }
       if(data.business && data.lines.CA568.B21>0 && p) {
         const print=put(el("documents"),"button","Print Form 568 line 21 attachment with full IDs");
         print.onclick=()=>printDeductions(data,p.company,put,money);

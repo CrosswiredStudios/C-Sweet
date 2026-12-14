@@ -272,4 +272,88 @@ public sealed partial class BankAccountsRenderingTests
         string title = sample == "north" ? "business 2025 north" : "personal 2025";
         Assert.Throws<InvalidDataException>(() => ReturnForms2026.CreateOfficialTransfer(title, reply.Replace(before, after)));
     }
+
+    [Fact]
+    [Trait("Category", "AgentHarness")]
+    public void Finance2025SeparatesPriorBuildingAndStructuralAdditionsOnForm4562()
+    {
+        const string title = "personal 2025";
+        var reply = FormReply("improvements25", """
+            # 2025 form drafts · personal 2025
+            Incomplete review copy only. Do not file, sign or issue. This snapshot stays in chat. Regenerate after edits.
+            Check the current instructions, missing lines, attachments, names, identifiers and elections offline. Blank fields are unresolved or outside this calculation.
+            Tax rules · 2025 revision 5 · 56A509827AFA1D8DEBBFDE899F8603FCD6025DF846A83FF49C724C84FCDFCA32
+            CA-ROWS/1 birch,loft|north:primary,south:spouse|2|build=7:330000:12:66000,2021:10:132000:7:33000:10:13200|earn=12000,8000
+            CA-E/1 2 120000.00,16500.00,120000.00,1800.00
+            Download in Finance. The private ZIP contains federal PDF drafts and separate state worksheets.
+            ```text
+            CSWEET-2025/1
+            SE-primary 2=12000 3=12000 4a=11082 4c=11082 6=11082 8d=120000 9=56100 10=1374 11=321 12=1695 13=848
+            SE-spouse 2=8000 3=8000 4a=7388 4c=7388 6=7388 8d=0 9=176100 10=916 11=214 12=1130 13=565
+            8995 B1=11152 B2=7435 2=18587 3=0 4=18587 5=3717 6=0 7=0 8=0 9=0 10=3717 11=132037 12=0 13=132037 14=26407 15=3717 16=0 17=0
+            8812 1=163537 2d=0 3=163537 4=2 5=4400 6=0 7=0 8=4400 9=400000 10=0 11=0 12=4400 13=18058.4 14=4400 16a=0
+            1040 status=2 1a=120000 1z=120000 2b=0 8=44950 9=164950 10=1413 11a=163537 11b=163537 12e=31500 13a=3717 13b=0 14=35217 15=128320 16=18058.4 18=18058.4 19=4400 21=4400 22=13658.4 23=2825 24=16483.4 25a=16500 25b=0 25c=0 25d=16500 26=0 28=0 27a=0 32=0 33=16500 34=16.6
+            S1 3=0 5=44950 10=44950 15=1413 26=1413
+            S2 4=2825 11=0 12=0 21=2825
+            E Adays=180 Ause=0 A3=24000 A12=3000 A14=1000 A18=5600 A16=1200 A17=200 A9=600 A13=0 A20=11600 A21=12400 Bdays=80 Buse=0 B3=24000 B12=3000 B14=1000 B18=5450 B16=1200 B17=200 B9=600 B13=0 B20=11450 B21=12550 PAg=0 PAh=0 PAi=0 PAk=12000 PBg=0 PBh=0 PBi=0 PBk=8000 23a=48000 23c=6000 23d=11050 23e=23050 24=24950 25=0 26=24950 32=20000 41=44950 29ah=0 29ak=20000 29bg=0 29bi=0 30=20000 31=0
+            END
+            ```
+            ## State worksheet · CA
+            CSWEET-STATE/1 CA resident california STATE federal=163537 sub=0 add=0 agi=163537 deduction=11412 basis=152125 regular=7025 credits=1256 health=0 other=0 tax=5769 paid=1800 over=0 due=3969 wages=120000 withheld=1800 dependents=2 taxpayers=2
+            2025 · 1040 · joint · Review only. Verify state adjustments, taxes and payments separately.
+
+            ### [CA authority](https://www.ftb.ca.gov/forms/) · 2025 · resident
+            Resident reconciliation · joint. Federal AGI 163,537.00 USD less 0.00 USD plus 0.00 USD gives state AGI 163,537.00 USD.
+            Deduction 11,412.00 USD · taxable 152,125.00 USD · credits 1,256.00 USD · other tax 0.00 USD.
+            Form 540 · line 19 152,125.00 USD · line 31 7,025.00 USD · behavioral health tax 0.00 USD. Verify Schedule CA, standard or itemized deduction, exemption phaseout, coverage and other taxes.
+            Reconcile resident and source income, part-year dates, additions, subtractions, credits and local tax.
+            - base · 152,125.00 USD
+            - credits · 1,256.00 USD
+            - additional · 0.00 USD
+            - tax · 5,769.00 USD
+            - paid · 1,800.00 USD
+            Using your reviewed state liability and payments
+            Estimated balance due 3,969.00 USD
+            End of review · personal 2025 · 1 state worksheets
+            """);
+        var bytes = ReturnForms2026.CreateOfficialTransfer(title, reply);
+        using var archive = new ZipArchive(new MemoryStream(bytes));
+        using var reader = new StreamReader(archive.GetEntry("Start.html")!.Open());
+        string guide = reader.ReadToEnd();
+        Assert.Contains("\"19iSecond\":100", guide);
+        Assert.Contains("\"17\":4800", guide);
+        Assert.Contains("\"22\":5450", guide);
+        foreach (string change in new[] { "7:330000:12:66001,2021:10:132000:7:33000:10:13200:2:90",
+            "7:330000:12:66000,2025:10:132000:7:33000:10:13200", "7:330000:6:66000,0",
+            "7:330000:13:66000,0", "7:330000:12:66000,1996:10:132000:7:33000:10:13200",
+            "7:330000:12:66000,2021:10:132000:7:33000:10:1320", "7:330000:12:66000",
+            "7:330000:12:66000,2021:10:130000:7:33000:10:13200", "7:330000:12:66000,2021:10:132000:7:33000:10:013200" })
+            Assert.Throws<InvalidDataException>(() => ReturnForms2026.CreateOfficialTransfer(title,
+                reply.Replace("7:330000:12:66000,2021:10:132000:7:33000:10:13200", change)));
+        if (Environment.GetEnvironmentVariable("CSWEET_TEST_PACKET_DIR") is { Length: > 0 } folder)
+        {
+            File.WriteAllBytes(Path.Combine(folder, "official-improvements25.zip"), bytes);
+            if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CSWEET_TAX_FIXTURE_OCR")))
+                File.WriteAllBytes(Path.Combine(folder, "official-ocr-improvements25.zip"),
+                    ReturnForms2026.CreateOfficialTransfer(title, FormReply("ocr-improvements25", "")));
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "AgentHarness")]
+    public void Finance2025BindsStatementAToEachReviewedK1()
+    {
+        const string title = "business 2025 north", amounts = "12000:0:9000,8000:0:6000";
+        var reply = FormReply("statement-official25", OfficialReply("north")
+            .Replace("CA-LLC/1 alpha,beta", "CA-LLC/1 alpha,beta|se=12000:18000,8000:12000|qbi=" + amounts));
+        var bytes = ReturnForms2026.CreateOfficialTransfer(title, reply);
+        using var archive = new ZipArchive(new MemoryStream(bytes));
+        using var reader = new StreamReader(archive.GetEntry("Start.html")!.Open());
+        Assert.Contains("\"statements\":[{\"Ordinary\":12000,\"Wages\":0,\"Ubia\":9000},{\"Ordinary\":8000,\"Wages\":0,\"Ubia\":6000}]", reader.ReadToEnd());
+        foreach (var change in new[] { "12000:0:9000", "8000:0:6000,12000:0:9000", "12000:0:9000,8000:0:-1",
+            "12000:0:9000,8000:0:1.1", "12000:0:9000,8000:0:6000|qbi=" + amounts, "12000:0:9000,8000:0:6000:2" })
+            Assert.Throws<InvalidDataException>(() => ReturnForms2026.CreateOfficialTransfer(title, reply.Replace(amounts, change)));
+        if (Environment.GetEnvironmentVariable("CSWEET_TEST_PACKET_DIR") is { Length: > 0 } folder)
+            File.WriteAllBytes(Path.Combine(folder, "official-statement25.zip"), bytes);
+    }
 }
