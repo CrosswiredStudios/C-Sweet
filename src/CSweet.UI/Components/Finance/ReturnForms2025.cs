@@ -6,7 +6,38 @@ namespace CSweet.UI.Components.Finance;
 // writer. Keep the exported client API compatible with prior releases.
 public static partial class ReturnForms2026
 {
-    private const string Pin2025 = "74C82E3FC7DF8505C2FB3851367F0D635CC7B1299866EF2946DD75423A9523C2";
+    private const string Pin2025 = "DCE82D5C84185F034C67DAF5C60EC8566BE186ABE5C9214CE942A4CBE364C565";
+
+    private static void CheckQbi2025(Sheet main, Sheet? schedule)
+    {
+        if (schedule == null)
+        {
+            if (main.HasAny("13a")) throw Invalid();
+            return;
+        }
+        decimal total = 0;
+        int rows = 0;
+        for (int i = 1; i <= 5; i++)
+        {
+            if (!schedule.HasAny($"B{i}")) continue;
+            if (++rows != i) throw Invalid();
+            total += schedule.Get($"B{i}");
+        }
+        var net = total - schedule.Cost("3");
+        decimal before = main.Get("11a") - main.Cost("12e") - main.Cost("13b");
+        decimal ceiling = main.Get("status") == 2 ? TaxLimits2025.QbiJointThreshold : TaxLimits2025.QbiThreshold;
+        decimal component = Round(Math.Max(0, net) * TaxLimits2025.QbiRate, 2);
+        decimal limit = Round(before * TaxLimits2025.QbiRate, 2);
+        decimal deduction = Math.Min(component, limit);
+        if (rows == 0 || before < 0 || before > ceiling || schedule.Get("2") != total ||
+            schedule.Get("4") != Math.Max(0, net) || schedule.Get("5") != component ||
+            schedule.Get("6") != 0 || schedule.Get("7") != 0 || schedule.Get("8") != 0 ||
+            schedule.Get("9") != 0 || schedule.Get("10") != component || schedule.Get("11") != before ||
+            schedule.Get("12") != 0 || schedule.Get("13") != before || schedule.Get("14") != limit ||
+            schedule.Get("15") != deduction || schedule.Get("16") != Math.Max(0, -net) || schedule.Get("17") != 0 ||
+            main.Cost("13a") != deduction || main.Cost("14") != main.Cost("12e") + main.Cost("13b") + deduction)
+            throw Invalid();
+    }
 
     private static void CheckSettlement2025(Sheet main, Sheet? family, Sheet? income, Sheet? schedule)
     {

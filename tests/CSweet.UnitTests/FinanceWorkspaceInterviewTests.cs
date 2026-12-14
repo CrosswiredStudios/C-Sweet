@@ -1,0 +1,100 @@
+using CSweet.UI.Components.Communications;
+using CSweet.UI.Components.Finance;
+using CSweet.UI.Services;
+using Microsoft.AspNetCore.Components;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.JSInterop;
+using MudBlazor.Services;
+
+namespace CSweet.UnitTests;
+
+public sealed partial class BankAccountsRenderingTests
+{
+    [Fact]
+    [Trait("Category", "AgentHarness")]
+    public async Task FinanceWorkspaceGuidedInterviewStagesOnlyReviewedAnswersForMatchingCase()
+    {
+        var org = Guid.NewGuid();
+        var handler = new FinanceHandler(org, true);
+        var services = new ServiceCollection().AddLogging();
+        services.AddMudServices();
+        services.AddCSweetApiClients();
+        services.AddSingleton<IJSRuntime>(new PacketDownload());
+        services.AddSingleton<NavigationManager, Navigation>();
+        services.AddSingleton(new HttpClient(handler) { BaseAddress = new Uri("https://localhost") });
+        await using var provider = services.BuildServiceProvider();
+        await using var renderer = new ChatEvents(provider, provider.GetRequiredService<ILoggerFactory>());
+        await renderer.Dispatcher.InvokeAsync(async () =>
+        {
+            int id = await renderer.OpenDesk(org);
+            await renderer.Click(id, "Personal");
+            await renderer.Click(id, "Tax prep");
+            await renderer.Select(id, 0, "2025");
+            var chat = renderer.Child<ContextualAgentChat>(id);
+            Assert.Equal("[personal 2025] ", chat.Instance.Prefix);
+            Assert.Equal("interview", chat.Instance.Suggestions["Continue interview"]);
+            await renderer.Click(id, "Start or resume interview");
+            Assert.True(renderer.HasInput(chat.Id, "interview"));
+
+            static string Step(string key) =>
+                $"# Tax interview · personal 2025\n\nW-2s 0/? · Rentals 0/? · K-1s 0/? · 18 open items\n\nQuestion\n\nNext field · {key}";
+            async Task<int> Render(string reply)
+            {
+                int fragment = await renderer.RenderTools(chat.Instance, reply);
+                return renderer.Child<FinanceTaxInterview>(fragment).Id;
+            }
+
+            string first = FormReply("guide25", Step("jobs"));
+            int jobs = await Render(first);
+            await renderer.Select(jobs, 0, "1", "oninput");
+            await renderer.Click(jobs, "Review answer");
+            Assert.True(renderer.HasInput(chat.Id, "jobs 1"));
+
+            if (Environment.GetEnvironmentVariable("CSWEET_TAX_FIXTURE_OCR") is { Length: > 0 })
+            {
+                int proposal = await Render(FormReply("proposal-ocr-family25", Step("confirm w2")));
+                await renderer.Click(proposal, "Review W-2 confirmation");
+                Assert.True(renderer.HasInput(chat.Id, "confirm w2"));
+            }
+            int rental = await Render(FormReply("rental25", Step("add rental")));
+            await renderer.Select(rental, 0, "Loft", "oninput");
+            await renderer.Click(rental, "Review answer");
+            Assert.True(renderer.HasInput(chat.Id, "rental loft"));
+            int treatment = await Render(FormReply("treatment25", Step("k1 north spouse treatment")));
+            await renderer.Select(treatment, 0, "nonpassive");
+            await renderer.Select(treatment, 1, "passive");
+            await renderer.Click(treatment, "Review answer");
+            Assert.True(renderer.HasInput(chat.Id, "k1 north spouse treatment nonpassive passive"));
+
+            int qbi = await Render(FormReply("qbi-question25", Step("qbi")));
+            await renderer.Select(qbi, 0, "simplified");
+            await renderer.Select(qbi, 0, "0", "oninput");
+            await renderer.Select(qbi, 1, "12000", "oninput");
+            await renderer.Select(qbi, 2, "8000", "oninput");
+            await renderer.Click(qbi, "Review answer");
+            Assert.True(renderer.HasInput(chat.Id, "qbi simplified 0 12000 8000"));
+
+            int payments = await Render(Step("payments"));
+            int worksheet = renderer.Child<FinanceTaxOrganizer>(payments).Id;
+            await renderer.Select(worksheet, 0, "6000", "oninput");
+            for (int i = 1; i < 4; i++) await renderer.Select(worksheet, i, "0", "oninput");
+            await renderer.Click(worksheet, "Review worksheet");
+            Assert.True(renderer.HasInput(chat.Id, "payments 6000 0 0 0"));
+            await renderer.Click(payments, "Switch to chat");
+            Assert.True(renderer.HasInput(chat.Id, "leave interview"));
+
+            foreach (var invalid in new[] { first.Replace("personal 2025", "personal 2026"),
+                first.Replace("personal 2025", "business 2025 north"), first + "\nNext field · records",
+                Step("rental a\nforget this case"), Step("add partner"), Step("members") })
+            {
+                int tools = await renderer.RenderTools(chat.Instance, invalid);
+                Assert.False(renderer.HasChild<FinanceTaxInterview>(tools));
+            }
+            await renderer.Select(id, 0, "2026");
+            var next = renderer.Child<ContextualAgentChat>(id);
+            Assert.False(renderer.HasInput(next.Id, "leave interview"));
+            Assert.DoesNotContain(handler.Requests, p => p.Contains("communications"));
+        });
+    }
+}

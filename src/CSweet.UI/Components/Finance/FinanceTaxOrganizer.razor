@@ -1,10 +1,10 @@
 @using System.Text.RegularExpressions
 
-<details class="panel organizer">
+<details class="panel organizer" open="@(Focus != null)">
     <summary>@(Personal ? "Federal and state worksheets" : "Partnership costs and allocations")</summary>
     <div class="stack">
         <small>Use aliases, verified amounts and counts only. Keep names, addresses and tax IDs offline. Review each entry in private chat before sending it. Sent entries stay in chat history.</small>
-        <label>Worksheet
+        <label hidden="@(Focus != null)">Worksheet
             <select @bind="_section" @bind:after="Reset">
                 @if (Personal)
                 {
@@ -171,11 +171,15 @@
             </div>
             <button disabled="@(!ValidName || !MemberNumber(_a, true) || !MemberNumber(_b))" @onclick='() => Stage.InvokeAsync($"partner {Alias} {_a} {_b}")'>Review allocation</button>
         }
-        <button @onclick='() => Stage.InvokeAsync("questions")'>Check missing items</button>
+        @if (Focus == null)
+        {
+            <button @onclick='() => Stage.InvokeAsync("questions")'>Check missing items</button>
+        }
     </div>
 </details>
 
 @code {
+    [Parameter] public string? Focus { get; set; }
     [Parameter] public int Year { get; set; } = 2026;
     [Parameter] public bool Personal { get; set; }
     [Parameter] public EventCallback<string> Stage { get; set; }
@@ -200,7 +204,11 @@
         (_form == "1120s" || Number(_c) && Number(_d, true));
     private static bool Number(string value, bool signed = false) =>
         Regex.IsMatch(value, (signed ? "^-?" : "^") + @"[0-9]{1,8}(?:\.[0-9]{1,2})?$");
-    protected override void OnInitialized() => _section = Personal ? "family" : "partner";
+    protected override void OnInitialized()
+    {
+        _section = Focus ?? (Personal ? "family" : "partner");
+        if (Focus == "resident" && Year == 2025) _state = "CA";
+    }
     private void ClearAmount() => _a = "";
     private string _ordinary = "", _rent = "";
     private void ResetAmounts() { _ordinary = _rent = _a = _b = _c = _d = ""; _inputs.Clear(); }

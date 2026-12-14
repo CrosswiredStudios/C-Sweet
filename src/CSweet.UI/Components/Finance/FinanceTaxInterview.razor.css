@@ -1,0 +1,11 @@
+.interview { display:grid; gap:.7rem; min-width:0; padding:1rem; background:var(--tint); border:1px solid var(--edge); border-radius:.8rem; color:var(--ink); }
+label { display:grid; gap:.3rem; font-weight:600; text-transform:capitalize; }
+input:not([type=checkbox]), select { min-width:0; width:100%; box-sizing:border-box; border:1px solid #9a94af; padding:.55rem; border-radius:.4rem; background:white; color:var(--ink); font:inherit; font-weight:400; }
+fieldset { min-width:0; border:0; padding:0; margin:0; display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,8rem),1fr)); gap:.4rem; }
+legend { padding:0 0 .5rem; }
+.choice { display:flex; align-items:center; font-weight:400; }
+button { padding:.6rem .8rem; border:0; border-radius:.5rem; color:white; background:var(--accent); font:inherit; font-weight:600; cursor:pointer; }
+button:disabled { opacity:.55; cursor:default; }
+small { color:var(--soft); }
+.links { display:flex; gap:.75rem; flex-wrap:wrap; }
+.links button, summary { background:transparent; color:var(--accent); cursor:pointer; padding:.2rem 0; text-decoration:underline; }

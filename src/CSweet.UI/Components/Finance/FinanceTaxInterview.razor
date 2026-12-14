@@ -1,0 +1,159 @@
+<section class="interview" aria-label="Guided tax interview">
+    @if (Field == "complete")
+    {
+        <strong>Review your return</strong>
+        <button @onclick='() => Stage.InvokeAsync("draft")'>Review workpapers</button>
+        <button @onclick='() => Stage.InvokeAsync("form drafts")'>Prepare review forms</button>
+    }
+    else if (Field == "upload")
+    {
+        <strong>Use the attachment control below for one redacted W-2.</strong>
+        <button @onclick='() => Stage.InvokeAsync("w2")'>Review image requirements</button>
+    }
+    else if (Worksheet is { } sheet)
+    {
+        <FinanceTaxOrganizer Year="Year" Personal="Personal" Stage="Stage" Focus="@sheet" />
+    }
+    else if (Confirmation is { } confirmation)
+    {
+        @if (Field is "confirm w2" or "distinct w2")
+        {
+            <strong>Compare every proposed amount with your original.</strong>
+            <button @onclick="() => Stage.InvokeAsync(confirmation)">@(Field == "distinct w2" ? "Review as a separate W-2" : "Review W-2 confirmation")</button>
+            <button @onclick='() => Stage.InvokeAsync("discard w2")'>Review rejection</button>
+        }
+        else
+        {
+            <button @onclick="() => Stage.InvokeAsync(confirmation)">@(Field == "records" ? "Review final confirmation" : "Review confirmation")</button>
+        }
+    }
+    else
+    {
+        var supported = true;
+        @if (Field == "qbi")
+        {
+            <label>Qualified business income
+                <select @bind="_value">
+                    <option value="">Choose after review…</option>
+                    <option value="simplified">Calculate on Form 8995</option>
+                    <option value="external">Already calculated separately and included in extra</option>
+                    <option value="none">No qualifying income, loss or carryover</option>
+                </select>
+            </label>
+            @if (_value == "simplified")
+            {
+                <label>Prior business loss · positive amount or zero
+                    <input inputmode="decimal" maxlength="11" autocomplete="off" @bind="_loss" @bind:event="oninput" />
+                </label>
+                <small>Enter one signed amount for each eligible business in line 1 order. Use a minus sign for losses. Leave unused rows blank.</small>
+                @for (int i = 0; i < _businesses.Length; i++)
+                {
+                    int row = i;
+                    <label>Business @(row + 1) · verified QBI
+                        <input maxlength="12" autocomplete="off" @bind="_businesses[row]" @bind:event="oninput" />
+                    </label>
+                }
+            }
+        }
+        else if (Options is { Length: > 0 } choices)
+        {
+            <label>@(Field == "eic" ? "Earned income credit eligibility and qualifying child count" : Field)
+                <select @bind="_value">
+                    <option value="">Choose…</option>
+                    @foreach (var choice in choices) { <option value="@choice">@choice</option> }
+                </select>
+            </label>
+        }
+        else if (Count is { } count)
+        {
+            <label>@count.Label (@count.Lower–@count.Upper)
+                <input inputmode="numeric" maxlength="3" autocomplete="off" @bind="_value" @bind:event="oninput" />
+            </label>
+        }
+        else if (Field == "review")
+        {
+            <fieldset>
+                <legend>Choose all that apply</legend>
+                @foreach (var topic in Topics)
+                {
+                    <label class="choice"><input type="checkbox" checked="@_topics.Contains(topic)" @onchange="e => Toggle(topic, e.Value)" />@topic</label>
+                }
+            </fieldset>
+        }
+        else if (Field == "states")
+        {
+            <label>State and territory codes
+                <input placeholder="CA OR" autocomplete="off" maxlength="168" @bind="_value" @bind:event="oninput" />
+            </label>
+        }
+        else if (Field == "add rental")
+        {
+            <label>New property alias
+                <input placeholder="Letters and hyphens only" autocomplete="off" maxlength="20" @bind="_value" @bind:event="oninput" />
+            </label>
+        }
+        else if (K1("treatment"))
+        {
+            <label>Box 1 treatment
+                <select @bind="_value">
+                    <option value="">Choose…</option>
+                    @foreach (var option in Treatment) { <option value="@option">@option</option> }
+                </select>
+            </label>
+            <label>Box 2 treatment
+                <select @bind="_second">
+                    <option value="">Choose…</option>
+                    @foreach (var option in Treatment) { <option value="@option">@option</option> }
+                </select>
+            </label>
+        }
+        else if (K1("losses") || Field == "family payroll")
+        {
+            bool payroll = Field == "family payroll";
+            <label>@(payroll ? "Line 21" : "Box 1 allowed loss · USD")
+                <input inputmode="decimal" maxlength="11" autocomplete="off" @bind="_value" @bind:event="oninput" />
+            </label>
+            <label>@(payroll ? "Line 22" : "Box 2 allowed loss · USD")
+                <input inputmode="decimal" maxlength="11" autocomplete="off" @bind="_second" @bind:event="oninput" />
+            </label>
+            @if (payroll)
+            {
+                <label>Line 24<input inputmode="decimal" maxlength="11" autocomplete="off" @bind="_third" @bind:event="oninput" /></label>
+            }
+        }
+        else if (AmountField)
+        {
+            <label>@(Field is "miles1" or "miles2" ? "Business miles" : "Reviewed amount in USD")
+                <input inputmode="decimal" maxlength="11" placeholder="0.00" autocomplete="off" @bind="_value" @bind:event="oninput" />
+            </label>
+        }
+        else
+        {
+            supported = false;
+            <small>Follow the review instructions above in private chat. Send “interview” to return here.</small>
+        }
+        @if (supported)
+        {
+            <button disabled="@(Answer() == null)" @onclick="Review">Review answer</button>
+        }
+        @if (Personal && Year == 2025 && Field is "state CA base" or "state CA tax")
+        {
+            <details>
+                <summary>Full-year California resident calculation</summary>
+                <FinanceTaxOrganizer Year="Year" Personal="true" Stage="Stage" Focus="resident" />
+            </details>
+        }
+        @if (!Personal && Field == "state CA tax")
+        {
+            <details>
+                <summary>Regular California LLC calculation</summary>
+                <FinanceTaxOrganizer Year="Year" Personal="false" Stage="Stage" Focus="california" />
+            </details>
+        }
+    }
+    <small>Review the message below. Send it to save this answer and continue.</small>
+    <div class="links">
+        <button @onclick='() => Stage.InvokeAsync("questions")'>Show checklist</button>
+        <button @onclick='() => Stage.InvokeAsync("leave interview")'>Switch to chat</button>
+    </div>
+</section>

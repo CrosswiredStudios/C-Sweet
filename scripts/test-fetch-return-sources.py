@@ -59,7 +59,7 @@ class PublicSourceTests(unittest.TestCase):
             self.acquire()
 
     def test_only_approved_sources_and_years(self):
-        for year, count in [(2025, 17), (2026, 12)]:
+        for year, count in [(2025, 18), (2026, 12)]:
             entries = plan(year)
             self.assertEqual(count, len(entries))
             for _, urls in entries.values():

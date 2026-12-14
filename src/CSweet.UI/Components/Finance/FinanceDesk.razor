@@ -142,6 +142,15 @@
                         }
                         @if (_year is 2025 or 2026)
                         {
+                            <div class="notice">
+                                <strong>Guided interview · @CaseTitle</strong>
+                                <p>Answer one question at a time. Review each answer in private chat and press Send to save it.
+                                    Return here to pick up where you left off, or use the worksheets below to make corrections.</p>
+                                <div class="actions">
+                                    <button disabled="@(Agent == null)" @onclick='() => Suggest("interview")'>Start or resume interview</button>
+                                    <button disabled="@(Agent == null)" @onclick='() => Suggest("questions")'>Review checklist</button>
+                                </div>
+                            </div>
                             <FinanceTaxOrganizer Year="_year" @key="(OrganizationId, CaseTitle, _recipient)" Personal="_personal" Stage="text => Suggest(text)" />
                         }
                         <button class="link" @onclick='()=>Go("books")'>Open books, tax checklist and year-end exports →</button>
@@ -303,6 +312,12 @@
                             Suggestions="Prompts" Prefix="@Prefix" Completed="LoadFiles" AttachmentCommand="@(_personal && _tab=="tax"?"read w2":_tab=="books"?"review document":null)"
                             AttachmentNotice="@(_tab=="books"?"Choose your Financial Document Reviewer first. Redact identifiers. The configured provider receives the whole file and it stays in chat history.":"Choose a redacted W-2 image or PDF up to 10 MB. Check the original before confirming.")">
                             <CompletedAnswerTools Context="answer">
+                                @if (_tab == "tax" && TaxMode && (_year is 2025 or 2026) &&
+                                    FinanceTaxInterview.ReadField(CaseTitle, answer) is { } field)
+                                {
+                                    <FinanceTaxInterview @key="(OrganizationId, CaseTitle, _recipient, answer)" Year="_year"
+                                        Personal="_personal" Field="@field" Stage="text => Suggest(text)" />
+                                }
                                 @if (_tab == "tax" && answer.Split('\n', 2)[0].TrimEnd('\r') == $"# Filing review · {CaseTitle}")
                                 {
                                     <small>Unencrypted review copy. Store privately and request a fresh packet after edits.</small>

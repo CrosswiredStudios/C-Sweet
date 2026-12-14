@@ -43,9 +43,13 @@ Use `--output <folder>` and `-PublicForms <folder>` for a custom cache. Without 
 
 The check compares generated limits, imported table data and template bytes, runs the agent harness, passes fresh synthetic replies to the client tests and inspects their exported PDF archives. Reports and examples go under `artifacts/tax-editions/<year>/<run>`. Run live vision checks separately. Repeat the gate before release without `-SkipClientBuild`.
 
+## Simplified qualified business income
+
+The 2025 edition at revision 3 adds Form 8995. The annual rules contain both income thresholds, the rate and IRS sources. The field map pins Form 8995 and maps Form 1040 line 13a. TaxPrep and Finance independently reconcile the activity amounts, carryover, income limitation and deduction. The separate wage-only transfer excludes these cases. Recheck the thresholds, applicable return lines, exclusions and loss fields each year. The release test covers a synthetic household with two partnership K-1s, first without a deduction and again with reviewed section 199A amounts.
+
 ## Testing the 2025 transfer
 
-Use TaxPrep 0.14.0 with this client. `scripts/build-official-kit.py` consumes the same pinned 2025 files including the additional Schedule EIC attachment and checks the agent table digests. After reviewing a new edition, regenerate the original form resource separately, inspect each widget and update `ReturnForms2026.OfficialPin` only after verification. Use `--check` for read-only comparison.
+Use TaxPrep 0.15.0 with this client. `scripts/build-official-kit.py` consumes the same pinned 2025 files including the additional Schedule EIC attachment and checks the agent table digests. After reviewing a new edition, regenerate the original form resource separately, inspect each widget and update `ReturnForms2026.OfficialPin` only after verification. Use `--check` for read-only comparison.
 
 ```powershell
 python scripts/build-official-kit.py artifacts/public-forms/2025 ../CSweet.Agent.Finance.TaxPrep --check

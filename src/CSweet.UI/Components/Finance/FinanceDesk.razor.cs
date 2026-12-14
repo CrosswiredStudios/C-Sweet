@@ -104,7 +104,7 @@ public partial class FinanceDesk
             if (_tab == "books") return prompts;
             if (TaxMode)
             {
-                prompts["Continue interview"] = "status";
+                prompts["Continue interview"] = _tab == "tax" && _year is 2025 or 2026 ? "interview" : "status";
                 prompts["Check return"] = "check return";
                 prompts["Explore filing options"] = "filing options";
                 if (_tab == "tax")

@@ -100,7 +100,8 @@ public static partial class ReturnForms2026
         var income = Find("S1");
         var rentals = sheets.Where(x => x.Kind == "E").ToArray();
         var jobs = sheets.Where(x => x.Kind is "SE-primary" or "SE-spouse").ToArray();
-        if (sheets.Any(x => x.Kind is not ("1040" or "8812" or "S1" or "S2" or "E" or "SE-primary" or "SE-spouse" or "8959" or "8960" or "S1A")) ||
+        if (sheets.Any(x => x.Kind is not ("1040" or "8812" or "S1" or "S2" or "E" or "SE-primary" or "SE-spouse" or "8959" or "8960" or "S1A" or "8995")) ||
+            year != 2025 && Find("8995") != null ||
             main.Get("status") is not (1 or 2 or 4 or 5) || main.Get("status") != 2 && Find("SE-spouse") != null ||
             main.Get("1a") != main.Get("1z") || main.Get("9") - main.Get("10") != main.Get("11a") ||
             main.Get("11a") != main.Get("11b") || Math.Max(0, main.Get("11b") - main.Get("14")) != main.Get("15") ||
@@ -120,7 +121,11 @@ public static partial class ReturnForms2026
             if (main.Cost("25a") + main.Cost("25b") + main.Cost("25c") != main.Get("25d") ||
                 main.Get("28") == 0 && payments != main.Get("33")) throw Invalid();
         }
-        if (year == 2025) CheckSettlement2025(main, family, income, Find("S1A"));
+        if (year == 2025)
+        {
+            CheckSettlement2025(main, family, income, Find("S1A"));
+            CheckQbi2025(main, Find("8995"));
+        }
         else if (main.Get("28") > 0)
         {
             if (main.Values.Keys.Any(k => k is "33" or "34" or "37")) throw Invalid();
@@ -219,7 +224,7 @@ public static partial class ReturnForms2026
                     "S1" => "Schedule-1", "S2" => "Schedule-2", "8812" => "Schedule-8812",
                     "SE-primary" or "SE-spouse" => "Schedule-" + sheet.Kind,
                     "S1A" => "Schedule-1-A",
-                    "1040" or "1065" or "8959" or "8960" => "Form-" + sheet.Kind, _ => throw Invalid()
+                    "1040" or "1065" or "8959" or "8960" or "8995" => "Form-" + sheet.Kind, _ => throw Invalid()
                 };
                 Write($"Federal/{name}.pdf", Fill(templates, year == 2025 ? MapFederal2025(sheet) : sheet));
             }

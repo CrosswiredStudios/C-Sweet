@@ -15,7 +15,7 @@ builder = runpy.run_path(str(Path(__file__).with_name("build-return-forms.py")))
 check = builder["check"]
 year = builder["YEAR"]
 files = {"1040": "Form-1040", "S1": "Schedule-1", "S2": "Schedule-2", "8812": "Schedule-8812",
-         "S1A": "Schedule-1-A", "8959": "Form-8959", "8960": "Form-8960",
+         "S1A": "Schedule-1-A", "8995": "Form-8995", "8959": "Form-8959", "8960": "Form-8960",
          "SE-primary": "Schedule-SE-primary", "SE-spouse": "Schedule-SE-spouse",
          "1065": "Form-1065", "E": "Schedule-E", "K1": "Schedule-K-1"}
 
@@ -93,7 +93,7 @@ def california(folder, example):
         expected += [("CAK1", f"CA-K-1-568-{index:02}", {"1b":ordinary})
                      for index,ordinary in enumerate((member, 20000-member),1)]
     else:
-        high = example == "household25"
+        high = example in ("household25", "qbi25")
         kids = 0 if example == "wages25" else 2
         agi = 168000 if high else 60000
         regular = 7440 if high else 750
@@ -121,7 +121,7 @@ def california(folder, example):
 if __name__ == "__main__":
     logging.getLogger("pypdf").setLevel(logging.ERROR)
     if year == 2025:
-        for case in ("household25", "family25", "wages25", "north25", "south25"):
+        for case in ("household25", "qbi25", "family25", "wages25", "north25", "south25"):
             verify(Path(sys.argv[1]), case)
             california(Path(sys.argv[1]), case)
         sys.exit(0)

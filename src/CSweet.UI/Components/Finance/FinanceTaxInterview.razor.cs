@@ -1,0 +1,130 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Components;
+
+namespace CSweet.UI.Components.Finance;
+
+public partial class FinanceTaxInterview
+{
+    [Parameter, EditorRequired] public string Field { get; set; } = "";
+    [Parameter] public bool Personal { get; set; }
+    [Parameter] public int Year { get; set; }
+    [Parameter] public EventCallback<string> Stage { get; set; }
+
+    // Replies are untrusted. The final line selects a known local control.
+    // Never turn prose or an unknown field into an executable command.
+    internal static string? ReadField(string title, string answer)
+    {
+        const string marker = "Next field · ";
+        var lines = answer.TrimEnd('\r', '\n').ReplaceLineEndings("\n").Split('\n');
+        if (lines.Length < 7 || lines[0] != "# Tax interview · " + title ||
+            !lines[^1].StartsWith(marker, StringComparison.Ordinal) ||
+            lines.Count(l => l.StartsWith(marker, StringComparison.Ordinal)) != 1) return null;
+        var field = lines[^1][marker.Length..];
+        if (field.Length is < 1 or > 64 || !Regex.IsMatch(field, @"\A[a-zA-Z0-9]+(?: [a-zA-Z0-9-]+)*\z")) return null;
+        bool personal = title.StartsWith("personal ", StringComparison.Ordinal);
+        if (!personal && (field is "jobs" or "properties" or "k1s" or "confirm w2" or "distinct w2" or "upload" or
+            "add rental" or "add k1" or "qbi" or "qbi confirm" or "family" or "family confirm" or "eic" or "payments" or "niit" or "medicare" ||
+            field.StartsWith("rental ") || field.StartsWith("k1 "))) return null;
+        if (personal && field is "add partner" or "partner" or "members" or "entity" or "deductions") return null;
+        if (field is "qbi" or "qbi confirm" && title != "personal 2025") return null;
+        return field;
+    }
+
+    private readonly string[] _businesses = ["", "", "", "", ""];
+    private string _loss = "";
+    private string _value = "", _second = "", _third = "";
+    private readonly HashSet<string> _topics = [];
+    private static readonly string[] Filing = ["single", "joint", "separate", "head of household", "surviving spouse"];
+    private static readonly string[] Treatment = ["passive", "nonpassive"];
+    private string[] Topics => Personal
+        ? ["children", "education", "retirement", "health", "charity", "senior", "tips", "overtime", "vehicle", "investments", "dependent", "blind", "none"]
+        : ["vehicle", "office", "assets", "payroll", "owners", "none"];
+
+    private void Toggle(string topic, object? selected)
+    {
+        if (selected is not true) { _topics.Remove(topic); return; }
+        if (topic == "none") _topics.Clear();
+        else _topics.Remove("none");
+        _topics.Add(topic);
+    }
+
+    private bool K1(string suffix) => Regex.IsMatch(Field, @"\Ak1 [a-z][a-z-]{0,19} (primary|spouse) " + suffix + @"\z");
+    private bool Rental(string suffix) => Regex.IsMatch(Field, @"\A(rental|trade) [a-z][a-z-]{0,19} " + suffix + @"\z");
+    private string? Worksheet => Field switch
+    {
+        "add k1" => "k1",
+        "partner" or "add partner" => "partner",
+        "payments" or "medicare" or "niit" or "family" or "deductions" => Field,
+        _ => null
+    };
+
+    private string[] Options => Field switch
+    {
+        "filing" => Filing,
+        "entity" => ["sole proprietor", "partnership", "s corp", "c corp"],
+        "state CA activity" when !Personal => ["llc", "partnership", "special"],
+        "eic" => ["none", "eligible 0", "eligible 1", "eligible 2", "eligible 3"],
+        _ when Regex.IsMatch(Field, @"\Astate [A-Z]{2}\z") => Personal
+            ? ["resident", "nonresident", "part-year", "review", "exempt"] : ["nexus", "review", "exempt"],
+        _ => []
+    };
+
+    private (string Label, int Lower, int Upper)? Count => Field switch
+    {
+        "jobs" => ("W-2 images", 0, 16),
+        "properties" => ("Direct rentals", 0, 8),
+        "k1s" => ("K-1 forms received", 0, 24),
+        "members" => ("Members receiving K-1s", 2, 32),
+        "aged" or "blindcount" or "enhanced" => ("Taxpayers", 0, 2),
+        _ when Rental("(rented|personal)") => ("Days", 0, 365),
+        _ => null
+    };
+
+    private bool AmountField => Field is "wages" or "interest" or "other" or "profit" or "sswages" or "spousewages" or
+        "adjustments" or "itemized" or "extra" or "magiadds" or "tips" or "overtime" or "carinterest" or "cashgifts" or
+        "credits" or "paid" or "family earned" or "family limit" or "receipts" or "returns" or "cogs" or "expenses" or
+        "depreciation" or "guaranteed" or "additions" or "reductions" or "actual" or "miles1" or "miles2" ||
+        Rental("(rent|interest|repairs|expenses|improvements|depreciation|allowed|receipts|returns|cogs|other)") ||
+        Regex.IsMatch(Field, @"\Astate [A-Z]{2} (base|tax|paid|revenue|entire|prior|agi)\z");
+
+    private string? Confirmation => Field switch
+    {
+        "records" => "records checked",
+        "distinct w2" => "confirm distinct w2",
+        "confirm w2" or "family confirm" or "qbi confirm" => Field,
+        _ when K1("confirm") || Rental("confirm") => Field,
+        _ => null
+    };
+
+    private static bool Money(string value) => Regex.IsMatch(value, @"\A[0-9]{1,8}(?:\.[0-9]{1,2})?\z");
+    private string? Answer()
+    {
+        if (Field == "qbi")
+        {
+            if (_value is "none" or "external") return "qbi " + _value;
+            if (_value != "simplified" || !Money(_loss)) return null;
+            int entered = _businesses.TakeWhile(x => x.Length > 0).Count();
+            if (entered == 0 || _businesses.Skip(entered).Any(x => x.Length != 0) ||
+                _businesses.Take(entered).Any(x => !Money(x.StartsWith('-') ? x[1..] : x))) return null;
+            return $"qbi simplified {_loss} " + string.Join(" ", _businesses.Take(entered));
+        }
+        if (Options.Contains(_value)) return $"{Field} {_value}";
+        if (Count is { } count && int.TryParse(_value, NumberStyles.None, CultureInfo.InvariantCulture, out var n)
+            && n >= count.Lower && n <= count.Upper) return $"{Field} {n}";
+        if (Field == "review" && _topics.Count > 0) return "review " + string.Join(" ", Topics.Where(_topics.Contains));
+        if (Field == "states" && Regex.IsMatch(_value.Trim(), @"\A(none|[A-Za-z]{2}(?:[ ,]+[A-Za-z]{2})*)\z"))
+            return "states " + _value.Trim().ToUpperInvariant();
+        if (Field == "add rental" && Regex.IsMatch(_value, @"\A[a-zA-Z][a-zA-Z-]{0,19}\z"))
+            return "rental " + _value.ToLowerInvariant();
+        if (K1("treatment") && Treatment.Contains(_value) && Treatment.Contains(_second))
+            return $"{Field} {_value} {_second}";
+        if (K1("losses") && Money(_value) && Money(_second)) return $"{Field} {_value} {_second}";
+        if (Field == "family payroll" && Money(_value) && Money(_second) && Money(_third))
+            return $"family payroll {_value} {_second} {_third}";
+        if (AmountField && Money(_value)) return $"{Field} {_value}";
+        return null;
+    }
+
+    private Task Review() => Answer() is { } command ? Stage.InvokeAsync(command) : Task.CompletedTask;
+}
