@@ -1,4 +1,4 @@
-﻿@page "/organizations/{OrganizationId:guid}/command-center"
+@page "/organizations/{OrganizationId:guid}/command-center"
 @using CSweet.Contracts.Core
 @using CSweet.Contracts.Compute
 @using CSweet.Contracts.Realtime
@@ -34,6 +34,7 @@
     {
         <div class="overview-loading" aria-label="@L["CommandCenter.UpdatingOverview"]"><MudProgressLinear Indeterminate="true" Color="Color.Primary" /></div>
     }
+    <CSweet.UI.Components.Marketing.MarketingOverview OrganizationId="OrganizationId" />
     <div class="overview-widgets">
     @foreach (var widget in _order)
     {
@@ -48,7 +49,7 @@
                 <div class="widget-controls">
                     @if (widget == "attention")
                     {
-                        <MudIconButton Icon="@Icons.Material.Outlined.Refresh" Size="Size.Small" aria-label="@L["CommandCenter.RefreshAttentionItems"]" Disabled="_loading" OnClick="RefreshAsync" />
+                        <MudIconButton Class="attention-refresh" Icon="@Icons.Material.Outlined.Refresh" Size="Size.Small" aria-label="@L["CommandCenter.RefreshAttentionItems"]" Disabled="_loading" OnClick="RefreshAsync" />
                     }
                     <MudIconButton Icon="@Icons.Material.Outlined.ArrowUpward" Size="Size.Small" aria-label="@($"Move {Title(widget)} up")" Disabled="@(index == 0 || _saving || !_layoutLoaded)" OnClick="() => MoveAsync(widget, index - 1)" />
                     <MudIconButton Icon="@Icons.Material.Outlined.ArrowDownward" Size="Size.Small" aria-label="@($"Move {Title(widget)} down")" Disabled="@(index == _order.Count - 1 || _saving || !_layoutLoaded)" OnClick="() => MoveAsync(widget, index + 1)" />
@@ -57,13 +58,11 @@
             <div class="widget-content">
                 @if (widget == "attention")
                 {
-                    @foreach (var suggestion in _suggestions) { <BusinessSuggestionCard @key="suggestion.Id" OrganizationId="OrganizationId" Suggestion="suggestion" Changed="RefreshAsync" /> }
-                    @if (_errors.GetValueOrDefault("suggestions") is { } suggestionError) { <MudAlert Severity="Severity.Warning">@suggestionError</MudAlert> }
                     <EmployeePortraitScope OrganizationId="OrganizationId">
-                        @* Setup the platform cannot finish without a person (for example a provider release it
-                           cannot reach) belongs here, not only on the Approvals page. *@
-                        <ResourceFulfillmentPanel OrganizationId="OrganizationId" AttentionOnly="true" CountChanged="SetupAttentionChanged" />
-                        <PendingAgentQuestions OrganizationId="OrganizationId" SummaryOnly="true" SuggestionCount="_suggestions.Count + _setupAttention" PendingSpendingCount="@(_approvals?.PendingSpendingCount ?? 0)"
+                        <PendingAgentQuestions @key="OrganizationId" OrganizationId="OrganizationId" SummaryOnly="true"
+                            Suggestions="_suggestions" Resources="_resources" SourcesLoading="_loading" RefreshVersion="_activityRefreshVersion"
+                            SuggestionError="@_errors.GetValueOrDefault("suggestions")" ResourceError="@_errors.GetValueOrDefault("resources")"
+                            PendingSpendingCount="@(_approvals?.PendingSpendingCount ?? 0)"
                             ProjectIncidents="@(_approvals?.ProjectIncidents ?? [])" Approvals="ActionableApprovals.ToList()" Recommendations="PendingRecommendations.ToList()"
                             StaffingMatches="@(_hiring?.StaffingMatches ?? [])"
                             ApprovalsLoaded="@(_approvals is not null)" RecommendationsLoaded="@(_hiring is not null)"
@@ -89,7 +88,7 @@
                             <TeamUpdates>
                                 @foreach (var correction in _hiring?.PendingCorrections ?? [])
                                 {
-                                    <AttentionRequestCard @key="correction.Id" Kind="Status" Name="Project team" Prompt="Staffing correction in progress"
+                                    <AttentionRequestCard @key="correction.Id" Kind="AttentionKind.Status" Name="Project team" Prompt="Staffing correction in progress"
                                         Description="@correction.Reason" Status="The producer owns this revision. Any replacement requires manager review before hiring continues.">
                                         <MudButton Href="@($"/organizations/{OrganizationId:D}/employees/{correction.RequesterOrganizationUserId:D}?tab=personal-board")">View responsible agent</MudButton>
                                     </AttentionRequestCard>
@@ -216,13 +215,12 @@
     private ProjectPortfolioResponse? _portfolio;
     private List<string> _order = DashboardWidgets.DefaultOrder.ToList();
     private readonly Dictionary<string, string> _errors = [];
-    private bool _loading, _saving, _layoutLoaded, _disposed, _refreshQueued;
+    private bool _loading, _saving, _layoutLoaded, _disposed, _refreshQueued, _refreshScheduled;
     private string? _dragging, _layoutMessage;
     private CancellationTokenSource? _loadCancellation;
     private Guid _loadedOrganization;
     private int _activityRefreshVersion;
-    private int _setupAttention;
-    private void SetupAttentionChanged(int count) => _setupAttention = count;
+    private IReadOnlyList<ResourceSetupRequest> _resources = [];
     private DocumentApprovalSelection? _documentReview;
     private void OpenDocument(DocumentApprovalSelection selection) => _documentReview = selection;
     private void CloseDocument() => _documentReview = null;
@@ -244,7 +242,7 @@
         if (_loadedOrganization == OrganizationId) return;
         _loadedOrganization = OrganizationId;
         _documentReview = null;
-        _suggestions = []; _importedProjects = [];
+        _resources = []; _suggestions = []; _importedProjects = [];
         _organization = null; _approvals = null; _hiring = null; _compute = null; _dashboard = null; _portfolio = null;
         _blockedWork = null; _issues = null;
         _finance = null;
@@ -254,6 +252,7 @@
     }
     private async Task RefreshAsync()
     {
+        _refreshScheduled = false;
         _activityRefreshVersion++;
         _loadCancellation?.Cancel();
         _loadCancellation?.Dispose();
@@ -267,9 +266,10 @@
                 onFailure: () => _finance = null, optionalForMember: true),
             LoadAsync<OverviewIssueDirectory>($"api/organizations/{organizationId}/work/personal-todos/issues", "issues", x => _issues = x, token,
                 onFailure: () => _issues = null),
-            LoadAsync<IReadOnlyList<BlockedWorkAttentionResponse>>($"api/organizations/{organizationId}/work/personal-todos/attention", "blocked-work", x => _blockedWork = x, token),
+            LoadAsync<IReadOnlyList<BlockedWorkAttentionResponse>>($"api/organizations/{organizationId}/work/personal-todos/attention", "blocked-work", x => _blockedWork = x, token, onFailure: () => _blockedWork = null),
             LoadAsync<IReadOnlyList<ImportedProjectAttentionResponse>>($"{prefix}/dashboard/imported-projects", "imports", x => _importedProjects = x, token),
-            LoadAsync<IReadOnlyList<BusinessSuggestionResponse>>($"{prefix}/dashboard/suggestions", "suggestions", x => _suggestions = x, token),
+            LoadAsync<IReadOnlyList<BusinessSuggestionResponse>>($"{prefix}/dashboard/suggestions", "suggestions", x => _suggestions = x, token, onFailure: () => _suggestions = []),
+            LoadAsync<IReadOnlyList<ResourceSetupRequest>>($"{prefix}/resources", "resources", x => _resources = x, token, onFailure: () => _resources = []),
             LoadAsync<OrganizationResponse>($"api/organizations/{organizationId}", "organization", x => _organization = x, token),
             LoadAsync<ApprovalDashboardResponse>($"{prefix}/approvals", "approvals", x => _approvals = x, token,
                 () => ApprovalNotifications.LoadAsync(organizationId), onFailure: () => _approvals = null),
@@ -361,9 +361,21 @@
     }
     private void QueueRefresh() => _ = InvokeAsync(async () =>
     {
-        if (_disposed) return;
+        if (_disposed || _refreshScheduled) return;
         if (_loading) { _refreshQueued = true; return; }
-        await RefreshAsync();
+        if (RendererInfo.IsInteractive && _loadCancellation is not null)
+        {
+            // A fixed window combines related notifications without starving a busy queue.
+            // Manual refresh, organization changes and disposal cancel the pending read.
+            _refreshScheduled = true;
+            var token = _loadCancellation.Token;
+            try { await Task.Delay(100, token); }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
+            if (token.IsCancellationRequested) return;
+        }
+        var refresh = RefreshAsync();
+        if (!refresh.IsCompleted) StateHasChanged();
+        await refresh;
         if (!_disposed) StateHasChanged();
     });
     private static string Title(string key) => key switch { "attention" => "Needs your attention", "activity" => "Current Activity", "finance" => "Finances", "legal" => "Business Affairs", _ => "Projects & products" };

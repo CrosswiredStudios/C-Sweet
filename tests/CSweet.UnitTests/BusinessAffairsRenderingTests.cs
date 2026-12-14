@@ -37,6 +37,76 @@ public sealed class BusinessAffairsRenderingTests
     }
 
     [Theory]
+    [InlineData("overview", "Set up company")]
+    [InlineData("company", "Save company")]
+    [InlineData("ein", "Open free IRS application")]
+    [InlineData("filings", "Add filing")]
+    [InlineData("documents", "Store original")]
+    [InlineData("dates", "Set alert for")]
+    [InlineData("ip", "Add IP record")]
+    public async Task WorkspaceActionsHaveLabelsAndKeepTheCurrentSection(string section, string action)
+    {
+        var sample = Sample();
+        var data = sample with
+        {
+            Company = new() { Name = "Juniper Studio" },
+            EinLastFour = null, EinStage = "Not started",
+            Sources = [new("SS-4", "https://www.irs.gov/pub/irs-pdf/fss4.pdf", "Matched", DateTimeOffset.UtcNow)],
+            Assistants = section == "ip" ? [] : [new(manager, "Simone Walker", true)],
+            Records = [sample.Records[0] with { Title = "State formation", Notes = "Review the draft before submitting." }],
+            Protection = section == "ein" ? new(false, false, false, false, 0) : null
+        };
+        var handler = new Transport(data);
+        await using var services = Services(handler);
+        await using var renderer = new HtmlRenderer(services, services.GetRequiredService<ILoggerFactory>());
+        var markup = await renderer.Dispatcher.InvokeAsync(async () =>
+        {
+            var page = await renderer.RenderComponentAsync<CSweet.UI.Pages.BusinessAffairs>(
+                ParameterView.FromDictionary(new Dictionary<string, object?> { ["OrganizationId"] = org, ["Section"] = section }));
+            return page.ToHtmlString();
+        });
+        Assert.Contains("aria-current=\"page\"", markup);
+        Assert.Contains("aria-label=\"Business Affairs section\"", markup);
+        Assert.Contains(action, markup);
+        if (section == "ip") Assert.Contains("Find a Business Affairs manager", markup);
+        if (section == "ein")
+        {
+            Assert.Contains("New application", markup);
+            Assert.Contains("Find or check", markup);
+            Assert.Contains("Save EIN record", markup);
+            Assert.Contains("noopener noreferrer", markup);
+            Assert.DoesNotContain("type=\"password\"", markup);
+        }
+        Assert.Empty(handler.Sends);
+        Assert.Equal(0, handler.Created);
+        if (Environment.GetEnvironmentVariable("CSWEET_AFFAIRS_UI_FIXTURES") is { Length: > 0 } directory)
+            await File.WriteAllTextAsync(Path.Combine(directory, section + ".html"), markup);
+    }
+
+    [Fact]
+    public async Task SwitchingEinTasksChangesOnlyTheGuideAndKeepsTheRecordPrivate()
+    {
+        var handler = new Transport(Sample());
+        await using var services = Services(handler);
+        await using var renderer = new Events(services, services.GetRequiredService<ILoggerFactory>());
+        await renderer.Dispatcher.InvokeAsync(async () =>
+        {
+            var desk = await renderer.MountDesk(org, "ein");
+            renderer.AssertGuide(desk, "Existing EIN", null);
+            await renderer.Click(desk, "Find or check");
+            renderer.AssertGuide(desk, "Find or check", "https://www.irs.gov/businesses/employer-identification-number");
+            await renderer.Click(desk, "Other methods");
+            renderer.AssertGuide(desk, "Other methods", "https://www.irs.gov/instructions/iss4");
+            await renderer.Click(desk, "New application");
+            renderer.AssertGuide(desk, "New application", "https://www.irs.gov/businesses/small-businesses-self-employed/get-an-employer-identification-number");
+            await renderer.Click(desk, "Existing EIN");
+            renderer.AssertGuide(desk, "Existing EIN", null);
+        });
+        Assert.Empty(handler.Sends);
+        Assert.Equal(0, handler.Created);
+    }
+
+    [Theory]
     [InlineData("overview","Company overview")]
     [InlineData("company","Registered name")]
     [InlineData("ein","Employer identification number")]
@@ -279,22 +349,126 @@ public sealed class BusinessAffairsRenderingTests
         });
     }
 
+    [Theory]
+    [InlineData(HttpStatusCode.OK, "Finish host setup")]
+    [InlineData(HttpStatusCode.Forbidden, "Ask a host administrator")]
+    [InlineData(HttpStatusCode.Conflict, "Complete the initial")]
+    [InlineData(HttpStatusCode.ServiceUnavailable, "Preserve existing key files")]
+    public async Task OnlyHostAdministratorsSeeProvisioningControls(HttpStatusCode status, string expected)
+    {
+        var handler = new Diagnostics(status);
+        await using var services = Services(handler);
+        await using var renderer = new HtmlRenderer(services, services.GetRequiredService<ILoggerFactory>());
+        var html = await renderer.Dispatcher.InvokeAsync(async () =>
+            (await renderer.RenderComponentAsync<CSweet.UI.Pages.BusinessAffairsSetup>()).ToHtmlString());
+        Assert.Contains(expected, html);
+        Assert.Equal(status == HttpStatusCode.OK, html.Contains("Initialize-BusinessAffairsStorage.ps1"));
+        Assert.Equal(status == HttpStatusCode.OK, html.Contains("127.0.0.1:3310:3310"));
+        Assert.DoesNotContain("CSweet__BusinessAffairs__KeyDirectory=", html);
+        Assert.Equal(1, handler.Checks);
+    }
+
+    private sealed class Diagnostics(HttpStatusCode status) : HttpMessageHandler
+    {
+        public int Checks;
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            Assert.Equal(HttpMethod.Post, request.Method);
+            Assert.Equal("/api/administration/business-affairs/test", request.RequestUri!.AbsolutePath);
+            Assert.Null(request.Content);
+            Checks++;
+            return Task.FromResult(new HttpResponseMessage(status)
+                { Content = JsonContent.Create(new StorageReport(false, false, false, false, false, false)) });
+        }
+    }
+
+    [Fact]
+    public async Task SetupResumesBeforeApplyingAndDoesNotSharePrivateAnswers()
+    {
+        var data = Sample() with { Plan = new SetupPlan { Step = 1, Name = "Private name", Activity = "Private purpose",
+            State = "CA", Structure = "llc", Topics = ["patent"] } };
+        var handler = new Transport(data);
+        await using var services = Services(handler);
+        await using var renderer = new Events(services, services.GetRequiredService<ILoggerFactory>());
+        await renderer.Dispatcher.InvokeAsync(async () =>
+        {
+            var desk = await renderer.MountDesk(org, "overview");
+            int Planner() => renderer.Child<AffairsPlanner>(desk);
+            await renderer.Click(Planner(), "Resume setup");
+            await renderer.Click(Planner(), "Save & continue");
+            var draft = Assert.Single(handler.Changes).Setup!;
+            Assert.False(draft.Apply);
+            Assert.Equal(2, draft.Draft.Step);
+            Assert.Equal("Private purpose", draft.Draft.Activity);
+            await renderer.Click(Planner(), "Save & exit");
+            await renderer.Click(Planner(), "Resume setup");
+            await renderer.Click(Planner(), "Create checklist");
+            var command = handler.Changes.Last();
+            Assert.Equal(4, command.Revision);
+            Assert.True(command.Setup!.Apply);
+            Assert.Equal(new[] { "formation", "patent" }, command.Setup.Draft.SelectedTopics());
+            Assert.Empty(handler.Sends);
+            Assert.Equal(0, handler.Created);
+        });
+    }
+
+    [Fact]
+    public async Task NoticeCanBeCancelledAndDateRequiresIndependentConfirmation()
+    {
+        var sample = Sample();
+        var item = sample.Records[0];
+        var data = sample with
+        {
+            Documents = [new(Guid.NewGuid(), "letter.pdf", "record", item.Id, 100, DateTimeOffset.UtcNow)]
+        };
+        var handler = new Transport(data);
+        await using var services = Services(handler);
+        await using var renderer = new Events(services, services.GetRequiredService<ILoggerFactory>());
+        await renderer.Dispatcher.InvokeAsync(async () =>
+        {
+            var desk = await renderer.MountDesk(org, "documents");
+            await renderer.Click(desk, "Review notice");
+            await renderer.Click(renderer.Child<AffairsIntake>(desk), "Cancel");
+            Assert.Empty(handler.Changes);
+            await renderer.Click(desk, "Review notice");
+            await renderer.Click(renderer.Child<AffairsIntake>(desk), "Confirm record and link original");
+            var change = Assert.Single(handler.Changes);
+            Assert.Equal(item.Due, change.Record!.Due);
+            Assert.Equal("Accepted", change.Record.Stage);
+            Assert.Equal(data.Documents[0].Id, change.LinkOriginal);
+            Assert.Empty(handler.Sends);
+        });
+    }
+
     private sealed class Transport(AffairsWorkspace data) : HttpMessageHandler
     {
         private readonly Guid chat = Guid.NewGuid();
         public bool Existing, ReadOnly, LoseReply;
         public int Created;
+        public List<AffairsChange> Changes { get; } = [];
         public List<SendCommunicationMessageRequest> Sends { get; } = [];
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             var org = data.OrganizationId;
             var path = request.RequestUri!.AbsolutePath;
             var root = $"/api/organizations/{org}/communications/hub";
+            static HttpResponseMessage Ok(object value) => new(HttpStatusCode.OK) { Content = JsonContent.Create(value) };
+            if (path == $"/api/organizations/{org}/business-affairs") return Ok(data);
+            if (path == $"/api/organizations/{org}/business-affairs/changes")
+            {
+                var change = await request.Content!.ReadFromJsonAsync<AffairsChange>(token);
+                Assert.Equal(data.Revision, change!.Revision);
+                Changes.Add(change);
+                data = data with { Revision = data.Revision + 1,
+                    Plan = change.Setup is { } setup ? setup.Draft with { Applied = setup.Apply } : data.Plan };
+                return new HttpResponseMessage(HttpStatusCode.NoContent);
+            }
+            if (path.EndsWith("/review", StringComparison.Ordinal))
+                return Ok(new NoticeProposal(Assert.Single(data.Documents).Id, "formation", "Accepted", new DateOnly(2031, 1, 15),
+                    false, true, false, "PDF"));
             var assistant = data.Assistants.Single();
             var dm = new CommunicationChatResponse(chat, "Private", null, true, true, true, false, DateTimeOffset.UtcNow,
                 [new(data.ActorId, "Owner", "Human", "CEO"), new(assistant.EmployeeId, assistant.Name, "Agent", "Manager")], null, null, 0);
-            static HttpResponseMessage Ok(object value) => new(HttpStatusCode.OK) { Content = JsonContent.Create(value) };
-            if (path == $"/api/organizations/{org}/business-affairs") return Ok(data);
             if (path == root) return Ok(new CommunicationHubResponse(data.ActorId, data.ActorId, ReadOnly, true,
                 Existing ? [dm] : [], [], []));
             if (path == root + "/chats" && request.Method == HttpMethod.Post)
@@ -344,6 +518,33 @@ public sealed class BusinessAffairsRenderingTests
         public override Dispatcher Dispatcher { get; } = Dispatcher.CreateDefault();
         protected override Task UpdateDisplayAsync(in RenderBatch batch) => Task.CompletedTask;
         protected override void HandleException(Exception ex) => throw new InvalidOperationException("Render failed", ex);
+        public int Child<T>(int id)
+        {
+            var frames = GetCurrentRenderTreeFrames(id);
+            return Assert.Single(frames.Array.Take(frames.Count), f => f.FrameType == RenderTreeFrameType.Component &&
+                f.Component is T).ComponentId;
+        }
+        public async Task<int> MountDesk(Guid organizationId, string section)
+        {
+            var id = AssignRootComponentId(InstantiateComponent(typeof(AffairsDesk)));
+            await RenderRootComponentAsync(id, ParameterView.FromDictionary(new Dictionary<string, object?>
+                { ["OrganizationId"] = organizationId, ["Section"] = section }));
+            return id;
+        }
+        public void AssertGuide(int id, string selected, string? url)
+        {
+            var frames = GetCurrentRenderTreeFrames(id);
+            var nodes = frames.Array.Take(frames.Count).ToArray();
+            var pressed = Assert.Single(nodes, f => f.FrameType == RenderTreeFrameType.Attribute &&
+                f.AttributeName == "aria-pressed" && f.AttributeValue is "true");
+            var index = Array.IndexOf(nodes, pressed);
+            Assert.Equal(selected, nodes.Skip(index).First(f => f.FrameType == RenderTreeFrameType.Text).TextContent);
+            var external = nodes.Where(f => f.FrameType == RenderTreeFrameType.Attribute && f.AttributeName == "href")
+                .Select(f => (string)f.AttributeValue).Where(h => h.StartsWith("https://", StringComparison.Ordinal)).ToArray();
+            if (url == null) Assert.Empty(external);
+            else Assert.Equal(url, Assert.Single(external));
+            Assert.Contains(nodes, f => f.FrameType == RenderTreeFrameType.Text && f.TextContent == "••-•••6789");
+        }
         public async Task<int> Mount(AffairsWorkspace view, string section = "filings")
         {
             var id = AssignRootComponentId(InstantiateComponent(typeof(AffairsAssistantPanel)));
@@ -388,6 +589,7 @@ public sealed class BusinessAffairsRenderingTests
     private sealed class Navigation : NavigationManager
     {
         public Navigation() => Initialize("https://localhost/", "https://localhost/");
+        protected override void NavigateToCore(string uri, bool forceLoad) => Uri = ToAbsoluteUri(uri).ToString();
     }
     private sealed class NoJavaScript : IJSRuntime
     {

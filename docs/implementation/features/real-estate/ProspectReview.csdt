@@ -1,0 +1,25 @@
+{
+  "format": "document-tools.v1",
+  "id": "org.example.real-estate-review",
+  "name": "Real estate prospect review",
+  "version": "1.0.0",
+  "publisher": { "id": "org.example", "name": "Real estate design sample" },
+  "views": [
+    {
+      "capability": "real-estate.prospects.cards.v1",
+      "documentType": "real-estate.prospect-review.v1",
+      "title": "Prospect cards",
+      "layout": "cards",
+      "itemLabel": "Prospect",
+      "headingLevel": 2
+    },
+    {
+      "capability": "real-estate.prospects.outline.v1",
+      "documentType": "real-estate.prospect-review.v1",
+      "title": "Call and research list",
+      "layout": "outline",
+      "itemLabel": "Prospect",
+      "headingLevel": 2
+    }
+  ]
+}

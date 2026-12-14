@@ -1,0 +1,14 @@
+.setup { max-width: 820px; margin: auto; color: var(--activity-text); line-height: 1.6; overflow-wrap: anywhere; }
+.setup, .setup section, label { display:grid; gap: 12px; min-width:0; }
+.setup section { border: 1px solid var(--activity-border); padding: clamp(16px, 3vw, 26px); border-radius: 16px; background: var(--activity-raised); }
+h1, h2, p { margin:0; }
+h2 { font-size:1.16rem; }
+p, label { font-size:.94rem; }
+label { font-weight:600; gap:5px; }
+input, pre, button { font:inherit; color:inherit; padding:10px 14px; background:var(--activity-raised); border:1px solid var(--activity-border); border-radius:9px; min-width:0; }
+pre { font: .88rem/1.5 monospace; white-space:pre-wrap; overflow-wrap:anywhere; }
+summary { cursor:pointer; font-weight:600; }
+details { min-width:0; }
+.setup button { background:var(--activity-accent); color:var(--mud-palette-primary-text); justify-self:start; font-weight:650; cursor:pointer; }
+button:disabled { cursor:wait; }
+input:focus-visible, button:focus-visible { outline:3px solid var(--activity-accent); outline-offset:3px; }

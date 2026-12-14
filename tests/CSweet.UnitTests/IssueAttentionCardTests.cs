@@ -75,7 +75,7 @@ public sealed class IssueAttentionCardTests
         Assert.DoesNotContain(">Retry<", html);
         Assert.Equal(2, html.Split(diagnostic).Length);
         Assert.Equal(2, html.Split(work.ActionUri).Length);
-        Assert.Equal(actionCount > 1, html.Contains("<select", StringComparison.Ordinal));
+        Assert.Equal(actionCount > 1, html.Contains("type=\"radio\"", StringComparison.Ordinal));
         Assert.Equal(actionCount == 1, html.Contains($"href=\"{transcript}\"", StringComparison.Ordinal));
         if (actionCount == 2)
         {

@@ -1,3 +1,6 @@
+.decision-summary { position:relative; }
+.questions-loading { position:absolute; inset:0 0 auto; animation:show-question-progress 0s 300ms backwards; }
+@keyframes show-question-progress { from { visibility:hidden; } }
 .decisions-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
 h2 { font-size: 1.15rem; font-weight: 650; margin: 0 0 .2rem; }
 p { color: var(--mud-palette-text-secondary); font-size: .875rem; margin: 0; }
@@ -6,4 +9,3 @@ p { color: var(--mud-palette-text-secondary); font-size: .875rem; margin: 0; }
 .decisions-count span:last-child { padding: .2rem 0; }
 .decisions-empty { display: flex; align-items: center; gap: .6rem; padding: 1rem 0; color: var(--mud-palette-text-secondary); font-size: .9rem; }
 .decision-list { display: grid; gap: .65rem; }
-.attention-list { display: grid; gap: 14px; }

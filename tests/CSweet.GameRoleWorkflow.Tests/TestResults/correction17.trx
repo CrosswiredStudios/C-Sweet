@@ -1,0 +1,34 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TestRun id="48104a33-ef8a-4f66-b285-ce2dcbbca85a" name="PC@DESKTOP-1LDJV2J 2026-12-12 17:20:17" runUser="DESKTOP-1LDJV2J\PC" xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+  <Times creation="2026-12-12T17:20:17.3595856-08:00" queuing="2026-12-12T17:20:17.3595859-08:00" start="2026-12-12T17:20:00.9504769-08:00" finish="2026-12-12T17:20:17.3623426-08:00" />
+  <TestSettings name="default" id="5f9fdccf-5bba-43d6-8620-3e821c650fab">
+    <Deployment runDeploymentRoot="PC_DESKTOP-1LDJV2J_2026-12-12_17_20_17" />
+  </TestSettings>
+  <Results>
+    <UnitTestResult executionId="bf90a214-d8c9-4b43-a621-862410a832d4" testId="5301784a-46f1-2c2c-5cb2-b2af8b6a5425" testName="CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Orchestrated_completion_exposes_the_final_ticket_in_the_producers_sprint_report_after_restart" computerName="DESKTOP-1LDJV2J" duration="00:00:14.7442933" startTime="2026-12-12T17:20:02.5342955-08:00" endTime="2026-12-12T17:20:17.2836336-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="bf90a214-d8c9-4b43-a621-862410a832d4" />
+  </Results>
+  <TestDefinitions>
+    <UnitTest name="CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests.Orchestrated_completion_exposes_the_final_ticket_in_the_producers_sprint_report_after_restart" storage="c:\users\pc\documents\github\csweet\tests\csweet.gameroleworkflow.tests\bin\release\net10.0\csweet.gameroleworkflow.tests.dll" id="5301784a-46f1-2c2c-5cb2-b2af8b6a5425">
+      <Execution id="bf90a214-d8c9-4b43-a621-862410a832d4" />
+      <TestMethod codeBase="C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.GameRoleWorkflow.Tests\bin\Release\net10.0\CSweet.GameRoleWorkflow.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="CSweet.GameRoleWorkflow.Tests.FreshTeamSprintJourneyTests" name="Orchestrated_completion_exposes_the_final_ticket_in_the_producers_sprint_report_after_restart" />
+    </UnitTest>
+  </TestDefinitions>
+  <TestEntries>
+    <TestEntry testId="5301784a-46f1-2c2c-5cb2-b2af8b6a5425" executionId="bf90a214-d8c9-4b43-a621-862410a832d4" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+  </TestEntries>
+  <TestLists>
+    <TestList name="Results Not in a List" id="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestList name="All Loaded Results" id="19431567-8539-422a-85d7-44ee4e166bda" />
+  </TestLists>
+  <ResultSummary outcome="Completed">
+    <Counters total="1" executed="1" passed="1" failed="0" error="0" timeout="0" aborted="0" inconclusive="0" passedButRunAborted="0" notRunnable="0" notExecuted="0" disconnected="0" warning="0" completed="0" inProgress="0" pending="0" />
+    <Output>
+      <StdOut>[xUnit.net 00:00:00.00] xUnit.net VSTest Adapter v3.1.5+1b188a7b0a (64-bit .NET 10.0.16)&#xD;
+[xUnit.net 00:00:00.97]   Discovering: CSweet.GameRoleWorkflow.Tests&#xD;
+[xUnit.net 00:00:01.02]   Discovered:  CSweet.GameRoleWorkflow.Tests&#xD;
+[xUnit.net 00:00:01.03]   Starting:    CSweet.GameRoleWorkflow.Tests&#xD;
+[xUnit.net 00:00:15.81]   Finished:    CSweet.GameRoleWorkflow.Tests&#xD;
+</StdOut>
+    </Output>
+  </ResultSummary>
+</TestRun>

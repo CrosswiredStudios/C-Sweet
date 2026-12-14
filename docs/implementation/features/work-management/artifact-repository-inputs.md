@@ -8,7 +8,9 @@
 
 QA `GameQaInputWorkspace` consumes this evidence through SDK `DeliveryCandidateWorkspace`. It checks archive identity, captures original file hashes and checks original source (including symlink ancestors) after validation. It reauthorizes the input before accepting the report. Artifact reports do not invoke Git prepare/inspect/publish. The existing submitted-artifact quality stage remains independent of the report author. Missing browser/device evidence stays unverifiable; a source snapshot alone proves neither test success nor merge approval.
 
-Regression coverage: `ArtifactRepositoryInputTests`, QA `GameQaArtifactInputTests`, `HierarchicalQaContractTests`, and the existing hierarchical delivery/runtime suites.
+For an assigned corrective report, `WorkArtifactRepositoryInput.CorrectiveInputsAsync` treats the previous document as history. An active follow-up must explicitly link the release report to a preparation ticket in the same Story. That ticket must finish trusted promotion before dispatch. Repository access is limited to the matching release source at the recorded promotion commit. The input digest includes the correction revision, integration and promotion receipts. A moved branch cannot substitute a new revision. While evidence is unavailable, `WorkOrchestrator.DispatchAsync` records a prerequisite wait and leaves the attempt unclaimed. The next reconciliation checks current state.
+
+Regression coverage includes `ArtifactRepositoryInputTests.Corrective_report_waits_for_its_own_promoted_source_and_reauthorizes_the_exact_receipt`, QA `GameQaArtifactInputTests`, `HierarchicalQaContractTests`, and the hierarchical delivery/runtime suites.
 
 `WorkDeliveryService.ReadEvidenceAsync` and `ReadTaskInputAsync` compute `ArchiveSha256` from the returned ZIP bytes. GitHost `TrustedWorkspaceSnapshot.ArtifactSha256` identifies the normalized file manifest and must never be passed as the ZIP digest. The SDK checks the byte digest independently before extracting.
 

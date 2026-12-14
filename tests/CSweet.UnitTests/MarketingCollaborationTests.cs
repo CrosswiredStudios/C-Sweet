@@ -1,0 +1,394 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using CSweet.Contracts.Communications;
+using CSweet.Contracts.Core;
+using CSweet.Contracts.GenAi;
+using CSweet.Contracts.Marketing;
+using CSweet.Contracts.Realtime;
+using CSweet.UI.Components.Communications;
+using CSweet.UI.Components.Marketing;
+using CSweet.UI.Services;
+using CSweet.UI.Pages;
+using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.RenderTree;
+using Microsoft.AspNetCore.Components.HtmlRendering.Infrastructure;
+using Microsoft.AspNetCore.Components.Web;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.JSInterop;
+using MudBlazor.Services;
+
+namespace CSweet.UnitTests;
+
+public sealed class MarketingCollaborationTests
+{
+    private static ServiceProvider Services(Conversation api, Realtime? realtime = null)
+    {
+        var services=new ServiceCollection().AddLogging();
+        services.AddMudServices();
+        services.AddSingleton<NavigationManager>(new Navigation(api.OrganizationId));
+        services.AddSupplyValueFromQueryProvider();
+        services.AddCSweetApiClients();
+        if (realtime != null) services.AddSingleton<IAppRealtimeConnection>(realtime);
+        services.AddSingleton<IJSRuntime,EmptyUploadModule>();
+        services.AddSingleton(new HttpClient(api){BaseAddress=new Uri("https://localhost/")});
+        return services.BuildServiceProvider();
+    }
+
+    [Fact]
+    public async Task MarketingRejectsAnotherHumansPrivateConversationBeforeReadingOrSending()
+    {
+        var org = Guid.NewGuid();
+        var agent = new MarketingAgent(Guid.NewGuid(), Guid.NewGuid(), "Robin", "Artist", [], false, [], []);
+        var state = new MarketingSnapshot(1, "UTC", null, "Café", new(), [agent], [], []) { MemberId = Guid.NewGuid() };
+        var api = new Conversation(org, agent.Id, Guid.NewGuid());
+        await using var root = Services(api);
+        await using var renderer = new Panel(root, root.GetRequiredService<ILoggerFactory>());
+        await renderer.Dispatcher.InvokeAsync(async () =>
+        {
+            await renderer.Mount(new()
+            {
+                [nameof(StudioChat.OrganizationId)] = org, [nameof(StudioChat.State)] = state,
+                [nameof(StudioChat.Context)] = (Func<string>)(() => "Unpublished details")
+            });
+            renderer.Component.Prepare("Draft a campaign");
+            Assert.False(api.PrivateRoom);
+            await renderer.Click("Send to Robin");
+            Assert.True(api.PrivateRoom);
+            Assert.Equal(0, api.HistoryReads);
+            Assert.Empty(api.Requests);
+            Assert.False(api.ReadStream);
+        });
+    }
+
+    [Fact]
+    public async Task ReconnectReadsTheOutstandingTurnWithoutResendingTheCampaign()
+    {
+        var org = Guid.NewGuid();
+        var agent = new MarketingAgent(Guid.NewGuid(), Guid.NewGuid(), "Robin", "Artist", [], false, [], []);
+        var state = new MarketingSnapshot(1, "UTC", null, "Café", new(), [agent], [], []) { MemberId = Guid.NewGuid() };
+        var api = new Conversation(org, agent.Id, state.MemberId) { Pending = true };
+        var realtime = new Realtime();
+        await using var root = Services(api, realtime);
+        await using var renderer = new Panel(root, root.GetRequiredService<ILoggerFactory>());
+        await renderer.Dispatcher.InvokeAsync(async () =>
+        {
+            await renderer.Mount(new()
+            {
+                [nameof(StudioChat.OrganizationId)] = org, [nameof(StudioChat.State)] = state,
+                [nameof(StudioChat.Context)] = (Func<string>)(() => "Local offers")
+            });
+            renderer.Component.Prepare("Draft a campaign");
+            await renderer.Click("Send to Robin");
+            Assert.Equal(1, api.TurnReads);
+            api.Pending = false;
+            realtime.Reconnect();
+            Assert.Equal(2, api.TurnReads);
+            realtime.Reconnect();
+            Assert.Equal(2, api.TurnReads);
+            Assert.Single(api.Requests);
+        });
+    }
+
+    [Fact]
+    public async Task PrivateConversationStreamsAndOnlySelectedCopyAndMediaEnterTheDraft()
+    {
+        var org=Guid.NewGuid();
+        var agent=new MarketingAgent(Guid.NewGuid(),Guid.NewGuid(),"Robin","Artist",[],false,[],[]);
+        var state=new MarketingSnapshot(1,"UTC",null,"Café",new(),[agent],[],[]) { MemberId = Guid.NewGuid() };
+        var api=new Conversation(org,agent.Id,state.MemberId);
+        await using var root=Services(api);
+        await using var renderer=new Panel(root,root.GetRequiredService<ILoggerFactory>());
+        var text="Original";
+        Guid? selected=null;
+        await renderer.Dispatcher.InvokeAsync(async()=>
+        {
+            await renderer.Mount(new()
+            {
+                [nameof(StudioChat.OrganizationId)]=org,[nameof(StudioChat.State)]=state,
+                [nameof(StudioChat.Context)]=(Func<string>)(()=>"Local offers"),
+                [nameof(StudioChat.Original)]=(Func<string,string>)(_=>text),
+                [nameof(StudioChat.Field)]="Caption",
+                [nameof(StudioChat.Apply)]=EventCallback.Factory.Create<(string Field,string Value)>(this,edit=>{text=edit.Value;}),
+                [nameof(StudioChat.UseAsset)]=EventCallback.Factory.Create<(Guid Id,string Name,string Format,bool Logo)>(this,file=>{selected=file.Id;})
+            });
+            renderer.Component.Prepare("Make this warmer");
+            await renderer.Click("Send to Robin");
+            Assert.True(api.PrivateRoom);
+            Assert.True(api.ReadStream);
+            var request=Assert.Single(api.Requests);
+            Assert.Contains("Local offers",request.Content);
+            Assert.Contains("Make this warmer",request.Content);
+            Assert.False(string.IsNullOrEmpty(request.IdempotencyKey));
+            Assert.Equal("Original",text);
+            Assert.Null(selected);
+            await renderer.Click("Compare and use");
+            Assert.Equal("Original",text);
+            await renderer.Click("Use in editor");
+            Assert.Equal("Welcome to the café.",text);
+            await renderer.Click("Add to post");
+            Assert.Equal(api.Asset,selected);
+            await renderer.Click("Request revision");
+            await renderer.Click("Send to Robin");
+            Assert.Equal(2,api.Requests.Count);
+            var followUp=api.Requests.Last();
+            Assert.Equal(api.Asset,Assert.Single(followUp.AttachmentMediaAssetIds!));
+            Assert.DoesNotContain("Local offers",followUp.Content);
+            Assert.NotEqual(request.IdempotencyKey,followUp.IdempotencyKey);
+
+            await renderer.Click("Request revision");
+            await renderer.ChangeCampaign();
+            Assert.Equal(2, api.Requests.Count);
+            renderer.Component.Prepare("Research local events");
+            await renderer.Click("Send to Robin");
+            Assert.Equal(3, api.Requests.Count);
+            Assert.Equal("Research local events", api.Requests.Last().Content);
+            Assert.Empty(api.Requests.Last().AttachmentMediaAssetIds!);
+        });
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SelectedMediaRevisionOnlyStagesFilesFromTheCurrentPrivateChat(bool sameRoom)
+    {
+        var org = Guid.NewGuid();
+        var agent = new MarketingAgent(Guid.NewGuid(), Guid.NewGuid(), "Robin", "Campaign partner", ["marketing"], false, [], []);
+        var state = new MarketingSnapshot(1, "UTC", null, "Café", new(), [agent], [], []) { MemberId = Guid.NewGuid() };
+        var api = new Conversation(org, agent.Id, state.MemberId) { LibraryInCurrentRoom = sameRoom };
+        await using var root = Services(api);
+        await using var renderer = new Panel(root, root.GetRequiredService<ILoggerFactory>());
+        await renderer.Dispatcher.InvokeAsync(async () =>
+        {
+            await renderer.Mount(new()
+            {
+                [nameof(StudioChat.OrganizationId)] = org, [nameof(StudioChat.State)] = state,
+                [nameof(StudioChat.Context)] = (Func<string>)(() => "Local offers"),
+                [nameof(StudioChat.Field)] = "Caption", [nameof(StudioChat.MediaId)] = api.Asset
+            });
+            await renderer.Click("Shorten caption");
+            await renderer.Show(false);
+            await renderer.Show(true);
+            Assert.False(api.PrivateRoom);
+            await renderer.Click("Send to Robin");
+            var request = Assert.Single(api.Requests);
+            Assert.Contains("Shorten the caption", request.Content);
+            Assert.Contains("Local offers", request.Content);
+            await renderer.Click("Revise selected media");
+            Assert.Single(api.Requests);
+            if (!sameRoom) renderer.Component.Prepare("Discuss this post");
+            await renderer.Click("Send to Robin");
+            Assert.Equal(2, api.Requests.Count);
+            var followUp = api.Requests[1];
+            if (sameRoom)
+            {
+                Assert.Equal(api.Asset, Assert.Single(followUp.AttachmentMediaAssetIds!));
+                Assert.DoesNotContain("Local offers", followUp.Content);
+            }
+            else
+            {
+                Assert.Empty(followUp.AttachmentMediaAssetIds!);
+                Assert.Contains("Discuss this post", followUp.Content);
+            }
+        });
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task WorkspaceAppliesAndUndoesOnlyTheChosenPrivateEdit(bool firstVisit)
+    {
+        var org = Guid.NewGuid();
+        var agent = new MarketingAgent(Guid.NewGuid(), Guid.NewGuid(), "Robin", "Campaign partner", ["marketing"], false, [], []);
+        var member = Guid.NewGuid();
+        var plan = new Campaign { Id = Guid.NewGuid(), Name = "Opening", Ends = new(2027, 1, 1) };
+        var post = new CampaignPost { Id = Guid.NewGuid(), CampaignId = plan.Id, Stage = "Review",
+            Caption = "Visit our café", Channel = "Social", Due = DateTimeOffset.UtcNow.AddDays(1) };
+        var board = firstVisit ? new MarketingBoard() : new MarketingBoard { Campaigns = [plan], Posts = [post] };
+        var api = new Conversation(org, agent.Id, member)
+        {
+            Snapshot = new MarketingSnapshot(1, "UTC", null, "Café", board, [agent], [], []) { MemberId = member }
+        };
+        await using var root = Services(api);
+        await using var renderer = new Panel(root, root.GetRequiredService<ILoggerFactory>());
+        await renderer.Dispatcher.InvokeAsync(async () =>
+        {
+            await renderer.MountWorkspace(org);
+            if (firstVisit)
+            {
+                await renderer.Click("Launch a product");
+                await renderer.Click("Use example");
+                await renderer.Click("Create draft");
+                await renderer.Click("Refine with team");
+                await renderer.Click("Draft a plan");
+            }
+            else
+            {
+                await renderer.Click("Review 1 post");
+                await renderer.Click("Shorten caption");
+            }
+            Assert.False(api.PrivateRoom);
+            Assert.True(renderer.Chat.Open);
+            await renderer.Click("Send to Robin");
+            var message = Assert.Single(api.Requests);
+            Assert.Contains(firstVisit ? "Invite our first 25" : "Visit our caf", message.Content);
+            var field = firstVisit ? "Campaign brief" : "Caption";
+            var before = firstVisit ? "" : post.Caption;
+            await renderer.Click("Compare and use");
+            Assert.Equal(before, renderer.Chat.Original(field));
+            await renderer.Click("Use in editor");
+            Assert.Equal("Welcome to the café.", renderer.Chat.Original(field));
+            await renderer.Click("Undo change");
+            Assert.Equal(before, renderer.Chat.Original(field));
+            Assert.Single(api.Requests);
+            Assert.Equal(0, api.WorkspaceWrites);
+        });
+    }
+
+    private sealed class Navigation : NavigationManager
+    {
+        public Navigation(Guid org) => Initialize("https://localhost/", $"https://localhost/organizations/{org}/marketing");
+    }
+
+    private sealed class Realtime : IAppRealtimeConnection
+    {
+        public event Action<AppRealtimeEventEnvelope>? EventReceived { add { } remove { } }
+        public event Action? Reconnected;
+        public Task StartAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public void Reconnect() => Reconnected?.Invoke();
+    }
+
+    private sealed class Conversation(Guid org,Guid person,Guid member):HttpMessageHandler
+    {
+        public Guid OrganizationId => org;
+        public MarketingSnapshot? Snapshot { get; init; }
+        public int WorkspaceWrites;
+        public readonly Guid Asset=Guid.NewGuid();
+        public readonly List<SendCommunicationMessageRequest> Requests=[];
+        public bool PrivateRoom,ReadStream;
+        public bool Pending, LibraryInCurrentRoom;
+        public int HistoryReads, TurnReads;
+        private readonly Guid room=Guid.NewGuid();
+        private Guid turn;
+        private ChatTurnResponse? current;
+        private readonly List<CommunicationHubMessageResponse> history=[];
+        private static HttpResponseMessage Ok(object body)=>new(HttpStatusCode.OK){Content=JsonContent.Create(body)};
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken ct)
+        {
+            var path=request.RequestUri!.AbsolutePath;
+            var root=$"/api/organizations/{org}/communications/hub/chats";
+            var now=DateTimeOffset.UtcNow;
+            if (path == $"/api/core/organizations/{org}/marketing")
+            {
+                if (request.Method != HttpMethod.Get) WorkspaceWrites++;
+                return Ok(Snapshot!);
+            }
+            if (request.Method == HttpMethod.Get && (path == $"/api/core/organizations/{org}/users" || path == "/api/agents/installations"))
+                return Ok(Array.Empty<object>());
+            if (path == "/api/media-assets/library" && request.Method == HttpMethod.Get)
+            {
+                Assert.Contains($"conversationId={room}",request.RequestUri!.Query);
+                var file = new MediaAssetResponse(Asset,"cover.jpg","image/jpeg",43,new string('a',64),null,null,null,now);
+                return Ok(new MediaLibraryPage([new(file,Guid.NewGuid(),LibraryInCurrentRoom ? room : Guid.NewGuid(),
+                    "edit","owner",null)],[],false));
+            }
+            if(path==root && request.Method==HttpMethod.Post)
+            {
+                var chat=(await request.Content!.ReadFromJsonAsync<CreateCommunicationChatRequest>(ct))!;
+                PrivateRoom=chat.IsPrivate && chat.IsDirect && chat.ParticipantOrganizationUserIds.SequenceEqual([person]);
+                return Ok(new CommunicationChatResponse(room,"Robin",null,true,true,false,false,now,
+                    [new(member,"Me","Human",""),new(person,"Robin","Agent","")],null,null,0));
+            }
+            if(path==$"{root}/{room}/turns/{turn}" && request.Method==HttpMethod.Get)
+            {
+                TurnReads++;
+                return Ok(current! with { Status=Pending ? "Running" : "Completed" });
+            }
+            if(path.EndsWith($"/{turn}/events") && request.Method==HttpMethod.Get)
+            {
+                ReadStream=true;
+                if(history.Count==1)
+                {
+                    history.Add(new(Guid.NewGuid(),2,room,person,"Robin","Agent","Welcome to the café.",now,turn)
+                    {
+                        Attachments=[new(Guid.NewGuid(),Guid.NewGuid(),"cover.jpg","image/jpeg",43,new string('a',64)){ MediaAssetId=Asset }]
+                    });
+                }
+                var trace=new ChatTurnTraceEventResponse(Guid.NewGuid(),turn,1,"output","chat.text","running","Response",
+                    null,JsonSerializer.SerializeToElement(new {output="Welcome"}),"Restricted",null,now);
+                return new(HttpStatusCode.OK){Content=new StringContent("data: "+JsonSerializer.Serialize(trace)+"\n")};
+            }
+            if(path!=$"{root}/{room}/messages") throw new InvalidOperationException(path);
+            if(request.Method==HttpMethod.Get) { HistoryReads++; return Ok(history); }
+            var send=(await request.Content!.ReadFromJsonAsync<SendCommunicationMessageRequest>(ct))!;
+            Requests.Add(send);
+            turn=Guid.NewGuid();
+            var message=new CommunicationHubMessageResponse(Guid.NewGuid(),history.Count+1,room,member,"Me","Human",send.Content,now,turn);
+            history.Add(message);
+            current=new(turn,org,room,message.Id,null,"Queued",1,"",null,null,now,null,null,null,null,0)
+                { TargetAgentOrganizationUserId=person };
+            return Ok(new CommunicationMessageSendResponse(message,current));
+        }
+    }
+
+#pragma warning disable BL0006 // Exercise the component's native button events.
+    private sealed class Panel(IServiceProvider services,ILoggerFactory logs):StaticHtmlRenderer(services,logs)
+    {
+        // Run after-render callbacks so the simulated upload module can report readiness.
+        protected override Task UpdateDisplayAsync(in RenderBatch batch) => Task.CompletedTask;
+        public StudioChat Component {get;private set;}=default!;
+        private int id;
+        public Task Mount(Dictionary<string,object?> parameters)
+        {
+            Component=(StudioChat)InstantiateComponent(typeof(StudioChat));
+            id=AssignRootComponentId(Component);
+            return RenderRootComponentAsync(id,ParameterView.FromDictionary(parameters));
+        }
+        public Task MountWorkspace(Guid org)
+        {
+            id = AssignRootComponentId(InstantiateComponent(typeof(MarketingStudio)));
+            return RenderRootComponentAsync(id, ParameterView.FromDictionary(
+                new Dictionary<string,object?> { [nameof(MarketingStudio.OrganizationId)] = org }));
+        }
+        private IEnumerable<int> Descendants(int root)
+        {
+            yield return root;
+            var tree = GetCurrentRenderTreeFrames(root);
+            foreach (var frame in tree.Array.Take(tree.Count).Where(f => f.FrameType == RenderTreeFrameType.Component))
+                foreach (var child in Descendants(frame.ComponentId)) yield return child;
+        }
+        public StudioChat Chat => Descendants(id).SelectMany(node =>
+        {
+            var frames = GetCurrentRenderTreeFrames(node);
+            return frames.Array.Take(frames.Count).Where(f => f.FrameType == RenderTreeFrameType.Component)
+                .Select(f => f.Component).OfType<StudioChat>();
+        }).Single();
+
+        public Task Show(bool open) => RenderRootComponentAsync(id, ParameterView.FromDictionary(
+            new Dictionary<string,object?> { [nameof(StudioChat.Open)] = open }));
+        public Task ChangeCampaign() => RenderRootComponentAsync(id, ParameterView.FromDictionary(
+            new Dictionary<string,object?> { [nameof(StudioChat.CampaignId)] = Guid.NewGuid() }));
+        public async Task Click(string label)
+        {
+            foreach (var node in Descendants(id))
+            {
+                var frames=GetCurrentRenderTreeFrames(node);
+                for(var i=0;i<frames.Count;i++)
+                {
+                    var f=frames.Array[i];
+                    if(f.FrameType!=RenderTreeFrameType.Element || f.ElementName!="button") continue;
+                    var button=frames.Array.Skip(i+1).Take(f.ElementSubtreeLength-1).ToArray();
+                    var text=string.Concat(button.Where(x=>x.FrameType==RenderTreeFrameType.Text).Select(x=>x.TextContent));
+                    if(text.Trim()!=label) continue;
+                    Assert.DoesNotContain(button,x=>x.FrameType==RenderTreeFrameType.Attribute && x.AttributeName=="disabled" && x.AttributeValue is true);
+                    var click=Assert.Single(button,x=>x.FrameType==RenderTreeFrameType.Attribute && x.AttributeName=="onclick");
+                    await DispatchEventAsync(click.AttributeEventHandlerId,null!,new MouseEventArgs());
+                    return;
+                }
+            }
+            Assert.Fail($"Button missing · {label}");
+        }
+    }
+#pragma warning restore BL0006
+}

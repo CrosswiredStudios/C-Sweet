@@ -330,6 +330,8 @@ public sealed class WorkBoardWorkspaceTests
         Assert.Contains("Finished task", html);
         Assert.Contains("Increment acceptance", html);
         Assert.Contains("Awaiting Acceptance", html);
+        Assert.Contains($">{sprint.Name}</button>", html);
+        Assert.DoesNotContain(">Active sprint</button>", html);
         Assert.Contains("Restore needs permission.", html);
         Assert.Contains("/compute?tab=instances", html);
         Assert.DoesNotContain("No active sprint", html);

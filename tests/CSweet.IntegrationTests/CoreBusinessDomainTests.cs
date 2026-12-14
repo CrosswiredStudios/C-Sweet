@@ -57,6 +57,16 @@ public class CoreBusinessDomainTests
         var saved = await view.Content.ReadFromJsonAsync<AffairsWorkspace>();
         Assert.Equal("6789", saved!.EinLastFour);
         var download = $"{api}/originals/{Assert.Single(saved.Documents).Id}";
+        var review = new IntakeRequest(saved.Revision, "CP 575 · 12-3456789");
+        var suggestions = await client.PostAsJsonAsync(download + "/review", review);
+        Assert.True(suggestions.Headers.CacheControl is { Private: true, NoStore: true });
+        Assert.DoesNotContain("3456789", await suggestions.Content.ReadAsStringAsync());
+        Assert.True((await suggestions.Content.ReadFromJsonAsync<NoticeProposal>())!.EinLetter);
+        var export = new PacketRequest(saved.Revision, "accountant");
+        var packet = await client.PostAsJsonAsync(api + "/packet", export);
+        Assert.Equal(HttpStatusCode.OK, packet.StatusCode);
+        Assert.True(packet.Headers.CacheControl is { Private: true, NoStore: true });
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync(api + "/packet", export with { Revision = 0 })).StatusCode);
         var revealed = await client.PostAsJsonAsync(api + "/ein/reveal", new { });
         Assert.True(revealed.Headers.CacheControl is { Private: true, NoStore: true });
         Assert.Equal("12-3456789", (await revealed.Content.ReadFromJsonAsync<RevealedEin>())!.Number);
@@ -72,10 +82,41 @@ public class CoreBusinessDomainTests
         }
         Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(api)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync(download, new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync(download + "/review", review)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync(api + "/packet", export)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync(api + "/ein/reveal", new { })).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync(api + "/changes", change)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync(api + "/reminder",
             new AffairsReminder(saved.Revision, Guid.NewGuid(), 7))).StatusCode);
+    }
+
+    [Fact]
+    public async Task BusinessAffairsHttpDiagnosticsRequireHostAdministrationAndRevealOnlyChecks()
+    {
+        const string diagnostics = "/api/administration/business-affairs/test";
+        await using var original = CreateFactory();
+        // The Testing environment normally bypasses HostAdministration. Exercise the real role boundary.
+        await using var factory = original.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            services.PostConfigure<Microsoft.AspNetCore.Authorization.AuthorizationOptions>(o =>
+                o.AddPolicy("HostAdministration", p => p.RequireRole(CSweet.Infrastructure.Auth.AuthenticationService.AdministratorRole)))));
+        using var client = factory.CreateClient(new() { AllowAutoRedirect = false });
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<CSweetDbContext>();
+        db.SystemConfigurations.Add(new CSweet.Domain.Setup.SystemConfiguration
+        {
+            Id = Guid.NewGuid(), IsFirstRunComplete = true, CreatedAt = DateTimeOffset.UtcNow, UpdatedAt = DateTimeOffset.UtcNow
+        });
+        await db.SaveChangesAsync();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.PostAsync(diagnostics, null)).StatusCode);
+        client.DefaultRequestHeaders.Add("X-Core-Test-UserId", Guid.NewGuid().ToString());
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsync(diagnostics, null)).StatusCode);
+        client.DefaultRequestHeaders.Add("X-Core-Test-Admin", "true");
+        using var response = await client.PostAsync(diagnostics, null);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(response.Headers.CacheControl is { Private: true, NoStore: true });
+        var report = await response.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+        Assert.All(report.EnumerateObject(), field => Assert.True(field.Value.ValueKind is
+            System.Text.Json.JsonValueKind.True or System.Text.Json.JsonValueKind.False));
     }
 
     [Fact]
@@ -453,6 +494,8 @@ file sealed class CoreTestAuthenticationHandler(
         if (!Request.Headers.TryGetValue("X-Core-Test-UserId", out var value) || !Guid.TryParse(value, out var id))
             return Task.FromResult(AuthenticateResult.NoResult());
         var identity = new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, id.ToString("D"))], SchemeName);
+        if (Request.Headers["X-Core-Test-Admin"] == "true")
+            identity.AddClaim(new Claim(ClaimTypes.Role, CSweet.Infrastructure.Auth.AuthenticationService.AdministratorRole));
         return Task.FromResult(AuthenticateResult.Success(
             new AuthenticationTicket(new ClaimsPrincipal(identity), SchemeName)));
     }

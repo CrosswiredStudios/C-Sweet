@@ -1,10 +1,15 @@
 # Local agent catalog
 
-The API scans `CSweet:AgentCatalog:LocalDirectoryPath` (default `Plugins/Agents`) relative to its
-content root, so for a source checkout the folder is `src/CSweet.Api/Plugins/Agents`, not this one;
-set an absolute path to use another location. The source is listed only in the Development environment
-unless `CSweet:AgentCatalog:LocalDirectoryEnabled` is `true`. Only `kind: "agent"` manifests are listed;
-provider plugins (`remote-mcp`, `connector`) are installed by immutable repository import instead.
+By default, the API uses the GitHub repositories registered in
+`src/CSweet.Api/first-party-agents.json` for first-party listings, including in Development.
+Marketplace cards show the source alongside any installation status.
+
+For local source testing only, set `CSweet:AgentCatalog:LocalDirectoryEnabled` to `true` before
+starting the API. The API resolves `CSweet:AgentCatalog:LocalDirectoryPath` (default `Plugins/Agents`)
+relative to its content root, normally `src/CSweet.Api/Plugins/Agents` in a checkout.
+An absolute path selects a different directory. Local copies appear separately from GitHub
+listings even when they share an agent ID. Only `kind: "agent"` manifests are listed.
+Provider plugins (`remote-mcp`, `connector`) are installed by immutable repository import instead.
 `src/CSweet.Api/Plugins/**` is excluded from the host build, so clones placed there do not compile into the API.
 
 ## Populate the Development catalog

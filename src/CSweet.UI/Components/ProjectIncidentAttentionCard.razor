@@ -10,7 +10,7 @@
 }
 else
 {
-<AttentionRequestCard Kind="@(Incident.IsStatusReport ? "Status" : "Input needed")" Embedded="Embedded"
+<AttentionRequestCard Kind="@(Incident.IsStatusReport ? AttentionKind.Status : AttentionKind.Input)" Embedded="Embedded"
     EmployeeId="@(Incident.ReporterOrganizationUserId ?? Incident.ReporterEmployeeId)"
     Name="@Incident.ReporterName" Context="@Incident.ProjectName" Prompt="@(Incident.IsStatusReport ? $"{Incident.ProjectName}: manager recovery status" : Incident.Reason)"
     Description="@(Incident.OwnerReport ?? Incident.Facts)" Status="@(_notice ?? Incident.RecoveryStatus ?? (Incident.ReportDeliveryPending ? L["ProjectIncidentAttentionCard.Preparing"] : null))">

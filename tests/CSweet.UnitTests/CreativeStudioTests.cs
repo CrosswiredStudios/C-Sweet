@@ -67,6 +67,38 @@ public class CreativeStudioTests
     }
 
     [Fact]
+    public void Continuous_shots_depend_on_previous_frames_and_stay_inside_owner_limits()
+    {
+        var op = Edit();
+        op.TemplateJson = """
+            {"4":{"class_type":"MiniMaxH3ImageToVideo","inputs":{"prompt":"{{prompt}}"}},
+             "8":{"class_type":"VAEDecode","inputs":{"samples":["4",1]}},
+             "14":{"class_type":"CreateVideo","inputs":{"images":["8",0],"fps":24}},
+             "9":{"class_type":"SaveVideo","inputs":{"video":["14",0]}}}
+            """;
+        var plan = new MediaProduction([new(Seconds:120)],LocalOnly:true,
+            Shots:Enumerable.Repeat("lighthouse",12).ToArray(),ShotSeconds:10) { ContinuousShots=true };
+        MediaFinisher.Validate(plan,0);
+        var request = new GenAiMediaRequest("sequence",Seed:12,Production:plan);
+        Assert.Throws<InvalidOperationException>(()=>new MediaResourcePolicy().Estimate(request,null));
+        var priced = new MediaResourcePolicy(UsdPerRender:0.02m,SecondsPerRender:50,MaxRenders:12).Estimate(request,null);
+        Assert.Equal(600,priced.EstimatedSeconds);
+        Assert.Equal(.24m,priced.EstimatedCostUsd);
+        using var doc=JsonDocument.Parse(ComfyUiGenAiProviderAdapter.RenderWorkflow(op,request,[]));
+        var graph=doc.RootElement;
+        for (var i=1;i<12;i++)
+        {
+            var link=graph.GetProperty($"variant{i}_4").GetProperty("inputs").GetProperty("first_frame");
+            Assert.Equal($"csweet_tail_{i}",link[0].GetString());
+            var inputs=graph.GetProperty(link[0].GetString()!).GetProperty("inputs");
+            Assert.Equal(i==1 ? "8" : $"variant{i-1}_8",inputs.GetProperty("image")[0].GetString());
+            Assert.Equal(239,inputs.GetProperty("batch_index").GetInt32());
+        }
+        Assert.Throws<ArgumentException>(()=>MediaFinisher.Validate(plan with { Shots=null },0));
+        Assert.Throws<GenAiProviderException>(()=>ComfyUiGenAiProviderAdapter.RenderWorkflow(Edit(),request,[]));
+    }
+
+    [Fact]
     public void Shot_branches_have_their_own_prompt_and_seed()
     {
         var op=Edit();

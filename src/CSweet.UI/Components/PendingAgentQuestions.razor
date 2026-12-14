@@ -10,7 +10,7 @@
 <section class="pending-decisions @(SummaryOnly ? "decision-summary" : "decision-inbox")" aria-label="@(SummaryOnly ? "Pending attention items" : "Pending Decisions")">
     @if (!SummaryOnly)
     {
-    <div class="decisions-toolbar">
+        <div class="decisions-toolbar">
         <div>
             <h2>@L["PendingAgentQuestions.PendingDecisions"]</h2>
             <p>@L["PendingAgentQuestions.ReviewRequestsForDirectionAnd"]</p>
@@ -19,112 +19,59 @@
     </div>
     }
     @if (_error is not null) { <MudAlert Severity="Severity.Warning">@_error</MudAlert> }
-    else if (_loading && !_loaded) { <MudProgressLinear Indeterminate="true" /> }
+    else if (_loading && !_loaded && !SummaryOnly) { <MudProgressLinear Indeterminate="true" /> }
     else if (_questions.Count == 0 && !SummaryOnly)
     {
         <div class="decisions-empty"><MudIcon Icon="@Icons.Material.Outlined.CheckCircle" Color="Color.Success" /><span>@L["PendingAgentQuestions.NoDecisionsNeedYourResponse"]</span></div>
     }
-    else
+    else if (!SummaryOnly)
     {
         <div class="decisions-count">
-            @if (SummaryOnly) {
-                @if (PendingCount > 0 || IssueError is null) { <span>@PendingCount pending</span> }
-                @if (IssueError is not null) { <span>Status incomplete</span> }
-            }
-            else { <span>@_questions.Count pending questions</span><span>@_questions.Select(x => x.AgentOrganizationUserId).Distinct().Count() agents</span> }
+            <span>@_questions.Count pending questions</span><span>@_questions.Select(x => x.AgentOrganizationUserId).Distinct().Count() agents</span>
         </div>
-        @if (!SummaryOnly)
-        {
-            <div class="decision-list">
-                @foreach (var question in OverviewAttentionItems.StandaloneQuestions(_questions, ProjectIncidents))
-                {
-                    <AgentQuestionCard @key="question.Decision.Id" OrganizationId="OrganizationId" Question="question" Answered="OnAnsweredAsync" />
-                }
-            </div>
-        }
+        <div class="decision-list">
+            @foreach (var question in OverviewAttentionItems.StandaloneQuestions(_questions, ProjectIncidents))
+            {
+                <AgentQuestionCard @key="question.Decision.Id" OrganizationId="OrganizationId" Question="question" Answered="OnAnsweredAsync" />
+            }
+        </div>
     }
     @if (SummaryOnly)
     {
+        @if (_loading && !SourcesLoading)
+        {
+            <div class="questions-loading"><MudProgressLinear Indeterminate="true" /></div>
+        }
         @if (IssueError is not null) { <MudAlert Severity="Severity.Warning" Dense="true">Issue status could not be refreshed. Available requests are shown; use Refresh attention items to retry.</MudAlert> }
         @if (ApprovalError is not null) { <MudAlert Severity="Severity.Warning">@ApprovalError</MudAlert> }
-        else if (!ApprovalsLoaded) { <MudText Color="Color.Secondary">@L["PendingAgentQuestions.LoadingApprovals"]</MudText> }
         @if (RecommendationError is not null) { <MudAlert Severity="Severity.Warning">@RecommendationError</MudAlert> }
-        else if (!RecommendationsLoaded) { <MudText Color="Color.Secondary">@L["PendingAgentQuestions.LoadingHiringSuggestions"]</MudText> }
         @if (ComputeError is not null) { <MudAlert Severity="Severity.Warning">@ComputeError</MudAlert> }
-        else if (!ComputeLoaded) { <MudText Color="Color.Secondary">@L["PendingAgentQuestions.LoadingComputePermissions"]</MudText> }
         @if (ComputeHasMore)
         {
             <MudText Color="Color.Secondary">@L["PendingAgentQuestions.ShowingPermissionsForThe100"]</MudText>
         }
         @if (BlockedWorkError is not null) { <MudAlert Severity="Severity.Warning">@BlockedWorkError</MudAlert> }
-        @if (_loaded && _error is null && IssueError is null && ApprovalsLoaded && ApprovalError is null && RecommendationsLoaded && RecommendationError is null && ComputeLoaded && ComputeError is null && BlockedWorkLoaded && BlockedWorkError is null && !ComputeHasMore && PendingCount == 0)
-        {
-            <div class="decisions-empty"><MudIcon Icon="@Icons.Material.Outlined.CheckCircle" Color="Color.Success" /><span>@L["PendingAgentQuestions.NothingNeedsYourAttention"]</span></div>
-        }
-        else
-        {
-            <div class="attention-list" aria-label="@L["PendingAgentQuestions.DecisionsApprovalsHiringAndCompute"]">
-                @if (PendingSpendingCount > 0)
-                {
-                    <MudLink Href="@($"/organizations/{OrganizationId:D}/approvals")">Review spending decisions (@PendingSpendingCount)</MudLink>
-                }
-                @foreach (var issue in PendingIssues) { <IssueAttentionCard @key="issue.Key" Item="issue" OrganizationId="OrganizationId" Answered="OnAnsweredAsync" RefreshRequested="RefreshRequested" /> }
-                @if (FailedComputeSetup is { } failed)
-                {
-                    <AttentionRequestCard Kind="Compute" Name="Linux compute"
-                        Prompt="@(failed.Health == "NeedsPermission" ? "Linux compute needs administrator approval" : "Linux compute preparation failed")"
-                        Description="@ComputePreparationFailure.Describe(failed).Cause"
-                        Status="Work that needs this environment, including browser QA, waits until compute is ready.">
-                        <MudButton Href="@($"/organizations/{OrganizationId:D}/compute")" Variant="Variant.Outlined" Color="Color.Primary">Open Compute</MudButton>
-                    </AttentionRequestCard>
-                }
-                @foreach (var approval in PendingApprovals.Take(_showAll ? PendingApprovals.Count : 5))
-                {
-                    <AttentionNotificationCard @key="approval.Id" OrganizationId="OrganizationId" Notification="approval" DocumentOpened="DocumentOpened" ApprovalDecided="OnApprovalDecidedAsync" RefreshRequested="RefreshRequested" />
-                }
-                @foreach (var resource in ComputeResources.Take(_showAll ? ComputeResources.Count : 5))
-                {
-                    @if (CSweet.UI.Services.OverviewAttentionItems.NeedsPackageRestore(resource))
-                    {
-                        <AttentionRequestCard @key="resource.Id" Kind="Compute" EmployeeId="resource.EmployeeId" Name="@resource.Agent" Context="@resource.Project"
-                            Prompt="Review a package restore" PromptMeta="@($"Workspace {resource.Id.ToString("N")[..8]}")"
-                            Description="Testing needs the exact packages listed in the project lockfile."
-                            Status="Review the request in Compute. Approval applies only to this restore.">
-                            <MudButton Href="@($"/organizations/{OrganizationId:D}/compute?tab=instances#restore-{resource.Id:N}")"
-                                Variant="Variant.Outlined" Color="Color.Primary">Review request</MudButton>
-                        </AttentionRequestCard>
-                        continue;
-                    }
-                    <AttentionRequestCard @key="resource.Id" Kind="Compute" EmployeeId="resource.EmployeeId" Name="@resource.Agent" Context="@resource.Project"
-                        Prompt="Allow a local test link" PromptMeta="@($"{resource.OperatingSystem} · {resource.Id.ToString("N")[..8]}")"
-                        Description="@L["PendingAgentQuestions.AllowTheAgentToShare"]"
-                        Status="This computer only · This instance only · Expires with the instance. No public or outbound internet access.">
-                        <MudButton OnClick="() => AllowLocalLinkAsync(resource.Id)" Disabled="@_grantingLocalLinks.Contains(resource.Id)"
-                            Variant="Variant.Outlined" Color="Color.Primary">@(_grantingLocalLinks.Contains(resource.Id) ? "Allowing…" : "Allow access")</MudButton>
-                        @if (_localLinkErrors.TryGetValue(resource.Id, out var error))
-                        {
-                            <MudText role="alert" Color="Color.Error">@error</MudText>
-                        }
-                    </AttentionRequestCard>
-                }
-                @foreach (var match in StaffingMatches.Take(_showAll ? StaffingMatches.Count : 5))
-                {
-                    <AttentionNotificationCard @key="(match.RoleId, match.EmployeeId, match.TeamRevision)" OrganizationId="OrganizationId" Notification="match" RefreshRequested="RefreshRequested" />
-                }
-                @foreach (var recommendation in Recommendations.Take(_showAll ? Recommendations.Count : 5))
-                {
-                    <AttentionNotificationCard @key="recommendation.Id" OrganizationId="OrganizationId" Notification="recommendation" RefreshRequested="RefreshRequested" />
-                }
-            </div>
-            @if (PendingApprovals.Count > 5 || Recommendations.Count > 5 || StaffingMatches.Count > 5 || ComputeResources.Count > 5)
-            {
-                <MudButton OnClick="() => _showAll = !_showAll" aria-expanded="@_showAll" Size="Size.Small">@(_showAll ? "Show fewer items" : $"Show all items ({PendingCount})")</MudButton>
-            }
-        }
+        @if (ResourceError is not null) { <MudAlert Severity="Severity.Warning">@L["Attention.ResourcesFailed"]</MudAlert> }
+        @if (SuggestionError is not null) { <MudAlert Severity="Severity.Warning">@L["Attention.SuggestionsFailed"]</MudAlert> }
+        @if (Resources.Count >= ResourceSetupRequest.PageLimit) { <MudAlert Severity="Severity.Info">@L["Attention.Limit"]</MudAlert> }
+        <AttentionList @key="OrganizationId" OrganizationId="OrganizationId" Entries="Entries"
+            Loading="@(_loading || SourcesLoading)" Complete="Complete" Failed="Failed" RefreshVersion="RefreshVersion"
+            Answered="OnAnsweredAsync" ApprovalDecided="OnApprovalDecidedAsync" RefreshRequested="RefreshRequested" DocumentOpened="DocumentOpened" />
     }
 </section>
 @code {
-    [Parameter] public int SuggestionCount { get; set; }
+    [Parameter] public IReadOnlyList<ResourceSetupRequest> Resources { get; set; } = [];
+    [Parameter] public IReadOnlyList<BusinessSuggestionResponse> Suggestions { get; set; } = [];
+    [Parameter] public string? ResourceError { get; set; }
+    [Parameter] public string? SuggestionError { get; set; }
+    [Parameter] public bool SourcesLoading { get; set; }
+    [Parameter] public int RefreshVersion { get; set; }
+    private int _lastRefresh;
+    private bool Failed => _error is not null || IssueError is not null || ApprovalError is not null ||
+        RecommendationError is not null || ComputeError is not null || BlockedWorkError is not null ||
+        ResourceError is not null || SuggestionError is not null;
+    private bool Complete => !Failed && _loaded && ApprovalsLoaded && RecommendationsLoaded && ComputeLoaded &&
+        BlockedWorkLoaded && !ComputeHasMore && Resources.Count < ResourceSetupRequest.PageLimit;
     [Parameter] public Guid OrganizationId { get; set; }
     [Parameter] public int PendingSpendingCount { get; set; }
     [Parameter] public bool SummaryOnly { get; set; }
@@ -148,19 +95,15 @@
     [Parameter] public string? BlockedWorkError { get; set; }
     [Parameter] public EventCallback RefreshRequested { get; set; }
     [Parameter] public EventCallback<DocumentApprovalSelection> DocumentOpened { get; set; }
-    private IReadOnlyList<ApprovalDashboardItemResponse> PendingApprovals => Approvals
-        .Where(x => !_completedApprovals.Contains(x.Id) && OverviewAttentionItems.IsActionable(x)).ToList();
+    private IEnumerable<ApprovalDashboardItemResponse> PendingApprovals => Approvals.Where(x => !_completedApprovals.Contains(x.Id));
     private OverviewIssueDirectory CurrentIssues => Issues ?? OverviewAttentionItems.FallbackIssues(BlockedWork, _questions, ProjectIncidents);
     private IReadOnlyList<OverviewIssueCard> PendingIssues => CurrentIssues.UserActions.Where(item =>
         item.IssueId is not null || item.Work.Count > 0 || item.Incidents.Count > 0 || item.Actions.Count > 0 ||
         item.Questions.Count == 0 || item.Questions.Any(q => !_completedDecisions.Contains(q.Decision.Id))).ToArray();
-    private int PendingCount => PendingIssues.Count + PendingApprovals.Count + Recommendations.Count + StaffingMatches.Count + ComputeResources.Count + SuggestionCount + PendingSpendingCount +
-        (FailedComputeSetup is not null ? 1 : 0);
-    private bool _showAll;
+    private IReadOnlyList<AttentionEntry> Entries => SourcesLoading && Issues is null && !BlockedWorkLoaded ? [] : AttentionQueue.Build(PendingIssues, PendingApprovals, PendingSpendingCount,
+        FailedComputeSetup, ComputeResources, StaffingMatches, Recommendations, Resources, Suggestions);
     private readonly HashSet<Guid> _completedDecisions = [];
     private readonly HashSet<Guid> _completedApprovals = [];
-    private readonly HashSet<Guid> _grantingLocalLinks = [];
-    private readonly Dictionary<Guid, string> _localLinkErrors = [];
     private IReadOnlyList<PendingAgentQuestionResponse> _questions = [];
     private bool _loading, _loaded, _disposed;
     private string? _error;
@@ -168,17 +111,25 @@
     private Guid? _loadedOrganization;
     protected override void OnInitialized()
     {
+        // The Overview already refreshes the summary via RefreshVersion on these events.
+        if (SummaryOnly && RefreshRequested.HasDelegate) return;
         Realtime.EventReceived += OnEvent;
         Realtime.Reconnected += OnReconnect;
     }
     protected override async Task OnParametersSetAsync()
     {
-        if (_loadedOrganization == OrganizationId) return;
+        if (_loadedOrganization == OrganizationId)
+        {
+            if (_lastRefresh == RefreshVersion) return;
+            _lastRefresh = RefreshVersion;
+            await LoadAsync();
+            return;
+        }
+        _lastRefresh = RefreshVersion;
         _loadedOrganization = OrganizationId;
-        _questions = []; _loaded = false; _showAll = false;
+        _questions = []; _loaded = false;
         _completedDecisions.Clear();
         _completedApprovals.Clear();
-        _localLinkErrors.Clear();
         await LoadAsync();
     }
     private async Task LoadAsync()
@@ -196,7 +147,7 @@
             }
         }
         catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException or OperationCanceledException)
-        { if (version == _loadVersion) _error = SummaryOnly ? "Could not load pending questions." : "Could not load pending questions. Use Refresh decisions to try again."; }
+        { if (version == _loadVersion) { _questions = []; _error = SummaryOnly ? "Could not load pending questions." : "Could not load pending questions. Use Refresh decisions to try again."; } }
         finally { if (version == _loadVersion) _loading = false; }
     }
     private async Task OnAnsweredAsync(Guid decisionId)
@@ -207,31 +158,6 @@
         await LoadAsync();
     }
     private async Task RefreshAsync() { await Task.WhenAll(LoadAsync(), RefreshRequested.InvokeAsync()); }
-    private async Task AllowLocalLinkAsync(Guid environmentId)
-    {
-        if (!_grantingLocalLinks.Add(environmentId)) return;
-        var organization = OrganizationId;
-        _localLinkErrors.Remove(environmentId);
-        try
-        {
-            using var response = await Http.PutAsJsonAsync($"api/organizations/{organization}/compute/{environmentId}/local-link", new { enabled = true });
-            if (organization != OrganizationId || _disposed) return;
-            if (!response.IsSuccessStatusCode)
-                _localLinkErrors[environmentId] = response.StatusCode switch
-                {
-                    System.Net.HttpStatusCode.Forbidden => "Only a current business owner can allow access.",
-                    System.Net.HttpStatusCode.Conflict => "The instance or its permissions changed. Refresh and try again.",
-                    _ => "Could not allow access. Try again."
-                };
-        }
-        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException)
-        {
-            if (organization == OrganizationId && !_disposed)
-                _localLinkErrors[environmentId] = "Could not confirm access. Refresh before trying again.";
-        }
-        finally { _grantingLocalLinks.Remove(environmentId); }
-        if (organization == OrganizationId && !_disposed) await RefreshRequested.InvokeAsync();
-    }
     private async Task OnApprovalDecidedAsync(Guid approvalId)
     {
         _completedApprovals.Add(approvalId);

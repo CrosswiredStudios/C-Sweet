@@ -15,7 +15,24 @@ namespace CSweet.UnitTests;
 public sealed partial class PersonalTodoServiceTests
 {
     [Fact, Trait("Category", "AgentHarness")]
-    public async Task SharedManagerRecoveryResumesRetainedNativeWorkWithoutRecreatingItOrHoldingUnrelatedWork()
+    public Task SharedManagerRecoveryResumesRetainedNativeWorkWithoutRecreatingItOrHoldingUnrelatedWork()
+        => RunManagerRecoveryAsync(null);
+
+    [Theory, Trait("Category", "AgentHarness")]
+    [InlineData("Ready")]
+    [InlineData("Running")]
+    [InlineData("Completed")]
+    public Task EscalatedReviewClosesAfterSourceRecoversWithoutAnotherSourceRetry(string status)
+        => RunManagerRecoveryAsync(status);
+
+    [Theory, Trait("Category", "AgentHarness")]
+    [InlineData("ChangedManager")]
+    [InlineData("RepeatedFailure")]
+    [InlineData("DifferentTarget")]
+    public Task EscalationCleanupRespectsOwnershipFailureStopsAndSourceBinding(string guard)
+        => RunManagerRecoveryAsync("Ready", guard);
+
+    private static async Task RunManagerRecoveryAsync(string? recoveredStatus, string? guard = null)
     {
         await using var db = CreateDb(); var setup = Seed(db);
         setup.FirstManager.EmployeeType = EmployeeType.Agent;
@@ -34,7 +51,37 @@ public sealed partial class PersonalTodoServiceTests
             await db.SaveChangesAsync();
         }
         var states = new Dictionary<string, AgentOperatingStateResponse>();
+        // EF InMemory cannot ExecuteUpdate. Script only the atomic lease acquisition.
+        // Use the service's real retained-claim read, transitions, grants and outboxes.
+        async Task<Wire.PersonalTodoClaim> Claim(PersonalTodoActor claimant, Wire.ClaimPersonalTodoItemRequest r, CancellationToken ct)
+        {
+            var ready = await db.CoreWorkTasks.SingleOrDefaultAsync(t => t.AssignedEmployeeId == claimant.OrganizationUserId &&
+                t.Status == WorkTaskStatus.Ready && (r.ItemId == null || r.ItemId == t.Id) &&
+                (r.ExpectedRevision == null || r.ExpectedRevision == t.Revision), ct);
+            if (ready is null) return new(null);
+            ready.Status = WorkTaskStatus.Running;
+            ready.ClaimEventId = r.EventId;
+            ready.ClaimExpiresAt = DateTimeOffset.UtcNow.AddMinutes(5);
+            ready.Revision++;
+            await db.SaveChangesAsync(ct);
+            return await service.ClaimAsync(setup.Organization.Id, claimant, r, ct);
+        }
+        var completions = new List<Guid>();
+        var auth = new ScopedActionAuthorizationService(db);
+        var cases = new WorkIssueService(db, auth, TimeProvider.System);
         var runtime = new AgentTestRuntime()
+            .RegisterCapability<Wire.ReadWorkRecoveryRequest, Wire.WorkRecoveryFacts>(Wire.WorkRecoveryCapabilities.Read,
+                (r, ct) => new WorkRecoveryService(db, service, auth, cases).ReadAsync(setup.Organization.Id, actor, r, ct))
+            .RegisterCapability<Wire.ClaimPersonalTodoItemRequest, Wire.PersonalTodoClaim>(Wire.PersonalTodoCapabilities.Claim,
+                (r, ct) => Claim(actor, r, ct))
+            .RegisterCapability<Wire.BlockPersonalTodoItemRequest, Wire.PersonalTodoItem>(Wire.PersonalTodoCapabilities.Block,
+                (r, ct) => service.BlockAsync(setup.Organization.Id, actor, r, ct))
+            .RegisterCapability<Wire.CompletePersonalTodoItemRequest, Wire.PersonalTodoItem>(Wire.PersonalTodoCapabilities.Complete,
+                async (r, ct) => {
+                    var result = await service.CompleteAsync(setup.Organization.Id, actor, r, ct);
+                    completions.Add(result.Id);
+                    return result;
+                })
             .RegisterCapability<object, Wire.PersonalTodoDirectory>(Wire.PersonalTodoCapabilities.Read,
                 (_, ct) => service.ListAsync(setup.Organization.Id, actor, cancellationToken: ct))
             .RegisterCapability<Wire.AddPersonalTodoItemRequest, Wire.PersonalTodoItem>(Wire.PersonalTodoCapabilities.Add,
@@ -52,7 +99,7 @@ public sealed partial class PersonalTodoServiceTests
             });
         var context = runtime.CreateContext(setup.Organization.Id.ToString(), setup.FirstManager.AgentInstallationId.ToString()!,
             new(setup.FirstManager.Id.ToString(), "Manager", null, null, null, [], null, null, null));
-        var manager = new NativeRecoveryManager();
+        var manager = new NativeRecoveryManager { Escalate = recoveredStatus is not null };
         AgentTestHost Host() => new(manager, runtime, context.Identity, setup.Organization.Id.ToString(), setup.FirstManager.AgentInstallationId.ToString()!);
         var delivery = Guid.NewGuid();
         await Host().DeliverEventAsync(Wire.WorkRecoveryEvents.Changed, new { itemId = retained.Id }, delivery);
@@ -61,8 +108,6 @@ public sealed partial class PersonalTodoServiceTests
         var recovery = Assert.Single(directory.Boards.Single(b => b.OwnerOrganizationUserId == setup.FirstManager.Id).Items);
         Assert.Equal(retained.Id, recovery.WorkContext!.WorkItemId);
         Assert.Null(recovery.WorkContext.BoardId); // A native task is not a standard project board.
-        var auth = new ScopedActionAuthorizationService(db);
-        var cases = new WorkIssueService(db, auth, TimeProvider.System);
         var overview = new OverviewIssueReader(db, service, new(db, service, TimeProvider.System, new(db, service, auth, cases)),
             new ExecutiveDecisionService(db, new ChatTurnService(db)), new(db, new(db, TimeProvider.System), TimeProvider.System), cases);
         var cards = await overview.ReadAsync(setup.Organization.Id, actor, false, default);
@@ -71,6 +116,74 @@ public sealed partial class PersonalTodoServiceTests
         Assert.Equal("work:" + retained.Id.ToString("N"), blocker.Key);
         Assert.Equal(new[] { retained.Id, recovery.Id }.Order(), blocker.AffectedWork.Select(w => w.ItemId).Order());
         Assert.False(Assert.Single(blocker.Work).CanRetry);
+        if (recoveredStatus is not null)
+        {
+            var org = setup.Organization.Id;
+            var wake = new Wire.PersonalTodoAvailableEvent(actor.OrganizationUserId, recovery.BoardId, recovery.Id);
+            async Task Deliver(Guid eventId)
+            {
+                var result = await Host().DeliverEventAsync(Wire.PersonalTodoEvents.Available, wake, eventId);
+                Assert.True(result.Succeeded, result.Error);
+            }
+            await Deliver(Guid.NewGuid());
+            var tracker = await db.CoreWorkTasks.SingleAsync(x => x.Id == recovery.Id);
+            Assert.Equal(WorkTaskStatus.Blocked, tracker.Status);
+            var blockedRevision = tracker.Revision;
+            await service.ReconcileAsync();
+            Assert.Equal(blockedRevision, tracker.Revision);
+            Assert.Equal(WorkTaskStatus.Blocked, task.Status);
+            Assert.NotEmpty((await overview.ReadAsync(org, actor, false, default)).Team);
+
+            // A separate authorized recovery moves the original work forward.
+            await service.RequeueAsync(org, actor, new(retained.Id, task.Revision, "independent-recovery"));
+            if (recoveredStatus != "Ready")
+            {
+                var employee = new PersonalTodoActor(setup.Agent.Id, setup.Agent.AgentInstallationId);
+                var claimId = Guid.NewGuid();
+                var claim = await Claim(employee, new(claimId, "claim-original") { ItemId = retained.Id, ExpectedRevision = task.Revision }, default);
+                Assert.Equal(retained.Id, claim.Item?.Id);
+                if (recoveredStatus == "Completed")
+                    await service.CompleteAsync(org, employee, new(retained.Id, claimId, claim.Item!.Revision, "Staffing reconciled", "done"));
+            }
+            if (guard == "ChangedManager") setup.Agent.ReportsToOrganizationUserId = setup.SecondManager.Id;
+            if (guard == "RepeatedFailure") tracker.BlockReason = AgentTicketFeedback.RepeatedIssuePrefix + "Review delivery failed";
+            if (guard == "DifferentTarget") tracker.PersonalWorkContextJson = System.Text.Json.JsonSerializer.Serialize(
+                recovery.WorkContext with { WorkItemId = independent.Id }, System.Text.Json.JsonSerializerOptions.Web);
+            await db.SaveChangesAsync();
+            var originalRevision = task.Revision;
+            db.ChangeTracker.Clear();
+            service = new PersonalTodoService(db, TimeProvider.System);
+            tracker = await db.CoreWorkTasks.SingleAsync(x => x.Id == recovery.Id);
+            var prefix = $"personal-todo-available:{tracker.Id:N}:dependency-";
+            await service.ReconcileAsync();
+            await service.ReconcileAsync();
+            if (guard != null)
+            {
+                Assert.Equal(WorkTaskStatus.Blocked, tracker.Status);
+                Assert.Equal(blockedRevision, tracker.Revision);
+                Assert.False(await db.AgentPlatformEventOutbox.AnyAsync(x => x.IdempotencyKey.StartsWith(prefix)));
+                return;
+            }
+            Assert.Equal(WorkTaskStatus.Ready, tracker.Status);
+            var notice = Assert.Single(await db.AgentPlatformEventOutbox.Where(x => x.IdempotencyKey.StartsWith(prefix)).ToListAsync());
+            Assert.Equal(setup.FirstManager.AgentInstallationId, notice.TargetInstallationId);
+            Assert.Empty((await overview.ReadAsync(org, actor, false, default)).Team);
+            Assert.Equal(wake, System.Text.Json.JsonSerializer.Deserialize<Wire.PersonalTodoAvailableEvent>(notice.DataJson));
+            await Deliver(notice.Id);
+            await Deliver(notice.Id);
+            await service.ReconcileAsync();
+            Assert.Equal(WorkTaskStatus.Completed, tracker.Status);
+            Assert.Equal(recovery.Id, Assert.Single(completions));
+            task = await db.CoreWorkTasks.AsNoTracking().SingleAsync(x => x.Id == retained.Id);
+            Assert.Equal(recoveredStatus, task.Status.ToString());
+            Assert.Equal(originalRevision, task.Revision);
+            Assert.Equal(1, manager.Assessments);
+            Assert.Equal(3, await db.CoreWorkTasks.CountAsync());
+            var cleared = await overview.ReadAsync(org, actor, false, default);
+            Assert.Empty(cleared.UserActions);
+            Assert.Empty(cleared.Team);
+            return;
+        }
         await ManagerWorkRecovery.HandleAsync(manager, recovery, context, default);
         Assert.NotNull(await ManagerWorkRecovery.HandleAsync(manager, recovery, context, default));
         Assert.Equal(1, manager.Assessments);
@@ -83,6 +196,7 @@ public sealed partial class PersonalTodoServiceTests
 
     private sealed class NativeRecoveryManager : CSweetManagerAgentBase
     {
+        public bool Escalate { get; init; }
         public int Assessments;
         public override string AgentId => "example.manager";
         public override string Version => "1.0.0";
@@ -90,7 +204,7 @@ public sealed partial class PersonalTodoServiceTests
         public override Task<WorkRecoveryAssessment> AssessWorkRecoveryAsync(ManagerWorkRecoveryContext recovery, AgentRuntimeContext context, CancellationToken token)
         {
             Assessments++;
-            return Task.FromResult(new WorkRecoveryAssessment("Retry", "Reviewed the retained failure and the published permission correction."));
+            return Task.FromResult(new WorkRecoveryAssessment(Escalate ? "Escalate" : "Retry", "Reviewed the retained failure and the published permission correction."));
         }
     }
 }

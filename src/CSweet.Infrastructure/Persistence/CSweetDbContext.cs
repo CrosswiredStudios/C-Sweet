@@ -954,6 +954,42 @@ public sealed partial class CSweetDbContext : IdentityDbContext<ApplicationUser,
             b.HasIndex(x => new { x.WorkstreamId, x.Status, x.CreatedAt });
             b.Property(x => x.Status).IsConcurrencyToken();
         });
+        modelBuilder.Entity<AffairsRegister>(b =>
+        {
+            b.ToTable("AffairsRegisters").HasKey(x => x.OrganizationId);
+            b.Property(x => x.OrganizationId).ValueGeneratedNever();
+            b.Property(x => x.Revision).IsConcurrencyToken();
+            b.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<AffairsOriginal>(b =>
+        {
+            b.ToTable("AffairsOriginals").HasKey(x => x.Id);
+            b.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<AffairsAccess>(b =>
+        {
+            b.ToTable("AffairsAccess").HasKey(x => x.Id);
+            b.HasIndex(x => new { x.OrganizationId, x.At });
+            b.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<CampaignWorkspace>(b =>
+        {
+            b.ToTable("CampaignWorkspaces").HasKey(x => x.OrganizationId);
+            b.Property(x => x.Revision).IsConcurrencyToken();
+            b.HasIndex(x => x.NextReview);
+            b.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<CampaignLink>(b =>
+        {
+            b.ToTable("CampaignLinks");
+            b.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<CampaignSignal>(b =>
+        {
+            b.ToTable("CampaignSignals");
+            b.HasOne<CampaignLink>().WithMany().HasForeignKey(x => x.LinkId).OnDelete(DeleteBehavior.Cascade);
+            b.HasIndex(x => new { x.OrganizationId, x.Key }).IsUnique();
+        });
         modelBuilder.Entity<FinanceDelivery>(delivery =>
         {
             delivery.HasKey(d => new { d.OrganizationId, d.MemberKey, d.Currency, d.Recipient, d.Source, d.External });
@@ -978,24 +1014,6 @@ public sealed partial class CSweetDbContext : IdentityDbContext<ApplicationUser,
                 """("BusinessId" IS NOT NULL AND "BusinessId" = "OrganizationId" AND "OwnerId" IS NULL) OR ("OwnerId" IS NOT NULL AND "BusinessId" IS NULL)"""));
             item.HasOne<BankConnection>().WithMany().HasForeignKey(x => x.BusinessId).OnDelete(DeleteBehavior.Cascade);
             item.HasOne<PersonalBankConnection>().WithMany().HasForeignKey(x => new { x.OrganizationId, x.OwnerId }).OnDelete(DeleteBehavior.Cascade);
-        });
-        modelBuilder.Entity<AffairsRegister>(b =>
-        {
-            b.ToTable("AffairsRegisters").HasKey(x => x.OrganizationId);
-            b.Property(x => x.OrganizationId).ValueGeneratedNever();
-            b.Property(x => x.Revision).IsConcurrencyToken();
-            b.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Cascade);
-        });
-        modelBuilder.Entity<AffairsOriginal>(b =>
-        {
-            b.ToTable("AffairsOriginals").HasKey(x => x.Id);
-            b.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Cascade);
-        });
-        modelBuilder.Entity<AffairsAccess>(b =>
-        {
-            b.ToTable("AffairsAccess").HasKey(x => x.Id);
-            b.HasIndex(x => new { x.OrganizationId, x.At });
-            b.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Cascade);
         });
         modelBuilder.Entity<PersonalBankConnection>(bank =>
         {

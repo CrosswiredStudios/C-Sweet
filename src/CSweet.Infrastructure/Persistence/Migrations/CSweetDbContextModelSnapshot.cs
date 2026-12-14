@@ -21,38 +21,6 @@ namespace CSweet.Infrastructure.Persistence.Migrations
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
-            modelBuilder.Entity("CSweet.Domain.Core.AffairsRegister", b =>
-            {
-                b.Property<Guid>("OrganizationId").HasColumnType("uuid");
-                b.Property<long>("Revision").IsConcurrencyToken().HasColumnType("bigint");
-                b.Property<string>("ProtectedData").IsRequired().HasColumnType("text");
-                b.HasKey("OrganizationId");
-                b.ToTable("AffairsRegisters");
-            });
-            modelBuilder.Entity("CSweet.Domain.Core.AffairsOriginal", b =>
-            {
-                b.Property<Guid>("Id").ValueGeneratedOnAdd().HasColumnType("uuid");
-                b.Property<Guid>("OrganizationId").HasColumnType("uuid");
-                b.Property<byte[]>("ProtectedContent").IsRequired().HasColumnType("bytea");
-                b.HasKey("Id");
-                b.HasIndex("OrganizationId");
-                b.ToTable("AffairsOriginals");
-            });
-            modelBuilder.Entity("CSweet.Domain.Core.AffairsAccess", b =>
-            {
-                b.Property<Guid>("Id").ValueGeneratedOnAdd().HasColumnType("uuid");
-                b.Property<Guid>("OrganizationId").HasColumnType("uuid");
-                b.Property<Guid>("ActorId").HasColumnType("uuid");
-                b.Property<Guid?>("SubjectId").HasColumnType("uuid");
-                b.Property<string>("Action").IsRequired().HasColumnType("text");
-                b.Property<DateTimeOffset>("At").HasColumnType("timestamp with time zone");
-                b.HasKey("Id");
-                b.HasIndex("OrganizationId", "At");
-                b.ToTable("AffairsAccess");
-            });
-            modelBuilder.Entity("CSweet.Domain.Core.AffairsRegister", b => b.HasOne("CSweet.Domain.Core.Organization", null).WithMany().HasForeignKey("OrganizationId").OnDelete(DeleteBehavior.Cascade).IsRequired());
-            modelBuilder.Entity("CSweet.Domain.Core.AffairsOriginal", b => b.HasOne("CSweet.Domain.Core.Organization", null).WithMany().HasForeignKey("OrganizationId").OnDelete(DeleteBehavior.Cascade).IsRequired());
-            modelBuilder.Entity("CSweet.Domain.Core.AffairsAccess", b => b.HasOne("CSweet.Domain.Core.Organization", null).WithMany().HasForeignKey("OrganizationId").OnDelete(DeleteBehavior.Cascade).IsRequired());
 
             modelBuilder.Entity("CSweet.Domain.Analytics.BenchmarkAssessment", b =>
                 {
@@ -1981,6 +1949,73 @@ namespace CSweet.Infrastructure.Persistence.Migrations
                     b.ToTable("ActionProposals");
                 });
 
+            modelBuilder.Entity("CSweet.Domain.Core.AffairsAccess", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("ActorId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("At")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("SubjectId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OrganizationId", "At");
+
+                    b.ToTable("AffairsAccess", (string)null);
+                });
+
+            modelBuilder.Entity("CSweet.Domain.Core.AffairsOriginal", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<byte[]>("ProtectedContent")
+                        .IsRequired()
+                        .HasColumnType("bytea");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OrganizationId");
+
+                    b.ToTable("AffairsOriginals", (string)null);
+                });
+
+            modelBuilder.Entity("CSweet.Domain.Core.AffairsRegister", b =>
+                {
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ProtectedData")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<long>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
+
+                    b.HasKey("OrganizationId");
+
+                    b.ToTable("AffairsRegisters", (string)null);
+                });
+
             modelBuilder.Entity("CSweet.Domain.Core.AgentHireOperation", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2816,61 +2851,6 @@ namespace CSweet.Infrastructure.Persistence.Migrations
                     b.ToTable("ArtifactRevisions");
                 });
 
-            modelBuilder.Entity("CSweet.Domain.Core.FinanceDelivery", b =>
-                {
-                    b.Property<Guid>("OrganizationId").HasColumnType("uuid");
-                    b.Property<Guid>("MemberKey").HasColumnType("uuid");
-                    b.Property<string>("Currency").HasMaxLength(3).HasColumnType("character varying(3)");
-                    b.Property<Guid>("Recipient").HasColumnType("uuid");
-                    b.Property<Guid>("Source").HasColumnType("uuid");
-                    b.Property<bool>("External").HasColumnType("boolean");
-                    b.Property<bool>("Ready").IsConcurrencyToken().HasColumnType("boolean");
-                    b.Property<DateOnly>("Due").HasColumnType("date");
-                    b.HasKey("OrganizationId", "MemberKey", "Currency", "Recipient", "Source", "External");
-                    b.HasIndex("Ready", "Due");
-                    b.HasIndex("Recipient", "External", "Ready", "Due");
-                    b.ToTable("FinanceDelivery");
-                });
-
-            modelBuilder.Entity("CSweet.Domain.Core.FinanceBook", b =>
-                {
-                    b.Property<Guid>("OrganizationId").HasColumnType("uuid");
-                    b.Property<Guid>("MemberKey").HasColumnType("uuid");
-                    b.Property<string>("Currency").HasMaxLength(3).HasColumnType("character varying(3)");
-                    b.Property<byte[]>("Payload").IsRequired().HasColumnType("bytea");
-                    b.Property<Guid>("Revision").IsConcurrencyToken().HasColumnType("uuid");
-                    b.HasKey("OrganizationId", "MemberKey", "Currency");
-                    b.ToTable("FinanceBook");
-                });
-
-            modelBuilder.Entity("CSweet.Domain.Core.FinanceRecord", b =>
-                {
-                    b.Property<string>("Id").HasColumnType("text");
-                    b.Property<Guid?>("BusinessId").HasColumnType("uuid");
-                    b.Property<Guid>("OrganizationId").HasColumnType("uuid");
-                    b.Property<Guid?>("OwnerId").HasColumnType("uuid");
-                    b.Property<byte[]>("ProtectedReceipt").HasColumnType("bytea");
-                    b.Property<string>("ProtectedReview").IsRequired().HasColumnType("text");
-                    b.HasKey("Id");
-                    b.HasIndex("BusinessId");
-                    b.HasIndex("OrganizationId", "OwnerId");
-                    b.ToTable("FinanceRecord", t => t.HasCheckConstraint("CK_FinanceRecord_Owner",
-                        """("BusinessId" IS NOT NULL AND "BusinessId" = "OrganizationId" AND "OwnerId" IS NULL) OR ("OwnerId" IS NOT NULL AND "BusinessId" IS NULL)"""));
-                });
-
-            modelBuilder.Entity("CSweet.Domain.Core.PersonalBankConnection", b =>
-                {
-                    b.Property<Guid>("OrganizationId").HasColumnType("uuid");
-                    b.Property<Guid>("OwnerId").HasColumnType("uuid");
-                    b.Property<DateTimeOffset?>("NextRefresh").HasColumnType("timestamp with time zone");
-                    b.Property<string>("ProtectedAccess").IsRequired().HasColumnType("text");
-                    b.Property<string>("ProtectedFeed").IsRequired().HasColumnType("text");
-                    b.Property<Guid>("Revision").IsConcurrencyToken().HasColumnType("uuid");
-                    b.HasKey("OrganizationId", "OwnerId");
-                    b.HasIndex("OwnerId").IsUnique();
-                    b.ToTable("PersonalBankConnection");
-                });
-
             modelBuilder.Entity("CSweet.Domain.Core.BankConnection", b =>
                 {
                     b.Property<Guid>("OrganizationId")
@@ -3535,6 +3515,116 @@ namespace CSweet.Infrastructure.Persistence.Migrations
                         .IsUnique();
 
                     b.ToTable("BusinessSuggestions");
+                });
+
+            modelBuilder.Entity("CSweet.Domain.Core.CampaignLink", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("Active")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("CampaignId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Clicks")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Content")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("KeyHash")
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("OwnerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Visits")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OrganizationId");
+
+                    b.ToTable("CampaignLinks", (string)null);
+                });
+
+            modelBuilder.Entity("CSweet.Domain.Core.CampaignSignal", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("At")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Evidence")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Key")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("LinkId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("NewCustomer")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("Revenue")
+                        .HasColumnType("numeric");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("LinkId");
+
+                    b.HasIndex("OrganizationId", "Key")
+                        .IsUnique();
+
+                    b.ToTable("CampaignSignals", (string)null);
+                });
+
+            modelBuilder.Entity("CSweet.Domain.Core.CampaignWorkspace", b =>
+                {
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Content")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset?>("NextReview")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("OwnerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("OrganizationId");
+
+                    b.HasIndex("NextReview");
+
+                    b.ToTable("CampaignWorkspaces", (string)null);
                 });
 
             modelBuilder.Entity("CSweet.Domain.Core.ChatTurn", b =>
@@ -4872,6 +4962,101 @@ namespace CSweet.Infrastructure.Persistence.Migrations
                         .HasFilter("\"Status\" = 'Pending' AND (\"OptionsJson\" ->> 'workstreamDecisionId') IS NULL");
 
                     b.ToTable("ExecutiveDecisions");
+                });
+
+            modelBuilder.Entity("CSweet.Domain.Core.FinanceBook", b =>
+                {
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("MemberKey")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Currency")
+                        .HasMaxLength(3)
+                        .HasColumnType("character varying(3)");
+
+                    b.Property<byte[]>("Payload")
+                        .IsRequired()
+                        .HasColumnType("bytea");
+
+                    b.Property<Guid>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid");
+
+                    b.HasKey("OrganizationId", "MemberKey", "Currency");
+
+                    b.ToTable("FinanceBook");
+                });
+
+            modelBuilder.Entity("CSweet.Domain.Core.FinanceDelivery", b =>
+                {
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("MemberKey")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Currency")
+                        .HasMaxLength(3)
+                        .HasColumnType("character varying(3)");
+
+                    b.Property<Guid>("Recipient")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("Source")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("External")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateOnly>("Due")
+                        .HasColumnType("date");
+
+                    b.Property<bool>("Ready")
+                        .IsConcurrencyToken()
+                        .HasColumnType("boolean");
+
+                    b.HasKey("OrganizationId", "MemberKey", "Currency", "Recipient", "Source", "External");
+
+                    b.HasIndex("Ready", "Due");
+
+                    b.HasIndex("Recipient", "External", "Ready", "Due");
+
+                    b.ToTable("FinanceDelivery");
+                });
+
+            modelBuilder.Entity("CSweet.Domain.Core.FinanceRecord", b =>
+                {
+                    b.Property<string>("Id")
+                        .HasColumnType("text");
+
+                    b.Property<Guid?>("BusinessId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("OwnerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<byte[]>("ProtectedReceipt")
+                        .HasColumnType("bytea");
+
+                    b.Property<string>("ProtectedReview")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BusinessId");
+
+                    b.HasIndex("OrganizationId", "OwnerId");
+
+                    b.ToTable("FinanceRecord", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_FinanceRecord_Owner", "(\"BusinessId\" IS NOT NULL AND \"BusinessId\" = \"OrganizationId\" AND \"OwnerId\" IS NULL) OR (\"OwnerId\" IS NOT NULL AND \"BusinessId\" IS NULL)");
+                        });
                 });
 
             modelBuilder.Entity("CSweet.Domain.Core.FinancialOperatingProfile", b =>
@@ -6673,6 +6858,37 @@ namespace CSweet.Infrastructure.Persistence.Migrations
                         .HasFilter("\"ApplicationUserId\" IS NOT NULL");
 
                     b.ToTable("CoreOrganizationUsers");
+                });
+
+            modelBuilder.Entity("CSweet.Domain.Core.PersonalBankConnection", b =>
+                {
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("OwnerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("NextRefresh")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ProtectedAccess")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("ProtectedFeed")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid");
+
+                    b.HasKey("OrganizationId", "OwnerId");
+
+                    b.HasIndex("OwnerId")
+                        .IsUnique();
+
+                    b.ToTable("PersonalBankConnection");
                 });
 
             modelBuilder.Entity("CSweet.Domain.Core.PreviewSessionRecord", b =>
@@ -12423,23 +12639,20 @@ namespace CSweet.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("AssignmentWorkId")
                         .HasColumnType("uuid");
 
-                    b.Property<Guid?>("ConversationId")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid?>("DelegationId")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid?>("MessageId")
-                        .HasColumnType("uuid");
-
                     b.Property<int>("AttemptCount")
                         .HasColumnType("integer");
 
                     b.Property<DateTimeOffset?>("CompletedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<Guid?>("ConversationId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("DelegationId")
+                        .HasColumnType("uuid");
 
                     b.Property<string>("ErrorCode")
                         .HasMaxLength(160)
@@ -12459,6 +12672,9 @@ namespace CSweet.Infrastructure.Persistence.Migrations
                     b.Property<string>("LeaseOwner")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
+
+                    b.Property<Guid?>("MessageId")
+                        .HasColumnType("uuid");
 
                     b.Property<Guid>("OperationConfigurationId")
                         .HasColumnType("uuid");
@@ -19126,6 +19342,33 @@ namespace CSweet.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("CSweet.Domain.Core.AffairsAccess", b =>
+                {
+                    b.HasOne("CSweet.Domain.Core.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CSweet.Domain.Core.AffairsOriginal", b =>
+                {
+                    b.HasOne("CSweet.Domain.Core.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CSweet.Domain.Core.AffairsRegister", b =>
+                {
+                    b.HasOne("CSweet.Domain.Core.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("CSweet.Domain.Core.AgentHireOperation", b =>
                 {
                     b.HasOne("CSweet.Domain.Setup.AgentDefinition", null)
@@ -19271,35 +19514,6 @@ namespace CSweet.Infrastructure.Persistence.Migrations
                     b.Navigation("Artifact");
                 });
 
-            modelBuilder.Entity("CSweet.Domain.Core.FinanceDelivery", b =>
-                {
-                    b.HasOne("CSweet.Domain.Core.FinanceBook", null).WithMany().HasForeignKey("OrganizationId", "MemberKey", "Currency")
-                        .OnDelete(DeleteBehavior.Cascade).IsRequired();
-                });
-
-            modelBuilder.Entity("CSweet.Domain.Core.FinanceBook", b =>
-                {
-                    b.HasOne("CSweet.Domain.Core.Organization", null).WithMany().HasForeignKey("OrganizationId")
-                        .OnDelete(DeleteBehavior.Cascade).IsRequired();
-                });
-
-            modelBuilder.Entity("CSweet.Domain.Core.FinanceRecord", b =>
-                {
-                    b.HasOne("CSweet.Domain.Core.BankConnection", null).WithMany().HasForeignKey("BusinessId")
-                        .OnDelete(DeleteBehavior.Cascade);
-                    b.HasOne("CSweet.Domain.Core.PersonalBankConnection", null).WithMany().HasForeignKey("OrganizationId", "OwnerId")
-                        .OnDelete(DeleteBehavior.Cascade);
-                });
-
-            modelBuilder.Entity("CSweet.Domain.Core.PersonalBankConnection", b =>
-                {
-                    b.HasOne("CSweet.Domain.Core.OrganizationUser", null)
-                        .WithOne()
-                        .HasForeignKey("CSweet.Domain.Core.PersonalBankConnection", "OwnerId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-                });
-
             modelBuilder.Entity("CSweet.Domain.Core.BankConnection", b =>
                 {
                     b.HasOne("CSweet.Domain.Core.Organization", null)
@@ -19397,6 +19611,33 @@ namespace CSweet.Infrastructure.Persistence.Migrations
                 });
 
             modelBuilder.Entity("CSweet.Domain.Core.BusinessSuggestion", b =>
+                {
+                    b.HasOne("CSweet.Domain.Core.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CSweet.Domain.Core.CampaignLink", b =>
+                {
+                    b.HasOne("CSweet.Domain.Core.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CSweet.Domain.Core.CampaignSignal", b =>
+                {
+                    b.HasOne("CSweet.Domain.Core.CampaignLink", null)
+                        .WithMany()
+                        .HasForeignKey("LinkId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CSweet.Domain.Core.CampaignWorkspace", b =>
                 {
                     b.HasOne("CSweet.Domain.Core.Organization", null)
                         .WithMany()
@@ -19695,6 +19936,37 @@ namespace CSweet.Infrastructure.Persistence.Migrations
                     b.Navigation("ConversationMessage");
                 });
 
+            modelBuilder.Entity("CSweet.Domain.Core.FinanceBook", b =>
+                {
+                    b.HasOne("CSweet.Domain.Core.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CSweet.Domain.Core.FinanceDelivery", b =>
+                {
+                    b.HasOne("CSweet.Domain.Core.FinanceBook", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId", "MemberKey", "Currency")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CSweet.Domain.Core.FinanceRecord", b =>
+                {
+                    b.HasOne("CSweet.Domain.Core.BankConnection", null)
+                        .WithMany()
+                        .HasForeignKey("BusinessId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.HasOne("CSweet.Domain.Core.PersonalBankConnection", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId", "OwnerId")
+                        .OnDelete(DeleteBehavior.Cascade);
+                });
+
             modelBuilder.Entity("CSweet.Domain.Core.FinancialOperatingProfile", b =>
                 {
                     b.HasOne("CSweet.Domain.Core.Organization", "Organization")
@@ -19863,6 +20135,15 @@ namespace CSweet.Infrastructure.Persistence.Migrations
                     b.Navigation("Role");
 
                     b.Navigation("Worker");
+                });
+
+            modelBuilder.Entity("CSweet.Domain.Core.PersonalBankConnection", b =>
+                {
+                    b.HasOne("CSweet.Domain.Core.OrganizationUser", null)
+                        .WithOne()
+                        .HasForeignKey("CSweet.Domain.Core.PersonalBankConnection", "OwnerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("CSweet.Domain.Core.ProjectDeliveryBinding", b =>

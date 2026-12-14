@@ -79,6 +79,37 @@ public class AgentImportPreviewEndpointTests
         Assert.Contains("GitHub", await response.Content.ReadAsStringAsync());
     }
 
+    [Theory]
+    [InlineData("example/research-agent", "main", true)]
+    [InlineData("example/research-agent", "unreviewed", false)]
+    [InlineData("other/research-agent", "main", false)]
+    [InlineData("example/other-agent", "main", false)]
+    public async Task Catalog_identity_and_revision_control_install_when_general_imports_are_off(
+        string repository, string reference, bool allowed)
+    {
+        await using var factory = CreateFactory();
+        using var client = factory.CreateClient();
+        await MarkSetupCompleteAsync(factory);
+        var settings = await client.PutAsJsonAsync("/api/agent-runtime/settings",
+            new UpdateAgentRuntimeSettingsRequest(EnableImportedAgents: false));
+        Assert.True(settings.IsSuccessStatusCode, await settings.Content.ReadAsStringAsync());
+        var response = await client.PostAsJsonAsync("/api/agents/imports/preview",
+            new PreviewAgentImportRequest($"https://github.com/{repository}", reference));
+        response.EnsureSuccessStatusCode();
+        var preview = await response.Content.ReadFromJsonAsync<AgentImportPreviewResponse>();
+        Assert.NotNull(preview);
+        Assert.Equal(allowed, preview.IsFirstPartyCatalogRevision);
+        var result = await client.PostAsJsonAsync($"/api/agents/imports/{preview.ImportId}/install",
+            new InstallAgentRequest("default", "Scheduled", 900, "Skip", ["research.execute.v1"], [], [], [], [], 600, 512, 50));
+        Assert.Equal(allowed ? HttpStatusCode.OK : HttpStatusCode.BadRequest, result.StatusCode);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<CSweetDbContext>();
+        Assert.Equal(allowed ? 1 : 0, await db.AgentDefinitions.CountAsync());
+        Assert.False((await db.AgentRuntimeGlobalSettings.SingleAsync()).EnableImportedAgents);
+        Assert.Empty(await db.AgentInstallations.ToListAsync());
+        Assert.Empty(await db.AgentRuntimeInstances.ToListAsync());
+    }
+
     [Fact]
     public async Task Install_CreatesDefinitionAndBuilderJobWithoutBusinessRuntimeState()
     {
@@ -88,7 +119,7 @@ public class AgentImportPreviewEndpointTests
         var settingsResponse = await client.PutAsJsonAsync(
             "/api/agent-runtime/settings",
             new UpdateAgentRuntimeSettingsRequest(EnableImportedAgents: true));
-        settingsResponse.EnsureSuccessStatusCode();
+        Assert.True(settingsResponse.IsSuccessStatusCode, await settingsResponse.Content.ReadAsStringAsync());
         var previewResponse = await client.PostAsJsonAsync(
             "/api/agents/imports/preview",
             new PreviewAgentImportRequest("https://github.com/example/research-agent"));
@@ -151,6 +182,8 @@ public class AgentImportPreviewEndpointTests
         _ = factory.CreateClient();
         await using var scope = factory.Services.CreateAsyncScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<CSweetDbContext>();
+        if (!await dbContext.AgentRuntimeGlobalSettings.AnyAsync())
+            dbContext.AgentRuntimeGlobalSettings.Add(new() { Id = Guid.NewGuid(), EnableImportedAgents = false });
         dbContext.SystemConfigurations.Add(new CSweet.Domain.Setup.SystemConfiguration
         {
             Id = Guid.NewGuid(),
@@ -175,6 +208,13 @@ public class AgentImportPreviewEndpointTests
                     services.RemoveAll<IDbContextOptionsConfiguration<CSweetDbContext>>();
                     services.AddDbContext<CSweetDbContext>(options =>
                         options.UseInMemoryDatabase(databaseName));
+                    services.PostConfigure<CSweet.Infrastructure.Marketplace.MarketplaceOptions>(options =>
+                    {
+                        options.FirstPartyAgents.Add(new() { Id = Guid.NewGuid(), Name = "Research Agent",
+                            AgentId = "com.example.research-agent", RepositoryUrl = "https://github.com/EXAMPLE/research-agent.git" });
+                        options.FirstPartyAgents.Add(new() { Id = Guid.NewGuid(), Name = "Other Agent",
+                            AgentId = "com.example.other-agent", RepositoryUrl = "https://github.com/example/other-agent" });
+                    });
                     services.RemoveAll<IGitHubAgentRepositoryClient>();
                     services.AddScoped<IGitHubAgentRepositoryClient, FakeGitHubAgentRepositoryClient>();
                 });
@@ -232,7 +272,7 @@ public class AgentImportPreviewEndpointTests
             string repositoryName,
             string reference,
             CancellationToken cancellationToken) =>
-            Task.FromResult("0123456789abcdef0123456789abcdef01234567");
+            Task.FromResult(reference == "unreviewed" ? new string('a', 40) : "0123456789abcdef0123456789abcdef01234567");
 
         public Task<byte[]> GetRootManifestAsync(
             string repositoryOwner,

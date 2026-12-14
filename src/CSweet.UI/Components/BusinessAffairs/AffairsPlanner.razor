@@ -1,0 +1,103 @@
+@using CSweet.Contracts.BusinessAffairs
+@using static CSweet.Contracts.BusinessAffairs.AffairsOptions
+
+<div class="planner">
+    <div class="heading">
+        <h3>Start or organize my business</h3>
+        @if (!_open)
+        {
+            <button class="@(Workspace.Plan?.Applied == true ? "" : "primary")" type="button" @onclick="Begin">@(Workspace.Plan switch
+                { null => "Get started", { Applied: true } => "Update plan", _ => "Resume setup" })</button>
+        }
+    </div>
+    @if (!_open)
+    {
+        <p>@(Workspace.Plan switch
+            { null => "Answer a few questions to build a checklist for your company.",
+              { Applied: true } => "Your checklist follows the records you save across the workspace.",
+              _ => $"Progress saved. Continue with step {Workspace.Plan.Step + 1} of 3." })</p>
+    }
+    else
+    {
+        <div class="track" aria-label="@($"Setup step {_draft.Step + 1} of 3")">
+            @foreach (var step in Steps)
+            {
+                <span class="@(step == Steps[_draft.Step] ? "current" : "")">@step</span>
+            }
+        </div>
+        @if (_draft.Step == 0)
+        {
+            <h3>What are you setting up?</h3>
+            <label>My goal<select value="@_draft.Existing.ToString()" @onchange="e => _draft.Existing = e.Value?.ToString() == bool.TrueString">
+                <option value="False">Start a new business</option><option value="True">Organize an existing company</option>
+            </select></label>
+            <label>Business name<input maxlength="180" @bind="_draft.Name" /></label>
+            <label>What will the business do? (optional)<input maxlength="360" placeholder="For example, develop software" @bind="_draft.Activity" /></label>
+            <label>Structure<select @bind="_draft.Structure"><option value="">Still deciding</option>
+                @foreach (var choice in Structures) { <option value="@choice">@Label(choice)</option> }
+            </select></label>
+            <label>Formation state<select @bind="_draft.State"><option value="">Choose a state or DC</option>
+                @foreach (var state in States) { <option value="@state">@state</option> }
+            </select></label>
+            <p>Unsure about structure? Use “Compare structures” in the assistant. You choose what to save. Keep personal identifiers out of this guide.</p>
+        }
+        else if (_draft.Step == 1)
+        {
+            <h3>What would you like to track?</h3>
+            <p>We include company details and EIN options. Select any additional work you want to prepare.</p>
+            <div class="choices">
+            @foreach (var topic in Filings.Concat(IntellectualProperty).Where(t => t != "follow-up"))
+            {
+                var included = topic == "formation" && !_draft.Existing && _draft.Structure is "llc" or "corporation";
+                <label><input type="checkbox" disabled="@included" checked="@(included || _draft.Topics.Contains(topic))"
+                    @onchange="e => Toggle(topic, e.Value is true)" /> @Label(topic)</label>
+            }
+            </div>
+        }
+        else
+        {
+            <h3>Review before creating the checklist</h3>
+            <p><strong>@_draft.Name</strong> · @Label(_draft.Structure) · @_draft.State</p>
+            @if (_draft.Activity != "") { <p>@_draft.Activity</p> }
+            @foreach (var topic in _draft.SelectedTopics())
+            {
+                <p>@Label(topic) · @(Workspace.Records.Any(r => r.Topic == topic) ? "Use existing record" : "Create a new record")</p>
+            }
+            <p>This updates the name, structure and state in your profile. Existing filings and documents stay intact. Open each record to review what the assistant can receive before preparing a packet.</p>
+            @if (!CanApply) { <p role="alert">Go back to choose a name, structure and state.</p> }
+        }
+        <div class="heading">
+            @if (_draft.Step > 0) { <button type="button" @onclick="() => _draft.Step--">Back</button> }
+            <button type="button" @onclick="() => Exit.InvokeAsync(new PlanChange(_draft, false))">Save &amp; exit</button>
+            @if (_draft.Step < 2)
+            {
+                <button type="button" class="primary" @onclick="() => Save.InvokeAsync(new PlanChange(_draft with { Step = _draft.Step + 1 }, false))">Save &amp; continue</button>
+            }
+            else
+            {
+                <button type="button" class="primary" disabled="@(!CanApply)" @onclick="() => Save.InvokeAsync(new PlanChange(_draft, true))">Create checklist</button>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public AffairsWorkspace Workspace { get; set; } = default!;
+    [Parameter] public EventCallback<PlanChange> Save { get; set; }
+    [Parameter] public EventCallback<PlanChange> Exit { get; set; }
+    [Parameter] public bool Continue { get; set; }
+    private static readonly string[] Steps = ["Company", "Priorities", "Review"];
+    private bool _open;
+    private SetupPlan _draft = new();
+    private bool CanApply => !string.IsNullOrWhiteSpace(_draft.Name) && _draft.Structure != "" && _draft.State != "";
+    protected override void OnInitialized() { if (Continue) Begin(); }
+    private void Begin()
+    {
+        _open = true;
+        _draft = Workspace.Plan is { Applied: false } plan ? plan with { } :
+            SetupPlan.Start(Workspace.Company) with { Topics = Workspace.Plan?.Topics ?? [],
+                Activity = Workspace.Plan?.Activity ?? "", Existing = Workspace.Plan?.Existing ?? SetupPlan.Start(Workspace.Company).Existing };
+    }
+    private void Toggle(string topic, bool add) =>
+        _draft.Topics = add ? _draft.Topics.Append(topic).Distinct().ToArray() : _draft.Topics.Where(t => t != topic).ToArray();
+}

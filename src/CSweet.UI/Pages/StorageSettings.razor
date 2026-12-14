@@ -11,6 +11,11 @@
             <MudText>@L["Settings.Section.Storage.Description"]</MudText></div>
         <MudButton Variant="Variant.Outlined" Disabled="_busy" OnClick="@(() => LoadAsync(true))">@L["Storage.Measure"]</MudButton>
     </header>
+    <MudPaper Class="surface-panel pa-4" Outlined="true">
+        <MudText Typo="Typo.h5">Business Affairs</MudText>
+        <MudText Class="mb-3">Host administrators can verify encryption keys and local scanning for restricted originals.</MudText>
+        <MudButton Href="/settings/business-affairs" Variant="Variant.Outlined" StartIcon="@Icons.Material.Outlined.Lock">Set up protected storage</MudButton>
+    </MudPaper>
     @if (_message != null) { <MudAlert Severity="_severity" role="status">@_message</MudAlert> }
     @if (_busy) { <MudProgressLinear Indeterminate="true" /> }
     @if (_report is { } report)

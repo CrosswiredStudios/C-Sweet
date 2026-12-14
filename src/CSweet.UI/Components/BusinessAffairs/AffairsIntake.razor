@@ -1,0 +1,90 @@
+@using CSweet.Contracts.BusinessAffairs
+@using static CSweet.Contracts.BusinessAffairs.AffairsOptions
+<div class="planner">
+    <div class="heading"><h3>Review notice</h3><button type="button" @onclick="Cancel">Cancel</button></div>
+    <p>@(Proposal.TextFound ? Proposal.Method + " · Check each suggestion against the original." :
+        "No readable text. Enter the relevant lines below or fill in the fields yourself.")</p>
+    <details>
+        <summary>Check an excerpt instead</summary>
+        <label>Paste only the subject, status and date. Leave out identifiers.
+            <textarea maxlength="4000" @bind="_excerpt" @bind:event="oninput"></textarea>
+        </label>
+        <button type="button" disabled="@string.IsNullOrWhiteSpace(_excerpt)" @onclick="() => Retry.InvokeAsync(_excerpt)">Check lines</button>
+    </details>
+    @if (Document.Category == "company")
+    {
+        <label>Link original to
+            <select @bind="_target" @bind:after="SelectTarget">
+                <option value="">New record</option>
+                <option value="ein">EIN confirmation</option>
+                @foreach (var r in Workspace.Records) { <option value="@r.Id">@r.Title · @Label(r.Topic)</option> }
+            </select>
+        </label>
+    }
+    @if (_target == "ein")
+    {
+        <p>Confirm this letter belongs to your business. This marks the EIN as issued. No number is extracted or changed.</p>
+    }
+    else
+    {
+        @if (_target == "")
+        {
+            <label>Type<select @bind="_item.Topic">
+                @foreach (var t in Filings.Concat(IntellectualProperty)) { <option value="@t">@Label(t)</option> }
+            </select></label>
+            <label>Record title<input maxlength="180" @bind="_item.Title" @bind:event="oninput" /></label>
+        }
+        else if (Original is { } current) { <strong>@current.Title · @current.Stage · @(current.Due?.ToString("MMM d, yyyy") ?? "No date")</strong> }
+        <label>Reported status @(Proposal.Stage == null ? "(choose manually)" : $"(suggested {Proposal.Stage})")
+            <select @bind="_item.Stage">
+                @foreach (var s in Stages) { <option value="@s">@s</option> }
+            </select>
+        </label>
+        @if (Proposal.MultipleDates) { <p>Several dates found. Choose the one to track.</p> }
+        @if (_item.ReminderId != null)
+        {
+            <p>Resolve the linked alert in Dates &amp; notices before changing the date. Suggested date @(_date?.ToString("MMM d, yyyy") ?? "unavailable").</p>
+        }
+        else
+        {
+            <label>Follow-up date from notice<input type="date" @bind="_date" @bind:after="() => _useDate = false" /></label>
+            <label class="option"><input type="checkbox" @bind="_useDate" disabled="@(!_date.HasValue)" /> I verified this date and want to save it. I’ll review the alert separately.</label>
+        }
+    }
+    <button type="button" class="primary" disabled="@(_target != "ein" && string.IsNullOrWhiteSpace(_item.Title))" @onclick="Confirm">
+        @(_target == "ein" ? "Confirm EIN issued" : "Confirm record and link original")
+    </button>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public AffairsWorkspace Workspace { get; set; } = default!;
+    [Parameter, EditorRequired] public NoticeProposal Proposal { get; set; } = default!;
+    [Parameter, EditorRequired] public AffairsDocument Document { get; set; } = default!;
+    [Parameter] public EventCallback<AffairsChange> Apply { get; set; }
+    [Parameter] public EventCallback<string> Retry { get; set; }
+    [Parameter] public EventCallback Cancel { get; set; }
+    private string _excerpt = "", _target = "";
+    private AffairsRecord _item = new();
+    private DateOnly? _date;
+    private bool _useDate;
+    private AffairsRecord? Original => Workspace.Records.FirstOrDefault(r => r.Id.ToString() == _target);
+    protected override void OnInitialized()
+    {
+        _target = Document.RecordId?.ToString() ?? (Document.Category == "ein" || Proposal.EinLetter ? "ein" : "");
+        SelectTarget();
+    }
+    private void SelectTarget()
+    {
+        var source = Original;
+        _item = source == null ? new() { Topic = Proposal.Topic ?? "follow-up" } : source with { };
+        if (Proposal.Stage != null) _item.Stage = Proposal.Stage;
+        _date = Proposal.Due;
+        _useDate = false;
+    }
+    private Task Confirm()
+    {
+        var record = _useDate && _date != null ? _item with { Due = _date, Source = "notice" } : _item;
+        return Apply.InvokeAsync(new AffairsChange(Workspace.Revision, Guid.NewGuid(),
+            Record: _target == "ein" ? null : record, Ein: _target == "ein" ? new("Issued") : null) { LinkOriginal = Document.Id });
+    }
+}

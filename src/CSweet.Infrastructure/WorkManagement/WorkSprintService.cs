@@ -211,9 +211,9 @@ public sealed class WorkSprintService(
                 sprint.CompletedAt = now;
                 break;
             case WorkSprintActions.Cancel:
-                if (sprint.Status is WorkSprintStatus.Completed or WorkSprintStatus.Cancelled)
+                if (sprint.Status is WorkSprintStatus.Completed or WorkSprintStatus.Cancelled or WorkSprintStatus.AwaitingAcceptance)
                     throw new InvalidOperationException(
-                        "A completed or cancelled sprint cannot be cancelled.");
+                        "A closed sprint or one awaiting acceptance cannot be cancelled.");
                 sprint.Status = WorkSprintStatus.Cancelled;
                 sprint.CompletedAt = now;
                 break;
@@ -279,14 +279,7 @@ public sealed class WorkSprintService(
                 $"Expected work item revision {request.ExpectedItemRevision}, current revision is {item.Revision}.");
         if (item.TypeKey == CSweet.WorkManagement.Contracts.WorkItemTypeKeys.WorkflowTicketV1)
             throw new InvalidOperationException("Workflow tickets follow the sprint of their declared prerequisites.");
-        if (request.SprintId.HasValue && !await db.WorkSprints.AnyAsync(x =>
-                x.Id == request.SprintId.Value &&
-                x.OrganizationId == organizationId &&
-                x.BoardId == boardId &&
-                (x.Status == WorkSprintStatus.Planned ||
-                 x.Status == WorkSprintStatus.Active), cancellationToken))
-            throw new ArgumentException(
-                "The target sprint must be a planned or active sprint on this board.");
+        await SprintAcceptance.RequireScopeChangeAsync(db, item, request.SprintId, cancellationToken);
 
         var previousSprintId = item.SprintId;
         item.SprintId = request.SprintId;
@@ -430,9 +423,9 @@ public sealed class WorkSprintService(
             x.OrganizationId == organizationId &&
             x.BoardId == boardId, cancellationToken);
         if (sprint is null) return null;
-        if (sprint.Status is WorkSprintStatus.Completed or WorkSprintStatus.Cancelled)
+        if (sprint.Status is WorkSprintStatus.Completed or WorkSprintStatus.Cancelled or WorkSprintStatus.AwaitingAcceptance)
             throw new InvalidOperationException(
-                "Capacity cannot be changed after a sprint is closed.");
+                "Capacity cannot be changed after execution ends.");
         if (sprint.Revision != request.ExpectedSprintRevision)
             throw new DbUpdateConcurrencyException(
                 $"Expected sprint revision {request.ExpectedSprintRevision}, current revision is {sprint.Revision}.");

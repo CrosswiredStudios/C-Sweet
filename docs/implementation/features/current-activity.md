@@ -3,8 +3,22 @@
 The Overview (`CommandCenter`) includes a reorderable **Current Activity** widget.
 The widget occupies one-third of the grid at viewport widths of 1400px and above,
 half at 1001-1399px, and full width on narrower screens. The neighboring **Needs your
-attention** widget combines Decisions, Approvals, and Hiring with keyboard-accessible
-tabs. Its panels remain mounted to preserve drafts and expansion state. Settings →
+attention** widget uses `AttentionQueue.Build` for both navigation and Overview.
+Each grouped request counts once, with underlying spending decisions shown on the
+review card. `AttentionList` shows every eligible card by default. Optional suggestions
+follow required requests and have a separate count. Filters keep cards mounted to
+preserve drafts. The all-clear state requires a complete, untruncated refresh with
+no requests or suggestions.
+
+`PreparedIssueCard` prepares the visible question and incident options through
+`DecisionPreparation` before displaying the card. The queue permits three concurrent
+wording requests and uses the saved copy after a 12-second deadline. Authoritative
+incident outcomes and fixed actions with an effect need no rewrite. Changing the
+organization, decision, options or report revision invalidates the prepared copy.
+Selecting a choice neither requests wording nor submits a decision. Follow-up
+questions and confirmation remain explicit.
+
+Settings →
 Appearance switches Overview and the Projects portfolio between the Aurora gradient
 and Black & Gold. `AppearanceState` persists the shared preference in browser storage;
 the Overview header no longer contains its own appearance picker.

@@ -8,7 +8,7 @@
 @if (!_submitted)
 {
     <div class="overview-hiring-approval">
-    <AttentionRequestCard Kind="Hiring" EmployeeId="RequesterId" Name="@Approval.RequestedBy" Context="@RequesterContext"
+    <AttentionRequestCard Kind="AttentionKind.Hiring" CreatedAt="Approval.CreatedAt" EmployeeId="RequesterId" Name="@Approval.RequestedBy" Context="@RequesterContext"
                           Prompt="@Title" Compact="true" RightAlignedActions="true">
         <FooterContent>
             <MudMenu @ref="_detailsMenu" @bind-Open="_detailsOpen" Modal="false" LockScroll="false"

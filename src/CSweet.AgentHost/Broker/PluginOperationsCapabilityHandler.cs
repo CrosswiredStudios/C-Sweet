@@ -4,6 +4,7 @@ using CSweet.Application.Setup;
 using CSweet.Application.Core;
 using CSweet.Infrastructure.Core;
 using CSweet.Contracts.Core;
+using CSweet.Contracts.Marketing;
 using CSweet.Domain.Core;
 using CSweet.Domain.Setup;
 using CSweet.Infrastructure.Persistence;
@@ -17,7 +18,8 @@ public sealed class PluginOperationsCapabilityHandler(
     CSweetDbContext db,
     IAuditEventWriter audit,
     IEnumerable<IManagedActionExecutor>? executors = null,
-    ConnectorPlanService? connectorPlans = null) : IPlatformCapabilityHandler
+    ConnectorPlanService? connectorPlans = null,
+    CSweet.Infrastructure.Marketing.CampaignStudioService? studio = null) : IPlatformCapabilityHandler
 {
     public const string ManagedAction = "platform.managed-action.execute.v1";
     public const string ManagedActionDecide = "platform.managed-action.decide.v1";
@@ -30,7 +32,7 @@ public sealed class PluginOperationsCapabilityHandler(
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private static readonly IReadOnlySet<string> Capabilities = new HashSet<string>(StringComparer.Ordinal)
         { ProjectApprovalGovernance.ReadCapability, ProjectApprovalGovernance.DecideCapability, ManagedAction, ManagedActionDecide, EngagementInbox, MetricSnapshot, SyncCheckpoint,
-            AgentOperatingStateRead, AgentOperatingStateWrite };
+            AgentOperatingStateRead, AgentOperatingStateWrite, PublicationQueue.Capability };
 
     public bool CanHandle(string capability) => Capabilities.Contains(capability);
 
@@ -58,7 +60,13 @@ public sealed class PluginOperationsCapabilityHandler(
         }
         try
         {
-            result = request.Capability is ProjectApprovalGovernance.ReadCapability or ProjectApprovalGovernance.DecideCapability
+            result = request.Capability == PublicationQueue.Capability
+                ? studio != null && session.Grant.RequestedCapabilities?.Contains(request.Capability) == true
+                    ? Success(request.RequestId, await studio.Broker(organizationId, installationId,
+                        JsonSerializer.Deserialize<PublicationRequest>(request.Payload.Span, JsonOptions)
+                            ?? throw new ArgumentException("A publication request is required."), cancellationToken))
+                    : Failure(request.RequestId, PlatformCapabilityErrorCode.Denied, "Publication access is not granted.")
+                : request.Capability is ProjectApprovalGovernance.ReadCapability or ProjectApprovalGovernance.DecideCapability
                 ? await HandleProjectApprovalAsync(request, organizationId, installationId, cancellationToken)
                 : request.Capability == AgentOperatingStateRead
                 ? await ReadOperatingStateAsync(request, organizationId, installationId, cancellationToken)

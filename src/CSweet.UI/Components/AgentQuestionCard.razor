@@ -12,13 +12,19 @@
     }
     else if (Overview)
     {
-        <AttentionRequestCard Kind="Decision" EmployeeId="Question.AgentOrganizationUserId" Name="@Question.AgentName"
+        <AttentionRequestCard Kind="AttentionKind.Decision" CreatedAt="Question.Decision.CreatedAt" EmployeeId="Question.AgentOrganizationUserId" Name="@Question.AgentName"
             Context="@Portraits?.FindRole(Question.AgentOrganizationUserId)" Prompt="@Question.Decision.Prompt"
             Embedded="Embedded">
             <PromptContent>
                 <DecisionPrompt Content="@Question.Decision.Prompt" Preview="true" ConversationHref="@DecisionHref" />
             </PromptContent>
-            <BodyContent>@ResponseForm</BodyContent>
+            <BodyContent>
+                <details class="action-disclosure" name="@($"attention-answer-{OrganizationId:N}")">
+                    <summary>@(OpenEnded ? L["Attention.Respond"] : DecisionChoices.SingleOption(Question.Decision) is null ? L["Attention.Compare"] : L["Attention.Action"])</summary>
+                    @ResponseForm
+                </details>
+            </BodyContent>
+            <FooterContent><a href="@DecisionHref">@L["AgentQuestionCard.ViewConversation"]</a></FooterContent>
         </AttentionRequestCard>
     }
     else

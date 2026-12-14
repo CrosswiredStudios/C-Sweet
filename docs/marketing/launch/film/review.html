@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mira at Blue Kiln Pottery · C-Sweet film review</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#231b38;--paper:#fffaf3;--blue:#283cb0;--line:#ded7cf;--navy:#162747}
+body{margin:0;color:var(--ink);background:var(--paper);font:16px/1.46 "Segoe UI",sans-serif}
+main{width:min(1510px,94vw);margin:0 auto 3em}
+header,.bar,.side div,form div,.row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{padding:18px 0 15px;border-bottom:1px solid var(--ink)}
+.logo{display:flex;align-items:center;color:var(--navy);font-size:31px;font-weight:850;letter-spacing:-1.7px}
+.logo img{width:30px;height:30px;margin-right:1px}
+.small,h2,time,b,strong{font-size:12px;letter-spacing:1.3px;text-transform:uppercase;font-weight:700}
+.small,b{color:var(--blue)}
+h1{font:normal clamp(32px,3.6vw,68px)/1.12 Georgia,serif;letter-spacing:-.04em;margin:24px 0}
+h1 em{color:var(--blue)}
+h2{margin:0}
+button,a{font:inherit;color:var(--blue);cursor:pointer;}
+button{background:transparent;border:0;padding:0;font-weight:600}
+button:hover,a:hover{color:#aa3d26}
+button:focus-visible,a:focus-visible,textarea:focus-visible{outline:3px solid #d47732;outline-offset:2px}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(292px,25%);gap:clamp(18px,3vw,42px)}
+video{display:block;width:100%;aspect-ratio:16/9;background:#20172d;max-height:71vh;border:1px solid #180a3014}
+.bar,.side div{min-height:53px;border-bottom:1px solid var(--line)}
+.bar output{font-variant-numeric:tabular-nums;color:var(--blue);font-weight:700}
+.bar b{color:inherit}
+.side{border-top:2px solid var(--ink);min-width:0}
+nav{max-height:min(43vw,71vh);overflow:auto;scrollbar-width:thin}
+nav button{display:flex;gap:14px;align-items:center;width:100%;text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);font-size:15px;line-height:1.35;color:var(--ink);font-weight:500}
+time{color:#645974;font-variant-numeric:tabular-nums;letter-spacing:.6px}
+nav button[aria-current]{background:#dad5fa;font-weight:700}
+nav button:hover{background:#fee3cc}
+#quote{min-height:3.1em;margin:15px 0 19px;font:italic 21px/1.45 Georgia,serif}
+#quote b{font:700 12px "Segoe UI",sans-serif;margin-right:8px}
+form{border-top:2px solid var(--ink);padding-top:15px}
+textarea{display:block;font:inherit;border:1px solid #b9adbc;resize:vertical;background:#fff;padding:12px;width:100%;margin:12px 0}
+.primary{background:var(--blue);color:white;padding:9px 19px;border-radius:6px}
+.primary:hover{background:var(--ink);color:white}
+p{margin:.7em 0;color:#65586f;font-size:14px}
+#notes p{padding:7px 0 10px;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--ink);margin:0}
+#notes li{padding:13px 0;border-top:1px solid var(--line)}
+#notes{list-style:none;padding:0;max-height:290px;overflow:auto}
+button:disabled{opacity:.5;cursor:default}
+footer{border-top:1px solid var(--line);padding-top:8px;margin-top:24px}
+@media(max-width:880px){.grid{grid-template-columns:100%}nav{max-height:235px}.side{grid-row:2}.logo{font-size:26px}.small{font-size:10px}.bar{font-size:14px}.bar b{letter-spacing:0}h1{margin:18px 0}#quote{font-size:17px;min-height:0}#quote b{font-size:11px}main{width:92vw}form div{flex-wrap:wrap}form p{width:100%}}
+</style>
+<main>
+<header><span class="logo"><img alt="C" src="data:image/svg+xml;base64,@LOGO@">-Sweet</span>
+<span class="small">Film A &nbsp; / &nbsp; First cut &nbsp; · &nbsp; 01:32</span></header>
+<h1>Can you send me <em>the link?</em></h1>
+<div class="grid">
+<section aria-label="Film player">
+<video controls playsinline preload="metadata" poster="data:image/jpeg;base64,@POSTER@" src="C-Sweet-Mira-v1.mp4"></video>
+<div class="bar"><output id="clock">00:00</output><b id="shot"></b><button id="cc" aria-pressed="false">CC off</button></div>
+<article id="quote"></article>
+<form>
+<div><h2>Review notes</h2><button type="button" id="pin">Pause &amp; mark time</button></div>
+<textarea id="comment" aria-label="Feedback at this time" rows="2" placeholder="What would you like to change?" required></textarea>
+<div><button class="primary" id="save">Save note</button><button id="export" type="button">Download notes</button></div>
+<p id="status" role="status"></p>
+</form>
+<ol id="notes"></ol>
+</section>
+<aside class="side"><div><h2>Scenes</h2><a href="C-Sweet-Mira-v1.mp4" download>Save MP4</a></div>
+<nav aria-label="Go to scene"></nav>
+<p>Choose a scene to jump there. Start typing to pause the film and mark the time. Notes stay in this browser. Download a copy to share.</p></aside>
+</div>
+<footer><p>Blue Kiln Pottery is fictional. This illustrated film uses synthetic voices and shows a sample workflow, website and payment. No booking or filing took place.</p></footer>
+</main>
+<script>
+const chapters=@CHAPTERS@, captions=@CAPTIONS@;
+const get=id=>document.getElementById(id);
+const player=document.querySelector('video'),nav=document.querySelector('nav'),field=get('comment');
+const track=document.createElement('track');
+track.kind='captions';track.label='English';track.srclang='en';track.src=URL.createObjectURL(new Blob([captions],{type:'text/vtt'}));player.append(track);
+const two=n=>String(Math.floor(n)).padStart(2,'0'),tc=t=>two(t/60)+':'+two(t%60);
+const scene=t=>chapters.find(x=>x.end>t)||chapters.at(-1);
+const title=t=>tc(t)+'   '+scene(t).id+' · '+scene(t).name;
+const key='csweet.mira.review.1';
+let last=null,marked=null,notes=[];
+try{notes=JSON.parse(localStorage.getItem(key)||'[]')}catch{}
+function button(s,fn){const b=document.createElement('button');b.type='button';b.textContent=s;b.onclick=fn;return b}
+function seek(t){player.currentTime=t;update()}
+for(const item of chapters){
+  const b=button(item.name,()=>seek(item.start));
+  const time=document.createElement('time');time.textContent=tc(item.start);b.prepend(time);nav.append(b);
+}
+function update(){
+  const t=player.currentTime,q=scene(t);
+  get('clock').textContent=tc(t);
+  if(last===q)return;
+  last=q;get('shot').textContent=q.id+' · '+q.name;
+  Array.from(nav.children).forEach((b,i)=>{
+    if(chapters[i]===q){
+      b.setAttribute('aria-current','true');
+      const r=b.getBoundingClientRect(),p=nav.getBoundingClientRect();
+      if(r.bottom>p.bottom||r.top<p.top)nav.scrollTop+=r.top-p.top-48;
+    }else b.removeAttribute('aria-current');
+  });
+  get('quote').replaceChildren();
+  for(const text of q.script.split('  /  ')){
+    const [who,line]=text.split(' · '),tag=document.createElement('b');
+    tag.textContent=line?who:'Music';
+    get('quote').append(tag,line||who,document.createElement('br'));
+  }
+}
+player.ontimeupdate=update;player.onseeked=update;update();
+player.onerror=()=>{get('status').textContent='Open this page beside C-Sweet-Mira-v1.mp4 in a browser with H.264 playback.'};
+get('cc').onclick=()=>{
+  const on=track.track.mode!=='showing';
+  for(const t of player.textTracks)if(t.kind!=='chapters')t.mode='disabled';
+  track.track.mode=on?'showing':'disabled';
+};
+player.textTracks.onchange=()=>{
+  const on=Array.from(player.textTracks).some(x=>x.mode==='showing'&&x.kind!=='chapters');
+  get('cc').setAttribute('aria-pressed',String(on));get('cc').textContent=on?'CC on':'CC off';
+};
+function pin(){
+  player.pause();marked=player.currentTime;
+  get('save').textContent='Save note at '+tc(marked);
+}
+field.onfocus=()=>{if(!field.value||marked===null)pin()};
+get('pin').onclick=()=>{pin();field.focus()};
+function list(){
+  get('notes').replaceChildren();get('export').disabled=!notes.length;
+  notes.forEach((n,i)=>{
+    const li=document.createElement('li'),div=document.createElement('div'),p=document.createElement('p');
+    div.className='row';div.append(button(title(n.time),()=>{player.pause();seek(n.time)}),button('Remove',()=>{notes.splice(i,1);save()}));
+    p.textContent=n.body;li.append(div,p);get('notes').append(li);
+  });
+}
+function save(){
+  notes.sort((a,b)=>a.time-b.time);
+  try{localStorage.setItem(key,JSON.stringify(notes));get('status').textContent='Saved in this browser.'}
+  catch{get('status').textContent='Download notes before closing this tab. Browser storage is unavailable.'}
+  list();
+}
+document.querySelector('form').onsubmit=e=>{
+  e.preventDefault();if(!field.value.trim())return;
+  notes.push({time:marked??player.currentTime,body:field.value.trim()});field.value='';marked=null;field.blur();get('save').textContent='Save note';save();
+};
+get('export').onclick=()=>{
+  const lines=['Mira at Blue Kiln Pottery · First cut',...notes.map(n=>title(n.time)+'\n'+n.body)];
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([lines.join('\n\n')],{type:'text/plain'}));
+  a.download='Mira-review-notes.txt';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000);
+};
+list();
+</script>
+</html>

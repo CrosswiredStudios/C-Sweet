@@ -1,5 +1,6 @@
 @using System.Text.Json
 @inject HttpClient Http
+@inject IAppLocalizer L
 @inject AppRealtimeState Realtime
 @implements IDisposable
 
@@ -12,19 +13,19 @@
         @foreach (var request in _requests)
         {
             <MudDivider Class="my-3" />
-            <MudText>@(request.GetProperty("plan").ValueKind == JsonValueKind.Object ? Text(request.GetProperty("plan"), "summary") : "Project resource setup")</MudText>
-            <MudText Typo="Typo.body2">@Status(Text(request, "status"))</MudText>
-            @if (Text(request, "condition") is { Length: > 0 } condition)
+            <MudText>@(request.Plan?.Summary ?? "Project resource setup")</MudText>
+            <MudText Typo="Typo.body2">@Status(request.Status)</MudText>
+            @if (request.Condition is { Length: > 0 } condition)
             {
                 <MudText Typo="Typo.body2" Color="Color.Secondary">@condition</MudText>
             }
-            @if (request.TryGetProperty("canDecide", out var canDecide) && canDecide.ValueKind == JsonValueKind.True)
+            @if (request.CanDecide && request.ApprovalId.HasValue)
             {
-                <MudLink Href="@($"/organizations/{OrganizationId:D}/approvals?approvalId={Text(request, "approvalId")}")">Review resource request</MudLink>
+                <MudLink Href="@($"/organizations/{OrganizationId:D}/approvals?approvalId={request.ApprovalId}")">Review resource request</MudLink>
             }
-            @if (request.TryGetProperty("canRetry", out var canRetry) && canRetry.ValueKind == JsonValueKind.True)
+            @if (request.CanRetry)
             {
-                <MudButton OnClick="@(() => RetryAsync(request))">Retry approved setup</MudButton>
+                <MudButton Disabled="_busy" OnClick="@(() => RetryAsync(request))">Retry approved setup</MudButton>
             }
         }
     </MudPaper>
@@ -34,33 +35,26 @@
     [Parameter] public Guid OrganizationId { get; set; }
     [Parameter] public Guid? WorkstreamId { get; set; }
 
-    /// <summary>
-    /// Show only setup that cannot continue without a person: a dependency the platform is waiting on, or a
-    /// failed setup. Used on the company overview so these appear under "Needs your attention".
-    /// </summary>
-    [Parameter] public bool AttentionOnly { get; set; }
-
-    /// <summary>Raised when the number of shown requests changes, so the overview can count them.</summary>
-    [Parameter] public EventCallback<int> CountChanged { get; set; }
-
-    private (Guid Organization, Guid? Workstream, bool AttentionOnly)? _loadedFor;
-    private int _reportedCount = -1;
-    private IReadOnlyList<JsonElement> _requests = [];
+    private (Guid Organization, Guid? Workstream)? _loadedFor;
+    private IReadOnlyList<ResourceSetupRequest> _requests = [];
     private string? _error;
-    private async Task RetryAsync(JsonElement request)
+    private long _version;
+    private bool _busy;
+    private async Task RetryAsync(ResourceSetupRequest request)
     {
-        var body = new {
-            requestId = Text(request, "id"), decision = "Retry", comment = "Retry the same resource requirements; preparation does not grant approval.",
-            planHash = Text(request, "planHash"), expectedRevision = request.GetProperty("revision").GetInt64(),
-            idempotencyKey = "resource-retry:" + request.GetProperty("id").GetGuid().ToString("N") + ":" + request.GetProperty("revision").GetInt64() };
-        _error = null;
+        if (_busy || !request.CanRetry) return;
+        _busy = true;
+        var binding = _loadedFor;
         try
         {
-        using var response = await Http.PostAsJsonAsync($"/api/core/organizations/{OrganizationId:D}/resources/{Text(request, "id")}/retry", body);
-        response.EnsureSuccessStatusCode();
-        await LoadAsync();
+            await ResourceSetupClient.RetryAsync(Http, OrganizationId, request);
+            if (binding == _loadedFor) await LoadAsync();
         }
-        catch (HttpRequestException) { _error = "Setup could not be retried. Refresh the resource status and check current manager authority."; }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException)
+        {
+            if (binding == _loadedFor) _error = L["Attention.RetryFailed"];
+        }
+        finally { _busy = false; }
     }
     protected override void OnInitialized()
     {
@@ -69,32 +63,35 @@
     private void Changed(CSweet.Contracts.Realtime.AppRealtimeEventEnvelope e)
     { if (e.OrganizationId == OrganizationId && e.EventType == CSweet.Contracts.Realtime.AppRealtimeEvents.ResourceChanged) Reload(); }
     private void Reload() => _ = InvokeAsync(async () => { await LoadAsync(); StateHasChanged(); });
-    public void Dispose() { Realtime.EventReceived -= Changed; Realtime.Connected -= Reload; Realtime.Reconnected -= Reload; }
+    public void Dispose() { ++_version; _loadedFor = null; Realtime.EventReceived -= Changed; Realtime.Connected -= Reload; Realtime.Reconnected -= Reload; }
     protected override async Task OnParametersSetAsync()
     {
         // A parent re-render must not refetch; realtime events and Retry reload explicitly.
-        var key = (OrganizationId, WorkstreamId, AttentionOnly);
+        var key = (OrganizationId, WorkstreamId);
         if (_loadedFor == key) return;
         _loadedFor = key;
+        _requests = [];
         await LoadAsync();
     }
 
     private async Task LoadAsync()
     {
-        IReadOnlyList<JsonElement> requests;
-        try { requests = await Http.GetFromJsonAsync<List<JsonElement>>($"/api/core/organizations/{OrganizationId:D}/resources" + (WorkstreamId is { } project ? $"?workstreamId={project:D}" : "")) ?? []; }
-        catch (Exception error) when (error is HttpRequestException or JsonException) { requests = []; }
-        _requests = AttentionOnly ? requests.Where(NeedsAPerson).ToList() : requests;
-        if (_requests.Count != _reportedCount)
+        var version = ++_version;
+        _error = null;
+        try
         {
-            _reportedCount = _requests.Count;
-            await CountChanged.InvokeAsync(_reportedCount);
+            var requests = await Http.GetFromJsonAsync<List<ResourceSetupRequest>>($"/api/core/organizations/{OrganizationId:D}/resources" +
+                (WorkstreamId is { } project ? $"?workstreamId={project:D}" : ""));
+            if (version == _version) _requests = requests ?? [];
+        }
+        catch (Exception error) when (error is HttpRequestException or JsonException or OperationCanceledException)
+        {
+            if (version != _version) return;
+            _requests = [];
+            _error = L["Attention.ResourcesFailed"];
         }
     }
 
-    private static bool NeedsAPerson(JsonElement request) =>
-        Text(request, "status") is "WaitingDependency" or "NeedsAttention" or "Failed";
-    private static string Text(JsonElement value, string key) => value.TryGetProperty(key, out var text) && text.ValueKind == JsonValueKind.String ? text.GetString() ?? "" : "";
     private static string Status(string status) => status switch {
         "Preparing" => "Preparing a resource plan; installation is not approved", "PendingApproval" => "Waiting for manager approval", "Approved" => "Approved — setup queued",
         "Installing" => "Preparing the build environment", "Certifying" => "Verifying the build environment",

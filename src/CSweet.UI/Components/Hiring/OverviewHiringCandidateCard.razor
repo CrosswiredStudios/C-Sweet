@@ -5,7 +5,7 @@
 @inject AgentHireOperationState HireOperations
 @inject IAppLocalizer L
 
-<AttentionRequestCard Kind="Hiring" EmployeeId="RecommenderId" Name="@Recommender" Context="@Context"
+<AttentionRequestCard Kind="AttentionKind.Hiring" CreatedAt="Recommendation.CreatedAt" EmployeeId="RecommenderId" Name="@Recommender" Context="@Context"
     Prompt="@Recommendation.Title" PromptMeta="@($"{Recommendation.RemainingHeadcount} of {Recommendation.Headcount} positions remaining")" RightAlignedActions="true">
     <BodyContent>
         @if (HasSeparateRequester)
@@ -21,7 +21,7 @@
                 </div>
                 @if (!string.IsNullOrWhiteSpace(Recommendation.SelectionRationale))
                 {
-                    <div class="candidate-rationale"><span class="candidate-kicker">@L["OverviewHiringCandidateCard.WhyThisAgent"]</span><p>@Recommendation.SelectionRationale</p></div>
+                    <details class="candidate-rationale"><summary>@L["OverviewHiringCandidateCard.WhyThisAgent"]</summary><p>@Recommendation.SelectionRationale</p></details>
                 }
             </div>
         }

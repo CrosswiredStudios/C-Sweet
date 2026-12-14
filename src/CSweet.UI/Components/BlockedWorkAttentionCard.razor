@@ -1,4 +1,4 @@
-﻿@using CSweet.Contracts.Core
+@using CSweet.Contracts.Core
 @using System.Net
 @using System.Net.Http.Json
 @inject HttpClient Http
@@ -11,7 +11,7 @@
 }
 else
 {
-<AttentionRequestCard Kind="Issue" EmployeeId="Item.OwnerOrganizationUserId" Name="@Item.OwnerName" Embedded="Embedded"
+<AttentionRequestCard Kind="AttentionKind.Issue" EmployeeId="Item.OwnerOrganizationUserId" Name="@Item.OwnerName" Embedded="Embedded"
     Context="@Item.ManagerName" Prompt="@Item.Title" Description="@Item.Reason"
     Status="@Item.RetryReason">
     <MudButton Href="@Item.ActionUri" Variant="Variant.Outlined">Open affected work</MudButton>

@@ -22,8 +22,10 @@ public sealed class OverviewAttentionState(HttpClient http, IBusinessContext bus
     private OverviewIssueDirectory? _issues;
 
     public Guid? OrganizationId { get; private set; }
-    public int PendingCount => OverviewAttentionItems.Count(_approvals, _hiring, _questions, _compute, _blockedWork, _issues) + (_suggestions?.Count(x => x.Status == "Pending") ?? 0);
-    public bool HasMore => _compute is { CanManageNetwork: true, HasMore: true };
+    private IReadOnlyList<ResourceSetupRequest>? _resources;
+    public int SuggestionCount => _suggestions?.Count(x => OverviewAttentionItems.IsPending(x.Status)) ?? 0;
+    public int PendingCount { get; private set; }
+    public bool HasMore => _resources?.Count >= ResourceSetupRequest.PageLimit || _compute is { CanManageNetwork: true, HasMore: true };
     public event Action? Changed;
 
     public async Task InitializeAsync()
@@ -49,7 +51,8 @@ public sealed class OverviewAttentionState(HttpClient http, IBusinessContext bus
             _refreshQueued = false;
             OrganizationId = organizationId;
             _approvals = null; _hiring = null; _questions = null; _compute = null; _suggestions = null;
-            _blockedWork = null; _issues = null;
+            _resources = null; _blockedWork = null; _issues = null;
+            PendingCount = 0;
             Changed?.Invoke();
         }
         if (!organizationId.HasValue) return;
@@ -69,12 +72,14 @@ public sealed class OverviewAttentionState(HttpClient http, IBusinessContext bus
                 await Task.WhenAll(
                     ReadAsync<OverviewIssueDirectory>($"api/organizations/{organizationId:D}/work/personal-todos/issues", x => _issues = x),
                     ReadAsync<List<BlockedWorkAttentionResponse>>($"api/organizations/{organizationId:D}/work/personal-todos/attention", x => _blockedWork = x),
+                    ReadAsync<List<ResourceSetupRequest>>($"{prefix}/resources", x => _resources = x),
                     ReadAsync<List<BusinessSuggestionResponse>>($"{prefix}/dashboard/suggestions", x => _suggestions = x),
                     ReadAsync<ApprovalDashboardResponse>($"{prefix}/approvals", x => _approvals = x),
                     ReadAsync<HiringBacklogResponse>($"{prefix}/dashboard/hiring", x => _hiring = x),
                     ReadAsync<List<PendingAgentQuestionResponse>>($"api/organizations/{organizationId:D}/communications/questions/pending", x => _questions = x),
                     ReadAsync<ComputeDashboard>($"api/organizations/{organizationId:D}/compute", x => _compute = x));
                 if (!IsCurrent()) return;
+                PendingCount = OverviewAttentionItems.Count(_approvals, _hiring, _questions, _compute, _blockedWork, _issues, _resources);
                 Changed?.Invoke();
             } while (_refreshQueued && IsCurrent());
         }

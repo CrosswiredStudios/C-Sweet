@@ -205,6 +205,10 @@ Current onboarding: [Personal Assistant and repository business onboarding](feat
 
 ## Feature plans
 
+- [Real estate workspace](features/real-estate/README.md) proposes a daily workflow for agents, a prospect report, outreach controls and dashboards. Includes user stories and a sample document tool.
+
+- [Marketing studio](features/marketing-studio.md) covers live drafting, campaign review, publication recovery, public offers and order attribution.
+
 - [Creator Studio](features/creator-studio.md) describes the daily STEM show. The [workflow harness](../../tests/CSweet.CreatorWorkflow.Tests/README.md) exercises a tracked editorial review, Kai's storyboard, two vertical videos and separate manual publication checklists.
 
 - [Focused plugin account setup](features/focused-plugin-setup.md) maps the generic native account renderer, declaration/authority boundary, adapter limits and synthetic acceptance coverage.

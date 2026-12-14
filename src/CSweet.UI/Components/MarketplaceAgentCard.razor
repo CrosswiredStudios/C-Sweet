@@ -4,7 +4,7 @@
 @inject IAppLocalizer L
 
 <article @ref="_card" class="agent-brand-card" style="@AccentStyle" data-open="false" aria-label="@Agent.Name">
-    <button type="button" class="agent-brand-front" aria-expanded="false" aria-controls="@_detailsId"
+    <button type="button" class="agent-brand-front" aria-expanded="false" aria-controls="@_detailsId" aria-describedby="@(_detailsId + "-source")"
             aria-label="@L.Format("MarketplaceAgentCard.ExploreAria", new { name = Agent.Name, role = RoleLabel })">
         <span class="agent-brand-art">
             <img src="@ImageUrl" alt="@L.Format("MarketplaceAgentCard.ArtworkAlt", new { name = Agent.Name })" loading="lazy" decoding="async"
@@ -19,10 +19,15 @@
                     <span>@Agent.Publisher</span>
                 }
             </span>
-            @if (Agent.Availability is AgentAvailabilityState.InstalledEnabled or AgentAvailabilityState.InstalledDisabled)
-            {
-                <span class="agent-brand-state">@L["MarketplaceAgentCard.Installed"]</span>
-            }
+            @{ var badge = SourceBadge; }
+            <span class="agent-brand-source" id="@(_detailsId + "-source")">
+                <MudIcon Icon="@badge.Icon" Size="Size.Small" aria-hidden="true" />
+                @L[badge.LabelKey]
+                @if (badge.LabelKey != InstalledLabel && Agent.Availability is (AgentAvailabilityState.InstalledEnabled or AgentAvailabilityState.InstalledDisabled))
+                {
+                    <span class="agent-brand-state">@L[InstalledLabel]</span>
+                }
+            </span>
         </span>
         <span class="agent-brand-copy">
             <span class="agent-brand-name">@Agent.Name</span>
@@ -96,6 +101,18 @@
     private string AccentStyle => MarketplaceAgentPresentation.AccentStyle(Agent.AccentColor);
     private string LongDescription => string.IsNullOrWhiteSpace(Agent.LongDescription) ? Agent.Summary : Agent.LongDescription;
     private string RoleLabel => string.IsNullOrWhiteSpace(Agent.RoleName) ? Agent.Category : Agent.RoleName;
+    private const string InstalledLabel = "MarketplaceAgentCard.Installed";
+    private (string LabelKey, string Icon) SourceBadge => Agent.Source switch
+    {
+        AgentCatalogSource.LocalDirectory => ("MarketplaceAgentCard.Source.Local", Icons.Material.Outlined.Folder),
+        AgentCatalogSource.Marketplace => ("MarketplaceAgentCard.Source.Marketplace", Icons.Material.Outlined.Storefront),
+        AgentCatalogSource.FirstPartyCatalog or AgentCatalogSource.Installed
+            when Uri.TryCreate(Agent.RepositoryUrl, UriKind.Absolute, out var repo) && repo is { Scheme: "https", Host: "github.com" }
+            => ("MarketplaceAgentCard.Source.GitHub", Icons.Custom.Brands.GitHub),
+        AgentCatalogSource.FirstPartyCatalog => ("MarketplaceAgentCard.Source.FirstParty", Icons.Material.Outlined.Business),
+        AgentCatalogSource.Installed => (InstalledLabel, Icons.Material.Outlined.CheckCircle),
+        _ => ("MarketplaceAgentCard.Source.Unknown", Icons.Material.Outlined.HelpOutline)
+    };
     private string AvailabilityLabel => L[Agent.Availability switch
     {
         AgentAvailabilityState.InstalledEnabled => "MarketplaceAgentCard.Availability.InstalledEnabled",

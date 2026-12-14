@@ -12,11 +12,12 @@ using Microsoft.EntityFrameworkCore;
 namespace CSweet.Infrastructure.BusinessAffairs;
 
 public sealed partial class AffairsService(CSweetDbContext db, AffairsStorage storage,
-    IBusinessCalendarService calendar, TimeProvider clock)
+    IBusinessCalendarService calendar, TimeProvider clock, AffairsSources? sources = null)
 {
     private sealed class Register
     {
         public AffairsCompany Company { get; set; } = new();
+        public SetupPlan? Plan { get; set; }
         public string EinStage { get; set; } = "Not started";
         public string? Number { get; set; }
         public List<AffairsRecord> Records { get; set; } = [];
@@ -111,7 +112,8 @@ public sealed partial class AffairsService(CSweetDbContext db, AffairsStorage st
             history, available.ToArray())
         {
             Protection = new(storage.SeparateKeys, storage.ScansConfigured, storage.CanSaveNumber, storage.CanStoreOriginal, pending),
-            Alerts = await AlertsAsync(org, actor, available.Count, dependencies, data, ct)
+            Alerts = await AlertsAsync(org, actor, available.Count, dependencies, data, ct),
+            Plan = data.Plan, Sources = sources?.Current ?? []
         };
     }
 
@@ -119,7 +121,8 @@ public sealed partial class AffairsService(CSweetDbContext db, AffairsStorage st
     {
         var actor = await Authorize(org, user, ct);
         if (input.RequestId == Guid.Empty ||
-            new object?[] { input.Company, input.Record, input.Ein, input.Upload, input.RemoveDocument, input.Retention }.Count(x => x != null) != 1)
+            new object?[] { input.Company, input.Record, input.Ein, input.Upload, input.RemoveDocument, input.Retention, input.Setup }.Count(x => x != null) != 1 ||
+            input.LinkOriginal != null && input.Record == null && input.Ein == null)
             throw new ArgumentException("Choose one change at a time.");
         var (row, data) = await Load(org, ct);
         if (input.Upload?.Content is { Length: > AffairsOptions.MaxFileBytes })
@@ -134,7 +137,11 @@ public sealed partial class AffairsService(CSweetDbContext db, AffairsStorage st
             throw new DbUpdateConcurrencyException("Refresh to check the previously saved change.");
         }
         CheckRevision(row, input.Revision);
-        if (input.Company is { } company)
+        if (input.Setup is { } setup)
+        {
+            ApplyPlan(org, actor, data, setup);
+        }
+        else if (input.Company is { } company)
         {
             if (!Text(company.Name, 180, true) || !Text(company.TradeName) || !Text(company.Address, 400) ||
                 !Text(company.Officers, 600) || !Text(company.RegistryNumber) || !Text(company.RegisteredAgent) ||
@@ -164,6 +171,12 @@ public sealed partial class AffairsService(CSweetDbContext db, AffairsStorage st
         else if (input.Record is { } record)
         {
             var old = data.Records.Find(x => x.Id == record.Id);
+            if (record.Portfolio is { } ip &&
+                (!AffairsOptions.IntellectualProperty.Contains(record.Topic) || !Text(ip.Owner) ||
+                !Text(ip.Contributors, 600) || !Text(ip.Territory) || !Text(ip.RightsBasis, 600) ||
+                ip.FiledOn is { Year: < 1800 or > 2200 } || ip.DisclosureDate is { Year: < 1800 or > 2200 } ||
+                ip.DisclosureDate != null && record.Disclosed == "no"))
+                throw new ArgumentException("Check ownership, territory, dates and disclosure status.");
             if (record.Id == Guid.Empty || !Text(record.Title, 180, true) || !Text(record.Notes, 1600) ||
                 !Text(record.Reference) || !AffairsOptions.Stages.Contains(record.Stage) ||
                 !AffairsOptions.Filings.Concat(AffairsOptions.IntellectualProperty).Contains(record.Topic) ||
@@ -219,6 +232,17 @@ public sealed partial class AffairsService(CSweetDbContext db, AffairsStorage st
             db.Remove(original);
             Log(org, actor, "Original removed", id);
         }
+        if (input.LinkOriginal is { } originalId)
+        {
+            var index = data.Documents.FindIndex(d => d.Id == originalId);
+            if (index < 0) throw new KeyNotFoundException();
+            var document = data.Documents[index];
+            if (document.Category != "company" && (document.RecordId != input.Record?.Id ||
+                (document.Category == "ein") != (input.Ein != null)))
+                throw new ArgumentException("The original already belongs to another record.");
+            data.Documents[index] = document with { Category = input.Ein == null ? "record" : "ein", RecordId = input.Record?.Id };
+            Log(org, actor, "Document suggestions reviewed", originalId);
+        }
         if (data.Requests.Count >= 128)
         {
             data.RequestDigests.Remove(data.Requests[0]);
@@ -227,6 +251,30 @@ public sealed partial class AffairsService(CSweetDbContext db, AffairsStorage st
         data.Requests.Add(input.RequestId);
         data.RequestDigests[input.RequestId] = digest;
         await Save(row, data, ct);
+    }
+
+    private void ApplyPlan(Guid org, Guid actor, Register data, PlanChange change)
+    {
+        var draft = change.Draft;
+        if (draft == null || draft.Step is < 0 or > 2 || !Text(draft.Name, 180, change.Apply) ||
+            !Text(draft.Activity, 360) || (draft.State != "" && !AffairsOptions.States.Contains(draft.State)) ||
+            (draft.Structure != "" && !AffairsOptions.Structures.Contains(draft.Structure)) ||
+            draft.Topics == null || draft.Topics.Length > 12 || draft.Topics.Distinct().Count() != draft.Topics.Length ||
+            draft.Topics.Any(t => t == "follow-up" || !(AffairsOptions.Filings.Contains(t) || AffairsOptions.IntellectualProperty.Contains(t))) ||
+            change.Apply && (draft.State == "" || draft.Structure == "" || draft.Step != 2))
+            throw new ArgumentException("Review the company details, state, structure and selected work before continuing.");
+        data.Plan = draft with { Applied = change.Apply };
+        if (change.Apply)
+        {
+            data.Company = data.Company with { Name = draft.Name, State = draft.State, Structure = draft.Structure };
+            foreach (var topic in draft.SelectedTopics())
+            {
+                if (data.Records.Any(r => r.Topic == topic)) continue;
+                if (data.Records.Count >= 1000) throw new ArgumentException("This register holds up to 1,000 records.");
+                data.Records.Add(new() { Topic = topic, Title = AffairsOptions.Label(topic), UpdatedAt = Now });
+            }
+        }
+        Log(org, actor, change.Apply ? "Setup checklist created" : "Setup progress saved");
     }
 
     private static bool Text(string? text, int limit = 240, bool required = false) =>
@@ -254,14 +302,20 @@ public sealed partial class AffairsService(CSweetDbContext db, AffairsStorage st
     {
         var actor = await Authorize(org, user, ct);
         var (_, data) = await Load(org, ct);
+        var file = await ReadOriginal(org, data, id, ct);
+        Log(org, actor, "Original downloaded", id);
+        await db.SaveChangesAsync(ct);
+        return file;
+    }
+
+    private async Task<AffairsDownload> ReadOriginal(Guid org, Register data, Guid id, CancellationToken ct)
+    {
         var doc = data.Documents.SingleOrDefault(x => x.Id == id) ?? throw new KeyNotFoundException();
         var body = await db.Set<AffairsOriginal>().AsNoTracking().Where(x => x.OrganizationId == org && x.Id == id)
             .Select(x => x.ProtectedContent).SingleOrDefaultAsync(ct) ?? throw new KeyNotFoundException();
         var bytes = storage.OpenFile(org, id, body, data.DedicatedFiles.Contains(id));
         var type = ContentType(doc.Name, bytes);
         await storage.ScanAsync(bytes, ct);
-        Log(org, actor, "Original downloaded", id);
-        await db.SaveChangesAsync(ct);
         return new(doc.Name, type, bytes);
     }
 }

@@ -190,6 +190,7 @@ public sealed partial class OverviewIssueReader(CSweetDbContext db, IPersonalTod
         foreach (var notice in reviewReassignments)
         {
             var group = Get("document-review:" + notice.Id.ToString("N"), null, "Documents", notice.Title, notice.Body, "", "");
+            group.IsReviewReassignment = true;
             group.Requires = true;
             group.Actions.Add(new(notice.Id, "Open document", notice.ActionUri!)
                 { Description = "Open the document to review who is assigned to it." });
@@ -243,6 +244,7 @@ public sealed partial class OverviewIssueReader(CSweetDbContext db, IPersonalTod
         public List<OverviewIssueAction> Actions { get; } = [];
         public AgentWorkFailure.CollaborationFailure? CollaborationFailure { get; set; }
         public bool IsWaitingForPlanningAdvice { get; set; }
+        public bool IsReviewReassignment { get; set; }
         public bool Requires { get; set; }
         public bool Unclassified { get; set; }
         public OverviewIssueCard Build()
@@ -266,6 +268,7 @@ public sealed partial class OverviewIssueReader(CSweetDbContext db, IPersonalTod
                 AffectedWork = AffectedWork.DistinctBy(w => w.ItemId).ToArray(),
                 Actions = Actions,
                 IsCollaborationFailure = isCollaborationFailure,
+                IsReviewReassignment = IsReviewReassignment,
                 Impact = !isCollaborationFailure ? null : IsWaitingForPlanningAdvice
                     ? "Work that depends on the planning advice may be delayed."
                     : "Work waiting for the result may be delayed.",

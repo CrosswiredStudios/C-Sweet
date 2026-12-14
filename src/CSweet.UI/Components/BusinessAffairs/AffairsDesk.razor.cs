@@ -5,6 +5,7 @@ using CSweet.Contracts.BusinessAffairs;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Forms;
 using Microsoft.JSInterop;
+using Icons = MudBlazor.Icons;
 
 namespace CSweet.UI.Components.BusinessAffairs;
 
@@ -15,16 +16,32 @@ public partial class AffairsDesk : IDisposable
     [Inject] private IJSRuntime JS { get; set; } = default!;
     [Parameter] public Guid OrganizationId { get; set; }
     [Parameter] public string Section { get; set; } = "overview";
-    private static readonly (string Key, string Name)[] Pages =
+    private static readonly (string Key, string Name, string Icon)[] Pages =
     [
-        ("overview","Overview"), ("company","Company"), ("ein","EIN & tax IDs"),
-        ("filings","Filings"), ("documents","Documents"), ("dates","Dates & notices"), ("ip","IP records")
+        ("overview", "Overview", Icons.Material.Outlined.SpaceDashboard),
+        ("company", "Company", Icons.Material.Outlined.Business),
+        ("ein", "EIN & tax IDs", Icons.Material.Outlined.Badge),
+        ("filings", "Filings", Icons.Material.Outlined.Assignment),
+        ("documents", "Documents", Icons.Material.Outlined.Folder),
+        ("dates", "Dates & notices", Icons.Material.Outlined.Event),
+        ("ip", "IP records", Icons.Material.Outlined.Lightbulb)
+    ];
+    private static readonly (string Key, string Label)[] EinRoutes =
+    [
+        ("new", "New application"), ("existing", "Existing EIN"),
+        ("recover", "Find or check"), ("other", "Other methods")
     ];
     private readonly CancellationTokenSource _life = new();
     private string Root => $"/organizations/{OrganizationId}";
     private string Api => $"api/organizations/{OrganizationId}/business-affairs";
     private string Link(string key) => Root + "/business-affairs" + (key == "overview" ? "" : "/" + key);
+    private void SwitchSection(ChangeEventArgs args)
+    {
+        if (args.Value is string key && Pages.Any(p => p.Key == key)) Navigation.NavigateTo(Link(key));
+    }
     private AffairsWorkspace? _workspace;
+    private NoticeProposal? _proposal;
+    private bool _continueSetup;
     private AffairsCompany _company = new();
     private AffairsRecord? _draft;
     private Guid? _selectedId, _deleting;
@@ -45,7 +62,7 @@ public partial class AffairsDesk : IDisposable
         get
         {
             var saved = _workspace!;
-            if (saved.Company.Structure == "" || saved.Company.State == "")
+            if (saved.Company.Structure == "" || saved.Company.State == "" || string.IsNullOrWhiteSpace(saved.Company.Name))
                 return ("Complete your company profile", "Start a business or bring in your existing records.", "company", "Set up company");
             if (saved.Records.FirstOrDefault(x => x.Stage == "Returned") is { } returned)
                 return ("Review a returned filing", returned.Title,
@@ -90,6 +107,11 @@ public partial class AffairsDesk : IDisposable
         if (next.Section == "documents") ShowDocuments("ein");
         else if (next.Section is "filings" or "ip" && _workspace!.Records.FirstOrDefault(x => x.Stage == "Returned") is { } item)
             ShowRecord(item, next.Section);
+        else if (next.Section == "filings" && _workspace!.Records.FirstOrDefault(x => x.Topic == "formation" &&
+            x.Stage is not ("Closed" or "Accepted")) is { } formation)
+            ShowRecord(formation, next.Section);
+        else if (next.Section == "dates" && Upcoming.FirstOrDefault(i => i.ReminderId == null) is { } due)
+            ShowRecord(due, next.Section);
         else Navigation.NavigateTo(Link(next.Section));
     }
     private IEnumerable<AffairsDocument> FilteredDocuments => _workspace?.Documents.Where(x =>
@@ -102,6 +124,7 @@ public partial class AffairsDesk : IDisposable
         _ => _workspace?.Records.FirstOrDefault(x => x.Id == doc.RecordId)?.Title ?? "Record"
     };
     private static string Date(DateOnly? date) => date?.ToString("MMM d, yyyy") ?? "No date";
+    private static string CountLabel(int count, string singular) => $"{count} {singular}{(count == 1 ? "" : "s")}";
     private static string Mask(string? digits) => digits == null ? "No number saved" : $"••-•••{digits}";
 
     protected override async Task OnInitializedAsync() => await Refresh();
@@ -109,6 +132,8 @@ public partial class AffairsDesk : IDisposable
     {
         if (Section == _previous) return;
         _previous = Section;
+        _continueSetup = false;
+        _proposal = null;
         ClearPrivateFields();
         _error = _notice = null;
         _editing = false;
@@ -146,6 +171,7 @@ public partial class AffairsDesk : IDisposable
         var view = await response.Content.ReadFromJsonAsync<AffairsWorkspace>(_life.Token);
         if (view == null || view.OrganizationId != OrganizationId) throw new InvalidOperationException();
         _workspace = view;
+        _proposal = null;
         ResetForm();
     }
 
@@ -185,6 +211,7 @@ public partial class AffairsDesk : IDisposable
 
     private Task Refresh() => Run(async () =>
     {
+        _continueSetup = false;
         ClearPrivateFields();
         _editing = false;
         _draft = null;
@@ -245,6 +272,7 @@ public partial class AffairsDesk : IDisposable
     private void Edit(AffairsRecord? record = null)
     {
         _draft = record == null ? new() { Topic = Topics[0] } : record with { };
+        if (IsIp) _draft.Portfolio = record?.Portfolio is { } saved ? saved with { } : new();
         _editing = true;
         _error = _notice = null;
     }
@@ -283,11 +311,56 @@ public partial class AffairsDesk : IDisposable
     private Task Download(Guid id) => Run(async () =>
     {
         using var response = await Http.PostAsJsonAsync($"{Api}/originals/{id}", new { }, _life.Token);
+        await SaveDownload(response);
+    });
+
+    private Task DownloadPacket(PacketRequest request) => Run(async () =>
+    {
+        using var response = await Http.PostAsJsonAsync($"{Api}/packet", request, _life.Token);
+        await SaveDownload(response);
+    });
+
+    private async Task SaveDownload(HttpResponseMessage response)
+    {
         await Ensure(response);
         var file = await response.Content.ReadFromJsonAsync<AffairsDownload>(_life.Token) ?? throw new InvalidOperationException();
         await using var module = await JS.InvokeAsync<IJSObjectReference>("import", _life.Token, "./_content/CSweet.UI/businessAffairs.js");
         await module.InvokeVoidAsync("saveOriginal", _life.Token, file.Name, file.Content);
         _notice = "Download requested. Protect the local copy.";
+    }
+
+    private Task StorePlan(PlanChange change, bool next) => Run(async () =>
+    {
+        _continueSetup = next;
+        await Commit(new(_workspace!.Revision, Guid.NewGuid()) { Setup = change },
+            change.Apply ? "Checklist ready. Open a task to continue with your assistant." : "Setup progress saved.");
+    });
+
+    private void OpenTask(PreparationItem task)
+    {
+        if (task.Section == "documents") ShowDocuments(task.RecordId?.ToString() ?? "ein");
+        else if (_workspace!.Records.FirstOrDefault(r => r.Id == task.RecordId) is { } item) ShowRecord(item, task.Section);
+        else Navigation.NavigateTo(Link(task.Section));
+    }
+
+    private Task ReviewNotice(AffairsDocument doc, string? text = null) => Run(async () =>
+    {
+        _proposal = null;
+        var revision = _workspace!.Revision;
+        using var response = await Http.PostAsJsonAsync($"{Api}/originals/{doc.Id}/review", new IntakeRequest(revision, text), _life.Token);
+        await Ensure(response);
+        var result = await response.Content.ReadFromJsonAsync<NoticeProposal>(_life.Token);
+        if (Section == "documents" && _workspace.Revision == revision && result?.DocumentId == doc.Id)
+            _proposal = result;
+    });
+
+    private Task ApplyNotice(AffairsChange change) => Run(async () =>
+    {
+        await Commit(change, "Review saved. No information was submitted externally.");
+        if (Section != "documents") return;
+        if (change.Record is { Due: not null, ReminderId: null, Stage: not "Closed" } item)
+            ShowRecord(item, "dates");
+        else _destination = change.Record?.Id.ToString() ?? "ein";
     });
 
     private Task Reminder(AffairsRecord item, int? days, bool detach = false) => Run(async () =>

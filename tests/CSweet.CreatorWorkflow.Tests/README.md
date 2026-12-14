@@ -8,12 +8,12 @@ Use .NET 10, FFmpeg with libx264 and drawtext, and ffprobe. Put these six checko
 
 | Checkout | Role in the run |
 | --- | --- |
-| [CSweet.Agent.Content.SeriesProducer](https://github.com/CrosswiredStudios/CSweet.Agent.Content.SeriesProducer/releases/tag/v0.3.2) | Series Producer 0.3.2 owns the episode, research, review requests, approval and delivery. |
-| [CSweet.Agent.Content.EditorialReviewer](https://github.com/CrosswiredStudios/CSweet.Agent.Content.EditorialReviewer/releases/tag/v0.1.3) | Editorial Reviewer 0.1.3 checks the script and graphics against the supplied evidence. |
-| [CSweet.Agent.GenerativeArtist](https://github.com/CrosswiredStudios/CSweet.Agent.GenerativeArtist/releases/tag/v1.2.0) | Kai 1.2.0 supplies a storyboard with sound cues. |
-| [CSweet.Plugins.CreatorStudio](https://github.com/CrosswiredStudios/CSweet.Plugins.CreatorStudio/releases/tag/v1.0.0) | CreatorStudio.csdt 1.0.0 provides three optional document views. |
-| [CSweet.Plugins.Toolchain.MediaProduction](https://github.com/CrosswiredStudios/CSweet.Plugins.Toolchain.MediaProduction/releases/tag/v0.1.0) | Media Production 0.1.0 provides creator.media.captions.v1. |
-| [CSweet.Plugins.Platform.TikTok](https://github.com/CrosswiredStudios/CSweet.Plugins.Platform.TikTok/releases/tag/v0.1.0) | TikTok Handoff 0.1.0 provides creator.tiktok.prepare.v1 for adult-facing manual releases. |
+| CSweet.Agent.Content.SeriesProducer | Series Producer 0.3.2 owns the episode, research, review requests, approval and delivery. |
+| CSweet.Agent.Content.EditorialReviewer | Editorial Reviewer 0.1.3 checks the script and graphics against the supplied evidence. |
+| CSweet.Agent.GenerativeArtist | Kai 1.2.0 supplies a storyboard with sound cues. |
+| CSweet.Plugins.CreatorStudio | CreatorStudio.csdt 1.0.0 provides three optional document views. |
+| CSweet.Plugins.Toolchain.MediaProduction | Media Production 0.1.0 provides creator.media.captions.v1. |
+| CSweet.Plugins.Platform.TikTok | TikTok Handoff 0.1.0 provides creator.tiktok.prepare.v1 for adult-facing manual releases. |
 
 From the C-Sweet checkout, substitute your repository parent in the commands below.
 

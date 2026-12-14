@@ -98,7 +98,7 @@ public sealed class OverviewQuestionAnswerTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task HiringQuestionShowsOnlyTheAuthoredPromptAndDropdownBeforeSelection(bool grouped)
+    public async Task HiringQuestionPreparesEveryOptionWithoutChoosingOrAnswering(bool grouped)
     {
         await using var fixture = new Fixture();
         fixture.Api.Grouped = grouped;
@@ -120,23 +120,20 @@ public sealed class OverviewQuestionAnswerTests
         Assert.Contains("https://example.com/requesting-agent.jpg", html);
         Assert.Contains("Custom agent name", html);
         Assert.Contains("Creative Director", html);
-        var parts = html.Split("<select");
-        Assert.Equal(2, parts.Length);
-        Assert.Contains("How should I help with hiring?", parts[0]);
-        foreach (var label in fixture.Api.Question.Decision.Options.Select(o => o.Label))
-        {
-            Assert.DoesNotContain(label, parts[0]);
-            Assert.Contains(label, parts[1]);
-        }
-        Assert.Contains("Choose an answer", html);
-        Assert.DoesNotContain("option-detail", html);
-        Assert.DoesNotContain("recommend someone for each role", html);
-        Assert.DoesNotContain("Original wording", html);
-        Assert.DoesNotContain("type=\"radio\"", html);
+        Assert.Contains("How should I help with hiring?", html);
+        Assert.Contains("Compare options", html);
+        var disclosures = System.Text.RegularExpressions.Regex.Matches(html, @"<details class=""analysis""[^>]*>");
+        Assert.Equal(4, disclosures.Count);
+        Assert.All(disclosures, match => Assert.DoesNotContain(" open", match.Value));
+        Assert.Matches(@"</label>\s*<details class=""analysis""[^>]*>\s*<summary [^>]*aria-label=""What this means[^""]*Recommend candidates""", html);
+        Assert.Matches(@"</summary>\s*<p[^>]*>You can write your own answer", html);
+        Assert.Contains("Original wording", html);
+        Assert.Contains("type=\"radio\"", html);
         Assert.Contains("Ask a follow-up", html);
         Assert.Contains("Give different direction", html);
-        Assert.DoesNotContain("Something Else", html);
-        Assert.Empty(fixture.Api.WordingOptions);
+        Assert.Equal(["recommend", "choose", "automatic"], fixture.Api.WordingOptions);
+        Assert.Null(fixture.Activator.Choices!.Selected);
+        Assert.Empty(fixture.Api.Questions);
         Assert.Empty(fixture.Api.Answers);
         Assert.Empty(fixture.Navigation.Destinations);
     }
@@ -213,11 +210,11 @@ public sealed class OverviewQuestionAnswerTests
         var html = await fixture.Renderer.Dispatcher.InvokeAsync(output.ToHtmlString);
         Assert.Contains("It needs separate approval.", await fixture.RenderDialogAsync());
         Assert.Contains("Which direction?", html);
-        Assert.DoesNotContain("Work can start today.", html);
+        Assert.Contains("Work can start today.", html);
     }
 
     [Fact]
-    public async Task SwitchingOptionsShowsOnlyTheSelectedExplanationAndKeepsTheQuestion()
+    public async Task SwitchingOptionsNeverFetchesOrReplacesExplanations()
     {
         await using var fixture = new Fixture();
         var output = await fixture.RenderAsync();
@@ -228,47 +225,72 @@ public sealed class OverviewQuestionAnswerTests
             return output.ToHtmlString();
         });
 
-        var selected = await Select("a");
-        var detail = selected.Split("<section class=\"option-detail\"");
-        Assert.Equal(2, detail.Length);
-        Assert.Contains("Which direction?", detail[0]);
-        Assert.DoesNotContain("I could keep going.", detail[0]);
-        Assert.Contains("I could keep going.", detail[1]);
-        Assert.Contains("I can start today.", detail[1]);
-        Assert.DoesNotContain("Keep moving", selected);
-        Assert.DoesNotContain("Original wording", selected);
+        Assert.Equal(["a", "b"], fixture.Api.WordingOptions);
+        foreach (var selected in new[] { await Select("a"), await Select("b"), await Select("a") })
+        {
+            Assert.Contains("Which direction?", selected);
+            Assert.Contains("I could keep going.", selected);
+            Assert.Contains("I can start today.", selected);
+            Assert.Contains("It needs separate approval.", selected);
+            Assert.Contains("Keep moving", selected);
+            Assert.Contains("Original wording", selected);
+        }
         Assert.Empty(fixture.Api.Questions);
-
-        var legacy = await Select("b");
-        Assert.Contains("It needs separate approval.", legacy);
-        Assert.DoesNotContain("I can start today.", legacy);
-        Assert.DoesNotContain("It needs separate approval.", await Select("a"));
-        Assert.Contains("It needs separate approval.", await Select("b"));
         Assert.Equal(["a", "b"], fixture.Api.WordingOptions);
         Assert.Empty(fixture.Api.Answers);
     }
 
     [Fact]
-    public async Task LateLegacyExplanationDoesNotReplaceTheNewSelection()
+    public async Task NoQuestionCardAppearsUntilAllOptionWordingIsReady()
     {
         await using var fixture = new Fixture();
-        var output = await fixture.RenderAsync();
-        var choices = fixture.Activator.Choices!;
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         fixture.Api.ExplanationDelay = release.Task;
-        var loading = fixture.Renderer.Dispatcher.InvokeAsync(() => choices.SetParametersAsync(
-            ParameterView.FromDictionary(new Dictionary<string, object?> { [nameof(DecisionChoices.Selected)] = "b" })));
+        var loading = fixture.RenderAsync();
         try
         {
-            Assert.Contains("Getting explanation", await fixture.Renderer.Dispatcher.InvokeAsync(output.ToHtmlString));
-            await fixture.Renderer.Dispatcher.InvokeAsync(() => choices.SelectedChanged.InvokeAsync("a"));
+            await fixture.Api.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Null(fixture.Activator.Card);
+            Assert.Null(fixture.Activator.Choices);
         }
         finally { release.TrySetResult(); }
-        await loading;
+        var output = await loading;
         var html = await fixture.Renderer.Dispatcher.InvokeAsync(output.ToHtmlString);
         Assert.Contains("I can start today.", html);
-        Assert.DoesNotContain("It needs separate approval.", html);
-        Assert.Equal(["b", "a"], fixture.Api.WordingOptions);
+        Assert.Contains("It needs separate approval.", html);
+        Assert.Equal(["a", "b"], fixture.Api.WordingOptions);
+        Assert.Empty(fixture.Api.Answers);
+    }
+
+    [Fact]
+    public async Task RevisitingAQuestionPreservesTheDraftButChangingRevisionResetsIt()
+    {
+        await using var fixture = new Fixture();
+        await fixture.RenderAsync();
+        var mounted = fixture.Activator.Prepared!;
+        var choices = fixture.Activator.Choices!;
+        await fixture.Renderer.Dispatcher.InvokeAsync(() => choices.SelectedChanged.InvokeAsync("b"));
+
+        Task Update(string name, object value) => fixture.Renderer.Dispatcher.InvokeAsync(() =>
+            mounted.SetParametersAsync(ParameterView.FromDictionary(new Dictionary<string, object?> { [name] = value })));
+        await Update(nameof(PreparedIssueCard.Visible), false);
+        await Update(nameof(PreparedIssueCard.Visible), true);
+        var question = fixture.Api.Question;
+        await Update(nameof(PreparedIssueCard.Item), mounted.Item with
+        {
+            Questions = [question with { Decision = question.Decision with { Options = question.Decision.Options.ToArray() } }]
+        });
+        Assert.Same(choices, fixture.Activator.Choices);
+        Assert.Equal("b", choices.Selected);
+        Assert.Equal(["a", "b"], fixture.Api.WordingOptions);
+
+        await Update(nameof(PreparedIssueCard.Item), mounted.Item with
+        {
+            Questions = [question with { Decision = question.Decision with { IncidentReportRevision = 2 } }]
+        });
+        Assert.NotSame(choices, fixture.Activator.Choices);
+        Assert.Null(fixture.Activator.Choices!.Selected);
+        Assert.Equal(["a", "b", "a", "b"], fixture.Api.WordingOptions);
         Assert.Empty(fixture.Api.Answers);
     }
 
@@ -314,7 +336,7 @@ public sealed class OverviewQuestionAnswerTests
         Assert.Equal(2, dialog.Split("It needs separate approval.").Length - 1);
         Assert.Equal(2, fixture.Api.Questions.Count);
         Assert.All(fixture.Api.Questions, q => Assert.Equal("a", q.OptionId));
-        Assert.DoesNotContain("It needs separate approval.", await fixture.Renderer.Dispatcher.InvokeAsync(output.ToHtmlString));
+        Assert.DoesNotContain("When can we start?", await fixture.Renderer.Dispatcher.InvokeAsync(output.ToHtmlString));
         Assert.Equal("a", choices.Selected);
         Assert.Empty(fixture.Api.Answers);
         await using var reopened = new Fixture(fixture.Api);
@@ -376,6 +398,7 @@ public sealed class OverviewQuestionAnswerTests
     }
     private sealed class CapturingActivator : IComponentActivator
     {
+        public PreparedIssueCard? Prepared { get; private set; }
         public DecisionPrompt? Prompt { get; private set; }
         public MudDialog? Dialog { get; private set; }
         public DecisionChoices? Choices { get; private set; }
@@ -385,6 +408,7 @@ public sealed class OverviewQuestionAnswerTests
         public IComponent CreateInstance(Type type)
         {
             var component = (IComponent)System.Activator.CreateInstance(type)!;
+            if (component is PreparedIssueCard prepared) Prepared = prepared;
             if (component is DecisionPrompt prompt) Prompt = prompt;
             if (component is MudDialog dialog) Dialog = dialog;
             if (component is DecisionChoices choices) Choices = choices;
@@ -404,6 +428,7 @@ public sealed class OverviewQuestionAnswerTests
         public List<string?> WordingOptions { get; } = [];
         public bool WordingUnavailable { get; set; }
         public List<string> AnswerUris { get; } = [];
+        public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public Task ExplanationDelay { get; set; } = Task.CompletedTask;
         public bool FailFirst { get; set; }
         public bool Grouped { get; set; }
@@ -419,16 +444,12 @@ public sealed class OverviewQuestionAnswerTests
                 var option = (await request.Content!.ReadFromJsonAsync<DecisionWordingRequest>(token))!.OptionId;
                 WordingOptions.Add(option);
                 if (WordingUnavailable) return new(HttpStatusCode.ServiceUnavailable);
-                if (option == "b") await ExplanationDelay.WaitAsync(token);
+                if (option == "b") { Started.TrySetResult(); await ExplanationDelay.WaitAsync(token); }
                 var copy = option switch
                 {
                     "a" => new DecisionWordingResponse("I could keep going.", "I can start today."),
                     "b" => new DecisionWordingResponse("I would wait.", "It needs separate approval."),
-                    _ => new DecisionWordingResponse("""
-                        How should I help with hiring?
-                        - Recommend candidates — I’d recommend someone for each role. You’d review my pick and decide whether to hire them.
-                        - Choose candidates yourself — I’d explain the role and show you matching candidates.
-                        """)
+                    _ => new DecisionWordingResponse($"Consider {option}.", "Review the staffing plan before hiring.")
                 };
                 return new(HttpStatusCode.OK) { Content = JsonContent.Create(copy) };
             }

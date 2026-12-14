@@ -1,0 +1,123 @@
+@page "/settings/business-affairs"
+@layout SettingsLayout
+@using CSweet.Contracts.BusinessAffairs
+@using System.Net.Http.Json
+@using System.Text.Json
+@inject HttpClient Http
+<PageTitle>Business Affairs storage · C-Sweet</PageTitle>
+
+<section class="setup">
+    <h1>Business Affairs storage</h1>
+    <p>Host administration · Applies to all businesses on this API host.</p>
+    @if (_error != null) { <p role="alert">@_error</p> }
+    @if (!_denied)
+    {
+        <button type="button" disabled="@_busy" @onclick="Check">@(_busy ? "Checking storage…" : "Run checks again")</button>
+    }
+    @if (_report is { } status)
+    {
+        <section aria-live="polite">
+            <h2>@(status.KeyRoundTrip && status.ScanPassed ? "Storage checks passed" : "Finish host setup")</h2>
+            <p><strong>Encryption · </strong>@(status.KeyRoundTrip ? "Test value encrypted and read back." :
+                status.SeparateKeys ? "Check directory permissions and access to the certificate private key." : "Dedicated key directory missing.")</p>
+            <p><strong>Scanning · </strong>@(status.ScanPassed ? "Local scanner accepted a clean test stream." :
+                status.ScannerConfigured ? "Check the clamd service, signatures and port." : "No local scanner configured.")</p>
+            <p>Certificate protection @(status.CertificateConfigured ? "configured" : "not configured") · Image reader @(status.ImageReaderConfigured ? "configured" : "optional")</p>
+            <p>Checks use synthetic data. Keep a separate backup of the keys and test restoring the register before relying on it.</p>
+        </section>
+        <section>
+            <h2>1. Choose a private key directory</h2>
+            <p>Identify the account running the API. Use a dedicated persistent directory outside the app, web root and database backups. Restrict access to that account and administrators. Keep the same keys across upgrades and API replicas.</p>
+            @if (status.SeparateKeys)
+            {
+                <strong>A directory is already configured. Keep its current location and certificate. Switching keys can make saved records unreadable.</strong>
+            }
+            <label>Existing absolute directory on the API host<input @bind="_path" @bind:event="oninput" placeholder="C:\ProgramData\CSweet\AffairsKeys" /></label>
+            <p>On a new Windows host, run <code>scripts\Initialize-BusinessAffairsStorage.ps1 -ServiceAccount 'DOMAIN\Account'</code> as administrator to create the default directory. Use <code>-KeyDirectory</code> for a different location.</p>
+            <label>Certificate thumbprint (optional)<input @bind="_thumb" @bind:event="oninput" maxlength="60" /></label>
+            <p>Use an installed certificate whose private key the API can read. Without a certificate, protect key files with host controls and encrypted storage. Never paste a password or key here.</p>
+        </section>
+        <section>
+            <h2>2. Connect a local scanner</h2>
+            <p>Run <a href="https://docs.clamav.net/manual/Installing.html" target="_blank" rel="noopener noreferrer">ClamAV</a> with current signatures in the API’s network namespace. Configure clamd with <code>TCPAddr 127.0.0.1</code>, the port below and a stream limit of at least 5 MB. Restart clamd and allow time for the database to load.</p>
+            <label>Loopback TCP port<input type="number" min="1" max="65535" @bind="_port" /></label>
+            @if (_port is >= 1 and <= 65535 && !status.ScanPassed)
+            {
+                <details>
+                    <summary>Use Docker when the API runs directly on the host</summary>
+                    <p>For a new scanner, review the <a target="_blank" rel="noopener noreferrer" href="https://docs.clamav.net/manual/Installing/Docker.html">official ClamAV container instructions</a>. This example starts a persistent scanner and stores signatures in a named volume. Run it only on the API host with Docker installed.</p>
+                    <pre>@($"docker run -d --name csweet-clamd --restart unless-stopped -p 127.0.0.1:{_port}:3310 -v csweet-clam-db:/var/lib/clamav clamav/clamav:stable")</pre>
+                    <p>Check <code>docker logs csweet-clamd</code> for signature updates and readiness. If the API is containerized, use a scanner in its network namespace instead.</p>
+                </details>
+            }
+            <label>Optional absolute path to the trusted Tesseract executable for image text<input @bind="_reader" @bind:event="oninput" /></label>
+            <p>Use the English language pack. Without it, owners can still check text PDFs or enter a short excerpt.</p>
+        </section>
+        <section>
+            <h2>3. Apply and verify</h2>
+            @if (Valid)
+            {
+                <p>Merge these values into the API host configuration. Preserve other settings. This preview stays in your browser.</p>
+                <pre>@Settings</pre>
+                <details>
+                    <summary>Use environment variables instead</summary>
+                    <p>Set these on the API process or service. Omitted settings stay unchanged.</p>
+                    <pre>@EnvironmentSettings</pre>
+                </details>
+            }
+            else { <p>Enter an absolute directory, a valid port and, if supplied, a 40-digit hexadecimal thumbprint and an absolute executable path.</p> }
+            <p>Restart the API from your host environment, then run checks again. After both pass, have each CEO open Documents and finish any pending protection batches. Keep the old key ring until all backups and records have been accounted for.</p>
+        </section>
+    }
+</section>
+
+@code {
+    private StorageReport? _report;
+    private bool _busy, _denied;
+    private string? _error;
+    private string _path = "", _thumb = "", _reader = "";
+    private int? _port = 3310;
+    private string Thumb => _thumb.Replace(" ", "").Trim();
+    private string EnvironmentSettings => $"CSweet__BusinessAffairs__KeyDirectory={_path}\nCSweet__BusinessAffairs__ClamPort={_port}"
+        + (Thumb == "" ? "" : $"\nCSweet__BusinessAffairs__CertificateThumbprint={Thumb}")
+        + (_reader == "" ? "" : $"\nCSweet__BusinessAffairs__TesseractPath={_reader}");
+    private static bool Absolute(string value) => value.Length > 1 && !value.Any(char.IsControl) &&
+        (value.StartsWith('/') || value.Length > 3 && char.IsAsciiLetter(value[0]) && value[1] == ':' && value[2] is '\\' or '/');
+    private bool Valid => Absolute(_path) && _port is >= 1 and <= 65535 &&
+        (Thumb.Length == 0 || Thumb.Length == 40 && Thumb.All(char.IsAsciiHexDigit)) && (_reader == "" || Absolute(_reader));
+    private string Settings => JsonSerializer.Serialize(new { CSweet = new { BusinessAffairs = new {
+        KeyDirectory = _path, ClamPort = _port, CertificateThumbprint = Thumb == "" ? null : Thumb,
+        TesseractPath = _reader == "" ? null : _reader } } }, new JsonSerializerOptions { WriteIndented = true,
+        DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull });
+    protected override Task OnInitializedAsync() => Check();
+    private async Task Check()
+    {
+        _busy = true;
+        _report = null;
+        _error = null;
+        try
+        {
+            using var result = await Http.PostAsync("api/administration/business-affairs/test", null);
+            if (result.StatusCode == System.Net.HttpStatusCode.Conflict)
+            {
+                _error = "Complete the initial C-Sweet host setup before checking storage.";
+                return;
+            }
+            if (result.StatusCode == System.Net.HttpStatusCode.ServiceUnavailable)
+            {
+                _error = "The API could not initialize storage. Check the configured directory, port and certificate before retrying. Preserve existing key files.";
+                return;
+            }
+            if (result.StatusCode is System.Net.HttpStatusCode.Forbidden or System.Net.HttpStatusCode.Unauthorized)
+            {
+                _denied = true;
+                _error = "Ask a host administrator to open this page. You can track progress without storing originals or an EIN.";
+                return;
+            }
+            result.EnsureSuccessStatusCode();
+            _report = await result.Content.ReadFromJsonAsync<StorageReport>() ?? throw new InvalidOperationException();
+        }
+        catch (Exception) { _error = "Could not run storage checks. Verify API availability and host configuration, then try again."; }
+        finally { _busy = false; }
+    }
+}

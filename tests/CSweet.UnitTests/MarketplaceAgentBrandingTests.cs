@@ -76,6 +76,29 @@ public sealed class MarketplaceAgentBrandingTests
         Assert.Contains("inert", html);
     }
 
+    [Theory]
+    [InlineData(AgentCatalogSource.FirstPartyCatalog, "https://github.com/example/agent", "GitHub")]
+    [InlineData(AgentCatalogSource.FirstPartyCatalog, "https://github.com.example.org/example/agent", "First-party catalog")]
+    [InlineData(AgentCatalogSource.LocalDirectory, null, "Local folder")]
+    [InlineData(AgentCatalogSource.Marketplace, "https://github.com/example/agent", "Marketplace")]
+    [InlineData(AgentCatalogSource.Installed, "https://github.com/example/agent", "GitHub")]
+    [InlineData(AgentCatalogSource.Installed, null, "Installed")]
+    public async Task CardIdentifiesSourceBeforeOpeningDetails(AgentCatalogSource source, string? repository, string expected)
+    {
+        var installed = source == AgentCatalogSource.Installed;
+        var html = await Render(Agent() with
+        {
+            Source = source,
+            RepositoryUrl = repository,
+            Availability = installed ? AgentAvailabilityState.InstalledEnabled : AgentAvailabilityState.AvailableToInstall
+        });
+        var front = html[..html.IndexOf("</button>", StringComparison.Ordinal)];
+        Assert.Contains("aria-describedby=", front);
+        Assert.Contains("agent-brand-source", front);
+        Assert.Contains(expected, front);
+        Assert.Equal(installed ? 1 : 0, front.Split("Installed").Length - 1);
+    }
+
     [Fact]
     public async Task CardUsesConfiguredAssetsAndEscapesDescription()
     {

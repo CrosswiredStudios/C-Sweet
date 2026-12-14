@@ -8,7 +8,7 @@ dotnet test tests/CSweet.BusinessAffairsWorkflow.Tests -c Release -p:CSweetSourc
 
 The default parent is the directory containing the C-Sweet checkout. The workflow suite is separate from the portable solution. It references the six agent projects and loads their individual manifests under distinct paths.
 
-Run all 52 cases for a release. `--filter Category=AgentHarness` selects 46 coordination cases, including one upgrade case that requires the previous release. The six remaining cases in `BusinessAffairsImportTests.CatalogSourcePreviewsOnceAndRejectsMissingLicense` use the catalog, manifests, `AgentImportPreviewService`, a fixture for GitHub transport and an in-memory database. They reject a missing license before any writes and check that a fresh preview reuses the same package version and audit entry.
+Run all 56 cases for a release. `--filter Category=AgentHarness` selects 50 coordination cases, including one upgrade case that requires the previous release. The six remaining cases in `BusinessAffairsImportTests.CatalogSourcePreviewsOnceAndRejectsMissingLicense` use the catalog, manifests, `AgentImportPreviewService`, a fixture for GitHub transport and an in-memory database. They reject a missing license before any writes and check that a fresh preview reuses the same package version and audit entry.
 
 ### Verify published agents
 
@@ -40,6 +40,8 @@ This mode uses the published callbacks with the test broker. Run the separate `B
 
 | Test | Cases | Observed effect under test |
 | --- | ---: | --- |
+| `GuidedSetupToNoticeAndPrivateReviewSurvivesReplay` | 3 | Approved plans create formation, patent and permit records. Each case runs its specialist, research and filing callbacks, interrupts for EIN guidance and reopens the encrypted register for a reviewed notice, Calendar alert and consent-based export. |
+| `OneCompanySwitchesBetweenSpecialistsWithoutMixingApprovals` | 1 | Three active records share one private conversation. Outdated commands do not advance a different packet. Reverse-order replay yields nine distinct provider requests and no shared document. |
 | `BusinessAffairsJourneyTests.PagePreparationThroughRealProvidersProducesOneCompanyDraft` | 5 | The page's request for a formation, patent, trademark, copyright or permit reaches the appropriate provider. Confirmations create one draft across redelivery. Private record details stay out of the requests. |
 | `WorkspaceSharesOnlyConfirmedProgressAndResumesAfterEinHelp` | 2 | Report submission, switch to EIN guidance, return to the same record and report acceptance or return. Fresh hosts and replay preserve a single review, lookup, guide and draft. This regression requires manager 0.3.2 or later. |
 | `ExistingSubmissionSurvivesManagerUpgradeWithoutResubmission` | 1 | Use the 0.3.1 manager to record submission and reproduce the failed reopen. Retain platform state, replay the delivery on the new manager and reopen the record. Old confirmation codes must fail. A fresh confirmation leads to one draft with the owner's reported outcome. |

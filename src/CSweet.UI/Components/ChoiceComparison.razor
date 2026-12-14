@@ -1,0 +1,72 @@
+@using CSweet.Contracts.Communications
+@inject IAppLocalizer L
+
+@if (!DecisionChoices.FreeTextOnly(Decision))
+{
+    <fieldset @key="Decision.Id" disabled="@Disabled">
+        <legend>@L["Communications.Decision.YourChoice"]</legend>
+        @foreach (var option in Decision.Options.Where(o => !Decision.AllowFreeText || o.Id != "provide-direction"))
+        {
+            var copy = Copy.Find(ConversationId, Decision.Id, option.Id);
+            var description = copy?.Text ?? option.Description;
+            var impact = copy?.Impact ?? option.Impact;
+            <div @key="option.Id" class="choice">
+                <label>
+                    @if (DecisionChoices.SingleOption(Decision) is null)
+                    {
+                        <input type="radio" name="@_name" checked="@(Selected == option.Id)" value="@option.Id"
+                            @onchange="() => SelectedChanged.InvokeAsync(option.Id)" />
+                    }
+                    <span>
+                        <strong>@option.Label</strong>
+                        @if (option.Recommended) { <small>@L["AgentQuestionCard.Recommended"]</small> }
+                    </span>
+                </label>
+                <details class="analysis">
+                    @Info(option.Label)
+                    @if (!string.IsNullOrWhiteSpace(description) && description != impact) { <p>@description</p> }
+                    @if (!string.IsNullOrWhiteSpace(impact)) { <p class="effect">@impact</p> }
+                    else if (string.IsNullOrWhiteSpace(description)) { <p>@L["Communications.Decision.ExplanationFailed"]</p> }
+                    @if (copy is not null && (!string.IsNullOrWhiteSpace(option.Description) || !string.IsNullOrWhiteSpace(option.Impact)))
+                    {
+                        <details><summary>@L["Attention.Original"]</summary>@option.Description @option.Impact</details>
+                    }
+                </details>
+            </div>
+        }
+        @if (Decision.AllowFreeText)
+        {
+            <div class="choice">
+                <label>
+                    <input type="radio" name="@_name" checked="@(Selected == DecisionChoices.Other)" value="@DecisionChoices.Other"
+                        @onchange="() => SelectedChanged.InvokeAsync(DecisionChoices.Other)" />
+                    <strong>@L["Communications.Decision.CustomAnswer"]</strong>
+                </label>
+                <details class="analysis">
+                    @Info(L["Communications.Decision.CustomAnswer"])
+                    <p>@L["Communications.Decision.CustomImpact"]</p>
+                </details>
+            </div>
+        }
+    </fieldset>
+}
+@if (Decision.AllowFreeText && (DecisionChoices.FreeTextOnly(Decision) || Selected == DecisionChoices.Other))
+{
+    @DirectionInput
+}
+
+@code {
+    private RenderFragment Info(string label) => @<summary title="@L["Communications.Decision.WhatThisMeans"]"
+        aria-label="@($"{L["Communications.Decision.WhatThisMeans"]} — {label}")">
+        <MudIcon Icon="@Icons.Material.Outlined.Info" Size="Size.Small" aria-hidden="true" />
+    </summary>;
+
+    [Parameter, EditorRequired] public ExecutiveDecisionCardResponse Decision { get; set; } = default!;
+    [Parameter, EditorRequired] public PreparedChoices Copy { get; set; } = default!;
+    [Parameter] public Guid ConversationId { get; set; }
+    [Parameter] public string? Selected { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public EventCallback<string> SelectedChanged { get; set; }
+    [Parameter] public RenderFragment? DirectionInput { get; set; }
+    private readonly string _name = $"choice-{Guid.NewGuid():N}";
+}

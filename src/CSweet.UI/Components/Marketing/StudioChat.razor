@@ -1,0 +1,337 @@
+@using CSweet.Contracts.GenAi
+@using CSweet.Contracts.Marketing
+@using CSweet.UI.Components.Communications
+@implements IDisposable
+@inject HttpClient Http
+
+@if (ShowLibrary && chatId!=null)
+{
+    <section class="media-bin">
+        <div class="row"><h2 class="grow">Files and revisions</h2>
+            <span>Crop, compare or request changes</span>
+            <MediaLibraryPanel @key="chatId" OrganizationId="OrganizationId" ConversationId="chatId.Value" Draft="AttachDraft" ReadOnly="busy" />
+            <button @onclick="LoadLibrary">Refresh files</button>
+        </div>
+        <label>Search your library<input type="search" @bind="search" @bind:event="oninput" /></label>
+        <div class="tiles">
+            @foreach(var item in library.Where(x=>x.Asset.FileName.Contains(search,StringComparison.OrdinalIgnoreCase)))
+            {
+                var file=item.Asset;
+                <article class="preview">
+                    <PostPreview Post="@(new(){MediaId=file.Id,MediaName=file.FileName,Format=file.ContentType})" OrganizationId="OrganizationId" />
+                    <small>@item.Operation · @file.CreatedAt.ToString("d")</small>
+                    <div class="row">
+                        <button @onclick="()=>Pick(file.Id,file.FileName,file.ContentType,false)">Use in post</button>
+                        @if(file.ContentType.StartsWith("image/")){<button @onclick="()=>Pick(file.Id,file.FileName,file.ContentType,true)">Use as logo</button>}
+                        @if(item.ConversationId==chatId){<button disabled="@busy" @onclick='()=>AttachDraft((file,"Preserve this composition and revise "))'>Revise</button>}
+                    </div>
+                </article>
+            }
+        </div>
+        @if(library.Count > 0 && !library.Any(x=>x.Asset.FileName.Contains(search,StringComparison.OrdinalIgnoreCase)))
+        { <p>No matching files. Try a different name.</p> }
+        @if(library.Count==0){ <p>Send an image to a teammate or request a new one. You can also select uploaded files from messages.</p> }
+    </section>
+}
+<aside id="marketing-chat" hidden="@(!Open)" aria-label="Team chat">
+    <section>
+        <div class="row"><h2 class="grow">Team chat</h2>
+            @if (Close.HasDelegate)
+            { <button class="icon-button" aria-label="Close team chat" @onclick="Close"><MudIcon Icon="@Icons.Material.Outlined.Close" /></button> }
+        </div>
+        @if (State.Agents.Length > 0)
+        {
+            <label>Teammate
+                <select disabled="@busy" @bind="person" @bind:after="Switch">
+                    @if (person == Guid.Empty) { <option value="@Guid.Empty">Choose a teammate…</option> }
+                    @foreach (var agent in State.Agents.OrderByDescending(x => x.Id == Lead))
+                    {
+                        <option value="@agent.Id">@agent.Name · @agent.Role</option>
+                    }
+                </select>
+            </label>
+        }
+        @if (problem != null) { <p role="alert" class="alert">@problem</p> }
+        @if (State.Agents.FirstOrDefault(x => x.Id == person) is { } selected)
+        {
+            <ContextualAgentChat @key="(person, CampaignId)" @ref="panel" OrganizationId="OrganizationId"
+                MemberId="State.MemberId" Recipient="person" Name="@selected.Name" ContextLabel="@(string.IsNullOrWhiteSpace(CampaignName) ? Field : $"{CampaignName} · {Field}")"
+                HistoryLimit="10" HistoryUpdated="HistoryUpdated" AllowAttachments="true"
+                ComposeMessage="Compose" MaxDraftLength="AgentConversation.MaximumMessageLength"
+                Sent="() => reference = null" BusyChanged="value => busy = value">
+                <MessageTemplate Context="message">
+                    @if(message.SenderOrganizationUserId==person)
+                    {
+                        <p class="copy">@message.Content</p>
+                        <div class="row">
+                            <button @onclick="()=>{suggestion=message.Content;destination=Field;}">Compare and use</button>
+                            <button disabled="@busy" @onclick="()=>Refine(message.Content)">Refine again</button>
+                        </div>
+                    }
+                    else if (message.Content.StartsWith("Campaign studio ·"))
+                    { <p class="copy">@message.Content.Split("\n--- Context ---")[0]</p> }
+                    else { <p class="copy">@message.Content</p> }
+                    @foreach(var a in message.Attachments.Where(a=>a.MediaAssetId.HasValue))
+                    {
+                        var id=a.MediaAssetId!.Value;
+                        <PostPreview OrganizationId="OrganizationId" Post="@(new(){MediaId=id,MediaName=a.FileName,Format=a.ContentType})" />
+                        <button @onclick="()=>Pick(id,a.FileName,a.ContentType,false)">Add to post</button>
+                        @if(a.ContentType.StartsWith("image/")){ <button @onclick="()=>Pick(id,a.FileName,a.ContentType,true)">Use logo</button> }
+                        <button disabled="@busy" @onclick='()=>AttachDraft((new(id,a.FileName,a.ContentType,a.SizeBytes,a.Sha256,null,null,null,message.CreatedAt),"Revise this file. "))'>Request revision</button>
+                    }
+                </MessageTemplate>
+                <ComposerTools>
+                    @if(suggestion!=null)
+                    {
+                        <div class="intro">
+                            <label>Replace draft field<select @bind="destination">
+                                @foreach(var field in new[]{"Campaign brief","Caption","Creative brief","Brand voice","Working note"}.Where(x=>x!="Working note"||Field==x))
+                                { <option>@field</option> }
+                            </select></label>
+                            <details><summary>Current version</summary><p class="copy">@Original(destination)</p></details>
+                            <label>Proposed version<textarea rows="5" @bind="suggestion"></textarea></label>
+                            <div class="row"><button class="primary" @onclick="Accept">Use in editor</button><button @onclick="()=>suggestion=null">Discard</button></div>
+                        </div>
+                    }
+                    <div class="row starters">
+                        @if (Field == "Caption")
+                        {
+                            <button @onclick='() => Stage("Shorten the caption for the selected channel. Keep the offer and call to action. Return just the copy.", true)'>Shorten caption</button>
+                            <button @onclick='() => Stage(Prompts["Art direction"], true)'>Draft art direction</button>
+                            @if (MediaId != null && chatId != null)
+                            { <button disabled="@loadingRevision" @onclick="ReviseMedia">Revise selected media</button> }
+                        }
+                        else if (Field == "Campaign brief")
+                        {
+                            <button @onclick='() => Stage(Prompts["First campaign"], true)'>Draft a plan</button>
+                            <button @onclick='() => Stage(Prompts["Growth analysis"], true)'>Analyze results</button>
+                        }
+                    </div>
+                    <label>Ask for help
+                        <select value="" @onchange="Focus"><option value="">Choose a starting point…</option>
+                            @foreach(var item in Prompts){ <option value="@item.Key">@item.Key</option> }
+                        </select>
+                    </label>
+                    @if(reference!=null)
+                    {
+                        <details><summary>Revising a previous answer</summary><p class="copy">@reference</p></details>
+                        <button @onclick="()=>reference=null">Remove previous answer</button>
+                    }
+                    <label><input type="checkbox" @bind="include" /> Include brand, current drafts and results</label>
+                    @if (include) { <details><summary>Preview shared context</summary><p class="copy">@Context()</p></details> }
+                    else { <small>Direct message. Use this for creative tools or research commands.</small> }
+                </ComposerTools>
+            </ContextualAgentChat>
+        }
+        else if (State.Agents.Length == 0)
+        {
+            <p>Plan on your own or add a teammate to review your work here.</p>
+            <a href="@($"/organizations/{OrganizationId}/employees/marketplace")">Find a specialist</a>
+        }
+        else
+        {
+            <p>Select who you want to work with. You can preview what you share before sending.</p>
+        }
+    </section>
+</aside>
+
+@code {
+    [Parameter] public Guid OrganizationId { get; set; }
+    [Parameter,EditorRequired] public MarketingSnapshot State { get; set; } = default!;
+    [Parameter] public Guid? Lead { get; set; }
+    [Parameter] public Guid CampaignId { get; set; }
+    [Parameter] public bool Open { get; set; } = true;
+    [Parameter] public EventCallback Close { get; set; }
+    [Parameter] public string CampaignName { get; set; } = "";
+    [Parameter] public Guid? MediaId { get; set; }
+    [Parameter] public Guid? PostId { get; set; }
+    [Parameter] public bool ShowLibrary { get; set; }
+    [Parameter] public string Field { get; set; } = "";
+    [Parameter] public Func<string> Context { get; set; } = default!;
+    [Parameter] public Func<string,string> Original { get; set; } = default!;
+    [Parameter] public EventCallback<(string Field,string Value)> Apply { get; set; }
+    [Parameter] public EventCallback<(Guid Id,string Name,string Format,bool Logo)> UseAsset { get; set; }
+    private static readonly Dictionary<string,string> Prompts = new()
+    {
+        ["First campaign"]="Draft a practical first campaign using our existing assets. Give one free option, next steps, and how we will know it worked.",
+        ["Repurpose content"]="Rewrite only this caption for the selected channel. Preserve the offer, use our brand voice and fit the format.",
+        ["Content strategy"]="Create a seven-day editorial plan. Vary formats, include a timely seasonal opportunity, and reuse one asset three ways.",
+        ["SEO analysis"]="Suggest relevant search questions, a page title, description and one useful landing page improvement. Label keyword hypotheses.",
+        ["Growth analysis"]="Interpret our recorded customer results. Suggest one A/B test with a metric, minimum observation period and stop rule.",
+        ["Media buying"]="Compare radio, streaming, TV, outdoor and digital placements for this audience. Draft a request for quotes and a break-even check. Flag missing rates.",
+        ["Email marketing"]="Draft an opt-in email with subject, short body, call to action and unsubscribe reminder. Supply copy only.",
+        ["Community management"]="Triage the selected customer message and draft a courteous reply. Flag anything that needs an owner. Do not send it.",
+        ["Art direction"]="Write a production brief for an artist with layout, crop, colors, exact approved wording and alt text.",
+        ["Create or revise media"]="Create a revised piece of media using the attached reference. Preserve the composition and change ",
+        ["Brand voice"]="Return a short, reusable brand voice guide with sample phrases based on our business."
+    };
+    private ContextualAgentChat? panel;
+    private Guid person, lastCampaign;
+    private Guid? chatId, lastPost;
+    private string? pendingRequest;
+    private string destination = "", search = "";
+    private string? problem, suggestion, reference;
+    private bool include = true, busy, libraryOpen, loadingRevision;
+    private int sequence;
+    private IReadOnlyList<LibraryAsset> library = [];
+    private readonly CancellationTokenSource stop = new();
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (lastCampaign != CampaignId || !State.Agents.Any(a => a.Id == person))
+        {
+            if (lastCampaign != CampaignId) pendingRequest = null;
+            lastCampaign = CampaignId;
+            Switch();
+            person = StudioTeam.Default(State, Lead)?.Id ?? default;
+        }
+        if (lastPost != PostId)
+        {
+            lastPost = PostId;
+            suggestion = reference = null;
+        }
+        var opening = ShowLibrary && !libraryOpen;
+        libraryOpen = ShowLibrary;
+        if (opening) await LoadLibrary();
+    }
+
+    public void SelectTeammate(Guid id)
+    {
+        if (id == person || !State.Agents.Any(x => x.Id == id)) return;
+        if (busy) { problem = "Finish the current message before switching teammates."; return; }
+        person = id;
+        Switch();
+        StateHasChanged();
+    }
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (panel == null || pendingRequest == null) return;
+        var request = pendingRequest;
+        pendingRequest = null;
+        Prepare(request);
+    }
+
+    private void Switch()
+    {
+        ++sequence;
+        chatId = null;
+        panel = null;
+        library = [];
+        problem = suggestion = reference = null;
+        include = true;
+        busy = false;
+    }
+
+    private string Compose(string input)
+    {
+        var text = include ? $"Campaign studio · {Field}\n{input}\n--- Context ---\n{Context()}" : input;
+        return reference == null ? text : $"{text}\nPrevious draft for reference only\n{reference}";
+    }
+
+    private void Refine(string answer)
+    {
+        reference = answer;
+        include = true;
+        suggestion = null;
+    }
+
+    public void Prepare(string request)
+    {
+        if (panel == null)
+        {
+            pendingRequest = request;
+            return;
+        }
+        Stage(request, !request.StartsWith("Research ", StringComparison.Ordinal));
+        StateHasChanged();
+    }
+
+    private void Focus(ChangeEventArgs e)
+    {
+        if (e.Value is string key && Prompts.TryGetValue(key, out var value))
+            Stage(value, key != "Create or revise media");
+    }
+
+    private void Stage(string request, bool shareContext)
+    {
+        if (panel?.Choose(request) != true) { problem = "Finish the current message first."; return; }
+        reference = problem = null;
+        include = shareContext;
+    }
+
+    private Task HistoryUpdated(Guid id)
+    {
+        chatId = id;
+        return LoadLibrary();
+    }
+
+    private async Task ReviseMedia()
+    {
+        if (loadingRevision || MediaId is not Guid assetId || chatId is not Guid room) return;
+        var version = sequence;
+        loadingRevision = true;
+        try
+        {
+            // Attach only a file that belongs to this direct conversation.
+            var page = await ReadLibrary(room);
+            if (sequence != version || room != chatId || assetId != MediaId) return;
+            var item = page?.Items.FirstOrDefault(x => x.ConversationId == room && x.Asset.Id == assetId);
+            if (item == null)
+            {
+                problem = "This file isn’t in this chat’s library. Request a revision from its original message or upload a reference here.";
+                return;
+            }
+            AttachDraft((item.Asset, "Revise the attached media. Preserve the composition and change "));
+        }
+        catch (Exception)
+        {
+            if (version == sequence) problem = "The file could not be checked. Try opening the media library.";
+        }
+        finally { loadingRevision = false; }
+    }
+
+    private Task<MediaLibraryPage?> ReadLibrary(Guid id) => Http.GetFromJsonAsync<MediaLibraryPage>(
+        $"api/media-assets/library?organizationId={OrganizationId}&conversationId={id}&all=true", stop.Token);
+
+    private async Task LoadLibrary()
+    {
+        if (!ShowLibrary || chatId is not Guid id || stop.IsCancellationRequested) return;
+        var version = ++sequence;
+        try
+        {
+            var page = await ReadLibrary(id);
+            if (version == sequence) { library = page?.Items ?? []; problem = null; }
+        }
+        catch (Exception)
+        {
+            if (version == sequence) { library = []; problem = "Unable to load files. Try Refresh files."; }
+        }
+    }
+
+    private Task Pick(Guid id, string name, string format, bool logo) => UseAsset.InvokeAsync((id, name, format, logo));
+
+    private async Task Accept()
+    {
+        if (suggestion != null) await Apply.InvokeAsync((destination, suggestion));
+        suggestion = null;
+    }
+
+    private void AttachDraft((MediaAssetResponse Asset, string Brief) revision)
+    {
+        if (chatId is not Guid id || panel?.StageAttachment(id, revision.Asset, revision.Brief) != true)
+        {
+            problem = "Finish the current message or remove a file before requesting a revision.";
+            return;
+        }
+        reference = problem = null;
+        include = false;
+    }
+
+    public void Dispose()
+    {
+        ++sequence;
+        stop.Cancel();
+        stop.Dispose();
+    }
+}

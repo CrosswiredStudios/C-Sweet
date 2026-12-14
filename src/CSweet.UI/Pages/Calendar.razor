@@ -8,6 +8,7 @@
 
 <PageTitle>@L["Calendar.PageTitle"]</PageTitle>
 <div class="aurora-page business-workspace calendar-page">
+    <CSweet.UI.Components.Marketing.MarketingOverview OrganizationId="OrganizationId" View="Calendar" />
     <header class="calendar-header"><div><span class="business-eyebrow">@L["Calendar.PlanAhead"]</span><h1>@L["Calendar.Calendar"]</h1><p>@L["Calendar.PlanTheBusinessKeepWork"]</p></div>
         @if (_calendar?.CanCreate == true) { <button class="primary" @onclick="NewEvent">@L["Calendar.NewEvent"]</button> }
     </header>

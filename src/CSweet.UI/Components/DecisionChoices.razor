@@ -4,6 +4,13 @@
 @inject IAppLocalizer L
 
 <div class="decision-response">
+    @if (Prepared is not null)
+    {
+        <ChoiceComparison Decision="Decision" ConversationId="ConversationId" Copy="Prepared"
+            Selected="@Selected" Disabled="Disabled" SelectedChanged="SelectedChanged" DirectionInput="DirectionInput" />
+    }
+    else
+    {
     @if (ShowIncidentOutcomes)
     {
         <section class="incident-option-summary" aria-label="@L["Communications.Decision.WhatThisMeans"]">
@@ -84,6 +91,7 @@
         </div>
     }
     else { @DirectionInput }
+    }
     <div class="decision-submit">
         <DecisionExplanation OrganizationId="OrganizationId" ConversationId="ConversationId" DecisionId="Decision.Id" Option="SelectedOption" />
         @ConfirmButton
@@ -91,6 +99,7 @@
 </div>
 
 @code {
+    [CascadingParameter] private PreparedChoices? Prepared { get; set; }
     public const string Other = "__other__";
     [Parameter] public Guid OrganizationId { get; set; }
     [Parameter] public Guid ConversationId { get; set; }
@@ -118,7 +127,7 @@
 
     protected override Task OnParametersSetAsync()
     {
-        if (!ShowIncidentOutcomes && SingleOption(Decision) is null && SelectedOption is { } choice && !_wording.ContainsKey(choice))
+        if (Prepared is null && !ShowIncidentOutcomes && SingleOption(Decision) is null && SelectedOption is { } choice && !_wording.ContainsKey(choice))
             return LoadWordingAsync(choice);
         return Task.CompletedTask;
     }

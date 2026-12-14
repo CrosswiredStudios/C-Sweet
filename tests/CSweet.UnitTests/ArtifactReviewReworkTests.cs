@@ -1,4 +1,8 @@
 using System.Text.Json;
+using CSweet.Agent.Testing;
+using CSweet.AgentHost.Broker;
+using Sdk = CSweet.Agent.SDK;
+using CSweet.Contracts.Core;
 using CSweet.Domain.Core;
 using CSweet.Domain.Security;
 using CSweet.Domain.Setup;
@@ -99,6 +103,169 @@ public sealed class ArtifactReviewReworkTests
         loaded!.Status = WorkSprintExecutionStatus.Paused;
         await WorkOrchestrationBoardState.SaveBoardChangesAsync(f.Db, loaded, now.AddSeconds(3), default);
         Assert.NotNull((await f.Db.ScopedActionGrants.FindAsync(currentGrant.Id))!.RevokedAt);
+    }
+
+    [Fact, Trait("Category", "AgentHarness")]
+    public async Task DeniedReviewResumesOnceAndReadsOnlyLeasedPinnedRevision()
+    {
+        await using var f = new Fixture(true, new DbContextOptionsBuilder<CSweet.Infrastructure.Persistence.CSweetDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString())
+            .ConfigureWarnings(w => w.Ignore(Microsoft.EntityFrameworkCore.Diagnostics.InMemoryEventId.TransactionIgnoredWarning)).Options);
+        await f.Seed();
+        var plan = await f.Configure();
+        await f.Activate(plan);
+        var db = f.Db;
+        var now = DateTimeOffset.UtcNow;
+        var installation = Guid.NewGuid();
+        f.Qa.EmployeeType = EmployeeType.Agent;
+        f.Qa.AgentInstallationId = installation;
+        var document = Guid.NewGuid();
+        var pin = Guid.NewGuid();
+        var draft = Guid.NewGuid();
+        var package = Guid.NewGuid();
+        const string content = "Approved plan";
+        var hash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(content)));
+        db.CoreArtifacts.Add(new() { Id = document, OrganizationId = f.Org, DocumentType = "plan", LatestRevisionId = draft,
+            AcceptedRevisionId = pin, Revisions = [
+                new() { Id = pin, OrganizationId = f.Org, Content = content, ContentSha256 = hash, Status = ArtifactRevisionStatus.Accepted },
+                new() { Id = draft, OrganizationId = f.Org, Content = "Private draft" }] });
+        db.ArtifactPackages.Add(new() { Id = package, OrganizationId = f.Org, AcceptedAt = now, Status = ArtifactDocumentStatus.Approved,
+            Members = [new() { Id = Guid.NewGuid(), ArtifactId = document, AcceptedRevisionId = pin, RequiredDocumentType = "plan" }] });
+        ArtifactPackageMemberDigest[] members = [new(document, pin, "plan", hash)];
+        var planning = JsonSerializer.Deserialize<WorkItemPlanningSpecification>(f.Task.PlanningSpecificationJson!, Json)! with
+        { ArtifactPackageDigest = new(package, 1, ArtifactPackageDigestCalculator.Calculate(package, 1, members), now, members) };
+        f.Task.PlanningSpecificationJson = JsonSerializer.Serialize(planning, Json);
+        var policy = new CSweet.Domain.WorkManagement.WorkOrchestrationPolicyRevision
+        { Id = Guid.NewGuid(), OrganizationId = f.Org, BoardId = f.Board.Id,
+          Stages = [new() { Id = Guid.NewGuid(), Key = "quality", Type = WorkOrchestrationStageType.AgentExecution }] };
+        var run = new WorkSprintExecution { Id = Guid.NewGuid(), OrganizationId = f.Org, BoardId = f.Board.Id,
+            PolicyRevisionId = policy.Id, Status = WorkSprintExecutionStatus.Active };
+        var item = Item();
+        item.Id = Guid.NewGuid();
+        item.WorkItem = f.Task;
+        run.Items.Add(item);
+        var qa = new Stage { Id = Guid.NewGuid(), StageKey = "quality", Traversal = 1, OrganizationUserId = f.Qa.Id,
+            AgentInstallationId = installation, PrincipalKind = WorkOrchestrationPrincipalKind.AgentInstallation,
+            StageType = WorkOrchestrationStageType.AgentExecution };
+        item.Stages.Add(qa);
+        const string error = "QA could not invoke platform.artifact.read.v1 (Denied): " +
+            """{"code":"Denied","message":"The agent has no grant for this action on this exact document."}""";
+        var failed = new WorkExecutionAttempt { Id = Guid.NewGuid(), Attempt = 1, StartedAt = now.AddSeconds(-5),
+            CompletedAt = now, Status = WorkExecutionAttemptStatus.Completed };
+        failed.ResultJson = JsonSerializer.Serialize(new WorkExecutionOutcomeV1(qa.Id, failed.Id, WorkExecutionDispositions.Blocked,
+            "blocked", error, JsonSerializer.SerializeToElement(new { qaProcessingError = error }), [], [error]), Json);
+        qa.Attempts.Add(failed);
+        qa.Status = WorkStageExecutionStatus.Blocked;
+        qa.LastOutcomeCode = "blocked";
+        item.Status = WorkItemExecutionStatus.Blocked;
+        f.Task.Status = WorkTaskStatus.Blocked;
+        qa.LastError = item.BlockedReason = f.Task.BlockReason = error;
+        var denial = new AuditEvent { Id = Guid.NewGuid(), OrganizationId = f.Org, EventType = "artifact.access.denied",
+            EntityType = "Artifact", EntityId = Guid.NewGuid(), Outcome = "Denied", ActorInstallationId = installation,
+            ActorOrganizationUserId = f.Qa.Id, OccurredAt = now.AddSeconds(-2), MetadataJson = """{"action":"artifact.read"}""" };
+        db.AddRange(policy, run, denial);
+        await db.SaveChangesAsync();
+        WorkOrchestrator Scheduler() => new(db, null!, null!, null!, [], TimeProvider.System, null!);
+        await Scheduler().RecoverReviewReadsAsync(run, policy, now, default);
+        Assert.Equal(WorkStageExecutionStatus.Blocked, qa.Status);
+        db.AuditEvents.Add(new() { Id = Guid.NewGuid(), OrganizationId = f.Org, EventType = denial.EventType,
+            EntityType = denial.EntityType, EntityId = document, Outcome = denial.Outcome, ActorInstallationId = installation,
+            ActorOrganizationUserId = f.Qa.Id, OccurredAt = now.AddSeconds(-1), MetadataJson = denial.MetadataJson });
+        await db.SaveChangesAsync();
+        await Scheduler().RecoverReviewReadsAsync(run, policy, now, default);
+        await WorkOrchestrationBoardState.SaveBoardChangesAsync(db, run, now, default);
+        Assert.Equal(WorkStageExecutionStatus.Pending, qa.Status);
+        Assert.Equal(failed.Id, (await db.WorkOrchestrationEvents.SingleAsync(e => e.EventType == "stage.review-source.recovery")).AttemptId);
+        var retry = new WorkExecutionAttempt { Id = Guid.NewGuid(), Attempt = 2, Status = WorkExecutionAttemptStatus.Pending };
+        retry.StageExecutionId = qa.Id;
+        db.WorkExecutionAttempts.Add(retry);
+        qa.Status = WorkStageExecutionStatus.Dispatching;
+        var instance = new AgentRuntimeInstance { Id = Guid.NewGuid(), TickId = Guid.NewGuid(), AgentInstallationId = installation,
+            QueuedAt = now, RuntimeDeadlineAt = now.AddMinutes(30) };
+        db.AddRange(instance, new AgentInstallation { Id = installation, BusinessId = f.Org.ToString(), InstallationKey = Guid.NewGuid(),
+            PackageVersionId = Guid.NewGuid(), IsEnabled = true, RevisionStatus = PluginRevisionStatus.Active });
+        await db.SaveChangesAsync();
+        var assignment = new WorkExecutionAssignment(item.Id, qa.Id, retry.Id, f.Org, Guid.NewGuid(), f.Board.Id, f.Task.Id,
+            WorkExecutionScopes.Task, null, 0, run.Id, run.SprintId, 1, "review", policy.Id, "quality", 1, 2, now.AddMinutes(1),
+            "Verify", JsonSerializer.SerializeToElement(new { }), JsonSerializer.SerializeToElement(planning, Json), [],
+            await WorkOrchestrator.ReadPrerequisitesAsync(db, f.Board, planning, [], false, default));
+        var inbox = new CSweet.Infrastructure.Setup.AgentWorkInbox(db,
+            new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider(), TimeProvider.System);
+        var work = await inbox.EnqueueAsync(f.Org.ToString(), installation, AgentWorkKind.Capability, WorkManagementCapabilityNames.ExecutionRun,
+            JsonSerializer.SerializeToElement(assignment, Json), "recovered", now.AddMinutes(5),
+            sourceType: "WorkStageExecution", sourceId: qa.Id.ToString());
+        retry.AgentWorkItemId = work.Id;
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        var claim = await inbox.ClaimAsync(new McpAgentSession { Id = Guid.NewGuid(), RuntimeInstanceId = instance.Id,
+            TickId = instance.TickId, OrganizationId = f.Org.ToString(), AgentInstallationId = installation }, default);
+        Assert.NotNull(claim);
+        Assert.Equal(work.Id, claim.WorkId);
+        Assert.Equal(WorkExecutionAttemptStatus.Running, (await db.WorkExecutionAttempts.FindAsync(retry.Id))!.Status);
+        var session = new AgentSession("session", "reviewer", installation.ToString(), f.Org.ToString(), "runtime", "tick",
+            new AuthorizedAgentGrant(new HashSet<string>(), new HashSet<string>(), new HashSet<string> { Sdk.PlatformCapabilities.ArtifactRead }, 1));
+        for (var replay = 0; replay < 2; replay++)
+        {
+            db.ChangeTracker.Clear();
+            var runtime = new Sdk.AgentTestRuntime();
+            var handler = new ArtifactCapabilityHandler(db, null!, new TestAuditEventWriter(), TimeProvider.System);
+            runtime.RegisterCapability<JsonElement, JsonElement>(Sdk.PlatformCapabilities.ArtifactRead, async (input, token) =>
+            {
+                await foreach (var response in handler.HandleAsync(session, new() { RequestId = "read", Capability = Sdk.PlatformCapabilities.ArtifactRead,
+                    Payload = JsonPayload.FromUtf8(input.GetRawText()) }, token))
+                {
+                    Assert.True(response.Succeeded, response.Error);
+                    return response.Payload.ToElement();
+                }
+                throw new InvalidOperationException();
+            });
+            var host = new AgentTestHost(new Reviewer(), runtime, businessId: f.Org.ToString(), installationId: installation.ToString());
+            var result = await host.ExecuteCapabilityAsync(claim.Name, claim.Payload);
+            Assert.True(result.Succeeded, result.Error);
+            Assert.Equal(pin, result.Value!.Value.GetGuid());
+        }
+        Assert.Null(await WorkOrchestrator.AssignedPrerequisiteAsync(db, f.Org, f.Qa.Id, Guid.NewGuid(), document, now, default));
+        Assert.Null(await WorkOrchestrator.AssignedPrerequisiteAsync(db, f.Org, f.Qa.Id, installation, document, claim.LeaseExpiresAt, default));
+        var retained = await db.WorkSprintExecutions.Include(x => x.Items).ThenInclude(x => x.WorkItem)
+            .Include(x => x.Items).ThenInclude(x => x.Stages).ThenInclude(x => x.Attempts).SingleAsync(x => x.Id == run.Id);
+        var blocked = retained.Items.Single();
+        var repeated = blocked.Stages.Single();
+        var second = repeated.Attempts.Single(a => a.Id == retry.Id);
+        second.Status = WorkExecutionAttemptStatus.Completed;
+        second.CompletedAt = now.AddSeconds(2);
+        second.ResultJson = failed.ResultJson!.Replace(failed.Id.ToString(), second.Id.ToString());
+        repeated.Status = WorkStageExecutionStatus.Blocked;
+        blocked.Status = WorkItemExecutionStatus.Blocked;
+        blocked.WorkItem!.Status = WorkTaskStatus.Blocked;
+        repeated.LastError = blocked.BlockedReason = blocked.WorkItem.BlockReason = error;
+        db.AuditEvents.Add(new() { Id = Guid.NewGuid(), OrganizationId = f.Org, EventType = denial.EventType,
+            EntityType = denial.EntityType, EntityId = document, Outcome = denial.Outcome, ActorInstallationId = installation,
+            ActorOrganizationUserId = f.Qa.Id, OccurredAt = now.AddSeconds(1), MetadataJson = denial.MetadataJson });
+        await db.SaveChangesAsync();
+        await Scheduler().RecoverReviewReadsAsync(retained, policy, now.AddSeconds(3), default);
+        Assert.Equal(WorkStageExecutionStatus.Blocked, repeated.Status);
+        retained.Status = WorkSprintExecutionStatus.Paused;
+        await db.SaveChangesAsync();
+        Assert.Null(await WorkOrchestrator.AssignedPrerequisiteAsync(db, f.Org, f.Qa.Id, installation, document, now, default));
+        Assert.False(await db.ScopedActionGrants.AnyAsync(g => g.ScopeId == document));
+        Assert.Single(await db.WorkOrchestrationEvents.Where(e => e.EventType == "stage.review-source.recovery").ToListAsync());
+    }
+
+    private sealed class Reviewer : Sdk.CSweetAgentBase
+    {
+        public override string AgentId => "reviewer";
+        public override string Version => "1.0.0";
+        protected override async Task<Sdk.AgentWorkResult> ExecuteCapabilityCoreAsync(Sdk.AgentCapabilityRequest request,
+            Sdk.AgentRuntimeContext context, CancellationToken ct)
+        {
+            var assignment = request.Payload.Deserialize<WorkExecutionAssignment>(Json)!;
+            var evidence = Assert.Single(assignment.Evidence);
+            Assert.True(WorkArtifactDelivery.TryRead(JsonSerializer.Deserialize<JsonElement>(evidence.Value), out var source));
+            var document = await context.Platform.Artifacts.GetAsync(source.ArtifactId, ct);
+            var revision = Assert.Single(document.Revisions);
+            Assert.Equal(source.Sha256, revision.ContentSha256);
+            return Sdk.AgentWorkResult.Success(revision.Id);
+        }
     }
 
     private static WorkItemExecution Item() => new() { Traversal = 1, CurrentStageKey = "quality",

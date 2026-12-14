@@ -88,6 +88,7 @@ public sealed partial class WorkItemMutationEngine(CSweetDbContext db, TimeProvi
             .ToListAsync(cancellationToken);
         var now = clock.GetUtcNow();
         await CoalesceAvailableDeliveriesAsync(now, cancellationToken);
+        await WakeResolvedManagerReviewsAsync(now, cancellationToken);
         await RecoverBlockedCoordinationCommitmentsAsync(now, cancellationToken);
         await RecoverAgentUpdatedBlockedWorkAsync(now, cancellationToken);
         await RecoverProviderBlockedWorkAsync(now, cancellationToken);

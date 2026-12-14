@@ -61,6 +61,25 @@ public sealed class MarketplaceAgentProfileTests
         Assert.Equal($"/api/core/organizations/{organizationId:D}/agents/catalog-profile?agentReference={Uri.EscapeDataString(reference)}", handler.RequestUri!.PathAndQuery);
     }
 
+    [Theory]
+    [InlineData(AgentCatalogSource.FirstPartyCatalog, AgentAvailabilityState.AvailableToInstall, true)]
+    [InlineData(AgentCatalogSource.FirstPartyCatalog, AgentAvailabilityState.Planned, false)]
+    [InlineData(AgentCatalogSource.Installed, AgentAvailabilityState.InstalledEnabled, false)]
+    [InlineData(AgentCatalogSource.Marketplace, AgentAvailabilityState.AvailableToInstall, false)]
+    public async Task Only_available_first_party_profiles_link_to_install_review(AgentCatalogSource source,
+        AgentAvailabilityState availability, bool eligible)
+    {
+        const string url = "https://github.com/example/research-agent";
+        var agent = Agent() with { Source = source, RepositoryUrl = url, Availability = availability };
+        var html = await Render(new() { [nameof(MarketplaceAgentProfile.Agent)] = agent });
+        Assert.Equal(eligible, html.Contains($"/settings/agents?repositoryUrl={Uri.EscapeDataString(url)}&amp;queueInstall=true"));
+        var business = await Render(new() { [nameof(MarketplaceAgentProfile.Agent)] = agent,
+            [nameof(MarketplaceAgentProfile.OrganizationId)] = Guid.NewGuid(),
+            [nameof(MarketplaceAgentProfile.ReviewHireRequested)] = EventCallback.Factory.Create(this, () => { }) });
+        Assert.DoesNotContain("queueInstall=true", business);
+        if (eligible) Assert.Contains("Review and hire", business);
+    }
+
     private static AvailableAgent Agent() => new("local:test", "com.example.agent", AgentCatalogSource.LocalDirectory, [],
         AgentAvailabilityState.AvailableToInstall, null, "Evelyn", "Coordinates business priorities.", "C-Sweet", "Leadership", [], [],
         ["executive.operations"], null, "USD", null, 0, null, null, .8m, "Local source", RoleName: "Chief of Staff");

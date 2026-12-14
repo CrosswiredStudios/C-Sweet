@@ -17,6 +17,16 @@ Choose **Find a Business Affairs manager** in an unstaffed workspace to open the
 
 ## Owner journeys
 
+Start on **Overview → Get started**. `AffairsPlanner` saves a private draft after each step. **Save & exit** leaves the company profile and records unchanged. Resume the draft, check the proposed company name, structure, state and topics, then choose **Create checklist**. Existing records of the same type are reused. Deselecting a topic preserves earlier work. Use **Add filing** or **Add IP record** for a second matter of the same type. **My checklist** derives progress from the saved records and opens the relevant task. A completed task reflects what the owner recorded.
+
+**Review a document** from restricted Documents. The current CEO selects **Review notice**. `AffairsService.ReviewOriginalAsync` rechecks the revision and scans the bytes before reading up to the first five text PDF pages or using local image recognition on a PNG or JPEG. Use a short excerpt for an image-only PDF, missing text or an unsupported format within an accepted file. Exclude identifiers. The parser recognizes a limited set of English phrases and US or ISO date formats. It returns closed suggestions, never excerpts. Check the original before choosing a record or an EIN confirmation. Multiple distinct labeled dates require manual selection. Confirm the date separately, then choose a reminder in **Dates & notices**. Existing Calendar links protect the current date. EIN confirmation updates the reported status without extracting a number.
+
+**Prepare a draft or handoff**. From a filing or IP record, choose a worksheet or professional review packet. Overview supports a company-only review. The downloaded ZIP contains a printable `Review.html` with owner-reported details, outstanding questions and, for worksheets, topic-specific prompts. It excludes the stored EIN value. Officer details, business activity, private notes and up to four originals require explicit selection. Check selected originals for sensitive information. The ZIP is unencrypted and stays with the owner. Nothing is sent to an external reviewer. Record access is audited.
+
+On **EIN & tax IDs**, a partial [IRS Form SS-4](https://www.irs.gov/pub/irs-pdf/fss4.pdf) draft is available when the reviewed template matches. It fills registered name, trade name and optional owner-entered mailing lines. Verify the values in a compatible PDF reader and follow the [IRS instructions](https://www.irs.gov/instructions/iss4). The draft is unavailable during existing-number checks, after submission or issuance, or when the template cannot be verified. Other jurisdictions and topics use worksheets. No automated signing, payment or filing takes place.
+
+**IP records** support rights owner, contributors, territory, filing and disclosure dates, ownership or license history, supporting evidence and a renewal or follow-up date. For independent follow-ups use additional records. Verify deadlines with a qualified professional.
+
 - **Start a company**. Save the chosen structure and formation state in Company. In Filings, add a formation record, select it and choose **Prepare formation packet**. Review the proposed fields before requesting a specialist. Use **Check official source**, **Get filing steps** and **Create company draft** as offered. Each action requires a separate confirmation. A draft goes to company Documents under the owner's stewardship.
 - **Get or recover an EIN**. Choose new, existing, recovery or other methods in EIN & tax IDs. The assistant can explain the routes. The owner completes the application directly with the IRS. Save the reported status, optionally store the issued number and link a confirmation letter. Reveal and download are separate recorded actions. Never put personal tax IDs in C-Sweet.
 - **Track a filing or IP matter**. Enter the private label, owner-reported status, reference and date source. Add supporting originals from the record. For a patent, the assistant can use applicant type and disclosure status. Keep technical details and unpublished materials out of conversations. A status change does not verify agency action.
@@ -44,7 +54,29 @@ Manager 0.3.1 refuses to reopen a linked packet after submission. With 0.3.2, us
 
 Run `dotnet test tests/CSweet.UnitTests -c Release --filter "FullyQualifiedName~BusinessAffairs|FullyQualifiedName~BusinessCalendarTests"` for Razor interaction, storage, access, migration and Calendar checks. Run `dotnet test tests/CSweet.IntegrationTests -c Release --filter FullyQualifiedName~BusinessAffairs` for authenticated HTTP and database checks. The HTTP fixture uses test authentication and skips antiforgery middleware. The database test requires `CSWEET_AFFAIRS_TEST_POSTGRES` pointing to a disposable PostgreSQL database named with the prefix `affairs_validation`. It applies real migrations, rebuilds the Data Protection provider, interrupts a save and races three reminder requests. It leaves synthetic data in the disposable database. Never target a company database.
 
+### Checking the Business Affairs layout
+
+The seven `BusinessAffairsRenderingTests.WorkspaceActionsHaveLabelsAndKeepTheCurrentSection` cases can export synthetic markup from the real Razor components. Use an empty folder for each run. With Python Playwright and Chrome installed, run the following from the repository root in PowerShell.
+
+```powershell
+$ui = New-Item -ItemType Directory -Path "artifacts/affairs-ui-$([guid]::NewGuid().ToString('N'))"
+try {
+    $env:CSWEET_AFFAIRS_UI_FIXTURES = $ui.FullName
+    dotnet test tests/CSweet.UnitTests -c Release --artifacts-path "$ui/build" --filter FullyQualifiedName~WorkspaceActionsHaveLabelsAndKeepTheCurrentSection
+    if ($LASTEXITCODE) { throw "Fixture generation failed" }
+} finally {
+    Remove-Item Env:CSWEET_AFFAIRS_UI_FIXTURES -ErrorAction SilentlyContinue
+}
+python scripts/test-business-affairs-ui.py "$ui" --channel chrome --screenshots
+```
+
+The browser loads MudBlazor, the shared app stylesheet and the compiled component styles in the same order as the web app. It checks light and gold layouts at seven widths for overflow, visible navigation, labeled primary actions and at least 4.5 to 1 text contrast on filled controls. The snapshots are offline and use sample records. The separate Razor event tests exercise the EIN choices and assistant confirmations.
+
 ## Storage and recovery
+
+Open **Settings → Storage → Set up protected storage** or `/settings/business-affairs` as a host administrator after initial setup. The guide builds a JSON or environment preview locally. The only server request is a no-store POST to `/api/administration/business-affairs/test`. The host tests a random value against the configured dedicated provider and a benign stream against the configured loopback scanner. These checks do not validate historical recovery, scanner signatures or text recognition quality. The browser cannot install services, set paths or rotate keys.
+
+On a new Windows host choose a trusted, persistent parent directory. In elevated PowerShell review `./scripts/Initialize-BusinessAffairsStorage.ps1 -ServiceAccount 'DOMAIN\Account' -WhatIf` and substitute the actual API account. Run without `-WhatIf` to create an access-controlled key directory and print the settings to merge. The script refuses existing directories. For an existing deployment preserve the key directory and certificates. Install a local scanner using the guide, review the [ClamAV container instructions](https://docs.clamav.net/manual/Installing/Docker.html) if using Docker, and verify the selected image and signature update process. Apply settings to every API instance, restart, rerun the checks and complete any protection batches in Documents.
 
 Configure the API service before collecting originals or an EIN. Use the same settings and key material on every API replica.
 
@@ -53,6 +85,7 @@ Configure the API service before collecting originals or an EIN. Use the same se
 | `CSweet__BusinessAffairs__KeyDirectory` | An existing absolute path on durable storage separate from the database. Grant access only to the service identity and authorized recovery operators. Never use an ephemeral container filesystem. |
 | `CSweet__BusinessAffairs__CertificateThumbprint` | Optional X.509 protection for new keys. In production, use this or separately managed encryption at rest. Protect access to the private key, retain older certificates for recovery and test rotation. |
 | `CSweet__BusinessAffairs__ClamPort` | TCP port for a trusted local clamd on IPv4 loopback in the same network namespace. Keep signatures current, restrict the listener and allow at least 5 MiB per stream. Check scanner health separately. |
+| `CSweet__BusinessAffairs__TesseractPath` | Optional absolute path to a trusted administrator-managed Tesseract executable with English data. Use a restricted API identity. Image recognition uses standard input and output with a 20-second limit. |
 
 `AffairsStorage.Create` selects the dedicated ring for all new register writes when configured. Without it, owners can track status and existing records using the original ring. Saving a new EIN or original requires separate keys. Upload and download both require a positive local scan. A timeout, unexpected response or missing scanner prevents transfer. Configuration flags in the UI indicate configuration, not scanner health. Only the isolated Testing environment allows missing services for fixtures. Never designate a deployed environment as Testing. See [Data Protection key management](https://learn.microsoft.com/en-us/aspnet/core/security/data-protection/configuration/overview?view=aspnetcore-10.0) and the [ClamAV protocol](https://docs.clamav.net/manual/Usage/ClamdProtocol.html).
 
@@ -62,15 +95,19 @@ After a backup, use **Move next batch to separate keys** until the pending count
 
 ## Monitoring and dates
 
+`AffairsMonitor` runs shortly after startup and daily in non-test hosts. `AffairsSources.RefreshAsync` checks four fixed public URLs with redirects and cookies disabled. It compares California and Wyoming PDFs, normalized Delaware text and the official SS-4 PDF against reviewed SHA-256 values. No company data is in the requests. Changed, unavailable or stale sources pause affected estimates or form prefill. Check **Overview → Source monitoring & storage**. Recheck the original guidance before updating fingerprints or form fields. Run `ReviewedSourcesAndOfficialTemplateStillMatch` with `CSWEET_TEST_AFFAIRS_SOURCES=1` to test real downloads and reopen a synthetic draft.
+
+`AffairsService.CheckDatesAsync` reads the protected register and groups generic in-app notifications by current human CEO and destination. It checks follow-ups within 30 days, within a week and overdue, retention reviews, upcoming supported estimates and source changes. Saved notification keys deduplicate repeat checks. These checks never confirm an estimate, change an owner record or create an event. The API must be running for checks to occur.
+
 `AffairsService.AlertsAsync` checks active manager dependencies, due document reviews, elapsed open follow-ups and calendar links on each workspace read. Reminders are checked against the current CEO's durable Calendar delivery 15 minutes after 9 AM in the saved time zone. On a warning, check the event owner, revision and existing reminders before replacing a link. A specialist warning calls for a check of the requested capability, active provider and binding. Inspect failed conversation turns using [chat diagnostics](../chat-turn-diagnostics.md). These are workspace checks, with no out-of-band paging.
 
 `AffairsSchedule.For` shows editable estimates for domestic LLCs based on the saved formation date. The initial California estimate is shown for one year after its date. Recurring estimates cover the latest elapsed and next cycles where applicable. The preview omits holidays, special cases and changes in company status. Review the state record and notice, then change the date source before adding a reminder. A planning record never invokes a specialist packet. The supported sources are the [California Secretary of State](https://bpd.cdn.sos.ca.gov/bizfile/welcome-letter-llc.pdf), [Delaware Division of Corporations](https://corp.delaware.gov/alt-entitytaxinstructions/) and [Wyoming Secretary of State](https://sos.wyo.gov/Business/docs/HowToCreateAWyomingCompany.pdf). Other jurisdictions and entity types use owner-entered notices.
 
-Run `python scripts/test-business-affairs-sources.py` for the three public references. The weekly GitHub workflow requires publication on the default branch and enabled Actions. It flags changes to PDF bytes, normalized HTML, availability or review age. A failure requires a person to review the official text, suspend affected guidance as needed, correct formulas and fixtures, update the reviewed fingerprints and advance `LastReviewed` only after review. CI does not update running instances. The UI suppresses estimates after 90 days. Run the research specialist's live page tests separately.
+Run `python scripts/test-business-affairs-sources.py` for the three state sources and the SS-4 template. The weekly GitHub workflow requires publication on the default branch and enabled Actions. It flags changes to PDF bytes, normalized HTML, availability or review age. A failure requires a person to review the official text, suspend affected guidance as needed, correct formulas and fixtures, update the reviewed fingerprints and advance `LastReviewed` only after review. CI does not update running instances. The UI suppresses estimates after 90 days. Run the research specialist's live page tests separately.
 
 ## Manager 0.3.2 release checks
 
-All 52 [workflow cases](../../../tests/CSweet.BusinessAffairsWorkflow.Tests/README.md) passed using the downloaded releases. The 46 agent cases used production callbacks with scripted dependencies. The other six checked catalog previews. A separate installation test used GitHub and verified all five specialist bindings after reopening the test company's data. Public downloads worked without credentials. The installation test used authenticated GitHub metadata requests after the anonymous quota ran out.
+All 56 [workflow cases](../../../tests/CSweet.BusinessAffairsWorkflow.Tests/README.md) passed using the downloaded releases. The 50 agent cases used production callbacks with scripted dependencies. The other six checked catalog previews. A separate installation test used GitHub and verified all five specialist bindings after reopening the test company's data. Public downloads worked without credentials. GitHub rate limits can interrupt repeated catalog checks.
 
 | Regression | Cases passed | Observed outcome |
 | --- | ---: | --- |

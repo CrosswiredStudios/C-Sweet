@@ -81,6 +81,7 @@ public sealed partial class WorkDeliveryService
 
     private async Task ReconcileDeliveryAsync(WorkDeliveryPlan plan, WorkDeliveryExecution execution, ISet<Guid> runtimeHints, CancellationToken ct)
     {
+        if (execution.Status == "WaitingForRepairs") return;
         var scope = Scopes(plan).Single(x => x.Scope == execution.Scope && x.ItemId == execution.WorkItemId);
         if (execution.CandidateJson is not null && execution.Status != "WaitingForChildren")
             await RequireCandidateCurrentAsync(plan, execution, ct);
@@ -125,7 +126,7 @@ public sealed partial class WorkDeliveryService
                 await CreateReviewAsync(plan, execution, scope, execution.CurrentStageKey, ct);
             }
         }
-        if (execution.Status == "WaitingForChildren")
+        if (execution.Status is "WaitingForChildren" or "WaitingForDependencies")
         {
             if (!await TicketPredecessorsCompleteAsync(plan, scope, ct)) return;
             execution.CandidateJson = Encode(await PrepareCandidateAsync(plan, execution, ct));
@@ -347,10 +348,15 @@ public sealed partial class WorkDeliveryService
         await AuthorizeBoardAsync(plan.OrganizationId, installation, execution.BoardId, CSweet.Contracts.WorkManagement.WorkItemActions.Read, ct);
         var attempt = new WorkExecutionAttempt { Id = Guid.NewGuid(), StageExecutionId = stage.Id, Attempt = stage.Attempts.Count + 1,
             Status = WorkExecutionAttemptStatus.Pending, CreatedAt = clock.GetUtcNow(), IdempotencyKey = $"delivery:{stage.Id:N}:{stage.Attempts.Count + 1}" };
+        var handoff = await db.WorkItemComments.AsNoTracking().Where(c => c.OrganizationId == plan.OrganizationId &&
+            c.WorkItemId == scope.TicketWorkflow!.TicketId && c.Kind == "correction.ready" &&
+            c.AuthorKind == CSweet.Domain.Security.GrantSubjectKind.AutomationIdentity && c.AuthorSubjectId == execution.Id)
+            .Select(c => c.Body).SingleOrDefaultAsync(ct);
         var assignment = new WorkExecutionAssignment(execution.Id, stage.Id, attempt.Id, plan.OrganizationId, plan.WorkstreamId,
             execution.BoardId, execution.WorkItemId, scope.Scope, plan.Id, plan.ScopeRevision, null, null, execution.Revision,
             execution.WorkItemId?.ToString("D") ?? plan.Name, null, stage.StageKey, stage.Traversal, attempt.Attempt,
-            clock.GetUtcNow().AddHours(1), TicketStep(scope,stage.StageKey)!.Instructions,
+            clock.GetUtcNow().AddHours(1), TicketStep(scope,stage.StageKey)!.Instructions +
+                (handoff is null ? "" : "\n\n" + handoff),
             JsonSerializer.SerializeToElement(scope, Json), JsonSerializer.SerializeToElement(new WorkExecutionInputV1(plan.WorkstreamId, null, scope.PlanningRevision, scope.Planning)
                 { AllowedOutcomeCodes = Handler(scope, stage.StageKey) == "quality"
                     ? ["approved", "changes_requested", "awaiting-compute"] : ["approved", "changes_requested"] }, Json),

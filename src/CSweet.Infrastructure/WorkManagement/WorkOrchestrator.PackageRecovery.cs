@@ -68,7 +68,9 @@ public sealed partial class WorkOrchestrator
             if (last?.AgentWorkItemId is not { } workId || last.CompletedAt is null) continue;
             var fixture = LegacyQaImageFailure(stage, last);
             var review = IsLegacyReviewCompaction(stage);
-            if (!review && fixture is null && !IsPackageRecoverable(stage)) continue;
+            var rejected = stage is { Traversal: 0, StageType: WorkOrchestrationStageType.AgentExecution,
+                LastError: "agent-failure:v1;code=agent.rejected;retryable=false" } && last.ResultJson is null;
+            if (!review && !rejected && fixture is null && !IsPackageRecoverable(stage)) continue;
             var installation = await db.AgentInstallations.Include(i => i.PackageVersion).SingleOrDefaultAsync(i =>
                 i.Id == stage.AgentInstallationId && i.BusinessId == execution.OrganizationId.ToString() && i.IsEnabled &&
                 i.RevisionStatus == PluginRevisionStatus.Active && i.SetupState == PluginSetupState.Ready &&
@@ -86,7 +88,24 @@ public sealed partial class WorkOrchestrator
             var priorVersion = await db.AgentRunLogs.AsNoTracking().Where(l => l.AgentWorkItemId == workId &&
                     l.AgentInstallationId == installation.Id && l.AgentPackageVersion != null)
                 .OrderByDescending(l => l.StartedAt).Select(l => l.AgentPackageVersion).FirstOrDefaultAsync(token);
+            // Validation can reject before the first model call, leaving no inference log.
+            // Bind the prior package to the actual worker runtime, never to a nearby run.
+            if (rejected && priorVersion is null)
+            {
+                var runtime = await db.AgentWorkAttempts.AsNoTracking().Where(a => a.AgentWorkItemId == workId)
+                    .OrderByDescending(a => a.Attempt).Select(a => (Guid?)a.RuntimeInstanceId).FirstOrDefaultAsync(token);
+                if (runtime is null) continue;
+                var versions = await (from session in db.McpAgentSessions
+                    join prior in db.AgentPackageVersions on session.PackageVersionId equals prior.Id
+                    where session.RuntimeInstanceId == runtime && session.AgentInstallationId == installation.Id &&
+                        session.OrganizationId == execution.OrganizationId.ToString() && prior.AgentId == package.AgentId
+                    select prior.Version).Distinct().Take(2).ToArrayAsync(token);
+                if (versions.Length != 1) continue;
+                priorVersion = versions[0];
+            }
             if (string.IsNullOrWhiteSpace(priorVersion) || !IsNewerExecutor(package.Version, priorVersion)) continue;
+            if (rejected && await ReadRetainedFailureAsync(execution, stage, last, token) is not
+                { FailureCode: "agent.rejected", Error: "Assignment revision, traversal, and attempt must be positive." }) continue;
             if (review && (package.AgentId != "com.csweet.video-game-technical-director" ||
                 IsNewerExecutor("6.15.43", package.Version) || !IsNewerExecutor("6.15.43", priorVersion))) continue;
             if (fixture is not null)
@@ -103,21 +122,27 @@ public sealed partial class WorkOrchestrator
             if (await db.WorkOrchestrationEvents.AnyAsync(e => e.OrganizationId == execution.OrganizationId && e.IdempotencyKey == key, token)) continue;
             // Normal dispatch rechecks assignment, project membership, grants, source and capacity.
             // SaveBoardChangesAsync persists this state and its notification outbox in one transaction.
-            stage.Status = WorkStageExecutionStatus.Pending; stage.LastError = null; stage.RetryAt = now; stage.UpdatedAt = now;
-            var item = stage.ItemExecution!;
-            item.Status = WorkItemExecutionStatus.Pending; item.BlockedReason = null; item.UpdatedAt = now;
-            item.WorkItem!.Status = WorkTaskStatus.Ready; item.WorkItem.BlockReason = null;
-            item.WorkItem.ClaimEventId = null; item.WorkItem.ClaimExpiresAt = null;
-            item.WorkItem.WaitingReason = null; item.WorkItem.WaitingDependencyJson = null; item.WorkItem.NextReviewAt = null; item.WorkItem.WaitingOnOrganizationUserId = null;
-            item.WorkItem.UpdatedAt = now; item.WorkItem.Revision++;
-            execution.UpdatedAt = now; execution.Revision++;
+            var item = ResumeBlockedStage(execution, stage, now);
             db.WorkOrchestrationEvents.Add(new() { Id = Guid.NewGuid(), OrganizationId = execution.OrganizationId,
                 BoardId = execution.BoardId, SprintExecutionId = execution.Id, ItemExecutionId = item.Id,
                 StageExecutionId = stage.Id, AttemptId = last.Id, EventType = "stage.executor-update.recovery",
                 IdempotencyKey = key, OccurredAt = now,
                 DataJson = JsonSerializer.Serialize(new { previousVersion = priorVersion, package.Version,
-                    packageVersionId = package.Id, retainedAssignmentRevision = item.WorkItem.AssignmentRevision }, JsonOptions) });
+                    packageVersionId = package.Id, retainedAssignmentRevision = item.WorkItem!.AssignmentRevision }, JsonOptions) });
         }
+    }
+
+    private static WorkItemExecution ResumeBlockedStage(WorkSprintExecution execution, WorkStageExecution stage, DateTimeOffset now)
+    {
+        stage.Status = WorkStageExecutionStatus.Pending; stage.LastError = null; stage.RetryAt = now; stage.UpdatedAt = now;
+        var item = stage.ItemExecution!;
+        item.Status = WorkItemExecutionStatus.Pending; item.BlockedReason = null; item.UpdatedAt = now;
+        item.WorkItem!.Status = WorkTaskStatus.Ready; item.WorkItem.BlockReason = null;
+        item.WorkItem.ClaimEventId = null; item.WorkItem.ClaimExpiresAt = null;
+        item.WorkItem.WaitingReason = null; item.WorkItem.WaitingDependencyJson = null; item.WorkItem.NextReviewAt = null; item.WorkItem.WaitingOnOrganizationUserId = null;
+        item.WorkItem.UpdatedAt = now; item.WorkItem.Revision++;
+        execution.UpdatedAt = now; execution.Revision++;
+        return item;
     }
 
     private static string? LegacyQaImageFailure(WorkStageExecution stage, WorkExecutionAttempt attempt)

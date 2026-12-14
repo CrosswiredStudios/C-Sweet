@@ -477,6 +477,22 @@ Regression coverage: `AuditPayloadArrayTests` exercises nested arrays and serial
 planning specifications while verifying redaction; `PersonalTodoServiceTests` covers
 manual epic requeue and automatic agent-update recovery in fresh tracking contexts.
 
+## Manager escalation remains after the original ticket recovers
+
+Check the review's `WorkContext.WorkItemId` against the original ticket. The manager's
+review and the employee's ticket have independent statuses. `PersonalTodoReconciliationWorker`
+runs at startup and every 30 seconds. `WorkItemMutationEngine.WakeResolvedManagerReviewsAsync`
+matches self-created recovery reviews to their original ticket and current reporting relationship.
+When the source is no longer blocked or is archived, the worker queues an availability event
+for the existing review. The state change and notification commit together. A source revision
+can trigger this observation once. A repeated-failure stop on the review requires separate review.
+
+`ManagerWorkRecovery.HandleAsync` reads the current source again before closing its receipt.
+Verify the review leaves Blocked, disappears from the active overview, and completes on the
+manager's board when claimed. Source work, explicit approvals and unrelated issues retain
+their own lifecycles. Existing managers with this callback can recover after AgentHost updates.
+See `ManagerWorkRecoveryIntegrationTests.cs` for restart, redelivery and guard cases.
+
 ## Development blockers lack actionable detail
 
 `SoftwareDeveloperAgent.DevelopmentBlockerMessage` in the Software Developer repository

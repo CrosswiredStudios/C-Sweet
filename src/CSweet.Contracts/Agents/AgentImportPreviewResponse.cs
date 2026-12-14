@@ -38,6 +38,7 @@ public sealed record AgentImportPreviewResponse(
     /// <summary>For reviewed remote MCP providers, the publisher-declared endpoint that will receive connected account keys.</summary>
     public string? RemoteMcpEndpoint { get; init; }
     public int? DefaultTickFrequencySeconds { get; init; }
+    public bool IsFirstPartyCatalogRevision { get; init; }
     public string PackageSourceMode { get; init; } = "SourceBuild";
     public string? BundleDigest { get; init; }
     public string? ReleaseTag { get; init; }

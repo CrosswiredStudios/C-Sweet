@@ -1,0 +1,30 @@
+.attention-queue { color:var(--activity-text); outline:none; }
+.queue-toolbar, .filters, .attention-empty, [role=status] { display:flex; align-items:center; flex-wrap:wrap; gap:6px; }
+.queue-toolbar, .queue-checked { justify-content:space-between; font-size:.78rem; color:var(--activity-muted); }
+.queue-toolbar { margin-bottom:12px; min-height:34px; }
+.filters { gap:3px; }
+.pending-total, button { border:none; background:transparent; color:inherit; padding:7px 10px; font-size:.8rem; font-weight:500; border-radius:9px; }
+.pending-total { border-radius:18px; }
+button { cursor:pointer; min-height:34px; }
+button:hover, button[aria-pressed=true], .pending-total { color:var(--activity-accent); background:var(--activity-tint); }
+button:focus-visible { outline:2px solid var(--activity-accent); outline-offset:2px; }
+small { margin-inline-start:6px; font-size:.74rem; }
+.queue-row:not([hidden]), .empty-slot { display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:1fr; }
+.row-content { min-height:0; overflow:clip; overflow-clip-margin:5px; }
+.row-content::after { content:""; display:block; height:11px; }
+.queue-row[data-leaving], .empty-slot[data-empty=false] { grid-template-rows:0fr; opacity:0; }
+.queue-row ::deep .preparing-card { padding:18px; border-radius:16px; background:var(--activity-raised); color:var(--activity-muted); font-size:.8rem; animation:show-preparation 0s 300ms backwards; }
+@keyframes show-preparation { from { visibility:hidden; } }
+.queue-checked { font-variant-numeric:tabular-nums; }
+.attention-empty { font-size:.88rem; padding:4px 0; min-height:32px; box-sizing:border-box; }
+@media(prefers-reduced-motion:no-preference) {
+    .queue-row, .empty-slot {
+        transition:grid-template-rows 200ms cubic-bezier(.25,.75,.25,1), opacity 160ms ease-out, transform 200ms ease-out;
+    }
+    .queue-row[data-leaving] { transform:translateY(-4px); }
+    .empty-slot[data-empty=true] { transition-delay:0s, 100ms, 0s; }
+    @starting-style {
+        .queue-row:not([hidden]):not([inert]) { grid-template-rows:0fr; opacity:0; transform:translateY(5px); }
+    }
+}
+@media(prefers-reduced-motion:reduce) { .queue-row ::deep .mud-skeleton { animation:none; } }

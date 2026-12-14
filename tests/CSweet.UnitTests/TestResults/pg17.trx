@@ -1,0 +1,64 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TestRun id="162fabeb-26a3-4f70-8de4-155971231da8" name="PC@DESKTOP-1LDJV2J 2026-12-12 22:15:19" runUser="DESKTOP-1LDJV2J\PC" xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+  <Times creation="2026-12-12T22:15:19.3693352-08:00" queuing="2026-12-12T22:15:19.3693356-08:00" start="2026-12-12T22:14:27.2654874-08:00" finish="2026-12-12T22:16:57.9195935-08:00" />
+  <TestSettings name="default" id="61f4455d-5968-43b5-b30c-451ee780d3b3">
+    <Deployment runDeploymentRoot="PC_DESKTOP-1LDJV2J_2026-12-12_22_15_19" />
+  </TestSettings>
+  <Results>
+    <UnitTestResult executionId="a7f9b6ab-3c54-4d96-be18-6f2372740450" testId="0b7ae1f1-888b-ddd6-d229-b5f4116bd84a" testName="CSweet.UnitTests.DeliveryCorrectionPostgresTests.Failed_commit_rolls_back_verdict_findings_handoff_and_outbox_then_restart_recovers_once" computerName="DESKTOP-1LDJV2J" duration="00:00:50.7035680" startTime="2026-12-12T22:14:28.6649448-08:00" endTime="2026-12-12T22:15:19.3726685-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="a7f9b6ab-3c54-4d96-be18-6f2372740450" />
+    <UnitTestResult executionId="2ff133d0-4cbc-4a7b-a5f2-58eebcdcef4f" testId="c9633353-63de-1c91-cbe4-8398b9d1f6e5" testName="CSweet.UnitTests.HierarchicalDeliveryPostgresTests.FreshGameAndSoftwareDeliverCodeAndDocumentsThroughRelease(game: False, artifact: False)" computerName="DESKTOP-1LDJV2J" duration="00:00:16.8822892" startTime="2026-12-12T22:16:12.2661147-08:00" endTime="2026-12-12T22:16:29.1481596-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="2ff133d0-4cbc-4a7b-a5f2-58eebcdcef4f" />
+    <UnitTestResult executionId="d3a5e38e-8f0e-4440-991f-b554813f3d10" testId="274fb152-6bc0-d5ea-5f23-9fa52f73a32a" testName="CSweet.UnitTests.HierarchicalDeliveryPostgresTests.FreshGameAndSoftwareDeliverCodeAndDocumentsThroughRelease(game: False, artifact: True)" computerName="DESKTOP-1LDJV2J" duration="00:00:52.9153011" startTime="2026-12-12T22:15:19.3595220-08:00" endTime="2026-12-12T22:16:12.2656358-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="d3a5e38e-8f0e-4440-991f-b554813f3d10" />
+    <UnitTestResult executionId="dc15d977-3093-44a8-9c64-9a0f4dcdedd3" testId="e6be131c-d965-a6a0-c907-160733a0b856" testName="CSweet.UnitTests.HierarchicalDeliveryPostgresTests.FreshMigrationConcurrentRevisionAndOutboxRollbackAreAtomic" computerName="DESKTOP-1LDJV2J" duration="00:00:10.7415903" startTime="2026-12-12T22:16:47.0377485-08:00" endTime="2026-12-12T22:16:57.7792678-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="dc15d977-3093-44a8-9c64-9a0f4dcdedd3" />
+    <UnitTestResult executionId="a554988e-c67f-4958-a40b-880ed4de85ad" testId="9d6895e1-8fbd-1e8f-bf25-09d0e4649309" testName="CSweet.UnitTests.HierarchicalDeliveryPostgresTests.FreshGameAndSoftwareDeliverCodeAndDocumentsThroughRelease(game: True, artifact: False)" computerName="DESKTOP-1LDJV2J" duration="00:00:17.8888389" startTime="2026-12-12T22:16:29.1486413-08:00" endTime="2026-12-12T22:16:47.0372788-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="a554988e-c67f-4958-a40b-880ed4de85ad" />
+    <UnitTestResult executionId="f10cdf03-805e-4680-b0a1-f37874603548" testId="a1cd565a-9c96-0c4e-20b7-304b76c1e75f" testName="CSweet.UnitTests.HierarchicalDeliveryPostgresTests.FreshGameAndSoftwareDeliverCodeAndDocumentsThroughRelease(game: True, artifact: True)" computerName="DESKTOP-1LDJV2J" duration="00:00:50.6777674" startTime="2026-12-12T22:14:28.6658920-08:00" endTime="2026-12-12T22:15:19.3496815-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="f10cdf03-805e-4680-b0a1-f37874603548" />
+  </Results>
+  <TestDefinitions>
+    <UnitTest name="CSweet.UnitTests.HierarchicalDeliveryPostgresTests.FreshMigrationConcurrentRevisionAndOutboxRollbackAreAtomic" storage="c:\users\pc\documents\github\csweet\tests\csweet.unittests\bin\release\net10.0\csweet.unittests.dll" id="e6be131c-d965-a6a0-c907-160733a0b856">
+      <Execution id="dc15d977-3093-44a8-9c64-9a0f4dcdedd3" />
+      <TestMethod codeBase="C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\bin\Release\net10.0\CSweet.UnitTests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="CSweet.UnitTests.HierarchicalDeliveryPostgresTests" name="FreshMigrationConcurrentRevisionAndOutboxRollbackAreAtomic" />
+    </UnitTest>
+    <UnitTest name="CSweet.UnitTests.HierarchicalDeliveryPostgresTests.FreshGameAndSoftwareDeliverCodeAndDocumentsThroughRelease(game: True, artifact: True)" storage="c:\users\pc\documents\github\csweet\tests\csweet.unittests\bin\release\net10.0\csweet.unittests.dll" id="a1cd565a-9c96-0c4e-20b7-304b76c1e75f">
+      <Execution id="f10cdf03-805e-4680-b0a1-f37874603548" />
+      <TestMethod codeBase="C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\bin\Release\net10.0\CSweet.UnitTests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="CSweet.UnitTests.HierarchicalDeliveryPostgresTests" name="FreshGameAndSoftwareDeliverCodeAndDocumentsThroughRelease" />
+    </UnitTest>
+    <UnitTest name="CSweet.UnitTests.HierarchicalDeliveryPostgresTests.FreshGameAndSoftwareDeliverCodeAndDocumentsThroughRelease(game: True, artifact: False)" storage="c:\users\pc\documents\github\csweet\tests\csweet.unittests\bin\release\net10.0\csweet.unittests.dll" id="9d6895e1-8fbd-1e8f-bf25-09d0e4649309">
+      <Execution id="a554988e-c67f-4958-a40b-880ed4de85ad" />
+      <TestMethod codeBase="C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\bin\Release\net10.0\CSweet.UnitTests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="CSweet.UnitTests.HierarchicalDeliveryPostgresTests" name="FreshGameAndSoftwareDeliverCodeAndDocumentsThroughRelease" />
+    </UnitTest>
+    <UnitTest name="CSweet.UnitTests.DeliveryCorrectionPostgresTests.Failed_commit_rolls_back_verdict_findings_handoff_and_outbox_then_restart_recovers_once" storage="c:\users\pc\documents\github\csweet\tests\csweet.unittests\bin\release\net10.0\csweet.unittests.dll" id="0b7ae1f1-888b-ddd6-d229-b5f4116bd84a">
+      <Execution id="a7f9b6ab-3c54-4d96-be18-6f2372740450" />
+      <TestMethod codeBase="C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\bin\Release\net10.0\CSweet.UnitTests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="CSweet.UnitTests.DeliveryCorrectionPostgresTests" name="Failed_commit_rolls_back_verdict_findings_handoff_and_outbox_then_restart_recovers_once" />
+    </UnitTest>
+    <UnitTest name="CSweet.UnitTests.HierarchicalDeliveryPostgresTests.FreshGameAndSoftwareDeliverCodeAndDocumentsThroughRelease(game: False, artifact: True)" storage="c:\users\pc\documents\github\csweet\tests\csweet.unittests\bin\release\net10.0\csweet.unittests.dll" id="274fb152-6bc0-d5ea-5f23-9fa52f73a32a">
+      <Execution id="d3a5e38e-8f0e-4440-991f-b554813f3d10" />
+      <TestMethod codeBase="C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\bin\Release\net10.0\CSweet.UnitTests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="CSweet.UnitTests.HierarchicalDeliveryPostgresTests" name="FreshGameAndSoftwareDeliverCodeAndDocumentsThroughRelease" />
+    </UnitTest>
+    <UnitTest name="CSweet.UnitTests.HierarchicalDeliveryPostgresTests.FreshGameAndSoftwareDeliverCodeAndDocumentsThroughRelease(game: False, artifact: False)" storage="c:\users\pc\documents\github\csweet\tests\csweet.unittests\bin\release\net10.0\csweet.unittests.dll" id="c9633353-63de-1c91-cbe4-8398b9d1f6e5">
+      <Execution id="2ff133d0-4cbc-4a7b-a5f2-58eebcdcef4f" />
+      <TestMethod codeBase="C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\bin\Release\net10.0\CSweet.UnitTests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="CSweet.UnitTests.HierarchicalDeliveryPostgresTests" name="FreshGameAndSoftwareDeliverCodeAndDocumentsThroughRelease" />
+    </UnitTest>
+  </TestDefinitions>
+  <TestEntries>
+    <TestEntry testId="0b7ae1f1-888b-ddd6-d229-b5f4116bd84a" executionId="a7f9b6ab-3c54-4d96-be18-6f2372740450" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="c9633353-63de-1c91-cbe4-8398b9d1f6e5" executionId="2ff133d0-4cbc-4a7b-a5f2-58eebcdcef4f" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="274fb152-6bc0-d5ea-5f23-9fa52f73a32a" executionId="d3a5e38e-8f0e-4440-991f-b554813f3d10" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="e6be131c-d965-a6a0-c907-160733a0b856" executionId="dc15d977-3093-44a8-9c64-9a0f4dcdedd3" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="9d6895e1-8fbd-1e8f-bf25-09d0e4649309" executionId="a554988e-c67f-4958-a40b-880ed4de85ad" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="a1cd565a-9c96-0c4e-20b7-304b76c1e75f" executionId="f10cdf03-805e-4680-b0a1-f37874603548" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+  </TestEntries>
+  <TestLists>
+    <TestList name="Results Not in a List" id="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestList name="All Loaded Results" id="19431567-8539-422a-85d7-44ee4e166bda" />
+  </TestLists>
+  <ResultSummary outcome="Completed">
+    <Counters total="6" executed="6" passed="6" failed="0" error="0" timeout="0" aborted="0" inconclusive="0" passedButRunAborted="0" notRunnable="0" notExecuted="0" disconnected="0" warning="0" completed="0" inProgress="0" pending="0" />
+    <Output>
+      <StdOut>[xUnit.net 00:00:00.00] xUnit.net VSTest Adapter v3.1.5+1b188a7b0a (64-bit .NET 10.0.16)&#xD;
+[xUnit.net 00:00:00.30]   Discovering: CSweet.UnitTests&#xD;
+[xUnit.net 00:00:01.00]   Discovered:  CSweet.UnitTests&#xD;
+[xUnit.net 00:00:01.03]   Starting:    CSweet.UnitTests&#xD;
+[xUnit.net 00:02:30.16]   Finished:    CSweet.UnitTests&#xD;
+</StdOut>
+    </Output>
+  </ResultSummary>
+</TestRun>

@@ -69,18 +69,21 @@ public sealed partial class WorkDeliveryService(CSweetDbContext db, IScopedActio
         {
             case "activate" when plan.Status == "Draft":
                 await ValidateCurrentScopeAsync(plan, ct);
-                await PinTaskDeliveryAsync(plan, ct);
                 var ticketIds = Scopes(plan).Select(s => s.TicketWorkflow!.TicketId).ToArray();
                 var otherPlans = await db.WorkDeliveryPlans.AsNoTracking().Where(x => x.OrganizationId == org && x.Id != plan.Id &&
                     (x.Status == "Active" || x.Status == "Paused")).Select(x => x.ScopesJson).ToListAsync(ct);
                 if (otherPlans.Any(x => Decode<WorkDeliveryScopeSnapshot[]>(x).Any(s => s.TicketWorkflow is { } w && ticketIds.Contains(w.TicketId))))
                     throw new InvalidOperationException("A workflow ticket already belongs to an activated plan.");
+                var repairTicket = await BindRepairTicketAsync(plan, actorId, ct);
+                await PinTaskDeliveryAsync(plan, ct);
                 await ProvisionBranchesAsync(plan, ct);
                 await SuggestPipelineAsync(plan, ct);
                 foreach (var scope in Scopes(plan))
                 {
                     var execution = new WorkDeliveryExecution { Id = Guid.NewGuid(), PlanId = plan.Id, Scope = scope.Scope, WorkItemId = scope.ItemId, BoardId = scope.BoardId,
                         ScopeRevision = plan.ScopeRevision, CreatedAt = clock.GetUtcNow(), UpdatedAt = clock.GetUtcNow() };
+                    if (repairTicket.HasValue && scope.TicketWorkflow!.TicketId == repairTicket)
+                        execution.Status = "WaitingForRepairs";
                     plan.Executions.Add(execution); db.WorkDeliveryExecutions.Add(execution);
                 }
                 plan.Status = "Active"; break;

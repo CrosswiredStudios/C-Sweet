@@ -344,12 +344,35 @@ internal sealed class FreshTeamSprintPlatform(bool useSoftwareDeveloper = false,
         return await ClaimAsync(people[studio.Qa.Id]);
     }
 
-    public async Task ReportTimeoutAsync(ClaimedAgentWork lease, string command)
+    public async Task ReportRejectedAsync(ClaimedAgentWork lease, string reason)
     {
         var inbox = new AgentWorkInbox(Db, protection, clock);
-        var digest = Digest(command).ToUpperInvariant();
-        await inbox.AppendProgressAsync(session, lease.WorkId, lease.Attempt, lease.LeaseToken, 1,
-            JsonSerializer.SerializeToElement(new { kind = "workspace-tool", phase = "started", commandDigest = digest, scriptCommand = command }), default);
+        await inbox.CompleteAsync(session, lease.WorkId, lease.Attempt, lease.LeaseToken,
+            new(false, null, reason, "agent.rejected", false), default);
+        await Dispatcher(inbox).PulseAsync();
+        clock.Advance(TimeSpan.FromMinutes(2));
+        var installation = await Db.AgentInstallations.Include(i => i.PackageVersion).SingleAsync(i => i.Id == Engineer.AgentInstallationId);
+        // Rejection occurred before any inference, so only the session knows the old package.
+        var prior = new AgentPackageVersion { Id = Guid.NewGuid(), AgentId = installation.PackageVersion!.AgentId,
+            Version = "1.0.0", PackageSourceId = installation.PackageVersion.PackageSourceId };
+        Db.AgentPackageVersions.Add(prior);
+        session.PackageVersionId = prior.Id;
+        Db.McpAgentSessions.Add(session);
+        installation.UpdatedAt = clock.GetUtcNow();
+        installation.ConfigurationSyncStatus = AgentConfigurationSyncStatus.Current;
+        installation.RevisionStatus = PluginRevisionStatus.Active;
+        installation.SetupState = PluginSetupState.Ready;
+        installation.IsEnabled = true;
+        await Db.SaveChangesAsync();
+    }
+
+    public async Task ReportTimeoutAsync(ClaimedAgentWork lease, string? command)
+    {
+        var inbox = new AgentWorkInbox(Db, protection, clock);
+        if (command is not null)
+            await inbox.AppendProgressAsync(session, lease.WorkId, lease.Attempt, lease.LeaseToken, 1,
+                JsonSerializer.SerializeToElement(new { kind = "workspace-tool", phase = "started",
+                    commandDigest = Digest(command).ToUpperInvariant(), scriptCommand = command }), default);
         await inbox.CompleteAsync(session, lease.WorkId, lease.Attempt, lease.LeaseToken,
             new(false, null, "workspace command exceeded its deadline", "workspace.command.timeout", true), default);
         await Dispatcher(inbox).PulseAsync();

@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Net;
 using System.Net.Sockets;
+using CSweet.Contracts.BusinessAffairs;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
@@ -19,6 +20,35 @@ public sealed class AffairsStorage(IDataProtectionProvider legacy, IDataProtecti
     public bool CanSaveNumber => SeparateKeys || testEnvironment;
     public bool CanStoreOriginal => CanSaveNumber && (scannerPort.HasValue || testEnvironment);
     public bool ScansConfigured => scannerPort.HasValue;
+    internal string? ImageReader { get; init; }
+    private bool CertificateConfigured { get; init; }
+
+    public async Task<StorageReport> TestAsync(CancellationToken ct)
+    {
+        var keys = false;
+        var scanner = false;
+        if (SeparateKeys)
+        {
+            try
+            {
+                var probe = Guid.NewGuid().ToString("N");
+                var protector = dedicated!.CreateProtector("CSweet.BusinessAffairs.StorageProbe");
+                keys = protector.Unprotect(protector.Protect(probe)) == probe;
+            }
+            catch (Exception e) when (e is System.Security.Cryptography.CryptographicException or IOException
+                or UnauthorizedAccessException or InvalidOperationException) { }
+        }
+        if (ScansConfigured)
+        {
+            try
+            {
+                await ScanAsync("CSweet local scanner readiness test"u8.ToArray(), ct);
+                scanner = true;
+            }
+            catch (Exception e) when (e is AffairsStorageUnavailableException or ArgumentException) { }
+        }
+        return new(SeparateKeys, keys, ScansConfigured, scanner, CertificateConfigured, ImageReader != null);
+    }
     public static bool UsesDedicatedKeys(string value) => value.StartsWith(Prefix, StringComparison.Ordinal);
 
     public static AffairsStorage Create(IDataProtectionProvider legacy, IConfiguration configuration, IHostEnvironment environment)
@@ -40,7 +70,13 @@ public sealed class AffairsStorage(IDataProtectionProvider legacy, IDataProtecti
                     options.ProtectKeysWithCertificate(thumbprint);
             });
         }
-        return new(legacy, ring, port, environment.IsEnvironment("Testing"));
+        var reader = section["TesseractPath"];
+        return new(legacy, ring, port, environment.IsEnvironment("Testing"))
+        {
+            CertificateConfigured = ring != null && !string.IsNullOrWhiteSpace(section["CertificateThumbprint"]),
+            ImageReader = !string.IsNullOrWhiteSpace(reader) && Path.IsPathFullyQualified(reader) && File.Exists(reader)
+                ? reader : null
+        };
     }
 
     private IDataProtector Protector(Guid org, string purpose, bool useDedicated)

@@ -487,6 +487,21 @@ to create one. Each employee receives a separate business-scoped agent instance 
 configuration; the package is not fetched or installed again. The package manifest must
 declare `supportsMultipleInstallations`.
 
+## Installing a first-party agent before hiring
+
+The enterprise catalog opens **Review and install** on available first-party profiles.
+`MarketplaceAgentProfile` links to the existing review in Installed Agents with the
+repository prefilled. Opening the review creates no employee or runtime. Approval
+stores a shared definition. Business profiles keep **Review and hire** and the
+business's hiring policy. A separate installation step is optional for those hires.
+
+`AgentCatalogImportPolicy.IsFirstPartyRevisionAsync` checks the stored preview against
+the configured first-party catalog at preview and again at manual approval when
+general imports are disabled. The agent ID and normalized GitHub repository must
+match an available entry. The commit must match the current default branch or
+the matching published bundle tag. A publisher name alone grants no exception.
+The administrator still reviews permissions, required configuration and defaults.
+
 ## Configuration isolation during hiring
 
 `HiringService.ConfirmWorkflowCoreAsync` requests

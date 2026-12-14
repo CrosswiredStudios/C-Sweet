@@ -21,7 +21,11 @@ public sealed partial class ArtifactCapabilityHandler
             x.IsActive && x.EmployeeType == EmployeeType.Agent, token)) return null;
         var artifact = await db.CoreArtifacts.AsNoTracking().SingleOrDefaultAsync(x =>
             x.Id == artifactId && x.OrganizationId == organizationId && x.ArchivedAt == null, token);
-        if (artifact?.OriginWorkItemId is not { } workItemId) return null;
+        if (artifact is null) return null;
+        var prerequisite = await CSweet.Infrastructure.WorkManagement.WorkOrchestrator.AssignedPrerequisiteAsync(
+            db, organizationId, actor.OrganizationUserId, actor.InstallationId, artifactId, clock.GetUtcNow(), token);
+        if (prerequisite.HasValue) return prerequisite;
+        if (artifact.OriginWorkItemId is not { } workItemId) return null;
         var item = await db.CoreWorkTasks.AsNoTracking().SingleOrDefaultAsync(x =>
             x.Id == workItemId && x.OrganizationId == organizationId && x.ArchivedAt == null &&
             (x.Status == WorkTaskStatus.WaitingForApproval || x.Status == WorkTaskStatus.Running || x.Status == WorkTaskStatus.Ready), token);

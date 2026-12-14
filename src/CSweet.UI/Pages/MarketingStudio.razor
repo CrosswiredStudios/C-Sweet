@@ -1,0 +1,395 @@
+@page "/organizations/{OrganizationId:guid}/marketing"
+@using CSweet.Contracts.Marketing
+@using CSweet.UI.Components.Marketing
+@inject HttpClient Http
+@inject AppRealtimeState Realtime
+@inject IGenAiProviderApiClient MediaApi
+<PageTitle>Marketing · C-Sweet</PageTitle>
+
+<div class="aurora-page business-workspace studio" @onkeydown="HandleKey" @onclick="CloseMenu">
+    @if (error != null || conflict)
+    {
+        <div class="alert" role="alert">@error @(conflict ? "Copy unsaved edits before reloading the latest version." : "")
+            <button @onclick="() => Load(true)">Reload saved work</button>
+        </div>
+    }
+    @if (state == null && error == null) { <p role="status">Opening marketing…</p> }
+    @if (state != null)
+    {
+        <EmployeePortraitScope @key="(org, state.MemberId)" OrganizationId="org">
+            <header class="heading row">
+                <div class="grow"><small><MudIcon Icon="@Icons.Material.Outlined.Business" /> @state.Company</small><h1>Marketing</h1></div>
+                <div class="row">
+                    <button class="icon-button" aria-label="Refresh marketing" title="Refresh marketing" disabled="@busy" @onclick="() => Load(false)"><MudIcon Icon="@Icons.Material.Outlined.Refresh" /></button>
+                    <button class="team-button" aria-controls="marketing-chat" aria-expanded="@(chatOpen ? "true" : "false")" @onclick="ToggleChat">
+                        <span class="faces">
+                            @foreach (var a in StudioTeam.Suggested(state,plan.Lead).Take(3))
+                            { <PersonAvatarContent EmployeeId="a.Id" IsAgent="true" /> }
+                        </span>
+                        <MudIcon Icon="@Icons.Material.Outlined.Forum" />Team
+                    </button>
+                    @if (Board.Campaigns.Count > 0 && (tab != "Campaign" || Current != null))
+                    {
+                        <button class="primary" @onclick='()=>OpenCampaign(Guid.Empty,"Campaign")'><MudIcon Icon="@Icons.Material.Outlined.Add" />New campaign</button>
+                    }
+                </div>
+            </header>
+            @if (Board.Policy.Paused)
+            {
+                <div class="alert row"><span class="grow">Publishing paused. Pending deliveries are held. Resuming requires fresh approvals. Already submitted requests may finish.</span>
+                    <button disabled="@busy" @onclick='()=>Run(new(0,"resume"))'>Resume studio</button>
+                </div>
+            }
+            <nav class="studio-nav" aria-label="Marketing">
+                @foreach (var item in Primary)
+                {
+                    <button class="nav-item" aria-current="@(Group == item.View ? "page" : null)" @onclick="()=>Go(item.View)">
+                        <MudIcon Icon="@item.Icon" />@item.View
+                    </button>
+                }
+                <div class="more" @onclick:stopPropagation="true">
+                    <button class="nav-item" aria-current="@(Group == "More" ? "page" : null)" aria-expanded="@(menuOpen ? "true" : "false")"
+                            @onclick="() => menuOpen = !menuOpen">More <MudIcon Icon="@Icons.Material.Outlined.ExpandMore" /></button>
+                    @if (menuOpen)
+                    {
+                        <div class="dropdown">
+                            @foreach (var item in More)
+                            {
+                                <button aria-current="@(tab == item.View ? "page" : null)" @onclick="() => Go(item.View)"><MudIcon Icon="@item.Icon" />@item.Label</button>
+                            }
+                            @if (!Board.Policy.Paused)
+                            { <button class="danger" disabled="@busy" @onclick="Pause"><MudIcon Icon="@Icons.Material.Outlined.Pause" />Pause all campaigns</button> }
+                        </div>
+                    }
+                </div>
+                <button class="guard" @onclick='()=>Go("Controls")'><MudIcon Icon="@Icons.Material.Outlined.VerifiedUser" />@PolicyLabel · @state.Zone</button>
+            </nav>
+            @if (notice != null)
+            {
+                <div role="status" class="notice row"><span class="grow">@notice</span>
+                    @if (CanUndo) { <button class="link" @onclick="Undo">Undo change</button> }
+                    <button class="icon-button" aria-label="Dismiss" @onclick="()=>notice=null"><MudIcon Icon="@Icons.Material.Outlined.Close" /></button>
+                </div>
+            }
+            <div class="workspace @(chatOpen ? "chat-open" : "")">
+              <div class="studio-main" aria-label="Marketing content">
+                @if (Group == "Content" || Board.Campaigns.Count > 0 && (tab is "Campaign" or "Results" or "Research" or "Inbox" or "Calendar" || tab == "Overview" && (Board.Campaigns.Count > 1 || Current == null)))
+                {
+                    <div class="row tools">
+                        @if (Board.Campaigns.Count > 0)
+                        {
+                            <label class="picker">Working campaign
+                                <select value="@plan.Id" @onchange="e=>Select(Guid.Parse(e.Value!.ToString()!))">
+                                    @if (Current == null) { <option value="@Guid.Empty">New campaign</option> }
+                                    @foreach(var c in Board.Campaigns) { <option value="@c.Id">@c.Name · @(c.Paused ? "On hold" : c.Status)</option> }
+                                </select>
+                            </label>
+                        }
+                        @if (Group == "Content")
+                        {
+                            <div class="row segments" role="group" aria-label="Content tools">
+                                @foreach(var item in new[]{"Content","Review","Media"})
+                                {
+                                    <button aria-current="@(tab == item ? "page" : null)" @onclick="()=>Go(item)">
+                                        @(item == "Content" ? "Editor" : item)
+                                        @if (item=="Review" && Posts.Any(x=>x.Stage=="Review")) { <b>@Posts.Count(x=>x.Stage=="Review")</b> }
+                                    </button>
+                                }
+                            </div>
+                        }
+                    </div>
+                }
+                @if (Current == null && tab is "Content" or "Review" or "Results" or "Research" or "Inbox")
+                {
+                    <section><h2>Start with one goal</h2><p>Choose a saved campaign or plan one with your team. A zero budget is fine.</p>
+                        <button class="primary" @onclick='()=>Go("Campaign")'>Plan a campaign</button>
+                    </section>
+                }
+                else if (tab == "Overview" || tab == "Campaigns" && Board.Campaigns.Count == 0)
+                {
+                    <StudioHome OrganizationId="org" State="state" Plan="plan" Local="Local" Today="Today" Go="NavigateHome" Ask="Ask"
+                                Inspect="Inspect" FollowUp="FollowUp" />
+                }
+                else if (tab=="Campaigns")
+                {
+                    <div class="row"><h2 class="grow">Campaigns</h2><small>@Board.Campaigns.Count total · @Board.Policy.Currency</small></div>
+                    <div class="campaign-grid">
+                        @foreach(var c in Board.Campaigns)
+                        {
+                            var n=CampaignNumbers.For(state,c.Id);
+                            var count=Board.Posts.Count(p=>p.CampaignId==c.Id && p.Stage=="Review");
+                            <section @key="c.Id">
+                                <div class="row"><span class="badge">@(c.Paused ? "On hold" : c.Status)</span><small>Through @c.Ends.ToString("MMM d, yyyy")</small></div>
+                                <h2>@c.Name</h2><p>@c.Goal</p>
+                                <progress aria-label="New customers" value="@n.Customers" max="@c.Customers"></progress>
+                                <b>@n.Customers of @c.Customers customers</b><p>@Money(n.Spent) spent of @Money(c.Budget) · @Money(n.Revenue) earned</p>
+                                <div class="row"><button class="primary" @onclick='()=>OpenCampaign(c.Id,"Campaign")'>Open plan</button>
+                                    <button @onclick='()=>OpenCampaign(c.Id,"Review")'>@(count>0 ? $"Review {count}" : "View posts")</button>
+                                    <button class="link" @onclick='()=>OpenCampaign(c.Id,"Results")'>See results</button></div>
+                            </section>
+                        }
+                    </div>
+                }
+                else if (tab=="Campaign")
+                {
+                    <section class="plan">
+                        <div class="row"><h2 class="grow">@(Current==null ? "Plan a campaign" : "Campaign plan")</h2>
+                            <button class="link" @onclick="() => Ask()"><MudIcon Icon="@Icons.Material.Outlined.Forum" />Refine with team</button>
+                        </div>
+                        <div class="split-fields">
+                          <div class="stack">
+                        <label>Campaign name<input maxlength="120" @bind="plan.Name" placeholder="Spring opening" /></label>
+                        <label>What would success look like?<textarea rows="2" maxlength="2000" @bind="plan.Goal" placeholder="Fill 12 appointments before opening day"></textarea></label>
+                        <div class="fields">
+                            <label>New customers<input type="number" min="1" @bind="plan.Customers" /></label>
+                            <label>Budget · @Board.Policy.Currency<input type="number" step="0.01" min="0" @bind="plan.Budget" /></label>
+                            <label>Through<input type="date" @bind="plan.Ends" /></label>
+                        </div>
+                        <label>Campaign lead
+                            <select @bind="plan.Lead"><option value="">I’ll lead</option>
+                            @foreach(var a in state.Agents){ <option value="@a.Id">@a.Name · @a.Role</option> }</select>
+                        </label>
+                          </div>
+                          <label>Plan and creative direction<textarea rows="13" maxlength="12000" @bind="plan.Brief" @bind:event="oninput" placeholder="Describe your offer or ask the team for a first draft."></textarea></label>
+                        </div>
+                        <p>Saving a revised plan holds upcoming posts for another review. Budget is a planning limit. No purchase is made.</p>
+                        <div class="row"><button class="primary" disabled="@busy" @onclick="SaveCampaign">Save plan</button>
+                        @if (Current is {} c)
+                        {
+                            <button @onclick='()=>Go("Content")'>Prepare content</button>
+                            <button @onclick='()=>Run(new(0,c.Paused?"resumeCampaign":"pauseCampaign",c.Id))'>@(c.Paused?"Reopen":"Pause")</button>
+                            <button @onclick='()=>Run(new(0,"complete",c.Id))'>Mark complete</button>
+                        }</div>
+                        @foreach(var v in plan.History)
+                        { <details><summary>@Local(v.At) · @v.Name</summary><p>@v.Goal · @Money(v.Budget)</p><p class="copy">@v.Brief</p>
+                            <button @onclick="()=>plan.Brief=v.Brief">Restore brief to editor</button></details> }
+                    </section>
+                }
+                else if (tab=="Brand")
+                {
+                    <section><h2>Brand kit</h2>
+                        <p>These details travel with drafts you send to the team. Edit the starting values from your business profile here.</p>
+                        @if (brand.Logo is Guid logo)
+                        { <img src="@MediaApi.MediaContentUrl(logo,OrganizationId,true)" alt="Brand logo" /><button @onclick="()=>brand.Logo=null">Remove</button> }
+                        <button @onclick='()=>Go("Media")'>Choose a logo</button>
+                        <div class="split-fields">
+                        <label>Our customers<textarea @bind="brand.Audience"></textarea></label>
+                        <label>What we offer<textarea @bind="brand.Offer"></textarea></label>
+                        <label>Our goals<textarea @bind="brand.Goals"></textarea></label>
+                        <label>Voice and sample phrases<textarea @bind="brand.Voice"></textarea></label>
+                        <label>Colors, fonts and visual style<textarea @bind="brand.Style"></textarea></label>
+                        <label>Approved claims and references<textarea @bind="brand.Approved"></textarea></label>
+                        <label>Topics to avoid and disclosure rules<textarea @bind="brand.Limits"></textarea></label>
+                        </div>
+                        <button class="primary" @onclick='()=>Run(new(0,"brand",Brand:brand))'>Save brand kit</button>
+                    </section>
+                }
+                else if (tab=="Controls")
+                {
+                    <div class="split-fields">
+                    <section><h2>Connected channels</h2>
+                        <p>Connect directly to each service. Without a connection, choose a manual reminder in Review.</p>
+                        @if (!state.Agents.Any(a=>a.Publisher)) { <p>No enabled agent offers direct publishing yet.</p> }
+                        @foreach(var a in state.Agents.Where(a=>a.Publisher))
+                        {
+                            var d=Board.Directories.Find(x=>x.Installation==a.Installation);
+                            <h3>@a.Name · @a.Role</h3>
+                            <p>Connected · @(a.Connections.Length>0?string.Join(", ",a.Connections):"None")</p>
+                            @if (a.NeedsLogin.Length>0) { <p class="alert">Reconnect @string.Join(", ",a.NeedsLogin)</p> }
+                            <div class="row"><a href="@($"/organizations/{OrganizationId}/plugin-setup/{a.Installation}")">Manage connections</a>
+                                <button @onclick='()=>Run(new(0,"discover",a.Installation))'>Refresh accounts</button></div>
+                            @if (d!=null && d.Received==null) { <p role="status">Waiting for @a.Name to check accounts…</p> }
+                            @foreach(var account in d?.Accounts ?? []) { <p>@account.Label</p> }
+                        }
+                    </section>
+                    <section><h2>Studio permissions</h2>
+                        <label>How much can the studio do?
+                            <select @bind="policy.Mode">
+                                <option value="Advisory">Advice only · plan and research</option>
+                                <option value="Draft">Drafts · prepare content privately</option>
+                                <option value="Reviewed">Review · approve each publication</option>
+                                <option value="Managed">Managed · approve a batch within limits</option>
+                                <option value="Budget">Budget · also reserve funds within limits</option>
+                            </select>
+                        </label>
+                        <div class="fields">
+                            <label>Currency<input maxlength="3" disabled="@(Board.Campaigns.Count>0)" @bind="policy.Currency"/></label>
+                            <label>Posts per day<input type="number" min="1" max="50" @bind="policy.DailyLimit"/></label>
+                        </div>
+                        @if(policy.Mode is "Managed" or "Budget")
+                        {
+                            <label>Allowed networks<input @bind="policy.Networks" placeholder="linkedin, facebook, instagram" /></label>
+                            <label>Valid through · UTC, within 90 days<input type="date" @bind="until" /></label>
+                        }
+                        @if(policy.Mode=="Budget")
+                        { <label>Maximum total spend and reservations<input type="number" step="0.01" min="0" @bind="policy.SpendLimit" /></label> }
+                        <p>Saving permissions holds pending posts and moves direct publishing into the studio. Existing chat schedules will need studio review. Paid placements always require separate purchase approval.</p>
+                        <button class="primary" @onclick="SavePolicy">Save permissions</button>
+                    </section>
+                    </div>
+                    <section><div class="row"><h2 class="grow">Decision history</h2>
+                        @if (!Board.Policy.Paused)
+                        { <button class="danger" disabled="@busy" @onclick="Pause">Pause all campaigns</button> }
+                        </div>
+                        @if (Board.Decisions.Count == 0) { <p>Your publishing and permissions decisions will appear here.</p> }
+                        @foreach(var d in Board.Decisions.Take(50)){ <p><small>@Local(d.At)</small> @d.Summary</p> }
+                    </section>
+                }
+                else if (tab=="Calendar")
+                {
+                    <section>
+                        <div class="row"><h2 class="grow">All campaigns · @state.Zone</h2>
+                        <button @onclick="()=>week=week.AddDays(-7)">Previous</button><button @onclick="()=>week=Today">Today</button><button @onclick="()=>week=week.AddDays(7)">Next</button></div>
+                        <div class="days">
+                            @foreach(var day in Enumerable.Range(0,7).Select(i=>week.AddDays(i)))
+                            {
+                                <div class="@(day==Today?"today":"")">
+                                    <h3>@day.ToString("ddd d MMM")</h3>
+                                    @foreach(var post in Board.Posts.Where(p=>DateOnly.FromDateTime(Local(p.Due))==day).OrderBy(p=>p.Due))
+                                    {
+                                        <button class="calendar-post" @onclick="()=>Inspect(post)">
+                                            <small>@Local(post.Due).ToString("t") · @post.Stage</small>
+                                            <b>@post.Channel</b> @Clip(post.Caption,55)
+                                        </button>
+                                    }
+                                    @foreach(var task in Board.Entries.Where(x=>x.Due==day && !x.Closed))
+                                    { <button @onclick='()=>OpenCampaign(task.CampaignId,task.Kind=="Inbox"?"Inbox":"Research")'>@task.Kind · @task.Title</button> }
+                                    <button class="link" disabled="@(Current==null)" @onclick="()=>{Edit(new());localTime=day.ToDateTime(new(10,0));}">+ Add</button>
+                                </div>
+                            }
+                        </div>
+                    </section>
+                }
+                else if (tab=="Content")
+                {
+                    <section><div class="row"><h2 class="grow">@(draft.Id==default?"New post":"Edit post")</h2>
+                        <button @onclick="()=>Edit(new())">Start another</button></div>
+                        <div class="split-fields editor">
+                        <div class="stack">
+                        <label>Where should it go?
+                            <select value="@AccountKey" @onchange="Choose">
+                                <option value="">Manual channel or reminder</option>
+                                @foreach(var x in Choices.Select((a,i)=>(a,i))) { <option value="@x.i">@x.a.Account.Label</option> }
+                            </select>
+                        </label>
+                        @if(draft.Account==null)
+                        { <label>Channel<input maxlength="60" @bind="draft.Channel" @bind:event="oninput" placeholder="Instagram, radio or another channel"/></label> }
+                        <button @onclick='()=>Go("Controls")'>Connect or refresh accounts</button>
+                        <label>Caption · @draft.Caption.Length / 1800<textarea rows="6" @bind="draft.Caption" @bind:event="oninput" maxlength="1800"></textarea></label>
+                        @foreach(var link in Links.Where(x=>x.Active && x.Url!=""))
+                        { <button @onclick='()=>draft.Caption+=" "+link.Url'>Insert @link.Page.Source @link.Page.Variant link</button> }
+                        <label>Creative instructions<textarea @bind="draft.Creative" maxlength="2000"></textarea></label>
+                        <div class="row"><button @onclick='()=>Go("Media")'>Choose media</button>
+                            @if(draft.MediaId!=null)
+                            { <button @onclick="()=>{draft.MediaId=null;draft.MediaName=draft.Format=null;draft.Generated=false;}">Remove @draft.MediaName</button>
+                            <label><input type="checkbox" @bind="draft.Generated" /> AI-generated media</label> }
+                        </div>
+                        <label>When · @state.Zone<input type="datetime-local" @bind="localTime" /></label>
+                        </div>
+                        <div class="stack">
+                            <div class="row"><h3 class="grow">Live preview</h3><button class="link" @onclick="() => Ask()"><MudIcon Icon="@Icons.Material.Outlined.Forum" />Refine with team</button></div>
+                            @if (string.IsNullOrWhiteSpace(draft.Caption) && draft.MediaId == null)
+                            {
+                                <div class="preview empty-preview">
+                                    <MudIcon Icon="@Icons.Material.Outlined.PhotoLibrary" />
+                                    <h3>Your post will appear here</h3>
+                                    <p>Write a caption, choose media or ask a teammate for a first draft.</p>
+                                    <button class="link" @onclick='()=>Prepare("Draft a short caption for this campaign and channel. Keep the offer accurate and end with one clear next step.")'>Draft with team</button>
+                                </div>
+                            }
+                            else
+                            { <PostPreview Post="draft" OrganizationId="org" /> }
+                        </div>
+                        </div>
+                        <div class="row"><button @onclick='()=>SavePost("Draft")'>Save draft</button>
+                            <button class="primary" @onclick='()=>SavePost("Review")'>Send to review</button></div>
+                        @foreach(var v in draft.History)
+                        {
+                            <details><summary>@Local(v.At) · @v.Channel · @v.MediaName</summary><p class="copy">@v.Caption</p>
+                                <button @onclick="()=>{draft.Caption=v.Caption;draft.MediaId=v.MediaId;draft.MediaName=v.MediaName;draft.Format=null;}">Restore copy and media</button>
+                            </details>
+                        }
+                    </section>
+                }
+                else if (tab=="Review")
+                {
+                    @if (!Posts.Any()) { <section><h2>No posts yet</h2><button @onclick='()=>Go("Content")'>Create a post</button></section> }
+                    @if (Posts.Any())
+                    {
+                        <div class="row"><h2 class="grow">Review posts</h2><small>@state.Zone</small></div>
+                        @if (Posts.Skip(1).Any())
+                        {
+                            <label>Post to review or discuss
+                                <select value="@ContextPost.Id" @onchange="e=>Inspect(Posts.First(p=>p.Id==Guid.Parse(e.Value!.ToString()!)))">
+                                    @foreach(var option in Posts.OrderBy(p=>p.Due))
+                                    { <option value="@option.Id">@option.Channel · @Local(option.Due).ToString("g") · @Clip(option.Caption,55)</option> }
+                                </select>
+                            </label>
+                        }
+                    }
+                    var focusId = ContextPost.Id;
+                    @foreach(var post in ReviewPosts)
+                    {
+                        <section @key="post.Id" class="review-card @(post.Id == focusId ? "selected" : "")">
+                            <div class="row"><h3 class="grow">@Local(post.Due).ToString("f")</h3><span class="badge @(post.Stage=="Review"?"amber":"")">@post.Stage</span></div>
+                            <PostPreview Post="post" OrganizationId="org"/>
+                            @if(post.Note!=null || post.Receipt!=null){ <p>@post.Note @post.Receipt</p> }
+                            <div class="row">
+                                @if(post.Editable)
+                                {
+                                    <button @onclick="()=>Edit(post)">Edit</button>
+                                    <button class="link" @onclick="()=>Refine(post)"><MudIcon Icon="@Icons.Material.Outlined.Forum" />Refine with team</button>
+                                }
+                                <button @onclick="()=>Repurpose(post)">Repurpose</button>
+                                @if(post.Waiting){ <button class="danger" @onclick='()=>PostAction(post,"stop")'>Stop and return to draft</button> }
+                                @if(post.Stage=="Review")
+                                {
+                                    <button @onclick='()=>PostAction(post,"remind")'>Remind me to post</button>
+                                    @if(post.Account!=null && !post.Generated && (post.MediaId==null || state.PublicOrigin!=null))
+                                    {
+                                        <button class="primary" disabled="@(busy || Board.Policy.Paused || Current?.Paused != false)" @onclick='()=>{checking=post.Id;rights=false;}'>Review for publishing</button>
+                                    }
+                                    else { <p>Use a reminder for manual channels, AI disclosure or private files.</p> }
+                                }
+                                @if(post.Stage is "Accepted" or "Unconfirmed" or "Reminded")
+                                {
+                                    <button @onclick='()=>{checking=post.Id;evidence="";}'>Verify publication</button>
+                                }
+                                @if(post.Receipt!=null && post.Account?.Network=="mastodon")
+                                { <button @onclick='()=>PostAction(post,"inbox")'>Check replies</button> }
+                            </div>
+                            @if(checking==post.Id && post.Stage=="Review")
+                            {
+                                @if(post.MediaId!=null)
+                                { <label><input type="checkbox" @bind="rights"/> I have rights to share this file using a temporary public link.</label> }
+                                <button class="primary" disabled="@(busy || Board.Policy.Paused || Current?.Paused != false || post.MediaId!=null && !rights)" @onclick='()=>PostAction(post,"schedule")'>Approve and schedule on @post.Account?.Name</button>
+                            }
+                            else if(checking==post.Id)
+                            {
+                                <label>Live post URL or other proof<input @bind="evidence"/></label>
+                                <button @onclick='()=>PostAction(post,"verify")'>Record my verification</button>
+                            }
+                        </section>
+                    }
+                    @if (Board.Policy.Mode is "Managed" or "Budget" && Posts.Any(p=>p.Stage=="Review"))
+                    {
+                        <section><label><input type="checkbox" @bind="batchRights" /> I reviewed all destinations, times and files and have rights to share them.</label>
+                            <button class="primary" disabled="@(busy || Board.Policy.Paused || Current?.Paused != false || !batchRights)" @onclick='()=>Run(new(0,"managed",CampaignId:plan.Id,Text:"rights"))'>Approve all @Posts.Count(p=>p.Stage=="Review") review posts</button></section>
+                    }
+                }
+                else if (tab=="Results")
+                { <div class="results-grid"><StudioResults @key="plan.Id" State="state" Campaign="plan.Id" Run="Run" Url="@Url" Changed="Refresh"/></div> }
+                else if (tab is "Research" or "Inbox")
+                { <div class="split-fields notebook"><StudioNotebook @key="(tab,plan.Id)" @ref="notes" State="state" Campaign="plan.Id" Inbox="@(tab=="Inbox")" Run="Run" Prepare="Prepare"/></div> }
+                @if (tab=="Media")
+                { <section><div class="row"><h2 class="grow">Creative library</h2><button class="link" @onclick="() => Ask()">Open team chat</button></div>
+                    <p>Open a private chat to browse files. Choose an asset to use it in a post, set it as your logo or request a revision.</p></section> }
+              </div>
+              <StudioChat @ref="chat" OrganizationId="org" State="state" Lead="plan.Lead" Context="@(()=>Context)" Original="Original" Field="@Target"
+                    Apply="Apply" UseAsset="UseAsset" ShowLibrary="@(tab=="Media")" CampaignId="plan.Id" Open="chatOpen" Close="ToggleChat"
+                    CampaignName="@plan.Name" PostId="@(Target=="Caption" ? ContextPost.Id : null)"
+                    MediaId="@(Target=="Caption" ? ContextPost.MediaId : null)" />
+            </div>
+        </EmployeePortraitScope>
+    }
+</div>

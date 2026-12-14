@@ -27,6 +27,9 @@
             <MudText Color="Color.Secondary">@L["Agents.Lead"]</MudText>
         </div>
         <MudStack Row="true" Spacing="2">
+            <MudButton Href="/agents/marketplace" Variant="Variant.Outlined" Disabled="@_isBusy">
+                @L["AgentMarketplace.Title"]
+            </MudButton>
             <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@_isBusy" OnClick="OpenImportDialog" StartIcon="@Icons.Material.Filled.Add">
                 @L["Agents.ImportAgent"]
             </MudButton>
@@ -389,13 +392,16 @@
                             <MudText Typo="Typo.subtitle2">@L["Agents.Import.ApprovalRequired"]</MudText>
                             <MudText Typo="Typo.body2" Color="Color.Secondary">@ImportBlockerMessage</MudText>
                         </div>
-                        <MudButton Variant="Variant.Filled"
-                                   Color="Color.Warning"
-                                   Size="Size.Small"
-                                   Disabled="@_isEnablingImport"
-                                   OnClick="EnableImportPrerequisitesAsync">
-                            @L[_isEnablingImport ? "Agents.Import.Enabling" : "Agents.Import.EnableSettings"]
-                        </MudButton>
+                        @if (NeedsImportSetting && !HasMissingRequiredImportConfiguration)
+                        {
+                            <MudButton Variant="Variant.Filled"
+                                       Color="Color.Warning"
+                                       Size="Size.Small"
+                                       Disabled="@_isEnablingImport"
+                                       OnClick="EnableImportPrerequisitesAsync">
+                                @L[_isEnablingImport ? "Agents.Import.Enabling" : "Agents.Import.EnableSettings"]
+                            </MudButton>
+                        }
                     </div>
                 }
 
@@ -827,10 +833,10 @@
     private string SchemaChipLabel => L[_schema is null ? "Agents.Configure.Schema.Unavailable" : "Agents.Configure.Schema.ControlPlane"];
     private Color SchemaChipColor => _schema is null ? Color.Warning : Color.Success;
     private Severity ActionMessageSeverity => _actionSucceeded == false ? Severity.Error : Severity.Success;
-    private bool IsImportInstallBlocked =>
-        _importPreview is not null &&
-        (_runtimeSettings?.EnableImportedAgents != true ||
-         HasMissingRequiredImportConfiguration);
+    private bool NeedsImportSetting => _runtimeSettings is { EnableImportedAgents: false } &&
+        _importPreview is { IsFirstPartyCatalogRevision: false };
+    private bool IsImportInstallBlocked => _importPreview is not null &&
+        (_runtimeSettings is null || NeedsImportSetting || HasMissingRequiredImportConfiguration);
     private bool HasMissingRequiredImportConfiguration =>
         _importPreview?.ConfigurationFields
             .Where(configField => configField.Required && !configField.Secret && IsImportConfigurationFieldVisible(configField))
@@ -1095,7 +1101,7 @@
 
     private async Task InstallImportAsync()
     {
-        if (_importPreview is null)
+        if (_importPreview is null || IsImportInstallBlocked)
         {
             return;
         }

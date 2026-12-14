@@ -10,9 +10,4 @@ textarea:focus-visible { outline: 2px solid var(--mud-palette-primary); outline-
 textarea:disabled { opacity: .65; cursor: wait; }
 .question-dismissal { min-width: 0; }
 .question-prompt { margin-block: .45rem .75rem; }
-.question-dismissal ::deep .attention-request.decision { border-inline-start: 1px solid var(--mud-palette-divider); }
-.question-dismissal ::deep .decision .request-avatar { width: 30px; height: 30px; }
-.question-dismissal ::deep .decision .request-person { flex-wrap: nowrap; gap: .55rem; }
-.question-dismissal ::deep .decision .request-identity { flex-direction: row; align-items: baseline; flex-wrap: wrap; gap: .1rem .5rem; }
-.question-dismissal ::deep .decision .request-kind { display: none; }
-.question-dismissal ::deep .decision-preview-text .chat-markdown { font-size: 1.1rem; font-weight: 600; }
+.question-dismissal ::deep .decision-preview-text .chat-markdown { font-size: 1rem; font-weight: 600; }

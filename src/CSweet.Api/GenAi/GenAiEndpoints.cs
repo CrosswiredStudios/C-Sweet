@@ -125,17 +125,20 @@ public static class GenAiEndpoints
             if (!await CanAccessAsync(user, organizationId, db, token) ||
                 !await CanAccessOriginAsync(user, organizationId, conversationId, db, token) ||
                 !Guid.TryParse(user.FindFirstValue(ClaimTypes.NameIdentifier), out var caller)) return Results.Forbid();
+            var projects = AccessibleProjects(db, organizationId, caller);
             var chats = from member in db.ConversationParticipants
                         join person in db.CoreOrganizationUsers on member.OrganizationUserId equals person.Id
                         join chat in db.CoreConversations on member.ConversationId equals chat.Id
                         where person.IsActive && person.OrganizationId == organizationId && person.ApplicationUserId == caller
                             && chat.OrganizationId == organizationId && member.LeftAt == null
+                            && (chat.WorkstreamId == null || projects.Contains(chat.WorkstreamId.Value))
                         select chat.Id;
             var jobsQuery = db.GenAiJobs.AsNoTracking().Where(j => j.OrganizationId == organizationId &&
+                (j.WorkstreamId == null || projects.Contains(j.WorkstreamId.Value)) &&
                 j.ConversationId != null && (j.ConversationId == conversationId || all == true && chats.Contains(j.ConversationId.Value)));
             var rows = await (from a in db.MediaAssets.AsNoTracking()
                 join j in jobsQuery on a.GenAiJobId equals j.Id
-                where a.OrganizationId == organizationId && j.Status == CSweet.Domain.Setup.GenAiJobStatus.Succeeded
+                where a.OrganizationId == organizationId && (a.WorkstreamId == null || projects.Contains(a.WorkstreamId.Value)) && j.Status == CSweet.Domain.Setup.GenAiJobStatus.Succeeded
                 orderby a.CreatedAt descending, a.Id
                 select new { Asset = a, j.ConversationId, j.OperationTypeKey }).Take(100).ToListAsync(token);
             var running = await jobsQuery.Where(j => j.ConversationId == conversationId &&
@@ -150,6 +153,33 @@ public static class GenAiEndpoints
                     a.ProvenanceJson, a.LibraryJson == null ? null : System.Text.Json.JsonSerializer.Deserialize<LibraryReview>(a.LibraryJson));
             }).ToList(), running.Select(j => new LibraryActivity(j.Id, j.Status.ToString(), j.CreatedAt, j.ScheduledAt)).ToList(),
                 user.IsInRole(CSweet.Infrastructure.Auth.AuthenticationService.AdministratorRole)));
+        });
+        media.MapPost("/{id:guid}/reference-copy", async (Guid id, Guid organizationId, Guid conversationId,
+            ClaimsPrincipal user, CSweetDbContext db, IMediaAssetService service, CancellationToken token) =>
+        {
+            if (!await CanAccessAsync(user, organizationId, db, token) ||
+                !await CanAccessOriginAsync(user, organizationId, conversationId, db, token)) return Results.Forbid();
+            var original = await (from asset in db.MediaAssets.AsNoTracking()
+                join job in db.GenAiJobs on asset.GenAiJobId equals job.Id
+                where asset.Id == id && asset.OrganizationId == organizationId && job.OrganizationId == organizationId &&
+                    asset.WorkstreamId == null && job.ConversationId != null && job.WorkstreamId == null && job.Status == CSweet.Domain.Setup.GenAiJobStatus.Succeeded
+                select new { asset.LibraryJson, asset.Sha256, asset.SizeBytes, asset.ContentType, asset.FileName, job.ConversationId })
+                .SingleOrDefaultAsync(token);
+            if (original == null || original.ConversationId == conversationId ||
+                !await CanAccessOriginAsync(user,organizationId,original.ConversationId,db,token) ||
+                original.LibraryJson == null ||
+                System.Text.Json.JsonSerializer.Deserialize<LibraryReview>(original.LibraryJson) is not { Approved:true, Rejected:false } ||
+                original.SizeBytes is <= 0 or > 25*1024*1024 || !original.ContentType.StartsWith("image/",StringComparison.Ordinal))
+                return Results.Forbid();
+            if (await service.OpenReadAsync(id,organizationId,token) is not { } file) return Results.NotFound();
+            await using var stream = file.Content;
+            var bytes = new byte[(int)original.SizeBytes];
+            if (await stream.ReadAtLeastAsync(bytes, bytes.Length, throwOnEndOfStream:false, cancellationToken:token) != bytes.Length ||
+                !Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)).Equals(original.Sha256,StringComparison.OrdinalIgnoreCase))
+                return Results.Conflict();
+            using var data = new MemoryStream(bytes, writable:false);
+            try { return Results.Ok(await service.SaveUploadAsync(organizationId,original.FileName,original.ContentType,data,token)); }
+            catch (InvalidOperationException) { return Results.BadRequest(); }
         });
         media.MapPut("/{id:guid}/review", async (Guid id, Guid organizationId, LibraryReview review,
             ClaimsPrincipal user, CSweetDbContext db, CancellationToken token) =>
@@ -277,28 +307,50 @@ public static class GenAiEndpoints
         CSweetDbContext db, CancellationToken token)
     {
         if (!await CanAccessAsync(user, organizationId, db, token)) return false;
-        var chatId = await (from asset in db.MediaAssets.AsNoTracking()
-            join job in db.GenAiJobs on asset.GenAiJobId equals job.Id
-            where asset.Id == assetId && asset.OrganizationId == organizationId
-            select job.ConversationId).SingleOrDefaultAsync(token);
-        return await CanAccessOriginAsync(user, organizationId, chatId, db, token);
+        var asset = await db.MediaAssets.AsNoTracking()
+            .Where(a => a.Id == assetId && a.OrganizationId == organizationId)
+            .Select(a => new { a.GenAiJobId, a.WorkstreamId }).SingleOrDefaultAsync(token);
+        if (asset == null || !await CanAccessProjectAsync(user, organizationId, asset.WorkstreamId, db, token))
+            return false;
+        return asset.GenAiJobId is not { } jobId || await CanAccessJobAsync(user, organizationId, jobId, db, token);
     }
 
     private static async Task<bool> CanAccessJobAsync(ClaimsPrincipal user, Guid organizationId, Guid jobId,
         CSweetDbContext db, CancellationToken token)
     {
         if (!await CanAccessAsync(user, organizationId, db, token)) return false;
-        var chatId = await db.GenAiJobs.AsNoTracking().Where(j => j.OrganizationId == organizationId && j.Id == jobId)
-            .Select(j => j.ConversationId).SingleOrDefaultAsync(token);
-        return await CanAccessOriginAsync(user, organizationId, chatId, db, token);
+        var job = await db.GenAiJobs.AsNoTracking().Where(j => j.OrganizationId == organizationId && j.Id == jobId)
+            .Select(j => new { j.ConversationId, j.WorkstreamId }).SingleOrDefaultAsync(token);
+        return job != null && await CanAccessProjectAsync(user, organizationId, job.WorkstreamId, db, token) &&
+            await CanAccessOriginAsync(user, organizationId, job.ConversationId, db, token);
+    }
+
+    private static IQueryable<Guid> AccessibleProjects(CSweetDbContext db, Guid organizationId, Guid caller) =>
+        from project in db.Workstreams
+        where project.OrganizationId == organizationId && db.CoreOrganizationUsers.Any(u =>
+            u.OrganizationId == organizationId && u.ApplicationUserId == caller && u.IsActive &&
+            (project.AccountableManagerOrganizationUserId == u.Id ||
+             db.WorkstreamSupervisionAssignments.Any(s => s.WorkstreamId == project.Id &&
+                 s.SupervisorOrganizationUserId == u.Id && s.EndsAt == null) ||
+             db.WorkstreamTeamAssignments.Any(a => a.WorkstreamId == project.Id && a.EndsAt == null &&
+                 db.TeamMemberships.Any(m => m.TeamId == a.TeamId && m.OrganizationUserId == u.Id && m.EndedAt == null))))
+        select project.Id;
+
+    private static async Task<bool> CanAccessProjectAsync(ClaimsPrincipal user, Guid organizationId, Guid? project,
+        CSweetDbContext db, CancellationToken token)
+    {
+        return project == null || Guid.TryParse(user.FindFirstValue(ClaimTypes.NameIdentifier), out var caller) &&
+            await AccessibleProjects(db, organizationId, caller).ContainsAsync(project.Value, token);
     }
 
     private static async Task<bool> CanAccessOriginAsync(ClaimsPrincipal user, Guid organizationId, Guid? chatId,
         CSweetDbContext db, CancellationToken token)
     {
         if (chatId is null) return true;
-        return Guid.TryParse(user.FindFirstValue(ClaimTypes.NameIdentifier), out var userId) &&
-            await db.CoreConversations.AnyAsync(c => c.Id == chatId && c.OrganizationId == organizationId &&
+        if (!Guid.TryParse(user.FindFirstValue(ClaimTypes.NameIdentifier), out var userId)) return false;
+        var projects = AccessibleProjects(db, organizationId, userId);
+        return await db.CoreConversations.AnyAsync(c => c.Id == chatId && c.OrganizationId == organizationId &&
+                (c.WorkstreamId == null || projects.Contains(c.WorkstreamId.Value)) &&
                 c.Participants.Any(p => p.LeftAt == null && db.CoreOrganizationUsers.Any(u =>
                     u.Id == p.OrganizationUserId && u.OrganizationId == organizationId && u.IsActive &&
                     u.ApplicationUserId == userId)), token);

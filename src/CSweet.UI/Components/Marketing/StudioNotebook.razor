@@ -1,0 +1,89 @@
+@using CSweet.Contracts.Marketing
+<section>
+    <h2>@(Inbox ? "Community inbox" : "Research and experiments")</h2>
+    @if (Inbox)
+    {
+        <p>Check supported posts for replies in Review. Add a question from another channel here. Draft a response with the team, then reply on the original service.</p>
+    }
+    else
+    {
+        <p>Compare offers, keep the source and track follow-up dates. For public research, send only a public search phrase to a teammate who can search.</p>
+        <div class="row">
+            <label class="grow">Public search phrase<input @bind="query" placeholder="Local radio sponsorship pricing Tacoma" /></label>
+            <button disabled="@string.IsNullOrWhiteSpace(query)" @onclick='()=>Prepare.InvokeAsync("Research "+query)'>Prepare search in chat</button>
+        </div>
+        <label>Type<select @bind="item.Kind">
+            <option value="Opportunity">Ad placement or partnership</option>
+            <option value="Competitor">Competitor watch</option>
+            <option value="Experiment">A/B experiment</option>
+            <option value="Idea">Content idea</option>
+            <option value="Task">Follow-up or seasonal event</option>
+            <option value="Reservation">Reserve budget</option>
+            <option value="Spend">Record actual spend</option>
+        </select></label>
+        @if(item.Kind=="Experiment")
+        { <p>Write down what changes, the customer metric and the stop rule. In Results create a separate link for each variant and compare the outcomes.</p> }
+        @if(item.Kind=="Reservation")
+        { <p>Reserves room within both limits. Release the reservation when you record the final spend.</p> }
+        @if(item.Kind=="Spend")
+        { <p>Only record completed spending with a reference. It counts immediately toward costs.</p> }
+    }
+    <label>@(Inbox?"Sender or subject":"Title")<input @bind="item.Title" maxlength="160"/></label>
+    <label>@(Inbox?"Message or draft reply":"Notes")<textarea @bind="item.Detail" maxlength="6000" rows="5"></textarea></label>
+    <label>Source or reference<input @bind="item.Source" maxlength="500" /></label>
+    <div class="fields">
+        @if(item.Kind is "Spend" or "Opportunity" or "Reservation")
+        { <label>@(item.Kind=="Opportunity"?"Quote":"Amount") · @State.Board.Policy.Currency<input type="number" step="0.01" min="0" @bind="item.Amount"/></label> }
+        <label>Review date<input type="date" @bind="item.Due"/></label>
+        <label>Contact<select @bind="item.Agent"><option value="">Me</option>
+            @foreach(var a in State.Agents){<option value="@a.Id">@a.Name</option>}</select></label>
+    </div>
+    <button class="primary" @onclick="Save">@(Inbox?"Add to inbox":"Save record")</button>
+</section>
+<section>
+    <div class="row"><h2 class="grow">@(Inbox?"Messages":"Campaign notebook")</h2>
+        <label><input type="checkbox" @bind="closed" /> Include closed</label></div>
+    <div class="row">
+        @foreach(var group in Items.GroupBy(x=>x.Kind)){ <button @onclick="()=>filter=filter==group.Key?null:group.Key" aria-pressed="@(filter==group.Key)">@group.Key · @group.Count()</button> }
+    </div>
+    @foreach(var entry in Items.Where(x=>filter==null||x.Kind==filter).OrderBy(x=>x.Closed).ThenBy(x=>x.Due??DateOnly.MaxValue))
+    {
+        <article class="preview" @key="entry.Id">
+            <small>@entry.Kind · @(entry.Closed?"Closed":"Open") · @entry.Due @State.Agents.FirstOrDefault(a=>a.Id==entry.Agent)?.Name</small>
+            <h3>@entry.Title</h3><p class="copy">@entry.Detail</p>
+            @if(entry.Amount>0){ <b>@State.Board.Policy.Currency @entry.Amount.ToString("N2")</b> }
+            <p>@entry.Source</p>
+            <div class="row">
+                <button @onclick="()=>Discuss(entry)">@(Inbox?"Draft a reply":"Discuss with team")</button>
+                @if(!entry.Closed && entry.Kind!="Spend")
+                { <button @onclick='()=>Run(new(0,"close",entry.Id))'>@(entry.Kind=="Reservation"?"Release":"Close")</button> }
+            </div>
+        </article>
+    }
+</section>
+@code {
+    [Parameter,EditorRequired] public MarketingSnapshot State { get; set; }=default!;
+    [Parameter] public Guid Campaign { get; set; }
+    [Parameter] public bool Inbox { get; set; }
+    [Parameter] public Func<MarketingAction,Task<bool>> Run { get; set; }=default!;
+    [Parameter] public EventCallback<string> Prepare { get; set; }
+    private StudioEntry item=new();
+    private string query="";
+    private string? filter;
+    private bool closed;
+    private IEnumerable<StudioEntry> Items => State.Board.Entries.Where(x=>x.CampaignId==Campaign && (x.Kind=="Inbox")==Inbox && (!x.Closed||closed));
+    public string Detail => item.Detail;
+    public string Reference => $"{item.Title}\n{item.Detail}\n{item.Source}";
+    public void Apply(string text){item.Detail=text;StateHasChanged();}
+    protected override void OnInitialized()=>Reset();
+    private void Reset()=>item=new(){Kind=Inbox?"Inbox":"Opportunity",CampaignId=Campaign};
+    private async Task Save()
+    {
+        if(await Run(new(0,"entry",Entry:item))) { Reset();filter=null; }
+    }
+    private async Task Discuss(StudioEntry e)
+    {
+        item=new() { CampaignId=Campaign,Kind=Inbox?"Inbox":"Idea",Title=(Inbox?"Reply · ":"Follow-up · ")+e.Title,Detail=e.Detail,Source=e.Source };
+        await Prepare.InvokeAsync(Inbox?"Classify this message, flag any concerns and draft a helpful reply. Do not send it.":"Evaluate this note, flag missing evidence and suggest a next step.");
+    }
+}

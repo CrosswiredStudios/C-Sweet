@@ -4,12 +4,13 @@
 @inject AppRealtimeState Realtime
 @implements IDisposable
 @inject IAppLocalizer L
+@inject UserTime UserClock
 
 <div class="document-approval-card">
-    <AttentionRequestCard Kind="Approval" EmployeeId="Approval.RequesterOrganizationUserId"
+    <AttentionRequestCard Kind="AttentionKind.Document" CreatedAt="Approval.CreatedAt" PromptMeta="@RevisionLabel" EmployeeId="Approval.RequesterOrganizationUserId"
         Name="@Approval.RequestedBy" Context="@RequesterContext" Prompt="@(IsPending ? $"Approve {Title}?" : Title)"
         Description="@(IsPending ? $"Accept revision {Revision?.Number.ToString() ?? "shown here"} as the reviewed version your team can use. Request changes if it needs more work." : null)"
-        Status="@(IsPending ? $"Requested {Approval.CreatedAt.ToLocalTime():g}" : $"{StatusLabel} · {Approval.DecidedAt?.ToLocalTime():g}")">
+        Status="@(IsPending ? null : $"{StatusLabel} · {UserClock.Format(Approval.DecidedAt)}")">
         <BodyContent>
             <MudButton Class="document-approval-open" Variant="Variant.Outlined" Color="Color.Primary"
                 StartIcon="@Icons.Material.Outlined.Description" EndIcon="@Icons.Material.Outlined.ChevronRight"

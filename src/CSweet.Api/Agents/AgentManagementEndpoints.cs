@@ -29,12 +29,16 @@ public static class AgentManagementEndpoints
         group.MapPost("/imports/preview", async (
             PreviewAgentImportRequest request,
             IAgentImportPreviewService importPreviewService,
+            AgentCatalogImportPolicy catalog,
             CancellationToken cancellationToken) =>
         {
             try
             {
                 var preview = await importPreviewService.PreviewAsync(request, cancellationToken);
-                return Results.Ok(preview);
+                return Results.Ok(preview with
+                {
+                    IsFirstPartyCatalogRevision = await catalog.IsFirstPartyRevisionAsync(preview.ImportId, cancellationToken)
+                });
             }
             catch (AgentImportPreviewException exception)
             {
@@ -47,9 +51,18 @@ public static class AgentManagementEndpoints
             Guid importId,
             InstallAgentRequest request,
             IAgentDefinitionService definitionService,
+            IAgentRuntimeSettingsService settings,
+            AgentCatalogImportPolicy catalog,
             CancellationToken cancellationToken) =>
         {
-            try { return Results.Ok(await definitionService.ImportAsync(importId, request, cancellationToken)); }
+            try
+            {
+                if (!(await settings.GetAsync(cancellationToken)).EnableImportedAgents &&
+                    !await catalog.IsFirstPartyRevisionAsync(importId, cancellationToken))
+                    return Results.BadRequest(new { error = "General imports are disabled. Select an available first-party catalog release." });
+                return Results.Ok(await definitionService.ImportAsync(importId, request, cancellationToken));
+            }
+            catch (AgentImportPreviewException exception) { return Results.BadRequest(new { error = exception.Message }); }
             catch (AgentInstallationException exception) { return Results.BadRequest(new { error = exception.Message }); }
         })
             .RequireAuthorization("PluginAdministration")

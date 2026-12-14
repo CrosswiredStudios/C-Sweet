@@ -1,0 +1,110 @@
+@using CSweet.Contracts.Marketing
+@inject HttpClient Http
+@{
+    var numbers=CampaignNumbers.For(State,Campaign);
+    var reports=State.Reports.Where(x=>x.CampaignId==Campaign).ToArray();
+    var currency=State.Board.Policy.Currency;
+}
+<section>
+    <div class="row"><h2 class="grow">Customer results</h2><button @onclick="Changed">Refresh results</button></div>
+    <div class="metrics">
+        <article><small>Visits</small><b>@reports.Sum(x=>x.Visits)</b></article>
+        <article><small>Site clicks</small><b>@reports.Sum(x=>x.Clicks)</b></article>
+        <article><small>Leads</small><b>@numbers.Leads</b></article>
+        <article><small>New customers</small><b>@numbers.Customers</b></article>
+        <article><small>Revenue · @currency</small><b>@numbers.Revenue.ToString("N2")</b></article>
+        <article><small>Spent · @currency</small><b>@numbers.Spent.ToString("N2")</b></article>
+        <article><small>Cost per customer</small><b>@(numbers.CostPerCustomer?.ToString("N2")??"—")</b></article>
+        <article><small>Return on spend</small><b>@(numbers.ReturnOnSpend?.ToString("0.00'×'")??"—")</b></article>
+    </div>
+    <p>@currency @numbers.Reserved.ToString("N2") reserved. Record spending in Research. Visits count page loads, including repeat visits. Only recorded orders count toward revenue.</p>
+    @foreach(var group in reports.GroupBy(x=>x.Page.Variant).Where(x=>!string.IsNullOrWhiteSpace(x.Key)))
+    {
+        var count=group.Sum(x=>x.Visits);
+        <p><b>Variant @group.Key</b> · @count visits · @group.Sum(x=>x.Customers) new customers · @(count>0?((decimal)group.Sum(x=>x.Orders)/count).ToString("P1"):"—") orders per visit</p>
+    }
+</section>
+<section>
+    <h2>Track a channel</h2>
+    @if (State.PublicOrigin==null) { <p>Public hosting is off. Use a promotion code and record sales here. Links, QR codes and forms need a public HTTPS address.</p> }
+    <label>Source<input @bind="source" maxlength="80" placeholder="Local radio, Facebook or a print flyer"/></label>
+    <div class="fields"><label>Promotion code<input @bind="promo" maxlength="40"/></label>
+    <label>Test variant<input @bind="variant" maxlength="50" placeholder="A or B"/></label></div>
+    <label>Public headline<input @bind="title" maxlength="130"/></label>
+    <label>Public offer<textarea @bind="copy" maxlength="1800"></textarea></label>
+    <label>Optional website<input type="url" @bind="website" placeholder="https://…"/></label>
+    <label><input type="checkbox" @bind="leads" /> Invite visitors to request follow-up by email</label>
+    <button class="primary" @onclick="Create">@(State.PublicOrigin==null?"Create source":"Publish offer and create QR code")</button>
+</section>
+@foreach(var r in reports)
+{
+    <section @key="r.Id">
+        <h2>@r.Page.Source · @r.Page.Variant @r.Page.Promo</h2>
+        <p>@r.Page.Title · @(r.Active?"Active":"Disabled")</p>
+        <p>@r.Visits visits · @r.Clicks clicks · @r.Leads leads · @r.Customers customers · @r.Orders orders (@r.Imported imported) · @currency @r.Revenue.ToString("N2")</p>
+        @if(r.Active && !string.IsNullOrEmpty(r.Url))
+        {
+            <label>Share link<input readonly value="@r.Url"/></label>
+            <div class="row">
+                <a href="@r.Url" target="_blank" rel="noopener">View page</a>
+                <a href="@($"{State.PublicOrigin}/campaigns/qr/{r.Id:N}")" target="_blank" rel="noopener">Open QR image</a>
+            </div>
+            <details><summary>Connect an online store</summary>
+                <p>Use a private server integration. Creating a key invalidates the previous key. Never put it in a page or chat.</p>
+                <code>POST @State.PublicOrigin/campaigns/orders/@r.Id.ToString("N")</code>
+                <button @onclick="()=>Rotate(r.Id)">Create or replace private key</button>
+                @if(secretId==r.Id)
+                { <label>X-Campaign-Key<input readonly value="@secret"/></label><button @onclick="()=>secret=null">Hide</button> }
+            </details>
+        }
+        <details><summary>Record an order</summary>
+            <p>Use one unique order reference across the business. Orders count immediately.</p>
+            <label>Reference<input @bind="reference"/></label>
+            <label>Revenue · @currency<input type="number" step="0.01" min="0" @bind="amount"/></label>
+            <label>Evidence<input @bind="evidence" placeholder="Receipt or invoice reference"/></label>
+            <label><input type="checkbox" @bind="newCustomer" /> First purchase by this customer</label>
+            <button @onclick="()=>Sale(r.Id)">Record order for @r.Page.Source</button>
+        </details>
+        @if(r.Contacts.Length>0)
+        {
+            <details><summary>Follow-up requests</summary>
+                @foreach(var person in r.Contacts)
+                { <p>@person.Received.ToString("d") · @person.Email <button @onclick='()=>Run(new(0,"forget",person.Id))'>Delete contact</button></p> }
+            </details>
+        }
+        @if (r.Active) { <details><summary>Stop sharing</summary><button class="danger" @onclick='()=>Run(new(0,"disableLink",r.Id))'>Disable link and order imports</button></details> }
+    </section>
+}
+@code {
+    [Parameter,EditorRequired] public MarketingSnapshot State { get; set; }=default!;
+    [Parameter] public Guid Campaign { get; set; }
+    [Parameter] public string Url { get; set; }="";
+    [Parameter] public Func<MarketingAction,Task<bool>> Run { get; set; }=default!;
+    [Parameter] public EventCallback Changed { get; set; }
+    private string source="",title="",copy="",website="",promo="",variant="",reference="",evidence="";
+    private bool leads,newCustomer;
+    private decimal amount;
+    private Guid? secretId;
+    private string? secret;
+    private async Task Create()
+    {
+        if(await Run(new(0,"page",CampaignId:Campaign,Page:new(source,title,copy,website,promo,leads,variant))))
+        { source=promo=variant=""; }
+    }
+    private async Task Sale(Guid id)
+    {
+        if(await Run(new(0,"sale",id,Order:new(reference,amount,newCustomer,evidence))))
+        { amount=0;reference=evidence="";newCustomer=false; }
+    }
+    private async Task Rotate(Guid id)
+    {
+        secretId=id;
+        try
+        {
+            using var r=await Http.PostAsync($"{Url}/links/{id}/rotate",null);
+            r.EnsureSuccessStatusCode();
+            secret=(await r.Content.ReadFromJsonAsync<Dictionary<string,string>>())!["secret"];
+        }
+        catch {secret="Unable to confirm a new key.";}
+    }
+}

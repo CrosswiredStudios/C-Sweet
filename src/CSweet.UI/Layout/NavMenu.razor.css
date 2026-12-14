@@ -82,6 +82,17 @@
     white-space: nowrap;
 }
 
+.optional-suggestions {
+    flex: none;
+    display: inline-flex;
+    gap: .2rem;
+    align-items: center;
+    font-size: .78rem;
+    font-weight: 500;
+}
+
+.communications-nav-label + .optional-suggestions { margin-inline-start: auto; }
+
 .communications-nav-badge {
     flex: 0 0 auto;
     margin-left: auto;

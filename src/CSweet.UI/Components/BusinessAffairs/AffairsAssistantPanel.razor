@@ -10,8 +10,11 @@
 
 <aside class="assistant" id="affairs-help" tabindex="-1" aria-label="Business Affairs assistant">
     <header>
-        <MudIcon Icon="@Icons.Material.Outlined.Forum" />
-        <strong>@(Agent?.Name ?? "Business Affairs assistant")</strong>
+        <span class="assistant-icon"><MudIcon Icon="@Icons.Material.Outlined.Forum" /></span>
+        <div>
+            <span class="eyebrow">@(Agent == null ? "In-page help" : "Private assistant")</span>
+            <strong>@(Agent?.Name ?? "Business Affairs assistant")</strong>
+        </div>
         @if (_chat != null)
         {
             <a href="@($"/organizations/{Workspace.OrganizationId}/communications/{_chat.Id}")">History</a>
@@ -19,8 +22,14 @@
     </header>
     @if (Agent == null)
     {
-        <p>Hire and enable a Business Affairs manager to get help here. You can still manage company records.</p>
-        <a href="@($"/organizations/{Workspace.OrganizationId}/employees/marketplace?role=chief-business-affairs-officer")">Find a Business Affairs manager</a>
+        <p>Hire and enable a manager to get help on this page.</p>
+        <ul class="examples">
+            <li><MudIcon Icon="@Icons.Material.Outlined.Assignment" />Prepare a filing checklist</li>
+            <li><MudIcon Icon="@Icons.Material.Outlined.Badge" />Walk through EIN options</li>
+            <li><MudIcon Icon="@Icons.Material.Outlined.Description" />Organize an IP packet</li>
+        </ul>
+        <a class="primary" href="@($"/organizations/{Workspace.OrganizationId}/employees/marketplace?role=chief-business-affairs-officer")">Find a Business Affairs manager<MudIcon Icon="@Icons.Material.Outlined.ArrowForward" /></a>
+        <p class="small">You can manage your records without an assistant.</p>
     }
     else
     {
@@ -35,13 +44,6 @@
                 </select>
             </label>
         }
-        <p class="small">Private conversation · Messages stay in Communications. Keep tax IDs, names and confidential details out of chat.</p>
-        <div class="suggestions">
-            @foreach (var option in Suggestions())
-            {
-                <button disabled="@Busy" @onclick="() => Send(option.Command)">@option.Label</button>
-            }
-        </div>
         @if (Record != null && Agent.SupportsPreparation)
         {
             <div class="prepare">
@@ -58,12 +60,20 @@
         {
             <p class="small">Update the manager through Installed Agents to prepare linked packets and use the EIN guide here.</p>
         }
+        <div class="quick-actions">
+            <strong>Quick questions</strong>
+            @foreach (var option in Suggestions())
+            {
+                <button disabled="@Busy" @onclick="() => Send(option.Command)">@option.Label<MudIcon Icon="@Icons.Material.Outlined.ArrowForward" /></button>
+            }
+        </div>
         <form @onsubmit="Ask" @onsubmit:preventDefault>
             <label for="affairs-question">Ask a general question</label>
             <div class="question">
                 <input id="affairs-question" @bind="_question" @bind:event="oninput" maxlength="450" placeholder="@Placeholder" disabled="@Busy" />
                 <button class="primary" type="submit" disabled="@(Busy || string.IsNullOrWhiteSpace(_question))">Send</button>
             </div>
+            <p class="small privacy"><MudIcon Icon="@Icons.Material.Outlined.Lock" /><span>Messages are saved in Communications. Keep tax IDs, names and confidential details out of chat.</span></p>
         </form>
         <div aria-live="polite">
             @if (_error != null) { <p class="error">@_error</p> }

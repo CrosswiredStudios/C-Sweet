@@ -7,7 +7,7 @@
 }
 else
 {
-    <AttentionRequestCard Kind="@Kind" Compact="InActivity" Name="@Item.OwnerName" EmployeeId="Item.OwnerOrganizationUserId"
+    <AttentionRequestCard Kind="@Kind" Compact="InActivity" Name="@(Item.IsReviewReassignment ? L["Attention.Document"] : Item.OwnerName)" EmployeeId="Item.OwnerOrganizationUserId"
         Context="@Item.ProjectName" Prompt="@Item.Title">
         <BodyContent>
             @if (!string.IsNullOrWhiteSpace(Summary)) { <p class="@(Item.Impact is null ? "blocker-summary" : "issue-guidance")">@Summary</p> }
@@ -30,7 +30,7 @@ else
                 {
                     <AgentQuestionCard @key="question.Decision.Id" OrganizationId="OrganizationId" Question="question" Overview="true" Embedded="true" Answered="AnsweredAsync" />
                 }
-                @foreach (var incident in Item.Incidents.Where(i => Item.IsCollaborationFailure ? i.HasPendingDecision : i.HasUserAction))
+                @foreach (var incident in Item.Incidents.Where(i => Item.IsCollaborationFailure ? i.HasPendingDecision : i.HasUserAction).DistinctBy(i => i.ResolutionDecision?.Id ?? i.Id))
                 {
                     @if (incident.ResolutionDecision is { } decision && incident.ReportConversationId is { } chat)
                     {
@@ -60,7 +60,7 @@ else
                 (Item.Incidents.Count > 0 || Item.Questions.Count > 0 || !string.IsNullOrWhiteSpace(Item.Detail)))
             {
                 <details class="issue-details">
-                    <summary>@L["PendingAgentQuestions.ViewAffectedWork"]</summary>
+                    <summary>@L["PendingAgentQuestions.ViewAffectedWork"] @if (AffectedWork.Any()) { <span>(@AffectedWork.Count())</span> }</summary>
                     @foreach (var work in AffectedWork) { <p><a href="@work.ActionUri">@work.Title</a></p> }
                     @if (!Item.IsCollaborationFailure)
                     {
@@ -95,17 +95,17 @@ else
             else if (Actions.Count > 1)
             {
                 <div class="issue-actions">
-                    <label class="issue-action-picker">
-                        @L["PendingAgentQuestions.ChooseAction"]
-                        <select @bind="_selectedActionUri">
-                            <option value="" disabled hidden>@L["PendingAgentQuestions.ChooseAction"]</option>
-                            @foreach (var action in Actions)
-                            {
-                                <option value="@action.ActionUri">@action.Label</option>
-                            }
-                        </select>
-                    </label>
-                    <div aria-live="polite">@SelectedAction?.Description</div>
+                    <fieldset>
+                        <legend>@L["PendingAgentQuestions.ChooseAction"]</legend>
+                        @foreach (var action in Actions)
+                        {
+                            <label class="issue-action-picker">
+                                <input type="radio" name="@_group" value="@action.ActionUri" checked="@(_selectedActionUri == action.ActionUri)"
+                                    @onchange="() => _selectedActionUri = action.ActionUri" />
+                                <span><strong>@action.Label</strong><br />@action.Description</span>
+                            </label>
+                        }
+                    </fieldset>
                     @if (SelectedAction is { } selected)
                     {
                         <MudButton Href="@selected.ActionUri" Variant="Variant.Filled" Color="Color.Primary">@L["Common.Continue"]</MudButton>
@@ -122,13 +122,15 @@ else
     [Parameter] public bool InActivity { get; set; }
     [Parameter] public EventCallback RefreshRequested { get; set; }
     [Parameter] public EventCallback<Guid> Answered { get; set; }
+    private readonly string _group = $"issue-{Guid.NewGuid():N}";
     private string _selectedActionUri = "";
     private IReadOnlyList<OverviewIssueAction> Actions { get; set; } = [];
     private OverviewIssueAction? SelectedAction => Actions.FirstOrDefault(a => a.ActionUri == _selectedActionUri);
-    private string Kind => Item.IsComputeBlocker ? "Compute" : Item.RequiresUserAction ? "Issue" :
-        InActivity && Item.Work.Count > 0 ? "Blocked" : "Status";
+    private AttentionKind Kind => Item.IsReviewReassignment ? AttentionKind.Reassignment :
+        Item.IsComputeBlocker ? AttentionKind.Compute : Item.RequiresUserAction ? AttentionKind.Issue :
+        InActivity && Item.Work.Count > 0 ? AttentionKind.Blocked : AttentionKind.Status;
     private string? Summary => !string.IsNullOrWhiteSpace(Item.Summary) ? Item.Summary : Item.Incidents.FirstOrDefault()?.OwnerReport ?? Item.Work.FirstOrDefault()?.Reason;
-    private IEnumerable<OverviewAffectedWork> AffectedWork => Item.IsCollaborationFailure ? Item.AffectedWork :
+    private IEnumerable<OverviewAffectedWork> AffectedWork => Item.IsCollaborationFailure ? Item.AffectedWork.DistinctBy(w => w.ItemId) :
         Item.Work.Select(w => new OverviewAffectedWork(w.ItemId, w.Title, w.ActionUri)).Concat(Item.AffectedWork).DistinctBy(w => w.ItemId);
     protected override void OnParametersSet()
     {

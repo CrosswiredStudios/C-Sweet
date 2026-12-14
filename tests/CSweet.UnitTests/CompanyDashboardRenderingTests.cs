@@ -37,7 +37,8 @@ public sealed class CompanyDashboardRenderingTests
         var html = await Render(false, issue: issue);
         Assert.Contains("The demo stays on Friday and leaves out the new level.", html);
         Assert.Contains("The team needs two extra days to prepare the demo.", html);
-        Assert.Contains("Choose an answer", html);
+        Assert.Contains("type=\"radio\"", html);
+        Assert.DoesNotContain(" checked", html);
         Assert.Single(System.Text.RegularExpressions.Regex.Matches(html, System.Text.RegularExpressions.Regex.Escape(question)));
     }
 
@@ -49,7 +50,7 @@ public sealed class CompanyDashboardRenderingTests
             SelectedCatalogAgentJson = """{"agentReference":"catalog:naomi","name":"Naomi Chen"}""" };
         var retrying = interviewing with { Id = Guid.NewGuid(), Title = "Scheduled retry", AutomaticHiringStatus = "WaitingDependency",
             AutomaticHiringBlockReason = "Catalog unavailable", AutomaticHiringRetryAt = DateTimeOffset.UtcNow.AddMinutes(2) };
-        var manual = Recommendation("Choose a producer", 1) with { ManualSelectionRequested = true };
+        var manual = Recommendation("Choose a producer", 0) with { ManualSelectionRequested = true };
         var suggested = selected with { Id = Guid.NewGuid(), Title = "Approve a candidate", AutomaticHiringEnabled = false };
         var unmatched = interviewing with { Id = Guid.NewGuid(), Title = "No matching director", NoSuitableAgentFound = true };
         var blocked = selected with { Id = Guid.NewGuid(), Title = "Review package permissions", AutomaticHiringBlockReason = "Permission approval required" };
@@ -70,7 +71,7 @@ public sealed class CompanyDashboardRenderingTests
         Assert.Contains(manual.Title, html);
         Assert.Contains("Hire Naomi Chen", html);
         Assert.Contains("No suitable agent found", html);
-        Assert.Contains(blocked.AutomaticHiringBlockReason, html);
+        Assert.Contains(blocked.AutomaticHiringBlockReason, await Render(false, recommendations: [blocked]));
         Assert.Contains("4 pending", html);
         Assert.Equal(4, OverviewAttentionItems.Count(null, new(roles), null, null));
     }
@@ -262,18 +263,19 @@ public sealed class CompanyDashboardRenderingTests
         Assert.Contains("Plan approval", hiring);
         Assert.Contains("Hire approval", hiring);
         Assert.Contains($"approvalId={plan.Id:D}", hiring);
-        Assert.Contains("recommendationId=", hiring);
-        Assert.Contains("2 of 3 positions remaining", hiring);
-        Assert.Contains("Product team", hiring);
-        Assert.Contains("Chief", hiring);
-        Assert.Contains("&lt;script&gt;Developer&lt;/script&gt;", hiring);
-        Assert.DoesNotContain("<script>", hiring);
+        var candidates = await Render(false, recommendations: suggestions);
+        Assert.Contains("recommendationId=", candidates);
+        Assert.Contains("2 of 3 positions remaining", candidates);
+        Assert.Contains("Product team", candidates);
+        Assert.Contains("Chief", candidates);
+        Assert.Contains("&lt;script&gt;Developer&lt;/script&gt;", candidates);
+        Assert.DoesNotContain("<script>", candidates);
         Assert.DoesNotContain("Not yours", html);
         Assert.DoesNotContain("Old plan", html);
         Assert.DoesNotContain("Withdrawn suggestion", html);
         Assert.DoesNotContain("Fulfilled suggestion", html);
         Assert.Single(System.Text.RegularExpressions.Regex.Matches(html, ">Plan approval<").Cast<System.Text.RegularExpressions.Match>());
-        Assert.True(hiring.IndexOf("Developer", StringComparison.Ordinal) < hiring.IndexOf("Lower priority", StringComparison.Ordinal));
+        Assert.True(candidates.IndexOf("Developer", StringComparison.Ordinal) < candidates.IndexOf("Lower priority", StringComparison.Ordinal));
         Assert.Contains("Other approval", hiring);
         Assert.Contains("5 pending", hiring);
         Assert.Contains("attention-request approval", hiring);
@@ -343,14 +345,16 @@ public sealed class CompanyDashboardRenderingTests
     }
 
     [Fact]
-    public async Task MixedQueueLimitsLongListsAndOffersExpansion()
+    public async Task MixedQueueShowsAllCardsWithoutPaging()
     {
         var approvals = Enumerable.Range(0, 6).Select(i => Approval($"Plan {i}", ApprovalDashboardKinds.ResourceChange)).ToArray();
         var recommendations = Enumerable.Range(0, 6).Select(i => Recommendation($"Suggestion {i}", i + 1)).ToArray();
         var html = await Render(false, approvals: approvals, recommendations: recommendations);
-        Assert.Contains("Show all items (12)", html);
-        Assert.DoesNotContain(">Plan 5<", html);
-        Assert.DoesNotContain(">Suggestion 5<", html);
+        Assert.Contains("12 pending", html);
+        Assert.DoesNotContain("Next requests", html);
+        Assert.Equal(12, System.Text.RegularExpressions.Regex.Matches(html, "<div (?!hidden)[^>]*class=\"queue-row\"").Count);
+        Assert.Contains(">Plan 5<", html);
+        Assert.Contains(">Suggestion 5<", html);
     }
 
     private static ApprovalDashboardItemResponse Approval(string title, string kind) =>
@@ -418,6 +422,16 @@ public sealed class CompanyDashboardRenderingTests
     }
 
     [Fact]
+    public async Task ResourceFailureCannotLookLikeAnEmptyQueue()
+    {
+        var html = await Render(false, failResources: true);
+        Assert.Contains("Resource setup could not be refreshed.", html);
+        Assert.Contains("Status incomplete", html);
+        Assert.DoesNotContain("Nothing needs your attention", html);
+        Assert.DoesNotContain("0 pending", html);
+    }
+
+    [Fact]
     public async Task ComputeReadFailureDoesNotHideOtherRequestsOrClaimTheQueueIsEmpty()
     {
         var html = await Render(false, failCompute: true, recommendations: [Recommendation("Suggested developer", 1)]);
@@ -429,12 +443,13 @@ public sealed class CompanyDashboardRenderingTests
     }
 
     [Fact]
-    public async Task LongComputeQueuesOfferTheSharedExpansionControl()
+    public async Task LongComputeQueuesShowEveryEligibleInstance()
     {
         var html = await Render(false, compute: new(DateTimeOffset.UtcNow, null,
             Enumerable.Range(0, 6).Select(_ => ComputeResource()).ToArray(), false, true));
-        Assert.Contains("Show all items (6)", html);
-        Assert.Equal(5, System.Text.RegularExpressions.Regex.Matches(html, "attention-request compute").Count);
+        Assert.Contains("6 pending", html);
+        Assert.DoesNotContain("Next requests", html);
+        Assert.Equal(6, System.Text.RegularExpressions.Regex.Matches(html, "attention-request compute").Count);
     }
 
     private static ComputeResourceStatus ComputeResource() => new(Guid.NewGuid(), "Victor Lin", "Prismatic Break", "Ready",
@@ -493,12 +508,12 @@ public sealed class CompanyDashboardRenderingTests
         IReadOnlyList<ProjectIncidentAttentionResponse>? incidents = null,
         IReadOnlyList<BlockedWorkAttentionResponse>? blockedWork = null, bool failBlockedWork = false,
         IReadOnlyList<StaffingCorrectionResponse>? corrections = null, CurrentActivityPage? activity = null,
-        BusinessInferenceBudget? budget = null, int spending = 0, OverviewIssueCard? issue = null, IReadOnlyList<StaffingMatch>? matches = null)
+        BusinessInferenceBudget? budget = null, int spending = 0, OverviewIssueCard? issue = null, IReadOnlyList<StaffingMatch>? matches = null, bool failResources = false)
     {
         var services = new ServiceCollection().AddLogging(); services.AddMudServices(); services.AddCSweetLocalization();
         services.AddCSweetApiClients();
         services.AddSingleton<IJSRuntime, NoJavaScript>(); services.AddSingleton<NavigationManager, TestNavigation>();
-        services.AddSingleton(new HttpClient(new Handler(populated, failReports, approvals, recommendations, failApprovals, failHiring, compute, failCompute, incidents, blockedWork, failBlockedWork, corrections, activity, budget, spending, matches)) { BaseAddress = new Uri("http://localhost") });
+        services.AddSingleton(new HttpClient(new Handler(populated, failReports, approvals, recommendations, failApprovals, failHiring, compute, failCompute, incidents, blockedWork, failBlockedWork, corrections, activity, budget, spending, matches, failResources)) { BaseAddress = new Uri("http://localhost") });
         services.AddScoped<IModelInspectionClient, ModelInspectionClient>();
         services.AddScoped<ICurrentActivityClient, CurrentActivityClient>();
         services.AddScoped<IActivityRealtime>(sp => sp.GetRequiredService<AppRealtimeState>());
@@ -511,9 +526,10 @@ public sealed class CompanyDashboardRenderingTests
         {
             if (issue is not null)
             {
-                var card = await renderer.RenderComponentAsync<IssueAttentionCard>(ParameterView.FromDictionary(
-                    new Dictionary<string, object?> { [nameof(IssueAttentionCard.OrganizationId)] = Guid.NewGuid(),
-                        [nameof(IssueAttentionCard.Item)] = issue }));
+                var card = await renderer.RenderComponentAsync<PreparedIssueCard>(ParameterView.FromDictionary(
+                    new Dictionary<string, object?> { [nameof(PreparedIssueCard.OrganizationId)] = Guid.NewGuid(),
+                        [nameof(PreparedIssueCard.Preparation)] = new DecisionPreparation(provider.GetRequiredService<HttpClient>()),
+                        [nameof(PreparedIssueCard.Item)] = issue }));
                 return card.ToHtmlString();
             }
             var component = await renderer.RenderComponentAsync<CommandCenter>(ParameterView.FromDictionary(new Dictionary<string, object?> { [nameof(CommandCenter.OrganizationId)] = Guid.NewGuid() }));
@@ -525,7 +541,7 @@ public sealed class CompanyDashboardRenderingTests
         bool failApprovals, bool failHiring, ComputeDashboard? compute, bool failCompute,
         IReadOnlyList<ProjectIncidentAttentionResponse>? incidents,
         IReadOnlyList<BlockedWorkAttentionResponse>? blockedWork, bool failBlockedWork,
-        IReadOnlyList<StaffingCorrectionResponse>? corrections, CurrentActivityPage? activity, BusinessInferenceBudget? budget, int spending, IReadOnlyList<StaffingMatch>? matches) : HttpMessageHandler
+        IReadOnlyList<StaffingCorrectionResponse>? corrections, CurrentActivityPage? activity, BusinessInferenceBudget? budget, int spending, IReadOnlyList<StaffingMatch>? matches, bool failResources) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
@@ -567,6 +583,9 @@ public sealed class CompanyDashboardRenderingTests
                     new(populated ? [new(Guid.NewGuid(), "Finance Agent")] : [], populated ? new(new(new(2025, 1, 5), "USD", 0, null, 100, null), Guid.NewGuid(), "Finance Agent", DateTimeOffset.UtcNow) : null),
                     new(populated ? [new(Guid.NewGuid(), "Legal Agent")] : [], null));
             }
+            else if (path.EndsWith("/marketing/overview")) result = new { visible = false };
+            else if (path.EndsWith("/resources") && failResources) return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.ServiceUnavailable));
+            else if (path.EndsWith("/resources") || path.EndsWith("/dashboard/suggestions")) result = Array.Empty<object>();
             else if (path.EndsWith("/questions/pending")) result = Array.Empty<CSweet.Contracts.Communications.PendingAgentQuestionResponse>();
             else if (path.EndsWith("/approvals"))
             {

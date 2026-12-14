@@ -13,6 +13,7 @@ internal sealed class FirstSprintModel(bool dependencies)
     public bool ReviewedStoryCopy { get; private set; }
     public bool ReplaysBreakout { get; init; }
     public string? PlanningCheck { get; init; }
+    public string PlanningReason { get; init; } = "A possible future change has no observed trigger.";
     public bool ObservedPlanningConflict { get; init; }
     public int PlanningCheckReviews { get; private set; }
     public int PlanningCheckEvidenceReviews { get; private set; }
@@ -195,7 +196,7 @@ internal sealed class FirstSprintModel(bool dependencies)
                 return JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures",
                     "brickstorm-conditional-scope-review.json"))).RootElement.Clone();
             Assert.Contains(messages, message => message.Contains("Correct only this page"));
-            return new { questions = new[] { new { index = 0, disposition = "follow-up", reason = "A possible future change has no observed trigger.",
+            return new { questions = new[] { new { index = 0, disposition = "follow-up", reason = PlanningReason,
                 evidenceIndexes = new[] { 0 }, workIndexes = new[] { 0 }, check } } };
         }
         var page = ++technicalPage;

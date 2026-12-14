@@ -1,0 +1,74 @@
+@using CSweet.Contracts.Compute
+@inject HttpClient Http
+@inject IAppLocalizer L
+@inject UserTime UserClock
+@implements IDisposable
+
+@if (OverviewAttentionItems.NeedsPackageRestore(Resource))
+{
+    <AttentionRequestCard Kind="AttentionKind.Compute" EmployeeId="Resource.EmployeeId" Name="@Resource.Agent" Context="@Resource.Project" CreatedAt="Resource.UpdatedAt"
+        Prompt="Review a package restore" PromptMeta="@($"Workspace {Resource.Id.ToString("N")[..8]}")"
+        Description="Testing needs the exact packages listed in the project lockfile."
+        Status="Review the request in Compute. Approval applies only to this restore.">
+        <BodyContent><details><summary>@L["Attention.Fingerprint"]</summary><code>@Resource.RecoverableLockfileSha256</code></details></BodyContent>
+        <ChildContent>
+            <MudButton Href="@($"/organizations/{OrganizationId:D}/compute?tab=instances#restore-{Resource.Id:N}")"
+                Variant="Variant.Outlined" Color="Color.Primary">Review request</MudButton>
+        </ChildContent>
+    </AttentionRequestCard>
+}
+else
+{
+    <AttentionRequestCard Kind="AttentionKind.Compute" EmployeeId="Resource.EmployeeId" Name="@Resource.Agent" Context="@Resource.Project" CreatedAt="Resource.UpdatedAt"
+        Prompt="Allow a local test link" PromptMeta="@($"{Resource.OperatingSystem} · {Resource.Id.ToString("N")[..8]}")"
+        Description="@L["PendingAgentQuestions.AllowTheAgentToShare"]"
+        Status="This computer only · This instance only · Expires with the instance. No public or outbound internet access.">
+        <details class="action-disclosure">
+            <summary>@L["Attention.ReviewAccess"]</summary>
+            <p>@L["Attention.Expires"] @UserClock.Format(Resource.LeaseExpiresAt)</p>
+            <MudButton OnClick="() => AllowLocalLinkAsync(Resource.Id)" Disabled="_busy"
+                Variant="Variant.Outlined" Color="Color.Primary">@(_busy ? "Allowing…" : "Allow access")</MudButton>
+            @if (_error is not null) { <MudText role="alert" Color="Color.Error">@_error</MudText> }
+        </details>
+    </AttentionRequestCard>
+}
+
+@code {
+    [Parameter, EditorRequired] public ComputeResourceStatus Resource { get; set; } = default!;
+    [Parameter] public Guid OrganizationId { get; set; }
+    [Parameter] public EventCallback RefreshRequested { get; set; }
+    private bool _disposed, _busy;
+    private string? _error;
+    public void Dispose() => _disposed = true;
+
+    private async Task AllowLocalLinkAsync(Guid environmentId)
+    {
+        if (_busy) return;
+        _busy = true;
+        var organization = OrganizationId;
+        _error = null;
+        try
+        {
+            using var response = await Http.PutAsJsonAsync($"api/organizations/{organization}/compute/{environmentId}/local-link", new { enabled = true });
+            if (organization != OrganizationId || _disposed) return;
+            if (!response.IsSuccessStatusCode)
+                _error = response.StatusCode switch
+                {
+                    System.Net.HttpStatusCode.Forbidden => "Only a current business owner can allow access.",
+                    System.Net.HttpStatusCode.Conflict => "The instance or its permissions changed. Refresh and try again.",
+                    _ => "Could not allow access. Try again."
+                };
+        }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException)
+        {
+            if (organization == OrganizationId && !_disposed)
+                _error = "Could not confirm access. Refresh before trying again.";
+        }
+        finally
+        {
+            try { if (organization == OrganizationId && !_disposed) await RefreshRequested.InvokeAsync(); }
+            finally { _busy = false; }
+        }
+    }
+
+}

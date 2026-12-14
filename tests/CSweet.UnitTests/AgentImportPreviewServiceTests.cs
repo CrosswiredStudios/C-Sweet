@@ -647,9 +647,31 @@ public class AgentImportPreviewServiceTests
         Assert.Equal(exact.Assets[0].BrowserDownloadUrl, result.ReleaseAssetUrl);
     }
 
+    [Fact]
+    public async Task Published_catalog_tag_remains_eligible_after_main_moves_but_not_after_tag_changes()
+    {
+        await using var db = CreateDbContext();
+        const string repository = "https://github.com/example/research-agent";
+        var release = new GitHubReleaseInfo("v1.2.3", false, false,
+            [new GitHubReleaseAssetInfo("research-agent-1.2.3-linux-x64.csab",
+                $"{repository}/releases/download/v1.2.3/agent.csab", 10)]);
+        var github = new FakeGitHubAgentRepositoryClient(ValidManifest(), taggedRelease: release);
+        var preview = await new AgentImportPreviewService(db, github, new TestAuditEventWriter())
+            .PreviewAsync(new(repository, release.TagName));
+        var options = new CSweet.Infrastructure.Marketplace.MarketplaceOptions();
+        options.FirstPartyAgents.Add(new() { Id = Guid.NewGuid(), Name = preview.AgentName,
+            RepositoryUrl = repository, AgentId = preview.AgentId });
+        var policy = new AgentCatalogImportPolicy(db, Microsoft.Extensions.Options.Options.Create(options), github);
+        github.Revisions["main"] = new string('c', 40);
+        Assert.True(await policy.IsFirstPartyRevisionAsync(preview.ImportId, default));
+        github.Revisions[release.TagName] = new string('d', 40);
+        Assert.False(await policy.IsFirstPartyRevisionAsync(preview.ImportId, default));
+    }
+
     private sealed class FakeGitHubAgentRepositoryClient : IGitHubAgentRepositoryClient
     {
         public const string CommitSha = "0123456789abcdef0123456789abcdef01234567";
+        public Dictionary<string, string> Revisions { get; } = [];
         private readonly byte[] _manifest;
         private readonly GitHubReleaseInfo? _release;
         private readonly GitHubReleaseInfo? _taggedRelease;
@@ -671,7 +693,7 @@ public class AgentImportPreviewServiceTests
             string repositoryOwner,
             string repositoryName,
             string reference,
-            CancellationToken cancellationToken) => Task.FromResult(CommitSha);
+            CancellationToken cancellationToken) => Task.FromResult(Revisions.GetValueOrDefault(reference, CommitSha));
 
         public Task<byte[]> GetRootManifestAsync(
             string repositoryOwner,

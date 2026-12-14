@@ -762,7 +762,8 @@ public sealed partial class AgentWorkInbox(
         }
         if (!completion.Succeeded)
             await RecordTicketFailureAsync(item, attemptNumber, item.LastError ?? "Agent returned no result.", now, cancellationToken);
-        if (!completion.Succeeded) attempt.Error = item.LastError;
+        // The ticket may have stopped for repetition. Preserve the attempt's own diagnostic.
+        if (!completion.Succeeded) attempt.Error ??= item.LastError;
         if (item.Kind == AgentWorkKind.ConfigurationUpdate)
             ApplyConfigurationAcknowledgement(item, completion, now);
         foreach (var observer in resultObservers ?? [])
@@ -892,10 +893,9 @@ public sealed partial class AgentWorkInbox(
                     if (checkpoint?.Length is 40 or 64 && checkpoint.All(Uri.IsHexDigit)) error += ";checkpoint=" + checkpoint;
                     work.LastError = Truncate(error, 2048);
                 }
-                // The card may subsequently collapse a recurring issue to a generic stop reason.
-                // Keep the underlying operation on the attempt that actually ran it.
-                if (timedOut && command is not null) current.Error = Truncate(error, 2048);
             }
+            // Ticket feedback can collapse a recurring issue to a generic stop reason.
+            if (timedOut && current is not null) current.Error = Truncate(error, 2048);
         }
         var willRetry = work.Status == AgentWorkStatus.Pending;
         if (!willRetry && work.SourceType == "WorkStageExecution" && Guid.TryParse(work.SourceId, out var stageId))
@@ -938,7 +938,9 @@ public sealed partial class AgentWorkInbox(
             willRetry, now, token, evidence: evidence, awaitingManager: AgentWorkFailure.IsNonRetryable(error)))
         {
             work.Status = AgentWorkStatus.DeadLetter;
-            work.LastError = CSweet.Infrastructure.WorkManagement.AgentTicketFeedback.RepeatedIssueError;
+            // Preserve a verified repeated operation for the manager's checkpoint repair path.
+            work.LastError = timedOut && error.StartsWith("agent-failure:v1;code=runtime.repeated_operation;", StringComparison.Ordinal)
+                ? error : CSweet.Infrastructure.WorkManagement.AgentTicketFeedback.RepeatedIssueError;
             work.CompletedAt = now;
         }
     }

@@ -930,9 +930,10 @@ public sealed partial class WorkManagementCapabilityHandler(
             var response = ToAgentSprint(
                 x, count?.Total ?? 0, count?.Completed ?? 0,
                 count?.PlannedPoints ?? 0, count?.CompletedPoints ?? 0);
-            // Keep the existing agent lifecycle vocabulary across upgrades.
+            // A historical completion with an outstanding review still gates ordinary work.
             return x.Status == WorkSprintStatus.Completed && acceptance.Pending(x.Id)
-                ? response with { Status = "Active", CompletedAt = null } : response;
+                ? response with { Status = acceptance.HasAssignedCorrection(x.Id) ? "AwaitingAcceptance" : "Active", CompletedAt = null }
+                : response;
         }).ToList();
         await WriteAuditAsync(
             organizationId, installationId, input.BoardId, WorkSprintActions.Read,
@@ -1055,9 +1056,9 @@ public sealed partial class WorkManagementCapabilityHandler(
                 sprint.CompletedAt = now;
                 break;
             case WorkSprintActions.Cancel:
-                if (sprint.Status is WorkSprintStatus.Completed or WorkSprintStatus.Cancelled)
+                if (sprint.Status is WorkSprintStatus.Completed or WorkSprintStatus.Cancelled or WorkSprintStatus.AwaitingAcceptance)
                     throw new InvalidOperationException(
-                        "A completed or cancelled sprint cannot be cancelled.");
+                        "A closed sprint or one awaiting acceptance cannot be cancelled.");
                 sprint.Status = WorkSprintStatus.Cancelled;
                 sprint.CompletedAt = now;
                 break;
@@ -1125,14 +1126,7 @@ public sealed partial class WorkManagementCapabilityHandler(
                 $"Expected work item revision {input.ExpectedItemRevision}, current revision is {item.Revision}.");
         if (input.SprintId.HasValue && !item.IsExecutable)
             throw new ArgumentException("Container work items cannot enter sprint execution scope.");
-        if (input.SprintId.HasValue && !await db.WorkSprints.AnyAsync(x =>
-                x.Id == input.SprintId.Value &&
-                x.OrganizationId == organizationId &&
-                x.BoardId == input.BoardId &&
-                (x.Status == WorkSprintStatus.Planned ||
-                 x.Status == WorkSprintStatus.Active), cancellationToken))
-            throw new ArgumentException(
-                "The target sprint must be a planned or active sprint on this board.");
+        await SprintAcceptance.RequireScopeChangeAsync(db, item, input.SprintId, cancellationToken);
 
         var previousSprintId = item.SprintId;
         item.SprintId = input.SprintId;
@@ -1202,9 +1196,9 @@ public sealed partial class WorkManagementCapabilityHandler(
             x.OrganizationId == organizationId &&
             x.BoardId == input.BoardId, cancellationToken)
             ?? throw new KeyNotFoundException("Sprint was not found.");
-        if (sprint.Status is WorkSprintStatus.Completed or WorkSprintStatus.Cancelled)
+        if (sprint.Status is WorkSprintStatus.Completed or WorkSprintStatus.Cancelled or WorkSprintStatus.AwaitingAcceptance)
             throw new InvalidOperationException(
-                "Capacity cannot be changed after a sprint is closed.");
+                "Capacity cannot be changed after execution ends.");
         if (sprint.Revision != input.ExpectedSprintRevision)
             throw new DbUpdateConcurrencyException(
                 $"Expected sprint revision {input.ExpectedSprintRevision}, current revision is {sprint.Revision}.");

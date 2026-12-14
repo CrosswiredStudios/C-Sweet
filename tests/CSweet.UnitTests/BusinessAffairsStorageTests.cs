@@ -87,7 +87,7 @@ public sealed partial class BusinessAffairsTests
         var ct = timeout.Token;
         var pdf = new byte[66001];
         "%PDF-1.5"u8.CopyTo(pdf);
-        async Task Respond(string message)
+        async Task Respond(string message, byte[]? expected = null)
         {
             using var client = await listener.AcceptTcpClientAsync(ct);
             using var network = client.GetStream();
@@ -106,13 +106,19 @@ public sealed partial class BusinessAffairsTests
                 await network.ReadExactlyAsync(chunk, ct);
                 data.Write(chunk);
             }
-            Assert.Equal(pdf, data.ToArray());
+            Assert.Equal(expected ?? pdf, data.ToArray());
             await network.WriteAsync(Encoding.ASCII.GetBytes(message), ct);
         }
 
         await using var db = new CSweetDbContext(options);
-        var service = new AffairsService(db,
-            new(keys, new EphemeralDataProtectionProvider(), ((IPEndPoint)listener.LocalEndpoint).Port), Calendar(db), clock);
+        var storage = new AffairsStorage(keys, new EphemeralDataProtectionProvider(), ((IPEndPoint)listener.LocalEndpoint).Port);
+        var probe = Respond(reply, "CSweet local scanner readiness test"u8.ToArray());
+        var report = await storage.TestAsync(ct);
+        await probe;
+        Assert.True(report.KeyRoundTrip);
+        Assert.True(report.ScannerConfigured);
+        Assert.Equal(reply == "stream: OK\0", report.ScanPassed);
+        var service = new AffairsService(db, storage, Calendar(db), clock);
         var response = Respond(reply);
         var add = service.ChangeAsync(org, account, new(0, Guid.NewGuid(), Upload: new("private.pdf", "company", null, pdf)), ct);
         if (reply == "stream: OK\0")

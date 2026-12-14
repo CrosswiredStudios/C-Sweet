@@ -2,7 +2,7 @@
 @using CSweet.Contracts.Core
 @inject HttpClient Http
 
-<AttentionRequestCard Kind="Hiring" EmployeeId="Match.RequesterId" Name="@Match.Requester"
+<AttentionRequestCard Kind="AttentionKind.Hiring" EmployeeId="Match.RequesterId" Name="@Match.Requester"
                       Context="@Match.Project" Prompt="@($"Add {Match.Employee} to {Match.Team}?")"
                       Description="@($"{Match.Employee} is already hired and available for the {Match.Title} role in {Match.Requester}’s approved staffing plan.")"
                       Status="@Status" RightAlignedActions="true">

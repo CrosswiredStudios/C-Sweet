@@ -37,6 +37,12 @@
                             {
                                 <span class="communications-nav-badge" aria-label="@AttentionAriaLabel">@AttentionLabel</span>
                             }
+                            @if (Attention.SuggestionCount > 0)
+                            {
+                                <span title="@($"{L["Attention.Optional"]} ({Attention.SuggestionCount})")" class="optional-suggestions">
+                                    <MudIcon Icon="@Icons.Material.Outlined.Lightbulb" Size="Size.Small" /> @Attention.SuggestionCount
+                                </span>
+                            }
                         </span>
                     </MudNavLink>
                     <MudNavLink Href="@ProjectsHref" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Outlined.AccountTree" Class="@ProjectsClass">
@@ -56,8 +62,9 @@
                         </span>
                     </MudNavLink>
                     <MudNavLink Href="@CalendarHref" Icon="@Icons.Material.Outlined.CalendarMonth" Class="business-nav-link"><span class="communications-nav-content"><span>@L["NavMenu.Calendar"]</span><CalendarReminderIndicator /></span></MudNavLink>
-                    <MudNavLink Href="@FinanceHref" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Outlined.AccountBalanceWallet" Class="business-nav-link"><span class="communications-nav-content"><span>@L["NavMenu.Finance"]</span><FinanceReminderIndicator /></span></MudNavLink>
+                    <MudNavLink Href="@MarketingHref" Icon="@Icons.Material.Outlined.Campaign" Class="business-nav-link">Marketing</MudNavLink>
                     <MudNavLink Href="@AffairsHref" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Outlined.BusinessCenter" Class="business-nav-link">@L["NavMenu.BusinessAffairs"]</MudNavLink>
+                    <MudNavLink Href="@FinanceHref" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Outlined.AccountBalanceWallet" Class="business-nav-link"><span class="communications-nav-content"><span>@L["NavMenu.Finance"]</span><FinanceReminderIndicator /></span></MudNavLink>
                     <MudNavLink Href="@DocumentsHref" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Outlined.Description" Class="business-nav-link">
                         @L["NavMenu.Documents"]
                     </MudNavLink>
@@ -120,8 +127,9 @@
 @code {
     private string? ComputeHref => BusinessContext.SelectedBusiness is { } b ? $"/organizations/{b.Id}/compute" : null;
     private string? CalendarHref => BusinessContext.SelectedBusiness is { } b ? $"/organizations/{b.Id}/calendar" : null;
-    private string? FinanceHref => BusinessContext.SelectedBusiness is { } b ? $"/organizations/{b.Id}/finance" : null;
+    private string? MarketingHref => BusinessContext.SelectedBusiness is { } b ? $"/organizations/{b.Id}/marketing" : null;
     private string? AffairsHref => BusinessContext.SelectedBusiness is { } b ? $"/organizations/{b.Id}/business-affairs" : null;
+    private string? FinanceHref => BusinessContext.SelectedBusiness is { } b ? $"/organizations/{b.Id}/finance" : null;
     private string? OverviewHref => BusinessContext.SelectedBusiness is { } business
         ? $"/organizations/{business.Id}/command-center"
         : null;

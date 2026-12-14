@@ -1,0 +1,204 @@
+@using CSweet.Contracts.Marketing
+@inject IGenAiProviderApiClient MediaApi
+@{
+    var first = State.Board.Campaigns.Count == 0;
+    var people = StudioTeam.Suggested(State, Plan.Lead).Take(3).ToArray();
+    var posts = State.Board.Posts.Where(p => p.CampaignId == Plan.Id).OrderBy(p => p.Due).ToArray();
+    var reviews = posts.Count(p => p.Stage == "Review");
+    var image = posts.OrderByDescending(p => p.Stage == "Review").FirstOrDefault(IsImage);
+    var paused = State.Board.Policy.Paused || Plan.Paused;
+}
+<div class="home-grid @(first ? "first-visit" : "")">
+    @if (first)
+    {
+        <section class="feature">
+            <div class="feature-copy">
+                <span class="eyebrow">Your first campaign</span>
+                <h2>What would you like to achieve?</h2>
+                <div class="row goals" role="group" aria-label="Campaign goal">
+                    @foreach (var goal in Goals)
+                    {
+                        <button aria-pressed="@(selected == goal.Title ? "true" : "false")" @onclick="() => Choose(goal.Title)">@goal.Title</button>
+                    }
+                </div>
+                <label>Describe your goal
+                    <textarea rows="3" maxlength="2000" @bind="Plan.Goal" @bind:event="oninput" placeholder="@Example"></textarea>
+                </label>
+                <div class="row">
+                    <button class="primary" @onclick="Start"><MudIcon Icon="@Icons.Material.Outlined.EditNote" />Create draft</button>
+                    @if (string.IsNullOrWhiteSpace(Plan.Goal) || Goals.Any(x => x.Example == Plan.Goal))
+                    { <button class="link" @onclick="UseExample">Use example</button> }
+                    @if (people.Length > 0)
+                    { <button class="link" @onclick="() => Ask.InvokeAsync(people[0].Id)">Plan with @people[0].Name</button> }
+                </div>
+                <small><MudIcon Icon="@Icons.Material.Outlined.VerifiedUser" /> Your draft stays private until you share it.</small>
+            </div>
+            <img class="cover" src="_content/CSweet.UI/images/marketing-flight.webp" alt="" />
+        </section>
+        <section class="upcoming">
+            <h2>Get ready to publish</h2>
+            <button class="list-item" @onclick='() => Go.InvokeAsync("Brand")'>
+                <span class="tile"><MudIcon Icon="@Icons.Material.Outlined.Palette" /></span>
+                <span><b>Brand kit</b><small>Review your audience, voice and style.</small></span>
+                <MudIcon Icon="@Icons.Material.Outlined.ChevronRight" />
+            </button>
+            <button class="list-item" @onclick='() => Go.InvokeAsync("Controls")'>
+                <span class="tile mint"><MudIcon Icon="@Icons.Material.Outlined.Link" /></span>
+                <span><b>Social accounts</b><small>@(State.Agents.Any(a => a.Connections.Length > 0) ? "Manage your connections." : "Connect when you’re ready or use reminders.")</small></span>
+                <MudIcon Icon="@Icons.Material.Outlined.ChevronRight" />
+            </button>
+        </section>
+    }
+    else
+    {
+        var totals = CampaignNumbers.For(State, null);
+        var upcoming = State.Board.Posts.Where(p => p.Waiting).OrderBy(p => p.Due).Take(4).ToArray();
+        var tasks = State.Board.Entries.Where(x => !x.Closed && x.Due <= Today.AddDays(7)).OrderBy(x => x.Due).Take(5).ToArray();
+        <section class="feature">
+            <div class="feature-copy">
+                <div class="row">
+                    <span class="badge @(paused || reviews > 0 ? "amber" : "")">
+                        <MudIcon Icon="@(paused ? Icons.Material.Outlined.Pause : reviews > 0 ? Icons.Material.Outlined.Schedule : Icons.Material.Outlined.Campaign)" />
+                        @(paused ? "Paused" : reviews > 0 ? "Needs review" : Plan.Status)
+                    </span>
+                    <small>Through @Plan.Ends.ToString("MMM d, yyyy")</small>
+                </div>
+                <h2>@(Plan.Name.Length == 0 ? "Continue your campaign" : Plan.Name)</h2>
+                <p>@Plan.Goal</p>
+                @if (reviews > 0)
+                { <p>Check the copy, artwork and destinations before publishing.</p> }
+                <div class="row">
+                    @if (reviews > 0)
+                    {
+                        <button class="primary" @onclick='() => Go.InvokeAsync("Review")'>Review @reviews @(reviews == 1 ? "post" : "posts") <MudIcon Icon="@Icons.Material.Outlined.ArrowForward" /></button>
+                    }
+                    else
+                    {
+                        <button class="primary" @onclick='() => Go.InvokeAsync(Plan.Id == default || paused ? "Campaign" : posts.Length > 0 ? "Review" : "Content")'>
+                            @(Plan.Id == default || paused ? "Open plan" : posts.Length > 0 ? "View posts" : "Create a post") <MudIcon Icon="@Icons.Material.Outlined.ArrowForward" />
+                        </button>
+                    }
+                    @if (people.Length > 0)
+                    {
+                        <button @onclick="() => Ask.InvokeAsync(people[0].Id)"><PersonAvatarContent EmployeeId="people[0].Id" IsAgent="true" /> Ask @people[0].Name</button>
+                    }
+                </div>
+            </div>
+            @if (image?.MediaId is Guid id)
+            {
+                <button class="cover art" @onclick="() => Inspect.InvokeAsync(image)" aria-label="Review post with this artwork">
+                    <img src="@MediaApi.MediaContentUrl(id, OrganizationId, true)" alt="@image.MediaName" crossorigin="use-credentials" />
+                    <MudIcon Icon="@Icons.Material.Outlined.OpenInFull" />
+                </button>
+            }
+            else
+            { <img class="cover" src="_content/CSweet.UI/images/marketing-coast.webp" alt="" /> }
+        </section>
+        <section class="upcoming">
+            <div class="row"><h2 class="grow">Coming up</h2><button class="link" @onclick='() => Go.InvokeAsync("Calendar")'>Calendar <MudIcon Icon="@Icons.Material.Outlined.ArrowForward" /></button></div>
+            @foreach (var post in upcoming)
+            {
+                var when = Local(post.Due);
+                <button class="list-item" @onclick="() => Inspect.InvokeAsync(post)">
+                    @if (IsImage(post))
+                    { <img class="thumb" src="@MediaApi.MediaContentUrl(post.MediaId!.Value, OrganizationId, true)" loading="lazy" crossorigin="use-credentials" alt="" /> }
+                    else
+                    { <span class="tile"><MudIcon Icon="@Icons.Material.Outlined.Event" /></span> }
+                    <span><b>@Clip(post.Caption)</b><small>@post.Channel · @post.Stage</small></span>
+                    <span class="when">@when.ToString("MMM d")<small>@when.ToString("t")</small></span>
+                </button>
+            }
+            @if (upcoming.Length == 0)
+            {
+                <p>Scheduled posts and reminders will appear here.</p>
+                <button class="link" @onclick='() => Go.InvokeAsync("Content")'>Prepare content <MudIcon Icon="@Icons.Material.Outlined.ArrowForward" /></button>
+            }
+            else { <small>@State.Zone · All campaigns</small> }
+        </section>
+        <div class="performance">
+            <div class="row"><h2 class="grow">All campaigns</h2><button class="link" @onclick='() => Go.InvokeAsync("Campaigns")'>Compare results <MudIcon Icon="@Icons.Material.Outlined.ArrowForward" /></button></div>
+            <section class="metrics">
+                <article><small><MudIcon Icon="@Icons.Material.Outlined.People" /> Leads</small><b>@totals.Leads</b></article>
+                <article><small><MudIcon Icon="@Icons.Material.Outlined.PersonAdd" /> New customers</small><b>@totals.Customers</b></article>
+                <article><small><MudIcon Icon="@Icons.Material.Outlined.Payments" /> Revenue · @State.Board.Policy.Currency</small><b>@totals.Revenue.ToString("N2")</b></article>
+                <article><small><MudIcon Icon="@Icons.Material.Outlined.AccountBalanceWallet" /> Spent · @State.Board.Policy.Currency</small><b>@totals.Spent.ToString("N2")</b></article>
+            </section>
+        </div>
+        @if (tasks.Length > 0 || State.Suggestions.Length > 0 || State.Board.Entries.Any(x => !x.Closed && x.Kind == "Inbox"))
+        {
+            <section class="follow-ups">
+                <div class="row"><h2 class="grow">This week</h2>
+                    <button class="link" @onclick='() => Go.InvokeAsync("Inbox")'>Campaign inbox · @State.Board.Entries.Count(x => !x.Closed && x.Kind == "Inbox" && x.CampaignId == Plan.Id)</button>
+                </div>
+                @foreach (var task in tasks)
+                { <button class="link" @onclick="() => FollowUp.InvokeAsync(task)">@task.Due · @task.Title</button> }
+                @foreach (var idea in State.Suggestions) { <p>@idea</p> }
+            </section>
+        }
+    }
+    <section class="team-card">
+        <div class="row"><h2 class="grow">Marketing team</h2>
+            @if (State.Agents.Length > 0)
+            { <button class="link" @onclick="() => Ask.InvokeAsync(null)">Open chat <MudIcon Icon="@Icons.Material.Outlined.NorthEast" /></button> }
+        </div>
+        @foreach (var a in people)
+        {
+            <button class="list-item" @onclick="() => Ask.InvokeAsync(a.Id)">
+                <PersonAvatarContent EmployeeId="a.Id" IsAgent="true" />
+                <span><b>@a.Name</b><small>@a.Role@(Plan.Lead == a.Id ? " · Campaign lead" : "")</small></span>
+                <MudIcon Icon="@Icons.Material.Outlined.ChatBubbleOutline" />
+            </button>
+        }
+        @if (people.Length == 0)
+        {
+            <p>Plan on your own or bring in a marketing specialist. You can also work with any available teammate.</p>
+            <a href="@($"/organizations/{OrganizationId}/employees/marketplace")">Find a specialist</a>
+        }
+    </section>
+</div>
+
+@code {
+    [Parameter] public Guid OrganizationId { get; set; }
+    [Parameter, EditorRequired] public MarketingSnapshot State { get; set; } = default!;
+    [Parameter, EditorRequired] public Campaign Plan { get; set; } = default!;
+    [Parameter, EditorRequired] public Func<DateTimeOffset,DateTime> Local { get; set; } = default!;
+    [Parameter] public DateOnly Today { get; set; }
+    [Parameter] public EventCallback<string> Go { get; set; }
+    [Parameter] public EventCallback<Guid?> Ask { get; set; }
+    [Parameter] public EventCallback<CampaignPost> Inspect { get; set; }
+    [Parameter] public EventCallback<StudioEntry> FollowUp { get; set; }
+
+    private static readonly (string Title, string Example)[] Goals =
+    [
+        ("Get more customers", "Bring in 12 new customers over the next 30 days using our existing channels."),
+        ("Launch a product", "Invite our first 25 customers to try the new product this month."),
+        ("Grow an audience", "Get 50 people to join our newsletter in the next month.")
+    ];
+
+    private string selected = Goals[0].Title;
+    private string Example => Goals.First(x => x.Title == selected).Example;
+    protected override void OnInitialized()
+    {
+        if (Goals.Any(x => x.Title == Plan.Name)) selected = Plan.Name;
+    }
+    private void Choose(string goal)
+    {
+        if (selected == goal) return;
+        if (Plan.Goal == Example || Plan.Goal == selected) Plan.Goal = "";
+        if (string.IsNullOrWhiteSpace(Plan.Name) || Plan.Name == selected) Plan.Name = goal;
+        selected = goal;
+    }
+    private void UseExample()
+    {
+        Plan.Goal = Example;
+        if (Plan.Customers == 1 && selected == Goals[0].Title) Plan.Customers = 12;
+    }
+    private Task Start()
+    {
+        if (string.IsNullOrWhiteSpace(Plan.Name)) Plan.Name = selected;
+        if (string.IsNullOrWhiteSpace(Plan.Goal)) Plan.Goal = selected;
+        return Go.InvokeAsync("Campaign");
+    }
+    private static bool IsImage(CampaignPost post) => post.MediaId.HasValue && post.Format?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) == true;
+    private static string Clip(string value) => value.Length > 64 ? value[..64] + "…" : value;
+}

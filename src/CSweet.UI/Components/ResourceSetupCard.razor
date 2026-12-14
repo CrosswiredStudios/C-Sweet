@@ -1,0 +1,37 @@
+@inject HttpClient Http
+@inject IAppLocalizer L
+@implements IDisposable
+
+<AttentionRequestCard Kind="AttentionKind.Setup" Name="@L["Attention.ProjectSetup"]" Prompt="@(Request.Plan?.Summary ?? L["Attention.ProjectSetup"])"
+    Description="@Request.Condition" Status="@(Request.Status == "WaitingDependency" ? L["Attention.Waiting"] : L["Attention.CheckSetup"])">
+    @if (Request.CanDecide && Request.ApprovalId is { } id)
+    {
+        <MudButton Href="@($"/organizations/{OrganizationId:D}/approvals?approvalId={id}")" Color="Color.Primary">@L["Attention.ReviewResource"]</MudButton>
+    }
+    @if (Request.CanRetry)
+    {
+        <MudButton OnClick="RetryAsync" Disabled="_busy" Variant="Variant.Outlined" Color="Color.Primary">@L["Attention.RetrySetup"]</MudButton>
+    }
+    @if (_failed) { <MudText role="alert" Color="Color.Error">@L["Attention.RetryFailed"]</MudText> }
+</AttentionRequestCard>
+
+@code {
+    [Parameter] public Guid OrganizationId { get; set; }
+    [Parameter, EditorRequired] public ResourceSetupRequest Request { get; set; } = default!;
+    [Parameter] public EventCallback RefreshRequested { get; set; }
+    private bool _busy, _failed, _disposed;
+    private async Task RetryAsync()
+    {
+        if (_busy || !Request.CanRetry) return;
+        _busy = true;
+        _failed = false;
+        try { await ResourceSetupClient.RetryAsync(Http, OrganizationId, Request); }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException) { _failed = true; }
+        finally
+        {
+            try { if (!_disposed) await RefreshRequested.InvokeAsync(); }
+            finally { _busy = false; }
+        }
+    }
+    public void Dispose() => _disposed = true;
+}

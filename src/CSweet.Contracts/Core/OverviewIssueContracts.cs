@@ -12,6 +12,7 @@ public sealed record OverviewIssueCard(string Key, Guid? IssueId, Guid? Workstre
     public IReadOnlyList<OverviewIssueAction> Actions { get; init; } = [];
     public Guid? OwnerOrganizationUserId { get; init; }
     public bool IsComputeBlocker { get; init; }
+    public bool IsReviewReassignment { get; init; }
     public bool IsCollaborationFailure { get; init; }
     public string? Impact { get; init; }
     public string? TechnicalDetails { get; init; }

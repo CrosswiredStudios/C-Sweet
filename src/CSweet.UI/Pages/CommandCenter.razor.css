@@ -1,6 +1,7 @@
 .company-overview { position:relative; display:flex; flex:1; flex-direction:column; gap:18px; padding:28px; min-height:0; }
 .company-overview ::deep .page-header { background: transparent; color: inherit; padding: 12px 0 6px; margin-bottom: 0; flex-wrap: wrap; }
-.overview-loading { position: absolute; inset: 0 0 auto; pointer-events: none; }
+.overview-loading { position: absolute; inset: 0 0 auto; pointer-events: none; animation:show-overview-progress 0s 300ms backwards; }
+@keyframes show-overview-progress { from { visibility:hidden; } }
 .overview-widgets { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); align-items: stretch; gap: 18px; }
 .overview-actions, .widget-header, .widget-heading, .widget-controls, .empty-inline, .project-title { display: flex; align-items: center; gap: 10px; }
 .overview-actions, .widget-heading, .project-title { flex-wrap: wrap; }
@@ -27,6 +28,7 @@
 .widget-heading { min-width: 0; }
 .finance-period { color: var(--mud-palette-text-secondary); font-size: .875rem; font-weight: 400; }
 .widget-controls { flex-shrink: 0; }
+.widget-controls ::deep .attention-refresh:disabled { transition:color 0s 300ms, opacity 0s 300ms; }
 .drag-handle { display: inline-flex; cursor: grab; color: var(--mud-palette-text-secondary); }
 .widget-content { padding: 20px 24px; }
 .approval-row { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 14px 0; border-bottom: 1px solid var(--mud-palette-divider); }
@@ -47,3 +49,6 @@
 .no-update { color: var(--mud-palette-text-secondary); }
 @media(max-width: 850px) { .finance-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media(max-width: 600px) { .widget-header { padding: 12px; } .widget-content { padding: 16px; } .finance-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } .legal-content { grid-template-columns: 1fr; gap: 20px; } .approval-row { align-items: flex-start; flex-direction: column; gap: 8px; } }
+
+.attention-widget { align-self: start; }
+.attention-widget .widget-content { padding: 12px 16px 14px; }

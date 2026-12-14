@@ -25,8 +25,8 @@ public sealed class AgentCatalogOptions
     public const string SectionName = "CSweet:AgentCatalog";
 
     public string LocalDirectoryPath { get; set; } = Path.Combine("Plugins", "Agents");
-    /// <summary>Lists local agent folders in the catalog. Null means "only in the Development environment".</summary>
-    public bool? LocalDirectoryEnabled { get; set; }
+    /// <summary>Explicitly opt in to local source discovery, including in Development.</summary>
+    public bool LocalDirectoryEnabled { get; set; }
     public int MaximumSourceSizeMb { get; set; } = 100;
     public int MaximumFileCount { get; set; } = 10_000;
 }
@@ -572,6 +572,7 @@ public sealed class LocalDirectoryAgentCatalogProvider(
         AvailableAgentSearchQuery query,
         CancellationToken cancellationToken = default)
     {
+        if (!options.Value.LocalDirectoryEnabled) return new([], new(Source, false));
         var root = RootPath();
         if (!Directory.Exists(root))
             return new([], new(Source, false, $"Local agent directory is not present at the configured application path."));
@@ -609,6 +610,8 @@ public sealed class LocalDirectoryAgentCatalogProvider(
         string agentReference,
         CancellationToken cancellationToken = default)
     {
+        if (!options.Value.LocalDirectoryEnabled)
+            throw new AgentImportPreviewException("Local agent sources are disabled. Refresh the catalog and select a registered agent.");
         if (!agentReference.StartsWith("local:", StringComparison.Ordinal))
             throw new AgentImportPreviewException("The local agent reference is invalid.");
         var root = RootPath();
@@ -656,6 +659,7 @@ public sealed class LocalDirectoryAgentCatalogProvider(
 
     public async Task<PluginManifest?> ReadProfileManifestAsync(string agentReference, CancellationToken token)
     {
+        if (!options.Value.LocalDirectoryEnabled) return null;
         var root = RootPath();
         if (!Directory.Exists(root)) return null;
         foreach (var directory in Directory.EnumerateDirectories(root, "*", SearchOption.TopDirectoryOnly))

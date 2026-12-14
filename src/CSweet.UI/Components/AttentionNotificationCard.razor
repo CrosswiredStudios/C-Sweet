@@ -1,41 +1,60 @@
-@using CSweet.Contracts.Communications
+@using CSweet.Contracts.Compute
+@inject HttpClient Http
 @using CSweet.Contracts.Core
 @inject IAppLocalizer L
 
 @switch (Notification)
 {
-    case PendingAgentQuestionResponse question:
-        <AgentQuestionCard @key="question.Decision.Id" OrganizationId="OrganizationId" Question="question" Overview="true" Embedded="Embedded" Answered="Answered" />
+    case AttentionEntry.Suggestion suggestion:
+        <BusinessSuggestionCard OrganizationId="OrganizationId" Suggestion="suggestion.Item" Changed="RefreshRequested" />
         break;
-    case BlockedWorkAttentionResponse work:
-        <BlockedWorkAttentionCard @key="work.ItemId" OrganizationId="OrganizationId" Item="work" Embedded="Embedded" RefreshRequested="RefreshRequested" />
-        break;
-    case ProjectIncidentAttentionResponse incident:
-        <ProjectIncidentAttentionCard @key="incident.Id" OrganizationId="OrganizationId" Incident="incident" Embedded="Embedded" ShowDecision="ShowIncidentDecision" RefreshRequested="RefreshRequested" />
-        break;
-    case ApprovalDashboardItemResponse approval when approval.Kind is ApprovalDashboardKinds.ResourceChange or ApprovalDashboardKinds.HiringWorkflow:
-        <OverviewHiringApprovalCard @key="approval.Id" OrganizationId="OrganizationId" Approval="approval" Decided="ApprovalDecidedAsync" />
-        break;
-    case ApprovalDashboardItemResponse approval when approval.Artifact?.SubmittedRevisionId is not null:
-        <DocumentApprovalCard @key="approval.Id" OrganizationId="OrganizationId" Approval="approval" Opened="DocumentOpened" RefreshRequested="RefreshRequested" />
-        break;
-    case ApprovalDashboardItemResponse approval:
-        <AttentionRequestCard @key="approval.Id" Kind="Approval" EmployeeId="approval.RequesterOrganizationUserId" Name="@approval.RequestedBy" Context="@approval.RequestingTeam"
-            Prompt="@approval.Title" Description="@approval.Summary" Status="@($"Requested {approval.CreatedAt.ToLocalTime():g}")">
-            <MudButton Href="@($"/organizations/{OrganizationId}/approvals?approvalId={approval.Id}")" Variant="Variant.Outlined" Color="Color.Primary">@L["PendingAgentQuestions.ReviewApproval"]</MudButton>
+    case AttentionEntry.Spending spending:
+        <AttentionRequestCard Kind="AttentionKind.Spending" Name="@L["Attention.Spending"]" Prompt="@L.Format("Attention.SpendingCount", new { count = spending.Count })">
+            <MudButton Href="@($"/organizations/{OrganizationId:D}/approvals")" Variant="Variant.Outlined" Color="Color.Primary">@L["Attention.Reviews"]</MudButton>
         </AttentionRequestCard>
         break;
-    case StaffingMatch match:
+    case AttentionEntry.Compute compute:
+        <ComputeAccessCard Resource="compute.Item" OrganizationId="OrganizationId" RefreshRequested="RefreshRequested" />
+        break;
+    case AttentionEntry.Resource resource:
+        <ResourceSetupCard Request="resource.Item" OrganizationId="OrganizationId" RefreshRequested="RefreshRequested" />
+        break;
+    case AttentionEntry.Preparation preparation:
+        var failed = preparation.Item;
+        var guidance = ComputePreparationFailure.Describe(failed);
+        <AttentionRequestCard Kind="AttentionKind.Compute" Name="Linux compute"
+            Prompt="@(failed.Health == "NeedsPermission" ? "Linux compute needs administrator approval" : "Linux compute preparation failed")"
+            Description="@guidance.Cause"
+            Status="Work that needs this environment, including browser QA, waits until compute is ready.">
+            <BodyContent>
+                @if (!string.IsNullOrWhiteSpace(guidance.Recovery))
+                {
+                    <details><summary>@L["PendingAgentQuestions.NextStep"]</summary>@guidance.Recovery</details>
+                }
+            </BodyContent>
+            <ChildContent><MudButton Href="@($"/organizations/{OrganizationId:D}/compute")" Variant="Variant.Outlined" Color="Color.Primary">Open Compute</MudButton></ChildContent>
+        </AttentionRequestCard>
+        break;
+    case AttentionEntry.Approval { Item: var approval } when approval.Kind is ApprovalDashboardKinds.ResourceChange or ApprovalDashboardKinds.HiringWorkflow:
+        <OverviewHiringApprovalCard @key="approval.Id" OrganizationId="OrganizationId" Approval="approval" Decided="ApprovalDecidedAsync" />
+        break;
+    case AttentionEntry.Approval { Item: var approval } when approval.Artifact?.SubmittedRevisionId is not null:
+        <DocumentApprovalCard @key="approval.Id" OrganizationId="OrganizationId" Approval="approval" Opened="DocumentOpened" RefreshRequested="RefreshRequested" />
+        break;
+    case AttentionEntry.Approval { Item: var approval }:
+        <ApprovalReviewCard OrganizationId="OrganizationId" Approval="approval" />
+        break;
+    case AttentionEntry.Match { Item: var match }:
         <StaffingMatchCard OrganizationId="OrganizationId" Match="match" Changed="RefreshRequested" />
         break;
-    case HiringRecommendationResponse hiring:
+    case AttentionEntry.Hire { Item: var hiring }:
         <OverviewHiringCandidateCard @key="hiring.Id" OrganizationId="OrganizationId" Recommendation="hiring" Hired="RefreshRequested" />
         break;
-    case OverviewIssueCard issue:
-        <IssueAttentionCard @key="issue.Key" OrganizationId="OrganizationId" Item="issue" Answered="Answered" RefreshRequested="RefreshRequested" />
+    case AttentionEntry.Issue { Item: var issue }:
+        <PreparedIssueCard @key="issue.Key" Preparation="@(Preparation ?? (_fallback ??= new(Http)))" Visible="Visible" OrganizationId="OrganizationId" Item="issue" Answered="Answered" RefreshRequested="RefreshRequested" />
         break;
     default:
-        <AttentionRequestCard Kind="Notice" Name="Company" Prompt="Review this notification" Status="Refresh to retrieve the current notification details.">
+        <AttentionRequestCard Kind="AttentionKind.Notice" Name="Company" Prompt="Review this notification" Status="Refresh to retrieve the current notification details.">
             <MudButton OnClick="() => RefreshRequested.InvokeAsync()" Variant="Variant.Outlined">Refresh</MudButton>
         </AttentionRequestCard>
         break;
@@ -44,10 +63,11 @@
 @code {
     // These are typed source contracts, including third-party agents' standard questions and approvals.
     // Never classify a notification by its wording, persona, display name or correlation prefix.
-    [Parameter, EditorRequired] public object Notification { get; set; } = default!;
+    [Parameter, EditorRequired] public AttentionEntry Notification { get; set; } = default!;
     [Parameter] public Guid OrganizationId { get; set; }
-    [Parameter] public bool Embedded { get; set; }
-    [Parameter] public bool ShowIncidentDecision { get; set; } = true;
+    private DecisionPreparation? _fallback;
+    [Parameter] public DecisionPreparation? Preparation { get; set; }
+    [Parameter] public bool Visible { get; set; } = true;
     [Parameter] public EventCallback<Guid> Answered { get; set; }
     [Parameter] public EventCallback<Guid> ApprovalDecided { get; set; }
     [Parameter] public EventCallback RefreshRequested { get; set; }

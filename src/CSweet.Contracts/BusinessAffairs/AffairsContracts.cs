@@ -41,6 +41,8 @@ public sealed record AffairsRecord
     public string Notes { get; set; } = "";
     public string Applicant { get; set; } = "unknown";
     public string Disclosed { get; set; } = "unknown";
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public PortfolioDetails? Portfolio { get; set; }
     public DateOnly? Due { get; set; }
     public string Source { get; set; } = "notice";
     public Guid? ReminderId { get; set; }
@@ -65,6 +67,8 @@ public sealed record AffairsWorkspace(Guid OrganizationId, Guid ActorId, long Re
 {
     public AffairsProtection? Protection { get; init; }
     public AffairsAlert[] Alerts { get; init; } = [];
+    public SetupPlan? Plan { get; init; }
+    public SourceReview[] Sources { get; init; } = [];
 }
 public sealed record AffairsEin(string Stage, string? Number = null, bool RemoveNumber = false);
 public sealed record AffairsUpload(string Name, string Category, Guid? RecordId, byte[] Content);
@@ -75,6 +79,10 @@ public sealed record AffairsChange(long Revision, Guid RequestId, AffairsCompany
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public AffairsRetention? Retention { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public PlanChange? Setup { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? LinkOriginal { get; init; }
 }
 public sealed record AffairsReminder(long Revision, Guid RecordId, int? DaysBefore, bool Detach = false);
 public sealed record RevealedEin(string Number);

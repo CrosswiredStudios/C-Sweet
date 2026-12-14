@@ -149,7 +149,7 @@
                         </div>
                     </details>
                 }
-                <div class="profile-consent-note"><MudIcon Icon="@Icons.Material.Outlined.Lock" Size="Size.Small" /><p>@L["MarketplaceAgentProfile.ConsentNote"]</p></div>
+                <div class="profile-consent-note"><MudIcon Icon="@Icons.Material.Outlined.Lock" Size="Size.Small" /><p>@L[InstallHref is null ? "MarketplaceAgentProfile.ConsentNote" : "MarketplaceAgentProfile.InstallNote"]</p></div>
             </section>
         </div>
     </div>
@@ -161,6 +161,10 @@
             @if (CanReviewHire && ReviewHireRequested.HasDelegate)
             {
                 <MudButton Variant="Variant.Filled" Color="Color.Primary" EndIcon="@Icons.Material.Outlined.ArrowForward" OnClick="ReviewHireRequested">@L["MarketplaceAgentProfile.ReviewAndHire"]</MudButton>
+            }
+            else if (InstallHref is { } install)
+            {
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" Href="@install">@L["MarketplaceAgentProfile.ReviewInstall"]</MudButton>
             }
             else if (!CanReviewHire) { <span class="profile-section-note">@L["MarketplaceAgentProfile.NotHireable"]</span> }
         </div>
@@ -185,6 +189,10 @@
     private string RoleLabel => string.IsNullOrWhiteSpace(Agent.RoleName) ? Agent.Category : Agent.RoleName;
     private string PriceLabel => Agent.Price is null ? L["MarketplaceAgentCard.NoListedCost"] : $"{Agent.Price:0.##} {Agent.Currency}";
     private string? DetailsHref => AgentCatalogBranding.IsImageUrl(Agent.DocumentationUrl) ? Agent.DocumentationUrl : AgentCatalogBranding.IsImageUrl(Agent.RepositoryUrl) ? Agent.RepositoryUrl : null;
+    private string? InstallHref => OrganizationId is null && !ReviewHireRequested.HasDelegate &&
+        Agent.Availability == AgentAvailabilityState.AvailableToInstall &&
+        Agent.Source == AgentCatalogSource.FirstPartyCatalog && !string.IsNullOrWhiteSpace(Agent.RepositoryUrl)
+        ? $"/settings/agents?repositoryUrl={Uri.EscapeDataString(Agent.RepositoryUrl)}&queueInstall=true" : null;
     private bool CanReviewHire => (Agent.Availability is AgentAvailabilityState.AvailableToInstall or AgentAvailabilityState.InstalledEnabled) &&
         (Agent.Source is AgentCatalogSource.Installed or AgentCatalogSource.LocalDirectory || !string.IsNullOrWhiteSpace(Agent.RepositoryUrl));
     private string AvailabilityLabel => L[Agent.Availability switch

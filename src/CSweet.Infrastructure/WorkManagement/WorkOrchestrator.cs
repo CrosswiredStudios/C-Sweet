@@ -31,7 +31,7 @@ public sealed partial class WorkOrchestrator(
     public async Task PulseAsync(CancellationToken cancellationToken = default)
     {
         var executionIds = await db.WorkSprintExecutions.AsNoTracking()
-            .Where(x => x.Status == WorkSprintExecutionStatus.Active)
+            .Where(x => x.Status == WorkSprintExecutionStatus.Active || x.Status == WorkSprintExecutionStatus.AwaitingAcceptance)
             .OrderBy(x => x.StartedAt).Select(x => x.Id).ToListAsync(cancellationToken);
         foreach (var executionId in executionIds)
         {
@@ -41,6 +41,22 @@ public sealed partial class WorkOrchestrator(
                 logger.LogError(exception, "Board orchestration reconciliation failed for sprint execution {ExecutionId}.", executionId);
                 db.ChangeTracker.Clear();
             }
+        }
+    }
+
+    private async Task QueueSprintWakeAsync(WorkSprintExecution execution, CSweet.Domain.WorkManagement.WorkSprint sprint,
+        string action, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var board = await db.WorkBoards.AsNoTracking().SingleAsync(x => x.Id == execution.BoardId && x.OrganizationId == execution.OrganizationId, cancellationToken);
+        if (board.WorkstreamId is { } projectId)
+        {
+            var wake = new Shared.GenericResourceEvent(Guid.NewGuid(), now,
+                new(execution.OrganizationId, projectId, board.TeamId, board.Id, null, null, null, execution.Id, null, null),
+                "Sprint", sprint.Id, sprint.Revision, "work-sprint", action,
+                JsonSerializer.SerializeToElement(new { executionId = execution.Id }, JsonOptions));
+            db.AgentPlatformEventOutbox.Add(new() { Id = Guid.NewGuid(), OrganizationId = execution.OrganizationId,
+                EventType = Shared.WorkstreamEventNames.SprintChangedV1, DataJson = JsonSerializer.Serialize(wake, JsonOptions),
+                IdempotencyKey = $"sprint-{action}:{sprint.Id:N}:{sprint.Revision}", OccurredAt = now, NextAttemptAt = now });
         }
     }
 
@@ -55,12 +71,25 @@ public sealed partial class WorkOrchestrator(
             .SingleAsync(x => x.Id == execution.PolicyRevisionId, cancellationToken);
         var now = timeProvider.GetUtcNow();
 
+        if (execution.Status == WorkSprintExecutionStatus.AwaitingAcceptance)
+        {
+            // This execution has no work left to dispatch. Keep its original review and
+            // completion snapshot pending until the corrective plan really supersedes it.
+            if (!execution.Items.All(x => x.Status is WorkItemExecutionStatus.Completed or WorkItemExecutionStatus.Cancelled))
+                throw new InvalidOperationException("A sprint awaiting corrective acceptance contains unfinished execution.");
+            var waiting = await SprintAcceptance.ReadAsync(db, execution.OrganizationId, execution.BoardId, cancellationToken);
+            if (waiting.Pending(execution.SprintId)) return;
+        }
+
+        await RecoverReviewReadsAsync(execution, policy, now, cancellationToken);
         await RecoverUpdatedExecutorsAsync(execution, policy, now, cancellationToken);
 
         // Accepting a result appends its successor stage; reconcile a stable set of attempts.
         foreach (var stage in execution.Items.SelectMany(x => x.Stages)
                      .Where(x => x.Attempts.Any(a => a.Status is WorkExecutionAttemptStatus.Pending or WorkExecutionAttemptStatus.Running)).ToList())
             await ReconcileAttemptAsync(execution, policy, stage, now, cancellationToken);
+
+        await RecoverTimeoutDiagnosticsAsync(execution, now, cancellationToken);
 
         foreach (var stage in execution.Items.SelectMany(x => x.Stages)
                      .Where(x => x.Status == WorkStageExecutionStatus.Backoff && x.RetryAt <= now))
@@ -110,7 +139,19 @@ public sealed partial class WorkOrchestrator(
             var acceptance = await SprintAcceptance.ReadAsync(db, execution.OrganizationId, execution.BoardId, cancellationToken);
             if (acceptance.Pending(sprint.Id))
             {
-                if (!await db.WorkOrchestrationEvents.AnyAsync(e => e.SprintExecutionId == execution.Id &&
+                if (execution.Status == WorkSprintExecutionStatus.Active && acceptance.HasAssignedCorrection(sprint.Id))
+                {
+                    execution.Status = WorkSprintExecutionStatus.AwaitingAcceptance;
+                    execution.UpdatedAt = now;
+                    execution.Revision++;
+                    sprint.Status = WorkSprintStatus.AwaitingAcceptance;
+                    sprint.UpdatedAt = now;
+                    sprint.Revision++;
+                    AddEvent(execution, null, null, null, "sprint.correction.assigned", new { execution.SprintId });
+                    await WorkOrchestrationBoardState.QueueSprintChangedAsync(db, sprint, "sprint.correction.assigned", now, cancellationToken);
+                    await QueueSprintWakeAsync(execution, sprint, "correction-assigned", now, cancellationToken);
+                }
+                else if (!await db.WorkOrchestrationEvents.AnyAsync(e => e.SprintExecutionId == execution.Id &&
                     e.EventType == "sprint.awaiting-acceptance", cancellationToken))
                 {
                     sprint.UpdatedAt = now;
@@ -127,25 +168,14 @@ public sealed partial class WorkOrchestrator(
             await WorkSprintSnapshotFactory.EnsureAsync(db, sprint, cancellationToken);
             AddEvent(execution, null, null, null, "sprint.execution.completed", new { execution.SprintId });
             await WorkOrchestrationBoardState.QueueSprintChangedAsync(db, sprint, "sprint.completed", now, cancellationToken);
-            // Persist the wake hint with the completed sprint; reconnect recovery reads current state.
-            var board = await db.WorkBoards.AsNoTracking().SingleAsync(x => x.Id == execution.BoardId && x.OrganizationId == execution.OrganizationId, cancellationToken);
-            if (board.WorkstreamId is { } projectId)
-            {
-                var wake = new Shared.GenericResourceEvent(Guid.NewGuid(), now,
-                    new(execution.OrganizationId, projectId, board.TeamId, board.Id, null, null, null, execution.Id, null, null),
-                    "Sprint", sprint.Id, sprint.Revision, "work-sprint", "completed",
-                    JsonSerializer.SerializeToElement(new { executionId = execution.Id }, JsonOptions));
-                db.AgentPlatformEventOutbox.Add(new() { Id = Guid.NewGuid(), OrganizationId = execution.OrganizationId,
-                    EventType = Shared.WorkstreamEventNames.SprintChangedV1, DataJson = JsonSerializer.Serialize(wake, JsonOptions),
-                    IdempotencyKey = $"sprint-completed:{sprint.Id:N}:{sprint.Revision}", OccurredAt = now, NextAttemptAt = now });
-            }
+            await QueueSprintWakeAsync(execution, sprint, "completed", now, cancellationToken);
             await WorkOrchestrationBoardState.SaveBoardChangesAsync(db, execution, now, cancellationToken);
             return;
         }
 
         foreach (var stopped in execution.Items.Select(WorkOrchestrationBoardState.CurrentStage).Where(s =>
                      s.UpdatedAt == now && s.Status is WorkStageExecutionStatus.Blocked or WorkStageExecutionStatus.Failed))
-            await NotifyOwnerAsync(execution, stopped, "stopped", now, cancellationToken);
+            await NotifyOwnerAsync(execution, stopped, stopped.LastError == TimeoutDiagnosis ? "timeout-diagnosis" : "stopped", now, cancellationToken);
 
         // Dispatch reads committed dependency evidence and may fail independently of completed work.
         // Persist completion and its outbox records before entering a new dispatch transaction.
@@ -815,8 +845,21 @@ public sealed partial class WorkOrchestrator(
             assignment = assignment with { WorkstreamId = deliveryPlan.WorkstreamId,
                 DeliveryPlanId = deliveryPlan.Id, ScopeRevision = deliveryPlan.ScopeRevision };
             if (deliverySpecification.DeliveryKind == "Artifact" && stage.StageKey == "specialist-execution")
-                assignment = assignment with { Candidate = await WorkArtifactRepositoryInput.PinAsync(
-                    db, repositoryInputs, item, assignment, cancellationToken) };
+            {
+                try
+                {
+                    assignment = assignment with { Candidate = await WorkArtifactRepositoryInput.PinAsync(
+                        db, repositoryInputs, item, assignment, cancellationToken) };
+                }
+                catch (Exception error) when (error is InvalidOperationException or UnauthorizedAccessException)
+                {
+                    execution.Revision--;
+                    await HoldPrerequisiteAsync(execution, stage, now, error.Message, cancellationToken);
+                    await WorkOrchestrationBoardState.SaveBoardChangesAsync(db, execution, now, cancellationToken);
+                    await transaction.CommitAsync(cancellationToken);
+                    return;
+                }
+            }
         }
         if (stage.StageKey == "quality" && deliverySpecification is { DeliveryKind: "Code", DeliveryPlanId: not null } &&
             item.MergeCommitSha is { Length: 40 } sha && !ProjectPipelines.RequiresSource(planning?.Constraints))

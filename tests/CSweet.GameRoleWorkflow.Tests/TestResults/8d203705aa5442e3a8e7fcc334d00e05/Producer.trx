@@ -1,0 +1,52 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TestRun id="32a14b13-553c-4e2e-8f6d-e6909fa5c155" name="PC@DESKTOP-1LDJV2J 2026-12-12 15:12:20" runUser="DESKTOP-1LDJV2J\PC" xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+  <Times creation="2026-12-12T15:12:20.3994586-08:00" queuing="2026-12-12T15:12:20.3994588-08:00" start="2026-12-12T15:12:11.9964999-08:00" finish="2026-12-12T15:12:20.4374668-08:00" />
+  <TestSettings name="default" id="10ef6aea-e55f-4097-812a-0341f49f1993">
+    <Deployment runDeploymentRoot="PC_DESKTOP-1LDJV2J_2026-12-12_15_12_20" />
+  </TestSettings>
+  <Results>
+    <UnitTestResult executionId="e900d131-3181-4133-9a08-af2960bf1cff" testId="d00934ab-764e-b7f6-606d-e7cee576b1e5" testName="CSweet.Agent.Producer.VideoGame.Tests.VerificationReviewTests.Live_Producer_reviews_the_versioned_measurements_despite_stale_author_prose" computerName="DESKTOP-1LDJV2J" duration="00:00:07.5215103" startTime="2026-12-12T15:12:12.8403310-08:00" endTime="2026-12-12T15:12:20.3709555-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="e900d131-3181-4133-9a08-af2960bf1cff" />
+    <UnitTestResult executionId="efef18c1-5184-429e-a375-27b5bda4f45d" testId="8997a8e0-72d2-10a9-62c1-ae867fcdf6aa" testName="CSweet.Agent.Producer.VideoGame.Tests.VerificationReviewTests.Submitted_run_is_checked_before_independent_review(mode: &quot;wrong-revision&quot;)" computerName="DESKTOP-1LDJV2J" duration="00:00:00.0042892" startTime="2026-12-12T15:12:20.3884895-08:00" endTime="2026-12-12T15:12:20.3886962-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="efef18c1-5184-429e-a375-27b5bda4f45d" />
+    <UnitTestResult executionId="8f53dcfd-a5ff-483b-bdca-9f2655be2a9a" testId="40d6b6d5-a3df-1779-c7c8-8db4484ffc18" testName="CSweet.Agent.Producer.VideoGame.Tests.VerificationReviewTests.Submitted_run_is_checked_before_independent_review(mode: &quot;verified&quot;)" computerName="DESKTOP-1LDJV2J" duration="00:00:00.0041495" startTime="2026-12-12T15:12:20.3897733-08:00" endTime="2026-12-12T15:12:20.3898680-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="8f53dcfd-a5ff-483b-bdca-9f2655be2a9a" />
+    <UnitTestResult executionId="adcabd28-a63f-4176-8af1-b93d98fd0c93" testId="696120e6-9110-58f2-db01-ab2f6cb65506" testName="CSweet.Agent.Producer.VideoGame.Tests.VerificationReviewTests.Submitted_run_is_checked_before_independent_review(mode: &quot;changed-measurements&quot;)" computerName="DESKTOP-1LDJV2J" duration="00:00:00.0023101" startTime="2026-12-12T15:12:20.3894239-08:00" endTime="2026-12-12T15:12:20.3895258-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="adcabd28-a63f-4176-8af1-b93d98fd0c93" />
+  </Results>
+  <TestDefinitions>
+    <UnitTest name="CSweet.Agent.Producer.VideoGame.Tests.VerificationReviewTests.Live_Producer_reviews_the_versioned_measurements_despite_stale_author_prose" storage="c:\users\pc\documents\github\csweet.agent.producer.videogame\tests\csweet.agent.producer.videogame.tests\bin\release\net10.0\csweet.agent.producer.videogame.tests.dll" id="d00934ab-764e-b7f6-606d-e7cee576b1e5">
+      <Execution id="e900d131-3181-4133-9a08-af2960bf1cff" />
+      <TestMethod codeBase="C:\Users\PC\Documents\GitHub\CSweet.Agent.Producer.VideoGame\tests\CSweet.Agent.Producer.VideoGame.Tests\bin\Release\net10.0\CSweet.Agent.Producer.VideoGame.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="CSweet.Agent.Producer.VideoGame.Tests.VerificationReviewTests" name="Live_Producer_reviews_the_versioned_measurements_despite_stale_author_prose" />
+    </UnitTest>
+    <UnitTest name="CSweet.Agent.Producer.VideoGame.Tests.VerificationReviewTests.Submitted_run_is_checked_before_independent_review(mode: &quot;changed-measurements&quot;)" storage="c:\users\pc\documents\github\csweet.agent.producer.videogame\tests\csweet.agent.producer.videogame.tests\bin\release\net10.0\csweet.agent.producer.videogame.tests.dll" id="696120e6-9110-58f2-db01-ab2f6cb65506">
+      <Execution id="adcabd28-a63f-4176-8af1-b93d98fd0c93" />
+      <TestMethod codeBase="C:\Users\PC\Documents\GitHub\CSweet.Agent.Producer.VideoGame\tests\CSweet.Agent.Producer.VideoGame.Tests\bin\Release\net10.0\CSweet.Agent.Producer.VideoGame.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="CSweet.Agent.Producer.VideoGame.Tests.VerificationReviewTests" name="Submitted_run_is_checked_before_independent_review" />
+    </UnitTest>
+    <UnitTest name="CSweet.Agent.Producer.VideoGame.Tests.VerificationReviewTests.Submitted_run_is_checked_before_independent_review(mode: &quot;verified&quot;)" storage="c:\users\pc\documents\github\csweet.agent.producer.videogame\tests\csweet.agent.producer.videogame.tests\bin\release\net10.0\csweet.agent.producer.videogame.tests.dll" id="40d6b6d5-a3df-1779-c7c8-8db4484ffc18">
+      <Execution id="8f53dcfd-a5ff-483b-bdca-9f2655be2a9a" />
+      <TestMethod codeBase="C:\Users\PC\Documents\GitHub\CSweet.Agent.Producer.VideoGame\tests\CSweet.Agent.Producer.VideoGame.Tests\bin\Release\net10.0\CSweet.Agent.Producer.VideoGame.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="CSweet.Agent.Producer.VideoGame.Tests.VerificationReviewTests" name="Submitted_run_is_checked_before_independent_review" />
+    </UnitTest>
+    <UnitTest name="CSweet.Agent.Producer.VideoGame.Tests.VerificationReviewTests.Submitted_run_is_checked_before_independent_review(mode: &quot;wrong-revision&quot;)" storage="c:\users\pc\documents\github\csweet.agent.producer.videogame\tests\csweet.agent.producer.videogame.tests\bin\release\net10.0\csweet.agent.producer.videogame.tests.dll" id="8997a8e0-72d2-10a9-62c1-ae867fcdf6aa">
+      <Execution id="efef18c1-5184-429e-a375-27b5bda4f45d" />
+      <TestMethod codeBase="C:\Users\PC\Documents\GitHub\CSweet.Agent.Producer.VideoGame\tests\CSweet.Agent.Producer.VideoGame.Tests\bin\Release\net10.0\CSweet.Agent.Producer.VideoGame.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="CSweet.Agent.Producer.VideoGame.Tests.VerificationReviewTests" name="Submitted_run_is_checked_before_independent_review" />
+    </UnitTest>
+  </TestDefinitions>
+  <TestEntries>
+    <TestEntry testId="d00934ab-764e-b7f6-606d-e7cee576b1e5" executionId="e900d131-3181-4133-9a08-af2960bf1cff" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="8997a8e0-72d2-10a9-62c1-ae867fcdf6aa" executionId="efef18c1-5184-429e-a375-27b5bda4f45d" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="40d6b6d5-a3df-1779-c7c8-8db4484ffc18" executionId="8f53dcfd-a5ff-483b-bdca-9f2655be2a9a" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="696120e6-9110-58f2-db01-ab2f6cb65506" executionId="adcabd28-a63f-4176-8af1-b93d98fd0c93" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+  </TestEntries>
+  <TestLists>
+    <TestList name="Results Not in a List" id="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestList name="All Loaded Results" id="19431567-8539-422a-85d7-44ee4e166bda" />
+  </TestLists>
+  <ResultSummary outcome="Completed">
+    <Counters total="4" executed="4" passed="4" failed="0" error="0" timeout="0" aborted="0" inconclusive="0" passedButRunAborted="0" notRunnable="0" notExecuted="0" disconnected="0" warning="0" completed="0" inProgress="0" pending="0" />
+    <Output>
+      <StdOut>[xUnit.net 00:00:00.00] xUnit.net VSTest Adapter v3.1.5+1b188a7b0a (64-bit .NET 10.0.16)&#xD;
+[xUnit.net 00:00:00.11]   Discovering: CSweet.Agent.Producer.VideoGame.Tests&#xD;
+[xUnit.net 00:00:00.29]   Discovered:  CSweet.Agent.Producer.VideoGame.Tests&#xD;
+[xUnit.net 00:00:00.32]   Starting:    CSweet.Agent.Producer.VideoGame.Tests&#xD;
+[xUnit.net 00:00:07.89]   Finished:    CSweet.Agent.Producer.VideoGame.Tests&#xD;
+</StdOut>
+    </Output>
+  </ResultSummary>
+</TestRun>

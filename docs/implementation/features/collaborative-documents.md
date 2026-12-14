@@ -1,5 +1,9 @@
 # Collaborative documents
 
+[Optional document tools](document-tools.md) describes business-scoped views over
+the same Markdown revisions, the storyboard example, agent tool dependencies and
+the shared History comparison.
+
 ## Canonical boundary
 
 C-Sweet has one active document system: collaborative document artifacts. A document is an

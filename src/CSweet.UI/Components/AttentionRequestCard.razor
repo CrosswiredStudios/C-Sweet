@@ -1,4 +1,7 @@
-<article class="attention-request @Kind.ToLowerInvariant() @(Compact ? "compact-request" : "") @(Embedded ? "embedded-request" : "")" aria-label="@($"{Kind} from {Name}")">
+@inject IAppLocalizer L
+@inject UserTime UserClock
+
+<article class="attention-request @Kind.ToString().ToLowerInvariant() @(Compact ? "compact-request" : "") @(Embedded ? "embedded-request" : "")" aria-label="@(string.IsNullOrWhiteSpace(Name) ? Label : L.Format("Attention.From", new { kind = Label, name = Name }))">
     <div class="request-person">
         <span class="request-avatar" aria-hidden="true">
             @if (EmployeeId.HasValue)
@@ -8,7 +11,11 @@
             else { <MudIcon Icon="@Icon" /> }
         </span>
         <div class="request-identity"><strong>@Name</strong>@if (!string.IsNullOrWhiteSpace(Context)) { <span>@Context</span> }</div>
-        <span class="request-kind"><MudIcon Icon="@Icon" Size="Size.Small" />@Kind</span>
+        <span class="request-kind"><MudIcon Icon="@Icon" Size="Size.Small" />@Label</span>
+        @if (CreatedAt is { } at)
+        {
+            <time datetime="@at.ToString("O")" title="@UserClock.Format(at)">@Age(at)</time>
+        }
     </div>
     <div class="request-title">@if (PromptContent is not null) { @PromptContent } else { <h3>@Prompt</h3> }@if (!string.IsNullOrWhiteSpace(PromptMeta)) { <span>@PromptMeta</span> }</div>
     @if (!string.IsNullOrWhiteSpace(Description)) { <p>@Description</p> }
@@ -17,7 +24,16 @@
 </article>
 
 @code {
-    [Parameter] public string Kind { get; set; } = "Decision";
+    [Parameter] public AttentionKind Kind { get; set; }
+    [Parameter] public DateTimeOffset? CreatedAt { get; set; }
+    private string Label => L[$"Attention.{Kind}"];
+    private string Age(DateTimeOffset at)
+    {
+        var age = DateTimeOffset.UtcNow - at;
+        return age.TotalMinutes < 1 ? L["Attention.Now"] :
+            age.TotalHours < 1 ? L.Format("Attention.Minutes", new { count = (int)age.TotalMinutes }) :
+            age.TotalDays < 1 ? L.Format("Attention.Hours", new { count = (int)age.TotalHours }) : UserClock.Format(at, "d");
+    }
     [Parameter] public Guid? EmployeeId { get; set; }
     [Parameter] public string Name { get; set; } = "";
     [Parameter] public string? Context { get; set; }
@@ -34,14 +50,17 @@
     [Parameter] public bool RightAlignedActions { get; set; }
     private string Icon => Kind switch
     {
-        "Suggestion" => Icons.Material.Outlined.Lightbulb,
-        "Approval" => Icons.Material.Outlined.VerifiedUser,
-        "Hiring" => Icons.Material.Outlined.PersonAdd,
-        "Compute" => Icons.Material.Outlined.Computer,
-        "Issue" => Icons.Material.Outlined.WarningAmber,
-        "Blocked" => Icons.Material.Outlined.WarningAmber,
-        "Status" => Icons.Material.Outlined.Info,
-        "Notice" => Icons.Material.Outlined.NotificationsNone,
+        AttentionKind.Suggestion => Icons.Material.Outlined.Lightbulb,
+        AttentionKind.Approval => Icons.Material.Outlined.VerifiedUser,
+        AttentionKind.Hiring => Icons.Material.Outlined.PersonAdd,
+        AttentionKind.Compute => Icons.Material.Outlined.Computer,
+        AttentionKind.Issue => Icons.Material.Outlined.WarningAmber,
+        AttentionKind.Blocked => Icons.Material.Outlined.WarningAmber,
+        AttentionKind.Status => Icons.Material.Outlined.Info,
+        AttentionKind.Notice => Icons.Material.Outlined.NotificationsNone,
+        AttentionKind.Document or AttentionKind.Reassignment => Icons.Material.Outlined.Description,
+        AttentionKind.Setup => Icons.Material.Outlined.Build,
+        AttentionKind.Spending => Icons.Material.Outlined.Payments,
         _ => Icons.Material.Outlined.HelpOutline
     };
 }

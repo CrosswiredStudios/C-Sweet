@@ -2,6 +2,8 @@ using System.Text.Json;
 using CSweet.Domain.Core;
 using CSweet.Domain.Security;
 using CSweet.Domain.WorkManagement;
+using CSweet.Infrastructure.WorkManagement;
+using Microsoft.Extensions.Logging.Abstractions;
 using CSweet.WorkManagement.Contracts;
 using Microsoft.EntityFrameworkCore;
 
@@ -123,12 +125,44 @@ public sealed class DeliveryCorrectionTests
         Assert.Equal("Open",Assert.Single((await f.Read()).Findings).Status);
     }
 
-    [Fact]
+    [Fact, Trait("Category", "AgentHarness")]
     public async Task A_separate_correction_plan_must_finish_independent_qa_and_fresh_acceptance_before_superseding_the_rejection()
     {
-        await using var f=await HierarchicalDeliveryServiceTests.Fixture.Create(false);var original=await Reject(f);
+        var options = new DbContextOptionsBuilder<CSweet.Infrastructure.Persistence.CSweetDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString())
+            .ConfigureWarnings(w => w.Ignore(Microsoft.EntityFrameworkCore.Diagnostics.InMemoryEventId.TransactionIgnoredWarning)).Options;
+        await using var f = new HierarchicalDeliveryServiceTests.Fixture(false, options);
+        await f.Seed();
+        var managerUser = Guid.NewGuid();
+        f.Manager.ApplicationUserId = managerUser;
+        await f.Db.SaveChangesAsync();
+        var original = await Reject(f);
         var correction=Assert.Single(original.Corrections);var source=f.Task;
+        var sprint = new CSweet.Domain.WorkManagement.WorkSprint { Id = Guid.NewGuid(), BoardId = f.Board.Id,
+            OrganizationId = f.Org, Status = WorkSprintStatus.Active, StartedAt = DateTimeOffset.UtcNow.AddHours(-1) };
+        var policy = new CSweet.Domain.WorkManagement.WorkOrchestrationPolicyRevision {
+            Id = Guid.NewGuid(), BoardId = f.Board.Id, OrganizationId = f.Org, InitialStageKey = "development", IsPublished = true,
+            Stages = [
+                new() { Id = Guid.NewGuid(), Key = "development", Type = WorkOrchestrationStageType.MemberExecution },
+                new() { Id = Guid.NewGuid(), Key = "quality", Type = WorkOrchestrationStageType.MemberExecution },
+                new() { Id = Guid.NewGuid(), Key = "done", Type = WorkOrchestrationStageType.Terminal, IsSuccessfulTerminal = true }
+            ],
+            Transitions = [
+                new() { Id = Guid.NewGuid(), FromStageKey = "development", OutcomeCode = "completed", ToStageKey = "quality" },
+                new() { Id = Guid.NewGuid(), FromStageKey = "quality", OutcomeCode = "passed", ToStageKey = "done" }
+            ] };
+        var run = new WorkSprintExecution { Id = Guid.NewGuid(), BoardId = f.Board.Id, OrganizationId = f.Org,
+            SprintId = sprint.Id, PolicyRevisionId = policy.Id, Status = WorkSprintExecutionStatus.Active };
+        f.Db.AddRange(sprint, policy, run);
+        (await f.Db.CoreWorkTasks.SingleAsync(t => t.Id == source.Id)).SprintId = sprint.Id;
+        var item = await f.Db.WorkItemExecutions.SingleAsync(e => e.WorkItemId == source.Id);
+        item.SprintExecutionId = run.Id;
+        item.CurrentStageKey = "quality";
+        await f.Db.SaveChangesAsync();
+        Task Pulse() => new WorkOrchestrator(f.Db, null!, null!, null!, [], TimeProvider.System,
+            NullLogger<WorkOrchestrator>.Instance).PulseAsync();
         var fix=new WorkTask {Id=Guid.NewGuid(),OrganizationId=f.Org,BoardId=f.Board.Id,ParentWorkTaskId=source.ParentWorkTaskId,
+            AccountableOrganizationUserId=f.Author.Id,Identifier="FIX-1",
             Kind=source.Kind,TypeKey=source.TypeKey,Title="Correct the sample",IsExecutable=true,PlanningRevision=1,CreatedAt=DateTimeOffset.UtcNow,
             PlanningSpecificationJson=source.PlanningSpecificationJson};
         f.Db.CoreWorkTasks.Add(fix);
@@ -159,12 +193,62 @@ public sealed class DeliveryCorrectionTests
         await Assert.ThrowsAsync<InvalidOperationException>(()=>f.Service.ControlAsync(f.Org,f.Manager.Id,
             new(bound.Id,bound.Revision,"resume","cannot-restart-old-writer")));
         Assert.Equal("changes_requested",bound.Executions.Single(e=>e.Id==correction.ExecutionId).Stages.Last().LastOutcomeCode);
+        await Pulse();
+        Assert.Equal(WorkSprintExecutionStatus.Active, run.Status); // a draft cannot release the slot
         next=await f.Service.ControlAsync(f.Org,f.Manager.Id,new(next.Id,next.Revision,"activate","activate-correction"));
+        await Pulse();
+        f.Db.ChangeTracker.Clear();
+        await Pulse();
+        Assert.Equal(WorkSprintStatus.AwaitingAcceptance, (await f.Db.WorkSprints.AsNoTracking().SingleAsync()).Status);
+        sprint = await f.Db.WorkSprints.SingleAsync();
+        run = await f.Db.WorkSprintExecutions.SingleAsync();
+        Assert.Equal(WorkSprintExecutionStatus.AwaitingAcceptance, run.Status);
+        Assert.Null(sprint.CompletedAt);
+        Assert.Single(await f.Db.WorkOrchestrationEvents.Where(e => e.EventType == "sprint.correction.assigned").ToListAsync());
+        Assert.Single(await f.Db.AgentPlatformEventOutbox.Where(e => e.IdempotencyKey.StartsWith("sprint-correction-assigned:")).ToListAsync());
+        var wait = await SprintAcceptance.ReadAsync(f.Db, f.Org, f.Board.Id, default);
+        Assert.True(wait.Pending(sprint.Id));
+        Assert.NotNull(wait.Match(sprint.Id, new HashSet<Guid> { fix.Id }));
+        Assert.Null(wait.Match(sprint.Id, new HashSet<Guid> { fix.Id, source.Id }));
+        Assert.Null(wait.Match(Guid.NewGuid(), new HashSet<Guid> { fix.Id }));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => SprintAcceptance.RequireAcceptedAsync(f.Db, sprint, default));
+        fix=await f.Db.CoreWorkTasks.SingleAsync(t=>t.Id==fix.Id);
+        fix.Status=WorkTaskStatus.Ready;
+        var reviewId = prior.TicketWorkflow!.TicketId;
+        Assert.Equal(WorkTaskStatus.Blocked, (await f.Db.CoreWorkTasks.SingleAsync(t=>t.Id==reviewId)).Status);
+        await SprintAcceptance.RequireScopeChangeAsync(f.Db, fix, sprint.Id, default);
+        fix.SprintId = sprint.Id;
+        await f.Db.SaveChangesAsync();
+        var orchestration = new WorkOrchestrationService(f.Db, TimeProvider.System);
+        var preflight = await orchestration.PreflightAsync(f.Org, f.Board.Id, sprint.Id, managerUser);
+        Assert.True(preflight.IsValid, string.Join(" ", preflight.Errors.Select(e => e.Message)));
+        var start = new CSweet.Contracts.WorkManagement.WorkOrchestrationControlRequest(sprint.Revision, "resume-assigned-repair");
+        await orchestration.StartAsync(f.Org, f.Board.Id, sprint.Id, managerUser, start);
+        f.Db.ChangeTracker.Clear();
+        Assert.Equal(WorkTaskStatus.Ready, (await f.Db.CoreWorkTasks.AsNoTracking().SingleAsync(t=>t.Id==reviewId)).Status);
+        await f.Service.PulseAsync();
+        Assert.Equal(WorkTaskStatus.Ready, (await f.Db.CoreWorkTasks.SingleAsync(t=>t.Id==reviewId)).Status);
+        Assert.Single(await f.Db.WorkItemDependencies.Where(d=>d.WorkItemId==reviewId && d.DependsOnWorkItemId==fix.Id).ToListAsync());
+        Assert.Contains("prior finding", Assert.Single(await f.Db.WorkItemComments.Where(c=>c.WorkItemId==reviewId && c.Kind=="correction.ready").ToListAsync()).Body);
+        var deliveryId = next.Executions.Single(e=>e.Scope==prior.Scope).Id;
+        Assert.Empty(await f.Db.WorkStageExecutions.Where(s=>s.DeliveryExecutionId==deliveryId).ToListAsync());
+        await using (var restarted = new CSweet.Infrastructure.Persistence.CSweetDbContext(options))
+            await new WorkOrchestrationService(restarted, TimeProvider.System).StartAsync(f.Org, f.Board.Id, sprint.Id, managerUser, start);
+        Assert.Single(await f.Db.WorkOrchestrationEvents.Where(e => e.EventType == "sprint.repairs.admitted").ToListAsync());
+        Assert.Equal(2, await f.Db.WorkItemExecutions.CountAsync(e => e.SprintExecutionId == run.Id));
+        Assert.Single(await f.Db.WorkItemComments.Where(c=>c.WorkItemId==reviewId && c.Kind=="correction.ready").ToListAsync());
+        fix=await f.Db.CoreWorkTasks.SingleAsync(t=>t.Id==fix.Id);
+        var completed=await f.Db.WorkItemExecutions.SingleAsync(e=>e.WorkItemId==fix.Id);
+        var initial = await f.Db.WorkStageExecutions.SingleAsync(s => s.ItemExecutionId == completed.Id);
+        Assert.Equal(f.Author.Id, initial.OrganizationUserId);
+        initial.Status = WorkStageExecutionStatus.Completed;
+        completed.Status=WorkItemExecutionStatus.Completed;
+        completed.CurrentStageKey="quality";
         fix.Status=WorkTaskStatus.Completed;
-        var completed=new WorkItemExecution {Id=Guid.NewGuid(),WorkItemId=fix.Id,Status=WorkItemExecutionStatus.Completed};
         completed.Stages.Add(new() {Id=Guid.NewGuid(),StageKey="quality",OrganizationUserId=f.Qa.Id,Status=WorkStageExecutionStatus.Completed,LastOutcomeCode="passed",CompletedAt=DateTimeOffset.UtcNow});
         completed.Stages.Add(new() {Id=Guid.NewGuid(),StageKey="technical-review",OrganizationUserId=f.Technical.Id,Status=WorkStageExecutionStatus.Completed,LastOutcomeCode="passed",CompletedAt=DateTimeOffset.UtcNow});
-        f.Db.WorkItemExecutions.Add(completed);await f.Db.SaveChangesAsync();
+        f.Db.WorkStageExecutions.AddRange(completed.Stages.Where(s => s != initial));
+        await f.Db.SaveChangesAsync();
         foreach(var branch in next.Branches.Where(b=>b.Scope=="Story"))f.Host.AdvanceStory(branch.RepositoryId,branch.SourceBranch);
         f.PlanId=next.Id;
         for(var i=0;i<8;i++)
@@ -174,10 +258,15 @@ public sealed class DeliveryCorrectionTests
             if(review?.Status=="WaitingForHuman")await f.Approve(review);else if(review is not null)await f.Accept(review);
         }
         Assert.Equal("Completed",next.Status);
+        Assert.Equal(reviewId, next.Scopes.Single(s=>s.Scope==prior.Scope).TicketWorkflow!.TicketId);
         var c=Assert.Single(bound.Corrections);
         var finished=await f.Service.CoordinateCorrectionAsync(f.Org,f.Manager.Id,new(original.Id,c.Id,c.Revision,"finish"));
         Assert.Equal("Completed",Assert.Single(finished.Corrections).Status);Assert.Equal("Resolved",Assert.Single(finished.Findings).Status);
         Assert.Equal("Superseded",finished.Executions.Single(e=>e.Id==correction.ExecutionId).Status);
+        Assert.Equal(WorkTaskStatus.Completed, (await f.Db.CoreWorkTasks.SingleAsync(t=>t.Id==reviewId)).Status);
+        await Pulse();
+        Assert.Equal(WorkSprintExecutionStatus.Completed, (await f.Db.WorkSprintExecutions.AsNoTracking().SingleAsync()).Status);
+        Assert.NotNull((await f.Db.WorkSprints.AsNoTracking().SingleAsync()).CompletedAt);
         Assert.Equal(WorkTaskStatus.Completed,source.Status);
         Assert.Equal("changes_requested",finished.Executions.Single(e=>e.Id==correction.ExecutionId).Stages.Last().LastOutcomeCode);
     }

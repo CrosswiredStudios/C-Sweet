@@ -28,7 +28,8 @@ public enum WorkSprintExecutionStatus
     Active,
     Paused,
     Completed,
-    Cancelled
+    Cancelled,
+    AwaitingAcceptance
 }
 
 public enum WorkItemExecutionStatus

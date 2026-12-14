@@ -1,4 +1,10 @@
 using System.Reflection;
+using CSweet.Agent.SDK;
+using CSweet.Agent.Testing;
+using AgentWorkKind = CSweet.Domain.Setup.AgentWorkKind;
+using CSweet.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.Logging.Abstractions;
 using System.Text.Json;
 using CSweet.Application.SourceControl;
 using CSweet.Contracts.SourceControl;
@@ -17,6 +23,151 @@ namespace CSweet.UnitTests;
 
 public sealed class ArtifactRepositoryInputTests
 {
+    [Fact, Trait("Category", "AgentHarness")]
+    public async Task Corrective_report_waits_for_its_own_promoted_source_and_reauthorizes_the_exact_receipt()
+    {
+        await using var f = new HierarchicalDeliveryServiceTests.Fixture(false, new DbContextOptionsBuilder<CSweetDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString()).ConfigureWarnings(w => w.Ignore(InMemoryEventId.TransactionIgnoredWarning)).Options);
+        await f.Seed();
+        await f.Activate(await f.Configure());
+        var db = f.Db;
+        var plan = await db.WorkDeliveryPlans.SingleAsync();
+        var parent = new WorkDeliveryPlan { Id = Guid.NewGuid(), OrganizationId = f.Org, WorkstreamId = f.Project,
+            ManagerOrganizationUserId = plan.ManagerOrganizationUserId, Status = "Paused" };
+        var rejection = new WorkDeliveryExecution { Id = Guid.NewGuid(), PlanId = parent.Id, ScopeRevision = parent.ScopeRevision,
+            Scope = "Release", BoardId = f.Board.Id, Status = "Blocked" };
+        WorkTask Report(Guid planId, params Guid[] sources) => new() { Id = Guid.NewGuid(), OrganizationId = f.Org,
+            BoardId = f.Board.Id, ParentWorkTaskId = f.Story.Id, Kind = WorkItemKind.Task, IsExecutable = true,
+            PlanningRevision = 1, AssignmentRevision = 1, Status = WorkTaskStatus.Completed,
+            DeliverySpecificationJson = WorkDeliveryService.Encode(new WorkItemDeliverySpecification(Guid.Empty, ["Report"], ["Measured"])
+                { DeliveryPlanId = planId, DeliveryKind = "Artifact", DependencyItemIds = sources }) };
+        var prior = Report(parent.Id);
+        var report = Report(plan.Id, prior.Id);
+        report.Status = WorkTaskStatus.Ready;
+        report.Identifier = "REPORT-2";
+        var install = new AgentInstallation { Id = Guid.NewGuid(), BusinessId = f.Org.ToString(), IsEnabled = true,
+            RevisionStatus = PluginRevisionStatus.Active, SetupState = PluginSetupState.Ready,
+            PackageVersion = new AgentPackageVersion { Id = Guid.NewGuid(), ManifestJson = """{"provides":[{"name":"work.execution.run"}]}""" } };
+        f.Author.AgentInstallationId = install.Id;
+        f.Author.EmployeeType = EmployeeType.Agent;
+        var staffing = new WorkItemStageAssignment { Id = Guid.NewGuid(), OrganizationId = f.Org, BoardId = f.Board.Id,
+            WorkItemId = report.Id, StageKey = "specialist-execution", PrincipalKind = WorkOrchestrationPrincipalKind.AgentInstallation,
+            OrganizationUserId = f.Author.Id, AgentInstallationId = install.Id };
+        var policy = new CSweet.Domain.WorkManagement.WorkOrchestrationPolicyRevision { Id = Guid.NewGuid(), OrganizationId = f.Org, BoardId = f.Board.Id };
+        policy.Stages.Add(new() { Id = Guid.NewGuid(), PolicyRevisionId = policy.Id, Key = staffing.StageKey,
+            Type = WorkOrchestrationStageType.AgentExecution, TimeoutSeconds = 300 });
+        var sprint = new CSweet.Domain.WorkManagement.WorkSprint { Id = Guid.NewGuid(), OrganizationId = f.Org, BoardId = f.Board.Id,
+            Status = WorkSprintStatus.Active, StartedAt = DateTimeOffset.UtcNow };
+        report.SprintId = sprint.Id;
+        var run = new WorkSprintExecution { Id = Guid.NewGuid(), OrganizationId = f.Org, BoardId = f.Board.Id, SprintId = sprint.Id,
+            PolicyRevisionId = policy.Id, Status = WorkSprintExecutionStatus.Active,
+            AssignmentSnapshotJson = JsonSerializer.Serialize(new[] { new { workItemId = report.Id, stageKey = staffing.StageKey,
+                principalKind = 1, agentInstallationId = install.Id } }) };
+        var item = new WorkItemExecution { Id = Guid.NewGuid(), SprintExecutionId = run.Id, WorkItemId = report.Id,
+            CurrentStageKey = staffing.StageKey, Status = WorkItemExecutionStatus.Pending };
+        item.Stages.Add(new() { Id = Guid.NewGuid(), ItemExecutionId = item.Id, StageKey = staffing.StageKey,
+            StageType = WorkOrchestrationStageType.AgentExecution, Status = WorkStageExecutionStatus.Pending,
+            PrincipalKind = staffing.PrincipalKind, OrganizationUserId = f.Author.Id, AgentInstallationId = install.Id });
+        db.AddRange(install, staffing, policy, sprint, run, item);
+        var correction = new WorkDeliveryCorrection(Guid.NewGuid(), rejection.Id, "digest", f.Board.Id, parent.ManagerOrganizationUserId,
+            "Assigned", 3, [Guid.NewGuid()], prior.Id, plan.Id, [report.Id, f.Task.Id]);
+        parent.CorrectionsJson = WorkDeliveryService.Encode(new[] { correction });
+        var scopes = WorkDeliveryService.Decode<WorkDeliveryScopeSnapshot[]>(plan.ScopesJson);
+        var story = scopes.Single(s => s.Scope == "Story");
+        var prep = story.TicketWorkflow!.TicketId;
+        var release = scopes.Single(s => s.Scope == "Release") with {
+            ChildIds = [prep, report.Id], PredecessorItemIds = [prep, report.Id],
+            ChildPlanningRevisions = new Dictionary<Guid, long> { [report.Id] = 1 },
+            ChildDeliveryDigests = new Dictionary<Guid, string> { [report.Id] = WorkDeliveryService.TaskDeliveryDigest(report, [staffing]) }
+        };
+        plan.ScopesJson = WorkDeliveryService.Encode(new[] { story, release });
+        var execution = await db.WorkDeliveryExecutions.SingleAsync(e => e.PlanId == plan.Id && e.Scope == "Story");
+        db.AddRange(prior, report, parent, rejection);
+        await db.SaveChangesAsync();
+        var client = DispatchProxy.Create<ITrustedSourceControlHostClient, InputHost>();
+        var host = (InputHost)client;
+        host.ExpectedBranch = "csweet/release/initial";
+        var inbox = new AgentWorkInbox(db, new EphemeralDataProtectionProvider(), TimeProvider.System);
+        Task Pulse() => new WorkOrchestrator(db, inbox, null!, new WorkDispatchRecoveryTests.Runtime(db), [],
+            TimeProvider.System, NullLogger<WorkOrchestrator>.Instance, client).PulseAsync();
+        await Pulse();
+        await Pulse();
+        Assert.Contains("source preparation", report.WaitingReason);
+        Assert.Single(await db.WorkOrchestrationEvents.Where(e => e.EventType == "stage.prerequisite.missing").ToArrayAsync());
+        Assert.Empty(await db.WorkExecutionAttempts.ToArrayAsync());
+        Assert.Equal(0, host.Inspections);
+        execution.Status = "Completed";
+        f.Task.Status = WorkTaskStatus.Completed;
+        f.Task.MergeStatus = "Merged";
+        f.Task.MergeCommitSha = new string('d', 40);
+        db.Add(new WorkTaskIntegrationReceipt { Id = Guid.NewGuid(), OrganizationId = f.Org, PlanId = plan.Id, WorkItemId = f.Task.Id,
+            RepositoryId = f.Repositories[0], Status = "Completed", CandidateCommitSha = f.Task.MergeCommitSha });
+        await db.SaveChangesAsync();
+        await Pulse();
+        Assert.Empty(await db.WorkExecutionAttempts.ToArrayAsync());
+        var promotion = new WorkDeliveryPromotion { Id = Guid.NewGuid(), ExecutionId = execution.Id, RepositoryId = f.Repositories[0],
+            Status = "Completed", SourceCommitSha = f.Task.MergeCommitSha, MergeCommitSha = host.Head };
+        db.Add(promotion);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        await Pulse();
+        await Pulse();
+        var runtime = new AgentRuntimeInstance { Id = Guid.NewGuid(), AgentInstallationId = install.Id, TickId = Guid.NewGuid(),
+            QueuedAt = DateTimeOffset.UtcNow, RuntimeDeadlineAt = DateTimeOffset.UtcNow.AddMinutes(10) };
+        db.Add(runtime);
+        await db.SaveChangesAsync();
+        var lease = await inbox.ClaimAsync(new McpAgentSession { Id = Guid.NewGuid(), OrganizationId = f.Org.ToString(),
+            AgentInstallationId = install.Id, RuntimeInstanceId = runtime.Id, TickId = runtime.TickId }, default);
+        Assert.NotNull(lease);
+        var assignment = lease.Payload.Deserialize<WorkExecutionAssignment>(JsonSerializerOptions.Web)!;
+        Assert.Equal(report.Id, assignment.TaskItemId);
+        Assert.Equal(assignment.AttemptId, (await db.WorkExecutionAttempts.SingleAsync()).Id);
+        Assert.Single(await db.WorkOrchestrationEvents.Where(e => e.EventType == "stage.prerequisite.restored").ToArrayAsync());
+        var candidate = Assert.IsType<WorkDeliveryCandidate>(assignment.Candidate);
+        var repository = Assert.Single(candidate.Repositories);
+        Assert.Equal("csweet/release/initial", repository.SourceBranch);
+        Assert.Equal(promotion.MergeCommitSha, repository.CandidateCommitSha);
+        var service = new WorkDeliveryService(db, new ScopedActionAuthorizationService(db), client, TimeProvider.System, inbox);
+        var platform = new AgentTestRuntime().RegisterCapability<ReadWorkDeliveryEvidenceRequest, WorkDeliveryEvidenceResponse>(
+            WorkDeliveryCapabilities.Evidence, (request, ct) => service.ReadEvidenceAsync(f.Org, install.Id, request, ct));
+        for (var replay = 0; replay < 2; replay++)
+        {
+            var worker = new AgentTestHost(new ReportReader(), platform);
+            var result = await worker.ExecuteCapabilityAsync(WorkManagementCapabilityNames.ExecutionRun, assignment);
+            Assert.True(result.Succeeded, result.Error);
+        }
+        Assert.Single(await db.AgentWorkAttempts.ToArrayAsync());
+        Task<WorkDeliveryCandidate?> Pin() => WorkArtifactRepositoryInput.PinAsync(db, client, report, assignment, default);
+        db.ChangeTracker.Clear();
+        host.Head = new string('b', 40);
+        await Assert.ThrowsAsync<InvalidOperationException>(Pin);
+        Assert.Equal(candidate.Digest, (await WorkArtifactRepositoryInput.AuthorizeAssignmentAsync(db, report, assignment, default)).Digest);
+        var saved = await db.WorkDeliveryPromotions.SingleAsync();
+        saved.MergeCommitSha = host.Head;
+        await db.SaveChangesAsync();
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => WorkArtifactRepositoryInput.AuthorizeAssignmentAsync(db, report, assignment, default));
+        (await db.WorkDeliveryPlans.SingleAsync(p => p.Id == parent.Id)).CorrectionsJson = "[]";
+        await db.SaveChangesAsync();
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(Pin);
+    }
+
+    private sealed class ReportReader : CSweetAgentBase
+    {
+        public override string AgentId => "com.example.report-reader";
+        public override string Version => "1.0.0";
+        protected override async Task<AgentWorkResult> ExecuteCapabilityCoreAsync(AgentCapabilityRequest request, AgentRuntimeContext context, CancellationToken ct)
+        {
+            var assignment = DeserializePayload<WorkExecutionAssignment>(request.Arguments)!;
+            var repository = Assert.Single(assignment.Candidate!.Repositories);
+            var input = await context.Platform.Work.ReadDeliveryEvidenceAsync(
+                new(assignment.DeliveryPlanId!.Value, assignment.ExecutionId, repository.RepositoryId), ct);
+            Assert.Equal(assignment.Candidate!.Digest, input.Candidate.Digest);
+            Assert.Equal(repository.CandidateCommitSha, input.CommitSha);
+            Assert.Equal(new byte[] { 1, 2 }, input.Archive);
+            return AgentWorkResult.Success(new { input.Candidate.Digest });
+        }
+    }
+
     [Theory]
     [InlineData("current", true)]
     [InlineData("paused", false)]
@@ -156,13 +307,14 @@ public sealed class ArtifactRepositoryInputTests
     }
     public class InputHost : DispatchProxy
     {
+        public string ExpectedBranch = "csweet/story/one";
         public string Head=new('a',40); public int Inspections; public bool WrongCommit;
         protected override object? Invoke(MethodInfo? method, object?[]? args)
         {
             if(method!.Name==nameof(ITrustedSourceControlHostClient.PrepareInternalWorkspaceAsync))
             {
                 var request=(InternalGitWorkspaceRequest)args![0]!;
-                Assert.Equal("csweet/story/one",request.Branch); Assert.Equal(new string('a',40),request.ExpectedSha);
+                Assert.Equal(ExpectedBranch,request.Branch); Assert.Equal(new string('a',40),request.ExpectedSha);
                 return Task.FromResult(new TrustedWorkspaceSnapshot("input",WrongCommit?Head:request.ExpectedSha!,false,[1,2],"file-manifest-digest",1,2));
             }
             if(method!.Name!=nameof(ITrustedSourceControlHostClient.DeliveryBranchAsync)) throw new NotSupportedException(method.Name);

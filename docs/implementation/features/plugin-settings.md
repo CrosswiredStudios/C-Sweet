@@ -1,5 +1,9 @@
 # Plugin settings and bundles
 
+The upload control also accepts [declarative document tools](document-tools.md)
+(`.csdt`, up to 32 KiB). Each applies to a selected business and adds native views
+to matching documents without starting a runtime.
+
 `CSweet.UI.Pages.Plugins` at `/settings/plugins` has three tabs:
 
 - **Installed** lists only service and connector installations. Search, version, scope,

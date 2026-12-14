@@ -18,7 +18,26 @@
 .agent-brand-art > img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: center top; transition: transform 340ms ease; }
 .agent-brand-company { position: absolute; top: 14px; left: 14px; max-width: calc(100% - 28px); display: flex; align-items: center; min-height: 34px; padding: 7px 11px; border-radius: 9px; background: var(--mud-palette-surface); color: var(--mud-palette-text-primary); font-size: .75rem; font-weight: 600; overflow-wrap: anywhere; box-shadow: 0 2px 8px rgba(0,0,0,.06); }
 .agent-brand-company img { width: auto; max-width: 140px; height: 28px; object-fit: contain; }
-.agent-brand-state { position: absolute; bottom: 12px; left: 14px; padding: 4px 8px; background: var(--mud-palette-surface); color: var(--mud-palette-text-secondary); border-radius: 5px; font-size: .6875rem; }
+.agent-brand-source {
+    position: absolute;
+    inset-inline-start: 14px;
+    bottom: 14px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-width: calc(100% - 28px);
+    padding: 6px 10px;
+    border-radius: 9px;
+    background: var(--mud-palette-surface);
+    color: var(--mud-palette-text-primary);
+    box-shadow: 0 2px 8px rgba(0,0,0,.12);
+    font-size: .75rem;
+    font-weight: 600;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+}
+.agent-brand-source ::deep .mud-icon-root { font-size: 1rem; }
+.agent-brand-state { border-inline-start: 1px solid var(--mud-palette-divider); padding-inline-start: 6px; color: var(--mud-palette-text-secondary); }
 .agent-brand-copy { display: flex; flex: 1; flex-direction: column; min-height: 0; padding: 21px; gap: 7px; }
 .agent-brand-name { font-size: 1.375rem; font-weight: 650; letter-spacing: -.035em; line-height: 1.2; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .agent-brand-role { color: var(--mud-palette-text-secondary); font-size: .8125rem; line-height: 1.4; font-weight: 600; overflow-wrap: anywhere; }

@@ -5,10 +5,12 @@ using CSweet.Contracts.Core;
 using CSweet.Contracts.Communications;
 using CSweet.Contracts.Compute;
 using CSweet.Contracts.Realtime;
+using CSweet.UI.Components;
 using CSweet.UI.Components.Hiring;
 using CSweet.UI.Pages;
 using CSweet.UI.Services;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.HtmlRendering.Infrastructure;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -21,6 +23,89 @@ namespace CSweet.UnitTests;
 
 public sealed class CompanyDashboardRealtimeTests
 {
+    [Fact]
+    public async Task RapidRemovalAndReturnKeepsTheSameCardAndCancelsItsExit()
+    {
+        await using var fixture = new Fixture(new Handler());
+        await using var renderer = fixture.CreateInteractiveRenderer();
+        var org = Guid.NewGuid();
+        ParameterView Parameters(params AttentionEntry[] entries) => ParameterView.FromDictionary(
+            new Dictionary<string, object?>
+            {
+                [nameof(AttentionList.OrganizationId)] = org,
+                [nameof(AttentionList.Complete)] = true,
+                [nameof(AttentionList.Entries)] = entries
+            });
+
+        var card = new AttentionEntry.Spending(1);
+        var output = await renderer.Dispatcher.InvokeAsync(() =>
+            renderer.BeginRenderingComponent(typeof(AttentionList), Parameters(card)));
+        var list = fixture.Activator.List!;
+        await renderer.Dispatcher.InvokeAsync(async () =>
+        {
+            for (var i = 0; i < 10; i++)
+            {
+                await list.SetParametersAsync(Parameters());
+                var during = output.ToHtmlString();
+                Assert.Contains("inert", during);
+                Assert.DoesNotContain("data-leaving", during);
+                Assert.DoesNotContain("Nothing needs your attention", during);
+                await list.SetParametersAsync(Parameters(card));
+            }
+            Assert.DoesNotContain("inert", output.ToHtmlString());
+            Assert.Single(fixture.Activator.Cards);
+            await list.SetParametersAsync(Parameters());
+        });
+
+        // A return during the animation reverses the exit immediately.
+        await renderer.WaitForRenderAsync(() => output.ToHtmlString().Contains("data-leaving"));
+        await renderer.Dispatcher.InvokeAsync(async () =>
+        {
+            await list.SetParametersAsync(Parameters(card));
+            Assert.DoesNotContain("inert", output.ToHtmlString());
+            Assert.Single(fixture.Activator.Cards);
+            await list.SetParametersAsync(Parameters());
+        });
+        // A lasting removal must still release the departing component.
+        await renderer.WaitForRenderAsync(() => !output.ToHtmlString().Contains("queue-row"));
+        Assert.Contains("Nothing needs your attention", await renderer.Dispatcher.InvokeAsync(output.ToHtmlString));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task BackgroundRefreshPreservesSettledQueueUntilAllSourcesFinish(bool initiallyEmpty)
+    {
+        var org = Guid.NewGuid();
+        var suggestion = new BusinessSuggestionResponse(Guid.NewGuid(), "HireChiefOfStaff", "Pending", 1,
+            "Hire a Chief of Staff", "Optional leadership", "/marketplace");
+        var handler = new Handler { ItemCount = 0, Issues = new([]), Suggestions = initiallyEmpty ? [] : [suggestion] };
+        await using var fixture = new Fixture(handler);
+        var output = await fixture.RenderAsync(org);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        handler.OnHiringRead = () => { entered.SetResult(); return release.Task; };
+        handler.Suggestions = initiallyEmpty ? [suggestion] : [];
+        var refresh = fixture.Activator.IconButtons.Single(x =>
+            x.UserAttributes?.GetValueOrDefault("aria-label")?.ToString() == "Refresh attention items");
+        var click = fixture.Renderer.Dispatcher.InvokeAsync(() => refresh.OnClick.InvokeAsync(new MouseEventArgs()));
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            var during = await fixture.Renderer.Dispatcher.InvokeAsync(output.ToHtmlString);
+            Assert.Contains("queue-checked", during);
+            Assert.Equal(initiallyEmpty, during.Contains("Nothing needs your attention"));
+            Assert.Equal(initiallyEmpty, during.Contains("0 pending"));
+            Assert.Equal(!initiallyEmpty, during.Contains(suggestion.Title));
+        }
+        finally { release.TrySetResult(); }
+        await click;
+        var after = await fixture.Renderer.Dispatcher.InvokeAsync(output.ToHtmlString);
+        Assert.Contains("queue-checked", after);
+        Assert.Equal(!initiallyEmpty, after.Contains("Nothing needs your attention"));
+        Assert.Equal(initiallyEmpty, after.Contains(suggestion.Title));
+    }
+
     [Fact]
     public async Task CancelledHireCannotStayActionableWhenItsRefreshFails()
     {
@@ -244,22 +329,42 @@ public sealed class CompanyDashboardRealtimeTests
     }
 
     [Fact]
-    public async Task ExpansionShowsAndCollapsesTheMixedQueue()
+    public async Task OptionalSuggestionsAreVisibleUntilDismissedAndNeverTriggerAnEarlyAllClear()
     {
-        var handler = new Handler { ItemCount = 6 };
+        var org = Guid.NewGuid();
+        var handler = new Handler
+        {
+            ItemCount = 0,
+            Issues = new([]),
+            Suggestions = [
+                new(Guid.NewGuid(), "HireChiefOfStaff", "Pending", 1, "Hire a Chief of Staff", "Optional leadership", "/marketplace"),
+                new(Guid.NewGuid(), "HireChiefOfStaff", "Dismissed", 1, "Old suggestion", "Dismissed", "/marketplace")]
+        };
         await using var fixture = new Fixture(handler);
-        var output = await fixture.RenderAsync(Guid.NewGuid());
-        Assert.DoesNotContain(">Plan 5<", await fixture.Renderer.Dispatcher.InvokeAsync(output.ToHtmlString));
-        var buttons = fixture.Activator.Buttons.Where(x => x.UserAttributes?.ContainsKey("aria-expanded") == true && x.Class != "requested-hires").ToArray();
-        Assert.Single(buttons);
-        await fixture.Renderer.Dispatcher.InvokeAsync(() => buttons[0].OnClick.InvokeAsync(new MouseEventArgs()));
+        var output = await fixture.RenderAsync(org);
         var html = await fixture.Renderer.Dispatcher.InvokeAsync(output.ToHtmlString);
-        Assert.Contains(">Plan 5<", html);
-        Assert.Contains(">Suggestion 5<", html);
-        await fixture.Renderer.Dispatcher.InvokeAsync(() => buttons[0].OnClick.InvokeAsync(new MouseEventArgs()));
+        Assert.Contains("Hire a Chief of Staff", html);
+        Assert.Contains("Browse Chief of Staff agents", html);
+        Assert.Contains("Dismiss", html);
+        Assert.DoesNotContain("Old suggestion", html);
+        Assert.DoesNotContain("<details class=\"optional\"", html);
+        Assert.DoesNotContain("Nothing needs your attention", html);
+        Assert.DoesNotContain("0 pending", html);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(html, "<div (?!hidden)[^>]*class=\"queue-row\""));
+
+        handler.ItemCount = 2;
+        await fixture.Renderer.Dispatcher.InvokeAsync(() => fixture.Publish(org, AppRealtimeEvents.ApprovalChanged));
         html = await fixture.Renderer.Dispatcher.InvokeAsync(output.ToHtmlString);
-        Assert.DoesNotContain(">Plan 5<", html);
-        Assert.DoesNotContain(">Suggestion 5<", html);
+        Assert.Contains("4 pending", html);
+        Assert.Contains("Hire a Chief of Staff", html);
+        Assert.Equal(5, System.Text.RegularExpressions.Regex.Matches(html, "<div (?!hidden)[^>]*class=\"queue-row\"").Count);
+
+        handler.ItemCount = 0;
+        handler.Suggestions = [];
+        await fixture.Renderer.Dispatcher.InvokeAsync(() => fixture.Publish(org, AppRealtimeEvents.SuggestionsChanged));
+        html = await fixture.Renderer.Dispatcher.InvokeAsync(output.ToHtmlString);
+        Assert.DoesNotContain("Hire a Chief of Staff", html);
+        Assert.Contains("Nothing needs your attention", html);
     }
 
     [Theory]
@@ -370,6 +475,7 @@ public sealed class CompanyDashboardRealtimeTests
         public CapturingActivator Activator { get; } = new();
         public AppRealtimeState Realtime { get; }
         public HtmlRenderer Renderer { get; }
+        public InteractiveRenderer CreateInteractiveRenderer() => new(_services, _services.GetRequiredService<ILoggerFactory>());
         public Fixture(Handler handler)
         {
             var services = new ServiceCollection().AddLogging();
@@ -393,14 +499,36 @@ public sealed class CompanyDashboardRealtimeTests
                 org, "hiring", DateTimeOffset.UtcNow, JsonSerializer.SerializeToElement(new { }))]);
         public async ValueTask DisposeAsync() { await Renderer.DisposeAsync(); await _services.DisposeAsync(); }
     }
+    private sealed class InteractiveRenderer(IServiceProvider services, ILoggerFactory logs) : StaticHtmlRenderer(services, logs)
+    {
+        protected override RendererInfo RendererInfo { get; } = new("InteractiveTest", true);
+        private TaskCompletionSource _render = new(TaskCreationOptions.RunContinuationsAsynchronously);
+#pragma warning disable BL0006 // Observe renderer notifications so the test can wait for frames without timed sleeps.
+        protected override Task UpdateDisplayAsync(in Microsoft.AspNetCore.Components.RenderTree.RenderBatch batch)
+        {
+            var previous = _render;
+            _render = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            previous.TrySetResult();
+            return base.UpdateDisplayAsync(batch);
+        }
+#pragma warning restore BL0006
+        public Task WaitForRenderAsync(Func<bool> condition) => Dispatcher.InvokeAsync(async () =>
+        {
+            while (!condition()) await _render.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        });
+    }
     private sealed class CapturingActivator : IComponentActivator
     {
+        public AttentionList? List { get; private set; }
+        public List<AttentionNotificationCard> Cards { get; } = [];
         public CommandCenter? Page { get; private set; }
         public List<MudButton> Buttons { get; } = [];
         public List<MudIconButton> IconButtons { get; } = [];
         public IComponent CreateInstance(Type type)
         {
             var component = (IComponent)System.Activator.CreateInstance(type)!;
+            if (component is AttentionList list) List = list;
+            if (component is AttentionNotificationCard card) Cards.Add(card);
             if (component is CommandCenter page) Page = page;
             if (component is MudButton button) Buttons.Add(button);
             if (component is MudIconButton iconButton) IconButtons.Add(iconButton);
@@ -411,10 +539,12 @@ public sealed class CompanyDashboardRealtimeTests
     {
         public Action? OnFirstHiringRead { get; set; }
         public Func<Task>? FirstHiringRead { get; set; }
+        public Func<Task>? OnHiringRead { get; set; }
         public CancellationToken FirstToken { get; private set; }
         public int HiringReads { get; private set; }
         public bool FailHiring { get; set; }
         public int ItemCount { get; set; } = 1;
+        public IReadOnlyList<BusinessSuggestionResponse> Suggestions { get; set; } = [];
         public OverviewIssueDirectory? Issues { get; set; }
         public System.Net.HttpStatusCode IssueStatus { get; set; } = System.Net.HttpStatusCode.OK;
         public IReadOnlyList<PendingAgentQuestionResponse> Questions { get; set; } = [];
@@ -454,6 +584,7 @@ public sealed class CompanyDashboardRealtimeTests
             else if (path.EndsWith("/dashboard/hiring"))
             {
                 var read = ++HiringReads;
+                if (OnHiringRead is not null) await OnHiringRead();
                 if (FailHiring) return new(System.Net.HttpStatusCode.ServiceUnavailable);
                 if (read == 1)
                 {
@@ -481,6 +612,9 @@ public sealed class CompanyDashboardRealtimeTests
             else if (path.EndsWith("/dashboard/activity")) result = new CurrentActivityPage(DateTimeOffset.UtcNow, 0, [], null);
             else if (path.EndsWith("/users") || path.EndsWith("/installations")) result = Array.Empty<object>();
             else if (path.EndsWith("/inspection")) result = new ProjectPortfolioResponse(DateTimeOffset.UtcNow, 0, 0, []);
+            else if (path.EndsWith("/marketing/overview")) result = new { visible = false };
+            else if (path.EndsWith("/resources")) result = Array.Empty<object>();
+            else if (path.EndsWith("/dashboard/suggestions")) result = Suggestions;
             else if (path.EndsWith("/questions/pending")) result = Questions;
             else if (path.EndsWith("/approvals")) result = new ApprovalDashboardResponse(Guid.NewGuid(), ItemCount,
                 Enumerable.Range(0, ItemCount).Select(i => new ApprovalDashboardItemResponse(Guid.NewGuid(), ApprovalDashboardKinds.ResourceChange,

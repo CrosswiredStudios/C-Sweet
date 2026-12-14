@@ -1,7 +1,7 @@
 {
   "organization": "da36ecce-3668-4c85-9790-365a1106b74c",
   "project": "27fe46a1-888b-45dc-8f59-4fc57d97423a",
-  "note": "Approximate UTC observation times. Original event timestamps were unavailable.",
+  "note": "Hiring observations use approximate UTC times. Execution events use recorded UTC timestamps.",
   "events": [
     {
       "id": "owner-correction-e4f4242a",
@@ -42,6 +42,506 @@
       "result": "One Adrian Silva shown as Video Game Engineer. Overview had zero pending items.",
       "nextOwner": "Project team",
       "source": "Employees → Org chart and Company overview"
+    },
+    {
+      "id": "attempt-result-a0fab336-8878-42f4-9469-84c042ecbe84",
+      "observedAt": "2026-12-12T18:48:02.674904Z",
+      "from": "Adrian Silva",
+      "to": "Technical review",
+      "purpose": "Submit VG27FE46A188-11",
+      "result": "First candidate aa92c23094b1 published",
+      "nextOwner": "Victor Lin",
+      "source": "WorkOrchestrationEvents and ticket comment 47b671bd-7c1a-436f-a930-6ef0f88d15a6"
+    },
+    {
+      "id": "attempt-result-c7e5a091-452d-4ee0-83d9-9edf5ff6a53f",
+      "observedAt": "2026-12-12T18:59:40.422617Z",
+      "from": "Victor Lin",
+      "to": "Adrian Silva",
+      "purpose": "Review the foundation build",
+      "result": "Returned for hardcoded counts and missing HTML dependency coverage",
+      "nextOwner": "Adrian Silva",
+      "source": "WorkOrchestrationEvents and review comment 3b9e914b-1ed4-472a-a4b9-d497345c2857"
+    },
+    {
+      "id": "checkpoint-1402b67053fb9f130adb7ef890436e3a7356b3e7",
+      "observedAt": "2026-12-12T19:05:49.429120Z",
+      "from": "Adrian Silva",
+      "to": "Source control",
+      "purpose": "Save revision 2 progress",
+      "result": "Checkpoint accepted without final validations",
+      "nextOwner": "Adrian Silva",
+      "source": "SourceControlWorkspaces 89d94aa8-65b0-4f55-9911-a4615cb74a66 and audit 2eddaf9e-d17b-46da-8c5d-fe2e36e93eaa"
+    },
+    {
+      "id": "model-7a7b2e83-d96b-4800-8a7f-9d3217bae6c9",
+      "observedAt": "2026-12-12T19:07:55.509Z",
+      "from": "Basalt",
+      "to": "Adrian Silva",
+      "purpose": "Continue rework after a failed script edit",
+      "result": "Length stop at 128,000 output tokens with one file-read call and no answer text",
+      "nextOwner": "Adrian Silva",
+      "source": "Model inspector and Basalt request 51b7d1979e23"
+    },
+    {
+      "id": "attempt-result-ebea3cb2-1b38-4937-84f9-a021373099a2",
+      "observedAt": "2026-12-12T19:08:01.907406Z",
+      "from": "Adrian Silva",
+      "to": "Gabriel Reyes",
+      "purpose": "Report stopped rework",
+      "result": "Blocked outcome accepted for specialist execution",
+      "nextOwner": "Gabriel Reyes",
+      "source": "WorkOrchestrationEvents and owner alert 646e1129-c4d0-470d-b6bc-d0c5feae6e5c"
+    },
+    {
+      "id": "recovery-ack-1658b991-9d54-44cd-8a81-b04521527683",
+      "observedAt": "2026-12-12T19:09:08.335171Z",
+      "from": "Gabriel Reyes",
+      "to": "Headquarters",
+      "purpose": "Assess the stopped stage",
+      "result": "Reported the incident and acknowledged the recovery event. No subsequent dispatch observed by 19:22 UTC.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "AgentWorkItems dcbb8270-2493-405d-9c43-a0106711bb06 and incident report audit 21cd6835-ba89-48a0-966b-b91915c0a4c1"
+    },
+    {
+      "id": "incident-escalated-eeda43a1-696a-45dc-9b16-f6600a563750",
+      "observedAt": "2026-12-12T19:23:22.4217223Z",
+      "from": "Project health",
+      "to": "Marcus Vale",
+      "purpose": "Escalate the unresolved execution incident",
+      "result": "Director became the incident recipient after the 15-minute review window. The original stage remained blocked.",
+      "nextOwner": "Marcus Vale",
+      "source": "ProjectIncidents c139d51d-18dc-468e-8969-09c284951a36 history and project-health.incident.changed"
+    },
+    {
+      "id": "retry-00870d01-e26f-45d3-96e4-f1a9005f720c",
+      "observedAt": "2026-12-12T20:15:59.760874Z",
+      "from": "Owner",
+      "to": "Headquarters",
+      "purpose": "Resume #11 through a board move",
+      "result": "The original engineering stage received a second attempt.",
+      "nextOwner": "Adrian Silva",
+      "source": "WorkOrchestrationEvents 00870d01-e26f-45d3-96e4-f1a9005f720c"
+    },
+    {
+      "id": "rework-35fc7b62-e92f-4e91-ad63-c8efd668de88",
+      "observedAt": "2026-12-12T20:19:03.481426Z",
+      "from": "Adrian Silva",
+      "to": "Technical review",
+      "purpose": "Address both findings on #11",
+      "result": "One revised candidate was submitted on the original stage.",
+      "nextOwner": "Victor",
+      "source": "WorkExecutionAttempts for AgentWorkItem 35fc7b62-e92f-4e91-ad63-c8efd668de88"
+    },
+    {
+      "id": "completed-e9cb20e2-21c3-42ec-9425-d0cee0fb1e52",
+      "observedAt": "2026-12-12T20:25:57.376447Z",
+      "from": "Headquarters",
+      "to": "Production Sprint 1",
+      "purpose": "Complete #11",
+      "result": "The foundation task cleared review and reached done.",
+      "nextOwner": "Adrian Silva",
+      "source": "WorkItemExecutions VG27FE46A188-11"
+    },
+    {
+      "id": "completed-90ac552c-6018-4f82-9edf-e4b077b8f5ef",
+      "observedAt": "2026-12-12T21:10:24.881446Z",
+      "from": "Headquarters",
+      "to": "Production Sprint 1",
+      "purpose": "Complete #13",
+      "result": "The shared harness task reached done and unblocked #14.",
+      "nextOwner": "Rohan Desai",
+      "source": "WorkItemExecutions VG27FE46A188-13"
+    },
+    {
+      "id": "qa-report-cb6b1f20-dae3-4666-a614-a88bb179bc3f",
+      "observedAt": "2026-12-12T21:13:07.361968Z",
+      "from": "Rohan Desai",
+      "to": "Gabriel Reyes",
+      "purpose": "Submit QA evidence for #14 on bb588310eac6",
+      "result": "The report cited two planning inputs as publication evidence.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "ArtifactRevisions cb6b1f20-dae3-4666-a614-a88bb179bc3f"
+    },
+    {
+      "id": "qa-review-0338df3a-189d-47a9-ba97-990da5a0808c",
+      "observedAt": "2026-12-12T21:15:08.554114Z",
+      "from": "Gabriel Reyes",
+      "to": "Headquarters",
+      "purpose": "Review the submitted #14 revision",
+      "result": "Four criteria satisfied. Correct the false publication claim.",
+      "nextOwner": "Rohan Desai",
+      "source": "WorkStageExecutions 0338df3a-189d-47a9-ba97-990da5a0808c"
+    },
+    {
+      "id": "qa-report-68dcb29b-0cad-4d86-bfbc-2e91f22ed91b",
+      "observedAt": "2026-12-12T21:19:27.213297Z",
+      "from": "Rohan Desai",
+      "to": "Gabriel Reyes",
+      "purpose": "Submit QA evidence for #14 on bb588310eac6",
+      "result": "The revised report withdrew the claim of publication.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "ArtifactRevisions 68dcb29b-0cad-4d86-bfbc-2e91f22ed91b"
+    },
+    {
+      "id": "qa-review-eaff6858-d3a1-457e-abd6-160cc37c19c1",
+      "observedAt": "2026-12-12T21:23:38.594018Z",
+      "from": "Gabriel Reyes",
+      "to": "Headquarters",
+      "purpose": "Review the submitted #14 revision",
+      "result": "Four criteria satisfied. One outstanding requirement to publish and verify the baseline.",
+      "nextOwner": "Rohan Desai",
+      "source": "WorkStageExecutions eaff6858-d3a1-457e-abd6-160cc37c19c1"
+    },
+    {
+      "id": "qa-report-c614da90-4ab6-41e2-81b7-06ef15743c4f",
+      "observedAt": "2026-12-12T21:26:23.095319Z",
+      "from": "Rohan Desai",
+      "to": "Gabriel Reyes",
+      "purpose": "Submit QA evidence for #14 on bb588310eac6",
+      "result": "The submitted report contained seven assertion rows in a diagnostic excerpt.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "ArtifactRevisions c614da90-4ab6-41e2-81b7-06ef15743c4f"
+    },
+    {
+      "id": "qa-review-bee111ba-aa46-4bdb-9166-854909116868",
+      "observedAt": "2026-12-12T21:26:47.578618Z",
+      "from": "Gabriel Reyes",
+      "to": "Headquarters",
+      "purpose": "Review the submitted #14 revision",
+      "result": "Four criteria satisfied. The same publication requirement remained open.",
+      "nextOwner": "Rohan Desai",
+      "source": "WorkStageExecutions bee111ba-aa46-4bdb-9166-854909116868"
+    },
+    {
+      "id": "qa-report-eca40038-d0c7-4362-a4e6-8a5b28e39b78",
+      "observedAt": "2026-12-12T21:29:20.349109Z",
+      "from": "Rohan Desai",
+      "to": "Gabriel Reyes",
+      "purpose": "Submit QA evidence for #14 on bb588310eac6",
+      "result": "The measured excerpt contained five assertion rows and a seven-check verdict.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "ArtifactRevisions eca40038-d0c7-4362-a4e6-8a5b28e39b78"
+    },
+    {
+      "id": "qa-review-019c9ba6-0b53-45c0-a6ef-36a7a381f015",
+      "observedAt": "2026-12-12T21:30:07.769459Z",
+      "from": "Gabriel Reyes",
+      "to": "Headquarters",
+      "purpose": "Review the submitted #14 revision",
+      "result": "Four criteria satisfied and one publication finding. Headquarters stopped rework after three stagnant cycles.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "WorkStageExecutions 019c9ba6-0b53-45c0-a6ef-36a7a381f015"
+    },
+    {
+      "id": "incident-07616602-93c9-4382-b616-746119539d84",
+      "observedAt": "2026-12-12T21:30:20.086631Z",
+      "from": "Gabriel Reyes",
+      "to": "Project health",
+      "purpose": "Record the #14 stop",
+      "result": "An execution stage incident opened.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "ProjectIncidents 07616602-93c9-4382-b616-746119539d84"
+    },
+    {
+      "id": "incident-07616602-to-director",
+      "observedAt": "2026-12-12T21:31:08.4426886Z",
+      "from": "Gabriel Reyes",
+      "to": "Marcus Vale",
+      "purpose": "Request management direction",
+      "result": "Producer escalated the unresolved stage.",
+      "nextOwner": "Marcus Vale",
+      "source": "ProjectIncidents 07616602-93c9-4382-b616-746119539d84 history"
+    },
+    {
+      "id": "incident-07616602-to-owner",
+      "observedAt": "2026-12-12T21:31:30.69113Z",
+      "from": "Marcus Vale",
+      "to": "Owner",
+      "purpose": "Escalate the unresolved decision",
+      "result": "The owner became the incident recipient. No subsequent retry observed by 22:48 UTC.",
+      "nextOwner": "Owner",
+      "source": "ProjectIncidents 07616602-93c9-4382-b616-746119539d84 history"
+    },
+    {
+      "id": "intervention-qa-5-10-9",
+      "observedAt": "2026-12-12T23:17:49.729205Z",
+      "from": "Owner-authorized operator",
+      "to": "Installed agents",
+      "purpose": "Update Rohan Desai",
+      "result": "Installed the published QA 5.10.9 release, commit 9623eedd.",
+      "nextOwner": "Owner-authorized operator",
+      "source": "AgentInstallations 5e7a42ed-405f-428c-af3e-473f7ea9b2f3"
+    },
+    {
+      "id": "intervention-producer-6-24-21",
+      "observedAt": "2026-12-12T23:18:12.703837Z",
+      "from": "Owner-authorized operator",
+      "to": "Installed agents",
+      "purpose": "Update Gabriel Reyes",
+      "result": "Installed the published Producer 6.24.21 release, commit ad4c2e0c.",
+      "nextOwner": "Owner-authorized operator",
+      "source": "AgentInstallations 7f38872b-c091-4395-87fd-5d9623b4643e"
+    },
+    {
+      "id": "intervention-14-retry",
+      "observedAt": "2026-12-12T23:19:24.967993Z",
+      "from": "Owner-authorized operator",
+      "to": "Production Sprint 1",
+      "purpose": "Retry the blocked review once",
+      "result": "The platform resumed the retained changes request and opened traversal 4 of the same ticket.",
+      "nextOwner": "Rohan Desai",
+      "source": "WorkOrchestrationEvents c2aedb97-59e5-46ee-96fa-8b63032aa174"
+    },
+    {
+      "id": "14-qa-recovery-lease",
+      "observedAt": "2026-12-12T23:19:29.863689Z",
+      "from": "Work orchestration",
+      "to": "Rohan Desai",
+      "purpose": "Execute retained rework on #14",
+      "result": "One QA lease was claimed with 5.10.9. The incident resolved at 23:19:34 UTC.",
+      "nextOwner": "Rohan Desai",
+      "source": "AgentWorkAttempts 3a51caf1-50a0-4f4e-886a-b90392ec7921"
+    },
+    {
+      "id": "14-qa-recovery-submission",
+      "observedAt": "2026-12-12T23:21:00.931599Z",
+      "from": "Rohan Desai",
+      "to": "Gabriel Reyes",
+      "purpose": "Submit the current Chromium verification record",
+      "result": "One versioned record for bb588310eac6, with seven passing checks across eleven emitted events. Both the full content and measured output hashes matched.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "ArtifactRevisions ad8e7a75-160a-4b84-9eaa-5bbc4046d2cc"
+    },
+    {
+      "id": "14-producer-recovery-lease",
+      "observedAt": "2026-12-12T23:22:13.034319Z",
+      "from": "Work orchestration",
+      "to": "Gabriel Reyes",
+      "purpose": "Review the submitted QA record",
+      "result": "One Producer lease was claimed with 6.24.21.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "AgentWorkAttempts 8e506367-98b9-40f2-a0d9-98927c311352"
+    },
+    {
+      "id": "14-review-passed",
+      "observedAt": "2026-12-12T23:22:24.543565Z",
+      "from": "Gabriel Reyes",
+      "to": "Work orchestration",
+      "purpose": "Review revision ad8e7a75 against the original criteria and prior finding",
+      "result": "All four criteria passed with zero findings. Ticket #14 completed.",
+      "nextOwner": "Work orchestration",
+      "source": "WorkExecutionAttempts for AgentWorkItem 90f7fe31-5c2c-4719-8dc1-951cf2c3f59e"
+    },
+    {
+      "id": "15-16-after-14",
+      "observedAt": "2026-12-12T23:22:26.06478Z",
+      "from": "Work orchestration",
+      "to": "Project acceptance",
+      "purpose": "Release the dependency on #14",
+      "result": "Workflow tickets #15 and #16 completed. #17 proceeded to acceptance.",
+      "nextOwner": "Project acceptance",
+      "source": "CoreWorkTasks VG27FE46A188-15 and VG27FE46A188-16"
+    },
+    {
+      "id": "17-review",
+      "observedAt": "2026-12-12T23:33:27.204882Z",
+      "from": "Victor",
+      "to": "Gabriel",
+      "purpose": "Review the integrated foundation candidate",
+      "result": "#17 requested changes with three blocking findings. The original delivery paused.",
+      "nextOwner": "Gabriel",
+      "source": "WorkDeliveryExecution 039a7201-e4fd-4bc1-adf0-577eec7a4a40"
+    },
+    {
+      "id": "17-corrective-work",
+      "observedAt": "2026-12-12T23:33:38.759774Z",
+      "from": "Gabriel",
+      "to": "Sprint preparation",
+      "purpose": "Retain completed history and schedule a separate repair",
+      "result": "Created #18 and #19 plus preparation #20 and acceptance #21. The follow-up identifier was too long, and the original sprint still occupied the execution slot.",
+      "nextOwner": "Producer and Headquarters maintainers",
+      "source": "CoreWorkTasks VG27FE46A188-18 through VG27FE46A188-21 and agent.capability.executed for Prepare retained corrective work"
+    },
+    {
+      "id": "17-producer-install",
+      "observedAt": "2026-12-13T01:19:19.951058Z",
+      "from": "Operator",
+      "to": "Installed Agents",
+      "purpose": "Update the existing Producer installation",
+      "result": "Installed published Producer 6.24.22 without changing the acceptance decision or retrying a task.",
+      "nextOwner": "Gabriel",
+      "source": "AgentInstallations 7f38872b-c091-4395-87fd-5d9623b4643e and package commit 70cf522a2ecc2df8ce4e106996580f9c41401b31"
+    },
+    {
+      "id": "17-preparation-recovered",
+      "observedAt": "2026-12-13T01:20:25.433936Z",
+      "from": "Gabriel",
+      "to": "Sprint preparation",
+      "purpose": "Resume the assigned correction through normal discovery",
+      "result": "One preparation task was accepted with a 95-character identifier. Sprint 1 still held the slot. Neither repair had a lease.",
+      "nextOwner": "Headquarters Debug operator",
+      "source": "Producer 6.24.22 add_personal_todo and CoreWorkTasks Prepare retained corrective work"
+    },
+    {
+      "id": "17-sprint-slot",
+      "observedAt": "2026-12-13T04:37:59.592891Z",
+      "from": "Headquarters scheduler",
+      "to": "Gabriel",
+      "purpose": "Free execution capacity without accepting the rejected candidate",
+      "result": "Following the user's Debug restart, Sprint 1 entered AwaitingAcceptance with exactly one sprint.correction.assigned event.",
+      "nextOwner": "Gabriel",
+      "source": "WorkOrchestrationEvents sprint.correction.assigned on board e7d9e937-c726-4698-88ed-98ab9d522911"
+    },
+    {
+      "id": "17-sprint-planned",
+      "observedAt": "2026-12-13T04:49:17.332184Z",
+      "from": "Gabriel",
+      "to": "Sprint readiness",
+      "purpose": "Schedule the two authorized repairs",
+      "result": "Sprint 2 planned with #18 at three points and #19 at five points. No original work was moved.",
+      "nextOwner": "Gabriel",
+      "source": "WorkSprints 4baf454e-a79d-4276-8f42-c5ef4291ca3e and CoreWorkTasks VG27FE46A188-18 and VG27FE46A188-19"
+    },
+    {
+      "id": "17-staffing-gap",
+      "observedAt": "2026-12-13T05:41:58.622292Z",
+      "from": "Producer 6.24.22",
+      "to": "Sprint readiness",
+      "purpose": "Check assignments before starting Sprint 2",
+      "result": "The staffing check counted the paused predecessor and active corrective plan as conflicting. Preflight deferred and neither task had a lease.",
+      "nextOwner": "Producer maintainer",
+      "source": "CoreWorkTasks Preflight sprint Production Sprint 2 and WorkflowStaffing.StaffWorkflowAsync"
+    },
+    {
+      "id": "17-preflight-update",
+      "observedAt": "2026-12-13T05:45:23.362965Z",
+      "from": "Operator",
+      "to": "Installed Agents",
+      "purpose": "Apply the corrective plan staffing fix",
+      "result": "Updated Gabriel to published Producer 6.24.23. No ticket was retried or reassigned.",
+      "nextOwner": "Gabriel",
+      "source": "AgentInstallations 7f38872b-c091-4395-87fd-5d9623b4643e commit 21fa2cdeacf8607d5a66d4953d3dc9b02172eaeb"
+    },
+    {
+      "id": "17-preflight-start",
+      "observedAt": "2026-12-13T05:57:37.754363Z",
+      "from": "Gabriel",
+      "to": "Work orchestration",
+      "purpose": "Start the retained corrective sprint",
+      "result": "Preflight succeeded and Sprint 2 started once with #18 and #19.",
+      "nextOwner": "Assigned workers",
+      "source": "WorkSprintExecutions e6d41659-23f0-40a2-863b-9fa0aee2d72a"
+    },
+    {
+      "id": "18-claimed",
+      "observedAt": "2026-12-13T05:59:16.897712Z",
+      "from": "Work orchestration",
+      "to": "Adrian",
+      "purpose": "Correct the loop behavior",
+      "result": "One initial implementation attempt was claimed. #19 remained pending before dispatch.",
+      "nextOwner": "Adrian",
+      "source": "AgentWorkItem a4513c2a-e7cc-4621-b58a-3f98c5baa42e"
+    },
+    {
+      "id": "18-rework",
+      "observedAt": "2026-12-13T06:09:20.581228Z",
+      "from": "Rohan",
+      "to": "Adrian",
+      "purpose": "Resolve missing live browser evidence",
+      "result": "After publication, approval and integration, QA passed seven of eight criteria. Adrian claimed the return for work on the same task.",
+      "nextOwner": "Adrian",
+      "source": "AgentWorkItems 6f153ee5-b602-4009-b026-3dbb0533b68c and f04da858-ffe3-46b0-96f8-bfdb88164b26"
+    },
+    {
+      "id": "18-empty-publish",
+      "observedAt": "2026-12-13T06:14:31.784682Z",
+      "from": "Adrian",
+      "to": "Work orchestration",
+      "purpose": "Return the unchanged integrated build to QA",
+      "result": "A fresh assignment branch triggered publication with no new commit. The conflict blocked #18.",
+      "nextOwner": "Manager or owner",
+      "source": "AgentWorkItem f04da858-ffe3-46b0-96f8-bfdb88164b26"
+    },
+    {
+      "id": "18-owner-resubmission",
+      "observedAt": "2026-12-13T06:19:52.346435Z",
+      "from": "Operator with owner approval",
+      "to": "Independent QA",
+      "purpose": "Request new evidence on the recorded integrated candidate",
+      "result": "One resubmission reused the existing receipt. The failed QA result remains recorded.",
+      "nextOwner": "Rohan",
+      "source": "WorkOrchestrationEvents candidate.resubmitted for 2e2a7847-cac1-4152-b3d2-553151baab6e"
+    },
+    {
+      "id": "18-qa-pass",
+      "observedAt": "2026-12-13T06:24:15.867384Z",
+      "from": "Rohan",
+      "to": "Work orchestration",
+      "purpose": "Verify the unchanged integrated commit",
+      "result": "All eight criteria passed on f2d936818d1bbc65b3854cf4c88af137b11da6d1. One publication and one integration receipt remained.",
+      "nextOwner": "Source preparation",
+      "source": "AgentWorkItem 15052825-d583-439d-aaff-50c93b814076"
+    },
+    {
+      "id": "20-promotion",
+      "observedAt": "2026-12-13T06:24:21.363525Z",
+      "from": "Source preparation",
+      "to": "Release workflow",
+      "purpose": "Prepare the corrected inputs for #19",
+      "result": "#20 completed with promotion a152ec26cf7c3733c9ee318574241ac2a7905cf4.",
+      "nextOwner": "Rohan",
+      "source": "WorkDeliveryPromotions for plan 7784dbc4-9349-4866-b91b-0a01f9291280"
+    },
+    {
+      "id": "19-claim",
+      "observedAt": "2026-12-13T06:24:27.283127Z",
+      "from": "Work orchestration",
+      "to": "Rohan",
+      "purpose": "Produce the corrected verification report",
+      "result": "One specialist lease claimed on the original #19 after promotion, without an operator retry.",
+      "nextOwner": "Rohan",
+      "source": "AgentWorkItem 41280a4a-e2cc-47ac-992e-23b263394bda"
+    },
+    {
+      "id": "19-reviewed",
+      "observedAt": "2026-12-13T06:27:47.004924Z",
+      "from": "Gabriel",
+      "to": "Corrective release workflow",
+      "purpose": "Review Rohan's verification report",
+      "result": "#19 completed after one specialist lease and one review lease.",
+      "nextOwner": "Release reviewers",
+      "source": "AgentWorkItem 3581a841-cfaa-4718-84ca-dc1c6a0cda4e"
+    },
+    {
+      "id": "21-technical-review",
+      "observedAt": "2026-12-13T06:30:42.900723Z",
+      "from": "Corrective release workflow",
+      "to": "Victor",
+      "purpose": "Review the corrected delivery",
+      "result": "The test build was ready and Victor claimed technical review. Original #17 still retained its rejection.",
+      "nextOwner": "Victor",
+      "source": "AgentWorkItem 3227cf56-44cf-4053-901f-3740afed885c"
+    },
+    {
+      "id": "18-engineer-update",
+      "observedAt": "2026-12-13T06:36:24.143539Z",
+      "from": "Operator",
+      "to": "Installed Agents",
+      "purpose": "Enable future automatic returns to QA for unchanged rework",
+      "result": "Adrian updated to 4.7.25 after #18 completed.",
+      "nextOwner": "Adrian on next assignment",
+      "source": "AgentInstallation d65d2bcb-3316-48c9-addf-11b7af070cab"
+    },
+    {
+      "id": "21-changes-requested",
+      "observedAt": "2026-12-13T06:38:47.326782Z",
+      "from": "Victor",
+      "to": "Gabriel",
+      "purpose": "Review the corrected increment",
+      "result": "Technical review requested changes with 12 findings. The next draft retained #19 as fresh output and failed activation.",
+      "nextOwner": "Gabriel",
+      "source": "AgentWorkItem 3227cf56-44cf-4053-901f-3740afed885c"
     }
   ]
 }

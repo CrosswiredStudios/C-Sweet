@@ -546,7 +546,7 @@ public sealed class AgentCatalogServiceTests
     {
         var root = Environment.GetEnvironmentVariable("CSWEET_TEST_CREATOR_CATALOG")!;
         var local = new LocalDirectoryAgentCatalogProvider(new TestEnvironment(root),
-            Options.Create(new AgentCatalogOptions()), new PluginManifestReader());
+            Options.Create(new AgentCatalogOptions { LocalDirectoryEnabled = true }), new PluginManifestReader());
         var options = Options.Create(new MarketplaceOptions { FirstPartyAgents = ReadCurrentFirstPartyAgents() });
         var firstParty = new FirstPartyAgentCatalogProvider(options);
         var combined = new AgentCatalogService([firstParty, local], NullLogger<AgentCatalogService>.Instance, options);
@@ -591,7 +591,7 @@ public sealed class AgentCatalogServiceTests
             await File.WriteAllTextAsync(Path.Combine(folder, "bin", "compiled.dll"), "not-source");
             var provider = new LocalDirectoryAgentCatalogProvider(
                 new TestEnvironment(root),
-                Options.Create(new AgentCatalogOptions { LocalDirectoryPath = "." }),
+                Options.Create(new AgentCatalogOptions { LocalDirectoryPath = ".", LocalDirectoryEnabled = true }),
                 new PluginManifestReader());
 
             var result = await provider.SearchAsync(null, new(Role: "Product Manager"));
@@ -605,6 +605,18 @@ public sealed class AgentCatalogServiceTests
             Assert.Equal("#224466", agent.AccentColor);
             Assert.Equal("Delivers discovery, requirements, and roadmap planning.", agent.LongDescription);
             Assert.StartsWith("local:com.csweet.product-manager:", agent.AgentReference);
+            // Even a valid local reference from an earlier session cannot bypass the default.
+            var disabled = new LocalDirectoryAgentCatalogProvider(new TestEnvironment(root),
+                Options.Create(new AgentCatalogOptions { LocalDirectoryPath = "." }), new PluginManifestReader());
+            var registered = agent with { Source = AgentCatalogSource.FirstPartyCatalog, AgentReference = "first-party:product",
+                RepositoryUrl = "https://github.com/example/product" };
+            var catalog = new AgentCatalogService([disabled, new StubProvider(registered.Source, registered)],
+                NullLogger<AgentCatalogService>.Instance);
+            var listing = Assert.Single((await catalog.GetAvailableAgentsAsync(null, new())).Agents);
+            Assert.Equal(registered.AgentReference, listing.AgentReference);
+            Assert.Null(await catalog.ResolveAsync(null, agent.AgentReference));
+            Assert.Null(await disabled.ReadProfileManifestAsync(agent.AgentReference, CancellationToken.None));
+            await Assert.ThrowsAsync<AgentImportPreviewException>(() => disabled.CreateArchiveAsync(agent.AgentReference));
             Assert.DoesNotContain(root, JsonSerializer.Serialize(agent), StringComparison.OrdinalIgnoreCase);
             Assert.Null(agent.RepositoryUrl);
             Assert.Equal(["product.strategy", "product.discovery"], agent.Capabilities);

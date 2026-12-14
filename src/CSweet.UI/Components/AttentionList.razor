@@ -1,0 +1,133 @@
+@inject IAppLocalizer L
+@inject HttpClient Http
+@inject UserTime UserClock
+@implements IDisposable
+
+<div class="attention-queue" tabindex="-1" @ref="_queue" aria-busy="@(Loading ? "true" : "false")" aria-label="@L["PendingAgentQuestions.DecisionsApprovalsHiringAndCompute"]">
+    <div class="queue-toolbar">
+        <div role="status">
+            @if (PendingCount > 0 || Empty)
+            {
+                <span class="pending-total">@L.Format("Attention.Pending", new { count = PendingCount })</span>
+            }
+            else if (SuggestionCount > 0)
+            {
+                <span>@L["Attention.Optional"] (@SuggestionCount)</span>
+            }
+            @if (_settled && !_complete) { <span>@L["Attention.Incomplete"]</span> }
+            @if (_completed) { <span>@L["Attention.Saved"]</span> }
+        </div>
+        @if (_counts.Count > 1)
+        {
+            <div class="filters">
+                @foreach (var group in Enum.GetValues<AttentionGroup>())
+                {
+                    var count = _counts.GetValueOrDefault(group);
+                    if (group != AttentionGroup.All && count == 0) continue;
+                    <button type="button" aria-pressed="@(_group == group ? "true" : "false")"
+                        @onclick="() => Filter(group)">@L[$"Attention.{group}"]@if (group != AttentionGroup.All) { <small>@count</small> }</button>
+                }
+            </div>
+        }
+    </div>
+    <div class="attention-list">
+        <div class="empty-slot" data-empty="@(Empty ? "true" : "false")">
+            <div class="row-content">
+                <div class="attention-empty">
+                    @if (Empty)
+                    {
+                        <MudIcon Icon="@Icons.Material.Outlined.CheckCircle" Color="Color.Success" />
+                        @L["PendingAgentQuestions.NothingNeedsYourAttention"]
+                    }
+                </div>
+            </div>
+        </div>
+        @foreach (var entry in _rows)
+        {
+            var leaving = _exits.ContainsKey(entry.Key);
+            var inactive = leaving || _pending?.Keys.Contains(entry.Key) == false;
+            <div @key="entry.Key" hidden="@(!Visible(entry))" class="queue-row" inert="@inactive"
+                aria-hidden="@(inactive ? "true" : null)" data-leaving="@(leaving ? "true" : null)">
+                <div class="row-content">
+                    <AttentionNotificationCard OrganizationId="OrganizationId" Notification="entry" Preparation="_preparation"
+                        Visible="@(Visible(entry) && !leaving)" RefreshRequested="RefreshRequested" DocumentOpened="DocumentOpened"
+                        Answered="id => AcknowledgeAsync(id, Answered)" ApprovalDecided="id => AcknowledgeAsync(id, ApprovalDecided)" />
+                </div>
+            </div>
+        }
+    </div>
+    @if (_complete && _checked is { } last)
+    {
+        <div class="queue-checked">@L["Attention.Checked"] @UserClock.Format(last, "t")</div>
+    }
+</div>
+
+@code {
+    [Parameter] public Guid OrganizationId { get; set; }
+    [Parameter, EditorRequired] public IReadOnlyList<AttentionEntry> Entries { get; set; } = [];
+    [Parameter] public bool Loading { get; set; }
+    [Parameter] public bool Complete { get; set; }
+    [Parameter] public bool Failed { get; set; }
+    [Parameter] public int RefreshVersion { get; set; }
+    [Parameter] public EventCallback<Guid> Answered { get; set; }
+    [Parameter] public EventCallback<Guid> ApprovalDecided { get; set; }
+    [Parameter] public EventCallback RefreshRequested { get; set; }
+    [Parameter] public EventCallback<DocumentApprovalSelection> DocumentOpened { get; set; }
+    private Dictionary<AttentionGroup, int> _counts = [];
+    private int SuggestionCount => _counts.GetValueOrDefault(AttentionGroup.Optional);
+    private int PendingCount => _activeKeys.Count - SuggestionCount;
+    private bool Empty => _complete && _counts.Count == 0;
+    private bool Visible(AttentionEntry entry) => _group == AttentionGroup.All || entry.Group == _group;
+    private AttentionGroup _group;
+    private DateTimeOffset? _checked;
+    private int _checkedVersion;
+    private bool _settled, _complete, _wasLoading, _completed, _focus, _applyRemoval;
+    private ElementReference _queue;
+    private DecisionPreparation _preparation = default!;
+
+    protected override void OnInitialized() => _preparation = new(Http);
+
+    protected override void OnParametersSet()
+    {
+        // A refresh can deliver questions and the rest of the dashboard in either order.
+        if (Loading)
+        {
+            _wasLoading = true;
+            if (_settled && !Failed && !_applyRemoval) return;
+        }
+        else
+        {
+            if (Complete && (!_complete || _wasLoading || _checkedVersion != RefreshVersion))
+                _checked = DateTimeOffset.UtcNow;
+            _checkedVersion = RefreshVersion;
+            _wasLoading = false;
+            _settled = true;
+        }
+        var canWait = _complete && Complete && !_applyRemoval && RendererInfo.IsInteractive;
+        _complete = !Failed && (Loading ? _complete : Complete);
+        _applyRemoval = false;
+        UpdateRows(canWait);
+    }
+
+    private void Filter(AttentionGroup group)
+    {
+        _completed = false;
+        _group = group;
+    }
+
+    private async Task AcknowledgeAsync(Guid id, EventCallback<Guid> callback)
+    {
+        _focus = _completed = true;
+        // Apply the parent's local removal immediately, even while the next read is pending.
+        _applyRemoval = true;
+        await callback.InvokeAsync(id);
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_focus) return;
+        _focus = false;
+        try { await _queue.FocusAsync(preventScroll: true); }
+        catch (JSDisconnectedException) { }
+    }
+}

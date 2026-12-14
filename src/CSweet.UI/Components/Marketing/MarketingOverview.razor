@@ -1,0 +1,61 @@
+@using CSweet.Contracts.Marketing
+@using CSweet.Contracts.Realtime
+@inject HttpClient Http
+@inject AppRealtimeState Realtime
+@implements IDisposable
+@if (snapshot is {Visible:true} s)
+{
+    @if(View=="Overview" || View=="Review" && s.Reviews>0 || View=="Calendar" && s.Due!=null)
+    {
+        <MudPaper Class="pa-4 mb-3" Outlined="true" Elevation="0">
+            <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="3">
+                <MudLink Href="@Link(View)" Typo="Typo.h6">Marketing @(s.Paused?"· Paused":"")</MudLink>
+                @if(View=="Overview")
+                {
+                    <span>@s.Customers new customers · @s.Leads leads · @s.Currency @s.Revenue.ToString("N2") recorded</span>
+                }
+                @if(s.Reviews>0)
+                { <MudLink Href="@Link("Review",s.ReviewCampaign)">@s.Reviews awaiting review</MudLink> }
+                @if(s.Due is {} due)
+                { <MudLink Href="@Link("Calendar",s.NextCampaign)">Next · @s.Channel @due.ToLocalTime().ToString("g")</MudLink> }
+            </MudStack>
+        </MudPaper>
+    }
+}
+@code {
+    [Parameter] public Guid OrganizationId { get; set; }
+    [Parameter] public string View { get; set; } = "Overview";
+    private Guid loaded;
+    private MarketingSummary? snapshot;
+    private readonly CancellationTokenSource stop = new();
+    private string Link(string view,Guid? id=null)=>$"/organizations/{OrganizationId}/marketing?view={view}"+(id==null?"":$"&campaign={id}");
+    protected override void OnInitialized()
+    {
+        Realtime.EventReceived+=Hint;Realtime.Reconnected+=Refresh;
+    }
+    protected override async Task OnParametersSetAsync()
+    {
+        if(loaded==OrganizationId)return;
+        loaded=OrganizationId;snapshot=null;await Load();
+    }
+    private void Hint(AppRealtimeEventEnvelope e)
+    {
+        if(e.OrganizationId==OrganizationId && e.EventType==PublicationQueue.Changed)Refresh();
+    }
+    private void Refresh()=>_=InvokeAsync(async()=>{await Load();StateHasChanged();});
+    private async Task Load()
+    {
+        var org=OrganizationId;
+        try
+        {
+            using var r=await Http.GetAsync($"api/core/organizations/{org}/marketing/overview",stop.Token);
+            var s=r.IsSuccessStatusCode?await r.Content.ReadFromJsonAsync<MarketingSummary>(stop.Token):null;
+            if(OrganizationId==org) snapshot=s;
+        }
+        catch { if (OrganizationId==org) snapshot=null; }
+    }
+    public void Dispose()
+    {
+        Realtime.EventReceived-=Hint;Realtime.Reconnected-=Refresh;stop.Cancel();stop.Dispose();
+    }
+}

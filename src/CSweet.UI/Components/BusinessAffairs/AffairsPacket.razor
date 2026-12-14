@@ -1,0 +1,77 @@
+@using CSweet.Contracts.BusinessAffairs
+<details class="export">
+    <summary>@(FormOnly ? "Prepare a draft SS-4" : Record == null ? "Prepare a professional review packet" : "Download worksheet or review packet")</summary>
+    <div class="planner">
+    @if (FormOnly)
+    {
+        <p>Start with the <a href="https://www.irs.gov/pub/irs-pdf/fss4.pdf" target="_blank" rel="noopener noreferrer">official IRS form</a> or download a partial draft. Review and complete it privately. No application is sent.</p>
+        @if (!Workspace.Sources.Any(s => s.Key == "SS-4" && s.Status == "Matched"))
+        {
+            <p>Prefill is paused until the IRS template matches the reviewed version. Refresh to check again.</p>
+        }
+        else if (string.IsNullOrWhiteSpace(Workspace.Company.Name))
+        {
+            <p>Save your registered name in Company first.</p>
+        }
+        else
+        {
+            <p>Registered name · <strong>@Workspace.Company.Name</strong></p>
+            <p>Trade name · @(Workspace.Company.TradeName == "" ? "Left blank" : Workspace.Company.TradeName)</p>
+            <label>Mailing street (optional)<input maxlength="48" autocomplete="off" @bind="_street" /></label>
+            <label>Mailing city, state and ZIP (optional)<input maxlength="48" autocomplete="off" @bind="_city" /></label>
+            <button class="primary" type="button" @onclick="Download">Download partial SS-4</button>
+        }
+    }
+    else
+    {
+        <label>Prepare for
+            <select @bind="_kind">
+                @if (Record != null) { <option value="worksheet">My filing worksheet</option> }
+                <option value="attorney">Attorney</option><option value="patent">Patent professional</option>
+                <option value="accountant">Accountant</option>
+            </select>
+        </label>
+        <p>Includes your company profile, registration details, EIN status only@(Record == null ? "." : $" and the record for {Record.Title}, including any ownership details.")</p>
+        @if (AffairsChecklist.Missing(Workspace.Company, Record) is { Length: > 0 } gaps)
+        {
+            <p>Details to check · @string.Join(", ", gaps)</p>
+        }
+        <label>Questions to include (optional)<textarea maxlength="1000" @bind="_questions"></textarea></label>
+        <label class="option"><input type="checkbox" @bind="_notes" /> Include officer details, business activity and private notes</label>
+        @if (Workspace.Protection?.CanStoreOriginal == true && Eligible.Any() && !_showFiles)
+        {
+            <button type="button" @onclick="() => _showFiles = true">Choose originals to include</button>
+        }
+        @if (_showFiles)
+        {
+            <strong>Optional originals · choose up to four</strong>
+            <p>Originals can contain sensitive identifiers. They will appear in full.</p>
+            @foreach (var file in Eligible)
+            {
+                <label class="option"><input type="checkbox" checked="@_files.Contains(file.Id)"
+                    disabled="@(_files.Count == 4 && !_files.Contains(file.Id))"
+                    @onchange="e => Toggle(file.Id, e.Value is true)" />@file.Name</label>
+            }
+        }
+        <p>Review the unencrypted ZIP on a private device. Only you choose where to share it.</p>
+        <button class="primary" type="button" @onclick="Download">Download ZIP</button>
+    }
+    </div>
+</details>
+@code {
+    [Parameter, EditorRequired] public AffairsWorkspace Workspace { get; set; } = default!;
+    [Parameter] public AffairsRecord? Record { get; set; }
+    [Parameter] public bool FormOnly { get; set; }
+    [Parameter] public EventCallback<PacketRequest> Export { get; set; }
+    private string _kind = "", _questions = "", _street = "", _city = "";
+    private bool _notes, _showFiles;
+    private readonly HashSet<Guid> _files = [];
+    private IEnumerable<AffairsDocument> Eligible => Workspace.Documents.Where(d => d.RecordId == null || d.RecordId == Record?.Id);
+    protected override void OnInitialized() => _kind = FormOnly ? "ss4" : Record == null ? "attorney" : "worksheet";
+    private void Toggle(Guid id, bool add)
+    {
+        if (add) _files.Add(id);
+        else _files.Remove(id);
+    }
+    private Task Download() => Export.InvokeAsync(new PacketRequest(Workspace.Revision, _kind, Record?.Id, _notes, _files.ToArray(), _questions, _street, _city));
+}

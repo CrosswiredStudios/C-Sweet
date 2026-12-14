@@ -1,0 +1,25 @@
+@using CSweet.Contracts.Core
+@inject IAppLocalizer L
+
+<AttentionRequestCard Kind="AttentionKind.Approval" EmployeeId="Approval.RequesterOrganizationUserId" Name="@Approval.RequestedBy" Context="@Approval.RequestingTeam"
+    Prompt="@Approval.Title" Description="@Approval.Summary" CreatedAt="Approval.CreatedAt" Status="@Scope">
+    <MudButton Href="@($"/organizations/{OrganizationId}/approvals?approvalId={Approval.Id}")" Variant="Variant.Outlined" Color="Color.Primary">@Label</MudButton>
+</AttentionRequestCard>
+
+@code {
+    [Parameter] public Guid OrganizationId { get; set; }
+    [Parameter, EditorRequired] public ApprovalDashboardItemResponse Approval { get; set; } = default!;
+    private string? Scope => Approval.SourceControl is { } source ? $"{source.AccountLogin} / {source.CodeProjectName}" :
+        Approval.ProjectCreation?.Name ?? Approval.AgentAction?.AccountName ?? Approval.AgentAction?.ResourceId;
+    private string Label => Approval.Kind switch
+    {
+        ApprovalDashboardKinds.ArtifactAccess => L["Attention.ReviewAccess"],
+        ApprovalDashboardKinds.RepositoryProvisioning => L["Attention.Repository"],
+        ApprovalDashboardKinds.Merge => L["Attention.Merge"],
+        ApprovalDashboardKinds.Artifact => L["Attention.DocumentReview"],
+        ApprovalDashboardKinds.AgentAction when Approval.ProjectCreation is not null => L["Attention.Project"],
+        ApprovalDashboardKinds.AgentAction when Approval.AgentAction?.ResourceId is not null => L["Attention.ReviewResource"],
+        ApprovalDashboardKinds.AgentAction => L["Attention.Action"],
+        _ => L["PendingAgentQuestions.ReviewApproval"]
+    };
+}

@@ -115,6 +115,20 @@ public sealed class AttentionNotificationCardTests
         }
     }
 
+    private sealed record Unknown() : AttentionEntry("unknown", AttentionGroup.Reviews);
+    private static AttentionEntry Entry(object item) => item switch
+    {
+        OverviewIssueCard issue => new AttentionEntry.Issue(issue),
+        PendingAgentQuestionResponse question => new AttentionEntry.Issue(Group(question) with { IssueId = null }),
+        _ => new Unknown()
+    };
+
+    private sealed class NoCopy : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) =>
+            Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.ServiceUnavailable));
+    }
+
     private sealed class Fixture : IAsyncDisposable
     {
         private readonly ServiceProvider services;
@@ -128,13 +142,13 @@ public sealed class AttentionNotificationCardTests
             var collection = new ServiceCollection().AddLogging(); collection.AddMudServices(); collection.AddCSweetLocalization();
             collection.AddSingleton<IJSRuntime, NoJavaScript>(); collection.AddSingleton<NavigationManager, TestNavigation>();
             collection.AddSingleton<AppRealtimeState>();
-            collection.AddSingleton(new HttpClient { BaseAddress = new("http://localhost/") });
+            collection.AddSingleton(new HttpClient(new NoCopy()) { BaseAddress = new("http://localhost/") });
             collection.AddSingleton<IComponentActivator>(components);
             services = collection.BuildServiceProvider(); renderer = new(services, services.GetRequiredService<ILoggerFactory>());
         }
         public Task<string> RenderAsync(object item) => renderer.Dispatcher.InvokeAsync(async () => {
             RenderFragment content = builder => { builder.OpenComponent<AttentionNotificationCard>(0); builder.AddAttribute(1, "OrganizationId", Organization);
-                builder.AddAttribute(2, "Notification", item); builder.CloseComponent(); };
+                builder.AddAttribute(2, "Notification", Entry(item)); builder.CloseComponent(); };
             return (await renderer.RenderComponentAsync<CascadingValue<EmployeePortraits>>(ParameterView.FromDictionary(new Dictionary<string, object?> {
                 ["Value"] = portraits, ["ChildContent"] = content }))).ToHtmlString();
         });
@@ -143,7 +157,7 @@ public sealed class AttentionNotificationCardTests
             var prior = components.Question!;
             await renderer.Dispatcher.InvokeAsync(async () => {
                 typeof(AgentQuestionCard).GetField("_direction", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(prior, "Previous question's private draft");
-                await components.Router!.SetParametersAsync(ParameterView.FromDictionary(new Dictionary<string, object?> { ["Notification"] = next }));
+                await components.Router!.SetParametersAsync(ParameterView.FromDictionary(new Dictionary<string, object?> { ["Notification"] = Entry(next) }));
             });
             Assert.NotSame(prior, components.Question);
             Assert.Equal(next.Decision.Id, components.Question!.Question.Decision.Id);

@@ -32,7 +32,8 @@ public enum WorkSprintStatus
     Active,
     Paused,
     Completed,
-    Cancelled
+    Cancelled,
+    AwaitingAcceptance
 }
 
 public sealed class WorkBoard

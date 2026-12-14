@@ -198,19 +198,26 @@ public sealed partial class WorkDeliveryService
         var scope = ScopeFor(plan, execution);
         if (scope.TicketWorkflow is not { } workflow) return;
         var ticket = await db.CoreWorkTasks.SingleAsync(t => t.Id == workflow.TicketId && t.OrganizationId == plan.OrganizationId, ct);
+        // A paused predecessor retains its rejection but no longer owns the
+        // current board card once the successor has reviewed the same ticket.
+        if (execution.Status == "Superseded" && ticket.Status == WorkTaskStatus.Completed) return;
+        if (execution.Status == "WaitingForRepairs") return;
         var status = execution.Status switch { "Completed" => WorkTaskStatus.Completed, "Blocked" or "PartiallyPromoted" => WorkTaskStatus.Blocked,
-            "WaitingForChildren" => WorkTaskStatus.Backlog, "Ready" => WorkTaskStatus.Ready,
+            "WaitingForChildren" => WorkTaskStatus.Backlog, "Ready" or "WaitingForDependencies" => WorkTaskStatus.Ready,
             "Running" or "Promoting" => WorkTaskStatus.Running, "Cancelled" or "Superseded" => WorkTaskStatus.Cancelled, _ => WorkTaskStatus.WaitingForApproval };
         var current = execution.Stages.LastOrDefault(s => s.StageKey == execution.CurrentStageKey);
         var owner = current?.OrganizationUserId ?? ticket.AccountableOrganizationUserId;
-        var waiting = execution.Status == "WaitingForChildren" ? "Waiting for predecessor tickets" : execution.CurrentStageKey;
+        var waiting = execution.Status is "WaitingForChildren" or "WaitingForDependencies"
+            ? "Waiting for predecessor tickets" : execution.CurrentStageKey;
         if (ticket.Status == status && ticket.AssignedEmployeeId == owner && ticket.BlockReason == execution.BlockedReason && ticket.WaitingReason == waiting) return;
         ticket.Status = status; ticket.AssignedEmployeeId = owner; ticket.AssignedAgentInstallationId = current?.AgentInstallationId;
         ticket.WaitingReason = waiting; ticket.BlockReason = execution.BlockedReason;
         var columns = await db.WorkBoardColumns.Where(c => c.BoardId == scope.BoardId).ToListAsync(ct);
         var category = status == WorkTaskStatus.Completed ? WorkBoardColumnCategory.Done : status is WorkTaskStatus.Backlog or WorkTaskStatus.Ready ? WorkBoardColumnCategory.ToDo :
             status == WorkTaskStatus.Blocked ? WorkBoardColumnCategory.Blocked : WorkBoardColumnCategory.InProgress;
-        ticket.BoardColumnId = columns.FirstOrDefault(c => c.Category == category)?.Id ?? ticket.BoardColumnId;
+        ticket.BoardColumnId = columns.Where(c => c.Category == category)
+            .OrderByDescending(c => status == WorkTaskStatus.Ready && c.Name == "Ready")
+            .FirstOrDefault()?.Id ?? ticket.BoardColumnId;
         ticket.Revision++; ticket.UpdatedAt = clock.GetUtcNow();
         if (execution.Status == "Completed")
             foreach (var id in workflow.CompleteContainerItemIds)

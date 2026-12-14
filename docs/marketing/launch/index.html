@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>From “I” to “we.”   /   C-Sweet launch storyboards</title>
+<link rel="stylesheet" href="board.css">
+</head>
+<body>
+<nav aria-label="Storyboard controls">
+  <a href="#start" class="wordmark" aria-label="C-Sweet"><img src="../../../src/CSweet.UI/wwwroot/images/csweet-icon.svg" alt="C">-Sweet</a>
+  <select id="jump" aria-label="Jump to a film or reference page"></select>
+  <span id="status" role="status"></span>
+  <button type="button" id="export">Export notes</button>
+  <button type="button" id="print">Print boards</button>
+</nav>
+<main id="book"></main>
+<dialog id="motion" aria-labelledby="motionTitle">
+  <div class="eyebrow">C-Sweet &nbsp; / &nbsp; Brand motion</div>
+  <h2 id="motionTitle">The conductor and the wink</h2>
+  <video controls playsinline id="reel" aria-label="Animated C-Sweet logo with ceramic tones"></video>
+  <div class="buttons">
+    <button data-clip="intro">Intro · 2s</button>
+    <button data-clip="outro">Outro · 5s</button>
+    <button id="orientation">Vertical</button>
+    <button id="closeReel">Close</button>
+  </div>
+</dialog>
+<dialog id="booking" aria-labelledby="bookingTitle">
+  <div class="eyebrow">Customer view &nbsp; / &nbsp; Storyboard 03</div>
+  <h2 id="bookingTitle">A Saturday at Blue Kiln</h2>
+  <small>Try either class time or test a full session. This is an offline illustration. No seats are reserved and no money changes hands.</small>
+  <div id="previewFrames" aria-live="polite"></div>
+</dialog>
+<dialog id="review" aria-labelledby="editTitle">
+  <form id="editor">
+    <div class="eyebrow">C-Sweet  /  Director’s notes</div>
+    <h2 id="editTitle"></h2>
+    <label>Spoken line<input id="spoken" required maxlength="175"></label>
+    <label>On-screen headline<input id="super" maxlength="68" placeholder="No added headline"></label>
+    <label>Camera and action<textarea id="action" required rows="3" maxlength="245"></textarea></label>
+    <label>Review note<textarea id="note" rows="3" placeholder="What should change in the next cut?"></textarea></label>
+    <small>Changes stay in this browser when local storage is available. Export notes to share edits. Notes stay off the printed boards.</small>
+    <div class="buttons">
+      <button type="button" id="original">Restore shot</button>
+      <button type="button" id="cancel">Cancel</button>
+      <button type="submit">Save changes</button>
+    </div>
+  </form>
+</dialog>
+<noscript>This local storyboard needs JavaScript. A complete print edition is in output/pdf.</noscript>
+<script src="boards.js"></script>
+<script src="review.js"></script>
+</body></html>

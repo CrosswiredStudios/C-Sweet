@@ -21,6 +21,7 @@ public sealed partial class WorkDeliveryService
     {
         var candidates = await db.WorkDeliveryPlans.AsNoTracking()
             .Where(x => x.OrganizationId == org && (x.Status == "Active" || x.Status == "Paused"))
+            .OrderByDescending(x => x.Status == "Active").ThenByDescending(x => x.CreatedAt)
             .Select(x => new { x.Id, x.ScopesJson }).ToListAsync(ct);
         var planId = candidates.FirstOrDefault(p => Decode<WorkDeliveryScopeSnapshot[]>(p.ScopesJson)
             .Any(s => s.TicketWorkflow?.TicketId == ticketId))?.Id;

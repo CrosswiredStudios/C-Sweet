@@ -1,0 +1,19 @@
+@using CSweet.Contracts.Marketing
+@inject IGenAiProviderApiClient MediaApi
+<article class="preview">
+    <h3>@(Post.Account?.Label ?? Post.Channel)</h3>
+    @if (Post.MediaId is Guid id)
+    {
+        @if (Post.Format?.StartsWith("video/")==true)
+        { <video controls preload="metadata" src="@MediaApi.MediaContentUrl(id,OrganizationId)" crossorigin="use-credentials"></video> }
+        else if (Post.Format?.StartsWith("audio/")==true)
+        { <audio controls src="@MediaApi.MediaContentUrl(id,OrganizationId)" crossorigin="use-credentials"></audio> }
+        else { <img src="@MediaApi.MediaContentUrl(id,OrganizationId,true)" crossorigin="use-credentials" loading="lazy" alt="@Post.MediaName"/> }
+        <small>@Post.MediaName</small>
+    }
+    <p class="copy">@Post.Caption</p>
+</article>
+@code {
+    [Parameter] public Guid OrganizationId { get; set; }
+    [Parameter,EditorRequired] public CampaignPost Post { get; set; } = default!;
+}

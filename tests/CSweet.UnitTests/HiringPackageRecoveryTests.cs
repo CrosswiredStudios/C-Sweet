@@ -13,6 +13,36 @@ namespace CSweet.UnitTests;
 
 public sealed partial class HiringServiceTests
 {
+    [Fact, Trait("Category", "AgentHarness")]
+    public async Task First_party_hire_imports_once_with_general_imports_disabled()
+    {
+        await using var db = CreateDb();
+        db.AgentRuntimeGlobalSettings.Add(new() { Id = Guid.NewGuid(), EnableImportedAgents = false });
+        var definitions = new RecordingDefinitionService();
+        var fixture = await AutonomyFixtureAsync(db, definitions: definitions, requireConfiguration: false);
+        await fixture.Service.UpdatePolicyAsync(fixture.Organization, fixture.Installation, fixture.Application,
+            new HiringPolicySettings(HiringSelectionMode.Automatic, AutomaticHiringLevel.WithinLimits,
+                Publishers: HiringPublisherPreference.FirstPartyOnly, MaximumHireCost: 0, MaximumTotalCost: 0,
+                Currency: "USD", AllowedCapabilities: ["platform.llm.chat-stream.v1", "platform.business-profile.read.v1"],
+                AllowedNetworkAccess: []), 0, "Allow first-party hires");
+        var plan = await AutonomyPlanAsync(db, fixture.Organization, fixture.Installation, fixture.Owner);
+        var deliveryId = Guid.NewGuid();
+        var payload = JsonSerializer.SerializeToElement(new { recommendationId = plan.Id });
+        for (var i = 0; i < 2; i++)
+        {
+            var agent = new DelegatingHireAgent();
+            var host = new AgentTestHost(agent, new AgentTestRuntime()
+                .RegisterCapability<SubmitDelegatedHireRequest, DelegatedHireResponse>(HiringAutonomyCapabilities.Submit,
+                    (request, ct) => fixture.Service.SubmitDelegatedAsync(fixture.Organization, fixture.Installation, request.RecommendationId, ct)),
+                businessId: fixture.Organization.ToString("D"), installationId: fixture.Installation.ToString("D"));
+            Assert.True((await host.DeliverEventAsync("test.hiring.recommendation-ready", payload, deliveryId)).Succeeded);
+            Assert.True(agent.Result?.Status == "Succeeded", agent.Result?.Message);
+        }
+        Assert.Equal(1, definitions.ImportCount);
+        Assert.Equal(plan.Id, (await db.HiringRecommendationFulfillments.SingleAsync()).WorkforcePlanId);
+        Assert.False((await db.AgentRuntimeGlobalSettings.SingleAsync()).EnableImportedAgents);
+    }
+
     [Theory, Trait("Category", "AgentHarness")]
     [InlineData("legacy-interrupted")]
     [InlineData("failed-build")]

@@ -113,13 +113,30 @@ public sealed class OverviewAttentionStateTests
     }
 
     [Fact]
-    public async Task SharedSuggestionAddsOneBadgeItemAndDismissalWakeClearsIt()
+    public async Task ResourceSetupAndSpendingUseTheSameGroupedCountAsOverview()
+    {
+        await using var fixture = new Fixture();
+        fixture.Api.Resources = [
+            new(Guid.NewGuid(), "Failed", "Offline", null, null, false, true, "hash", 3),
+            new(Guid.NewGuid(), "Ready", null, null, null, false, false, null, 1)];
+        fixture.Api.Approvals = fixture.Api.Approvals with { PendingSpendingCount = 7 };
+        await fixture.State.InitializeAsync();
+        Assert.Equal(7, fixture.State.PendingCount);
+        fixture.Api.Resources = [];
+        fixture.Publish(fixture.OrganizationId, AppRealtimeEvents.ResourceChanged);
+        Assert.Equal(6, fixture.State.PendingCount);
+    }
+
+    [Fact]
+    public async Task OptionalSuggestionIsCountedSeparatelyAndDismissalWakeClearsIt()
     {
         await using var fixture = new Fixture();
         fixture.Api.Suggestions = [new(Guid.NewGuid(), "HireChiefOfStaff", "Pending", 1, "Hire a Chief of Staff", "Optional leadership", "/marketplace")];
-        await fixture.State.InitializeAsync(); Assert.Equal(6, fixture.State.PendingCount);
+        await fixture.State.InitializeAsync(); Assert.Equal(5, fixture.State.PendingCount);
+        Assert.Equal(1, fixture.State.SuggestionCount);
         fixture.Api.Suggestions = [];
         fixture.Publish(fixture.OrganizationId, AppRealtimeEvents.SuggestionsChanged);
+        Assert.Equal(0, fixture.State.SuggestionCount);
         Assert.Equal(5, fixture.State.PendingCount);
         await fixture.State.ReloadAsync(); Assert.Equal(5, fixture.State.PendingCount);
     }
@@ -322,6 +339,7 @@ public sealed class OverviewAttentionStateTests
         public HiringBacklogResponse Hiring { get; set; } = new([Hire("Pending", 1), Hire("Pending", 0), Hire("Completed", 1)]);
         public OverviewIssueDirectory? Issues { get; set; }
         public HttpStatusCode IssueStatus { get; set; } = HttpStatusCode.OK;
+        public List<ResourceSetupRequest> Resources { get; set; } = [];
         public List<BusinessSuggestionResponse> Suggestions { get; set; } = [];
         public List<BlockedWorkAttentionResponse> BlockedWork { get; set; } = [];
         public List<PendingAgentQuestionResponse> Questions { get; set; } = [Question("Pending"), Question("Answered")];
@@ -347,6 +365,7 @@ public sealed class OverviewAttentionStateTests
                 data = Empty ? new OverviewIssueDirectory([]) : Issues;
             }
             else if (path.EndsWith("/personal-todos/attention")) data = Empty ? new List<BlockedWorkAttentionResponse>() : BlockedWork;
+            else if (path.EndsWith("/resources")) data = Resources;
             else if (path.EndsWith("/dashboard/suggestions")) data = Empty ? new List<BusinessSuggestionResponse>() : Suggestions;
             else if (path.EndsWith("/approvals")) data = Empty ? new ApprovalDashboardResponse(Guid.NewGuid(), 0, []) : Approvals;
             else if (path.EndsWith("/questions/pending")) data = Empty ? new List<PendingAgentQuestionResponse>() : Questions;

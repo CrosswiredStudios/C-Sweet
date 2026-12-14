@@ -1,0 +1,51 @@
+@using CSweet.Contracts.Core
+@implements IDisposable
+@inject IAppLocalizer L
+
+@if (_copy is null)
+{
+    <div class="preparing-card" role="status" aria-busy="true">
+        <MudSkeleton Width="42%" Height="32px" />
+        <MudSkeleton Width="84%" Height="26px" />
+        <span>@L["Attention.Preparing"]</span>
+    </div>
+}
+else
+{
+    <CascadingValue Value="_copy" @key="_copy" IsFixed="true">
+        <IssueAttentionCard OrganizationId="OrganizationId" Item="Item" Answered="Answered" RefreshRequested="RefreshRequested" />
+    </CascadingValue>
+}
+
+@code {
+    [Parameter] public Guid OrganizationId { get; set; }
+    [Parameter, EditorRequired] public OverviewIssueCard Item { get; set; } = default!;
+    [Parameter, EditorRequired] public DecisionPreparation Preparation { get; set; } = default!;
+    [Parameter] public EventCallback<Guid> Answered { get; set; }
+    [Parameter] public EventCallback RefreshRequested { get; set; }
+    [Parameter] public bool Visible { get; set; } = true;
+    private PreparedChoices? _copy;
+    private string? _identity;
+    private CancellationTokenSource? _pending;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var requests = DecisionPreparation.Requests(Item);
+        // DTOs are recreated on every refresh. Compare their contents, including incident revision and options.
+        var identity = System.Text.Json.JsonSerializer.Serialize(new { OrganizationId, Item.Key, requests });
+        if (_identity == identity && (_copy is not null || Visible && _pending is not null)) return;
+        _pending?.Cancel();
+        _pending = null;
+        _identity = identity;
+        _copy = null;
+        if (!Visible) return;
+        using var pending = new CancellationTokenSource();
+        _pending = pending;
+        var copy = await Preparation.PrepareAsync(OrganizationId, requests, pending.Token);
+        if (pending.IsCancellationRequested) return;
+        _copy = copy;
+        _pending = null;
+    }
+
+    public void Dispose() => _pending?.Cancel();
+}

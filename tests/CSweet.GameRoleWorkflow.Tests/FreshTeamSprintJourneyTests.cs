@@ -180,13 +180,18 @@ public sealed partial class FreshTeamSprintJourneyTests(Xunit.Abstractions.ITest
         Assert.Null(await platform.ClaimAsync(platform.Engineer));
     }
 
-    [Fact, Trait("Category", "AgentHarness")]
-    public async Task Brickstorm_conditional_scope_review_creates_one_owned_check_and_allows_engineering_pickup_after_restart()
+    [Theory, Trait("Category", "AgentHarness")]
+    [InlineData(0)]
+    [InlineData(2131)]
+    [InlineData(130000)]
+    public async Task Brickstorm_conditional_scope_review_creates_one_owned_check_and_allows_engineering_pickup_after_restart(int reasonLength)
     {
         const string check = "Record the spike result and whether the approved audio composition count is feasible.";
+        const string reason = "A possible future change has no observed trigger.";
         var model = new FirstSprintModel(false) {
             Pitch = "Keep the approved browser stack and six distinct code-generated compositions. Run the bounded spike first.",
-            PlanningCheck = check
+            PlanningCheck = check,
+            PlanningReason = reason.PadRight(reasonLength, 'x')
         };
         await using var platform = new FreshTeamSprintPlatform();
         await platform.OpenAsync(model.Pitch);
@@ -274,6 +279,68 @@ public sealed partial class FreshTeamSprintJourneyTests(Xunit.Abstractions.ITest
                 ? $"From a clean checkout, launch the first runnable slice using {stack.Engine} and {stack.Language}. {stack.Setup} Commit {stack.Lockfile} and verify a clean dependency restore."
                 : null
         }, ["screen shake", "hit-stop", "particle bursts", "chromatic aberration", "game-over sting"]);
+    }
+
+    [Theory, Trait("Category", "AgentHarness")]
+    [InlineData("Assignment revision, traversal, and attempt must be positive.", true)]
+    [InlineData("Assignment not authorized.", false)]
+    public async Task Updated_executor_reclaims_only_a_rejected_initial_traversal(string reason, bool recover)
+    {
+        var model = new FirstSprintModel(false);
+        await using var platform = new FreshTeamSprintPlatform(useSoftwareDeveloper: true);
+        await platform.OpenAsync(model.Pitch);
+        var team = new PlanningTeam(platform, model);
+        await team.StartHostsAsync();
+        await team.PlanAsync();
+        var first = Assert.IsType<CSweet.Infrastructure.Setup.ClaimedAgentWork>(await platform.ClaimAsync());
+        var assignment = first.Payload.Deserialize<WorkExecutionAssignment>(JsonSerializerOptions.Web)!;
+        Assert.Equal(0, assignment.Traversal);
+        await platform.ReportRejectedAsync(first, reason);
+        await team.StartHostsAsync();
+        var next = await platform.ClaimAsync();
+        if (!recover) { Assert.Null(next); return; }
+        Assert.NotNull(next);
+        var resumed = next.Payload.Deserialize<WorkExecutionAssignment>(JsonSerializerOptions.Web)!;
+        Assert.Equal(assignment.StageExecutionId, resumed.StageExecutionId);
+        Assert.Equal(assignment.AssignmentRevision, resumed.AssignmentRevision);
+        Assert.Equal(assignment.Attempt + 1, resumed.Attempt);
+        Assert.Null(await platform.ClaimAsync());
+        Assert.Single(await platform.Db.WorkOrchestrationEvents.Where(e => e.EventType == "stage.executor-update.recovery").ToArrayAsync());
+    }
+
+    [Fact, Trait("Category", "AgentHarness")]
+    public async Task Repeated_unnamed_timeout_gets_one_manager_diagnosis_on_original_assignment()
+    {
+        var model = new FirstSprintModel(false);
+        await using var platform = new FreshTeamSprintPlatform(useSoftwareDeveloper: true);
+        await platform.OpenAsync(model.Pitch);
+        var team = new PlanningTeam(platform, model);
+        await team.StartHostsAsync();
+        await team.PlanAsync();
+        var first = Assert.IsType<CSweet.Infrastructure.Setup.ClaimedAgentWork>(await platform.ClaimAsync());
+        var assignment = first.Payload.Deserialize<WorkExecutionAssignment>(JsonSerializerOptions.Web)!;
+        await platform.ReportTimeoutAsync(first, null);
+        for (var i = 0; i < 2; i++)
+            await platform.ReportTimeoutAsync(Assert.IsType<CSweet.Infrastructure.Setup.ClaimedAgentWork>(await platform.ClaimAsync()), null);
+        var stage = await platform.Db.WorkStageExecutions.SingleAsync(s => s.Id == assignment.StageExecutionId);
+        Assert.Equal(WorkStageExecutionStatus.Blocked, stage.Status);
+        Assert.Contains("cause=workspace.command.timeout", stage.LastError);
+        var schedule = await platform.Db.AgentSchedules.AsNoTracking().SingleAsync(s => s.AgentInstallationId == platform.Gabriel.AgentInstallationId);
+        Assert.Equal("work.stage-stopped", schedule.PendingAttentionTriggerCategory);
+        Assert.Equal(stage.Id, schedule.PendingAttentionCorrelationId);
+        var now = schedule.NextAttentionReviewAt!.Value;
+        var wake = new AgentAttentionReviewDueEvent(Guid.NewGuid(), now, now.AddMinutes(5), schedule.PendingAttentionReason!)
+            { TriggerCategory = schedule.PendingAttentionTriggerCategory, CorrelationId = schedule.PendingAttentionCorrelationId };
+        await team.StartHostsAsync();
+        await team.DeliverStoppedAsync(wake);
+        var lease = Assert.IsType<CSweet.Infrastructure.Setup.ClaimedAgentWork>(await platform.ClaimAsync());
+        var next = lease.Payload.Deserialize<WorkExecutionAssignment>(JsonSerializerOptions.Web)!;
+        Assert.Equal(assignment.StageExecutionId, next.StageExecutionId);
+        Assert.Equal(assignment.AssignmentRevision, next.AssignmentRevision);
+        Assert.Contains("bounded diagnostics", Assert.Single(next.Evidence, e => e.Kind == "manager-direction").Value);
+        await team.StartHostsAsync();
+        await team.DeliverStoppedAsync(wake);
+        Assert.Single(await platform.Db.WorkOrchestrationEvents.Where(e => e.EventType == "stage.retry.requested").ToArrayAsync());
     }
 
     [Theory, Trait("Category", "AgentHarness")]

@@ -2,6 +2,7 @@ using CSweet.Api.PersonalAssistant;
 using CSweet.Api.Agents;
 using CSweet.Api.BusinessOnboarding;
 using CSweet.Infrastructure.BusinessOnboarding;
+using CSweet.Infrastructure.BusinessAffairs;
 using CSweet.Api.Auth;
 using CSweet.Api.Chat;
 using CSweet.Api.Communications;
@@ -45,6 +46,7 @@ builder.Services.AddSingleton(sp => CSweet.Infrastructure.BusinessAffairs.Affair
     sp.GetRequiredService<Microsoft.AspNetCore.DataProtection.IDataProtectionProvider>(),
     sp.GetRequiredService<IConfiguration>(), sp.GetRequiredService<IHostEnvironment>()));
 builder.Services.AddScoped<CSweet.Infrastructure.BusinessAffairs.AffairsService>();
+builder.Services.AddBusinessAffairsMonitoring(builder.Environment);
 builder.Services.AddHttpClient(nameof(ModelsDevRefreshWorker), client =>
 {
     client.Timeout = TimeSpan.FromSeconds(30);
@@ -203,6 +205,7 @@ builder.Services.AddHttpClient("ComputeDownloadMetadata", client => client.Timeo
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.AddSingleton<CSweet.Api.Compute.ComputeDownloadProgress>();
 
+CSweet.Api.Core.MarketingEndpoints.AddMarketing(builder.Services);
 var app = builder.Build();
 if (builder.Configuration.GetValue<bool>("Installation:ServePackagedWeb") ||
     (OperatingSystem.IsWindows() && Microsoft.Extensions.Hosting.WindowsServices.WindowsServiceHelpers.IsWindowsService()))
@@ -297,6 +300,7 @@ app.MapProjectSetupEndpoints();
 app.MapToolchainCertificationEndpoints();
 app.MapExecutiveBriefingEndpoints();
 app.MapCompanyDashboardEndpoints();
+CSweet.Api.Core.MarketingEndpoints.MapMarketingEndpoints(app);
 app.MapModelInspection();
 app.MapRoleEndpoints();
 app.MapStrategicObjectiveEndpoints();

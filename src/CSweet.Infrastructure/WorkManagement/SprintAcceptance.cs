@@ -1,6 +1,7 @@
 using CSweet.Domain.WorkManagement;
 using CSweet.Infrastructure.Persistence;
 using WorkDeliveryScopeSnapshot = CSweet.WorkManagement.Contracts.WorkDeliveryScopeSnapshot;
+using WorkDeliveryCorrection = CSweet.WorkManagement.Contracts.WorkDeliveryCorrection;
 using Microsoft.EntityFrameworkCore;
 
 namespace CSweet.Infrastructure.WorkManagement;
@@ -10,12 +11,37 @@ public sealed class SprintAcceptance
 {
     private readonly Dictionary<Guid, Guid> tickets = [];
     private readonly HashSet<Guid> pending = [];
+    internal sealed record Repair(Guid PlanId, Guid CorrectionId, Guid TicketId, HashSet<Guid> Tasks);
+    private readonly Dictionary<Guid, List<Repair>> repairs = [];
     public bool HasPendingCompletion { get; private set; }
     private readonly Dictionary<Guid, string> computeWaits = [];
 
     public Guid? SprintFor(Guid ticket) => tickets.TryGetValue(ticket, out var sprint) ? sprint : null;
     public bool Pending(Guid sprint) => pending.Contains(sprint);
+    public bool HasAssignedCorrection(Guid sprint) => repairs.ContainsKey(sprint);
+    public bool CanAttach(Guid sprint, Guid task) =>
+        repairs.TryGetValue(sprint, out var entries) && entries.Count(r => r.Tasks.Contains(task)) == 1;
+    internal Repair? Match(Guid sprint, IReadOnlySet<Guid> tasks) =>
+        repairs.GetValueOrDefault(sprint)?.SingleOrDefault(r => r.Tasks.SetEquals(tasks));
+
     public string? ComputeWait(Guid ticket) => computeWaits.GetValueOrDefault(ticket);
+
+    public static async Task RequireScopeChangeAsync(CSweetDbContext db, CSweet.Domain.Core.WorkTask item, Guid? target, CancellationToken ct)
+    {
+        if (item.BoardId is not Guid board) throw new InvalidOperationException("Sprint scope requires a board.");
+        var status = await db.WorkSprints.Where(s => s.OrganizationId == item.OrganizationId && s.BoardId == board &&
+            (s.Id == target || s.Id == item.SprintId)).ToDictionaryAsync(s => s.Id, s => s.Status, ct);
+        if (item.SprintId is Guid previous && previous != target &&
+            status.GetValueOrDefault(previous) == WorkSprintStatus.AwaitingAcceptance)
+            throw new InvalidOperationException("Keep the original sprint scope while acceptance is pending.");
+        if (target is not Guid id) return;
+        if (!status.TryGetValue(id, out var state)) throw new ArgumentException("The requested sprint is unavailable.");
+        if (state is WorkSprintStatus.Planned or WorkSprintStatus.Active) return;
+        if (state == WorkSprintStatus.AwaitingAcceptance && item.SprintId is null && item.IsExecutable &&
+            item.Status == CSweet.Domain.Core.WorkTaskStatus.Ready &&
+            (await ReadAsync(db, item.OrganizationId, board, ct)).CanAttach(id, item.Id)) return;
+        throw new ArgumentException("Only assigned repairs may enter a sprint awaiting acceptance.");
+    }
 
     public static async Task<SprintAcceptance> ReadAsync(CSweetDbContext db, Guid organization, Guid board, CancellationToken ct,
         bool includeCards = false)
@@ -24,9 +50,9 @@ public sealed class SprintAcceptance
         var plans = await db.WorkDeliveryPlans.AsNoTracking()
             .Where(p => p.OrganizationId == organization && p.Status != "Cancelled" && (includeCards || p.Status != "Completed") &&
                 p.Executions.Any(e => e.BoardId == board && e.ScopeRevision == p.ScopeRevision))
-            .Select(p => new { p.ScopesJson, Current = p.Executions
+            .Select(p => new { p.Id, p.WorkstreamId, p.Status, p.ManagerOrganizationUserId, p.CorrectionsJson, p.ScopesJson, Current = p.Executions
                 .Where(e => e.BoardId == board && e.ScopeRevision == p.ScopeRevision)
-                .Select(e => new { e.Scope, e.WorkItemId, e.Status, e.BlockedReason, e.CreatedAt,
+                .Select(e => new { e.Id, e.Scope, e.WorkItemId, e.Status, e.BlockedReason, e.CreatedAt,
                     Waiting = includeCards && e.Status == "WaitingForEvidence" && e.Stages
                         .Where(s => s.StageKey == e.CurrentStageKey).OrderByDescending(s => s.Traversal)
                         .Select(s => s.LastOutcomeCode).FirstOrDefault() == "awaiting-compute" }).ToList() })
@@ -36,7 +62,8 @@ public sealed class SprintAcceptance
             .Where(t => t.OrganizationId == organization && t.BoardId == board && t.IsExecutable && t.SprintId != null)
             .ToDictionaryAsync(t => t.Id, t => t.SprintId!.Value, ct);
         var completed = await db.WorkSprints.AsNoTracking()
-            .Where(s => s.OrganizationId == organization && s.BoardId == board && s.Status == WorkSprintStatus.Completed)
+            .Where(s => s.OrganizationId == organization && s.BoardId == board &&
+                (s.Status == WorkSprintStatus.Completed || s.Status == WorkSprintStatus.AwaitingAcceptance))
             .ToDictionaryAsync(s => s.Id, s => s.CompletedAt, ct);
         foreach (var plan in plans)
         {
@@ -67,7 +94,38 @@ public sealed class SprintAcceptance
                 if (execution.Status is "Completed" or "Cancelled" or "Superseded" ||
                     completed.GetValueOrDefault(sprint) < execution.CreatedAt) continue;
                 result.pending.Add(sprint);
-                if (completed.ContainsKey(sprint)) result.HasPendingCompletion = true;
+                if (completed.ContainsKey(sprint))
+                {
+                    result.HasPendingCompletion = true;
+                }
+                if (execution.Status != "Blocked" || plan.Status != "Paused") continue;
+                // Follow retained corrections across upgrades. Only an active leaf can
+                // supply work, and only the still-open original sprint can admit it.
+                var parent = plan;
+                var rejected = execution;
+                var visited = new HashSet<Guid>();
+                while (visited.Add(parent.Id) && visited.Count <= 8)
+                {
+                    var links = WorkDeliveryService.Decode<WorkDeliveryCorrection[]>(parent.CorrectionsJson)
+                        .Where(c => c.ExecutionId == rejected.Id && c.BoardId == board && c.FollowUpPlanId.HasValue &&
+                            c.OwnerOrganizationUserId == plan.ManagerOrganizationUserId && c.Status != "Completed").ToArray();
+                    if (links.Length != 1 || links[0].RemediationTaskIds is not { Count: > 0 } fixes) break;
+                    var link = links[0];
+                    var next = plans.SingleOrDefault(p => p.Id == link.FollowUpPlanId &&
+                        p.WorkstreamId == plan.WorkstreamId && p.ManagerOrganizationUserId == plan.ManagerOrganizationUserId);
+                    var successor = next?.Current.SingleOrDefault(e => e.Scope == execution.Scope && e.WorkItemId == execution.WorkItemId);
+                    if (successor is null || next is null) break;
+                    if (next.Status == "Active" && link.Status == "Assigned")
+                    {
+                        if (!result.repairs.TryGetValue(sprint, out var entries)) result.repairs[sprint] = entries = [];
+                        if (!entries.Any(r => r.PlanId == next.Id && r.CorrectionId == link.Id))
+                            entries.Add(new(next.Id, link.Id, ticket, fixes.ToHashSet()));
+                        break;
+                    }
+                    if (next.Status != "Paused" || successor.Status != "Blocked") break;
+                    parent = next;
+                    rejected = successor;
+                }
             }
         }
         return result;

@@ -9,6 +9,20 @@ public static class BusinessAffairsEndpoints
 {
     public static IEndpointRouteBuilder MapBusinessAffairsEndpoints(this IEndpointRouteBuilder endpoints)
     {
+        endpoints.MapPost("/api/administration/business-affairs/test", (HttpContext http, CancellationToken ct) =>
+            Execute(http, async _ =>
+            {
+                try
+                {
+                    var storage = http.RequestServices.GetRequiredService<AffairsStorage>();
+                    return Results.Ok(await storage.TestAsync(ct));
+                }
+                catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or IOException or UnauthorizedAccessException)
+                {
+                    return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+                }
+            }))
+            .RequireAuthorization("HostAdministration");
         var group = endpoints.MapGroup("/api/organizations/{organizationId:guid}/business-affairs").RequireAuthorization();
         group.MapGet("", (Guid organizationId, HttpContext http, AffairsService service, CancellationToken ct) =>
             Execute(http, async user => Results.Ok(await service.ReadAsync(organizationId, user, ct))));
@@ -28,6 +42,10 @@ public static class BusinessAffairsEndpoints
             Execute(http, async user => Results.Ok(await service.RevealAsync(organizationId, user, ct))));
         group.MapPost("/originals/{id:guid}", (Guid organizationId, Guid id, HttpContext http, AffairsService service, CancellationToken ct) =>
             Execute(http, async user => Results.Ok(await service.DownloadAsync(organizationId, user, id, ct))));
+        group.MapPost("/originals/{id:guid}/review", (Guid organizationId, Guid id, IntakeRequest input, HttpContext http, AffairsService service, CancellationToken ct) =>
+            Execute(http, async user => Results.Ok(await service.ReviewOriginalAsync(organizationId, user, id, input, ct))));
+        group.MapPost("/packet", (Guid organizationId, PacketRequest input, HttpContext http, AffairsService service, CancellationToken ct) =>
+            Execute(http, async user => Results.Ok(await service.PacketAsync(organizationId, user, input, ct))));
         group.MapPost("/reminder", (Guid organizationId, AffairsReminder input, HttpContext http, AffairsService service, CancellationToken ct) =>
             Execute(http, async user =>
             {

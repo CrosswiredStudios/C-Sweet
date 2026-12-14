@@ -1,7 +1,7 @@
 @using CSweet.Contracts.Core
 @inject HttpClient Http
 
-<AttentionRequestCard Kind="Suggestion" Name="C-Sweet" Prompt="@Suggestion.Title" Description="@Suggestion.Description" Status="Suggested next step">
+<AttentionRequestCard Kind="AttentionKind.Suggestion" Name="C-Sweet" Prompt="@Suggestion.Title" Description="@Suggestion.Description" Status="Suggested next step">
     <MudButton Disabled="_busy" OnClick="DismissAsync">Dismiss</MudButton>
     <MudButton Href="@Suggestion.ActionUri" Variant="Variant.Filled" Color="Color.Primary">Browse Chief of Staff agents</MudButton>
     @if (_error is not null) { <MudAlert Severity="Severity.Error">@_error</MudAlert> }

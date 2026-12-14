@@ -26,7 +26,7 @@
         <nav class="board-tabs" aria-label="@L["WorkBoardWorkspace.BoardViews"]">
             @if (CanReadSprints)
             {
-                <button type="button" class="@TabClass(WorkBoardView.Sprint)" aria-current="@Current(WorkBoardView.Sprint)" @onclick="@(() => SelectViewAsync(WorkBoardView.Sprint))">@L["WorkBoardWorkspace.ActiveSprint"]</button>
+                <button type="button" class="@TabClass(WorkBoardView.Sprint)" aria-current="@Current(WorkBoardView.Sprint)" @onclick="@(() => SelectViewAsync(WorkBoardView.Sprint))">@(SelectedSprint is { Status: not "Active" } selectedTab ? selectedTab.Name : L["WorkBoardWorkspace.ActiveSprint"])</button>
             }
             <button type="button" class="@TabClass(WorkBoardView.Backlog)" aria-current="@Current(WorkBoardView.Backlog)" @onclick="@(() => SelectViewAsync(WorkBoardView.Backlog))">@L["WorkBoardWorkspace.Backlog"] <span class="count">@BacklogCount</span></button>
             <button type="button" class="@TabClass(WorkBoardView.All)" aria-current="@Current(WorkBoardView.All)" @onclick="@(() => SelectViewAsync(WorkBoardView.All))">@L["WorkBoardWorkspace.AllWork"]</button>
