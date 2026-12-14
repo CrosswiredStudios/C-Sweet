@@ -1473,7 +1473,7 @@
     {
         if (_selected?.Id!=request.Chat || _hub?.IsReadOnlyPerspective==true || ComposerBlocked || _sending) return;
         if (_pendingAttachments.Count!=0 || _uploadingAttachments || !string.IsNullOrWhiteSpace(_draft))
-        { _notice="Finish your current draft before adding a masked edit."; return; }
+        { _notice="Finish your current draft before adding these attachments."; return; }
         await DraftMediaAsync((request.Image,request.Brief));
         await AttachmentUploadedAsync(new(OrganizationId, request.Chat,request.Mask));
     }

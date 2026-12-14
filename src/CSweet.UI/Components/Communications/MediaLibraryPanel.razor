@@ -76,6 +76,11 @@
                             @if (a.DurationSeconds.HasValue) { <span>@a.DurationSeconds s</span> }
                             <span>@a.ContentType · @((a.SizeBytes/1024d).ToString("N0")) KB</span>
                         </div>
+                        @if (!ReadOnly && current.ConversationId != ConversationId && CreativeLibrary.CanCopy(current))
+                        {
+                            <MudButton Disabled="_copying" OnClick="() => CopyReferenceAsync(current)">Copy approved image into this draft</MudButton>
+                            <small>Creates a separate file. Only the image will be shared when you send the message.</small>
+                        }
                         @if (current.ConversationId == ConversationId && !ReadOnly)
                         {
                             <div class="library-toolbar">
@@ -153,6 +158,11 @@
                             @if (_comparison is { } other && other.Asset.Id != a.Id)
                             {
                                 <MudButton OnClick="() => _comparison = null">Close comparison</MudButton>
+                                @if (!ReadOnly && other.ConversationId == ConversationId && current.ConversationId == ConversationId &&
+                                    other.Asset.SizeBytes <= 25*1024*1024 && a.SizeBytes <= 25*1024*1024)
+                                {
+                                    <MudButton OnClick="() => RankAsync(other,current)">Draft a visual ranking</MudButton>
+                                }
                                 <div class="compare-pair">
                                     @foreach (var entry in new[] { other, current })
                                     {
@@ -172,7 +182,7 @@
                             <div class="library-toolbar">
                                 <input aria-label="Display name" maxlength="128" @bind="_name"/>
                                 <input aria-label="Tags" placeholder="Tags" maxlength="500" @bind="_tags"/>
-                                <input aria-label="Collection name" maxlength="100" placeholder="Collection" @bind="_collection"/>
+                                <input aria-label="Collection name" maxlength="100" placeholder="Collection, e.g. Characters or Products" @bind="_collection"/>
                                 <input aria-label="Feedback" maxlength="1000" placeholder="Review notes" @bind="_feedback"/>
                                 <label><input type="checkbox" @bind="_favorite" /> Favorite</label>
                                 <label><input type="checkbox" @bind="_approve" @bind:after="ApproveChanged" /> Approved</label>
@@ -184,6 +194,21 @@
                         {
                             <MudButton OnClick="CopyAsync">Copy prompt</MudButton>
                         }
+                        @if (current.ConversationId == ConversationId && !ReadOnly && CreativeLibrary.Direction(_page.Items,current) is { Length: > 0 } guidance)
+                        {
+                            <details><summary>Review guidance from this collection</summary>
+                                <pre>@guidance</pre>
+                                <MudButton OnClick='() => DraftAsync((video ? "Revise this video. " : "Revise this image. ") + guidance)'>Draft with reviewed direction</MudButton>
+                            </details>
+                        }
+                        <details><summary>Version history</summary>
+                            @foreach (var version in CreativeLibrary.Versions(_page.Items,current))
+                            {
+                                <MudButton Disabled="@(version.Asset.Id == a.Id)" OnClick="() => Select(version)">
+                                    @(version.Review?.Name ?? version.Asset.FileName) / @version.Asset.CreatedAt.ToLocalTime().ToString("g") / @version.Asset.Width x @version.Asset.Height
+                                </MudButton>
+                            }
+                        </details>
                         <details><summary>Recipe and source history</summary>
                             <div class="library-toolbar">
                                 @foreach (var child in _page.Items.Where(x=>Parents(x).Contains(a.Id)))
@@ -330,11 +355,43 @@
     private void RejectChanged() { if (_rejected) _approve=false; }
     private async Task CopyRecipeAsync(LibraryAsset entry) =>
         await JS.InvokeVoidAsync("navigator.clipboard.writeText",entry.Provenance);
-    private static Guid[] Parents(LibraryAsset item)
+    private static Guid[] Parents(LibraryAsset item) => CreativeLibrary.Sources(item);
+    private bool _copying;
+    private async Task CopyReferenceAsync(LibraryAsset item)
     {
-        using var doc=JsonDocument.Parse(item.Provenance);
-        return doc.RootElement.TryGetProperty("recipe",out var recipe) && recipe.ValueKind == JsonValueKind.Object &&
-            recipe.TryGetProperty("sourceAssetIds",out var parents) ? parents.Deserialize<Guid[]>() ?? [] : [];
+        if (ReadOnly || _copying || !CreativeLibrary.CanCopy(item)) return;
+        var chat = ConversationId;
+        var revision = _revision;
+        _copying = true;
+        try
+        {
+            using var response = await Http.PostAsync($"api/media-assets/{item.Asset.Id}/reference-copy?organizationId={OrganizationId}&conversationId={chat}", null, _stop.Token);
+            if (!response.IsSuccessStatusCode)
+            {
+                _notice = "Check approval, access to both conversations and storage space before copying.";
+                return;
+            }
+            var copy = await response.Content.ReadFromJsonAsync<MediaAssetResponse>(_stop.Token);
+            if (revision != _revision || !_open || ReadOnly || ConversationId != chat || _selected != item) return;
+            if (copy == null || copy.Sha256 != item.Asset.Sha256 || copy.SizeBytes != item.Asset.SizeBytes)
+            {
+                _notice = "The copied file did not match its reference.";
+                return;
+            }
+            await Draft.InvokeAsync((copy,"Use the attached image as a visual reference. "));
+            _open = false;
+        }
+        catch (OperationCanceledException) when (_stop.IsCancellationRequested) { }
+        catch (HttpRequestException) { _notice = "Unable to copy that reference."; }
+        finally { _copying = false; }
+    }
+    private async Task RankAsync(LibraryAsset first, LibraryAsset second)
+    {
+        if (ReadOnly || first.ConversationId != ConversationId || second.ConversationId != ConversationId ||
+            first.Asset.Id == second.Asset.Id) return;
+        await MaskDraft.InvokeAsync((ConversationId, first.Asset, second.Asset,
+            "Compare and rank the two attached options in attachment order for composition, clarity and visible defects. Identify the stronger option by number and explain why. Review only."));
+        _open = false;
     }
     private static int CropSize(int size, MediaAssetResponse a) => MediaAttachmentPolicy.IsVideo(a.ContentType) ? size-size%2 : size;
     private int Width(MediaAssetResponse a) => CropSize(Math.Min(a.Width!.Value-_left,_width),a);
@@ -344,7 +401,7 @@
     private Task DraftCropAsync(MediaAssetResponse a) => DraftAsync($"Crop rectangle {_left},{_top},{Width(a)},{Height(a)}");
     private bool Matches(LibraryAsset item) => (!_approved || item.Review?.Approved == true) &&
         (!_favorites || item.Review?.Favorite == true) && (_filterCollection=="" || item.Review?.Collection==_filterCollection) &&
-        $"{item.Review?.Collection} {item.Asset.FileName} {item.Review?.Name} {item.Review?.Tags} {item.Asset.ContentType}".Contains(_search,StringComparison.OrdinalIgnoreCase);
+        $"{item.Review?.Collection} {item.Asset.FileName} {item.Review?.Name} {item.Review?.Tags} {item.Asset.ContentType} {item.Operation} {item.Asset.Width}x{item.Asset.Height} {item.Review?.Feedback}".Contains(_search,StringComparison.OrdinalIgnoreCase);
     private void Select(LibraryAsset? item)
     {
         _masking=false; _initializeMask=false; _replacement=""; _start=0; _end=0;

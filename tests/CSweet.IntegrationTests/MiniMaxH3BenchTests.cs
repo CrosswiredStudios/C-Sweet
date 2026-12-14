@@ -92,7 +92,23 @@ public sealed partial class GenAiTestRunEndpointTests
     [Trait("Category","LocalComfy")]
     public Task H3_operator_endpoint_audio() => SequenceAsync(true);
 
-    private static async Task SequenceAsync(bool endpoints)
+    [LocalH3Fact]
+    [Trait("Category","LocalComfy")]
+    public Task H3_operator_continuous_video_sequence() => SequenceAsync(false, true);
+
+    [LocalH3Fact]
+    [Trait("Category","LocalComfy")]
+    public Task H3_operator_music() => SequenceAsync(false, audio:"music");
+
+    [LocalH3Fact]
+    [Trait("Category","LocalComfy")]
+    public Task H3_operator_sfx() => SequenceAsync(false, audio:"sfx");
+
+    [LocalH3Fact]
+    [Trait("Category","LocalComfy")]
+    public Task H3_operator_voiceover() => SequenceAsync(false, audio:"voiceover");
+
+    private static async Task SequenceAsync(bool endpoints, bool continuous = false, string? audio = null)
     {
         var root = Environment.GetEnvironmentVariable("CSWEET_H3_TEST_ROOT")!;
         var output = Directory.CreateDirectory(Path.Combine(root,"artifacts","h3","sequences",Guid.NewGuid().ToString("N")));
@@ -105,7 +121,7 @@ public sealed partial class GenAiTestRunEndpointTests
         var adapter = new ComfyUiLocalGenAiProviderAdapter(scope.ServiceProvider.GetRequiredService<IHttpClientFactory>());
         var profile = await db.GenAiProviderProfiles.SingleAsync(ct);
         Assert.Equal("http://127.0.0.1:8188", profile.BaseUrl);
-        var op = Operation(Guid.NewGuid(), "two approved shots", true, DateTimeOffset.UtcNow);
+        var op = Operation(Guid.NewGuid(), audio == null ? "two approved shots" : $"Studio [{audio}]", true, DateTimeOffset.UtcNow);
         op.TemplateJson = await File.ReadAllTextAsync(Path.Combine(root,"samples","comfyui","minimax-h3","text-to-video.json"),ct);
         op.OperationType=endpoints?GenAiOperationType.VideoEditing:GenAiOperationType.VideoGeneration;
         op.OperationTypeKey=endpoints?"media.video.edit.v1":"media.video.generate.v1";
@@ -125,12 +141,22 @@ public sealed partial class GenAiTestRunEndpointTests
         await db.SaveChangesAsync(ct);
         string[] shots=["Wide view of a sunny library. A folded yellow paper plane glides past tall windows.",
             "Close tracking shot of a folded yellow paper plane floating gently down onto an oak library table in sunlight."];
-        var request = endpoints ? new GenAiMediaRequest("Gentle waves moving as sunrise brightens the lighthouse. Sound of the sea and distant gulls.",
+        var sound = audio switch
+        {
+            "music" => "A sunlit library, slow push in. Gentle solo piano music plays, no other sounds.",
+            "sfx" => "Close-up of a small brass desk bell being tapped. Two crisp bell sounds, no music or speech.",
+            "voiceover" => "Morning at a quiet lighthouse. A clear adult narrator says in English, \"Welcome to the harbor.\" No music.",
+            _ => null
+        };
+        var request = sound != null ? new GenAiMediaRequest(sound,
+            Seed:721,Width:768,Height:432,DurationSeconds:4,
+            Production:new([new(768,432,Seconds:4)],LocalOnly:true,GenerateAudio:true)) :
+            endpoints ? new GenAiMediaRequest("Gentle waves moving as sunrise brightens the lighthouse. Sound of the sea and distant gulls.",
             Seed:717,Width:768,Height:432,DurationSeconds:5,SourceAssetIds:media.Keys.ToArray(),
             Production:new([new(768,432,Seconds:5)],LocalOnly:true,FirstLast:true,GenerateAudio:true)) :
             new GenAiMediaRequest(shots[0],Seed:818,Width:768,Height:432,DurationSeconds:3,
             Production:new([new(768,432,Seconds:6,Format:"mp4",FontSize:26)],LocalOnly:true,Shots:shots,ShotSeconds:3,
-                Captions:[new(0,2,"A quiet morning"),new(3,5,"A soft landing")]));
+                Captions:[new(0,2,"A quiet morning"),new(3,5,"A soft landing")]) { ContinuousShots = continuous });
         using var response = await client.PostAsJsonAsync("/api/genai-test-runs",
             new StartGenAiTestRunRequest(OrganizationId,op.Id,request),ct);
         response.EnsureSuccessStatusCode();
@@ -153,9 +179,9 @@ public sealed partial class GenAiTestRunEndpointTests
             var files=await MediaFinisher.ProcessAsync(stored.Production!,poll.Outputs,ct);
             var file=Assert.Single(files);
             await using var content=file.Content;
-            Assert.Equal(endpoints?5:6,file.DurationSeconds!.Value,1);
+            Assert.Equal(audio!=null?4:endpoints?5:6,file.DurationSeconds!.Value,1);
             Assert.Equal("video/mp4",file.ContentType);
-            await using var dest=File.Create(Path.Combine(output.FullName,endpoints?"sea.mp4":"library.mp4"));
+            await using var dest=File.Create(Path.Combine(output.FullName,audio!=null?$"{audio}.mp4":endpoints?"sea.mp4":"library.mp4"));
             await content.CopyToAsync(dest,ct);
         }
         finally { foreach (var file in poll.Outputs) await file.Content.DisposeAsync(); }
