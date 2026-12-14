@@ -162,4 +162,149 @@ public sealed partial class WorkDispatchRecoveryTests
         Assert.True(result.Succeeded, result.Error);
         Assert.Equal(assignment.AttemptId, result.Value!.Value.GetProperty("accepted").GetGuid());
     }
+
+    private sealed class PrerequisiteWorker(bool blocked) : Sdk.CSweetAgentBase
+    {
+        public override string AgentId => "com.example.worker";
+        public override string Version => "1.0.0";
+        protected override Task<Sdk.AgentWorkResult> ExecuteCapabilityCoreAsync(Sdk.AgentCapabilityRequest request,
+            Sdk.AgentRuntimeContext context, CancellationToken token)
+        {
+            var work = request.Arguments.Deserialize<Shared.WorkExecutionAssignment>(JsonOptions)!;
+            var outcome = new Shared.WorkExecutionOutcomeV1(work.StageExecutionId, work.AttemptId,
+                blocked ? "Blocked" : "Completed", blocked ? "blocked" : "completed",
+                blocked ? "Missing prerequisite." : "Input delivered.", JsonSerializer.SerializeToElement(new { }), [], []);
+            return Task.FromResult(Sdk.AgentWorkResult.Success(outcome));
+        }
+    }
+
+    [Theory, Trait("Category", "AgentHarness")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Active_replan_leases_the_new_input_then_resumes_the_original_attempt_chain_once(bool agentManager)
+    {
+        await using var db = CreateDb();
+        var installation = new AgentInstallation { Id = Guid.NewGuid(),
+            PackageVersion = new AgentPackageVersion { Id = Guid.NewGuid(),
+                ManifestJson = """{"provides":[{"name":"work.execution.run"}]}""" } };
+        var org = Guid.NewGuid();
+        installation.BusinessId = org.ToString();
+        var principal = Guid.NewGuid();
+        var manager = new OrganizationUser { Id = Guid.NewGuid(), OrganizationId = org, IsActive = true,
+            EmployeeType = agentManager ? EmployeeType.Agent : EmployeeType.Human,
+            ApplicationUserId = agentManager ? null : principal, AgentInstallationId = agentManager ? principal : null };
+        var agent = new OrganizationUser { Id = Guid.NewGuid(), OrganizationId = org, IsActive = true,
+            EmployeeType = EmployeeType.Agent, AgentInstallationId = installation.Id };
+        var working = Guid.NewGuid();
+        var done = Guid.NewGuid();
+        var board = new WorkBoard { Id = Guid.NewGuid(), OrganizationId = org, ManagerOrganizationUserId = manager.Id,
+            ProfileKey = Shared.WorkBoardProfileKeys.GeneralWorkV1, Columns =
+                [new() { Id = working, Name = "Doing" }, new() { Id = done, Name = "Done", Position = 1 }] };
+        var sprint = new WorkSprint { Id = Guid.NewGuid(), OrganizationId = org, BoardId = board.Id, CapacityPoints = 5 };
+        WorkTask Ticket(string name, Guid? sprintId) => new() { Id = Guid.NewGuid(), OrganizationId = org, BoardId = board.Id,
+            SprintId = sprintId, Identifier = name, Kind = WorkItemKind.Task, EstimatePoints = 5,
+            TypeKey = Shared.WorkItemTypeKeys.GeneralTaskV1, Title = "Deliver " + name,
+            Status = WorkTaskStatus.Ready, IsExecutable = true, AccountableOrganizationUserId = agent.Id,
+            AssignmentRevision = 1, StageAssignments = [new() { Id = Guid.NewGuid(), StageKey = "execute",
+                PrincipalKind = WorkOrchestrationPrincipalKind.AgentInstallation, AgentInstallationId = installation.Id }] };
+        var consumer = Ticket("STUDIO-14", sprint.Id);
+        var clock = new McpAgentSessionServiceTests.MutableTimeProvider(DateTimeOffset.UtcNow);
+        var process = new AgentRuntimeInstance { Id = Guid.NewGuid(), AgentInstallationId = installation.Id,
+            TickId = Guid.NewGuid(), QueuedAt = clock.GetUtcNow(), RuntimeDeadlineAt = clock.GetUtcNow().AddMinutes(10) };
+        db.AddRange(manager, installation, agent, board, sprint, consumer, process);
+        await db.SaveChangesAsync();
+        var service = new WorkOrchestrationService(db, clock);
+        var policy = await service.SavePolicyRevisionAsync(org, board.Id, principal,
+            CSweet.Contracts.WorkManagement.AssignedTaskPolicy.Create(working, done, "assigned-policy"));
+        await service.PublishPolicyRevisionAsync(org, board.Id, principal, new(policy.RevisionId, "publish-policy"));
+        await service.StartAsync(org, board.Id, sprint.Id, principal, new(sprint.Revision, "start-once"));
+        var inbox = new AgentWorkInbox(db, new EphemeralDataProtectionProvider(), clock);
+        WorkOrchestrator Restart() => new(db, inbox, new AgentAttentionInvalidationService(db, clock),
+            new Runtime(db), [], clock, NullLogger<WorkOrchestrator>.Instance);
+        var session = new McpAgentSession { Id = Guid.NewGuid(), OrganizationId = org.ToString(),
+            AgentInstallationId = installation.Id, RuntimeInstanceId = process.Id, TickId = process.TickId };
+        async Task<Shared.WorkExecutionAssignment> Deliver(Guid id, bool blocked)
+        {
+            var claim = await inbox.ClaimAsync(session, default);
+            Assert.NotNull(claim);
+            var assignment = claim.Payload.Deserialize<Shared.WorkExecutionAssignment>(JsonOptions)!;
+            Assert.Equal(id, assignment.ItemId);
+            Assert.Equal(installation.Id, assignment.AgentInstallationId);
+            var host = new AgentTestHost(new PrerequisiteWorker(blocked), new Sdk.AgentTestRuntime(),
+                businessId: org.ToString(), installationId: installation.Id.ToString());
+            var result = await host.ExecuteCapabilityAsync(claim.Name, claim.Payload);
+            Assert.True(result.Succeeded, result.Error);
+            Assert.Null(await inbox.ClaimAsync(session, default));
+            await inbox.CompleteAsync(session, claim.WorkId, claim.Attempt, claim.LeaseToken, new(true, result.Value, null), default);
+            await Restart().PulseAsync();
+            return assignment;
+        }
+        await Restart().PulseAsync();
+        var first = await Deliver(consumer.Id, true);
+        var source = Ticket("STUDIO-23", null);
+        db.Add(source);
+        var second = Ticket("STUDIO-24", null);
+        if (agentManager)
+        {
+            second.Kind = WorkItemKind.Bug;
+            db.Add(second);
+            db.WorkSprintMutationReceipts.Add(new()
+            {
+                Id = Guid.NewGuid(), OrganizationId = org, ResourceId = sprint.Id,
+                ActorKind = CSweet.Domain.Security.GrantSubjectKind.AgentInstallation,
+                ActorSubjectId = principal, Action = CSweet.Contracts.WorkManagement.WorkSprintActions.ManageCapacity,
+                IdempotencyKey = "recorded-planning-total",
+                ResultJson = JsonSerializer.Serialize(new Shared.WorkSprint(sprint.Id, board.Id, "Production", "", "Planned",
+                    null, null, null, null, 5, 1, 0, 5, 0, sprint.Revision - 1), JsonOptions)
+            });
+        }
+        await db.SaveChangesAsync();
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            SprintAcceptance.RequireScopeChangeAsync(db, source, sprint.Id, default));
+        var run = await db.WorkSprintExecutions.SingleAsync();
+        var input = new Shared.SprintInput(consumer.Id, consumer.Revision, source.Id, source.Revision);
+        var request = new Shared.ReplanWorkSprintRequest(board.Id, sprint.Id, run.Id, run.Revision, sprint.Revision,
+            consumer.Id, first.AttemptId, [input], "input-replan", 10);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.ReplanAsync(org, installation.Id, request));
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => service.ReplanAsync(org, principal,
+            request with { ExpectedExecutionRevision = run.Revision + 1 }));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.ReplanAsync(org, principal,
+            request with { Inputs = [input, new(source.Id, source.Revision, consumer.Id, consumer.Revision)] }));
+        var excess = await Assert.ThrowsAsync<WorkOrchestrationValidationException>(() =>
+            service.ReplanAsync(org, principal, request with { RevisedCapacityPoints = null }));
+        Assert.Contains(excess.Errors, e => e.Code == "sprint.capacity");
+        Assert.Null(source.SprintId);
+        Assert.Empty(db.WorkItemDependencies);
+        if (agentManager)
+        {
+            await Assert.ThrowsAsync<InvalidOperationException>(() => service.ReplanAsync(org, principal, request));
+            request = request with { PreviousCapacityKey = "recorded-planning-total", RevisedCapacityPoints = 15,
+                Inputs = [input, new(consumer.Id, consumer.Revision, second.Id, second.Revision),
+                    new(second.Id, second.Revision, source.Id, source.Revision)] };
+        }
+        await service.ReplanAsync(org, principal, request);
+        db.ChangeTracker.Clear();
+        var replay = await new WorkOrchestrationService(db, clock).ReplanAsync(org, principal, request);
+        Assert.Equal(run.Id, replay.Id);
+        Assert.Equal(agentManager ? 3 : 2, replay.Items.Count);
+        Assert.Equal("Active", replay.Status);
+        Assert.Contains(source.Identifier!, (await db.CoreWorkTasks.SingleAsync(t => t.Id == consumer.Id)).BlockReason);
+        Assert.Equal(agentManager ? 3 : 1, db.WorkItemDependencies.Count());
+        Assert.Single(db.WorkOrchestrationEvents, e => e.EventType == "sprint.execution.replanned");
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => service.ReplanAsync(org, principal,
+            request with { BlockedItemId = source.Id }));
+        await Restart().PulseAsync();
+        await Deliver(source.Id, false);
+        await Restart().PulseAsync();
+        if (agentManager)
+        {
+            Assert.Equal("Waiting for " + second.Identifier, (await db.CoreWorkTasks.AsNoTracking().SingleAsync(t => t.Id == consumer.Id)).BlockReason);
+            await Deliver(second.Id, false);
+        }
+        var resumed = await Deliver(consumer.Id, false);
+        Assert.Equal(first.StageExecutionId, resumed.StageExecutionId);
+        Assert.NotEqual(first.AttemptId, resumed.AttemptId);
+        Assert.Equal(agentManager ? 4 : 3, db.WorkExecutionAttempts.Count(a => a.AgentWorkItemId != null));
+        Assert.Equal(WorkSprintStatus.Completed, (await db.WorkSprints.SingleAsync()).Status);
+    }
 }

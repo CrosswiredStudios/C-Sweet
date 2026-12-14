@@ -78,6 +78,7 @@ internal static partial class WorkOrchestrationBoardState
 
         var item = stage.ItemExecution!.WorkItem!;
         var definition = policy.Stages.Single(x => x.Key == stage.StageKey);
+        if (stage.LastOutcomeCode == WorkOrchestrator.ReplanWait) return;
         var preparationWait = stage.LastOutcomeCode == WorkOrchestrator.ComputePreparationWait && stage.LastError is null;
         var computeContinuation = (stage.LastOutcomeCode == "awaiting-compute" || preparationWait) && stage.LastError is null;
         var running = stage.Status == WorkStageExecutionStatus.Running || computeContinuation;

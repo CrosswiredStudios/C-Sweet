@@ -29,6 +29,11 @@ public sealed class SprintAcceptance
     public static async Task RequireScopeChangeAsync(CSweetDbContext db, CSweet.Domain.Core.WorkTask item, Guid? target, CancellationToken ct)
     {
         if (item.BoardId is not Guid board) throw new InvalidOperationException("Sprint scope requires a board.");
+        if (item.IsExecutable && item.SprintId != target &&
+            await db.WorkSprintExecutions.AnyAsync(e => e.OrganizationId == item.OrganizationId && e.BoardId == board &&
+                (e.SprintId == item.SprintId || e.SprintId == target) &&
+                (e.Status == WorkSprintExecutionStatus.Active || e.Status == WorkSprintExecutionStatus.Paused), ct))
+            throw new InvalidOperationException("Use an active sprint replan to change an executing sprint's prerequisites.");
         var status = await db.WorkSprints.Where(s => s.OrganizationId == item.OrganizationId && s.BoardId == board &&
             (s.Id == target || s.Id == item.SprintId)).ToDictionaryAsync(s => s.Id, s => s.Status, ct);
         if (item.SprintId is Guid previous && previous != target &&

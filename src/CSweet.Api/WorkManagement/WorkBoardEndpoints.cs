@@ -338,6 +338,23 @@ public static class WorkBoardEndpoints
             catch (UnauthorizedAccessException) { return Results.Forbid(); }
         });
 
+        orchestrationGroup.MapPost("/sprints/{sprintId:guid}/replan", async (
+            Guid organizationId, Guid boardId, Guid sprintId,
+            CSweet.WorkManagement.Contracts.ReplanWorkSprintRequest request, HttpContext http,
+            IWorkOrchestrationService service, CancellationToken cancellationToken) =>
+        {
+            var userId = http.User.GetApplicationUserId();
+            if (!userId.HasValue) return Results.Unauthorized();
+            if (request.BoardId != boardId || request.SprintId != sprintId) return Results.BadRequest();
+            try { return Results.Ok(await service.ReplanAsync(organizationId, userId.Value, request, cancellationToken)); }
+            catch (UnauthorizedAccessException) { return Results.Forbid(); }
+            catch (KeyNotFoundException) { return Results.NotFound(); }
+            catch (WorkOrchestrationValidationException ex) { return Results.BadRequest(new { error = "sprint_preflight_failed", errors = ex.Errors }); }
+            catch (DbUpdateConcurrencyException ex) { return Results.Conflict(new { error = "revision_conflict", message = ex.Message }); }
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+            { return Results.BadRequest(new { error = "invalid_replan", message = ex.Message }); }
+        });
+
         orchestrationGroup.MapPost("/sprints/{sprintId:guid}/start", async (
             Guid organizationId, Guid boardId, Guid sprintId,
             WorkOrchestrationControlRequest request, HttpContext http,

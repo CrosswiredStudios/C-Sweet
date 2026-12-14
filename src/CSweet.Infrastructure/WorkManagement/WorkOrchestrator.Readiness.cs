@@ -39,7 +39,37 @@ public sealed partial class WorkOrchestrator
             .Select(x => x.stage).ToList();
     }
 
-    private static Guid? CurrentInputSource(WorkItemExecution item) =>
+    internal const string ReplanWait = "waiting-for-prerequisites";
+
+    private void ReleaseReplannedItems(WorkSprintExecution run, DateTimeOffset now)
+    {
+        foreach (var item in run.Items.Where(i => i.Status == WorkItemExecutionStatus.Pending))
+        {
+            var stage = WorkOrchestrationBoardState.CurrentStage(item);
+            if (stage.LastOutcomeCode != ReplanWait || stage.Status != WorkStageExecutionStatus.Backoff) continue;
+            var ticket = item.WorkItem!;
+            var remaining = run.Items.Where(other => other.Status != WorkItemExecutionStatus.Completed &&
+                ticket.Dependencies.Any(d => d.DependsOnWorkItemId == other.WorkItemId))
+                .Select(other => other.ItemIdentifier).Order().ToArray();
+            if (remaining.Length > 0)
+            {
+                var reason = "Waiting for " + string.Join(", ", remaining);
+                if (reason == ticket.BlockReason) continue;
+                ticket.BlockReason = stage.LastSummary = reason;
+                stage.UpdatedAt = item.UpdatedAt = ticket.UpdatedAt = now;
+                ticket.Revision++;
+                run.Revision++;
+                continue;
+            }
+            stage.Status = WorkStageExecutionStatus.Pending;
+            stage.LastOutcomeCode = stage.LastSummary = null;
+            stage.UpdatedAt = item.UpdatedAt = now;
+            run.Revision++;
+            AddEvent(run, item.Id, stage.Id, null, "stage.prerequisites.completed", new { item.WorkItemId });
+        }
+    }
+
+    internal static Guid? CurrentInputSource(WorkItemExecution item) =>
         item.Stages.Any(s => s.StageKey == item.CurrentStageKey && s.Traversal == item.Traversal &&
             s.LastOutcomeCode == CSweet.Agent.SDK.WorkInputRequest.OutcomeCode) &&
         ReadInput(item.WorkItem!) is { Request: { WaitForCompletion: true } request } ? request.SourceItemId : null;

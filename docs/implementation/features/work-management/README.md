@@ -31,6 +31,14 @@ See [ticket-defined workflows](ticket-defined-workflows.md) for the current deli
 
 See [grant-controlled compute dependency restore](compute-dependency-restore.md) for lockfile-pinned npm ingress, independent grants, provider isolation, exact-source build proof and recovery of the missing-Phaser compute setup failure.
 
+### Active sprint prerequisites
+
+A board manager can use `work.orchestration.replan.v1` or `POST /api/organizations/{organizationId}/work/boards/{boardId}/orchestration/sprints/{sprintId}/replan`. Create and prepare missing tasks or bugs through the normal board workflow first. Reuse existing work where possible. Supply the observed sprint, execution and ticket revisions, stopped attempt, directed consumer/source pairs and a stable idempotency key in `ReplanWorkSprintRequest`.
+
+`WorkOrchestrationService.ReplanAsync` checks ownership, remaining attempts, active dependencies, admission under the original policy, and capacity. It saves membership, assignments, dependencies, the wait, receipt and board notifications together. Only ready work can join. Live scope edits through `SetItemSprint` are guarded by `SprintAcceptance.RequireScopeChangeAsync`. An agent needs scope authority and separate capacity authority to increase its own unchanged recorded planning total. An explicit capacity direction stays with the manager.
+
+`WorkOrchestrator.ReleaseReplannedItems` checks the durable graph after completion processing. A waiting item keeps its original stage and attempt history. When the last prerequisite completes, the scheduler can dispatch the next attempt in the same pulse. See `WorkDispatchRecoveryTests.Active_replan_leases_the_new_input_then_resumes_the_original_attempt_chain_once` for restart and retry behavior.
+
 See [progressive sprint continuation](progressive-sprint-continuation.md) for increment-scoped staffing, provenance-bound planning, aggregate dispatch persistence, bounded continuation recovery and successor-sprint regression coverage.
 
 See [artifact QA rework recovery](artifact-qa-rework.md) for current-cycle document
