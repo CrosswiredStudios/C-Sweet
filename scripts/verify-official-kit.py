@@ -167,8 +167,18 @@ if (data.kids) {
     adult.children[0].dob = '2006-11-11';
     assert.throws(()=>reviewed(data,adult));
 }
-const output = Object.entries(reviewed(data,person)).map(([name,fields])=>[name,xfdf(name,fields)]);
-console.log(JSON.stringify(Object.fromEntries(output)));
+const completed=reviewed(data,person);
+const output=Object.entries(completed).map(([name,fields])=>[name,xfdf(name,fields)]);
+const first=Object.keys(completed)[0], rows=completed[first];
+assert.throws(()=>TaxPdf.fill(data,first,[...rows,rows[0]]),/Duplicate|Conflicting/);
+assert.throws(()=>TaxPdf.fill(data,first,[{...rows[0],name:"wrong"}]),/Unexpected/);
+const plain=rows.find(e=>!data.maps[template(first)][e.key][1]);
+assert.throws(()=>TaxPdf.fill(data,first,[{...plain,value:"W".repeat(3000)}]),/small|length/);
+assert.throws(()=>TaxPdf.fill(data,first,[{...plain,value:"bad"+String.fromCharCode(0)}]),/Unsupported/);
+TaxPdf.bundle(data,completed).arrayBuffer().then(bytes=>{
+    require("node:fs").writeFileSync(process.argv[2],Buffer.from(bytes));
+    console.log(JSON.stringify(Object.fromEntries(output)));
+});
 """
 
 
@@ -271,9 +281,103 @@ def verify_books(key, pairs, distributed):
         field("Sch K-1 (568) Form - 3077", payment + deemed)
 
 
-def verify(folder, forms, sample, jar, browser=False):
+def reexport(jar, binary, values, fields, doc):
+    """Read the offline writer's output through an independent PDF implementation."""
+    with tempfile.TemporaryDirectory() as temp:
+        source, target = Path(temp) / "filled.pdf", Path(temp) / "saved.xfdf"
+        source.write_bytes(binary)
+        run = subprocess.run(["java", "-Dpdfbox.fontcache=" + temp, "-jar", str(jar),
+                              "export:xfdf", "-i", str(source), "-o", str(target)],
+                             capture_output=True, timeout=75)
+        check(run.returncode == 0 and target.is_file(), f"{doc} PDFBox export")
+        restored = dict(unpack(et.parse(target).find(NS+"fields")))
+        for key, expected in values.items():
+            if "/Opt" in fields[key]:
+                expected = str(fields[key]["/Opt"].index(expected))
+            check(restored.get(key) == expected, f"{doc} PDFBox re-export {key}")
+
+
+def verify_printed(original, output, pages, widgets, doc):
+    """Check for new ink at every expected field in PDFium's print renderer."""
+    import pypdfium2 as pdfium
+    from PIL import ImageChops
+
+    with pdfium.PdfDocument(original) as blank, pdfium.PdfDocument(output) as saved:
+        blank.init_forms()
+        saved.init_forms()
+        check(len(blank) == len(saved) == len(pages), doc + " printed page count")
+        for number, page in enumerate(pages):
+            refs = [ref.idnum for ref in page.get("/Annots", []) if ref.idnum in widgets]
+            if not refs:
+                continue
+            before, after = blank[number], saved[number]
+            options = dict(scale=2, grayscale=True, optimize_mode="print")
+            baseline, result = before.render(**options), after.render(**options)
+            ink = ImageChops.subtract(baseline.to_pil(), result.to_pil())
+            transform = result.get_posconv(after)
+            for ref in refs:
+                name, (x, y, right, top) = widgets[ref]
+                box = transform.to_bitmap(x, top) + transform.to_bitmap(right, y)
+                check(ink.crop(box).getextrema()[1] >= 64, f"{doc} page {number+1} blank print area {name}")
+            baseline.close()
+            result.close()
+            before.close()
+            after.close()
+
+
+def verify_filled(original, output, expected, doc, print_check=False):
+    """Reopen downloaded files independently of the PDF recipe and the XFDF reader."""
+    check(output.startswith(original), doc + " original prefix")
+    reader = PdfReader(io.BytesIO(output), strict=True)
+    form = reader.root_object["/AcroForm"]
+    check(not form.get("/NeedAppearances"), doc + " missing appearances")
+    fields = reader.get_fields()
+    visible = {ref.idnum: ref.get_object() for page in reader.pages for ref in page.get("/Annots", [])}
+    datasets = None
+    if "/XFA" in form:
+        packets = form["/XFA"]
+        datasets = et.fromstring(packets[packets.index("datasets")+1].get_object().get_data())
+    widgets = {}
+    for name, text in expected.items():
+        field = fields[name]
+        ref = field.indirect_reference
+        value = text
+        button = field["/FT"] == "/Btn"
+        if button:
+            value = "/" + (str(field["/Opt"].index(text)) if "/Opt" in field else text)
+        check(str(field.get("/V")) == value, f"{doc} canonical value {name}")
+        marked = 0
+        for child in field.get("/Kids", [ref]):
+            widget = visible[child.idnum]
+            parent = widget["/Parent"] if "/Kids" in field else widget
+            check(str(widget.get("/V", parent.get("/V"))) == value, f"{doc} widget {name}")
+            if button and widget.get("/AS") == "/Off":
+                continue
+            widgets[child.idnum] = name, tuple(map(float, widget["/Rect"]))
+            normal = widget["/AP"]["/N"]
+            if button:
+                check(widget["/AS"] == value and b" l S" in normal[value].get_data(), f"{doc} mark {name}")
+                marked += 1
+            else:
+                ink = normal.get_data()
+                runs = re.findall(rb"<([0-9a-f]+)> Tj", ink)
+                check(bytes.fromhex(b"".join(runs).decode()).decode("latin1") == text.replace("\n", ""),
+                      f"{doc} visible value {name}")
+        if button:
+            check(marked == 1, f"{doc} radio selection {name}")
+        if datasets is not None:
+            leaf = name.split(".")[-1].split("[")[0]
+            if doc in ("S1", "S2") and leaf in ("f1_01", "f1_02"):
+                continue  # Explicitly unbound in the IRS template.
+            check([node.text for node in datasets.iter(leaf)] == [text], f"{doc} XFA {name}")
+    if print_check:
+        verify_printed(original, output, reader.pages, widgets, doc)
+
+
+def verify(folder, forms, sample, jar, browser=False, print_check=False):
     # Only execute the repository's own pure functions. Never run code from an archive.
-    template = SOURCE.read_text(encoding="utf-8")
+    template = SOURCE.read_text(encoding="utf-8").replace(
+        "__OFFLINE_PDF__", SOURCE.with_name("OfflineTaxPdf.js").read_text(encoding="utf-8"))
     script = template.split("<script>")[1].split("</script>")[0]
     sha = base64.b64encode(hashlib.sha256(script.encode()).digest()).decode()
     with zipfile.ZipFile(folder / f"official-{sample}.zip") as z:
@@ -287,10 +391,16 @@ def verify(folder, forms, sample, jar, browser=False):
         with tempfile.TemporaryDirectory() as root:
             runner = Path(root) / "verify.cjs"
             runner.write_text(script.split("\nfunction start()")[0] + TEST, encoding="utf-8")
-            result = subprocess.run(["node", str(runner)], input=raw, text=True, encoding="utf-8",
+            target = Path(root) / "review.zip"
+            result = subprocess.run(["node", str(runner), str(target)], input=raw, text=True, encoding="utf-8",
                                     capture_output=True, timeout=30)
             check(result.returncode == 0, f"{sample} offline checks: {result.stderr[-1200:]}")
             transfers = json.loads(result.stdout)
+            with zipfile.ZipFile(target) as archive:
+                check(len(archive.namelist()) == len(transfers), "unexpected review ZIP files")
+                filled = {k: archive.read(("California" if k.startswith("CA") else "Federal") + "/" +
+                                          k + "-review.pdf") for k in transfers}
+            check(set(data["originals"]) == {k.split("-")[0] for k in transfers}, "unused original")
             if browser and sample in ("books25", "improvements25", "prior25", "basis25"):
                 guide = Path(root) / "Start.html"
                 guide.write_bytes(page.encode("utf-8"))
@@ -307,6 +417,7 @@ def verify(folder, forms, sample, jar, browser=False):
             pairs = list(unpack(tree.find(NS+"fields")))
             values = dict(pairs)
             check(len(values) == len(pairs), "duplicate field")
+            verify_filled(binary, filled[key], values, key, print_check)
             for name, value in pairs:
                 check(name in fields and value, name)
                 field = fields[name]
@@ -584,8 +695,10 @@ def verify(folder, forms, sample, jar, browser=False):
                 for number,value in [(4041,"50000" if sample == "negative-llc25" else "10000"), (4043,ordinary), (2010,"2"), (5003,ordinary), (7001,"30000"), (7011,"30000"), (7025,"30000")]:
                     check(values["Form 568 - "+str(number)] == value, "California LLC line")
             if jar:
+                if sample in ("ocr-basis25", "books25"):
+                    reexport(jar, filled[key], values, fields, key)
                 roundtrip(jar, binary, xml, values, key)
-            print(sample, key, len(pairs), "original and field data verified", "with PDFBox" if jar else "")
+            print(sample, key, len(pairs), "original and field data verified", "with PDFBox" if jar else "", flush=True)
 
 
 if __name__ == "__main__":
@@ -594,10 +707,16 @@ if __name__ == "__main__":
     cli.add_argument("folder", type=Path)
     cli.add_argument("forms", type=Path)
     cli.add_argument("--windows-ocr", action="store_true")
+    cli.add_argument("--print-check", action="store_true", help="Compare printed widgets with originals using pypdfium2 and Pillow")
     cli.add_argument("--browser", action="store_true", help="Test offline guide interactions and downloads in Playwright Chromium")
     cli.add_argument("--pdfbox", type=Path, help="Optional Apache PDFBox 3.0.8 application JAR")
     opts = cli.parse_args()
+    if opts.print_check:
+        import pypdfium2 as pdfium
+        if "XFA" not in pdfium.PDFIUM_INFO.flags:
+            print("PDFium print check covers AcroForm. XFA data is checked separately.")
+            logging.getLogger("pypdfium2._helpers.document").setLevel(logging.ERROR)
     if opts.pdfbox:
         check(hashlib.sha512(opts.pdfbox.read_bytes()).hexdigest() == PDFBOX_SHA512, "Unrecognized PDFBox binary")
     for sample in ["wages25", "family25", "single25", "household25", "qbi25", "north25", "south25", "loss25", "prior25", "released25", "partner-prior25", "members25", "payroll25", "earnings25", "cap25", "improvements25", "statement25", "books25", "negative-llc25", "basis25", "basis-0-25", "basis-3000-25", "basis-5000-25"] + (["ocr-family25", "ocr-activity25", "ocr-earnings25", "ocr-improvements25", "ocr-prior25", "ocr-basis25"] if opts.windows_ocr else []):
-        verify(opts.folder, opts.forms, sample, opts.pdfbox, opts.browser)
+        verify(opts.folder, opts.forms, sample, opts.pdfbox, opts.browser, opts.print_check)

@@ -9,7 +9,7 @@ namespace CSweet.UI.Components.Finance;
 
 public static partial class ReturnForms2026
 {
-    private const string OfficialPin = "3EC5715BAD7ABA57B0EC26CE6733BAC82067140CEFE1E884DB4EBEB765E5076D";
+    private const string OfficialPin = "A3BEDB7EB059F9B05F1480FC3AFF0A46E62C340943D467CF6B468E78B5D7C958";
     private const string Witness = "CA-W2/1 ";
 
     private const string ScheduleWitness = "CA-E/1 ", Roster = "CA-ROWS/1 ", EntityWitness = "CA-LLC/1 ";
@@ -257,9 +257,22 @@ public static partial class ReturnForms2026
             PartnershipEarnings(memberAmounts, members.Length, lines);
             ReconcileBooks(books, closing, members.Length, terms, statements, lines);
         }
+        // Embed each verified template once. The offline page can then fill
+        // every member's copy without file permissions or a network request.
+        var originals = lines.Keys.Select(form => form.Split('-')[0]).Distinct().ToDictionary(kind => kind, kind =>
+        {
+            using var input = (source.GetEntry(kind + ".pdf") ?? throw Invalid()).Open();
+            using var copy = new MemoryStream();
+            input.CopyTo(copy);
+            return new
+            {
+                bytes = copy.ToArray(), length = copy.Length,
+                plan = Encoding.UTF8.GetBytes(ReadSource(source, kind + ".plan.json"))
+            };
+        });
         var data = JsonSerializer.Serialize(new
         {
-            statements, basis = order?.Basis ?? [],
+            originals, statements, basis = order?.Basis ?? [],
             caseTitle = title, business, members, properties = order?.Properties ?? [], owners = order?.Owners ?? [],
             qualified = order?.Qualified ?? 0, joint = !business && sheets.Single(x => x.Kind == "1040").Get("status") == 2,
             kids = evidence?.Children ?? 0, jobs = evidence?.Jobs ?? [], lines,
@@ -271,13 +284,14 @@ public static partial class ReturnForms2026
             foreach (string form in lines.Keys)
             {
                 string templateName = form.Split('-')[0];
-                using var document = (source.GetEntry(templateName + ".pdf") ?? throw Invalid()).Open();
                 using var copy = archive.CreateEntry(form + ".pdf").Open();
-                document.CopyTo(copy);
+                copy.Write(originals[templateName].bytes);
             }
             using var template = new StreamReader(TransferResource("html"));
             using var start = new StreamWriter(archive.CreateEntry("Start.html").Open(), new UTF8Encoding(false));
-            var html = template.ReadToEnd().ReplaceLineEndings("\n");
+            using var writer = new StreamReader(TransferResource("js"));
+            var html = template.ReadToEnd().Replace("__OFFLINE_PDF__", writer.ReadToEnd(), StringComparison.Ordinal)
+                .ReplaceLineEndings("\n");
             var script = html.Split("<script>", StringSplitOptions.None)[1].Split("</script>", StringSplitOptions.None)[0];
             string hash = Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(script)));
             start.Write(html.Replace("__SCRIPT_HASH__", hash, StringComparison.Ordinal)

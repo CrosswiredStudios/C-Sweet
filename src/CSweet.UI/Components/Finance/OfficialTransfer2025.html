@@ -26,7 +26,7 @@ header{color:white;background:#103945}h1{font-size:clamp(24px,5vw,36px);line-hei
 <header><small id="scope">C-SWEET &nbsp; / &nbsp; PERSONAL &nbsp; / &nbsp; 2025</small>
 <h1>Complete your official forms</h1>
 <p id="summary"></p>
-<p>This offline guide and its data files cannot be filed. Extract the entire ZIP first. Open the blank agency PDFs in a compatible desktop PDF viewer and verify the 2025 edition.</p></header>
+<p>This offline guide and its data files cannot be filed. Extract the entire ZIP first. Check the 2025 edition in a desktop PDF reader. Blank originals are included for comparison.</p></header>
 <noscript>Enable JavaScript in a trusted local viewer or use the original forms and agency instructions directly.</noscript>
 <section><h2 id="jobsTitle">1 &nbsp; Check every W-2</h2><p id="jobsIntro">Compare each row with your original. Correct any difference in your private TaxPrep case and download a new kit.</p>
 <div class="scroll" id="jobTable"><table><thead><tr><th>Job</th><th>1 · Wages</th><th>2 · Federal</th><th>16 · CA wages</th><th>17 · CA tax</th></tr></thead><tbody id="jobs"></tbody></table></div>
@@ -36,13 +36,18 @@ header{color:white;background:#103945}h1{font-size:clamp(24px,5vw,36px);line-hei
 <div id="checks"></div></section>
 <section id="profile"><h2>3 &nbsp; Choose how to add personal details</h2>
 <p>Keep identity, bank details and IP PINs out of chat. The default option leaves identity fields for you to enter directly in the PDFs. No information is sent by this page.</p>
-<label><input id="personal" type="checkbox">Also include identity in the unencrypted form data downloads on this device. I am using a private computer and can keep those files secure.</label>
+<label><input id="personal" type="checkbox">Also include identity in the unencrypted PDFs, ZIP and data downloads on this device. I am using a private computer and can keep those files secure.</label>
 <div id="identity" hidden></div>
-<p>Enter bank instructions, any required IP PINs and signatures only on the official forms. This page has no autosave. Keep the ZIP and downloads out of shared or synced folders.</p>
+<p>Enter bank instructions, any required IP PINs and signatures only on the official forms. This page has no autosave. Clearing fields does not erase downloaded files. Keep the ZIP and downloads out of shared or synced folders.</p>
 <button type="button" id="review">Show form entries</button><button class="clear" id="clear" type="button">Clear private fields</button>
 <p id="error" role="alert"></p></section>
-<section id="result" hidden><h2>4 &nbsp; Transfer and verify</h2>
+<section id="result" hidden><h2>4 &nbsp; Download and verify</h2>
+<p>Save the editable review PDFs together or open a form below to save one copy. The ZIP separates federal and California forms. Print any additional statements listed below separately. Review copies are incomplete and unencrypted. Do not file them or share the full ZIP with a member.</p>
+<div id="downloads"></div>
+<p id="pdfError" role="alert" style="color:#8b2506;font-weight:bold"></p>
+<details><summary>Other ways to fill the originals</summary>
 <p>Open each original PDF. Enter the listed values by hand for free, or use Import Data in a compatible desktop PDF editor with the matching XFDF file. Some viewers lack import support or ignore fields. Compare every page after saving and again in print preview. Some viewers leave checked boxes looking empty. Check the filing status, all selections and repeated names on the actual printed copy. If anything is missing, complete a fresh original manually.</p>
+</details>
 <p id="missing" class="brief"></p>
 <div id="documents"></div>
 <h2>5 &nbsp; Finish each return separately</h2>
@@ -56,6 +61,7 @@ header{color:white;background:#103945}h1{font-size:clamp(24px,5vw,36px);line-hei
 <script type="application/json" id="source">__TRANSFER__</script>
 <script>
 "use strict";
+__OFFLINE_PDF__
 function template(doc) {return doc.split("-")[0];}
 function memberCopy(kind,index) {return kind+"-"+String(index+1).padStart(2,"0");}
 function displayEin(value) {
@@ -687,7 +693,30 @@ function start() {
     return ()=>({company:company(),members:members.map(f=>f())});
   }
   const identity=data.business ? businessIdentity() : personalIdentity();
+  const pending=new Map();
+  function release(url) {
+    clearTimeout(pending.get(url));
+    pending.delete(url);
+    URL.revokeObjectURL(url);
+  }
+  function download(filename,create) {
+    el("pdfError").textContent="";
+    try {
+      const url=URL.createObjectURL(create());
+      pending.set(url,setTimeout(()=>release(url),30000));
+      const a=document.createElement("a");
+      a.href=url;
+      a.download=filename;
+      a.click();
+    } catch(error) {
+      el("pdfError").textContent="Download stopped. "+error.message;
+      el("pdfError").scrollIntoView({block:"center"});
+    }
+  }
   function hide() {
+    for(const url of pending.keys()) release(url);
+    el("downloads").replaceChildren();
+    el("pdfError").textContent="";
     el("result").hidden=true;el("documents").replaceChildren();el("error").textContent="";
   }
   function clear() {
@@ -711,6 +740,10 @@ function start() {
       if (el("checks").querySelector("input:not(:checked)")) throw Error("Review each assumption first. Stop if any do not apply.");
       const p=el("personal").checked?identity():null;
       const docs=prepare(data,p,{reporting:paymentReporting?.value,other:otherLabel?.value});
+      const files=Object.keys(docs).length;
+      put(el("downloads"),"p",p?"Includes the private identity details you entered.":"Identity omitted. Complete all required identity fields before signing.");
+      const bundle=put(el("downloads"),"button","Save all "+files+" review PDFs (.zip)");
+      bundle.onclick=()=>download("2025-"+(data.business?"LLC":"personal")+"-review.zip",()=>TaxPdf.bundle(data,docs));
       if(paymentReporting?.value==="no")
         put(el("documents"),"strong","You answered No to "+(data.business?"Schedule B question 16b":"Schedule E question B")+". Review outstanding information returns and any late filings separately.");
       if(data.business && data.statements.length) {
@@ -736,8 +769,8 @@ function start() {
       if(data.business) {
         el("missing").textContent="Check both sets of K-1s against the listed member order. Inspect the printed names and addresses for clipping and correct them on the originals. Complete all omitted fields on the official forms, including any state adjustments and required schedules.";
       } else {
-      el("missing").textContent=(p?"Verify every imported personal field. ":"Enter names, SSNs, birth dates, occupation, county, address and all dependent details directly on the original forms. ")+
-        "Check main home, status, digital assets, use tax, full-year coverage and designee choices. Fill in all other required declarations.";
+      el("missing").textContent=(p?"Verify every personal field on the saved PDF. ":"Enter names, SSNs, birth dates, occupation, county, address and all dependent details directly on the original forms. ")+
+        "Check the saved file and print preview, including names, numbers and all checkmarks. Check main home, status, digital assets, use tax, full-year coverage and designee choices. Fill in all other required declarations.";
       el("attachments").textContent="Federal · Attach the correct W-2 copies"+(docs["8812"]?", Schedule 8812":"")+(docs.EIC?" and Schedule EIC":"")+
         ". California · Include the state copies of each W-2"+(docs["8812"]?" and the required federal return and schedules.":" and check the Form 540 attachment instructions.");
       if(docs.E) {
@@ -755,12 +788,11 @@ function start() {
         const link=put(row,"a","Open original "+doc+".pdf");
         link.href="./"+doc+".pdf";link.target="_blank";link.rel="noopener noreferrer";
         put(row,"br","");
+        const pdf=put(row,"button","Save "+doc+" review PDF");
+        pdf.onclick=()=>download(doc+"-review.pdf",()=>new Blob([TaxPdf.fill(data,doc,entries)],{type:"application/pdf"}));
         const button=put(row,"button","Save "+doc+" data (.xfdf)");
-        button.onclick=()=>{
-          const url=URL.createObjectURL(new Blob([xfdf(doc,entries)],{type:"application/vnd.adobe.xfdf"}));
-          const a=document.createElement("a");a.href=url;a.download=doc+".xfdf";a.click();
-          setTimeout(()=>URL.revokeObjectURL(url),30000);
-        };
+        button.className="clear";
+        button.onclick=()=>download(doc+".xfdf",()=>new Blob([xfdf(doc,entries)],{type:"application/vnd.adobe.xfdf"}));
         const table=put(row,"table","");
         const order = k => /^(\d+)/.test(k) ? parseInt(k,10) : 0;
         for (const {key,value} of entries.slice().sort((a,b)=>order(a.key)-order(b.key))) {

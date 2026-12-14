@@ -7,6 +7,7 @@ import logging
 from pathlib import Path
 import zipfile
 from pypdf import PdfReader
+from official_pdf import compile_plan
 
 ROOT = Path(__file__).resolve().parents[1]
 PROFILE = json.loads((ROOT / "scripts/return-forms/2025.json").read_text(encoding="utf-8"))
@@ -279,6 +280,8 @@ def build(folder, agent):
             source, pin = registry[kind]
             raw = checked(folder / (source + ".pdf"), pin)
             maps[kind] = bindings(kind, raw)
+            plan = compile_plan(kind, raw, maps[kind])
+            add(kind + ".plan.json", json.dumps(plan, sort_keys=True, separators=(',', ':')).encode())
             add(kind + ".pdf", raw)
         add("fields.json", json.dumps(maps, sort_keys=True, separators=(',', ':')).encode())
         for name, pin in [('FederalTable', rules['FederalTableSha256']),

@@ -75,6 +75,21 @@ public sealed partial class BankAccountsRenderingTests
         Assert.Contains("connect-src 'none'", page);
         Assert.DoesNotContain("__TRANSFER__", page);
         Assert.DoesNotContain("__SCRIPT_HASH__", page);
+        Assert.DoesNotContain("__OFFLINE_PDF__", page);
+        Assert.Contains("TaxPdf.bundle(data,docs)", page);
+        const string json = "<script type=\"application/json\" id=\"source\">";
+        using var data = System.Text.Json.JsonDocument.Parse(page.Split(json)[1].Split("</script>")[0]);
+        var originals = data.RootElement.GetProperty("originals");
+        Assert.Equal(count - 1, originals.EnumerateObject().Count());
+        foreach (var form in originals.EnumerateObject())
+        {
+            using var file = zip.GetEntry(form.Name + ".pdf")!.Open();
+            using var copy = new MemoryStream();
+            file.CopyTo(copy);
+            Assert.Equal(copy.ToArray(), form.Value.GetProperty("bytes").GetBytesFromBase64());
+            using var plan = System.Text.Json.JsonDocument.Parse(form.Value.GetProperty("plan").GetBytesFromBase64());
+            Assert.NotEmpty(plan.RootElement.GetProperty("fields").EnumerateObject());
+        }
         Assert.DoesNotContain("localStorage", page);
         Assert.DoesNotContain("fetch(", page);
         if (sample == "single25")

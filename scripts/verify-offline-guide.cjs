@@ -6,16 +6,38 @@ const {readFile} = require("node:fs/promises");
 const {pathToFileURL} = require("node:url");
 const {chromium} = require(process.env.CSWEET_TEST_PLAYWRIGHT || "playwright");
 
-async function saveData(page, id) {
-    const row = page.locator("#documents details").filter({hasText:"Save " + id + " data"});
-    await row.locator("summary").click();
-    const [download] = await Promise.all([page.waitForEvent("download"), row.locator("button").click()]);
-    assert.equal(download.suggestedFilename(), id + ".xfdf");
+async function download(page, button, filename) {
+    const [download] = await Promise.all([page.waitForEvent("download"), button.click()]);
+    assert.equal(download.suggestedFilename(), filename);
     try {
-        return await readFile(await download.path(), "utf8");
+        return await readFile(await download.path());
     } finally {
         await download.delete();
     }
+}
+
+async function saveForm(page,id,pdf=false) {
+    const row = page.locator("#documents details").filter({hasText:"Save " + id + " data"});
+    if (await row.getAttribute("open") === null) await row.locator("summary").click();
+    const name = "Save "+id+(pdf ? " review PDF" : " data (.xfdf)");
+    const bytes = await download(page,row.getByRole("button",{name,exact:true}),id+(pdf ? "-review.pdf" : ".xfdf"));
+    if (pdf) {
+        assert.equal(bytes.subarray(0,5).toString(),"%PDF-");
+        assert(bytes.toString("latin1").includes(" /Prev "));
+        return bytes;
+    }
+    return bytes.toString("utf8");
+}
+
+async function saveBundle(page,business) {
+    const zip=await download(page,page.locator("#downloads button"),"2025-"+(business?"LLC":"personal")+"-review.zip");
+    assert.equal(zip.readUInt32LE(0),0x04034b50);
+    assert.equal(zip.readUInt32LE(zip.length-22),0x06054b50);
+    assert.equal(zip.readUInt16LE(zip.length-12),await page.locator("#documents details").count());
+    assert(zip.includes("Federal/"+(business?"1065":"1040")+"-review.pdf"));
+    assert(zip.includes("California/"+(business?"CA568":"CA540")+"-review.pdf"));
+    assert(!zip.includes("Start.html"));
+    return zip;
 }
 
 async function verify(page, sample) {
@@ -45,10 +67,15 @@ async function verify(page, sample) {
     await review.click();
     assert.equal(await error.innerText(), "");
     assert(await output.isVisible());
+    const redactedZip=await saveBundle(page,business);
+    const sampleId=Buffer.from("123456789").toString("hex");
+    assert(!redactedZip.includes("/V <"+sampleId+">"));
+    const copy=await saveForm(page,business?"1065":"1040",true);
+    assert(!copy.includes("/V <"+sampleId+">"));
     if (business) {
         assert.match(await page.locator("#activity").innerText(), /Closing cash \$26,800/);
         assert.match(await output.textContent(), /16b · Yes/);
-        const redacted = await saveData(page, "1065");
+        const redacted = await saveForm(page, "1065");
         assert.match(redacted, /26800/);
         assert.doesNotMatch(redacted, /Test LLC|123456780|12-3456780/);
         await page.locator("#personal").check();
@@ -67,16 +94,21 @@ async function verify(page, sample) {
         }
         await review.click();
         assert.equal(await error.innerText(), "");
-        const identified = await saveData(page, "1065");
+        const identified = await saveForm(page, "1065");
         assert.match(identified, /Test LLC/);
         assert.match(identified, /12-3456780/);
         assert.doesNotMatch(identified, /123-?45-?6789|234-?56-?7890/);
+        const member=await saveForm(page,"K1-01",true);
+        assert(member.includes("/V <"+sampleId+">"));
+        assert(!member.includes("/V <"+Buffer.from("234567890").toString("hex")+">"));
+        const identifiedZip=await saveBundle(page,true);
+        assert(identifiedZip.includes("/V <"+sampleId+">"));
     } else if (sample === "basis25") {
         const text = await page.locator("#activity").innerText();
         assert.match(text, /Loss entering passive review \$7,000\.00 .*suspended by basis for 2026 \$5,000\.00/);
         assert.match(text, /south · spouse · prior \$1,000\.00 .*current loss \$7,000\.00 .*allowed \$4,800\.00 .*suspended for 2026 \$3,200\.00/);
         for (const form of ["8582", "CA3801"]) {
-            const data = await saveData(page, form);
+            const data = await saveForm(page, form);
             assert.match(data, /3200/);
             assert.match(data, /Sch E 28B/);
         }
@@ -85,18 +117,43 @@ async function verify(page, sample) {
         assert.match(reviewText, /loft · prior \$13,000\.00 .*allowed \$4,750\.00 .*suspended for 2026 \$8,250\.00/);
         assert.match(reviewText, /north · primary · prior \$18,000\.00 .*allowed \$12,000\.00 .*suspended for 2026 \$6,000\.00/);
         for (const form of ["8582", "CA3801"]) {
-            const data = await saveData(page, form);
+            const data = await saveForm(page, form);
             assert.match(data, /39000/);
             assert.match(data, /Sch E 28A/);
         }
     } else {
-        const rental = await saveData(page, "E");
+        const rental = await saveForm(page, "E");
         assert.match(rental, /Association dues/);
         assert.match(rental, /24950/);
+    }
+    if(sample==="basis25") {
+        await page.locator("#personal").check();
+        const fields=await page.locator("#identity input").all();
+        const identity=["Test","García","123456789","1980-03-10","A","Writing",
+            "Demo","Sample","234567890","1985-04-07","","Sales",
+            "77 Example <A>","","Sacramento","95814","Sacramento",
+            "1 Test Street, Fresno CA 93701","1","2 Test Street, Fresno CA 93701","2",
+            "Example LLC","123456780","Other LLC","123456781"];
+        assert.equal(fields.length,identity.length);
+        for (const [i,input] of fields.entries()) await input.fill(identity[i]);
+        await review.click();
+        assert.equal(await error.innerText(),"");
+        const primary=await saveForm(page,"1040",true);
+        assert(primary.includes("/V <"+sampleId+">"));
+        assert(primary.includes("/V <feff004700610072006300ed0061>"));
+        assert(primary.includes("Garc&#237;a"));
+        assert(primary.includes("77 Example &#60;A&#62;"));
+        const joint=await saveBundle(page,false);
+        assert(joint.includes("/V <"+sampleId+">"));
+        await fields[1].fill("Sample");
+        assert(await output.isHidden());
+        assert.equal(await page.locator("#downloads button").count(),0);
     }
     await page.locator("#clear").click();
     assert(await output.isHidden());
     assert.equal(await page.locator("#documents").textContent(), "");
+    assert.equal(await page.locator("#downloads").textContent(), "");
+    assert.equal(await page.locator("#pdfError").textContent(), "");
     assert.equal(await choice.inputValue(), "");
     if (sample === "improvements25") assert.equal(await description.inputValue(), "");
     assert(await page.locator("#identity input").evaluateAll(items => items.every(x => !x.value)));
