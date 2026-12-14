@@ -33,7 +33,7 @@ async function verify(page, sample) {
     await review.click();
     assert.match(await error.innerText(), business ? /Answer Form 1065 Schedule B/ : /Answer Schedule E/);
     await choice.selectOption("no");
-    if (!business) {
+    if (sample === "improvements25") {
         await review.click();
         assert.match(await error.innerText(), /line 19/);
         await description.fill("Association dues");
@@ -71,6 +71,15 @@ async function verify(page, sample) {
         assert.match(identified, /Test LLC/);
         assert.match(identified, /12-3456780/);
         assert.doesNotMatch(identified, /123-?45-?6789|234-?56-?7890/);
+    } else if (sample === "prior25") {
+        const reviewText = await page.locator("#activity").innerText();
+        assert.match(reviewText, /loft · prior \$13,000\.00 .*allowed \$4,750\.00 .*suspended for 2026 \$8,250\.00/);
+        assert.match(reviewText, /north · primary · prior \$18,000\.00 .*allowed \$12,000\.00 .*suspended for 2026 \$6,000\.00/);
+        for (const form of ["8582", "CA3801"]) {
+            const data = await saveData(page, form);
+            assert.match(data, /39000/);
+            assert.match(data, /Sch E 28A/);
+        }
     } else {
         const rental = await saveData(page, "E");
         assert.match(rental, /Association dues/);
@@ -80,14 +89,14 @@ async function verify(page, sample) {
     assert(await output.isHidden());
     assert.equal(await page.locator("#documents").textContent(), "");
     assert.equal(await choice.inputValue(), "");
-    if (!business) assert.equal(await description.inputValue(), "");
+    if (sample === "improvements25") assert.equal(await description.inputValue(), "");
     assert(await page.locator("#identity input").evaluateAll(items => items.every(x => !x.value)));
     assert.equal(await page.locator("input:checked").count(), 0);
 }
 
 async function main() {
     const [, , file, sample] = process.argv;
-    assert(["books25", "improvements25"].includes(sample));
+    assert(["books25", "improvements25", "prior25"].includes(sample));
     const browser = await chromium.launch({executablePath:process.env.CSWEET_TEST_CHROMIUM || undefined});
     try {
         const page = await browser.newPage({offline:true, serviceWorkers:"block"});

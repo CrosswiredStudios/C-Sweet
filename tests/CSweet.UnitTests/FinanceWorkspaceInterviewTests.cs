@@ -98,6 +98,20 @@ public sealed partial class BankAccountsRenderingTests
             int passive = await Render(losses);
             await renderer.Click(passive, "Review confirmation");
             Assert.True(renderer.HasInput(chat.Id, losses.Split("Next field · ")[^1].Trim()));
+            int prior = await Render(FormReply("prior-question25", Step("passive confirm 123456789abc")));
+            var carry = renderer.Child<FinancePriorPassive>(prior).Id;
+            await renderer.Select(carry, 0, "Loft", "oninput");
+            await renderer.Select(carry, 1, "13000", "oninput");
+            await renderer.Select(carry, 2, "13000", "oninput");
+            await renderer.Click(carry, "Review prior loss");
+            Assert.True(renderer.HasInput(chat.Id, "passive prior rental loft 13000 13000"));
+            await renderer.Select(carry, 0, "primary");
+            await renderer.Select(carry, 0, "North", "oninput");
+            await renderer.Select(carry, 1, "18000", "oninput");
+            await renderer.Select(carry, 2, "18000", "oninput");
+            await renderer.Click(carry, "Review prior loss");
+            Assert.True(renderer.HasInput(chat.Id, "passive prior k1 north primary 18000 18000"));
+
             int qbi = await Render(FormReply("qbi-question25", Step("qbi")));
             await renderer.Select(qbi, 0, "simplified");
             await renderer.Select(qbi, 0, "0", "oninput");

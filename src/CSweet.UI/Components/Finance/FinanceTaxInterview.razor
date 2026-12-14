@@ -167,6 +167,11 @@
             </details>
         }
     }
+    @if (Personal && Year == 2025 && (Field is "prior review" or "records" or "complete" ||
+        Field.StartsWith("passive ") || Field.StartsWith("rental ") || Field.StartsWith("k1 ")))
+    {
+        <FinancePriorPassive @key="Field" Stage="Stage" />
+    }
     <small>Review the message below. Send it to save this answer and continue.</small>
     <div class="links">
         <button @onclick='() => Stage.InvokeAsync("questions")'>Show checklist</button>

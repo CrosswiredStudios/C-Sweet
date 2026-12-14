@@ -4,118 +4,142 @@ namespace CSweet.UI.Components.Finance;
 
 public static partial class ReturnForms2026
 {
-    // Independently derive the loss schedules from the verified E rows, never from chat prose.
-    // This path has no carry-ins, state differences or other MAGI adjustments.
+    // Part IV and V keep current income, current loss and prior loss separate.
+    // Parts VI and VII use overall losses. Part VIII goes back to gross losses.
+    private sealed record PassiveActivity(string Row, decimal Current, decimal Prior, decimal Claimed)
+    {
+        internal bool Rental => Row.StartsWith("IV", StringComparison.Ordinal);
+        internal decimal Profit => Math.Max(0, Current);
+        internal decimal Expense => Math.Max(0, -Current);
+        internal decimal Gross => Expense + Prior;
+        internal decimal Overall => Math.Max(0, Prior - Current);
+    }
+
     private static void PassiveForms(int wages, ActivityOrder order, Dictionary<string, decimal> e,
         Dictionary<string, Dictionary<string, decimal>> result)
     {
-        decimal[] rents = "ABC".Take(order.Properties.Length).Select(c => e[c + "21"]).ToArray();
-        int[] losses = Enumerable.Range(0, rents.Length).Where(i => rents[i] < 0).ToArray();
-        if (order.WithLosses != (losses.Length != 0)) throw Invalid();
+        var rows = new List<PassiveActivity>();
+        int count = order.Properties.Length;
+        for (int i = 0; i < count; i++)
+        {
+            char col = "ABC"[i];
+            if (order.Prior[i] > 0 && order.Buildings.Length > 0 && order.Buildings[i] != "0" &&
+                order.Buildings[i].Split(':').Length is 2 or 4) throw Invalid();
+            rows.Add(new("IV" + i, e[col + "21"], order.Prior[i], e.GetValueOrDefault(col + "22")));
+        }
+        for (int i = 0; i < order.Owners.Length; i++)
+        {
+            string prefix = "P" + "ABCD"[i];
+            if (e[prefix + "h"] > 0)
+                rows.Add(new("V" + (rows.Count - count), e[prefix + "h"], order.Prior[count + i], e[prefix + "g"]));
+        }
+        if (order.WithLosses != rows.Any(x => x.Gross > 0)) throw Invalid();
         if (!order.WithLosses) return;
 
-        decimal[] shares = "ABCD".Take(order.Owners.Length).Select(c => e["P" + c + "h"]).ToArray();
-        decimal profit = rents.Sum(x => Math.Max(0, x)), passive = shares.Sum();
-        var gross = losses.Select(i => -rents[i]).ToArray();
-        decimal total = gross.Sum(), net = profit + passive - total;
-        decimal modified = wages + e.GetValueOrDefault("29ak");
-        decimal room = Math.Max(0, Limits.PassiveCeiling - modified);
-        decimal cap = Math.Min(Limits.PassiveMaximum, Round(room * Limits.PassiveRate, 0));
-        decimal special = Math.Min(Math.Max(0, -net), cap);
-        decimal held = Math.Max(0, -net - special);
-        var f = new Dictionary<string, decimal>
+        var f = new Dictionary<string, decimal>();
+        foreach (var row in rows)
         {
-            ["1a"] = profit, ["1b"] = total, ["1c"] = 0, ["1d"] = profit - total,
-            ["2a"] = passive, ["2b"] = 0, ["2c"] = 0, ["2d"] = passive, ["3"] = net,
-            ["IVTa"] = profit, ["IVTb"] = total, ["IVTc"] = 0
-        };
+            if (row.Current < 0) f[row.Row + "b"] = row.Expense;
+            else f[row.Row + "a"] = row.Profit;
+            if (row.Prior > 0) f[row.Row + "c"] = row.Prior;
+            if (row.Overall > 0) f[row.Row + "e"] = row.Overall;
+            else f[row.Row + "d"] = row.Current - row.Prior;
+        }
+        void Totals(string line, string part, PassiveActivity[] activities)
+        {
+            f[line + "a"] = activities.Sum(x => x.Profit);
+            f[line + "b"] = activities.Sum(x => x.Expense);
+            f[line + "c"] = activities.Sum(x => x.Prior);
+            f[line + "d"] = f[line + "a"] - f[line + "b"] - f[line + "c"];
+            if (activities.Length > 0)
+                foreach (var col in "abc") f[part + "T" + col] = f[line + col];
+        }
+        Totals("1", "IV", rows.Take(count).ToArray());
+        Totals("2", "V", rows.Skip(count).ToArray());
+        decimal net = f["3"] = f["1d"] + f["2d"];
+        decimal special = 0;
         if (net < 0)
         {
-            f["4"] = -net;
-            f["5"] = Limits.PassiveCeiling;
-            f["6"] = modified;
-            if (room > 0)
+            if (f["1d"] < 0)
             {
-                f["7"] = room;
-                f["8"] = cap;
+                f["4"] = Math.Min(-net, -f["1d"]);
+                f["5"] = Limits.PassiveCeiling;
+                f["6"] = wages + e.GetValueOrDefault("29ak");
+                if (f["5"] > f["6"])
+                {
+                    f["7"] = f["5"] - f["6"];
+                    f["8"] = Math.Min(Limits.PassiveMaximum, Round(f["7"] * Limits.PassiveRate, 0));
+                }
+                special = f["9"] = Math.Min(f["4"], f.GetValueOrDefault("8"));
             }
-            f["9"] = special;
-            f["10"] = profit + passive;
+            f["10"] = f["1a"] + f["2a"];
             f["11"] = f["10"] + special;
         }
-        for (int i = 0; i < rents.Length; i++)
-        {
-            string row = "IV" + i;
-            if (rents[i] < 0) f[row + "b"] = f[row + "e"] = -rents[i];
-            else f[row + "a"] = f[row + "d"] = rents[i];
-        }
-        int other = 0;
-        foreach (decimal amount in shares.Where(x => x > 0))
-        {
-            string row = "V" + other++;
-            f[row + "a"] = f[row + "d"] = amount;
-        }
-        if (other > 0) f["VTa"] = passive;
 
-        var allocated = Apportion(gross, special);
-        var residual = gross.Select((x, i) => x - allocated[i]).ToArray();
+        decimal held = Math.Max(0, -net - special);
+        var losses = rows.Where(x => x.Overall > 0).ToArray();
+        if (losses.Length > 3) throw Invalid();
+        var rentals = losses.Where(x => x.Rental).Select(x => x.Overall).ToArray();
+        var allocations = Apportion(rentals, special);
+        var residual = losses.Select((x, i) => x.Overall - allocations.ElementAtOrDefault(i)).ToArray();
         var suspended = Apportion(residual, held);
-        var ratios = Apportion(gross, 1000000);
-        var residualRatios = Apportion(residual, residual.Sum() > 0 ? 1000000 : 0);
-        for (int i = 0; i < losses.Length; i++)
+        foreach (var row in rows)
         {
-            if (gross[i] - suspended[i] != e["ABC"[losses[i]] + "22"]) throw Invalid();
-            if (special > 0)
-            {
-                string row = "VI" + i;
-                f[row + "a"] = gross[i];
-                f[row + "b"] = ratios[i] / 1000000;
-                f[row + "c"] = allocated[i];
-                if (special < total) f[row + "d"] = residual[i];
-            }
-            if (net < 0 && special < total)
-            {
-                string row = "VII" + i;
-                f[row + "a"] = residual[i];
-                f[row + "b"] = residualRatios[i] / 1000000;
-                f[row + "c"] = suspended[i];
-                row = "VIII" + i;
-                f[row + "a"] = gross[i];
-                f[row + "b"] = suspended[i];
-                f[row + "c"] = gross[i] - suspended[i];
-            }
+            int index = Array.IndexOf(losses, row);
+            decimal disallowed = index < 0 ? 0 : suspended[index];
+            if (row.Gross - disallowed != row.Claimed) throw Invalid();
         }
         if (special > 0)
         {
-            f["VITa"] = total;
+            var ratios = Apportion(rentals, 1000000);
+            f["VITa"] = rentals.Sum();
             f["VITc"] = special;
-            if (special < total) f["VITd"] = total - special;
+            if (special < f["VITa"]) f["VITd"] = f["VITa"] - special;
+            for (int i = 0; i < rentals.Length; i++)
+            {
+                string row = "VI" + i;
+                f[row + "a"] = rentals[i];
+                f[row + "b"] = ratios[i] / 1000000;
+                f[row + "c"] = allocations[i];
+                if (special < f["VITa"]) f[row + "d"] = residual[i];
+            }
         }
-        if (net < 0 && special < total)
+        if (held > 0)
         {
-            f["VIITa"] = total - special;
+            var ratios = Apportion(residual, 1000000);
+            // Omit Part IV activities when Part VI fully absorbed those losses.
+            int start = special == rentals.Sum() ? rentals.Length : 0;
+            for (int i = start; i < losses.Length; i++)
+            {
+                string row = "VII" + (i - start);
+                f[row + "a"] = residual[i];
+                f[row + "b"] = ratios[i] / 1000000;
+                f[row + "c"] = suspended[i];
+                row = "VIII" + (i - start);
+                f[row + "a"] = losses[i].Gross;
+                f[row + "b"] = suspended[i];
+                f[row + "c"] = losses[i].Claimed;
+            }
+            f["VIITa"] = residual.Sum();
             f["VIITc"] = f["VIIITb"] = held;
-            f["VIIITa"] = total;
-            f["VIIITc"] = total - held;
+            f["VIIITa"] = losses.Skip(start).Sum(x => x.Gross);
+            f["VIIITc"] = f["VIIITa"] - held;
         }
         result["8582"] = f;
 
-        // California side 2 uses only the rentals before limits, then all Schedule E
-        // rows (even nonpassive shares) after limits. Passive K-1s go straight to Part V.
         var state = new Dictionary<string, decimal>(f);
-        for (int i = 0; i < rents.Length; i++)
+        for (int i = 0; i < count; i++)
         {
-            state[$"before{i}d"] = state[$"before{i}f"] = rents[i];
+            state[$"before{i}d"] = state[$"before{i}f"] = rows[i].Current;
             state[$"before{i}e"] = 0;
-            state[$"after{i}c"] = state[$"after{i}d"] =
-                rents[i] < 0 ? -e["ABC"[i] + "22"] : rents[i];
+            state[$"after{i}c"] = state[$"after{i}d"] = rows[i].Profit - rows[i].Claimed;
         }
-        for (int i = 0; i < shares.Length; i++)
+        for (int i = 0; i < order.Owners.Length; i++)
         {
-            int row = rents.Length + i;
-            state[$"after{row}c"] = state[$"after{row}d"] = shares[i] + e["P" + "ABCD"[i] + "k"];
+            string col = "P" + "ABCD"[i];
+            state[$"after{count+i}c"] = state[$"after{count+i}d"] = e[col+"h"] + e[col+"k"] - e[col+"g"];
         }
-        state["afterTc"] = state["afterTd"] = e["26"] + e.GetValueOrDefault("32");
+        state["afterTc"] = state["afterTd"] = e.GetValueOrDefault("26") + e.GetValueOrDefault("32");
         state["afterTe"] = 0;
         result["CA3801"] = state;
     }

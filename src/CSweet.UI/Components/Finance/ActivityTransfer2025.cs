@@ -17,17 +17,35 @@ public static partial class ReturnForms2026
     }
 
     private sealed record ActivityOrder(string[] Properties, string[] Owners, int Qualified, bool WithLosses,
-        string[] Buildings, string[] Earnings)
+        string[] Buildings, string[] Earnings, int[] Prior)
     {
         internal static ActivityOrder Read(string line)
         {
+            var balances = ScheduleRows(ref line, "prior");
             var earnings = ScheduleRows(ref line, "earn");
             var buildings = ScheduleRows(ref line, "build");
             bool losses = line.EndsWith("|pal", StringComparison.Ordinal);
             if (losses) line = line[..^4];
             if (line.Split('|') is not [var rentals, var shares, var count] || count.Length != 1 ||
                 count[0] is < '0' or > '5' || (rentals.Length == 0 && shares.Length == 0)) throw Invalid();
-            return new(Aliases(rentals, 3), Aliases(shares, 4, true), count[0] - '0', losses, buildings, earnings);
+            var properties = Aliases(rentals, 3);
+            var owners = Aliases(shares, 4, true);
+            var names = properties.Concat(owners).ToArray();
+            var prior = new int[names.Length];
+            if (balances.Length != 0)
+            {
+                if (!losses || balances.Length != names.Length) throw Invalid();
+                foreach (var (i, row) in balances.Index())
+                {
+                    string prefix = names[i] + ":";
+                    if (!row.StartsWith(prefix, StringComparison.Ordinal) ||
+                        row[prefix.Length..].Split(':') is not [var federal, var california] ||
+                        federal != california) throw Invalid();
+                    prior[i] = Whole(federal);
+                }
+                if (prior.All(n => n == 0)) throw Invalid();
+            }
+            return new(properties, owners, count[0] - '0', losses, buildings, earnings, prior);
         }
     }
 
@@ -64,7 +82,8 @@ public static partial class ReturnForms2026
                 if (e.HasAny(col + line)) cost += Take(col + line);
             values[col + "20"] = cost;
             values[col + "21"] = gross - cost;
-            if (cost > gross && Take(col + "22") > cost - gross) throw Invalid();
+            decimal loss = Math.Max(0, cost - gross) + order.Prior[col - 'A'];
+            if (loss > 99999999 || loss > 0 && Take(col + "22") > loss) throw Invalid();
             rents += gross;
             interest += mortgage;
             depreciation += wear;
@@ -80,23 +99,29 @@ public static partial class ReturnForms2026
             values["25"] = "ABC".Sum(c => values.GetValueOrDefault(c + "22"));
             values["26"] = values["24"] - values["25"];
         }
-        decimal passive = 0, active = 0;
+        decimal passive = 0, active = 0, released = 0;
         foreach (char col in "ABCD".Take(order.Owners.Length))
         {
             string row = "P" + col;
             decimal h = Take(row + "h"), k = Take(row + "k");
             if ((h == 0) == (k == 0)) throw Invalid();
-            values[row + "g"] = values[row + "i"] = 0;
+            int prior = order.Prior[order.Properties.Length + col - 'A'];
+            decimal allowed = Take(row + "g");
+            if (allowed > prior || prior > 0 && h == 0) throw Invalid();
+            released += allowed;
+            values[row + "i"] = 0;
             passive += h;
             active += k;
         }
-        decimal income = values.GetValueOrDefault("26") + passive + active;
+        decimal income = values.GetValueOrDefault("26") + passive + active - released;
         if (order.Owners.Length > 0)
         {
             values["29ah"] = passive;
             values["29ak"] = active;
-            values["29bg"] = values["29bi"] = values["31"] = 0;
-            values["30"] = values["32"] = passive + active;
+            values["29bg"] = values["31"] = released;
+            values["29bi"] = 0;
+            values["30"] = passive + active;
+            values["32"] = passive + active - released;
             values["41"] = income;
         }
         Exact(e, values);

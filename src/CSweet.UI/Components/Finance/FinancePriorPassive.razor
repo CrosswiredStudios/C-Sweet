@@ -1,0 +1,48 @@
+@using System.Text.RegularExpressions
+<details>
+    <summary>2024 suspended losses · Form 8582 and California Form 3801</summary>
+    <p>Use last year's Part VII column (c) for each continuing activity. Check the California return separately.
+        Leave out basis, at-risk and qualified business loss carryovers. For a rental, verify active participation in each loss year and 2025.</p>
+    <label>Activity
+        <select @bind="_kind" @bind:after="Reset">
+            <option value="rental">Direct rental</option>
+            <option value="primary">Passive partnership · primary</option>
+            <option value="spouse">Passive partnership · spouse on joint return</option>
+        </select>
+    </label>
+    <label>Existing @(_kind == "rental" ? "property" : "partnership") alias
+        <input autocomplete="off" maxlength="20" @bind="_alias" @bind:event="oninput" @bind:after="ClearAmounts" />
+    </label>
+    <label>Federal loss · whole dollars
+        <input autocomplete="off" inputmode="numeric" maxlength="8" @bind="_federal" @bind:event="oninput" />
+    </label>
+    <label>California loss · whole dollars
+        <input autocomplete="off" inputmode="numeric" maxlength="8" @bind="_california" @bind:event="oninput" />
+    </label>
+    @if (Command != null && _federal != _california)
+    {
+        <p>Different amounts require separate state preparation. Saving these amounts will pause the combined worksheet.</p>
+    }
+    <small>Use positive amounts. Two zeros remove this prior balance. Recheck the loss allocation after any change.</small>
+    <button disabled="@(Command == null)" @onclick="Review">Review prior loss</button>
+</details>
+
+@code {
+    [Parameter] public EventCallback<string> Stage { get; set; }
+    private string _kind = "rental", _alias = "", _federal = "", _california = "";
+    private void ClearAmounts() => _federal = _california = "";
+    private void Reset() { _alias = ""; ClearAmounts(); }
+    private static bool Whole(string value) => Regex.IsMatch(value, @"\A(0|[1-9][0-9]{0,7})\z");
+    private string? Command
+    {
+        get
+        {
+            var alias = _alias.Trim().ToLowerInvariant();
+            if (!Regex.IsMatch(alias, @"\A[a-z][a-z-]{0,19}\z") || !Whole(_federal) || !Whole(_california)
+                || _kind is not ("rental" or "primary" or "spouse")) return null;
+            string key = _kind == "rental" ? $"rental {alias}" : $"k1 {alias} {_kind}";
+            return $"passive prior {key} {_federal} {_california}";
+        }
+    }
+    private Task Review() => Command is { } command ? Stage.InvokeAsync(command) : Task.CompletedTask;
+}

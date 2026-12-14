@@ -214,27 +214,35 @@ function passiveLabels(data, add) {
     add("CA3801","after"+i+"a",label);
     add("CA3801","after"+i+"b",treatment);
   };
-  let loss=0, other=0;
+  const lossRows=[];
+  let other=0;
   data.properties.forEach((_,i)=>{
     const col="ABC"[i], label="Rental "+col;
     both("IV"+i+"n",label);
     add("CA3801","before"+i+"a",label);
     add("CA3801","before"+i+"b","Schedule E");
     adjustment(i,label,"Passive");
-    if(e[col+"21"]>=0) return;
-    for(const part of ["VI","VII","VIII"]) {
-      const row=part+loss;
-      if(pal[row+"a"]===undefined) continue;
-      both(row+"n",label);
-      both(row+"s","Sch E 22"+col);
-    }
-    loss++;
+    if(pal["IV"+i+"e"]>0) lossRows.push([label,"Sch E 22"+col]);
   });
+  const rentals=lossRows.length;
   data.owners.forEach((_,i)=>{
     const col="ABCD"[i], label="Sch E 28"+col, passive=e["P"+col+"h"]>0;
-    if(passive) both("V"+(other++)+"n",label);
+    if(passive) {
+      const row="V"+other++;
+      both(row+"n",label);
+      if(pal[row+"e"]>0) lossRows.push(["Partner "+col,label]);
+    }
     adjustment(data.properties.length+i,label,passive?"Passive":"Nonpassive");
   });
+  // A full rental allowance can leave only K-1 rows for Parts VII and VIII.
+  for(const part of ["VI","VII","VIII"]) {
+    const offset=part!=="VI" && pal.VITa>0 && pal.VITa===pal.VITc ? rentals : 0;
+    for(let i=0;pal[part+i+"a"]!==undefined;i++) {
+      const [label,line]=lossRows[offset+i];
+      both(part+i+"n",label);
+      both(part+i+"s",line);
+    }
+  }
 }
 
 function needsDescription(data) {
@@ -561,15 +569,28 @@ function start() {
       if(data.properties.length) checks.push("I verified ordinary residential rentals without real estate professional treatment, property types, ownership, expenses, prior depreciation and rental days. No personal use, substantial services, dispositions, unlisted new assets, changes in use or other unlisted schedules are required.");
       if(data.lines["8582"]) {
         const pal=data.lines["8582"];
-        put(box,"h3","Rental losses · Form 8582 and California Form 3801");
+        put(box,"h3","Passive losses · Form 8582 and California Form 3801");
+        const loss=(alias,prior,currentLoss,allowed)=>{
+          if(!prior && !currentLoss) return;
+          put(box,"p",alias+" · prior "+money(prior)+" · current loss "+money(currentLoss)+
+            " · allowed "+money(allowed)+" · suspended for 2026 "+money(prior+currentLoss-allowed));
+        };
         data.properties.forEach((alias,i)=>{
-          const col="ABC"[i],net=e[col+"21"],allowed=e[col+"22"];
-          if(net<0) put(box,"p",alias+" · allowed "+money(allowed)+" · suspended "+money(-net-allowed));
+          const col="ABC"[i];
+          loss("Rental "+col+" · "+alias,pal["IV"+i+"c"]||0,Math.max(0,-e[col+"21"]),e[col+"22"]||0);
         });
-        put(box,"p","Special allowance "+money(pal["9"]||0)+". Retain the suspended amount for each property with next year's records. Rental letters and partnership rows refer to Schedule E.");
-        checks.push("I verified active participation, at least 10% ownership throughout, full basis and at-risk amounts, modified income and identical California treatment. No prior suspensions, passive credits, dispositions, grouped activities, publicly traded partnerships or other passive activities apply.");
+        let row=0;
+        data.owners.forEach((alias,i)=>{
+          const col="P"+"ABCD"[i];
+          if(e[col+"h"]>0) {
+            loss("K-1 · "+alias.replace(":"," · "),pal["V"+row+"c"]||0,0,e[col+"g"]);
+            row++;
+          }
+        });
+        put(box,"p","Special allowance "+money(pal["9"]||0)+". Retain these balances for next year's records. Check any qualified business loss tracking separately.");
+        checks.push("I verified the listed prior balances against the 2024 federal and California returns. I confirmed each activity remained passive, rental active participation and at least 10% ownership in the loss years and 2025, full basis and at-risk amounts, modified income and identical California treatment. No unlisted suspensions, passive credits, dispositions, grouped activities, publicly traded partnerships or other passive activities apply.");
       }
-      if(data.owners.length) checks.push("I verified each positive partnership share and its passive treatment. There are no foreign partnerships, basis or at-risk attachments, separately reportable items, unreimbursed expenses, unlisted self-employment income, prior losses or special line 27 items.");
+      if(data.owners.length) checks.push("I verified each positive partnership share and its passive treatment. There are no foreign partnerships, basis or at-risk attachments, separately reportable items, unreimbursed expenses, unlisted self-employment income, unlisted prior losses or special line 27 items.");
       checks.push("I verified the qualified business income decision and any carryover, all required statements, Medicare wages, investment income tax, AMT, capital gains and other filing obligations. No additional taxes or schedules apply.");
     }
   }
@@ -713,7 +734,7 @@ function start() {
         ". California · Include the state copies of each W-2"+(docs["8812"]?" and the required federal return and schedules.":" and check the Form 540 attachment instructions.");
       if(docs.E) {
         el("attachments").textContent="Attach W-2s, Schedule 1 and Schedule E, plus any Schedule 8812, Form 8995, Schedule 2, individual Schedules SE and applicable Forms 4562. Verify required statements and include a copy of the completed federal return with all supporting schedules for California.";
-        if(docs["8582"]) el("attachments").textContent+=" Check the filing exceptions for Form 8582 and California Form 3801 separately. Include each required form, including California side 2 when filing 3801. Verify activity descriptions and the carryover for each property.";
+        if(docs["8582"]) el("attachments").textContent+=" Check the filing exceptions for Form 8582 and California Form 3801 separately. Include each required form, including California side 2 when filing 3801. Verify activity descriptions and the carryover for each property and K-1 recipient.";
         el("missing").textContent+=" Inspect the printed checkboxes for Schedule E questions A and 27 when applicable. Viewers can hide a stored checkmark. Verify addresses, property types, partnership names, EINs and Form 8995 rows. Complete any omissions manually.";
       }
       }

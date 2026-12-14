@@ -63,7 +63,7 @@ The original forms kit also pins [IRS Schedule B-1, August 2019](https://www.irs
 
 ## Testing the 2025 transfer
 
-Use TaxPrep 0.20.0 with this client. `scripts/build-official-kit.py` consumes the same pinned 2025 files including the additional Schedule EIC attachment and checks the agent table digests. After reviewing a new edition, regenerate the original form resource separately, inspect each widget and update `ReturnForms2026.OfficialPin` only after verification. Use `--check` for read-only comparison.
+Use TaxPrep 0.21.0 with this client. `scripts/build-official-kit.py` consumes the same pinned 2025 files including the additional Schedule EIC attachment and checks the agent table digests. After reviewing a new edition, regenerate the original form resource separately, inspect each widget and update `ReturnForms2026.OfficialPin` only after verification. Use `--check` for read-only comparison.
 
 ```powershell
 python scripts/build-official-kit.py artifacts/public-forms/2025 ../CSweet.Agent.Finance.TaxPrep --check
@@ -82,7 +82,7 @@ A passing run verifies the supported draft paths. Remaining work includes federa
 
 ### 2025 residential assets and member statements
 
-TaxPrep 0.20.0 uses revision 5 without changing the rate table or recovery period. `ReturnFile.RecordBuilding` and `ReturnForms2026.BuildingForms` separately validate whole-dollar basis, available days, asset months and the Schedule E line 18 cross-check. In `|build=` a current-year building uses a month and basis pair followed by at most one new improvement pair. A prior building uses its four-digit year, month and basis followed by one or two improvement pairs. Zero indicates no Form 4562 for the property. The agent includes each improvement in the loss review fingerprint.
+TaxPrep 0.21.0 uses revision 5 without changing the rate table or recovery period. `ReturnFile.RecordBuilding` and `ReturnForms2026.BuildingForms` separately validate whole-dollar basis, available days, asset months and the Schedule E line 18 cross-check. In `|build=` a current-year building uses a month and basis pair followed by at most one new improvement pair. A prior building uses its four-digit year, month and basis followed by one or two improvement pairs. Zero indicates no Form 4562 for the property. The agent includes each improvement in the loss review fingerprint.
 
 `ReturnFile.WriteRoster` appends optional `|qbi=` rows after any box 14 rows. `ReturnForms2026.PartnershipStatements` requires one ordinary share, qualified W-2 wage amount and UBIA amount for each member in order. Each ordinary share must match box 1. Check wages, UBIA, the trade classification and partner adjustments independently. Earlier kits remain separate snapshots.
 
@@ -96,4 +96,12 @@ Run `Test-TaxEdition.ps1` with Windows OCR and PDFBox. `WindowsOcrSyntheticPhoto
 
 To exercise the offline controls, run `python scripts/verify-official-kit.py <synthetic-run-directory> artifacts/public-forms/2025 --browser` after the annual test. Add `--windows-ocr` for a run with those fixtures. This optional test needs the Playwright Node module and Chromium. For existing installations set `CSWEET_TEST_PLAYWRIGHT` to the local module directory and `CSWEET_TEST_CHROMIUM` to the browser executable. No browser dependency ships with the kit.
 
-`verify-offline-guide.cjs` opens the verified synthetic guides for `books25` and `improvements25` in fresh offline contexts. It tests unanswered questions, the warning for outstanding forms, invalidation of stale output, actual XFDF downloads with and without identity, and cleanup. Never run the verification scripts against taxpayer files.
+`verify-offline-guide.cjs` opens the verified synthetic guides for `books25`, `improvements25` and `prior25` in fresh offline contexts. It tests unanswered questions, the warning for outstanding forms, invalidation of stale output, actual XFDF downloads with and without identity, and cleanup. Never run the verification scripts against taxpayer files.
+
+### 2025 Schedule E carryovers
+
+`ReturnFile.RecordPrior` retains both opening amounts for each alias and recipient. `PlanLosses` binds the 2025 confirmation to the sources and reviewed edition. The optional final `|prior=` section follows any payroll rows and requires `|pal`. It contains the ordered rentals and then the K-1 recipients, with both opening balances for each entry, including zeros. `ActivityOrder.Read` rejects mismatched balances, names, ordering and malformed fields. `PassiveForms` recomputes each amount from Schedule E before Finance permits a transfer. Earlier cases require a fresh review if their confirmation predates the changed inputs.
+
+Recheck [2025 IRS instructions](https://www.irs.gov/pub/irs-prior/i8582--2025.pdf), [Schedule E](https://www.irs.gov/pub/irs-prior/i1040se--2025.pdf) and [California instructions](https://www.ftb.ca.gov/forms/2025/2025-3801-instructions.html) for each new edition. Parts IV and V keep current income and losses separate from prior suspensions. Cap Part II by the smaller of the overall rental and combined losses. Allocate the allowance to eligible rental rows in Part VI, then use remaining overall losses for Part VII. Part VIII uses the gross losses from columns (b) and (c) before subtracting the suspended amount. Preserve whole-dollar totals and the line 3 stop condition.
+
+`Photo2025CarriesSuspensionsByRentalAndRecipientThroughTwoPartnerships` tests a state mismatch, redelivery and corrected allocations. `Finance2025MatchesEachPriorLossToItsSourceAndScheduleE` rechecks the actual packets including a profitable rental, a passive K-1 without rentals and a mixed household. `WindowsOcrSyntheticPhotoToCaliforniaKit` produces the additional `ocr-prior25` kit using two children and both actual agent-generated K-1 amounts. The fixed example assumes the released spouse loss reduces the separately reviewed qualified business income. Never infer that adjustment from the loss alone.

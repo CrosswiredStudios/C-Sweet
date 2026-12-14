@@ -292,7 +292,7 @@ def verify(folder, forms, sample, jar, browser=False):
                                     capture_output=True, timeout=30)
             check(result.returncode == 0, f"{sample} offline checks: {result.stderr[-1200:]}")
             transfers = json.loads(result.stdout)
-            if browser and sample in ("books25", "improvements25"):
+            if browser and sample in ("books25", "improvements25", "prior25"):
                 guide = Path(root) / "Start.html"
                 guide.write_bytes(page.encode("utf-8"))
                 test = Path(__file__).with_name("verify-offline-guide.cjs")
@@ -334,6 +334,61 @@ def verify(folder, forms, sample, jar, browser=False):
                 check(values["topmostSubform[0].Page2[0].f2_35[0]"] == "6954", "federal due")
             if key == "EIC":
                 check("345-67-8901" in values.values() and "12" in values.values(), "missing EIC child")
+            prior = sample in ("prior25", "released25", "partner-prior25", "ocr-prior25")
+            if prior:
+                def verify_fields(expected):
+                    for name, amount in expected.items():
+                        check(any((n == name or n.endswith("." + name + "[0]")) and v == str(amount)
+                                  for n, v in pairs), f"{sample} {key} {name}")
+                if key == "S1":
+                    verify_fields({"f1_09": {"prior25": -3000, "released25": 7000, "partner-prior25": 0, "ocr-prior25": 39000}[sample]})
+                if sample == "ocr-prior25":
+                    if key == "8582":
+                        verify_fields({"f1_05":6000, "f1_09":3000, "f1_11":39000,
+                                       "f2_07":"Sch E 28B", "f2_10":3000, "f2_11":5000})
+                    if key == "CA3801":
+                        verify_fields({"3801_1005":6000, "3801_1009":3000, "3801_2088":5000, "3801_2103":39000})
+                    if key == "E":
+                        verify_fields({"f1_74":6000, "f1_84":22000, "f2_20":3000, "f2_21":8000,
+                                       "f2_47":17000, "f2_78":39000})
+                    if key == "1040":
+                        verify_fields({"f2_31":3182})
+                    if key == "CA540":
+                        verify_fields({"540_form_5007":730})
+                elif sample == "prior25":
+                    if key == "8582":
+                        verify_fields({"f1_05":14000,"f1_09":18000,"f1_11":-50000,"f1_12":44000,
+                            "f1_14":128000,"f1_17":11000,"f1_19":25000,"f1_23":1000,"f1_29":13000,
+                            "f1_31":11000,"f2_04":18000,"f2_06":6000,"f2_40":8250,"f2_46":2750,
+                            "f2_74":24750,"f2_79":8250,"f2_84":6000,"f2_108":"Partner A","f2_109":"Sch E 28A",
+                            "f2_110":18000,"f2_111":6000,"f2_112":12000,"f2_123":64000,"f2_124":39000,"f2_125":25000})
+                    if key == "CA3801":
+                        verify_fields({"3801_"+str(n):v for n,v in {1005:14000,1009:18000,1011:-50000,
+                            1012:44000,1017:11000,1019:25000,2010:2000,2076:-8250,2080:-2750,2084:0,
+                            2088:8000,2102:-3000,2103:-3000,2104:0,3004:1000,3010:13000,3037:18000,
+                            3115:6000,3144:"Partner A",3145:"Sch E 28A",3148:12000,3160:39000}.items()})
+                    if key == "E":
+                        verify_fields({"f1_71":-32000,"f1_72":2000,"f1_74":8250,"f1_75":4750,"f1_82":2000,
+                            "f1_83":13000,"f1_84":-11000,"f2_15":12000,"f2_16":12000,"f2_40":12000,
+                            "f2_45":20000,"f2_46":12000,"f2_47":8000,"f2_78":-3000})
+                    if key == "CA540":
+                        verify_fields({"540_form_5006":1299})
+                elif sample == "released25":
+                    if key == "8582":
+                        verify_fields({"f1_05":5000, "f1_11":7000, "f1_24":7000})
+                        check(not any(n.endswith(".f1_12[0]") for n,v in pairs), "line 3 stop")
+                    if key == "CA3801":
+                        verify_fields({"3801_1005":5000,"3801_2076":7000})
+                    if key == "E":
+                        verify_fields({"f1_71":12000,"f1_74":5000,"f1_82":12000,"f1_83":5000,"f1_84":7000})
+                else:
+                    if key == "8582":
+                        verify_fields({"f1_09":18000,"f1_11":-6000,"f1_19":12000,"f2_74":6000})
+                        check(not any(n.endswith(".f1_17[0]") for n,v in pairs), "unexpected rental allowance")
+                    if key == "CA3801":
+                        verify_fields({"3801_1009":18000,"3801_2076":0,"3801_3160":6000})
+                    if key == "E":
+                        verify_fields({"f2_15":12000,"f2_16":12000,"f2_47":0})
             if sample == "loss25":
                 def field(tag):
                     return next(v for n,v in pairs if n.endswith("." + tag + "[0]"))
@@ -421,16 +476,16 @@ def verify(folder, forms, sample, jar, browser=False):
                 else:
                     check(any(n.endswith(".c1_1[1]") and v == "2" for n,v in pairs), "Schedule E A No")
                     check(not any(".c1_2[" in n for n,v in pairs), "unexpected Schedule E question B")
-            if key == "E" and sample not in ("loss25","cap25") and not earnings:
+            if key == "E" and not prior and sample not in ("loss25","cap25") and not earnings:
                 get = lambda tag: next(v for n,v in pairs if n.endswith("." + tag + "[0]"))
                 check(get("f1_3").startswith("1 Test") and get("f1_4").startswith("2 Test"), "property order")
                 check(get("f1_71") == "14000" and get("f1_72") == "14000", "net rents")
                 check(get("f2_16") == "12000" and get("f2_21") == "8000" and get("f2_78") == "48000", "Schedule E")
                 check(get("f2_4") == "P" and get("f2_8") == "12-3456781", "Schedule E row 28")
-            if key == "S1" and not earnings and sample != "cap25":
+            if key == "S1" and not prior and not earnings and sample != "cap25":
                 check(any(n.endswith(".f1_09[0]") and v == ("-3000" if sample == "loss25" else "48000") for n,v in pairs), "Schedule 1")
             if key == "8995":
-                check(any(n.endswith(".f1_31[0]") and v == ("3717" if earnings else "4000") for n,v in pairs), "QBI deduction")
+                check(any(n.endswith(".f1_31[0]") and v == ("3717" if earnings else "3400" if sample == "ocr-prior25" else "4000") for n,v in pairs), "QBI deduction")
             if sample == "ocr-activity25" and key == "1040":
                 check(values["topmostSubform[0].Page2[0].f2_31[0]"] == "2174", "revised federal refund")
             if sample == "ocr-activity25" and key == "CA540":
@@ -505,5 +560,5 @@ if __name__ == "__main__":
     opts = cli.parse_args()
     if opts.pdfbox:
         check(hashlib.sha512(opts.pdfbox.read_bytes()).hexdigest() == PDFBOX_SHA512, "Unrecognized PDFBox binary")
-    for sample in ["wages25", "family25", "single25", "household25", "qbi25", "north25", "south25", "loss25", "members25", "payroll25", "earnings25", "cap25", "improvements25", "statement25", "books25"] + (["ocr-family25", "ocr-activity25", "ocr-earnings25", "ocr-improvements25"] if opts.windows_ocr else []):
+    for sample in ["wages25", "family25", "single25", "household25", "qbi25", "north25", "south25", "loss25", "prior25", "released25", "partner-prior25", "members25", "payroll25", "earnings25", "cap25", "improvements25", "statement25", "books25"] + (["ocr-family25", "ocr-activity25", "ocr-earnings25", "ocr-improvements25", "ocr-prior25"] if opts.windows_ocr else []):
         verify(opts.folder, opts.forms, sample, opts.pdfbox, opts.browser)
