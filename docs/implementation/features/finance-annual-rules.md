@@ -63,7 +63,7 @@ The original forms kit also pins [IRS Schedule B-1, August 2019](https://www.irs
 
 ## Testing the 2025 transfer
 
-Use TaxPrep 0.19.0 with this client. `scripts/build-official-kit.py` consumes the same pinned 2025 files including the additional Schedule EIC attachment and checks the agent table digests. After reviewing a new edition, regenerate the original form resource separately, inspect each widget and update `ReturnForms2026.OfficialPin` only after verification. Use `--check` for read-only comparison.
+Use TaxPrep 0.20.0 with this client. `scripts/build-official-kit.py` consumes the same pinned 2025 files including the additional Schedule EIC attachment and checks the agent table digests. After reviewing a new edition, regenerate the original form resource separately, inspect each widget and update `ReturnForms2026.OfficialPin` only after verification. Use `--check` for read-only comparison.
 
 ```powershell
 python scripts/build-official-kit.py artifacts/public-forms/2025 ../CSweet.Agent.Finance.TaxPrep --check
@@ -82,8 +82,18 @@ A passing run verifies the supported draft paths. Remaining work includes federa
 
 ### 2025 residential assets and member statements
 
-TaxPrep 0.19.0 uses revision 5 without changing the rate table or recovery period. `ReturnFile.RecordBuilding` and `ReturnForms2026.BuildingForms` separately validate whole-dollar basis, available days, asset months and the Schedule E line 18 cross-check. In `|build=` a current-year building uses a month and basis pair followed by at most one new improvement pair. A prior building uses its four-digit year, month and basis followed by one or two improvement pairs. Zero indicates no Form 4562 for the property. The agent includes each improvement in the loss review fingerprint.
+TaxPrep 0.20.0 uses revision 5 without changing the rate table or recovery period. `ReturnFile.RecordBuilding` and `ReturnForms2026.BuildingForms` separately validate whole-dollar basis, available days, asset months and the Schedule E line 18 cross-check. In `|build=` a current-year building uses a month and basis pair followed by at most one new improvement pair. A prior building uses its four-digit year, month and basis followed by one or two improvement pairs. Zero indicates no Form 4562 for the property. The agent includes each improvement in the loss review fingerprint.
 
 `ReturnFile.WriteRoster` appends optional `|qbi=` rows after any box 14 rows. `ReturnForms2026.PartnershipStatements` requires one ordinary share, qualified W-2 wage amount and UBIA amount for each member in order. Each ordinary share must match box 1. Check wages, UBIA, the trade classification and partner adjustments independently. Earlier kits remain separate snapshots.
 
 Run `Test-TaxEdition.ps1` with Windows OCR and PDFBox. `WindowsOcrSyntheticPhotoToCaliforniaKit` uses a synthetic photo and retained case. `Finance2025SeparatesPriorBuildingAndStructuralAdditionsOnForm4562` and `Finance2025BindsStatementAToEachReviewedK1` consume the resulting transfers. `verify-official-kit.py` tests the two Form 4562 rows, prior depreciation, both settlements, K-1 box 20, per-recipient statement isolation and print cleanup.
+
+### 2025 partnership books and rental disclosures
+
+`ReturnFile.BooksQuestion` checks the entered ledger and every closing review. `WriteBookRows` adds `|close=` in roster order and `|books=` for the cash, net income and short and long note balances. `ReturnForms2026.ReconcileBooks` independently checks both sides of Schedule L and reconstructs the income analysis, M-1, M-2 and Schedule K. Recheck [box 19 and the analysis rules](https://www.irs.gov/pub/irs-prior/i1065--2025.pdf) and [California conformity](https://www.ftb.ca.gov/forms/2025/2025-568-booklet.html) each year. Reject older transfers with unreviewed withdrawals or falling liabilities. Request a new interview review and transfer for that entity. Keep past downloads separate.
+
+`CashBooksReopenAfterCapitalOrDebtChangesAndKeepDistributionsOutOfProfit` checks corrections through the public callback. `Finance2025ReconcilesBooksAndSeparatesCashFromDebtRelief` consumes the business transfer. The `books25` test checks $6,000 of cash and $200 of debt relief against $6,200 on Schedule K, $26,000 of closing capital and $26,800 of assets. For the household, `OfficialTransfer2025.html` uses `paymentEntries` to require fresh answers to Schedule E questions A and B and a shared line 19 description when applicable. This same function handles Form 1065 Schedule B 16a and 16b independently for each entity. Reject positive Statement A UBIA for a cash-only balance sheet. The Windows OCR tests exercise these entries in the combined rental and partnership kit. Verify printed checkbox appearances in the intended viewer even after successful PDFBox imports.
+
+To exercise the offline controls, run `python scripts/verify-official-kit.py <synthetic-run-directory> artifacts/public-forms/2025 --browser` after the annual test. Add `--windows-ocr` for a run with those fixtures. This optional test needs the Playwright Node module and Chromium. For existing installations set `CSWEET_TEST_PLAYWRIGHT` to the local module directory and `CSWEET_TEST_CHROMIUM` to the browser executable. No browser dependency ships with the kit.
+
+`verify-offline-guide.cjs` opens the verified synthetic guides for `books25` and `improvements25` in fresh offline contexts. It tests unanswered questions, the warning for outstanding forms, invalidation of stale output, actual XFDF downloads with and without identity, and cleanup. Never run the verification scripts against taxpayer files.

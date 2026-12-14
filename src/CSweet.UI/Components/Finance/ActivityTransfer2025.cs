@@ -62,7 +62,6 @@ public static partial class ReturnForms2026
             decimal cost = mortgage + wear + Take(col + "14") + Take(col + "13");
             foreach (string line in new[] { "5", "6", "7", "8", "9", "10", "11", "15", "16", "17", "19" })
                 if (e.HasAny(col + line)) cost += Take(col + line);
-            if (e.OrZero(col + "19") != 0) throw Invalid();
             values[col + "20"] = cost;
             values[col + "21"] = gross - cost;
             if (cost > gross && Take(col + "22") > cost - gross) throw Invalid();
@@ -159,7 +158,7 @@ public static partial class ReturnForms2026
             california[$"D{j}"] = member[$"D{j}"] = terms[j + 3];
         }
         if (Math.Abs(member["1"] - terms[0] * profit / 100) > 0.5m || member["L3"] != member["1"] ||
-            member["L4"] != 0 || member["L5"] != 0 || (member["L1"] <= 0 || member["L6"] <= 0) && terms[2] != 0)
+            member["L4"] != 0 || (member["L1"] <= 0 || member["L6"] <= 0) && terms[2] != 0)
             throw Invalid();
     }
 

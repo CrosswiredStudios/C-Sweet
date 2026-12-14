@@ -140,7 +140,11 @@ def bindings(kind, raw):
             for i, col in enumerate("ABC"):
                 widget(col + "address", 1, 6+i)
                 widget(col + "type", 1, 9+i)
+            widget("1099yes", 1, 2, "1")
             widget("1099no", 1, 3, "2")
+            widget("file1099yes", 1, 4, "1")
+            widget("file1099no", 1, 5, "2")
+            widget("otherLabel", 1, 70)
             widget("names2", 2, 0)
             widget("ssn2", 2, 1)
             widget("27no", 2, 3, "2")
@@ -167,9 +171,24 @@ def bindings(kind, raw):
         widget("noEntities", 2, 8, "2")
         widget("hasOwners", 2, 9, "1")
         widget("noOwners", 2, 10, "2")
+        # Schedule B questions 16a and 16b.
+        widget("1099yes", 3, 17, "1")
+        widget("1099no", 3, 18, "2")
+        widget("file1099yes", 3, 19, "1")
+        widget("file1099no", 3, 20, "2")
         for key, index in dict(name=3, street=4, city=6, state=7, zip=9, ein=13, members=25).items():
             widget(key, 1, index)
         widget("analysis1", 6, 0)
+        # LLC members are reported on the limited-partner row for this analysis.
+        widget("analysisActive", 6, 8)
+        widget("analysisPassive", 6, 9)
+        widget("K19a", 5, 51)
+        for line, index in [("1",14), ("14",86), ("16",94), ("19b",110), ("21",118), ("22",122)]:
+            widget("L"+line+"b", 6, index)
+            widget("L"+line+"d", 6, index+2)
+        for key, index in dict(M1_1=125, M1_5=132, M1_8=139, M1_9=140, M2_1=141, M2_2a=142,
+                               M2_3=144, M2_5=147, M2_6a=148, M2_8=153, M2_9=154).items():
+            widget(key, 6, index)
         widget("K14a", 5, 28)
         widget("K14c", 5, 30)
     elif kind == "K1":
@@ -178,6 +197,8 @@ def bindings(kind, raw):
         widget("domestic", 1, 15, "1")
         widget("individual", 1, 20)
         widget("noBuiltIn", 1, 45, "2")
+        for i, label in enumerate(("code19", "amount19", "code19Second", "amount19Second"), 96):
+            widget(label, 1, i)
         widget("codeZ", 1, 100)
         widget("statement", 1, 101)
         for index, label in enumerate(("codeA", "14a", "codeC", "14c"), 75):
@@ -188,6 +209,14 @@ def bindings(kind, raw):
         for key, index in dict(ein=7, company=8, ssn=11, member=12).items():
             widget(key, 1, index)
     elif kind == "CA568":
+        for line, number in [("1",6001), ("14",6045), ("16",6049), ("19b",6057), ("21",6061), ("22",6063)]:
+            register("L"+line+"b", f"Form 568 - {number}")
+            register("L"+line+"d", f"Form 568 - {number+1}")
+        for key, number in dict(assets=1019, K19aFed=5107, K19aCA=5109, K21aFed=5121, K21aCA=5123,
+                                K21active=5125, K21passive=5126, M1_1=6065, M1_5=6073, M1_8=6080,
+                                M1_9=6081, M2_1=6082, M2_2a=6083, M2_3=6085, M2_5=6087, M2_6a=6088,
+                                M2_8=6091, M2_9=6092).items():
+            register(key, f"Form 568 - {number}")
         for key, number in dict(started=1018, code=2007, activity=2008, product=2009).items():
             register(key, f"Form 568 - {number}")
         register("cash", "Form 568 - 1015 RB", "0")
@@ -199,6 +228,8 @@ def bindings(kind, raw):
                                 IW1a=7001, IW7=7011, **{"8":1033, "14":1038}).items():
             register(key, f"Form 568 - {number}")
     elif kind == "CAK1":
+        register("19bFed", "Sch K-1 (568) Form - 3075")
+        register("19dCA", "Sch K-1 (568) Form - 3077")
         register("individual", "Sch K-1 (568) Form - 1016 RB", "See instructions. (1) Individual")
         register("domestic", "Sch K-1 (568) Form - 1027 RB", "1")
         register("resident", "Sch K-1 (568) Form - 2004 RB", "0")

@@ -37,27 +37,51 @@ const person = data.business ? {
     children:["345678901","456789012"].slice(0,data.kids).map((ssn,i)=>({first:"Test",last:"Child",ssn,dob:"201"+(i+2)+"-01-07",relation:"Child"})),
     address:{street:"77 Example <A>",unit:"",city:"Sacramento",zip:"95814",county:"Sacramento"}
 };
-const redacted = prepare(data,null);
+const reporting=data.business ? (data.statements.length?"yes":data.lines.B1?"no":"none") :
+    needsDescription(data) ? (data.jobs[0][0]===60000?"no":"yes") : "none";
+const reviewed=(input,profile)=>prepare(input,profile,{reporting,other:"Association dues"});
+if(data.business || data.properties.length) {
+    assert.throws(()=>prepare(data,null));
+    assert.throws(()=>prepare(data,null,{reporting:"unsure"}));
+    if(needsDescription(data)) {
+        assert.throws(()=>prepare(data,null,{reporting:"none"}));
+        for(const other of ["", "123456789","<script>", "X".repeat(25)])
+            assert.throws(()=>prepare(data,null,{reporting:"yes",other}));
+    }
+    for(const response of ["none","yes","no"]) {
+        const e=prepare(data,null,{reporting:response,other:"Association dues"})[data.business?"1065":"E"];
+        assert.deepEqual(e.filter(f=>f.key.includes("1099")).map(f=>f.key),
+            response==="none"?["1099no"]:["1099yes","file1099"+response]);
+    }
+}
+const redacted = reviewed(data,null);
 assert(!JSON.stringify(redacted).includes('123456789'));
 assert(!JSON.stringify(redacted).includes('Example'));
 const bad = structuredClone(person);
 (data.business ? bad.members[0] : bad.primary).ssn = '000123456';
-assert.throws(()=>prepare(data,bad));
+assert.throws(()=>reviewed(data,bad));
 if (data.business) {
     for(const [key,value] of [["method","invalid"],["code","123"],["caCode","X"],["assets","-1"],
         ["started","2021-02-29"],["caStarted","2020-10-14"],["caStarted","2026-02-23"]]) {
-        assert.throws(()=>prepare(data,{...person,company:{...company,[key]:value}}));
+        assert.throws(()=>reviewed(data,{...person,company:{...company,[key]:value}}));
     }
     const wrongMember=structuredClone(person);
     wrongMember.members[0].role="";
-    assert.throws(()=>prepare(data,wrongMember));
+    assert.throws(()=>reviewed(data,wrongMember));
+    if(data.lines["1065"].assets!==undefined) {
+        assert.throws(()=>reviewed(data,person));
+        delete company.assets;
+        assert.throws(()=>reviewed(data,{...person,company:{...company,method:"accrual"}}));
+        const same=reviewed(data,{...person,company:{...company,assets:String(data.lines["1065"].assets)}});
+        assert.equal(same["1065"].filter(f=>f.key==="assets").length,1);
+    }
     if(data.lines.B1) {
         const invalid=structuredClone(data);
         invalid.lines.B1.percent0++;
-        assert.throws(()=>prepare(invalid,person));
+        assert.throws(()=>reviewed(invalid,person));
         const missing=structuredClone(person);
         missing.members[0].country="";
-        assert.throws(()=>prepare(data,missing));
+        assert.throws(()=>reviewed(data,missing));
         assert.equal(redacted.B1.length,1);
         assert.equal(redacted.B1[0].value,"60");
     }
@@ -80,9 +104,15 @@ if (data.business) {
         assert(printed && classes.size===0 && output.length===0);
     }
     if(data.statements.length) {
+        const cashOnly=data.lines["1065"].assets!==undefined;
+        if (cashOnly) {
+            const conflict=structuredClone(data);
+            conflict.statements[0].Ubia=1;
+            assert.throws(()=>reviewed(conflict,person));
+        }
         const altered=structuredClone(data);
         altered.statements[0].Ordinary++;
-        assert.throws(()=>prepare(altered,person));
+        assert.throws(()=>reviewed(altered,person));
         const output=[], classes=new Set();
         const page={replaceChildren:()=>output.splice(0)};
         globalThis.document={getElementById:()=>page,body:{classList:{add:v=>classes.add(v),remove:v=>classes.delete(v)}}};
@@ -96,7 +126,7 @@ if (data.business) {
                 assert(output.includes("Partner · "+m.name+" · ID "+m.ssn));
                 assert(!output.some(v=>String(v).includes(other.name)||String(v).includes(other.ssn)));
                 assert.equal(output[output.indexOf("Ordinary business income (loss)")+1],String(item.Ordinary));
-                assert.equal(output[output.indexOf("UBIA of qualified property")+1],i?"6000":"9000");
+                assert.equal(output[output.indexOf("UBIA of qualified property")+1],cashOnly?"0":i?"6000":"9000");
                 assert.equal(output[output.indexOf("W-2 wages")+1],"0");
                 printed++;
             }};
@@ -109,7 +139,7 @@ if (data.business) {
         globalThis.window={print:()=>{
             assert(output.includes("2025 Form 1065 · Schedule K, line 20c"));
             assert.equal(output[output.indexOf("Ordinary business income (loss)")+1],"20000");
-            assert.equal(output[output.indexOf("UBIA of qualified property")+1],"15000");
+            assert.equal(output[output.indexOf("UBIA of qualified property")+1],cashOnly?"0":"15000");
             assert(!output.some(v=>person.members.some(m=>String(v).includes(m.ssn)||String(v).includes(m.name))));
             summary=true;
         }};
@@ -121,24 +151,24 @@ if (data.business) {
     }
     const duplicate = structuredClone(person);
     duplicate.members[1].ssn = person.members[0].ssn;
-    assert.throws(()=>prepare(data,duplicate));
+    assert.throws(()=>reviewed(data,duplicate));
 }
 if (data.properties.length) {
     const wrong = structuredClone(person);
     wrong.rentals[0].kind = "9";
-    assert.throws(()=>prepare(data,wrong));
+    assert.throws(()=>reviewed(data,wrong));
 }
 if (data.joint) {
     const duplicate = structuredClone(person);
     duplicate.spouse.ssn = person.primary.ssn;
-    assert.throws(()=>prepare(data,duplicate));
+    assert.throws(()=>reviewed(data,duplicate));
 }
 if (data.kids) {
     const adult = structuredClone(person);
     adult.children[0].dob = '2006-11-11';
-    assert.throws(()=>prepare(data,adult));
+    assert.throws(()=>reviewed(data,adult));
 }
-const output = Object.entries(prepare(data,person)).map(([name,fields])=>[name,xfdf(name,fields)]);
+const output = Object.entries(reviewed(data,person)).map(([name,fields])=>[name,xfdf(name,fields)]);
 console.log(JSON.stringify(Object.fromEntries(output)));
 """
 
@@ -195,7 +225,54 @@ def roundtrip(jar, original, xml, values, form):
             check(str(f.get("/V")) == value, "import " + key)
 
 
-def verify(folder, forms, sample, jar):
+def verify_books(key, pairs, distributed):
+    """Independent expected values from the synthetic ledger and two member statements."""
+    def field(tag, expected):
+        matches = [v for name, v in pairs if name.endswith("." + tag + "[0]") or name == tag]
+        check(matches == [str(expected)], f"{key} {tag} expected {expected}, got {matches}")
+
+    total = 6200 if distributed else 200
+    cash = 26800 if distributed else 30800
+    capital = 26000 if distributed else 30000
+    active, passive = (12000, 8000) if distributed else (0, 20000)
+    # (Form 1065 page 6, California side 6, value). The two originals have
+    # different numbering and distinct fields for the different debt maturities.
+    expected = [
+        (15,6001,11000), (17,6002,cash), (87,6045,11000), (89,6046,cash),
+        (95,6049,400 if distributed else 1000), (97,6050,300 if distributed else 800),
+        (111,6057,600 if distributed else 0), (113,6058,500 if distributed else 0),
+        (119,6061,10000), (121,6062,capital), (123,6063,11000), (125,6064,cash),
+        (126,6065,20000), (133,6073,20000), (140,6080,0), (141,6081,20000),
+        (142,6082,10000), (143,6083,2000 if distributed else 0), (145,6085,20000),
+        (148,6087,32000 if distributed else 30000), (149,6088,6000 if distributed else 0),
+        (154,6091,6000 if distributed else 0), (155,6092,capital)]
+    if key == "1065":
+        for tag, amount in [("f1_16",cash), ("f5_50",total), ("f6_09",active), ("f6_10",passive)]:
+            field(tag, amount)
+        for number, _, amount in expected:
+            field(f"f6_{number}", amount)
+    if key == "CA568":
+        for number, amount in [(1019,cash),(5107,total),(5109,total),(5121,20000),(5123,20000),
+                               (5125,active),(5126,passive)]:
+            field(f"Form 568 - {number}", amount)
+        for _, number, amount in expected:
+            field(f"Form 568 - {number}", amount)
+    first = key.endswith("01")
+    deemed = 120 if first else 80
+    payment = (3600 if first else 2400) if distributed else 0
+    if key.startswith("K1-"):
+        field("Line19", ("F" if first else "A") if distributed else "D")
+        field("f1_89", payment if distributed else deemed)
+        field("f1_30", payment)
+        if distributed:
+            field("f1_90", "D")
+            field("f1_91", deemed)
+    if key.startswith("CAK1-"):
+        field("Sch K-1 (568) Form - 3075", payment + deemed)
+        field("Sch K-1 (568) Form - 3077", payment + deemed)
+
+
+def verify(folder, forms, sample, jar, browser=False):
     # Only execute the repository's own pure functions. Never run code from an archive.
     template = SOURCE.read_text(encoding="utf-8")
     script = template.split("<script>")[1].split("</script>")[0]
@@ -206,9 +283,20 @@ def verify(folder, forms, sample, jar):
         check(page == template.replace("__SCRIPT_HASH__", sha).replace("__TRANSFER__", raw), "template or CSP changed")
         data = json.loads(raw)
         check("123456789" not in page and "O'Neil" not in page, "Unexpected saved identity")
-        result = subprocess.run(["node", "-e", script.split("\nfunction start()")[0] + TEST],
-                                input=raw, text=True, check=True, capture_output=True)
-        transfers = json.loads(result.stdout)
+        # Keep the fixture out of the command line. The growing script also
+        # exceeds the Windows process argument limit on some editions.
+        with tempfile.TemporaryDirectory() as root:
+            runner = Path(root) / "verify.cjs"
+            runner.write_text(script.split("\nfunction start()")[0] + TEST, encoding="utf-8")
+            result = subprocess.run(["node", str(runner)], input=raw, text=True, encoding="utf-8",
+                                    capture_output=True, timeout=30)
+            check(result.returncode == 0, f"{sample} offline checks: {result.stderr[-1200:]}")
+            transfers = json.loads(result.stdout)
+            if browser and sample in ("books25", "improvements25"):
+                guide = Path(root) / "Start.html"
+                guide.write_bytes(page.encode("utf-8"))
+                test = Path(__file__).with_name("verify-offline-guide.cjs")
+                subprocess.run(["node", str(test), str(guide), sample], check=True, timeout=60)
         check(sorted(z.namelist()) == sorted(["Start.html"] + [key + ".pdf" for key in transfers]), "extra files")
         for key, xml in transfers.items():
             binary = z.read(key + ".pdf")
@@ -271,7 +359,7 @@ def verify(folder, forms, sample, jar):
                     check(values["540_form_5006"] == "1299", "loss case state tax due")
             improvements = sample in ("improvements25", "ocr-improvements25")
             earnings = improvements or sample in ("earnings25", "ocr-earnings25")
-            if earnings or sample in ("payroll25", "statement25"):
+            if earnings or sample in ("payroll25", "statement25", "books25"):
                 def at(tag):
                     return next(v for n,v in pairs if n.endswith("." + tag + "[0]"))
                 ocr = sample.startswith("ocr-")
@@ -313,7 +401,7 @@ def verify(folder, forms, sample, jar):
                 if key == "1065":
                     check(at("f5_29") == "20000" and at("f5_31") == "30000", "Schedule K")
                 if key.startswith("K1-"):
-                    if sample == "statement25":
+                    if sample in ("statement25", "books25"):
                         check(at("Line20") == "Z*" and at("f1_92") == "STMT", "box 20 statement")
                     else:
                         check("STMT" not in values.values(), "unrequested statement")
@@ -323,6 +411,16 @@ def verify(folder, forms, sample, jar):
                 check(any(n.endswith(".f1_14[0]") and v == "176100" for n,v in pairs), "wage limit")
                 check(not any(n.endswith((".f1_17[0]", ".f1_18[0]", ".f1_19[0]")) for n in values), "skip 8d through 10")
                 check(any(n.endswith(".f1_21[0]") and v == "268" for n,v in pairs), "Medicare only")
+            if key == "E" and data["properties"]:
+                if improvements:
+                    check(any(n.endswith(".c1_1[0]") and v == "1" for n,v in pairs), "Schedule E question A")
+                    choice = "1" if sample == "improvements25" else "2"
+                    check(any(n.endswith(f".c1_2[{int(choice)-1}]") and v == choice for n,v in pairs), "Schedule E question B")
+                    check(any(n.endswith(".f1_64[0]") and v == "Association dues" for n,v in pairs), "line 19 label")
+                    check(any(n.endswith(".f1_65[0]") and v == "200" for n,v in pairs), "line 19 value")
+                else:
+                    check(any(n.endswith(".c1_1[1]") and v == "2" for n,v in pairs), "Schedule E A No")
+                    check(not any(".c1_2[" in n for n,v in pairs), "unexpected Schedule E question B")
             if key == "E" and sample not in ("loss25","cap25") and not earnings:
                 get = lambda tag: next(v for n,v in pairs if n.endswith("." + tag + "[0]"))
                 check(get("f1_3").startswith("1 Test") and get("f1_4").startswith("2 Test"), "property order")
@@ -342,21 +440,29 @@ def verify(folder, forms, sample, jar):
                 check(values["540_form_5006"] == "4384" and values["540_form_2030"] == "7440", "CA liability")
                 check("540_form_2027 CB" in values and "540_form_2026 CB" not in values, "CA schedule selection")
             if key.startswith(("K1-", "CAK1-")):
-                amount = "12000" if (sample in ("north25","members25","payroll25","statement25")) == key.endswith("-01") else "8000"
+                amount = "12000" if (sample in ("north25","members25","payroll25","statement25","books25")) == key.endswith("-01") else "8000"
                 if key.startswith("CA"):
                     check(all(values["Sch K-1 (568) Form - "+n] == amount for n in ("2012","2014","2015")), "CA allocation")
                 else:
                     check(any(n.endswith(".f1_34[0]") and v == amount for n,v in pairs), "member allocation")
             if key == "1065":
+                required = sample in ("statement25","books25","members25")
+                choice = "1" if required else "2"
+                check(any(n.endswith(f".c3_7[{int(choice)-1}]") and v == choice for n,v in pairs), "1065 question 16a")
+                if required:
+                    filed = "2" if sample == "members25" else "1"
+                    check(any(n.endswith(f".c3_8[{int(filed)-1}]") and v == filed for n,v in pairs), "1065 question 16b")
+                else:
+                    check(not any(".c3_8[" in n for n,v in pairs), "unexpected 1065 question 16b")
                 check(any(n.endswith(".c2_1[2]") and v == "3" for n,v in pairs), "domestic LLC")
                 check(any(n.endswith(".f1_15[0]") and v == "04/07/2021" for n,v in pairs), "business date")
-                check(any(n.endswith(".c2_3[0]") and v == "1" for n,v in pairs) == (sample == "members25"), "question 2b")
+                check(any(n.endswith(".c2_3[0]") and v == "1" for n,v in pairs) == (sample in ("members25", "books25")), "question 2b")
             if key == "CA568":
                 check(values["Form 568 - 1018"] == "06/08/2022" and
-                      values["Form 568 - 2007"] == ("455219" if sample == "statement25" else "541611"), "California details")
+                      values["Form 568 - 2007"] == ("455219" if sample in ("statement25", "books25") else "541611"), "California details")
                 check(values["Form 568 - 1015 RB"] == "(1) Cash", "LLC accounting method")
             if key == "B1":
-                check(sample == "members25", "unexpected disclosure")
+                check(sample in ("members25", "books25"), "unexpected disclosure")
                 for index, amount in enumerate(("Partner 1","123-45-6789","United States","60"),38):
                     check(any(n.endswith(f".f1_{index}[0]") and v == amount for n,v in pairs), "Schedule B-1 Part II")
             if key.startswith("K1-"):
@@ -366,14 +472,18 @@ def verify(folder, forms, sample, jar):
             if key.startswith("CAK1-"):
                 for tag, value in [("1027","No"), ("2004","Yes"), ("2005","No")]:
                     check(values["Sch K-1 (568) Form - "+tag+" RB"] == value, "California member classification")
-            if sample == "members25" and key.startswith(("K1-", "CAK1-")):
+            if sample in ("members25", "books25") and key.startswith(("K1-", "CAK1-")):
                 pct, debt, capital = ("60","480","18000") if key.endswith("-01") else ("40","320","12000")
+                if sample == "books25":
+                    capital = "15600" if key.endswith("01") else "10400"
                 if key.startswith("CA"):
                     for n, v in [(1028,pct),(1029,"0000"),(1045,debt),(2011,capital)]:
                         check(values["Sch K-1 (568) Form - " + str(n)] == v, "CA member details")
                 else:
                     for n, v in [(14,pct),(25,debt),(31,capital)]:
                         check(any(k.endswith(f".f1_{n}[0]") and val == v for k,val in pairs), "federal member details")
+            if sample in ("members25", "books25"):
+                verify_books(key, pairs, sample == "books25")
             if key == "1065":
                 check(any(n.endswith(".f1_45[0]") and v == "20000" for n,v in pairs), "ordinary income")
             if key == "CA568":
@@ -390,9 +500,10 @@ if __name__ == "__main__":
     cli.add_argument("folder", type=Path)
     cli.add_argument("forms", type=Path)
     cli.add_argument("--windows-ocr", action="store_true")
+    cli.add_argument("--browser", action="store_true", help="Test offline guide interactions and downloads in Playwright Chromium")
     cli.add_argument("--pdfbox", type=Path, help="Optional Apache PDFBox 3.0.8 application JAR")
     opts = cli.parse_args()
     if opts.pdfbox:
         check(hashlib.sha512(opts.pdfbox.read_bytes()).hexdigest() == PDFBOX_SHA512, "Unrecognized PDFBox binary")
-    for sample in ["wages25", "family25", "single25", "household25", "qbi25", "north25", "south25", "loss25", "members25", "payroll25", "earnings25", "cap25", "improvements25", "statement25"] + (["ocr-family25", "ocr-activity25", "ocr-earnings25", "ocr-improvements25"] if opts.windows_ocr else []):
-        verify(opts.folder, opts.forms, sample, opts.pdfbox)
+    for sample in ["wages25", "family25", "single25", "household25", "qbi25", "north25", "south25", "loss25", "members25", "payroll25", "earnings25", "cap25", "improvements25", "statement25", "books25"] + (["ocr-family25", "ocr-activity25", "ocr-earnings25", "ocr-improvements25"] if opts.windows_ocr else []):
+        verify(opts.folder, opts.forms, sample, opts.pdfbox, opts.browser)

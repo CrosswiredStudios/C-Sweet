@@ -106,6 +106,7 @@ function partnership(data,person,add) {
     if(data.statements.length) {
       const item=data.statements[i];
       if(data.statements.length!==data.members.length || item.Ordinary!==data.lines[fed]["1"] ||
+         (data.lines["1065"].assets!==undefined && item.Ubia!==0) ||
          ![item.Wages,item.Ubia].every(v=>Number.isInteger(v) && v>=0 && v<=99999999))
         throw Error("Recheck each Statement A against the K-1 and books.");
       add(fed,"codeZ","Z*");
@@ -134,7 +135,10 @@ function partnership(data,person,add) {
     add(doc,"started",businessDate(doc==="1065"?c.started:c.caStarted));
     add(doc,c.method,true);
   }
-  if(c.assets) add("1065","assets",c.assets);
+  if(data.lines["1065"].assets!==undefined) {
+    if(c.method!=="cash" || (c.assets && Number(c.assets)!==data.lines["1065"].assets))
+      throw Error("Check the cash method and ending assets against Schedule L.");
+  } else if(c.assets) add("1065","assets",c.assets);
   if(owners.length) {
     add("B1","name",c.name);
     add("B1","ein",ein);
@@ -233,7 +237,24 @@ function passiveLabels(data, add) {
   });
 }
 
-function prepare(data, person) {
+function needsDescription(data) {
+  return data.properties.some((_,i)=>data.lines.E["ABC"[i]+"19"]>0);
+}
+function paymentEntries(data,review,add) {
+  const doc=data.business?"1065":"E";
+  if(!review || !["none","yes","no"].includes(review.reporting))
+    throw Error(data.business?"Answer Form 1065 Schedule B questions 16a and 16b for this partnership.":
+      "Answer Schedule E questions A and B for the rental payments.");
+  add(doc,review.reporting==="none"?"1099no":"1099yes",true);
+  if(review.reporting!=="none") add(doc,"file1099"+review.reporting,true);
+  if(needsDescription(data)) {
+    const label=review.other?.trim();
+    if(!label || !/^[A-Za-z][A-Za-z &'-]{1,23}$/.test(label))
+      throw Error("Give line 19 one short expense description, without numbers or identifiers. Prepare multiple categories separately.");
+    add("E","otherLabel",label);
+  }
+}
+function prepare(data, person, paymentReview) {
   const docs = {};
   const add = (doc, key, value) => {
     if (value === "") return;
@@ -243,15 +264,23 @@ function prepare(data, person) {
   };
   for (const [doc, entries] of Object.entries(data.lines)) {
     docs[doc] = [];
-    for (const [key, amount] of Object.entries(entries))
+    for (const [key, amount] of Object.entries(entries)) {
+      if(doc.startsWith("K1-") && ["19A","19F","19D"].includes(key)) {
+        const slot=key==="19D" && (entries["19A"] || entries["19F"]) ? "Second" : "";
+        add(doc,"code19"+slot,key.slice(-1));
+        add(doc,"amount19"+slot,amount);
+        continue;
+      }
       add(doc,key,(key==="19iDate" || key==="19iSecondDate") ? String(amount).padStart(2,"0")+"/2025" :
         key.endsWith("fraction") ? String(amount).padStart(4,"0") : amount);
+    }
     if(doc.startsWith("4562-")) add(doc,"activity","Schedule E rental "+doc.slice(-1));
     if(doc.startsWith("K1-") && entries["14a"]!==undefined) {
       add(doc,"codeA","A");
       add(doc,"codeC","C");
     }
   }
+  if (data.business || data.properties.length) paymentEntries(data,paymentReview,add);
   if (data.business) {
     partnership(data,person,add);
     return docs;
@@ -267,7 +296,6 @@ function prepare(data, person) {
   for (let i=0; i<data.kids; i++) flag("1040","resident"+i,"us"+i,"ctc"+i);
   if (docs["8582"]) passiveLabels(data,add);
   if (docs.E) {
-    if (data.properties.length) flag("E","1099no");
     if (data.owners.length) flag("E","27no");
     data.owners.forEach((_,i)=>add("E","P"+"ABCD"[i]+"kind","P"));
   }
@@ -366,11 +394,20 @@ function businessSummary(data,el,put,money) {
       const q=data.statements[i];
       put(box,"p","Box 20 · Z* STMT · Section 199A before partner adjustments · Ordinary income "+money(q.Ordinary)+" · W-2 wages "+money(q.Wages)+" · UBIA "+money(q.Ubia));
     }
+    for(const code of ["19A","19F","19D"]) if(member[code]!==undefined)
+      put(box,"p","Box 19 · "+code.slice(-1)+(code==="19D"?" deemed distribution ":" cash distribution ")+money(member[code]));
     if(member.J0!==undefined) {
       put(box,"p","Fixed profit "+member.J0+"% · loss "+member.J2+"% · capital "+member.J4+"% · ending tax capital "+money(member.L6));
       ["Nonrecourse","Qualified nonrecourse","Recourse"].forEach((label,j)=>
         put(box,"p",label+" liabilities · "+money(member["D"+(j*2)])+" to "+money(member["D"+(j*2+1)])));
     }
+  }
+  if(b.assets!==undefined) {
+    put(box,"h3","Schedules L, M-1 and M-2 · reconcile with the ledger");
+    put(box,"p","Opening cash "+money(b.L1b)+" · Closing cash "+money(b.L1d)+" · Ending notes "+money(b.L16d+b.L19bd));
+    put(box,"p","Book income "+money(b.M1_1)+" · Individual analysis · active "+money(b.analysisActive)+" · passive "+money(b.analysisPassive));
+    put(box,"p","Opening capital "+money(b.M2_1)+" plus contributions "+money(b.M2_2a)+" and profit less cash distributed "+money(b.M2_6a)+" gives ending capital "+money(b.M2_9)+".");
+    put(box,"p","Schedule K line 19a "+money(b.K19a||0)+" includes any code D amounts. Only actual cash distributions reduce M-2. Check each member’s outside basis and any taxable gain separately.");
   }
   if(data.statements.length) {
     const totals=statementTotals(data);
@@ -395,6 +432,8 @@ function businessSummary(data,el,put,money) {
     "This is a domestic LLC. All members are direct domestic individuals, full-year California residents, with no disregarded owners, dual member roles or contributions of property with built-in gain or loss. I verified item G independently of self-employment treatment.",
     "I checked Schedule B questions 2a and 2b for direct and indirect ownership and family attribution. No entity or additional owner qualifies and no attributed interests change the listed percentages. I will complete missing ownership schedules separately.",
     "The books support the receipts, returns, itemized expenses and allocations shown. I checked federal and California treatment including taxes and fees. I checked the agreement, unchanged percentages, liabilities, capital accounts and California conformity. No California adjustments, other income, inventory, guaranteed payments, depreciation, additional taxes, elective tax, use tax or other payment types apply. All California payments shown belong on line 8.",
+    b.assets===undefined ? "I will review distributions, balance sheets, member analysis and reconciliation schedules separately." :
+      "I checked the cash-only books, prior closing balances, short and long recourse debt, item L, codes A, F and D, outside basis, cash contributions and LLC income classifications. No additional asset, debt, distribution, book-tax difference or Schedule M-3 applies. I verified that reported debt relief reflects actual transactions.",
     b.K14a===undefined ? "I will complete Schedule K line 14 and each K-1 box 14 separately." :
       "I checked each member’s classification and codes A and C against the partnership self-employment worksheet. No other box 14 adjustments apply.",
     data.statements.length ?
@@ -519,7 +558,7 @@ function start() {
       if(data.lines.S2) checks.push("I checked each recipient’s final K-1 box 14 code A, W-2 boxes 3 and 7, actual Medicare wages and withholding, child credit earned income and QBI adjustments. No other self-employment income, optional method, railroad pay, unreported tips, Form 8919 or additional payroll tax applies.");
       if(Object.keys(data.lines).some(doc=>doc.startsWith("4562-"))) checks.push("I checked the residential building, any separate structural improvements and prior depreciation records. Each asset was held through year-end. I checked first availability, rental days and depreciable basis excluding land. The 27.5-year mid-month straight-line method applies, with identical California treatment and no other assets or section 263A costs.");
       if(data.qualified) put(box,"p","Form 8995 deduction "+money(fed["13a"])+". Add each business in the same order as the verified line 1 amounts.");
-      if(data.properties.length) checks.push("I verified ordinary residential rentals without real estate professional treatment, property types, ownership, expenses, prior depreciation and rental days. No personal use, substantial services, required rental 1099 filings, dispositions, unlisted new assets, changes in use or other unlisted schedules are required.");
+      if(data.properties.length) checks.push("I verified ordinary residential rentals without real estate professional treatment, property types, ownership, expenses, prior depreciation and rental days. No personal use, substantial services, dispositions, unlisted new assets, changes in use or other unlisted schedules are required.");
       if(data.lines["8582"]) {
         const pal=data.lines["8582"];
         put(box,"h3","Rental losses · Form 8582 and California Form 3801");
@@ -532,6 +571,29 @@ function start() {
       }
       if(data.owners.length) checks.push("I verified each positive partnership share and its passive treatment. There are no foreign partnerships, basis or at-risk attachments, separately reportable items, unreimbursed expenses, unlisted self-employment income, prior losses or special line 27 items.");
       checks.push("I verified the qualified business income decision and any carryover, all required statements, Medicare wages, investment income tax, AMT, capital gains and other filing obligations. No additional taxes or schedules apply.");
+    }
+  }
+  let paymentReporting, otherLabel;
+  const first=data.business?"16a":"A", followup=data.business?"16b":"B";
+  if(data.business || data.properties.length) {
+    const section=put(el("activity"),"section","");
+    put(section,"h3",data.business?"Form 1065 · Schedule B · Partnership payments":"Schedule E · Rental payments");
+    const prompt=put(section,"label",first+" · Did you make payments requiring Form 1099? If yes, "+followup+" · did you or will you file all required forms?");
+    paymentReporting=put(prompt,"select","");
+    paymentReporting.autocomplete="off";
+    for(const [value,label] of [["","Choose after review"],["none",first+" · No"],["yes",first+" · Yes, "+followup+" · Yes"],["no",first+" · Yes, "+followup+" · No"]])
+      put(paymentReporting,"option",label).value=value;
+    put(section,"p",(data.business?"Check only this partnership's payments.":"Check the requirements for all rental payments.")+" Filing Forms 1099 is a separate step. This kit cannot submit them.");
+    if(needsDescription(data)) {
+      put(section,"h3","Line 19 · Other rental expenses");
+      data.properties.forEach((alias,i)=>{
+        const amount=data.lines.E["ABC"[i]+"19"];
+        if(amount) put(section,"p","Property "+"ABC"[i]+" · "+alias+" · "+money(amount));
+      });
+      otherLabel=put(put(section,"label","Expense description shared across all line 19 entries"),"input","");
+      otherLabel.autocomplete="off";otherLabel.maxLength=24;otherLabel.placeholder="Association dues";
+      put(section,"p","Check ordinary costs outside lines 5–18. Exclude capital improvements. Use the same type for every amount above. For multiple types, stop and itemize them separately. Leave personal information out of the description.");
+      checks.push("I checked the shared line 19 description and amounts against receipts and all other expense lines.");
     }
   }
   for (const text of checks) {
@@ -589,7 +651,7 @@ function start() {
     const company=group("LLC", {...contact,ein:"EIN · 9 digits",sos:"California SOS number · 12 digits",
       activity:"Principal business activity",product:"Principal product or service",code:"Federal activity code · 6 digits",
       caCode:"California activity code · 6 digits",started:"Business start date",caStarted:"California start date",
-      method:"Accounting method for both returns",assets:"Federal total assets · whole USD if required"});
+      method:"Accounting method for both returns",...(data.lines["1065"].assets===undefined?{assets:"Federal total assets · whole USD if required"}:{})});
     const owners=reportableOwners(data);
     const members=data.members.map((alias,i)=>group("Member "+(i+1)+" · "+alias,{...contact,ssn:"SSN · 9 digits",
       role:"Federal K-1 item G",...(owners.some(o=>o.i===i)?{country:"Country of citizenship · Schedule B-1"}:{})}));
@@ -606,7 +668,9 @@ function start() {
   document.addEventListener("input",hide);
   el("personal").onchange=()=>{clear();el("identity").hidden=!el("personal").checked;};
   function reset() {
-    clear();el("identity").hidden=true;
+    clear();
+    if(paymentReporting) paymentReporting.value="";
+    if(otherLabel) otherLabel.value="";el("identity").hidden=true;
     for (const c of document.querySelectorAll("input[type=checkbox]")) c.checked=false;
   }
   el("clear").onclick=reset;
@@ -617,7 +681,9 @@ function start() {
     try {
       if (el("checks").querySelector("input:not(:checked)")) throw Error("Review each assumption first. Stop if any do not apply.");
       const p=el("personal").checked?identity():null;
-      const docs=prepare(data,p);
+      const docs=prepare(data,p,{reporting:paymentReporting?.value,other:otherLabel?.value});
+      if(paymentReporting?.value==="no")
+        put(el("documents"),"strong","You answered No to "+(data.business?"Schedule B question 16b":"Schedule E question B")+". Review outstanding information returns and any late filings separately.");
       if(data.business && data.statements.length) {
         put(el("documents"),"h3","Schedule K-1 · Statement A");
         put(el("documents"),"p",p ?
@@ -670,7 +736,7 @@ function start() {
         const order = k => /^(\d+)/.test(k) ? parseInt(k,10) : 0;
         for (const {key,value} of entries.slice().sort((a,b)=>order(a.key)-order(b.key))) {
           const tr=put(table,"tr","");
-          const label=({manager:"G · LLC member-manager",otherMember:"G · Other LLC member",domesticLLC:"Schedule B · 1c",noEntities:"Schedule B · 2a No",hasOwners:"Schedule B · 2b Yes",noOwners:"Schedule B · 2b No",noBuiltIn:"Built-in gain or loss contribution · No",resident:"California resident · Yes",domestic:"Domestic member",taxpayers:"7 · Personal count",personal:"7 · Exemptions",dependents:"10 · Dependent count",dependentCredit:"10 · Credit",count:"16b · Children",home:"U.S. main home",noDigital:"Digital assets · No",noDesignee:"Designee · No",same:"Same residence",table:"31 · Tax table",rate:"31 · Tax rate schedule","1099no":"A · No","27no":"27 · No",coverage:"92 · Full year",noSharing:"Health information · No",noUseTax:"91 · None owed","19yes":"19 · Yes","12yes":"12 · Yes","16bNo":"16b below $5,100 · No"})[key] || key;
+          const label=({manager:"G · LLC member-manager",otherMember:"G · Other LLC member",domesticLLC:"Schedule B · 1c",noEntities:"Schedule B · 2a No",hasOwners:"Schedule B · 2b Yes",noOwners:"Schedule B · 2b No",noBuiltIn:"Built-in gain or loss contribution · No",resident:"California resident · Yes",domestic:"Domestic member",taxpayers:"7 · Personal count",personal:"7 · Exemptions",dependents:"10 · Dependent count",dependentCredit:"10 · Credit",count:"16b · Children",home:"U.S. main home",noDigital:"Digital assets · No",noDesignee:"Designee · No",same:"Same residence",table:"31 · Tax table",rate:"31 · Tax rate schedule","1099yes":first+" · Yes","1099no":first+" · No","file1099yes":followup+" · Yes","file1099no":followup+" · No","otherLabel":"19 · Description","27no":"27 · No",coverage:"92 · Full year",noSharing:"Health information · No",noUseTax:"91 · None owed","19yes":"19 · Yes","12yes":"12 · Yes","16bNo":"16b below $5,100 · No"})[key] || key;
           const dependent = /^(first|last|ssn|relation|resident|us|ctc|name|months)([01])$/.exec(key);
           const birth = /^birth([01])([0-3])$/.exec(key);
           const words = {first:"First name",last:"Last name",ssn:"SSN",relation:"Relationship",resident:"Lived together",us:"In U.S.",ctc:"Child tax credit",name:"Name",months:"Months"};

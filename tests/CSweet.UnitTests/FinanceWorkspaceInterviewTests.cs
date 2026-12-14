@@ -154,6 +154,22 @@ public sealed partial class BankAccountsRenderingTests
             await renderer.Select(member, 2, "6000", "oninput");
             await renderer.Click(member, "Review worksheet");
             Assert.True(renderer.HasInput(entity.Id, "partner beta statement ordinary 0 6000"));
+            prompt = FormReply("closing-question25", Step("partner closing").Replace("personal 2025", "business 2025 north"));
+            panel = await renderer.RenderTools(entity.Instance, prompt);
+            member = renderer.Child<FinanceTaxOrganizer>(renderer.Child<FinanceTaxInterview>(panel).Id).Id;
+            await renderer.Select(member, 0, "Beta", "oninput");
+            await renderer.Select(member, 1, "a");
+            await renderer.Select(member, 2, "passive");
+            await renderer.Select(member, 1, "80", "oninput");
+            await renderer.Click(member, "Review worksheet");
+            Assert.True(renderer.HasInput(entity.Id, "partner beta closing a 80 passive"));
+            prompt = FormReply("balance-question25", Step("balance").Replace("personal 2025", "business 2025 north"));
+            panel = await renderer.RenderTools(entity.Instance, prompt);
+            member = renderer.Child<FinanceTaxOrganizer>(renderer.Child<FinanceTaxInterview>(panel).Id).Id;
+            string[] books = ["11000", "26800", "20000", "400", "300", "600", "500"];
+            for (int i = 0; i < books.Length; i++) await renderer.Select(member, i, books[i], "oninput");
+            await renderer.Click(member, "Review worksheet");
+            Assert.True(renderer.HasInput(entity.Id, "balance cash 11000 26800 20000 400 300 600 500"));
             Assert.DoesNotContain(handler.Requests, p => p.Contains("communications"));
         });
     }

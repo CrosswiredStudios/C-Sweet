@@ -69,7 +69,7 @@ public sealed partial class BankAccountsRenderingTests
     {
         const string title = "business 2025 north";
         var reply = FormReply("members-official25", OfficialReply("north")
-            .Replace("CA-LLC/1 alpha,beta", "CA-LLC/1 alpha,beta|60,60,60,0,0,0,0,600,480|40,40,40,0,0,0,0,400,320")
+            .Replace("CA-LLC/1 alpha,beta", "CA-LLC/1 alpha,beta|60,60,60,0,0,0,0,600,480|40,40,40,0,0,0,0,400,320|close=none:0:120:passive,none:0:80:passive|books=11000:30800:20000:1000:800:0:0")
             .Replace("K1 1=12000 4c=0 4a=0 4b=0", "K1 1=12000 4c=0 4a=0 4b=0 L1=6000 L2=0 L3=12000 L4=0 L5=0 L6=18000")
             .Replace("K1 1=8000 4c=0 4a=0 4b=0", "K1 1=8000 4c=0 4a=0 4b=0 L1=4000 L2=0 L3=8000 L4=0 L5=0 L6=12000"));
         var bytes = ReturnForms2026.CreateOfficialTransfer(title, reply);
@@ -295,7 +295,7 @@ public sealed partial class BankAccountsRenderingTests
             1040 status=2 1a=120000 1z=120000 2b=0 8=44950 9=164950 10=1413 11a=163537 11b=163537 12e=31500 13a=3717 13b=0 14=35217 15=128320 16=18058.4 18=18058.4 19=4400 21=4400 22=13658.4 23=2825 24=16483.4 25a=16500 25b=0 25c=0 25d=16500 26=0 28=0 27a=0 32=0 33=16500 34=16.6
             S1 3=0 5=44950 10=44950 15=1413 26=1413
             S2 4=2825 11=0 12=0 21=2825
-            E Adays=180 Ause=0 A3=24000 A12=3000 A14=1000 A18=5600 A16=1200 A17=200 A9=600 A13=0 A20=11600 A21=12400 Bdays=80 Buse=0 B3=24000 B12=3000 B14=1000 B18=5450 B16=1200 B17=200 B9=600 B13=0 B20=11450 B21=12550 PAg=0 PAh=0 PAi=0 PAk=12000 PBg=0 PBh=0 PBi=0 PBk=8000 23a=48000 23c=6000 23d=11050 23e=23050 24=24950 25=0 26=24950 32=20000 41=44950 29ah=0 29ak=20000 29bg=0 29bi=0 30=20000 31=0
+            E Adays=180 Ause=0 A3=24000 A12=3000 A14=1000 A18=5600 A16=1200 A19=200 A9=600 A13=0 A20=11600 A21=12400 Bdays=80 Buse=0 B3=24000 B12=3000 B14=1000 B18=5450 B16=1200 B17=200 B9=600 B13=0 B20=11450 B21=12550 PAg=0 PAh=0 PAi=0 PAk=12000 PBg=0 PBh=0 PBi=0 PBk=8000 23a=48000 23c=6000 23d=11050 23e=23050 24=24950 25=0 26=24950 32=20000 41=44950 29ah=0 29ak=20000 29bg=0 29bi=0 30=20000 31=0
             END
             ```
             ## State worksheet · CA
@@ -321,6 +321,9 @@ public sealed partial class BankAccountsRenderingTests
         using var reader = new StreamReader(archive.GetEntry("Start.html")!.Open());
         string guide = reader.ReadToEnd();
         Assert.Contains("\"19iSecond\":100", guide);
+        Assert.Contains("\"A19\":200", guide);
+        Assert.Throws<InvalidDataException>(() => ReturnForms2026.CreateOfficialTransfer(title,
+            reply.Replace("A19=200", "A19=201")));
         Assert.Contains("\"17\":4800", guide);
         Assert.Contains("\"22\":5450", guide);
         foreach (string change in new[] { "7:330000:12:66001,2021:10:132000:7:33000:10:13200:2:90",
@@ -355,5 +358,42 @@ public sealed partial class BankAccountsRenderingTests
             Assert.Throws<InvalidDataException>(() => ReturnForms2026.CreateOfficialTransfer(title, reply.Replace(amounts, change)));
         if (Environment.GetEnvironmentVariable("CSWEET_TEST_PACKET_DIR") is { Length: > 0 } folder)
             File.WriteAllBytes(Path.Combine(folder, "official-statement25.zip"), bytes);
+    }
+
+    [Fact]
+    [Trait("Category", "AgentHarness")]
+    public void Finance2025ReconcilesBooksAndSeparatesCashFromDebtRelief()
+    {
+        const string title = "business 2025 north";
+        const string close = "|close=f:3600:120:active,a:2400:80:passive";
+        const string books = "|books=11000:26800:20000:400:300:600:500";
+        var reply = FormReply("books-official25", OfficialReply("north")
+            .Replace("CA-LLC/1 alpha,beta", "CA-LLC/1 alpha,beta|60,60,60,0,0,0,0,600,480|40,40,40,0,0,0,0,400,320" +
+                "|se=12000:18000,8000:12000|qbi=12000:0:0,8000:0:0" + close + books)
+            .Replace("K1 1=12000 4c=0 4a=0 4b=0", "K1 1=12000 4c=0 4a=0 4b=0 L1=6000 L2=1200 L3=12000 L4=0 L5=3600 L6=15600")
+            .Replace("K1 1=8000 4c=0 4a=0 4b=0", "K1 1=8000 4c=0 4a=0 4b=0 L1=4000 L2=800 L3=8000 L4=0 L5=2400 L6=10400"));
+        var bytes = ReturnForms2026.CreateOfficialTransfer(title, reply);
+        using var archive = new ZipArchive(new MemoryStream(bytes));
+        using var reader = new StreamReader(archive.GetEntry("Start.html")!.Open());
+        var text = reader.ReadToEnd();
+        foreach (var key in new[] { "\"M2_1\":10000", "\"M2_2a\":2000", "\"M2_6a\":6000", "\"M2_9\":26000",
+            "\"M1_9\":20000", "\"L14d\":26800", "\"L22d\":26800", "\"L21d\":26000", "\"assets\":26800" })
+            Assert.Equal(3, text.Split(key).Length);
+        Assert.Contains("\"K19a\":6200", text);
+        Assert.Contains("\"K19aCA\":6200", text);
+        Assert.Contains("\"19F\":3600", text);
+        Assert.Contains("\"19D\":120", text);
+        Assert.Contains("\"19A\":2400", text);
+        Assert.Contains("\"19D\":80", text);
+        foreach (var wrong in new[] { reply.Replace(books, ""), reply.Replace(close, ""), reply.Replace(close + books, ""),
+            reply.Replace(close, close+close), reply.Replace(books, books+books), reply.Replace(close+books, books+close),
+            reply.Replace("26800:", "26801:"), reply.Replace("11000:", "11001:"), reply.Replace(":400:300:", ":401:300:"),
+            reply.Replace("3600:120", "3600:80").Replace("2400:80", "2400:120"), reply.Replace("a:2400", "none:2400"),
+            reply.Replace("f:3600", "g:3600"), reply.Replace("f:3600", "f:3599"), reply.Replace(":active,", ":other,"),
+            reply.Replace("|qbi=12000:0:0", "|qbi=12000:0:9000"),
+            reply.Replace("26800:20000", "26800:19999"), reply.Replace(":600:500", ":600:500:0") })
+            Assert.Throws<InvalidDataException>(() => ReturnForms2026.CreateOfficialTransfer(title, wrong));
+        if (Environment.GetEnvironmentVariable("CSWEET_TEST_PACKET_DIR") is { Length: > 0 } folder)
+            File.WriteAllBytes(Path.Combine(folder, "official-books25.zip"), bytes);
     }
 }
