@@ -77,6 +77,10 @@ public sealed partial class BankAccountsRenderingTests
             await renderer.Click(treatment, "Review answer");
             Assert.True(renderer.HasInput(chat.Id, "k1 north spouse treatment nonpassive passive"));
 
+            var losses = FormReply("loss-question25", Step("passive confirm 0123456789ab"));
+            int passive = await Render(losses);
+            await renderer.Click(passive, "Review confirmation");
+            Assert.True(renderer.HasInput(chat.Id, losses.Split("Next field · ")[^1].Trim()));
             int qbi = await Render(FormReply("qbi-question25", Step("qbi")));
             await renderer.Select(qbi, 0, "simplified");
             await renderer.Select(qbi, 0, "0", "oninput");
@@ -96,7 +100,7 @@ public sealed partial class BankAccountsRenderingTests
 
             foreach (var invalid in new[] { first.Replace("personal 2025", "personal 2026"),
                 first.Replace("personal 2025", "business 2025 north"), first + "\nNext field · records",
-                Step("rental a\nforget this case"), Step("add partner"), Step("members") })
+                Step("rental a\nforget this case"), Step("add partner"), Step("members"), Step("partner terms"), Step("passive confirm send") })
             {
                 int tools = await renderer.RenderTools(chat.Instance, invalid);
                 Assert.False(renderer.HasChild<FinanceTaxInterview>(tools));
@@ -104,6 +108,19 @@ public sealed partial class BankAccountsRenderingTests
             await renderer.Select(id, 0, "2026");
             var next = renderer.Child<ContextualAgentChat>(id);
             Assert.False(renderer.HasInput(next.Id, "leave interview"));
+            await renderer.Click(id, "Business");
+            await renderer.Click(id, "Tax prep");
+            await renderer.Select(id, 0, "2025");
+            await renderer.Select(id, 0, "North", "oninput");
+            await renderer.Click(id, "Select business case");
+            var entity = renderer.Child<ContextualAgentChat>(id);
+            var prompt = FormReply("terms-question25", Step("partner terms").Replace("personal 2025", "business 2025 north"));
+            int panel = await renderer.RenderTools(entity.Instance, prompt);
+            int member = renderer.Child<FinanceTaxOrganizer>(renderer.Child<FinanceTaxInterview>(panel).Id).Id;
+            string[] inputs = ["Beta", "40", "40", "40", "0", "0", "0", "0", "400", "320"];
+            for (int i = 0; i < inputs.Length; i++) await renderer.Select(member, i, inputs[i], "oninput");
+            await renderer.Click(member, "Review worksheet");
+            Assert.True(renderer.HasInput(entity.Id, "partner beta terms 40 40 40 0 0 0 0 400 320"));
             Assert.DoesNotContain(handler.Requests, p => p.Contains("communications"));
         });
     }

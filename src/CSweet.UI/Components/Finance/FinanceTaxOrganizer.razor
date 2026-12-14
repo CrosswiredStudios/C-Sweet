@@ -22,17 +22,21 @@
                     <option value="deductions">Operating deductions · Form 1065</option>
                     <option value="split">Guaranteed payments · Schedule K-1</option>
                     <option value="capital">Member capital · Schedule K-1</option>
+                    @if (Year == 2025)
+                    {
+                        <option value="terms">Ownership and liabilities · Schedule K-1</option>
+                    }
                     <option value="california">California LLC · Form 568</option>
                 }
             </select>
         </label>
-        @if (_section is "partner" or "capital" or "split" or "rental" or "k1")
+        @if (_section is "partner" or "terms" or "capital" or "split" or "rental" or "k1")
         {
             <label>@(!Personal ? "Member" : _section == "rental" ? "Property" : "Entity") alias
                 <input autocomplete="off" maxlength="20" placeholder="For example, north" @bind="_name" @bind:event="oninput" @bind:after="ResetAmounts" />
             </label>
         }
-        @if (_section is "payments" or "deductions" or "rentalcosts" or "split" or "capital" or "medicare" or "niit" or "resident")
+        @if (_section is "payments" or "deductions" or "rentalcosts" or "terms" or "split" or "capital" or "medicare" or "niit" or "resident")
         {
             <p>@DetailInstructions</p>
             @if (_section == "resident")
@@ -51,7 +55,14 @@
                     </label>
                 }
             </div>
+            @if (_section == "terms")
+            {
+                <small>Enter percentages to two decimal places. Use whole dollars for each balance. Verify federal and California debt classifications separately.</small>
+            }
+            else
+            {
             <small>Use USD with up to two decimal places. @(_section == "rentalcosts" ? "Leave unused lines blank. Verify the full replacement before sending." : Personal ? "Include zero for each unused field." : "Use commas for amounts of 100,000,000 or more.")</small>
+            }
             @if (Year == 2025 && _section == "resident")
             {
                 <details>
@@ -229,6 +240,7 @@
         "medicare" => "Total both spouses’ W-2 boxes on a joint return. Enter railroad compensation and its additional withholding separately. Review Forms 4137 and 8919 outside this worksheet. Include the calculated additional withholding once in line 25c.",
         "niit" => "For domestic ordinary income with MAGI equal to AGI. Check passive rentals and partnership treatment first. Use signed adjustments on lines 4b and 10. Review gains, dividends, annuities and foreign income separately.",
         "payments" => $"Replace the total paid. Use confirmed federal withholding and estimates including last year's overpayment applied to {Year}. Exclude credits and state payments.",
+        "terms" => "Use one worksheet per member for fixed percentages held all year. Enter percentages from 0 to 100 and whole-dollar liability shares, including zeros. Verify matching California amounts and add member capital separately.",
         "capital" => "Enter item L for an existing member. Check tax capital separately from outside basis. Beginning, net and other changes may be negative. Enter zeros where needed.",
         "split" => "Replace this member's allocation. Enter ordinary income or loss and both parts of guaranteed payments. Enter zeros where needed.",
         _ => "Replace all itemized costs. Blank lines count as zero. Exclude depreciation and guaranteed payments. Count each cost once. These costs plus guaranteed payments must equal expenses."
@@ -246,6 +258,10 @@
         "niit" => [("4b", "4b · Business adjustment"), ("9a", "9a · Investment interest"), ("9b", "9b · Allocable taxes"),
             ("9c", "9c · Other investment expenses"), ("10", "10 · Modifications")],
         "payments" => [("25a", "25a · W-2"), ("25b", "25b · 1099"), ("25c", "25c · Other withholding"), ("26", "26 · Estimates and applied overpayment")],
+        "terms" => [("profit", "Profit %"), ("loss", "Loss %"), ("share", "Capital %"),
+            ("nr1", "Nonrecourse · beginning"), ("nr2", "Nonrecourse · ending"),
+            ("qn1", "Qualified nonrecourse · beginning"), ("qn2", "Qualified nonrecourse · ending"),
+            ("r1", "Recourse · beginning"), ("r2", "Recourse · ending")],
         "capital" => [("opening", "Beginning capital"), ("in", "Contributions"), ("net", "Net income or loss"), ("other", "Other changes"), ("out", "Withdrawals and distributions")],
         "split" => [("ordinary", "Box 1 · Ordinary income or loss"), ("4a", "4a · Services"), ("4b", "4b · Use of capital")],
         "deductions" => [("9", "9 · Employee wages"), ("11", "11 · Repairs"), ("12", "12 · Bad debts"), ("13", "13 · Rent"),
@@ -263,7 +279,7 @@
         {
             if (_section == "rentalcosts" && (!Personal || Year != 2025 || !ValidName)) return null;
             bool itemized = _section is "rentalcosts" or "deductions";
-            if (_section is "capital" or "split" && !ValidName) return null;
+            if (_section is "terms" or "capital" or "split" && !ValidName) return null;
             if (_section == "resident" && (Year == 2025 ? !_state.Equals("CA", StringComparison.OrdinalIgnoreCase) : !Regex.IsMatch(_state, "^[a-zA-Z]{2}$"))) return null;
             List<string> values = [];
             foreach (var (key, _) in DetailFields)
@@ -271,9 +287,12 @@
                 var value = _inputs.GetValueOrDefault(key, "").Trim();
                 if (itemized && value.Length == 0) continue;
                 if (Personal ? !Number(value, key is "4b" or "10") : !MemberNumber(value, key is "opening" or "net" or "other" or "ordinary")) return null;
+                if (_section == "terms" && (Personal || Year != 2025 || (values.Count < 3
+                    ? !decimal.TryParse(value, System.Globalization.NumberStyles.AllowDecimalPoint, System.Globalization.CultureInfo.InvariantCulture, out var percent) || percent > 100
+                    : !Regex.IsMatch(value, @"\A[0-9]{1,8}\z")))) return null;
                 values.Add(itemized ? $"{key}={value}" : value);
             }
-            var command = _section switch { "rentalcosts" => $"rental {Alias} costs", "capital" => $"partner {Alias} capital", "split" => $"partner {Alias}",
+            var command = _section switch { "terms" => $"partner {Alias} terms", "rentalcosts" => $"rental {Alias} costs", "capital" => $"partner {Alias} capital", "split" => $"partner {Alias}",
                 "resident" => $"resident {_state.ToUpperInvariant()}", _ => _section };
             return values.Count == 0 ? null : command + " " + string.Join(' ', values);
         }

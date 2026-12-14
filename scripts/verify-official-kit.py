@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "src/CSweet.UI/Components/Finance/OfficialTransfer2025.html"
 BLANKS = {"1040":"f1040", "8812":"f1040s8", "CA540":"ca540", "EIC":"f1040sei",
           "S1":"f1040s1", "E":"f1040se", "8995":"f8995", "1065":"f1065", "K1":"f1065sk1",
-          "CA568":"ca568", "CAK1":"ca568-k-1"}
+          "CA568":"ca568", "CAK1":"ca568-k-1", "8582":"f8582", "CA3801":"ca3801"}
 NS = "{http://ns.adobe.com/xfdf/}"
 TEST = r"""
 const assert = require("node:assert/strict");
@@ -158,14 +158,37 @@ def verify(folder, forms, sample, jar):
                 check(values["topmostSubform[0].Page2[0].f2_35[0]"] == "6954", "federal due")
             if key == "EIC":
                 check("345-67-8901" in values.values() and "12" in values.values(), "missing EIC child")
-            if key == "E":
+            if sample == "loss25":
+                def field(tag):
+                    return next(v for n,v in pairs if n.endswith("." + tag + "[0]"))
+                if key == "8582":
+                    for name, expected in {"f1_04":40000, "f1_07":12000, "f1_11":-28000,
+                                           "f1_14":128000, "f1_17":11000, "f1_19":23000,
+                                           "f2_40":8800, "f2_101":13600, "f2_102":18400,
+                                           "f2_124":17000, "f2_125":23000}.items():
+                        check(field(name) == str(expected), "Form 8582 " + name)
+                    check(field("f2_01") == "Sch E 28A", "passive K-1 classification")
+                if key == "CA3801":
+                    for number, expected in {1014:128000, 1017:11000, 1019:23000, 2004:-32000, 2006:-32000,
+                                             2076:-18400, 2080:-4600, 2083:"Passive", 2087:"Nonpassive",
+                                             2102:-3000, 2103:-3000, 2104:0, 3138:18400, 3160:17000,
+                                             3161:23000}.items():
+                        check(values["3801_" + str(number)] == str(expected), "Form 3801 " + str(number))
+                if key == "E":
+                    check([field(t) for t in ("f1_71","f1_74","f1_75","f1_84","f2_78")] ==
+                          ["-32000","18400","4600","-23000","-3000"], "loss allowance on Schedule E")
+                if key == "1040":
+                    check(field("f1_73") == "117000" and field("f2_31") == "2214", "loss case AGI and refund")
+                if key == "CA540":
+                    check(values["540_form_5006"] == "1299", "loss case state tax due")
+            if key == "E" and sample != "loss25":
                 get = lambda tag: next(v for n,v in pairs if n.endswith("." + tag + "[0]"))
                 check(get("f1_3").startswith("1 Test") and get("f1_4").startswith("2 Test"), "property order")
                 check(get("f1_71") == "14000" and get("f1_72") == "14000", "net rents")
                 check(get("f2_16") == "12000" and get("f2_21") == "8000" and get("f2_78") == "48000", "Schedule E")
                 check(get("f2_4") == "P" and get("f2_8") == "12-3456781", "Schedule E row 28")
             if key == "S1":
-                check(any(n.endswith(".f1_09[0]") and v == "48000" for n,v in pairs), "Schedule 1")
+                check(any(n.endswith(".f1_09[0]") and v == ("-3000" if sample == "loss25" else "48000") for n,v in pairs), "Schedule 1")
             if key == "8995":
                 check(any(n.endswith(".f1_31[0]") and v == "4000" for n,v in pairs), "QBI deduction")
             if sample == "ocr-activity25" and key == "1040":
@@ -177,11 +200,19 @@ def verify(folder, forms, sample, jar):
                 check(values["540_form_5006"] == "4384" and values["540_form_2030"] == "7440", "CA liability")
                 check("540_form_2027 CB" in values and "540_form_2026 CB" not in values, "CA schedule selection")
             if key.startswith(("K1-", "CAK1-")):
-                amount = "12000" if (sample == "north25") == key.endswith("-01") else "8000"
+                amount = "12000" if (sample in ("north25","members25")) == key.endswith("-01") else "8000"
                 if key.startswith("CA"):
                     check(all(values["Sch K-1 (568) Form - "+n] == amount for n in ("2012","2014","2015")), "CA allocation")
                 else:
                     check(any(n.endswith(".f1_34[0]") and v == amount for n,v in pairs), "member allocation")
+            if sample == "members25" and key.startswith(("K1-", "CAK1-")):
+                pct, debt, capital = ("60","480","18000") if key.endswith("-01") else ("40","320","12000")
+                if key.startswith("CA"):
+                    for n, v in [(1028,pct),(1029,"0000"),(1045,debt),(2011,capital)]:
+                        check(values["Sch K-1 (568) Form - " + str(n)] == v, "CA member details")
+                else:
+                    for n, v in [(14,pct),(25,debt),(31,capital)]:
+                        check(any(k.endswith(f".f1_{n}[0]") and val == v for k,val in pairs), "federal member details")
             if key == "1065":
                 check(any(n.endswith(".f1_45[0]") and v == "20000" for n,v in pairs), "ordinary income")
             if key == "CA568":
@@ -202,5 +233,5 @@ if __name__ == "__main__":
     opts = cli.parse_args()
     if opts.pdfbox:
         check(hashlib.sha512(opts.pdfbox.read_bytes()).hexdigest() == PDFBOX_SHA512, "Unrecognized PDFBox binary")
-    for sample in ["wages25", "family25", "single25", "household25", "qbi25", "north25", "south25"] + (["ocr-family25", "ocr-activity25"] if opts.windows_ocr else []):
+    for sample in ["wages25", "family25", "single25", "household25", "qbi25", "north25", "south25", "loss25", "members25"] + (["ocr-family25", "ocr-activity25"] if opts.windows_ocr else []):
         verify(opts.folder, opts.forms, sample, opts.pdfbox)

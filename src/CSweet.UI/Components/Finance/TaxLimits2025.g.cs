@@ -4,8 +4,8 @@ namespace CSweet.UI.Components.Finance;
 
 internal static class TaxLimits2025
 {
-    internal const string Fingerprint = "4A20C749D3AD27516AB56088BAE05ACF99C303DE98F0CBFE814C64FDDB7017CF";
-    internal const int Revision = 3;
+    internal const string Fingerprint = "1210A570C1D2EA70576DFF1BD2427122C2706ADEA736EEDDAF752AE252492D3E";
+    internal const int Revision = 4;
     internal const int SingleStandard = 15750;
     internal const int JointStandard = 31500;
     internal const decimal Threshold = 200000m;
@@ -69,6 +69,9 @@ internal static class TaxLimits2025
     internal const decimal QbiThreshold = 197300m;
     internal const decimal QbiJointThreshold = 394600m;
     internal const decimal QbiRate = 0.20m;
+    internal const decimal PassiveCeiling = 150000m;
+    internal const decimal PassiveMaximum = 25000m;
+    internal const decimal PassiveRate = 0.50m;
 
     internal static decimal LlcFee(decimal revenue) => revenue switch
     {

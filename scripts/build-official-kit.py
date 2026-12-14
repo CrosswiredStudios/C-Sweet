@@ -55,7 +55,43 @@ def bindings(kind, raw):
             name, = [n for n in names.values() if n.endswith(tags)]
             register(label, name)
 
-    if kind == "1040":
+    if kind in ("8582", "CA3801"):
+        ca = kind == "CA3801"
+        for i, key in enumerate("names ssn 1a 1b 1c 1d 2a 2b 2c 2d 3 4 5 6 7 8 9 10 11".split()):
+            widget(key, 1, i)
+        # Parts IV–VIII. Both originals use the same columns. The state form
+        # inserts the adjustment worksheets before the allocation tables.
+        for part, page, first, columns, count, totals in [
+                ("IV", 1, 19, "nabcde", 3, [49, 50, 51]),
+                ("V", 2, 0, "nabcde", 4, [30, 31, 32]),
+                ("VI", 2, 35, "nsabcd", 3, [65, None, 67, 68]),
+                ("VII", 2, 69, "nsabc", 3, [94, None, 96]),
+                ("VIII", 2, 97, "nsabc", 3, [122, 123, 124])]:
+            if ca:
+                first, totals = {"IV": (0, [30, 31, 32]), "V": (33, [63, 64, 65]),
+                                 "VI": (66, [96, None, 98, 99]), "VII": (100, [130, None, 132]),
+                                 "VIII": (133, [158, 159, 160])}[part]
+                page = 3
+            for row in range(count):
+                for col, tag in enumerate(columns):
+                    index = first + row * len(columns) + col
+                    # California's third name widget is followed by the fourth name.
+                    if ca and part == "VIII" and row == 2 and col > 0:
+                        index += 1
+                    widget(f"{part}{row}{tag}", page, index)
+            for col, index in enumerate(totals):
+                if index is not None:
+                    widget(f"{part}T{'abcd'[col]}", page, index)
+        if ca:
+            for i in range(3):
+                for j, col in enumerate("abcdef"):
+                    widget(f"before{i}{col}", 2, i * 6 + j)
+            for i in range(7):
+                for j, col in enumerate("abcd"):
+                    widget(f"after{i}{col}", 2, 73 + i * 4 + j)
+            for i, col in enumerate("cde"):
+                widget(f"afterT{col}", 2, 101 + i)
+    elif kind == "1040":
         for i, label in enumerate(("first", "last", "ssn", "spouseFirst", "spouseLast", "spouseSsn",
                                    "street", "unit", "city", "state", "zip")):
             widget(label, 1, 17 + i)
@@ -108,6 +144,9 @@ def bindings(kind, raw):
             widget(key, 1, index)
         widget("analysis1", 6, 0)
     elif kind == "K1":
+        for i in range(6):
+            widget("J" + str(i), 1, 22 + i)
+            widget("D" + str(i), 1, 30 + i)
         for key, index in dict(ein=7, company=8, ssn=11, member=12).items():
             widget(key, 1, index)
     elif kind == "CA568":
@@ -118,6 +157,11 @@ def bindings(kind, raw):
                                 IW1a=7001, IW7=7011, **{"8":1033, "14":1038}).items():
             register(key, f"Form 568 - {number}")
     elif kind == "CAK1":
+        for i in range(6):
+            widget("J" + str(i), 1, 30 + 2*i)
+            widget("J" + str(i) + "fraction", 1, 31 + 2*i)
+            widget("D" + str(i), 1, 44 + i)
+            widget("L" + str(i+1), 2, 12 + i)
         for key, number in dict(member=1003, ssn=1004, address=1005, memberCity=1006, memberState=1007,
                                 memberZip=1008, ein=1009, sos=1010, name=1011, street=1012, city=1013,
                                 state=1014, zip=1015, **{"1d":2014,"1e":2015}).items():
@@ -154,7 +198,7 @@ def build(folder, agent):
     with zipfile.ZipFile(buf, 'w') as z:
         def add(name, data):
             z.writestr(zipfile.ZipInfo(name), data, compress_type=zipfile.ZIP_DEFLATED)
-        for kind in ("1040", "CA540", "8812", "EIC", "S1", "E", "8995", "1065", "K1", "CA568", "CAK1"):
+        for kind in ("1040", "CA540", "8812", "EIC", "S1", "E", "8995", "1065", "K1", "CA568", "CAK1", "8582", "CA3801"):
             source, pin = registry[kind]
             raw = checked(folder / (source + ".pdf"), pin)
             maps[kind] = bindings(kind, raw)

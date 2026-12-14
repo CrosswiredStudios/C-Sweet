@@ -16,13 +16,15 @@ public static partial class ReturnForms2026
         return rows;
     }
 
-    private sealed record ActivityOrder(string[] Properties, string[] Owners, int Qualified)
+    private sealed record ActivityOrder(string[] Properties, string[] Owners, int Qualified, bool WithLosses)
     {
         internal static ActivityOrder Read(string line)
         {
+            bool losses = line.EndsWith("|pal", StringComparison.Ordinal);
+            if (losses) line = line[..^4];
             if (line.Split('|') is not [var rentals, var shares, var count] || count.Length != 1 ||
                 count[0] is < '0' or > '5' || (rentals.Length == 0 && shares.Length == 0)) throw Invalid();
-            return new(Aliases(rentals, 3), Aliases(shares, 4, true), count[0] - '0');
+            return new(Aliases(rentals, 3), Aliases(shares, 4, true), count[0] - '0', losses);
         }
     }
 
@@ -57,9 +59,10 @@ public static partial class ReturnForms2026
             decimal cost = mortgage + wear + Take(col + "14") + Take(col + "13");
             foreach (string line in new[] { "5", "6", "7", "8", "9", "10", "11", "15", "16", "17", "19" })
                 if (e.HasAny(col + line)) cost += Take(col + line);
-            if (cost > gross || e.OrZero(col + "19") != 0) throw Invalid();
+            if (e.OrZero(col + "19") != 0) throw Invalid();
             values[col + "20"] = cost;
             values[col + "21"] = gross - cost;
+            if (cost > gross && Take(col + "22") > cost - gross) throw Invalid();
             rents += gross;
             interest += mortgage;
             depreciation += wear;
@@ -71,8 +74,9 @@ public static partial class ReturnForms2026
             values["23c"] = interest;
             values["23d"] = depreciation;
             values["23e"] = expenses;
-            values["24"] = values["26"] = rents - expenses;
-            values["25"] = 0;
+            values["24"] = "ABC".Sum(c => Math.Max(0, values.GetValueOrDefault(c + "21")));
+            values["25"] = "ABC".Sum(c => values.GetValueOrDefault(c + "22"));
+            values["26"] = values["24"] - values["25"];
         }
         decimal passive = 0, active = 0;
         foreach (char col in "ABCD".Take(order.Owners.Length))
@@ -84,7 +88,7 @@ public static partial class ReturnForms2026
             passive += h;
             active += k;
         }
-        decimal income = rents - expenses + passive + active;
+        decimal income = values.GetValueOrDefault("26") + passive + active;
         if (order.Owners.Length > 0)
         {
             values["29ah"] = passive;
@@ -113,8 +117,48 @@ public static partial class ReturnForms2026
         return ((int)income, (int)deduction);
     }
 
+    private static decimal[][] MemberTerms(string[] raw, int count)
+    {
+        if (raw.Length == 0) return [];
+        if (raw.Length != count) throw Invalid();
+        decimal[][] terms = new decimal[count][];
+        foreach (var (i, row) in raw.Index())
+        {
+            string[] values = row.Split(',');
+            if (values.Length != 9) throw Invalid();
+            terms[i] = new decimal[9];
+            foreach (var (j, value) in values.Index())
+            {
+                if (value.Length > 8 || !decimal.TryParse(value, System.Globalization.NumberStyles.AllowDecimalPoint, Invariant, out var n)
+                    || value != n.ToString(j < 3 ? "0.##" : "0", Invariant) || j < 3 && n > 100) throw Invalid();
+                terms[i][j] = n;
+            }
+        }
+        for (int j = 0; j < 3; j++)
+            if (terms.Sum(t => t[j]) != 100) throw Invalid();
+        return terms;
+    }
+
+    private static void AddMemberDetails(Dictionary<string, decimal> member, Dictionary<string, decimal> california,
+        decimal[] terms, decimal profit)
+    {
+        for (int j = 0; j < 6; j++)
+        {
+            string capital = $"L{j+1}";
+            if (!member.TryGetValue(capital, out decimal value) || value != decimal.Truncate(value)) throw Invalid();
+            california[capital] = value;
+            decimal percent = member[$"J{j}"] = terms[j / 2];
+            california[$"J{j}"] = decimal.Floor(percent);
+            california[$"J{j}fraction"] = (percent % 1) * 10000;
+            california[$"D{j}"] = member[$"D{j}"] = terms[j + 3];
+        }
+        if (Math.Abs(member["1"] - terms[0] * profit / 100) > 0.5m || member["L3"] != member["1"] ||
+            member["L4"] != 0 || member["L5"] != 0 || (member["L1"] <= 0 || member["L6"] <= 0) && terms[2] != 0)
+            throw Invalid();
+    }
+
     private static Dictionary<string, Dictionary<string, decimal>> PartnershipLines(
-        string[] aliases, List<Sheet> sheets, Sheet ca)
+        string[] aliases, List<Sheet> sheets, Sheet ca, decimal[][] terms)
     {
         var entity = sheets.Single(s => s.Kind == "1065");
         var members = sheets.Where(s => s.Kind == "K1").ToArray();
@@ -157,8 +201,10 @@ public static partial class ReturnForms2026
             decimal share = m.Cost("1");
             if (share <= 0 || share != decimal.Truncate(share) || m.Cost("4c") != 0 ||
                 m.Values.Keys.Except(["1","4a","4b","4c","L1","L2","L3","L4","L5","L6"]).Any()) throw Invalid();
-            result[$"K1-{i+1:00}"] = m.Values;
-            result[$"CAK1-{i+1:00}"] = new() { ["1b"] = share, ["1d"] = share, ["1e"] = share };
+            var member = result[$"K1-{i+1:00}"] = new(m.Values);
+            var california = result[$"CAK1-{i+1:00}"] = new() { ["1b"] = share, ["1d"] = share, ["1e"] = share };
+            if (terms.Length > 0)
+                AddMemberDetails(member, california, terms[i], profit);
         }
         return result;
     }

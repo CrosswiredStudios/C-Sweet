@@ -26,7 +26,10 @@ public partial class FinanceTaxInterview
         if (!personal && (field is "jobs" or "properties" or "k1s" or "confirm w2" or "distinct w2" or "upload" or
             "add rental" or "add k1" or "qbi" or "qbi confirm" or "family" or "family confirm" or "eic" or "payments" or "niit" or "medicare" ||
             field.StartsWith("rental ") || field.StartsWith("k1 "))) return null;
+        if ((personal || !title.StartsWith("business 2025", StringComparison.Ordinal)) && field is "partner terms" or "partner capital") return null;
         if (personal && field is "add partner" or "partner" or "members" or "entity" or "deductions") return null;
+        if (field.StartsWith("passive ", StringComparison.Ordinal) && (title != "personal 2025" ||
+            !Regex.IsMatch(field, @"\Apassive (manual|confirm [0-9a-f]{12})\z"))) return null;
         if (field is "qbi" or "qbi confirm" && title != "personal 2025") return null;
         return field;
     }
@@ -55,6 +58,8 @@ public partial class FinanceTaxInterview
     {
         "add k1" => "k1",
         "partner" or "add partner" => "partner",
+        "partner terms" => "terms",
+        "partner capital" => "capital",
         "payments" or "medicare" or "niit" or "family" or "deductions" => Field,
         _ => null
     };
@@ -93,6 +98,7 @@ public partial class FinanceTaxInterview
         "records" => "records checked",
         "distinct w2" => "confirm distinct w2",
         "confirm w2" or "family confirm" or "qbi confirm" => Field,
+        _ when Year == 2025 && Personal && Regex.IsMatch(Field, @"\Apassive (manual|confirm [0-9a-f]{12})\z") => Field,
         _ when K1("confirm") || Rental("confirm") => Field,
         _ => null
     };

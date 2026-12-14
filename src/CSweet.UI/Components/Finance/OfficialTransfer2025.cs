@@ -9,7 +9,7 @@ namespace CSweet.UI.Components.Finance;
 
 public static partial class ReturnForms2026
 {
-    private const string OfficialPin = "BC04D39F41AC7EA031F91369F291EA79F7157953D02C39082058A655587DB8C5";
+    private const string OfficialPin = "E54257138F7B106CDF015D2AE450ED5C1361F471E3800C2387CFA2F5EB4EDD7C";
     private const string Witness = "CA-W2/1 ";
 
     private const string ScheduleWitness = "CA-E/1 ", Roster = "CA-ROWS/1 ", EntityWitness = "CA-LLC/1 ";
@@ -111,6 +111,7 @@ public static partial class ReturnForms2026
         var extra = new Dictionary<string, Dictionary<string, decimal>>();
         if (order == null && sheets.Any(s => s.Kind is not ("1040" or "8812"))) throw Invalid();
         var (schedule, qbi) = order == null ? (0, 0) : ActivityLines(order, sheets, extra, joint);
+        if (order != null) PassiveForms(wage, order, extra["E"], extra);
         int income = checked(wage + schedule);
         if (order != null && (income < tables.HighestEarnedCutoff || income >= (joint ? Limits.JointThreshold : Limits.Threshold)))
             throw Invalid();
@@ -214,11 +215,15 @@ public static partial class ReturnForms2026
         if (markers.Length == 0) throw Invalid();
         ActivityOrder? order = null;
         string[] members = [];
+        decimal[][] terms = [];
         WageEvidence? evidence = null;
         if (business)
         {
             if (markers.Length != 1 || !markers[0].StartsWith(EntityWitness, StringComparison.Ordinal)) throw Invalid();
-            members = Aliases(markers[0][EntityWitness.Length..], 32);
+            var roster = markers[0][EntityWitness.Length..].Split('|');
+            members = Aliases(roster[0], 32);
+            if (members.Length < 2) throw Invalid();
+            terms = MemberTerms(roster[1..], members.Length);
         }
         else
         {
@@ -232,7 +237,7 @@ public static partial class ReturnForms2026
         if (Convert.ToHexString(SHA256.HashData(resource)) != OfficialPin) throw Invalid();
         resource.Position = 0;
         using var source = new ZipArchive(resource, ZipArchiveMode.Read);
-        var lines = business ? PartnershipLines(members, sheets, ca)
+        var lines = business ? PartnershipLines(members, sheets, ca, terms)
             : TransferLines(evidence!, sheets, ca, new PublishedTables(source), order);
         var data = JsonSerializer.Serialize(new
         {
