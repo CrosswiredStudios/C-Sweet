@@ -14,9 +14,9 @@ class PartnershipReviewTests(unittest.TestCase):
 
     def test_reviewed_questions_and_limits(self):
         data = self.compiled
-        self.assertEqual((2025, 1, 34, 32), (data["year"], data["revision"],
+        self.assertEqual((2025, 2, 34, 32), (data["year"], data["revision"],
                                              len(data["scheduleB"]), len(data["form568"])))
-        self.assertEqual({"assetsBelow": 1000000, "receiptsBelow": 250000}, data["limits"])
+        self.assertEqual({"assetsBelow": 1000000, "receiptsBelow": 250000, "reportOwnershipAtPercent": 50}, data["limits"])
         self.assertIn("during 2025", next(x["prompt"] for x in data["scheduleB"] if x["id"] == "6"))
         self.assertEqual(2014, next(x["radio"] for x in rows(self.flow, "form568") if x["id"] == "N"))
 
@@ -54,6 +54,9 @@ class PartnershipReviewTests(unittest.TestCase):
                        {"sources": {}}, {"test": 1}):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 compile_review({**self.flow, **change}, self.profile)
+        with self.assertRaises(ValueError):
+            compile_review({**self.flow, "limits": {**self.flow["limits"], "reportOwnershipAtPercent": 101}},
+                           self.profile)
         for value in (-1, True, 0, 10.5, "123", None):
             with self.subTest(limit=value), self.assertRaises(ValueError):
                 compile_review({**self.flow, "limits": {**self.flow["limits"], "assetsBelow": value}}, self.profile)

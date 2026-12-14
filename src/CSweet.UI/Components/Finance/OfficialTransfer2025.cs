@@ -9,7 +9,7 @@ namespace CSweet.UI.Components.Finance;
 
 public static partial class ReturnForms2026
 {
-    private const string OfficialPin = "E72E37AD2D25D81214EDD72CDA866F789CEB067C47CE2C1F36BBDE78ED77DD5B";
+    private const string OfficialPin = "026979256F6B9C22CAA6C67C5D4AB929235EB2C6995004AA5B6D306ADD6067BC";
     private const string Witness = "CA-W2/1 ", WagePayments = "CA-W2/2 ", SchedulePayments = "CA-E/2 ";
 
     private const string ScheduleWitness = "CA-E/1 ", Roster = "CA-ROWS/1 ", EntityWitness = "CA-LLC/1 ";
@@ -306,7 +306,10 @@ public static partial class ReturnForms2026
         if (Convert.ToHexString(SHA256.HashData(resource)) != OfficialPin) throw Invalid();
         resource.Position = 0;
         using var source = new ZipArchive(resource, ZipArchiveMode.Read);
-        var lines = business ? PartnershipLines(members, sheets, ca, terms)
+        JsonElement? partnershipReview = business
+            ? JsonSerializer.Deserialize<JsonElement>(ReadSource(source, "partnership.json")) : null;
+        var lines = business ? PartnershipLines(members, sheets, ca, terms,
+                partnershipReview!.Value.GetProperty("limits").GetProperty("reportOwnershipAtPercent").GetInt32())
             : TransferLines(evidence!, sheets, ca, new PublishedTables(source), order);
         var statements = PartnershipStatements(statementRows, members.Length, lines);
         if (business)
@@ -320,6 +323,9 @@ public static partial class ReturnForms2026
         // The blank Schedule B-2 is available privately. Only an explicit
         // authorized election in the guide produces a completed attachment.
         var templates = business ? lines.Keys.Append("B2") : lines.Keys.AsEnumerable();
+        // Related domestic individuals can become reportable even when
+        // every direct interest is below the Schedule B-1 threshold.
+        if (terms.Length > 0 && !lines.ContainsKey("B1")) templates = templates.Append("B1");
         var originals = templates.Select(form => form.Split('-')[0]).Distinct().ToDictionary(kind => kind, kind =>
         {
             using var input = (source.GetEntry(kind + ".pdf") ?? throw Invalid()).Open();
@@ -333,7 +339,7 @@ public static partial class ReturnForms2026
         });
         var data = JsonSerializer.Serialize(new
         {
-            partnershipReview = business ? JsonSerializer.Deserialize<JsonElement>(ReadSource(source, "partnership.json")) : (JsonElement?)null,
+            partnershipReview,
             prepayments = evidence?.Payments, llcPayments, originals, statements, basis = order?.Basis ?? [], assets = order?.Assets ?? [],
             caseTitle = title, business, members, properties = order?.Properties ?? [], owners = order?.Owners ?? [],
             qualified = order?.Qualified ?? 0, joint = !business && sheets.Single(x => x.Kind == "1040").Get("status") == 2,

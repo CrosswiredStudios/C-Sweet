@@ -1,16 +1,18 @@
 {
   "schema": 1,
   "year": 2025,
-  "revision": 1,
+  "revision": 2,
   "status": "reviewed",
   "sources": {
     "1065": "0F19F556E12EF53C41BA27E5930B4373103F3ABCF64693C4EA686451B2A8F56F",
     "B2": "FE42F9EF2E0901CEAF52C91B262A2A831316FDC807DF4E49934705E43FE14EB6",
-    "CA568": "9E4451F6B68F8B50AB2DB82E701BE68D54DC38803BAE1E10D6AE2CC3981ED4C3"
+    "CA568": "9E4451F6B68F8B50AB2DB82E701BE68D54DC38803BAE1E10D6AE2CC3981ED4C3",
+    "B1": "0D06FF4C9300381C4FE33688321A9BE121738679E2792F9F48D3E8700443DB3B"
   },
   "limits": {
     "receiptsBelow": 250000,
-    "assetsBelow": 1000000
+    "assetsBelow": 1000000,
+    "reportOwnershipAtPercent": 50
   },
   "scheduleB": [
     {
@@ -384,8 +386,8 @@
         },
         {
           "id": "AA",
-          "prompt": "Are any members related under section 267(c)(4)? Check family attribution.",
-          "action": "noOnly",
+          "prompt": "Are any members related under section 267(c)(4)? Verify the family pairs in the ownership review.",
+          "action": "relatedMembers",
           "radio": 2030
         },
         {

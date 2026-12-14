@@ -165,6 +165,23 @@ async function verify(page, sample) {
         await review.click();
         assert.match(await error.innerText(),/remittance/);
         await page.locator("#caRemitted").fill("800.07");
+        if(electing) {
+            await page.locator("#familyFirst").selectOption("0");
+            await page.locator("#familySecond").selectOption("1");
+            await page.locator("#addFamily").click();
+            assert(await output.isHidden());
+            assert.equal(((await page.locator("#familyOwnership").innerText()).match(/100%/g)||[]).length,2);
+            await review.click();
+            assert.match(await error.innerText(),/family roster/);
+            await page.locator("#familyConfirmed").check();
+            await review.click();
+            assert.match(await error.innerText(),/question AA/);
+            await page.locator("#caAA").selectOption("yes");
+            await review.click();
+            assert.equal(await error.innerText(),"");
+            const redactedB1=await saveForm(page,"B1");
+            assert.doesNotMatch(redactedB1,/Partner One|123-45-6789/);
+        }
         await page.locator("#personal").check();
         assert(await output.isHidden());
         const inputs = await page.locator("#identity input:visible, #identity select:visible").all();
@@ -173,7 +190,7 @@ async function verify(page, sample) {
             "455219","455219","2021-04-07","2022-06-08","cash",
             "Partner One","1 Demo","Fresno","93701","123456789","manager","USA",
             "Partner Two","2 Demo","Fresno","93701","234567890","otherMember",
-            ...(electing ? [] : ["Sam","Lake","123 Demo","Fresno","93701","5595550100"]), "Example Consulting"
+            ...(electing ? ["USA"] : ["Sam","Lake","123 Demo","Fresno","93701","5595550100"]), "Example Consulting"
         ];
         assert.equal(inputs.length, values.length);
         for (const [i, input] of inputs.entries()) {
@@ -207,6 +224,20 @@ async function verify(page, sample) {
         assert(identifiedZip.includes("/V <"+sampleId+">"));
         assert.equal(identifiedZip.includes("B2-review.pdf"),electing);
         if(electing) {
+            const b1=await saveForm(page,"B1");
+            assert.match(b1,/Partner Two/);
+            const extra=page.locator("#identity fieldset").filter({hasText:"Schedule B-1 · beta"});
+            assert.equal(await extra.locator("input").inputValue(),"USA");
+            await page.locator("#familyOwnership button").click();
+            assert(await output.isHidden());
+            assert.equal(await extra.count(),0);
+            assert(!(await page.locator("#familyConfirmed").isChecked()));
+            await review.click();
+            assert.match(await error.innerText(),/question AA/);
+            await page.locator("#caAA").selectOption("no");
+            await review.click();
+            assert.equal(await error.innerText(),"");
+            assert.doesNotMatch(await saveForm(page,"B1"),/Partner Two/);
             await page.locator("#llcApplied").fill("25");
             assert(!(await page.locator("#llcConfirmed").isChecked()));
             assert(await output.isHidden());
@@ -270,6 +301,8 @@ async function verify(page, sample) {
         assert.equal(await page.locator("#scheduleBMode").inputValue(),"manual");
         assert(await page.locator("#scheduleBChecks").isHidden());
         assert.equal(await page.locator("#b33").inputValue(),"");
+        assert.equal(await page.locator("#familyOwnership").textContent(),"");
+        assert.equal(await page.locator("#familyFirst").inputValue(),"");
         assert.equal(await page.locator("#caMode").inputValue(),"manual");
         assert.equal(await page.locator("#caRemitted").inputValue(),"");
         if(electing) assert.equal(await page.locator("#llcApplied").inputValue(),"");

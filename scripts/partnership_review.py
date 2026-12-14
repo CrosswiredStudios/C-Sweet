@@ -14,11 +14,11 @@ OPERATIONS = {
     "scheduleB": {"noOnly": ("no",), "zeroCount": ("count",), "reviewOnly": (),
                   "smallPartnership": ("yes", "no"), "auditRegime": ("yes", "no", "count")},
     "form568": {"noOnly": ("radio",), "answer": ("radio",), "reviewOnly": (),
-                "tradeName": (), "cashDistribution": ("radio",), "remittance": ("radio",)}
+                "relatedMembers": ("radio",), "tradeName": (), "cashDistribution": ("radio",), "remittance": ("radio",)}
 }
 # These questions have extra code-owned requirements and companion fields.
 SPECIAL = {"scheduleB": {"4": "smallPartnership", "33": "auditRegime"},
-           "form568": {"N": "cashDistribution", "EE": "tradeName", "KK1": "remittance"}}
+           "form568": {"N": "cashDistribution", "AA": "relatedMembers", "EE": "tradeName", "KK1": "remittance"}}
 
 
 def require(ok, label):
@@ -64,10 +64,10 @@ def compile_review(flow, profile):
             flow["year"] == year and flow["status"] == "reviewed", "unreviewed edition or wrong year")
     require(expected and integer(flow["revision"]) and flow["revision"] == expected["revision"], "revision")
     registry = {**profile["Sources"], **profile["Attachments"]}
-    require(flow["sources"] == {k: registry[k][1] for k in ("1065", "B2", "CA568")}, "form digests")
+    require(flow["sources"] == {k: registry[k][1] for k in ("1065", "B1", "B2", "CA568")}, "form digests")
     limits = flow["limits"]
-    require(isinstance(limits, dict) and set(limits) == {"receiptsBelow", "assetsBelow"} and
-            all(integer(n) for n in limits.values()), "thresholds")
+    require(isinstance(limits, dict) and set(limits) == {"receiptsBelow", "assetsBelow", "reportOwnershipAtPercent"} and
+            all(integer(n) for n in limits.values()) and limits["reportOwnershipAtPercent"] <= 100, "thresholds")
     result = {"year": year, "revision": flow["revision"], "limits": limits}
     for section, operations in OPERATIONS.items():
         seen, targets, compiled = set(), set(), []

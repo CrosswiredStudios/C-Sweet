@@ -73,18 +73,57 @@ function validateSSN(value,used) {
     throw Error("Check the format and uniqueness of every SSN.");
   used.add(value);
 }
-function reportableOwners(data) {
+// 2025 Schedule B question 2b and Schedule B-1. Add each relative's
+// direct interests once per category. Family attribution is not transitive.
+function reportableOwners(data,pairs=[]) {
+  const threshold=partnershipReview(data).limits.reportOwnershipAtPercent;
+  const size=data.members.length;
+  if(!Array.isArray(pairs) || !Number.isInteger(threshold) || threshold<1 || threshold>100)
+    throw Error("Check the ownership review edition.");
+  const interests=data.members.map((alias,i)=>{
+    const k=data.lines[memberCopy("K1",i)];
+    if(k.J0===undefined) return null;
+    return [0,2,4].map(n=>{
+      const pct=k["J"+n], units=Math.round(pct*100);
+      if(pct!==k["J"+(n+1)] || !Number.isInteger(units) || units<0 || units>10000 || units/100!==pct)
+        throw Error("Check the fixed ownership percentages.");
+      return units;
+    });
+  });
+  if(interests.every(row=>!row)) {
+    if(pairs.length || data.lines.B1) throw Error("Family attribution requires the complete member terms.");
+    return [];
+  }
+  if(interests.some(row=>!row) || [0,1,2].some(j=>interests.reduce((n,row)=>n+row[j],0)!==10000))
+    throw Error("Check the full ownership roster.");
+  const relatives=interests.map((_,i)=>new Set([i]));
+  for(const pair of pairs) {
+    if(!Array.isArray(pair) || pair.length!==2 || !pair.every(i=>Number.isInteger(i) && i>=0 && i<size) ||
+       relatives[pair[0]].has(pair[1]))
+      throw Error("Choose two distinct members and list each family pair only once.");
+    const [a,b]=pair;
+    relatives[a].add(b);
+    relatives[b].add(a);
+  }
   const owners=[];
   data.members.forEach((alias,i)=>{
-    const k=data.lines[memberCopy("K1",i)];
-    if(k.J0===undefined) return;
-    const pct=Math.max(k.J0,k.J2,k.J4);
-    if (pct>=50) owners.push({alias,i,pct});
+    const totals=[0,1,2].map(j=>Array.from(relatives[i]).reduce((sum,k)=>sum+interests[k][j],0));
+    const pct=Math.max(...totals)/100;
+    if(pct>=threshold) owners.push({alias,i,pct});
   });
-  if (owners.length!==Object.keys(data.lines.B1||{}).length ||
-      owners.some(({pct},i)=>data.lines.B1["percent"+i]!==pct))
+  if(owners.length>7) throw Error("More than seven owners qualify. Complete Schedule B-1 and its continuation separately.");
+  if(!pairs.length && (owners.length!==Object.keys(data.lines.B1||{}).length ||
+      owners.some(({pct},i)=>data.lines.B1?.["percent"+i]!==pct)))
     throw Error("Ownership rows do not reconcile. Request a fresh kit.");
   return owners;
+}
+function ownershipReview(data,family,state) {
+  const direct=reportableOwners(data);
+  if(family!==undefined && (family?.verified!==true || !family.pairs?.length))
+    throw Error("Verify the complete family roster and ownership amounts.");
+  if(state?.answers && ["yes","no"].includes(state.answers.AA) && (state.answers.AA==="yes")!==!!family)
+    throw Error("Form 568 question AA must agree with the family pairs in the ownership review.");
+  return family ? reportableOwners(data,family.pairs) : direct;
 }
 function businessDate(value) {
   const parsed=new Date(value+"T00:00:00Z");
@@ -186,8 +225,7 @@ function auditRegime(data,answers,person,docs,add) {
   for(const key of ["first","last","street","city","zip","phone"]) add("1065","pr_"+key,pr[key]);
   add("1065","pr_state","CA");
 }
-function partnership(data,person,add) {
-  const owners=reportableOwners(data);
+function partnership(data,person,add,owners) {
   add("1065","domesticLLC",true);
   if(data.lines["K1-01"].J0!==undefined) {
     add("1065","noEntities",true);
@@ -366,7 +404,7 @@ function californiaEntries(data,state,person,add) {
   for(const {id:key,action} of partnershipReview(data).form568) {
     const choice=answers[key];
     if(!["yes","no"].includes(choice)) throw Error("Answer Form 568 question "+key+" first.");
-    if(!["noOnly","reviewOnly","answer","tradeName","cashDistribution","remittance"].includes(action))
+    if(!["noOnly","reviewOnly","answer","relatedMembers","tradeName","cashDistribution","remittance"].includes(action))
       throw Error("Unknown Form 568 operation.");
     if(choice==="yes" && ["noOnly","reviewOnly"].includes(action))
       throw Error("Form 568 question "+key+" needs separate review. Check required statements and schedules.");
@@ -475,7 +513,7 @@ function refundChoices(data, box, put, money) {
   }};
 }
 
-function prepare(data, person, paymentReview, election, answers, state) {
+function prepare(data, person, paymentReview, election, answers, state, family) {
   const docs = {};
   const add = (doc, key, value) => {
     if (value === "") return;
@@ -483,7 +521,9 @@ function prepare(data, person, paymentReview, election, answers, state) {
     if (!field || (value === true && !field[1])) throw Error("Unknown field. Get a new kit.");
     docs[doc].push({key, name:field[0], value:value === true ? field[1] : String(value)});
   };
-  const lines=data.business && state ? californiaSettlement(data,state) : applyToNextYear(data,election);
+  const owners=data.business ? ownershipReview(data,family,state) : [];
+  let lines=data.business && state ? californiaSettlement(data,state) : applyToNextYear(data,election);
+  if(owners.length) lines={...lines,B1:Object.fromEntries(owners.map(({pct},i)=>["percent"+i,pct]))};
   for (const [doc, entries] of Object.entries(lines)) {
     docs[doc] = [];
     for (const [key, amount] of Object.entries(entries)) {
@@ -504,7 +544,7 @@ function prepare(data, person, paymentReview, election, answers, state) {
   }
   if (data.business || data.properties.length) paymentEntries(data,paymentReview,add);
   if (data.business) {
-    partnership(data,person,add);
+    partnership(data,person,add,owners);
     scheduleB(data,answers,person,docs,add);
     californiaEntries(data,state,person,add);
     return docs;
@@ -641,7 +681,7 @@ function businessSummary(data,el,put,money) {
   const owners=reportableOwners(data);
   if(b.members && data.lines["K1-01"].J0!==undefined) {
     put(box,"h3","Schedule B · ownership review");
-    if(!owners.length) put(box,"p","No direct member reaches 50%. Verify indirect ownership and family attribution.");
+    if(!owners.length) put(box,"p","No direct member reaches the reporting threshold. Verify indirect ownership and family attribution.");
     for(const {alias,pct} of owners) put(box,"p","Schedule B-1 Part II · "+alias+" · maximum direct interest "+pct+"%");
   } else put(box,"p","No fixed ownership worksheet. Complete Schedule B questions 2a and 2b and any Schedule B-1 separately.");
   if (ca.B21>0) {
@@ -654,7 +694,7 @@ function businessSummary(data,el,put,money) {
   return [
     "I verified this calendar-year LLC is a partnership operating entirely in California, with no ownership changes, foreign or nonresident members, other entities, special allocations or unitary issues. All members are California resident individuals.",
     "This is a domestic LLC. All members are direct domestic individuals, full-year California residents, with no disregarded owners, dual member roles or contributions of property with built-in gain or loss. I verified item G independently of self-employment treatment.",
-    "I checked Schedule B questions 2a and 2b for direct and indirect ownership and family attribution. No entity or additional owner qualifies and no attributed interests change the listed percentages. I will complete missing ownership schedules separately.",
+    "I checked Schedule B questions 2a and 2b for direct and indirect ownership and family attribution. I entered every qualifying family pair if I provided member terms. No other owners or indirect interests apply. I will complete missing ownership schedules separately.",
     "The books support the receipts, returns, itemized expenses and allocations shown. I checked federal and California treatment including taxes and fees. I checked the agreement, unchanged percentages, liabilities, capital accounts and California conformity. No California adjustments, other income, inventory, guaranteed payments, depreciation, additional taxes, elective tax, use tax or other payment types apply. I verified current payments on line 8 and any prior credit on line 10. No penalties or interest apply.",
     b.assets===undefined ? "I will review distributions, balance sheets, member analysis and reconciliation schedules separately." :
       "I checked the cash-only books, prior closing balances, short and long recourse debt, item L, codes A, F and D, outside basis, cash contributions and LLC income classifications. No additional asset, debt, distribution, book-tax difference or Schedule M-3 applies. I verified that reported debt relief reflects actual transactions.",
@@ -930,6 +970,76 @@ function start() {
     return ()=>({company:company(),members:members.map(f=>f())});
   }
   const identity=data.business ? businessIdentity() : personalIdentity();
+  function familyReview() {
+    if(!data.business || data.lines["K1-01"].J0===undefined) return null;
+    const direct=reportableOwners(data);
+    const section=put(el("federalQuestions"),"fieldset","");
+    put(section,"legend","Ownership · Related members");
+    put(section,"p","For each pair of direct members who are spouses, siblings (including half siblings), or ancestor and lineal descendant, add the pair once. Include all qualifying pairs. Leave the list empty only if no members are related. Stop for other indirect ownership, changes during the year or unresolved ownership.");
+    put(section,"p","Only these reporting percentages change. K-1 allocations and legal ownership stay as entered. Check Form 568 question AA separately if completing it on paper.");
+    function select(id,label) {
+      const field=put(put(section,"label",label),"select","");
+      field.id=id;
+      field.autocomplete="off";
+      put(field,"option","Choose…").value="";
+      data.members.forEach((name,i)=>put(field,"option",name).value=String(i));
+      return field;
+    }
+    const first=select("familyFirst","Member"),second=select("familySecond","Related member");
+    const add=put(section,"button","Add family pair");
+    add.type="button";add.id="addFamily";
+    const error=put(section,"p","");
+    error.setAttribute("role","alert");
+    const list=put(section,"div","");
+    list.id="familyOwnership";
+    list.setAttribute("aria-live","polite");
+    const label=put(section,"label","I checked every relationship and the resulting Schedule B-1 amounts.");
+    const confirm=put(label,"input","");
+    confirm.type="checkbox";confirm.autocomplete="off";confirm.id="familyConfirmed";
+    label.prepend(confirm);
+    const privateFields=put(el("identity"),"div","");
+    let pairs=[],countries=[];
+    function show(next) {
+      const owners=reportableOwners(data,next);
+      hide();
+      pairs=next;
+      error.textContent=first.value=second.value="";
+      label.hidden=!pairs.length;
+      confirm.checked=false;
+      list.replaceChildren();
+      privateFields.replaceChildren();
+      countries=[];
+      pairs.forEach(([i,j],index)=>{
+        const button=put(list,"button","Remove pair · "+data.members[i]+" and "+data.members[j]);
+        button.type="button";
+        button.onclick=()=>show(pairs.filter((_,n)=>n!==index));
+      });
+      if(!pairs.length) return;
+      put(list,"strong","Schedule B-1 · After family attribution");
+      if(!owners.length) put(list,"p","No member reaches the reporting threshold.");
+      for(const {alias,i,pct} of owners) {
+        put(list,"p",alias+" · "+pct+"%");
+        if(!direct.some(row=>row.i===i))
+          countries.push([i,group("Schedule B-1 · "+alias,{country:"Country of citizenship"},privateFields)]);
+      }
+    }
+    add.onclick=()=>{
+      try {
+        if(!first.value || !second.value) throw Error("Choose both members.");
+        show([...pairs,[Number(first.value),Number(second.value)]]);
+      } catch(e) {error.textContent=e.message;}
+    };
+    return {
+      reset:()=>show([]),
+      read(person) {
+        if(first.value || second.value) throw Error("Add the selected family pair or clear both selections.");
+        if(!pairs.length) return undefined;
+        if(person) for(const [i,get] of countries) person.members[i].country=get().country;
+        return {verified:confirm.checked,pairs};
+      }
+    };
+  }
+  const relatives=familyReview();
   function businessReview() {
     if(!data.business) return null;
     const detailed=checkedBooks(data);
@@ -1135,6 +1245,7 @@ function start() {
   function reset() {
     clear();
     elections?.reset();
+    relatives?.reset();
     businessChecks?.reset();
     stateChecks?.reset();
     if(paymentReporting) paymentReporting.value="";
@@ -1151,7 +1262,7 @@ function start() {
       const p=el("personal").checked?identity():null;
       if(p && businessChecks) p.representative=businessChecks.representative();
       const state=stateChecks?.read(p);
-      const docs=prepare(data,p,{reporting:paymentReporting?.value,other:otherLabel?.value},elections?.choice(),businessChecks?.answers(),state);
+      const docs=prepare(data,p,{reporting:paymentReporting?.value,other:otherLabel?.value},elections?.choice(),businessChecks?.answers(),state,relatives?.read(p));
       if(state) {
         if(state.applied) put(el("downloads"),"strong","California LLC · Applied to 2026 "+money(state.applied)+" · Refund "+money(data.lines.CA568["17"]-state.applied));
         if(state.answers) put(el("documents"),"p","Check Form 568 sides 1–3 including property, member and reporting answers."+

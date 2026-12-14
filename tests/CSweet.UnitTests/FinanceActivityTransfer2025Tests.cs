@@ -84,6 +84,22 @@ public sealed partial class BankAccountsRenderingTests
         using var second = new ZipArchive(new MemoryStream(ReturnForms2026.CreateOfficialTransfer(title, equalCapital)));
         using var guide = new StreamReader(second.GetEntry("Start.html")!.Open());
         Assert.Contains("\"B1\":{\"percent0\":60,\"percent1\":50}", guide.ReadToEnd());
+        // A related pair can cross the threshold even when all direct
+        // percentages are below it. Keep a blank original for that private step.
+        const string half = "K1 1=6000 4c=0 4a=0 4b=0 L1=3000 L2=0 L3=6000 L4=0 L5=0 L6=9000";
+        var split = reply.Replace("alpha,beta|60,60,60,0,0,0,0,600,480",
+                "alpha,amber,beta|30,30,30,0,0,0,0,300,240|30,30,30,0,0,0,0,300,240")
+            .Replace("none:0:120:passive", "none:0:60:passive,none:0:60:passive")
+            .Replace("K1 1=12000 4c=0 4a=0 4b=0 L1=6000 L2=0 L3=12000 L4=0 L5=0 L6=18000",
+                half + "\n" + half);
+        using var third = new ZipArchive(new MemoryStream(ReturnForms2026.CreateOfficialTransfer(title, split)));
+        Assert.NotNull(third.GetEntry("B1.pdf"));
+        using var privateGuide = new StreamReader(third.GetEntry("Start.html")!.Open());
+        var contents = privateGuide.ReadToEnd();
+        Assert.DoesNotContain("\"B1\":{\"percent0\":", contents);
+        Assert.Contains("\"members\":[\"alpha\",\"amber\",\"beta\"]", contents);
+        Assert.Contains("\"caAAYes\"", contents);
+        Assert.Contains("\"caAANo\"", contents);
         foreach (string amount in new[] { "\"D5\":480", "\"D5\":320", "\"L6\":18000", "\"L6\":12000" })
             Assert.Equal(3, page.Split(amount).Length);
         foreach (var wrong in new[] { reply.Replace("|60,60,", "|60,59,"),
@@ -211,7 +227,8 @@ public sealed partial class BankAccountsRenderingTests
         using var payload = System.Text.Json.JsonDocument.Parse(reader.ReadToEnd().Split(source)[1].Split("</script>")[0]);
         var review = payload.RootElement.GetProperty("partnershipReview");
         Assert.Equal(2025, review.GetProperty("year").GetInt32());
-        Assert.Equal(1, review.GetProperty("revision").GetInt32());
+        Assert.Equal(2, review.GetProperty("revision").GetInt32());
+        Assert.Equal(50, review.GetProperty("limits").GetProperty("reportOwnershipAtPercent").GetInt32());
         Assert.Equal(250000, review.GetProperty("limits").GetProperty("receiptsBelow").GetInt32());
         Assert.Equal(34, review.GetProperty("scheduleB").GetArrayLength());
         Assert.Equal(32, review.GetProperty("form568").GetArrayLength());

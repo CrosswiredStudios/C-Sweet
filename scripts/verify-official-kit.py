@@ -297,6 +297,39 @@ if(checkedBooks(data)) {
     } else {
         completed=prepare(data,{...profile,dba:local.dba},{reporting},undefined,answers,{answers:caAnswers,applied:0});
     }
+    const family={verified:true,pairs:[[0,1]]};
+    const related=(choice=family,AA="yes",p=local)=>prepare(data,p,{reporting},undefined,optOut,
+        {answers:{...caAnswers,AA},applied:data.llcPayments?100:0,confirmed:true},choice);
+    assert.throws(()=>related({...family,verified:false}),/family roster/);
+    assert.throws(()=>related({...family,pairs:[]}),/family roster/);
+    assert.throws(()=>related(family,"no"),/question AA/);
+    assert.throws(()=>related(family,"yes",{...local,members:[local.members[0],{...local.members[1],country:""}]}),/citizenship/);
+    for(const pairs of [[[1,1]],[[1,0],[0,1]],[[1,2]],[[0,-1]],[[0,1.5]]])
+        assert.throws(()=>related({verified:true,pairs}),/distinct members/);
+    const masked=related(family,"yes",null);
+    assert.deepEqual(masked.B1.map(x=>x.value),["100","100"]);
+    assert(!JSON.stringify(masked).includes("123456789"));
+    const combined=related();
+    assert.deepEqual(combined["K1-01"],completed["K1-01"]);
+    assert.deepEqual(combined["CAK1-02"],completed["CAK1-02"]);
+    assert(combined.CA568.some(x=>x.key==="caAAYes"));
+    // A sibling and that sibling's spouse do not imply attribution to the in-law.
+    function roster(percentages) {
+        const lines={};
+        percentages.forEach(([p,l,c],i)=>{
+            lines[memberCopy("K1",i)]={J0:p,J1:p,J2:l,J3:l,J4:c,J5:c};
+        });
+        return {...data,members:percentages.map((_,i)=>"m"+i),lines};
+    }
+    const chain=roster([[16.66,16.66,10],[33.34,21,24],[20,30,34],[30,32.34,32]]);
+    const pairs=[[0,1],[1,2]];
+    assert.deepEqual(reportableOwners(chain),[]);
+    assert.deepEqual(ownershipReview(chain,{verified:true,pairs}).map(x=>[x.i,x.pct]),[[0,50],[1,70],[2,58]]);
+    const below=roster([[16.65,16.65,10],[33.34,21,24],[20,30,34],[30.01,32.35,32]]);
+    assert.deepEqual(reportableOwners(below,pairs).map(x=>x.i),[1,2]);
+    const eight=roster(Array.from({length:8},()=>[12.5,12.5,12.5]));
+    assert.throws(()=>reportableOwners(eight,Array.from({length:8},(_,i)=>Array.from({length:i},(_,j)=>[i,j])).flat()),/seven/);
+    if(data.llcPayments) completed=combined;
     assert.equal(JSON.stringify(data.lines),before);
 }
 const output=Object.entries(completed).map(([name,fields])=>[name,xfdf(name,fields)]);
@@ -544,6 +577,8 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
                                           k + "-review.pdf") for k in transfers}
             check(("B2" in transfers) == electing, "B-2 must follow the explicit decision")
             optional = {"B2"} if data["business"] else set()
+            if data["business"] and "J0" in data["lines"]["K1-01"]:
+                optional.add("B1")
             check(set(data["originals"]) == {k.split("-")[0] for k in transfers} | optional, "unused original")
             if browser and sample in ("election25", "estimates25", "books25", "improvements25", "prior25", "basis25"):
                 guide = Path(root) / "Start.html"
@@ -861,7 +896,7 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
             if key == "CA568" and sample == "books25":
                 for number in [1024,1025,1026,*range(2011,2023),*range(2025,2032),3003,3010,3012,3013,3014,3015,3017]:
                     name = f"Form 568 - {number} RB"
-                    yes = number in [2014,2019,3012,3017]
+                    yes = number in [2014,2019,3012,3017] or (electing and number == 2030)
                     check(values[name] == ("Yes" if yes else "No"), "CA disclosure "+name)
                     # Test printed geometry separately from export names and /Opt order.
                     radio=fields[name]
@@ -904,9 +939,9 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
                 check(values["Form 568 - 1015 RB"] == "(1) Cash", "LLC accounting method")
             if key == "B1":
                 check(sample in ("members25", "books25", "negative-llc25"), "unexpected disclosure")
-                owners = ["Partner 1","123-45-6789","United States","60"]
-                if sample == "negative-llc25":
-                    owners.extend(["Partner 2","234-56-7890","United States","50"])
+                owners = ["Partner 1","123-45-6789","United States","100" if electing else "60"]
+                if sample == "negative-llc25" or electing:
+                    owners.extend(["Partner 2","234-56-7890","United States","100" if electing else "50"])
                 for index, amount in enumerate(owners,38):
                     check(any(n.endswith(f".f1_{index}[0]") and v == amount for n,v in pairs), "Schedule B-1 Part II")
             if key.startswith("K1-"):
