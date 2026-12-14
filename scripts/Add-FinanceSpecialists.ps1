@@ -1,13 +1,14 @@
 #requires -Version 7.0
 <#
 .SYNOPSIS
-Assemble each Finance specialist as an independent source for catalog discovery.
+Assemble the original Finance test fixtures outside the API's discovery directory.
+The registered GitHub repositories own the released agents.
 Existing source directories are preserved. Use -Refresh to archive older matching
 source snapshots outside discovery and replace them. No installed package state is changed.
 #>
 [CmdletBinding(SupportsShouldProcess)]
 param(
-    [string] $Destination = (Join-Path $PSScriptRoot '../src/CSweet.Api/Plugins/Agents'),
+    [string] $Destination = (Join-Path $PSScriptRoot '../artifacts/finance-fixtures'),
     [switch] $Refresh
 )
 

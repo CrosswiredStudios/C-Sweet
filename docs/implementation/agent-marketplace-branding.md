@@ -89,10 +89,10 @@ C-Sweet main branch's UI artwork directory to the matching bundled portrait for 
 display. The existing bundled-path validator limits this mapping to versioned JPEG and PNG
 filenames. Unrelated publisher URLs pass through the normal HTTPS checks.
 
-The nine specialist profiles retain their role names. Their manifests declare the colors
-and individual portraits. `Add-FinanceSpecialists.ps1` copies the same bytes into each
-source snapshot and `Test-FinanceSpecialists.ps1` checks the packaged hashes for uniqueness
-and agreement with the UI. Use the original Evelyn and Victor references above with the
+The nine [Finance specialists](features/finance-books.md#setup) use individual display names
+in the catalog and retain their role titles in their manifests. Each GitHub repository
+ships its own `assets/branding/portrait-v1.jpg`. The catalog uses the corresponding
+bundled `finance-<slug>-v1.jpg` portrait for offline display. Use the original Evelyn and Victor references above with the
 following individual briefs for the built-in image generator. Frame each portrait as a
 square, eye-level studio portrait with softly rendered, natural adult features and a
 small margin above the hair. Avoid props, lettering and frames.

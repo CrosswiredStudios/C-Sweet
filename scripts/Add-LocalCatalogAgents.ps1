@@ -32,7 +32,6 @@ function Assert-CatalogPath([string] $Root, [string] $Relative) {
 }
 
 Assert-CatalogPath $api 'Plugins/Agents'
-& (Join-Path $PSScriptRoot 'Add-FinanceSpecialists.ps1') -Destination $destination -WhatIf:$WhatIfPreference
 $present = @{}
 if (Test-Path -LiteralPath $destination) {
     foreach ($dir in Get-ChildItem -LiteralPath $destination -Directory) {

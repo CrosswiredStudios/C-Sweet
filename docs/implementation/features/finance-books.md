@@ -6,7 +6,19 @@ Open **Finance → Books & planning**. Choose Business or Personal first. Each b
 
 Deploy the API and UI together. Use the normal migration path through `20261212221000_FinanceWorkspace`, `20261212234000_FinanceBooks` and `20261212235500_FinanceDeliveries`. Back up the database and preserve the existing ASP.NET Core Data Protection key ring. The book and its recovery file depend on those keys.
 
-In Development, run `./scripts/Add-LocalCatalogAgents.ps1` in PowerShell 7 with the configured repository roots, or run `./scripts/Add-FinanceSpecialists.ps1` for the nine profiles alone. The latter assembles one source tree per manifest from `agents/FinanceSpecialists`. The shared project expects a manifest in the assembled root. The scripts preserve existing source directories. Installation, grants and subsequent published updates are separate steps. See the [Finance agent guide](../finance-agent-and-connectors.md) for SimpleFIN, wage documents and the CFO and preparer handoff.
+Open **Employees → Agent marketplace** and filter by **Finance**. Each specialist has an independent GitHub repository and release registered in `src/CSweet.Api/first-party-agents.json`. Review the requested permissions when hiring. Use **Installed Agents** for subsequent updates. See the [Finance agent guide](../finance-agent-and-connectors.md) for SimpleFIN, wage documents and the CFO and preparer handoff.
+
+| Specialist | Catalog name | Repository |
+| --- | --- | --- |
+| Accounts Payable Specialist | Diego Navarro | [AccountsPayable](https://github.com/CrosswiredStudios/CSweet.Agent.Finance.AccountsPayable) |
+| Accounts Receivable Specialist | Fiona Walsh | [AccountsReceivable](https://github.com/CrosswiredStudios/CSweet.Agent.Finance.AccountsReceivable) |
+| Bookkeeper | Camille James | [Bookkeeper](https://github.com/CrosswiredStudios/CSweet.Agent.Finance.Bookkeeper) |
+| Financial Document Reviewer | Minh Pham | [DocumentReviewer](https://github.com/CrosswiredStudios/CSweet.Agent.Finance.DocumentReviewer) |
+| Financial Analyst | Grace Han | [FinancialAnalyst](https://github.com/CrosswiredStudios/CSweet.Agent.Finance.FinancialAnalyst) |
+| Internal Auditor | Karim Haddad | [InternalAuditor](https://github.com/CrosswiredStudios/CSweet.Agent.Finance.InternalAuditor) |
+| Payroll Specialist | Anita Rao | [PayrollSpecialist](https://github.com/CrosswiredStudios/CSweet.Agent.Finance.PayrollSpecialist) |
+| Personal Financial Planner | Simon Blake | [PersonalFinancialPlanner](https://github.com/CrosswiredStudios/CSweet.Agent.Finance.PersonalFinancialPlanner) |
+| Property Manager | Darius Grant | [PropertyManager](https://github.com/CrosswiredStudios/CSweet.Agent.Finance.PropertyManager) |
 
 ## A first walkthrough with synthetic data
 

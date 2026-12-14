@@ -47,6 +47,37 @@ public sealed class FirstPartyAgentCatalogConfigurationTests
         }
     }
 
+    [Theory]
+    [InlineData("accounts-payable", "AccountsPayable")]
+    [InlineData("accounts-receivable", "AccountsReceivable")]
+    [InlineData("bookkeeper", "Bookkeeper")]
+    [InlineData("document-reviewer", "DocumentReviewer")]
+    [InlineData("financial-analyst", "FinancialAnalyst")]
+    [InlineData("internal-auditor", "InternalAuditor")]
+    [InlineData("payroll-specialist", "PayrollSpecialist")]
+    [InlineData("personal-financial-planner", "PersonalFinancialPlanner")]
+    [InlineData("property-manager", "PropertyManager")]
+    public async Task FinanceSpecialistResolvesByRoleToItsOwnGitHubRepository(string slug, string repository)
+    {
+        var config = new ConfigurationBuilder().AddJsonFile(
+            Path.Combine(RepositoryRoot(), "src", "CSweet.Api", "first-party-agents.json")).Build();
+        var options = Options.Create(config.GetSection(MarketplaceOptions.SectionName).Get<MarketplaceOptions>()!);
+        var catalog = new AgentCatalogService([new FirstPartyAgentCatalogProvider(options)],
+            NullLogger<AgentCatalogService>.Instance, options);
+        var role = slug == "document-reviewer" ? "financial-document-reviewer" : slug;
+        var organization = Guid.NewGuid();
+        var result = await catalog.GetAvailableAgentsAsync(organization, new(Role: role, Category: "Finance"));
+        var agent = Assert.Single(result.Agents, x => x.AgentId == $"com.csweet.finance.{slug}");
+        Assert.Equal(AgentCatalogSource.FirstPartyCatalog, agent.Source);
+        Assert.Equal(AgentAvailabilityState.AvailableToInstall, agent.Availability);
+        Assert.Equal(role, agent.RoleKey);
+        Assert.Equal(["assistant.converse.v1"], agent.Capabilities);
+        Assert.Equal($"_content/CSweet.UI/images/agents/finance-{slug}-v1.jpg", agent.ImageUrl);
+        var resolved = await catalog.ResolveAsync(organization, agent.AgentReference);
+        Assert.Equal($"https://github.com/CrosswiredStudios/CSweet.Agent.Finance.{repository}", resolved?.RepositoryUrl);
+        Assert.Equal(agent.AgentId, resolved?.AgentId);
+    }
+
     [Fact]
     public async Task TaxPreparerResolvesToAnIndependentHireWithBundledPortrait()
     {

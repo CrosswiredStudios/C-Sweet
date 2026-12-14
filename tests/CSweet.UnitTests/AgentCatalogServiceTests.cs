@@ -488,7 +488,7 @@ public sealed class AgentCatalogServiceTests
             .Deserialize<MarketplaceOptions>()!.FirstPartyAgents;
         Assert.NotEmpty(configured);
         var provider = new LocalDirectoryAgentCatalogProvider(
-            new TestEnvironment(root), Options.Create(new AgentCatalogOptions()), new PluginManifestReader());
+            new TestEnvironment(root), Options.Create(new AgentCatalogOptions { LocalDirectoryEnabled = true }), new PluginManifestReader());
         var result = await provider.SearchAsync(null, new(Limit: 100));
         Assert.True(result.Health.Available);
         Assert.Null(result.Health.Message);
@@ -499,8 +499,10 @@ public sealed class AgentCatalogServiceTests
             var specialist = Assert.Single(result.Agents, a => a.AgentId == "com.csweet.finance." + Path.GetFileName(folder));
             Assert.Contains("assistant.converse.v1", specialist.Capabilities);
             var file = $"finance-{Path.GetFileName(folder)}-v1.jpg";
-            Assert.Equal("_content/CSweet.UI/images/agents/" + file,
-                CSweet.UI.Services.MarketplaceAgentPresentation.PortraitUrl(specialist.ImageUrl));
+            var listing = Assert.Single(configured, entry => entry.AgentId == specialist.AgentId);
+            Assert.Equal("_content/CSweet.UI/images/agents/" + file, listing.ImageUrl);
+            var repository = new Uri(listing.RepositoryUrl).AbsolutePath;
+            Assert.Equal($"https://raw.githubusercontent.com{repository}/main/assets/branding/portrait-v1.jpg", specialist.ImageUrl);
             Assert.True(AgentCatalogBranding.IsAccentColor(specialist.AccentColor));
             var source = await provider.CreateArchiveAsync(specialist.AgentReference);
             using var zip = new ZipArchive(new MemoryStream(source.Content), ZipArchiveMode.Read);

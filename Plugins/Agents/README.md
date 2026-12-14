@@ -22,8 +22,8 @@ dotnet test tests/CSweet.UnitTests -c Release --filter FullyQualifiedName~LocalD
 ```
 
 The script matches repository names and manifest IDs against `src/CSweet.Api/first-party-agents.json`.
-It also calls `Add-FinanceSpecialists.ps1` for the nine local Finance profiles under
-`agents/FinanceSpecialists`. Each profile is an independently reviewable source with its own grants.
+The nine Finance specialists follow the same process as the other first-party agents.
+Use their individual `CSweet.Agent.Finance.*` checkouts for local source testing.
 It adds a snapshot of selected working-tree sources and resources, including new, unignored source
 files. Review local changes first. It skips existing IDs, warns about different versions and missing
 repositories, and never updates an installed agent. Snapshots are ignored by Git and do not follow
