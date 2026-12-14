@@ -1,7 +1,7 @@
 {
   "organization": "4a8deba9-9744-4be5-b8fc-d12f670dedca",
   "project": "489d288a-4a6a-4a0c-b1ba-7ead0d334f9d",
-  "note": "December 14 rollout through verified execution pickup. Earlier observations are in the run review.",
+  "note": "December 14 delivery and published agent updates through Gabriel's first 6.27.0 session. Earlier observations are in the run review.",
   "events": [
     {
       "id": "update-victor",
@@ -142,6 +142,66 @@
       "result": "Completed model call with 1,934 output tokens",
       "nextOwner": "Adrian",
       "source": "AgentRunLogs 56bfe424-e5d2-4a8e-aaca-7e733faf4225"
+    },
+    {
+      "id": "complete-12",
+      "observedAt": "2026-12-14T17:22:29.174Z",
+      "from": "Headquarters",
+      "to": "Producer",
+      "purpose": "Record scene delivery",
+      "result": "Ticket 12 completed in Sprint 2",
+      "nextOwner": "Producer",
+      "source": "CoreWorkTasks 02c24a35-5091-4b61-95c2-1271d82053aa"
+    },
+    {
+      "id": "complete-13",
+      "observedAt": "2026-12-14T17:44:37.209Z",
+      "from": "Headquarters",
+      "to": "Producer",
+      "purpose": "Record scenario runner delivery",
+      "result": "Ticket 13 completed in Sprint 3",
+      "nextOwner": "Producer",
+      "source": "CoreWorkTasks 244a866c-1402-4240-9101-e76d5c8fae7c"
+    },
+    {
+      "id": "complete-14",
+      "observedAt": "2026-12-14T18:16:53.139Z",
+      "from": "Headquarters",
+      "to": "Producer",
+      "purpose": "Record frame-time readout delivery",
+      "result": "Ticket 14 completed in Sprint 4 before the new release",
+      "nextOwner": "Producer",
+      "source": "CoreWorkTasks e2fa2d7f-4de9-4ee2-8602-5e8101dbc17b"
+    },
+    {
+      "id": "verification-15",
+      "observedAt": "2026-12-14T18:34:52.045Z",
+      "from": "Independent review",
+      "to": "Ticket owner",
+      "purpose": "Verify the shipped instructions",
+      "result": "Ticket 15 blocked in Sprint 5 pending criterion 3 evidence",
+      "nextOwner": "Ticket owner",
+      "source": "CoreWorkTasks 7a7a1a13-4be5-457a-9e8c-038e275e5e3f"
+    },
+    {
+      "id": "install-producer-627",
+      "observedAt": "2026-12-14T18:39:05.425Z",
+      "from": "Operator",
+      "to": "Gabriel",
+      "purpose": "Apply published Producer 6.27.0 through Installed Agents",
+      "result": "Same installation, release 8e8688b, pending configuration refresh",
+      "nextOwner": "Headquarters",
+      "source": "AgentInstallations 0b44a2f2-9c4c-4c90-8fa1-a2ace17add84"
+    },
+    {
+      "id": "session-5e1675ff",
+      "observedAt": "2026-12-14T18:41:10.911Z",
+      "from": "Headquarters",
+      "to": "Gabriel",
+      "purpose": "Activate Producer 6.27.0",
+      "result": "Queued at 18:40:08.425Z, started at 18:40:43.393Z and connected with configuration revision 3 current",
+      "nextOwner": "Gabriel",
+      "source": "AgentRuntimeInstances 5e1675ff-ea9a-46e8-bbb3-ab24810fa73a"
     }
   ]
 }

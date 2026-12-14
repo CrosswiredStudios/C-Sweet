@@ -171,3 +171,15 @@ Added manager-authorized active replanning in Headquarters and Producer 6.27.0 w
 | `Active_replan_leases_the_new_input_then_resumes_the_original_attempt_chain_once` | 2 deterministic | Human and agent managers, one task and a task followed by a bug. Rejected stale, cyclic and unauthorized changes. After replay the scheduler issued each prerequisite lease once and resumed the same stage once. |
 
 Producer tests used a simulated platform. The scheduler tests used the real orchestration service and inbox over an in-memory database. New ticket publication through a specialist and production deployment remain unverified in this run. Roll out compatible Headquarters and the published Producer through Installed Agents before evaluating the next active clarification.
+
+## Producer 6.27.0 rollout, December 14
+
+### Autonomous progress before installation
+
+Ticket 14 completed in Sprint 4 at 10:16 Pacific. Ticket 15 was blocked in Sprint 5 at 10:34 pending independent verification of the documented debug option and script output for criterion 3. Both transitions preceded this release.
+
+### Operator intervention and verification
+
+Merged [Work Management Contracts 5.18.0](https://github.com/CrosswiredStudios/CSweet.WorkManagement.Contracts/pull/11), [Headquarters](https://github.com/CrosswiredStudios/C-Sweet/pull/146) and [Producer 6.27.0](https://github.com/CrosswiredStudios/CSweet.Agent.Producer.VideoGame/pull/26). Installed Agents updated Gabriel's existing installation at 10:39:05 Pacific. The next runtime connected at 10:41:10 and applied configuration revision 3. No ticket edit, manual retry or sprint change was made during rollout.
+
+The running Debug API still predated the new endpoint at the time of verification. A Visual Studio rebuild and restart is required to exercise a live replan. The isolated Headquarters release candidate passed 239 tests with nine skips. GitHub checks initially failed to restore the newly released dependencies.
