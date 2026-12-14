@@ -57,7 +57,15 @@ def bindings(kind, raw, review):
             name, = [n for n in names.values() if n.endswith(tags)]
             register(label, name)
 
-    if kind in ("SE", "S2", "S3"):
+    if kind in PROFILE["PersonalDeductions"]:
+        for key, number in PROFILE["PersonalDeductions"][kind].items():
+            if kind == "A":
+                widget(key, 1, number)
+            elif key == "caOnly":
+                register(key, f"540ca_form - {number} CB", "Yes")
+            else:
+                register(key, f"540ca_form - {number}")
+    elif kind in ("SE", "S2", "S3"):
         widget("names", 1, 0)
         widget("ssn", 1, 1)
         if kind == "SE":

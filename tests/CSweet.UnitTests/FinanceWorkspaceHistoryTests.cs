@@ -81,7 +81,7 @@ public sealed partial class BankAccountsRenderingTests
     {
         var org = Guid.NewGuid();
         var latest = OfficialReply("qbi");
-        var earlier = OfficialReply("household").Replace("2025 revision 5", "2025 revision 3");
+        var earlier = OfficialReply("household").Replace("2025 revision 6", "2025 revision 3");
         var handler = new HistoryHandler(org, earlier, latest);
         var download = new PacketDownload();
         var services = new ServiceCollection().AddLogging();

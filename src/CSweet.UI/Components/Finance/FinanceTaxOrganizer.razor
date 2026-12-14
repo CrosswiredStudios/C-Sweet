@@ -1,7 +1,7 @@
 @using System.Text.RegularExpressions
 
 <details class="panel organizer" open="@(Focus != null)">
-    <summary>@(Focus == "llcPayments" ? "LLC payments · Form 568" : Focus == "caPayments" ? "California payments · Form 540" : Focus == "rentalcosts" ? "Itemize rental costs" : Focus == "building" ? "Residential rental · Form 4562" : Personal ? "Federal and state worksheets" : "Partnership costs and allocations")</summary>
+    <summary>@(Focus == "schedulea" ? "Compare personal deductions · Schedule A" : Focus == "llcPayments" ? "LLC payments · Form 568" : Focus == "caPayments" ? "California payments · Form 540" : Focus == "rentalcosts" ? "Itemize rental costs" : Focus == "building" ? "Residential rental · Form 4562" : Personal ? "Federal and state worksheets" : "Partnership costs and allocations")</summary>
     <div class="stack">
         <small>Use aliases, verified amounts and counts only. Keep names, addresses and tax IDs offline. Review each entry in private chat before sending it. Sent entries stay in chat history.</small>
         <label hidden="@(Focus != null)">Worksheet
@@ -14,6 +14,7 @@
                     <option value="payments">Federal payments · Form 1040</option>
                     @if (Year == 2025)
                     {
+                        <option value="schedulea">Compare personal deductions · Schedule A</option>
                         <option value="caPayments">California payments · Form 540</option>
                     }
                     <option value="medicare">Additional Medicare Tax · Form 8959</option>
@@ -45,7 +46,7 @@
                 <input autocomplete="off" maxlength="20" placeholder="For example, north" @bind="_name" @bind:event="oninput" @bind:after="ResetAmounts" />
             </label>
         }
-        @if (_section is "balance" or "payments" or "caPayments" or "llcPayments" or "deductions" or "rentalcosts" or "payroll" or "statement" or "closing" or "terms" or "split" or "capital" or "medicare" or "niit" or "resident")
+        @if (_section is "schedulea" or "balance" or "payments" or "caPayments" or "llcPayments" or "deductions" or "rentalcosts" or "payroll" or "statement" or "closing" or "terms" or "split" or "capital" or "medicare" or "niit" or "resident")
         {
             <p>@DetailInstructions</p>
             @if (_section == "closing")
@@ -86,7 +87,7 @@
             {
                 <small>Enter percentages to two decimal places. Use whole dollars for each balance. Verify federal and California debt classifications separately.</small>
             }
-            else if (_section is "payroll" or "statement" or "closing" or "balance")
+            else if (_section is "schedulea" or "payroll" or "statement" or "closing" or "balance")
             {
                 <small>Enter whole dollars, using zero where applicable.</small>
             }
@@ -97,10 +98,11 @@
             @if (Year == 2025 && _section == "resident")
             {
                 <details>
-                    <summary>Use the 2025 California standard deduction</summary>
+                    <summary>Review 2025 California deductions and exemptions</summary>
                     <p>Full-year residents only. This assumes no adjustments to federal AGI, regular personal exemptions, full health coverage and no other credits, taxes or penalties. Otherwise use the reviewed figures above.</p>
                     <label>California dependent exemptions<input autocomplete="off" maxlength="2" inputmode="numeric" @bind="_a" @bind:event="oninput" /></label>
                     <button disabled="@(!int.TryParse(_a, out int n) || n is < 0 or > 30)" @onclick='() => Stage.InvokeAsync($"resident CA standard {_a}")'>Review California exemptions</button>
+                    <button disabled="@(!int.TryParse(_a, out int count) || count is < 0 or > 30)" @onclick='() => Stage.InvokeAsync($"resident CA compare {_a}")'>Compare with confirmed Schedule A</button>
                 </details>
             }
             <button disabled="@(DetailCommand == null)" @onclick="ReviewDetail">Review worksheet</button>
@@ -374,6 +376,7 @@
         "resident" => "For full-year returns that start with federal AGI. Replace the tax base and credits. California calculates liability and adds the 1% behavioral health tax. Exclude that tax here. Other states require a separately reviewed liability.",
         "medicare" => "Total both spouses’ W-2 boxes on a joint return. Enter railroad compensation and its additional withholding separately. Review Forms 4137 and 8919 outside this worksheet. Include the calculated additional withholding once in line 25c.",
         "niit" => "For domestic ordinary income with MAGI equal to AGI. Check passive rentals and partnership treatment first. Use signed adjustments on lines 4b and 10. Review gains, dividends, annuities and foreign income separately.",
+        "schedulea" => "For 2025 full-year California single or joint returns. W-2 box 17 is included automatically. Use eligible personal amounts actually paid in 2025. Exclude business and rental costs, reimbursements, sales tax elections and gifts with special limits. Check mortgage and contribution eligibility before confirming.",
         "llcPayments" => "Enter whole dollars paid for this 2025 California LLC only. Use zero where absent. Exclude payments by members, elective tax, withholding and penalties. This replaces the total.",
         "caPayments" => "For a 2025 resident return with California W-2s, replace total payments. Box 17 is added automatically. Enter zero where absent. Exclude business payments, credits and federal taxes.",
         "payments" => $"Replace the total paid. Use confirmed federal withholding and estimates including last year's overpayment applied to {Year}. Exclude credits and state payments." + (Year == 2025 ? " Enter any federal extension payment separately, excluding fees." : ""),
@@ -400,6 +403,10 @@
             ("rrta", "Railroad compensation"), ("withheld", "Additional railroad withholding")],
         "niit" => [("4b", "4b · Business adjustment"), ("9a", "9a · Investment interest"), ("9b", "9b · Allocable taxes"),
             ("9c", "9c · Other investment expenses"), ("10", "10 · Modifications")],
+        "schedulea" => [("medical","Unreimbursed medical and dental costs"), ("income","Other state and local income taxes, including eligible SDI · exclude W-2 box 17"),
+            ("realty","Personal real estate taxes"), ("property","Annual value-based personal property taxes"),
+            ("mortgage","Fully deductible acquisition interest · Form 1098"), ("gifts","Cash gifts to eligible public charities"),
+            ("prepFees","Optional · Personal tax preparation fees paid in 2025 for California")],
         "llcPayments" => [("annual", "Annual tax paid · 3522"), ("fee", "Estimated fee paid · 3536"),
             ("extension", "Extension paid · 3537"), ("credit", "Prior overpayment applied to 2025")],
         "caPayments" => [("estimates", "2025 personal estimates"), ("applied", "2024 overpayment applied to 2025"), ("extension", "Extension paid with FTB 3519")],
@@ -431,6 +438,7 @@
         get
         {
             if (_section == "rentalcosts" && (!Personal || Year != 2025 || !ValidName)) return null;
+            if (_section == "schedulea" && (!Personal || Year != 2025)) return null;
             if (_section == "caPayments" && (!Personal || Year != 2025)) return null;
             bool itemized = _section is "rentalcosts" or "deductions";
             if (_section is "payroll" or "statement" or "closing" or "terms" or "capital" or "split" && !ValidName) return null;
@@ -439,6 +447,8 @@
             foreach (var (key, _) in DetailFields)
             {
                 var value = _inputs.GetValueOrDefault(key, "").Trim();
+                if (_section == "schedulea" && key == "prepFees" && value.Length == 0) continue;
+                if (_section == "schedulea" && !Regex.IsMatch(value, @"\A[0-9]{1,8}\z")) return null;
                 if (itemized && value.Length == 0) continue;
                 if (_section == "payments" && key == "extension" && value.Length == 0) continue;
                 if (Personal ? !Number(value, key is "4b" or "10") : !MemberNumber(value, key is "opening" or "net" or "other" or "ordinary" or "income")) return null;

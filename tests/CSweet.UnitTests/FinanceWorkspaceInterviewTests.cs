@@ -160,6 +160,19 @@ public sealed partial class BankAccountsRenderingTests
             await renderer.Select(worksheet, 4, "405", "oninput");
             await renderer.Click(worksheet, "Review worksheet");
             Assert.True(renderer.HasInput(chat.Id, "payments 6000 0 0 0 405"));
+            int deduction = renderer.Child<FinanceTaxOrganizer>(await Render(Step("itemized"))).Id;
+            foreach (var (i, value) in new[] { "0", "0", "6300", "100", "8000", "1000" }.Index())
+                await renderer.Select(deduction, i, value, "oninput");
+            await renderer.Click(deduction, "Review worksheet");
+            Assert.True(renderer.HasInput(chat.Id, "schedulea 0 0 6300 100 8000 1000"));
+            await renderer.Select(deduction, 6, "2000", "oninput");
+            await renderer.Click(deduction, "Review worksheet");
+            Assert.True(renderer.HasInput(chat.Id, "schedulea 0 0 6300 100 8000 1000 2000"));
+            int proposed = await Render(FormReply("itemized-question25", Step("schedulea")));
+            await renderer.Click(proposed, "Review Schedule A confirmation");
+            Assert.True(renderer.HasInput(chat.Id, "schedulea confirm"));
+            await renderer.Click(proposed, "Clear Schedule A worksheet");
+            Assert.True(renderer.HasInput(chat.Id, "schedulea clear"));
             await renderer.Click(payments, "Switch to chat");
             Assert.True(renderer.HasInput(chat.Id, "leave interview"));
 

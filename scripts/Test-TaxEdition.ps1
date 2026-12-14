@@ -18,6 +18,12 @@ param(
 $ErrorActionPreference = 'Stop'
 $source = (Resolve-Path -LiteralPath $TaxPrepRoot).Path
 $root = Split-Path $PSScriptRoot -Parent
+foreach ($file in 'CSweet.TaxEngine.Calculations.csproj', 'Itemization.cs') {
+    $relative = "src/CSweet.TaxEngine.Calculations/$file"
+    $clientCode = [IO.File]::ReadAllText((Join-Path $root $relative)).ReplaceLineEndings()
+    $agentCode = [IO.File]::ReadAllText((Join-Path $source $relative)).ReplaceLineEndings()
+    if ($clientCode -cne $agentCode) { throw "Different calculation sources in $relative. Run TaxEngine scripts/sync-calculations.py." }
+}
 $prior = $env:CSWEET_TEST_PACKET_DIR
 $oldOcr = $env:CSWEET_TAX_FIXTURE_OCR
 if ($WindowsOcr -and (!$IsWindows -or $Year -ne 2025)) { throw 'The OCR fixture requires Windows and tax year 2025.' }

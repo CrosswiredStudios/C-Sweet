@@ -14,6 +14,12 @@
         <strong>Use the attachment control below for one redacted W-2.</strong>
         <button @onclick='() => Stage.InvokeAsync("w2")'>Review image requirements</button>
     }
+    else if (Personal && Year == 2025 && Field == "schedulea")
+    {
+        <button @onclick='() => Stage.InvokeAsync("schedulea confirm")'>Review Schedule A confirmation</button>
+        <button @onclick='() => Stage.InvokeAsync("schedulea clear")'>Clear Schedule A worksheet</button>
+        <FinanceTaxOrganizer Year="Year" Personal="true" Stage="Stage" Focus="schedulea" />
+    }
     else if (Worksheet is { } sheet)
     {
         <FinanceTaxOrganizer Year="Year" Personal="Personal" Stage="Stage" Focus="@sheet" />
@@ -139,6 +145,10 @@
         @if (supported)
         {
             <button disabled="@(Answer() == null)" @onclick="Review">Review answer</button>
+        }
+        @if (Personal && Year == 2025 && Field == "itemized")
+        {
+            <FinanceTaxOrganizer Year="Year" Personal="true" Stage="Stage" Focus="schedulea" />
         }
         @if (!Personal && Year == 2025 && Field == "state CA paid")
         {

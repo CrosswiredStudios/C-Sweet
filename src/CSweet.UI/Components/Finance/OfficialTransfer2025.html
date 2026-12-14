@@ -553,6 +553,7 @@ function prepare(data, person, paymentReview, election, answers, state, family) 
   const status = data.joint ? "joint" : "single";
   flag("1040",status,"home","noDigital","noDesignee");
   flag("CA540",status,"same",data.lines.CA540["19"]>100000?"rate":"table","coverage","noUseTax","noSharing","noDesignee");
+  if (data.stateOnlyScheduleA) flag("CAAdj","caOnly");
   if (docs["8812"]) {
     flag("8812","12yes");
     if (data.lines["8812"]["17"] > 0) flag("8812","19yes","16bNo");
@@ -602,7 +603,7 @@ function prepare(data, person, paymentReview, election, answers, state, family) 
   add("CA540","repeatName",full(person.primary));
   add("CA540","repeatSsn",dashed(person.primary.ssn));
   if (docs.E) schedule(data,person,add,full(person.primary)+(data.joint ? " & "+full(person.spouse) : ""),dashed(person.primary.ssn));
-  for (const doc of ["8812","EIC","S1","S2","S3","E","8995","8582","CA3801","4562-A","4562-B","4562-C"]) if (docs[doc] && (doc!=="E" || data.properties.length)) {
+  for (const doc of ["A","CAAdj","8812","EIC","S1","S2","S3","E","8995","8582","CA3801","4562-A","4562-B","4562-C"]) if (docs[doc] && (doc!=="E" || data.properties.length)) {
     add(doc,"names",full(person.primary)+(data.joint ? " & "+full(person.spouse) : ""));
     add(doc,"ssn",dashed(person.primary.ssn));
   }
@@ -804,7 +805,8 @@ function start() {
            : "These are all of our 2025 W-2s. I verified every box and payment, including corrections. There is no other income, rental activity, business or K-1.",
       "I verified W-2 withholding and the personal payments shown, including 2024 amounts applied to 2025. I excluded LLC payments and processing fees. No other payments, former-spouse allocations or extra payment statements are needed on this return.",
       "I confirmed the filing status shown above. All filers are adult U.S. residents under 65, with valid SSNs, full-year principal homes in California, no blindness and no dependency claims against them. The current mailing address is the principal residence.",
-      hasE ? "I checked federal and California standard deductions and the separate QBI calculation, if applicable. There are no other deductions, state adjustments, state use tax, uninsured months, marketplace reconciliation, special filings or additional credits."
+      data.lines.A ? "I checked the deduction choices below. No rental or business costs were counted twice. Medical costs are eligible and unreimbursed, income taxes exclude duplicate withholding, home interest is fully deductible under both laws and the cash gifts have no special limits. I checked personal tax preparation fees and have no other California miscellaneous deductions. No other deductions, income adjustments, credits, other taxes, coverage gaps or special schedules apply."
+           : hasE ? "I checked federal and California standard deductions and the separate QBI calculation, if applicable. There are no other deductions, state adjustments, state use tax, uninsured months, marketplace reconciliation, special filings or additional credits."
            : "I checked federal and state deductions, including tips, overtime, vehicle interest and itemizing. Only the standard deductions shown apply. No state adjustments, use tax, additional taxes, uncovered months, marketplace reconciliation, special filings or additional credits including renter’s credit apply.",
       "I reviewed the digital asset question and answer No. I decline the election fund, third-party designees, optional donations, voter and donor elections and California health information sharing.",
       "I checked the filing date, extensions, payments and penalty instructions. No additional return entries for penalties or interest apply.",
@@ -814,6 +816,19 @@ function start() {
     if (data.kids) checks.push(hasE
       ? "Each child qualifies for the child tax credit and California exemption, is under 17 at year-end, lived with us in the U.S. all year and has no competing claim. I will check any required student and disability boxes separately."
       : "Each child qualifies for both federal credits and the California exemption, is under 17 at year-end, lived with us in the U.S. all year and has no competing claim. I will check student and disability boxes separately.");
+    if(data.lines.A) {
+      const section=el("activity"), a=data.lines.A;
+      put(section,"h3","Schedule A · Personal deductions");
+      put(section,"p","Federal · "+(data.stateOnlyScheduleA?"standard":"itemized")+" "+money(fed["12e"])+
+        " · California · "+(data.lines.CAAdj?"itemized":"standard")+" "+money(ca["18"]));
+      put(section,"p","Medical after threshold "+money(a["4"])+" · State and local taxes "+money(a["5d"])+
+        " before limits, "+money(a["5e"])+" allowed federally · Home interest "+money(a["8a"])+" · Cash gifts "+money(a["11"]));
+      if(data.lines.CAAdj) put(section,"p","California Schedule CA · Subtract "+money(a["5a"])+
+        " for income taxes and add back "+money(data.lines.CAAdj["5eC"])+" for the federal cap.");
+      if(data.lines.CAAdj) put(section,"p","Personal preparation fees "+money(data.lines.CAAdj["20"])+
+        " · California threshold "+money(data.lines.CAAdj["24"])+" · Deductible "+money(data.lines.CAAdj["25"]));
+      if(data.stateOnlyScheduleA) put(section,"strong","Schedule A belongs with California only. Verify the checkbox on Schedule CA side 5.");
+    }
     if (data.lines.E) {
       const box=el("activity"), e=data.lines.E;
       put(box,"h3","Schedule E · review the order before adding names");
@@ -1317,10 +1332,13 @@ function start() {
         el("missing").textContent+=" Inspect the printed checkboxes for Schedule E questions A and 27 when applicable. Viewers can hide a stored checkmark. Verify addresses, property types, partnership names, EINs and Form 8995 rows. Complete any omissions manually.";
       }
       }
+      if(docs.A) el("attachments").textContent+=data.stateOnlyScheduleA?
+        " Include Schedule A with the California return only.":" Attach Schedule A to the federal return.";
+      if(docs.CAAdj) el("attachments").textContent+=" Include Schedule CA after Form 540 side 6.";
       if(docs.S3) el("attachments").textContent+=" Attach Schedule 3 and verify line 15 against Form 1040 line 31.";
       for (const [doc,entries] of Object.entries(docs)) {
         const row=put(el("documents"),"details","");
-        const title=({"1040":"Federal Form 1040","8812":"Schedule 8812","CA540":"California Form 540","EIC":"Schedule EIC","E":"Schedule E","S1":"Schedule 1","S2":"Schedule 2","S3":"Schedule 3","8995":"Form 8995","8582":"Federal Form 8582","CA3801":"California Form 3801","B2":"Schedule B-2 · audit election","B1":"Schedule B-1 · ownership","1065":"Form 1065","CA568":"California Form 568"})[doc] ||
+        const title=({"A":data.stateOnlyScheduleA?"Schedule A · California attachment only":"Schedule A · Itemized deductions","CAAdj":"Schedule CA (540) · California adjustments","1040":"Federal Form 1040","8812":"Schedule 8812","CA540":"California Form 540","EIC":"Schedule EIC","E":"Schedule E","S1":"Schedule 1","S2":"Schedule 2","S3":"Schedule 3","8995":"Form 8995","8582":"Federal Form 8582","CA3801":"California Form 3801","B2":"Schedule B-2 · audit election","B1":"Schedule B-1 · ownership","1065":"Form 1065","CA568":"California Form 568"})[doc] ||
           (doc.startsWith("SE-") ? "Schedule SE · "+doc.slice(3) : doc.startsWith("4562-") ? "Form 4562 · rental "+doc.slice(-1) :
           (doc.startsWith("CA")?"California":"Federal")+" K-1 · "+data.members[Number(doc.split("-")[1])-1]);
         put(row,"summary",title);

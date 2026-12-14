@@ -133,7 +133,7 @@ const TaxPdf = (() => {
     const word=v=>[v&255,(v>>>8)&255], long=v=>[...word(v),...word(v>>>16)];
     for(const [doc,entries] of Object.entries(docs)) {
       if(!/^[A-Za-z0-9-]+$/.test(doc)) throw Error("Unexpected document ID.");
-      const path=(doc.startsWith("CA")?"California/":"Federal/")+doc+"-review.pdf";
+      const path=(doc.startsWith("CA") || doc==="A" && data.stateOnlyScheduleA?"California/":"Federal/")+doc+"-review.pdf";
       const name=binary(path), bytes=fill(data,doc,entries);
       let crc=0xffffffff;
       for(const byte of bytes) crc=crcTable[(crc^byte)&255]^(crc>>>8);

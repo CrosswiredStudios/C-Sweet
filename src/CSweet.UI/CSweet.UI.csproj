@@ -13,6 +13,7 @@
     <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" />
     <PackageReference Include="MudBlazor" />
     <PackageReference Include="Markdig" />
+    <ProjectReference Include="..\CSweet.TaxEngine.Calculations\CSweet.TaxEngine.Calculations.csproj" />
     <ProjectReference Include="..\CSweet.Contracts\CSweet.Contracts.csproj" />
   </ItemGroup>
 

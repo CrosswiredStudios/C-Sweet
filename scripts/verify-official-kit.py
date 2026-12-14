@@ -16,7 +16,7 @@ from pypdf import PdfReader
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "src/CSweet.UI/Components/Finance/OfficialTransfer2025.html"
-BLANKS = {"B2":"f1065sb2", "B1":"f1065sb1", "4562":"f4562", "S2":"f1040s2", "S3":"f1040s3", "SE":"f1040sse", "1040":"f1040", "8812":"f1040s8", "CA540":"ca540", "EIC":"f1040sei",
+BLANKS = {"A":"f1040sa", "CAAdj":"ca540-ca", "B2":"f1065sb2", "B1":"f1065sb1", "4562":"f4562", "S2":"f1040s2", "S3":"f1040s3", "SE":"f1040sse", "1040":"f1040", "8812":"f1040s8", "CA540":"ca540", "EIC":"f1040sei",
           "S1":"f1040s1", "E":"f1040se", "8995":"f8995", "1065":"f1065", "K1":"f1065sk1",
           "CA568":"ca568", "CAK1":"ca568-k-1", "8582":"f8582", "CA3801":"ca3801"}
 NS = "{http://ns.adobe.com/xfdf/}"
@@ -531,7 +531,8 @@ def verify_filled(original, output, expected, doc, print_check=False):
             check(marked == 1, f"{doc} radio selection {name}")
         if datasets is not None:
             leaf = name.split(".")[-1].split("[")[0]
-            if doc in ("S1", "S2", "S3") and leaf in ("f1_01", "f1_02"):
+            if ((doc in ("S1", "S2", "S3") and leaf in ("f1_01", "f1_02")) or
+                    (doc == "A" and leaf in ("f1_1", "f1_2"))):
                 continue  # Explicitly unbound in the IRS template.
             check([node.text for node in datasets.iter(leaf)] == [text], f"{doc} XFA {name}")
     if print_check:
@@ -573,14 +574,14 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
             transfers = json.loads(result.stdout)
             with zipfile.ZipFile(target) as archive:
                 check(len(archive.namelist()) == len(transfers), "unexpected review ZIP files")
-                filled = {k: archive.read(("California" if k.startswith("CA") else "Federal") + "/" +
+                filled = {k: archive.read(("California" if k.startswith("CA") or (k == "A" and data["stateOnlyScheduleA"]) else "Federal") + "/" +
                                           k + "-review.pdf") for k in transfers}
             check(("B2" in transfers) == electing, "B-2 must follow the explicit decision")
             optional = {"B2"} if data["business"] else set()
             if data["business"] and "J0" in data["lines"]["K1-01"]:
                 optional.add("B1")
             check(set(data["originals"]) == {k.split("-")[0] for k in transfers} | optional, "unused original")
-            if browser and sample in ("election25", "estimates25", "books25", "improvements25", "prior25", "basis25"):
+            if browser and sample in ("ca-only25", "both-itemized25", "ocr-itemized25", "election25", "estimates25", "books25", "improvements25", "prior25", "basis25"):
                 guide = Path(root) / "Start.html"
                 guide.write_bytes(page.encode("utf-8"))
                 test = Path(__file__).with_name("verify-offline-guide.cjs")
@@ -655,6 +656,33 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
                 for name, amount in expected.items():
                     check(any((n == name or n.endswith("." + name + "[0]")) and v == str(amount)
                               for n, v in pairs), f"{sample} {key} {name}")
+            if sample in ("fees25", "ca-only25", "both-itemized25", "federal-only25", "neither25", "ocr-itemized25"):
+                federal, state, refund, ca_refund = {
+                    "fees25": (12800,11800,3054,1364),
+                    "ca-only25": (17200,15400,3054,1436), "both-itemized25": (49500,32500,4947,1778),
+                    "federal-only25": (31800,None,3090,1356), "neither25": (None,None,3054,1356),
+                    "ocr-itemized25": (43900,30100,3662,1212)
+                }[sample]
+                check(("A" in transfers) == bool(federal) and ("CAAdj" in transfers) == bool(state),
+                      "deductions must be elected independently")
+                verify_fields({"1040":{"f2_31":refund}, "CA540":{"540_form_5007":ca_refund}}.get(key,{}))
+                if key == "A":
+                    verify_fields({"f1_2":"123-45-6789","f1_30":federal})
+                    if sample == "both-itemized25":
+                        verify_fields({"f1_5":4500,"f1_6":3500,"f1_7":18000,"f1_10":41000,
+                                       "f1_11":40000,"f1_14":40000,"f1_15":4000,"f1_23":2000})
+                if key == "CAAdj":
+                    check((values.get("540ca_form - 5000 CB") == "Yes") == (sample in ("ca-only25","fees25")), "Schedule CA checkbox")
+                    expected = {1001:"123-45-6789",1002:60000,1027:60000,6019:federal,6022:11000 if sample=="fees25" else state,
+                                6028:108000 if sample=="ocr-itemized25" else 60000,
+                                6029:2160 if sample=="ocr-itemized25" else 1200,6031:state,6036:state}
+                    if sample == "fees25":
+                        expected.update({6024:2000,6027:2000,6030:800})
+                    if sample == "both-itemized25":
+                        expected.update({5007:18000,5012:18000,5013:1000,6020:18000,6021:1000})
+                    if sample == "ocr-itemized25":
+                        expected.update({1062:48000,3007:108000,4032:108000,5003:8100,5004:900,5011:27500})
+                    verify_fields({"540ca_form - "+str(k):v for k,v in expected.items()})
             if sample == "extension25":
                 verify_fields({"1040": {"f2_27":405, "f2_28":405, "f2_29":6405, "f2_31":3459},
                                "S3": {"f1_27":405, "f1_37":405}}.get(key, {}))
@@ -970,7 +998,7 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
                 for number,value in [(4041,"50000" if sample == "negative-llc25" else "10000"), (4043,ordinary), (2010,"2"), (5003,ordinary), (7001,"30000"), (7011,"30000"), (7025,"30000")]:
                     check(values["Form 568 - "+str(number)] == value, "California LLC line")
             if jar:
-                if sample in ("ocr-basis25", "books25", "extension25", "estimates25", "ocr-estimates25"):
+                if sample in ("ca-only25", "both-itemized25", "ocr-itemized25", "ocr-basis25", "books25", "extension25", "estimates25", "ocr-estimates25"):
                     reexport(jar, filled[key], values, fields, key)
                 roundtrip(jar, binary, xml, values, key)
             print(label, key, len(pairs), "original and field data verified", "with PDFBox" if jar else "", flush=True)
@@ -993,5 +1021,5 @@ if __name__ == "__main__":
             logging.getLogger("pypdfium2._helpers.document").setLevel(logging.ERROR)
     if opts.pdfbox:
         check(hashlib.sha512(opts.pdfbox.read_bytes()).hexdigest() == PDFBOX_SHA512, "Unrecognized PDFBox binary")
-    for sample in ["roster25","election25","extension25", "estimates25", "rounded-payments25", "wages25", "family25", "single25", "household25", "qbi25", "north25", "south25", "loss25", "prior25", "released25", "partner-prior25", "members25", "payroll25", "earnings25", "cap25", "improvements25", "statement25", "books25", "negative-llc25", "basis25", "basis-0-25", "basis-3000-25", "basis-5000-25"] + (["ocr-family25", "ocr-activity25", "ocr-earnings25", "ocr-improvements25", "ocr-prior25", "ocr-basis25", "ocr-estimates25"] if opts.windows_ocr else []):
+    for sample in ["fees25", "ca-only25", "both-itemized25", "federal-only25", "neither25", "roster25","election25","extension25", "estimates25", "rounded-payments25", "wages25", "family25", "single25", "household25", "qbi25", "north25", "south25", "loss25", "prior25", "released25", "partner-prior25", "members25", "payroll25", "earnings25", "cap25", "improvements25", "statement25", "books25", "negative-llc25", "basis25", "basis-0-25", "basis-3000-25", "basis-5000-25"] + (["ocr-itemized25", "ocr-family25", "ocr-activity25", "ocr-earnings25", "ocr-improvements25", "ocr-prior25", "ocr-basis25", "ocr-estimates25"] if opts.windows_ocr else []):
         verify(opts.folder, opts.forms, sample, opts.pdfbox, opts.browser, opts.print_check)

@@ -44,6 +44,24 @@ async function verify(page, sample) {
     const output = page.locator("#result");
     const review = page.locator("#review");
     const error = page.locator("#error");
+    if (["ca-only25", "both-itemized25", "ocr-itemized25"].includes(sample)) {
+        const stateOnly = sample==="ca-only25", rentals = sample==="ocr-itemized25";
+        for (const check of await page.locator("#checks input").all()) await check.check();
+        if (rentals) await page.locator("#activity select").selectOption("none");
+        await review.click();
+        assert.equal(await error.innerText(), "");
+        const zip = await saveBundle(page,false);
+        assert(zip.includes("California/CAAdj-review.pdf"));
+        assert.equal(zip.includes("California/A-review.pdf"),stateOnly);
+        assert.equal(zip.includes("Federal/A-review.pdf"),!stateOnly);
+        assert.match(await page.locator("#attachments").innerText(),stateOnly ? /California return only/ : /federal return/);
+        assert((await saveForm(page,"A")).includes(stateOnly ? "17200" : rentals ? "43900" : "49500"));
+        assert((await saveForm(page,"CAAdj")).includes(stateOnly ? "15400" : rentals ? "30100" : "32500"));
+        await page.locator("#clear").click();
+        assert(await output.isHidden());
+        assert.equal(await page.locator("#downloads button").count(),0);
+        return;
+    }
     if(sample==="estimates25") {
         assert.match(await page.locator("#activity").innerText(),/FTB 3519 \$299\.25/);
         for(const check of await page.locator("#checks input").all()) await check.check();
@@ -314,7 +332,7 @@ async function verify(page, sample) {
 
 async function main() {
     const [, , file, sample] = process.argv;
-    assert(["estimates25", "books25", "election25", "improvements25", "prior25", "basis25"].includes(sample));
+    assert(["ca-only25","both-itemized25","ocr-itemized25","estimates25", "books25", "election25", "improvements25", "prior25", "basis25"].includes(sample));
     const browser = await chromium.launch({executablePath:process.env.CSWEET_TEST_CHROMIUM || undefined});
     try {
         const page = await browser.newPage({offline:true, serviceWorkers:"block"});

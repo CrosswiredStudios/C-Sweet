@@ -9,7 +9,7 @@ namespace CSweet.UI.Components.Finance;
 
 public static partial class ReturnForms2026
 {
-    private const string OfficialPin = "026979256F6B9C22CAA6C67C5D4AB929235EB2C6995004AA5B6D306ADD6067BC";
+    private const string OfficialPin = "BEE2C5995743F83D89A164D89DC790BCAAB4B44605B2096A12D25FC8A7A891B2";
     private const string Witness = "CA-W2/1 ", WagePayments = "CA-W2/2 ", SchedulePayments = "CA-E/2 ";
 
     private const string ScheduleWitness = "CA-E/1 ", Roster = "CA-ROWS/1 ", EntityWitness = "CA-LLC/1 ";
@@ -131,7 +131,7 @@ public static partial class ReturnForms2026
     // Author all transfer values from the verified W-2 rows and published tables.
     // Neither chat text nor arbitrary fields from the agent become HTML or PDF input.
     private static Dictionary<string, Dictionary<string, decimal>> TransferLines(
-        WageEvidence evidence, List<Sheet> sheets, Sheet ca, PublishedTables tables, ActivityOrder? order)
+        WageEvidence evidence, List<Sheet> sheets, Sheet ca, PublishedTables tables, ActivityOrder? order, CSweet.TaxEngine.Calculations.ItemizedExpenses? costs)
     {
         var main = sheets.Single(x => x.Kind == "1040");
         int kids = evidence.Children;
@@ -139,7 +139,6 @@ public static partial class ReturnForms2026
             sheets.Count(s => s.Kind == "8812") != (kids == 0 ? 0 : 1)) throw Invalid();
         bool joint = main.Get("status") == 2;
         int wage = (int)Round(evidence.Wages, 0);
-        int deduction = joint ? Limits.JointStandard : Limits.SingleStandard;
         var extra = new Dictionary<string, Dictionary<string, decimal>>();
         if (order == null && sheets.Any(s => s.Kind is not ("1040" or "8812" or "S3"))) throw Invalid();
         var (schedule, qbi) = order == null ? (0, 0) : ActivityLines(order, sheets, extra, joint, tables);
@@ -153,6 +152,7 @@ public static partial class ReturnForms2026
         int income = total - half;
         if (order != null && (income < tables.HighestEarnedCutoff || income >= (joint ? Limits.JointThreshold : Limits.Threshold)))
             throw Invalid();
+        var (deduction, standard) = DeductionLines(costs, joint, wage, evidence.StateWithholding, schedule, half, extra);
         int taxable = Math.Max(0, income - deduction - qbi);
         decimal tax = tables.Federal(taxable, joint);
         decimal used = Math.Min(tax, kids * Limits.Child);
@@ -200,7 +200,6 @@ public static partial class ReturnForms2026
         decimal caWithheld = Round(evidence.StateWithholding, 0);
         decimal caEstimated = Round(payments.California, 0);
         decimal caPaid = caWithheld + caEstimated;
-        decimal standard = joint ? Limits.CaHousehold : Limits.CaSingle;
         int basis = income - (int)standard;
         int regular = tables.California(basis, joint);
         int adults = joint ? 2 : 1;
@@ -272,6 +271,7 @@ public static partial class ReturnForms2026
         string prefix = business ? "CA\nCSWEET-STATE/1 CA nexus llc " : "CA\nCSWEET-STATE/1 CA resident california ";
         if (states.Length != 1 || !states[0].StartsWith(prefix, StringComparison.Ordinal)) throw Invalid();
         var ca = Parse(states[0][prefix.Length..].Split('\n', 2)[0]);
+        var costs = ReadItemization(header, business);
         var markers = header.Split('\n').Where(l => new[] { Witness, WagePayments, ScheduleWitness, SchedulePayments, Roster, EntityWitness }
             .Any(k => l.StartsWith(k, StringComparison.Ordinal))).ToArray();
         if (markers.Length == 0) throw Invalid();
@@ -310,7 +310,7 @@ public static partial class ReturnForms2026
             ? JsonSerializer.Deserialize<JsonElement>(ReadSource(source, "partnership.json")) : null;
         var lines = business ? PartnershipLines(members, sheets, ca, terms,
                 partnershipReview!.Value.GetProperty("limits").GetProperty("reportOwnershipAtPercent").GetInt32())
-            : TransferLines(evidence!, sheets, ca, new PublishedTables(source), order);
+            : TransferLines(evidence!, sheets, ca, new PublishedTables(source), order, costs);
         var statements = PartnershipStatements(statementRows, members.Length, lines);
         if (business)
         {
@@ -340,6 +340,8 @@ public static partial class ReturnForms2026
         var data = JsonSerializer.Serialize(new
         {
             partnershipReview,
+            stateOnlyScheduleA = lines.TryGetValue("A", out var scheduleA) &&
+                scheduleA["17"] <= (sheets.First(x => x.Kind == "1040").Get("status") == 2 ? Limits.JointStandard : Limits.SingleStandard),
             prepayments = evidence?.Payments, llcPayments, originals, statements, basis = order?.Basis ?? [], assets = order?.Assets ?? [],
             caseTitle = title, business, members, properties = order?.Properties ?? [], owners = order?.Owners ?? [],
             qualified = order?.Qualified ?? 0, joint = !business && sheets.Single(x => x.Kind == "1040").Get("status") == 2,
