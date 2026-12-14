@@ -1,5 +1,6 @@
-export function saveOfficialTransfer(bytes) {
-    saveLocalArchive(bytes, "2025-California-official-forms-kit.zip");
+export function saveOfficialTransfer(bytes, entity = "") {
+    const suffix = /^[a-z][a-z-]{0,19}$/.test(entity) ? "-" + entity : "";
+    saveLocalArchive(bytes, "2025-California-official-forms-kit" + suffix + ".zip");
 }
 
 export function saveFormDrafts(bytes, year = 2026) {

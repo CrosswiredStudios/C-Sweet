@@ -298,15 +298,16 @@ public partial class FinanceDesk
     private Task DownloadOfficialTransfer(string answer) => Execute(async () =>
     {
         if (!TaxMode || _tab != "tax" || !ReturnForms2026.HasOfficialTransfer(CaseTitle, answer)) return;
+        var entity = SelectedEntity;
         byte[] bytes;
         try { bytes = ReturnForms2026.CreateOfficialTransfer(CaseTitle, answer); }
         catch (InvalidDataException)
         {
-            _error = "This case does not reconcile with the 2025 wage tables or transfer requirements. Verify the W-2s and request fresh drafts.";
+            _error = "This case does not reconcile with the 2025 transfer requirements. Review income, allocations and payments, then request fresh forms.";
             return;
         }
         await using var module = await JS.InvokeAsync<IJSObjectReference>("import", "./_content/CSweet.UI/js/finance.js");
-        await module.InvokeVoidAsync("saveOfficialTransfer", bytes);
+        await module.InvokeVoidAsync("saveOfficialTransfer", bytes, entity);
     });
 
     private Task DownloadForms(string answer) => Execute(async () =>

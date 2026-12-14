@@ -1,0 +1,165 @@
+using System.Text.RegularExpressions;
+using Limits = CSweet.UI.Components.Finance.TaxLimits2025;
+
+namespace CSweet.UI.Components.Finance;
+
+public static partial class ReturnForms2026
+{
+    private static string[] Aliases(string value, int maximum, bool recipient = false)
+    {
+        if (value == "") return [];
+        var rows = value.Split(',');
+        string pattern = recipient ? @"\A[a-z][a-z-]{0,19}:(primary|spouse)\z" : @"\A[a-z][a-z-]{0,19}\z";
+        if (rows.Length > maximum || rows.Any(x => !Regex.IsMatch(x, pattern)) ||
+            rows.Distinct().Count() != rows.Length || !rows.SequenceEqual(rows.Order(StringComparer.Ordinal)))
+            throw Invalid();
+        return rows;
+    }
+
+    private sealed record ActivityOrder(string[] Properties, string[] Owners, int Qualified)
+    {
+        internal static ActivityOrder Read(string line)
+        {
+            if (line.Split('|') is not [var rentals, var shares, var count] || count.Length != 1 ||
+                count[0] is < '0' or > '5' || (rentals.Length == 0 && shares.Length == 0)) throw Invalid();
+            return new(Aliases(rentals, 3), Aliases(shares, 4, true), count[0] - '0');
+        }
+    }
+
+    // Never pass through an unchecked row, even if it names a real PDF field.
+    private static void Exact(Sheet sheet, Dictionary<string, decimal> expected)
+    {
+        if (expected.Count != sheet.Values.Count || expected.Any(p => sheet.Get(p.Key) != p.Value))
+            throw Invalid();
+    }
+
+    private static (int Schedule, int Qualified) ActivityLines(ActivityOrder order, List<Sheet> sheets,
+        Dictionary<string, Dictionary<string, decimal>> result, bool joint)
+    {
+        if (sheets.Any(s => s.Kind is not ("1040" or "8812" or "E" or "S1" or "8995")) ||
+            sheets.Count(s => s.Kind == "E") != 1 || sheets.Count(s => s.Kind == "S1") != 1 ||
+            sheets.Count(s => s.Kind == "8995") != (order.Qualified > 0 ? 1 : 0) ||
+            !joint && order.Owners.Any(x => x.EndsWith(":spouse", StringComparison.Ordinal))) throw Invalid();
+        var e = sheets.Single(s => s.Kind == "E");
+        Dictionary<string, decimal> values = [];
+        decimal Take(string key)
+        {
+            decimal amount = e.Cost(key);
+            if (amount > 99999999 || amount != decimal.Truncate(amount)) throw Invalid();
+            return values[key] = amount;
+        }
+        decimal rents = 0, interest = 0, depreciation = 0, expenses = 0;
+        foreach (char col in "ABC".Take(order.Properties.Length))
+        {
+            if (Take(col + "days") is < 1 or > 365 || Take(col + "use") != 0) throw Invalid();
+            decimal gross = Take(col + "3");
+            decimal mortgage = Take(col + "12"), wear = Take(col + "18");
+            decimal cost = mortgage + wear + Take(col + "14") + Take(col + "13");
+            foreach (string line in new[] { "5", "6", "7", "8", "9", "10", "11", "15", "16", "17", "19" })
+                if (e.HasAny(col + line)) cost += Take(col + line);
+            if (cost > gross || e.OrZero(col + "19") != 0) throw Invalid();
+            values[col + "20"] = cost;
+            values[col + "21"] = gross - cost;
+            rents += gross;
+            interest += mortgage;
+            depreciation += wear;
+            expenses += cost;
+        }
+        if (order.Properties.Length > 0)
+        {
+            values["23a"] = rents;
+            values["23c"] = interest;
+            values["23d"] = depreciation;
+            values["23e"] = expenses;
+            values["24"] = values["26"] = rents - expenses;
+            values["25"] = 0;
+        }
+        decimal passive = 0, active = 0;
+        foreach (char col in "ABCD".Take(order.Owners.Length))
+        {
+            string row = "P" + col;
+            decimal h = Take(row + "h"), k = Take(row + "k");
+            if ((h == 0) == (k == 0)) throw Invalid();
+            values[row + "g"] = values[row + "i"] = 0;
+            passive += h;
+            active += k;
+        }
+        decimal income = rents - expenses + passive + active;
+        if (order.Owners.Length > 0)
+        {
+            values["29ah"] = passive;
+            values["29ak"] = active;
+            values["29bg"] = values["29bi"] = values["31"] = 0;
+            values["30"] = values["32"] = passive + active;
+            values["41"] = income;
+        }
+        Exact(e, values);
+        result["E"] = values;
+        var s1 = sheets.Single(s => s.Kind == "S1");
+        Exact(s1, new() { ["3"] = 0, ["5"] = income, ["10"] = income, ["15"] = 0, ["26"] = 0 });
+        result["S1"] = new() { ["5"] = income, ["10"] = income, ["26"] = 0 };
+        decimal deduction = 0;
+        if (order.Qualified != 0)
+        {
+            // ReadDraft has already recomputed lines 2–17 and reconciled 1040 line 13a.
+            var q = sheets.Single(s => s.Kind == "8995");
+            if (q.Values.Count != order.Qualified + 16 || !q.HasAny("B" + order.Qualified) ||
+                q.Values.Keys.Any(k => !Regex.IsMatch(k, @"\A(B[1-5]|[2-9]|1[0-7])\z")) ||
+                q.Values.Any(p => p.Value != decimal.Truncate(p.Value))) throw Invalid();
+            deduction = q.Cost("15");
+            result["8995"] = q.Values;
+        }
+        if (income > 1000000 || deduction > 1000000) throw Invalid();
+        return ((int)income, (int)deduction);
+    }
+
+    private static Dictionary<string, Dictionary<string, decimal>> PartnershipLines(
+        string[] aliases, List<Sheet> sheets, Sheet ca)
+    {
+        var entity = sheets.Single(s => s.Kind == "1065");
+        var members = sheets.Where(s => s.Kind == "K1").ToArray();
+        if (members.Length != aliases.Length || ca.Kind != "STATE") throw Invalid();
+        decimal N(string line) => entity.Cost(line);
+        decimal gross = N("1c"), profit = N("23");
+        if (gross <= 0 || profit <= 0 || N("2") + N("7") + N("10") + N("16c") + N("K4a") + N("K4b") != 0 ||
+            entity.Values.Any(p => p.Value < 0 || p.Value != decimal.Truncate(p.Value) || p.Value > 99999999) ||
+            entity.OrZero("20") != 0 || entity.OrZero("21") != 0) throw Invalid();
+        string[] baseKeys = ["1a","1b","1c","2","3","7","8","10","16c","22","23","K1","K4a","K4b","K4c"];
+        string[] costs = ["9","11","12","13","14","15","17","18","19","20","21"];
+        if (entity.Values.Keys.Except(baseKeys.Concat(costs)).Any() ||
+            entity.HasAny(costs) && !costs.All(entity.Values.ContainsKey) ||
+            costs.Sum(entity.OrZero) != N("22")) throw Invalid();
+        var federal = new Dictionary<string, decimal>(entity.Values)
+        {
+            ["analysis1"] = profit, ["members"] = members.Length
+        };
+        decimal annual = Limits.AnnualTax, fee = Limits.LlcFee(gross), tax = annual + fee, paid = ca.Cost("paid");
+        if (paid != decimal.Truncate(paid) || paid > 99999999) throw Invalid();
+        Exact(ca, new()
+        {
+            ["revenue"] = gross, ["annual"] = annual, ["fee"] = fee, ["tax"] = tax, ["paid"] = paid,
+            ["due"] = Math.Max(0, tax - paid), ["over"] = Math.Max(0, paid - tax)
+        });
+        var state = new Dictionary<string, decimal>
+        {
+            ["members"] = aliases.Length, ["1"] = gross, ["2"] = fee, ["3"] = annual, ["7"] = tax,
+            ["8"] = paid, ["12"] = paid, ["14"] = paid, ["16"] = ca.Get("due"), ["17"] = ca.Get("over"),
+            ["B1a"] = N("1a"), ["B1b"] = N("1b"), ["B1c"] = gross, ["B3"] = gross, ["B12"] = gross,
+            ["B13"] = entity.OrZero("9"), ["B14"] = 0, ["B15"] = entity.OrZero("12"),
+            ["B16"] = entity.OrZero("15"), ["B18"] = entity.OrZero("17"), ["B19"] = entity.OrZero("18"), ["B20"] = entity.OrZero("19"),
+            ["B21"] = entity.OrZero("11") + entity.OrZero("13") + entity.OrZero("14"),
+            ["B22"] = N("22"), ["B23"] = profit, ["K1b"] = profit, ["K1d"] = profit,
+            ["IW1a"] = gross, ["IW7"] = gross, ["IW17"] = gross
+        };
+        var result = new Dictionary<string, Dictionary<string, decimal>> { ["1065"] = federal, ["CA568"] = state };
+        foreach (var (i, m) in members.Index())
+        {
+            decimal share = m.Cost("1");
+            if (share <= 0 || share != decimal.Truncate(share) || m.Cost("4c") != 0 ||
+                m.Values.Keys.Except(["1","4a","4b","4c","L1","L2","L3","L4","L5","L6"]).Any()) throw Invalid();
+            result[$"K1-{i+1:00}"] = m.Values;
+            result[$"CAK1-{i+1:00}"] = new() { ["1b"] = share, ["1d"] = share, ["1e"] = share };
+        }
+        return result;
+    }
+}

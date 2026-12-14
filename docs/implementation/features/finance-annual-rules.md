@@ -49,12 +49,16 @@ The 2025 edition at revision 3 adds Form 8995. The annual rules contain both inc
 
 ## Testing the 2025 transfer
 
-Use TaxPrep 0.15.0 with this client. `scripts/build-official-kit.py` consumes the same pinned 2025 files including the additional Schedule EIC attachment and checks the agent table digests. After reviewing a new edition, regenerate the original form resource separately, inspect each widget and update `ReturnForms2026.OfficialPin` only after verification. Use `--check` for read-only comparison.
+Use TaxPrep 0.16.0 with this client. `scripts/build-official-kit.py` consumes the same pinned 2025 files including the additional Schedule EIC attachment and checks the agent table digests. After reviewing a new edition, regenerate the original form resource separately, inspect each widget and update `ReturnForms2026.OfficialPin` only after verification. Use `--check` for read-only comparison.
 
 ```powershell
 python scripts/build-official-kit.py artifacts/public-forms/2025 ../CSweet.Agent.Finance.TaxPrep --check
 ./scripts/Test-TaxEdition.ps1 -Year 2025 -TaxPrepRoot ../CSweet.Agent.Finance.TaxPrep -WindowsOcr
 ```
+
+The separate `official forms` request can export a verified household with activities or one partnership LLC. `ReturnFile.WriteActivityOrder` labels the Schedule E rows. `ActivityTransfer2025.cs` in Finance checks the source lines, allocation order, California amounts and selected schedules before the offline kit is available. For a new year review the original PDFs, update `scripts/build-official-kit.py`, field mappings in `OfficialTransfer2025.html` and independent expectations in `scripts/verify-official-kit.py`. Exercise both the table and rate-schedule paths. Keep a separate K-1 per member for each jurisdiction.
+
+`Photo2025TwoRentalsAndTwoPartnershipsStaySeparate` exercises the agent with scripted photo fields. With `-WindowsOcr`, `WindowsOcrSyntheticPhotoToCaliforniaKit` also exercises the synthetic W-2 through the two rentals and two partnership interests. `Finance2025TransfersScheduleEAndMatchedEntityCopies` consumes generated agent output when the release script sets the packet directory. Run the annual script for the cross-repository check. Standalone client tests use local fixtures.
 
 The optional Windows run uses Windows PowerShell 5.1 and local OCR with the agent's fixed synthetic image. The test adapter binds the extracted fields to the image digest and verifies the real attachment reference at the model boundary. The coordinates describe this fixture only. Separately use `Live2025WageImageToFederalAndCaliforniaForms` for model inference with an approved local endpoint. Neither test accepts taxpayer images. The ordinary release check works without Windows OCR.
 

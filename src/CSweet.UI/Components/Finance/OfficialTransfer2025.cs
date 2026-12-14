@@ -9,27 +9,28 @@ namespace CSweet.UI.Components.Finance;
 
 public static partial class ReturnForms2026
 {
-    private const string OfficialPin = "60D2921DCC76575D643FE72D6EA4C03836634B2B56D54F721A66012D2DF4BB47";
+    private const string OfficialPin = "BC04D39F41AC7EA031F91369F291EA79F7157953D02C39082058A655587DB8C5";
     private const string Witness = "CA-W2/1 ";
 
+    private const string ScheduleWitness = "CA-E/1 ", Roster = "CA-ROWS/1 ", EntityWitness = "CA-LLC/1 ";
     public static bool HasOfficialTransfer(string title, string answer) =>
-        title == "personal 2025" && Matches(title, answer) && answer.Contains("\n" + Witness, StringComparison.Ordinal);
+        CaseYear(title) == 2025 && Matches(title, answer) && (title == "personal 2025"
+            ? answer.Contains("\n" + Witness, StringComparison.Ordinal) || answer.Contains("\n" + ScheduleWitness, StringComparison.Ordinal)
+            : answer.Contains("\n" + EntityWitness, StringComparison.Ordinal));
 
     private sealed record WageEvidence(int Children, decimal[][] Jobs, decimal Wages, decimal Withholding, decimal StatePaid)
     {
-        internal static WageEvidence Read(string header)
+        internal static WageEvidence Read(string row, bool activity)
         {
-            var markers = header.Split('\n').Where(l => l.StartsWith(Witness, StringComparison.Ordinal)).ToList();
-            if (markers.Count != 1) throw Invalid();
-            var parts = markers[0][Witness.Length..].Split(' ');
-            if (parts.Length is < 2 or > 21 || parts[0] is not ("0" or "1" or "2")) throw Invalid();
+            var parts = row[(activity ? ScheduleWitness.Length : Witness.Length)..].Split(' ');
+            if (parts.Length is < 2 or > 17 || parts[0] is not ("0" or "1" or "2")) throw Invalid();
             decimal Money(string value) =>
                 value.Length <= 12 && decimal.TryParse(value, NumberStyles.AllowDecimalPoint, Invariant, out decimal n) &&
                 n.ToString("0.00", Invariant) == value ? n : throw Invalid();
             var jobs = parts.Skip(1).Select(x => x.Split(',').Select(Money).ToArray()).ToArray();
             if (jobs.Any(j => j.Length != 4 || j[0] == 0 || j[2] != j[0] || j[1] + j[3] > j[0])) throw Invalid();
             var wages = jobs.Sum(j => j[0]);
-            if (Round(wages, 0) is < 40000 or >= 100000) throw Invalid();
+            if (activity ? wages != Round(wages, 0) || wages > 250000 : Round(wages, 0) is < 40000 or >= 100000) throw Invalid();
             return new(parts[0][0] - '0', jobs, wages, jobs.Sum(j => j[1]), jobs.Sum(j => j[3]));
         }
     }
@@ -57,12 +58,39 @@ public static partial class ReturnForms2026
             throw Invalid();
         }
 
-        internal int Federal(int amount, bool joint) => Row("FederalTable", amount, false)[joint ? 2 : 1];
-        internal int California(int amount, bool joint) => Row("CaliforniaTable", amount, true)[joint ? 2 : 1];
+        private sealed record Bands(decimal[] FederalEdges, decimal[] FederalRates,
+            decimal[] StateEdges, decimal[] StateRates, decimal[] StateFixed);
+        private Bands Rates(bool joint) =>
+            (JsonSerializer.Deserialize<Bands[]>(ReadSource(source, "bands.json")) ?? throw Invalid())[joint ? 1 : 0];
+
+        internal decimal Federal(int amount, bool joint)
+        {
+            if (amount < 100000) return Row("FederalTable", amount, false)[joint ? 2 : 1];
+            var bands = Rates(joint);
+            decimal tax = 0, floor = 0;
+            for (int i = 0; i < bands.FederalRates.Length && amount > floor; i++)
+            {
+                decimal top = i == bands.FederalEdges.Length ? amount : Math.Min(amount, bands.FederalEdges[i]);
+                tax += (top - floor) * bands.FederalRates[i] / 100;
+                floor = top;
+            }
+            return Round(tax, 0);
+        }
+
+        internal int California(int amount, bool joint)
+        {
+            if (amount <= 100000) return Row("CaliforniaTable", amount, true)[joint ? 2 : 1];
+            var bands = Rates(joint);
+            int band = bands.StateEdges.Count(edge => amount > edge);
+            decimal floor = band == 0 ? 0 : bands.StateEdges[band - 1];
+            decimal excess = Round((amount - floor) * bands.StateRates[band] / 100, 2);
+            return (int)Round(bands.StateFixed[band] + excess, 0);
+        }
+        private int[][] Cutoffs => JsonSerializer.Deserialize<int[][]>(ReadSource(source, "cutoffs.json")) ?? throw Invalid();
+        internal int HighestEarnedCutoff => Cutoffs.SelectMany(x => x).Max();
         internal int Earned(int wage, bool joint, int children)
         {
-            var cutoffs = JsonSerializer.Deserialize<int[][]>(ReadSource(source, "cutoffs.json")) ?? throw Invalid();
-            if (wage >= cutoffs[joint ? 1 : 0][children]) return 0;
+            if (wage >= Cutoffs[joint ? 1 : 0][children]) return 0;
             return int.Parse(ReadSource(source, "EarnedCredit.csv").Split('\n')[wage / 50]
                 .Split(',')[(joint ? 4 : 0) + children], Invariant);
         }
@@ -71,33 +99,41 @@ public static partial class ReturnForms2026
     // Author all transfer values from the verified W-2 rows and published tables.
     // Neither chat text nor arbitrary fields from the agent become HTML or PDF input.
     private static Dictionary<string, Dictionary<string, decimal>> TransferLines(
-        WageEvidence evidence, List<Sheet> sheets, Sheet ca, PublishedTables tables)
+        WageEvidence evidence, List<Sheet> sheets, Sheet ca, PublishedTables tables, ActivityOrder? order)
     {
         var main = sheets.Single(x => x.Kind == "1040");
         int kids = evidence.Children;
-        if (main.Get("status") is not (1 or 2) || sheets.Count != (kids == 0 ? 1 : 2) ||
-            sheets.Any(s => s.Kind is not ("1040" or "8812")) || ca.Kind != "STATE") throw Invalid();
+        if (main.Get("status") is not (1 or 2) || ca.Kind != "STATE" ||
+            sheets.Count(s => s.Kind == "8812") != (kids == 0 ? 0 : 1)) throw Invalid();
         bool joint = main.Get("status") == 2;
         int wage = (int)Round(evidence.Wages, 0);
         int deduction = joint ? Limits.JointStandard : Limits.SingleStandard;
-        int taxable = wage - deduction;
-        int tax = tables.Federal(taxable, joint);
+        var extra = new Dictionary<string, Dictionary<string, decimal>>();
+        if (order == null && sheets.Any(s => s.Kind is not ("1040" or "8812"))) throw Invalid();
+        var (schedule, qbi) = order == null ? (0, 0) : ActivityLines(order, sheets, extra, joint);
+        int income = checked(wage + schedule);
+        if (order != null && (income < tables.HighestEarnedCutoff || income >= (joint ? Limits.JointThreshold : Limits.Threshold)))
+            throw Invalid();
+        int taxable = Math.Max(0, income - deduction - qbi);
+        decimal tax = tables.Federal(taxable, joint);
         decimal used = Math.Min(tax, kids * Limits.Child);
         decimal remaining = Math.Min(kids * Limits.Child - used, kids * Limits.Refundable);
-        decimal earned = Round((wage - Limits.EarnedFloor) * Limits.EarnedRate, 0);
+        decimal earned = Round(Math.Max(0, wage - Limits.EarnedFloor) * Limits.EarnedRate, 0);
         decimal additional = Math.Min(remaining, earned);
-        decimal eic = tables.Earned(wage, joint, kids);
+        decimal eic = order == null ? tables.Earned(wage, joint, kids) : 0;
         decimal withheld = Round(evidence.Withholding, 0);
         decimal paid = withheld + additional + eic;
         decimal net = tax - used;
 
         Dictionary<string, decimal> federal = new()
         {
-            ["1a"] = wage, ["1z"] = wage, ["9"] = wage, ["10"] = 0, ["11a"] = wage, ["11b"] = wage,
-            ["12e"] = deduction, ["14"] = deduction, ["15"] = taxable, ["16"] = tax, ["18"] = tax,
+            ["1a"] = wage, ["1z"] = wage, ["9"] = income, ["10"] = 0, ["11a"] = income, ["11b"] = income,
+            ["12e"] = deduction, ["14"] = deduction + qbi, ["15"] = taxable, ["16"] = tax, ["18"] = tax,
             ["19"] = used, ["21"] = used, ["22"] = net, ["24"] = net, ["25a"] = withheld, ["25d"] = withheld,
             ["27a"] = eic, ["28"] = additional, ["32"] = eic + additional, ["33"] = paid
         };
+        if (order != null) federal["8"] = schedule;
+        if (order?.Qualified > 0) federal["13a"] = qbi;
         if (paid > net) federal["34"] = paid - net;
         if (paid < net) federal["37"] = net - paid;
         if (main.Get("1a") != evidence.Wages || main.Get("25a") != evidence.Withholding ||
@@ -109,14 +145,14 @@ public static partial class ReturnForms2026
 
         decimal caPaid = Round(evidence.StatePaid, 0);
         decimal standard = joint ? Limits.CaHousehold : Limits.CaSingle;
-        int basis = wage - (int)standard;
+        int basis = income - (int)standard;
         int regular = tables.California(basis, joint);
         int adults = joint ? 2 : 1;
         decimal credit = adults * Limits.CaPersonal + kids * Limits.CaDependent;
         decimal liability = Math.Max(0, regular - credit);
         Dictionary<string, decimal> checks = new()
         {
-            ["wages"] = wage, ["federal"] = wage, ["agi"] = wage, ["sub"] = 0, ["add"] = 0,
+            ["wages"] = wage, ["federal"] = income, ["agi"] = income, ["sub"] = 0, ["add"] = 0,
             ["basis"] = basis, ["deduction"] = standard, ["taxpayers"] = adults, ["dependents"] = kids,
             ["credits"] = credit, ["regular"] = regular, ["tax"] = liability, ["health"] = 0, ["other"] = 0,
             ["withheld"] = caPaid, ["paid"] = ca.Get("paid"), ["over"] = Math.Max(0, ca.Get("paid") - liability),
@@ -129,7 +165,7 @@ public static partial class ReturnForms2026
         {
             ["taxpayers"] = adults, ["personal"] = adults * Limits.CaPersonal,
             ["dependents"] = kids, ["dependentCredit"] = kids * Limits.CaDependent,
-            ["11"] = credit, ["12"] = wage, ["13"] = wage, ["15"] = wage, ["17"] = wage, ["18"] = standard,
+            ["11"] = credit, ["12"] = wage, ["13"] = income, ["15"] = income, ["17"] = income, ["18"] = standard,
             ["19"] = basis, ["31"] = regular, ["32"] = credit, ["33"] = liability, ["35"] = liability,
             ["47"] = 0, ["48"] = liability, ["64"] = liability, ["71"] = caPaid, ["78"] = caPaid,
             ["91"] = 0, ["92"] = 0, ["93"] = caPaid, ["95"] = caPaid
@@ -138,11 +174,12 @@ public static partial class ReturnForms2026
         else state["100"] = state["111"] = state["114"] = liability - caPaid;
 
         Dictionary<string, Dictionary<string, decimal>> result = new() { ["1040"] = federal, ["CA540"] = state };
+        foreach (var pair in extra) result.Add(pair.Key, pair.Value);
         if (kids == 0) return result;
         var family = sheets.Single(x => x.Kind == "8812");
         Dictionary<string, decimal> child = new()
         {
-            ["1"] = wage, ["2d"] = 0, ["3"] = wage, ["4"] = kids, ["5"] = kids * Limits.Child, ["6"] = 0,
+            ["1"] = income, ["2d"] = 0, ["3"] = income, ["4"] = kids, ["5"] = kids * Limits.Child, ["6"] = 0,
             ["7"] = 0, ["8"] = kids * Limits.Child, ["9"] = joint ? Limits.FamilyJointThreshold : Limits.FamilyThreshold,
             ["10"] = 0, ["11"] = 0, ["12"] = kids * Limits.Child, ["13"] = tax, ["14"] = used
         };
@@ -168,19 +205,40 @@ public static partial class ReturnForms2026
     {
         if (!HasOfficialTransfer(title, answer)) throw Invalid();
         var (_, header, _, states, sheets) = ReadDraft(title, answer);
-        const string prefix = "CA\nCSWEET-STATE/1 CA resident california ";
+        bool business = title.StartsWith("business ", StringComparison.Ordinal);
+        string prefix = business ? "CA\nCSWEET-STATE/1 CA nexus llc " : "CA\nCSWEET-STATE/1 CA resident california ";
         if (states.Length != 1 || !states[0].StartsWith(prefix, StringComparison.Ordinal)) throw Invalid();
         var ca = Parse(states[0][prefix.Length..].Split('\n', 2)[0]);
-        var evidence = WageEvidence.Read(header);
+        var markers = header.Split('\n').Where(l => new[] { Witness, ScheduleWitness, Roster, EntityWitness }
+            .Any(k => l.StartsWith(k, StringComparison.Ordinal))).ToArray();
+        if (markers.Length == 0) throw Invalid();
+        ActivityOrder? order = null;
+        string[] members = [];
+        WageEvidence? evidence = null;
+        if (business)
+        {
+            if (markers.Length != 1 || !markers[0].StartsWith(EntityWitness, StringComparison.Ordinal)) throw Invalid();
+            members = Aliases(markers[0][EntityWitness.Length..], 32);
+        }
+        else
+        {
+            bool activity = markers.Length == 2 && markers[0].StartsWith(Roster, StringComparison.Ordinal) &&
+                markers[1].StartsWith(ScheduleWitness, StringComparison.Ordinal);
+            if (activity) order = ActivityOrder.Read(markers[0][Roster.Length..]);
+            else if (markers.Length != 1 || !markers[0].StartsWith(Witness, StringComparison.Ordinal)) throw Invalid();
+            evidence = WageEvidence.Read(markers[^1], activity);
+        }
         using var resource = TransferResource("bin");
         if (Convert.ToHexString(SHA256.HashData(resource)) != OfficialPin) throw Invalid();
         resource.Position = 0;
         using var source = new ZipArchive(resource, ZipArchiveMode.Read);
-        var lines = TransferLines(evidence, sheets, ca, new PublishedTables(source));
+        var lines = business ? PartnershipLines(members, sheets, ca)
+            : TransferLines(evidence!, sheets, ca, new PublishedTables(source), order);
         var data = JsonSerializer.Serialize(new
         {
-            joint = sheets.Single(x => x.Kind == "1040").Get("status") == 2,
-            kids = evidence.Children, jobs = evidence.Jobs, lines,
+            caseTitle = title, business, members, properties = order?.Properties ?? [], owners = order?.Owners ?? [],
+            qualified = order?.Qualified ?? 0, joint = !business && sheets.Single(x => x.Kind == "1040").Get("status") == 2,
+            kids = evidence?.Children ?? 0, jobs = evidence?.Jobs ?? [], lines,
             maps = JsonSerializer.Deserialize<Dictionary<string, Dictionary<string, string?[]>>>(ReadSource(source, "fields.json"))
         });
         using var output = new MemoryStream();
@@ -188,7 +246,8 @@ public static partial class ReturnForms2026
         {
             foreach (string form in lines.Keys)
             {
-                using var document = (source.GetEntry(form + ".pdf") ?? throw Invalid()).Open();
+                string templateName = form.Split('-')[0];
+                using var document = (source.GetEntry(templateName + ".pdf") ?? throw Invalid()).Open();
                 using var copy = archive.CreateEntry(form + ".pdf").Open();
                 document.CopyTo(copy);
             }

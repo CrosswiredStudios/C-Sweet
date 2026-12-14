@@ -1,7 +1,7 @@
 @using System.Text.RegularExpressions
 
 <details class="panel organizer" open="@(Focus != null)">
-    <summary>@(Personal ? "Federal and state worksheets" : "Partnership costs and allocations")</summary>
+    <summary>@(Focus == "rentalcosts" ? "Itemize rental costs" : Personal ? "Federal and state worksheets" : "Partnership costs and allocations")</summary>
     <div class="stack">
         <small>Use aliases, verified amounts and counts only. Keep names, addresses and tax IDs offline. Review each entry in private chat before sending it. Sent entries stay in chat history.</small>
         <label hidden="@(Focus != null)">Worksheet
@@ -32,7 +32,7 @@
                 <input autocomplete="off" maxlength="20" placeholder="For example, north" @bind="_name" @bind:event="oninput" @bind:after="ResetAmounts" />
             </label>
         }
-        @if (_section is "payments" or "deductions" or "split" or "capital" or "medicare" or "niit" or "resident")
+        @if (_section is "payments" or "deductions" or "rentalcosts" or "split" or "capital" or "medicare" or "niit" or "resident")
         {
             <p>@DetailInstructions</p>
             @if (_section == "resident")
@@ -51,7 +51,7 @@
                     </label>
                 }
             </div>
-            <small>Use USD with up to two decimal places. @(Personal ? "Include zero for each unused field." : "Use commas for amounts of 100,000,000 or more.")</small>
+            <small>Use USD with up to two decimal places. @(_section == "rentalcosts" ? "Leave unused lines blank. Verify the full replacement before sending." : Personal ? "Include zero for each unused field." : "Use commas for amounts of 100,000,000 or more.")</small>
             @if (Year == 2025 && _section == "resident")
             {
                 <details>
@@ -179,6 +179,7 @@
 </details>
 
 @code {
+    [Parameter] public string? PropertyAlias { get; set; }
     [Parameter] public string? Focus { get; set; }
     [Parameter] public int Year { get; set; } = 2026;
     [Parameter] public bool Personal { get; set; }
@@ -206,6 +207,7 @@
         Regex.IsMatch(value, (signed ? "^-?" : "^") + @"[0-9]{1,8}(?:\.[0-9]{1,2})?$");
     protected override void OnInitialized()
     {
+        _name = PropertyAlias ?? "";
         _section = Focus ?? (Personal ? "family" : "partner");
         if (Focus == "resident" && Year == 2025) _state = "CA";
     }
@@ -222,6 +224,7 @@
         Regex.IsMatch(value, (signed ? "^-?" : "^") + @"[1-9][0-9]{0,2}(?:,[0-9]{3}){1,2}(?:\.[0-9]{1,2})?$");
     private string DetailInstructions => _section switch
     {
+        "rentalcosts" => $"Other expenses for {Alias}. Replace the complete breakdown. Do not include mortgage interest, repairs, capital improvements or depreciation. Use the total field instead for zero costs.",
         "resident" => "For full-year returns that start with federal AGI. Replace the tax base and credits. California calculates liability and adds the 1% behavioral health tax. Exclude that tax here. Other states require a separately reviewed liability.",
         "medicare" => "Total both spouses’ W-2 boxes on a joint return. Enter railroad compensation and its additional withholding separately. Review Forms 4137 and 8919 outside this worksheet. Include the calculated additional withholding once in line 25c.",
         "niit" => "For domestic ordinary income with MAGI equal to AGI. Check passive rentals and partnership treatment first. Use signed adjustments on lines 4b and 10. Review gains, dividends, annuities and foreign income separately.",
@@ -232,6 +235,10 @@
     };
     private (string Key, string Label)[] DetailFields => _section switch
     {
+        "rentalcosts" => [("5","5 · Advertising"), ("6","6 · Auto and travel"), ("7","7 · Cleaning and maintenance"),
+            ("8","8 · Commissions"), ("9","9 · Insurance"), ("10","10 · Legal and professional"),
+            ("11","11 · Management fees"), ("13a","13 · Other interest"), ("15","15 · Supplies"),
+            ("16","16 · Taxes"), ("17","17 · Utilities"), ("19","19 · Other, requires separate review")],
         "resident" => [("sub", "State subtractions"), ("add", "State additions"), ("deduction", "Allowable deduction"),
             ("credits", "Exemption and other nonrefundable credits"), ("additional", "Other additional taxes")],
         "medicare" => [("box5", "Box 5 · Medicare wages"), ("box6", "Box 6 · Medicare tax withheld"),
@@ -254,17 +261,19 @@
     {
         get
         {
+            if (_section == "rentalcosts" && (!Personal || Year != 2025 || !ValidName)) return null;
+            bool itemized = _section is "rentalcosts" or "deductions";
             if (_section is "capital" or "split" && !ValidName) return null;
             if (_section == "resident" && (Year == 2025 ? !_state.Equals("CA", StringComparison.OrdinalIgnoreCase) : !Regex.IsMatch(_state, "^[a-zA-Z]{2}$"))) return null;
             List<string> values = [];
             foreach (var (key, _) in DetailFields)
             {
                 var value = _inputs.GetValueOrDefault(key, "").Trim();
-                if (_section == "deductions" && value.Length == 0) continue;
+                if (itemized && value.Length == 0) continue;
                 if (Personal ? !Number(value, key is "4b" or "10") : !MemberNumber(value, key is "opening" or "net" or "other" or "ordinary")) return null;
-                values.Add(_section == "deductions" ? $"{key}={value}" : value);
+                values.Add(itemized ? $"{key}={value}" : value);
             }
-            var command = _section switch { "capital" => $"partner {Alias} capital", "split" => $"partner {Alias}",
+            var command = _section switch { "rentalcosts" => $"rental {Alias} costs", "capital" => $"partner {Alias} capital", "split" => $"partner {Alias}",
                 "resident" => $"resident {_state.ToUpperInvariant()}", _ => _section };
             return values.Count == 0 ? null : command + " " + string.Join(' ', values);
         }

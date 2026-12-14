@@ -16,12 +16,20 @@ from pypdf import PdfReader
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "src/CSweet.UI/Components/Finance/OfficialTransfer2025.html"
-BLANKS = {"1040":"f1040", "8812":"f1040s8", "CA540":"ca540", "EIC":"f1040sei"}
+BLANKS = {"1040":"f1040", "8812":"f1040s8", "CA540":"ca540", "EIC":"f1040sei",
+          "S1":"f1040s1", "E":"f1040se", "8995":"f8995", "1065":"f1065", "K1":"f1065sk1",
+          "CA568":"ca568", "CAK1":"ca568-k-1"}
 NS = "{http://ns.adobe.com/xfdf/}"
 TEST = r"""
 const assert = require("node:assert/strict");
 const data = JSON.parse(require('node:fs').readFileSync(0, "utf8"));
-const person = {
+const company={name:"Test LLC",ein:"123456780",sos:"202500001234",street:"123 Demo",city:"Fresno",zip:"93701"};
+const person = data.business ? {
+  company, members:data.members.map((alias,i)=>({name:"Partner "+(i+1),ssn:i?"234567890":"123456789",street:"1 Test",city:"Fresno",zip:"93701"}))
+} : {
+    rentals:data.properties.map((alias,i)=>({address:(i+1)+" Test St, Fresno, CA 93701",kind:String(i+1)})),
+    shares:data.owners.map((alias,i)=>({name:"Example LLC "+(i+1),ein:"12345678"+i})),
+    activities:Array.from({length:data.qualified},(_,i)=>({name:"Example LLC "+(i+1),taxId:"12345678"+i})),
     primary:{first:"Test",middle:"A",last:"O'Neil",occupation:"Writing & Editing",ssn:"123456789",dob:"1985-03-16"},
     spouse:data.joint ? {first:"Other",middle:"",last:"Example",occupation:"Clerk",ssn:"234567890",dob:"1986-08-23"} : null,
     children:["345678901","456789012"].slice(0,data.kids).map((ssn,i)=>({first:"Test",last:"Child",ssn,dob:"201"+(i+2)+"-01-07",relation:"Child"})),
@@ -31,8 +39,18 @@ const redacted = prepare(data,null);
 assert(!JSON.stringify(redacted).includes('123456789'));
 assert(!JSON.stringify(redacted).includes('Example'));
 const bad = structuredClone(person);
-bad.primary.ssn = '000123456';
+(data.business ? bad.members[0] : bad.primary).ssn = '000123456';
 assert.throws(()=>prepare(data,bad));
+if (data.business) {
+    const duplicate = structuredClone(person);
+    duplicate.members[1].ssn = person.members[0].ssn;
+    assert.throws(()=>prepare(data,duplicate));
+}
+if (data.properties.length) {
+    const wrong = structuredClone(person);
+    wrong.rentals[0].kind = "9";
+    assert.throws(()=>prepare(data,wrong));
+}
 if (data.joint) {
     const duplicate = structuredClone(person);
     duplicate.spouse.ssn = person.primary.ssn;
@@ -106,7 +124,7 @@ def verify(folder, forms, sample, jar):
         check(sorted(z.namelist()) == sorted(["Start.html"] + [key + ".pdf" for key in transfers]), "extra files")
         for key, xml in transfers.items():
             binary = z.read(key + ".pdf")
-            check(binary == (forms / (BLANKS[key] + ".pdf")).read_bytes(), key + " original changed")
+            check(binary == (forms / (BLANKS[key.split("-")[0]] + ".pdf")).read_bytes(), key + " original changed")
             pdf = PdfReader(io.BytesIO(binary), strict=True)
             fields = pdf.get_fields()
             tree = et.fromstring(xml)
@@ -140,6 +158,35 @@ def verify(folder, forms, sample, jar):
                 check(values["topmostSubform[0].Page2[0].f2_35[0]"] == "6954", "federal due")
             if key == "EIC":
                 check("345-67-8901" in values.values() and "12" in values.values(), "missing EIC child")
+            if key == "E":
+                get = lambda tag: next(v for n,v in pairs if n.endswith("." + tag + "[0]"))
+                check(get("f1_3").startswith("1 Test") and get("f1_4").startswith("2 Test"), "property order")
+                check(get("f1_71") == "14000" and get("f1_72") == "14000", "net rents")
+                check(get("f2_16") == "12000" and get("f2_21") == "8000" and get("f2_78") == "48000", "Schedule E")
+                check(get("f2_4") == "P" and get("f2_8") == "12-3456781", "Schedule E row 28")
+            if key == "S1":
+                check(any(n.endswith(".f1_09[0]") and v == "48000" for n,v in pairs), "Schedule 1")
+            if key == "8995":
+                check(any(n.endswith(".f1_31[0]") and v == "4000" for n,v in pairs), "QBI deduction")
+            if sample == "ocr-activity25" and key == "1040":
+                check(values["topmostSubform[0].Page2[0].f2_31[0]"] == "2174", "revised federal refund")
+            if sample == "ocr-activity25" and key == "CA540":
+                check(values["540_form_5007"] == "190" and values["540_form_2030"] == "2866", "revised state refund")
+                check("540_form_2026 CB" in values and "540_form_2027 CB" not in values, "CA table selection")
+            if sample in ("household25","qbi25") and key == "CA540":
+                check(values["540_form_5006"] == "4384" and values["540_form_2030"] == "7440", "CA liability")
+                check("540_form_2027 CB" in values and "540_form_2026 CB" not in values, "CA schedule selection")
+            if key.startswith(("K1-", "CAK1-")):
+                amount = "12000" if (sample == "north25") == key.endswith("-01") else "8000"
+                if key.startswith("CA"):
+                    check(all(values["Sch K-1 (568) Form - "+n] == amount for n in ("2012","2014","2015")), "CA allocation")
+                else:
+                    check(any(n.endswith(".f1_34[0]") and v == amount for n,v in pairs), "member allocation")
+            if key == "1065":
+                check(any(n.endswith(".f1_45[0]") and v == "20000" for n,v in pairs), "ordinary income")
+            if key == "CA568":
+                for number,value in [(4041,"10000"), (4043,"20000"), (2010,"2"), (5003,"20000"), (7001,"30000"), (7011,"30000"), (7025,"30000")]:
+                    check(values["Form 568 - "+str(number)] == value, "California LLC line")
             if jar:
                 roundtrip(jar, binary, xml, values)
             print(sample, key, len(pairs), "original and field data verified", "with PDFBox" if jar else "")
@@ -155,5 +202,5 @@ if __name__ == "__main__":
     opts = cli.parse_args()
     if opts.pdfbox:
         check(hashlib.sha512(opts.pdfbox.read_bytes()).hexdigest() == PDFBOX_SHA512, "Unrecognized PDFBox binary")
-    for sample in ["wages25", "family25", "single25"] + (["ocr-family25"] if opts.windows_ocr else []):
+    for sample in ["wages25", "family25", "single25", "household25", "qbi25", "north25", "south25"] + (["ocr-family25", "ocr-activity25"] if opts.windows_ocr else []):
         verify(opts.folder, opts.forms, sample, opts.pdfbox)

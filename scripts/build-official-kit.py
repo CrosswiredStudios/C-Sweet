@@ -47,11 +47,12 @@ def bindings(kind, raw):
 
     # Reuse the agency line mappings used to generate the review copy.
     for label, (page, number) in PROFILE["Fields"].get(kind, {}).items():
-        if kind == "CA540":
-            register(label, f"540_form_{number}")
+        if kind in ("CA540", "CA568", "CAK1"):
+            prefix = {"CA540":"540_form_", "CA568":"Form 568 - ", "CAK1":"Sch K-1 (568) Form - "}[kind]
+            register(label, prefix + str(number))
         else:
-            tag = f"f{page}_{str(number).zfill(2) if kind == '1040' else number}[0]"
-            name, = [n for n in names.values() if n.endswith('.' + tag)]
+            tags = (f".f{page}_{number}[0]", f".f{page}_{number:02d}[0]")
+            name, = [n for n in names.values() if n.endswith(tags)]
             register(label, name)
 
     if kind == "1040":
@@ -84,6 +85,43 @@ def bindings(kind, raw):
                 widget(f"{key}{i}", 1, index + i)
             for j in range(4):
                 widget(f"birth{i}{j}", 1, 8 + i*4 + j)
+    elif kind in ("S1", "E", "8995"):
+        widget("names", 1, 0)
+        widget("ssn", 1, 1)
+        if kind == "E":
+            for i, col in enumerate("ABC"):
+                widget(col + "address", 1, 6+i)
+                widget(col + "type", 1, 9+i)
+            widget("1099no", 1, 3, "2")
+            widget("names2", 2, 0)
+            widget("ssn2", 2, 1)
+            widget("27no", 2, 3, "2")
+            for i, row in enumerate("ABCD"):
+                for j, key in [(4,"name"), (5,"kind"), (7,"ein")]:
+                    widget("P"+row+key, 2, 6*i+j)
+        if kind == "8995":
+            for i in range(5):
+                widget(f"name{i}", 1, 2+3*i)
+                widget(f"ein{i}", 1, 3+3*i)
+    elif kind == "1065":
+        for key, index in dict(name=3, street=4, city=6, state=7, zip=9, ein=13, members=25).items():
+            widget(key, 1, index)
+        widget("analysis1", 6, 0)
+    elif kind == "K1":
+        for key, index in dict(ein=7, company=8, ssn=11, member=12).items():
+            widget(key, 1, index)
+    elif kind == "CA568":
+        for key, number in dict(name=1003, sos=1004, ein=1006, street=1007, city=1009, state=1010,
+                                zip=1011, members=2010, B1a=4017, B1b=4018, B1c=4019, B3=4021,
+                                B12=4030, B13=4031, B14=4032, B15=4033, B16=4034, B18=4038, B19=4039,
+                                B20=4040, B21=4041, B22=4042, B23=4043, K1d=5003,
+                                IW1a=7001, IW7=7011, **{"8":1033, "14":1038}).items():
+            register(key, f"Form 568 - {number}")
+    elif kind == "CAK1":
+        for key, number in dict(member=1003, ssn=1004, address=1005, memberCity=1006, memberState=1007,
+                                memberZip=1008, ein=1009, sos=1010, name=1011, street=1012, city=1013,
+                                state=1014, zip=1015, **{"1d":2014,"1e":2015}).items():
+            register(key, f"Sch K-1 (568) Form - {number}")
     elif kind == "CA540":
         for key, number in dict(first=1003, middle=1004, last=1005, ssn=1007, spouseFirst=1008,
                                 spouseMiddle=1009, spouseLast=1010, spouseSsn=1012, street=1015,
@@ -96,7 +134,7 @@ def bindings(kind, raw):
         for key, number in {47:3005, 91:3019, 92:3022, 93:3023, 95:3025, 99:4004, 111:5002,
                             114:5006, 115:5007}.items():
             register(str(key), f"540_form_{number}")
-        for key, number in dict(same=1029, table=2026, coverage=3021).items():
+        for key, number in dict(same=1029, table=2026, rate=2027, coverage=3021).items():
             register(key, f"540_form_{number} CB", 'Yes')
         for key, number, value in [('noUseTax', 3020, '0'), ('noSharing', 5017, '1'), ('noDesignee', 6008, '1')]:
             register(key, f"540_form_{number} RB", value)
@@ -116,7 +154,7 @@ def build(folder, agent):
     with zipfile.ZipFile(buf, 'w') as z:
         def add(name, data):
             z.writestr(zipfile.ZipInfo(name), data, compress_type=zipfile.ZIP_DEFLATED)
-        for kind in ("1040", "CA540", "8812", "EIC"):
+        for kind in ("1040", "CA540", "8812", "EIC", "S1", "E", "8995", "1065", "K1", "CA568", "CAK1"):
             source, pin = registry[kind]
             raw = checked(folder / (source + ".pdf"), pin)
             maps[kind] = bindings(kind, raw)
@@ -126,6 +164,12 @@ def build(folder, agent):
                           ('CaliforniaTable', rules['California']['TableSha256']),
                           ('EarnedCredit', rules['EarnedCredit']['TableSha256'])]:
             add(name + '.csv', checked(root / (name + "2025.csv"), pin, True))
+        # Use the same reviewed annual data to independently check returns above the printed tables.
+        def bands(status, index):
+            ca = rules["Resident"]["CA"]["Joint" if index else "Default"]
+            return {"FederalEdges":rules["Federal"][status]["Edges"], "FederalRates":rules["Rates"],
+                    "StateEdges":ca["Edges"], "StateRates":ca["Rates"], "StateFixed":rules["California"]["FixedTax"][index]}
+        add("bands.json", json.dumps([bands("single",0), bands("joint",1)]).encode())
         add("cutoffs.json", json.dumps([rules["EarnedCredit"][s] for s in ("Single", "Joint")]).encode())
     return buf.getvalue()
 

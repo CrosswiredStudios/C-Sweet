@@ -34,6 +34,8 @@ public sealed partial class BankAccountsRenderingTests
             var chat = renderer.Child<ContextualAgentChat>(id);
             Assert.Equal("[personal 2025] ", chat.Instance.Prefix);
             Assert.Equal("interview", chat.Instance.Suggestions["Continue interview"]);
+            await renderer.Click(id, "Check official forms eligibility");
+            Assert.True(renderer.HasInput(chat.Id, "official forms"));
             await renderer.Click(id, "Start or resume interview");
             Assert.True(renderer.HasInput(chat.Id, "interview"));
 
@@ -61,6 +63,14 @@ public sealed partial class BankAccountsRenderingTests
             await renderer.Select(rental, 0, "Loft", "oninput");
             await renderer.Click(rental, "Review answer");
             Assert.True(renderer.HasInput(chat.Id, "rental loft"));
+            int costs = await Render(Step("rental loft expenses"));
+            int expenses = renderer.Child<FinanceTaxOrganizer>(costs).Id;
+            await renderer.Select(expenses, 4, "600", "oninput");
+            await renderer.Select(expenses, 9, "1200", "oninput");
+            await renderer.Select(expenses, 10, "200", "oninput");
+            await renderer.Click(expenses, "Review worksheet");
+            Assert.True(renderer.HasInput(chat.Id, "rental loft costs 9=600 16=1200 17=200"));
+
             int treatment = await Render(FormReply("treatment25", Step("k1 north spouse treatment")));
             await renderer.Select(treatment, 0, "nonpassive");
             await renderer.Select(treatment, 1, "passive");

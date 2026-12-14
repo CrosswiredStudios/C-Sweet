@@ -12,14 +12,14 @@ header{color:white;background:#103945}h1{font-size:clamp(24px,5vw,36px);line-hei
 </style>
 </head>
 <body><main>
-<header><small>C-SWEET &nbsp; / &nbsp; PERSONAL &nbsp; / &nbsp; 2025</small>
+<header><small id="scope">C-SWEET &nbsp; / &nbsp; PERSONAL &nbsp; / &nbsp; 2025</small>
 <h1>Complete your official forms</h1>
 <p id="summary"></p>
 <p>This offline guide and its data files cannot be filed. Extract the entire ZIP first. Open the blank agency PDFs in a compatible desktop PDF viewer and verify the 2025 edition.</p></header>
 <noscript>Enable JavaScript in a trusted local viewer or use the original forms and agency instructions directly.</noscript>
-<section><h2>1 &nbsp; Check every W-2</h2><p>Compare each row with your original. Correct any difference in your private TaxPrep case and download a new kit.</p>
-<div class="scroll"><table><thead><tr><th>Job</th><th>1 · Wages</th><th>2 · Federal</th><th>16 · CA wages</th><th>17 · CA tax</th></tr></thead><tbody id="jobs"></tbody></table></div>
-<p class="brief" id="balances"></p></section>
+<section><h2 id="jobsTitle">1 &nbsp; Check every W-2</h2><p id="jobsIntro">Compare each row with your original. Correct any difference in your private TaxPrep case and download a new kit.</p>
+<div class="scroll" id="jobTable"><table><thead><tr><th>Job</th><th>1 · Wages</th><th>2 · Federal</th><th>16 · CA wages</th><th>17 · CA tax</th></tr></thead><tbody id="jobs"></tbody></table></div>
+<p class="brief" id="balances"></p><div id="activity"></div></section>
 <section><h2>2 &nbsp; Confirm the filing assumptions</h2>
 <p>Stop if any statement is inaccurate or uncertain. Use the complete agency instructions or get help with exceptions.</p>
 <div id="checks"></div></section>
@@ -35,7 +35,7 @@ header{color:white;background:#103945}h1{font-size:clamp(24px,5vw,36px);line-hei
 <p id="missing" class="brief"></p>
 <div id="documents"></div>
 <h2>5 &nbsp; Finish each return separately</h2>
-<ul>
+<ul id="finish">
 <li>Check your address, dates of birth, occupations, tax IDs, dependent details, all elections and any IP PINs. Follow the current refund or payment instructions. This guide applies the full overpayment to a refund.</li>
 <li id="attachments"></li>
 <li>Check original return deadlines, extensions, any payments already made and late charges before using these figures. For a balance due, check estimated tax penalties separately. Download a new kit if the facts change.</li>
@@ -44,11 +44,82 @@ header{color:white;background:#103945}h1{font-size:clamp(24px,5vw,36px);line-hei
 <script type="application/json" id="source">__TRANSFER__</script>
 <script>
 "use strict";
+function template(doc) {return doc.split("-")[0];}
+function memberCopy(kind,index) {return kind+"-"+String(index+1).padStart(2,"0");}
+function displayEin(value) {
+  if(!/^[0-9]{9}$/.test(value) || value.startsWith("00")) throw Error("Check the nine-digit EIN against the statement.");
+  return value.slice(0,2)+"-"+value.slice(2);
+}
+function validateSSN(value,used) {
+  if(!/^\d{9}$/.test(value) || /^(000|666|9)|^...00|0000$/.test(value) || used.has(value))
+    throw Error("Check the format and uniqueness of every SSN.");
+  used.add(value);
+}
+function partnership(data,person,add) {
+  if (!person) return;
+  const c=person.company;
+  if (!/^\d{12}$/.test(c.sos) || person.members.length!==data.members.length)
+    throw Error("Verify the California file number and member count.");
+  const ein=displayEin(c.ein);
+  const address=a=>a.name+"\n"+a.street+"\n"+a.city+", CA "+a.zip;
+  function entity(doc) {
+    for (const k of ["name","street","city","zip"]) add(doc,k,c[k]);
+    add(doc,"state","CA");
+    add(doc,"ein",doc.startsWith("CAK1")?c.ein:ein);
+    if (doc!=="1065") add(doc,"sos",c.sos);
+  }
+  entity("1065");
+  entity("CA568");
+  const used=new Set();
+  person.members.forEach((m,i)=>{
+    validateSSN(m.ssn,used);
+    const fed=memberCopy("K1",i), ca=memberCopy("CAK1",i);
+    entity(ca);
+    add(fed,"company",address(c));
+    add(fed,"ein",ein);
+    add(fed,"ssn",m.ssn);
+    add(fed,"member",address(m));
+    add(ca,"member",m.name);
+    add(ca,"ssn",m.ssn);
+    add(ca,"address",m.street);
+    add(ca,"memberCity",m.city);
+    add(ca,"memberState","CA");
+    add(ca,"memberZip",m.zip);
+  });
+}
+function schedule(data,person,add,names,ssn) {
+  if (person.rentals.length!==data.properties.length || person.shares.length!==data.owners.length ||
+      person.activities.length!==data.qualified) throw Error("Check the activity counts.");
+  person.rentals.forEach((r,i)=>{
+    if(!/^[12]$/.test(r.kind) || !r.address.trim()) throw Error("Check the rental address and type.");
+    add("E","ABC"[i]+"address",r.address);
+    add("E","ABC"[i]+"type",r.kind);
+  });
+  if(data.owners.length && !data.properties.length) {
+    add("E","names2",names);
+    add("E","ssn2",ssn);
+  }
+  const entities=new Map();
+  person.shares.forEach((k,i)=>{
+    const row="P"+"ABCD"[i],id=data.owners[i].split(":")[0];
+    if(entities.has(id) && entities.get(id)!==k.ein) throw Error("Check the EIN for both recipients of "+id+".");
+    entities.set(id,k.ein);
+    add("E",row+"name",k.name);
+    add("E",row+"ein",displayEin(k.ein));
+  });
+  person.activities.forEach((a,i)=>{
+    add("8995","name"+i,a.name);
+    const id = a.taxId;
+    if (id==="spouse" && !person.spouse) throw Error("Check the owner of the business.");
+    add("8995","ein"+i, id==="primary" ? person.primary.ssn : id==="spouse" ? person.spouse.ssn : displayEin(id));
+  });
+}
+
 function prepare(data, person) {
   const docs = {};
   const add = (doc, key, value) => {
     if (value === "") return;
-    const field = data.maps[doc][key];
+    const field = data.maps[template(doc)][key];
     if (!field || (value === true && !field[1])) throw Error("Unknown field. Get a new kit.");
     docs[doc].push({key, name:field[0], value:value === true ? field[1] : String(value)});
   };
@@ -56,21 +127,28 @@ function prepare(data, person) {
     docs[doc] = [];
     for (const [key, amount] of Object.entries(entries)) add(doc,key,amount);
   }
+  if (data.business) {
+    partnership(data,person,add);
+    return docs;
+  }
   const flag = (doc,...keys) => keys.forEach(key => add(doc,key,true));
   const status = data.joint ? "joint" : "single";
   flag("1040",status,"home","noDigital","noDesignee");
-  flag("CA540",status,"same","table","coverage","noUseTax","noSharing","noDesignee");
+  flag("CA540",status,"same",data.lines.CA540["19"]>100000?"rate":"table","coverage","noUseTax","noSharing","noDesignee");
   if (docs["8812"]) {
     flag("8812","12yes");
     if (data.lines["8812"]["17"] > 0) flag("8812","19yes","16bNo");
   }
   for (let i=0; i<data.kids; i++) flag("1040","resident"+i,"us"+i,"ctc"+i);
+  if (docs.E) {
+    if (data.properties.length) flag("E","1099no");
+    if (data.owners.length) flag("E","27no");
+    data.owners.forEach((_,i)=>add("E","P"+"ABCD"[i]+"kind","P"));
+  }
   if (!person) return docs;
   const used = new Set();
   function validate(p,child) {
-    if (!/^\d{9}$/.test(p.ssn) || /^(000|666|9)|^...00|0000$/.test(p.ssn) || used.has(p.ssn))
-      throw Error("Check the format and uniqueness of every SSN.");
-    used.add(p.ssn);
+    validateSSN(p.ssn,used);
     if (child && (p.dob < "2009-01-01" || p.dob > "2025-12-31" ||
         ![person.primary, person.spouse].some(a => a && a.dob < p.dob)))
       throw Error("Verify each child's age against the 2025 eligibility rules.");
@@ -100,7 +178,8 @@ function prepare(data, person) {
   add("CA540","county",person.address.county);
   add("CA540","repeatName",full(person.primary));
   add("CA540","repeatSsn",dashed(person.primary.ssn));
-  for (const doc of ["8812","EIC"]) if (docs[doc]) {
+  if (docs.E) schedule(data,person,add,full(person.primary)+(data.joint ? " & "+full(person.spouse) : ""),dashed(person.primary.ssn));
+  for (const doc of ["8812","EIC","S1","E","8995"]) if (docs[doc] && (doc!=="E" || data.properties.length)) {
     add(doc,"names",full(person.primary)+(data.joint ? " & "+full(person.spouse) : ""));
     add(doc,"ssn",dashed(person.primary.ssn));
   }
@@ -139,29 +218,81 @@ function xfdf(doc,entries) {
   }
   return '<?xml version="1.0" encoding="UTF-8"?><xfdf xmlns="http://ns.adobe.com/xfdf/" xml:space="preserve"><f href="'+doc+'.pdf"/><fields>'+xml(root)+'</fields></xfdf>';
 }
+function businessSummary(data,el,put,money) {
+  el("scope").textContent="C-SWEET  /  PARTNERSHIP  /  2025";
+  el("summary").textContent=data.caseTitle+" · California LLC · Form 1065 and Form 568 · "+data.members.length+" members";
+  el("jobsTitle").textContent="1   Reconcile this LLC";
+  el("jobsIntro").textContent="Compare each allocation with this entity’s own books and partnership agreement. Prepare every other LLC separately.";
+  el("jobTable").hidden=true;
+  const b=data.lines["1065"], ca=data.lines.CA568;
+  el("balances").textContent="Ordinary income "+money(b["23"])+" · California liability "+money(ca["7"])+" · Payments "+money(ca["12"]);
+  const box=el("activity");
+  for (const [i,alias] of data.members.entries()) {
+    put(box,"p","Member "+(i+1)+" · "+alias+" · Box 1 "+money(data.lines[memberCopy("K1",i)]["1"]));
+  }
+  if (ca.B21>0) {
+    put(box,"h3","Form 568 · Schedule B line 21 attachment");
+    put(box,"p","Prepare a separate itemized statement with the LLC name and FEIN. Verify California deductibility. The included amounts are");
+    for (const [key,label] of [["11","Repairs and maintenance"],["13","Rent"],["14","Taxes and licenses"]])
+      if(b[key]) put(box,"p",label+" · "+money(b[key]));
+    put(box,"strong","Total "+money(ca.B21));
+  }
+  put(box,"p","California generally requires business returns prepared with software to be e-filed. Check any approved waiver. Also verify the IRS electronic filing rules, including the count of returns filed by the partnership. This kit cannot transmit.");
+  return [
+    "I verified this calendar-year LLC is a partnership operating entirely in California, with no ownership changes, foreign or nonresident members, other entities, special allocations or unitary issues. All members are California resident individuals.",
+    "The books support the receipts, returns, itemized expenses and allocations shown. I checked federal and California treatment including taxes and fees. No California adjustments, other income, inventory, guaranteed payments, depreciation, additional taxes, elective tax, use tax or other payment types apply. All California payments shown belong on line 8.",
+    "I will complete Schedule B questions, classifications, capital accounts, liabilities, member percentages, self-employment and section 199A statements, tax representative information and any required ownership disclosures on the original forms. I will check balance sheets, reconciliation schedules, K-2 and K-3 requirements and any additional attachments.",
+    "I verified deadlines, extensions, penalties and filing mandates. I will use an authorized filing channel and deliver each completed K-1 only to the correct member."
+  ];
+}
 function start() {
   const el = id => document.getElementById(id);
   const data = JSON.parse(el("source").textContent);
   const put = (p,tag,text) => {const a=document.createElement(tag);a.textContent=text;p.append(a);return a;};
   const money = n => n.toLocaleString("en-US",{style:"currency",currency:"USD"});
-  el("summary").textContent=(data.joint?"Married filing jointly":"Single")+" · California full-year resident · "+data.kids+(data.kids===1?" qualifying child":" qualifying children");
-  for (const [i,job] of data.jobs.entries()) {
-    const tr=put(el("jobs"),"tr","");
-    for (const v of [i+1,...job.map(money)]) put(tr,"td",v);
+  let checks;
+  if(data.business) {
+    checks=businessSummary(data,el,put,money);
+    el("finish").replaceChildren();
+    for(const text of [
+      "Complete all federal and state identification, accounting methods, filing questions, disclosures and attachments. Verify the K-1s and capital accounts against the final books and prepare any required supporting statements.",
+      "Verify signatures, authorization and electronic filing obligations separately with the IRS and California FTB. An XFDF download is not a submission or receipt."
+    ]) put(el("finish"),"li",text);
+  } else {
+    el("summary").textContent=(data.joint?"Married filing jointly":"Single")+" · California full-year resident · "+data.kids+(data.kids===1?" qualifying child":" qualifying children");
+    for (const [i,job] of data.jobs.entries()) {
+      const tr=put(el("jobs"),"tr","");
+      for (const v of [i+1,...job.map(money)]) put(tr,"td",v);
+    }
+    const fed=data.lines["1040"], ca=data.lines.CA540;
+    const balance=(refund,due) => due ? "balance "+money(due) : "refund "+money(refund || 0);
+    el("balances").textContent="Federal "+balance(fed["35a"],fed["37"])+" · California "+balance(ca["115"],ca["114"])+" · Before any penalties or interest";
+    const hasE=!!data.lines.E;
+    checks=[
+      hasE ? "I verified every W-2, directly held rental and final partnership K-1 shown. Only these sources and W-2 withholding apply. I checked federal and California basis, sourcing, full-year residence, prior losses, passive limits and state differences. There are no other payments or adjustments."
+           : "These are all of our 2025 W-2s. I verified every box and payment, including corrections. There is no other income, rental activity, business, K-1, estimated payment or prior-year overpayment.",
+      "I confirmed the filing status shown above. All filers are adult U.S. residents under 65, with valid SSNs, full-year principal homes in California, no blindness and no dependency claims against them. The current mailing address is the principal residence.",
+      hasE ? "I checked federal and California standard deductions and the separate QBI calculation, if applicable. There are no other deductions, state adjustments, state use tax, uninsured months, marketplace reconciliation, special filings or additional credits."
+           : "I checked federal and state deductions, including tips, overtime, vehicle interest and itemizing. Only the standard deductions shown apply. No state adjustments, use tax, additional taxes, uncovered months, marketplace reconciliation, special filings or additional credits including renter’s credit apply.",
+      "I reviewed the digital asset question and answer No. I want any overpayment refunded in full. I decline the election fund, third-party designees, optional donations, voter and donor elections and California health information sharing.",
+      "I checked the filing date, extensions, payments and penalty instructions. No additional return entries for penalties or interest apply.",
+      "I verified EIC and child credit eligibility separately, including SSN rules and prior denials. No Form 8862 is required. I have no other dependents."
+    ];
+    if (fed["27a"]===0) checks.push("I checked the 2025 earned income credit instructions and verified that no EIC is due.");
+    if (data.kids) checks.push(hasE
+      ? "Each child qualifies for the child tax credit and California exemption, is under 17 at year-end, lived with us in the U.S. all year and has no competing claim. I will check any required student and disability boxes separately."
+      : "Each child qualifies for both federal credits and the California exemption, is under 17 at year-end, lived with us in the U.S. all year and has no competing claim. I will check student and disability boxes separately.");
+    if (data.lines.E) {
+      const box=el("activity"), e=data.lines.E;
+      put(box,"h3","Schedule E · review the order before adding names");
+      data.properties.forEach((alias,i)=>put(box,"p","Property "+"ABC"[i]+" · "+alias+" · net "+money(e["ABC"[i]+"21"])));
+      data.owners.forEach((alias,i)=>put(box,"p","Line 28 row "+"ABCD"[i]+" · "+alias.replace(":"," · ")+" · "+money(e["P"+"ABCD"[i]+"h"]+e["P"+"ABCD"[i]+"k"])));
+      if(data.qualified) put(box,"p","Form 8995 deduction "+money(fed["13a"])+". Add each business in the same order as the verified line 1 amounts.");
+      if(data.properties.length) checks.push("I verified ordinary residential rentals without real estate professional treatment, property types, ownership, expenses, prior depreciation and rental days. No personal use, substantial services, required rental 1099 filings, dispositions, new assets, changes in use, Form 4562 or Form 8582 are required.");
+      if(data.owners.length) checks.push("I verified each positive partnership share and its passive treatment. There are no foreign partnerships, basis or at-risk attachments, separately reportable items, unreimbursed expenses, self-employment income, prior losses or special line 27 items.");
+      checks.push("I verified the qualified business income decision and any carryover, all required statements, Medicare wages, investment income tax, AMT, capital gains and other filing obligations. No additional taxes or schedules apply.");
+    }
   }
-  const fed=data.lines["1040"], ca=data.lines.CA540;
-  const balance=(refund,due) => due ? "balance "+money(due) : "refund "+money(refund || 0);
-  el("balances").textContent="Federal "+balance(fed["35a"],fed["37"])+" · California "+balance(ca["115"],ca["114"])+" · Before any penalties or interest";
-  const checks=[
-    "These are all of our 2025 W-2s. I verified every box and payment, including corrections. There is no other income, rental activity, business, K-1, estimated payment or prior-year overpayment.",
-    "I confirmed the filing status shown above. All filers are adult U.S. residents under 65, with valid SSNs, full-year principal homes in California, no blindness and no dependency claims against them. The current mailing address is the principal residence.",
-    "I checked federal and state deductions, including tips, overtime, vehicle interest and itemizing. Only the standard deductions shown apply. No state adjustments, use tax, additional taxes, uncovered months, marketplace reconciliation, special filings or additional credits including renter’s credit apply.",
-    "I reviewed the digital asset question and answer No. I want any overpayment refunded in full. I decline the election fund, third-party designees, optional donations, voter and donor elections and California health information sharing.",
-    "I checked the filing date, extensions, payments and penalty instructions. No additional return entries for penalties or interest apply.",
-    "I verified EIC and child credit eligibility separately, including SSN rules and prior denials. No Form 8862 is required. I have no other dependents."
-  ];
-  if (fed["27a"]===0) checks.push("I checked the 2025 earned income credit instructions and verified that no EIC is due.");
-  if (data.kids) checks.push("Each child qualifies for both federal credits and the California exemption, is under 17 at year-end, lived with us in the U.S. all year and has no competing claim. I will check student and disability boxes separately.");
   for (const text of checks) {
     const l=put(el("checks"),"label",text), c=document.createElement("input");
     c.type="checkbox";c.autocomplete="off";l.prepend(c);
@@ -173,10 +304,12 @@ function start() {
     for (const [key,label] of Object.entries(fields)) {
       const input=put(put(box,"label",label),"input","");
       input.autocomplete="off";input.spellcheck=false;input.required=!["middle","unit"].includes(key);
-      input.type=key==="dob"?"date":key==="ssn"?"password":"text";
-      input.maxLength=({middle:1,zip:5,ssn:9,first:16,last:20,relation:12,occupation:20,unit:8})[key]||32;
+      input.type=key==="dob"?"date":["ssn","ein","sos","taxId"].includes(key)?"password":"text";
+      input.maxLength=({middle:1,zip:5,ssn:9,sos:12,ein:9,taxId:9,kind:1,address:65,first:16,last:20,relation:12,occupation:20,unit:8})[key]||32;
       if (key==="zip") input.pattern="9[0-6][0-9]{3}";
-      if (key==="ssn") {input.pattern="[0-9]{9}";input.inputMode="numeric";}
+      if(key==="sos") input.pattern="[0-9]{12}";
+      if(key==="kind") input.pattern="[12]";
+      if (key==="ssn" || key==="ein") {input.pattern="[0-9]{9}";input.inputMode="numeric";}
       if (key==="dob") {input.min="1900-01-01";input.max="2025-12-31";}
       inputs[key]=input;
     }
@@ -187,11 +320,24 @@ function start() {
       return [key,input.value.trim()];
     }));
   }
+  function personalIdentity() {
   const basic={first:"First name",last:"Last name",ssn:"SSN · 9 digits",dob:"Birth date"};
   const adult={...basic,middle:"Middle initial if any",occupation:"Occupation"};
   const primary=group("You",adult), spouse=data.joint?group("Spouse",adult):null;
   const address=group("California address",{street:"Number and street",unit:"Unit if any",city:"City",zip:"California ZIP",county:"County"});
   const children=Array.from({length:data.kids},(_,i)=>group("Child "+(i+1),{...basic,relation:"Relationship"}));
+  const rentals=data.properties.map((alias,i)=>group("Rental "+"ABC"[i]+" · "+alias,{address:"Street, city, state and ZIP",kind:"Type · 1 single-family or 2 multi-family"}));
+  const shares=data.owners.map((alias,i)=>group("Partnership "+"ABCD"[i]+" · "+alias.replace(":"," · "),{name:"Partnership name",ein:"EIN · 9 digits"}));
+  const activities=Array.from({length:data.qualified},(_,i)=>group("Form 8995 · row "+(i+1)+" · "+money(data.lines["8995"]["B"+(i+1)]),{name:"Business name",taxId:"Nine-digit EIN, or enter primary or spouse for that owner’s SSN"}));
+  return ()=>({primary:primary(),spouse:spouse?.(),address:address(),children:children.map(f=>f()),rentals:rentals.map(f=>f()),shares:shares.map(f=>f()),activities:activities.map(f=>f())});
+  }
+  function businessIdentity() {
+    const contact={name:"Legal name",street:"Street and unit",city:"City in California",zip:"California ZIP"};
+    const company=group("LLC", {...contact,ein:"EIN · 9 digits",sos:"California SOS number · 12 digits"});
+    const members=data.members.map((alias,i)=>group("Member "+(i+1)+" · "+alias,{...contact,ssn:"SSN · 9 digits"}));
+    return ()=>({company:company(),members:members.map(f=>f())});
+  }
+  const identity=data.business ? businessIdentity() : personalIdentity();
   function hide() {
     el("result").hidden=true;el("documents").replaceChildren();el("error").textContent="";
   }
@@ -212,15 +358,24 @@ function start() {
     hide();
     try {
       if (el("checks").querySelector("input:not(:checked)")) throw Error("Review each assumption first. Stop if any do not apply.");
-      const p=el("personal").checked?{primary:primary(),spouse:spouse?.(),address:address(),children:children.map(f=>f())}:null;
+      const p=el("personal").checked?identity():null;
       const docs=prepare(data,p);
+      if(data.business) {
+        el("missing").textContent="Check both sets of K-1s against the listed member order. Complete all omitted fields on the official forms, including any state adjustments and required schedules.";
+      } else {
       el("missing").textContent=(p?"Verify every imported personal field. ":"Enter names, SSNs, birth dates, occupation, county, address and all dependent details directly on the original forms. ")+
         "Check main home, status, digital assets, use tax, full-year coverage and designee choices. Fill in all other required declarations.";
       el("attachments").textContent="Federal · Attach the correct W-2 copies"+(docs["8812"]?", Schedule 8812":"")+(docs.EIC?" and Schedule EIC":"")+
         ". California · Include the state copies of each W-2"+(docs["8812"]?" and the required federal return and schedules.":" and check the Form 540 attachment instructions.");
+      if(docs.E) {
+        el("attachments").textContent="Attach W-2s, Schedule 1 and Schedule E, plus any Schedule 8812 and Form 8995. Verify required statements and include a copy of the completed federal return with all supporting schedules for California.";
+        el("missing").textContent+=" Inspect the printed checkboxes for Schedule E questions A and 27 when applicable. Viewers can hide a stored checkmark. Verify addresses, property types, partnership names, EINs and Form 8995 rows. Complete any omissions manually.";
+      }
+      }
       for (const [doc,entries] of Object.entries(docs)) {
         const row=put(el("documents"),"details","");
-        const title=({"1040":"Federal Form 1040","8812":"Schedule 8812","CA540":"California Form 540","EIC":"Schedule EIC"})[doc];
+        const title=({"1040":"Federal Form 1040","8812":"Schedule 8812","CA540":"California Form 540","EIC":"Schedule EIC","E":"Schedule E","S1":"Schedule 1","8995":"Form 8995","1065":"Form 1065","CA568":"California Form 568"})[doc] ||
+          (doc.startsWith("CA")?"California":"Federal")+" K-1 · "+data.members[Number(doc.split("-")[1])-1];
         put(row,"summary",title);
         const link=put(row,"a","Open original "+doc+".pdf");
         link.href="./"+doc+".pdf";link.target="_blank";link.rel="noopener noreferrer";
@@ -235,14 +390,14 @@ function start() {
         const order = k => /^(\d+)/.test(k) ? parseInt(k,10) : 0;
         for (const {key,value} of entries.slice().sort((a,b)=>order(a.key)-order(b.key))) {
           const tr=put(table,"tr","");
-          const label=({taxpayers:"7 · Personal count",personal:"7 · Exemptions",dependents:"10 · Dependent count",dependentCredit:"10 · Credit",count:"16b · Children",home:"U.S. main home",noDigital:"Digital assets · No",noDesignee:"Designee · No",same:"Same residence",table:"31 · Tax table",coverage:"92 · Full year",noSharing:"Health information · No",noUseTax:"91 · None owed","19yes":"19 · Yes","12yes":"12 · Yes","16bNo":"16b below $5,100 · No"})[key] || key;
+          const label=({taxpayers:"7 · Personal count",personal:"7 · Exemptions",dependents:"10 · Dependent count",dependentCredit:"10 · Credit",count:"16b · Children",home:"U.S. main home",noDigital:"Digital assets · No",noDesignee:"Designee · No",same:"Same residence",table:"31 · Tax table",rate:"31 · Tax rate schedule","1099no":"A · No","27no":"27 · No",coverage:"92 · Full year",noSharing:"Health information · No",noUseTax:"91 · None owed","19yes":"19 · Yes","12yes":"12 · Yes","16bNo":"16b below $5,100 · No"})[key] || key;
           const dependent = /^(first|last|ssn|relation|resident|us|ctc|name|months)([01])$/.exec(key);
           const birth = /^birth([01])([0-3])$/.exec(key);
           const words = {first:"First name",last:"Last name",ssn:"SSN",relation:"Relationship",resident:"Lived together",us:"In U.S.",ctc:"Child tax credit",name:"Name",months:"Months"};
           put(tr,"td",dependent ? "Child "+(+dependent[2]+1)+" · "+words[dependent[1]] :
               birth ? "Child "+(+birth[1]+1)+" · Birth year digit "+(+birth[2]+1) :
               label.replace(/([a-z])([A-Z])/g,"$1 $2"));
-          put(tr,"td",data.maps[doc][key][1]?"Check":/ssn/i.test(key)?"•••-••-"+value.slice(-4):value);
+          put(tr,"td",data.maps[template(doc)][key][1]?"Check":/ssn|ein|sos/i.test(key)?"•••-••-"+value.slice(-4):value);
         }
         if (doc==="EIC") put(row,"p","Complete each child's name, SSN, year of birth, relationship and qualifying months. Check the age and residency instructions before skipping lines 4a and 4b.");
       }

@@ -149,6 +149,10 @@
                                 <div class="actions">
                                     <button disabled="@(Agent == null)" @onclick='() => Suggest("interview")'>Start or resume interview</button>
                                     <button disabled="@(Agent == null)" @onclick='() => Suggest("questions")'>Review checklist</button>
+                                    @if (_year == 2025)
+                                    {
+                                        <button disabled="@(Agent == null)" @onclick='() => Suggest("official forms")'>Check official forms eligibility</button>
+                                    }
                                 </div>
                             </div>
                             <FinanceTaxOrganizer Year="_year" @key="(OrganizationId, CaseTitle, _recipient)" Personal="_personal" Stage="text => Suggest(text)" />
@@ -331,7 +335,11 @@
                                     {
                                         <div class="notice">
                                             <strong>Complete the official 2025 forms offline</strong>
-                                            <p>Extract the private ZIP and open Start.html. Check the assumptions before transferring your figures to the original PDFs. You can enter personal details offline. No electronic filing.</p>
+                                            <p>Extract the private ZIP and open Start.html. Check assumptions and complete the remaining fields on the original PDFs. Identity details stay offline. No electronic filing.</p>
+                                            @if (!_personal)
+                                            {
+                                                <small>California generally requires software-prepared LLC returns to be e-filed. Check filing mandates and any applicable waiver before selecting a channel.</small>
+                                            }
                                             <button class="primary" @onclick="() => DownloadOfficialTransfer(answer)">Download official forms kit (.zip)</button>
                                         </div>
                                     }

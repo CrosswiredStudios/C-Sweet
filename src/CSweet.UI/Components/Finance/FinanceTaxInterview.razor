@@ -4,6 +4,10 @@
         <strong>Review your return</strong>
         <button @onclick='() => Stage.InvokeAsync("draft")'>Review workpapers</button>
         <button @onclick='() => Stage.InvokeAsync("form drafts")'>Prepare review forms</button>
+        @if (Year == 2025)
+        {
+            <button @onclick='() => Stage.InvokeAsync("official forms")'>Check official forms eligibility</button>
+        }
     }
     else if (Field == "upload")
     {
@@ -135,6 +139,14 @@
         @if (supported)
         {
             <button disabled="@(Answer() == null)" @onclick="Review">Review answer</button>
+        }
+        @if (Personal && Year == 2025 && Field.StartsWith("rental ") && Rental("expenses"))
+        {
+            <FinanceTaxOrganizer Year="Year" Personal="true" Stage="Stage" Focus="rentalcosts" PropertyAlias="@(Field.Split(' ')[1])" />
+        }
+        @if (!Personal && Year == 2025 && Field == "expenses")
+        {
+            <small>For a partnership, send the total first. Then use Operating deductions in the partnership worksheets to itemize it.</small>
         }
         @if (Personal && Year == 2025 && Field is "state CA base" or "state CA tax")
         {
