@@ -48,7 +48,7 @@
   "Register.Choice.Lead": "どちらを選んでも、本部はこのマシンで動作します。C-Sweet アカウントでサインインするかどうかを選択してください。",
   "Register.Choice.Legend": "セットアップの種類",
   "Register.Choice.Hosted.Title": "ホスト型",
-  "Register.Choice.Hosted.Body": "C-Sweet アカウントでサインインします。C-Sweet がこの本部のサインイン、検出、リモートアクセスを提供します。",
+  "Register.Choice.Hosted.Body": "個人用インスタンスを無料で連携できます。C-Sweet アカウントでサインインすると、モバイルアプリでこの本部を見つけられます。",
   "Register.Choice.Private.Title": "プライベート",
   "Register.Choice.Private.Body": "この本部にローカル管理者を作成します。C-Sweet アカウントは不要です。",
   "Register.Hosted.Eyebrow": "ホスト型セットアップ",

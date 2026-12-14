@@ -48,7 +48,7 @@
   "Register.Choice.Lead": "어느 쪽이든 본부는 이 컴퓨터에서 실행됩니다. C-Sweet 계정으로 로그인할지 선택하세요.",
   "Register.Choice.Legend": "설정 유형",
   "Register.Choice.Hosted.Title": "호스팅",
-  "Register.Choice.Hosted.Body": "C-Sweet 계정으로 로그인합니다. C-Sweet가 이 본부의 로그인, 검색, 원격 액세스를 제공합니다.",
+  "Register.Choice.Hosted.Body": "개인 인스턴스를 무료로 연결하세요. C-Sweet 계정으로 로그인하면 모바일 앱에서 이 본부를 찾을 수 있습니다.",
   "Register.Choice.Private.Title": "비공개",
   "Register.Choice.Private.Body": "이 본부에 로컬 관리자를 만듭니다. C-Sweet 계정이 필요하지 않습니다.",
   "Register.Hosted.Eyebrow": "호스팅 설정",

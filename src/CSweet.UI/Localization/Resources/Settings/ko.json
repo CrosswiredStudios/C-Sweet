@@ -62,6 +62,8 @@
   "Settings.Section.SourceControl.Description": "GitHub를 연결하고 리포지토리 저장소를 확인합니다.",
   "Settings.Section.Plugins.Title": "플러그인",
   "Settings.Section.Plugins.Description": "패키지, 연결 프로필, 액세스 권한을 검토합니다.",
+  "Settings.Section.Connections.Title": "연결",
+  "Settings.Section.Connections.Description": "모바일 액세스와 지원되는 플러그인의 로그인을 설정합니다.",
   "Settings.Section.Communications.Title": "커뮤니케이션",
   "Settings.Section.Communications.Description": "선택한 회사에 커뮤니케이션 앱을 연결합니다.",
   "Settings.Section.Security.Title": "보안",

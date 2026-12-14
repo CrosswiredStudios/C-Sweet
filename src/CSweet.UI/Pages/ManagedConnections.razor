@@ -1,7 +1,8 @@
 @page "/settings/connections"
 @layout SettingsLayout
+@inject IAppLocalizer L
 
-<PageTitle>Connection service</PageTitle>
+<PageTitle>@L["Settings.Section.Connections.Title"]</PageTitle>
 <main class="pa-6" style="max-width:900px;margin:auto">
     <ConnectionServiceSetupStep />
 </main>

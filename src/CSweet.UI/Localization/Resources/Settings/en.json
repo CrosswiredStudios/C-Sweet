@@ -64,6 +64,8 @@
   "Settings.Section.SourceControl.Description": "Connect GitHub and inspect repository storage.",
   "Settings.Section.Plugins.Title": "Plugins",
   "Settings.Section.Plugins.Description": "Review packages, connection profiles, and access grants.",
+  "Settings.Section.Connections.Title": "Connections",
+  "Settings.Section.Connections.Description": "Set up mobile access and sign-in for supported plugins.",
   "Settings.Section.Communications.Title": "Communications",
   "Settings.Section.Communications.Description": "Connect communication apps for your selected company.",
   "Settings.Section.Security.Title": "Security",

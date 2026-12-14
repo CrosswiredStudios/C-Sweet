@@ -48,7 +48,7 @@
   "Register.Choice.Lead": "无论选择哪种方式，总部都在这台机器上运行。请选择是否使用 C-Sweet 账户登录。",
   "Register.Choice.Legend": "设置类型",
   "Register.Choice.Hosted.Title": "托管",
-  "Register.Choice.Hosted.Body": "使用 C-Sweet 账户登录。C-Sweet 为此总部提供登录、发现和远程访问服务。",
+  "Register.Choice.Hosted.Body": "免费关联你的个人实例。使用 C-Sweet 账户登录，即可在移动应用中找到此总部。",
   "Register.Choice.Private.Title": "私有",
   "Register.Choice.Private.Body": "在此总部上创建本地管理员。无需 C-Sweet 账户。",
   "Register.Hosted.Eyebrow": "托管设置",

@@ -62,6 +62,8 @@
   "Settings.Section.SourceControl.Description": "اربط GitHub واطّلع على تخزين المستودعات.",
   "Settings.Section.Plugins.Title": "الإضافات",
   "Settings.Section.Plugins.Description": "راجع الحزم وملفات تعريف الاتصال ومنح الوصول.",
+  "Settings.Section.Connections.Title": "الاتصالات",
+  "Settings.Section.Connections.Description": "أعدّ الوصول من الهاتف وتسجيل الدخول للإضافات المدعومة.",
   "Settings.Section.Communications.Title": "الاتصالات",
   "Settings.Section.Communications.Description": "اربط تطبيقات الاتصال لشركتك المحددة.",
   "Settings.Section.Security.Title": "الأمان",

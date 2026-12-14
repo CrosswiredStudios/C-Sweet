@@ -62,6 +62,8 @@
   "Settings.Section.SourceControl.Description": "GitHub verbinden und Repository-Speicher einsehen.",
   "Settings.Section.Plugins.Title": "Plugins",
   "Settings.Section.Plugins.Description": "Pakete, Verbindungsprofile und Zugriffsfreigaben prüfen.",
+  "Settings.Section.Connections.Title": "Verbindungen",
+  "Settings.Section.Connections.Description": "Richte den mobilen Zugriff und die Anmeldung für unterstützte Plugins ein.",
   "Settings.Section.Communications.Title": "Kommunikation",
   "Settings.Section.Communications.Description": "Kommunikations-Apps für Ihr ausgewähltes Unternehmen verbinden.",
   "Settings.Section.Security.Title": "Sicherheit",

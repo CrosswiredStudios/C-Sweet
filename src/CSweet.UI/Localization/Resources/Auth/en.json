@@ -54,7 +54,7 @@
   "Register.Choice.Lead": "Headquarters runs on this machine either way. Choose whether it signs in with a C-Sweet account.",
   "Register.Choice.Legend": "Setup type",
   "Register.Choice.Hosted.Title": "Hosted",
-  "Register.Choice.Hosted.Body": "Sign in with a C-Sweet account. C-Sweet provides sign-in, discovery and remote access for this Headquarters.",
+  "Register.Choice.Hosted.Body": "Link your personal instance for free. Sign in with your C-Sweet account to find this Headquarters in the mobile app.",
   "Register.Choice.Private.Title": "Private",
   "Register.Choice.Private.Body": "Create a local administrator on this Headquarters. No C-Sweet account is needed.",
   "Register.Hosted.Eyebrow": "Hosted setup",

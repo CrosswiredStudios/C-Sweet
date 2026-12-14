@@ -48,7 +48,7 @@
   "Register.Choice.Lead": "Die Zentrale läuft in jedem Fall auf diesem Rechner. Wählen Sie, ob die Anmeldung über ein C-Sweet-Konto erfolgen soll.",
   "Register.Choice.Legend": "Einrichtungsart",
   "Register.Choice.Hosted.Title": "Gehostet",
-  "Register.Choice.Hosted.Body": "Melden Sie sich mit einem C-Sweet-Konto an. C-Sweet stellt Anmeldung, Auffindbarkeit und Fernzugriff für diese Zentrale bereit.",
+  "Register.Choice.Hosted.Body": "Verbinde deine persönliche Installation kostenlos. Melde dich mit deinem C-Sweet-Konto an, um diese Zentrale in der mobilen App zu finden.",
   "Register.Choice.Private.Title": "Privat",
   "Register.Choice.Private.Body": "Erstellen Sie einen lokalen Administrator in dieser Zentrale. Kein C-Sweet-Konto erforderlich.",
   "Register.Hosted.Eyebrow": "Gehostete Einrichtung",

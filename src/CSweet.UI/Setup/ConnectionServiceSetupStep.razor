@@ -105,6 +105,16 @@ CSweet:ConnectionServiceOwner:RegistrationPath</pre>
                 <ConnectionServicePhoneGuide @key="_choice" Choice="_choice" InSettings="@(!OnContinue.HasDelegate)" />
             }
         }
+        @if (_screen == Screen.Choices)
+        {
+            <details class="connection-details">
+                <summary>@L["ConnectionGuide.Benefits"]</summary>
+                <p>@L["ConnectionGuide.MobileBenefit"]</p>
+                <p>@L["ConnectionGuide.PluginBenefit"]</p>
+                <p>@L["ConnectionGuide.Filing"]</p>
+                <MudLink Href="https://github.com/CrosswiredStudios/C-Sweet/blob/main/docs/hosted-services.md" Target="_blank" rel="noopener noreferrer">@L["ConnectionGuide.ReadGuide"]</MudLink>
+            </details>
+        }
         @if (_screen == Screen.Choices && !OnContinue.HasDelegate)
         {
             <p role="status">@L["ConnectionGuide.Current"] <strong>@(_choice.Mode == "Skip" ? L["Common.Disabled"] : _choice.Origin)</strong></p>

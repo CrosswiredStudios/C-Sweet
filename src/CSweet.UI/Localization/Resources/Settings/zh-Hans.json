@@ -62,6 +62,8 @@
   "Settings.Section.SourceControl.Description": "连接 GitHub 并查看仓库存储。",
   "Settings.Section.Plugins.Title": "插件",
   "Settings.Section.Plugins.Description": "查看软件包、连接配置文件和访问授权。",
+  "Settings.Section.Connections.Title": "连接",
+  "Settings.Section.Connections.Description": "设置移动访问和受支持插件的登录方式。",
   "Settings.Section.Communications.Title": "沟通",
   "Settings.Section.Communications.Description": "为所选公司连接通讯应用。",
   "Settings.Section.Security.Title": "安全",
