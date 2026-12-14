@@ -2,6 +2,12 @@
   "Year": 2026,
   "Schema": 1,
   "Revision": 1,
+  "Tables": {
+    "CA": [
+      "540-taxtable",
+      "14A48183B32BD4B78A7A8E99B43D80436E1D7C5B883F41FF23787C76C950F570"
+    ]
+  },
   "Sources": {
     "1040": [
       "f1040",

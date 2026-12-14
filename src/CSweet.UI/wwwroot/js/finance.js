@@ -1,7 +1,7 @@
-export function saveFormDrafts(bytes) {
+export function saveFormDrafts(bytes, year = 2026) {
     const link = document.createElement("a");
     link.href = URL.createObjectURL(new Blob([bytes], { type: "application/zip" }));
-    link.download = "2026-review-DO-NOT-FILE.zip";
+    link.download = year === 2025 ? "2025-review-DO-NOT-FILE.zip" : "2026-review-DO-NOT-FILE.zip";
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 30000);
 }

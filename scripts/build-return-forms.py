@@ -1,8 +1,9 @@
-"""Build the browser review kit offline from 2026 IRS AcroForms.
+"""Build the browser review kit offline from pinned agency AcroForms.
 
 Use Python 3.13, pypdf 6.21.4 and reportlab 4.4.9 from the repo root.
-python scripts/build-return-forms.py path/to/public-pdfs
-Each source is https://www.irs.gov/pub/irs-pdf/<name>.pdf. Never provide returns.
+python scripts/fetch-return-sources.py --year 2025
+python scripts/build-return-forms.py artifacts/public-forms/2025 --year 2025 --check
+Use only reviewed IRS and FTB blank forms. Never provide returns.
 """
 import hashlib
 import io
@@ -35,7 +36,7 @@ def profile(year):
     if not pins or set(fields) != set(pins) | {"STATE"}:
         raise ValueError("Missing form source or mapping")
     for kind, (name, digest) in pins.items():
-        if not re.fullmatch("[A-Z0-9]+", kind) or not re.fullmatch("f[a-z0-9]+", name) or not re.fullmatch("[A-F0-9]{64}", digest):
+        if not re.fullmatch("[A-Z0-9]+", kind) or not re.fullmatch("(?:f[a-z0-9]+|ca540|ca568(?:-k-1)?)", name) or not re.fullmatch("[A-F0-9]{64}", digest):
             raise ValueError("Invalid public source pin")
     for kind, mapping in fields.items():
         for key, pair in mapping.items():
@@ -47,7 +48,8 @@ def profile(year):
     return pins, fields
 
 
-PINS, MAP = profile(2026)
+YEAR = int(sys.argv[sys.argv.index("--year")+1]) if "--year" in sys.argv else 2026
+PINS, MAP = profile(YEAR)
 
 
 def check(condition, description):
@@ -61,6 +63,17 @@ def widgets(document, kind):
     for page_no, page in enumerate(document.pages, 1):
         for ref in page["/Annots"]:
             obj = ref.get_object()
+            if kind.startswith("CA"):
+                # The FTB uses flat field names, plus separate shared identity
+                # widgets that must stay empty. Only touch mapped numeric boxes.
+                m = re.search(r"(\d{4})$", str(obj.get("/T", "")))
+                if not m or (page_no, int(m[1])) not in MAP[kind].values():
+                    continue
+                key = page_no, int(m[1])
+                check(key not in result and obj["/FT"] == "/Tx" and obj["/Subtype"] == "/Widget" and
+                      ids[ref.idnum] == obj["/T"], key)
+                result[key] = ids[ref.idnum], obj
+                continue
             name = ids[ref.idnum]
             check(obj["/Subtype"] == "/Widget" and
                   (name == obj["/T"] if kind == "STATE" else
@@ -102,7 +115,7 @@ def state_page():
         page.setFillColor(color)
         page.setFont(font, size)
         page.drawString(x, y, message)
-    label(47, 735, "2026    /    STATE WORKSHEET    /    ZZ", teal, 11, "Helvetica-Bold")
+    label(47, 735, f"{YEAR}    /    STATE WORKSHEET    /    ZZ", teal, 11, "Helvetica-Bold")
     label(46, 703, "Tax and payment reconciliation", navy, 23, "Helvetica-Bold")
     label(47, 681, "CALCULATION-METHOD-AND-SCOPE-MARKER-2026", teal, 10, "Helvetica-Bold")
     label(47, 658, "Amounts in USD. Blank fields require separate review or do not apply. See the state notes for sources.")
@@ -140,9 +153,16 @@ def build(kind, source):
     for key in ("/Names", "/Perms", "/OpenAction"):
         reader.root_object.pop(key, None)
     reader.root_object["/AcroForm"].pop("/XFA", None)
+    if kind.startswith("CA"):
+        for page in reader.pages:
+            page.pop("/AA", None)
+            for widget in page.get("/Annots", []):
+                obj = widget.get_object()
+                obj.pop("/AA", None)
+                obj.pop("/A", None)
     writer = PdfWriter()
     writer.clone_document_from_reader(reader)
-    writer.add_metadata({"/Title": f"2026 {kind} - Incomplete review - DO NOT FILE"})
+    writer.add_metadata({"/Title": f"{YEAR} {kind} - Incomplete review - DO NOT FILE"})
     font = DictionaryObject({N("/Type"): N("/Font"), N("/Subtype"): N("/Type1"),
                              N("/BaseFont"): N("/Courier-Bold")})
     writer.root_object["/AcroForm"]["/DR"]["/Font"][N("/DraftMono")] = writer._add_object(font)
@@ -160,7 +180,7 @@ def build(kind, source):
     markers = {}
     for i, key in enumerate(MAP[kind].values()):
         name, obj = fields[key]
-        check(not obj.get("/V") and (kind == "STATE" or obj.get("/Q") in (1, 2)), name)
+        check(not obj.get("/V") and (kind == "STATE" or kind.startswith("CA") or obj.get("/Q") in (1, 2)), name)
         obj[N("/Q")] = NumberObject(2)
         markers[name] = (f"CS26{i:09}", "/DraftMono", 8)
     writer.update_page_form_field_values(None, markers, auto_regenerate=False)
@@ -184,7 +204,7 @@ def build(kind, source):
 
 if __name__ == "__main__":
     logging.getLogger("pypdf").setLevel(logging.ERROR)
-    target = Path("src/CSweet.UI/Components/Finance/Forms/ReturnForms2026.bin")
+    target = Path(f"src/CSweet.UI/Components/Finance/Forms/ReturnForms{YEAR}.bin")
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as archive:
         for kind in [*PINS, "STATE"]:

@@ -21,6 +21,12 @@ Treasury [announced the suspension of IRS Direct File](https://home.treasury.gov
 
 TaxPrep 0.12.0 answers `filing options` or `filing options PA` using the selected case. Run `check return` to look for missing information. Retrieve official forms separately, reconcile every amount, review the final return in the chosen channel and keep its receipt. Never submit a C-Sweet JSON review file as a return. The [owner log](finance-books.md#filing-options-and-personal-records) records external events only. For a missing acknowledgement, check the original channel before sending again. Follow a rejection notice promptly.
 
+## 2025 photo and review drafts
+
+Use TaxPrep 0.13.0 with Finance for 2025. In a private `personal 2025` interview, ask for `w2`, redact identifiers on a copy and submit one image with `read w2`. The attachment is stored by the platform and sent to the configured vision provider. Check the year and every proposed box against the original before `confirm w2`. Use `questions` to complete the household, income, payment, rental, K-1 and state interviews. Use a separate business case per entity.
+
+Review the agent's `docs/coverage-2025.md` for eligibility and exclusions. After `records checked`, request `form drafts` and download the ZIP from the same year and case. The supported paths include federal and selected California review forms. Other jurisdictions need separate state preparation. Downloaded copies are unencrypted and incomplete. Do not file them. [Annual forms and tables](finance-annual-rules.md) explains the packaged data and verification commands.
+
 ## Private federal wage draft for 2026
 
 Open **Finance → Personal → Tax prep**, choose **2026** and expand **2026 wage draft · Form 1040**. The manual path needs no agent, bank connection or filing provider.

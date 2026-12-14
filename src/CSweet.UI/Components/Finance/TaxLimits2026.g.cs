@@ -28,6 +28,29 @@ internal static class TaxLimits2026
     internal const decimal HealthThreshold = 1000000m;
     internal const decimal HealthRate = 0.01m;
 
+    internal static readonly ReturnScheduleLimits Schedule = new(
+        Threshold: Threshold,
+        JointThreshold: JointThreshold,
+        Additional: Additional,
+        InvestmentRate: InvestmentRate,
+        RegularWithholding: RegularWithholding,
+        Tips: Tips,
+        Overtime: Overtime,
+        Vehicle: Vehicle,
+        Senior: Senior,
+        WorkThreshold: WorkThreshold,
+        VehicleThreshold: VehicleThreshold,
+        SeniorThreshold: SeniorThreshold,
+        Step: Step,
+        WorkReduction: WorkReduction,
+        VehicleReduction: VehicleReduction,
+        SeniorRate: SeniorRate,
+        AnnualTax: AnnualTax,
+        HealthThreshold: HealthThreshold,
+        HealthRate: HealthRate,
+        LlcFee: LlcFee);
+
+
     internal static decimal LlcFee(decimal revenue) => revenue switch
     {
         >= 5000000m => 11790m,

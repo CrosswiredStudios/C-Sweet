@@ -71,12 +71,13 @@ foreach ($entry in $catalog) {
 
     # Include current runtime sources, embedded resources and build inputs only.
     # Git ignores and the file allowlist keep logs, secrets and build outputs outside the archive.
-    $paths = git -C $source ls-files --cached --others --exclude-standard -- src extensions profiles assets/branding docs/coverage-2026.md csweet-plugin.json README.md GRANTS.md LICENSE LICENSE.md Directory.Build.props Directory.Build.targets Directory.Packages.props
+    $paths = git -C $source ls-files --cached --others --exclude-standard -- src extensions profiles assets/branding "docs/coverage-????.md" csweet-plugin.json README.md GRANTS.md LICENSE LICENSE.md Directory.Build.props Directory.Build.targets Directory.Packages.props
     if ($LASTEXITCODE) { throw "Cannot enumerate checkout $source" }
     $files = @($paths | Where-Object {
         $_ -notmatch '(^|/)(\.|bin/|obj/|artifacts/|node_modules/|TestResults/)' -and
-        ($_ -match '^(csweet-plugin\.json|Directory\.(Build\.(props|targets)|Packages\.props)|README\.md|GRANTS\.md|LICENSE(\.md)?|docs/coverage-2026\.md)$' -or
+        ($_ -match '^(csweet-plugin\.json|Directory\.(Build\.(props|targets)|Packages\.props)|README\.md|GRANTS\.md|LICENSE(\.md)?|docs/coverage-[0-9]{4}\.md)$' -or
          $_ -match '^src/.+\.(cs|csproj|props|targets|mjs|cjs|py|html|in|lock)$' -or
+         $_ -match '^src/CSweet\.Agent\.Finance\.TaxPrep/(Rules/[0-9]{4}\.json|(FederalTable|CaliforniaTable|EarnedCredit)[0-9]{4}\.csv)$' -or
          $_ -match '^src/[^/]+/(Authorities|Sources[0-9]+|appsettings)\.json$' -or
          $_ -match '^(profiles|extensions)/.+\.(cs|json)$' -or
          $_ -match '^assets/branding/[^/]+\.(png|jpg|svg)$')

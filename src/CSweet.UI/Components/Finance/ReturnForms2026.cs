@@ -11,23 +11,35 @@ public static partial class ReturnForms2026
 {
     private const string Pin = "95E7C0ED2CAED8CD334F4F768F3E55992FC7C43C8A9F4211E2EF864A4E1749C0";
     private const string State = "\n## State worksheet · ";
-    private const string Start = "\n```text\nCSWEET-2026/1\n";
+    private static string Start(int year) => $"\n```text\nCSWEET-{year}/1\n";
     private const string End = "\nEND\n```";
     private const int Width = 13;
     private static readonly CultureInfo Invariant = CultureInfo.InvariantCulture;
-    private static InvalidDataException Invalid() => new("Incomplete or incompatible draft. Request new form drafts for the selected 2026 case.");
+    private static InvalidDataException Invalid() => new("Incomplete or incompatible draft. Request new form drafts for the selected case.");
+
+    private static int CaseYear(string title)
+    {
+        foreach (int year in new[] { 2025, 2026 })
+            if (title == $"personal {year}" || title == $"business {year}" ||
+                title.StartsWith($"business {year} ", StringComparison.Ordinal) &&
+                System.Text.RegularExpressions.Regex.IsMatch(title[14..], @"\A[a-z][a-z-]{0,19}\z"))
+                return year;
+        return 0;
+    }
 
     public static bool Matches(string title, string answer) =>
-        answer.Length <= 256_000 && answer.Split('\n', 2)[0].TrimEnd('\r') == "# 2026 form drafts · " + title;
+        CaseYear(title) is 2025 or 2026 &&
+        answer.Length <= 256_000 && answer.Split('\n', 2)[0].TrimEnd('\r') == $"# {CaseYear(title)} form drafts · " + title;
 
     private sealed record Sheet(string Kind, Dictionary<string, decimal> Values)
     {
         public decimal Get(string line) => Values.TryGetValue(line, out var value) ? value : throw Invalid();
         public decimal OrZero(string line) => Values.GetValueOrDefault(line);
         public bool HasAny(params string[] lines) => lines.Any(Values.ContainsKey);
-        public decimal Cost(string line)
+        public decimal Cost(string line) => Cost(line, false);
+        public decimal Cost(string line, bool optional)
         {
-            decimal value = Get(line);
+            decimal value = optional ? OrZero(line) : Get(line);
             return value >= 0 ? value : throw Invalid();
         }
     }
@@ -48,7 +60,7 @@ public static partial class ReturnForms2026
 
     private static string Number(decimal n) => n.ToString("0.##", Invariant);
 
-    private static void Reconcile(List<Sheet> sheets, bool business)
+    private static void Reconcile(List<Sheet> sheets, bool business, int year)
     {
         Sheet? Find(string kind) => sheets.FirstOrDefault(x => x.Kind == kind);
         if (sheets.GroupBy(x => x.Kind).Any(g => g.Count() > (g.Key switch { "K1" => 32, "E" => 12, _ => 1 })))
@@ -93,21 +105,23 @@ public static partial class ReturnForms2026
             main.Get("1a") != main.Get("1z") || main.Get("9") - main.Get("10") != main.Get("11a") ||
             main.Get("11a") != main.Get("11b") || Math.Max(0, main.Get("11b") - main.Get("14")) != main.Get("15") ||
             main.Get("16") != main.Get("18") || Math.Max(0, main.Get("18") - main.Get("21")) != main.Get("22") ||
-            main.Get("22") + main.Get("23") != main.Get("24a") || main.Get("24c") != main.Get("24a") ||
+            main.Get("22") + main.Get("23") != main.Get(year == 2025 ? "24" : "24a") ||
+            year == 2026 && main.Get("24c") != main.Get("24a") ||
             main.Get("19") != (family?.Get("14") ?? 0) || main.Get("28") != (family?.OrZero("27") ?? 0) ||
             family != null && family.Get("1") != main.Get("11b") ||
             main.Get("10") != (income?.Get("26") ?? 0) ||
             jobs.Sum(x => x.Get("13")) != (income?.Get("15") ?? 0) ||
             (Find("S2")?.Get("21") ?? 0) != main.Get("23") ||
             (Find("S2")?.Get("4") ?? 0) != jobs.Sum(x => x.Get("12"))) throw Invalid();
-        ReconcileAdditional(main, income, Find("S2"), Find("S1A"), Find("8959"), Find("8960"), jobs);
-        if (main.HasAny("25b", "25c", "25d", "26"))
+        ReconcileAdditional(main, income, Find("S2"), Find("S1A"), Find("8959"), Find("8960"), jobs, year);
+        if (year == 2026 && main.HasAny("25b", "25c", "25d", "26"))
         {
             decimal payments = main.Cost("25d") + main.Cost("26");
             if (main.Cost("25a") + main.Cost("25b") + main.Cost("25c") != main.Get("25d") ||
                 main.Get("28") == 0 && payments != main.Get("33")) throw Invalid();
         }
-        if (main.Get("28") > 0)
+        if (year == 2025) CheckSettlement2025(main, family, income, Find("S1A"));
+        else if (main.Get("28") > 0)
         {
             if (main.Values.Keys.Any(k => k is "33" or "34" or "37")) throw Invalid();
         }
@@ -140,29 +154,31 @@ public static partial class ReturnForms2026
 
     public static byte[] CreateZip(string title, string answer)
     {
-        if (!Matches(title, answer) || title != "personal 2026" && title != "business 2026" &&
-            !title.StartsWith("business 2026 ", StringComparison.Ordinal)) throw Invalid();
+        if (!Matches(title, answer)) throw Invalid();
+        int year = CaseYear(title);
         var text = answer.TrimEnd().ReplaceLineEndings("\n");
         var sections = text.Split("\nEnd of review · ", StringSplitOptions.None);
         if (sections.Length != 2) throw Invalid();
         var pieces = sections[0].Split(State, StringSplitOptions.None);
         if (sections[1] != $"{title} · {(pieces.Length - 1).ToString(Invariant)} state worksheets") throw Invalid();
-        var header = pieces[0].Split(Start, StringSplitOptions.None);
+        var header = pieces[0].Split(Start(year), StringSplitOptions.None);
         if (header.Length != 2 || pieces.Length > 52) throw Invalid();
         // The user's previously saved facts can be used to regenerate a historical draft.
         // Never silently apply today's validation rules to an unidentified edition.
         var editions = header[0].Split('\n').Where(s => s.StartsWith("Tax rules · ", StringComparison.Ordinal)).ToArray();
-        var expected = FormattableString.Invariant($"Tax rules · 2026 revision {TaxLimits2026.Revision} · {TaxLimits2026.Fingerprint}");
+        var expected = year == 2025
+            ? FormattableString.Invariant($"Tax rules · 2025 revision {TaxLimits2025.Revision} · {TaxLimits2025.Fingerprint}")
+            : FormattableString.Invariant($"Tax rules · 2026 revision {TaxLimits2026.Revision} · {TaxLimits2026.Fingerprint}");
         if (editions.Length != 1 || editions[0] != expected) throw Invalid();
         var block = header[1].Split(End, StringSplitOptions.None);
         if (block.Length != 2) throw Invalid();
         var rows = block[0].Split('\n');
         if (rows.Length is < 1 or > 33) throw Invalid();
         var sheets = rows.Select(Parse).ToList();
-        Reconcile(sheets, title != "personal 2026");
+        Reconcile(sheets, title.StartsWith("business ", StringComparison.Ordinal), year);
 
-        using var resource = typeof(ReturnForms2026).Assembly.GetManifestResourceStream("Finance.ReturnForms2026.bin") ?? throw Invalid();
-        if (Convert.ToHexString(SHA256.HashData(resource)) != Pin) throw Invalid();
+        using var resource = typeof(ReturnForms2026).Assembly.GetManifestResourceStream($"Finance.ReturnForms{year}.bin") ?? throw Invalid();
+        if (Convert.ToHexString(SHA256.HashData(resource)) != (year == 2025 ? Pin2025 : Pin)) throw Invalid();
         resource.Position = 0;
         using var templates = new ZipArchive(resource, ZipArchiveMode.Read);
         using var output = new MemoryStream();
@@ -182,7 +198,7 @@ public static partial class ReturnForms2026
                 if (body.StartsWith("CSWEET-STATE/", StringComparison.Ordinal))
                 {
                     if (body.Split('\n', 2) is not [var line, var notes] || notes.Length == 0) throw Invalid();
-                    Write($"State/{code}.pdf", StatePdf(templates, code, line, sheets));
+                    Write($"State/{code}.pdf", StatePdf(templates, code, line, sheets, year, Write));
                     body = notes;
                 }
                 Write($"Worksheets/{code}.txt", Encoding.UTF8.GetBytes($"{code} · DO NOT FILE\n" + body));
@@ -198,7 +214,7 @@ public static partial class ReturnForms2026
                     "S1A" => "Schedule-1-A",
                     "1040" or "1065" or "8959" or "8960" => "Form-" + sheet.Kind, _ => throw Invalid()
                 };
-                Write($"Federal/{name}.pdf", Fill(templates, sheet));
+                Write($"Federal/{name}.pdf", Fill(templates, year == 2025 ? MapFederal2025(sheet) : sheet));
             }
         }
         return output.ToArray();

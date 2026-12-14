@@ -1,0 +1,249 @@
+using System.IO.Compression;
+using System.Text;
+using CSweet.UI.Components.Finance;
+
+namespace CSweet.UnitTests;
+
+public sealed partial class BankAccountsRenderingTests
+{
+    [Theory]
+    [Trait("Category", "AgentHarness")]
+    [InlineData("wages25", "personal 2025", 1, 2)]
+    [InlineData("family25", "personal 2025", 2, 2)]
+    [InlineData("household25", "personal 2025", 4, 2)]
+    [InlineData("north25", "business 2025 north", 3, 4)]
+    [InlineData("south25", "business 2025 south", 3, 4)]
+    public void Finance2025ConsumesAgentDraftsAndRejectsYearOrCaseSubstitution(string name, string title, int federal, int state)
+    {
+        var reply = Reply2025(name);
+        var bytes = ReturnForms2026.CreateZip(title, reply);
+        using var zip = new ZipArchive(new MemoryStream(bytes));
+        Assert.Equal(federal, zip.Entries.Count(e => e.FullName.StartsWith("Federal/")));
+        Assert.Equal(state, zip.Entries.Count(e => e.FullName.StartsWith("State/")));
+        Assert.NotNull(zip.GetEntry(title.StartsWith("personal") ? "State/CA-540.pdf" : "State/CA-568.pdf"));
+        foreach (var file in zip.Entries.Where(e => e.Name.EndsWith(".pdf")))
+        {
+            using var reader = new StreamReader(file.Open(), Encoding.Latin1);
+            var pdf = reader.ReadToEnd();
+            Assert.StartsWith("%PDF-", pdf);
+            foreach (var marker in new[] { "CS26000", "/Choice1", "/JavaScript", "/XFA", "/Launch", "/OpenAction" })
+                Assert.DoesNotContain(marker, pdf);
+        }
+        if (Environment.GetEnvironmentVariable("CSWEET_TEST_PACKET_DIR") is { Length: > 0 } folder)
+            File.WriteAllBytes(Path.Combine(folder, $"forms-{name}.zip"), bytes);
+        Assert.Throws<InvalidDataException>(() => ReturnForms2026.CreateZip(title.Replace("2025","2026"), reply));
+        Assert.Throws<InvalidDataException>(() => ReturnForms2026.CreateZip(title, reply.Replace("2025/1", "2026/1")));
+        Assert.Throws<InvalidDataException>(() => ReturnForms2026.CreateZip(title, reply.Replace("revision 2", "revision 1")));
+        Assert.Throws<InvalidDataException>(() => ReturnForms2026.CreateZip(title.StartsWith("business") ? "business 2025 new" : "business 2025", reply));
+    }
+
+    [Theory]
+    [InlineData("family25","27a=928","27a=500")]
+    [InlineData("family25","28=1454","28=3000")]
+    [InlineData("family25","dependents=2","dependents=1")]
+    [InlineData("family25","33=8382","33=8383")]
+    [InlineData("household25","B21=14000","B21=12000")]
+    [InlineData("household25","PAh=12000","PAh=18000")]
+    public void Finance2025RejectsInconsistentDrafts(string name, string original, string revised)
+    {
+        string data = Reply2025(name);
+        Assert.Contains(original, data);
+        Assert.Throws<InvalidDataException>(() => ReturnForms2026.CreateZip("personal 2025", data.Replace(original, revised)));
+    }
+
+    // The edition job always reads fresh agent replies. These redacted synthetic
+    // fixtures keep the same cases executable in a standalone client checkout.
+    private static string Reply2025(string name) => FormReply(name, name switch
+    {
+        "wages25" => """
+        # 2025 form drafts · personal 2025
+        Incomplete review copy only. Do not file, sign or issue. This snapshot stays in chat. Regenerate after edits.
+        Check the current instructions, missing lines, attachments, names, identifiers and elections offline. Blank fields are unresolved or outside this calculation.
+        Tax rules · 2025 revision 2 · C03C78018DE5DF154F5EE06CFC1EA71D7844BF17395A9E097CC05C5D4A402560
+        Check all identifying fields, dependent details, elections, digital assets, qualified business income, EITC, credits, estimated penalties, refund instructions and signatures separately. California or other state returns may require further schedules.
+        Form 1040 · joint. Check age, blindness, dependents, income classifications, deduction eligibility, credit limits, AMT, NIIT and Additional Medicare Tax.
+        Reconcile 6,000.00 USD of payments before the additional child credit.
+        Federal payments · 25a 6,000.00 USD · 25b 0.00 USD · 25c 0.00 USD · 25d 6,000.00 USD · 26 0.00 USD.
+        Download in Finance. The private ZIP contains federal PDF drafts and separate state worksheets.
+        ```text
+        CSWEET-2025/1
+        1040 status=2 1a=60000 1z=60000 2b=0 8=0 9=60000 10=0 11a=60000 11b=60000 12e=31500 13b=0 14=31500 15=28500 16=2946 18=2946 19=0 21=0 22=2946 23=0 24=2946 25a=6000 25b=0 25c=0 25d=6000 26=0 28=0 27a=0 32=0 33=6000 34=3054
+        END
+        ```
+        ## State worksheet · CA
+        CSWEET-STATE/1 CA resident california STATE federal=60000 sub=0 add=0 agi=60000 deduction=11412 basis=48588 regular=750 credits=306 health=0 other=0 tax=444 paid=1800 over=1356 due=0 wages=60000 withheld=1800 dependents=0 taxpayers=2
+        2025 · 1040 · joint · Review only. Verify state adjustments, taxes and payments separately.
+
+        ### [CA authority](https://www.ftb.ca.gov/forms/) · 2025 · resident
+        Resident reconciliation · joint. Federal AGI 60,000.00 USD less 0.00 USD plus 0.00 USD gives state AGI 60,000.00 USD.
+        Deduction 11,412.00 USD · taxable 48,588.00 USD · credits 306.00 USD · other tax 0.00 USD.
+        Form 540 · line 19 48,588.00 USD · line 31 743.00 USD · behavioral health tax 0.00 USD. Verify Schedule CA, standard or itemized deduction, exemption phaseout, coverage and other taxes.
+        Reconcile resident and source income, part-year dates, additions, subtractions, credits and local tax.
+        - base · 48,588.00 USD
+        - credits · 306.00 USD
+        - additional · 0.00 USD
+        - tax · 444.00 USD
+        - paid · 1,800.00 USD
+        Using your reviewed state liability and payments
+        Potential overpayment 1,356.00 USD before offsets and elections
+        End of review · personal 2025 · 1 state worksheets
+        """,
+        "family25" => """
+        # 2025 form drafts · personal 2025
+        Incomplete review copy only. Do not file, sign or issue. This snapshot stays in chat. Regenerate after edits.
+        Check the current instructions, missing lines, attachments, names, identifiers and elections offline. Blank fields are unresolved or outside this calculation.
+        Tax rules · 2025 revision 2 · C03C78018DE5DF154F5EE06CFC1EA71D7844BF17395A9E097CC05C5D4A402560
+        Check all identifying fields, dependent details, elections, digital assets, qualified business income, EITC, credits, estimated penalties, refund instructions and signatures separately. California or other state returns may require further schedules.
+        Complete Schedule EIC for the verified qualifying children before filing. Check any Form 8862 requirement.
+        Form 1040 · joint. Check age, blindness, dependents, income classifications, deduction eligibility, credit limits, AMT, NIIT and Additional Medicare Tax.
+        Reconcile 6,000.00 USD of payments before the additional child credit.
+        Federal payments · 25a 6,000.00 USD · 25b 0.00 USD · 25c 0.00 USD · 25d 6,000.00 USD · 26 0.00 USD.
+        Download in Finance. The private ZIP contains federal PDF drafts and separate state worksheets.
+        ```text
+        CSWEET-2025/1
+        8812 1=60000 2d=0 3=60000 4=2 5=4400 6=0 7=0 8=4400 9=400000 10=0 11=0 12=4400 13=2946 14=2946 16a=1454 count=2 16b=3400 17=1454 18a=60000 19=57500 20=8625 27=1454
+        1040 status=2 1a=60000 1z=60000 2b=0 8=0 9=60000 10=0 11a=60000 11b=60000 12e=31500 13b=0 14=31500 15=28500 16=2946 18=2946 19=2946 21=2946 22=0 23=0 24=0 25a=6000 25b=0 25c=0 25d=6000 26=0 28=1454 27a=928 32=2382 33=8382 34=8382
+        END
+        ```
+        ## State worksheet · CA
+        CSWEET-STATE/1 CA resident california STATE federal=60000 sub=0 add=0 agi=60000 deduction=11412 basis=48588 regular=750 credits=1256 health=0 other=0 tax=0 paid=1800 over=1800 due=0 wages=60000 withheld=1800 dependents=2 taxpayers=2
+        2025 · 1040 · joint · Review only. Verify state adjustments, taxes and payments separately.
+
+        ### [CA authority](https://www.ftb.ca.gov/forms/) · 2025 · resident
+        Resident reconciliation · joint. Federal AGI 60,000.00 USD less 0.00 USD plus 0.00 USD gives state AGI 60,000.00 USD.
+        Deduction 11,412.00 USD · taxable 48,588.00 USD · credits 1,256.00 USD · other tax 0.00 USD.
+        Form 540 · line 19 48,588.00 USD · line 31 743.00 USD · behavioral health tax 0.00 USD. Verify Schedule CA, standard or itemized deduction, exemption phaseout, coverage and other taxes.
+        Reconcile resident and source income, part-year dates, additions, subtractions, credits and local tax.
+        - base · 48,588.00 USD
+        - credits · 1,256.00 USD
+        - additional · 0.00 USD
+        - tax · 0.00 USD
+        - paid · 1,800.00 USD
+        Using your reviewed state liability and payments
+        Potential overpayment 1,800.00 USD before offsets and elections
+        End of review · personal 2025 · 1 state worksheets
+        """,
+        "household25" => """
+        # 2025 form drafts · personal 2025
+        Incomplete review copy only. Do not file, sign or issue. This snapshot stays in chat. Regenerate after edits.
+        Check the current instructions, missing lines, attachments, names, identifiers and elections offline. Blank fields are unresolved or outside this calculation.
+        Tax rules · 2025 revision 2 · C03C78018DE5DF154F5EE06CFC1EA71D7844BF17395A9E097CC05C5D4A402560
+        Check all identifying fields, dependent details, elections, digital assets, qualified business income, EITC, credits, estimated penalties, refund instructions and signatures separately. California or other state returns may require further schedules.
+        Form 1040 · joint. Check age, blindness, dependents, income classifications, deduction eligibility, credit limits, AMT, NIIT and Additional Medicare Tax.
+        Reconcile 16,500.00 USD of payments before the additional child credit.
+        Federal payments · 25a 16,500.00 USD · 25b 0.00 USD · 25c 0.00 USD · 25d 16,500.00 USD · 26 0.00 USD.
+        Verify Schedule E line 28 details, column k guaranteed payments and any required separate activity statements. Totals appear on the first copy.
+        Review basis, passive losses, section 179, QBI and state differences separately.
+        ### Schedule E Part II · verify each recipient and passive or nonpassive column
+        - north primary · 1065 box 1 12,000.00 USD · box 2 0.00 USD · guaranteed 0.00 USD · SE input 0.00 USD
+          Reviewed net 12,000.00 USD · loss excluded 0.00 USD.
+        - south spouse · 1065 box 1 8,000.00 USD · box 2 0.00 USD · guaranteed 0.00 USD · SE input 0.00 USD
+          Reviewed net 8,000.00 USD · loss excluded 0.00 USD.
+        Check all other boxes, state K-1 adjustments and qualified business income on Form 8995 or 8995-A. Keep distributions and basis separate from income.
+        Schedule E copy 1 · A · rental birch
+        Schedule E copy 1 · B · rental loft
+        Schedule E copy 1 · line 28 row A · north primary
+        Schedule E copy 1 · line 28 row B · south spouse
+        Totals appear once on the first Schedule E. Verify property details, improvements, depreciation, loss limitations, carryovers and Forms 4562 and 8582.
+        Download in Finance. The private ZIP contains federal PDF drafts and separate state worksheets.
+        ```text
+        CSWEET-2025/1
+        8812 1=168000 2d=0 3=168000 4=2 5=4400 6=0 7=0 8=4400 9=400000 10=0 11=0 12=4400 13=19858 14=4400 16a=0
+        1040 status=2 1a=120000 1z=120000 2b=0 8=48000 9=168000 10=0 11a=168000 11b=168000 12e=31500 13b=0 14=31500 15=136500 16=19858 18=19858 19=4400 21=4400 22=15458 23=0 24=15458 25a=16500 25b=0 25c=0 25d=16500 26=0 28=0 27a=0 32=0 33=16500 34=1042
+        S1 3=0 5=48000 10=48000 15=0 26=0
+        E Adays=310 Ause=0 A3=24000 A12=3000 A14=1000 A18=4000 A16=1200 A17=200 A9=600 A13=0 A20=10000 A21=14000 Bdays=310 Buse=0 B3=24000 B12=3000 B14=1000 B18=4000 B16=1200 B17=200 B9=600 B13=0 B20=10000 B21=14000 PAg=0 PAh=12000 PAi=0 PAk=0 PBg=0 PBh=8000 PBi=0 PBk=0 23a=48000 23c=6000 23d=8000 23e=20000 24=28000 25=0 26=28000 32=20000 41=48000 29ah=20000 29ak=0 29bg=0 29bi=0 30=20000 31=0
+        END
+        ```
+        ## State worksheet · CA
+        CSWEET-STATE/1 CA resident california STATE federal=168000 sub=0 add=0 agi=168000 deduction=11412 basis=156588 regular=7440 credits=1256 health=0 other=0 tax=6184 paid=1800 over=0 due=4384 wages=120000 withheld=1800 dependents=2 taxpayers=2
+        2025 · 1040 · joint · Review only. Verify state adjustments, taxes and payments separately.
+
+        ### [CA authority](https://www.ftb.ca.gov/forms/) · 2025 · resident
+        Resident reconciliation · joint. Federal AGI 168,000.00 USD less 0.00 USD plus 0.00 USD gives state AGI 168,000.00 USD.
+        Deduction 11,412.00 USD · taxable 156,588.00 USD · credits 1,256.00 USD · other tax 0.00 USD.
+        Form 540 · line 19 156,588.00 USD · line 31 7,198.00 USD · behavioral health tax 0.00 USD. Verify Schedule CA, standard or itemized deduction, exemption phaseout, coverage and other taxes.
+        Reconcile resident and source income, part-year dates, additions, subtractions, credits and local tax.
+        - base · 156,588.00 USD
+        - credits · 1,256.00 USD
+        - additional · 0.00 USD
+        - tax · 6,184.00 USD
+        - paid · 1,800.00 USD
+        Using your reviewed state liability and payments
+        Estimated balance due 4,384.00 USD
+        End of review · personal 2025 · 1 state worksheets
+        """,
+        "north25" => """
+        # 2025 form drafts · business 2025 north
+        Incomplete review copy only. Do not file, sign or issue. This snapshot stays in chat. Regenerate after edits.
+        Check the current instructions, missing lines, attachments, names, identifiers and elections offline. Blank fields are unresolved or outside this calculation.
+        Tax rules · 2025 revision 2 · C03C78018DE5DF154F5EE06CFC1EA71D7844BF17395A9E097CC05C5D4A402560
+        Check all identifying fields, dependent details, elections, digital assets, qualified business income, EITC, credits, estimated penalties, refund instructions and signatures separately. California or other state returns may require further schedules.
+        - Form 1065 line 13 · 10,000.00 USD
+        Form 1065 line 21 · Other deductions · 0.00 USD
+        Verify deductibility, statements, limits and classification. Each cost belongs on one line only.
+        - alpha · 4a services 0.00 USD · 4b capital 0.00 USD
+        - beta · 4a services 0.00 USD · 4b capital 0.00 USD
+        Verify line 7 and depreciation. Complete Schedule B, other K-1 items, capital, liabilities, ownership, book reconciliation, any required K-2/K-3 and state schedules.
+        K-1 copy 1 · alpha
+        K-1 copy 2 · beta
+        Download in Finance. The private ZIP contains federal PDF drafts and separate state worksheets.
+        ```text
+        CSWEET-2025/1
+        1065 1a=30000 1b=0 1c=30000 2=0 3=30000 7=0 8=30000 10=0 16c=0 22=10000 23=20000 K1=20000 K4c=0 9=0 11=0 12=0 13=10000 14=0 15=0 17=0 18=0 19=0 20=0 21=0 K4a=0 K4b=0
+        K1 1=12000 4c=0 4a=0 4b=0
+        K1 1=8000 4c=0 4a=0 4b=0
+        END
+        ```
+        ## State worksheet · CA
+        CSWEET-STATE/1 CA nexus llc STATE revenue=30000 annual=800 fee=0 tax=800 paid=800 over=0 due=0
+        2025 · 1065 · partnership · Review only. Verify state adjustments, taxes and payments separately.
+
+        ### [CA authority](https://www.ftb.ca.gov/forms/) · 2025 · nexus
+        Form 568 · regular LLC fee 0.00 USD plus annual tax 800.00 USD. Verify Schedule IW, member withholding, elective taxes and exceptions.
+        Check entity and owner filings, apportionment, franchise, gross receipts, payroll and sales/use obligations.
+        - revenue · 30,000.00 USD
+        - tax · 800.00 USD
+        - paid · 800.00 USD
+        Using your reviewed state liability and payments
+        Payments match estimated tax.
+        End of review · business 2025 north · 1 state worksheets
+        """,
+        "south25" => """
+        # 2025 form drafts · business 2025 south
+        Incomplete review copy only. Do not file, sign or issue. This snapshot stays in chat. Regenerate after edits.
+        Check the current instructions, missing lines, attachments, names, identifiers and elections offline. Blank fields are unresolved or outside this calculation.
+        Tax rules · 2025 revision 2 · C03C78018DE5DF154F5EE06CFC1EA71D7844BF17395A9E097CC05C5D4A402560
+        Check all identifying fields, dependent details, elections, digital assets, qualified business income, EITC, credits, estimated penalties, refund instructions and signatures separately. California or other state returns may require further schedules.
+        - Form 1065 line 13 · 10,000.00 USD
+        Form 1065 line 21 · Other deductions · 0.00 USD
+        Verify deductibility, statements, limits and classification. Each cost belongs on one line only.
+        - alpha · 4a services 0.00 USD · 4b capital 0.00 USD
+        - beta · 4a services 0.00 USD · 4b capital 0.00 USD
+        Verify line 7 and depreciation. Complete Schedule B, other K-1 items, capital, liabilities, ownership, book reconciliation, any required K-2/K-3 and state schedules.
+        K-1 copy 1 · alpha
+        K-1 copy 2 · beta
+        Download in Finance. The private ZIP contains federal PDF drafts and separate state worksheets.
+        ```text
+        CSWEET-2025/1
+        1065 1a=30000 1b=0 1c=30000 2=0 3=30000 7=0 8=30000 10=0 16c=0 22=10000 23=20000 K1=20000 K4c=0 9=0 11=0 12=0 13=10000 14=0 15=0 17=0 18=0 19=0 20=0 21=0 K4a=0 K4b=0
+        K1 1=8000 4c=0 4a=0 4b=0
+        K1 1=12000 4c=0 4a=0 4b=0
+        END
+        ```
+        ## State worksheet · CA
+        CSWEET-STATE/1 CA nexus llc STATE revenue=30000 annual=800 fee=0 tax=800 paid=800 over=0 due=0
+        2025 · 1065 · partnership · Review only. Verify state adjustments, taxes and payments separately.
+
+        ### [CA authority](https://www.ftb.ca.gov/forms/) · 2025 · nexus
+        Form 568 · regular LLC fee 0.00 USD plus annual tax 800.00 USD. Verify Schedule IW, member withholding, elective taxes and exceptions.
+        Check entity and owner filings, apportionment, franchise, gross receipts, payroll and sales/use obligations.
+        - revenue · 30,000.00 USD
+        - tax · 800.00 USD
+        - paid · 800.00 USD
+        Using your reviewed state liability and payments
+        Payments match estimated tax.
+        End of review · business 2025 south · 1 state worksheets
+        """,
+        _ => throw new ArgumentOutOfRangeException(nameof(name))
+    });
+}

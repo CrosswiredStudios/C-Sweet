@@ -7,20 +7,28 @@ Use public blank forms only. Run from a clean checkout with restored .NET depend
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$TaxPrepRoot,
-    [Parameter(Mandatory)][string]$PublicForms,
+    [string]$PublicForms,
+    [switch]$DownloadPublicForms,
     [int]$Year = 2026,
     [string]$Python = 'python',
     [switch]$SkipClientBuild
 )
 $ErrorActionPreference = 'Stop'
 $source = (Resolve-Path -LiteralPath $TaxPrepRoot).Path
-$forms = (Resolve-Path -LiteralPath $PublicForms).Path
 $root = Split-Path $PSScriptRoot -Parent
 $prior = $env:CSWEET_TEST_PACKET_DIR
 $network = $env:CSWEET_TAX_DEMO
 $live = $env:CSWEET_TAX_VISION_URL
 # Only editions with a reviewed form implementation may run this release check.
-if ($Year -ne 2026) { throw 'Missing reviewed return generator for the selected edition.' }
+if ($Year -notin 2025, 2026) { throw 'Missing reviewed return generator for the selected edition.' }
+if (!$PublicForms) { $PublicForms = Join-Path $root "artifacts/public-forms/$Year" }
+& $Python (Join-Path $root 'scripts/test-fetch-return-sources.py')
+if ($LASTEXITCODE) { throw 'Public form cache tests failed.' }
+$fetch = @("--year", $Year, "--output", $PublicForms)
+if (!$DownloadPublicForms) { $fetch += '--offline' }
+& $Python (Join-Path $root 'scripts/fetch-return-sources.py') @fetch
+if ($LASTEXITCODE) { throw 'Public form source verification failed.' }
+$forms = (Resolve-Path -LiteralPath $PublicForms).Path
 $edition = Join-Path $source "src/CSweet.Agent.Finance.TaxPrep/Rules/$Year.json"
 $run = Join-Path $root "artifacts/tax-editions/$Year/$([guid]::NewGuid().ToString('N'))"
 [void][IO.Directory]::CreateDirectory($run)
@@ -29,23 +37,33 @@ $env:CSWEET_TAX_DEMO = $null
 $env:CSWEET_TAX_VISION_URL = $null
 $flags = @('--no-restore', '-c', 'Release', '-p:UseSharedCompilation=false', '-m:3')
 if ($SkipClientBuild) { $flags += '--no-build' }
+else {
+    # A separate test host may keep the default Release binaries locked on Windows.
+    $flags += '-p:BaseOutputPath=bin/TaxEdition/'
+}
 Push-Location $root
 try {
     & $Python scripts/sync-return-checks.py $edition --year $Year
     if ($LASTEXITCODE) { throw 'Client rule mismatch' }
-    & $Python (Join-Path $source 'scripts/build-california-table.py') (Join-Path $forms '540-taxtable.pdf') --check
+    $table = if ($Year -eq 2025) { 'ca540-taxtable.pdf' } else { '540-taxtable.pdf' }
+    if ($Year -eq 2025) {
+        & $Python (Join-Path $source 'scripts/build-federal-table.py') (Join-Path $forms 'p1040.pdf') --check
+        if ($LASTEXITCODE) { throw 'Federal tax table mismatch' }
+    }
+    & $Python (Join-Path $source 'scripts/build-california-table.py') (Join-Path $forms $table) --check
     if ($LASTEXITCODE) { throw 'California tax table mismatch' }
-    & $Python scripts/build-return-forms.py $forms --check
+    & $Python scripts/build-return-forms.py $forms --check --year $Year
     if ($LASTEXITCODE) { throw 'Public form or template mismatch' }
     $tests = Join-Path $source 'tests/CSweet.Agent.Finance.TaxPrep.Tests/CSweet.Agent.Finance.TaxPrep.Tests.csproj'
     # Manifest tests resolve the agent source by walking up from the build directory.
     $agentBuild = Join-Path $source "artifacts/tax-editions/$Year/$(Split-Path $run -Leaf)"
     dotnet test $tests -c Release --artifacts-path $agentBuild -p:UseLocalCSweetAgentSdk=false -p:UseSharedCompilation=false --logger 'trx;LogFileName=agent.trx' --results-directory $run
     if ($LASTEXITCODE) { throw 'Agent test failure' }
-    if (!(Test-Path "$run/forms-household.txt")) { throw 'No cross-repository draft produced' }
-    dotnet test tests/CSweet.UnitTests @flags --filter 'FullyQualifiedName~FinanceWorkspace' --logger 'trx;LogFileName=client.trx' --results-directory $run
+    $expected = if ($Year -eq 2025) { "forms-household25.txt" } else { "forms-household.txt" }
+    if (!(Test-Path "$run/$expected")) { throw 'No cross-repository draft produced' }
+    dotnet test tests/CSweet.UnitTests @flags --filter 'FullyQualifiedName~FinanceWorkspace|FullyQualifiedName~Finance2025' --logger 'trx;LogFileName=client.trx' --results-directory $run
     if ($LASTEXITCODE) { throw 'Client test failure' }
-    & $Python scripts/verify-return-forms.py $run
+    & $Python scripts/verify-return-forms.py $run --year $Year
     if ($LASTEXITCODE) { throw 'Draft verification failed' }
     Write-Output "Local release checks passed. Synthetic evidence in $run"
 } finally {

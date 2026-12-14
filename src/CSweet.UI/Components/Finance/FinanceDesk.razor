@@ -140,13 +140,25 @@
                                 <small>Use one alias per entity. Finish unsent messages before switching. Named cases exclude organization-wide bank summaries. Attach only reports for this entity.</small>
                             </div>
                         }
-                        @if (_year == 2026)
+                        @if (_year is 2025 or 2026)
                         {
-                            <FinanceTaxOrganizer @key="(OrganizationId, CaseTitle, _recipient)" Personal="_personal" Stage="text => Suggest(text)" />
+                            <FinanceTaxOrganizer Year="_year" @key="(OrganizationId, CaseTitle, _recipient)" Personal="_personal" Stage="text => Suggest(text)" />
                         }
                         <button class="link" @onclick='()=>Go("books")'>Open books, tax checklist and year-end exports →</button>
                         @if(_personal)
                         {
+                            @if (_year == 2025)
+                            {
+                                <div class="notice">
+                                    <strong>Start your 2025 return</strong>
+                                    <p>Attach one redacted W-2 below. Compare boxes 1, 2 and 15–17 with the photo before confirming.
+                                        Add each job separately. Complete the interview and review the downloadable forms offline.</p>
+                                    <button @onclick='() => Suggest("questions")'>Show missing information</button>
+                                    <button @onclick='() => Suggest("resident")'>Check California resident options</button>
+                                    <button @onclick='() => Suggest("form drafts")'>Prepare 2025 review forms</button>
+                                    <small>Federal and California PDFs require further review and completion. Other states get worksheets. No electronic submission.</small>
+                                </div>
+                            }
                             <div class="notice">Redact names, addresses, identifiers, barcodes and account numbers before attaching a W-2. The configured model receives the file and chat history retains it.</div>
                             @if (_year == 2026)
                             {
@@ -296,9 +308,9 @@
                                     <small>Unencrypted review copy. Store privately and request a fresh packet after edits.</small>
                                     <button @onclick='() => Execute(() => Download($"tax-review-{Scope}-{_year}.txt", answer))'>Download review packet</button>
                                 }
-                                @if (_tab == "tax" && TaxMode && _year == 2026 && ReturnForms2026.Matches(CaseTitle, answer))
+                                @if (_tab == "tax" && TaxMode && (_year is 2025 or 2026) && ReturnForms2026.Matches(CaseTitle, answer))
                                 {
-                                    <small>Incomplete federal PDFs and state worksheets for @CaseTitle. Keep the unencrypted ZIP private. Request new drafts after changes. Do not file these copies.</small>
+                                    <small>Review forms for @CaseTitle. State coverage varies. Keep the unencrypted ZIP private. Request new drafts after changes. Do not file these copies.</small>
                                     <button @onclick="() => DownloadForms(answer)">Download draft forms (.zip)</button>
                                 }
                             </CompletedAnswerTools>

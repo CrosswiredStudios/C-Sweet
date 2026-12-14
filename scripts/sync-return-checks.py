@@ -33,12 +33,23 @@ def generate(rules, year):
         if type(n) is not int or not 0 < n < 100000:
             raise ValueError("Invalid standard deduction")
         limits.append(f"    internal const int {status.title()}Standard = {n};")
+    schedule = []
     for section, keys in [
             ("Payroll", "Threshold JointThreshold Additional InvestmentRate RegularWithholding"),
             ("Deductions", "Tips Overtime Vehicle Senior WorkThreshold VehicleThreshold SeniorThreshold Step WorkReduction VehicleReduction SeniorRate"),
             ("California", "AnnualTax HealthThreshold HealthRate")]:
         for key in keys.split():
             limits.append(f"    internal const decimal {key} = {numeric(data[section][key])};")
+            schedule.append(f"        {key}: {key},")
+    limits.extend(["", "    internal static readonly ReturnScheduleLimits Schedule = new(",
+                   *schedule, "        LlcFee: LlcFee);", ""])
+    if year == 2025:
+        for section, prefix in [("Family", "Family"), ("ResidentDefaults", "Ca")]:
+            for key, value in data[section].items():
+                label = prefix + key if section != "Family" or key in ("Threshold", "JointThreshold", "Step") else key
+                if not label.isascii() or not label.isalnum():
+                    raise ValueError("Invalid limit name")
+                limits.append(f"    internal const decimal {label} = {numeric(value)};")
     costs = list(zip(data["California"]["Floors"], data["California"]["Fees"], strict=True))
     if not costs or costs != sorted(costs):
         raise ValueError("Invalid California schedule")

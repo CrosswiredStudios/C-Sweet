@@ -76,6 +76,10 @@
                     <strong>@_area · State-listed free option</strong>
                     <a href="@site.Url" target="_blank" rel="noopener noreferrer">@site.Name ↗</a>
                     <small>Check that the program accepts your year, residency, filing history and required forms. Check payment fees separately.</small>
+                    @if (_area == "CA" && Year == 2025)
+                    {
+                        <small>Check the <a href="https://www.ftb.ca.gov/file/ways-to-file/online/calfile/calfile-qualifications.html" target="_blank" rel="noopener noreferrer">CalFile exclusions</a> for Schedule E rental or partnership income before starting. Review drafts cannot be submitted.</small>
+                    }
                     @if (_area == "CA" && Year == 2026)
                     {
                         <small>CalFile excluded federal Schedule E income and losses in 2025. Recheck the 2026 rules for rentals and K-1s before starting.</small>

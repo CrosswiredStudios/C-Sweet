@@ -110,7 +110,7 @@ public partial class FinanceDesk
                 if (_tab == "tax")
                 {
                     prompts["Prepare filing review packet"] = "filing packet";
-                    if (_year == 2026) prompts["Prepare federal PDF drafts"] = "form drafts";
+                    if (_year is 2025 or 2026) prompts["Prepare federal PDF drafts"] = "form drafts";
                     prompts["List my cases"] = "cases";
                 }
                 if (_personal && _tab == "tax")
@@ -297,7 +297,8 @@ public partial class FinanceDesk
     }
     private Task DownloadForms(string answer) => Execute(async () =>
     {
-        if (_year != 2026 || !TaxMode || _tab != "tax") return;
+        if (_year is not (2025 or 2026) || !TaxMode || _tab != "tax") return;
+        int year = _year;
         byte[] bytes;
         try { bytes = ReturnForms2026.CreateZip(CaseTitle, answer); }
         catch (InvalidDataException)
@@ -306,7 +307,7 @@ public partial class FinanceDesk
             return;
         }
         await using var module = await JS.InvokeAsync<IJSObjectReference>("import", "./_content/CSweet.UI/js/finance.js");
-        await module.InvokeVoidAsync("saveFormDrafts", bytes);
+        await module.InvokeVoidAsync("saveFormDrafts", bytes, year);
     });
     private Task Receipt(FinancePosting item) => Execute(async () =>
     {

@@ -40,7 +40,7 @@
                 <label>State or DC
                     <input autocomplete="off" maxlength="2" placeholder="Two-letter code" @bind="_state" @bind:event="oninput" @bind:after="ResetAmounts" />
                 </label>
-                <small>Choose a state already marked resident. Check the filing status and federal interview first. Enter zero for unused amounts.</small>
+                <small>@(Year == 2025 ? "Choose CA for the 2025 resident calculation. Use reviewed figures for other states." : "Choose a state already marked resident.") Check the filing status and federal interview first. Enter zero for unused amounts.</small>
             }
             <div class="pair">
                 @foreach (var (key, label) in DetailFields)
@@ -52,6 +52,15 @@
                 }
             </div>
             <small>Use USD with up to two decimal places. @(Personal ? "Include zero for each unused field." : "Use commas for amounts of 100,000,000 or more.")</small>
+            @if (Year == 2025 && _section == "resident")
+            {
+                <details>
+                    <summary>Use the 2025 California standard deduction</summary>
+                    <p>Full-year residents only. This assumes no adjustments to federal AGI, regular personal exemptions, full health coverage and no other credits, taxes or penalties. Otherwise use the reviewed figures above.</p>
+                    <label>California dependent exemptions<input autocomplete="off" maxlength="2" inputmode="numeric" @bind="_a" @bind:event="oninput" /></label>
+                    <button disabled="@(!int.TryParse(_a, out int n) || n is < 0 or > 30)" @onclick='() => Stage.InvokeAsync($"resident CA standard {_a}")'>Review California exemptions</button>
+                </details>
+            }
             <button disabled="@(DetailCommand == null)" @onclick="ReviewDetail">Review worksheet</button>
             @if (_section is "medicare" or "niit")
             {
@@ -80,6 +89,11 @@
             <button disabled="@(!ValidCounts)" @onclick='() => Stage.InvokeAsync($"family {_a} {_b}")'>Review dependent counts</button>
             <small>Use the follow-up questions for earned income, the credit limit and any payroll test. Confirm only after verifying all the rules.</small>
             <button @onclick='() => Stage.InvokeAsync("family")'>Check eligibility steps</button>
+            @if (Year == 2025)
+            {
+                <small>Earned income credit has a separate qualifying-child test. Check eligibility before entering a count, even if you have no children.</small>
+                <button @onclick='() => Stage.InvokeAsync("eic")'>Check earned income credit</button>
+            }
         }
         else if (_section == "rental")
         {
@@ -95,6 +109,16 @@
                 </label>
             </div>
             <button disabled="@(!ValidName || !ValidLine)" @onclick='() => Stage.InvokeAsync($"rental {Alias} {_line} {_a}")'>Review rental line</button>
+            <details>
+                <summary>Calculate residential building depreciation</summary>
+                <p>Use only for a fully rented residential building held through year-end under 27.5-year GDS. Exclude land, conversions, improvements, mixed use and dispositions. Verify the placed-in-service date and prior depreciation.</p>
+                <label>Depreciable building basis<input autocomplete="off" inputmode="decimal" maxlength="11" @bind="_b" @bind:event="oninput" /></label>
+                <div class="pair">
+                    <label>Service year<input autocomplete="off" inputmode="numeric" maxlength="4" @bind="_c" @bind:event="oninput" /></label>
+                    <label>Service month (1–12)<input autocomplete="off" inputmode="numeric" maxlength="2" @bind="_d" @bind:event="oninput" /></label>
+                </div>
+                <button disabled="@(!BuildingReady)" @onclick='() => Stage.InvokeAsync($"rental {Alias} building {_b} {_c} {_d}")'>Review depreciation</button>
+            </details>
             <small>For itemized expenses send a complete replacement such as “rental north costs 9=600 16=1200 17=200”. That replaces other expenses. Keep mortgage interest, repairs and depreciation separate.</small>
             <button disabled="@(!ValidName)" @onclick='() => Stage.InvokeAsync($"rental {Alias} confirm")'>Review property confirmation</button>
         }
@@ -152,6 +176,7 @@
 </details>
 
 @code {
+    [Parameter] public int Year { get; set; } = 2026;
     [Parameter] public bool Personal { get; set; }
     [Parameter] public EventCallback<string> Stage { get; set; }
 
@@ -167,6 +192,8 @@
     private string Alias => _name.Trim().ToLowerInvariant();
     private bool ValidName => Regex.IsMatch(Alias, @"^[a-z][a-z-]{0,19}$");
     private bool ValidLine => _line is "personal" or "rented" ? Regex.IsMatch(_a, "^[0-9]{1,3}$") && int.Parse(_a) <= 365 : Number(_a);
+    private bool BuildingReady => ValidName && Number(_b) && int.TryParse(_c, out int year) &&
+        year >= 1987 && year <= Year && int.TryParse(_d, out int month) && month is >= 1 and <= 12;
     private bool ValidCounts => Regex.IsMatch(_a, "^[0-9]{1,2}$") && Regex.IsMatch(_b, "^[0-9]{1,2}$")
         && int.Parse(_a) + int.Parse(_b) is > 0 and <= 30;
     private bool ValidShare => ValidName && Number(_a, true) && Number(_b, true) &&
@@ -190,7 +217,7 @@
         "resident" => "For full-year returns that start with federal AGI. Replace the tax base and credits. California calculates liability and adds the 1% behavioral health tax. Exclude that tax here. Other states require a separately reviewed liability.",
         "medicare" => "Total both spouses’ W-2 boxes on a joint return. Enter railroad compensation and its additional withholding separately. Review Forms 4137 and 8919 outside this worksheet. Include the calculated additional withholding once in line 25c.",
         "niit" => "For domestic ordinary income with MAGI equal to AGI. Check passive rentals and partnership treatment first. Use signed adjustments on lines 4b and 10. Review gains, dividends, annuities and foreign income separately.",
-        "payments" => "Replace the total paid. Use confirmed federal withholding and estimates including last year's overpayment applied to 2026. Exclude credits and state payments.",
+        "payments" => $"Replace the total paid. Use confirmed federal withholding and estimates including last year's overpayment applied to {Year}. Exclude credits and state payments.",
         "capital" => "Enter item L for an existing member. Check tax capital separately from outside basis. Beginning, net and other changes may be negative. Enter zeros where needed.",
         "split" => "Replace this member's allocation. Enter ordinary income or loss and both parts of guaranteed payments. Enter zeros where needed.",
         _ => "Replace all itemized costs. Blank lines count as zero. Exclude depreciation and guaranteed payments. Count each cost once. These costs plus guaranteed payments must equal expenses."
@@ -220,7 +247,7 @@
         get
         {
             if (_section is "capital" or "split" && !ValidName) return null;
-            if (_section == "resident" && !Regex.IsMatch(_state, "^[a-zA-Z]{2}$")) return null;
+            if (_section == "resident" && (Year == 2025 ? !_state.Equals("CA", StringComparison.OrdinalIgnoreCase) : !Regex.IsMatch(_state, "^[a-zA-Z]{2}$"))) return null;
             List<string> values = [];
             foreach (var (key, _) in DetailFields)
             {
