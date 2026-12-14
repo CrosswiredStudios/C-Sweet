@@ -44,7 +44,8 @@ def generate(rules, year):
     limits.extend(["", "    internal static readonly ReturnScheduleLimits Schedule = new(",
                    *schedule, "        LlcFee: LlcFee);", ""])
     if year == 2025:
-        for section, prefix in [("Family", "Family"), ("ResidentDefaults", "Ca"), ("Qbi", "Qbi"), ("Passive", "Passive")]:
+        for section, prefix in [("Family", "Family"), ("ResidentDefaults", "Ca"), ("Qbi", "Qbi"), ("Passive", "Passive"),
+                                ("Payroll", "Se"), ("Residential", "Residential")]:
             for key, value in data[section].items():
                 label = prefix + key if section != "Family" or key in ("Threshold", "JointThreshold", "Step") else key
                 if not label.isascii() or not label.isalnum():

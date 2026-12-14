@@ -14,7 +14,7 @@ public sealed partial class BankAccountsRenderingTests
             # 2025 form drafts · personal 2025
             Incomplete review copy only. Do not file, sign or issue. This snapshot stays in chat. Regenerate after edits.
             Check the current instructions, missing lines, attachments, names, identifiers and elections offline. Blank fields are unresolved or outside this calculation.
-            Tax rules · 2025 revision 4 · 1210A570C1D2EA70576DFF1BD2427122C2706ADEA736EEDDAF752AE252492D3E
+            Tax rules · 2025 revision 5 · 56A509827AFA1D8DEBBFDE899F8603FCD6025DF846A83FF49C724C84FCDFCA32
             CA-ROWS/1 birch,loft|north:primary,south:spouse|0|pal
             CA-E/1 0 120000.00,12000.00,120000.00,1800.00
             Download in Finance. The private ZIP contains federal PDF drafts and separate state worksheets.
@@ -84,6 +84,98 @@ public sealed partial class BankAccountsRenderingTests
             Assert.Throws<InvalidDataException>(() => ReturnForms2026.CreateOfficialTransfer(title, wrong));
         if (Environment.GetEnvironmentVariable("CSWEET_TEST_PACKET_DIR") is { Length: > 0 } folder)
             File.WriteAllBytes(Path.Combine(folder, "official-members25.zip"), bytes);
+    }
+
+    [Fact]
+    [Trait("Category", "AgentHarness")]
+    public void Finance2025ReconcilesRentalBuildingsAndSelfEmploymentPerSpouse()
+    {
+        const string title = "personal 2025";
+        var reply = FormReply("earnings-official25", """
+            # 2025 form drafts · personal 2025
+            Incomplete review copy only. Do not file, sign or issue. This snapshot stays in chat. Regenerate after edits.
+            Check the current instructions, missing lines, attachments, names, identifiers and elections offline. Blank fields are unresolved or outside this calculation.
+            Tax rules · 2025 revision 5 · 56A509827AFA1D8DEBBFDE899F8603FCD6025DF846A83FF49C724C84FCDFCA32
+            CA-ROWS/1 birch,loft|north:primary,south:spouse|2|build=7:330000,10:132000|earn=12000,8000
+            CA-E/1 2 120000.00,16500.00,120000.00,1800.00
+            Download in Finance. The private ZIP contains federal PDF drafts and separate state worksheets.
+            ```text
+            CSWEET-2025/1
+            SE-primary 2=12000 3=12000 4a=11082 4c=11082 6=11082 8d=120000 9=56100 10=1374 11=321 12=1695 13=848
+            SE-spouse 2=8000 3=8000 4a=7388 4c=7388 6=7388 8d=0 9=176100 10=916 11=214 12=1130 13=565
+            8995 B1=11152 B2=7435 2=18587 3=0 4=18587 5=3717 6=0 7=0 8=0 9=0 10=3717 11=136587 12=0 13=136587 14=27317 15=3717 16=0 17=0
+            8812 1=168087 2d=0 3=168087 4=2 5=4400 6=0 7=0 8=4400 9=400000 10=0 11=0 12=4400 13=19059.4 14=4400 16a=0
+            1040 status=2 1a=120000 1z=120000 2b=0 8=49500 9=169500 10=1413 11a=168087 11b=168087 12e=31500 13a=3717 13b=0 14=35217 15=132870 16=19059.4 18=19059.4 19=4400 21=4400 22=14659.4 23=2825 24=17484.4 25a=16500 25b=0 25c=0 25d=16500 26=0 28=0 27a=0 32=0 33=16500 37=984.4
+            S1 3=0 5=49500 10=49500 15=1413 26=1413
+            S2 4=2825 11=0 12=0 21=2825
+            E Adays=180 Ause=0 A3=24000 A12=3000 A14=1000 A18=5500 A16=1200 A17=200 A9=600 A13=0 A20=11500 A21=12500 Bdays=80 Buse=0 B3=24000 B12=3000 B14=1000 B18=1000 B16=1200 B17=200 B9=600 B13=0 B20=7000 B21=17000 PAg=0 PAh=0 PAi=0 PAk=12000 PBg=0 PBh=0 PBi=0 PBk=8000 23a=48000 23c=6000 23d=6500 23e=18500 24=29500 25=0 26=29500 32=20000 41=49500 29ah=0 29ak=20000 29bg=0 29bi=0 30=20000 31=0
+            END
+            ```
+            ## State worksheet · CA
+            CSWEET-STATE/1 CA resident california STATE federal=168087 sub=0 add=0 agi=168087 deduction=11412 basis=156675 regular=7448 credits=1256 health=0 other=0 tax=6192 paid=1800 over=0 due=4392 wages=120000 withheld=1800 dependents=2 taxpayers=2
+            2025 · 1040 · joint · Review only. Verify state adjustments, taxes and payments separately.
+
+            ### [CA authority](https://www.ftb.ca.gov/forms/) · 2025 · resident
+            Resident reconciliation · joint. Federal AGI 168,087.00 USD less 0.00 USD plus 0.00 USD gives state AGI 168,087.00 USD.
+            Deduction 11,412.00 USD · taxable 156,675.00 USD · credits 1,256.00 USD · other tax 0.00 USD.
+            Form 540 · line 19 156,675.00 USD · line 31 7,448.00 USD · behavioral health tax 0.00 USD. Verify Schedule CA, standard or itemized deduction, exemption phaseout, coverage and other taxes.
+            Reconcile resident and source income, part-year dates, additions, subtractions, credits and local tax.
+            - base · 156,675.00 USD
+            - credits · 1,256.00 USD
+            - additional · 0.00 USD
+            - tax · 6,192.00 USD
+            - paid · 1,800.00 USD
+            Using your reviewed state liability and payments
+            Estimated balance due 4,392.00 USD
+            End of review · personal 2025 · 1 state worksheets
+            """);
+        var bytes = ReturnForms2026.CreateOfficialTransfer(title, reply);
+        using var archive = new ZipArchive(new MemoryStream(bytes));
+        foreach (var form in new[] { "1040","CA540","E","S1","S2","8995","8812","SE-primary","SE-spouse","4562-A","4562-B" })
+            Assert.NotNull(archive.GetEntry(form + ".pdf"));
+        using var reader = new StreamReader(archive.GetEntry("Start.html")!.Open());
+        string guide = reader.ReadToEnd();
+        Assert.Contains("\"19i\":5500", guide);
+        Assert.Contains("\"8a\":120000", guide);
+        Assert.Contains("\"37\":984", guide);
+        Assert.Contains("\"114\":4392", guide);
+        foreach (var wrong in new[] { reply.Replace("7:330000", "8:330000"), reply.Replace("Adays=180", "Adays=185"),
+            reply.Replace("7:330000", "7:330100"), reply.Replace("10:132000", "10:132000,0"),
+            reply.Replace("12000,8000", "8000,12000"), reply.Replace("|earn=12000,8000", ""),
+            reply.Replace("8d=120000", "8d=119999"), reply.Replace("10=1374 11=321", "10=1375 11=320"),
+            reply.Replace("SE-spouse", "SE-primary"), reply.Replace("13=848", "13=847").Replace("13=565", "13=566") })
+            Assert.Throws<InvalidDataException>(() => ReturnForms2026.CreateOfficialTransfer(title, wrong));
+        if (Environment.GetEnvironmentVariable("CSWEET_TEST_PACKET_DIR") is { Length: > 0 } folder)
+        {
+            File.WriteAllBytes(Path.Combine(folder, "official-earnings25.zip"), bytes);
+            File.WriteAllBytes(Path.Combine(folder, "official-cap25.zip"),
+                ReturnForms2026.CreateOfficialTransfer(title, FormReply("cap-official25", "")));
+            if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CSWEET_TAX_FIXTURE_OCR")))
+                File.WriteAllBytes(Path.Combine(folder, "official-ocr-earnings25.zip"),
+                    ReturnForms2026.CreateOfficialTransfer(title, FormReply("ocr-earnings25", "")));
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "AgentHarness")]
+    public void Finance2025ReconcilesBox14WithScheduleKAndEveryMember()
+    {
+        const string title = "business 2025 north";
+        var reply = FormReply("se-north-official25", OfficialReply("north")
+            .Replace("CA-LLC/1 alpha,beta", "CA-LLC/1 alpha,beta|se=12000:18000,8000:12000"));
+        var bytes = ReturnForms2026.CreateOfficialTransfer(title, reply);
+        using var archive = new ZipArchive(new MemoryStream(bytes));
+        using var reader = new StreamReader(archive.GetEntry("Start.html")!.Open());
+        string guide = reader.ReadToEnd();
+        Assert.Contains("\"K14a\":20000", guide);
+        Assert.Contains("\"K14c\":30000", guide);
+        Assert.Contains("\"14c\":18000", guide);
+        foreach (string wrong in new[] { "12000:18001,8000:12000", "8000:18000,12000:12000", "12000:30000",
+            "12000:10000,8000:20000", "012000:18000,8000:12000", "12000:18000,8000:12000|se=" })
+            Assert.Throws<InvalidDataException>(() => ReturnForms2026.CreateOfficialTransfer(title,
+                reply.Replace("12000:18000,8000:12000", wrong)));
+        if (Environment.GetEnvironmentVariable("CSWEET_TEST_PACKET_DIR") is { Length: > 0 } folder)
+            File.WriteAllBytes(Path.Combine(folder, "official-payroll25.zip"), bytes);
     }
 
     private static string OfficialReply(string sample)

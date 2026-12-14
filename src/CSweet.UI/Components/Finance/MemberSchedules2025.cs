@@ -1,0 +1,119 @@
+using System.Globalization;
+using Limits = CSweet.UI.Components.Finance.TaxLimits2025;
+
+namespace CSweet.UI.Components.Finance;
+
+public static partial class ReturnForms2026
+{
+    // Optional tails are in roster order. Consume once, in reverse order, so
+    // reordered, empty, duplicated or unknown sections cannot be ignored.
+    private static string[] ScheduleRows(ref string marker, string key)
+    {
+        int split = marker.IndexOf("|" + key + "=", StringComparison.Ordinal);
+        if (split < 0) return [];
+        string[] rows = marker[(split + key.Length + 2)..].Split(',');
+        marker = marker[..split];
+        if (rows.All(v => v == "0")) throw Invalid();
+        return rows;
+    }
+
+    private static int Whole(string value) =>
+        value.Length <= 8 && int.TryParse(value, NumberStyles.None, Invariant, out int n) &&
+        n.ToString(Invariant) == value ? n : throw Invalid();
+
+    private static void BuildingForms(ActivityOrder order, Dictionary<string, decimal> e,
+        Dictionary<string, Dictionary<string, decimal>> result)
+    {
+        if (order.Buildings.Length == 0) return;
+        if (order.Buildings.Length != order.Properties.Length) throw Invalid();
+        foreach (var (i, row) in order.Buildings.Index())
+        {
+            if (row == "0") continue;
+            if (row.Split(':') is not [var start, var amount]) throw Invalid();
+            int month = Whole(start), basis = Whole(amount);
+            char col = "ABC"[i];
+            if (month is < 1 or > 12 || basis == 0 ||
+                e[col + "days"] > 366 - new DateTime(2025, month, 1).DayOfYear) throw Invalid();
+            decimal expense = Round(basis * (12.5m - month) / Limits.ResidentialRecoveryMonths, 0);
+            if (expense != e[col + "18"]) throw Invalid();
+            result["4562-" + col] = new()
+            {
+                ["19iDate"] = month, ["19iBasis"] = basis, ["19i"] = expense,
+                ["22"] = expense, ["23a"] = 0, ["23b"] = 0
+            };
+        }
+    }
+
+    private static decimal MemberForms(ActivityOrder order, List<Sheet> sheets, Dictionary<string, decimal> e,
+        Dictionary<string, Dictionary<string, decimal>> result)
+    {
+        if (order.Earnings.Length != 0 && order.Earnings.Length != order.Owners.Length) throw Invalid();
+        decimal total = 0, deduction = 0;
+        foreach (string owner in new[] { "primary", "spouse" })
+        {
+            decimal profit = 0;
+            foreach (var (i, row) in order.Earnings.Index())
+            {
+                if (!order.Owners[i].EndsWith(":" + owner, StringComparison.Ordinal)) continue;
+                int net = Whole(row);
+                if (net != 0 && net != e["P" + "ABCD"[i] + "k"]) throw Invalid();
+                profit += net;
+            }
+            string key = "SE-" + owner;
+            var matches = sheets.Where(s => s.Kind == key).ToArray();
+            if (matches.Length != (profit == 0 ? 0 : 1)) throw Invalid();
+            if (profit == 0) continue;
+            decimal wages = matches[0].Cost("8d");
+            decimal adjusted = Round(profit * Limits.SeEarningsFactor, 0);
+            if (wages != decimal.Truncate(wages) || wages > 99999999 || adjusted < Limits.SeMinimum) throw Invalid();
+            decimal room = Math.Max(0, Limits.SeWageCap - wages);
+            decimal social = Round(Math.Min(adjusted, room) * Limits.SeSocial, 0);
+            decimal medicare = Round(adjusted * Limits.SeMedicare, 0);
+            decimal tax = social + medicare, half = Round(tax / 2, 0);
+            var lines = new Dictionary<string, decimal>
+            {
+                ["2"] = profit, ["3"] = profit, ["4a"] = adjusted, ["4c"] = adjusted, ["6"] = adjusted,
+                ["8d"] = wages, ["9"] = room, ["10"] = social, ["11"] = medicare, ["12"] = tax, ["13"] = half
+            };
+            Exact(matches[0], lines);
+            lines["8a"] = wages;
+            if (room == 0)
+            {
+                lines.Remove("8d");
+                lines.Remove("9");
+                lines.Remove("10");
+            }
+            result[key] = lines;
+            total += tax;
+            deduction += half;
+        }
+        var s2 = sheets.Where(s => s.Kind == "S2").ToArray();
+        if (s2.Length != (total == 0 ? 0 : 1)) throw Invalid();
+        if (total > 0)
+        {
+            Exact(s2[0], new() { ["4"] = total, ["11"] = 0, ["12"] = 0, ["21"] = total });
+            result["S2"] = new() { ["4"] = total, ["21"] = total };
+        }
+        return deduction;
+    }
+
+    private static void PartnershipEarnings(string[] amounts, int count,
+        Dictionary<string, Dictionary<string, decimal>> result)
+    {
+        if (amounts.Length == 0) return;
+        if (amounts.Length != count) throw Invalid();
+        decimal a = 0, c = 0;
+        foreach (var (i, row) in amounts.Index())
+        {
+            if (row.Split(':') is not [var net, var gross]) throw Invalid();
+            var member = result[$"K1-{i+1:00}"];
+            decimal earned = Whole(net), receipts = Whole(gross);
+            if (earned > receipts || earned != 0 && earned != member["1"]) throw Invalid();
+            a += member["14a"] = earned;
+            c += member["14c"] = receipts;
+        }
+        if (c != result["1065"]["1c"]) throw Invalid();
+        result["1065"]["K14a"] = a;
+        result["1065"]["K14c"] = c;
+    }
+}

@@ -61,7 +61,7 @@ function partnership(data,person,add) {
   if (!/^\d{12}$/.test(c.sos) || person.members.length!==data.members.length)
     throw Error("Verify the California file number and member count.");
   const ein=displayEin(c.ein);
-  const address=a=>a.name+"\n"+a.street+"\n"+a.city+", CA "+a.zip;
+  const address=a=>a.name+"\n"+a.street+", "+a.city+", CA "+a.zip;
   function entity(doc) {
     for (const k of ["name","street","city","zip"]) add(doc,k,c[k]);
     add(doc,"state","CA");
@@ -157,7 +157,13 @@ function prepare(data, person) {
   for (const [doc, entries] of Object.entries(data.lines)) {
     docs[doc] = [];
     for (const [key, amount] of Object.entries(entries))
-      add(doc,key,key.endsWith("fraction") ? String(amount).padStart(4,"0") : amount);
+      add(doc,key,key==="19iDate" ? String(amount).padStart(2,"0")+"/2025" :
+        key.endsWith("fraction") ? String(amount).padStart(4,"0") : amount);
+    if(doc.startsWith("4562-")) add(doc,"activity","Schedule E rental "+doc.slice(-1));
+    if(doc.startsWith("K1-") && entries["14a"]!==undefined) {
+      add(doc,"codeA","A");
+      add(doc,"codeC","C");
+    }
   }
   if (data.business) {
     partnership(data,person,add);
@@ -195,6 +201,11 @@ function prepare(data, person) {
   for (const [a,prefix] of [[person.primary,""],[person.spouse,"spouse"]]) {
     if (!a) continue;
     validate(a,false);
+    const se=prefix ? "SE-spouse" : "SE-primary";
+    if(docs[se]) {
+      add(se,"names",full(a));
+      add(se,"ssn",dashed(a.ssn));
+    }
     const key = k => prefix ? prefix+k[0].toUpperCase()+k.slice(1) : k;
     add("1040",key("first"),first(a));
     add("1040",key("last"),a.last);
@@ -212,7 +223,7 @@ function prepare(data, person) {
   add("CA540","repeatName",full(person.primary));
   add("CA540","repeatSsn",dashed(person.primary.ssn));
   if (docs.E) schedule(data,person,add,full(person.primary)+(data.joint ? " & "+full(person.spouse) : ""),dashed(person.primary.ssn));
-  for (const doc of ["8812","EIC","S1","E","8995","8582","CA3801"]) if (docs[doc] && (doc!=="E" || data.properties.length)) {
+  for (const doc of ["8812","EIC","S1","S2","E","8995","8582","CA3801","4562-A","4562-B","4562-C"]) if (docs[doc] && (doc!=="E" || data.properties.length)) {
     add(doc,"names",full(person.primary)+(data.joint ? " & "+full(person.spouse) : ""));
     add(doc,"ssn",dashed(person.primary.ssn));
   }
@@ -263,6 +274,7 @@ function businessSummary(data,el,put,money) {
   for (const [i,alias] of data.members.entries()) {
     const member=data.lines[memberCopy("K1",i)];
     put(box,"p","Member "+(i+1)+" · "+alias+" · Box 1 "+money(member["1"]));
+    if(member["14a"]!==undefined) put(box,"p","K-1 box 14 · A net earnings "+money(member["14a"])+" · C gross nonfarm income "+money(member["14c"]));
     if(member.J0!==undefined) {
       put(box,"p","Fixed profit "+member.J0+"% · loss "+member.J2+"% · capital "+member.J4+"% · ending tax capital "+money(member.L6));
       ["Nonrecourse","Qualified nonrecourse","Recourse"].forEach((label,j)=>
@@ -280,6 +292,8 @@ function businessSummary(data,el,put,money) {
   return [
     "I verified this calendar-year LLC is a partnership operating entirely in California, with no ownership changes, foreign or nonresident members, other entities, special allocations or unitary issues. All members are California resident individuals.",
     "The books support the receipts, returns, itemized expenses and allocations shown. I checked federal and California treatment including taxes and fees. I checked the agreement, unchanged percentages, liabilities, capital accounts and California conformity. No California adjustments, other income, inventory, guaranteed payments, depreciation, additional taxes, elective tax, use tax or other payment types apply. All California payments shown belong on line 8.",
+    b.K14a===undefined ? "I will complete Schedule K line 14 and each K-1 box 14 separately." :
+      "I checked each member’s classification and codes A and C against the partnership self-employment worksheet. No other box 14 adjustments apply.",
     "I will complete Schedule B questions, classifications, capital accounts, liabilities, member percentages, self-employment and section 199A statements, tax representative information and any required ownership disclosures on the original forms. I will check balance sheets, reconciliation schedules, K-2 and K-3 requirements and any additional attachments.",
     "I verified deadlines, extensions, penalties and filing mandates. I will use an authorized filing channel and deliver each completed K-1 only to the correct member."
   ];
@@ -326,8 +340,14 @@ function start() {
       put(box,"h3","Schedule E · review the order before adding names");
       data.properties.forEach((alias,i)=>put(box,"p","Property "+"ABC"[i]+" · "+alias+" · net "+money(e["ABC"[i]+"21"])));
       data.owners.forEach((alias,i)=>put(box,"p","Line 28 row "+"ABCD"[i]+" · "+alias.replace(":"," · ")+" · "+money(e["P"+"ABCD"[i]+"h"]+e["P"+"ABCD"[i]+"k"])));
+      for (const [doc,lines] of Object.entries(data.lines)) {
+        if(doc.startsWith("4562-")) put(box,"p","Form 4562 · rental "+doc.slice(-1)+" · placed in service "+lines["19iDate"]+"/2025 · basis "+money(lines["19iBasis"])+" · depreciation "+money(lines["19i"]));
+        if(doc.startsWith("SE-")) put(box,"p","Schedule SE · "+doc.slice(3)+" · net earnings before adjustment "+money(lines["2"])+" · Social Security wages and tips "+money(lines["8a"])+" · tax "+money(lines["12"])+" · deduction "+money(lines["13"]));
+      }
+      if(data.lines.S2) checks.push("I checked each recipient’s final K-1 box 14 code A, W-2 boxes 3 and 7, actual Medicare wages and withholding, child credit earned income and QBI adjustments. No other self-employment income, optional method, railroad pay, unreported tips, Form 8919 or additional payroll tax applies.");
+      if(Object.keys(data.lines).some(doc=>doc.startsWith("4562-"))) checks.push("Each Form 4562 covers one new residential rental building held through year-end. I checked first availability, rental days and depreciable basis excluding land. The 27.5-year mid-month straight-line method applies, with identical California treatment and no other assets or section 263A costs.");
       if(data.qualified) put(box,"p","Form 8995 deduction "+money(fed["13a"])+". Add each business in the same order as the verified line 1 amounts.");
-      if(data.properties.length) checks.push("I verified ordinary residential rentals without real estate professional treatment, property types, ownership, expenses, prior depreciation and rental days. No personal use, substantial services, required rental 1099 filings, dispositions, new assets, changes in use, Form 4562 or other unlisted schedules are required.");
+      if(data.properties.length) checks.push("I verified ordinary residential rentals without real estate professional treatment, property types, ownership, expenses, prior depreciation and rental days. No personal use, substantial services, required rental 1099 filings, dispositions, unlisted new assets, changes in use or other unlisted schedules are required.");
       if(data.lines["8582"]) {
         const pal=data.lines["8582"];
         put(box,"h3","Rental losses · Form 8582 and California Form 3801");
@@ -338,7 +358,7 @@ function start() {
         put(box,"p","Special allowance "+money(pal["9"]||0)+". Retain the suspended amount for each property with next year's records. Rental letters and partnership rows refer to Schedule E.");
         checks.push("I verified active participation, at least 10% ownership throughout, full basis and at-risk amounts, modified income and identical California treatment. No prior suspensions, passive credits, dispositions, grouped activities, publicly traded partnerships or other passive activities apply.");
       }
-      if(data.owners.length) checks.push("I verified each positive partnership share and its passive treatment. There are no foreign partnerships, basis or at-risk attachments, separately reportable items, unreimbursed expenses, self-employment income, prior losses or special line 27 items.");
+      if(data.owners.length) checks.push("I verified each positive partnership share and its passive treatment. There are no foreign partnerships, basis or at-risk attachments, separately reportable items, unreimbursed expenses, unlisted self-employment income, prior losses or special line 27 items.");
       checks.push("I verified the qualified business income decision and any carryover, all required statements, Medicare wages, investment income tax, AMT, capital gains and other filing obligations. No additional taxes or schedules apply.");
     }
   }
@@ -410,22 +430,23 @@ function start() {
       const p=el("personal").checked?identity():null;
       const docs=prepare(data,p);
       if(data.business) {
-        el("missing").textContent="Check both sets of K-1s against the listed member order. Complete all omitted fields on the official forms, including any state adjustments and required schedules.";
+        el("missing").textContent="Check both sets of K-1s against the listed member order. Inspect the printed names and addresses for clipping and correct them on the originals. Complete all omitted fields on the official forms, including any state adjustments and required schedules.";
       } else {
       el("missing").textContent=(p?"Verify every imported personal field. ":"Enter names, SSNs, birth dates, occupation, county, address and all dependent details directly on the original forms. ")+
         "Check main home, status, digital assets, use tax, full-year coverage and designee choices. Fill in all other required declarations.";
       el("attachments").textContent="Federal · Attach the correct W-2 copies"+(docs["8812"]?", Schedule 8812":"")+(docs.EIC?" and Schedule EIC":"")+
         ". California · Include the state copies of each W-2"+(docs["8812"]?" and the required federal return and schedules.":" and check the Form 540 attachment instructions.");
       if(docs.E) {
-        el("attachments").textContent="Attach W-2s, Schedule 1 and Schedule E, plus any Schedule 8812 and Form 8995. Verify required statements and include a copy of the completed federal return with all supporting schedules for California.";
+        el("attachments").textContent="Attach W-2s, Schedule 1 and Schedule E, plus any Schedule 8812, Form 8995, Schedule 2, individual Schedules SE and applicable Forms 4562. Verify required statements and include a copy of the completed federal return with all supporting schedules for California.";
         if(docs["8582"]) el("attachments").textContent+=" Check the filing exceptions for Form 8582 and California Form 3801 separately. Include each required form, including California side 2 when filing 3801. Verify activity descriptions and the carryover for each property.";
         el("missing").textContent+=" Inspect the printed checkboxes for Schedule E questions A and 27 when applicable. Viewers can hide a stored checkmark. Verify addresses, property types, partnership names, EINs and Form 8995 rows. Complete any omissions manually.";
       }
       }
       for (const [doc,entries] of Object.entries(docs)) {
         const row=put(el("documents"),"details","");
-        const title=({"1040":"Federal Form 1040","8812":"Schedule 8812","CA540":"California Form 540","EIC":"Schedule EIC","E":"Schedule E","S1":"Schedule 1","8995":"Form 8995","8582":"Federal Form 8582","CA3801":"California Form 3801","1065":"Form 1065","CA568":"California Form 568"})[doc] ||
-          (doc.startsWith("CA")?"California":"Federal")+" K-1 · "+data.members[Number(doc.split("-")[1])-1];
+        const title=({"1040":"Federal Form 1040","8812":"Schedule 8812","CA540":"California Form 540","EIC":"Schedule EIC","E":"Schedule E","S1":"Schedule 1","S2":"Schedule 2","8995":"Form 8995","8582":"Federal Form 8582","CA3801":"California Form 3801","1065":"Form 1065","CA568":"California Form 568"})[doc] ||
+          (doc.startsWith("SE-") ? "Schedule SE · "+doc.slice(3) : doc.startsWith("4562-") ? "Form 4562 · rental "+doc.slice(-1) :
+          (doc.startsWith("CA")?"California":"Federal")+" K-1 · "+data.members[Number(doc.split("-")[1])-1]);
         put(row,"summary",title);
         const link=put(row,"a","Open original "+doc+".pdf");
         link.href="./"+doc+".pdf";link.target="_blank";link.rel="noopener noreferrer";

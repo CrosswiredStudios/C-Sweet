@@ -9,7 +9,7 @@ namespace CSweet.UI.Components.Finance;
 
 public static partial class ReturnForms2026
 {
-    private const string OfficialPin = "E54257138F7B106CDF015D2AE450ED5C1361F471E3800C2387CFA2F5EB4EDD7C";
+    private const string OfficialPin = "ACA06843BAB17E6B3F9549109A933E1F94C44F790650A788F1C130EF676F241F";
     private const string Witness = "CA-W2/1 ";
 
     private const string ScheduleWitness = "CA-E/1 ", Roster = "CA-ROWS/1 ", EntityWitness = "CA-LLC/1 ";
@@ -112,27 +112,34 @@ public static partial class ReturnForms2026
         if (order == null && sheets.Any(s => s.Kind is not ("1040" or "8812"))) throw Invalid();
         var (schedule, qbi) = order == null ? (0, 0) : ActivityLines(order, sheets, extra, joint);
         if (order != null) PassiveForms(wage, order, extra["E"], extra);
-        int income = checked(wage + schedule);
+        var jobs = extra.Where(p => p.Key is "SE-primary" or "SE-spouse").Select(p => p.Value).ToArray();
+        if (wage + jobs.Sum(j => j["6"]) > (joint ? Limits.SeJointThreshold : Limits.SeThreshold)) throw Invalid();
+        decimal se = jobs.Sum(j => j["12"]);
+        int half = (int)jobs.Sum(j => j["13"]);
+        decimal earnedIncome = wage + jobs.Sum(j => j["2"]) - half;
+        int total = checked(wage + schedule);
+        int income = total - half;
         if (order != null && (income < tables.HighestEarnedCutoff || income >= (joint ? Limits.JointThreshold : Limits.Threshold)))
             throw Invalid();
         int taxable = Math.Max(0, income - deduction - qbi);
         decimal tax = tables.Federal(taxable, joint);
         decimal used = Math.Min(tax, kids * Limits.Child);
         decimal remaining = Math.Min(kids * Limits.Child - used, kids * Limits.Refundable);
-        decimal earned = Round(Math.Max(0, wage - Limits.EarnedFloor) * Limits.EarnedRate, 0);
+        decimal earned = Round(Math.Max(0, earnedIncome - Limits.EarnedFloor) * Limits.EarnedRate, 0);
         decimal additional = Math.Min(remaining, earned);
         decimal eic = order == null ? tables.Earned(wage, joint, kids) : 0;
         decimal withheld = Round(evidence.Withholding, 0);
         decimal paid = withheld + additional + eic;
-        decimal net = tax - used;
+        decimal net = tax - used + se;
 
         Dictionary<string, decimal> federal = new()
         {
-            ["1a"] = wage, ["1z"] = wage, ["9"] = income, ["10"] = 0, ["11a"] = income, ["11b"] = income,
+            ["1a"] = wage, ["1z"] = wage, ["9"] = total, ["10"] = half, ["11a"] = income, ["11b"] = income,
             ["12e"] = deduction, ["14"] = deduction + qbi, ["15"] = taxable, ["16"] = tax, ["18"] = tax,
-            ["19"] = used, ["21"] = used, ["22"] = net, ["24"] = net, ["25a"] = withheld, ["25d"] = withheld,
+            ["19"] = used, ["21"] = used, ["22"] = tax - used, ["24"] = net, ["25a"] = withheld, ["25d"] = withheld,
             ["27a"] = eic, ["28"] = additional, ["32"] = eic + additional, ["33"] = paid
         };
+        if (se > 0) federal["23"] = se;
         if (order != null) federal["8"] = schedule;
         if (order?.Qualified > 0) federal["13a"] = qbi;
         if (paid > net) federal["34"] = paid - net;
@@ -190,8 +197,8 @@ public static partial class ReturnForms2026
             child["count"] = kids;
             child["16b"] = kids * Limits.Refundable;
             child["17"] = remaining;
-            child["18a"] = wage;
-            child["19"] = wage - Limits.EarnedFloor;
+            child["18a"] = earnedIncome;
+            child["19"] = earnedIncome - Limits.EarnedFloor;
             child["20"] = earned;
             child["27"] = additional;
         }
@@ -214,13 +221,15 @@ public static partial class ReturnForms2026
             .Any(k => l.StartsWith(k, StringComparison.Ordinal))).ToArray();
         if (markers.Length == 0) throw Invalid();
         ActivityOrder? order = null;
-        string[] members = [];
+        string[] members = [], memberAmounts = [];
         decimal[][] terms = [];
         WageEvidence? evidence = null;
         if (business)
         {
             if (markers.Length != 1 || !markers[0].StartsWith(EntityWitness, StringComparison.Ordinal)) throw Invalid();
-            var roster = markers[0][EntityWitness.Length..].Split('|');
+            string row = markers[0][EntityWitness.Length..];
+            memberAmounts = ScheduleRows(ref row, "se");
+            var roster = row.Split('|');
             members = Aliases(roster[0], 32);
             if (members.Length < 2) throw Invalid();
             terms = MemberTerms(roster[1..], members.Length);
@@ -239,6 +248,7 @@ public static partial class ReturnForms2026
         using var source = new ZipArchive(resource, ZipArchiveMode.Read);
         var lines = business ? PartnershipLines(members, sheets, ca, terms)
             : TransferLines(evidence!, sheets, ca, new PublishedTables(source), order);
+        if (business) PartnershipEarnings(memberAmounts, members.Length, lines);
         var data = JsonSerializer.Serialize(new
         {
             caseTitle = title, business, members, properties = order?.Properties ?? [], owners = order?.Owners ?? [],

@@ -8,7 +8,7 @@ public static partial class ReturnForms2026
 {
     private const string Pin2025 = "DCE82D5C84185F034C67DAF5C60EC8566BE186ABE5C9214CE942A4CBE364C565";
 
-    private static void CheckQbi2025(Sheet main, Sheet? schedule)
+    private static void CheckQbi2025(Sheet main, Sheet? schedule, bool whole)
     {
         if (schedule == null)
         {
@@ -26,8 +26,8 @@ public static partial class ReturnForms2026
         var net = total - schedule.Cost("3");
         decimal before = main.Get("11a") - main.Cost("12e") - main.Cost("13b");
         decimal ceiling = main.Get("status") == 2 ? TaxLimits2025.QbiJointThreshold : TaxLimits2025.QbiThreshold;
-        decimal component = Round(Math.Max(0, net) * TaxLimits2025.QbiRate, 2);
-        decimal limit = Round(before * TaxLimits2025.QbiRate, 2);
+        decimal component = Round(Math.Max(0, net) * TaxLimits2025.QbiRate, whole ? 0 : 2);
+        decimal limit = Round(before * TaxLimits2025.QbiRate, whole ? 0 : 2);
         decimal deduction = Math.Min(component, limit);
         if (rows == 0 || before < 0 || before > ceiling || schedule.Get("2") != total ||
             schedule.Get("4") != Math.Max(0, net) || schedule.Get("5") != component ||

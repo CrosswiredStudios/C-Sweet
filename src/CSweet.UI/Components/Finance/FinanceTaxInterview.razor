@@ -140,6 +140,10 @@
         {
             <button disabled="@(Answer() == null)" @onclick="Review">Review answer</button>
         }
+        @if (Personal && Year == 2025 && Field.StartsWith("rental ") && Rental("depreciation"))
+        {
+            <FinanceTaxOrganizer Year="Year" Personal="true" Stage="Stage" Focus="building" PropertyAlias="@(Field.Split(' ')[1])" />
+        }
         @if (Personal && Year == 2025 && Field.StartsWith("rental ") && Rental("expenses"))
         {
             <FinanceTaxOrganizer Year="Year" Personal="true" Stage="Stage" Focus="rentalcosts" PropertyAlias="@(Field.Split(' ')[1])" />
