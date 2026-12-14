@@ -58,6 +58,8 @@ try {
     if ($Year -eq 2025) {
         & $Python (Join-Path $source 'scripts/build-federal-table.py') (Join-Path $forms 'p1040.pdf') --check
         if ($LASTEXITCODE) { throw 'Federal tax table mismatch' }
+        & $Python (Join-Path $source 'scripts/build-residential-table.py') (Join-Path $forms 'p946.pdf') --check
+        if ($LASTEXITCODE) { throw 'Residential Table A-6 mismatch' }
         & $Python scripts/build-official-kit.py $forms $source --check
         if ($LASTEXITCODE) { throw '2025 original forms, fields or reference tables changed' }
     }

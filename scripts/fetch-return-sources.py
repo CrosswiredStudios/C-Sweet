@@ -34,7 +34,7 @@ def plan(year):
     for name, digest in [*data["Sources"].values(), *data["Tables"].values(), *data.get("Attachments", {}).values()]:
         if name in result or not re.fullmatch(r"[A-F0-9]{64}", digest):
             raise ValueError("Invalid or duplicate reviewed source")
-        if re.fullmatch(r"(?:f[0-9a-z]+|p1040)", name):
+        if re.fullmatch(r"(?:f[0-9a-z]+|p1040)", name) or year == 2025 and name == "p946":
             urls = (f"https://www.irs.gov/pub/irs-prior/{name}--{year}.pdf",
                     f"https://www.irs.gov/pub/irs-pdf/{name}.pdf")
             if year == 2026:

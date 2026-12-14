@@ -23,7 +23,7 @@ public static partial class ReturnForms2026
         for (int i = 0; i < count; i++)
         {
             char col = "ABC"[i];
-            if (order.Prior[i] > 0 && order.Buildings.Length > 0 && order.Buildings[i] != "0" &&
+            if (order.Prior[i] > 0 && order.Buildings.Length > 0 && order.Buildings[i] != "0" && !order.Buildings[i].StartsWith('h') &&
                 order.Buildings[i].Split(':').Length is 2 or 4) throw Invalid();
             rows.Add(new("IV" + i, e[col + "21"], order.Prior[i], e.GetValueOrDefault(col + "22")));
         }

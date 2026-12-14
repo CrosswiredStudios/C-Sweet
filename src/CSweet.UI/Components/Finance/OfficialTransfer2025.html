@@ -33,7 +33,7 @@ header{color:white;background:#103945}h1{font-size:clamp(24px,5vw,36px);line-hei
 <p class="brief" id="balances"></p><div id="activity"></div></section>
 <section><h2>2 &nbsp; Confirm the filing assumptions</h2>
 <p>Stop if any statement is inaccurate or uncertain. Use the complete agency instructions or get help with exceptions.</p>
-<div id="checks"></div><div id="refundChoices"></div></section>
+<div id="checks"></div><div id="federalQuestions"></div><div id="refundChoices"></div></section>
 <section id="profile"><h2>3 &nbsp; Choose how to add personal details</h2>
 <p>Keep identity, bank details and IP PINs out of chat. The default option leaves identity fields for you to enter directly in the PDFs. No information is sent by this page.</p>
 <label><input id="personal" type="checkbox">Also include identity in the unencrypted PDFs, ZIP and data downloads on this device. I am using a private computer and can keep those files secure.</label>
@@ -99,6 +99,81 @@ function otherDeductions(data) {
   if(rows.reduce((total,row)=>total+row[1],0)!==data.lines.CA568.B21)
     throw Error("Reconcile California Schedule B line 21 before preparing this attachment.");
   return rows;
+}
+// These prompts are a checklist for the checked cash-only return. The caller
+// opts in explicitly. Missing answers and exceptions never become "No".
+function scheduleBQuestions() {
+  return [
+    ["3a","Did this LLC own at least 20% of voting power directly or at least 50% directly or indirectly in a corporation at year-end?"],
+    ["3b","At year-end did this LLC hold at least 20% directly or at least 50% directly or indirectly in another partnership or trust? Check profit, loss, capital and beneficial interests."],
+    ["4","Were all K-1s filed with the return and furnished to partners by the due date, including extensions?"],
+    ["5","Is the partnership publicly traded?"],
+    ["6","Was principal reduced through debt cancellation, forgiveness or modification during 2025?"],
+    ["7","Has the partnership filed or been required to file Form 8918?"],
+    ["8","Did the partnership have a reportable financial interest in or signature or other authority over a foreign account?"],
+    ["9","Did the partnership receive a foreign trust distribution, act as grantor or transfer property to a foreign trust?"],
+    ["10a","Is there a new or continuing section 754 election?"],
+    ["10b","Was an optional section 743(b) basis adjustment made?"],
+    ["10c","Was an optional section 734(b) basis adjustment made?"],
+    ["10d","Is a mandatory basis adjustment required under section 743(b) or 734(b)?"],
+    ["11","Does the like-kind exchange property distribution or contribution checkbox apply? Check prior years too."],
+    ["12","Did any partner receive an undivided property interest, including a tenancy in common?"],
+    ["13a","Is Form 8858 required?"],
+    ["14","Were there any foreign partners?"],
+    ["15","Are any Forms 8865 attached?"],
+    ["17","Are any Forms 5471 attached?"],
+    ["18","Is any partner a foreign government under section 892?"],
+    ["19","Do payments to or amounts allocable to foreign partners require Forms 1042 and 1042-S?"],
+    ["20","Does the partnership have to file Form 8938 as a specified domestic entity?"],
+    ["21","Is this a section 721(c) partnership?"],
+    ["22","Is any interest or royalty deduction disallowed to a partner under section 267A?"],
+    ["23","Was a section 163(j) real property or farming business election in effect?"],
+    ["24","Does any business interest condition in question 24a–c apply? Check all three tests, prior carryovers and tax shelter status."],
+    ["25","Does the partnership intend to certify as a qualified opportunity fund?"],
+    ["26","Were any foreign partners subject to section 864(c)(8) on a transfer?"],
+    ["27","Is a transfer subject to disclosure under Regulations section 1.707-8?"],
+    ["28","Does the foreign corporate acquisition and ownership test apply? Check transactions since December 22, 2017."],
+    ["29a","Is Form 7208 required under the applicable foreign corporation rules?"],
+    ["29b","Is Form 7208 required under the covered surrogate foreign corporation rules?"],
+    ["30","Was there any reportable receipt, sale, exchange or other disposition of digital assets?"],
+    ["32","Is the partnership electing out of subchapter K under section 761?"],
+    ["33","Is the partnership electing out of the centralized partnership audit regime under section 6221(b)?"]
+  ];
+}
+function checkedBooks(data) {
+  return data.business && data.lines["1065"].assets!==undefined && data.lines["K1-01"].J0!==undefined;
+}
+function scheduleB(data,answers,person,add) {
+  if(answers===undefined) return;
+  if(!checkedBooks(data) || !answers) throw Error("Verify Schedule B against complete cash books.");
+  const b=data.lines["1065"];
+  for(const [number] of scheduleBQuestions()) {
+    const choice=answers[number];
+    if(!["yes","no"].includes(choice)) throw Error("Answer Schedule B question "+number+" first.");
+    if(number==="4") {
+      // The transfer excludes other income, gains and M-3. Use gross receipts
+      // before returns, not net sales or ordinary business income.
+      const small=b["1a"]<250000 && b.assets<1000000 && choice==="yes";
+      add("1065",small?"scheduleB4Yes":"scheduleB4No",true);
+      continue;
+    }
+    if(choice==="yes") {
+      if(number==="33") throw Error("Check election eligibility, timeliness, partner notices and Schedule B-2. Complete Schedule B separately for this election.");
+      throw Error("Schedule B question "+number+" needs separate preparation. Review any required attachments. Leave this schedule for manual completion.");
+    }
+    if(["15","17","18","26"].includes(number)) add("1065","scheduleB"+number+"Count",0);
+    else if(!["11","13a","32"].includes(number)) add("1065","scheduleB"+number+"No",true);
+  }
+  if(answers.scope!=="verified") throw Error("Verify the Schedule B receipts and Schedule M-3 status.");
+  if(answers.authority!=="verified") throw Error("Confirm the partnership’s authorized audit decision and representative eligibility.");
+  if(!person) return;
+  const pr=person.representative;
+  if(!pr || !/^[2-9][0-9]{2}[2-9][0-9]{6}$/.test(pr.phone) || !/^9[0-6][0-9]{3}$/.test(pr.zip) ||
+      /^(?:P[. ]*O[. ]*|POST OFFICE )BOX\b/i.test(pr.street) ||
+      !["first","last","street","city"].every(k=>typeof pr[k]==="string" && pr[k].trim()))
+    throw Error("Check the individual representative’s name, California street address and 10-digit US phone.");
+  for(const key of ["first","last","street","city","zip","phone"]) add("1065","pr_"+key,pr[key]);
+  add("1065","pr_state","CA");
 }
 function partnership(data,person,add) {
   const owners=reportableOwners(data);
@@ -339,7 +414,7 @@ function refundChoices(data, box, put, money) {
   }};
 }
 
-function prepare(data, person, paymentReview, election) {
+function prepare(data, person, paymentReview, election, answers) {
   const docs = {};
   const add = (doc, key, value) => {
     if (value === "") return;
@@ -368,6 +443,7 @@ function prepare(data, person, paymentReview, election) {
   if (data.business || data.properties.length) paymentEntries(data,paymentReview,add);
   if (data.business) {
     partnership(data,person,add);
+    scheduleB(data,answers,person,add);
     return docs;
   }
   const flag = (doc,...keys) => keys.forEach(key => add(doc,key,true));
@@ -524,7 +600,7 @@ function businessSummary(data,el,put,money) {
     data.statements.length ?
       "I verified one domestic qualified trade, all box 1 amounts before partner adjustments, W-2 wage and UBIA allocations, and no SSTB, PTP, aggregation, lower tiers, REIT dividends or additional items. I checked entity totals, will attach the line 20c statement to Form 1065 and will attach each Statement A to its matching K-1." :
       "I will check section 199A and complete any required box 20 disclosures and attachments separately.",
-    "I will complete Schedule B questions, classifications, capital accounts, liabilities, member percentages, self-employment details, tax representative information and any required ownership disclosures on the original forms. I will check balance sheets, reconciliation schedules, K-2 and K-3 requirements and any additional attachments.",
+    "I will verify and complete Schedule B questions, classifications, capital accounts, liabilities, member percentages, self-employment details, tax representative information and any required ownership disclosures on the original forms. I will check balance sheets, reconciliation schedules, K-2 and K-3 requirements and any additional attachments.",
     "I verified deadlines, extensions, penalties and filing mandates. I will use an authorized filing channel and deliver each completed K-1 only to the correct member."
   ];
 }
@@ -638,6 +714,21 @@ function start() {
     if (data.lines.E) {
       const box=el("activity"), e=data.lines.E;
       put(box,"h3","Schedule E · review the order before adding names");
+      if (data.assets.length) {
+        put(box,"h3","2025 rental depreciation records");
+        put(box,"p","Check the register against each original schedule. Keep a copy for next year. This worksheet is for your records only.");
+        for (const a of data.assets) {
+          put(box,"h4",a.Property+" · "+a.Asset+" · "+a.Month+"/"+a.Year+" · "+(a.Method==="table"?"Table A-6":"Straight line without tables"));
+          put(box,"p","Basis "+money(a.Basis)+" · Through 2024 "+money(a.Prior)+" · 2025 deduction "+money(a.Current)+" · Accumulated "+money(a.Accumulated)+" · Remaining "+money(a.Remaining));
+        }
+        const save=put(box,"button","Save rental depreciation records (.csv)");
+        save.type="button";
+        save.onclick=()=>download("2025-rental-depreciation.csv",()=>{
+          const rows=["Property,Asset,Year,Month,Basis,Method,Through2024,Expense2025,Through2025,Remaining"];
+          for (const a of data.assets) rows.push([a.Property,a.Asset,a.Year,a.Month,a.Basis,a.Method,a.Prior,a.Current,a.Accumulated,a.Remaining].join(","));
+          return new Blob([rows.join("\r\n")+"\r\n"],{type:"text/csv;charset=utf-8"});
+        });
+      }
       data.properties.forEach((alias,i)=>put(box,"p","Property "+"ABC"[i]+" · "+alias+" · net "+money(e["ABC"[i]+"21"])));
       data.owners.forEach((alias,i)=>{
         const col="P"+"ABCD"[i], b=data.basis[i];
@@ -651,7 +742,7 @@ function start() {
       for (const [doc,lines] of Object.entries(data.lines)) {
         if(doc.startsWith("4562-")) {
           put(box,"h3","Form 4562 · rental "+doc.slice(-1)+" · total depreciation "+money(lines["22"]));
-          if(lines["17"]!==undefined) put(box,"p","Line 17 · prior building · "+money(lines["17"]));
+          if(lines["17"]!==undefined) put(box,"p","Line 17 · earlier assets · "+money(lines["17"]));
           for(const row of ["19i","19iSecond"]) if(lines[row]!==undefined) {
             const label=row==="19i" && lines["17"]===undefined ? "Building" : "Structural improvement";
             put(box,"p","Line 19i · "+label+" · "+lines[row+"Date"]+"/2025 · basis "+money(lines[row+"Basis"])+" · depreciation "+money(lines[row]));
@@ -660,7 +751,7 @@ function start() {
         if(doc.startsWith("SE-")) put(box,"p","Schedule SE · "+doc.slice(3)+" · net earnings before adjustment "+money(lines["2"])+" · Social Security wages and tips "+money(lines["8a"])+" · tax "+money(lines["12"])+" · deduction "+money(lines["13"]));
       }
       if(data.lines.S2) checks.push("I checked each recipient’s final K-1 box 14 code A, W-2 boxes 3 and 7, actual Medicare wages and withholding, child credit earned income and QBI adjustments. No other self-employment income, optional method, railroad pay, unreported tips, Form 8919 or additional payroll tax applies.");
-      if(Object.keys(data.lines).some(doc=>doc.startsWith("4562-"))) checks.push("I checked the residential building, any separate structural improvements and prior depreciation records. Each asset was held through year-end. I checked first availability, rental days and depreciable basis excluding land. The 27.5-year mid-month straight-line method applies, with identical California treatment and no other assets or section 263A costs.");
+      if(data.assets.length || Object.keys(data.lines).some(doc=>doc.startsWith("4562-"))) checks.push("I checked the residential building, any separate structural improvements and prior depreciation records. Each asset was held through year-end. I checked first availability, rental days and depreciable basis excluding land. The 27.5-year mid-month straight-line method applies, with identical California treatment and no other assets or section 263A costs.");
       if(data.qualified) put(box,"p","Form 8995 deduction "+money(fed["13a"])+". Add each business in the same order as the verified line 1 amounts.");
       if(data.properties.length) checks.push("I verified ordinary residential rentals without real estate professional treatment, property types, ownership, expenses, prior depreciation and rental days. No personal use, substantial services, dispositions, unlisted new assets, changes in use or other unlisted schedules are required.");
       if(data.lines["8582"]) {
@@ -717,8 +808,8 @@ function start() {
     const l=put(el("checks"),"label",text), c=document.createElement("input");
     c.type="checkbox";c.autocomplete="off";l.prepend(c);
   }
-  function group(title,fields) {
-    const box=put(el("identity"),"fieldset","");
+  function group(title,fields,parent=el("identity")) {
+    const box=put(parent,"fieldset","");
     put(box,"legend",title);
     const inputs={};
     for (const [key,label] of Object.entries(fields)) {
@@ -739,6 +830,7 @@ function start() {
       if(key==="started" || key==="caStarted") {input.min="1800-01-01";input.max="2025-12-31";}
       if(key==="code" || key==="caCode") {input.pattern="[0-9]{6}";input.maxLength=6;}
       if(key==="assets") {input.pattern="0|[1-9][0-9]{0,10}";input.maxLength=11;}
+      if(key==="phone") {input.pattern="[2-9][0-9]{2}[2-9][0-9]{6}";input.maxLength=10;input.inputMode="numeric";}
       if(key==="sos") input.pattern="[0-9]{12}";
       if(key==="kind") input.pattern="[12]";
       if (key==="ssn" || key==="ein") {input.pattern="[0-9]{9}";input.inputMode="numeric";}
@@ -775,6 +867,66 @@ function start() {
     return ()=>({company:company(),members:members.map(f=>f())});
   }
   const identity=data.business ? businessIdentity() : personalIdentity();
+  function businessReview() {
+    if(!checkedBooks(data)) return null;
+    const section=el("federalQuestions");
+    put(section,"h3","Form 1065 · Schedule B");
+    put(section,"p","Use pages 2–4 and the 2025 instructions. Questions 1, 2 and 16 use the verified ownership and payment information above. This optional worksheet covers a domestic cash business with no special disclosures or Schedule M-3, and an individual representative in California. Keep Schedule B separate for other cases.");
+    function select(box,label,choices) {
+      const input=put(put(box,"label",label),"select","");
+      input.autocomplete="off";
+      for(const [value,text] of choices) put(input,"option",text).value=value;
+      return input;
+    }
+    const mode=select(section,"Remaining Schedule B entries",[
+      ["manual","Complete separately on the official form"],["include","Review here"]]);
+    mode.id="scheduleBMode";
+    const panel=put(section,"div","");
+    panel.id="scheduleBChecks";
+    const answers={};
+    let block;
+    for(const [key,text] of scheduleBQuestions()) {
+      if(["3a","5","11","19","28","33"].includes(key)) {
+        block=put(panel,"fieldset","");
+        put(block,"legend",({"3a":"Holdings and books","5":"Debt, accounts and basis",
+          "11":"Distributions and foreign interests","19":"Disclosures and limits",
+          "28":"Transactions and elections","33":"Audit regime and representative"})[key]);
+      }
+      if(key==="4") put(block,"p","Question 4 uses gross receipts of "+money(data.lines["1065"]["1a"])+
+        " and closing assets of "+money(data.lines["1065"].assets)+". Verify there are no other receipts and Schedule M-3 is neither required nor filed. Check the actual delivery and filing dates below.");
+      const field=answers[key]=select(block,key+" · "+text,[["","Choose…"],["yes","Yes"],["no","No"]]);
+      field.id="b"+key;
+    }
+    answers.scope=select(panel.querySelector("fieldset"),"Question 4 · Other receipts and Schedule M-3",[
+      ["","Choose…"],["verified","I verified that there are no other receipts and that Schedule M-3 is neither required nor filed."]]);
+    answers.scope.id="scheduleBScope";
+    put(block,"p","A choice to elect out requires a separate eligibility review and Schedule B-2. If the partnership does not elect out, it must designate a representative. That person can bind the partnership. Include the details privately in step 3 or complete the designation on the original.");
+    answers.authority=select(block,"Representative authorization",[
+      ["","Choose…"],["verified","I verified the authorized choice, a US TIN, US street address and phone, and availability to meet the IRS in the US."]]);
+    const privateBox=put(el("identity"),"div","");
+    privateBox.id="representative";
+    const read=group("Individual partnership representative",{
+      first:"First name",last:"Last name",street:"California street address",city:"City",zip:"California ZIP",phone:"US phone · 10 digits"
+    },privateBox);
+    const active=()=>mode.value==="include";
+    function resetDetails() {
+      for(const input of privateBox.querySelectorAll("input")) input.value="";
+      privateBox.hidden=!active() || answers["33"].value!=="no";
+    }
+    function changeMode() {
+      panel.hidden=!active();
+      for(const field of Object.values(answers)) field.value="";
+      resetDetails();
+    }
+    mode.onchange=changeMode;
+    answers["33"].onchange=()=>{answers.authority.value="";resetDetails();};
+    return {
+      reset(){mode.value="manual";changeMode();},
+      answers:()=>active()?Object.fromEntries(Object.entries(answers).map(([k,v])=>[k,v.value])):undefined,
+      representative:()=>privateBox.hidden?undefined:read()
+    };
+  }
+  const businessChecks=businessReview();
   const pending=new Map();
   function release(url) {
     clearTimeout(pending.get(url));
@@ -810,6 +962,7 @@ function start() {
   function reset() {
     clear();
     elections?.reset();
+    businessChecks?.reset();
     if(paymentReporting) paymentReporting.value="";
     if(otherLabel) otherLabel.value="";el("identity").hidden=true;
     for (const c of document.querySelectorAll("input[type=checkbox]")) c.checked=false;
@@ -822,8 +975,15 @@ function start() {
     try {
       if (el("checks").querySelector("input:not(:checked)")) throw Error("Review each assumption first. Stop if any do not apply.");
       const p=el("personal").checked?identity():null;
-      const docs=prepare(data,p,{reporting:paymentReporting?.value,other:otherLabel?.value},elections?.choice());
+      if(p && businessChecks) p.representative=businessChecks.representative();
+      const docs=prepare(data,p,{reporting:paymentReporting?.value,other:otherLabel?.value},elections?.choice(),businessChecks?.answers());
       const files=Object.keys(docs).length;
+      if(businessChecks?.answers()) {
+        const small=docs["1065"].some(f=>f.key==="scheduleB4Yes");
+        put(el("documents"),"p","Schedule B · Question 4 · "+(small?"Yes":"No")+" · Question 33 · No. "+
+          (p?"Check the representative’s details on page 4.":"Complete the authorized representative’s designation directly on page 4.")+
+          " Review all six pages of Form 1065 and all separate California questions.");
+      }
       if(elections && (elections.choice().federal || elections.choice().california))
         put(el("downloads"),"strong",el("refundChoices").querySelector("p").textContent);
       put(el("downloads"),"p",p?"Includes the private identity details you entered.":"Identity omitted. Complete all required identity fields before signing.");

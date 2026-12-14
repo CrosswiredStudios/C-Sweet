@@ -19,6 +19,8 @@ public static partial class ReturnForms2026
     private sealed record ActivityOrder(string[] Properties, string[] Owners, int Qualified, bool WithLosses,
         string[] Buildings, string[] Earnings, int[] Prior, PartnerBasis?[] Basis)
     {
+        internal List<RentalAsset> Assets { get; } = [];
+
         internal static ActivityOrder Read(string line)
         {
             var basis = ScheduleRows(ref line, "basis");
@@ -58,7 +60,7 @@ public static partial class ReturnForms2026
     }
 
     private static (int Schedule, int Qualified) ActivityLines(ActivityOrder order, List<Sheet> sheets,
-        Dictionary<string, Dictionary<string, decimal>> result, bool joint)
+        Dictionary<string, Dictionary<string, decimal>> result, bool joint, PublishedTables tables)
     {
         if (sheets.Any(s => s.Kind is not ("1040" or "8812" or "E" or "S1" or "8995" or "SE-primary" or "SE-spouse" or "S2" or "S3")) ||
             sheets.Count(s => s.Kind == "E") != 1 || sheets.Count(s => s.Kind == "S1") != 1 ||
@@ -129,7 +131,7 @@ public static partial class ReturnForms2026
         }
         Exact(e, values);
         result["E"] = values;
-        BuildingForms(order, values, result);
+        BuildingForms(order, values, result, tables);
         decimal half = MemberForms(order, sheets, values, result);
         var s1 = sheets.Single(s => s.Kind == "S1");
         Exact(s1, new() { ["3"] = 0, ["5"] = income, ["10"] = income, ["15"] = half, ["26"] = half });

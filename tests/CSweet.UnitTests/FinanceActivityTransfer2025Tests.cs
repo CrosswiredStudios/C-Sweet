@@ -191,7 +191,7 @@ public sealed partial class BankAccountsRenderingTests
     {
         string marker = sample is "north" or "south" ? "CA-LLC/1 alpha,beta" :
             "CA-ROWS/1 birch,loft|north:primary,south:spouse|" + (sample == "qbi" ? 2 : 0) +
-            "\nCA-E/1 2 120000.00,16500.00,120000.00,1800.00";
+            "|build=h2024:5:110000:sl:2500,h2024:5:110000:sl:2500\nCA-E/1 2 120000.00,16500.00,120000.00,1800.00";
         return FormReply(sample + "-official25",
             Reply2025(sample + "25").Replace("Tax rules ·", marker + "\nTax rules ·"));
     }
@@ -217,6 +217,10 @@ public sealed partial class BankAccountsRenderingTests
             Assert.NotNull(archive.GetEntry("S1.pdf"));
             Assert.Equal(sample == "qbi", archive.GetEntry("8995.pdf") != null);
             Assert.Contains("\"41\":48000", page);
+            Assert.Contains("\"Remaining\":103500", page);
+            Assert.Null(archive.GetEntry("4562-A.pdf"));
+            Assert.Throws<InvalidDataException>(() => ReturnForms2026.CreateOfficialTransfer(title,
+                reply.Replace("110000:sl:2500", "110000:sl:2499")));
             Assert.Contains("\"114\":4384", page);
             Assert.Contains(sample == "qbi" ? "\"35a\":1922" : "\"35a\":1042", page);
         }
@@ -283,7 +287,7 @@ public sealed partial class BankAccountsRenderingTests
             Incomplete review copy only. Do not file, sign or issue. This snapshot stays in chat. Regenerate after edits.
             Check the current instructions, missing lines, attachments, names, identifiers and elections offline. Blank fields are unresolved or outside this calculation.
             Tax rules · 2025 revision 5 · 56A509827AFA1D8DEBBFDE899F8603FCD6025DF846A83FF49C724C84FCDFCA32
-            CA-ROWS/1 birch,loft|north:primary,south:spouse|2|build=7:330000:12:66000,2021:10:132000:7:33000:10:13200|earn=12000,8000
+            CA-ROWS/1 birch,loft|north:primary,south:spouse|2|build=7:330000:12:66000,h2021:10:99000:sl:11550~2022:7:33000:table:2950+7:33000+10:13200|earn=12000,8000
             CA-E/1 2 120000.00,16500.00,120000.00,1800.00
             Download in Finance. The private ZIP contains federal PDF drafts and separate state worksheets.
             ```text
@@ -326,13 +330,24 @@ public sealed partial class BankAccountsRenderingTests
             reply.Replace("A19=200", "A19=201")));
         Assert.Contains("\"17\":4800", guide);
         Assert.Contains("\"22\":5450", guide);
+        Assert.Contains("\"Remaining\":83850", guide);
+        Assert.Contains("\"Accumulated\":4150", guide);
+        foreach (string invalid in new[] { "33000:table:2951", "33000:ads:2950", "33000:table:0",
+            "33000:table:2950+2:10", "33000:table:2950~", "33000:table:2950+" })
+            Assert.Throws<InvalidDataException>(() => ReturnForms2026.CreateOfficialTransfer(title,
+                reply.Replace("33000:table:2950", invalid)));
+        Assert.Throws<InvalidDataException>(() => ReturnForms2026.CreateOfficialTransfer(title,
+            reply.Replace("2022:7:33000:table:2950", "2021:7:33000:sl:4150")));
+        // A saved 0.24 transfer can still be reopened without inferring historical basis.
+        Assert.NotEmpty(ReturnForms2026.CreateOfficialTransfer(title, reply.Replace(
+            "h2021:10:99000:sl:11550~2022:7:33000:table:2950+7:33000+10:13200", "2021:10:132000:7:33000:10:13200")));
         foreach (string change in new[] { "7:330000:12:66001,2021:10:132000:7:33000:10:13200:2:90",
             "7:330000:12:66000,2025:10:132000:7:33000:10:13200", "7:330000:6:66000,0",
             "7:330000:13:66000,0", "7:330000:12:66000,1996:10:132000:7:33000:10:13200",
             "7:330000:12:66000,2021:10:132000:7:33000:10:1320", "7:330000:12:66000",
             "7:330000:12:66000,2021:10:130000:7:33000:10:13200", "7:330000:12:66000,2021:10:132000:7:33000:10:013200" })
             Assert.Throws<InvalidDataException>(() => ReturnForms2026.CreateOfficialTransfer(title,
-                reply.Replace("7:330000:12:66000,2021:10:132000:7:33000:10:13200", change)));
+                reply.Replace("7:330000:12:66000,h2021:10:99000:sl:11550~2022:7:33000:table:2950+7:33000+10:13200", change)));
         if (Environment.GetEnvironmentVariable("CSWEET_TEST_PACKET_DIR") is { Length: > 0 } folder)
         {
             File.WriteAllBytes(Path.Combine(folder, "official-improvements25.zip"), bytes);
@@ -379,6 +394,11 @@ public sealed partial class BankAccountsRenderingTests
         foreach (var key in new[] { "\"M2_1\":10000", "\"M2_2a\":2000", "\"M2_6a\":6000", "\"M2_9\":26000",
             "\"M1_9\":20000", "\"L14d\":26800", "\"L22d\":26800", "\"L21d\":26000", "\"assets\":26800" })
             Assert.Equal(3, text.Split(key).Length);
+        Assert.Contains("Form 1065 · Schedule B", text);
+        Assert.Contains("\"scheduleB4Yes\"", text);
+        Assert.Contains("\"scheduleB33No\"", text);
+        Assert.Contains("\"pr_phone\"", text);
+        Assert.DoesNotContain("5595550100", text);
         Assert.Contains("\"K19a\":6200", text);
         Assert.Contains("\"K19aCA\":6200", text);
         Assert.Contains("\"19F\":3600", text);

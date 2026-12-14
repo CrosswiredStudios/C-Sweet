@@ -85,6 +85,13 @@ async function verify(page, sample) {
     assert.match(await error.innerText(), business ? /Answer Form 1065 Schedule B/ : /Answer Schedule E/);
     await choice.selectOption("no");
     if (sample === "improvements25") {
+        const ledger = await download(page, page.getByRole("button",{name:"Save rental depreciation records (.csv)"}),
+            "2025-rental-depreciation.csv");
+        const rows = ledger.toString().trim().split("\r\n");
+        assert.equal(rows.length, 7);
+        assert.equal(rows[3], "loft,Building,2021,10,99000,sl,11550,3600,15150,83850");
+        assert.equal(rows[4], "loft,Improvement 1,2022,7,33000,table,2950,1200,4150,28850");
+        assert.equal(rows[6], "loft,New improvement 2,2025,10,13200,sl,0,100,100,13100");
         await review.click();
         assert.match(await error.innerText(), /line 19/);
         await description.fill("Association dues");
@@ -107,6 +114,26 @@ async function verify(page, sample) {
         const redacted = await saveForm(page, "1065");
         assert.match(redacted, /26800/);
         assert.doesNotMatch(redacted, /Test LLC|123456780|12-3456780/);
+        await page.locator("#scheduleBMode").selectOption("include");
+        assert(await output.isHidden());
+        await review.click();
+        assert.match(await error.innerText(),/question 3a/);
+        const schedule=page.locator("#scheduleBChecks");
+        await page.locator("#scheduleBScope").selectOption("verified");
+        for(const select of await schedule.locator("select[id^=b]").all())
+            await select.selectOption((await select.getAttribute("id"))==="b4"?"yes":"no");
+        await schedule.locator("select:not([id])").selectOption("verified");
+        await review.click();
+        assert.equal(await error.innerText(),"");
+        const reviewed=await saveForm(page,"1065");
+        assert.match(reviewed,/c2_6\[0\]/);
+        assert.match(reviewed,/c4_6\[1\]/);
+        assert.doesNotMatch(reviewed,/f4_10/);
+        await page.locator("#b33").selectOption("yes");
+        await review.click();
+        assert.match(await error.innerText(),/Schedule B-2/);
+        await page.locator("#b33").selectOption("no");
+        await schedule.locator("select:not([id])").selectOption("verified");
         await page.locator("#personal").check();
         assert(await output.isHidden());
         const inputs = await page.locator("#identity input, #identity select").all();
@@ -114,7 +141,8 @@ async function verify(page, sample) {
             "Test LLC","123 Demo","Fresno","93701","123456780","202500001234","Retail","Household goods",
             "455219","455219","2021-04-07","2022-06-08","cash",
             "Partner One","1 Demo","Fresno","93701","123456789","manager","USA",
-            "Partner Two","2 Demo","Fresno","93701","234567890","otherMember"
+            "Partner Two","2 Demo","Fresno","93701","234567890","otherMember",
+            "Sam","Lake","123 Demo","Fresno","93701","5595550100"
         ];
         assert.equal(inputs.length, values.length);
         for (const [i, input] of inputs.entries()) {
@@ -125,6 +153,8 @@ async function verify(page, sample) {
         assert.equal(await error.innerText(), "");
         const identified = await saveForm(page, "1065");
         assert.match(identified, /Test LLC/);
+        assert.match(identified, /5595550100/);
+        assert.match(identified, /Sam/);
         assert.match(identified, /12-3456780/);
         assert.doesNotMatch(identified, /123-?45-?6789|234-?56-?7890/);
         const member=await saveForm(page,"K1-01",true);
@@ -184,6 +214,11 @@ async function verify(page, sample) {
     assert.equal(await page.locator("#downloads").textContent(), "");
     assert.equal(await page.locator("#pdfError").textContent(), "");
     assert.equal(await choice.inputValue(), "");
+    if (business) {
+        assert.equal(await page.locator("#scheduleBMode").inputValue(),"manual");
+        assert(await page.locator("#scheduleBChecks").isHidden());
+        assert.equal(await page.locator("#b33").inputValue(),"");
+    }
     if (sample === "improvements25") assert.equal(await description.inputValue(), "");
     assert(await page.locator("#identity input").evaluateAll(items => items.every(x => !x.value)));
     assert.equal(await page.locator("input:checked").count(), 0);

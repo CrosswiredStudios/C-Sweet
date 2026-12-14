@@ -95,8 +95,19 @@ public sealed partial class BankAccountsRenderingTests
             await renderer.Select(building, 1, "2021", "oninput");
             await renderer.Select(building, 5, "13200", "oninput");
             await renderer.Select(building, 6, "10", "oninput");
+            await renderer.Select(building, 1, "sl");
+            await renderer.Select(building, 7, "41500", "oninput");
+            await renderer.Click(building, "Add earlier improvement");
+            await renderer.Select(building, 8, "33000", "oninput");
+            await renderer.Select(building, 9, "2950", "oninput");
+            await renderer.Select(building, 10, "2022", "oninput");
+            await renderer.Select(building, 11, "7", "oninput");
+            await renderer.Select(building, 2, "table");
             await renderer.Click(building, "Review depreciation");
-            Assert.True(renderer.HasInput(chat.Id, "rental birch building 330000 2021 7 addition 66000 12 addition 13200 10"));
+            Assert.True(renderer.HasInput(chat.Id, "rental birch building 330000 2021 7 prior sl 41500 asset 33000 2022 7 table 2950 addition 66000 12 addition 13200 10"));
+            await renderer.Click(building, "Remove earlier improvement");
+            await renderer.Click(building, "Review depreciation");
+            Assert.True(renderer.HasInput(chat.Id, "rental birch building 330000 2021 7 prior sl 41500 addition 66000 12 addition 13200 10"));
 
             int treatment = await Render(FormReply("treatment25", Step("k1 north spouse treatment")));
             await renderer.Select(treatment, 0, "nonpassive");

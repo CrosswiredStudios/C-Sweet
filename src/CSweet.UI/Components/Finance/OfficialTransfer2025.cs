@@ -9,7 +9,7 @@ namespace CSweet.UI.Components.Finance;
 
 public static partial class ReturnForms2026
 {
-    private const string OfficialPin = "CC79B39B86DE09439915D99243EA2D5C3FCC938C4D8AF511DA4324839D542626";
+    private const string OfficialPin = "FF986C85F6E15EA3C38045C7489BA5CF7C957A1705F256A20C183011E8D36FC4";
     private const string Witness = "CA-W2/1 ", WagePayments = "CA-W2/2 ", SchedulePayments = "CA-E/2 ";
 
     private const string ScheduleWitness = "CA-E/1 ", Roster = "CA-ROWS/1 ", EntityWitness = "CA-LLC/1 ";
@@ -82,6 +82,14 @@ public static partial class ReturnForms2026
             throw Invalid();
         }
 
+        private int[][]? _residential;
+        internal decimal Residential(int year, int month)
+        {
+            _residential ??= ReadSource(source, "ResidentialTable.csv").Split('\n', StringSplitOptions.RemoveEmptyEntries)
+                .Select(row => row.Split(',').Select(n => int.Parse(n, Invariant)).ToArray()).ToArray();
+            return _residential[year - 1][month] / 100000m;
+        }
+
         private sealed record Bands(decimal[] FederalEdges, decimal[] FederalRates,
             decimal[] StateEdges, decimal[] StateRates, decimal[] StateFixed);
         private Bands Rates(bool joint) =>
@@ -134,7 +142,7 @@ public static partial class ReturnForms2026
         int deduction = joint ? Limits.JointStandard : Limits.SingleStandard;
         var extra = new Dictionary<string, Dictionary<string, decimal>>();
         if (order == null && sheets.Any(s => s.Kind is not ("1040" or "8812" or "S3"))) throw Invalid();
-        var (schedule, qbi) = order == null ? (0, 0) : ActivityLines(order, sheets, extra, joint);
+        var (schedule, qbi) = order == null ? (0, 0) : ActivityLines(order, sheets, extra, joint, tables);
         if (order != null) PassiveForms(wage, order, extra["E"], extra);
         var jobs = extra.Where(p => p.Key is "SE-primary" or "SE-spouse").Select(p => p.Value).ToArray();
         if (wage + jobs.Sum(j => j["6"]) > (joint ? Limits.SeJointThreshold : Limits.SeThreshold)) throw Invalid();
@@ -319,7 +327,7 @@ public static partial class ReturnForms2026
         });
         var data = JsonSerializer.Serialize(new
         {
-            prepayments = evidence?.Payments, originals, statements, basis = order?.Basis ?? [],
+            prepayments = evidence?.Payments, originals, statements, basis = order?.Basis ?? [], assets = order?.Assets ?? [],
             caseTitle = title, business, members, properties = order?.Properties ?? [], owners = order?.Owners ?? [],
             qualified = order?.Qualified ?? 0, joint = !business && sheets.Single(x => x.Kind == "1040").Get("status") == 2,
             kids = evidence?.Children ?? 0, jobs = evidence?.Jobs ?? [], lines,

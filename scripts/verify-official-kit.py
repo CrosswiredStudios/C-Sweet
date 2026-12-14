@@ -189,6 +189,36 @@ if(data.business) {
     }
     assert.equal(JSON.stringify(data.lines),before);
 }
+if(checkedBooks(data)) {
+    const answers=Object.fromEntries(scheduleBQuestions().map(([key])=>[key,"no"]));
+    answers["4"]="yes";
+    answers.authority="verified";
+    answers.scope="verified";
+    const representative={first:"Sam",last:"Lake",street:"123 Demo",city:"Fresno",zip:"93701",phone:"5595550100"};
+    const profile={...person,representative};
+    const review=(changes,caseData=data,identity=profile)=>prepare(caseData,identity,{reporting},undefined,{...answers,...changes});
+    assert(!completed["1065"].some(f=>f.key.startsWith("scheduleB") || f.key.startsWith("pr_")));
+    for(const [key] of scheduleBQuestions()) {
+        assert.throws(()=>review({[key]:""}),/Schedule B/);
+        if(key!=="4") assert.throws(()=>review({[key]:"yes"}),/Schedule B/);
+    }
+    assert.throws(()=>review({scope:""}),/Schedule M-3/);
+    assert.throws(()=>review({authority:""}),/authorized/);
+    assert.throws(()=>review({},data,{...profile,representative:{...representative,phone:"555"}}),/representative/);
+    assert.throws(()=>review({},data,{...profile,representative:{...representative,street:"P.O. Box 123"}}),/representative/);
+    const redactedB=review({},data,null)["1065"];
+    assert(!redactedB.some(f=>f.key.startsWith("pr_")));
+    assert(redactedB.some(f=>f.key==="scheduleB4Yes"));
+    assert(review({4:"no"})["1065"].some(f=>f.key==="scheduleB4No"));
+    for(const [k,n] of [["1a",250000],["assets",1000000]]) {
+        const larger=structuredClone(data);
+        larger.lines["1065"][k]=n;
+        assert(review({},larger)["1065"].some(f=>f.key==="scheduleB4No"));
+        larger.lines["1065"][k]--;
+        assert(review({},larger)["1065"].some(f=>f.key==="scheduleB4Yes"));
+    }
+    completed=review({});
+}
 const output=Object.entries(completed).map(([name,fields])=>[name,xfdf(name,fields)]);
 const first=Object.keys(completed)[0], rows=completed[first];
 assert.throws(()=>TaxPdf.fill(data,first,[...rows,rows[0]]),/Duplicate|Conflicting/);
@@ -696,6 +726,17 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
                 else:
                     check(any(n.endswith(".f1_34[0]") and v == amount for n,v in pairs), "member allocation")
             if key == "1065":
+                if sample == "books25":
+                    for page, numbers in [(2,[4,5,7,8,9,10,11,12,13]), (3,[1,2,5,6,9,10,11,12,13,14,15,16]), (4,[1,2,3,4,6])]:
+                        for number in numbers:
+                            check(any(n.endswith(f".c{page}_{number}[1]") and v=="2" for n,v in pairs), f"Schedule B page {page} checkbox {number}")
+                    check(any(n.endswith(".c2_6[0]") and v=="1" for n,v in pairs), "Schedule B question 4")
+                    for field in ("f3_6","f3_7","f3_8","f3_11"):
+                        check(any(n.endswith(f".{field}[0]") and v=="0" for n,v in pairs), "Schedule B foreign count")
+                    for number, expected in enumerate(["Sam","Lake","123 Demo","Fresno","CA","93701","5595550100"],4):
+                        check(any(n.endswith(f".f4_{number:02}[0]") and v==expected for n,v in pairs), "Schedule B representative")
+                    check(not any(".c3_3[" in n or ".c3_4[" in n or ".c4_5[" in n or ".f4_11[" in n for n,v in pairs),
+                          "unexpected Schedule B elections or designated individual")
                 required = sample in ("statement25","books25","members25","negative-llc25")
                 choice = "1" if required else "2"
                 check(any(n.endswith(f".c3_7[{int(choice)-1}]") and v == choice for n,v in pairs), "1065 question 16a")

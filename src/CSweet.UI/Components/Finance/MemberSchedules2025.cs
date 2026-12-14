@@ -25,38 +25,57 @@ public static partial class ReturnForms2026
         value.StartsWith('-') && value != "-0" ? -Whole(value[1..]) : Whole(value);
 
     private static void BuildingForms(ActivityOrder order, Dictionary<string, decimal> e,
-        Dictionary<string, Dictionary<string, decimal>> result)
+        Dictionary<string, Dictionary<string, decimal>> result, PublishedTables tables)
     {
         if (order.Buildings.Length == 0) return;
         if (order.Buildings.Length != order.Properties.Length) throw Invalid();
         foreach (var (i, row) in order.Buildings.Index())
         {
             if (row == "0") continue;
-            // Month:basis pairs are assets placed this year. A leading year
-            // denotes an older building followed by one or two new additions.
-            int[] parts = row.Split(':').Select(Whole).ToArray();
-            bool prior = parts.Length is 5 or 7;
-            if (!prior && parts.Length is not (2 or 4)) throw Invalid();
-            int year = prior ? parts[0] : 2025;
-            int month = parts[prior ? 1 : 0], basis = parts[prior ? 2 : 1];
             char col = "ABC"[i];
-            if (year < 1987 || prior && year >= 2025 || month is < 1 or > 12 || basis == 0 ||
-                (2025 - year) * 12 - month >= Limits.ResidentialRecoveryMonths - 12 ||
-                !prior && e[col + "days"] > 366 - new DateTime(2025, month, 1).DayOfYear) throw Invalid();
             Dictionary<string, decimal> form = new() { ["23a"] = 0, ["23b"] = 0 };
             decimal total = 0;
-            if (prior) total = form["17"] = Round(basis * 12m / Limits.ResidentialRecoveryMonths, 0);
-            int first = prior ? 3 : 0;
-            for (int index = first; index < parts.Length; index += 2)
+            int[] parts;
+            bool prior;
+            if (row.StartsWith('h'))
+            {
+                var groups = row.Split('+');
+                if (groups.Length > 3 || groups.Skip(1).Any(x => x.Split(':').Length != 2)) throw Invalid();
+                total = form["17"] = CheckResidentialHistory(order, i, groups[0], tables);
+                parts = groups.Skip(1).SelectMany(x => x.Split(':').Select(Whole)).ToArray();
+                prior = true;
+            }
+            else
+            {
+                // Retain readability of earlier transfers with a single prior
+                // building and new improvements. They contain no opening balance.
+                parts = row.Split(':').Select(Whole).ToArray();
+                prior = parts.Length is 5 or 7;
+                if (prior)
+                {
+                    int year = parts[0], month = parts[1], basis = parts[2];
+                    if (year is < 1987 or >= 2025 || month is < 1 or > 12 || basis == 0 ||
+                        (2025 - year) * 12 - month >= Limits.ResidentialRecoveryMonths - 12) throw Invalid();
+                    total = form["17"] = Round(basis * 12m / Limits.ResidentialRecoveryMonths, 0);
+                    parts = parts[3..];
+                }
+                else if (parts.Length is not (2 or 4)) throw Invalid();
+            }
+            for (int index = 0; index < parts.Length; index += 2)
             {
                 int service = parts[index], cost = parts[index + 1];
-                if (service is < 1 or > 12 || !prior && service < month || cost == 0) throw Invalid();
-                string line = index == first ? "19i" : "19iSecond";
+                if (service is < 1 or > 12 || cost == 0 || !prior && (service < parts[0] ||
+                    e[col + "days"] > 366 - new DateTime(2025, parts[0], 1).DayOfYear)) throw Invalid();
+                string line = index == 0 ? "19i" : "19iSecond";
                 form[line + "Date"] = service;
                 form[line + "Basis"] = cost;
                 total += form[line] = Round(cost * (12.5m - service) / Limits.ResidentialRecoveryMonths, 0);
+                if (!prior || row.StartsWith('h'))
+                    order.Assets.Add(new(order.Properties[i], !prior && index == 0 ? "Building" : $"New improvement {index / 2 + (prior ? 1 : 0)}",
+                        2025, service, cost, "sl", 0, form[line]));
             }
             if (total != e[col + "18"]) throw Invalid();
+            if (parts.Length == 0) continue; // Ongoing assets only. No current service row.
             form["22"] = total;
             result["4562-" + col] = form;
         }

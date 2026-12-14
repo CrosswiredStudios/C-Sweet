@@ -173,6 +173,21 @@ def bindings(kind, raw):
         widget("noEntities", 2, 8, "2")
         widget("hasOwners", 2, 9, "1")
         widget("noOwners", 2, 10, "2")
+        # Form 1065 Schedule B. A separate offline review is available for
+        # checked domestic cash books. Never select reserved boxes.
+        for page, questions in [
+                (2, {"3a":12, "3b":34, "5":63, "6":65, "7":67, "8":70, "9":72, "10a":75, "10b":79}),
+                (3, {"10c":3, "10d":6, "12":11, "14":15, "19":24, "20":26, "21":28,
+                     "22":30, "23":33, "24":35, "25":37, "27":41}),
+                (4, {"28":3, "29a":5, "29b":7, "30":9, "33":12})]:
+            for number, index in questions.items():
+                widget("scheduleB" + number + "No", page, index, "2")
+        widget("scheduleB4Yes", 2, 60, "1")
+        widget("scheduleB4No", 2, 61, "2")
+        for number, index in [(15,16), (17,21), (18,22), (26,39)]:
+            widget(f"scheduleB{number}Count", 3, index)
+        for i, key in enumerate(["first", "last", "street", "city", "state", "zip", "phone"], 14):
+            widget("pr_" + key, 4, i)
         # Schedule B questions 16a and 16b.
         widget("1099yes", 3, 17, "1")
         widget("1099no", 3, 18, "2")
@@ -287,6 +302,7 @@ def build(folder, agent):
         add("fields.json", json.dumps(maps, sort_keys=True, separators=(',', ':')).encode())
         for name, pin in [('FederalTable', rules['FederalTableSha256']),
                           ('CaliforniaTable', rules['California']['TableSha256']),
+                          ('ResidentialTable', '6CC8A90A69BFA8A6ACE3F33880B5A409EFF9414EC8DB2E24FFD14BBF9D7074F5'),
                           ('EarnedCredit', rules['EarnedCredit']['TableSha256'])]:
             add(name + '.csv', checked(root / (name + "2025.csv"), pin, True))
         # Use the same reviewed annual data to independently check returns above the printed tables.
