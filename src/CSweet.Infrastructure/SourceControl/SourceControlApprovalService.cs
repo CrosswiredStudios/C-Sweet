@@ -29,8 +29,6 @@ public sealed class SourceControlApprovalService(
         await CSweet.Infrastructure.Core.EmployeeActionExpiration.ReconcileAsync(db, organizationId, cancellationToken);
         if (!request.Approved && string.IsNullOrWhiteSpace(request.Feedback))
             throw new ArgumentException("Explain why the request was rejected so the requester can act on it.");
-        if (request.Feedback?.Length > 2048)
-            throw new ArgumentException("Approval feedback is too long.");
 
         var approval = await db.SourceControlApprovals.SingleOrDefaultAsync(candidate =>
             candidate.OrganizationId == organizationId && candidate.Id == approvalId,

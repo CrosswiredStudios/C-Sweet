@@ -20,9 +20,9 @@
             </MudSelect>
             <MudButton Disabled="@(!_existingBusiness.HasValue || _saving)" OnClick="ResumeExisting">Continue with this business</MudButton><MudDivider Class="my-4" />
         }
-        <MudTextField T="string" @bind-Value="_name" Label="Business name" Required="true" MaxLength="256" Immediate="true" Disabled="_saving" Variant="Variant.Outlined" />
-        <MudTextField T="string" @bind-Value="_industry" Label="Industry (optional)" MaxLength="160" Immediate="true" Disabled="_saving" Variant="Variant.Outlined" />
-        <MudTextField T="string" @bind-Value="_mission" Label="Mission (optional)" Lines="3" MaxLength="4096" Immediate="true" Disabled="_saving" Variant="Variant.Outlined" />
+        <MudTextField T="string" @bind-Value="_name" Label="Business name" Required="true" Immediate="true" Disabled="_saving" Variant="Variant.Outlined" />
+        <MudTextField T="string" @bind-Value="_industry" Label="Industry (optional)" Immediate="true" Disabled="_saving" Variant="Variant.Outlined" />
+        <MudTextField T="string" @bind-Value="_mission" Label="Mission (optional)" Lines="3" Immediate="true" Disabled="_saving" Variant="Variant.Outlined" />
         <details class="mt-4"><summary>Finances</summary>
             <MudStack Class="mt-2" Spacing="2">
                 <MudCheckBox T="bool" @bind-Value="_capInference" Disabled="_saving" Label="Set a monthly paid inference limit" />

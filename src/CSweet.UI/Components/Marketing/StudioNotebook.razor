@@ -28,9 +28,9 @@
         @if(item.Kind=="Spend")
         { <p>Only record completed spending with a reference. It counts immediately toward costs.</p> }
     }
-    <label>@(Inbox?"Sender or subject":"Title")<input @bind="item.Title" maxlength="160"/></label>
-    <label>@(Inbox?"Message or draft reply":"Notes")<textarea @bind="item.Detail" maxlength="6000" rows="5"></textarea></label>
-    <label>Source or reference<input @bind="item.Source" maxlength="500" /></label>
+    <label>@(Inbox?"Sender or subject":"Title")<input @bind="item.Title"/></label>
+    <label>@(Inbox?"Message or draft reply":"Notes")<textarea @bind="item.Detail" rows="5"></textarea></label>
+    <label>Source or reference<input @bind="item.Source" /></label>
     <div class="fields">
         @if(item.Kind is "Spend" or "Opportunity" or "Reservation")
         { <label>@(item.Kind=="Opportunity"?"Quote":"Amount") · @State.Board.Policy.Currency<input type="number" step="0.01" min="0" @bind="item.Amount"/></label> }

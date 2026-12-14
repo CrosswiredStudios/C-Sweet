@@ -29,7 +29,7 @@
             <label class="doc-field">
                 @L["Documents.Title"]
                 <input class="doc-control title-input" @ref="_titleInput" placeholder="@L["Documents.TitleHint"]"
-                       required maxlength="512" @bind="_title" @bind:event="oninput" />
+                       required @bind="_title" @bind:event="oninput" />
             </label>
             <div class="metadata">
                 <label class="doc-field">

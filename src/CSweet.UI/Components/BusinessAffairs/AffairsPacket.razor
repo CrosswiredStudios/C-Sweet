@@ -36,7 +36,7 @@
         {
             <p>Details to check · @string.Join(", ", gaps)</p>
         }
-        <label>Questions to include (optional)<textarea maxlength="1000" @bind="_questions"></textarea></label>
+        <label>Questions to include (optional)<textarea @bind="_questions"></textarea></label>
         <label class="option"><input type="checkbox" @bind="_notes" /> Include officer details, business activity and private notes</label>
         @if (Workspace.Protection?.CanStoreOriginal == true && Eligible.Any() && !_showFiles)
         {

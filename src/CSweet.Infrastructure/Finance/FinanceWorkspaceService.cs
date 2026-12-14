@@ -145,7 +145,7 @@ public sealed partial class BankFeedService
         else
         {
             if (!(personal ? FinanceCategories.Personal : FinanceCategories.Company).Contains(review.Category) ||
-                review.Note == null || review.Note.Length > 500 || review.Note.Any(char.IsControl) ||
+                review.Note == null || review.Note.Any(char.IsControl) ||
                 review.DocumentId.HasValue != review.DocumentRevisionId.HasValue ||
                 personal && review.DocumentId != null ||
                 review.TaxReview && review.Category is FinanceCategories.Transfer or FinanceCategories.Excluded)

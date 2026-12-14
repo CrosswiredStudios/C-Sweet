@@ -6,17 +6,17 @@ public static class RepositoryBriefValidator
 {
     public static void ValidateReview(RepositoryBusinessReview review)
     {
-        if (review is null || string.IsNullOrWhiteSpace(review.BusinessName) || review.BusinessName.Length > 256 ||
-            review.Industry is null || review.Industry.Length > 160 || review.Mission is null || review.Mission.Length > 4096 ||
-            review.NextGoal is null || review.NextGoal.Length > 4096 || review.Summary is null || review.Summary.Length > 16000 ||
+        if (review is null || string.IsNullOrWhiteSpace(review.BusinessName) ||
+            review.Industry is null || review.Mission is null ||
+            review.NextGoal is null || review.Summary is null ||
             review.Projects is null || review.Projects.Count > 50 || review.OpenQuestions is null ||
-            review.OpenQuestions.Count > 20 || review.OpenQuestions.Any(x => x is null || x.Length > 2048))
-            throw new ArgumentException("Review the business name and keep the company and project brief within the displayed limits.");
+            review.OpenQuestions.Count > 20 || review.OpenQuestions.Any(x => x is null))
+            throw new ArgumentException("Check the business name, company brief, project list and open questions.");
         foreach (var project in review.Projects)
-            if (project is null || project.SourceId is null || project.Name is null || project.Name.Length > 256 ||
-                project.Summary is null || project.Summary.Length > 6000 || project.Technology is null || project.Technology.Length > 512 ||
-                project.CurrentState is null || project.CurrentState.Length > 2048 || project.Evidence is null || project.Evidence.Count > 80)
-                throw new ArgumentException("One of the project summaries is invalid or too large.");
+            if (project is null || project.SourceId is null || project.Name is null ||
+                project.Summary is null || project.Technology is null ||
+                project.CurrentState is null || project.Evidence is null || project.Evidence.Count > 80)
+                throw new ArgumentException("Check the project summaries and evidence lists.");
     }
 
     public static void ValidateEvidence(IReadOnlyList<RepositoryProjectBrief> projects, IReadOnlyList<RepositoryAnalysisInput> inputs)

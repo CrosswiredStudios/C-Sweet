@@ -16,7 +16,7 @@ public sealed partial class WorkOrchestrationService
         Guid applicationUserId, CreateLinkedDefectRequest request, CancellationToken cancellationToken = default)
     {
         ValidateIdempotencyKey(request.IdempotencyKey);
-        if (string.IsNullOrWhiteSpace(request.Description) || string.IsNullOrWhiteSpace(request.Title) || request.Title.Length > 500)
+        if (string.IsNullOrWhiteSpace(request.Description) || string.IsNullOrWhiteSpace(request.Title))
             throw new ArgumentException("Provide a concise bug title and the observed defect with reproduction steps.");
         await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
         var member = await ResolveMemberAsync(organizationId, applicationUserId, cancellationToken);

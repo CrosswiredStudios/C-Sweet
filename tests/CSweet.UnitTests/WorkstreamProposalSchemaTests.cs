@@ -89,6 +89,7 @@ public sealed class WorkstreamProposalSchemaTests
         }
         await db.SaveChangesAsync();
         var request = Proposal() with { AccountableManagerOrganizationUserId = actor,
+            Outcome = new string('a', 16_000) + " final outcome", Rationale = new string('b', 12_000),
             ExistingProjectId = scenario is "import" or "stale" or "foreign" or "identity-only" ? project : null,
             ExpectedProjectRevision = scenario is "import" or "foreign" or "revision-only" ? 1 : scenario == "stale" ? 2 : null };
         var capability = WorkstreamCapabilityNames.PlanProposeV2;
@@ -110,6 +111,8 @@ public sealed class WorkstreamProposalSchemaTests
         if (accepted)
         {
             var receipt = Assert.Single(db.ActionProposals);
+            using var stored = JsonDocument.Parse(receipt.PayloadJson);
+            Assert.Equal(request.Outcome, stored.RootElement.GetProperty("payload").GetProperty("outcome").GetString());
             Assert.True((await Submit()).Succeeded);
             Assert.Equal(receipt.Id, Assert.Single(db.ActionProposals).Id);
             Assert.Contains(db.AgentPlatformEventOutbox, e => e.EventType == "com.csweet.project-approval.requested.v1");

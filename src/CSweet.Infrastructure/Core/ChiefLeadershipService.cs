@@ -43,7 +43,7 @@ public sealed partial class ChiefLeadershipService(CSweetDbContext db, TimeProvi
         if (request.ProfileVersion < 1 || request.ProfileKey.Length > 80 ||
             !new[] { "general", "game-studio", "saas", "ecommerce", "professional-services", "media-content", "custom" }.Contains(request.ProfileKey) ||
             request.Domains.Count is < 2 or > 4 || request.Domains.Any(x => x is null) || request.Domains.Select(x => x.Id).Distinct().Count() != request.Domains.Count ||
-            request.Domains.Any(x => x is null || string.IsNullOrWhiteSpace(x.Id) || !ValidKey(x.Id) || string.IsNullOrWhiteSpace(x.Label) || x.Label.Length > 160 || string.IsNullOrWhiteSpace(x.Description) || x.Description.Length > 2048))
+            request.Domains.Any(x => x is null || string.IsNullOrWhiteSpace(x.Id) || !ValidKey(x.Id) || string.IsNullOrWhiteSpace(x.Label) || string.IsNullOrWhiteSpace(x.Description)))
             throw new ArgumentException("A supported profile and two to four distinct bounded focus domains are required.");
         (ChatTurn Turn, ConversationMessage Message, OrganizationUser Owner)? explicitSource = null;
         if (request.OwnerTurnId is { } ownerTurn)

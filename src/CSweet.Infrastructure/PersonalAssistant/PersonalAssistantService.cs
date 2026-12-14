@@ -124,7 +124,7 @@ public sealed class PersonalAssistantService(CSweetDbContext db, BundledPersonal
 
     public async Task<PersonalAssistantMessageResponse> SendAsync(Guid userId, SendPersonalAssistantMessageRequest request, CancellationToken token = default)
     {
-        if (string.IsNullOrWhiteSpace(request.Content) || request.Content.Length > 16000 ||
+        if (string.IsNullOrWhiteSpace(request.Content) ||
             string.IsNullOrWhiteSpace(request.IdempotencyKey) || request.IdempotencyKey.Length > 160)
             throw new ArgumentException("Enter a bounded message and a stable request key.");
         var installation = await RequireInstallationAsync(userId, token);

@@ -169,7 +169,7 @@ public sealed partial class ProjectHealthService
 
     private static string ValidateText(string value)
     {
-        if (string.IsNullOrWhiteSpace(value) || value.Length > 8192) throw new ArgumentException("Report text must contain 1–8192 characters.");
+        if (string.IsNullOrWhiteSpace(value)) throw new ArgumentException("Report text is required.");
         return AuditPayloadSanitizer.RedactText(value);
     }
 

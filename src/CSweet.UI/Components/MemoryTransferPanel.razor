@@ -45,7 +45,7 @@
                     <MudButton OnClick="@(() => _items.Remove(item))" Disabled="Frozen">@L["Common.Remove"]</MudButton>
                 </MudStack>
             }
-            <MudTextField T="string" Label="@L["MemoryTransferPanel.HandoffNotes"]" @bind-Value="_debrief" Lines="3" MaxLength="16000" Disabled="Frozen" />
+            <MudTextField T="string" Label="@L["MemoryTransferPanel.HandoffNotes"]" @bind-Value="_debrief" Lines="3" Disabled="Frozen" />
             <MudSelect T="string" Label="@L["MemoryTransferPanel.NotesSensitivity"]" @bind-Value="_sensitivity" Disabled="Frozen">
                 @foreach (var value in new[] { "Personal", "Confidential", "Restricted" })
                 { <MudSelectItem T="string" Value="value">@value</MudSelectItem> }

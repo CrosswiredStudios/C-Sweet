@@ -22,8 +22,8 @@
             <MudText Typo="Typo.caption">@(_step == 1 ? "Business and initial workforce" : _step == 2 ? "Model variants and evaluations" : "Review and launch")</MudText>
             @if (_step == 1)
             {
-                <MudTextField Label="@L["Benchmarks.Name"]" @bind-Value="_name" MaxLength="256" Class="mt-3" />
-                <MudTextField Label="@L["Benchmarks.SharedGoal"]" @bind-Value="_goal" Lines="4" MaxLength="16000" />
+                <MudTextField Label="@L["Benchmarks.Name"]" @bind-Value="_name" Class="mt-3" />
+                <MudTextField Label="@L["Benchmarks.SharedGoal"]" @bind-Value="_goal" Lines="4" />
                 <MudText Typo="Typo.subtitle1" Class="mt-4">@L["Benchmarks.InitialHiringPlan"]</MudText>
                 <MudText Typo="Typo.caption">@L["Benchmarks.TheFirstAgentLeadsDelivery"]</MudText>
                 <div class="benchmark-toolbar">

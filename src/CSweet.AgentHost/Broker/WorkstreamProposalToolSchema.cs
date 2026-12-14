@@ -11,13 +11,10 @@ internal static class WorkstreamProposalToolSchema
     private static JsonElement Create()
     {
         var schema = JsonNode.Parse(ContractToolSchema.Create(typeof(WorkstreamPlanProposalV2Request)).GetRawText())!;
-        // Types/property names come from the wire contract. Explicit business bounds remain
-        // broker policy; adding a contract property can no longer silently omit it here.
+        // The wire contract supplies the fields. Require content without imposing a prose length limit.
         var properties = schema["properties"]!;
         properties["name"]!["minLength"] = 1;
-        properties["name"]!["maxLength"] = 240;
         properties["outcome"]!["minLength"] = 1;
-        properties["outcome"]!["maxLength"] = 4000;
         properties["profileVersion"]!["minimum"] = 1;
         properties["expectedProjectRevision"]!["minimum"] = 1;
         schema["required"] = JsonSerializer.SerializeToNode(new[] {

@@ -23,7 +23,7 @@ public sealed partial class AgentMemoryTransferService(CSweetDbContext db, IMemo
     {
         if (request.OperationId == Guid.Empty || request.TargetEmployeeId == Guid.Empty || request.TargetEmployeeId == employeeId ||
             request.Items is null || request.Items.Count > 32 || request.Items.Any(x => x is null || x.Id == Guid.Empty) ||
-            request.Items.Distinct().Count() != request.Items.Count || request.Debrief is null || request.Debrief.Length > 16000 ||
+            request.Items.Distinct().Count() != request.Items.Count || request.Debrief is null ||
             (request.Items.Count == 0 && string.IsNullOrWhiteSpace(request.Debrief)) ||
             !Enum.TryParse<MemorySensitivity>(request.DebriefSensitivity, out var sensitivity) || !Enum.IsDefined(sensitivity))
             throw new ArgumentException("Invalid transfer selection.");

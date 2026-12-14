@@ -30,8 +30,8 @@
     <label>Source<input @bind="source" maxlength="80" placeholder="Local radio, Facebook or a print flyer"/></label>
     <div class="fields"><label>Promotion code<input @bind="promo" maxlength="40"/></label>
     <label>Test variant<input @bind="variant" maxlength="50" placeholder="A or B"/></label></div>
-    <label>Public headline<input @bind="title" maxlength="130"/></label>
-    <label>Public offer<textarea @bind="copy" maxlength="1800"></textarea></label>
+    <label>Public headline<input @bind="title"/></label>
+    <label>Public offer<textarea @bind="copy"></textarea></label>
     <label>Optional website<input type="url" @bind="website" placeholder="https://…"/></label>
     <label><input type="checkbox" @bind="leads" /> Invite visitors to request follow-up by email</label>
     <button class="primary" @onclick="Create">@(State.PublicOrigin==null?"Create source":"Publish offer and create QR code")</button>

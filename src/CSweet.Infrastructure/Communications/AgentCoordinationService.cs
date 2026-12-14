@@ -776,8 +776,8 @@ public sealed class AgentCoordinationService(
         if (request.SessionId == Guid.Empty || string.IsNullOrWhiteSpace(request.Reason) ||
             string.IsNullOrWhiteSpace(request.IdempotencyKey))
             throw new ArgumentException("Coordination session, recovery reason, and idempotency key are required.");
-        if (request.Reason.Length > 2048 || request.IdempotencyKey.Length > 160)
-            throw new ArgumentException("The coordination recovery payload is too long.");
+        if (request.IdempotencyKey.Length > 160)
+            throw new ArgumentException("The coordination recovery key is too long.");
 
         await using var transaction = db.Database.CurrentTransaction is null && db.Database.IsRelational() ? await db.Database.BeginTransactionAsync(cancellationToken) : null;
         if (db.Database.IsNpgsql())
@@ -1163,7 +1163,7 @@ public sealed class AgentCoordinationService(
             WorkItemId = session.SourceWorkItemId.Value,
             AuthorKind = GrantSubjectKind.AutomationIdentity,
             AuthorSubjectId = session.Id, AuthorDisplayName = "C-Sweet coordination",
-            Body = body.Length <= 8192 ? body : body[..8192], Kind = kind,
+            Body = body, Kind = kind,
             CoordinationSessionId = session.Id, CausationId = session.Id.ToString("D"),
             ArtifactDigest = artifactDigest,
             IdempotencyKey = $"coordination:{session.Id:N}:{kind}:revision:{session.Revision}", CreatedAt = DateTimeOffset.UtcNow

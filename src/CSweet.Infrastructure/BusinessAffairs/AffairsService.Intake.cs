@@ -16,7 +16,6 @@ public sealed partial class AffairsService
         var actor = await Authorize(org, user, ct);
         var (row, data) = await Load(org, ct);
         CheckRevision(row, request.Revision);
-        if (request.Excerpt?.Length > 4000) throw new ArgumentException("Use an excerpt of up to 4,000 characters.");
         var file = await ReadOriginal(org, data, id, ct);
         try
         {

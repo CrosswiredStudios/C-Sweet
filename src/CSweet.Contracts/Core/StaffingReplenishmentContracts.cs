@@ -28,7 +28,7 @@ public sealed record StaffingReplenishmentProposalRequest(
     Guid TeamId,
     Guid ConversationId,
     IReadOnlyList<StaffingReplenishmentGap> Gaps,
-    [property: Required, MaxLength(4096)] string OperationalImpact,
+    [property: Required] string OperationalImpact,
     IReadOnlyList<string> InterimControls,
     [property: Required, MaxLength(128)] string DecisionFingerprint,
     [property: Required, MaxLength(160)] string IdempotencyKey);

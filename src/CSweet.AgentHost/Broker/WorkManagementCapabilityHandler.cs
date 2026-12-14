@@ -960,8 +960,6 @@ public sealed partial class WorkManagementCapabilityHandler(
             throw new ArgumentException("Sprint name is required.");
         if (input.Name.Trim().Length > 160)
             throw new ArgumentException("Sprint name cannot exceed 160 characters.");
-        if ((input.Goal?.Trim().Length ?? 0) > 2048)
-            throw new ArgumentException("Sprint goal cannot exceed 2048 characters.");
         if (input.StartsAt.HasValue && input.EndsAt.HasValue &&
             input.EndsAt <= input.StartsAt)
             throw new ArgumentException("Sprint end must be after its start.");
@@ -1658,8 +1656,6 @@ public sealed partial class WorkManagementCapabilityHandler(
         var description = input.Description?.Trim() ?? string.Empty;
         if (string.IsNullOrWhiteSpace(name) || name.Length > 160)
             throw new ArgumentException("Board name must be 1-160 characters.");
-        if (description.Length > 2048)
-            throw new ArgumentException("Board description must not exceed 2048 characters.");
 
         var actorId = await db.CoreOrganizationUsers.AsNoTracking().Where(x =>
                 x.OrganizationId == organizationId && x.AgentInstallationId == installation.Id && x.IsActive)

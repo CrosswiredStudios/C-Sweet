@@ -32,7 +32,7 @@
                 <option value="False">Start a new business</option><option value="True">Organize an existing company</option>
             </select></label>
             <label>Business name<input maxlength="180" @bind="_draft.Name" /></label>
-            <label>What will the business do? (optional)<input maxlength="360" placeholder="For example, develop software" @bind="_draft.Activity" /></label>
+            <label>What will the business do? (optional)<input placeholder="For example, develop software" @bind="_draft.Activity" /></label>
             <label>Structure<select @bind="_draft.Structure"><option value="">Still deciding</option>
                 @foreach (var choice in Structures) { <option value="@choice">@Label(choice)</option> }
             </select></label>

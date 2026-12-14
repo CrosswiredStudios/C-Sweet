@@ -55,7 +55,7 @@
             {
                 <article class="onboarding-project-review" @key="source.Id"><strong>@source.Name</strong>
                     @if (source.Attached) { <p>Repository added to this business.</p> }
-                    else { <MudTextField T="string" Immediate="true" Label="Project name" Value="_names.GetValueOrDefault(source.Id, source.Name)" ValueChanged="@(value => _names[source.Id] = value)" MaxLength="160" Disabled="_busy" /> }
+                    else { <MudTextField T="string" Immediate="true" Label="Project name" Value="_names.GetValueOrDefault(source.Id, source.Name)" ValueChanged="@(value => _names[source.Id] = value)" Disabled="_busy" /> }
                     @if (source.Error is not null) { <MudAlert Severity="Severity.Warning">@source.Error</MudAlert> }
                 </article>
             }

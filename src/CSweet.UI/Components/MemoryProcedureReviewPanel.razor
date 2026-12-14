@@ -30,9 +30,9 @@ else
     </MudStack>
     @if (_review.CanCorrect)
     {
-        <MudTextField T="string" Label="@L["MemoryProcedureReviewPanel.ProcedureName"]" @bind-Value="_name" MaxLength="200" Disabled="Locked" />
-        <MudTextField T="string" Label="@L["MemoryProcedureReviewPanel.CorrectedProcedure"]" @bind-Value="_procedure" MaxLength="16000" Lines="4" Disabled="Locked" />
-        <MudTextField T="string" Label="@L["MemoryProcedureReviewPanel.AppliesWhen"]" @bind-Value="_applicability" MaxLength="4000" Lines="2" Disabled="Locked" />
+        <MudTextField T="string" Label="@L["MemoryProcedureReviewPanel.ProcedureName"]" @bind-Value="_name" Disabled="Locked" />
+        <MudTextField T="string" Label="@L["MemoryProcedureReviewPanel.CorrectedProcedure"]" @bind-Value="_procedure" Lines="4" Disabled="Locked" />
+        <MudTextField T="string" Label="@L["MemoryProcedureReviewPanel.AppliesWhen"]" @bind-Value="_applicability" Lines="2" Disabled="Locked" />
         <MudButton OnClick='@(() => SubmitAsync("correct"))' Disabled="@(Locked || string.IsNullOrWhiteSpace(_name) || string.IsNullOrWhiteSpace(_procedure))">@L["MemoryProcedureReviewPanel.SaveNewVersion"]</MudButton>
     }
 }

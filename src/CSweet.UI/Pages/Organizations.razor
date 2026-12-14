@@ -117,11 +117,11 @@
             <div class="business-dialog-stage">
                 <section class="business-profile-step">
                     <div class="business-form-grid">
-                        <MudTextField Label="@L["Organizations.BusinessName"]" @bind-Value="_formName" Required="true" Placeholder="@L["Organizations.NameYourBusiness"]" Immediate="true" MaxLength="256" AutoFocus="true"
+                        <MudTextField Label="@L["Organizations.BusinessName"]" @bind-Value="_formName" Required="true" Placeholder="@L["Organizations.NameYourBusiness"]" Immediate="true" AutoFocus="true"
                                       Variant="Variant.Outlined" Disabled="@_saving" Class="business-form-wide" />
-                        <MudTextField Label="@L["Organizations.Industry"]" @bind-Value="_formIndustry" Placeholder="@L["Organizations.EGCreativeProduct"]" MaxLength="160" Class="business-form-wide"
+                        <MudTextField Label="@L["Organizations.Industry"]" @bind-Value="_formIndustry" Placeholder="@L["Organizations.EGCreativeProduct"]" Class="business-form-wide"
                                       Variant="Variant.Outlined" Disabled="@_saving" />
-                        <MudTextField Label="@L["Organizations.Mission"]" @bind-Value="_formMission" Lines="3" MaxLength="4096"
+                        <MudTextField Label="@L["Organizations.Mission"]" @bind-Value="_formMission" Lines="3"
                                       Placeholder="@L["Organizations.DescribeWhoYouServeWhat"]"
                                       HelperText="@L["Organizations.AimForOneOrTwo"]"
                                       Variant="Variant.Outlined" Disabled="@_saving" Class="business-form-wide" />

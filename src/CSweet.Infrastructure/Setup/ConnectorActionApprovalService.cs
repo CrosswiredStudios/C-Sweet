@@ -85,7 +85,7 @@ public sealed class ConnectorActionApprovalService(CSweetDbContext db, Connector
     {
         if (request.Decision is not ("Approve" or "RequestRevision" or "Reject") ||
             string.IsNullOrWhiteSpace(request.DecisionIdempotencyKey) || request.DecisionIdempotencyKey.Length > 160 ||
-            request.Comment?.Length > 4000 || request.Decision == "RequestRevision" && string.IsNullOrWhiteSpace(request.Comment))
+            request.Decision == "RequestRevision" && string.IsNullOrWhiteSpace(request.Comment))
             throw new InvalidOperationException("The decision requires a valid choice, stable key and revision feedback when requested.");
         var proposal = await db.ActionProposals.SingleOrDefaultAsync(x => x.Id == request.ProposalId &&
             x.OrganizationId == organizationId && x.ActionType == ActionType, ct)

@@ -101,7 +101,7 @@ public sealed partial class ProjectSetupService(CSweetDbContext db, TimeProvider
     private WorkBoard CreateBoard(Workstream project, Guid teamId, Guid managerId)
     {
         var board = new WorkBoard { Id = Guid.NewGuid(), OrganizationId = project.OrganizationId, WorkstreamId = project.Id, TeamId = teamId,
-            ManagerOrganizationUserId = managerId, Name = project.Name, Description = project.Outcome, Key = "P" + project.Id.ToString("N")[..10].ToUpperInvariant(),
+            ManagerOrganizationUserId = managerId, Name = BoardLabel(project.Name), Description = project.Outcome, Key = "P" + project.Id.ToString("N")[..10].ToUpperInvariant(),
             ProfileKey = "general-work.v1", CreatedAt = clock.GetUtcNow(), UpdatedAt = clock.GetUtcNow() };
         var columns = new[] { ("To Do", WorkBoardColumnCategory.ToDo), ("Doing", WorkBoardColumnCategory.InProgress), ("Testing", WorkBoardColumnCategory.Testing), ("Blocked", WorkBoardColumnCategory.Blocked), ("Done", WorkBoardColumnCategory.Done), ("Cancelled", WorkBoardColumnCategory.Cancelled) };
         for (var i = 0; i < columns.Length; i++) board.Columns.Add(new() { Id = Guid.NewGuid(), BoardId = board.Id, Name = columns[i].Item1, Category = columns[i].Item2, Position = i });
@@ -111,9 +111,9 @@ public sealed partial class ProjectSetupService(CSweetDbContext db, TimeProvider
 
     private static void Validate(string name, string goal, IReadOnlyList<Guid> members, string key)
     {
-        if (string.IsNullOrWhiteSpace(name) || name.Trim().Length > 160 || string.IsNullOrWhiteSpace(goal) || goal.Trim().Length > 6000 ||
+        if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(goal) ||
             members.Count == 0 || members.Count > 100 || string.IsNullOrWhiteSpace(key) || key.Length > 200)
-            throw new ArgumentException("Provide a name (up to 160 characters), goal (up to 6000), at least one member, and a stable submission key.");
+            throw new ArgumentException("Provide a name, goal, at least one member, and a stable submission key.");
     }
 
     private async Task<List<OrganizationUser>> ValidatePeopleAsync(Guid org, Guid[] ids, Guid manager, CancellationToken ct, Guid? existingManager = null)
@@ -139,6 +139,7 @@ public sealed partial class ProjectSetupService(CSweetDbContext db, TimeProvider
         else
         {
             team = new() { Id = Guid.NewGuid(), OrganizationId = org, Name = name.Trim() + " team", LeadOrganizationUserId = actor.Id, CreatedAt = clock.GetUtcNow(), UpdatedAt = clock.GetUtcNow() };
+            if (team.Name.Length > 160) team.Name = $"Project team {team.Id:D}";
             team.TeamKey = "project-" + team.Id.ToString("N"); team.NormalizedName = team.Name.ToUpperInvariant();
             db.OrganizationTeams.Add(team);
         }

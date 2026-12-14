@@ -89,7 +89,7 @@
     {
         <label>
             <small>@(Prefix.Length == 0 ? "Message" : $"Message · {Prefix.Trim()}")</small>
-            <textarea rows="3" maxlength="@MaxDraftLength" placeholder="Ask a question or choose an action"
+            <textarea rows="3" placeholder="Ask a question or choose an action"
                 disabled="@(Blocked || (AttachmentCommand != null && _assets.Count > 0))" @bind="_draft" @bind:event="oninput"></textarea>
         </label>
     }

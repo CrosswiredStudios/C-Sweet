@@ -53,7 +53,7 @@ public sealed class McpCapabilityRegistryTests
             Assert.False(control.OutputSchema!.Value.GetProperty("additionalProperties").GetBoolean());
             var decision = control.OutputSchema.Value.GetProperty("properties").GetProperty("decision");
             Assert.False(decision.GetProperty("additionalProperties").GetBoolean());
-            Assert.Equal(4000, decision.GetProperty("properties").GetProperty("comment").GetProperty("maxLength").GetInt32());
+            Assert.False(decision.GetProperty("properties").GetProperty("comment").TryGetProperty("maxLength", out _));
         }
         Assert.Equal(McpToolExecutionPolicy.ApprovalCreating, controls.Single(x => x.Capability == PlatformCapabilities.ConnectorActionRequest).ExecutionPolicy);
     }

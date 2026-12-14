@@ -2,6 +2,7 @@ using CSweet.Contracts.BusinessAffairs;
 using CSweet.Domain.Core;
 using CSweet.Infrastructure.Persistence;
 using CSweet.UI.Components.BusinessAffairs;
+using AffairsSchedule = CSweet.UI.Components.BusinessAffairs.AffairsSchedule;
 
 namespace CSweet.UnitTests;
 

@@ -29,9 +29,12 @@ public sealed class TrackedDelegationService(CSweetDbContext db, IPersonalTodoSe
     private DateTimeOffset Now => clock.GetUtcNow();
     private static bool Closed(string status) => status is "Completed" or "Declined" or "Cancelled";
     private static string Hash(object value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(value, Json))));
-    private static void Text(string value, int limit = 4000)
-    { if (string.IsNullOrWhiteSpace(value) || value.Length > limit) throw new ArgumentException("Text is empty or exceeds its bound."); }
-    private static void Key(string value) => Text(value, 160);
+    private static void Text(string value) => CSweet.Application.Common.AuthoredText.Required(value, nameof(value));
+    private static void Key(string value)
+    {
+        if (string.IsNullOrWhiteSpace(value) || value.Length > 160)
+            throw new ArgumentException("A key of at most 160 characters is required.");
+    }
     private static Guid[] Parties(TrackedDelegation d) => JsonSerializer.Deserialize<Guid[]>(d.InterestedPartiesJson, Json) ?? [];
     private static bool Participant(TrackedDelegation d, Guid actor) => d.CoordinatorId == actor || d.RecipientId == actor ||
         d.OriginalRequesterId == actor || Parties(d).Contains(actor);
@@ -280,7 +283,7 @@ public sealed class TrackedDelegationService(CSweetDbContext db, IPersonalTodoSe
     public Task<DelegationSnapshot> PublishAsync(Guid organization, Guid actor, PublishDelegationReportRequest request, CancellationToken token = default) =>
         Mutate(async () =>
         {
-            Key(request.IdempotencyKey); Text(request.Summary, 1500);
+            Key(request.IdempotencyKey); Text(request.Summary);
             var d = await Load(organization, actor, request.DelegationId, token);
             if (d.CoordinatorId != actor || d.TrackingCancelledAt != null) throw new UnauthorizedAccessException();
             await RequireSource(d, token);

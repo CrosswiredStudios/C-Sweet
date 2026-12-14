@@ -64,7 +64,7 @@
             <fieldset disabled="@(!Editable || _saving)">
                 @if (_selected?.Series.Event.Recurrence is not null)
                 { <label>@L["Common.Edit"] <select @bind="_editScope" @bind:after="ResetScope"><option value="Occurrence">@L["Calendar.ThisOccurrence"]</option><option value="Series">Entire series (clears occurrence overrides)</option></select></label> }
-                <label>@L["Calendar.Title"] <input @bind="_title" maxlength="300" /></label>
+                <label>@L["Calendar.Title"] <input @bind="_title" /></label>
                 <label>@L["Calendar.Description"] <textarea @bind="_description" rows="3"></textarea></label>
                 <div class="calendar-fields"><label>@L["Calendar.Start"] <input type="datetime-local" @bind="_start" /></label><label>End (exclusive) <input type="datetime-local" @bind="_end" /></label></div>
                 <label><input type="checkbox" @bind="_allDay" @bind:after="AllDayChanged" /> All day (midnight to midnight)</label>

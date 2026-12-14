@@ -227,11 +227,11 @@ internal static class CoreConfigurations
     static void ConfigureCoreOrganization(EntityTypeBuilder<Organization> entity)
     {
         entity.HasKey(x => x.Id);
-        entity.Property(x => x.Name).HasMaxLength(256).IsRequired();
-        entity.Property(x => x.Industry).HasMaxLength(160);
-        entity.Property(x => x.Mission).HasMaxLength(4096);
+        entity.Property(x => x.Name).HasColumnType("text").IsRequired();
+        entity.Property(x => x.Industry).HasColumnType("text");
+        entity.Property(x => x.Mission).HasColumnType("text");
         entity.Property(x => x.Stage).HasMaxLength(80);
-        entity.Property(x => x.PrimaryGoal).HasMaxLength(2048);
+        entity.Property(x => x.PrimaryGoal).HasColumnType("text");
         entity.Property(x => x.ConstraintsJson).HasMaxLength(65536);
         entity.Property(x => x.Status).HasConversion<string>().HasMaxLength(24).IsRequired();
     }
@@ -290,7 +290,7 @@ internal static class CoreConfigurations
         modelBuilder.Entity<BusinessProfile>(entity =>
         {
             entity.HasKey(x => x.Id); entity.HasIndex(x => x.OrganizationId).IsUnique();
-            entity.Property(x => x.BusinessType).HasMaxLength(160); entity.Property(x => x.Description).HasMaxLength(8192);
+            entity.Property(x => x.BusinessType).HasMaxLength(160); entity.Property(x => x.Description).HasColumnType("text");
             entity.Property(x => x.TargetCustomersJson).HasColumnType("jsonb"); entity.Property(x => x.OfferingsJson).HasColumnType("jsonb");
             entity.Property(x => x.JurisdictionsJson).HasColumnType("jsonb"); entity.Property(x => x.ToolsJson).HasColumnType("jsonb");
             entity.Property(x => x.ProvenanceJson).HasColumnType("jsonb"); entity.Property(x => x.TimeZone).HasMaxLength(128).IsRequired();
@@ -307,9 +307,9 @@ internal static class CoreConfigurations
         {
             entity.HasKey(x => x.Id);
             entity.Property(x => x.IdempotencyKey).HasMaxLength(160).IsRequired();
-            entity.Property(x => x.BusinessName).HasMaxLength(256).IsRequired();
-            entity.Property(x => x.Industry).HasMaxLength(160);
-            entity.Property(x => x.MissionStatement).HasMaxLength(4096);
+            entity.Property(x => x.BusinessName).HasColumnType("text").IsRequired();
+            entity.Property(x => x.Industry).HasColumnType("text");
+            entity.Property(x => x.MissionStatement).HasColumnType("text");
             entity.Property(x => x.ChiefDisplayName).HasMaxLength(160);
             entity.Property(x => x.ChiefAgentInstallRequestJson).HasColumnType("jsonb").IsRequired();
             entity.Property(x => x.Status).HasConversion<string>().HasMaxLength(32).IsRequired();
@@ -328,7 +328,7 @@ internal static class CoreConfigurations
         {
             entity.HasKey(x => x.Id); entity.HasIndex(x => x.OrganizationId).IsUnique(); entity.Property(x => x.ConfirmedFactsJson).HasColumnType("jsonb");
             entity.Property(x => x.AssumptionsJson).HasColumnType("jsonb"); entity.Property(x => x.MissingQuestionsJson).HasColumnType("jsonb");
-            entity.Property(x => x.SelectedPatternsJson).HasColumnType("jsonb"); entity.Property(x => x.NextQuestion).HasMaxLength(2048); entity.Property(x => x.Revision).IsConcurrencyToken();
+            entity.Property(x => x.SelectedPatternsJson).HasColumnType("jsonb"); entity.Property(x => x.NextQuestion).HasColumnType("text"); entity.Property(x => x.Revision).IsConcurrencyToken();
         });
         modelBuilder.Entity<LeadershipAssignment>(entity =>
         {
@@ -338,7 +338,7 @@ internal static class CoreConfigurations
         });
         modelBuilder.Entity<Workstream>(entity =>
         {
-            entity.HasKey(x => x.Id); entity.Property(x => x.Name).HasMaxLength(512).IsRequired(); entity.Property(x => x.Outcome).HasMaxLength(8192).IsRequired();
+            entity.HasKey(x => x.Id); entity.Property(x => x.Name).HasColumnType("text").IsRequired(); entity.Property(x => x.Outcome).HasColumnType("text").IsRequired();
             entity.HasIndex(x => x.SourceProposalId).IsUnique().HasFilter("\"SourceProposalId\" IS NOT NULL");
             entity.ToTable(table => table.HasCheckConstraint(
                 "CK_Workstreams_ExecutionRequiresManager",
@@ -355,7 +355,7 @@ internal static class CoreConfigurations
         ConfigureDeliveryEvidence(modelBuilder);
         modelBuilder.Entity<ActionProposal>(entity =>
         {
-            entity.HasKey(x => x.Id); entity.Property(x => x.ActionType).HasMaxLength(160).IsRequired(); entity.Property(x => x.Summary).HasMaxLength(2048).IsRequired();
+            entity.HasKey(x => x.Id); entity.Property(x => x.ActionType).HasMaxLength(160).IsRequired(); entity.Property(x => x.Summary).HasColumnType("text").IsRequired();
             entity.Property(x => x.PayloadJson).HasColumnType("jsonb"); entity.Property(x => x.RiskClass).HasMaxLength(64).IsRequired();
             entity.Property(x => x.Status).HasConversion<string>().HasMaxLength(24).IsRequired(); entity.Property(x => x.IdempotencyKey).HasMaxLength(256).IsRequired();
             entity.HasIndex(x => new { x.OrganizationId, x.IdempotencyKey }).IsUnique();
@@ -434,7 +434,7 @@ internal static class CoreConfigurations
         modelBuilder.Entity<ResourceNeed>(entity =>
         {
             entity.HasKey(x => x.Id); entity.HasIndex(x => new { x.OrganizationId, x.Status }); entity.Property(x => x.RequiredCapabilitiesJson).HasColumnType("jsonb");
-            entity.Property(x => x.BusinessOutcome).HasMaxLength(2048).IsRequired(); entity.Property(x => x.Urgency).HasMaxLength(32).IsRequired(); entity.Property(x => x.Status).HasMaxLength(32).IsRequired();
+            entity.Property(x => x.BusinessOutcome).HasColumnType("text").IsRequired(); entity.Property(x => x.Urgency).HasMaxLength(32).IsRequired(); entity.Property(x => x.Status).HasMaxLength(32).IsRequired();
         });
         modelBuilder.Entity<StaffingActionProposal>(entity =>
         {
@@ -462,7 +462,7 @@ internal static class CoreConfigurations
         modelBuilder.Entity<Responsibility>(entity =>
         {
             entity.HasKey(x => x.Id); entity.HasIndex(x => new { x.OrganizationId, x.OrganizationUserId, x.Status });
-            entity.Property(x => x.Title).HasMaxLength(256).IsRequired(); entity.Property(x => x.Outcome).HasMaxLength(2048).IsRequired(); entity.Property(x => x.Status).HasMaxLength(32).IsRequired();
+            entity.Property(x => x.Title).HasColumnType("text").IsRequired(); entity.Property(x => x.Outcome).HasColumnType("text").IsRequired(); entity.Property(x => x.Status).HasMaxLength(32).IsRequired();
         });
         modelBuilder.Entity<ManagementCheckInRequestRecord>(entity =>
         {
@@ -496,7 +496,7 @@ internal static class CoreConfigurations
         modelBuilder.Entity<ResourceNeedReportRecord>(entity =>
         {
             entity.HasKey(x => x.Id); entity.HasIndex(x => new { x.OrganizationId, x.Status, x.ReportedAt }); entity.Property(x => x.Capability).HasMaxLength(256).IsRequired();
-            entity.Property(x => x.BusinessOutcome).HasMaxLength(2048).IsRequired(); entity.Property(x => x.Urgency).HasMaxLength(32).IsRequired();
+            entity.Property(x => x.BusinessOutcome).HasColumnType("text").IsRequired(); entity.Property(x => x.Urgency).HasMaxLength(32).IsRequired();
             entity.Property(x => x.Evidence).HasMaxLength(4096).IsRequired(); entity.Property(x => x.Status).HasMaxLength(32).IsRequired();
         });
         modelBuilder.Entity<ResourceChangeRequestRecord>(entity =>
@@ -564,7 +564,7 @@ internal static class CoreConfigurations
             entity.HasIndex(x => new { x.OrganizationId, x.ManagerOrganizationUserId, x.Status });
             entity.HasIndex(x => new { x.SourceResourceChangeRequestId, x.DecisionFingerprint });
             entity.Property(x => x.GapsJson).HasColumnType("jsonb").IsRequired();
-            entity.Property(x => x.OperationalImpact).HasMaxLength(4096).IsRequired();
+            entity.Property(x => x.OperationalImpact).HasColumnType("text").IsRequired();
             entity.Property(x => x.InterimControlsJson).HasColumnType("jsonb").IsRequired();
             entity.Property(x => x.DecisionFingerprint).HasMaxLength(128).IsRequired();
             entity.Property(x => x.IdempotencyKey).HasMaxLength(160).IsRequired();
@@ -581,7 +581,7 @@ internal static class CoreConfigurations
     {
         entity.HasKey(x => x.Id);
         entity.Property(x => x.Name).HasMaxLength(160).IsRequired();
-        entity.Property(x => x.Description).HasMaxLength(4096).IsRequired();
+        entity.Property(x => x.Description).HasColumnType("text").IsRequired();
         entity.Property(x => x.ResponsibilitiesJson).HasMaxLength(65536).IsRequired();
         entity.Property(x => x.AuthorityLevel).HasConversion<string>().HasMaxLength(32).IsRequired();
 
@@ -596,8 +596,8 @@ internal static class CoreConfigurations
     static void ConfigureStrategicObjective(EntityTypeBuilder<StrategicObjective> entity)
     {
         entity.HasKey(x => x.Id);
-        entity.Property(x => x.Title).HasMaxLength(512).IsRequired();
-        entity.Property(x => x.Description).HasMaxLength(8192).IsRequired();
+        entity.Property(x => x.Title).HasColumnType("text").IsRequired();
+        entity.Property(x => x.Description).HasColumnType("text").IsRequired();
         entity.Property(x => x.Status).HasConversion<string>().HasMaxLength(32).IsRequired();
 
         entity.HasOne(x => x.Organization)
@@ -610,7 +610,7 @@ internal static class CoreConfigurations
     {
         entity.HasKey(x => x.Id);
         entity.Property(x => x.Name).HasMaxLength(256).IsRequired();
-        entity.Property(x => x.Description).HasMaxLength(4096).IsRequired();
+        entity.Property(x => x.Description).HasColumnType("text").IsRequired();
         entity.Property(x => x.WorkerType).HasConversion<string>().HasMaxLength(32).IsRequired();
         entity.Property(x => x.ExecutionMode).HasConversion<string>().HasMaxLength(32).IsRequired();
         entity.Property(x => x.CapabilitiesJson).HasMaxLength(65536).IsRequired();
@@ -840,7 +840,7 @@ internal static class CoreConfigurations
             entity.Property(x => x.RequiredReviewerRoleKeysJson).HasColumnType("jsonb");
             entity.Property(x => x.EvidenceJson).HasColumnType("jsonb");
             entity.Property(x => x.FindingsJson).HasColumnType("jsonb");
-            entity.Property(x => x.SubmissionSummary).HasMaxLength(4096);
+            entity.Property(x => x.SubmissionSummary).HasColumnType("text");
             entity.Property(x => x.DecisionRationale).HasColumnType("text");
             entity.HasIndex(x => new { x.WorkstreamId, x.Key }).IsUnique();
         });
@@ -975,7 +975,7 @@ internal static class CoreConfigurations
     {
         entity.HasKey(x => x.Id);
         entity.Property(x => x.Type).HasConversion<string>().HasMaxLength(16).IsRequired();
-        entity.Property(x => x.Title).HasMaxLength(512).IsRequired();
+        entity.Property(x => x.Title).HasColumnType("text").IsRequired();
         entity.Property(x => x.Content).HasColumnType("text").IsRequired();
         entity.Property(x => x.ApprovalStatus).HasConversion<string>().HasMaxLength(32).IsRequired();
         entity.Property(x => x.CreatorDisplayName).HasMaxLength(160).IsRequired();
@@ -1033,7 +1033,7 @@ internal static class CoreConfigurations
     static void ConfigureArtifactPackage(EntityTypeBuilder<ArtifactPackage> entity)
     {
         entity.HasKey(x => x.Id);
-        entity.Property(x => x.Name).HasMaxLength(256).IsRequired();
+        entity.Property(x => x.Name).HasColumnType("text").IsRequired();
         entity.Property(x => x.PackageType).HasMaxLength(160).IsRequired();
         entity.Property(x => x.IdempotencyKey).HasMaxLength(200).IsRequired();
         entity.Property(x => x.LastSubmissionIdempotencyKey).HasMaxLength(200);
@@ -1059,7 +1059,7 @@ internal static class CoreConfigurations
         entity.HasKey(x => x.Id);
         entity.Property(x => x.SubjectKind).HasConversion<string>().HasMaxLength(32).IsRequired();
         entity.Property(x => x.ActionsJson).HasColumnType("jsonb").IsRequired();
-        entity.Property(x => x.Justification).HasMaxLength(2048).IsRequired();
+        entity.Property(x => x.Justification).HasColumnType("text").IsRequired();
         entity.Property(x => x.Status).HasConversion<string>().HasMaxLength(24).IsRequired();
         entity.Property(x => x.IdempotencyKey).HasMaxLength(200).IsRequired();
         entity.HasIndex(x => new { x.OrganizationId, x.IdempotencyKey }).IsUnique();
@@ -1123,8 +1123,8 @@ internal static class CoreConfigurations
         entity.HasOne<Conversation>().WithMany().HasForeignKey(x => x.MergedIntoConversationId)
             .OnDelete(DeleteBehavior.Restrict);
         entity.HasKey(x => x.Id);
-        entity.Property(x => x.Title).HasMaxLength(256);
-        entity.Property(x => x.Description).HasMaxLength(2048);
+        entity.Property(x => x.Title).HasColumnType("text");
+        entity.Property(x => x.Description).HasColumnType("text");
         entity.Property(x => x.Kind).HasConversion<string>().HasMaxLength(32).IsRequired();
 
         entity.HasOne(x => x.Organization)
@@ -1159,7 +1159,7 @@ internal static class CoreConfigurations
         entity.HasKey(x => x.Id);
         entity.Property(x => x.Sequence).ValueGeneratedOnAdd();
         entity.Property(x => x.Role).HasConversion<string>().HasMaxLength(16).IsRequired();
-        entity.Property(x => x.Content).HasMaxLength(32768).IsRequired();
+        entity.Property(x => x.Content).HasColumnType("text").IsRequired();
         entity.Property(x => x.DeliveryIntent).HasConversion<string>().HasMaxLength(24).IsRequired();
         entity.Property(x => x.SourceProvider).HasMaxLength(32).IsRequired();
         entity.Property(x => x.SourceChannelExternalId).HasMaxLength(128);
@@ -1217,8 +1217,8 @@ internal static class CoreConfigurations
     {
         entity.HasKey(x => x.Id);
         entity.Property(x => x.WorkflowType).HasMaxLength(160).IsRequired();
-        entity.Property(x => x.Label).HasMaxLength(120).IsRequired();
-        entity.Property(x => x.Description).HasMaxLength(500);
+        entity.Property(x => x.Label).HasColumnType("text").IsRequired();
+        entity.Property(x => x.Description).HasColumnType("text");
         entity.Property(x => x.ParametersJson).HasColumnType("jsonb").IsRequired();
         entity.Property(x => x.NavigationUri).HasMaxLength(2048).IsRequired();
         entity.Property(x => x.IdempotencyKey).HasMaxLength(160).IsRequired();
@@ -1268,7 +1268,7 @@ internal static class CoreConfigurations
         entity.Property(x => x.Category).HasMaxLength(32).IsRequired();
         entity.Property(x => x.EventType).HasMaxLength(64).IsRequired();
         entity.Property(x => x.Status).HasMaxLength(32).IsRequired();
-        entity.Property(x => x.Title).HasMaxLength(256).IsRequired();
+        entity.Property(x => x.Title).HasColumnType("text").IsRequired();
         entity.Property(x => x.Summary).HasMaxLength(8192);
         entity.Property(x => x.DetailsJson).HasColumnType("jsonb");
         entity.Property(x => x.Sensitivity).HasMaxLength(32).IsRequired();
@@ -1419,7 +1419,7 @@ internal static class CoreConfigurations
         entity.HasKey(x => x.Id);
         entity.Property(x => x.Severity).HasConversion<string>().HasMaxLength(16).IsRequired();
         entity.Property(x => x.Category).HasMaxLength(80).IsRequired();
-        entity.Property(x => x.Title).HasMaxLength(256).IsRequired();
+        entity.Property(x => x.Title).HasColumnType("text").IsRequired();
         entity.Property(x => x.Body).HasMaxLength(8192).IsRequired();
         entity.Property(x => x.ActionUri).HasMaxLength(2048);
         entity.Property(x => x.DeduplicationKey).HasMaxLength(256);

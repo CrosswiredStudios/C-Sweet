@@ -19,7 +19,6 @@ public partial class ContextualAgentChat
     [Parameter] public string? AttachmentCommand { get; set; }
     [Parameter] public string? AttachmentNotice { get; set; }
     [Parameter] public bool AllowAttachments { get; set; }
-    [Parameter] public int MaxDraftLength { get; set; } = 900;
     [Parameter] public Dictionary<string, string> Suggestions { get; set; } = [];
     [Parameter] public int HistoryLimit { get; set; }
     [Parameter] public RenderFragment<CommunicationHubMessageResponse>? MessageTemplate { get; set; }
@@ -133,11 +132,6 @@ public partial class ContextualAgentChat
     {
         if (Blocked || _uploading || string.IsNullOrWhiteSpace(_draft)) return Task.CompletedTask;
         var content = Outgoing;
-        if (content.Length > AgentConversation.MaximumMessageLength)
-        {
-            _error = "Shorten the request or remove some context before sending.";
-            return Task.CompletedTask;
-        }
         var files = _assets.Select(a => a.Id).ToArray();
         return Run(async ct =>
         {

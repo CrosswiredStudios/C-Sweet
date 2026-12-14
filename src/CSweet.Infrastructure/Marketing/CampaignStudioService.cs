@@ -26,7 +26,7 @@ public sealed partial class CampaignStudioService(CSweetDbContext db, TimeProvid
             throw new ArgumentException($"Enter {label} using up to {limit} characters.");
         return value.Trim();
     }
-    private static string Short(string? value, int limit = 2000) =>
+    private static string Short(string? value, int limit) =>
         value?.Length > limit ? throw new ArgumentException($"Shorten the text to {limit} characters.") : value?.Trim() ?? "";
     private static decimal Amount(decimal n) => n >= 0 && n <= 1_000_000_000 && Math.Round(n,2) == n ? n :
         throw new ArgumentException("Use a nonnegative amount with at most two decimal places.");
@@ -198,9 +198,9 @@ public sealed partial class CampaignStudioService(CSweetDbContext db, TimeProvid
         {
             case "brand" when a.Brand is { } brand:
                 if (brand.Logo is Guid logo) await Media(row,logo,ct);
-                b.Brand = new() { Audience = Short(brand.Audience), Offer = Short(brand.Offer), Voice = Short(brand.Voice),
-                    Limits = Short(brand.Limits), Style = Short(brand.Style), Approved = Short(brand.Approved),
-                    Goals = Short(brand.Goals),Logo = brand.Logo };
+                b.Brand = new() { Audience = (brand.Audience?.Trim() ?? ""), Offer = (brand.Offer?.Trim() ?? ""), Voice = (brand.Voice?.Trim() ?? ""),
+                    Limits = (brand.Limits?.Trim() ?? ""), Style = (brand.Style?.Trim() ?? ""), Approved = (brand.Approved?.Trim() ?? ""),
+                    Goals = (brand.Goals?.Trim() ?? ""),Logo = brand.Logo };
                 break;
             case "policy" when a.Policy is { } policy:
                 if (policy.Mode is not ("Advisory" or "Draft" or "Reviewed" or "Managed" or "Budget") ||
@@ -236,8 +236,8 @@ public sealed partial class CampaignStudioService(CSweetDbContext db, TimeProvid
                     Halt(b,c.Id);
                 }
                 id = c.Id;
-                c.Name = Required(input.Name,120,"a campaign name"); c.Goal = Required(input.Goal,2000,"a goal");
-                c.Budget = Amount(input.Budget); c.Brief = Short(input.Brief,12000); c.Customers = input.Customers;
+                c.Name = CSweet.Application.Common.AuthoredText.Required(input.Name, "a campaign name"); c.Goal = CSweet.Application.Common.AuthoredText.Required(input.Goal, "a goal");
+                c.Budget = Amount(input.Budget); c.Brief = (input.Brief?.Trim() ?? ""); c.Customers = input.Customers;
                 c.Ends = input.Ends; c.Lead = input.Lead;
                 details = $"Campaign saved · {c.Name} · {b.Policy.Currency} {c.Budget}";
                 break;
@@ -280,8 +280,8 @@ public sealed partial class CampaignStudioService(CSweetDbContext db, TimeProvid
                     if (zone.IsInvalidTime(local)) throw new ArgumentException("Choose another review date.");
                     due=TimeZoneInfo.ConvertTimeToUtc(local,zone);
                 }
-                b.Entries.Insert(0,new() { Id = Guid.NewGuid(),CampaignId = e.CampaignId,Kind=e.Kind,Title=Required(e.Title,160,"a title"),
-                    Detail=Short(e.Detail,6000),Amount=amount,Due=e.Due,Reminder=due,Agent=e.Agent,Source=Short(e.Source,500),Created=Now });
+                b.Entries.Insert(0,new() { Id = Guid.NewGuid(),CampaignId = e.CampaignId,Kind=e.Kind,Title=CSweet.Application.Common.AuthoredText.Required(e.Title, "a title"),
+                    Detail=(e.Detail?.Trim() ?? ""),Amount=amount,Due=e.Due,Reminder=due,Agent=e.Agent,Source=(e.Source?.Trim() ?? ""),Created=Now });
                 details = $"{e.Kind} · {e.Title} · {amount}";
                 break;
             case "close":

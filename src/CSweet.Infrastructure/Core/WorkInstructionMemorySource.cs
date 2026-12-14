@@ -61,7 +61,7 @@ internal static class WorkInstructionMemorySource
             !metadata.TryGetValue("installationId", out var rawInstallation) || !Guid.TryParseExact(rawInstallation, "D", out _) ||
             episode.Id != EpisodeId(commentId, revision) || episode.TransferEvidence is not null || episode.CorrectionEvidence is not null ||
             episode.OperationalReferences is not null || episode.Sensitivity != MemorySensitivity.Internal ||
-            episode.ContentType != "text/plain" || episode.Content.Length is < 1 or > 8192 ||
+            episode.ContentType != "text/plain" || episode.Content.Length < 1 ||
             episode.Checksum != Checksum(episode.Content) || episode.IdempotencyKey != $"work-instruction:{commentId:D}:{revision}") return false;
         var receipt = await db.WorkInstructionPublications.AsNoTracking().SingleOrDefaultAsync(x => x.Id == receiptId && x.CommentId == commentId, token);
         if (receipt is null || receipt.WorkItemId != itemId || episode.Source.Author != receipt.ActorOrganizationUserId.ToString("D")) return false;

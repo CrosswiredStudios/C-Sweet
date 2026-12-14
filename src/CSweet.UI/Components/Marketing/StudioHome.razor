@@ -22,7 +22,7 @@
                     }
                 </div>
                 <label>Describe your goal
-                    <textarea rows="3" maxlength="2000" @bind="Plan.Goal" @bind:event="oninput" placeholder="@Example"></textarea>
+                    <textarea rows="3" @bind="Plan.Goal" @bind:event="oninput" placeholder="@Example"></textarea>
                 </label>
                 <div class="row">
                     <button class="primary" @onclick="Start"><MudIcon Icon="@Icons.Material.Outlined.EditNote" />Create draft</button>

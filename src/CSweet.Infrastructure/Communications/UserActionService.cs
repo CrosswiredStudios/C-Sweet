@@ -150,8 +150,8 @@ public sealed class UserActionService(
         }
 
         var now = DateTimeOffset.UtcNow;
-        var label = Required(request.Label, 120, nameof(request.Label));
-        var description = Clean(request.Description, 500, nameof(request.Description));
+        var label = CSweet.Application.Common.AuthoredText.Required(request.Label, nameof(request.Label));
+        var description = CSweet.Application.Common.AuthoredText.Optional(request.Description);
         var action = new SuggestedUserAction
         {
             Id = Guid.NewGuid(),

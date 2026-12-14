@@ -173,11 +173,11 @@ public sealed partial class AffairsService(CSweetDbContext db, AffairsStorage st
             var old = data.Records.Find(x => x.Id == record.Id);
             if (record.Portfolio is { } ip &&
                 (!AffairsOptions.IntellectualProperty.Contains(record.Topic) || !Text(ip.Owner) ||
-                !Text(ip.Contributors, 600) || !Text(ip.Territory) || !Text(ip.RightsBasis, 600) ||
+                !Text(ip.Contributors, null) || !Text(ip.Territory) || !Text(ip.RightsBasis, null) ||
                 ip.FiledOn is { Year: < 1800 or > 2200 } || ip.DisclosureDate is { Year: < 1800 or > 2200 } ||
                 ip.DisclosureDate != null && record.Disclosed == "no"))
                 throw new ArgumentException("Check ownership, territory, dates and disclosure status.");
-            if (record.Id == Guid.Empty || !Text(record.Title, 180, true) || !Text(record.Notes, 1600) ||
+            if (record.Id == Guid.Empty || !Text(record.Title, 180, true) || !Text(record.Notes, null) ||
                 !Text(record.Reference) || !AffairsOptions.Stages.Contains(record.Stage) ||
                 !AffairsOptions.Filings.Concat(AffairsOptions.IntellectualProperty).Contains(record.Topic) ||
                 record.Applicant is not ("individual" or "company" or "unknown") ||
@@ -257,7 +257,7 @@ public sealed partial class AffairsService(CSweetDbContext db, AffairsStorage st
     {
         var draft = change.Draft;
         if (draft == null || draft.Step is < 0 or > 2 || !Text(draft.Name, 180, change.Apply) ||
-            !Text(draft.Activity, 360) || (draft.State != "" && !AffairsOptions.States.Contains(draft.State)) ||
+            !Text(draft.Activity, null) || (draft.State != "" && !AffairsOptions.States.Contains(draft.State)) ||
             (draft.Structure != "" && !AffairsOptions.Structures.Contains(draft.Structure)) ||
             draft.Topics == null || draft.Topics.Length > 12 || draft.Topics.Distinct().Count() != draft.Topics.Length ||
             draft.Topics.Any(t => t == "follow-up" || !(AffairsOptions.Filings.Contains(t) || AffairsOptions.IntellectualProperty.Contains(t))) ||
@@ -277,8 +277,8 @@ public sealed partial class AffairsService(CSweetDbContext db, AffairsStorage st
         Log(org, actor, change.Apply ? "Setup checklist created" : "Setup progress saved");
     }
 
-    private static bool Text(string? text, int limit = 240, bool required = false) =>
-        text != null && text.Length <= limit && (!required || !string.IsNullOrWhiteSpace(text)) && !text.Contains('\0');
+    private static bool Text(string? text, int? limit = 240, bool required = false) =>
+        text != null && (!limit.HasValue || text.Length <= limit.Value) && (!required || !string.IsNullOrWhiteSpace(text)) && !text.Contains('\0');
 
     private static string ContentType(string name, ReadOnlySpan<byte> content) => Path.GetExtension(name).ToLowerInvariant() switch
     {

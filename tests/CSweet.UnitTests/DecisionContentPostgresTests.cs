@@ -26,9 +26,11 @@ public sealed class DecisionContentPostgresTests
             var connection = (NpgsqlConnection)db.Database.GetDbConnection();
             var migration = new UnboundDecisionContent();
             var reportMigration = new UnboundPersonalWorkContent();
-            var operations = migration.UpOperations.Concat(reportMigration.UpOperations).ToArray();
+            var workflowMigration = new UnboundAuthoredWorkflowText();
+            var operations = migration.UpOperations.Concat(reportMigration.UpOperations)
+                .Concat(workflowMigration.UpOperations).ToArray();
             var changes = operations.Cast<AlterColumnOperation>().ToArray();
-            Assert.Equal(13, changes.Length);
+            Assert.Equal(71, changes.Length);
             // Exercise the real ALTER migration against the old PostgreSQL column types.
             // Other application tables are irrelevant to this storage regression.
             foreach (var group in changes.GroupBy(x => x.Table))

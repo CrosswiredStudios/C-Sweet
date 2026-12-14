@@ -7,7 +7,7 @@
     <details>
         <summary>Check an excerpt instead</summary>
         <label>Paste only the subject, status and date. Leave out identifiers.
-            <textarea maxlength="4000" @bind="_excerpt" @bind:event="oninput"></textarea>
+            <textarea @bind="_excerpt" @bind:event="oninput"></textarea>
         </label>
         <button type="button" disabled="@string.IsNullOrWhiteSpace(_excerpt)" @onclick="() => Retry.InvokeAsync(_excerpt)">Check lines</button>
     </details>

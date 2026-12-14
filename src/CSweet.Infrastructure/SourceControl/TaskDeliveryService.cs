@@ -49,7 +49,7 @@ public sealed partial class TaskDeliveryService(CSweetDbContext db, TimeProvider
 
     public async Task<TaskReviewResult> SubmitAsync(Guid org, Guid installation, SubmitTaskReviewRequest request, CancellationToken ct)
     {
-        if (request.Summary is not { Length: > 0 and <= 4096 } || string.IsNullOrWhiteSpace(request.IdempotencyKey)) throw new ArgumentException("Provide bounded task evidence and a stable key.");
+        if (string.IsNullOrWhiteSpace(request.Summary) || string.IsNullOrWhiteSpace(request.IdempotencyKey)) throw new ArgumentException("Provide task evidence and a stable key.");
         var task = await TaskAsync(org, request.TaskItemId, ct);
         var root = await TaskAsync(org, request.RootItemId, ct);
         var plan = Plan(task);
@@ -139,7 +139,7 @@ public sealed partial class TaskDeliveryService(CSweetDbContext db, TimeProvider
             await new CSweet.Infrastructure.Core.ProjectWorkPolicy(db, clock).RequireAsync(org, reviewer.Id, review.BoardId, ct);
         if (review.QaInstallationId != installation || review.CommitSha != request.CommitSha)
             throw new UnauthorizedAccessException("QA evidence does not match this assigned revision.");
-        if (request.Verdict is not ("Passed" or "Failed" or "Blocked") || request.Summary is not { Length: > 0 and <= 4096 } ||
+        if (request.Verdict is not ("Passed" or "Failed" or "Blocked") || string.IsNullOrWhiteSpace(request.Summary) ||
             request.Validations is null || request.Validations.Count > 100 || request.Verdict == "Passed" && (request.Validations.Count == 0 || request.Validations.Any(x => !x.Succeeded || x.ExitCode != 0)))
             throw new ArgumentException("QA pass requires fresh passing validation for the exact source revision.");
         var task = await TaskAsync(org, review.TaskId, ct);

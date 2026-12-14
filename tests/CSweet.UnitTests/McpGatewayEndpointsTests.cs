@@ -8,7 +8,7 @@ public sealed class McpGatewayEndpointsTests
     [Theory]
     [InlineData(WorkItemCapabilities.Comment)]
     [InlineData(WorkItemCapabilities.CommentUpdate)]
-    public void Comment_length_feedback_names_the_limit_and_accepts_a_revised_body(string capability)
+    public void Comment_tools_accept_full_authored_text_and_keep_command_key_validation(string capability)
     {
         var tool = Assert.Single(new McpToolCatalog([]).List(new HashSet<string> { capability }));
         var args = new System.Text.Json.Nodes.JsonObject
@@ -23,15 +23,14 @@ public sealed class McpGatewayEndpointsTests
         }
         CapabilityResult? Validate() => McpGatewayEndpoints.ValidateToolInput("review",
             System.Text.Json.JsonSerializer.SerializeToElement(args), tool.InputSchema, capability);
-        var rejected = Assert.IsType<CapabilityResult>(Validate());
-        Assert.Equal("platform.capability.validation_failed", rejected.FailureCode);
-        Assert.Contains("10658 characters", rejected.Error);
-        Assert.Contains("limit is 8192", rejected.Error);
-        Assert.Contains("Submit a shorter entry", rejected.Error);
-        args["body"] = new string('x', 8192);
         Assert.Null(Validate());
+        args["body"] = new string('x', 100_000);
+        Assert.Null(Validate());
+        args["body"] = "";
+        Assert.Equal("platform.capability.validation_failed", Validate()!.FailureCode);
+        args["body"] = "comment";
         args["idempotencyKey"] = new string('k', 161);
-        Assert.DoesNotContain("shorter entry", Validate()!.Error);
+        Assert.Equal("platform.capability.validation_failed", Validate()!.FailureCode);
     }
 
     [Fact]

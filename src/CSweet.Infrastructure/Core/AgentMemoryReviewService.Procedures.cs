@@ -42,8 +42,7 @@ public sealed partial class AgentMemoryReviewService
         if (request.OperationId == Guid.Empty || request.ExpectedRevision <= 0 || request.EvidenceToken?.Length != 64 ||
             request.Action is not ("confirm" or "reject" or "correct") ||
             (request.Action == "correct" ? request.Correction is not { } correction || string.IsNullOrWhiteSpace(correction.Name) ||
-                correction.Name.Length > 200 || string.IsNullOrWhiteSpace(correction.Procedure) || correction.Procedure.Length > 16000 ||
-                correction.Applicability?.Length > 4000 : request.Correction is not null)) throw new ArgumentException("Invalid procedure review.");
+                string.IsNullOrWhiteSpace(correction.Procedure) : request.Correction is not null)) throw new ArgumentException("Invalid procedure review.");
         await RequireBackendAsync(cancellationToken);
         await MemoryManagerAuthorization.RequireAsync(db, organizationId, employeeId, applicationUserId, false, cancellationToken);
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);

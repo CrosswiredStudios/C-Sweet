@@ -69,8 +69,8 @@ public sealed partial class RepositoryOnboardingService
     {
         var draft = await RequireAsync(userId, id, token);
         var org = draft.OrganizationId ?? throw new InvalidOperationException("Choose or create a business before adding projects.");
-        if (request.ProjectNames is null || request.ProjectNames.Count is < 1 or > 50 || request.ProjectNames.Any(x => x.Key == Guid.Empty || string.IsNullOrWhiteSpace(x.Value) || x.Value.Trim().Length > 160) ||
-            request.ProjectNames.Keys.Any(x => !draft.Sources.Any(s => s.Id == x))) throw new ArgumentException("Review the selected repositories and project names (up to 160 characters).");
+        if (request.ProjectNames is null || request.ProjectNames.Count is < 1 or > 50 || request.ProjectNames.Any(x => x.Key == Guid.Empty || string.IsNullOrWhiteSpace(x.Value)) ||
+            request.ProjectNames.Keys.Any(x => !draft.Sources.Any(s => s.Id == x))) throw new ArgumentException("Review the selected repositories and project names.");
         var selected = draft.Sources.Where(x => request.ProjectNames.Keys.Contains(x.Id)).ToArray();
         var repositories = selected.Select(x => x.RepositoryId).ToArray();
         // A lost successful response can be replayed even after profiling advances the session revision.
@@ -140,9 +140,8 @@ public sealed partial class RepositoryOnboardingService
         var profile = await db.ImportedProjectProfiles.SingleAsync(x => x.ProjectId == projectId, token);
         if (profile.Revision != request.ExpectedRevision) throw new DbUpdateConcurrencyException("The project profile changed. Reload before saving.");
         var brief = request.Profile ?? throw new ArgumentException("A project profile is required.");
-        if (brief.Summary is null || brief.Technology is null || brief.CurrentState is null || brief.Evidence is null || brief.Evidence.Count > 80 || brief.Uncertainties is null || brief.Uncertainties.Count > 10 || brief.Uncertainties.Any(x => x is null || x.Length > 2000)) throw new ArgumentException("Review the project profile fields.");
-        if (brief.SourceId != association.ImportSourceId.ToString("D") || string.IsNullOrWhiteSpace(brief.Name) || brief.Name.Length > 160 ||
-            brief.Summary.Length > 6000 || brief.Technology.Length > 512 || brief.CurrentState.Length > 2048 ||
+        if (brief.Summary is null || brief.Technology is null || brief.CurrentState is null || brief.Evidence is null || brief.Evidence.Count > 80 || brief.Uncertainties is null || brief.Uncertainties.Count > 10 || brief.Uncertainties.Any(x => x is null)) throw new ArgumentException("Review the project profile fields.");
+        if (brief.SourceId != association.ImportSourceId.ToString("D") || string.IsNullOrWhiteSpace(brief.Name) ||
             brief.Category is not ("Unknown" or "Software" or "VideoGame" or "Other")) throw new ArgumentException("Review the project profile fields.");
         if (brief.Evidence.Count > 0)
         {

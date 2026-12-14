@@ -19,9 +19,9 @@ internal static class PlanningConfigurations
         entity.Property(x => x.DisplayName).HasMaxLength(256).IsRequired();
         entity.Property(x => x.Status).HasConversion<string>().HasMaxLength(32).IsRequired();
         entity.Property(x => x.AgentKey).HasMaxLength(128);
-        entity.Property(x => x.SystemPrompt).HasMaxLength(8192);
-        entity.Property(x => x.UserPrompt).HasMaxLength(8192);
-        entity.Property(x => x.OutputContent).HasMaxLength(65536);
+        entity.Property(x => x.SystemPrompt).HasColumnType("text");
+        entity.Property(x => x.UserPrompt).HasColumnType("text");
+        entity.Property(x => x.OutputContent).HasColumnType("text");
         entity.Property(x => x.OutputStructuredJson).HasMaxLength(65536);
         entity.Property(x => x.FailureMessage).HasMaxLength(4096);
 
@@ -38,7 +38,7 @@ internal static class PlanningConfigurations
         entity.HasKey(x => x.Id);
         entity.Property(x => x.Key).HasMaxLength(128).IsRequired();
         entity.Property(x => x.DisplayName).HasMaxLength(256).IsRequired();
-        entity.Property(x => x.Description).HasMaxLength(2048);
+        entity.Property(x => x.Description).HasColumnType("text");
         entity.Property(x => x.TaskDefinitionJson).HasMaxLength(65536);
 
         entity.HasIndex(x => x.Key).IsUnique();

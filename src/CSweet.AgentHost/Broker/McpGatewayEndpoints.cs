@@ -502,17 +502,8 @@ public static class McpGatewayEndpoints
         {
             // A valid MCP tools/call envelope with invalid tool arguments is a tool failure,
             // not a transport failure. Existing SDKs consume this nonretryable result metadata.
-            var message = error.Message;
-            if (capability is WorkItemActions.Comment or WorkItemActions.UpdateComment &&
-                message == "JSON Schema validation failed: $.body is too long.")
-            {
-                var limit = schema.GetProperty("properties").GetProperty("body").GetProperty("maxLength").GetInt32();
-                var length = arguments.GetProperty("body").GetString()!.Length;
-                message += $" The comment contains {length} characters. The limit is {limit}. " +
-                    "Submit a shorter entry with the outcome and next action. Keep detailed evidence in the report.";
-            }
             return new CapabilityResult { RequestId = requestId, Succeeded = false,
-                Error = message, FailureCode = "platform.capability.validation_failed", Retryable = false };
+                Error = error.Message, FailureCode = "platform.capability.validation_failed", Retryable = false };
         }
     }
 

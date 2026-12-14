@@ -16,7 +16,6 @@ public sealed class AgentConversationService(HttpClient http, IChatTurnApiClient
 /// <summary>One human/agent pair in one workspace. The Communications hub owns durable state.</summary>
 public sealed class AgentConversation
 {
-    public const int MaximumMessageLength = 32768;
     private readonly HttpClient _http;
     private readonly IChatTurnApiClient _turns;
     private readonly Guid _organization, _member, _recipient;
@@ -66,7 +65,7 @@ public sealed class AgentConversation
     public async Task SendAsync(string content, IReadOnlyList<Guid> attachments, CancellationToken ct)
     {
         if (_sending || AwaitingReply) throw new InvalidOperationException("A message is already in progress.");
-        if (string.IsNullOrWhiteSpace(content) || content.Length > MaximumMessageLength ||
+        if (string.IsNullOrWhiteSpace(content) ||
             attachments.Count > MediaAttachmentPolicy.MaximumCount || attachments.Contains(Guid.Empty) ||
             attachments.Distinct().Count() != attachments.Count)
             throw new ArgumentException("Invalid message or attachments.");

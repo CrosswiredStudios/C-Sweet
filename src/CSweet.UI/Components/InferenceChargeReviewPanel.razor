@@ -58,7 +58,7 @@
                         else
                         {
                             <MudNumericField T="decimal?" Label="Final charge in USD" Min="@((decimal?)0m)" @bind-Value="_charge" />
-                            <MudTextField T="string" Label="Invoice reference and reason for the charge" MaxLength="1000" @bind-Value="_evidence" />
+                            <MudTextField T="string" Label="Invoice reference and reason for the charge" @bind-Value="_evidence" />
                             <MudButton Disabled="@(_busy || !_charge.HasValue || _charge < 0 || string.IsNullOrWhiteSpace(_evidence))" OnClick="@(() => Propose(h.Id))">Send to CEO</MudButton>
                         }
                     }

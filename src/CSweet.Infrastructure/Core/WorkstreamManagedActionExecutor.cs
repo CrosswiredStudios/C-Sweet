@@ -264,8 +264,8 @@ public sealed class WorkstreamManagedActionExecutor(CSweetDbContext db, TimeProv
         {
             switch (change.Name)
             {
-                case "name": workstream.Name = RequiredString(change.Value, "name", 512); break;
-                case "outcome": workstream.Outcome = RequiredString(change.Value, "outcome", 8192); break;
+                case "name": workstream.Name = RequiredString(change.Value, "name"); break;
+                case "outcome": workstream.Outcome = RequiredString(change.Value, "outcome"); break;
                 case "successCriteria" when change.Value.ValueKind == JsonValueKind.Array:
                     workstream.SuccessCriteriaJson = change.Value.GetRawText(); break;
                 case "lifecycleStage":
@@ -304,9 +304,9 @@ public sealed class WorkstreamManagedActionExecutor(CSweetDbContext db, TimeProv
             throw new InvalidOperationException($"Lifecycle transition '{current}' to '{next}' is not allowed by the profile.");
     }
 
-    private static string RequiredString(JsonElement element, string name, int maximum)
+    private static string RequiredString(JsonElement element, string name, int? maximum = null)
     {
-        if (element.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(element.GetString()) || element.GetString()!.Length > maximum)
+        if (element.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(element.GetString()) || (maximum.HasValue && element.GetString()!.Length > maximum.Value))
             throw new InvalidOperationException($"Workstream field '{name}' is invalid.");
         return element.GetString()!.Trim();
     }

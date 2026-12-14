@@ -78,8 +78,8 @@ public sealed partial class BenchmarkService(CSweetDbContext db, TimeProvider cl
             throw new ArgumentException("A complete benchmark blueprint is required.");
         if (b.HiringPlan.Any(x => x is null) || b.Variants.Any(x => x is null) || b.Criteria.Any(x => x is null) || b.Inputs.Any(x => x is null))
             throw new ArgumentException("Blueprint collections must not contain null entries.");
-        if (string.IsNullOrWhiteSpace(b.Name) || b.Name.Length > 256 || string.IsNullOrWhiteSpace(b.Goal) || b.Goal.Length > 16000)
-            throw new ArgumentException("Provide a name (256 characters maximum) and goal (16,000 characters maximum).");
+        if (string.IsNullOrWhiteSpace(b.Name) || string.IsNullOrWhiteSpace(b.Goal))
+            throw new ArgumentException("Provide a name and goal.");
         if (b.HiringPlan.Count is < 1 or > 30 || b.Variants.Count is < 2 or > 10 || b.Criteria.Count is < 1 or > 50 || b.Inputs.Count > 30)
             throw new ArgumentException("Specify 1–30 initial hires, 2–10 variants, 1–50 criteria and at most 30 inputs.");
         if (b.AssistanceMode is not ("Assisted" or "Unattended") || b.AssistanceMode == "Unattended" && b.ApprovalsOnly)
@@ -104,11 +104,11 @@ public sealed partial class BenchmarkService(CSweetDbContext db, TimeProvider cl
         }
         if (b.Judge is not null) ValidateModel(b.Judge);
         foreach (var c in b.Criteria)
-            if (string.IsNullOrWhiteSpace(c.Key) || c.Key.Length > 160 || string.IsNullOrWhiteSpace(c.Title) || c.Title.Length > 1024 || c.Weight <= 0 ||
+            if (string.IsNullOrWhiteSpace(c.Key) || c.Key.Length > 160 || string.IsNullOrWhiteSpace(c.Title) || c.Weight <= 0 ||
                 c.Kind is not ("ArtifactExists" or "ArtifactContains" or "SourceValidation" or "Rubric") ||
                 c.Kind == "ArtifactContains" && string.IsNullOrWhiteSpace(c.Expected))
                 throw new ArgumentException("Criteria need a unique key, title, positive weight and supported kind: ArtifactExists, ArtifactContains, SourceValidation or Rubric.");
-        if (b.Inputs.Any(x => string.IsNullOrWhiteSpace(x.Title) || x.Title.Length > 256 || x.Content is null || x.Content.Length > 100_000) ||
+        if (b.Inputs.Any(x => string.IsNullOrWhiteSpace(x.Title) || x.Content is null) ||
             b.Inputs.Sum(x => x.Content.Length) > 500_000)
             throw new ArgumentException("Seed inputs must have titles and total no more than 500,000 characters.");
     }
@@ -237,7 +237,7 @@ public sealed partial class BenchmarkService(CSweetDbContext db, TimeProvider cl
         if (trial.DeclaredCompletedAt is null) throw new ArgumentException("A frozen submission is required before evaluation.");
         if (request.Kind != "Human" || request.Score is null or < 0 or > 5 || request.Passed is not null ||
             string.IsNullOrWhiteSpace(request.IdempotencyKey) || request.IdempotencyKey.Length > 160 ||
-            string.IsNullOrWhiteSpace(request.Rationale) || request.Rationale.Length > 8000 || request.EvidenceReferences is null || request.EvidenceReferences.Count > 50 || request.EvidenceReferences.Any(x => x is null || x.Length > 512))
+            string.IsNullOrWhiteSpace(request.Rationale) || request.EvidenceReferences is null || request.EvidenceReferences.Count > 50 || request.EvidenceReferences.Any(x => x is null || x.Length > 512))
             throw new ArgumentException("Human reviews require a 0–5 score, rationale, evidence references and idempotency key.");
         var campaign = await db.BenchmarkCampaigns.SingleAsync(x => x.Id == trial.CampaignId, ct);
         var definition = await db.BenchmarkDefinitions.SingleAsync(x => x.Id == campaign.DefinitionId, ct);

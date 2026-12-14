@@ -24,7 +24,7 @@ public sealed class ResourceFulfillmentService(CSweetDbContext db, IEnumerable<I
 
     public async Task<ResourceRequestState> RequestAsync(Guid organization, Guid installation, ResourceRequest input, CancellationToken token)
     {
-        if (input.WorkstreamId == Guid.Empty || string.IsNullOrWhiteSpace(input.Purpose) || input.Purpose.Length > 4000 ||
+        if (input.WorkstreamId == Guid.Empty || string.IsNullOrWhiteSpace(input.Purpose) ||
             string.IsNullOrWhiteSpace(input.IdempotencyKey) || input.IdempotencyKey.Length > 160)
             throw new ArgumentException("A project, purpose and stable request key are required.");
         var actor = await ActorAsync(organization, installation, token);
@@ -137,7 +137,7 @@ public sealed class ResourceFulfillmentService(CSweetDbContext db, IEnumerable<I
 
     public async Task<ResourceRequestState> DecideAsync(OrganizationUser actor, ResourceDecision decision, CancellationToken token)
     {
-        if (string.IsNullOrWhiteSpace(decision.Comment) || decision.Comment.Length > 4000 ||
+        if (string.IsNullOrWhiteSpace(decision.Comment) ||
             string.IsNullOrWhiteSpace(decision.IdempotencyKey) || decision.IdempotencyKey.Length > 160)
             throw new ArgumentException("A rationale and stable decision key are required.");
         await using var transaction = db.Database.IsRelational() && db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(token) : null;

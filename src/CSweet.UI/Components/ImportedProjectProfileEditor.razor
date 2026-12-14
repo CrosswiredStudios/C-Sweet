@@ -1,14 +1,14 @@
 @using CSweet.Contracts.PersonalAssistant
 @inject PersonalAssistantApiClient Api
 <details><summary>@(Project.ProfileStatus == "Accepted" ? "View or edit accepted profile" : "Review profile or enter details manually")</summary>
-    <MudTextField T="string" Immediate="true" Label="Project name" Value="@_name" ValueChanged="@(v => Edit(() => _name = v))" MaxLength="160" />
+    <MudTextField T="string" Immediate="true" Label="Project name" Value="@_name" ValueChanged="@(v => Edit(() => _name = v))" />
     <MudSelect T="string" Label="Project category" Value="@_category" ValueChanged="@(v => Edit(() => _category = v))">
         <MudSelectItem Value='@("Unknown")'>Not sure</MudSelectItem><MudSelectItem Value='@("Software")'>Software / app / website</MudSelectItem><MudSelectItem Value='@("VideoGame")'>Video game</MudSelectItem><MudSelectItem Value='@("Other")'>Other</MudSelectItem>
     </MudSelect>
-    <MudTextField T="string" Immediate="true" Label="Purpose" Value="@_summary" ValueChanged="@(v => Edit(() => _summary = v))" MaxLength="6000" Lines="3" />
-    <MudTextField T="string" Immediate="true" Label="Technology" Value="@_technology" ValueChanged="@(v => Edit(() => _technology = v))" MaxLength="512" />
-    <MudTextField T="string" Immediate="true" Label="Documented current state" Value="@_state" ValueChanged="@(v => Edit(() => _state = v))" MaxLength="2048" Lines="3" />
-    <MudTextField T="string" Immediate="true" Label="Uncertainties (one per line)" Value="@_uncertainties" ValueChanged="@(v => Edit(() => _uncertainties = v))" MaxLength="20000" Lines="3" />
+    <MudTextField T="string" Immediate="true" Label="Purpose" Value="@_summary" ValueChanged="@(v => Edit(() => _summary = v))" Lines="3" />
+    <MudTextField T="string" Immediate="true" Label="Technology" Value="@_technology" ValueChanged="@(v => Edit(() => _technology = v))" />
+    <MudTextField T="string" Immediate="true" Label="Documented current state" Value="@_state" ValueChanged="@(v => Edit(() => _state = v))" Lines="3" />
+    <MudTextField T="string" Immediate="true" Label="Uncertainties (one per line)" Value="@_uncertainties" ValueChanged="@(v => Edit(() => _uncertainties = v))" Lines="3" />
     @foreach (var evidence in _evidence) { <p><code>@evidence.Path</code> · @evidence.Snapshot</p> }
     @if (_dirty && Project.ProfileRevision != _revision) { <MudAlert Severity="Severity.Warning">A newer profile is available. Your edits are retained. Reload the latest profile before saving.</MudAlert><MudButton OnClick="Reload">Reload latest profile</MudButton> }
     @if (_error is not null) { <MudAlert Severity="Severity.Error">@_error</MudAlert> }

@@ -138,8 +138,8 @@ public sealed class WorkInstructionPublicationService(CSweetDbContext db, IScope
     private async Task<Input> ReadInputAsync(Guid organization, Guid board, Guid item, Guid user,
         SelectWorkInstructionRequest request, CancellationToken token)
     {
-        if (request is null || request.ConversationId == Guid.Empty || request.MessageId == Guid.Empty || request.Offset < 0 || request.Length is < 1 or > 8192)
-            throw new ArgumentException("Select at most 8192 characters from one message.");
+        if (request is null || request.ConversationId == Guid.Empty || request.MessageId == Guid.Empty || request.Offset < 0 || request.Length < 1)
+            throw new ArgumentException("Select text from one message.");
         var target = await RequireTargetAsync(organization, board, item, user, writing: true, token);
         await LockAsync($"SELECT 1 FROM \"CoreConversations\" WHERE \"Id\"={request.ConversationId} FOR SHARE NOWAIT", token);
         await LockAsync($"SELECT 1 FROM \"CoreConversationMessages\" WHERE \"Id\"={request.MessageId} FOR SHARE NOWAIT", token);
@@ -147,8 +147,7 @@ public sealed class WorkInstructionPublicationService(CSweetDbContext db, IScope
             x.OrganizationId == organization && x.Kind == ConversationKind.DirectHumanAgent && x.InitiatedByOrganizationUserId == target.Actor.Id &&
             x.ArchivedAt == null && x.MergedIntoConversationId == null, token) ?? throw new UnauthorizedAccessException();
         var message = await db.CoreConversationMessages.AsNoTracking().SingleOrDefaultAsync(x => x.Id == request.MessageId &&
-            x.ConversationId == conversation.Id && x.Role == ConversationRole.User && x.SenderOrganizationUserId == target.Actor.Id &&
-            x.Content.Length <= 65536, token)
+            x.ConversationId == conversation.Id && x.Role == ConversationRole.User && x.SenderOrganizationUserId == target.Actor.Id, token)
             ?? throw new UnauthorizedAccessException();
         if (request.Offset > message.Content.Length || request.Length > message.Content.Length - request.Offset ||
             request.Offset > 0 && char.IsLowSurrogate(message.Content[request.Offset]) ||

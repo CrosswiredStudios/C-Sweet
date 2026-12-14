@@ -94,8 +94,6 @@ public sealed class WorkSprintService(
             throw new ArgumentException("Sprint name is required.");
         if (request.Name.Trim().Length > 160)
             throw new ArgumentException("Sprint name cannot exceed 160 characters.");
-        if ((request.Goal?.Trim().Length ?? 0) > 2048)
-            throw new ArgumentException("Sprint goal cannot exceed 2048 characters.");
         if (request.StartsAt.HasValue && request.EndsAt.HasValue &&
             request.EndsAt <= request.StartsAt)
             throw new ArgumentException("Sprint end must be after its start.");

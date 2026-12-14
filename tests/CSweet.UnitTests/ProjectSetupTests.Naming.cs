@@ -101,21 +101,22 @@ public sealed partial class ProjectSetupTests
     }
 
     [Fact]
-    public async Task Rename_rejects_stale_edits_long_names_and_unauthorized_actors()
+    public async Task Rename_preserves_long_names_and_rejects_stale_edits_and_unauthorized_actors()
     {
         await using var db = Db(); var (human, developer) = Seed(db); await db.SaveChangesAsync();
         var service = Service(db); var created = await service.CreateAsync(human, Request(human, developer), default);
         await service.RenameAsync(human, created.ProjectId, new("New name", 1), default);
         await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => service.RenameAsync(human, created.ProjectId, new("Stale", 1), default));
-        await Assert.ThrowsAsync<ArgumentException>(() => service.RenameAsync(human, created.ProjectId, new(new string('a', 513), 2), default));
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.RenameAsync(developer, created.ProjectId, new("Agent write", 2), default));
+        var name = new string('a', 4096) + " final";
+        await service.RenameAsync(human, created.ProjectId, new(name, 2), default);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.RenameAsync(developer, created.ProjectId, new("Agent write", 3), default));
         human.PermissionLevel = OrganizationPermissionLevel.Contributor;
         (await db.Workstreams.SingleAsync()).AccountableManagerOrganizationUserId = developer.Id;
         await db.SaveChangesAsync();
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.RenameAsync(human, created.ProjectId, new("Member write", 2), default));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.RenameAsync(human, created.ProjectId, new("Member write", 3), default));
         human.OrganizationId = Guid.NewGuid();
-        await Assert.ThrowsAsync<KeyNotFoundException>(() => service.RenameAsync(human, created.ProjectId, new("Foreign write", 2), default));
-        Assert.Equal("New name", (await db.Workstreams.SingleAsync()).Name);
+        await Assert.ThrowsAsync<KeyNotFoundException>(() => service.RenameAsync(human, created.ProjectId, new("Foreign write", 3), default));
+        Assert.Equal(name, (await db.Workstreams.SingleAsync()).Name);
     }
 
     [Fact]

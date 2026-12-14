@@ -19,7 +19,7 @@ public sealed class PersonalAssistantResultObserver(CSweetDbContext db) : IAgent
             AssistantConversationResponse? response = null;
             try { if (succeeded && value.HasValue) response = value.Value.Deserialize<AssistantConversationResponse>(RepositoryOnboardingService.Json); }
             catch (JsonException) { }
-            message.Status = response is not null && !string.IsNullOrWhiteSpace(response.Message) && response.Message.Length <= 32000 ? "Completed" : "Failed";
+            message.Status = response is not null && !string.IsNullOrWhiteSpace(response.Message) ? "Completed" : "Failed";
             message.Content = message.Status == "Completed" ? response!.Message : "Your assistant could not finish this response. Check its model settings or try again.";
             PersonalAssistantRealtime.Queue(db, message.ApplicationUserId, AppRealtimeEvents.PersonalAssistantChanged, message.Id);
         }

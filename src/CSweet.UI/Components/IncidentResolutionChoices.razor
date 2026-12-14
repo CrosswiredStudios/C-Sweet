@@ -26,7 +26,7 @@ else
         <DirectionInput>
             @if (NeedsText)
             {
-                <label>@L["IncidentResolutionChoices.YourDirection"]<textarea aria-label="@L["IncidentResolutionChoices.DirectionAriaLabel"]" rows="4" maxlength="4000" disabled="@_busy" @bind="_direction" @bind:event="oninput"></textarea></label>
+                <label>@L["IncidentResolutionChoices.YourDirection"]<textarea aria-label="@L["IncidentResolutionChoices.DirectionAriaLabel"]" rows="4" disabled="@_busy" @bind="_direction" @bind:event="oninput"></textarea></label>
             }
         </DirectionInput>
         <ConfirmButton>

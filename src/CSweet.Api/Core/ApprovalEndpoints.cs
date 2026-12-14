@@ -156,7 +156,6 @@ public static class ApprovalEndpoints
                     return Results.BadRequest(new { error = "invalid_decision" });
                 if (request.Decision == ResourceChangeDecisionKinds.RequestRevision && string.IsNullOrWhiteSpace(request.Comment))
                     return Results.BadRequest(new { error = "feedback_required" });
-                if (request.Comment?.Length > 4000) return Results.BadRequest(new { error = "feedback_too_long", message = "Keep feedback under 4,000 characters." });
                 using var stored = JsonDocument.Parse(proposal.PayloadJson);
                 var root = stored.RootElement;
                 if (root.TryGetProperty("change", out var boundChange) &&

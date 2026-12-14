@@ -114,7 +114,7 @@
                                 <div class="library-toolbar">
                                     <label>Brush width <input type="range" min="3" max="100" @bind="_brush" @bind:after="BrushAsync" /></label>
                                     <MudButton OnClick="ResetMask">Clear mask</MudButton>
-                                    <input placeholder="Describe the replacement" aria-label="Masked edit" @bind="_replacement" maxlength="1500" />
+                                    <input placeholder="Describe the replacement" aria-label="Masked edit" @bind="_replacement" />
                                     <MudButton Disabled="@(_saving || string.IsNullOrWhiteSpace(_replacement))" OnClick="SaveMaskAsync">Add masked edit to draft</MudButton>
                                 </div>
                             }
@@ -181,9 +181,9 @@
                         {
                             <div class="library-toolbar">
                                 <input aria-label="Display name" maxlength="128" @bind="_name"/>
-                                <input aria-label="Tags" placeholder="Tags" maxlength="500" @bind="_tags"/>
-                                <input aria-label="Collection name" maxlength="100" placeholder="Collection, e.g. Characters or Products" @bind="_collection"/>
-                                <input aria-label="Feedback" maxlength="1000" placeholder="Review notes" @bind="_feedback"/>
+                                <input aria-label="Tags" placeholder="Tags" @bind="_tags"/>
+                                <input aria-label="Collection name" placeholder="Collection, e.g. Characters or Products" @bind="_collection"/>
+                                <input aria-label="Feedback" placeholder="Review notes" @bind="_feedback"/>
                                 <label><input type="checkbox" @bind="_favorite" /> Favorite</label>
                                 <label><input type="checkbox" @bind="_approve" @bind:after="ApproveChanged" /> Approved</label>
                                 <label><input type="checkbox" @bind="_rejected" @bind:after="RejectChanged" /> Request revision</label>

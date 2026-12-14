@@ -77,7 +77,7 @@ public sealed class ConnectorActionService(CSweetDbContext db, ConnectorPlanServ
             {
                 var receipt = JsonSerializer.Deserialize<ConnectorActionApprovalService.DecisionReceipt>(stored.PayloadJson, Json)!;
                 var decision = receipt.Status switch { "Approved" => "Approve", "Rejected" => "Reject", "RevisionRequested" => "RequestRevision", _ => null };
-                if (receipt.ProposalId != plan.ApprovalId || receipt.PlanHash != plan.PlanHash || decision is null || receipt.Comment?.Length > 4000)
+                if (receipt.ProposalId != plan.ApprovalId || receipt.PlanHash != plan.PlanHash || decision is null)
                     throw new InvalidOperationException("The decision feedback does not match this action.");
                 feedback = new(decision, receipt.Comment, receipt.DecidedAt);
             }

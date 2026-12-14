@@ -16,7 +16,7 @@
         </label>
         <label class="check"><input type="checkbox" @bind="_tax" disabled="@ExcludedFromTax"/> Flag for tax review</label>
         <small>Flags are for your review only. No tax amount is applied automatically.</small>
-        <label>Review note<input maxlength="500" @bind="_note" placeholder="Purpose or follow-up, without sensitive numbers"/></label>
+        <label>Review note<input @bind="_note" placeholder="Purpose or follow-up, without sensitive numbers"/></label>
         @if(!Personal)
         {
             <label>Match to a company document

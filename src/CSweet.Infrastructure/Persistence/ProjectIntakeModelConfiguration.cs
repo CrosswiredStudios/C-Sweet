@@ -11,7 +11,7 @@ internal static class ProjectIntakeModelConfiguration
             e.HasKey(x => x.Id); e.Property(x => x.Revision).IsConcurrencyToken();
             e.HasIndex(x => new { x.OrganizationId, x.DeveloperInstallationId, x.IdempotencyKey }).IsUnique();
             e.HasIndex(x => new { x.DeveloperInstallationId, x.Status, x.UpdatedAt });
-            e.Property(x => x.Name).HasMaxLength(160); e.Property(x => x.Goal).HasMaxLength(6000);
+            e.Property(x => x.Name).HasColumnType("text"); e.Property(x => x.Goal).HasColumnType("text");
             e.Property(x => x.Status).HasMaxLength(40); e.Property(x => x.TicketOwner).HasMaxLength(16);
             e.Property(x => x.IdempotencyKey).HasMaxLength(200); e.Property(x => x.LastChoiceKey).HasMaxLength(200);
             e.Property(x => x.Issue).HasMaxLength(2048);

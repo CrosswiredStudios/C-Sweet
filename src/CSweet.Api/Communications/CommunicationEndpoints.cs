@@ -244,7 +244,7 @@ public static class CommunicationEndpoints
             ICommunicationHubService hub, CSweet.Infrastructure.Communications.DecisionFollowUpService inquiries,
             CancellationToken token) =>
         {
-            if (string.IsNullOrWhiteSpace(request.Question) || request.Question.Length > 4000) return Results.BadRequest();
+            if (string.IsNullOrWhiteSpace(request.Question)) return Results.BadRequest();
             var actor = await ResolveActorAsync(organizationId, http, hub, token);
             if (actor is null) return Results.Forbid();
             // Older clients do not send a request identity. Identical submissions on this

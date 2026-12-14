@@ -15,8 +15,8 @@ internal static class SourceControlModelConfiguration
             e.Property(x => x.CommitSha).HasMaxLength(64);
             e.Property(x => x.Status).HasMaxLength(32);
             e.Property(x => x.QualityStatus).HasMaxLength(32);
-            e.Property(x => x.Summary).HasMaxLength(4096);
-            e.Property(x => x.Failure).HasMaxLength(4096);
+            e.Property(x => x.Summary).HasColumnType("text");
+            e.Property(x => x.Failure).HasColumnType("text");
         });
         modelBuilder.Entity<TaskMergePreference>(e => {
             e.HasKey(x => new { x.OrganizationId, x.ScopeWorkItemId });
@@ -182,7 +182,7 @@ internal static class SourceControlModelConfiguration
             entity.Property(x => x.IdempotencyKey).HasMaxLength(160).IsRequired();
             entity.Property(x => x.Status).HasConversion<string>().HasMaxLength(32).IsRequired();
             entity.Property(x => x.FailureCode).HasMaxLength(80);
-            entity.Property(x => x.FailureMessage).HasMaxLength(2048);
+            entity.Property(x => x.FailureMessage).HasColumnType("text");
             entity.Property(x => x.Revision).IsConcurrencyToken();
             entity.HasIndex(x => new { x.OrganizationId, x.IdempotencyKey }).IsUnique();
             entity.HasIndex(x => new { x.OrganizationId, x.Status, x.CreatedAt });
@@ -214,7 +214,7 @@ internal static class SourceControlModelConfiguration
             entity.HasAlternateKey(x => new { x.OrganizationId, x.Id });
             entity.Property(x => x.Kind).HasConversion<string>().HasMaxLength(48).IsRequired();
             entity.Property(x => x.Status).HasConversion<string>().HasMaxLength(32).IsRequired();
-            entity.Property(x => x.DecisionComment).HasMaxLength(2048);
+            entity.Property(x => x.DecisionComment).HasColumnType("text");
             entity.Property(x => x.IdempotencyKey).HasMaxLength(160).IsRequired();
             entity.Property(x => x.Revision).IsConcurrencyToken();
             entity.HasIndex(x => new { x.OrganizationId, x.IdempotencyKey }).IsUnique();
@@ -367,7 +367,7 @@ internal static class SourceControlModelConfiguration
             entity.Property(x => x.IdempotencyKey).HasMaxLength(160).IsRequired();
             entity.Property(x => x.MergeCommitSha).HasMaxLength(64);
             entity.Property(x => x.FailureCode).HasMaxLength(80);
-            entity.Property(x => x.FailureMessage).HasMaxLength(2048);
+            entity.Property(x => x.FailureMessage).HasColumnType("text");
             entity.Property(x => x.Revision).IsConcurrencyToken();
             entity.HasIndex(x => new { x.OrganizationId, x.IdempotencyKey }).IsUnique();
             entity.HasIndex(x => new { x.OrganizationId, x.PublicationId, x.ExpectedHeadSha }).IsUnique();

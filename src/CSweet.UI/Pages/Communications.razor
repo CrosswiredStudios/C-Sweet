@@ -391,7 +391,7 @@
                                           _selected.Participants.Any(x => x.EmployeeType == "Agent") &&
                                           message.SenderOrganizationUserId == _hub.CurrentOrganizationUserId &&
                                           message.SenderEmployeeType == "Human" && message.ChatId == _selected.Id &&
-                                          message.Content.Length is > 0 and <= 65536)
+                                          message.Content.Length > 0)
                                       {
                                           <ShareWorkInstruction @key="(OrganizationId, message.Id)" OrganizationId="OrganizationId"
                                               ConversationId="message.ChatId" MessageId="message.Id" Content="message.Content" />
@@ -587,7 +587,7 @@
                                                     <DirectionInput>
                                                         @if (DecisionSelection(decision) == SomethingElseKey)
                                                         {
-                                                            <textarea aria-label="@L["Communications.Decision.YourAnswer"]" placeholder="@L["Communications.Decision.YourAnswer"]" rows="4" maxlength="4000" disabled="@_decisionBusy.Contains(decision.Id)"
+                                                            <textarea aria-label="@L["Communications.Decision.YourAnswer"]" placeholder="@L["Communications.Decision.YourAnswer"]" rows="4" disabled="@_decisionBusy.Contains(decision.Id)"
                                                                       value="@DecisionOther(decision.Id)" @oninput="@(e => SetDecisionOther(decision.Id, e.Value?.ToString()))"></textarea>
                                                         }
                                                     </DirectionInput>
@@ -711,7 +711,6 @@
                             <MudTextField T="string" InputId="communication-composer"
                                           Value="_draft" ValueChanged="OnDraftChangedAsync"
                                           Placeholder="@ComposerPlaceholder" aria-label="@ComposerPlaceholder" Variant="Variant.Text" Underline="false"
-                                          MaxLength="@(ComposerDecision.HasValue ? 4000 : 32768)"
                                           Lines="1" Sizing="InputSizing.Auto" MaxLines="6" Immediate="true" OnKeyDown="OnComposerKeyDown"
                                           Disabled="@(_sending || ComposerBlocked)" />
                             @if (_mentionOpen)

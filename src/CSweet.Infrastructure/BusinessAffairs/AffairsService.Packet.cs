@@ -21,7 +21,7 @@ public sealed partial class AffairsService
         var originals = request.Originals ?? [];
         if (request.Kind is not ("ss4" or "worksheet" or "accountant" or "attorney" or "patent") ||
             request.Kind == "worksheet" && record == null || originals.Length > 4 || originals.Distinct().Count() != originals.Length ||
-            !Text(request.Questions, 1000) || !Text(request.MailingStreet, 48) || !Text(request.MailingCityStateZip, 48))
+            !Text(request.Questions, null) || !Text(request.MailingStreet, 48) || !Text(request.MailingCityStateZip, 48))
             throw new ArgumentException("Choose a packet type and up to four originals.");
         if (request.Kind == "ss4")
         {

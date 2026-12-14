@@ -98,7 +98,7 @@
                 <MudText Typo="Typo.subtitle1">@Title</MudText>
                 <MudText Class="mt-2">@HireCountLabel. @Approval.RequestedBy can use your feedback to revise the request.</MudText>
                 <MudTextField T="string" @bind-Value="_feedback" Label="Decision feedback (optional)" Variant="Variant.Outlined"
-                              Lines="3" MaxLength="@(Approval.HiringWorkflow is null ? 4000 : 2048)" Disabled="_busy" Class="mt-3" />
+                              Lines="3" Disabled="_busy" Class="mt-3" />
                 @if (_error is not null) { <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3" role="alert">@_error</MudAlert> }
             </DialogContent>
             <DialogActions>

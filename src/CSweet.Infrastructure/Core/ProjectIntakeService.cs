@@ -28,8 +28,8 @@ public sealed partial class ProjectIntakeService(CSweetDbContext db, TimeProvide
     {
         var actor = await ActorAsync(org, installation, ct);
         var (source, turn) = await SourceAsync(org, actor.Id, request.ConversationId, request.SourceMessageId, ct);
-        if (string.IsNullOrWhiteSpace(request.Name) || request.Name.Length > 160 || string.IsNullOrWhiteSpace(request.Goal) || request.Goal.Length > 6000 || request.TicketOwner is not ("ask" or "self" or "human") || string.IsNullOrWhiteSpace(request.IdempotencyKey) || request.IdempotencyKey.Length > 200)
-            throw new ArgumentException("Provide bounded project details, ticket ownership and a stable request key.");
+        if (string.IsNullOrWhiteSpace(request.Name) || string.IsNullOrWhiteSpace(request.Goal) || request.TicketOwner is not ("ask" or "self" or "human") || string.IsNullOrWhiteSpace(request.IdempotencyKey) || request.IdempotencyKey.Length > 200)
+            throw new ArgumentException("Provide project details, ticket ownership and a stable request key.");
         var existing = await db.ProjectIntakes.SingleOrDefaultAsync(x => x.OrganizationId == org && x.DeveloperInstallationId == installation && (x.IdempotencyKey == request.IdempotencyKey || x.SourceMessageId == source.Id), ct);
         if (existing is not null) return Summary(existing);
         var now = clock.GetUtcNow();

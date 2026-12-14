@@ -301,12 +301,6 @@ public sealed class BusinessOnboardingService : IBusinessOnboardingService, IBus
             throw new UnauthorizedAccessException("A signed-in user is required to start business onboarding.");
         if (string.IsNullOrWhiteSpace(request.BusinessName))
             throw new ArgumentException("Business name is required.");
-        if (request.BusinessName.Trim().Length > 256)
-            throw new ArgumentException("Business name cannot exceed 256 characters.");
-        if (request.Industry?.Trim().Length > 160)
-            throw new ArgumentException("Industry cannot exceed 160 characters.");
-        if (request.MissionStatement?.Trim().Length > 4096)
-            throw new ArgumentException("Mission statement cannot exceed 4096 characters.");
         if (request.ChiefDisplayName?.Trim().Length > 160)
             throw new ArgumentException("Chief of Staff name cannot exceed 160 characters.");
         if (request.ChiefAgentPackageVersionId is { } chiefPackageVersionId && chiefPackageVersionId == Guid.Empty)

@@ -18,6 +18,19 @@ public sealed class CommunicationSdkSchemaTests
     }
 
     [Fact]
+    public void LongAgentHandoffKeepsTheFullMessageAndStillValidatesTheDeliveryKey()
+    {
+        var text = new string('x', 40_000) + " end";
+        var start = new StartAgentCoordinationRequest(Guid.NewGuid(), text, text, [text], text,
+            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "initial");
+        var reply = new RespondToAgentCoordinationRequest(Guid.NewGuid(), 1, 1, "Completed", text, "reply");
+        Validate(CommunicationCapabilities.CoordinationStart, JsonSerializer.SerializeToElement(start, JsonSerializerOptions.Web));
+        Validate(CommunicationCapabilities.CoordinationRespond, JsonSerializer.SerializeToElement(reply, JsonSerializerOptions.Web));
+        Assert.Throws<InvalidOperationException>(() => Validate(CommunicationCapabilities.CoordinationRespond,
+            JsonSerializer.SerializeToElement(reply with { IdempotencyKey = new string('k', 161) }, JsonSerializerOptions.Web)));
+    }
+
+    [Fact]
     public void SdkOpenEndedQuestionPassesHostSchemaValidation()
     {
         var request = new AskUserRequest(Guid.NewGuid(), Guid.NewGuid(), "What should I build?", [], "", "direction");

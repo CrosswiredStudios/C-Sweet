@@ -464,7 +464,7 @@
                     @if(BookAnalysis.Operations.Contains(_kind))
                     {<label>Repeat after completion<select @bind="_repeat"><option value="0">Once</option><option value="1">Monthly</option><option value="3">Quarterly</option><option value="12">Yearly</option></select></label>}
                 </div>
-                <label>Notes or evidence reference<input maxlength="500" @bind="_note"/></label>
+                <label>Notes or evidence reference<input @bind="_note"/></label>
                 <small>@KindHint</small>
                 <div><button class="primary" @onclick="Create" disabled="@(string.IsNullOrWhiteSpace(_memo) || (_page=="Tax center" && _date.Year!=_year))">Add record</button></div>
                 @if(_page=="Tax center" && _date.Year!=_year){<p role="alert">Choose a date in @_year.</p>}
@@ -546,7 +546,7 @@
                             {
                                 <details><summary>Cancel this item</summary>
                                     <p>Stop this reminder and any future repeats. The journal stays unchanged.</p>
-                                    <label>Reason<input maxlength="100" value="@_reasons.GetValueOrDefault(i.Id)" @onchange="e=>_reasons[i.Id]=e.Value?.ToString()??string.Empty" /></label>
+                                    <label>Reason<input value="@_reasons.GetValueOrDefault(i.Id)" @onchange="e=>_reasons[i.Id]=e.Value?.ToString()??string.Empty" /></label>
                                     <button disabled="@string.IsNullOrWhiteSpace(_reasons.GetValueOrDefault(i.Id))" @onclick='()=>Apply(Command("cancel") with {Target=i.Id,Name=_reasons[i.Id]})'>Confirm cancellation</button>
                                 </details>
                             }
@@ -560,7 +560,7 @@
 </div>
 @code {
     private RenderFragment DateField => @<label>Date · UTC<input type="date" @bind="_date"/></label>;
-    private RenderFragment NameField => @<label>Name or description<input maxlength="100" @bind="_memo"/></label>;
+    private RenderFragment NameField => @<label>Name or description<input @bind="_memo"/></label>;
     private RenderFragment AmountField => @<label>Amount · @_currency<input type="number" step="0.01" @bind="_amount"/></label>;
     private RenderFragment Accounts => @<text>@foreach(var a in Data.Accounts){<option>@a.Name</option>}</text>;
     private RenderFragment UnitOptions => @<text><option value="">Unassigned</option>@foreach(var u in Units){<option>@u</option>}</text>;

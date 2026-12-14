@@ -26,10 +26,12 @@ internal sealed class EmptyUploadModule : IJSRuntime, IJSObjectReference
 public sealed class AgentConversationTests
 {
     [Theory, Trait("Category", "AgentHarness")]
+    [InlineData(null)]
     [InlineData("[personal 2026] review bank")]
     [InlineData("Campaign studio · Caption\nRevise the caption\n--- Context ---\nLocal offers")]
-    public async Task LostConfirmationQueuesOneDirectTurnAndRecoversTheAgentsReply(string content)
+    public async Task LostConfirmationQueuesOneDirectTurnAndRecoversTheAgentsReply(string? content)
     {
+        content ??= new string('x', 70_000) + " final instructions";
         await using var db = new CSweetDbContext(new DbContextOptionsBuilder<CSweetDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
         var org = Guid.NewGuid();

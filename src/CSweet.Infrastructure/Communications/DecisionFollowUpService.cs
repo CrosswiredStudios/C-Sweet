@@ -25,7 +25,7 @@ public sealed class DecisionFollowUpService(CSweetDbContext db, IChatTurnService
 
     public async Task<Guid?> AskAsync(Guid org, Guid chat, Guid decision, Guid human, DecisionQuestionRequest request, CancellationToken token)
     {
-        if (string.IsNullOrWhiteSpace(request.Question) || request.Question.Length > 4000 || request.RequestId is not Guid requestId || requestId == Guid.Empty)
+        if (string.IsNullOrWhiteSpace(request.Question) || request.RequestId is not Guid requestId || requestId == Guid.Empty)
             throw new ArgumentException("A question and request identity are required.");
         await using var tx = db.Database.CurrentTransaction is null && db.Database.IsRelational() ? await db.Database.BeginTransactionAsync(token) : null;
         await HiringOrganizationLock.AcquireAsync(db, org, token);

@@ -16,7 +16,7 @@
     </div>
     @if (_error is not null) { <MudAlert Severity="Severity.Error">@_error <MudButton OnClick="ReloadAsync">@L["Common.Refresh"]</MudButton></MudAlert> }
     <div class="assistant-composer">
-        <MudTextField T="string" @bind-Value="_content" Label="@L["PersonalAssistantChat.MessageYourAssistant"]" Lines="3" MaxLength="16000" Immediate="true" Variant="Variant.Outlined" Disabled="@(!Ready || _busy)" />
+        <MudTextField T="string" @bind-Value="_content" Label="@L["PersonalAssistantChat.MessageYourAssistant"]" Lines="3" Immediate="true" Variant="Variant.Outlined" Disabled="@(!Ready || _busy)" />
         <MudButton Color="Color.Primary" Variant="Variant.Filled" EndIcon="@Icons.Material.Outlined.Send" OnClick="SendAsync" Disabled="@(!Ready || _busy || string.IsNullOrWhiteSpace(_content) || _messages.Any(x => x.Status == "Pending"))">@L["PersonalAssistantChat.Send"]</MudButton>
     </div>
     @if (!Ready) { <p><a href="#assistant-model-settings">@L["PersonalAssistantChat.SaveYourModelSettings"]</a> @L["PersonalAssistantChat.ToStartChatting"]</p> }

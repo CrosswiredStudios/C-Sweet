@@ -130,8 +130,8 @@ public sealed class WorkstreamGovernanceCapabilityHandler(
         Guid organizationId, Guid installationId, Guid actorId,
         W.WorkstreamPlanProposalV2Request request, CancellationToken token)
     {
-        ValidateText(request.Name, 1, 240, "Name");
-        ValidateText(request.Outcome, 1, 4000, "Outcome");
+        CSweet.Application.Common.AuthoredText.Required(request.Name, "Name");
+        CSweet.Application.Common.AuthoredText.Required(request.Outcome, "Outcome");
         ValidateText(request.IdempotencyKey, 1, 200, "Idempotency key");
         if (request.ProfileVersion < 1 || string.IsNullOrWhiteSpace(request.ProfileKey))
             throw new ArgumentException("A valid profile key and version are required.");
@@ -208,8 +208,8 @@ public sealed class WorkstreamGovernanceCapabilityHandler(
         var workstream = await RequireVisibleWorkstreamAsync(organizationId, actorId, request.WorkstreamId, true, token);
         if (workstream.Revision != request.ExpectedRevision)
             throw new DbUpdateConcurrencyException($"Expected revision {request.ExpectedRevision}; current revision is {workstream.Revision}.");
-        ValidateText(request.Summary, 1, 1000, "Summary");
-        ValidateText(request.Rationale, 1, 4000, "Rationale");
+        CSweet.Application.Common.AuthoredText.Required(request.Summary, "Summary");
+        CSweet.Application.Common.AuthoredText.Required(request.Rationale, "Rationale");
         ValidateText(request.IdempotencyKey, 1, 200, "Idempotency key");
         if (request.Changes.ValueKind != JsonValueKind.Object)
             throw new ArgumentException("Changes must be a JSON object.");
@@ -264,7 +264,7 @@ public sealed class WorkstreamGovernanceCapabilityHandler(
             throw new DbUpdateConcurrencyException($"Expected revision {request.ExpectedRevision}; current revision is {gate.Revision}.");
         if (gate.Status is W.WorkstreamGateStatuses.Approved or W.WorkstreamGateStatuses.Rejected)
             throw new InvalidOperationException("A terminal gate cannot be resubmitted.");
-        ValidateText(request.Summary, 1, 4000, "Submission summary");
+        CSweet.Application.Common.AuthoredText.Required(request.Summary, "Submission summary");
         ValidateText(request.IdempotencyKey, 1, 200, "Idempotency key");
         ValidateEvidence(gate.RequiredEvidenceTypeKeysJson, request.Evidence);
         var now = clock.GetUtcNow();

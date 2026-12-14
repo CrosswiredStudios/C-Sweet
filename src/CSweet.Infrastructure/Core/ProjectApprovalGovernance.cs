@@ -94,8 +94,8 @@ public sealed class ProjectApprovalGovernance(CSweetDbContext db)
 
     public async Task DecideAsync(OrganizationUser actor, Decision input, IEnumerable<IManagedActionExecutor> executors, CancellationToken ct = default)
     {
-        if (string.IsNullOrWhiteSpace(input.Comment) || input.Comment.Length > 4000 || string.IsNullOrWhiteSpace(input.DecisionIdempotencyKey) || input.DecisionIdempotencyKey.Length > 160)
-            throw new InvalidOperationException("A bounded review rationale and decision key are required.");
+        if (string.IsNullOrWhiteSpace(input.Comment) || string.IsNullOrWhiteSpace(input.DecisionIdempotencyKey) || input.DecisionIdempotencyKey.Length > 160)
+            throw new InvalidOperationException("A review rationale and a decision key of at most 160 characters are required.");
         await using var transaction = db.Database.IsRelational() ? await db.Database.BeginTransactionAsync(ct) : null;
         if (db.Database.IsNpgsql()) await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({input.ProposalId.ToString("D")}, 0))", ct);
         var proposal = await db.ActionProposals.SingleOrDefaultAsync(x => x.Id == input.ProposalId && x.OrganizationId == actor.OrganizationId &&
@@ -137,7 +137,8 @@ public sealed class ProjectApprovalGovernance(CSweetDbContext db)
             route.PayloadJson = JsonSerializer.Serialize(new Route(manager.Id, input.Comment, actor.Id), Json);
             route.Revision++; route.UpdatedAt = DateTimeOffset.UtcNow;
             // Routing changes must also wake the human inbox through the same-save realtime outbox.
-            proposal.Summary = $"Project approval escalated to {manager.DisplayName}: {input.Comment}";
+            // The route holds the complete rationale. The inbox summary is a separate, short display field.
+            proposal.Summary = $"Project approval escalated to {manager.DisplayName}.";
             QueueWake(proposal, manager.AgentInstallationId, RequestedEvent, $"escalated:{route.Revision}");
         }
         else

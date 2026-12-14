@@ -70,7 +70,7 @@
         <form @onsubmit="Ask" @onsubmit:preventDefault>
             <label for="affairs-question">Ask a general question</label>
             <div class="question">
-                <input id="affairs-question" @bind="_question" @bind:event="oninput" maxlength="450" placeholder="@Placeholder" disabled="@Busy" />
+                <input id="affairs-question" @bind="_question" @bind:event="oninput" placeholder="@Placeholder" disabled="@Busy" />
                 <button class="primary" type="submit" disabled="@(Busy || string.IsNullOrWhiteSpace(_question))">Send</button>
             </div>
             <p class="small privacy"><MudIcon Icon="@Icons.Material.Outlined.Lock" /><span>Messages are saved in Communications. Keep tax IDs, names and confidential details out of chat.</span></p>
@@ -324,7 +324,7 @@
     private async Task Ask()
     {
         var input = _question.Trim();
-        if (input.Length is < 1 or > 450 || Regex.IsMatch(input, @"\d|@|https?://|\b(password|secret|ssn|itin|credential)\b", RegexOptions.IgnoreCase))
+        if (input.Length == 0 || Regex.IsMatch(input, @"\d|@|https?://|\b(password|secret|ssn|itin|credential)\b", RegexOptions.IgnoreCase))
         {
             _error = "Ask a general question without numbers, credentials, email or links.";
             return;

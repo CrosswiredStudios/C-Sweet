@@ -29,7 +29,7 @@ else
     </MudStack>
     @if (_review.CanCorrect)
     {
-        <MudTextField T="string" Label="@L["MemoryCoreReviewPanel.CorrectedCoreContent"]" @bind-Value="_content" MaxLength="16000" Lines="4" Disabled="Locked" />
+        <MudTextField T="string" Label="@L["MemoryCoreReviewPanel.CorrectedCoreContent"]" @bind-Value="_content" Lines="4" Disabled="Locked" />
         <MudCheckBox T="bool" Label="@L["MemoryCoreReviewPanel.PinThisCoreMemory"]" @bind-Value="_pinned" Disabled="Locked" />
         <MudButton OnClick='@(() => SubmitAsync("correct"))' Disabled="@(Locked || string.IsNullOrWhiteSpace(_content))">@L["MemoryCoreReviewPanel.SaveNewVersion"]</MudButton>
     }

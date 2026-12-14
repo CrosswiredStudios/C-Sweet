@@ -29,18 +29,18 @@ else
     {
         <section class="onboarding-review">
             <h3>@L["RepositoryBusinessOnboarding.MakeItYours"]</h3><p>@L["RepositoryBusinessOnboarding.ReviewWhatYourAssistantFound"]</p>
-            <MudTextField T="string" Label="@L["RepositoryBusinessOnboarding.BusinessName"]" @bind-Value="_name" MaxLength="256" Immediate="true" Variant="Variant.Outlined" Required="true" />
-            <MudTextField T="string" Label="@L["RepositoryBusinessOnboarding.Industry"]" @bind-Value="_industry" MaxLength="160" Variant="Variant.Outlined" />
-            <MudTextField T="string" Label="@L["RepositoryBusinessOnboarding.Mission"]" @bind-Value="_mission" MaxLength="4096" Lines="2" Variant="Variant.Outlined" />
-            <MudTextField T="string" Label="@L["RepositoryBusinessOnboarding.CompanyOverview"]" @bind-Value="_summary" MaxLength="16000" Lines="3" Variant="Variant.Outlined" />
-            <MudTextField T="string" Label="@L["RepositoryBusinessOnboarding.WhatWouldYouLikeTo"]" @bind-Value="_goal" MaxLength="4096" Lines="2" Variant="Variant.Outlined" />
+            <MudTextField T="string" Label="@L["RepositoryBusinessOnboarding.BusinessName"]" @bind-Value="_name" Immediate="true" Variant="Variant.Outlined" Required="true" />
+            <MudTextField T="string" Label="@L["RepositoryBusinessOnboarding.Industry"]" @bind-Value="_industry" Variant="Variant.Outlined" />
+            <MudTextField T="string" Label="@L["RepositoryBusinessOnboarding.Mission"]" @bind-Value="_mission" Lines="2" Variant="Variant.Outlined" />
+            <MudTextField T="string" Label="@L["RepositoryBusinessOnboarding.CompanyOverview"]" @bind-Value="_summary" Lines="3" Variant="Variant.Outlined" />
+            <MudTextField T="string" Label="@L["RepositoryBusinessOnboarding.WhatWouldYouLikeTo"]" @bind-Value="_goal" Lines="2" Variant="Variant.Outlined" />
             @foreach (var project in _review.Projects)
             {
                 <article @key="project.SourceId" class="onboarding-project-review">
-                    <MudTextField T="string" Label="@L["RepositoryBusinessOnboarding.ProjectName"]" Value="project.Name" ValueChanged="@(value => EditProject(project.SourceId, p => p with { Name = value }))" MaxLength="256" Variant="Variant.Outlined" />
-                    <MudTextField T="string" Label="@L["RepositoryBusinessOnboarding.ProjectBrief"]" Value="project.Summary" ValueChanged="@(value => EditProject(project.SourceId, p => p with { Summary = value }))" MaxLength="6000" Lines="3" Variant="Variant.Outlined" />
-                    <MudTextField T="string" Label="@L["RepositoryBusinessOnboarding.Technology"]" Value="project.Technology" ValueChanged="@(value => EditProject(project.SourceId, p => p with { Technology = value }))" MaxLength="512" Variant="Variant.Outlined" />
-                    <MudTextField T="string" Label="@L["RepositoryBusinessOnboarding.CurrentState"]" Value="project.CurrentState" ValueChanged="@(value => EditProject(project.SourceId, p => p with { CurrentState = value }))" MaxLength="2048" Lines="2" Variant="Variant.Outlined" />
+                    <MudTextField T="string" Label="@L["RepositoryBusinessOnboarding.ProjectName"]" Value="project.Name" ValueChanged="@(value => EditProject(project.SourceId, p => p with { Name = value }))" Variant="Variant.Outlined" />
+                    <MudTextField T="string" Label="@L["RepositoryBusinessOnboarding.ProjectBrief"]" Value="project.Summary" ValueChanged="@(value => EditProject(project.SourceId, p => p with { Summary = value }))" Lines="3" Variant="Variant.Outlined" />
+                    <MudTextField T="string" Label="@L["RepositoryBusinessOnboarding.Technology"]" Value="project.Technology" ValueChanged="@(value => EditProject(project.SourceId, p => p with { Technology = value }))" Variant="Variant.Outlined" />
+                    <MudTextField T="string" Label="@L["RepositoryBusinessOnboarding.CurrentState"]" Value="project.CurrentState" ValueChanged="@(value => EditProject(project.SourceId, p => p with { CurrentState = value }))" Lines="2" Variant="Variant.Outlined" />
                     @if (project.Evidence.Count > 0) { <details><summary>Source evidence · @project.Evidence.Count files</summary>@foreach (var evidence in project.Evidence) { <p><code>@evidence.Path</code> · <code>@ShortSnapshot(evidence.Snapshot)</code></p> }</details> }
                 </article>
             }

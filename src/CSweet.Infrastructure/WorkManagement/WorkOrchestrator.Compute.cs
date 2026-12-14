@@ -42,7 +42,7 @@ public sealed partial class WorkOrchestrator
         QaComputePreparationWait? wait;
         try { wait = outcome.Output.Deserialize<QaComputePreparationWait>(JsonOptions); }
         catch (JsonException) { return "The compute preparation wait is invalid."; }
-        if (wait is null || string.IsNullOrWhiteSpace(wait.Reason) || wait.Reason.Length > 2000 ||
+        if (wait is null || string.IsNullOrWhiteSpace(wait.Reason) ||
             wait.RetryAt <= now || wait.RetryAt > now.Add(MaximumComputePreparationWait))
             return "A compute preparation wait needs a reason and a retry time within 15 minutes.";
         attempt.Status = WorkExecutionAttemptStatus.Completed; attempt.CompletedAt = now;

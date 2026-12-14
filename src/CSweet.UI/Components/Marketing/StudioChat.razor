@@ -57,7 +57,7 @@
             <ContextualAgentChat @key="(person, CampaignId)" @ref="panel" OrganizationId="OrganizationId"
                 MemberId="State.MemberId" Recipient="person" Name="@selected.Name" ContextLabel="@(string.IsNullOrWhiteSpace(CampaignName) ? Field : $"{CampaignName} · {Field}")"
                 HistoryLimit="10" HistoryUpdated="HistoryUpdated" AllowAttachments="true"
-                ComposeMessage="Compose" MaxDraftLength="AgentConversation.MaximumMessageLength"
+                ComposeMessage="Compose"
                 Sent="() => reference = null" BusyChanged="value => busy = value">
                 <MessageTemplate Context="message">
                     @if(message.SenderOrganizationUserId==person)

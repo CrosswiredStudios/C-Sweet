@@ -42,8 +42,8 @@ public sealed partial class WorkOrchestrationService
         Guid applicationUserId, ResubmitIntegratedCandidateRequest request, CancellationToken cancellationToken = default)
     {
         ValidateIdempotencyKey(request.IdempotencyKey);
-        if (string.IsNullOrWhiteSpace(request.Reason) || request.Reason.Length > 3500)
-            throw new ArgumentException("Explain why unchanged rework should return to independent QA (up to 3500 characters).");
+        if (string.IsNullOrWhiteSpace(request.Reason))
+            throw new ArgumentException("Explain why unchanged rework should return to independent QA.");
         await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
         var member = await ResolveMemberAsync(organizationId, applicationUserId, cancellationToken);
         var board = await db.WorkBoards.AsNoTracking().SingleAsync(entry => entry.Id == boardId && entry.OrganizationId == organizationId, cancellationToken);

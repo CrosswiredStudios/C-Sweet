@@ -138,8 +138,8 @@
                         </div>
                         <div class="split-fields">
                           <div class="stack">
-                        <label>Campaign name<input maxlength="120" @bind="plan.Name" placeholder="Spring opening" /></label>
-                        <label>What would success look like?<textarea rows="2" maxlength="2000" @bind="plan.Goal" placeholder="Fill 12 appointments before opening day"></textarea></label>
+                        <label>Campaign name<input @bind="plan.Name" placeholder="Spring opening" /></label>
+                        <label>What would success look like?<textarea rows="2" @bind="plan.Goal" placeholder="Fill 12 appointments before opening day"></textarea></label>
                         <div class="fields">
                             <label>New customers<input type="number" min="1" @bind="plan.Customers" /></label>
                             <label>Budget · @Board.Policy.Currency<input type="number" step="0.01" min="0" @bind="plan.Budget" /></label>
@@ -150,7 +150,7 @@
                             @foreach(var a in state.Agents){ <option value="@a.Id">@a.Name · @a.Role</option> }</select>
                         </label>
                           </div>
-                          <label>Plan and creative direction<textarea rows="13" maxlength="12000" @bind="plan.Brief" @bind:event="oninput" placeholder="Describe your offer or ask the team for a first draft."></textarea></label>
+                          <label>Plan and creative direction<textarea rows="13" @bind="plan.Brief" @bind:event="oninput" placeholder="Describe your offer or ask the team for a first draft."></textarea></label>
                         </div>
                         <p>Saving a revised plan holds upcoming posts for another review. Budget is a planning limit. No purchase is made.</p>
                         <div class="row"><button class="primary" disabled="@busy" @onclick="SaveCampaign">Save plan</button>
@@ -275,10 +275,10 @@
                         @if(draft.Account==null)
                         { <label>Channel<input maxlength="60" @bind="draft.Channel" @bind:event="oninput" placeholder="Instagram, radio or another channel"/></label> }
                         <button @onclick='()=>Go("Controls")'>Connect or refresh accounts</button>
-                        <label>Caption · @draft.Caption.Length / 1800<textarea rows="6" @bind="draft.Caption" @bind:event="oninput" maxlength="1800"></textarea></label>
+                        <label>Caption · @draft.Caption.Length / 1800<textarea rows="6" @bind="draft.Caption" @bind:event="oninput"></textarea></label>
                         @foreach(var link in Links.Where(x=>x.Active && x.Url!=""))
                         { <button @onclick='()=>draft.Caption+=" "+link.Url'>Insert @link.Page.Source @link.Page.Variant link</button> }
-                        <label>Creative instructions<textarea @bind="draft.Creative" maxlength="2000"></textarea></label>
+                        <label>Creative instructions<textarea @bind="draft.Creative"></textarea></label>
                         <div class="row"><button @onclick='()=>Go("Media")'>Choose media</button>
                             @if(draft.MediaId!=null)
                             { <button @onclick="()=>{draft.MediaId=null;draft.MediaName=draft.Format=null;draft.Generated=false;}">Remove @draft.MediaName</button>

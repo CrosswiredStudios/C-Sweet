@@ -54,8 +54,8 @@ public sealed partial class TaskDeliveryService
         if ((await ManagerAsync(org, developer, ct, review.BoardId)).Id != managerId || review.ManagerOrganizationUserId != managerId)
             return "Only this task's current manager may approve its merge.";
         if (option is not ("task" or "story" or "epic" or "review" or "changes")) return "Choose a merge scope or review the task first.";
-        if (option == "changes" && (string.IsNullOrWhiteSpace(feedback) || feedback.Length > 4000))
-            return "Describe the requested changes in at most 4000 characters.";
+        if (option == "changes" && string.IsNullOrWhiteSpace(feedback))
+            return "Describe the requested changes.";
         var currentTask = await TaskAsync(org, review.TaskId, ct);
         if (currentTask.Status != WorkTaskStatus.WaitingForApproval) return "The task is no longer awaiting review.";
         if (option == "changes")

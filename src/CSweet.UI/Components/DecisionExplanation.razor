@@ -15,7 +15,7 @@
         <DialogContent>
             @if (Option is not null) { <p class="option-context">@Option.Label</p> }
             <label class="question-label">@L["Communications.Decision.QuestionLabel"]
-                <textarea rows="3" maxlength="4000" disabled="@_busy" @bind="_question" @bind:event="oninput"></textarea>
+                <textarea rows="3" disabled="@_busy" @bind="_question" @bind:event="oninput"></textarea>
             </label>
             <div aria-live="polite">
                 @if (_busy) { <p>@L["Communications.Decision.Asking"]</p> }

@@ -59,7 +59,7 @@ public sealed partial class WorkItemMutationEngine
         };
         card.Status = status;
         card.BoardColumnId = await db.WorkBoardColumns.Where(x => x.BoardId == card.BoardId && x.Category == category).Select(x => x.Id).SingleAsync(ct);
-        card.ResultSummary = summary[..Math.Min(summary.Length, 2048)];
+        card.ResultSummary = summary;
         card.ClaimEventId = null; card.ClaimExpiresAt = null;
         card.UpdatedAt = now; card.Revision++;
         await QueuePersonalRealtimeAsync(card, ct);

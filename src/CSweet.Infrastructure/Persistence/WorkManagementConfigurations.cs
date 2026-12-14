@@ -24,7 +24,7 @@ internal static class WorkManagementConfigurations
             entity.Property<long>("MemoryAudienceRevision").HasDefaultValue(1L).ValueGeneratedOnAddOrUpdate();
             entity.HasKey(x => x.Id);
             entity.Property(x => x.Name).HasMaxLength(160).IsRequired();
-            entity.Property(x => x.Description).HasMaxLength(2048).IsRequired();
+            entity.Property(x => x.Description).HasColumnType("text").IsRequired();
             entity.Property(x => x.Key).HasMaxLength(12).IsRequired();
             entity.Property(x => x.Kind).HasConversion<string>().HasMaxLength(24).IsRequired();
             entity.Property(x => x.ProfileKey).HasMaxLength(200).IsRequired();
@@ -89,7 +89,7 @@ internal static class WorkManagementConfigurations
         {
             entity.HasKey(x => x.Id);
             entity.Property(x => x.Name).HasMaxLength(160).IsRequired();
-            entity.Property(x => x.Goal).HasMaxLength(2048).IsRequired();
+            entity.Property(x => x.Goal).HasColumnType("text").IsRequired();
             entity.Property(x => x.Status).HasConversion<string>().HasMaxLength(24).IsRequired();
             entity.Property(x => x.CapacityPoints).HasPrecision(8, 2);
             entity.Property(x => x.Revision).IsConcurrencyToken();
@@ -134,7 +134,7 @@ internal static class WorkManagementConfigurations
             entity.Property(x => x.Status).HasMaxLength(32).IsRequired();
             entity.Property(x => x.RequiredRoleCategory).HasMaxLength(160).IsRequired();
             entity.Property(x => x.ArtifactDigest).HasMaxLength(128);
-            entity.Property(x => x.Rationale).HasMaxLength(4096);
+            entity.Property(x => x.Rationale).HasColumnType("text");
             entity.Property(x => x.ManagerWaiverSource).HasMaxLength(300);
             entity.HasIndex(x => new { x.WorkItemId, x.PolicyKey }).IsUnique();
             entity.HasIndex(x => new { x.BoardId, x.Status, x.PolicyKey });
@@ -180,7 +180,7 @@ internal static class WorkManagementConfigurations
         {
             entity.HasKey(x => x.Id);
             entity.Property(x => x.SprintName).HasMaxLength(160).IsRequired();
-            entity.Property(x => x.Goal).HasMaxLength(2048).IsRequired();
+            entity.Property(x => x.Goal).HasColumnType("text").IsRequired();
             entity.Property(x => x.CapacityPoints).HasPrecision(8, 2);
             entity.Property(x => x.CommittedPoints).HasPrecision(10, 2);
             entity.Property(x => x.CompletedPoints).HasPrecision(10, 2);
@@ -392,7 +392,7 @@ internal static class WorkManagementConfigurations
             entity.Property(x => x.Key).HasMaxLength(64).IsRequired();
             entity.Property(x => x.Name).HasMaxLength(160).IsRequired();
             entity.Property(x => x.Type).HasConversion<string>().HasMaxLength(32).IsRequired();
-            entity.Property(x => x.Instructions).HasMaxLength(16384).IsRequired();
+            entity.Property(x => x.Instructions).HasColumnType("text").IsRequired();
             entity.Property(x => x.InputSchemaJson).HasColumnType("jsonb").IsRequired();
             entity.Property(x => x.OutputSchemaJson).HasColumnType("jsonb").IsRequired();
             entity.Property(x => x.PlatformAction).HasMaxLength(160);

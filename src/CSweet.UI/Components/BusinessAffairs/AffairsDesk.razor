@@ -216,16 +216,16 @@
                                             <h3 class="wide divider">Ownership &amp; history</h3>
                                             <label>Rights owner<input maxlength="240" @bind="ip.Owner" /></label>
                                             <label>Country or territory<input maxlength="240" @bind="ip.Territory" /></label>
-                                            <label class="wide">Inventors or contributors<input maxlength="600" @bind="ip.Contributors" /></label>
+                                            <label class="wide">Inventors or contributors<input @bind="ip.Contributors" /></label>
                                             <label>First disclosure<input type="date" @bind="ip.DisclosureDate" /></label>
                                             <label>Filed on<input type="date" @bind="ip.FiledOn" /></label>
-                                            <label class="wide">Ownership or license history<textarea rows="2" maxlength="600" @bind="ip.RightsBasis"></textarea></label>
+                                            <label class="wide">Ownership or license history<textarea rows="2" @bind="ip.RightsBasis"></textarea></label>
                                             <p class="hint wide">Keep supporting evidence in restricted originals. Names, dates and ownership notes stay out of assistant requests.</p>
                                         }
                                         <label class="wide">Reference or receipt number<input maxlength="240" @bind="draft.Reference" /></label>
                                         <label>@(IsIp ? "Renewal or follow-up date" : "Follow-up date")<input type="date" disabled="@(draft.ReminderId != null)" @bind="draft.Due" /></label>
                                         <label>Date source<select @bind="draft.Source">@foreach (var source in Sources) { <option value="@source">@Label(source)</option> }</select></label>
-                                        <label class="wide">Private notes<textarea maxlength="1600" rows="3" @bind="draft.Notes"></textarea></label>
+                                        <label class="wide">Private notes<textarea rows="3" @bind="draft.Notes"></textarea></label>
                                     </div>
                                     @if (draft.ReminderId != null) { <p>Resolve the reminder in Dates &amp; notices to change this date.</p> }
                                     <div class="actions"><button type="submit" class="primary">Save record</button><button type="button" @onclick="CancelEdit">Cancel</button></div>

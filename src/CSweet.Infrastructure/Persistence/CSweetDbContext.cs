@@ -1862,12 +1862,12 @@ public sealed partial class CSweetDbContext : IdentityDbContext<ApplicationUser,
         modelBuilder.Entity<Domain.Communications.AgentCoordinationSession>(entity =>
         {
             entity.HasKey(x => x.Id);
-            entity.Property(x => x.Subject).HasMaxLength(256).IsRequired();
-            entity.Property(x => x.Objective).HasMaxLength(4096).IsRequired();
+            entity.Property(x => x.Subject).HasColumnType("text").IsRequired();
+            entity.Property(x => x.Objective).HasColumnType("text").IsRequired();
             entity.Property(x => x.SuccessCriteriaJson).HasColumnType("jsonb").IsRequired();
             entity.Property(x => x.SourceKind).HasMaxLength(24).IsRequired();
             entity.Property(x => x.Status).HasConversion<string>().HasMaxLength(24).IsRequired();
-            entity.Property(x => x.FinalSummary).HasMaxLength(32768);
+            entity.Property(x => x.FinalSummary).HasColumnType("text");
             entity.Property(x => x.IdempotencyKey).HasMaxLength(160).IsRequired();
             entity.Property(x => x.LastResumeIdempotencyKey).HasMaxLength(160);
             entity.Property(x => x.Revision).IsConcurrencyToken();
@@ -1903,7 +1903,7 @@ public sealed partial class CSweetDbContext : IdentityDbContext<ApplicationUser,
         {
             entity.HasKey(x => x.Id);
             entity.Property(x => x.Disposition).HasMaxLength(24).IsRequired();
-            entity.Property(x => x.Content).HasMaxLength(32768).IsRequired();
+            entity.Property(x => x.Content).HasColumnType("text").IsRequired();
             entity.Property(x => x.ArtifactType).HasMaxLength(200);
             entity.Property(x => x.ArtifactSchemaVersion).HasMaxLength(50);
             entity.Property(x => x.ArtifactKey).HasMaxLength(500);

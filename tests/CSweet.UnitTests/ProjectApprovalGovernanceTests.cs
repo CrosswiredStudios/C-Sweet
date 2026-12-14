@@ -5,6 +5,7 @@ using CSweet.Domain.Setup;
 using CSweet.Infrastructure.Core;
 using Microsoft.EntityFrameworkCore;
 using CSweet.Agent.SDK;
+using CSweet.Agent.Testing;
 using CSweet.AgentHost.Broker;
 
 namespace CSweet.UnitTests;
@@ -41,8 +42,20 @@ public sealed class ProjectApprovalGovernanceTests
         }
     }
 
-    [Fact]
-    public async Task ActualExecutorCreatesTheApprovedProjectForAnAgentManager()
+    private sealed class Reviewer(ProjectApprovalGovernance.Decision command) : CSweetAgentBase
+    {
+        public override string AgentId => "test.project.reviewer";
+        public override string Version => "1.0.0";
+        public override async Task HandleEventAsync(AgentEventEnvelope envelope, AgentRuntimeContext context, CancellationToken ct)
+        {
+            Assert.Equal(command.ProposalId, envelope.Data.GetProperty("proposalId").GetGuid());
+            await context.Platform.InvokeAsync<ProjectApprovalGovernance.Decision, JsonElement>(
+                ProjectApprovalGovernance.DecideCapability, command, ct);
+        }
+    }
+
+    [Fact, Trait("Category", "AgentHarness")]
+    public async Task LongProjectReviewCreatesOneProjectAndPreservesTheFullDecisionAfterRedelivery()
     {
         await using var db = ProjectApprovalReviewTests.Database();
         var (owner, producer, proposal, _) = await ProjectApprovalReviewTests.Seed(db);
@@ -57,8 +70,45 @@ public sealed class ProjectApprovalGovernanceTests
         proposal.PayloadJson = JsonSerializer.Serialize(fields); await db.SaveChangesAsync();
         var service = new ProjectApprovalGovernance(db);
         var executor = new WorkstreamManagedActionExecutor(db, TimeProvider.System);
-        await service.DecideAsync(manager, Command(proposal), [executor]);
-        await service.DecideAsync(manager, Command(proposal), [executor]);
+        using var stream = GetType().Assembly.GetManifestResourceStream("prism-break-project-review.json")!;
+        using var verdict = await JsonDocument.ParseAsync(stream);
+        var comment = verdict.RootElement.GetProperty("rationale").GetString()!;
+        Assert.Equal(4219, comment.Length);
+        var command = Command(proposal, verdict.RootElement.GetProperty("decisionKind").GetString()!) with { Comment = comment };
+        const string capability = ProjectApprovalGovernance.DecideCapability;
+        var schema = McpToolCatalog.Registered.Single(t => t.Capability == capability).InputSchema;
+        Assert.False(schema.GetProperty("properties").GetProperty("comment").TryGetProperty("maxLength", out _));
+        var handler = new PluginOperationsCapabilityHandler(db, new TestAuditEventWriter(), [executor]);
+        var session = new AgentSession("session", "test.project.reviewer", manager.AgentInstallationId.Value.ToString(),
+            owner.OrganizationId.ToString(), "runtime", "tick",
+            new AuthorizedAgentGrant(new HashSet<string>(), new HashSet<string>(), new HashSet<string> { capability }, 1));
+        service.QueueWake(proposal, manager.AgentInstallationId, ProjectApprovalGovernance.RequestedEvent, "requested");
+        await db.SaveChangesAsync();
+        var wake = Assert.Single(db.AgentPlatformEventOutbox);
+        foreach (var attempt in new[] { 1, 2 })
+        {
+            db.ChangeTracker.Clear();
+            var runtime = new AgentTestRuntime().RegisterCapability<JsonElement, JsonElement>(capability, async (input, ct) =>
+            {
+                var request = new RequestCapability { RequestId = $"review-{attempt}", Capability = capability,
+                    Payload = JsonPayload.FromUtf8(input.GetRawText()) };
+                Assert.Null(McpGatewayEndpoints.ValidateToolInput(request.RequestId, input, schema, capability));
+                var responses = new List<CapabilityResult>();
+                await foreach (var response in handler.HandleAsync(session, request, ct)) responses.Add(response);
+                var result = Assert.Single(responses);
+                Assert.True(result.Succeeded, result.Error);
+                return result.Payload.ToElement();
+            });
+            var host = new AgentTestHost(new Reviewer(command), runtime, businessId: session.BusinessId,
+                installationId: session.InstallationId);
+            var delivery = await host.DeliverEventAsync(wake.EventType, JsonSerializer.Deserialize<JsonElement>(wake.DataJson), wake.Id);
+            Assert.True(delivery.Succeeded, delivery.Error);
+            Assert.Equal(comment, Assert.Single(await service.ReadAsync(producer, proposal.Id)).Decision!.Comment);
+        }
+        var notifications = db.AgentPlatformEventOutbox.Where(x => x.EventType == ProjectApprovalGovernance.DecidedEvent).ToArray();
+        Assert.Equal(2, notifications.Length);
+        Assert.Single(notifications, x => x.TargetInstallationId == manager.AgentInstallationId);
+        Assert.Single(notifications, x => x.TargetInstallationId == producer.AgentInstallationId);
         var project = Assert.Single(db.Workstreams);
         Assert.Equal(proposal.Id, project.SourceProposalId);
         Assert.Equal(producer.Id, project.AccountableManagerOrganizationUserId);
@@ -97,10 +147,12 @@ public sealed class ProjectApprovalGovernanceTests
         var manager = new OrganizationUser { Id = Guid.NewGuid(), OrganizationId = owner.OrganizationId, DisplayName = "Naomi",
             AgentInstallationId = Guid.NewGuid(), EmployeeType = EmployeeType.Agent, ReportsToOrganizationUserId = owner.Id };
         producer.ReportsToOrganizationUserId = manager.Id; db.Add(manager); await db.SaveChangesAsync();
-        var service = new ProjectApprovalGovernance(db); var command = Command(proposal, "Escalate");
+        var service = new ProjectApprovalGovernance(db);
+        var command = Command(proposal, "Escalate") with { Comment = new string('a', 12000) + " end of review" };
         await service.DecideAsync(manager, command, []);
         await service.DecideAsync(manager, command, []);
         Assert.Equal(ProposalStatus.Pending, proposal.Status);
+        Assert.DoesNotContain(command.Comment, proposal.Summary);
         Assert.False(await service.CanDecideAsync(proposal, manager)); Assert.True(await service.CanDecideAsync(proposal, owner));
         Assert.Equal(manager.Id, Assert.Single(await service.ReadAsync(owner, null)).Escalation!.EscalatedBy);
         var card = await new ProjectApprovalReader(db).ReadAsync(owner.OrganizationId, owner.Id, proposal.Id);

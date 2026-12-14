@@ -6,7 +6,7 @@
 {
     <form class="project-name-editor" @onsubmit="SaveAsync" @onsubmit:preventDefault aria-label="@L["ProjectNameEditor.AriaLabel"]">
         <label for="project-name">@L["ProjectNameEditor.NameLabel"]</label>
-        <input id="project-name" @bind="_name" maxlength="512" required disabled="@_saving" />
+        <input id="project-name" @bind="_name" required disabled="@_saving" />
         <div class="project-name-actions">
             <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled" Color="Color.Primary" Disabled="@(_saving || string.IsNullOrWhiteSpace(_name))">@(_saving ? L["Common.Saving"] : L["ProjectNameEditor.SaveName"])</MudButton>
             <MudButton OnClick="Cancel" Disabled="@_saving">@L["Common.Cancel"]</MudButton>

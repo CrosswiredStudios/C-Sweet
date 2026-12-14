@@ -127,8 +127,8 @@ public partial class ShareWorkInstruction
         if (generation != _generation) return;
         var range = await _module.InvokeAsync<int[]>("selection", _source, Content);
         if (generation != _generation) return;
-        if (range.Length != 2 || range[0] < 0 || range[1] <= 0 || range[1] > 8192)
-            throw new InvalidOperationException("Highlight the relevant instruction text first (up to 8,192 characters).");
+        if (range.Length != 2 || range[0] < 0 || range[1] <= 0)
+            throw new InvalidOperationException("Highlight the relevant instruction text first.");
         var selection = new SelectWorkInstructionRequest(ConversationId, MessageId, range[0], range[1]);
         using var response = await Http.PostAsJsonAsync(InstructionPath + "/preview", selection);
         if (generation != _generation) return;

@@ -59,8 +59,8 @@ public static class CalendarRecurrenceEngine
     public static void Validate(CalendarEventInput input)
     {
         ArgumentNullException.ThrowIfNull(input);
-        if (string.IsNullOrWhiteSpace(input.Title) || input.Title.Length > 300 || input.Description?.Length > 16000 || input.Location?.Length > 1000)
-            throw new ArgumentException("A title of up to 300 characters is required; description/location are limited to 16000/1000 characters.");
+        if (string.IsNullOrWhiteSpace(input.Title))
+            throw new ArgumentException("An event title is required.");
         if (input.StartLocal.Kind != DateTimeKind.Unspecified || input.EndLocal.Kind != DateTimeKind.Unspecified)
             throw new ArgumentException("Start and end must be local wall-clock values without a UTC offset.");
         if (input.StartLocal.Year < 1900 || input.EndLocal.Year > 2200 || input.EndLocal <= input.StartLocal || input.EndLocal - input.StartLocal > TimeSpan.FromDays(366))
@@ -75,7 +75,7 @@ public static class CalendarRecurrenceEngine
         if (input.AttendeeIds?.Count > 200 || input.ReminderMinutes?.Count > 5 || input.ReminderMinutes?.Any(x => x < 0 || x > 43200) == true)
             throw new ArgumentException("Use at most 200 attendees and five reminders between zero and 43200 minutes before start.");
         if (input.Work is { } work && (work.TargetOrganizationUserId == Guid.Empty || work.Kind is not ("Instructions" or "ExistingItem") ||
-            (work.Kind == "Instructions" && (string.IsNullOrWhiteSpace(work.Instructions) || work.Instructions.Length > 16000 || work.ItemId is not null)) ||
+            (work.Kind == "Instructions" && (string.IsNullOrWhiteSpace(work.Instructions) || work.ItemId is not null)) ||
             (work.Kind == "ExistingItem" && (work.ItemId is null || input.Recurrence is not null))))
             throw new ArgumentException("Work requires a target and instructions, or a one-time existing work item.");
     }

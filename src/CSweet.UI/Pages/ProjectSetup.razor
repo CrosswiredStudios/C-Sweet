@@ -13,8 +13,8 @@ else
 {
     @if (!ProjectId.HasValue && !_options.CanCreate) { <MudAlert Severity="Severity.Info">@L["ProjectSetup.CannotCreate"]</MudAlert> }
     <MudPaper Outlined="true" Class="pa-5" Style="max-width: 760px">
-        <MudTextField @bind-Value="_name" Label="@L["ProjectSetup.NameLabel"]" Required="true" MaxLength="160" Disabled="ProjectId.HasValue" />
-        <MudTextField @bind-Value="_goal" Label="@L["ProjectSetup.GoalLabel"]" Required="true" Lines="3" MaxLength="6000" Disabled="ProjectId.HasValue" />
+        <MudTextField @bind-Value="_name" Label="@L["ProjectSetup.NameLabel"]" Required="true" Disabled="ProjectId.HasValue" />
+        <MudTextField @bind-Value="_goal" Label="@L["ProjectSetup.GoalLabel"]" Required="true" Lines="3" Disabled="ProjectId.HasValue" />
         <MudSelect T="Guid" @bind-Value="_manager" Label="@L["ProjectSetup.ManagerLabel"]" Required="true">
             @foreach (var person in _options.People.Where(x => x.CanManageProject || ProjectId.HasValue && x.Id == _existingManager)) { <MudSelectItem Value="person.Id">@person.Name (@person.EmployeeType)</MudSelectItem> }
         </MudSelect>

@@ -107,7 +107,7 @@ public sealed partial class ChiefLeadershipService
         if (result is null || result.EvidenceOrganizationUserIds is null) throw new ArgumentException("A typed result and bounded evidence list are required.");
         if (!new[] { "NeedsCoverage", "InterimCoverage", "AdequatelyCovered", "AtRisk", "Deferred", "NotApplicable" }.Contains(result.CoverageStatus) ||
             !new[] { "None", "Question", "Hire", "External", "Review", "Blocked" }.Contains(result.NextAction) ||
-            string.IsNullOrWhiteSpace(result.Rationale) || result.Rationale.Length > 2048 || string.IsNullOrWhiteSpace(result.CoverageModel) || result.CoverageModel.Length > 80 ||
+            string.IsNullOrWhiteSpace(result.Rationale) || string.IsNullOrWhiteSpace(result.CoverageModel) || result.CoverageModel.Length > 80 ||
             result.EvidenceOrganizationUserIds.Count > 30 || result.EvidenceOrganizationUserIds.Any(id => !snapshot.Assignments.Any(x => x.OrganizationUserId == id)))
             throw new ArgumentException("The typed coverage result or its evidence references are invalid.");
         if (result.AccountableOwnerId is { } accountable && (!snapshot.Assignments.Any(x => x.OrganizationUserId == accountable) ||
@@ -126,7 +126,7 @@ public sealed partial class ChiefLeadershipService
             if (result.HumanRequired || result.CoverageStatus is not ("NeedsCoverage" or "AtRisk") ||
                 !RoleTaxonomy.IsCanonicalKey(result.RoleKey) ||
                 string.IsNullOrWhiteSpace(result.RoleTitle) || result.RoleTitle.Length > 256 ||
-                string.IsNullOrWhiteSpace(result.RoleObjective) || result.RoleObjective.Length > 2048)
+                string.IsNullOrWhiteSpace(result.RoleObjective))
                 throw new ArgumentException("Only a verified gap for a supported CEO-direct agent manager can create a recommendation.");
             var supportedRole = (agenda.ProfileKey, row.DomainId, result.RoleKey) switch
             {
@@ -147,8 +147,8 @@ public sealed partial class ChiefLeadershipService
             if (snapshot.Assignments.Any(x => x.RoleKeys.Contains(result.RoleKey)))
                 throw new ArgumentException("Existing leadership ownership must be assessed before another company-level hire.");
         }
-        if (result.NextAction == "Question" && (string.IsNullOrWhiteSpace(result.Question) || result.Question.Length > 2048))
-            throw new ArgumentException("A bounded question is required.");
+        if (result.NextAction == "Question" && (string.IsNullOrWhiteSpace(result.Question)))
+            throw new ArgumentException("A question is required.");
         if (result.NextAction == "None" && result.CoverageStatus is not ("AdequatelyCovered" or "NotApplicable" or "Deferred"))
             throw new ArgumentException("An unresolved domain cannot be completed without a next action.");
         if (result.NextAction == "Review" && result.ReviewAt is null) throw new ArgumentException("Review work needs an explicit next review time.");
@@ -165,7 +165,7 @@ public sealed partial class ChiefLeadershipService
                 row.RecommendationId = recommendation.Id; row.ExecutionStatus = "WaitingHire";
                 break;
             case "Question":
-                if (string.IsNullOrWhiteSpace(result.Question) || result.Question.Length > 2048) throw new ArgumentException("A bounded question is required.");
+                if (string.IsNullOrWhiteSpace(result.Question)) throw new ArgumentException("A question is required.");
                 var focus = await db.ChiefFocusRecords.SingleAsync(x => x.Id == agenda.FocusId && x.OrganizationId == organization, token);
                 var key = $"chief-coverage-question:{row.Id:N}:{row.Revision}";
                 var message = await communication.SendAsync(organization, focus.ConversationId, chief.Id,

@@ -172,7 +172,7 @@ public sealed partial class WorkDeliveryService
                 // Missing browser compute is infrastructure, not a QA verdict; never route it back to the author.
                 var now = clock.GetUtcNow();
                 var wait = outcome.Output.Deserialize<WorkOrchestrator.QaComputePreparationWait>(Json);
-                if (wait is null || string.IsNullOrWhiteSpace(wait.Reason) || wait.Reason.Length > 2000 ||
+                if (wait is null || string.IsNullOrWhiteSpace(wait.Reason) ||
                     wait.RetryAt <= now || wait.RetryAt > now.Add(WorkOrchestrator.MaximumComputePreparationWait))
                     throw new InvalidOperationException("A compute preparation wait needs a reason and a retry time within 15 minutes.");
                 attempt.Status = WorkExecutionAttemptStatus.Completed; attempt.ResultJson = Encode(outcome); attempt.CompletedAt = now;
@@ -459,10 +459,9 @@ public sealed partial class WorkDeliveryService
     private void Stop(WorkDeliveryExecution execution, string reason)
     {
         var status = execution.Promotions.Any(x => x.Status == "Completed") ? "PartiallyPromoted" : "Blocked";
-        var blockedReason = reason.Length > 4096 ? reason[..4096] : reason;
-        if (execution.Status == status && execution.BlockedReason == blockedReason) return;
+        if (execution.Status == status && execution.BlockedReason == reason) return;
         execution.Status = status;
-        execution.BlockedReason = blockedReason; execution.Revision++; execution.UpdatedAt = clock.GetUtcNow();
+        execution.BlockedReason = reason; execution.Revision++; execution.UpdatedAt = clock.GetUtcNow();
     }
     private async Task RevokeDeliveryGrantsAsync(WorkDeliveryExecution execution, WorkStageExecution stage, CancellationToken ct)
     {

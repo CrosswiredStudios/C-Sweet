@@ -541,7 +541,7 @@ public sealed class CommunicationHubService(
             : request.IdempotencyKey.Trim();
         if (suppliedIdempotencyKey?.Length > 160) return null;
         var followUp = request.FollowUpDecisionId.HasValue;
-        if (followUp && (suppliedIdempotencyKey is null || string.IsNullOrWhiteSpace(content) || content.Length > 4000 || decisions is null ||
+        if (followUp && (suppliedIdempotencyKey is null || string.IsNullOrWhiteSpace(content) || decisions is null ||
             actor.EmployeeType != EmployeeType.Human)) return null;
         var channel = followUp ? $"{request.FollowUpDecisionId:N}/{request.FollowUpOptionId}" : null;
         await using var inquiryTransaction = followUp && db.Database.CurrentTransaction is null && db.Database.IsRelational()

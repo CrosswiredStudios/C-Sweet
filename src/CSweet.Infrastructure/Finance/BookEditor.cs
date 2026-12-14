@@ -22,7 +22,8 @@ internal sealed partial class BookEditor(BookData data, BookChange change, strin
         if(amount is > 1_000_000_000_000m or < -1_000_000_000_000m || (positive && amount<=0) ||
             Math.Round(amount,2)!=amount) throw Invalid("Check the amount and use at most two decimal places.");
     }
-    private string Name => Required(c.Name);
+    private string Name => string.IsNullOrWhiteSpace(c.Name) || c.Name.Any(char.IsControl)
+        ? throw Invalid("Enter a name or description without control characters.") : c.Name.Trim();
     private LedgerAccount Account(string name) => data.Accounts.SingleOrDefault(a=>a.Name==name)
         ?? throw Invalid("Choose an account from the chart.");
     private void Unit(string? name)
@@ -316,7 +317,7 @@ internal sealed partial class BookEditor(BookData data, BookChange change, strin
     public string Apply()
     {
         if(c.Date.Year is <1900 or >9900 || c.Quantity is < -1000000000000m or >1000000000000m ||
-            c.Note!=null && (c.Note.Length>500 || c.Note.Any(char.IsControl)))
+            c.Note!=null && c.Note.Any(char.IsControl))
             throw Invalid("Check date, quantity and notes.");
         Unit(c.Unit);
         Money(c.Amount,false);

@@ -13,8 +13,8 @@ public sealed partial class ProjectSetupService
     {
         var project = await RequireManagerAsync(actor, id, ct);
         if (!actor.IsActive || actor.ArchivedAt is not null) throw new UnauthorizedAccessException("An active human manager is required.");
-        if (string.IsNullOrWhiteSpace(request.Name) || request.Name.Trim().Length > 512)
-            throw new ArgumentException("Enter a project name of up to 512 characters.");
+        if (string.IsNullOrWhiteSpace(request.Name))
+            throw new ArgumentException("Enter a project name.");
         var name = request.Name.Trim();
         // A lost-response retry has no further effects, including after another edit.
         if (project.Name == name) return new(id, project.Name, project.Revision);
@@ -40,14 +40,17 @@ public sealed partial class ProjectSetupService
         return new(id, project.Name, project.Revision);
     }
 
+    private static string BoardLabel(string name) =>
+        name.Length <= 160 ? name : name[..(char.IsHighSurrogate(name[159]) ? 159 : 160)];
+
     // Both the human editor and approval-bound agent changes use the same continuity effects.
     internal async Task QueueNameChangeAsync(Workstream project, string previousName, OrganizationUser actor, CancellationToken ct)
     {
         if (project.Name == previousName) return;
         // Preserve custom board titles, keys, repository names and all identity/authority bindings.
         // Board labels have a smaller database limit than project names.
-        var previousBoardName = previousName.Length > 160 ? previousName[..160] : previousName;
-        var boardName = project.Name.Length > 160 ? project.Name[..160] : project.Name;
+        var previousBoardName = BoardLabel(previousName);
+        var boardName = BoardLabel(project.Name);
         foreach (var board in await db.WorkBoards.Where(x => x.OrganizationId == project.OrganizationId &&
             x.WorkstreamId == project.Id && x.Name == previousBoardName && x.ArchivedAt == null).ToListAsync(ct))
         {

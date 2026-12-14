@@ -55,8 +55,8 @@ public sealed partial class CampaignStudioService
             var promo = Short(input.Promo,40).ToUpperInvariant();
             if (promo != "" && (await links.Where(l => l.Active).Select(l => l.Content).ToListAsync(ct))
                 .Any(json => Read<TrackingPage>(json).Promo == promo)) throw new ArgumentException("Choose a unique promotion code.");
-            var page = new TrackingPage(Required(input.Source,80,"a source"),Required(input.Title,130,"a headline"),
-                Required(input.Copy,1800,"the public offer"),website,promo,input.CollectLeads,Short(input.Variant,50));
+            var page = new TrackingPage(Required(input.Source,80,"a source"),CSweet.Application.Common.AuthoredText.Required(input.Title, "a headline"),
+                CSweet.Application.Common.AuthoredText.Required(input.Copy, "the public offer"),website,promo,input.CollectLeads,Short(input.Variant,50));
             db.Add(new CampaignLink { Id=Guid.NewGuid(),OrganizationId=row.OrganizationId,OwnerId=row.OwnerId,
                 CampaignId=c.Id,Content=Json(page),Active=true });
             return c.Id;

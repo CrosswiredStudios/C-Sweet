@@ -56,8 +56,8 @@ public sealed partial class CampaignStudioService
             }
             if (item == null || !item.Editable) throw new ArgumentException("Stop the scheduled version before editing.");
             if (item.Caption != "") item.History = item.History.Prepend(new(Now,item.Caption,item.MediaId,item.Channel,item.MediaName)).Take(12).ToList();
-            item.Caption = Required(edit.Caption,1800,"a caption");
-            item.Creative = Short(edit.Creative,2000);
+            item.Caption = CSweet.Application.Common.AuthoredText.Required(edit.Caption, "a caption");
+            item.Creative = edit.Creative?.Trim() ?? "";
             item.Account = edit.Account == null ? null : b.Directories.SingleOrDefault(x => x.Installation == edit.Publisher)?
                 .Accounts.SingleOrDefault(x => x == edit.Account) ?? throw new ArgumentException("Refresh accounts and choose a destination.");
             item.Publisher = item.Account == null ? null : edit.Publisher;
@@ -89,7 +89,7 @@ public sealed partial class CampaignStudioService
         }
         else if (a.Action == "verify" && item.Stage is "Accepted" or "Unconfirmed" or "Reminded")
         {
-            item.Note = Required(a.Text,500,"publication evidence");
+            item.Note = CSweet.Application.Common.AuthoredText.Required(a.Text, "publication evidence");
             item.Stage = "Verified by owner";
         }
         else if (a.Action == "inbox" && item.Stage is "Accepted" or "Verified by owner" && item.Account?.Network == "mastodon" && item.Receipt != null)
@@ -216,7 +216,7 @@ public sealed partial class CampaignStudioService
                 var key = Hash($"{installation}:{post.Account.Network}:{r.ExternalId}");
                 if (!board.Entries.Any(x => x.Kind == "Inbox" && x.Source == key))
                     board.Entries.Insert(0,new() { Id=Guid.NewGuid(),CampaignId=c.Id,Kind="Inbox",Source=key,
-                        Title=Required(r.Author,160,"an author"),Detail=Required(r.Body,4000,"a reply"),Created=Now });
+                        Title=Required(r.Author,160,"an author"),Detail=CSweet.Application.Common.AuthoredText.Required(r.Body, "a reply"),Created=Now });
             }
             post.Note = request.Replies == null ? "Replies unavailable." : $"Replies checked {Now:u}";
         }

@@ -86,7 +86,7 @@ public sealed class StaffingReplenishmentService(
             SourceResourceChangeRequestId = approved.Id, TeamId = request.TeamId,
             ConversationId = request.ConversationId, GapsJson = JsonSerializer.Serialize(request.Gaps, JsonOptions),
             OperationalImpact = request.OperationalImpact.Trim(),
-            InterimControlsJson = JsonSerializer.Serialize(CleanList(request.InterimControls, 20, 1024), JsonOptions),
+            InterimControlsJson = JsonSerializer.Serialize(CleanList(request.InterimControls, 20), JsonOptions),
             DecisionFingerprint = request.DecisionFingerprint, IdempotencyKey = request.IdempotencyKey,
             Status = StaffingReplenishmentRequestStatus.Pending, CreatedAt = now, UpdatedAt = now
         };
@@ -233,7 +233,7 @@ public sealed class StaffingReplenishmentService(
     {
         if (request.SourceResourceChangeRequestId == Guid.Empty || request.TeamId == Guid.Empty ||
             request.ConversationId == Guid.Empty || request.Gaps.Count is < 1 or > 20 ||
-            string.IsNullOrWhiteSpace(request.OperationalImpact) || request.OperationalImpact.Length > 4096 ||
+            string.IsNullOrWhiteSpace(request.OperationalImpact) ||
             string.IsNullOrWhiteSpace(request.DecisionFingerprint) || request.DecisionFingerprint.Length > 128 ||
             string.IsNullOrWhiteSpace(request.IdempotencyKey) || request.IdempotencyKey.Length > 160)
             throw new ArgumentException("The staffing-replenishment proposal is incomplete or exceeds platform bounds.");
@@ -241,7 +241,7 @@ public sealed class StaffingReplenishmentService(
             string.IsNullOrWhiteSpace(x.RoleTitle) || x.RoleTitle.Length > 256 ||
             x.DesiredHeadcount < 1 || x.EffectiveHeadcount < 0 || x.MissingHeadcount < 1 ||
             x.MissingHeadcount != x.DesiredHeadcount - x.EffectiveHeadcount ||
-            x.EligibilityEvidence.Count > 20 || x.EligibilityEvidence.Any(e => string.IsNullOrWhiteSpace(e) || e.Length > 1024)))
+            x.EligibilityEvidence.Count > 20 || x.EligibilityEvidence.Any(e => string.IsNullOrWhiteSpace(e))))
             throw new ArgumentException("One or more staffing gaps are invalid.");
     }
 
@@ -266,11 +266,9 @@ public sealed class StaffingReplenishmentService(
         JsonSerializer.Deserialize<List<StaffingReplenishmentGap>>(record.GapsJson, JsonOptions) ?? [];
     private static IReadOnlyList<string> ReadStrings(string json) =>
         JsonSerializer.Deserialize<List<string>>(json, JsonOptions) ?? [];
-    private static IReadOnlyList<string> CleanList(IReadOnlyList<string> values, int maximumCount, int maximumLength) =>
-        values.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => Clean(x, maximumLength)!)
+    private static IReadOnlyList<string> CleanList(IReadOnlyList<string> values, int maximumCount) =>
+        values.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim())
             .Distinct(StringComparer.OrdinalIgnoreCase).Take(maximumCount).ToList();
-    private static string? Clean(string? value, int maximumLength) => string.IsNullOrWhiteSpace(value)
-        ? null : value.Trim().Length <= maximumLength ? value.Trim() : value.Trim()[..maximumLength];
 
     private static AgentPlatformEventOutboxItem NewEvent(
         Guid organizationId, string eventType, object payload, string key, Guid? targetInstallationId) => new()

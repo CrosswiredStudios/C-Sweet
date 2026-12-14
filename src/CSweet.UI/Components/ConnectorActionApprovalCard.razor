@@ -24,7 +24,7 @@
     {
         <MudText Typo="Typo.body2">@L["ConnectorActionApprovalCard.ApproveOnlyIfTheseAre"]</MudText>
         <MudTextField @bind-Value="_feedback" Label="@L["ConnectorActionApprovalCard.Feedback"]" HelperText="@L["ConnectorActionApprovalCard.RequiredWhenRequestingARevision"]"
-                      Lines="2" MaxLength="4000" Variant="Variant.Outlined" Class="my-2" />
+                      Lines="2" Variant="Variant.Outlined" Class="my-2" />
         <MudStack Row="true" Spacing="1">
             <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_busy" OnClick="@(() => Decide(ResourceChangeDecisionKinds.Approve))">@L["Common.Approve"]</MudButton>
             <MudButton Variant="Variant.Outlined" Color="Color.Warning" Disabled="_busy" OnClick="@(() => Decide(ResourceChangeDecisionKinds.RequestRevision))">@L["ConnectorActionApprovalCard.RequestRevision"]</MudButton>

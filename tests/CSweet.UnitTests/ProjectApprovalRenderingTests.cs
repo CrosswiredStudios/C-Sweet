@@ -30,6 +30,7 @@ public sealed class ProjectApprovalRenderingTests
             ParameterView.FromDictionary(new Dictionary<string, object?> { ["OrganizationId"] = owner.OrganizationId,
                 ["Item"] = item, ["Compact"] = compact, ["CanInteract"] = authorized }))).ToHtmlString());
         Assert.Contains("Create project: Prism Break", html);
+        Assert.DoesNotContain("maxlength=\"4000\"", html, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("Not specified", html);
         Assert.DoesNotContain("<script>", html);
         Assert.Contains("&lt;script&gt;", html);

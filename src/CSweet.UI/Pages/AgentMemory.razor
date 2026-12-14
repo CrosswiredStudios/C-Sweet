@@ -538,7 +538,7 @@ else
                             }
                             else
                             {
-                                <MudTextField T="string" Label="Corrected value" @bind-Value="_replacementValue" MaxLength="16000" Lines="3" Disabled="@(_reviewBusy || _pendingReview is not null)" />
+                                <MudTextField T="string" Label="Corrected value" @bind-Value="_replacementValue" Lines="3" Disabled="@(_reviewBusy || _pendingReview is not null)" />
                             }
                             <MudButton OnClick="@(() => SubmitClaimReviewAsync("correct"))" Disabled="@(_reviewBusy || _pendingReview is not null || (_review.IsEntityValued ? _selectedCorrectionTarget is null : string.IsNullOrWhiteSpace(_replacementValue)))">Save correction</MudButton>
                         }

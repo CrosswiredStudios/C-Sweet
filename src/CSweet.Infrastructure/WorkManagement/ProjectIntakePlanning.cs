@@ -102,8 +102,8 @@ public sealed partial class WorkItemMutationEngine
                 catch (JsonException) { /* The original human message remains the authoritative request. */ }
                 intake = new() { Id = Guid.NewGuid(), OrganizationId = item.OrganizationId, DeveloperId = item.AssignedEmployeeId!.Value,
                     DeveloperInstallationId = installation, RequestingHumanId = human, ConversationId = source.ConversationId, SourceMessageId = source.Id,
-                    SourceChatTurnId = turn.Id, OriginalRequest = source.Content, Name = item.Title[..Math.Min(160, item.Title.Length)],
-                    Goal = (goal ?? source.Content)[..Math.Min(6000, (goal ?? source.Content).Length)], TicketOwner = "self",
+                    SourceChatTurnId = turn.Id, OriginalRequest = source.Content, Name = item.Title,
+                    Goal = goal ?? source.Content, TicketOwner = "self",
                     TeamId = await db.TeamMemberships.Where(x => x.OrganizationId == item.OrganizationId && x.OrganizationUserId == item.AssignedEmployeeId).Select(x => (Guid?)x.TeamId).SingleOrDefaultAsync(ct),
                     Issue = "This queued request needs a project before development can start.",
                     IdempotencyKey = $"queued-work:{item.Id:N}", CreatedAt = clock.GetUtcNow(), UpdatedAt = clock.GetUtcNow() };

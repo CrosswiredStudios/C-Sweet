@@ -17,7 +17,7 @@ public sealed partial class CSweetDbContext
         model.Entity<BenchmarkDefinition>(e =>
         {
             e.HasKey(x => x.Id);
-            e.Property(x => x.Name).HasMaxLength(256);
+            e.Property(x => x.Name).HasColumnType("text");
             e.Property(x => x.Digest).HasMaxLength(64);
             e.HasIndex(x => new { x.FamilyId, x.Version }).IsUnique();
         });

@@ -49,7 +49,7 @@ public sealed partial class AgentMemoryReviewService(CSweetDbContext db, IMemory
             request.Action is not ("confirm" or "reject" or "correct") ||
             (request.Action == "correct" ? request.ReplacementEntity is { } target
                 ? target.EntityId == Guid.Empty || target.EvidenceToken?.Length != 64 || request.ReplacementValue is not null
-                : string.IsNullOrWhiteSpace(request.ReplacementValue) || request.ReplacementValue.Length > 16000
+                : string.IsNullOrWhiteSpace(request.ReplacementValue)
                 : request.ReplacementValue is not null || request.ReplacementEntity is not null)) throw new ArgumentException("Invalid memory review.");
         await RequireBackendAsync(cancellationToken);
         // Check authority before starting the write path; check again while holding current authority rows.

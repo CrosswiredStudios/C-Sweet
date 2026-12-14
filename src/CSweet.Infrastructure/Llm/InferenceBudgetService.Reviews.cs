@@ -127,9 +127,9 @@ public sealed partial class InferenceBudgetService
             if (!await Officers(db, org, LeadershipPositionKeys.ChiefFinancialOfficer, now).AnyAsync(x => x.Id == actor, ct))
                 throw new UnauthorizedAccessException("Only the current CFO can propose an inference budget.");
             if (change.ProjectId.HasValue && change.EmployeeId.HasValue || change.WarningPercent is < 1 or > 100 ||
-                change.RequestId == Guid.Empty || string.IsNullOrWhiteSpace(change.Reason) || change.Reason.Length > 1000 ||
+                change.RequestId == Guid.Empty || string.IsNullOrWhiteSpace(change.Reason) ||
                 change.CeilingUsd < 0 || change.CeilingUsd > 1_000_000_000m || decimal.Round(change.CeilingUsd, 2) != change.CeilingUsd)
-                throw new ArgumentException("Enter a USD ceiling in whole cents and a reason of up to 1,000 characters.");
+                throw new ArgumentException("Enter a USD ceiling in whole cents and a reason.");
             var existing = await db.InferenceBudgetProposals.SingleOrDefaultAsync(x => x.Id == change.RequestId, ct);
             if (existing is not null)
             {

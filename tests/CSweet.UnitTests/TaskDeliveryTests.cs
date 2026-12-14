@@ -75,20 +75,23 @@ public sealed class TaskDeliveryTests
         await f.NewMessage(); await f.Decide(current, "task"); await f.Merge(); Assert.Equal(1, f.Host.Calls);
     }
 
-    [Fact]
-    public async Task Manager_feedback_returns_exact_candidate_for_rework_without_merge_authority()
+    [Theory]
+    [InlineData(0)]
+    [InlineData(16_000)]
+    public async Task Manager_feedback_returns_exact_candidate_for_rework_without_merge_authority(int extra)
     {
         await using var f = await Fixture.Create(); var review = await f.Submit();
+        var feedback = new string('x', extra) + "Remove the BOM and rerun Node syntax checks.";
         var saved = await f.Db.TaskDeliveryReviews.SingleAsync();
         saved.ApprovedCommitSha = saved.CommitSha; saved.ApprovedByOrganizationUserId = f.Manager.Id;
         await f.Db.SaveChangesAsync();
         var error = await f.Service.ApplyDecisionAsync(f.Org, Guid.NewGuid(), new(review.Id, review.Revision),
-            f.Manager.Id, "changes", default, " Remove the BOM and rerun Node syntax checks. ");
+            f.Manager.Id, "changes", default, $" {feedback} ");
         Assert.Null(error); await f.Db.SaveChangesAsync(); await f.Merge();
         Assert.Equal("ChangesRequested", saved.Status); Assert.Null(saved.ApprovedCommitSha);
         Assert.Null(saved.ApprovedByOrganizationUserId); Assert.Equal(0, f.Host.Calls);
         Assert.Equal(WorkTaskStatus.Running, f.Task.Status);
-        Assert.Equal("Remove the BOM and rerun Node syntax checks.", f.Task.BlockReason);
+        Assert.Equal(feedback, f.Task.BlockReason);
         Assert.Equal(saved.Failure, f.Task.BlockReason); Assert.Equal("ChangesRequested", f.Task.MergeStatus);
         Assert.Empty(await f.Db.TaskMergePreferences.ToListAsync());
         Assert.Contains(await f.Db.AgentPlatformEventOutbox.ToListAsync(), x => x.EventType == TaskDeliveryCapabilities.Changed);
@@ -98,7 +101,6 @@ public sealed class TaskDeliveryTests
 
     [Theory]
     [InlineData("empty")]
-    [InlineData("oversized")]
     [InlineData("manager")]
     [InlineData("revision")]
     [InlineData("stopped")]
@@ -113,7 +115,6 @@ public sealed class TaskDeliveryTests
         var manager = f.Manager.Id;
         var feedback = "Correct the published source.";
         if (changed == "empty") feedback = " ";
-        if (changed == "oversized") feedback = new string('x', 4001);
         if (changed == "manager") manager = Guid.NewGuid();
         if (changed == "revision") revision++;
         if (changed == "stopped") f.Task.Status = WorkTaskStatus.Cancelled;

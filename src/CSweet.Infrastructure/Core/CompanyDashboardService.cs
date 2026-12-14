@@ -80,12 +80,12 @@ public sealed class CompanyDashboardService(CSweetDbContext db, TimeProvider clo
                 var legal = payload.Deserialize<LegalReport>(Json) ?? throw new ArgumentException("A legal report is required.");
                 if (!Text(legal.EntityName, 300) || !Text(legal.EntityType, 100) || !Text(legal.Status, 100) ||
                     legal.VerifiedOn == default || legal.VerifiedOn > today || legal.Obligations is null ||
-                    legal.Obligations.Count > 100 || legal.Obligations.Any(x => x is null || !Text(x.Title, 300) || x.DueDate == default))
+                    legal.Obligations.Count > 100 || legal.Obligations.Any(x => x is null || string.IsNullOrWhiteSpace(x.Title) || x.DueDate == default))
                     throw new ArgumentException("Supply entity details, verification date, and dated obligations.");
                 kind = "legal"; data = legal; break;
             case CompanyReportingCapabilities.Project:
                 var project = payload.Deserialize<ProjectLeadUpdate>(Json) ?? throw new ArgumentException("A project update is required.");
-                if (!Text(project.Summary, 2000)) throw new ArgumentException("The update must contain 1–2,000 characters.");
+                if (string.IsNullOrWhiteSpace(project.Summary)) throw new ArgumentException("A project update is required.");
                 if (!await db.Workstreams.BusinessProjects().AnyAsync(x => x.OrganizationId == organizationId && x.Id == project.WorkstreamId &&
                     x.AccountableManagerOrganizationUserId == actor.Id, token))
                     throw new UnauthorizedAccessException("Only the accountable project lead can publish this update.");

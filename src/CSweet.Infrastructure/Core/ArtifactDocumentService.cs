@@ -558,7 +558,7 @@ public sealed class ArtifactDocumentService(
     {
         var member = await RequireMemberAsync(organizationId, actor.ApplicationUserId, cancellationToken);
         if (string.IsNullOrWhiteSpace(request.IdempotencyKey) || request.IdempotencyKey.Length > 200 ||
-            string.IsNullOrWhiteSpace(request.Name) || request.Name.Length > 256 ||
+            string.IsNullOrWhiteSpace(request.Name) ||
             string.IsNullOrWhiteSpace(request.PackageType) || request.PackageType.Length > 160)
             throw new ArgumentException("A valid package name, type, and idempotency key are required.");
         var replay = await db.ArtifactPackages.AsNoTracking().Include(x => x.Members)
@@ -848,7 +848,7 @@ public sealed class ArtifactDocumentService(
 
     private static void ValidateDocument(string title, string content, string type, string key)
     {
-        if (string.IsNullOrWhiteSpace(title) || title.Length > 512) throw new ArgumentException("Title is required and limited to 512 characters.");
+        if (string.IsNullOrWhiteSpace(title)) throw new ArgumentException("Title is required.");
         if (string.IsNullOrWhiteSpace(type) || type.Length > 160) throw new ArgumentException("Document type is required and limited to 160 characters.");
         ValidateContent(content, key);
     }
@@ -862,8 +862,8 @@ public sealed class ArtifactDocumentService(
     private void ValidateAccessRequest(RequestArtifactAccessRequest request)
     {
         ValidateMutationKey(request.IdempotencyKey);
-        if (string.IsNullOrWhiteSpace(request.Justification) || request.Justification.Length > 2048)
-            throw new ArgumentException("A justification is required and limited to 2048 characters.");
+        if (string.IsNullOrWhiteSpace(request.Justification))
+            throw new ArgumentException("A justification is required.");
         if (request.Actions.Count == 0 || request.Actions.Any(x => !ArtifactActions.FileActions.Contains(x)))
             throw new ArgumentException("One or more requested actions are invalid.");
         if (request.ExpiresAt.HasValue && request.ExpiresAt <= clock.GetUtcNow())

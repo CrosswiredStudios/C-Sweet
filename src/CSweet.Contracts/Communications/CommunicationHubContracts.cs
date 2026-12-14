@@ -178,12 +178,12 @@ public sealed record AgentCoordinationSessionResponse(
 
 public sealed record RetryAgentCoordinationRequest(
     long ExpectedRevision,
-    [property: Required, MaxLength(1000)] string Reason,
+    [property: Required] string Reason,
     [property: Required, MaxLength(160)] string IdempotencyKey);
 
 public sealed record StopAgentCoordinationRequest(
     long ExpectedRevision,
-    [property: Required, MaxLength(1000)] string Reason,
+    [property: Required] string Reason,
     [property: Required, MaxLength(160)] string IdempotencyKey);
 
 public static class CommunicationMessageTypes
@@ -233,8 +233,8 @@ public sealed record SuggestUserActionRequest(
     Guid? MessageId,
     Guid? ChatTurnId,
     [property: Required, MaxLength(160)] string WorkflowType,
-    [property: Required, MaxLength(120)] string Label,
-    [property: MaxLength(500)] string? Description,
+    [property: Required] string Label,
+    string? Description,
     System.Text.Json.JsonElement Parameters,
     [property: Required, MaxLength(160)] string IdempotencyKey);
 
@@ -288,7 +288,7 @@ public sealed record AnswerExecutiveDecisionRequest(
     string? SomethingElse,
     [property: Required, MaxLength(160)] string IdempotencyKey);
 
-public sealed record DecisionQuestionRequest([property: Required, MaxLength(4000)] string Question, string? OptionId = null)
+public sealed record DecisionQuestionRequest([property: Required] string Question, string? OptionId = null)
 {
     public Guid? RequestId { get; init; }
 }
@@ -320,8 +320,8 @@ public sealed record CommunicationChatMessagesResponse(
 public sealed record MarkCommunicationChatReadRequest(long ThroughMessageSequence);
 
 public sealed record CreateCommunicationChatRequest(
-    [property: MaxLength(256)] string? Title,
-    [property: MaxLength(2048)] string? Description,
+    string? Title,
+    string? Description,
     bool IsDirect,
     bool IsPrivate,
     IReadOnlyList<Guid> ParticipantOrganizationUserIds,
@@ -333,15 +333,15 @@ public sealed record CreateCommunicationChatRequest(
 }
 
 public sealed record UpdateCommunicationChatRequest(
-    [property: Required, MaxLength(256)] string Title,
-    [property: MaxLength(2048)] string? Description,
+    [property: Required] string Title,
+    string? Description,
     bool IsPrivate,
     IReadOnlyList<Guid> ParticipantOrganizationUserIds,
     IReadOnlyList<Guid>? AudienceRoleIds = null,
     IReadOnlyList<Guid>? AudienceWorkstreamIds = null);
 
 public sealed record SendCommunicationMessageRequest(
-    [property: MaxLength(32768)] string Content,
+    string Content,
     [property: MaxLength(160)] string? IdempotencyKey = null,
     IReadOnlyList<CommunicationMessageMentionInput>? Mentions = null,
     IReadOnlyList<Guid>? AttachmentMediaAssetIds = null)

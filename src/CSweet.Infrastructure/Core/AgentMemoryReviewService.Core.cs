@@ -41,8 +41,7 @@ public sealed partial class AgentMemoryReviewService
     {
         if (request.OperationId == Guid.Empty || request.ExpectedRevision <= 0 || request.EvidenceToken?.Length != 64 ||
             request.Action is not ("confirm" or "reject" or "correct") ||
-            (request.Action == "correct" ? request.Correction is not { } correction || string.IsNullOrWhiteSpace(correction.Content) ||
-                correction.Content.Length > 16000 : request.Correction is not null)) throw new ArgumentException("Invalid core review.");
+            (request.Action == "correct" ? request.Correction is not { } correction || string.IsNullOrWhiteSpace(correction.Content) : request.Correction is not null)) throw new ArgumentException("Invalid core review.");
         await RequireBackendAsync(cancellationToken);
         await MemoryManagerAuthorization.RequireAsync(db, organizationId, employeeId, applicationUserId, false, cancellationToken);
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);

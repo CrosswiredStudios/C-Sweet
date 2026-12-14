@@ -28,7 +28,7 @@ public sealed partial class CSweetDbContext
             e.Property(x => x.Role).HasMaxLength(20);
             e.Property(x => x.Status).HasMaxLength(32);
             e.Property(x => x.IdempotencyKey).HasMaxLength(160);
-            e.Property(x => x.Content).HasMaxLength(32000);
+            e.Property(x => x.Content).HasColumnType("text");
         });
         model.Entity<RepositoryOnboardingDraft>(e =>
         {

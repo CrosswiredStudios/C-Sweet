@@ -586,10 +586,8 @@ public sealed partial class GitWorkspaceCapabilityHandler(
     {
         ValidateAssignmentRevision(input.AssignmentRevision);
         ValidateIdempotencyKey(input.IdempotencyKey);
-        RequireBounded(input.CommitMessage, 512, "commit message");
-        RequireBounded(input.ProposedChangeTitle, 256, "proposed change title");
-        if (input.ProposedChangeBody.Length > 32_768)
-            throw new ArgumentException("The proposed change body is too long.");
+        CSweet.Application.Common.AuthoredText.Required(input.CommitMessage, "commit message");
+        CSweet.Application.Common.AuthoredText.Required(input.ProposedChangeTitle, "proposed change title");
         var validations = (input.Validations ?? []).Take(100).ToList();
         if (validations.Count == 0 || validations.Any(x => !x.Succeeded || x.ExitCode != 0))
             throw new InvalidOperationException("Publication requires successful validation evidence.");
