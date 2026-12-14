@@ -9,6 +9,7 @@ public static class WorkOrchestrationActions
     public const string Configure = "work.orchestration.configure";
     public const string Publish = "work.orchestration.publish";
     public const string Preflight = WorkManagementCapabilityNames.OrchestrationPreflight;
+    public const string Replan = WorkManagementCapabilityNames.OrchestrationReplanV1;
     public const string Start = WorkManagementCapabilityNames.OrchestrationStart;
     public const string Pause = WorkManagementCapabilityNames.OrchestrationPause;
     public const string Resume = WorkManagementCapabilityNames.OrchestrationResume;
@@ -21,7 +22,7 @@ public static class WorkOrchestrationActions
     public const string DecideApproval = WorkManagementCapabilityNames.OrchestrationDecideApproval;
 
     public static IReadOnlyList<string> All { get; } =
-        [Read, Configure, Publish, ConfigureSoftwareTemplate, ConfigureProfile, Preflight, Start, Pause, Resume, Cancel, Retry, CompleteManual, DecideApproval];
+        [Read, Configure, Publish, ConfigureSoftwareTemplate, ConfigureProfile, Preflight, Start, Replan, Pause, Resume, Cancel, Retry, CompleteManual, DecideApproval];
 }
 
 public static class WorkFlowMetricActions

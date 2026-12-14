@@ -146,3 +146,28 @@ Gabriel queued one successor preparation at 08:34:23.035. The estimate request q
 Gabriel assigned only the scene on ticket 12. Sprint 2 started at 08:37:17.528. Adrian claimed the execution at 08:37:18.359, 358 ms after queueing. At 08:37:45 the orchestration records showed one cancellation, one sprint start and one dispatch since rollout. At 08:37:54 the first attempt was running with completed model calls and active generation. This verifies pickup. Acceptance of the scene, the runner on 13, the readout on 14 and the instructions on 15 remains to be checked.
 
 See the [rollout event ledger](qwen-games-prism-break-4a8deba9-2026-12-13.events.json) for UTC timestamps and record IDs.
+
+## Active sprint replan verification, December 14
+
+### Autonomous progress
+
+A read-only check at 10:04 Pacific found one cancellation, four starts and two completed executions. Ticket 11 remained complete on the cancelled first sprint. Ticket 12 completed in Sprint 2 at 09:22 Pacific, ticket 13 completed in Sprint 3 at 09:44, ticket 14 was running in Sprint 4, and ticket 15 was ready outside the sprint. The original agent handled the clarification by cancelling because it lacked a command to admit dependencies to the running execution. The first sprint's 10 points came from the Producer's planning receipt at revision 2.
+
+### Local engineering work
+
+Added manager-authorized active replanning in Headquarters and Producer 6.27.0 with Work Management Contracts 5.18.0. The recorded scenario needs the existing scene and runner. The proposed total including the accepted toolchain, readout and instructions is 23 points. The agent can request this only for its own unchanged planning total with capacity authority. It refers explicit capacity decisions for review. No live ticket, execution, installation or sprint was changed by this work. The cancelled sprint remains historical.
+
+### AgentHarness results
+
+| Scenario | Cases | Evidence |
+| --- | ---: | --- |
+| `Clarification_resequences_only_unfinished_work_once_across_restart` | 1 scripted | One replan, zero cancellations and zero returns to backlog. |
+| `Attention_discovers_the_retained_clarification_when_the_reply_event_was_missed` | 1 scripted | Recovered the same discussion from the stopped stage. |
+| `Newly_created_ready_bug_is_reused_without_proposal_provenance` | 1 scripted | Linked the ready bug even when it sorted differently. |
+| `Capacity_decision_keeps_the_original_sprint_and_refers_to_its_owner` | 1 scripted | Retained the sprint without a capacity increase. |
+| `Missing_prerequisite_requires_the_approved_package_before_refinement` | 1 scripted | Withheld the refinement request when approval evidence was missing. |
+| `Live_clarification_identifies_the_missing_scene_runner_and_readout` | 1 live Qwen | The production prompt selected the existing inputs and the Producer requested an in-place replan. |
+| `Live_absent_producers_require_approved_refinement` | 1 live Qwen | A clarification confirming absent producers led to the approved-package check. |
+| `Active_replan_leases_the_new_input_then_resumes_the_original_attempt_chain_once` | 2 deterministic | Human and agent managers, one task and a task followed by a bug. Rejected stale, cyclic and unauthorized changes. After replay the scheduler issued each prerequisite lease once and resumed the same stage once. |
+
+Producer tests used a simulated platform. The scheduler tests used the real orchestration service and inbox over an in-memory database. New ticket publication through a specialist and production deployment remain unverified in this run. Roll out compatible Headquarters and the published Producer through Installed Agents before evaluating the next active clarification.

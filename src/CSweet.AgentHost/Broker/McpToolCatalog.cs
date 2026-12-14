@@ -422,6 +422,8 @@ public sealed class McpToolCatalog(
             "Validate that a planned sprint, policy, dependencies, and exact stage assignments are executable."),
         Read(WorkOrchestrationActions.Read, "read_work_orchestration",
             "Read authoritative sprint, item, and stage execution state."),
+        HiddenWrite(WorkOrchestrationActions.Replan, "replan_active_work_sprint",
+            "Admit ready prerequisites and link a blocked item to its inputs in the current execution."),
         Write(WorkOrchestrationActions.Start, "start_orchestrated_work_sprint",
             "Intentionally authorize and start a validated sprint as its assigned board manager."),
         Write(WorkOrchestrationActions.Pause, "pause_orchestrated_work_sprint",

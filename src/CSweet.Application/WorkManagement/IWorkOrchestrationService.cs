@@ -32,6 +32,10 @@ public interface IWorkOrchestrationService
         Guid organizationId, Guid boardId, Guid sprintId, Guid applicationUserId,
         CancellationToken cancellationToken = default);
 
+    Task<WorkSprintExecutionResponse> ReplanAsync(
+        Guid organizationId, Guid applicationUserId, ReplanWorkSprintRequest request,
+        CancellationToken cancellationToken = default);
+
     Task<WorkSprintExecutionResponse> StartAsync(
         Guid organizationId, Guid boardId, Guid sprintId, Guid applicationUserId,
         WorkOrchestrationControlRequest request,

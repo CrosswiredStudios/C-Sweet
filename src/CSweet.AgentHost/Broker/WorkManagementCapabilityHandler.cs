@@ -55,6 +55,7 @@ public sealed partial class WorkManagementCapabilityHandler(
         WorkOrchestrationActions.Preflight,
         WorkOrchestrationActions.Read,
         WorkOrchestrationActions.Start,
+        WorkOrchestrationActions.Replan,
         WorkOrchestrationActions.Pause,
         WorkOrchestrationActions.Resume,
         WorkOrchestrationActions.Cancel,
@@ -238,6 +239,8 @@ public sealed partial class WorkManagementCapabilityHandler(
                     await ReadOrchestrationAsync(
                         organizationId, installation.Id,
                         Read<Wire.ReadWorkOrchestrationRequest>(request), cancellationToken)),
+                WorkOrchestrationActions.Replan => Success(request.RequestId,
+                    await ReplanAsync(organizationId, installation.Id, Read<Wire.ReplanWorkSprintRequest>(request), cancellationToken)),
                 WorkOrchestrationActions.Start => Success(
                     request.RequestId,
                     await StartOrchestrationAsync(
@@ -424,6 +427,22 @@ public sealed partial class WorkManagementCapabilityHandler(
                 outcome.OutcomeCode == stage.LastOutcomeCode ? outcome : null;
         }
         catch (JsonException) { return null; }
+    }
+
+    private async Task<Wire.WorkSprintExecutionResponse> ReplanAsync(
+        Guid organizationId, Guid installation, Wire.ReplanWorkSprintRequest input, CancellationToken ct)
+    {
+        await RequireAsync(organizationId, installation, WorkSprintActions.ManageScope, input.BoardId, ct);
+        if (input.RevisedCapacityPoints.HasValue)
+        {
+            ValidatePoints(input.RevisedCapacityPoints, "Capacity");
+            await RequireAsync(organizationId, installation, WorkSprintActions.ManageCapacity, input.BoardId, ct);
+        }
+        try { return await orchestration.ReplanAsync(organizationId, installation, input, ct); }
+        catch (WorkOrchestrationValidationException ex)
+        {
+            throw new ArgumentException(string.Join(" ", ex.Errors.Select(e => e.Message)), ex);
+        }
     }
 
     private Task<Wire.WorkSprintExecutionResponse> StartOrchestrationAsync(

@@ -127,6 +127,7 @@ public sealed partial class WorkOrchestrator(
 
         // Consume newly committed replies and this pulse's terminal transitions before dispatch.
         await ReconcileInputsAsync(execution, policy, now, cancellationToken);
+        ReleaseReplannedItems(execution, now);
 
         // Repair cards placed in execution columns by older scheduler versions as well.
         foreach (var item in execution.Items)

@@ -149,6 +149,30 @@ public sealed partial class WorkOrchestrationService(
         return await PreflightCoreAsync(organizationId, boardId, sprintId, member.Id, cancellationToken);
     }
 
+    private void AdmitItems(WorkSprintExecution execution, WorkOrchestrationPolicyRevision policy,
+        IEnumerable<WorkTask> items, Guid manager, DateTimeOffset now, bool existing)
+    {
+        var snapshots = !existing ? new List<AssignmentSnapshot>() :
+            JsonSerializer.Deserialize<List<AssignmentSnapshot>>(execution.AssignmentSnapshotJson, JsonOptions)!;
+        snapshots.AddRange(items.SelectMany(item => item.StageAssignments.Select(assignment => new AssignmentSnapshot(
+            item.Id, assignment.StageKey, assignment.PrincipalKind, assignment.OrganizationUserId,
+            assignment.AgentInstallationId, assignment.PlatformAction, assignment.RequirementsJson, assignment.SelectionEvidenceJson))));
+        execution.AssignmentSnapshotJson = JsonSerializer.Serialize(snapshots, JsonOptions);
+        foreach (var item in items)
+        {
+            var itemExecution = new WorkItemExecution
+            {
+                Id = Guid.NewGuid(), SprintExecutionId = execution.Id, WorkItemId = item.Id,
+                SprintExecution = execution, WorkItem = item,
+                ItemIdentifier = item.Identifier!, CurrentStageKey = policy.InitialStageKey,
+                Status = WorkItemExecutionStatus.Pending, CreatedAt = now, UpdatedAt = now
+            };
+            execution.Items.Add(itemExecution);
+            CreateStageExecution(itemExecution, policy.Stages.Single(x => x.Key == policy.InitialStageKey), item.StageAssignments, manager, now);
+            if (existing) db.WorkItemExecutions.Add(itemExecution);
+        }
+    }
+
     public async Task<Shared.WorkSprintExecutionResponse> StartAsync(
         Guid organizationId, Guid boardId, Guid sprintId, Guid applicationUserId,
         WorkOrchestrationControlRequest request,
@@ -193,24 +217,11 @@ public sealed partial class WorkOrchestrationService(
             PolicySnapshotJson = JsonSerializer.Serialize(ToContract(policy), JsonOptions),
             StartedAt = now, UpdatedAt = now
         };
-        var snapshots = existing is null ? new List<AssignmentSnapshot>() :
-            JsonSerializer.Deserialize<List<AssignmentSnapshot>>(existing.AssignmentSnapshotJson, JsonOptions)!;
-        snapshots.AddRange(items.SelectMany(item => item.StageAssignments.Select(assignment => new AssignmentSnapshot(
-            item.Id, assignment.StageKey, assignment.PrincipalKind, assignment.OrganizationUserId,
-            assignment.AgentInstallationId, assignment.PlatformAction, assignment.RequirementsJson, assignment.SelectionEvidenceJson))));
-        execution.AssignmentSnapshotJson = JsonSerializer.Serialize(snapshots, JsonOptions);
+        AdmitItems(execution, policy, items, board.ManagerOrganizationUserId!.Value, now, existing != null);
         foreach (var item in items)
         {
-            var itemExecution = new WorkItemExecution
-            {
-                Id = Guid.NewGuid(), SprintExecutionId = execution.Id, WorkItemId = item.Id,
-                SprintExecution = execution, WorkItem = item,
-                ItemIdentifier = item.Identifier!, CurrentStageKey = policy.InitialStageKey,
-                Status = WorkItemExecutionStatus.Pending, CreatedAt = now, UpdatedAt = now
-            };
-            execution.Items.Add(itemExecution);
-            var initial = CreateStageExecution(itemExecution, policy.Stages.Single(x => x.Key == policy.InitialStageKey), item.StageAssignments, board.ManagerOrganizationUserId!.Value, now);
-            if (existing is not null) db.WorkItemExecutions.Add(itemExecution);
+            var itemExecution = execution.Items.Single(e => e.WorkItemId == item.Id);
+            var initial = WorkOrchestrationBoardState.CurrentStage(itemExecution);
             try
             {
                 await IntegratedCandidateResubmission.ResumeCarriedCandidateAsync(db, sourceControlHost, initial, member.Id, now, cancellationToken);
@@ -565,7 +576,7 @@ public sealed partial class WorkOrchestrationService(
 
     private async Task<Shared.WorkSprintPreflightResult> PreflightCoreAsync(
         Guid organizationId, Guid boardId, Guid sprintId, Guid managerId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, ActiveAdmission? admission = null)
     {
         var errors = new List<Shared.WorkOrchestrationValidationError>();
         var board = await db.WorkBoards.AsNoTracking().SingleOrDefaultAsync(x =>
@@ -580,12 +591,12 @@ public sealed partial class WorkOrchestrationService(
             ? await db.WorkSprintExecutions.AsNoTracking().SingleOrDefaultAsync(x => x.OrganizationId == organizationId &&
                 x.BoardId == boardId && x.SprintId == sprintId && x.Status == WorkSprintExecutionStatus.AwaitingAcceptance, cancellationToken)
             : null;
-        if (held is null && sprint.Status != WorkSprintStatus.Planned)
+        if (admission == null && held is null && sprint.Status != WorkSprintStatus.Planned)
             errors.Add(new("sprint.state", "Only a Planned sprint may be started."));
-        if (await db.WorkSprintExecutions.AnyAsync(x => x.BoardId == boardId &&
+        if (admission == null && await db.WorkSprintExecutions.AnyAsync(x => x.BoardId == boardId &&
                 (x.Status == WorkSprintExecutionStatus.Active || x.Status == WorkSprintExecutionStatus.Paused), cancellationToken))
             errors.Add(new("sprint.active_exists", "The board already has an Active or Paused sprint."));
-        var policyId = held?.PolicyRevisionId ?? await db.WorkOrchestrationPolicies.AsNoTracking().Where(x => x.BoardId == boardId)
+        var policyId = admission?.Policy ?? held?.PolicyRevisionId ?? await db.WorkOrchestrationPolicies.AsNoTracking().Where(x => x.BoardId == boardId)
             .Select(x => x.PublishedRevisionId).SingleOrDefaultAsync(cancellationToken);
         if (!policyId.HasValue)
             return new(false, boardId, sprintId, null, [.. errors, new("policy.not_published", "Publish an orchestration policy before starting the sprint.")]);
@@ -594,9 +605,10 @@ public sealed partial class WorkOrchestrationService(
             .SingleAsync(x => x.Id == policyId.Value, cancellationToken);
         errors.AddRange(ValidateRevision(policy,
             await db.WorkBoardColumns.AsNoTracking().Where(x => x.BoardId == boardId).Select(x => x.Id).ToHashSetAsync(cancellationToken)));
+        var extra = admission?.Additions ?? Array.Empty<Guid>();
         var items = await db.CoreWorkTasks.AsNoTracking()
             .Include(x => x.StageAssignments).Include(x => x.Approvals)
-            .Where(x => x.SprintId == sprintId && x.IsExecutable && x.BoardId == boardId && x.OrganizationId == organizationId)
+            .Where(x => (x.SprintId == sprintId || extra.Contains(x.Id)) && x.IsExecutable && x.BoardId == boardId && x.OrganizationId == organizationId)
             .ToListAsync(cancellationToken);
         if (held is not null)
         {
@@ -607,8 +619,15 @@ public sealed partial class WorkOrchestrationService(
             items.RemoveAll(t => prior.Any(e => e.WorkItemId == t.Id));
         }
         // Capacity zero is unconfigured. Acceptance repairs retain the original sprint's estimates.
-        if (held is null && sprint.CapacityPoints > 0 && items.Sum(i => i.EstimatePoints ?? 0) > sprint.CapacityPoints)
+        var capacity = admission?.Capacity ?? sprint.CapacityPoints;
+        if (held is null && capacity > 0 && items.Sum(i => i.EstimatePoints ?? 0) > capacity)
             errors.Add(new("sprint.capacity", "The executable scope exceeds the sprint capacity. Reconcile the estimates or select a smaller dependency-closed scope."));
+        if (admission != null)
+        {
+            if (!admission.Membership.SetEquals(items.Select(t => t.Id)))
+                throw new DbUpdateConcurrencyException("Sprint membership changed during replanning.");
+            items.RemoveAll(t => admission.Completed.Contains(t.Id));
+        }
         if (items.Count == 0) errors.Add(new("sprint.empty", "The sprint has no executable work items."));
         if (board.WorkstreamId is Guid project && items.Any(i => i.ParentWorkTaskId.HasValue))
         {
@@ -627,13 +646,13 @@ public sealed partial class WorkOrchestrationService(
                 {
                     var (decision, basis) = group.OrderByDescending(a => a.Basis!.PriorRevision)
                         .ThenByDescending(a => a.Decision.CreatedAt).ThenByDescending(a => a.Decision.Id).First();
-                    var admission = basis!;
-                    var released = PlanningContributionDecisions.HasCurrentDirection(admission, directions.GetValueOrDefault(admission.PriorDecisionId)) &&
-                        admission.Allows(decision.Status, decision.SelectedOptionId, decision.DecidedByOrganizationUserId, decision.Rationale);
-                    foreach (var item in items.Where(i => i.ParentWorkTaskId is Guid parent && parents.GetValueOrDefault(parent) == admission.StoryKey))
+                    var decisionBasis = basis!;
+                    var released = PlanningContributionDecisions.HasCurrentDirection(decisionBasis, directions.GetValueOrDefault(decisionBasis.PriorDecisionId)) &&
+                        decisionBasis.Allows(decision.Status, decision.SelectedOptionId, decision.DecidedByOrganizationUserId, decision.Rationale);
+                    foreach (var item in items.Where(i => i.ParentWorkTaskId is Guid parent && parents.GetValueOrDefault(parent) == decisionBasis.StoryKey))
                     {
-                        if (released && item.ProposalCoordinationSessionId == admission.SessionId && item.ProposalArtifactDigest == admission.ArtifactDigest) continue;
-                        errors.Add(new("item.planning_hold", $"Planning decision {decision.Id:D} requires current approval from {admission.PriorAuthorityId:D} for {admission.StoryKey}.", item.Id));
+                        if (released && item.ProposalCoordinationSessionId == decisionBasis.SessionId && item.ProposalArtifactDigest == decisionBasis.ArtifactDigest) continue;
+                        errors.Add(new("item.planning_hold", $"Planning decision {decision.Id:D} requires current approval from {decisionBasis.PriorAuthorityId:D} for {decisionBasis.StoryKey}.", item.Id));
                     }
                 }
             }
@@ -644,6 +663,7 @@ public sealed partial class WorkOrchestrationService(
             errors.Add(new("sprint.awaiting_acceptance", "Admit all assigned repairs to the original sprint before starting another sprint."));
         var dependencies = await db.WorkItemDependencies.AsNoTracking()
             .Where(x => sprintIds.Contains(x.WorkItemId)).ToListAsync(cancellationToken);
+        if (admission != null) dependencies.AddRange(admission.Edges);
         var statuses = await db.CoreWorkTasks.AsNoTracking().Where(x =>
                 x.OrganizationId == organizationId && x.BoardId == boardId && x.ArchivedAt == null &&
                 dependencies.Select(d => d.DependsOnWorkItemId).Contains(x.Id))
@@ -695,7 +715,7 @@ public sealed partial class WorkOrchestrationService(
                 errors.Add(new("item.delivery_not_finalized",
                     "Planning-only work must be finalized with a repository and base branch before sprint execution.",
                     item.Id));
-            if (item.Status != WorkTaskStatus.Ready)
+            if (item.Status != WorkTaskStatus.Ready && admission?.Retained.Contains(item.Id) != true)
                 errors.Add(new("item.not_ready", "Executable items must be Ready.", item.Id));
             if (!item.AccountableOrganizationUserId.HasValue)
                 errors.Add(new("item.accountable_owner", "Executable item lacks an accountable owner.", item.Id));
