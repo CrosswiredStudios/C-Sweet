@@ -113,7 +113,7 @@ The intervention was local source work, packaging and isolated tests. No live ag
 - Producer 6.26.0 uses `ReviewAdaptivePlanAsync` and `MissingInputs` to compare independently identified inputs with reachable dependencies. An omitted input returns the affected brief to its author before publication. `EligibleCandidateScope` and `SelectDependencyOrderedScope` check dependencies and preserve an explicit positive sprint capacity. Headquarters preflight checks declared edges against persisted dependencies and rejects an over-capacity start.
 - `RetryCorrectableDeliveryFailuresAsync` discovers a correlated clarification on a discussion wake or a subsequent review. `ReconcileInputReviewAsync` compares the question to the board, checks ownership and the current stop, then records scheduling constraints tied to ticket planning revisions. If existing work can resolve the issue and the other unfinished work is waiting on inputs, the manager can cancel the stopped execution through the existing control capability, retain completed work and queue estimation for the remaining tickets. The constraints belong to the Producer's operating state. The approved delivery snapshot stays frozen. Ambiguous scope needs owner review. Running work, pending approvals and exhausted budgets prevent automatic resequencing.
 - `WakeWorkOrchestration` and `WorkOrchestrationListener` notify the API of committed stage results, discussion replies and orchestration events across processes. This cuts the wait for an orchestration scan. It does not change serialized agent startup or guarantee immediate model availability.
-- Apply the Headquarters migration and rebuild before using the updated agents. Publish the two releases and update through Installed Agents. Check for one review of the retained attempt, the same accepted work on 11, and a new estimation commitment. Verify a worker lease on prerequisite work, then confirm the scene and runner finish before the readout, and the readout before the instructions. These production outcomes remain unverified.
+- Apply the Headquarters migration and rebuild before using the updated agents. Publish the two releases and update through Installed Agents. Check for one review of the retained attempt, the same accepted work on 11, and a new estimation commitment. Verify a worker lease on prerequisite work, then confirm the scene and runner finish before the readout, and the readout before the instructions. The rollout section below records the results.
 
 ### Isolated regression evidence
 
@@ -122,3 +122,27 @@ The intervention was local source work, packaging and isolated tests. No live ag
 - `Live_clarification_identifies_the_missing_scene_runner_and_readout` passed one AgentHarness case using live Qwen inference, the five recorded ticket briefs, reconstructed discussion and simulated platform operations. The initial prompt confused unfinished work with missing scope. The revised prompt asks whether completing existing work can supply the outputs. `Live_review_routes_the_later_prerequisite_into_the_published_ticket_graph` also passed one live case. `Live_first_submission_reaches_Gabriel_without_a_return` failed its first-pass approval expectation. The Producer requested a revision and the test stops there.
 - `General_assigned_task_preflights_and_leases_once_without_a_repository` passed one scripted AgentHarness case including invalid capacity, missing graph binding, one lease, cancellation redelivery and a conflicting command. `OnlyCommittedStageResultsRepliesAndEventsWakeAnotherConnection` passed one isolated PostgreSQL test. It used the migration with two connections and checked rollback, commit and removal.
 - Release verification passed 659 Producer cases, 295 Technical Director cases and 50 Headquarters dispatch and orchestration cases. One Producer and nine Technical Director opt-in cases were skipped. The broader workflow run was not green. Outstanding failures involved the demo pipeline capability fixture, developer history compaction and oversized ownership snapshot assertions.
+
+## Published releases and live verification on December 14
+
+### Operator actions
+
+Published the Headquarters change in [2461b9c2](https://github.com/CrosswiredStudios/C-Sweet/commit/2461b9c2a7a785b24d995afdd2b40dc0150bf1c4). The running Debug database had applied `20261214073100_WakeWorkOrchestration` before the agent updates. The two release workflows and both extension checks succeeded. Initial Installed Agents checks returned GitHub 503 errors. Retrying through the same UI succeeded.
+
+- [Technical Director 6.17.0](https://github.com/CrosswiredStudios/CSweet.Agent.TechnicalDirector.VideoGame/releases/tag/v6.17.0) was applied at 08:30:03 Pacific. The business installation referenced commit `61d2e35`. Victor connected at 08:31:30 and acknowledged the new configuration.
+- [Producer 6.26.0](https://github.com/CrosswiredStudios/CSweet.Agent.Producer.VideoGame/releases/tag/v6.26.0) was applied at 08:30:25. The business installation referenced commit `3b1167c`.
+
+No operator edited business state, issued a retry, changed a sprint, or submitted work on behalf of an employee.
+
+### Autonomous outcomes
+
+Gabriel's on-demand schedule still showed its normal 08:33:20 review after the update. `AgentDefinitionInstallationSynchronizer` can leave the installation in `PendingNextStart`. `AgentAttentionScheduler` supports immediate invalidation but the schedule did not show one for this upgrade. The installation time is distinct from the next actual call to the new agent.
+
+
+The review queued at 08:33:20.936, 176 seconds after installation. Gabriel connected at 08:34:06.558. The review found the original clarification and queued one input review at 08:34:10.923. Gabriel cancelled Sprint 1 once at 08:34:20.867. Ticket 11 remained complete on that sprint. Only 14 and 15 returned to the backlog. The active scheduling constraints ordered 11, 12, 13, 14 and 15 without rewriting the approved specifications.
+
+Gabriel queued one successor preparation at 08:34:23.035. The estimate request queued at 08:34:23.809. Adrian's next runtime queued at 08:35:10.695 and connected at 08:35:42.226. Adrian claimed the request 119 ms after connecting. Pickup took 78.536 seconds overall and the call took 8.221 seconds. Gabriel claimed the reply in 263 ms and created Sprint 2 at 08:35:54.462.
+
+Gabriel assigned only the scene on ticket 12. Sprint 2 started at 08:37:17.528. Adrian claimed the execution at 08:37:18.359, 358 ms after queueing. At 08:37:45 the orchestration records showed one cancellation, one sprint start and one dispatch since rollout. At 08:37:54 the first attempt was running with completed model calls and active generation. This verifies pickup. Acceptance of the scene, the runner on 13, the readout on 14 and the instructions on 15 remains to be checked.
+
+See the [rollout event ledger](qwen-games-prism-break-4a8deba9-2026-12-13.events.json) for UTC timestamps and record IDs.
