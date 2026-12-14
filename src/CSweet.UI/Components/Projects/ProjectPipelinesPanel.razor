@@ -10,7 +10,23 @@
     @if (_problem != null) { <p role="alert">@_problem</p> }
     @if (_snapshot is { } data)
     {
-        @if (data.Definitions.Count == 0)
+        @if (data.Readiness is { } readiness)
+        {
+            <p><strong>@readiness.Status</strong> · @readiness.Action</p>
+            <p>Responsible employee @readiness.ResolverId</p>
+            @if (Owner)
+            {
+                @if (readiness.Status != "SourceOnly")
+                {
+                    <MudButton Disabled="_busy" OnClick='@(() => ControlAsync(readiness.Revision, "source-only"))'>Use independent source QA</MudButton>
+                }
+                @if (readiness.Status is "NeedsOwner" or "SourceOnly")
+                {
+                    <MudButton Disabled="_busy" OnClick='@(() => ControlAsync(readiness.Revision, "reassess"))'>Reassess pipeline</MudButton>
+                }
+            }
+        }
+        else if (data.Definitions.Count == 0)
         {
             <p>No pipeline configured. An authorized build engineer can propose a certified recipe for owner review.</p>
         }

@@ -1,4 +1,8 @@
+using CSweet.Application.Setup;
+using CSweet.Domain.Setup;
 using CSweet.Domain.WorkManagement;
+using CSweet.Infrastructure.Setup;
+using CSweet.Infrastructure.WorkManagement;
 using CSweet.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -7,6 +11,43 @@ namespace CSweet.AgentHost.Broker;
 public sealed class ProjectPipelineWorker(IServiceScopeFactory scopes, TimeProvider clock,
     ILogger<ProjectPipelineWorker> log) : BackgroundService
 {
+    private Guid? _after;
+    private DateTimeOffset _nextDiscovery;
+
+    private async Task DiscoverAsync(CSweetDbContext db, DateTimeOffset now, CancellationToken ct)
+    {
+        if (now < _nextDiscovery) return;
+        var query = db.WorkDeliveryPlans.Where(p => (p.Status == "Active" || p.Status == "Draft") &&
+            !db.Set<ProjectPipeline>().Any(d => d.WorkstreamId == p.WorkstreamId) &&
+            !db.Set<ProjectEnvironments>().Any(e => e.WorkstreamId == p.WorkstreamId && e.ReadinessStatus == "SourceOnly"));
+        if (_after is Guid cursor) query = query.Where(p => p.Id.CompareTo(cursor) > 0);
+        var plans = await query.OrderBy(p => p.Id).Take(16).Select(p => p.Id).ToArrayAsync(ct);
+        _after = plans.Length == 16 ? plans[^1] : null;
+        _nextDiscovery = now.AddSeconds(_after.HasValue ? 5 : 30);
+        foreach (var id in plans)
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            var services = scope.ServiceProvider;
+            try
+            {
+                var context = services.GetRequiredService<CSweetDbContext>();
+                await PipelineAssessment.ReconcileAsync(context, services.GetRequiredService<AgentWorkInbox>(), id, now, ct);
+                // Wake only after commit. A missed hint is repaired on the next pass.
+                var pending = await (from env in context.Set<ProjectEnvironments>()
+                    join work in context.AgentWorkItems on env.AssessmentWorkId equals work.Id
+                    where env.AssessmentPlanId == id && env.ReadinessStatus == "Assessing" &&
+                        work.Status == AgentWorkStatus.Pending && work.DeadlineAt > now &&
+                        context.WorkDeliveryPlans.Any(p => p.Id == id && (p.Status == "Draft" || p.Status == "Active"))
+                    select (Guid?)work.AgentInstallationId).SingleOrDefaultAsync(ct);
+                if (pending.HasValue && services.GetService<IAgentRuntimeManager>() is { } runtimes)
+                    await runtimes.EnsureRuntimeQueuedAsync(pending.Value, "Project pipeline assessment", cancellationToken: ct);
+            }
+            catch (DbUpdateConcurrencyException) { /* Re-read on the next bounded pass. */ }
+            catch (Exception e) when (!ct.IsCancellationRequested)
+            { log.LogError(e, "Could not assess delivery plan {PlanId}", id); }
+        }
+    }
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(5), clock);
@@ -23,6 +64,7 @@ public sealed class ProjectPipelineWorker(IServiceScopeFactory scopes, TimeProvi
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<CSweetDbContext>();
         var now = clock.GetUtcNow();
+        await DiscoverAsync(db, now, ct);
         var stale = await db.Set<QualityReservation>().AsTracking().Where(q =>
             (q.Status == "Reviewing" || q.Status == "Queued") &&
             !db.WorkStageExecutions.Any(s => s.Id == q.StageId && s.AgentInstallationId == q.InstallationId &&

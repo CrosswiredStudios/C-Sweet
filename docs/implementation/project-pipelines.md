@@ -11,7 +11,7 @@ Activation applies to future managed integrations. It does not replay old merges
   A conflicting proposal requires a fresh read. The proposed revision has no execution authority.
 - `WorkDeliveryService.SuggestPipelineAsync` also drafts the first definition on activation of a single-repository release
   plan with a certified recipe and a qualified build-readiness assignee. An existing definition takes precedence.
-  Compute-test plans without a recipe need a separate proposal.
+  A compute test remains a release check. A separate project assessment can propose continuous builds during planning.
 - The provider's existing execution pool supplies isolated build workers. Assign dedicated capacity there when needed.
   The project has one active pipeline for one repository. The pipeline runs the selected provider recipe.
   It does not execute arbitrary workflow YAML or listen for changes made directly on external Git hosts.
@@ -19,6 +19,29 @@ Activation applies to future managed integrations. It does not replay old merges
   containing files intended for reviewers. A null root runs package-only CI with no static deployment.
   The site must include an HTML `index.html` and fit 4,096 files, 64 MiB expanded and 16 MiB compressed.
   `WebPreviewBundle.ReadAsync` verifies the source manifest before `ProjectPipelines.Package` creates the ZIP.
+
+## Adoption and owner review
+
+`PipelineAssessment.PlanAsync` records a pending environment for a single-repository plan without a
+release build specification. `ProjectPipelineWorker.DiscoverAsync` scans up to 16 draft or active plans per
+pass and starts another scan after 30 seconds. It includes older projects even when no new merge occurs.
+An existing pipeline or an explicit source-only decision stops discovery. Restarting a company, reopening
+completed work and replaying integrations are unnecessary.
+
+`PipelineAssessment.ReconcileAsync` checks project membership, grants, repository access, certified
+providers and planning terms matching catalog recipe names. It sends the selected employee one durable
+`work.pipeline.assess.v1` assignment for the current inputs. The SDK reads current status and eligible
+providers again. It can propose one supported web recipe for explicit owner activation. When selection
+is ambiguous, the project manager receives a readiness notification. The project's pipeline panel shows
+the next action. Review the provider, repository, lockfile, build script and output root before approval.
+Only use a framework-specific recipe if the project meets its lint, test and capture prerequisites.
+
+- Review missing access or provider capacity in **Pipelines and environments**. A change of builder,
+  certification, capacity or plan scope triggers reassessment. Owners can also request reassessment.
+- **Use independent source QA** records an owner choice for an unconfigured project. It retains independent
+  verification and all acceptance criteria. **Reassess pipeline** reopens that choice.
+- After activation, pending eligible QA can request a build of its existing integrated revision.
+  Only future qualifying integrations update development. An in-flight assignment retains its original inputs.
 
 ## Build and review
 
@@ -38,10 +61,22 @@ until the active review is finished, cancelled, blocked or reassigned. The worke
 site for testing without a source clone or rebuild. Game browser compute consumes those exact ZIP bytes.
 A successful download alone cannot satisfy the existing review criteria.
 
-Existing source review remains available for projects without a web pipeline, tasks before integration,
+Managed browser reviews wait for an approved web pipeline or explicit source verification. Missing
+QA access, an unavailable build or a busy reservation holds the review without consuming an author retry.
+Source review remains available for tasks before integration, non-browser projects without a web pipeline,
 multi-repository or document-inclusive aggregate reviews, and planning constraints containing the exact entry
 `QA requires source inspection.`. Permanent dev and QA references point to stored packages. They do not run
 persistent backend processes, databases or a separate dedicated VM per project.
+
+Planning can declare `WorkItemVerificationRequirement.RequiredSurfaces` as `source`, `packaged-site`,
+or the required service origin. `WorkItemVerifications.VerificationGap` flags unsupported service observations
+and mixed source plus packaged-site requirements. Browser criteria that explicitly name `npm run dev`
+or `npm run preview` without a declaration need clarification. Keep required observations open until
+an isolated runner can provide them. A successful static build cannot establish service behavior.
+
+For a blocked game QA probe, provide the missing capability through the authorized infrastructure owner.
+The manager can retry the same stage on the retained candidate. Actual failed browser assertions, findings
+and unmet product criteria continue through the defect path.
 
 ## Agent responsibilities
 
@@ -59,9 +94,12 @@ storage, or a local server. The preview is not acceptance evidence.
 
 ## Operations and rollout
 
-Apply `ProjectPipelines`, `PipelineRetry` and `PipelineTransfer` through the normal database upgrade. Publish
-`CSweet.WorkManagement.Contracts` 5.16.1, then `CSweet.Agent.SDK` and `CSweet.Agent.Testing` 5.57.1,
+Apply `ProjectPipelines`, `PipelineRetry`, `PipelineTransfer` and `PipelineReadiness` through the normal database upgrade. Publish
+`CSweet.WorkManagement.Contracts` 5.17.0, then `CSweet.Agent.SDK` and `CSweet.Agent.Testing` 5.58.0,
 then publish the agents and update them through Installed Agents. Review capability changes before activation.
+For Vite projects, install and certify Node TypeScript 1.1.0 on compatible capacity.
+Update a qualified builder (Build Release Engineer 3.3.0 or Technical Director 6.18.0),
+Game QA 5.11.1 and the relevant developer (Game Engineer 4.9.0 or Software Developer 2.8.0).
 Do not edit installed payloads. Keep the API, AgentHost and UI on the same revision.
 
 - For a missing deployment, inspect run status, provider eligibility, job assignment and site directory.

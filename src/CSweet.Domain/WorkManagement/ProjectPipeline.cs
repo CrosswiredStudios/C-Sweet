@@ -49,6 +49,15 @@ public sealed class ProjectEnvironments
 {
     public Guid WorkstreamId { get; set; }
     public Guid OrganizationId { get; set; }
+    public Guid? AssessmentPlanId { get; set; }
+    public Guid? AssessmentRepositoryId { get; set; }
+    public Guid? AssessmentInstallationId { get; set; }
+    public Guid? AssessmentWorkId { get; set; }
+    public Guid? AssessmentId { get; set; }
+    public string? AssessmentFingerprint { get; set; }
+    public string? ReadinessStatus { get; set; }
+    public string? ReadinessAction { get; set; }
+    public Guid? ResolverId { get; set; }
     public Guid? DevelopmentRunId { get; set; }
     public long DevelopmentGeneration { get; set; }
     public Guid? QualityRunId { get; set; }

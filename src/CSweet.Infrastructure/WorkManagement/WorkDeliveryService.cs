@@ -307,6 +307,8 @@ public sealed partial class WorkDeliveryService(CSweetDbContext db, IScopedActio
     {
         var branches = Branches(plan).Where(b => b.Scope == WorkExecutionScopes.Release).ToArray();
         if (branches.Length != 1 || branches[0].Build is not { } spec ||
+            await db.Set<ProjectEnvironments>().AnyAsync(e => e.WorkstreamId == plan.WorkstreamId &&
+                e.ReadinessStatus == "SourceOnly", ct) ||
             await db.Set<ProjectPipeline>().AnyAsync(p => p.WorkstreamId == plan.WorkstreamId, ct)) return;
         var release = Scopes(plan).FirstOrDefault(s => s.Scope == WorkExecutionScopes.Release);
         var builder = release?.Stages.FirstOrDefault(s => Handler(release, s.StageKey) == "build-readiness");

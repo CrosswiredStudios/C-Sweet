@@ -16357,6 +16357,24 @@ namespace CSweet.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<string>("AssessmentFingerprint")
+                        .HasColumnType("text");
+
+                    b.Property<Guid?>("AssessmentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("AssessmentInstallationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("AssessmentPlanId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("AssessmentRepositoryId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("AssessmentWorkId")
+                        .HasColumnType("uuid");
+
                     b.Property<long>("DevelopmentGeneration")
                         .HasColumnType("bigint");
 
@@ -16372,7 +16390,16 @@ namespace CSweet.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("QualityRunId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("ReadinessAction")
+                        .HasColumnType("text");
+
+                    b.Property<string>("ReadinessStatus")
+                        .HasColumnType("text");
+
                     b.Property<Guid?>("ReservationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("ResolverId")
                         .HasColumnType("uuid");
 
                     b.Property<long>("Revision")

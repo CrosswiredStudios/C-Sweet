@@ -862,10 +862,15 @@ public sealed partial class WorkOrchestrator(
             }
         }
         if (stage.StageKey == "quality" && deliverySpecification is { DeliveryKind: "Code", DeliveryPlanId: not null } &&
-            item.MergeCommitSha is { Length: 40 } sha && !ProjectPipelines.RequiresSource(planning?.Constraints))
+            item.MergeCommitSha is { Length: 40 } sha)
         {
-            var reservation = await ProjectPipelines.ReserveAsync(db, execution.OrganizationId, assignment.WorkstreamId,
-                deliverySpecification.RepositoryId, sha, sha, stage, installationId, now, cancellationToken);
+            (Shared.QaDeployment? Deployment, string? Wait) reservation = default;
+            if (Shared.WorkItemVerifications.VerificationGap(planning) is string gap)
+                reservation = (null, gap);
+            else if (!ProjectPipelines.SourceReview(planning))
+                reservation = await ProjectPipelines.ReserveAsync(db, execution.OrganizationId, assignment.WorkstreamId,
+                    deliverySpecification.RepositoryId, sha, sha, stage, installationId, now, cancellationToken,
+                    ProjectPipelines.BrowserReview(planning));
             if (reservation.Wait is { } reason)
             {
                 execution.Revision--;

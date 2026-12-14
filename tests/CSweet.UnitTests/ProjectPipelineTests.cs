@@ -1,4 +1,8 @@
 using System.IO.Compression;
+using CSweet.Agent.SDK;
+using CSweet.Infrastructure.Setup;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using CSweet.AgentHost.Broker;
 using CSweet.Domain.Core;
 using System.Text.Json;
@@ -15,6 +19,175 @@ namespace CSweet.UnitTests;
 
 public sealed class ProjectPipelineTests
 {
+    private sealed class Builder : CSweetAgentBase
+    {
+        public override string AgentId => "test.pipeline.builder";
+        public override string Version => "1.0.0";
+    }
+
+    [Theory, Trait("Category", "AgentHarness")]
+    [InlineData("Draft")]
+    [InlineData("Active")]
+    public async Task ComputePlanAdoptsOnceWithoutReplayingCompletedWork(string status)
+    {
+        var options = new DbContextOptionsBuilder<CSweetDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString())
+            .ConfigureWarnings(w => w.Ignore(InMemoryEventId.TransactionIgnoredWarning)).Options;
+        var now = DateTimeOffset.UtcNow;
+        var org = Guid.NewGuid(); var project = Guid.NewGuid(); var repo = Guid.NewGuid();
+        var actor = Guid.NewGuid(); var builder = Guid.NewGuid(); var team = Guid.NewGuid();
+        var provider = Guid.NewGuid(); var definition = Guid.NewGuid(); var planId = Guid.NewGuid();
+        var protection = new EphemeralDataProtectionProvider();
+        var scope = JsonSerializer.Deserialize<WorkDeliveryScopeSnapshot>("{}")! with
+            { Scope = "Release", ChildIds = [], Planning = JsonSerializer.Deserialize<WorkItemPlanningSpecification>("{}")!
+                with { AcceptanceCriteria = ["Vite package opens"] } };
+        var plan = new WorkDeliveryPlan { Id = planId, Status = status, WorkstreamId = project, OrganizationId = org,
+            ManagerOrganizationUserId = actor, Revision = 9, ScopesJson = JsonSerializer.Serialize(new[] { scope }),
+            BranchesJson = JsonSerializer.Serialize(new[] { new WorkDeliveryBranchBinding(repo, "Release", null,
+                "release", "main") { ReadinessMode = "compute-test" } }) };
+        await using (var db = new CSweetDbContext(options))
+        {
+            db.AddRange(plan,
+                new WorkDeliveryExecution { Id = Guid.NewGuid(), PlanId = planId, Status = "Completed", Revision = 7 },
+                new Workstream { Id = project, OrganizationId = org, AccountableManagerOrganizationUserId = actor, Status = WorkstreamStatus.Active },
+                new OrganizationUser { Id = actor, OrganizationId = org, AgentInstallationId = builder, EmployeeType = EmployeeType.Agent },
+                new AgentInstallation { Id = builder, BusinessId = org.ToString(), IsEnabled = true, SetupState = PluginSetupState.Ready,
+                    PackageVersion = new AgentPackageVersion { Id = Guid.NewGuid(), ManifestJson = JsonSerializer.Serialize(
+                        new { provides = new[] { new { name = ProjectPipelineCapabilities.Assess } } }) },
+                    Grant = new AgentInstallationGrant { Id = Guid.NewGuid(), AgentInstallationId = builder,
+                        RequiredCapabilitiesJson = JsonSerializer.Serialize(new[] { ProjectPipelineCapabilities.Propose,
+                            ProjectPipelineCapabilities.Read, DeliveryEvidenceCapabilityNames.ToolchainCatalogReadV2,
+                            DeliveryEvidenceCapabilityNames.BuildRequestV2 }) } },
+                new AgentInstallation { Id = provider, BusinessId = org.ToString(), IsEnabled = true, SetupState = PluginSetupState.Ready },
+                new TeamRepositoryPolicy { Id = Guid.NewGuid(), OrganizationId = org, TeamId = team, RepositoryId = repo },
+                new WorkstreamTeamAssignmentRecord { Id = Guid.NewGuid(), OrganizationId = org, TeamId = team, WorkstreamId = project });
+            if (status == "Draft") await PipelineAssessment.PlanAsync(db, plan, default);
+            await db.SaveChangesAsync();
+            await PipelineAssessment.ReconcileAsync(db, new(db, protection, TimeProvider.System), planId, now, default);
+            var gap = (await ProjectPipelines.ReadAsync(db, org, project, default)).Readiness!;
+            Assert.Equal("NeedsOwner", gap.Status);
+            Assert.Equal(actor, gap.ResolverId);
+            Assert.Empty(db.AgentWorkItems);
+            db.AddRange(new ExecutionNodeProvider { Id = Guid.NewGuid(), IsAvailable = true, SupportsToolchainBuildWorkloads = true,
+                    ExecutionNode = new ExecutionNode { Id = Guid.NewGuid(), LastHeartbeatAt = now, Status = ExecutionNodeStatus.Ready } },
+                new ToolchainAdapterDefinitionRecord { Id = definition, DefinitionJson = """
+                    {"recipes":[{"key":"vite.static.v1","operations":["build"],"targetKeys":["web"],
+                      "configurationSchema":{"type":"object","additionalProperties":false,"properties":{}},
+                      "requiredEnvironmentProfileKeys":[],"certificationFixtures":[]}],"requiredExecutableVersions":{},
+                      "outputPolicy":{},"supportedContentTypes":["text/html"],"previewModes":["live-web"]}
+                    """ },
+                new ToolchainInstallationEligibilityRecord { Id = Guid.NewGuid(), OrganizationId = org,
+                    ProviderInstallationId = provider, ToolchainDefinitionId = definition, ExpiresAt = now.AddDays(1) });
+            await db.SaveChangesAsync();
+        }
+        for (var i = 0; i < 2; i++)
+        {
+            await using var db = new CSweetDbContext(options);
+            await using var services = new ServiceCollection()
+                .AddScoped(_ => new CSweetDbContext(options))
+                .AddScoped(s => new AgentWorkInbox(s.GetRequiredService<CSweetDbContext>(), protection, TimeProvider.System))
+                .BuildServiceProvider();
+            var worker = new ProjectPipelineWorker(services.GetRequiredService<IServiceScopeFactory>(),
+                TimeProvider.System, NullLogger<ProjectPipelineWorker>.Instance);
+            await worker.ReconcileAsync(default);
+            var snapshot = await ProjectPipelines.ReadAsync(db, org, project, default);
+            Assert.Equal("Assessing", snapshot.Readiness?.Status);
+            Assert.Empty(snapshot.Runs);
+            Assert.Empty(snapshot.Definitions);
+            Assert.Equal(9, (await db.WorkDeliveryPlans.SingleAsync()).Revision);
+            var completed = await db.Set<WorkDeliveryExecution>().SingleAsync();
+            Assert.Equal("Completed", completed.Status);
+            Assert.Equal(7, completed.Revision);
+            Assert.Equal(builder, (await db.AgentWorkItems.SingleAsync()).AgentInstallationId);
+        }
+        await using var restarted = new CSweetDbContext(options);
+        var inbox = new AgentWorkInbox(restarted, protection, TimeProvider.System);
+        var runtime = new AgentRuntimeInstance { Id = Guid.NewGuid(), AgentInstallationId = builder, TickId = Guid.NewGuid() };
+        restarted.Add(runtime);
+        await restarted.SaveChangesAsync();
+        var lease = await inbox.ClaimAsync(new McpAgentSession { Id = Guid.NewGuid(), RuntimeInstanceId = runtime.Id, TickId = runtime.TickId,
+            OrganizationId = org.ToString(), AgentInstallationId = builder }, default);
+        Assert.NotNull(lease);
+        Assert.Equal(ProjectPipelineCapabilities.Assess, lease.Name);
+        var request = lease.Payload.Deserialize<AssessProjectPipeline>(JsonSerializerOptions.Web)!;
+        Assert.Equal(repo, request.RepositoryId);
+        Assert.Equal(["vite"], request.BuildTerms);
+        Assert.Equal(request.AssessmentId, (await restarted.Set<ProjectEnvironments>().SingleAsync()).AssessmentId);
+        var grant = new AuthorizedAgentGrant(new HashSet<string>(), new HashSet<string>(), new HashSet<string>
+        {
+            ProjectPipelineCapabilities.Read, ProjectPipelineCapabilities.Propose, DeliveryEvidenceCapabilityNames.ToolchainCatalogReadV2
+        }, 1);
+        var session = new AgentSession("session", new Builder().AgentId, builder.ToString(), org.ToString(),
+            runtime.Id.ToString(), runtime.TickId.ToString(), grant);
+        async Task<T> Invoke<T>(string capability, object payload)
+        {
+            await using var scope = new CSweetDbContext(options);
+            var handler = new DeliveryEvidenceCapabilityHandler(scope, TimeProvider.System);
+            var call = new RequestCapability { RequestId = Guid.NewGuid().ToString(), Capability = capability,
+                Payload = JsonPayload.From(JsonSerializer.SerializeToUtf8Bytes(payload, JsonSerializerOptions.Web)) };
+            await foreach (var result in handler.HandleAsync(session, call, default))
+            {
+                Assert.True(result.Succeeded, result.ToString());
+                return JsonSerializer.Deserialize<T>(result.Payload.Span, JsonSerializerOptions.Web)!;
+            }
+            throw new InvalidOperationException("Missing broker reply.");
+        }
+        for (var replay = 0; replay < 2; replay++)
+        {
+            var platform = new AgentTestRuntime()
+                .RegisterCapability<ReadProjectPipeline, ProjectPipelineSnapshot>(ProjectPipelineCapabilities.Read,
+                    (input, _) => Invoke<ProjectPipelineSnapshot>(ProjectPipelineCapabilities.Read, input))
+                .RegisterCapability<ReadToolchainCatalogV2Request, IReadOnlyList<EligibleToolchainAdapter>>(
+                    DeliveryEvidenceCapabilityNames.ToolchainCatalogReadV2, (input, _) =>
+                        Invoke<IReadOnlyList<EligibleToolchainAdapter>>(DeliveryEvidenceCapabilityNames.ToolchainCatalogReadV2, input))
+                .RegisterCapability<ProposeProjectPipeline, PipelineDefinition>(ProjectPipelineCapabilities.Propose,
+                    (input, _) => Invoke<PipelineDefinition>(ProjectPipelineCapabilities.Propose, input));
+            var host = new CSweet.Agent.Testing.AgentTestHost(new Builder(), platform, businessId: org.ToString(), installationId: builder.ToString());
+            var result = await host.ExecuteCapabilityAsync(lease.Name, request);
+            Assert.True(result.Succeeded, result.Error);
+        }
+        var final = await ProjectPipelines.ReadAsync(restarted, org, project, default);
+        var proposed = Assert.Single(final.Definitions);
+        Assert.Equal("Proposed", proposed.Status);
+        Assert.Equal(repo, proposed.RepositoryId);
+        Assert.Equal("vite.static.v1", proposed.Build.RecipeKey);
+        Assert.Empty(final.Runs);
+        // One missing-provider notice and one proposal notice, despite redelivery.
+        Assert.Equal(2, await restarted.AgentPlatformEventOutbox.CountAsync(e =>
+            e.EventType == WorkDeliveryCapabilities.Changed && e.TargetInstallationId == builder));
+        Assert.Single(await restarted.AgentPlatformEventOutbox.Where(e => e.EventType == ProjectPipelineCapabilities.Changed).ToListAsync());
+    }
+
+    [Theory, Trait("Category", "AgentHarness")]
+    [InlineData("SourceOnly", false)]
+    [InlineData("Paused", true)]
+    [InlineData("Proposed", true)]
+    [InlineData("Active", true)]
+    public async Task RecoveryRespectsDecisionsAndMissingQualityGrants(string decision, bool hold)
+    {
+        var options = new DbContextOptionsBuilder<CSweetDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
+        var org = Guid.NewGuid(); var project = Guid.NewGuid(); var repo = Guid.NewGuid();
+        var plan = new WorkDeliveryPlan { Id = Guid.NewGuid(), OrganizationId = org, WorkstreamId = project,
+            Status = "Active", BranchesJson = JsonSerializer.Serialize(new[] { new WorkDeliveryBranchBinding(
+                repo, "Release", null, "release", "main") { ReadinessMode = "compute-test" } }) };
+        await using var db = new CSweetDbContext(options);
+        db.AddRange(plan, new Workstream { Id = project, OrganizationId = org, Status = WorkstreamStatus.Active },
+            new ProjectEnvironments { WorkstreamId = project, OrganizationId = org,
+                AssessmentRepositoryId = repo, ReadinessStatus = decision });
+        if (decision != "SourceOnly")
+            db.Add(new ProjectPipeline { Id = Guid.NewGuid(), WorkstreamId = project, OrganizationId = org,
+                RepositoryId = repo, Revision = 1, Status = decision, WebRoot = "dist" });
+        await db.SaveChangesAsync();
+        await PipelineAssessment.ReconcileAsync(db, new(db, new EphemeralDataProtectionProvider(), TimeProvider.System),
+            plan.Id, DateTimeOffset.UtcNow, default);
+        var result = await ProjectPipelines.ReserveAsync(db, org, project, repo, new string('a', 40), "digest",
+            new WorkStageExecution { Id = Guid.NewGuid() }, Guid.NewGuid(), DateTimeOffset.UtcNow, default);
+        Assert.Equal(hold, result.Wait != null);
+        Assert.Null(result.Deployment);
+        Assert.Empty(db.AgentWorkItems);
+        Assert.Empty(db.Set<PipelineRun>());
+        Assert.Empty(db.Set<QualityReservation>());
+    }
+
     [Fact]
     public void DeploysOnlyDeclaredSiteWithStableBytes()
     {

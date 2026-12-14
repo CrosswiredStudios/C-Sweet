@@ -370,12 +370,17 @@ public sealed partial class WorkDeliveryService
               WorkflowTicketId = scope.TicketWorkflow?.TicketId, PermittedOutcomes = Handler(scope,stage.StageKey) is "build-readiness" or "compute-test"
                   ? ["approved", "changes_requested", "awaiting-build", "awaiting-compute"] : Handler(scope,stage.StageKey) == "quality"
                   ? ["approved", "changes_requested", "awaiting-compute"] : ["approved", "changes_requested"] };
+        if (assignment.Handler == "quality" && WorkItemVerifications.VerificationGap(scope.Planning) is string gap)
+        {
+            stage.LastSummary = gap;
+            return;
+        }
         if (assignment.Handler == "quality" && assignment.Candidate is { Repositories.Count: 1, Documents.Count: 0 } candidate &&
-            !ProjectPipelines.RequiresSource(scope.Planning.Constraints))
+            !ProjectPipelines.SourceReview(scope.Planning))
         {
             var repo = candidate.Repositories[0];
             var reservation = await ProjectPipelines.ReserveAsync(db, plan.OrganizationId, plan.WorkstreamId,
-                repo.RepositoryId, repo.CandidateCommitSha, candidate.Digest, stage, installation, clock.GetUtcNow(), ct);
+                repo.RepositoryId, repo.CandidateCommitSha, candidate.Digest, stage, installation, clock.GetUtcNow(), ct, ProjectPipelines.BrowserReview(scope.Planning));
             if (reservation.Wait is { } reason) { stage.LastSummary = reason; return; }
             assignment = assignment with { QualityDeployment = reservation.Deployment };
         }

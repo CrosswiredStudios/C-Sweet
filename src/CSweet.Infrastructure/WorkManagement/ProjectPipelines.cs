@@ -12,6 +12,15 @@ public static class ProjectPipelines
     public static bool RequiresSource(IReadOnlyList<string>? constraints) =>
         constraints?.Contains("QA requires source inspection.", StringComparer.Ordinal) == true;
 
+    public static bool SourceReview(WorkItemPlanningSpecification? planning) =>
+        RequiresSource(planning?.Constraints) || planning?.Verifications?.Any(v =>
+            v.RequiredSurfaces?.Contains("source") == true) == true;
+
+    public static bool BrowserReview(WorkItemPlanningSpecification? planning) =>
+        WorkItemVerifications.BrowserSmoke(planning) != null ||
+        WorkItemVerifications.BrowserInteraction(planning) != null ||
+        planning?.Verifications?.Any(v => v.RequiredSurfaces?.Contains("packaged-site") == true) == true;
+
     public static PipelineDefinition Definition(ProjectPipeline p) => new(p.RepositoryId, p.Revision, p.Status,
         JsonSerializer.Deserialize<WorkDeliveryBuildSpecification>(p.Specification, JsonSerializerOptions.Web)!, p.WebRoot);
 
@@ -57,7 +66,11 @@ public static class ProjectPipelines
             await DeploymentAsync(db, env, env.DevelopmentRunId, env.DevelopmentGeneration, ct),
             await DeploymentAsync(db, env, env.QualityRunId, env.QualityGeneration, ct),
             await queue.Where(q => q.Id == env.ReservationId).Select(q => (Guid?)q.StageId).SingleOrDefaultAsync(ct),
-            await queue.CountAsync(q => q.Status == "Queued", ct));
+            await queue.CountAsync(q => q.Status == "Queued", ct))
+        {
+            Readiness = definitions.Count == 0 && env.AssessmentRepositoryId is Guid repo && env.ReadinessStatus is string status
+                ? new(repo, status, env.ReadinessAction ?? "", env.ResolverId, env.AssessmentId, env.Revision) : null
+        };
     }
 
     private static Task<EnvironmentDeployment?> DeploymentAsync(CSweetDbContext db, ProjectEnvironments env,
@@ -82,11 +95,27 @@ public static class ProjectPipelines
     // Assign the oldest eligible review. The generation remains stable across reviewer restarts.
     public static async Task<(QaDeployment? Deployment, string? Wait)> ReserveAsync(CSweetDbContext db, Guid org,
         Guid project, Guid repo, string sha, string digest, WorkStageExecution stage, Guid installation,
-        DateTimeOffset now, CancellationToken ct)
+        DateTimeOffset now, CancellationToken ct, bool browserRequired = true)
     {
         var pipeline = await db.Set<ProjectPipeline>().AsNoTracking().SingleOrDefaultAsync(p => p.OrganizationId == org &&
             p.WorkstreamId == project && p.RepositoryId == repo && p.Status == "Active" && p.WebRoot != null, ct);
-        if (pipeline is null) return default;
+        if (pipeline is null)
+        {
+            if (!browserRequired) return default;
+            var decision = await db.Set<ProjectEnvironments>().AsNoTracking().SingleOrDefaultAsync(e =>
+                e.OrganizationId == org && e.WorkstreamId == project && e.AssessmentRepositoryId == repo, ct);
+            if (decision?.ReadinessStatus == "SourceOnly") return default;
+            var state = await db.Set<ProjectPipeline>().Where(p => p.OrganizationId == org && p.WorkstreamId == project &&
+                p.RepositoryId == repo).OrderByDescending(p => p.Revision).Select(p => p.Status).FirstOrDefaultAsync(ct);
+            if (state is "Proposed" or "Paused")
+                return (null, $"Project owner must review the {state} pipeline before exact QA.");
+            if (decision?.ReadinessStatus != null)
+                return (null, decision.ReadinessAction ?? "Project owner must review pipeline readiness.");
+            if (await db.WorkDeliveryPlans.AnyAsync(p => p.WorkstreamId == project && p.OrganizationId == org &&
+                    p.Status == "Active", ct))
+                return (null, "Project owner must confirm a compatible pipeline or independent source verification.");
+            return default;
+        }
         if (!await GrantedAsync(db, installation, org, ProjectPipelineCapabilities.QaArtifact, ct))
             return (null, "The assigned QA installation needs reviewed pipeline artifact access.");
         var env = await db.Set<ProjectEnvironments>().AsTracking().SingleAsync(e => e.WorkstreamId == project && e.OrganizationId == org, ct);

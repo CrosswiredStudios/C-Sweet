@@ -27,7 +27,7 @@ public sealed partial class DeliveryEvidenceCapabilityHandler
         if (request.WebRoot is not (null or ".") && !WebPreviewBundle.ValidPath(request.WebRoot))
             throw new ArgumentException("Invalid site root.");
         var adapter = (await ReadToolchainsAsync(org, new(RequiredOperations: ["build"]), ct))
-            .SingleOrDefault(a => a.Definition.Id == request.Build.ToolchainDefinitionId &&
+            .FirstOrDefault(a => a.Definition.Id == request.Build.ToolchainDefinitionId &&
                 a.Eligibility.ProviderInstallationId == request.Build.ProviderInstallationId)
             ?? throw new ArgumentException("Select a currently certified build provider.");
         var recipe = adapter.Definition.Recipes.SingleOrDefault(r => r.Key == request.Build.RecipeKey &&
@@ -41,6 +41,23 @@ public sealed partial class DeliveryEvidenceCapabilityHandler
         if (latest != null && latest.InstallationId == installation && latest.RepositoryId == request.RepositoryId &&
             latest.Specification == specification && latest.WebRoot == request.WebRoot && latest.Status is "Proposed" or "Active")
             return ProjectPipelines.Definition(latest);
+        var env = await db.Set<ProjectEnvironments>().AsTracking().SingleOrDefaultAsync(e =>
+            e.WorkstreamId == project.Id && e.OrganizationId == org, ct);
+        if (env?.ReadinessStatus == "SourceOnly")
+            throw new InvalidOperationException("The owner selected source verification.");
+        if (request.AssessmentId is Guid id && (latest != null || env?.AssessmentId != id ||
+            env.ReadinessStatus != "Assessing" || env.AssessmentInstallationId != installation ||
+            env.AssessmentRepositoryId != request.RepositoryId ||
+            !await db.WorkDeliveryPlans.AnyAsync(p => p.Id == env.AssessmentPlanId &&
+                (p.Status == "Active" || p.Status == "Draft"), ct)))
+            throw new InvalidOperationException("This pipeline assessment is no longer current.");
+        if (env != null)
+        {
+            env.ReadinessStatus = "Proposed";
+            env.ReadinessAction = "Owner review is required before any automatic builds.";
+            env.Revision++;
+            await PipelineAssessment.NotifyManagerAsync(db, env, clock.GetUtcNow(), ct);
+        }
         if ((latest?.Revision ?? 0) != request.ExpectedRevision) throw new InvalidOperationException("Refresh the pipeline revision.");
         if (latest?.Status == "Proposed") { latest.Status = "Superseded"; db.Update(latest); }
         var p = new ProjectPipeline { Id = Guid.NewGuid(), OrganizationId = org, WorkstreamId = project.Id,
@@ -65,7 +82,8 @@ public sealed partial class DeliveryEvidenceCapabilityHandler
             throw new UnauthorizedAccessException("QA package access was revoked.");
         var payload = await (from env in db.Set<ProjectEnvironments>() join r in db.Set<PipelineRun>() on env.QualityRunId equals r.Id
             join site in db.Set<PipelineSite>() on r.BuildId equals site.BuildId
-            where env.OrganizationId == org && env.WorkstreamId == q.WorkstreamId && env.ReservationId == q.Id &&
+            where db.Set<ProjectPipeline>().Any(p => p.Id == r.PipelineId && p.Status == "Active") &&
+                env.OrganizationId == org && env.WorkstreamId == q.WorkstreamId && env.ReservationId == q.Id &&
                 env.QualityGeneration == q.Generation && r.Id == q.RunId
             select new { site.Content, r.RepositoryId }).SingleAsync(ct);
         if (!await ProjectPipelines.RepositoryAllowedAsync(db, org, q.WorkstreamId, payload.RepositoryId, ct))

@@ -110,6 +110,7 @@ public sealed partial class WorkDeliveryService
         plan.ScopesJson = Encode(scopes); plan.Revision++; plan.UpdatedAt = clock.GetUtcNow();
         foreach (var execution in plan.Executions.Where(e => e.ScopeRevision == plan.ScopeRevision))
             await SynchronizeTicketAsync(plan, execution, ct);
+        await PipelineAssessment.PlanAsync(db, plan, ct);
         Receipt(plan, actorId, request.IdempotencyKey, "configure", request); Queue(plan, "tickets.declared");
         await SaveDeliveryAsync(ct); if (tx is not null) await tx.CommitAsync(ct);
         return Response(plan);

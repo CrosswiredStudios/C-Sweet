@@ -42,6 +42,26 @@ internal static class ProjectPipelineEndpoints
         var owner = await db.CoreOrganizationUsers.SingleOrDefaultAsync(x => x.OrganizationId == organizationId &&
             x.ApplicationUserId == user && x.IsActive && x.PermissionLevel == OrganizationPermissionLevel.Owner, ct);
         if (owner == null) return Results.Forbid();
+        if (action is "source-only" or "reassess")
+        {
+            var env = await db.Set<ProjectEnvironments>().AsTracking().SingleOrDefaultAsync(e =>
+                e.OrganizationId == organizationId && e.WorkstreamId == workstreamId, ct);
+            if (env?.AssessmentRepositoryId == null || env.Revision != revision ||
+                await db.Set<ProjectPipeline>().AnyAsync(d => d.WorkstreamId == workstreamId, ct))
+                return Results.Conflict();
+            env.ReadinessStatus = action == "source-only" ? "SourceOnly" : "Pending";
+            env.ReadinessAction = action == "source-only"
+                ? "Owner selected independent source verification. All acceptance evidence remains required."
+                : "Waiting for the assigned builder to reassess.";
+            env.ResolverId = owner.Id;
+            env.AssessmentFingerprint = null;
+            env.AssessmentId = null;
+            env.AssessmentWorkId = null;
+            env.Revision++;
+            try { await db.SaveChangesAsync(ct); }
+            catch (DbUpdateConcurrencyException) { return Results.Conflict(); }
+            return Results.NoContent();
+        }
         var p = await db.Set<ProjectPipeline>().AsTracking().SingleOrDefaultAsync(x =>
             x.WorkstreamId == workstreamId && x.OrganizationId == organizationId && x.Revision == revision, ct);
         if (p == null) return Results.NotFound();

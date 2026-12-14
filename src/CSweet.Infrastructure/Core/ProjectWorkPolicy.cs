@@ -23,6 +23,18 @@ public sealed class ProjectWorkPolicy(CSweetDbContext db, TimeProvider clock)
     }
     public async Task RequireCapabilityWorkAsync(Guid org, Guid installation, string capability, System.Text.Json.JsonElement payload, CancellationToken ct)
     {
+        if (capability == CSweet.WorkManagement.Contracts.ProjectPipelineCapabilities.Assess)
+        {
+            var request = payload.Deserialize<CSweet.WorkManagement.Contracts.AssessProjectPipeline>(JsonSerializerOptions.Web);
+            if (request == null || !await db.Set<ProjectEnvironments>().AsNoTracking().AnyAsync(e =>
+                e.OrganizationId == org && e.WorkstreamId == request.WorkstreamId && e.ReadinessStatus == "Assessing" &&
+                e.AssessmentInstallationId == installation && e.AssessmentId == request.AssessmentId &&
+                e.AssessmentRepositoryId == request.RepositoryId && db.WorkDeliveryPlans.Any(p =>
+                    p.Id == e.AssessmentPlanId && (p.Status == "Active" || p.Status == "Draft")), ct) ||
+                !await WorkManagement.ProjectPipelines.RepositoryAllowedAsync(db, org, request.WorkstreamId, request.RepositoryId, ct))
+                throw new UnauthorizedAccessException("A current project assessment and repository grant are required.");
+            return;
+        }
         // Conversation and configuration can clarify a request before it has a delivery project.
         if (capability.StartsWith("agent.configuration.", StringComparison.Ordinal) || capability.EndsWith(".converse.v1", StringComparison.Ordinal) ||
             !await RequiresProjectAsync(org, installation, ct)) return;

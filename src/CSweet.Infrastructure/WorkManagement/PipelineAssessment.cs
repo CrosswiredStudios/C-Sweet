@@ -1,0 +1,203 @@
+using System.Text.Json;
+using CSweet.Domain.Core;
+using CSweet.Domain.Setup;
+using CSweet.Domain.WorkManagement;
+using CSweet.Infrastructure.Persistence;
+using CSweet.Infrastructure.Setup;
+using CSweet.WorkManagement.Contracts;
+using Microsoft.EntityFrameworkCore;
+
+namespace CSweet.Infrastructure.WorkManagement;
+
+// Discovery is independent of release readiness. Only the project environment and the
+// durable inbox are written here. An assessment never mutates a delivery plan or a ticket.
+public static class PipelineAssessment
+{
+    public static async Task<ProjectEnvironments?> PlanAsync(CSweetDbContext db, WorkDeliveryPlan plan, CancellationToken ct)
+    {
+        var branches = WorkDeliveryService.Branches(plan).Where(b => b.Scope == WorkExecutionScopes.Release).ToArray();
+        if (branches.Length != 1 || branches[0].Build != null ||
+            await db.Set<ProjectPipeline>().AnyAsync(p => p.WorkstreamId == plan.WorkstreamId, ct)) return null;
+        var env = await db.Set<ProjectEnvironments>().AsTracking().SingleOrDefaultAsync(e =>
+            e.WorkstreamId == plan.WorkstreamId && e.OrganizationId == plan.OrganizationId, ct);
+        if (env?.ReadinessStatus == "SourceOnly") return null;
+        if (env?.AssessmentPlanId == plan.Id && env.AssessmentRepositoryId == branches[0].RepositoryId) return env;
+        // Multiple drafts may coexist. Keep the selected draft stable until an active plan takes precedence.
+        if (env?.AssessmentPlanId is Guid other && other != plan.Id &&
+            await db.WorkDeliveryPlans.AnyAsync(p => p.Id == other &&
+                (p.Status == "Active" || (plan.Status == "Draft" && p.Status == "Draft")), ct)) return null;
+        if (env == null)
+        {
+            env = new() { WorkstreamId = plan.WorkstreamId, OrganizationId = plan.OrganizationId };
+            db.Add(env);
+        }
+        env.AssessmentPlanId = plan.Id;
+        env.AssessmentRepositoryId = branches[0].RepositoryId;
+        env.AssessmentFingerprint = null;
+        env.AssessmentId = null;
+        env.AssessmentWorkId = null;
+        env.ResolverId = plan.ManagerOrganizationUserId;
+        env.ReadinessStatus = "Pending";
+        env.ReadinessAction = "Checking project build access and verification requirements.";
+        env.Revision++;
+        return env;
+    }
+
+    public static async Task ReconcileAsync(CSweetDbContext db, AgentWorkInbox inbox, Guid planId,
+        DateTimeOffset now, CancellationToken ct)
+    {
+        await using var tx = db.Database.IsRelational() ? await db.Database.BeginTransactionAsync(ct) : null;
+        var plan = await db.WorkDeliveryPlans.AsNoTracking().SingleOrDefaultAsync(p => p.Id == planId &&
+            (p.Status == "Active" || p.Status == "Draft") && db.Workstreams.Any(w => w.Id == p.WorkstreamId &&
+                w.OrganizationId == p.OrganizationId && (w.Status == WorkstreamStatus.Active || w.Status == WorkstreamStatus.Approved)), ct);
+        if (plan == null || await PlanAsync(db, plan, ct) is not { } env) return;
+        var org = plan.OrganizationId;
+        var project = plan.WorkstreamId;
+        var repo = env.AssessmentRepositoryId!.Value;
+        var builder = await FindBuilderAsync(db, org, project, ct);
+        var allowed = await ProjectPipelines.RepositoryAllowedAsync(db, org, project, repo, ct);
+        var catalog = await db.ToolchainInstallationEligibilities.Where(e => e.OrganizationId == org &&
+            e.RevokedAt == null && e.ExpiresAt > now && db.AgentInstallations.Any(a => a.Id == e.ProviderInstallationId &&
+                a.IsEnabled && a.SetupState == PluginSetupState.Ready && a.RevisionStatus == PluginRevisionStatus.Active))
+            .OrderBy(e => e.ProviderInstallationId).ThenBy(e => e.ToolchainDefinitionId).ThenBy(e => e.CertificationRunId)
+            .Select(e => new { e.ProviderInstallationId, e.ToolchainDefinitionId, e.CertificationRunId,
+                Online = db.ExecutionNodeProviders.Any(n => n.IsAvailable && n.SupportsToolchainBuildWorkloads &&
+                    n.GuestImageDigest == e.EnvironmentImageDigest && n.ExecutionNode != null &&
+                    n.ExecutionNode.Status == ExecutionNodeStatus.Ready && n.ExecutionNode.LastHeartbeatAt >= now.AddMinutes(-2)) })
+            .ToArrayAsync(ct);
+        // Match only catalog terms against the plan. The builder does not receive private ticket text.
+        var definitions = catalog.Select(x => x.ToolchainDefinitionId).Distinct().ToArray();
+        var resources = await db.ToolchainAdapterDefinitions.Where(d => definitions.Contains(d.Id))
+            .Select(d => d.DefinitionJson).ToArrayAsync(ct);
+        var terms = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var resource in resources)
+        {
+            using var adapter = JsonDocument.Parse(resource);
+            if (adapter.RootElement.TryGetProperty("recipes", out var recipes))
+                foreach (var recipe in recipes.EnumerateArray())
+                    if (recipe.TryGetProperty("key", out var key) && key.GetString() is string name)
+                        terms.Add(name.Split('.')[0]);
+        }
+        var ids = WorkDeliveryService.Scopes(plan).SelectMany(s => s.ChildIds).Distinct().ToArray();
+        var requirements = await db.CoreWorkTasks.Where(t => t.OrganizationId == org && ids.Contains(t.Id) &&
+            t.Board != null && t.Board.WorkstreamId == project && t.PlanningSpecificationJson != null)
+            .Select(t => t.PlanningSpecificationJson!).ToListAsync(ct);
+        requirements.Add(plan.ScopesJson);
+        var matches = terms.Where(term => term.Length >= 3 && requirements.Any(text =>
+            System.Text.RegularExpressions.Regex.IsMatch(text, @"\b" + System.Text.RegularExpressions.Regex.Escape(term) + @"\b",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant)))
+            .Order().Take(32).ToArray();
+        var fingerprint = WorkDeliveryService.Digest(new { plan.Id, plan.ScopeRevision, repo, allowed,
+            builder.Actor, builder.Installation, builder.Package, catalog, matches });
+        if (env.AssessmentFingerprint != fingerprint)
+        {
+            env.Revision++;
+            env.AssessmentFingerprint = fingerprint;
+            env.AssessmentId = Guid.NewGuid();
+            env.AssessmentInstallationId = builder.Installation;
+            env.AssessmentWorkId = null;
+            env.ResolverId = plan.ManagerOrganizationUserId;
+            env.ReadinessStatus = "NeedsOwner";
+            if (!allowed) env.ReadinessAction = "Project owner must authorize the repository for the assigned team.";
+            else if (builder.Installation == null)
+                env.ReadinessAction = "Project owner must assign a builder with pipeline assessment, proposal, catalog and build grants.";
+            else if (catalog.Length == 0)
+                env.ReadinessAction = "Build owner must certify a compatible provider with available compute.";
+            else
+            {
+                env.ReadinessStatus = "Assessing";
+                env.ResolverId = builder.Actor;
+                env.ReadinessAction = "Assigned builder is checking certified recipes for owner review.";
+                var request = new AssessProjectPipeline(project, repo, env.AssessmentId.Value) { BuildTerms = matches };
+                // Project policy verifies the durable assessment on both enqueue and lease.
+                // The outer transaction commits the environment and the work together.
+                await db.SaveChangesAsync(ct);
+                var work = await inbox.EnqueueAsync(org.ToString(), builder.Installation.Value, AgentWorkKind.Capability,
+                    ProjectPipelineCapabilities.Assess, JsonSerializer.SerializeToElement(request, JsonSerializerOptions.Web),
+                    $"pipeline-assess:{env.AssessmentId:N}", now.AddHours(1), project.ToString("N"),
+                    plan.Id.ToString("N"), "ProjectPipeline", project.ToString("D"), 3, ct);
+                env.AssessmentWorkId = work.Id;
+            }
+        }
+        else if (env.ReadinessStatus == "Assessing" && env.AssessmentWorkId is Guid workId)
+        {
+            var result = await inbox.ReadStateAsync(workId, ct);
+            if (result.Status is AgentWorkStatus.Leased or AgentWorkStatus.WaitingForBudget ||
+                result.Status == AgentWorkStatus.Pending && await db.AgentWorkItems.AnyAsync(w =>
+                    w.Id == workId && w.DeadlineAt > now, ct)) return;
+            env.ReadinessStatus = "NeedsOwner";
+            env.Revision++;
+            env.ResolverId = plan.ManagerOrganizationUserId;
+            env.ReadinessAction = result.Completion?.Value is { ValueKind: JsonValueKind.Object } value &&
+                value.TryGetProperty("action", out var action) && action.ValueKind == JsonValueKind.String &&
+                action.GetString() is { Length: > 0 and <= 512 } reason ? reason :
+                "Project owner must check the assigned builder's access and retry the assessment.";
+        }
+        else return;
+        if (env.ReadinessStatus == "NeedsOwner")
+            await NotifyManagerAsync(db, env, now, ct);
+        await db.SaveChangesAsync(ct);
+        if (tx != null) await tx.CommitAsync(ct);
+    }
+
+    public static async Task NotifyManagerAsync(CSweetDbContext db, ProjectEnvironments env, DateTimeOffset now, CancellationToken ct)
+    {
+        var recipient = await (from plan in db.WorkDeliveryPlans
+            join manager in db.CoreOrganizationUsers on plan.ManagerOrganizationUserId equals manager.Id
+            where plan.Id == env.AssessmentPlanId && plan.WorkstreamId == env.WorkstreamId &&
+                plan.OrganizationId == env.OrganizationId && manager.OrganizationId == env.OrganizationId &&
+                manager.IsActive && manager.ArchivedAt == null
+            select new { manager.Id, manager.AgentInstallationId }).SingleOrDefaultAsync(ct);
+        if (recipient == null) return;
+        var info = new { projectId = env.WorkstreamId, planId = env.AssessmentPlanId, change = "pipeline.readiness",
+            status = env.ReadinessStatus, revision = env.Revision };
+        if (recipient.AgentInstallationId is Guid installation)
+        {
+            var wake = new GenericResourceEvent(Guid.NewGuid(), now, new(env.OrganizationId, env.WorkstreamId,
+                null, null, null, null, null, env.WorkstreamId, null, null),
+                "ProjectEnvironments", env.WorkstreamId, env.Revision, "pipeline", info.change,
+                JsonSerializer.SerializeToElement(info, JsonSerializerOptions.Web));
+            db.AgentPlatformEventOutbox.Add(new() { Id = Guid.NewGuid(), OrganizationId = env.OrganizationId,
+                TargetInstallationId = installation, EventType = WorkDeliveryCapabilities.Changed,
+                DataJson = WorkDeliveryService.Encode(wake), IdempotencyKey = $"pipeline-readiness:{env.WorkstreamId:N}:{env.Revision}",
+                OccurredAt = now, NextAttemptAt = now });
+        }
+        db.ApplicationRealtimeOutbox.Add(new()
+        {
+            Id = Guid.NewGuid(), OrganizationId = env.OrganizationId,
+            RecipientOrganizationUserIdsJson = WorkDeliveryService.Encode(new[] { recipient.Id }),
+            EventType = CSweet.Contracts.Realtime.AppRealtimeEvents.WorkDeliveryChanged,
+            Subject = $"organizations/{env.OrganizationId:D}/projects/{env.WorkstreamId:D}/delivery",
+            DataJson = WorkDeliveryService.Encode(info),
+            Status = CSweet.Domain.Notifications.ApplicationRealtimeOutboxStatus.Pending, OccurredAt = now, NextAttemptAt = now
+        });
+    }
+
+    private static async Task<(Guid? Actor, Guid? Installation, Guid? Package)> FindBuilderAsync(CSweetDbContext db, Guid org,
+        Guid project, CancellationToken ct)
+    {
+        var candidates = await (from u in db.CoreOrganizationUsers
+            join a in db.AgentInstallations on u.AgentInstallationId equals a.Id
+            where u.OrganizationId == org && u.IsActive && u.EmployeeType == EmployeeType.Agent && u.ArchivedAt == null && a.IsEnabled && a.BusinessId == org.ToString() &&
+                a.SetupState == PluginSetupState.Ready && a.RevisionStatus == PluginRevisionStatus.Active && a.Grant != null &&
+                (db.Workstreams.Any(w => w.Id == project && w.AccountableManagerOrganizationUserId == u.Id) ||
+                 db.WorkstreamSupervisionAssignments.Any(s => s.WorkstreamId == project &&
+                     s.SupervisorOrganizationUserId == u.Id && s.EndsAt == null) ||
+                 db.TeamMemberships.Any(m => m.OrganizationId == org && m.OrganizationUserId == u.Id && m.EndedAt == null &&
+                    db.WorkstreamTeamAssignments.Any(t => t.WorkstreamId == project && t.TeamId == m.TeamId && t.EndsAt == null)))
+            orderby u.Id
+            select new { Actor = u.Id, Installation = a.Id, a.PackageVersionId, a.PackageVersion!.ManifestJson, a.Grant!.RequiredCapabilitiesJson }).ToListAsync(ct);
+        foreach (var candidate in candidates)
+        {
+            using var manifest = JsonDocument.Parse(candidate.ManifestJson);
+            var grants = JsonSerializer.Deserialize<string[]>(candidate.RequiredCapabilitiesJson) ?? [];
+            if (manifest.RootElement.TryGetProperty("provides", out var provides) && provides.ValueKind == JsonValueKind.Array &&
+                provides.EnumerateArray().Any(p => p.TryGetProperty("name", out var name) &&
+                    name.GetString() == ProjectPipelineCapabilities.Assess) &&
+                grants.Contains(ProjectPipelineCapabilities.Read) && grants.Contains(ProjectPipelineCapabilities.Propose) &&
+                grants.Contains(DeliveryEvidenceCapabilityNames.ToolchainCatalogReadV2) &&
+                grants.Contains(DeliveryEvidenceCapabilityNames.BuildRequestV2)) return (candidate.Actor, candidate.Installation, candidate.PackageVersionId);
+        }
+        return default;
+    }
+}
