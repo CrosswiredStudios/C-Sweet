@@ -124,7 +124,7 @@ public static partial class ReturnForms2026
         if (year == 2025)
         {
             CheckSettlement2025(main, family, income, Find("S1A"));
-            CheckQbi2025(main, Find("8995"));
+            CheckQbi2025(main, Find("8995"), jobs.Length > 0 && rentals.Length > 0 && income?.OrZero("3") == 0);
         }
         else if (main.Get("28") > 0)
         {

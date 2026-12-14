@@ -51,9 +51,15 @@ The 2025 edition at revision 4 adds reviewed passive loss parameters and the ori
 
 `Photo2025AllocatesPassiveLossesAndRejectsStaleConfirmations` exercises two loss properties and two K-1s. `Finance2025RecomputesLossAllocationsAcrossFederalAndCaliforniaForms` checks the actual agent handoff and rejects a shift between properties that leaves totals unchanged. `Finance2025MatchesLiabilitiesAndTaxCapitalToBothMemberCopies` consumes the agent's fixed-share roster. Check the split whole and fractional percentage fields on the California K-1 when updating the field maps.
 
+Revision 5 adds a pinned [2025 Form 4562](https://www.irs.gov/pub/irs-prior/f4562--2025.pdf). Rebuild the verified public cache before running the offline checks. The original form resource also uses the existing [Schedule SE](https://www.irs.gov/pub/irs-prior/f1040sse--2025.pdf) and Schedule 2 sources. Use the generated payroll and residential rules in `TaxLimits2025`. For the next year, review service conventions, recovery period, rounding of annual worksheets, per-person wage caps, family earned income, QBI adjustments and state conformity independently.
+
+`ReturnForms2026.BuildingForms` checks each property's date, basis and Schedule E row. `MemberForms` reconstructs each spouse's Schedule SE from reviewed earnings by recipient. `PartnershipEarnings` checks the separate operating LLC’s K-1 roster against Schedule K. The personal and entity interviews remain separate. The additional rows use the order of the existing alias lists. Missing sections leave manual entries for offline completion. Reject partial or mismatched sections.
+
+`TwoNewRentalsAndTwoMemberReturnsFlowToSeparateSpouseSchedules` and `WindowsOcrSyntheticPhotoToCaliforniaKit` provide synthetic production replies for `Finance2025ReconcilesRentalBuildingsAndSelfEmploymentPerSpouse`. Use the PDFBox option to check round trips including spouse identity, the line 8a skip at the wage cap, building months and the amounts in box 14.
+
 ## Testing the 2025 transfer
 
-Use TaxPrep 0.17.0 with this client. `scripts/build-official-kit.py` consumes the same pinned 2025 files including the additional Schedule EIC attachment and checks the agent table digests. After reviewing a new edition, regenerate the original form resource separately, inspect each widget and update `ReturnForms2026.OfficialPin` only after verification. Use `--check` for read-only comparison.
+Use TaxPrep 0.18.0 with this client. `scripts/build-official-kit.py` consumes the same pinned 2025 files including the additional Schedule EIC attachment and checks the agent table digests. After reviewing a new edition, regenerate the original form resource separately, inspect each widget and update `ReturnForms2026.OfficialPin` only after verification. Use `--check` for read-only comparison.
 
 ```powershell
 python scripts/build-official-kit.py artifacts/public-forms/2025 ../CSweet.Agent.Finance.TaxPrep --check

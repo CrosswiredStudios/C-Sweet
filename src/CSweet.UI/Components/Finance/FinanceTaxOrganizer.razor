@@ -1,7 +1,7 @@
 @using System.Text.RegularExpressions
 
 <details class="panel organizer" open="@(Focus != null)">
-    <summary>@(Focus == "rentalcosts" ? "Itemize rental costs" : Personal ? "Federal and state worksheets" : "Partnership costs and allocations")</summary>
+    <summary>@(Focus == "rentalcosts" ? "Itemize rental costs" : Focus == "building" ? "Residential rental · Form 4562" : Personal ? "Federal and state worksheets" : "Partnership costs and allocations")</summary>
     <div class="stack">
         <small>Use aliases, verified amounts and counts only. Keep names, addresses and tax IDs offline. Review each entry in private chat before sending it. Sent entries stay in chat history.</small>
         <label hidden="@(Focus != null)">Worksheet
@@ -24,19 +24,20 @@
                     <option value="capital">Member capital · Schedule K-1</option>
                     @if (Year == 2025)
                     {
+                        <option value="payroll">Nonfarm earnings · Schedule K-1 box 14</option>
                         <option value="terms">Ownership and liabilities · Schedule K-1</option>
                     }
                     <option value="california">California LLC · Form 568</option>
                 }
             </select>
         </label>
-        @if (_section is "partner" or "terms" or "capital" or "split" or "rental" or "k1")
+        @if (_section is "partner" or "payroll" or "terms" or "capital" or "split" or "rental" or "k1")
         {
             <label>@(!Personal ? "Member" : _section == "rental" ? "Property" : "Entity") alias
                 <input autocomplete="off" maxlength="20" placeholder="For example, north" @bind="_name" @bind:event="oninput" @bind:after="ResetAmounts" />
             </label>
         }
-        @if (_section is "payments" or "deductions" or "rentalcosts" or "terms" or "split" or "capital" or "medicare" or "niit" or "resident")
+        @if (_section is "payments" or "deductions" or "rentalcosts" or "payroll" or "terms" or "split" or "capital" or "medicare" or "niit" or "resident")
         {
             <p>@DetailInstructions</p>
             @if (_section == "resident")
@@ -59,9 +60,13 @@
             {
                 <small>Enter percentages to two decimal places. Use whole dollars for each balance. Verify federal and California debt classifications separately.</small>
             }
+            else if (_section == "payroll")
+            {
+                <small>Enter whole dollars, using zero where applicable.</small>
+            }
             else
             {
-            <small>Use USD with up to two decimal places. @(_section == "rentalcosts" ? "Leave unused lines blank. Verify the full replacement before sending." : Personal ? "Include zero for each unused field." : "Use commas for amounts of 100,000,000 or more.")</small>
+                <small>Use USD with up to two decimal places. @(_section == "rentalcosts" ? "Leave unused lines blank. Verify the full replacement before sending." : Personal ? "Include zero for each unused field." : "Use commas for amounts of 100,000,000 or more.")</small>
             }
             @if (Year == 2025 && _section == "resident")
             {
@@ -106,23 +111,30 @@
                 <button @onclick='() => Stage.InvokeAsync("eic")'>Check earned income credit</button>
             }
         }
-        else if (_section == "rental")
+        else if (_section is "rental" or "building")
         {
-            <small>Use a separate alias per property. Enter one reviewed line at a time. Report personal use, significant services, short stays and carryovers for separate review. Check land, basis, improvements and depreciation records.</small>
-            <div class="pair">
-                <label>Property line
-                    <select @bind="_line" @bind:after="ClearAmount">
-                        @foreach (var item in Lines) { <option value="@item.Key">@item.Value</option> }
-                    </select>
-                </label>
-                <label>@(_line is "personal" or "rented" ? "Days" : "Amount in USD")
-                    <input inputmode="decimal" autocomplete="off" maxlength="11" @bind="_a" @bind:event="oninput" />
-                </label>
-            </div>
-            <button disabled="@(!ValidName || !ValidLine)" @onclick='() => Stage.InvokeAsync($"rental {Alias} {_line} {_a}")'>Review rental line</button>
-            <details>
+            @if (_section == "rental")
+            {
+                <small>Use a separate alias per property. Enter one reviewed line at a time. Report personal use, significant services, short stays and carryovers for separate review. Check land, basis, improvements and depreciation records.</small>
+                <div class="pair">
+                    <label>Property line
+                        <select @bind="_line" @bind:after="ClearAmount">
+                            @foreach (var item in Lines) { <option value="@item.Key">@item.Value</option> }
+                        </select>
+                    </label>
+                    <label>@(_line is "personal" or "rented" ? "Days" : "Amount in USD")
+                        <input inputmode="decimal" autocomplete="off" maxlength="11" @bind="_a" @bind:event="oninput" />
+                    </label>
+                </div>
+                <button disabled="@(!ValidName || !ValidLine)" @onclick='() => Stage.InvokeAsync($"rental {Alias} {_line} {_a}")'>Review rental line</button>
+            }
+            <details open="@(_section == "building")">
                 <summary>Calculate residential building depreciation</summary>
                 <p>Use only for a fully rented residential building held through year-end under 27.5-year GDS. Exclude land, conversions, improvements, mixed use and dispositions. Verify the placed-in-service date and prior depreciation.</p>
+                @if (Year == 2025)
+                {
+                    <small>For a building placed in service in 2025, use whole dollars for Form 4562. This replaces the depreciation amount for @Alias.</small>
+                }
                 <label>Depreciable building basis<input autocomplete="off" inputmode="decimal" maxlength="11" @bind="_b" @bind:event="oninput" /></label>
                 <div class="pair">
                     <label>Service year<input autocomplete="off" inputmode="numeric" maxlength="4" @bind="_c" @bind:event="oninput" /></label>
@@ -130,8 +142,11 @@
                 </div>
                 <button disabled="@(!BuildingReady)" @onclick='() => Stage.InvokeAsync($"rental {Alias} building {_b} {_c} {_d}")'>Review depreciation</button>
             </details>
-            <small>For itemized expenses send a complete replacement such as “rental north costs 9=600 16=1200 17=200”. That replaces other expenses. Keep mortgage interest, repairs and depreciation separate.</small>
-            <button disabled="@(!ValidName)" @onclick='() => Stage.InvokeAsync($"rental {Alias} confirm")'>Review property confirmation</button>
+            @if (_section == "rental")
+            {
+                <small>For itemized expenses send a complete replacement such as “rental north costs 9=600 16=1200 17=200”. That replaces other expenses. Keep mortgage interest, repairs and depreciation separate.</small>
+                <button disabled="@(!ValidName)" @onclick='() => Stage.InvokeAsync($"rental {Alias} confirm")'>Review property confirmation</button>
+            }
         }
         else if (_section == "k1")
         {
@@ -208,8 +223,10 @@
     private string Alias => _name.Trim().ToLowerInvariant();
     private bool ValidName => Regex.IsMatch(Alias, @"^[a-z][a-z-]{0,19}$");
     private bool ValidLine => _line is "personal" or "rented" ? Regex.IsMatch(_a, "^[0-9]{1,3}$") && int.Parse(_a) <= 365 : Number(_a);
-    private bool BuildingReady => ValidName && Number(_b) && int.TryParse(_c, out int year) &&
-        year >= 1987 && year <= Year && int.TryParse(_d, out int month) && month is >= 1 and <= 12;
+    private bool BuildingReady => ValidName && Number(_b) &&
+        decimal.TryParse(_b, System.Globalization.NumberStyles.AllowDecimalPoint, System.Globalization.CultureInfo.InvariantCulture, out var basis) &&
+        basis > 0 && Regex.IsMatch(_c, @"\A[0-9]{4}\z") && int.TryParse(_c, out int year) && year >= 1987 && year <= Year &&
+        (Year != 2025 || year != Year || basis == decimal.Truncate(basis)) && Regex.IsMatch(_d, @"\A(0?[1-9]|1[012])\z");
     private bool ValidCounts => Regex.IsMatch(_a, "^[0-9]{1,2}$") && Regex.IsMatch(_b, "^[0-9]{1,2}$")
         && int.Parse(_a) + int.Parse(_b) is > 0 and <= 30;
     private bool ValidShare => ValidName && Number(_a, true) && Number(_b, true) &&
@@ -240,6 +257,7 @@
         "medicare" => "Total both spouses’ W-2 boxes on a joint return. Enter railroad compensation and its additional withholding separately. Review Forms 4137 and 8919 outside this worksheet. Include the calculated additional withholding once in line 25c.",
         "niit" => "For domestic ordinary income with MAGI equal to AGI. Check passive rentals and partnership treatment first. Use signed adjustments on lines 4b and 10. Review gains, dividends, annuities and foreign income separately.",
         "payments" => $"Replace the total paid. Use confirmed federal withholding and estimates including last year's overpayment applied to {Year}. Exclude credits and state payments.",
+        "payroll" => "Enter verified whole-dollar box 14 amounts for each existing member. Check the self-employment worksheet and member classification first. Code A must be zero or the full ordinary share. Code C must reconcile across members to net receipts. No inventory or guaranteed payments.",
         "terms" => "Use one worksheet per member for fixed percentages held all year. Enter percentages from 0 to 100 and whole-dollar liability shares, including zeros. Verify matching California amounts and add member capital separately.",
         "capital" => "Enter item L for an existing member. Check tax capital separately from outside basis. Beginning, net and other changes may be negative. Enter zeros where needed.",
         "split" => "Replace this member's allocation. Enter ordinary income or loss and both parts of guaranteed payments. Enter zeros where needed.",
@@ -258,6 +276,7 @@
         "niit" => [("4b", "4b · Business adjustment"), ("9a", "9a · Investment interest"), ("9b", "9b · Allocable taxes"),
             ("9c", "9c · Other investment expenses"), ("10", "10 · Modifications")],
         "payments" => [("25a", "25a · W-2"), ("25b", "25b · 1099"), ("25c", "25c · Other withholding"), ("26", "26 · Estimates and applied overpayment")],
+        "payroll" => [("a", "A · Net earnings"), ("c", "C · Gross nonfarm income")],
         "terms" => [("profit", "Profit %"), ("loss", "Loss %"), ("share", "Capital %"),
             ("nr1", "Nonrecourse · beginning"), ("nr2", "Nonrecourse · ending"),
             ("qn1", "Qualified nonrecourse · beginning"), ("qn2", "Qualified nonrecourse · ending"),
@@ -279,7 +298,7 @@
         {
             if (_section == "rentalcosts" && (!Personal || Year != 2025 || !ValidName)) return null;
             bool itemized = _section is "rentalcosts" or "deductions";
-            if (_section is "terms" or "capital" or "split" && !ValidName) return null;
+            if (_section is "payroll" or "terms" or "capital" or "split" && !ValidName) return null;
             if (_section == "resident" && (Year == 2025 ? !_state.Equals("CA", StringComparison.OrdinalIgnoreCase) : !Regex.IsMatch(_state, "^[a-zA-Z]{2}$"))) return null;
             List<string> values = [];
             foreach (var (key, _) in DetailFields)
@@ -287,12 +306,14 @@
                 var value = _inputs.GetValueOrDefault(key, "").Trim();
                 if (itemized && value.Length == 0) continue;
                 if (Personal ? !Number(value, key is "4b" or "10") : !MemberNumber(value, key is "opening" or "net" or "other" or "ordinary")) return null;
+                if (_section == "payroll" && (Personal || Year != 2025 || !Regex.IsMatch(value, @"\A[0-9]{1,8}\z"))) return null;
                 if (_section == "terms" && (Personal || Year != 2025 || (values.Count < 3
                     ? !decimal.TryParse(value, System.Globalization.NumberStyles.AllowDecimalPoint, System.Globalization.CultureInfo.InvariantCulture, out var percent) || percent > 100
                     : !Regex.IsMatch(value, @"\A[0-9]{1,8}\z")))) return null;
                 values.Add(itemized ? $"{key}={value}" : value);
             }
-            var command = _section switch { "terms" => $"partner {Alias} terms", "rentalcosts" => $"rental {Alias} costs", "capital" => $"partner {Alias} capital", "split" => $"partner {Alias}",
+            if (_section == "payroll" && int.Parse(values[0]) > int.Parse(values[1])) return null;
+            var command = _section switch { "payroll" => $"partner {Alias} se", "terms" => $"partner {Alias} terms", "rentalcosts" => $"rental {Alias} costs", "capital" => $"partner {Alias} capital", "split" => $"partner {Alias}",
                 "resident" => $"resident {_state.ToUpperInvariant()}", _ => _section };
             return values.Count == 0 ? null : command + " " + string.Join(' ', values);
         }

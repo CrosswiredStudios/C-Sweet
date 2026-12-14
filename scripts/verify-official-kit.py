@@ -16,7 +16,7 @@ from pypdf import PdfReader
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "src/CSweet.UI/Components/Finance/OfficialTransfer2025.html"
-BLANKS = {"1040":"f1040", "8812":"f1040s8", "CA540":"ca540", "EIC":"f1040sei",
+BLANKS = {"4562":"f4562", "S2":"f1040s2", "SE":"f1040sse", "1040":"f1040", "8812":"f1040s8", "CA540":"ca540", "EIC":"f1040sei",
           "S1":"f1040s1", "E":"f1040se", "8995":"f8995", "1065":"f1065", "K1":"f1065sk1",
           "CA568":"ca568", "CAK1":"ca568-k-1", "8582":"f8582", "CA3801":"ca3801"}
 NS = "{http://ns.adobe.com/xfdf/}"
@@ -181,16 +181,51 @@ def verify(folder, forms, sample, jar):
                     check(field("f1_73") == "117000" and field("f2_31") == "2214", "loss case AGI and refund")
                 if key == "CA540":
                     check(values["540_form_5006"] == "1299", "loss case state tax due")
-            if key == "E" and sample != "loss25":
+            earnings = sample in ("earnings25", "ocr-earnings25")
+            if earnings or sample == "payroll25":
+                def at(tag):
+                    return next(v for n,v in pairs if n.endswith("." + tag + "[0]"))
+                ocr = sample == "ocr-earnings25"
+                if key == "1040":
+                    check(at("f1_74") == "1413" and at("f2_15") == "2825", "1040 taxes")
+                    check(at("f2_35") == ("693" if ocr else "984"), "federal balance")
+                if key == "CA540":
+                    check(values["540_form_5007" if ocr else "540_form_5006"] == ("184" if ocr else "4392"), "CA settlement")
+                if key == "E":
+                    check(at("f1_71") == "12500" and at("f1_72") == "17000", "rental depreciation")
+                    check(at("f2_19") == "12000" and at("f2_24") == "8000" and at("f2_78") == "49500", "active income")
+                if key in ("4562-A", "4562-B"):
+                    month, basis, amount = ("07/2025","330000","5500") if key.endswith("A") else ("10/2025","132000","1000")
+                    check(at("f1_74") == month and at("f1_75") == basis and at("f1_79") == at("f2_2") == amount, "building")
+                    check(at("f1_2").endswith("rental " + key[-1]), "building identity")
+                if key.startswith("SE-"):
+                    spouse = key.endswith("spouse")
+                    check(at("f1_2") == ("234-56-7890" if spouse else "123-45-6789"), "SE filer")
+                    check(at("f1_14") == ("0" if spouse else "60000" if ocr else "120000"), "SE wage base")
+                    check(at("f1_21") == ("1130" if spouse else "1695") and at("f1_22") == ("565" if spouse else "848"), "SE tax")
+                if key == "S1":
+                    check(at("f1_09") == "49500" and at("f2_05") == at("f2_30") == "1413", "SE deduction")
+                if key == "S2":
+                    check(at("f1_15") == at("f2_24") == "2825", "SE tax transfer")
+                if key == "1065":
+                    check(at("f5_29") == "20000" and at("f5_31") == "30000", "Schedule K")
+                if key.startswith("K1-"):
+                    a, c = ("12000","18000") if key.endswith("01") else ("8000","12000")
+                    check(at("Line14") == "A" and at("f1_60") == a and at("f1_61") == "C" and at("f1_62") == c, "K-1 box 14")
+            if sample == "cap25" and key == "SE-primary":
+                check(any(n.endswith(".f1_14[0]") and v == "176100" for n,v in pairs), "wage limit")
+                check(not any(n.endswith((".f1_17[0]", ".f1_18[0]", ".f1_19[0]")) for n in values), "skip 8d through 10")
+                check(any(n.endswith(".f1_21[0]") and v == "268" for n,v in pairs), "Medicare only")
+            if key == "E" and sample not in ("loss25","cap25") and not earnings:
                 get = lambda tag: next(v for n,v in pairs if n.endswith("." + tag + "[0]"))
                 check(get("f1_3").startswith("1 Test") and get("f1_4").startswith("2 Test"), "property order")
                 check(get("f1_71") == "14000" and get("f1_72") == "14000", "net rents")
                 check(get("f2_16") == "12000" and get("f2_21") == "8000" and get("f2_78") == "48000", "Schedule E")
                 check(get("f2_4") == "P" and get("f2_8") == "12-3456781", "Schedule E row 28")
-            if key == "S1":
+            if key == "S1" and not earnings and sample != "cap25":
                 check(any(n.endswith(".f1_09[0]") and v == ("-3000" if sample == "loss25" else "48000") for n,v in pairs), "Schedule 1")
             if key == "8995":
-                check(any(n.endswith(".f1_31[0]") and v == "4000" for n,v in pairs), "QBI deduction")
+                check(any(n.endswith(".f1_31[0]") and v == ("3717" if earnings else "4000") for n,v in pairs), "QBI deduction")
             if sample == "ocr-activity25" and key == "1040":
                 check(values["topmostSubform[0].Page2[0].f2_31[0]"] == "2174", "revised federal refund")
             if sample == "ocr-activity25" and key == "CA540":
@@ -200,7 +235,7 @@ def verify(folder, forms, sample, jar):
                 check(values["540_form_5006"] == "4384" and values["540_form_2030"] == "7440", "CA liability")
                 check("540_form_2027 CB" in values and "540_form_2026 CB" not in values, "CA schedule selection")
             if key.startswith(("K1-", "CAK1-")):
-                amount = "12000" if (sample in ("north25","members25")) == key.endswith("-01") else "8000"
+                amount = "12000" if (sample in ("north25","members25","payroll25")) == key.endswith("-01") else "8000"
                 if key.startswith("CA"):
                     check(all(values["Sch K-1 (568) Form - "+n] == amount for n in ("2012","2014","2015")), "CA allocation")
                 else:
@@ -233,5 +268,5 @@ if __name__ == "__main__":
     opts = cli.parse_args()
     if opts.pdfbox:
         check(hashlib.sha512(opts.pdfbox.read_bytes()).hexdigest() == PDFBOX_SHA512, "Unrecognized PDFBox binary")
-    for sample in ["wages25", "family25", "single25", "household25", "qbi25", "north25", "south25", "loss25", "members25"] + (["ocr-family25", "ocr-activity25"] if opts.windows_ocr else []):
+    for sample in ["wages25", "family25", "single25", "household25", "qbi25", "north25", "south25", "loss25", "members25", "payroll25", "earnings25", "cap25"] + (["ocr-family25", "ocr-activity25", "ocr-earnings25"] if opts.windows_ocr else []):
         verify(opts.folder, opts.forms, sample, opts.pdfbox)

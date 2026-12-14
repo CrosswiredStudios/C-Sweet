@@ -16,15 +16,18 @@ public static partial class ReturnForms2026
         return rows;
     }
 
-    private sealed record ActivityOrder(string[] Properties, string[] Owners, int Qualified, bool WithLosses)
+    private sealed record ActivityOrder(string[] Properties, string[] Owners, int Qualified, bool WithLosses,
+        string[] Buildings, string[] Earnings)
     {
         internal static ActivityOrder Read(string line)
         {
+            var earnings = ScheduleRows(ref line, "earn");
+            var buildings = ScheduleRows(ref line, "build");
             bool losses = line.EndsWith("|pal", StringComparison.Ordinal);
             if (losses) line = line[..^4];
             if (line.Split('|') is not [var rentals, var shares, var count] || count.Length != 1 ||
                 count[0] is < '0' or > '5' || (rentals.Length == 0 && shares.Length == 0)) throw Invalid();
-            return new(Aliases(rentals, 3), Aliases(shares, 4, true), count[0] - '0', losses);
+            return new(Aliases(rentals, 3), Aliases(shares, 4, true), count[0] - '0', losses, buildings, earnings);
         }
     }
 
@@ -38,7 +41,7 @@ public static partial class ReturnForms2026
     private static (int Schedule, int Qualified) ActivityLines(ActivityOrder order, List<Sheet> sheets,
         Dictionary<string, Dictionary<string, decimal>> result, bool joint)
     {
-        if (sheets.Any(s => s.Kind is not ("1040" or "8812" or "E" or "S1" or "8995")) ||
+        if (sheets.Any(s => s.Kind is not ("1040" or "8812" or "E" or "S1" or "8995" or "SE-primary" or "SE-spouse" or "S2")) ||
             sheets.Count(s => s.Kind == "E") != 1 || sheets.Count(s => s.Kind == "S1") != 1 ||
             sheets.Count(s => s.Kind == "8995") != (order.Qualified > 0 ? 1 : 0) ||
             !joint && order.Owners.Any(x => x.EndsWith(":spouse", StringComparison.Ordinal))) throw Invalid();
@@ -99,9 +102,12 @@ public static partial class ReturnForms2026
         }
         Exact(e, values);
         result["E"] = values;
+        BuildingForms(order, values, result);
+        decimal half = MemberForms(order, sheets, values, result);
         var s1 = sheets.Single(s => s.Kind == "S1");
-        Exact(s1, new() { ["3"] = 0, ["5"] = income, ["10"] = income, ["15"] = 0, ["26"] = 0 });
-        result["S1"] = new() { ["5"] = income, ["10"] = income, ["26"] = 0 };
+        Exact(s1, new() { ["3"] = 0, ["5"] = income, ["10"] = income, ["15"] = half, ["26"] = half });
+        result["S1"] = new() { ["5"] = income, ["10"] = income, ["26"] = half };
+        if (half > 0) result["S1"]["15"] = half;
         decimal deduction = 0;
         if (order.Qualified != 0)
         {
