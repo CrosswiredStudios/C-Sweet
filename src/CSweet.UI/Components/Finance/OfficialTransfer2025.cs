@@ -9,7 +9,7 @@ namespace CSweet.UI.Components.Finance;
 
 public static partial class ReturnForms2026
 {
-    private const string OfficialPin = "FF986C85F6E15EA3C38045C7489BA5CF7C957A1705F256A20C183011E8D36FC4";
+    private const string OfficialPin = "3DA794A61105CE8A7CB0A8338B76448E39B6F87102C4AD59F9AEE29F08370873";
     private const string Witness = "CA-W2/1 ", WagePayments = "CA-W2/2 ", SchedulePayments = "CA-E/2 ";
 
     private const string ScheduleWitness = "CA-E/1 ", Roster = "CA-ROWS/1 ", EntityWitness = "CA-LLC/1 ";
@@ -276,13 +276,15 @@ public static partial class ReturnForms2026
             .Any(k => l.StartsWith(k, StringComparison.Ordinal))).ToArray();
         if (markers.Length == 0) throw Invalid();
         ActivityOrder? order = null;
-        string[] members = [], memberAmounts = [], statementRows = [], closing = [], books = [];
+        string[] members = [], memberAmounts = [], statementRows = [], closing = [], books = [], paymentRows = [];
+        int[]? llcPayments = null;
         decimal[][] terms = [];
         WageEvidence? evidence = null;
         if (business)
         {
             if (markers.Length != 1 || !markers[0].StartsWith(EntityWitness, StringComparison.Ordinal)) throw Invalid();
             string row = markers[0][EntityWitness.Length..];
+            paymentRows = ScheduleRows(ref row, "ftb");
             books = ScheduleRows(ref row, "books");
             closing = ScheduleRows(ref row, "close");
             statementRows = ScheduleRows(ref row, "qbi");
@@ -311,10 +313,14 @@ public static partial class ReturnForms2026
         {
             PartnershipEarnings(memberAmounts, members.Length, lines);
             ReconcileBooks(books, closing, members.Length, terms, statements, lines);
+            llcPayments = ReconcileLlcPayments(paymentRows, lines["CA568"]);
         }
         // Embed each verified template once. The offline page can then fill
         // every member's copy without file permissions or a network request.
-        var originals = lines.Keys.Select(form => form.Split('-')[0]).Distinct().ToDictionary(kind => kind, kind =>
+        // The blank Schedule B-2 is available privately. Only an explicit
+        // authorized election in the guide produces a completed attachment.
+        var templates = business ? lines.Keys.Append("B2") : lines.Keys.AsEnumerable();
+        var originals = templates.Select(form => form.Split('-')[0]).Distinct().ToDictionary(kind => kind, kind =>
         {
             using var input = (source.GetEntry(kind + ".pdf") ?? throw Invalid()).Open();
             using var copy = new MemoryStream();
@@ -327,7 +333,7 @@ public static partial class ReturnForms2026
         });
         var data = JsonSerializer.Serialize(new
         {
-            prepayments = evidence?.Payments, originals, statements, basis = order?.Basis ?? [], assets = order?.Assets ?? [],
+            prepayments = evidence?.Payments, llcPayments, originals, statements, basis = order?.Basis ?? [], assets = order?.Assets ?? [],
             caseTitle = title, business, members, properties = order?.Properties ?? [], owners = order?.Owners ?? [],
             qualified = order?.Qualified ?? 0, joint = !business && sheets.Single(x => x.Kind == "1040").Get("status") == 2,
             kids = evidence?.Children ?? 0, jobs = evidence?.Jobs ?? [], lines,
@@ -336,7 +342,7 @@ public static partial class ReturnForms2026
         using var output = new MemoryStream();
         using (var archive = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true))
         {
-            foreach (string form in lines.Keys)
+            foreach (string form in templates)
             {
                 string templateName = form.Split('-')[0];
                 using var copy = archive.CreateEntry(form + ".pdf").Open();

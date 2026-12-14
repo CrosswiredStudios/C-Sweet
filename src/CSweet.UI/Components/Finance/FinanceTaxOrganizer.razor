@@ -1,7 +1,7 @@
 @using System.Text.RegularExpressions
 
 <details class="panel organizer" open="@(Focus != null)">
-    <summary>@(Focus == "caPayments" ? "California payments · Form 540" : Focus == "rentalcosts" ? "Itemize rental costs" : Focus == "building" ? "Residential rental · Form 4562" : Personal ? "Federal and state worksheets" : "Partnership costs and allocations")</summary>
+    <summary>@(Focus == "llcPayments" ? "LLC payments · Form 568" : Focus == "caPayments" ? "California payments · Form 540" : Focus == "rentalcosts" ? "Itemize rental costs" : Focus == "building" ? "Residential rental · Form 4562" : Personal ? "Federal and state worksheets" : "Partnership costs and allocations")</summary>
     <div class="stack">
         <small>Use aliases, verified amounts and counts only. Keep names, addresses and tax IDs offline. Review each entry in private chat before sending it. Sent entries stay in chat history.</small>
         <label hidden="@(Focus != null)">Worksheet
@@ -32,6 +32,7 @@
                         <option value="closing">Member distributions · K-1 box 19</option>
                         <option value="statement">Statement A · Schedule K-1 box 20</option>
                         <option value="payroll">Nonfarm earnings · Schedule K-1 box 14</option>
+                        <option value="llcPayments">LLC payments · Form 568</option>
                         <option value="terms">Ownership and liabilities · Schedule K-1</option>
                     }
                     <option value="california">California LLC · Form 568</option>
@@ -44,7 +45,7 @@
                 <input autocomplete="off" maxlength="20" placeholder="For example, north" @bind="_name" @bind:event="oninput" @bind:after="ResetAmounts" />
             </label>
         }
-        @if (_section is "balance" or "payments" or "caPayments" or "deductions" or "rentalcosts" or "payroll" or "statement" or "closing" or "terms" or "split" or "capital" or "medicare" or "niit" or "resident")
+        @if (_section is "balance" or "payments" or "caPayments" or "llcPayments" or "deductions" or "rentalcosts" or "payroll" or "statement" or "closing" or "terms" or "split" or "capital" or "medicare" or "niit" or "resident")
         {
             <p>@DetailInstructions</p>
             @if (_section == "closing")
@@ -373,6 +374,7 @@
         "resident" => "For full-year returns that start with federal AGI. Replace the tax base and credits. California calculates liability and adds the 1% behavioral health tax. Exclude that tax here. Other states require a separately reviewed liability.",
         "medicare" => "Total both spouses’ W-2 boxes on a joint return. Enter railroad compensation and its additional withholding separately. Review Forms 4137 and 8919 outside this worksheet. Include the calculated additional withholding once in line 25c.",
         "niit" => "For domestic ordinary income with MAGI equal to AGI. Check passive rentals and partnership treatment first. Use signed adjustments on lines 4b and 10. Review gains, dividends, annuities and foreign income separately.",
+        "llcPayments" => "Enter whole dollars paid for this 2025 California LLC only. Use zero where absent. Exclude payments by members, elective tax, withholding and penalties. This replaces the total.",
         "caPayments" => "For a 2025 resident return with California W-2s, replace total payments. Box 17 is added automatically. Enter zero where absent. Exclude business payments, credits and federal taxes.",
         "payments" => $"Replace the total paid. Use confirmed federal withholding and estimates including last year's overpayment applied to {Year}. Exclude credits and state payments." + (Year == 2025 ? " Enter any federal extension payment separately, excluding fees." : ""),
         "balance" => "Enter independent book balances. Use cash as the only asset and third-party recourse notes as the only liabilities. Book, federal and California income must agree. Check the prior closing balances, eligibility for M-1 and cash-only contributions.",
@@ -398,6 +400,8 @@
             ("rrta", "Railroad compensation"), ("withheld", "Additional railroad withholding")],
         "niit" => [("4b", "4b · Business adjustment"), ("9a", "9a · Investment interest"), ("9b", "9b · Allocable taxes"),
             ("9c", "9c · Other investment expenses"), ("10", "10 · Modifications")],
+        "llcPayments" => [("annual", "Annual tax paid · 3522"), ("fee", "Estimated fee paid · 3536"),
+            ("extension", "Extension paid · 3537"), ("credit", "Prior overpayment applied to 2025")],
         "caPayments" => [("estimates", "2025 personal estimates"), ("applied", "2024 overpayment applied to 2025"), ("extension", "Extension paid with FTB 3519")],
         "payments" when Year == 2025 => [.. FederalPayments, ("extension", "Schedule 3 · Federal extension payment (optional)")],
         "payments" => FederalPayments,
@@ -438,19 +442,20 @@
                 if (itemized && value.Length == 0) continue;
                 if (_section == "payments" && key == "extension" && value.Length == 0) continue;
                 if (Personal ? !Number(value, key is "4b" or "10") : !MemberNumber(value, key is "opening" or "net" or "other" or "ordinary" or "income")) return null;
-                if (_section is "payroll" or "statement" or "closing" or "balance" && (Personal || Year != 2025 || !Regex.IsMatch(value,
+                if (_section is "payroll" or "statement" or "closing" or "balance" or "llcPayments" && (Personal || Year != 2025 || !Regex.IsMatch(value,
                     _section == "balance" && key == "income" ? @"\A-?[0-9]{1,8}\z" : @"\A[0-9]{1,8}\z"))) return null;
                 if (_section == "terms" && (Personal || Year != 2025 || (values.Count < 3
                     ? !decimal.TryParse(value, System.Globalization.NumberStyles.AllowDecimalPoint, System.Globalization.CultureInfo.InvariantCulture, out var percent) || percent > 100
                     : !Regex.IsMatch(value, @"\A[0-9]{1,8}\z")))) return null;
                 values.Add(itemized ? $"{key}={value}" : value);
             }
+            if (_section == "llcPayments" && values.Sum(v => int.Parse(v)) > 99999999) return null;
             if (_section == "payroll" && int.Parse(values[0]) > int.Parse(values[1])) return null;
             if (_section == "closing")
                 return _distribution is "a" or "f" or "none" && _analysis is "active" or "passive"
                     ? $"partner {Alias} closing {_distribution} {values[0]} {_analysis}" : null;
             var command = _section switch { "balance" => "balance cash", "statement" => $"partner {Alias} statement ordinary", "payroll" => $"partner {Alias} se", "terms" => $"partner {Alias} terms", "rentalcosts" => $"rental {Alias} costs", "capital" => $"partner {Alias} capital", "split" => $"partner {Alias}",
-                "caPayments" => "state CA payments", "resident" => $"resident {_state.ToUpperInvariant()}", _ => _section };
+                "llcPayments" => "state CA llcpayments", "caPayments" => "state CA payments", "resident" => $"resident {_state.ToUpperInvariant()}", _ => _section };
             return values.Count == 0 ? null : command + " " + string.Join(' ', values);
         }
     }

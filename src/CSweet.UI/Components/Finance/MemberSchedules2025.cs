@@ -81,6 +81,26 @@ public static partial class ReturnForms2026
         }
     }
 
+    private static int[]? ReconcileLlcPayments(string[] rows, Dictionary<string, decimal> ca)
+    {
+        int[]? inputs = null;
+        if (rows.Length > 0)
+        {
+            if (rows.Length != 1 || rows[0].Split(':') is not [var annual, var fee, var extension, var prior])
+                throw Invalid();
+            inputs = [Whole(annual), Whole(fee), Whole(extension), Whole(prior)];
+            if (inputs.Sum() != ca["12"]) throw Invalid();
+            ca["8"] = inputs[0] + inputs[1] + inputs[2];
+            ca["10"] = inputs[3];
+        }
+        // This path excludes use tax, elective tax, withholding and penalties.
+        if (ca["8"] + ca.GetValueOrDefault("10") != ca["14"] ||
+            ca["7"] - ca["14"] != ca["16"] - ca["17"]) throw Invalid();
+        if (ca["16"] > 0) ca["21"] = ca["16"];
+        if (ca["17"] > 0) ca["19"] = ca["17"];
+        return inputs;
+    }
+
     private sealed record PartnerStatement(decimal Ordinary, decimal Wages, decimal Ubia);
 
     private static PartnerStatement[] PartnershipStatements(string[] rows, int count,

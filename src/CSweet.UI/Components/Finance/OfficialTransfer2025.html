@@ -33,7 +33,7 @@ header{color:white;background:#103945}h1{font-size:clamp(24px,5vw,36px);line-hei
 <p class="brief" id="balances"></p><div id="activity"></div></section>
 <section><h2>2 &nbsp; Confirm the filing assumptions</h2>
 <p>Stop if any statement is inaccurate or uncertain. Use the complete agency instructions or get help with exceptions.</p>
-<div id="checks"></div><div id="federalQuestions"></div><div id="refundChoices"></div></section>
+<div id="checks"></div><div id="federalQuestions"></div><div id="californiaQuestions"></div><div id="refundChoices"></div></section>
 <section id="profile"><h2>3 &nbsp; Choose how to add personal details</h2>
 <p>Keep identity, bank details and IP PINs out of chat. The default option leaves identity fields for you to enter directly in the PDFs. No information is sent by this page.</p>
 <label><input id="personal" type="checkbox">Also include identity in the unencrypted PDFs, ZIP and data downloads on this device. I am using a private computer and can keep those files secure.</label>
@@ -143,11 +143,13 @@ function scheduleBQuestions() {
 function checkedBooks(data) {
   return data.business && data.lines["1065"].assets!==undefined && data.lines["K1-01"].J0!==undefined;
 }
-function scheduleB(data,answers,person,add) {
+function scheduleB(data,answers,person,docs,add) {
   if(answers===undefined) return;
-  if(!checkedBooks(data) || !answers) throw Error("Verify Schedule B against complete cash books.");
+  if(!data.business || !answers) throw Error("Check the partnership return.");
+  if(!checkedBooks(data)) return auditRegime(data,answers,person,docs,add);
   const b=data.lines["1065"];
   for(const [number] of scheduleBQuestions()) {
+    if(number==="33") continue;
     const choice=answers[number];
     if(!["yes","no"].includes(choice)) throw Error("Answer Schedule B question "+number+" first.");
     if(number==="4") {
@@ -158,13 +160,50 @@ function scheduleB(data,answers,person,add) {
       continue;
     }
     if(choice==="yes") {
-      if(number==="33") throw Error("Check election eligibility, timeliness, partner notices and Schedule B-2. Complete Schedule B separately for this election.");
       throw Error("Schedule B question "+number+" needs separate preparation. Review any required attachments. Leave this schedule for manual completion.");
     }
     if(["15","17","18","26"].includes(number)) add("1065","scheduleB"+number+"Count",0);
     else if(!["11","13a","32"].includes(number)) add("1065","scheduleB"+number+"No",true);
   }
   if(answers.scope!=="verified") throw Error("Verify the Schedule B receipts and Schedule M-3 status.");
+  auditRegime(data,answers,person,docs,add);
+}
+function auditRegime(data,answers,person,docs,add) {
+  if(!["yes","no"].includes(answers["33"])) throw Error("Answer Schedule B question 33 first.");
+  if(answers["33"]==="yes") {
+    if(!["timely","eligible","notice","elect"].every(k=>answers[k]==="verified") ||
+        answers.authority || person?.representative)
+      throw Error("Confirm eligibility, timeliness, notice and authorization for Schedule B-2. Otherwise complete this decision separately.");
+    const members=data.members, count=members.length;
+    if(count<2 || count>32 || data.lines["1065"].members!==count || data.lines.CA568.members!==count ||
+        Object.keys(data.lines).filter(k=>k.startsWith("K1-")).length!==count ||
+        members.some((_,i)=>!data.lines[memberCopy("K1",i)] || !data.lines[memberCopy("CAK1",i)]))
+      throw Error("Recheck the Schedule B-2 roster against all K-1s.");
+    docs.B2=[];
+    add("1065","scheduleB33Yes",true);
+    add("1065","scheduleB33Count",count);
+    add("B2","total1",count);
+    add("B2","total2",0);
+    add("B2","total3",count);
+    for(let i=0;i<count;i++) add("B2","type"+i,"I");
+    if(!person) return;
+    const ein=displayEin(person.company.ein);
+    add("B2","name",person.company.name);
+    add("B2","ein",ein);
+    if(count>15) {
+      add("B2","continuedName",person.company.name);
+      add("B2","continuedEin",ein);
+    }
+    // partnership() verified each unique SSN and paired member copy in this same call.
+    person.members.forEach((member,i)=>{
+      add("B2","partner"+i,member.name);
+      add("B2","ssn"+i,member.ssn.slice(0,3)+"-"+member.ssn.slice(3,5)+"-"+member.ssn.slice(5));
+    });
+    return;
+  }
+  if(answers.elect || answers.timely || answers.eligible || answers.notice)
+    throw Error("Recheck the audit decision. Do not combine an election and a designation.");
+  add("1065","scheduleB33No",true);
   if(answers.authority!=="verified") throw Error("Confirm the partnership’s authorized audit decision and representative eligibility.");
   if(!person) return;
   const pr=person.representative;
@@ -343,6 +382,90 @@ function paymentEntries(data,review,add) {
     add("E","otherLabel",label);
   }
 }
+// Form 568, sides 1–3. An answer can require review even when there is
+// no related checkbox. Do not fill dependent U(2) or (3) for a partnership.
+function californiaQuestions() {
+  return [
+    ["I1","Did the LLC acquire control or majority ownership of an entity with qualifying California property or leases under I(1)?"],
+    ["I2","Did anyone acquire control or majority ownership of this LLC or a controlled entity with qualifying California property or leases under I(2)?"],
+    ["I3","Does the cumulative transfer test for property previously excluded from reassessment apply?"],
+    ["L","Is this an investment partnership?"],
+    ["M1","Is income apportioned or allocated using Schedule R?"],
+    ["M2","Was the LLC registered in California without California-source income this year?"],
+    ["N","Did the LLC distribute property or was an interest transferred? Check distributions against the books and the Form 568 instructions."],
+    ["P1","Are any members foreign nonresidents?"],
+    ["P2","Are any members domestic nonresidents?"],
+    ["P3","Were any of the California withholding forms listed in P(3) filed for these members?"],
+    ["Q","Is any member an LLC or partnership?"],
+    ["R","Is the LLC under IRS audit or has it been audited previously?"],
+    ["S","Is this LLC a partner in another partnership or a member of a multi-member LLC?"],
+    ["T","Is this a publicly traded partnership?"],
+    ["U1","Is the business disregarded for tax purposes?"],
+    ["V","Does the return include a reportable or listed transaction?"],
+    ["W","Did the LLC file federal Schedule M-3?"],
+    ["X","Does the LLC directly own an entity that filed Schedule M-3?"],
+    ["Y","Is the LLC a trust beneficiary or grantor?"],
+    ["Z","Does the LLC own an interest in a disregarded business?"],
+    ["AA","Are any members related under section 267(c)(4)? Check family attribution."],
+    ["BB","Is a member a trust benefiting someone related to another member?"],
+    ["CC1","Is the LLC deferring income from a disposition?"],
+    ["DD","Is the LLC reporting previously deferred income?"],
+    ["EE","Does this business have a separate DBA name?"],
+    ["FF1","Did the LLC operate as another entity type during the last five years?"],
+    ["GG1","Did the LLC ever operate outside California?"],
+    ["GG2","Is 2025 its first year doing business in California?"],
+    ["HH","Is this a section 721(c) partnership?"],
+    ["II","Are transfers with members subject to disclosure under Regulations section 1.707-8?"],
+    ["JJ","Did the LLC aggregate at-risk activities or group passive activities?"],
+    ["KK1","Has the LLC previously filed an unclaimed property Holder Remit Report with the State Controller?"]
+  ];
+}
+function californiaEntries(data,state,person,add) {
+  if(!state) return;
+  if(!data.business || !data.lines.CA568) throw Error("Use the California LLC worksheet.");
+  const answers=state.answers;
+  if(!answers) return;
+  if(answers.scope!=="verified" || !checkedBooks(data))
+    throw Error("Verify the California scope and the reconciled LLC books first.");
+  for(const [key] of californiaQuestions()) {
+    const choice=answers[key];
+    if(!["yes","no"].includes(choice)) throw Error("Answer Form 568 question "+key+" first.");
+    if(choice==="yes" && !["N","R","EE","GG1","KK1"].includes(key))
+      throw Error("Form 568 question "+key+" needs separate review. Check required statements and schedules.");
+    if(key==="N" && choice==="yes" && (!data.lines["1065"].M2_6a || answers.distribution!=="verified"))
+      throw Error("Review the cash distribution, interest transfers and any basis adjustments for question N.");
+    if(!["DD","EE","JJ"].includes(key)) add("CA568","ca"+key+(choice==="yes"?"Yes":"No"),true);
+  }
+  if(person && person.company.caStarted>="2025-01-01") throw Error("Check the first California year and initial return separately.");
+  if(answers.EE==="yes" && person) {
+    if(!person.dba?.trim()) throw Error("Enter the DBA name for Form 568 question EE.");
+    add("CA568","dba",person.dba);
+  }
+  if(answers.KK1==="yes") {
+    const when=answers.reported;
+    const amount=/^(0|[1-9]\d{0,8})\.(\d{2})$/.exec(answers.remitted||"");
+    const date=new Date(when+"T00:00:00Z");
+    if(!amount || !/^\d{4}-\d{2}-\d{2}$/.test(when) || !Number.isFinite(+date) ||
+       date.toISOString().slice(0,10)!==when || date>Date.now() || person && when<person.company.started)
+      throw Error("Check the last report date and the exact remittance including cents for Form 568 question KK.");
+    add("CA568","lastReport",when.slice(5,7)+"/"+when.slice(8)+"/"+when.slice(0,4));
+    add("CA568","remitDollars",amount[1]);
+    add("CA568","remitCents",amount[2]);
+  }
+}
+function californiaSettlement(data,state) {
+  const forms=data.lines;
+  if(!data.business || !state) return forms;
+  const ca=forms.CA568, over=ca["17"], credit=state.applied;
+  if(!Number.isSafeInteger(credit) || credit<0 || credit>over || (credit>0 && state.confirmed!==true) ||
+     ca["7"]-ca["14"]!==ca["16"]-over || (ca["19"]||0)!==over || (ca["21"]||0)!==ca["16"])
+    throw Error("Verify the Form 568 overpayment and confirm the whole dollars to apply to 2026.");
+  if(!credit) return forms;
+  const adjusted={...ca,"18":credit};
+  if(credit===over) delete adjusted["19"];
+  else adjusted["19"]=over-credit;
+  return {...forms,CA568:adjusted};
+}
 function applyToNextYear(data, choice) {
   if(!choice) return data.lines;
   if(data.business) throw Error("Use the personal return for these elections.");
@@ -414,7 +537,7 @@ function refundChoices(data, box, put, money) {
   }};
 }
 
-function prepare(data, person, paymentReview, election, answers) {
+function prepare(data, person, paymentReview, election, answers, state) {
   const docs = {};
   const add = (doc, key, value) => {
     if (value === "") return;
@@ -422,7 +545,8 @@ function prepare(data, person, paymentReview, election, answers) {
     if (!field || (value === true && !field[1])) throw Error("Unknown field. Get a new kit.");
     docs[doc].push({key, name:field[0], value:value === true ? field[1] : String(value)});
   };
-  for (const [doc, entries] of Object.entries(applyToNextYear(data,election))) {
+  const lines=data.business && state ? californiaSettlement(data,state) : applyToNextYear(data,election);
+  for (const [doc, entries] of Object.entries(lines)) {
     docs[doc] = [];
     for (const [key, amount] of Object.entries(entries)) {
       if(doc.startsWith("K1-") && ["19A","19F","19D"].includes(key)) {
@@ -443,7 +567,8 @@ function prepare(data, person, paymentReview, election, answers) {
   if (data.business || data.properties.length) paymentEntries(data,paymentReview,add);
   if (data.business) {
     partnership(data,person,add);
-    scheduleB(data,answers,person,add);
+    scheduleB(data,answers,person,docs,add);
+    californiaEntries(data,state,person,add);
     return docs;
   }
   const flag = (doc,...keys) => keys.forEach(key => add(doc,key,true));
@@ -592,7 +717,7 @@ function businessSummary(data,el,put,money) {
     "I verified this calendar-year LLC is a partnership operating entirely in California, with no ownership changes, foreign or nonresident members, other entities, special allocations or unitary issues. All members are California resident individuals.",
     "This is a domestic LLC. All members are direct domestic individuals, full-year California residents, with no disregarded owners, dual member roles or contributions of property with built-in gain or loss. I verified item G independently of self-employment treatment.",
     "I checked Schedule B questions 2a and 2b for direct and indirect ownership and family attribution. No entity or additional owner qualifies and no attributed interests change the listed percentages. I will complete missing ownership schedules separately.",
-    "The books support the receipts, returns, itemized expenses and allocations shown. I checked federal and California treatment including taxes and fees. I checked the agreement, unchanged percentages, liabilities, capital accounts and California conformity. No California adjustments, other income, inventory, guaranteed payments, depreciation, additional taxes, elective tax, use tax or other payment types apply. All California payments shown belong on line 8.",
+    "The books support the receipts, returns, itemized expenses and allocations shown. I checked federal and California treatment including taxes and fees. I checked the agreement, unchanged percentages, liabilities, capital accounts and California conformity. No California adjustments, other income, inventory, guaranteed payments, depreciation, additional taxes, elective tax, use tax or other payment types apply. I verified current payments on line 8 and any prior credit on line 10. No penalties or interest apply.",
     b.assets===undefined ? "I will review distributions, balance sheets, member analysis and reconciliation schedules separately." :
       "I checked the cash-only books, prior closing balances, short and long recourse debt, item L, codes A, F and D, outside basis, cash contributions and LLC income classifications. No additional asset, debt, distribution, book-tax difference or Schedule M-3 applies. I verified that reported debt relief reflects actual transactions.",
     b.K14a===undefined ? "I will complete Schedule K line 14 and each K-1 box 14 separately." :
@@ -868,10 +993,11 @@ function start() {
   }
   const identity=data.business ? businessIdentity() : personalIdentity();
   function businessReview() {
-    if(!checkedBooks(data)) return null;
+    if(!data.business) return null;
+    const detailed=checkedBooks(data);
     const section=el("federalQuestions");
     put(section,"h3","Form 1065 · Schedule B");
-    put(section,"p","Use pages 2–4 and the 2025 instructions. Questions 1, 2 and 16 use the verified ownership and payment information above. This optional worksheet covers a domestic cash business with no special disclosures or Schedule M-3, and an individual representative in California. Keep Schedule B separate for other cases.");
+    put(section,"p",detailed?"Use pages 2–4 and the 2025 instructions. Questions 1, 2 and 16 use the verified ownership and payment information above. This optional worksheet covers a domestic cash business with no special disclosures or Schedule M-3, and an authorized audit decision. Keep Schedule B separate for other cases.":"Use this worksheet for question 33 and the corresponding attachment or representative. Check all other Schedule B questions separately.");
     function select(box,label,choices) {
       const input=put(put(box,"label",label),"select","");
       input.autocomplete="off";
@@ -886,6 +1012,7 @@ function start() {
     const answers={};
     let block;
     for(const [key,text] of scheduleBQuestions()) {
+      if(!detailed && key!=="33") continue;
       if(["3a","5","11","19","28","33"].includes(key)) {
         block=put(panel,"fieldset","");
         put(block,"legend",({"3a":"Holdings and books","5":"Debt, accounts and basis",
@@ -897,12 +1024,26 @@ function start() {
       const field=answers[key]=select(block,key+" · "+text,[["","Choose…"],["yes","Yes"],["no","No"]]);
       field.id="b"+key;
     }
-    answers.scope=select(panel.querySelector("fieldset"),"Question 4 · Other receipts and Schedule M-3",[
+    if(detailed) answers.scope=select(panel.querySelector("fieldset"),"Question 4 · Other receipts and Schedule M-3",[
       ["","Choose…"],["verified","I verified that there are no other receipts and that Schedule M-3 is neither required nor filed."]]);
-    answers.scope.id="scheduleBScope";
-    put(block,"p","A choice to elect out requires a separate eligibility review and Schedule B-2. If the partnership does not elect out, it must designate a representative. That person can bind the partnership. Include the details privately in step 3 or complete the designation on the original.");
-    answers.authority=select(block,"Representative authorization",[
+    if(detailed) answers.scope.id="scheduleBScope";
+    put(block,"p","Choose only the partnership’s authorized decision. A representative can bind the partnership. An election out requires an eligible, timely return. Confirm any extension or relief for 2025. If uncertain, complete this decision separately.");
+    const election=put(block,"div","");
+    election.id="electOut";
+    for (const [key,label] of [
+      ["timely","I checked the actual filing deadline including any valid extension or relief. This election is on a timely filed return."],
+      ["eligible","The roster includes every required K-1. All partners held their interests directly as eligible individuals throughout the year. There are no nominees, disregarded entities, trusts or other partners."],
+      ["notice","I will notify every partner within 30 days of the election and keep proof."],
+      ["elect","The partnership authorizes electing out for 2025. I verified that no representative should be designated on this return."]
+    ]) {
+      const control=answers[key]=select(election,label,[["","Choose…"],["verified","Confirmed"]]);
+      control.id="audit-"+key;
+    }
+    const designated=put(block,"div","");
+    put(designated,"p","Use an authorized individual representative with a California street address. Include the details privately in step 3 or complete the designation on page 4.");
+    answers.authority=select(designated,"Representative authorization",[
       ["","Choose…"],["verified","I verified the authorized choice, a US TIN, US street address and phone, and availability to meet the IRS in the US."]]);
+    answers.authority.id="auditAuthority";
     const privateBox=put(el("identity"),"div","");
     privateBox.id="representative";
     const read=group("Individual partnership representative",{
@@ -911,7 +1052,10 @@ function start() {
     const active=()=>mode.value==="include";
     function resetDetails() {
       for(const input of privateBox.querySelectorAll("input")) input.value="";
-      privateBox.hidden=!active() || answers["33"].value!=="no";
+      for(const key of ["authority","timely","eligible","notice","elect"]) answers[key].value="";
+      election.hidden=answers["33"].value!=="yes";
+      designated.hidden=answers["33"].value!=="no";
+      privateBox.hidden=!active() || designated.hidden;
     }
     function changeMode() {
       panel.hidden=!active();
@@ -919,7 +1063,7 @@ function start() {
       resetDetails();
     }
     mode.onchange=changeMode;
-    answers["33"].onchange=()=>{answers.authority.value="";resetDetails();};
+    answers["33"].onchange=resetDetails;
     return {
       reset(){mode.value="manual";changeMode();},
       answers:()=>active()?Object.fromEntries(Object.entries(answers).map(([k,v])=>[k,v.value])):undefined,
@@ -927,6 +1071,96 @@ function start() {
     };
   }
   const businessChecks=businessReview();
+  function californiaReview() {
+    if(!data.business) return null;
+    const section=el("californiaQuestions"), ca=data.lines.CA568;
+    put(section,"h3","California Form 568 · Payments and disclosures");
+    if(data.llcPayments) {
+      const [annual,fee,extension,credit]=data.llcPayments;
+      put(section,"p","FTB 3522 "+money(annual)+" · FTB 3536 "+money(fee)+" · FTB 3537 "+money(extension)+
+        " · Line 8 "+money(ca["8"])+" · Prior credit on line 10 "+money(credit)+".");
+    } else put(section,"p","Verify all "+money(ca["8"])+" belongs on line 8. If a prior credit applies, return to the LLC payment worksheet before continuing.");
+    let applied, confirm;
+    if(ca["17"]>0) {
+      const input=applied=put(put(section,"label","Line 18 · Apply to 2026, up to "+money(ca["17"])+". Leave blank to refund the full amount."),"input","");
+      input.id="llcApplied";input.autocomplete="off";input.inputMode="numeric";input.maxLength=8;
+      const remaining=put(section,"p","");
+      confirm=put(put(section,"label","I verified the amount to credit to this LLC for 2026."),"input","");
+      confirm.type="checkbox";confirm.id="llcConfirmed";confirm.autocomplete="off";
+      input.oninput=()=>{
+        confirm.checked=false;
+        const n=Number(input.value);
+        remaining.textContent=/^(0|[1-9]\d{0,7})?$/.test(input.value) && n<=ca["17"]?
+          "Line 19 · Refund "+money(ca["17"]-n):"Check the whole-dollar credit.";
+      };
+    } else put(section,"p","Line 21 · Amount due "+money(ca["21"]||0)+" before any penalties and interest.");
+    function select(box,label,options) {
+      const field=put(put(box,"label",label),"select","");
+      field.autocomplete="off";
+      for(const [value,text] of options) put(field,"option",text).value=value;
+      return field;
+    }
+    const fields={};
+    let mode,panel,dba,distribution,report;
+    if(checkedBooks(data)) {
+      mode=select(section,"Form 568 · Questions I–KK",[["manual","Complete separately on the original"],["review","Review here"]]);
+      mode.id="caMode";
+      panel=put(section,"div","");
+      put(panel,"p","Read sides 1–3 and the 2025 instructions, including all three property tests. Stop for other situations. Complete initial returns, amendments, final returns and protective claims separately.");
+      fields.scope=select(panel,"Confirm the scope",[
+        ["","Choose…"],["verified","I checked an ongoing calendar-year California LLC with unchanged individual resident members, no other state income, no liability adjustments and no other schedules."]]);
+      fields.scope.id="caScope";
+      let block;
+      for(const [key,label] of californiaQuestions()) {
+        if(["I1","L","V","CC1","GG1"].includes(key)) {
+          block=put(panel,"fieldset","");
+          put(block,"legend",({I1:"Side 1 · Ownership and property",L:"Side 2 · Business and members",
+            V:"Side 2 · Disclosures and related parties",CC1:"Side 3 · Income and business history",GG1:"Side 3 · Activity and reporting"})[key]);
+        }
+        const input=fields[key]=select(block,key+" · "+label,[["","Choose…"],["yes","Yes"],["no","No"]]);
+        input.id="ca"+key;
+        if(key==="N") {
+          distribution=put(block,"div","");
+          fields.distribution=select(distribution,"Check N against section 754 and the actual transactions",[
+            ["","Choose…"],["verified","I checked the cash distributions already recorded. No transfer of an interest, noncash distribution, election or basis adjustment applies."]]);
+          input.onchange=()=>{fields.distribution.value="";distribution.hidden=input.value!=="yes";};
+        }
+        if(key==="EE") {
+          put(block,"small","For one separate DBA, add the name privately in step 3 or on the original. Multiple names need a separate statement.");
+          dba=put(el("identity"),"div","");
+          const field=put(put(dba,"label","Form 568 · Doing business as"),"input","");
+          field.maxLength=40;field.autocomplete="off";field.id="llcDba";
+          input.onchange=()=>{field.value="";dba.hidden=input.value!=="yes";};
+        }
+        if(key==="KK1") {
+          report=put(block,"div","");
+          const date=fields.reported=put(put(report,"label","Date last filed"),"input","");
+          date.type="date";date.autocomplete="off";date.id="caReported";
+          const amount=fields.remitted=put(put(report,"label","Amount last remitted · Include both cents digits"),"input","");
+          amount.inputMode="decimal";amount.autocomplete="off";amount.maxLength=12;amount.id="caRemitted";
+          input.onchange=()=>{date.value=amount.value="";report.hidden=input.value!=="yes";};
+        }
+      }
+      mode.onchange=()=>{
+        panel.hidden=mode.value!=="review";
+        for(const input of Object.values(fields)) input.value="";
+        fields.N.onchange();fields.EE.onchange();fields.KK1.onchange();
+      };
+    }
+    return {
+      reset(){
+        if(mode) {mode.value="manual";mode.onchange();}
+        if(applied) {applied.value="";applied.oninput();}
+      },
+      read(p){
+        if(applied && !/^(0|[1-9]\d{0,7})?$/.test(applied.value)) throw Error("Use whole dollars on Form 568 line 18.");
+        if(p && dba && !dba.hidden) p.dba=el("llcDba").value.trim();
+        return {applied:Number(applied?.value||0),confirmed:!!confirm?.checked,
+          answers:mode?.value==="review"?Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,v.value])):null};
+      }
+    };
+  }
+  const stateChecks=californiaReview();
   const pending=new Map();
   function release(url) {
     clearTimeout(pending.get(url));
@@ -963,6 +1197,7 @@ function start() {
     clear();
     elections?.reset();
     businessChecks?.reset();
+    stateChecks?.reset();
     if(paymentReporting) paymentReporting.value="";
     if(otherLabel) otherLabel.value="";el("identity").hidden=true;
     for (const c of document.querySelectorAll("input[type=checkbox]")) c.checked=false;
@@ -976,13 +1211,21 @@ function start() {
       if (el("checks").querySelector("input:not(:checked)")) throw Error("Review each assumption first. Stop if any do not apply.");
       const p=el("personal").checked?identity():null;
       if(p && businessChecks) p.representative=businessChecks.representative();
-      const docs=prepare(data,p,{reporting:paymentReporting?.value,other:otherLabel?.value},elections?.choice(),businessChecks?.answers());
+      const state=stateChecks?.read(p);
+      const docs=prepare(data,p,{reporting:paymentReporting?.value,other:otherLabel?.value},elections?.choice(),businessChecks?.answers(),state);
+      if(state) {
+        if(state.applied) put(el("downloads"),"strong","California LLC · Applied to 2026 "+money(state.applied)+" · Refund "+money(data.lines.CA568["17"]-state.applied));
+        if(state.answers) put(el("documents"),"p","Check Form 568 sides 1–3 including property, member and reporting answers."+
+          (state.answers.EE==="yes" && !p?" Enter the DBA on side 3.":""));
+      }
       const files=Object.keys(docs).length;
       if(businessChecks?.answers()) {
         const small=docs["1065"].some(f=>f.key==="scheduleB4Yes");
-        put(el("documents"),"p","Schedule B · Question 4 · "+(small?"Yes":"No")+" · Question 33 · No. "+
-          (p?"Check the representative’s details on page 4.":"Complete the authorized representative’s designation directly on page 4.")+
-          " Review all six pages of Form 1065 and all separate California questions.");
+        const q4=checkedBooks(data)?"Question 4 · "+(small?"Yes. ":"No. "):"Review questions 1–32 separately. ";
+        put(el("documents"),"p","Schedule B · "+q4+(docs.B2?
+          "Question 33 · Yes. Attach Schedule B-2 to the timely filed Form 1065. Notify every partner within 30 days of making the election. Keep proof. "+(p?"Verify all names and TINs.":"Complete all names and TINs on Schedule B-2."):
+          "Question 33 · No. "+(p?"Check the representative’s details on page 4.":"Complete the designation on page 4."))+
+          " Verify all six pages. Keep the complete roster private.");
       }
       if(elections && (elections.choice().federal || elections.choice().california))
         put(el("downloads"),"strong",el("refundChoices").querySelector("p").textContent);
@@ -1027,7 +1270,7 @@ function start() {
       if(docs.S3) el("attachments").textContent+=" Attach Schedule 3 and verify line 15 against Form 1040 line 31.";
       for (const [doc,entries] of Object.entries(docs)) {
         const row=put(el("documents"),"details","");
-        const title=({"1040":"Federal Form 1040","8812":"Schedule 8812","CA540":"California Form 540","EIC":"Schedule EIC","E":"Schedule E","S1":"Schedule 1","S2":"Schedule 2","S3":"Schedule 3","8995":"Form 8995","8582":"Federal Form 8582","CA3801":"California Form 3801","B1":"Schedule B-1 · ownership","1065":"Form 1065","CA568":"California Form 568"})[doc] ||
+        const title=({"1040":"Federal Form 1040","8812":"Schedule 8812","CA540":"California Form 540","EIC":"Schedule EIC","E":"Schedule E","S1":"Schedule 1","S2":"Schedule 2","S3":"Schedule 3","8995":"Form 8995","8582":"Federal Form 8582","CA3801":"California Form 3801","B2":"Schedule B-2 · audit election","B1":"Schedule B-1 · ownership","1065":"Form 1065","CA568":"California Form 568"})[doc] ||
           (doc.startsWith("SE-") ? "Schedule SE · "+doc.slice(3) : doc.startsWith("4562-") ? "Form 4562 · rental "+doc.slice(-1) :
           (doc.startsWith("CA")?"California":"Federal")+" K-1 · "+data.members[Number(doc.split("-")[1])-1]);
         put(row,"summary",title);

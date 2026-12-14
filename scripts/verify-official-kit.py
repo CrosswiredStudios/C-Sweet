@@ -16,10 +16,40 @@ from pypdf import PdfReader
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "src/CSweet.UI/Components/Finance/OfficialTransfer2025.html"
-BLANKS = {"B1":"f1065sb1", "4562":"f4562", "S2":"f1040s2", "S3":"f1040s3", "SE":"f1040sse", "1040":"f1040", "8812":"f1040s8", "CA540":"ca540", "EIC":"f1040sei",
+BLANKS = {"B2":"f1065sb2", "B1":"f1065sb1", "4562":"f4562", "S2":"f1040s2", "S3":"f1040s3", "SE":"f1040sse", "1040":"f1040", "8812":"f1040s8", "CA540":"ca540", "EIC":"f1040sei",
           "S1":"f1040s1", "E":"f1040se", "8995":"f8995", "1065":"f1065", "K1":"f1065sk1",
           "CA568":"ca568", "CAK1":"ca568-k-1", "8582":"f8582", "CA3801":"ca3801"}
 NS = "{http://ns.adobe.com/xfdf/}"
+ROSTER_TEST = r"""
+const assert=require("node:assert/strict");
+const data=JSON.parse(require("node:fs").readFileSync(0,"utf8"));
+assert.equal(data.members.length,32);
+const contact={street:"123 Demo",city:"Fresno",zip:"93701"};
+const profile={
+  company:{...contact,name:"Studio LLC",ein:"123456780",sos:"202500001234",method:"cash",assets:"42000",
+           activity:"Consulting",product:"Design",code:"541611",caCode:"541611",started:"2021-04-07",caStarted:"2022-06-08"},
+  members:data.members.map((alias,i)=>({...contact,name:"Member "+alias,role:i?"otherMember":"manager",ssn:String(123450001+i)}))
+};
+const answers={33:"yes",eligible:"verified",timely:"verified",elect:"verified",notice:"verified"};
+const generate=(source,person,decision)=>prepare(source,person,{reporting:"none"},undefined,decision);
+assert(!generate(data,profile,undefined).B2);
+assert.throws(()=>generate(data,profile,{...answers,timely:""}),/Schedule B-2/);
+const missing=structuredClone(data);
+delete missing.lines["CAK1-32"];
+assert.throws(()=>generate(missing,profile,answers));
+const duplicate=structuredClone(profile);
+duplicate.members[31].ssn=profile.members[0].ssn;
+assert.throws(()=>generate(data,duplicate,answers),/SSN/);
+const redacted=generate(data,null,answers);
+assert.equal(redacted.B2.length,35);
+assert(!JSON.stringify(redacted).includes("123450001"));
+const docs=generate(data,profile,answers);
+assert.equal(docs.B2.length,103);
+TaxPdf.bundle(data,docs).arrayBuffer().then(bytes=>{
+  require("node:fs").writeFileSync(process.argv[2],Buffer.from(bytes));
+  console.log(JSON.stringify(Object.fromEntries(Object.entries(docs).map(([k,v])=>[k,xfdf(k,v)]))));
+});
+"""
 TEST = r"""
 const assert = require("node:assert/strict");
 const data = JSON.parse(require('node:fs').readFileSync(0, "utf8"));
@@ -217,7 +247,43 @@ if(checkedBooks(data)) {
         larger.lines["1065"][k]--;
         assert(review({},larger)["1065"].some(f=>f.key==="scheduleB4Yes"));
     }
-    completed=review({});
+    const optOut={...answers,33:"yes",authority:"",timely:"verified",eligible:"verified",elect:"verified",notice:"verified"};
+    const opts=(federal=optOut,identity=person,ca=undefined)=>prepare(data,identity,{reporting},undefined,federal,ca);
+    for(const key of ["timely","eligible","elect","notice"])
+        assert.throws(()=>opts({...optOut,[key]:""}),/Schedule B-2/);
+    assert.throws(()=>opts(optOut,profile),/Schedule B-2/);
+    assert.throws(()=>opts({...answers,elect:"verified"},profile),/audit decision/);
+    const anonymous=opts(optOut,null);
+    assert.equal(anonymous.B2.length,5);
+    assert(!JSON.stringify(anonymous).includes("123456789"));
+    const caAnswers=Object.fromEntries(californiaQuestions().map(([key])=>[key,"no"]));
+    Object.assign(caAnswers,{scope:"verified",N:data.lines["1065"].M2_6a?"yes":"no",distribution:"verified",R:"yes",EE:"yes",GG1:"yes",KK1:"yes",
+        reported:"2024-06-01",remitted:"800.07"});
+    const local={...person,dba:"Example Consulting"};
+    const caCase=(changes={},applied=0,confirmed=false,p=local)=>
+        opts(optOut,p,{answers:{...caAnswers,...changes},applied,confirmed});
+    for(const [key] of californiaQuestions()) {
+        assert.throws(()=>caCase({[key]:""}),/Form 568/);
+        if(!["N","R","EE","GG1","KK1"].includes(key)) assert.throws(()=>caCase({[key]:"yes"}),/Form 568/);
+    }
+    assert.throws(()=>caCase({N:"yes",distribution:""}),/distribution/);
+    if(!data.lines["1065"].M2_6a) assert.throws(()=>caCase({N:"yes"}),/cash distribution/);
+    assert.throws(()=>caCase({reported:"2024-02-31"}),/remittance/);
+    assert.throws(()=>caCase({remitted:"800.7"}),/remittance/);
+    assert.throws(()=>caCase({},0,false,person),/DBA/);
+    assert.throws(()=>caCase({scope:""}),/California scope/);
+    const before=JSON.stringify(data.lines);
+    const over=data.lines.CA568["17"];
+    for(const n of [over+1,-1,.1,"0"]) assert.throws(()=>caCase({},n,true),/overpayment/);
+    if(data.llcPayments) {
+        assert.equal(over,250);
+        assert.throws(()=>caCase({},100,false),/confirm/);
+        assert(!caCase({},250,true).CA568.some(f=>f.key==="19"));
+        completed=caCase({},100,true);
+    } else {
+        completed=prepare(data,{...profile,dba:local.dba},{reporting},undefined,answers,{answers:caAnswers,applied:0});
+    }
+    assert.equal(JSON.stringify(data.lines),before);
 }
 const output=Object.entries(completed).map(([name,fields])=>[name,xfdf(name,fields)]);
 const first=Object.keys(completed)[0], rows=completed[first];
@@ -268,7 +334,7 @@ def roundtrip(jar, original, xml, values, form):
         # widget on the page, independently of the canonical AcroForm value.
         inspect_text = form.startswith(("4562-", "K1-"))
         visible = {ref.idnum: ref.get_object() for page in imported.pages
-                   for ref in page.get("/Annots", [])} if inspect_text else {}
+                   for ref in (page["/Annots"] if "/Annots" in page else [])} if inspect_text else {}
         for key, value in values.items():
             f = fields[key]
             if f.get("/FT") == "/Btn":
@@ -358,7 +424,7 @@ def verify_printed(original, output, pages, widgets, doc):
         saved.init_forms()
         check(len(blank) == len(saved) == len(pages), doc + " printed page count")
         for number, page in enumerate(pages):
-            refs = [ref.idnum for ref in page.get("/Annots", []) if ref.idnum in widgets]
+            refs = [ref.idnum for ref in (page["/Annots"] if "/Annots" in page else []) if ref.idnum in widgets]
             if not refs:
                 continue
             before, after = blank[number], saved[number]
@@ -383,7 +449,7 @@ def verify_filled(original, output, expected, doc, print_check=False):
     form = reader.root_object["/AcroForm"]
     check(not form.get("/NeedAppearances"), doc + " missing appearances")
     fields = reader.get_fields()
-    visible = {ref.idnum: ref.get_object() for page in reader.pages for ref in page.get("/Annots", [])}
+    visible = {ref.idnum: ref.get_object() for page in reader.pages for ref in (page["/Annots"] if "/Annots" in page else [])}
     datasets = None
     if "/XFA" in form:
         packets = form["/XFA"]
@@ -436,12 +502,16 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
         raw = re.search(r'<script type="application/json" id="source">([^<]+)</script>', page).group(1)
         check(page == template.replace("__SCRIPT_HASH__", sha).replace("__TRANSFER__", raw), "template or CSP changed")
         data = json.loads(raw)
+        label = sample
+        roster = sample == "roster25"
+        electing = sample == "election25" or roster
+        check(("B2" in data["originals"]) == data["business"], "B-2 template scope")
         check("123456789" not in page and "O'Neil" not in page, "Unexpected saved identity")
         # Keep the fixture out of the command line. The growing script also
         # exceeds the Windows process argument limit on some editions.
         with tempfile.TemporaryDirectory() as root:
             runner = Path(root) / "verify.cjs"
-            runner.write_text(script.split("\nfunction start()")[0] + TEST, encoding="utf-8")
+            runner.write_text(script.split("\nfunction start()")[0] + (ROSTER_TEST if roster else TEST), encoding="utf-8")
             target = Path(root) / "review.zip"
             result = subprocess.run(["node", str(runner), str(target)], input=raw, text=True, encoding="utf-8",
                                     capture_output=True, timeout=30)
@@ -451,13 +521,19 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
                 check(len(archive.namelist()) == len(transfers), "unexpected review ZIP files")
                 filled = {k: archive.read(("California" if k.startswith("CA") else "Federal") + "/" +
                                           k + "-review.pdf") for k in transfers}
-            check(set(data["originals"]) == {k.split("-")[0] for k in transfers}, "unused original")
-            if browser and sample in ("estimates25", "books25", "improvements25", "prior25", "basis25"):
+            check(("B2" in transfers) == electing, "B-2 must follow the explicit decision")
+            optional = {"B2"} if data["business"] else set()
+            check(set(data["originals"]) == {k.split("-")[0] for k in transfers} | optional, "unused original")
+            if browser and sample in ("election25", "estimates25", "books25", "improvements25", "prior25", "basis25"):
                 guide = Path(root) / "Start.html"
                 guide.write_bytes(page.encode("utf-8"))
                 test = Path(__file__).with_name("verify-offline-guide.cjs")
                 subprocess.run(["node", str(test), str(guide), sample], check=True, timeout=60)
-        check(sorted(z.namelist()) == sorted(["Start.html"] + [key + ".pdf" for key in transfers]), "extra files")
+        check(sorted(z.namelist()) == sorted(["Start.html"] + [key + ".pdf" for key in set(transfers)|optional]), "extra files")
+        if optional:
+            check(z.read("B2.pdf") == (forms/"f1065sb2.pdf").read_bytes(), "B-2 original")
+        if electing and not roster:
+            sample = "books25"  # same operating and member inputs, different private decisions and LLC payments
         for key, xml in transfers.items():
             binary = z.read(key + ".pdf")
             check(binary == (forms / (BLANKS[key.split("-")[0]] + ".pdf")).read_bytes(), key + " original changed")
@@ -479,6 +555,30 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
                         check('/'+value in field["/_States_"], name)
                 if '/MaxLen' in field:
                     check(len(value) <= field['/MaxLen'], name)
+            if roster:
+                # Check page 2 against each matching member copy, including both
+                # sides of the Part I -> Part IV boundary and the final row.
+                if key=="B2":
+                    for page in [1,2]:
+                        check(any(n.endswith(f".f{page}_1[0]") and v=="Studio LLC" for n,v in pairs), "B-2 entity")
+                        check(any(n.endswith(f".f{page}_2[0]") and v=="12-3456780" for n,v in pairs), "B-2 EIN")
+                    for i in range(32):
+                        page,row = (1,i) if i<15 else (2,i-15)
+                        alias = "owner"+chr(97+i//26)+chr(97+i%26)
+                        for col, expected in enumerate(["Member "+alias, f"123-45-{i+1:04}", "I"]):
+                            check(any(n.endswith(f".f{page}_{3+row*3+col}[0]") and v==expected for n,v in pairs), "B-2 row "+str(i+1))
+                    for j,v in enumerate(["32","0","32"],86):
+                        check(any(n.endswith(f".f1_{j}[0]") and t==v for n,t in pairs), "B-2 count")
+                elif key=="1065":
+                    check(any(n.endswith(".f4_03[0]") and v=="32" for n,v in pairs), "1065 election count")
+                elif key.startswith(("K1-","CAK1-")):
+                    i=int(key[-2:])
+                    check(f"12345{i:04}" in values.values(), "member copy identity")
+                    check("1000" in values.values(), "member income")
+                if jar and key in ("B2","1065","K1-16","CAK1-32"):
+                    roundtrip(jar,binary,xml,values,key)
+                print(label,key,len(pairs),"original and field data verified",flush=True)
+                continue
             if key == "1040":
                 check(values["topmostSubform[0].Page1[0].f1_16[0]"] == "123456789", key)
                 check(values["topmostSubform[0].Page2[0].f2_40[0]"] == "Writing & Editing", key)
@@ -725,8 +825,37 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
                     check(all(values["Sch K-1 (568) Form - "+n] == amount for n in ("2012","2014","2015")), "CA allocation")
                 else:
                     check(any(n.endswith(".f1_34[0]") and v == amount for n,v in pairs), "member allocation")
+            if key == "B2":
+                for index, expected in enumerate(["Test LLC","12-3456780","Partner 1","123-45-6789","I",
+                                                   "Partner 2","234-56-7890","I"],1):
+                    check(any(n.endswith(f".f1_{index}[0]") and v==expected for n,v in pairs), "B-2 roster")
+                for index, expected in enumerate(["2","0","2"],86):
+                    check(any(n.endswith(f".f1_{index}[0]") and v==expected for n,v in pairs), "B-2 totals")
+                check(len(pairs)==11, "extra B-2 rows")
+            if key == "1065" and electing:
+                check(any(n.endswith(".c4_6[0]") and v=="1" for n,v in pairs) and
+                      any(n.endswith(".f4_03[0]") and v=="2" for n,v in pairs), "audit election")
+                check(not any(".c4_6[1]" in n or re.search(r"\.f4_(0[4-9]|1[0-7])\[",n) for n,v in pairs),
+                      "representative on electing return")
+            if key == "CA568" and sample == "books25":
+                for number in [1024,1025,1026,*range(2011,2023),*range(2025,2032),3003,3010,3012,3013,3014,3015,3017]:
+                    name = f"Form 568 - {number} RB"
+                    yes = number in [2014,2019,3012,3017]
+                    check(values[name] == ("Yes" if yes else "No"), "CA disclosure "+name)
+                    # Test printed geometry separately from export names and /Opt order.
+                    radio=fields[name]
+                    token="/"+(str(radio["/Opt"].index(values[name])) if "/Opt" in radio else values[name])
+                    selected, = [w.get_object() for w in radio["/Kids"] if token in w.get_object()["/AP"]["/N"]]
+                    check((float(selected["/Rect"][0])<520)==yes, "CA Yes/No column "+name)
+                check(not any(f"Form 568 - {n} RB" in values for n in [2023,2024,3016]), "inapplicable state field")
+                for number,expected in [(3009,"Example Consulting"),(3018,"06/01/2024"),(3019,"800"),(3020,"07")]:
+                    check(values[f"Form 568 - {number}"]==expected, "CA report or DBA")
+                if electing:
+                    for number,expected in [(1033,"650"),(1035,"400"),(1036,"1050"),(1038,"1050"),
+                                            (1041,"250"),(2003,"100"),(2004,"150")]:
+                        check(values[f"Form 568 - {number}"]==expected, "Form 568 payment or credit")
             if key == "1065":
-                if sample == "books25":
+                if sample == "books25" and not electing:
                     for page, numbers in [(2,[4,5,7,8,9,10,11,12,13]), (3,[1,2,5,6,9,10,11,12,13,14,15,16]), (4,[1,2,3,4,6])]:
                         for number in numbers:
                             check(any(n.endswith(f".c{page}_{number}[1]") and v=="2" for n,v in pairs), f"Schedule B page {page} checkbox {number}")
@@ -788,7 +917,7 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
                 if sample in ("ocr-basis25", "books25", "extension25", "estimates25", "ocr-estimates25"):
                     reexport(jar, filled[key], values, fields, key)
                 roundtrip(jar, binary, xml, values, key)
-            print(sample, key, len(pairs), "original and field data verified", "with PDFBox" if jar else "", flush=True)
+            print(label, key, len(pairs), "original and field data verified", "with PDFBox" if jar else "", flush=True)
 
 
 if __name__ == "__main__":
@@ -808,5 +937,5 @@ if __name__ == "__main__":
             logging.getLogger("pypdfium2._helpers.document").setLevel(logging.ERROR)
     if opts.pdfbox:
         check(hashlib.sha512(opts.pdfbox.read_bytes()).hexdigest() == PDFBOX_SHA512, "Unrecognized PDFBox binary")
-    for sample in ["extension25", "estimates25", "rounded-payments25", "wages25", "family25", "single25", "household25", "qbi25", "north25", "south25", "loss25", "prior25", "released25", "partner-prior25", "members25", "payroll25", "earnings25", "cap25", "improvements25", "statement25", "books25", "negative-llc25", "basis25", "basis-0-25", "basis-3000-25", "basis-5000-25"] + (["ocr-family25", "ocr-activity25", "ocr-earnings25", "ocr-improvements25", "ocr-prior25", "ocr-basis25", "ocr-estimates25"] if opts.windows_ocr else []):
+    for sample in ["roster25","election25","extension25", "estimates25", "rounded-payments25", "wages25", "family25", "single25", "household25", "qbi25", "north25", "south25", "loss25", "prior25", "released25", "partner-prior25", "members25", "payroll25", "earnings25", "cap25", "improvements25", "statement25", "books25", "negative-llc25", "basis25", "basis-0-25", "basis-3000-25", "basis-5000-25"] + (["ocr-family25", "ocr-activity25", "ocr-earnings25", "ocr-improvements25", "ocr-prior25", "ocr-basis25", "ocr-estimates25"] if opts.windows_ocr else []):
         verify(opts.folder, opts.forms, sample, opts.pdfbox, opts.browser, opts.print_check)

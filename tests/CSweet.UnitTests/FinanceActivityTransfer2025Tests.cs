@@ -187,6 +187,31 @@ public sealed partial class BankAccountsRenderingTests
             File.WriteAllBytes(Path.Combine(folder, "official-payroll25.zip"), bytes);
     }
 
+    [Fact]
+    [Trait("Category", "AgentHarness")]
+    public void Finance2025CarriesTheWholePartnershipRosterIntoTheOfflineKit()
+    {
+        var names = Enumerable.Range(0, 32).Select(i => $"owner{(char)('a'+i/26)}{(char)('a'+i%26)}").ToArray();
+        const string title = "business 2025 studio";
+        const string line = "K1 1=1000 4c=0 4a=0 4b=0";
+        var fallback = OfficialReply("north").ReplaceLineEndings("\n")
+            .Replace("business 2025 north", title)
+            .Replace("CA-LLC/1 alpha,beta", "CA-LLC/1 " + string.Join(',', names) + "|ftb=600:0:0:200")
+            .Replace("=30000", "=42000").Replace("=20000", "=32000")
+            .Replace("K1 1=12000 4c=0 4a=0 4b=0\nK1 1=8000 4c=0 4a=0 4b=0",
+                string.Join('\n', Enumerable.Repeat(line, names.Length)));
+        var reply = FormReply("roster-official25", fallback);
+        var bytes = ReturnForms2026.CreateOfficialTransfer(title, reply);
+        using var archive = new ZipArchive(new MemoryStream(bytes));
+        Assert.Equal(32, archive.Entries.Count(x => x.Name.StartsWith("K1-")));
+        Assert.Equal(32, archive.Entries.Count(x => x.Name.StartsWith("CAK1-")));
+        Assert.NotNull(archive.GetEntry("B2.pdf"));
+        Assert.Throws<InvalidDataException>(() => ReturnForms2026.CreateOfficialTransfer(title,
+            reply.Replace("ownerbf|", "ownerbf,ownerbg|")));
+        if (Environment.GetEnvironmentVariable("CSWEET_TEST_PACKET_DIR") is { Length: > 0 } folder)
+            File.WriteAllBytes(Path.Combine(folder, "official-roster25.zip"), bytes);
+    }
+
     private static string OfficialReply(string sample)
     {
         string marker = sample is "north" or "south" ? "CA-LLC/1 alpha,beta" :
@@ -200,8 +225,8 @@ public sealed partial class BankAccountsRenderingTests
     [Trait("Category", "AgentHarness")]
     [InlineData("household", "personal 2025", 5)]
     [InlineData("qbi", "personal 2025", 6)]
-    [InlineData("north", "business 2025 north", 6)]
-    [InlineData("south", "business 2025 south", 6)]
+    [InlineData("north", "business 2025 north", 7)]
+    [InlineData("south", "business 2025 south", 7)]
     public void Finance2025TransfersScheduleEAndMatchedEntityCopies(string sample, string title, int forms)
     {
         var reply = OfficialReply(sample);
@@ -215,6 +240,7 @@ public sealed partial class BankAccountsRenderingTests
         {
             Assert.NotNull(archive.GetEntry("E.pdf"));
             Assert.NotNull(archive.GetEntry("S1.pdf"));
+            Assert.Null(archive.GetEntry("B2.pdf"));
             Assert.Equal(sample == "qbi", archive.GetEntry("8995.pdf") != null);
             Assert.Contains("\"41\":48000", page);
             Assert.Contains("\"Remaining\":103500", page);
@@ -226,7 +252,7 @@ public sealed partial class BankAccountsRenderingTests
         }
         else
         {
-            foreach (string form in new[] { "1065", "K1-01", "K1-02", "CA568", "CAK1-01", "CAK1-02" })
+            foreach (string form in new[] { "1065", "K1-01", "K1-02", "CA568", "CAK1-01", "CAK1-02", "B2" })
                 Assert.NotNull(archive.GetEntry(form + ".pdf"));
             Assert.Contains("\"B21\":10000", page);
             Assert.Contains("\"B23\":20000", page);
@@ -397,6 +423,11 @@ public sealed partial class BankAccountsRenderingTests
         Assert.Contains("Form 1065 · Schedule B", text);
         Assert.Contains("\"scheduleB4Yes\"", text);
         Assert.Contains("\"scheduleB33No\"", text);
+        Assert.Contains("\"scheduleB33Count\"", text);
+        Assert.Contains("\"caI1No\"", text);
+        Assert.Contains("\"caGG1Yes\"", text);
+        Assert.NotNull(archive.GetEntry("B2.pdf"));
+        Assert.DoesNotContain("Test LLC", text);
         Assert.Contains("\"pr_phone\"", text);
         Assert.DoesNotContain("5595550100", text);
         Assert.Contains("\"K19a\":6200", text);
@@ -415,5 +446,24 @@ public sealed partial class BankAccountsRenderingTests
             Assert.Throws<InvalidDataException>(() => ReturnForms2026.CreateOfficialTransfer(title, wrong));
         if (Environment.GetEnvironmentVariable("CSWEET_TEST_PACKET_DIR") is { Length: > 0 } folder)
             File.WriteAllBytes(Path.Combine(folder, "official-books25.zip"), bytes);
+
+        const string payment = "|ftb=500:100:50:400";
+        var election = FormReply("election-official25", reply.Replace(books, books + payment)
+            .Replace("paid=800 over=0 due=0", "paid=1050 over=250 due=0"));
+        var withCredit = ReturnForms2026.CreateOfficialTransfer(title, election);
+        using var kit = new ZipArchive(new MemoryStream(withCredit));
+        using var read = new StreamReader(kit.GetEntry("Start.html")!.Open());
+        var page = read.ReadToEnd();
+        Assert.Contains("\"llcPayments\":[500,100,50,400]", page);
+        Assert.Contains("\"19\":250", page);
+        foreach (var invalid in new[] { payment + payment, "|ftb=500:100:50:401", "|ftb=500:100:450",
+            "|ftb=500:100:450:0:0", "|ftb=-50:600:100:400", "|ftb=0500:100:50:400" })
+            Assert.Throws<InvalidDataException>(() => ReturnForms2026.CreateOfficialTransfer(title, election.Replace(payment, invalid)));
+        var due = election.Replace(payment, "|ftb=200:0:0:0").Replace("paid=1050 over=250", "paid=200 over=0").Replace("paid=200 over=0 due=0", "paid=200 over=0 due=600");
+        using var balance = new ZipArchive(new MemoryStream(ReturnForms2026.CreateOfficialTransfer(title, due)));
+        using var dueGuide = new StreamReader(balance.GetEntry("Start.html")!.Open());
+        Assert.Contains("\"21\":600", dueGuide.ReadToEnd());
+        if (Environment.GetEnvironmentVariable("CSWEET_TEST_PACKET_DIR") is { Length: > 0 } destination)
+            File.WriteAllBytes(Path.Combine(destination, "official-election25.zip"), withCredit);
     }
 }

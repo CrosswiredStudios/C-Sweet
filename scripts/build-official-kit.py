@@ -157,6 +157,19 @@ def bindings(kind, raw):
             for i in range(5):
                 widget(f"name{i}", 1, 2+3*i)
                 widget(f"ein{i}", 1, 3+3*i)
+    elif kind == "B2":
+        widget("name", 1, 0)
+        widget("ein", 1, 1)
+        # The supported 1065 roster is bounded at 32 individual members.
+        # Page 1 holds 15. Part IV continues on page 2.
+        for i in range(32):
+            page, row = (1, i) if i < 15 else (2, i - 15)
+            for col, key in enumerate(("partner", "ssn", "type")):
+                widget(key + str(i), page, 2 + 3*row + col)
+        widget("continuedName", 2, 0)
+        widget("continuedEin", 2, 1)
+        for line in range(1, 4):
+            widget("total" + str(line), 1, 84 + line)
     elif kind == "B1":
         widget("name", 1, 0)
         widget("ein", 1, 1)
@@ -182,6 +195,8 @@ def bindings(kind, raw):
                 (4, {"28":3, "29a":5, "29b":7, "30":9, "33":12})]:
             for number, index in questions.items():
                 widget("scheduleB" + number + "No", page, index, "2")
+        widget("scheduleB33Yes", 4, 11, "1")
+        widget("scheduleB33Count", 4, 13)
         widget("scheduleB4Yes", 2, 60, "1")
         widget("scheduleB4No", 2, 61, "2")
         for number, index in [(15,16), (17,21), (18,22), (26,39)]:
@@ -226,6 +241,20 @@ def bindings(kind, raw):
         for key, index in dict(ein=7, company=8, ssn=11, member=12).items():
             widget(key, 1, index)
     elif kind == "CA568":
+        # Form 568 exports Yes and No via differently ordered /Opt arrays.
+        # Bind the printed choice, never assume index 0 means Yes.
+        for key, number in dict(I1=1024, I2=1025, I3=1026, L=2011, M1=2012, M2=2013, N=2014,
+                                P1=2015, P2=2016, P3=2017, Q=2018, R=2019, S=2020, T=2021, U1=2022,
+                                V=2025, W=2026, X=2027, Y=2028, Z=2029, AA=2030, BB=2031,
+                                CC1=3003, FF1=3010, GG1=3012, GG2=3013, HH=3014, II=3015, KK1=3017).items():
+            name = f"Form 568 - {number} RB"
+            options = fields[name].get("/Opt")
+            for answer in (["Yes", "No"] if key in ("N", "R", "GG1", "KK1") else ["No"]):
+                selected = str(options.index(answer)) if options else answer
+                register("ca" + key + answer, name, selected)
+        for key, number in {"10":1035, "18":2003, "19":2004, "21":2006, "dba":3009, "lastReport":3018,
+                            "remitDollars":3019, "remitCents":3020}.items():
+            register(key, f"Form 568 - {number}")
         for line, number in [("1",6001), ("14",6045), ("16",6049), ("19b",6057), ("21",6061), ("22",6063)]:
             register("L"+line+"b", f"Form 568 - {number}")
             register("L"+line+"d", f"Form 568 - {number+1}")
@@ -292,7 +321,7 @@ def build(folder, agent):
     with zipfile.ZipFile(buf, 'w') as z:
         def add(name, data):
             z.writestr(zipfile.ZipInfo(name), data, compress_type=zipfile.ZIP_DEFLATED)
-        for kind in ("1040", "CA540", "8812", "EIC", "S1", "E", "8995", "1065", "K1", "CA568", "CAK1", "8582", "CA3801", "SE", "S2", "S3", "4562", "B1"):
+        for kind in ("1040", "CA540", "8812", "S1", "E", "8995", "1065", "K1", "CA568", "CAK1", "SE", "S2", "S3", *PROFILE["Attachments"]):
             source, pin = registry[kind]
             raw = checked(folder / (source + ".pdf"), pin)
             maps[kind] = bindings(kind, raw)

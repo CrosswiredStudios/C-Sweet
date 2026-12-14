@@ -104,7 +104,7 @@ def compile_plan(kind, raw, bindings):
             "Unsupported PDF")
     for key in ("/Root", "/Info"):
         require(trailer.raw_get(key).generation == 0, "Unexpected PDF generation")
-    pages = {w.idnum for page in reader.pages for w in page.get("/Annots", [])}
+    pages = {w.idnum for page in reader.pages for w in (page["/Annots"] if "/Annots" in page else [])}
     lookup = reader.get_fields()
     fields = {label: field_plan(lookup[name], value, pages) for label, (name, value) in bindings.items()}
     prev = int(re.search(rb"startxref\s+(\d+)\s+%%EOF\s*\Z", raw)[1])

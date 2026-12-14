@@ -140,6 +140,10 @@
         {
             <button disabled="@(Answer() == null)" @onclick="Review">Review answer</button>
         }
+        @if (!Personal && Year == 2025 && Field == "state CA paid")
+        {
+            <FinanceTaxOrganizer Year="Year" Personal="false" Stage="Stage" Focus="llcPayments" />
+        }
         @if (Personal && Year == 2025 && Field == "state CA paid")
         {
             <small>Use the total above for W-2 withholding alone. For a resident with additional personal payments, use this worksheet instead.</small>

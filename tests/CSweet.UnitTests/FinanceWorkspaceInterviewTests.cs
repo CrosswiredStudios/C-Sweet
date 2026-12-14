@@ -186,6 +186,13 @@ public sealed partial class BankAccountsRenderingTests
             for (int i = 0; i < inputs.Length; i++) await renderer.Select(member, i, inputs[i], "oninput");
             await renderer.Click(member, "Review worksheet");
             Assert.True(renderer.HasInput(entity.Id, "partner beta terms 40 40 40 0 0 0 0 400 320"));
+            prompt = Step("state CA paid").Replace("personal 2025", "business 2025 north");
+            panel = await renderer.RenderTools(entity.Instance, prompt);
+            member = renderer.Child<FinanceTaxOrganizer>(renderer.Child<FinanceTaxInterview>(panel).Id).Id;
+            foreach (var (index, amount) in new[] { "500", "100", "50", "400" }.Index())
+                await renderer.Select(member, index, amount, "oninput");
+            await renderer.Click(member, "Review worksheet");
+            Assert.True(renderer.HasInput(entity.Id, "state CA llcpayments 500 100 50 400"));
             prompt = FormReply("se-question25", Step("partner se").Replace("personal 2025", "business 2025 north"));
             panel = await renderer.RenderTools(entity.Instance, prompt);
             member = renderer.Child<FinanceTaxOrganizer>(renderer.Child<FinanceTaxInterview>(panel).Id).Id;
