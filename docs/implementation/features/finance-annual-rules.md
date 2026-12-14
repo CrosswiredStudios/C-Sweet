@@ -57,6 +57,10 @@ Revision 5 adds a pinned [2025 Form 4562](https://www.irs.gov/pub/irs-prior/f456
 
 `TwoNewRentalsAndTwoMemberReturnsFlowToSeparateSpouseSchedules` and `WindowsOcrSyntheticPhotoToCaliforniaKit` provide synthetic production replies for `Finance2025ReconcilesRentalBuildingsAndSelfEmploymentPerSpouse`. Use the PDFBox option to check round trips including spouse identity, the line 8a skip at the wage cap, building months and the amounts in box 14.
 
+The original forms kit also pins [IRS Schedule B-1, August 2019](https://www.irs.gov/pub/irs-pdf/f1065sb1.pdf) in the 2025 attachment registry. The cache now verifies 22 public files. The generic IRS URL is acceptable only for the reviewed digest. Review any replacement before changing the pin. `ReturnForms2026.PartnershipLines` uses the confirmed member order and the maximum direct share. The offline guide rechecks the roster before pairing names, IDs and citizenship with the Part II rows. `Finance2025MatchesLiabilitiesAndTaxCapitalToBothMemberCopies` covers the 50% boundary. `scripts/verify-official-kit.py` checks the XFDF fields and isolates the Form 568 expense statement from other print content.
+
+`TaxCaseHistory.ReadAsync` reads existing private replies only after matching current member and preparer. `FinanceWorkspaceReopensPrivateReturnHistoryAndSeparatesRecordedFilings` reopens retained replies across component changes and checks that a failed refresh clears previous results. Keep historical text readable when a new edition invalidates old exports. Never silently recalculate a prior snapshot with updated rules.
+
 ## Testing the 2025 transfer
 
 Use TaxPrep 0.18.0 with this client. `scripts/build-official-kit.py` consumes the same pinned 2025 files including the additional Schedule EIC attachment and checks the agent table digests. After reviewing a new edition, regenerate the original form resource separately, inspect each widget and update `ReturnForms2026.OfficialPin` only after verification. Use `--check` for read-only comparison.

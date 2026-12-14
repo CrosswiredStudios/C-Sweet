@@ -149,13 +149,33 @@ def bindings(kind, raw):
             for i in range(5):
                 widget(f"name{i}", 1, 2+3*i)
                 widget(f"ein{i}", 1, 3+3*i)
+    elif kind == "B1":
+        widget("name", 1, 0)
+        widget("ein", 1, 1)
+        # Part II has seven individual or estate rows.
+        for i in range(7):
+            for j, key in enumerate(("owner", "ssn", "country", "percent")):
+                widget(key + str(i), 1, 37 + i*4 + j)
     elif kind == "1065":
+        for key, index in dict(activity=10, product=11, code=12, started=14, assets=15).items():
+            widget(key, 1, index)
+        widget("cash", 1, 21, "1")
+        widget("accrual", 1, 22, "2")
+        widget("domesticLLC", 2, 2, "3")
+        widget("noEntities", 2, 8, "2")
+        widget("hasOwners", 2, 9, "1")
+        widget("noOwners", 2, 10, "2")
         for key, index in dict(name=3, street=4, city=6, state=7, zip=9, ein=13, members=25).items():
             widget(key, 1, index)
         widget("analysis1", 6, 0)
         widget("K14a", 5, 28)
         widget("K14c", 5, 30)
     elif kind == "K1":
+        widget("manager", 1, 13, "1")
+        widget("otherMember", 1, 14, "2")
+        widget("domestic", 1, 15, "1")
+        widget("individual", 1, 20)
+        widget("noBuiltIn", 1, 45, "2")
         for index, label in enumerate(("codeA", "14a", "codeC", "14c"), 75):
             widget(label, 1, index)
         for i in range(6):
@@ -164,6 +184,10 @@ def bindings(kind, raw):
         for key, index in dict(ein=7, company=8, ssn=11, member=12).items():
             widget(key, 1, index)
     elif kind == "CA568":
+        for key, number in dict(started=1018, code=2007, activity=2008, product=2009).items():
+            register(key, f"Form 568 - {number}")
+        register("cash", "Form 568 - 1015 RB", "0")
+        register("accrual", "Form 568 - 1015 RB", "1")
         for key, number in dict(name=1003, sos=1004, ein=1006, street=1007, city=1009, state=1010,
                                 zip=1011, members=2010, B1a=4017, B1b=4018, B1c=4019, B3=4021,
                                 B12=4030, B13=4031, B14=4032, B15=4033, B16=4034, B18=4038, B19=4039,
@@ -171,6 +195,10 @@ def bindings(kind, raw):
                                 IW1a=7001, IW7=7011, **{"8":1033, "14":1038}).items():
             register(key, f"Form 568 - {number}")
     elif kind == "CAK1":
+        register("individual", "Sch K-1 (568) Form - 1016 RB", "See instructions. (1) Individual")
+        register("domestic", "Sch K-1 (568) Form - 1027 RB", "1")
+        register("resident", "Sch K-1 (568) Form - 2004 RB", "0")
+        register("noBuiltIn", "Sch K-1 (568) Form - 2005 RB", "1")
         for i in range(6):
             widget("J" + str(i), 1, 30 + 2*i)
             widget("J" + str(i) + "fraction", 1, 31 + 2*i)
@@ -212,7 +240,7 @@ def build(folder, agent):
     with zipfile.ZipFile(buf, 'w') as z:
         def add(name, data):
             z.writestr(zipfile.ZipInfo(name), data, compress_type=zipfile.ZIP_DEFLATED)
-        for kind in ("1040", "CA540", "8812", "EIC", "S1", "E", "8995", "1065", "K1", "CA568", "CAK1", "8582", "CA3801", "SE", "S2", "4562"):
+        for kind in ("1040", "CA540", "8812", "EIC", "S1", "E", "8995", "1065", "K1", "CA568", "CAK1", "8582", "CA3801", "SE", "S2", "4562", "B1"):
             source, pin = registry[kind]
             raw = checked(folder / (source + ".pdf"), pin)
             maps[kind] = bindings(kind, raw)

@@ -9,7 +9,7 @@ namespace CSweet.UI.Components.Finance;
 
 public static partial class ReturnForms2026
 {
-    private const string OfficialPin = "ACA06843BAB17E6B3F9549109A933E1F94C44F790650A788F1C130EF676F241F";
+    private const string OfficialPin = "E78E9E5DF7065F4C4B128A40A842CF9D8901E6B0030B87D0D79DF4AAB2579CC2";
     private const string Witness = "CA-W2/1 ";
 
     private const string ScheduleWitness = "CA-E/1 ", Roster = "CA-ROWS/1 ", EntityWitness = "CA-LLC/1 ";

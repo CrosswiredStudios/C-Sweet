@@ -73,6 +73,10 @@ In **Tax center → Jurisdiction checks**, add manual reviews for the federal re
 
 `FinanceHandoffs.Prepare` generates the `csweet.finance.review.v1` preview. The server checks authorization, year, original revision, item identity, status and membership in the selected register on download. The UI compares the server response to the preview before saving. An expired selection requires a refresh. A file includes up to 1,000 records with labels, unit names, reference IDs, dates, values and review flags. Free-text notes and attachments stay in the book. The JSON file is unencrypted. Use aliases, inspect it before sharing and confirm any subsequent external activity independently.
 
+### Document revisions and archives
+
+In **Finance → Documents**, select **Include archived** to find older company records. Change the filter from **Reports** to **All accessible files** to include other document types. Open a file and choose **History** to compare revisions. Archived files are available for review only in this view. The accepted revision can differ from the latest one. Document review status and filing status are separate. For private tax snapshots, see [earlier documents and filing events](finance-filing.md#find-earlier-documents-and-filing-events).
+
 ### Filing options and personal records
 
 Open **Tax center → Filing options**. The directory works without hiring an agent, connecting a bank or setting up a filing vendor. Choose US for federal resources or select a jurisdiction. The panel separates individual programs from business filing options. Check the applicable return, tax year, eligibility and fees on the linked site before entering data. See [Free filing and direct e-file](finance-filing.md) for program limits and the engineering path to direct transmission.

@@ -186,6 +186,15 @@ public static partial class ReturnForms2026
         return (year, header[0], block[1], pieces[1..], sheets);
     }
 
+    internal static bool CanRecreateDraft(string title, string answer)
+    {
+        try { ReadDraft(title, answer); return true; }
+        catch (Exception ex) when (ex is InvalidDataException or InvalidOperationException or OverflowException or ArgumentException)
+        {
+            return false;
+        }
+    }
+
     public static byte[] CreateZip(string title, string answer)
     {
         var (year, header, notesText, states, sheets) = ReadDraft(title, answer);

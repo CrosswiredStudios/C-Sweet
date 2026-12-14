@@ -16,16 +16,17 @@ from pypdf import PdfReader
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "src/CSweet.UI/Components/Finance/OfficialTransfer2025.html"
-BLANKS = {"4562":"f4562", "S2":"f1040s2", "SE":"f1040sse", "1040":"f1040", "8812":"f1040s8", "CA540":"ca540", "EIC":"f1040sei",
+BLANKS = {"B1":"f1065sb1", "4562":"f4562", "S2":"f1040s2", "SE":"f1040sse", "1040":"f1040", "8812":"f1040s8", "CA540":"ca540", "EIC":"f1040sei",
           "S1":"f1040s1", "E":"f1040se", "8995":"f8995", "1065":"f1065", "K1":"f1065sk1",
           "CA568":"ca568", "CAK1":"ca568-k-1", "8582":"f8582", "CA3801":"ca3801"}
 NS = "{http://ns.adobe.com/xfdf/}"
 TEST = r"""
 const assert = require("node:assert/strict");
 const data = JSON.parse(require('node:fs').readFileSync(0, "utf8"));
-const company={name:"Test LLC",ein:"123456780",sos:"202500001234",street:"123 Demo",city:"Fresno",zip:"93701"};
+const company={activity:"Consulting",product:"Design",code:"541611",caCode:"541611",method:"cash",
+    started:"2021-04-07",caStarted:"2022-06-08",assets:"25000",name:"Test LLC",ein:"123456780",sos:"202500001234",street:"123 Demo",city:"Fresno",zip:"93701"};
 const person = data.business ? {
-  company, members:data.members.map((alias,i)=>({name:"Partner "+(i+1),ssn:i?"234567890":"123456789",street:"1 Test",city:"Fresno",zip:"93701"}))
+  company, members:data.members.map((alias,i)=>({name:"Partner "+(i+1),role:i?"otherMember":"manager",country:"United States",ssn:i?"234567890":"123456789",street:"1 Test",city:"Fresno",zip:"93701"}))
 } : {
     rentals:data.properties.map((alias,i)=>({address:(i+1)+" Test St, Fresno, CA 93701",kind:String(i+1)})),
     shares:data.owners.map((alias,i)=>({name:"Example LLC "+(i+1),ein:"12345678"+i})),
@@ -42,6 +43,41 @@ const bad = structuredClone(person);
 (data.business ? bad.members[0] : bad.primary).ssn = '000123456';
 assert.throws(()=>prepare(data,bad));
 if (data.business) {
+    for(const [key,value] of [["method","invalid"],["code","123"],["caCode","X"],["assets","-1"],
+        ["started","2021-02-29"],["caStarted","2020-10-14"],["caStarted","2026-02-23"]]) {
+        assert.throws(()=>prepare(data,{...person,company:{...company,[key]:value}}));
+    }
+    const wrongMember=structuredClone(person);
+    wrongMember.members[0].role="";
+    assert.throws(()=>prepare(data,wrongMember));
+    if(data.lines.B1) {
+        const invalid=structuredClone(data);
+        invalid.lines.B1.percent0++;
+        assert.throws(()=>prepare(invalid,person));
+        const missing=structuredClone(person);
+        missing.members[0].country="";
+        assert.throws(()=>prepare(data,missing));
+        assert.equal(redacted.B1.length,1);
+        assert.equal(redacted.B1[0].value,"60");
+    }
+    const altered=structuredClone(data);
+    altered.lines.CA568.B21++;
+    assert.throws(()=>otherDeductions(altered));
+    if(data.lines.CA568.B21>0) {
+        const output=[], classes=new Set();
+        const page={replaceChildren:()=>output.splice(0)};
+        globalThis.document={getElementById:()=>page,body:{classList:{add:v=>classes.add(v),remove:v=>classes.delete(v)}}};
+        let printed=false;
+        globalThis.window={print:()=>{
+            assert(classes.has("print-statement"));
+            assert(output.includes("FEIN 12-3456780 · California SOS 202500001234"));
+            assert(output.includes("Total other deductions") && output.at(-1)===String(data.lines.CA568.B21));
+            assert(!output.some(v=>String(v).includes("123456789")));
+            printed=true;
+        }};
+        printDeductions(data,company,(_,tag,text)=>output.push(text),String);
+        assert(printed && classes.size===0 && output.length===0);
+    }
     const duplicate = structuredClone(person);
     duplicate.members[1].ssn = person.members[0].ssn;
     assert.throws(()=>prepare(data,duplicate));
@@ -240,6 +276,24 @@ def verify(folder, forms, sample, jar):
                     check(all(values["Sch K-1 (568) Form - "+n] == amount for n in ("2012","2014","2015")), "CA allocation")
                 else:
                     check(any(n.endswith(".f1_34[0]") and v == amount for n,v in pairs), "member allocation")
+            if key == "1065":
+                check(any(n.endswith(".c2_1[2]") and v == "3" for n,v in pairs), "domestic LLC")
+                check(any(n.endswith(".f1_15[0]") and v == "04/07/2021" for n,v in pairs), "business date")
+                check(any(n.endswith(".c2_3[0]") and v == "1" for n,v in pairs) == (sample == "members25"), "question 2b")
+            if key == "CA568":
+                check(values["Form 568 - 1018"] == "06/08/2022" and values["Form 568 - 2007"] == "541611", "California details")
+                check(values["Form 568 - 1015 RB"] == "(1) Cash", "LLC accounting method")
+            if key == "B1":
+                check(sample == "members25", "unexpected disclosure")
+                for index, amount in enumerate(("Partner 1","123-45-6789","United States","60"),38):
+                    check(any(n.endswith(f".f1_{index}[0]") and v == amount for n,v in pairs), "Schedule B-1 Part II")
+            if key.startswith("K1-"):
+                role = "c1_4[0]" if key.endswith("01") else "c1_4[1]"
+                check(any(n.endswith("." + role) for n in values), "member role")
+                check(any(n.endswith(".f1_13[0]") and v=="INDIVIDUAL" for n,v in pairs), "partner type")
+            if key.startswith("CAK1-"):
+                for tag, value in [("1027","No"), ("2004","Yes"), ("2005","No")]:
+                    check(values["Sch K-1 (568) Form - "+tag+" RB"] == value, "California member classification")
             if sample == "members25" and key.startswith(("K1-", "CAK1-")):
                 pct, debt, capital = ("60","480","18000") if key.endswith("-01") else ("40","320","12000")
                 if key.startswith("CA"):

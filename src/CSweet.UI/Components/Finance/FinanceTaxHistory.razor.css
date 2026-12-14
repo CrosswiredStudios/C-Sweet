@@ -1,0 +1,12 @@
+.history { border:1px solid var(--edge); border-radius:12px; padding:1rem; min-width:0 }
+.bar { display:flex; flex-wrap:wrap; gap:.6rem; align-items:center }
+.bar > :first-child { margin-right:auto }
+.item { border-top:1px solid var(--edge); padding:.8rem 0 }
+.item:first-of-type { margin-top:.6rem }
+small { display:block; color:var(--soft); line-height:1.5 }
+h4 { margin:1.25rem 0 .25rem }
+p { margin:.55rem 0 }
+summary { cursor:pointer; color:var(--accent); padding:.45rem 0 }
+pre { white-space:pre-wrap; overflow-wrap:anywhere; max-height:22rem; overflow:auto; padding:.8rem; background:var(--tint); border-radius:8px; font-size:.85rem }
+button { border:1px solid var(--edge); background:white; color:var(--accent); border-radius:8px; font:inherit; font-weight:600; padding:.45rem .8rem; cursor:pointer }
+button:hover { background:var(--tint) }

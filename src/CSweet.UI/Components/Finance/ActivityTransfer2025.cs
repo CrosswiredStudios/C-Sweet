@@ -212,6 +212,13 @@ public static partial class ReturnForms2026
             if (terms.Length > 0)
                 AddMemberDetails(member, california, terms[i], profit);
         }
+        // Fixed direct interests only. The offline guide requires an explicit
+        // attribution review before using this roster for Schedule B question 2b.
+        var owners = terms.Select(row => Math.Max(row[0], Math.Max(row[1], row[2])))
+            .Where(share => share >= 50).ToArray();
+        if (owners.Length > 7) throw Invalid();
+        if (owners.Length > 0)
+            result["B1"] = owners.Index().ToDictionary(p => $"percent{p.Index}", p => p.Item);
         return result;
     }
 }

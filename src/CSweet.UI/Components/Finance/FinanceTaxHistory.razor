@@ -1,0 +1,170 @@
+@using CSweet.Contracts.Core
+@implements IDisposable
+@inject HttpClient Http
+
+<section class="history" aria-label="Tax document history">
+    <div class="bar">
+        <strong>Documents &amp; filing history</strong>
+        @if (!_open)
+        {
+            <button @onclick="Load">View history</button>
+        }
+        else
+        {
+            <button disabled="@_busy" @onclick="Load">Refresh history</button>
+            <button @onclick="Close">Hide history</button>
+        }
+    </div>
+    @if (_open)
+    {
+        <p>@_case.Title · @PreparerName</p>
+        @if (_busy)
+        {
+            <small role="status">Checking private records…</small>
+        }
+        else
+        {
+            <h4>Recorded filings · USD books</h4>
+            <small>@(Personal ? "Personal log" : "Shared business log") · Entered by a user. No agency confirmation or link to a particular draft.</small>
+            @if (_filings == null)
+            {
+                <p role="alert">Filing history is unavailable. Check book access and try again.</p>
+            }
+            else if (_filings.Length == 0)
+            {
+                <p>No filing events recorded for this case.</p>
+            }
+            else
+            {
+                @foreach (var group in _filings.GroupBy(e => e.Report.Jurisdiction).OrderBy(g => g.Key != "US").ThenBy(g => g.Key))
+                {
+                    <details>
+                        <summary>@group.Key · @group.First().Report.Outcome · @group.First().Date.ToString("MMM d, yyyy")</summary>
+                        <ol>
+                            @foreach (var item in group)
+                            {
+                                <li>@item.Date.ToString("yyyy-MM-dd") · @item.Report.Outcome</li>
+                            }
+                        </ol>
+                    </details>
+                }
+            }
+            <small>Update the log in Books &amp; planning → Tax center → Filing options.</small>
+            <h4>Private documents</h4>
+            <small>Snapshots from the selected preparer’s retained direct chat. Later edits and offline changes are not included. Keep downloads private.</small>
+            @if (Preparer == null)
+            {
+                <p>Select a preparer to see previous documents.</p>
+            }
+            else if (_documents == null)
+            {
+                <p role="alert">Could not verify document history. Check private chat access and try again.</p>
+            }
+            else if (_documents.Length == 0)
+            {
+                <p>No retained return forms, workpapers, checks or review packets for this case.</p>
+            }
+            else
+            {
+                @foreach (var doc in _documents.Take(_limit))
+                {
+                    <div class="item" @key="doc.Id">
+                        <div class="bar">
+                            <span>
+                                <b>@doc.Kind</b> · @doc.Status
+                                <small>@doc.Created.UtcDateTime.ToString("MMM d, yyyy · HH:mm") UTC · #@doc.Sequence</small>
+                            </span>
+                            <button aria-expanded="@(_selected == doc.Id ? "true" : "false")" @onclick="() => Toggle(doc.Id)">
+                                @(_selected == doc.Id ? "Close copy" : "View copy")
+                            </button>
+                        </div>
+                        @if (_selected == doc.Id)
+                        {
+                            <p>Historical copy. Check for newer answers and regenerate before filing.</p>
+                            <pre tabindex="0">@doc.Body</pre>
+                            <div class="bar">
+                                <button @onclick="() => Save(doc)">Download text</button>
+                                @if (doc.Exportable)
+                                {
+                                    <button @onclick="() => DownloadDraft.InvokeAsync(doc.Body)">Recreate draft ZIP</button>
+                                }
+                            </div>
+                        }
+                    </div>
+                }
+                @if (_documents.Length > _limit)
+                {
+                    <button @onclick="() => _limit += 10">Show older documents</button>
+                }
+            }
+        }
+    }
+</section>
+
+@code {
+    [Parameter] public Guid Organization { get; set; }
+    [Parameter] public Guid Member { get; set; }
+    [Parameter] public Guid? Preparer { get; set; }
+    [Parameter] public string? PreparerName { get; set; }
+    [Parameter] public int Year { get; set; }
+    [Parameter] public bool Personal { get; set; }
+    [Parameter] public string Alias { get; set; } = "";
+    [Parameter] public EventCallback<(string Name, string Text)> DownloadText { get; set; }
+    [Parameter] public EventCallback<string> DownloadDraft { get; set; }
+    private TaxCaseHistory _case = default!;
+    private TaxCaseHistory.Snapshot[]? _documents;
+    private FilingEntry[]? _filings;
+    private Guid? _selected;
+    private CancellationTokenSource? _request;
+    private int _limit;
+    private bool _open, _busy;
+
+    protected override void OnParametersSet()
+    {
+        var scope = new TaxCaseHistory(Organization, Member, Preparer, Personal, Year, Alias);
+        if (scope != _case) Close();
+        _case = scope;
+    }
+
+    private async Task Load()
+    {
+        Close();
+        _open = _busy = true;
+        _limit = 10;
+        var source = _case;
+        using var request = _request = new CancellationTokenSource();
+        try
+        {
+            var docs = await source.ReadAsync(Http, request.Token);
+            if (!request.IsCancellationRequested) _documents = docs;
+        }
+        catch (Exception e) when (ReadError(e)) { }
+        try
+        {
+            if (request.IsCancellationRequested) return;
+            var entries = await source.FilingsAsync(Http, request.Token);
+            if (!request.IsCancellationRequested) _filings = entries;
+        }
+        catch (Exception e) when (ReadError(e)) { }
+        finally
+        {
+            if (_request == request) { _busy = false; _request = null; }
+        }
+    }
+
+    private static bool ReadError(Exception e) =>
+        e is HttpRequestException or InvalidDataException or System.Text.Json.JsonException or OperationCanceledException;
+    private void Toggle(Guid id) => _selected = _selected == id ? null : id;
+    private Task Save(TaxCaseHistory.Snapshot doc) =>
+        DownloadText.InvokeAsync(($"tax-{_case.Title.Replace(' ', '-')}-{doc.Sequence}.txt", doc.Body));
+    private void Close()
+    {
+        _request?.Cancel();
+        _request = null;
+        _documents = null;
+        _filings = null;
+        _selected = null;
+        _open = _busy = false;
+    }
+    public void Dispose() => Close();
+}

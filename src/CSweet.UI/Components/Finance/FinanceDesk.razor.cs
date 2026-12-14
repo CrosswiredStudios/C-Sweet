@@ -95,7 +95,7 @@ public partial class FinanceDesk
         _message = "Selected " + CaseTitle + ". Send a message to open or resume this case.";
     }
     private FinanceColleague? Agent => _directory?.Agents.FirstOrDefault(a => a.Id == _recipient);
-    private IEnumerable<ArtifactDocumentSummary> Recent => _documents.Where(d => d.DocumentType == "Report").OrderByDescending(d => d.UpdatedAt).Take(3);
+    private IEnumerable<ArtifactDocumentSummary> Recent => _documents.Where(d => d.DocumentType == "Report" && d.ArchivedAt == null).OrderByDescending(d => d.UpdatedAt).Take(3);
     private Dictionary<string, string> Prompts
     {
         get
@@ -215,6 +215,8 @@ public partial class FinanceDesk
     {
         if (_personal == personal || _busy) return Task.CompletedTask;
         _personal = personal;
+        _showArchived = false;
+        _filesRequest++;
         _panel = null; _recipient = _document = _chosenTaxAgent = null; _answer = _alias = _entity = _entityInput = ""; _stage = null; _field = "states";
         _documents = []; _docError = null; _view = null; _query = new(); _year = DateTime.UtcNow.Year;
         Go("overview");
@@ -226,15 +228,42 @@ public partial class FinanceDesk
             await LoadFiles();
         });
     }
+    private int _completedReplies;
+    private Task OnReplyCompleted()
+    {
+        _completedReplies++;
+        return LoadFiles();
+    }
+
+    private bool _showArchived;
+    private int _filesRequest;
+    private Task ToggleArchived() => Execute(async () =>
+    {
+        if (_personal) return;
+        _showArchived = !_showArchived;
+        _document = null;
+        await LoadFiles();
+    });
+
     private async Task LoadFiles()
     {
         if (_personal) return;
+        int request = ++_filesRequest;
         try
         {
-            var docs = await Http.GetFromJsonAsync<List<ArtifactDocumentSummary>>($"api/organizations/{OrganizationId}/documents?includeArchived=false", _life.Token);
-            if (!_personal) { _documents = docs ?? []; _docError = null; }
+            string archived = _showArchived ? "true" : "false";
+            var docs = await Http.GetFromJsonAsync<List<ArtifactDocumentSummary>>(
+                $"api/organizations/{OrganizationId}/documents?includeArchived={archived}", _life.Token);
+            if (_personal || request != _filesRequest) return;
+            _documents = (docs ?? []).Where(d => d.OrganizationId == OrganizationId && (_showArchived || d.ArchivedAt == null)).ToList();
+            _docError = null;
         }
-        catch (Exception) { _documents = []; _docError = "Could not refresh company documents. Check your access."; }
+        catch (Exception)
+        {
+            if (_personal || request != _filesRequest) return;
+            _documents = [];
+            _docError = "Could not refresh company documents. Check your access.";
+        }
     }
     private Task FullReload() => Execute(async () =>
     {

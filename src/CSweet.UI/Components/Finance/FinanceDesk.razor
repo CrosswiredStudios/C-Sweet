@@ -157,6 +157,10 @@
                             </div>
                             <FinanceTaxOrganizer Year="_year" @key="(OrganizationId, CaseTitle, _recipient)" Personal="_personal" Stage="text => Suggest(text)" />
                         }
+                        <FinanceTaxHistory @key="(OrganizationId, _directory.MemberId, CaseTitle, _recipient, _completedReplies)"
+                            Organization="OrganizationId" Member="_directory.MemberId" Preparer="_recipient"
+                            Personal="_personal" Year="_year" Alias="@SelectedEntity" PreparerName="@Agent?.Name"
+                            DownloadText="item => Execute(() => Download(item.Name, item.Text))" DownloadDraft="DownloadForms" />
                         <button class="link" @onclick='()=>Go("books")'>Open books, tax checklist and year-end exports →</button>
                         @if(_personal)
                         {
@@ -226,7 +230,8 @@
                 else if(_tab=="files")
                 {
                     <FinanceFiles OrganizationId="OrganizationId" Directory="_directory" Documents="_documents" Selected="_document"
-                        SelectedChanged="SelectDocument" Reload="LoadFiles" ReviewWith="ReviewDocument"/>
+                        SelectedChanged="SelectDocument" Reload="LoadFiles" ReviewWith="ReviewDocument"
+                        ShowArchived="_showArchived" ToggleArchived="ToggleArchived"/>
                 }
                 else if(_view?.Report is not {} r)
                 {
@@ -313,7 +318,7 @@
                         }
                         <ContextualAgentChat @key="ChatKey" @ref="_panel" OrganizationId="OrganizationId"
                             MemberId="_directory.MemberId" Recipient="selected.Id" Name="@selected.Name" ContextLabel="@ChatLabel"
-                            Suggestions="Prompts" Prefix="@Prefix" Completed="LoadFiles" AttachmentCommand="@(_personal && _tab=="tax"?"read w2":_tab=="books"?"review document":null)"
+                            Suggestions="Prompts" Prefix="@Prefix" Completed="OnReplyCompleted" AttachmentCommand="@(_personal && _tab=="tax"?"read w2":_tab=="books"?"review document":null)"
                             AttachmentNotice="@(_tab=="books"?"Choose your Financial Document Reviewer first. Redact identifiers. The configured provider receives the whole file and it stays in chat history.":"Choose a redacted W-2 image or PDF up to 10 MB. Check the original before confirming.")">
                             <CompletedAnswerTools Context="answer">
                                 @if (_tab == "tax" && TaxMode && (_year is 2025 or 2026) &&

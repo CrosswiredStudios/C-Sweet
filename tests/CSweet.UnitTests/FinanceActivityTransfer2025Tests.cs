@@ -76,6 +76,14 @@ public sealed partial class BankAccountsRenderingTests
         using var archive = new ZipArchive(new MemoryStream(bytes));
         using var reader = new StreamReader(archive.GetEntry("Start.html")!.Open());
         string page = reader.ReadToEnd();
+        Assert.NotNull(archive.GetEntry("B1.pdf"));
+        Assert.Contains("\"B1\":{\"percent0\":60}", page);
+        // Test the inclusive cutoff using a different ownership dimension than profit.
+        var equalCapital = reply.Replace("|60,60,60,", "|60,60,50,").Replace("|40,40,40,", "|40,40,50,");
+        Assert.NotEqual(reply, equalCapital);
+        using var second = new ZipArchive(new MemoryStream(ReturnForms2026.CreateOfficialTransfer(title, equalCapital)));
+        using var guide = new StreamReader(second.GetEntry("Start.html")!.Open());
+        Assert.Contains("\"B1\":{\"percent0\":60,\"percent1\":50}", guide.ReadToEnd());
         foreach (string amount in new[] { "\"D5\":480", "\"D5\":320", "\"L6\":18000", "\"L6\":12000" })
             Assert.Equal(3, page.Split(amount).Length);
         foreach (var wrong in new[] { reply.Replace("|60,60,", "|60,59,"),
@@ -167,6 +175,7 @@ public sealed partial class BankAccountsRenderingTests
         using var archive = new ZipArchive(new MemoryStream(bytes));
         using var reader = new StreamReader(archive.GetEntry("Start.html")!.Open());
         string guide = reader.ReadToEnd();
+        Assert.Null(archive.GetEntry("B1.pdf"));
         Assert.Contains("\"K14a\":20000", guide);
         Assert.Contains("\"K14c\":30000", guide);
         Assert.Contains("\"14c\":18000", guide);

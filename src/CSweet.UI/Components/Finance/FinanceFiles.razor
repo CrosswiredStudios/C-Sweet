@@ -4,16 +4,26 @@
     <div class="between"><h2>Company documents</h2><button class="link" @onclick="()=>Reload.InvokeAsync()">Refresh</button></div>
     <div class="controls">
         <label>Find by title or author<input type="search" maxlength="120" @bind="_search" @bind:event="oninput"/></label>
+        <button class="link" aria-pressed="@ShowArchived.ToString().ToLowerInvariant()" @onclick="()=>ToggleArchived.InvokeAsync()">
+            @(ShowArchived ? "Hide archived" : "Include archived")
+        </button>
         <label>Show<select @bind="_reports"><option value="true">Reports</option><option value="false">All accessible files</option></select></label>
     </div>
     @if(Selected is Guid id && Documents.FirstOrDefault(d=>d.Id==id) is {} selected)
     {
         <div class="notice stack">
             <b>@selected.Title · v@selected.LatestRevisionNumber</b>
-            <p>Use Access to grant your preparer view access to this document, including past and future revisions. The preparer checks the accepted revision, or the latest if none is accepted. This does not share bank accounts or receipts.</p>
-            <button class="primary" @onclick="()=>ReviewWith.InvokeAsync(id)">Prepare a tax review request</button>
+            @if (selected.ArchivedAt != null)
+            {
+                <p>Archived @selected.ArchivedAt.Value.ToString("MMM d, yyyy"). Open History to review past revisions.</p>
+            }
+            else
+            {
+                <p>Use Access to grant your preparer view access to this document, including past and future revisions. The preparer checks the accepted revision, or the latest if none is accepted. This does not share bank accounts or receipts.</p>
+                <button class="primary" @onclick="()=>ReviewWith.InvokeAsync(id)">Prepare a tax review request</button>
+            }
         </div>
-        <ArtifactWorkspace @key="id" OrganizationId="OrganizationId" ArtifactId="id" CanDecide="true"
+        <ArtifactWorkspace @key="id" OrganizationId="OrganizationId" ArtifactId="id" CanDecide="@(selected.ArchivedAt == null)" ReviewOnly="@(selected.ArchivedAt != null)"
                            InstallationChoices="Choices" Closed="()=>SelectedChanged.InvokeAsync(null)" Changed="_=>Reload.InvokeAsync()"/>
     }
     @if(!Results.Any()){<p>No matching documents. You can save a cash flow report from Reports.</p>}
@@ -22,7 +32,7 @@
         {
             <button class="line" @onclick="()=>SelectedChanged.InvokeAsync(doc.Id)">
                 <span><b>@doc.Title</b><small>@doc.CreatorDisplayName · @doc.UpdatedAt.ToString("MMM d, yyyy") · v@doc.LatestRevisionNumber</small></span>
-                <span>@doc.Status →</span>
+                <span>@(doc.ArchivedAt != null ? "Archived · " : "")@doc.Status →</span>
             </button>
         }
     </div>
@@ -35,6 +45,8 @@
     [Parameter,EditorRequired] public List<ArtifactDocumentSummary> Documents {get;set;}=[];
     [Parameter] public Guid? Selected {get;set;}
     [Parameter] public EventCallback<Guid?> SelectedChanged {get;set;}
+    [Parameter] public bool ShowArchived { get; set; }
+    [Parameter] public EventCallback ToggleArchived { get; set; }
     [Parameter] public EventCallback Reload {get;set;}
     [Parameter] public EventCallback<Guid> ReviewWith {get;set;}
     private string _search="";
@@ -42,6 +54,6 @@
     private int _count=20;
     private Dictionary<Guid,string> Choices=>Directory.Agents.DistinctBy(a=>a.InstallationId)
         .ToDictionary(a=>a.InstallationId,a=>$"{a.Name} · {a.Role}");
-    private IEnumerable<ArtifactDocumentSummary> Results=>Documents.Where(d=>(!_reports || d.DocumentType=="Report")
+    private IEnumerable<ArtifactDocumentSummary> Results=>Documents.Where(d=>(ShowArchived || d.ArchivedAt == null) && (!_reports || d.DocumentType=="Report")
         && $"{d.Title} {d.CreatorDisplayName}".Contains(_search.Trim(),StringComparison.OrdinalIgnoreCase)).OrderByDescending(d=>d.UpdatedAt);
 }
