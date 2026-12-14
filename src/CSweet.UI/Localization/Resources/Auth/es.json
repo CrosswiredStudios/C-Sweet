@@ -48,7 +48,7 @@
   "Register.Choice.Lead": "En ambos casos, la Sede central se ejecuta en este equipo. Elige si inicia sesión con una cuenta de C-Sweet.",
   "Register.Choice.Legend": "Tipo de configuración",
   "Register.Choice.Hosted.Title": "Alojado",
-  "Register.Choice.Hosted.Body": "Inicia sesión con una cuenta de C-Sweet. C-Sweet proporciona el inicio de sesión, la detección y el acceso remoto para esta Sede central.",
+  "Register.Choice.Hosted.Body": "Vincula gratis tu instancia personal. Inicia sesión con tu cuenta de C-Sweet para encontrar esta sede en la aplicación móvil.",
   "Register.Choice.Private.Title": "Privado",
   "Register.Choice.Private.Body": "Crea un administrador local en esta Sede central. No necesitas una cuenta de C-Sweet.",
   "Register.Hosted.Eyebrow": "Configuración alojada",

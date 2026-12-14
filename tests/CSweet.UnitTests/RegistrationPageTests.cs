@@ -157,6 +157,8 @@ public sealed class RegistrationPageTests
         var html = await h.Html();
         Assert.Contains("How will you run C-Sweet?", html);
         Assert.Contains("value=\"hosted\"", html);
+        Assert.Contains("free", html);
+        Assert.Contains("mobile app", html);
         Assert.Contains("value=\"private\"", html);
         Assert.DoesNotContain("register-name", html);
         await h.Preview("choice", "aurora");

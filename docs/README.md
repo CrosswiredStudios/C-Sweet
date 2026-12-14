@@ -26,6 +26,7 @@ The normative plugin contract, grant lifecycle, proxy policy, administrator runb
 
 ## Product and platform guides
 
+- [Free hosted services for your personal Headquarters](hosted-services.md) covers mobile access, sign-in, plugin connections and tax filing options.
 - [Feature proposals and product specifications](features/README.md)
 - [Hosted platform and hybrid Offices](features/hosted-platform/README.md) — reviewable product, connectivity, pricing, and hosting design.
 - [Docker deployment](deployment/docker.md)

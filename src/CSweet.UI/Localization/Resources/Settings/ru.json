@@ -62,6 +62,8 @@
   "Settings.Section.SourceControl.Description": "Подключите GitHub и проверьте хранилище репозиториев.",
   "Settings.Section.Plugins.Title": "Плагины",
   "Settings.Section.Plugins.Description": "Просматривайте пакеты, профили подключений и выданные права доступа.",
+  "Settings.Section.Connections.Title": "Подключения",
+  "Settings.Section.Connections.Description": "Настройте мобильный доступ и вход через поддерживаемые плагины.",
   "Settings.Section.Communications.Title": "Коммуникации",
   "Settings.Section.Communications.Description": "Подключите приложения для общения к выбранной компании.",
   "Settings.Section.Security.Title": "Безопасность",

@@ -149,6 +149,13 @@ public sealed class OnboardingWorkspaceRenderingTests
             Assert.Equal(3, System.Text.RegularExpressions.Regex.Matches(html, "class=\"connection-option\"").Count);
             Assert.Contains("Use C-Sweet hosting", html);
             Assert.Contains(">Free</span>", html);
+            Assert.Contains("without running another service", html);
+            Assert.Contains("C-Sweet mobile app", html);
+            Assert.Contains("each plugin", html);
+            Assert.Contains("Filing options", html);
+            Assert.Contains("submit your return on the filing site", html);
+            Assert.Contains("docs/hosted-services.md", html);
+            Assert.DoesNotContain(api.Paths, path => path.EndsWith("/probe") || path.EndsWith("/phone-setup"));
             Assert.Contains("Host my own", html);
             Assert.Contains("Decide later", html);
             Assert.DoesNotContain("Service address", html);

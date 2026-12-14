@@ -82,6 +82,8 @@ AppHost starts the trusted Headquarters services, PostgreSQL, and SearXNG search
 
 Create the root administrator, save the **ten offline recovery codes**, and configure your model provider and Personal Assistant. Email and marketplace discovery are optional. For agents, follow **Agent Execution** setup to install Office, verify its signed package, create a one-use enrollment, compare the machine fingerprint, and approve it. Wait for healthy status and current builder/runtime certification before expecting agent work to run.
 
+At **Connections**, choose **Use C-Sweet hosting** to connect your personal instance for free. Headquarters keeps running on your machine while C-Sweet runs the service for mobile access and supported plugin sign-ins. [Compare hosted connections, self-hosting and deciding later](docs/hosted-services.md).
+
 > [!IMPORTANT]
 > The first visitor to a fresh instance can claim the root administrator account. Complete registration and onboarding on a trusted network before exposing the app publicly.
 

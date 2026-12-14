@@ -82,6 +82,7 @@ public sealed class SettingsWorkspaceRenderingTests
     {
         var html = await RenderAsync(typeof(Settings), new SettingsApi());
         foreach (var section in SettingsSections.All) Assert.Contains($"href=\"{section.Url}\"", html);
+        Assert.Contains("href=\"/settings/connections\"", html);
         Assert.DoesNotContain("Marketplace", html);
         Assert.DoesNotContain("/settings/agents/marketplace", html);
         var page = TestLocalization.Inject(new Settings());

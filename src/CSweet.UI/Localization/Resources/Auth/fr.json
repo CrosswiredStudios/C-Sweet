@@ -48,7 +48,7 @@
   "Register.Choice.Lead": "Dans les deux cas, le Siège s’exécute sur cette machine. Choisissez s’il se connecte avec un compte C-Sweet.",
   "Register.Choice.Legend": "Type de configuration",
   "Register.Choice.Hosted.Title": "Hébergé",
-  "Register.Choice.Hosted.Body": "Connectez-vous avec un compte C-Sweet. C-Sweet fournit la connexion, la découverte et l’accès à distance pour ce Siège.",
+  "Register.Choice.Hosted.Body": "Associez gratuitement votre instance personnelle. Connectez-vous avec votre compte C-Sweet pour retrouver ce siège dans l’application mobile.",
   "Register.Choice.Private.Title": "Privé",
   "Register.Choice.Private.Body": "Créez un administrateur local sur ce Siège. Aucun compte C-Sweet n’est nécessaire.",
   "Register.Hosted.Eyebrow": "Configuration hébergée",

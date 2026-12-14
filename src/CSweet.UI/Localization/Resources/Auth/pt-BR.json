@@ -48,7 +48,7 @@
   "Register.Choice.Lead": "Em ambos os casos, a Sede roda nesta máquina. Escolha se ela entra com uma conta C-Sweet.",
   "Register.Choice.Legend": "Tipo de configuração",
   "Register.Choice.Hosted.Title": "Hospedado",
-  "Register.Choice.Hosted.Body": "Entre com uma conta C-Sweet. O C-Sweet fornece login, descoberta e acesso remoto para esta Sede.",
+  "Register.Choice.Hosted.Body": "Vincule sua instância pessoal gratuitamente. Entre com sua conta C-Sweet para encontrar esta Sede no aplicativo móvel.",
   "Register.Choice.Private.Title": "Privado",
   "Register.Choice.Private.Body": "Crie um administrador local nesta Sede. Não é preciso ter uma conta C-Sweet.",
   "Register.Hosted.Eyebrow": "Configuração hospedada",

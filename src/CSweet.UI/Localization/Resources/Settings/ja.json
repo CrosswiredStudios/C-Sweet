@@ -62,6 +62,8 @@
   "Settings.Section.SourceControl.Description": "GitHub を接続し、リポジトリのストレージを確認します。",
   "Settings.Section.Plugins.Title": "プラグイン",
   "Settings.Section.Plugins.Description": "パッケージ、接続プロファイル、アクセス許可を確認します。",
+  "Settings.Section.Connections.Title": "接続",
+  "Settings.Section.Connections.Description": "モバイルアクセスと対応プラグインのサインインを設定します。",
   "Settings.Section.Communications.Title": "コミュニケーション",
   "Settings.Section.Communications.Description": "選択中の会社にコミュニケーションアプリを接続します。",
   "Settings.Section.Security.Title": "セキュリティ",
