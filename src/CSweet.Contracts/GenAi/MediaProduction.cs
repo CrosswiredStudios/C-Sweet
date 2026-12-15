@@ -25,6 +25,7 @@ public sealed record MediaProduction(IReadOnlyList<MediaExport> Exports, bool Lo
     IReadOnlyList<string>? Shots = null, int ShotSeconds = 5,
     IReadOnlyList<MediaCaption>? Captions = null, bool FirstLast = false, bool GenerateAudio = false)
 {
+    public SpatialControl? Control { get; init; }
     public bool ReferenceVideo { get; init; }
     public bool ContinuousShots { get; init; }
 }
@@ -32,4 +33,17 @@ public sealed record MediaProduction(IReadOnlyList<MediaExport> Exports, bool Lo
 public sealed record MediaCaption(double Start, double End, string Text)
 {
     public bool Callout { get; init; }
+}
+
+/// <summary>One still guide. Prepared guides already contain skeletons, depth or edges.</summary>
+public sealed record SpatialControl(string Kind, bool Prepared = false, double Strength = 1)
+{
+    public void Validate(MediaProduction plan, int sources)
+    {
+        if (Kind is not ("pose" or "depth" or "composition") || !double.IsFinite(Strength) ||
+            Strength is <= 0 or > 2 || sources != 1 || plan.Local || !plan.LocalOnly ||
+            plan.Combine != "single" || plan.Variants != 1 || plan.ReferenceVideo || plan.FirstLast ||
+            plan.GenerateAudio || plan.ImageTool != null || plan.Shots != null || plan.ContinuousShots)
+            throw new ArgumentException("Choose one still guide for pose, depth or composition with strength above 0 and up to 2. Use one local generation without other conditioning.");
+    }
 }
