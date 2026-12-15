@@ -29,18 +29,22 @@ pass and starts another scan after 30 seconds. It includes older projects even w
 An existing pipeline or an explicit source-only decision stops discovery. Restarting a company, reopening
 completed work and replaying integrations are unnecessary.
 
-`PipelineAssessment.ReconcileAsync` checks project membership, grants, repository access, certified
-providers and planning terms matching catalog recipe names. It sends the selected employee one durable
-`work.pipeline.assess.v1` assignment for the current inputs. The SDK reads current status and eligible
-providers again. It proposes a single matching web recipe. When selection
-is ambiguous, the project manager receives a readiness notification. The project's pipeline panel shows
-the next action. Review the provider, repository, lockfile, build script and output root before approval.
-Only use a framework-specific recipe if the project meets its lint, test and capture prerequisites.
+`PipelineAssessment.ReconcileAsync` checks membership, grants, repository access and certified providers.
+The team records a `PipelineSelectionOptions` object as decision type data. Key each option by the
+provider installation ID in N format. Include the exact definition, provider, recipe, target, configuration
+and optional site root. A null site root keeps the build package-only. A pinned plan exposes a site only
+when a matching decision specifies its directory.
+
+One durable `work.pipeline.assess.v1` assignment carries the selected option. The SDK rechecks eligibility.
+Planning text, legacy keywords and provider names cannot select a recipe. Missing or conflicting choices
+surface for review. The team can submit an explicit proposal using `ProposeAsync`. Review the exact
+tool, prerequisites, output and package permissions before granting access.
 
 `PipelineAuthority` requires an approved or active project, current build, validation and preview delegation,
 a connected authorized repository, a qualified assigned builder, signed certified provider and existing Office capacity.
-An assessed web proposal also requires delegated certified selection, a matching provider decision and a recipe
-matching the plan, with the standard web target, empty configuration and `dist` output. A plan with a pinned build
+An assessed proposal also requires delegated selection and an exact match to the current decision.
+Reserve `routine-certified-toolchain-selection` or `pipeline-activation` for human review when the owner
+wants to control the stack. A plan with a pinned build
 must match its specification. Explicit human reservations, expired policy, discretionary proposals and replacements
 stay with the owner. Delegated authority is checked again before dispatch.
 

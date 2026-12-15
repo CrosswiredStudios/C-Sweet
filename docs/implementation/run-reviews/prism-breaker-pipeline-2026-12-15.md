@@ -59,3 +59,15 @@ Read-only inspection of commit `123bda00` found 63 distinct lockfile tarballs wi
 `VerifiedPackageService.FetchAsync` shares verified public bytes across QA builds and Office Compute requests on the same Execution Gateway. The 256 MiB memory cache expires idle entries after 30 minutes and starts cold on restart. No grants are cached. Concurrent misses for a pin share a download. Compute uses the signed dispatch, current dispatch lease, Office pool and two live grants through `ComputeDependencyAccess.FetchPackageAsync`. QA uses the current claim, installation, project pins and certification through `BuildPackageRestore.AuthorizedAsync`. Deploy Headquarters before Office. Existing Offices retain their previous restore path until updated.
 
 The installation, owner decision and subsequent QA claims are separate from the automated tests. Preserve the original work and check each reservation against its original commit after recovery.
+
+## Owner approval and observed recovery
+
+The GitHub-backed update installed Node TypeScript 1.2.0. Six Office certification fixtures passed on the existing image. The owner explicitly authorized the 63 npm URL and SHA-512 pairs for this project and retry of the seven original commits. The operator used Approve and resume builds once in Project Delivery. The resulting pipeline revision was 2. Seven reservations retained their original commits with one retry each.
+
+Between 13:00 and 13:05 Pacific all seven retries restored dependencies and stopped at the missing lint script. QA had no playable build to claim. The Phaser recipe calls the sample's TypeScript check lint. These commits call it typecheck. Their test command also differs from the recipe's test and smoke setup. No check was waived, no alternative recipe was approved and no project source was changed.
+
+## Team build selection
+
+The feasibility decision selected Phaser. The SDK independently ranked frameworks from words in the plan. The commits use Vite and TypeScript. A keyword match cannot resolve that divergence. The team must reconcile the build with its technical decision. An owner can reserve the decision or choose whether to authorize a proposed change.
+
+For new assessments, PipelineAssessment.SelectedPipeline reads only the selected decision option. ProjectPipelineClient validates availability and passes the exact selection to the builder proposal. PipelineAuthority.DelegationGapAsync checks that decision again before delegated activation. Existing owner approvals stay in force. A legacy provider-only decision cannot authorize a new automatic selection. The restart tests exercise an unrelated recipe and output directory with conflicting planning text. They do not demonstrate live QA recovery.

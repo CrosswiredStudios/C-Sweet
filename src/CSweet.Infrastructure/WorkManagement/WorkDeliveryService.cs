@@ -332,10 +332,10 @@ public sealed partial class WorkDeliveryService(CSweetDbContext db, IScopedActio
                 e.ToolchainDefinitionId == d.Id && e.ProviderInstallationId == spec.ProviderInstallationId &&
                 e.RevokedAt == null && e.ExpiresAt > now)).Select(d => d.DefinitionJson).SingleOrDefaultAsync(ct);
         if (definition is null) return;
-        using var catalog = JsonDocument.Parse(definition);
-        var modes = catalog.RootElement.TryGetProperty("previewModes", out var previews) && previews.ValueKind == JsonValueKind.Array
-            ? previews.EnumerateArray().Select(x => x.GetString()).ToArray() : [];
-        var webRoot = modes.Contains("web-static") ? "." : modes.Contains("live-web") && spec.TargetKey == "web" ? "dist" : null;
+        // Preview capability alone does not identify which directory the team wants to expose.
+        var choices = await PipelineAssessment.CurrentDecisionsAsync(db, plan.OrganizationId, plan.WorkstreamId, ct);
+        var webRoot = choices is [var decision] && PipelineAssessment.SelectedPipeline(decision) is { } selection &&
+            PipelineAssessment.SameBuild(spec, selection.Build) ? selection.WebRoot : null;
         var pipeline = new ProjectPipeline { Id = Guid.NewGuid(), WorkstreamId = plan.WorkstreamId, OrganizationId = plan.OrganizationId,
             RepositoryId = branches[0].RepositoryId, InstallationId = installation, ActorId = actor, Revision = 1,
             Specification = Encode(spec), WebRoot = webRoot, CreatedAt = now };

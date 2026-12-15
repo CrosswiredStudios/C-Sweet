@@ -11,7 +11,7 @@ namespace CSweet.Infrastructure.WorkManagement;
 
 public static class PipelineAuthority
 {
-    private const string Selection = "routine-certified-toolchain-selection";
+    internal const string Selection = "routine-certified-toolchain-selection";
     private static readonly string[] Required = ["build", "validation", "preview"];
 
     public static async Task EvaluateAsync(CSweetDbContext db, ProjectPipeline pipeline, ProjectEnvironments env,
@@ -110,25 +110,30 @@ public static class PipelineAuthority
             return "The approved project repository must be connected and available.";
         if (branches[0].Build is { } approved)
         {
-            if (approved.ToolchainDefinitionId != spec.ToolchainDefinitionId ||
-                approved.ProviderInstallationId != spec.ProviderInstallationId || approved.RecipeKey != spec.RecipeKey ||
-                approved.TargetKey != spec.TargetKey || !JsonElement.DeepEquals(approved.Configuration, spec.Configuration))
+            if (!PipelineAssessment.SameBuild(approved, spec))
                 return "The proposal differs from the approved delivery specification.";
         }
         else if (env.AssessmentId == null || env.AssessmentPlanId != plan.Id ||
             env.AssessmentRepositoryId != p.RepositoryId || env.AssessmentInstallationId != p.InstallationId ||
-            !allowed.Contains(Selection) || spec.TargetKey != "web" || p.WebRoot != "dist" ||
-            spec.Configuration.ValueKind != JsonValueKind.Object || spec.Configuration.EnumerateObject().Any() ||
-            (await PipelineAssessment.MatchTermsAsync(db, plan, [spec.RecipeKey.Split('.')[0]], ct)).Length != 1)
-            return "Only the assigned builder's standard web assessment can activate automatically.";
+            !allowed.Contains(Selection))
+            return "Only the assigned builder can activate a delegated assessment.";
 
-        var choices = await db.WorkstreamDecisions.AsNoTracking().Where(d => d.OrganizationId == org &&
-            d.WorkstreamId == project && d.AuthorityRuleKey == Selection && d.SupersededByDecisionId == null)
-            .Select(d => new { d.Status, d.SelectedOptionId, d.DecidedByOrganizationUserId }).ToListAsync(ct);
-        if (choices.Count == 0 && branches[0].Build == null || choices.Any(d => d.Status != "Decided" ||
-            d.DecidedByOrganizationUserId == null || !Guid.TryParse(d.SelectedOptionId, out var selected) ||
-            selected != spec.ProviderInstallationId))
-            return "A current toolchain decision must select this certified provider.";
+        var choices = await PipelineAssessment.CurrentDecisionsAsync(db, org, project, ct);
+        if (choices.Length > 1 || choices.Length == 0 && branches[0].Build == null)
+            return "A single current project decision must identify the build.";
+        if (choices is [var decision])
+        {
+            if (decision.Status != "Decided" || decision.DecidedByOrganizationUserId == null ||
+                !Guid.TryParse(decision.SelectedOptionId, out var provider) || provider != spec.ProviderInstallationId)
+                return "A current toolchain decision must select this certified provider.";
+            // Retain an active legacy grant or an explicit approved plan. A provider alone cannot select a new build.
+            if (decision.TypeDataJson != null || (p.Status != "Active" && branches[0].Build == null))
+            {
+                var choice = PipelineAssessment.SelectedPipeline(decision);
+                if (choice == null || choice.WebRoot != p.WebRoot || !PipelineAssessment.SameBuild(choice.Build, spec))
+                    return "Review the exact build and output selected for this project.";
+            }
+        }
 
         if (!await db.CoreOrganizationUsers.AnyAsync(u => u.OrganizationId == org && u.Id == p.ActorId &&
                 u.AgentInstallationId == p.InstallationId && u.IsActive && u.ArchivedAt == null &&
@@ -140,11 +145,11 @@ public static class PipelineAuthority
             !await ProjectPipelines.GrantedAsync(db, p.InstallationId, org, ProjectPipelineCapabilities.Propose, ct) ||
             !await ProjectPipelines.GrantedAsync(db, p.InstallationId, org, DeliveryEvidenceCapabilityNames.BuildRequestV2, ct))
             return "The project builder needs current proposal and build access.";
-        return await ProviderGapAsync(db, org, spec, now, ct, branches[0].Build == null);
+        return await ProviderGapAsync(db, org, spec, now, ct, p.WebRoot != null);
     }
 
     internal static async Task<string?> ProviderGapAsync(CSweetDbContext db, Guid org, WorkDeliveryBuildSpecification spec,
-        DateTimeOffset now, CancellationToken ct, bool requiresLiveWeb = false)
+        DateTimeOffset now, CancellationToken ct, bool requiresWeb = false)
     {
         var certified = await (from e in db.ToolchainInstallationEligibilities
             join d in db.ToolchainAdapterDefinitions on e.ToolchainDefinitionId equals d.Id
@@ -161,9 +166,9 @@ public static class PipelineAuthority
             select d.DefinitionJson).FirstOrDefaultAsync(ct);
         if (certified == null) return "A certified provider and existing Office build capacity are required.";
         using var manifest = JsonDocument.Parse(certified);
-        if (requiresLiveWeb && (!manifest.RootElement.TryGetProperty("previewModes", out var modes) ||
-            !modes.EnumerateArray().Any(m => m.GetString() == "live-web")))
-            return "The selected provider must support live web preview.";
+        if (requiresWeb && (!manifest.RootElement.TryGetProperty("previewModes", out var modes) ||
+            !modes.EnumerateArray().Any(m => m.GetString() is "live-web" or "web-static")))
+            return "The selected provider must support web preview.";
         if (!manifest.RootElement.GetProperty("recipes").EnumerateArray().Any(r =>
                 r.GetProperty("key").GetString() == spec.RecipeKey &&
                 r.GetProperty("targetKeys").EnumerateArray().Any(t => t.GetString() == spec.TargetKey) &&

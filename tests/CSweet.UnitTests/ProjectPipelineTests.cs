@@ -27,13 +27,45 @@ public sealed class ProjectPipelineTests
         public override string Version => "1.0.0";
     }
 
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(".", true)]
+    [InlineData("web/client", true)]
+    [InlineData("../secrets", false)]
+    public void DecisionBindsOneExactBuildAndSafeSite(string? root, bool valid)
+    {
+        var provider = Guid.NewGuid();
+        var spec = new WorkDeliveryBuildSpecification(Guid.NewGuid(), provider, "custom", "target",
+            JsonSerializer.SerializeToElement(new { output = "selected" }));
+        var decision = new WorkstreamDecisionRecord { Status = "Decided", DecidedByOrganizationUserId = Guid.NewGuid(),
+            SelectedOptionId = provider.ToString("N") };
+        Assert.Null(PipelineAssessment.SelectedPipeline(decision));
+        decision.TypeDataJson = "{";
+        Assert.Null(PipelineAssessment.SelectedPipeline(decision));
+        decision.TypeDataJson = JsonSerializer.Serialize(new PipelineSelectionOptions(new Dictionary<string, PipelineSelection>
+        {
+            [provider.ToString("N")] = new(spec, root)
+        }), JsonSerializerOptions.Web);
+        var selected = PipelineAssessment.SelectedPipeline(decision);
+        Assert.Equal(valid, selected != null);
+        if (selected == null) return;
+        Assert.Equal(root, selected.WebRoot);
+        Assert.True(PipelineAssessment.SameBuild(spec, selected.Build));
+        Assert.False(PipelineAssessment.SameBuild(spec with { Configuration = JsonSerializer.SerializeToElement(new { }) }, selected.Build));
+        decision.Status = "Pending";
+        Assert.Null(PipelineAssessment.SelectedPipeline(decision));
+    }
+
     [Theory, Trait("Category", "AgentHarness")]
     [InlineData("Draft")]
     [InlineData("Active")]
     [InlineData("Active", "delegated")]
     [InlineData("Active", "reserved")]
+    [InlineData("Active", "owner-stack")]
     [InlineData("Active", "expired")]
     [InlineData("Active", "other-provider")]
+    [InlineData("Active", "changed-recipe")]
+    [InlineData("Active", "changed-root")]
     [InlineData("Active", "unapproved-project")]
     public async Task ComputePlanAdoptsOnceWithoutReplayingCompletedWork(string status, string policy = "none")
     {
@@ -81,12 +113,18 @@ public sealed class ProjectPipelineTests
                 db.Add(new WorkstreamAuthorityEnvelopeRecord { Id = Guid.NewGuid(), OrganizationId = org, WorkstreamId = project,
                     AgentAuthorizedActionKeysJson = policy == "unapproved-project" ? "[]" :
                         """["build","validation","preview","routine-certified-toolchain-selection"]""",
-                    HumanRequiredActionKeysJson = policy == "reserved" ? """["build"]""" : "[]",
+                    HumanRequiredActionKeysJson = policy == "reserved" ? """["build"]""" :
+                        policy == "owner-stack" ? """["routine-certified-toolchain-selection"]""" : "[]",
                     ExpiresAt = policy == "expired" ? now.AddDays(-1) : now.AddDays(1) });
-                db.Add(new WorkstreamDecisionRecord { Id = Guid.NewGuid(), OrganizationId = org, WorkstreamId = project,
-                    AuthorityRuleKey = "routine-certified-toolchain-selection", Status = "Decided", DecidedByOrganizationUserId = actor,
-                    SelectedOptionId = (policy == "other-provider" ? Guid.NewGuid() : provider).ToString("N") });
             }
+            db.Add(new WorkstreamDecisionRecord { Id = Guid.NewGuid(), OrganizationId = org, WorkstreamId = project,
+                AuthorityRuleKey = "routine-certified-toolchain-selection", Status = "Decided", DecidedByOrganizationUserId = actor,
+                SelectedOptionId = provider.ToString("N"),
+                TypeDataJson = JsonSerializer.Serialize(new PipelineSelectionOptions(new Dictionary<string, PipelineSelection>
+                {
+                    [provider.ToString("N")] = new(new(definition, provider, "team.custom.v1", "web",
+                        JsonSerializer.SerializeToElement(new { })), "public")
+                }), JsonSerializerOptions.Web) });
             if (status == "Draft") await PipelineAssessment.PlanAsync(db, plan, default);
             await db.SaveChangesAsync();
             await PipelineAssessment.ReconcileAsync(db, new(db, protection, TimeProvider.System), planId, now, default);
@@ -100,7 +138,7 @@ public sealed class ProjectPipelineTests
                     ExecutionNode = new ExecutionNode { Id = Guid.NewGuid(), LastHeartbeatAt = now, Status = ExecutionNodeStatus.Ready } },
                 new ToolchainAdapterDefinitionRecord { Id = definition, ProviderPackageId = "test.adapter",
                     ProviderPackageVersion = "1.0.0", DefinitionJson = """
-                    {"allowedDependencyRegistryHosts":["registry.npmjs.org"],"recipes":[{"key":"vite.static.v1","operations":["build"],"targetKeys":["web"],
+                    {"allowedDependencyRegistryHosts":["registry.npmjs.org"],"recipes":[{"key":"team.custom.v1","operations":["build"],"targetKeys":["web"],
                       "configurationSchema":{"type":"object","additionalProperties":false,"properties":{}},
                       "requiredEnvironmentProfileKeys":[],"certificationFixtures":[]}],"requiredExecutableVersions":{},
                       "outputPolicy":{"maximumTotalBytes":1024},"supportedContentTypes":["text/html"],"previewModes":["live-web"]}
@@ -149,7 +187,19 @@ public sealed class ProjectPipelineTests
         Assert.Equal(ProjectPipelineCapabilities.Assess, lease.Name);
         var request = lease.Payload.Deserialize<AssessProjectPipeline>(JsonSerializerOptions.Web)!;
         Assert.Equal(repo, request.RepositoryId);
-        Assert.Equal(["vite"], request.BuildTerms);
+        Assert.Empty(request.BuildTerms);
+        Assert.Equal("team.custom.v1", request.Selection!.Build.RecipeKey);
+        Assert.Equal("public", request.Selection.WebRoot);
+        if (policy is "other-provider" or "changed-recipe" or "changed-root")
+        {
+            var current = await restarted.WorkstreamDecisions.AsTracking().SingleAsync();
+            if (policy == "other-provider") current.SelectedOptionId = Guid.NewGuid().ToString("N");
+            else current.TypeDataJson = policy == "changed-recipe"
+                ? current.TypeDataJson!.Replace("team.custom.v1", "other.v1")
+                : current.TypeDataJson!.Replace("public", "elsewhere");
+            current.Revision++;
+            await restarted.SaveChangesAsync();
+        }
         Assert.Equal(request.AssessmentId, (await restarted.Set<ProjectEnvironments>().SingleAsync()).AssessmentId);
         var grant = new AuthorizedAgentGrant(new HashSet<string>(), new HashSet<string>(), new HashSet<string>
         {
@@ -235,7 +285,7 @@ public sealed class ProjectPipelineTests
             Assert.NotNull(await PipelineAuthority.ActiveGapAsync(restarted, persisted, now, default));
         }
         Assert.Equal(repo, proposed.RepositoryId);
-        Assert.Equal("vite.static.v1", proposed.Build.RecipeKey);
+        Assert.Equal("team.custom.v1", proposed.Build.RecipeKey);
         Assert.Empty(final.Runs);
         // One missing-provider notice and one proposal notice, despite redelivery.
         Assert.Equal(2, await restarted.AgentPlatformEventOutbox.CountAsync(e =>
