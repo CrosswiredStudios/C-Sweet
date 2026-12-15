@@ -47,6 +47,13 @@ def bindings(kind, raw, review):
         obj = ref.get_object()
         if obj['/Subtype'] != '/Widget':
             raise ValueError(label)
+        # A single-widget field can store its name on the parent (568 signer email).
+        if ref.idnum not in names and "/Parent" in obj:
+            parent = obj["/Parent"]
+            children = parent.get("/Kids", [])
+            if len(children) != 1 or children[0].idnum != ref.idnum:
+                raise ValueError("Ambiguous field parent for " + label)
+            ref = parent.indirect_reference
         register(label, names[ref.idnum], value)
 
     # Reuse the agency line mappings used to generate the review copy.

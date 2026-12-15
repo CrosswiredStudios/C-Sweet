@@ -142,22 +142,23 @@ const TaxPdf = (() => {
   // Only hex-encoded text enters the PDF stream. All offsets count ASCII bytes.
   const statementFont="<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>";
   function recipientInk(guide,text,rule,accent,mute) {
+    const compact=guide.sections.length>7;
     let y=633;
     for(const [heading,body] of guide.sections) {
       text(heading,48,y,516,12,accent);
-      y-=16;
+      y-=compact?14:16;
       let line="";
       for(const word of body.split(" ")) {
         const candidate=line?line+" "+word:word;
         if(width(candidate)*10.5<=514) line=candidate;
         else {
           text(line,48,y,516,10.5);
-          y-=13;
+          y-=compact?12:13;
           line=word;
         }
       }
       text(line,48,y,516,10.5);
-      y-=21;
+      y-=compact?18:21;
     }
     if(y<97) throw Error("The K-1 instructions exceed one page. Review this year's layout.");
     text("Full instructions · "+guide.source,48,98,516,10,mute);
@@ -325,6 +326,10 @@ const TaxPdf = (() => {
         "Return to steps 4 and 5 to check missing items, signatures, filing method, deadlines and payments.",
         "Keep checklists and payment vouchers separate. Bank details and signing PINs are not included.",
         "This ZIP does not file, authorize, pay or establish filing eligibility.");
+      if(data.business) {
+        const open=PartnershipFiling.openItems(data,docs,identified)[group[0].doc];
+        if(open.length) lines.push("","Complete separately",...open,"");
+      }
       if(data.business) lines.push("Keep all-member files private. Do not issue review copies to members.",
         state?"Check additional federal attachments separately. Keep federal K-1s out of the California set.":
         "Match every K-1 to its member and supplements. Verify box 20 codes and statement markers.");
@@ -411,7 +416,10 @@ const TaxPdf = (() => {
           if(!pages.length) throw Error("Missing return pages on "+doc+".");
           group.push({doc,kind,pages,entries,plan});
           if(rule.memberStatement) appendStatement(memberCopy(rule.memberStatement,i));
-          if(kind==="K1") appendStatement(memberCopy(rules.businessActivity.member,i));
+          if(kind==="K1") {
+            appendStatement(memberCopy(rules.businessActivity.member,i));
+            appendStatement(memberCopy(rules.obligations.member,i));
+          }
         }
       }
       additional.forEach(appendStatement);

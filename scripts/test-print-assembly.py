@@ -6,6 +6,33 @@ import unittest
 from print_assembly import PrintAssembly, validate
 
 
+class HouseholdComparison(unittest.TestCase):
+    def setUp(self):
+        from verify_household_2025 import check_fields
+        self.check = check_fields
+        self.expected = {3033: "5595550101", "f1_61": 5500, "c1_10": "/1", "c1_4[1]": None}
+        self.fields = {"Page 3 - 3033": {"/V": "5595550101"}, "Form.f1_61[0]": {"/V": "5500"},
+                       "Form.c1_10[0]": {"/FT": "/Btn", "/V": "/1"},
+                       "Form.c1_4[1]": {"/FT": "/Btn", "/V": "/Off"}}
+
+    def test_blank_or_off_is_not_an_answer(self):
+        self.fields["Form.extra[0]"] = {"/V": ""}
+        self.assertEqual(3, self.check(self.fields, self.expected, "sample"))
+
+    def test_unexpected_checks_and_changed_answers_have_redacted_errors(self):
+        self.fields["Form.c1_4[1]"]["/V"] = "/2"
+        self.fields["Form.f1_61[0]"]["/V"] = "6399"
+        del self.fields["Page 3 - 3033"]
+        with self.assertRaises(ValueError) as error:
+            self.check(self.fields, self.expected, "sample")
+        self.assertEqual("sample unexpected ['c1_4[1]'], missing ['3033'], changed ['f1_61']", str(error.exception))
+
+    def test_duplicate_suffix_or_text_off_cannot_hide_an_extra_answer(self):
+        for key, value in [("Other.f1_61[0]", "5500"), ("Form.extra[0]", "/Off")]:
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                self.check({**self.fields, key: {"/FT": "/Tx", "/V": value}}, self.expected, "sample")
+
+
 class AnnualPrintOrder(unittest.TestCase):
     def setUp(self):
         self.profile = json.loads(Path(__file__).with_name("return-forms").joinpath("2025.json").read_text("utf-8"))
@@ -276,6 +303,18 @@ class AnnualPrintOrder(unittest.TestCase):
         self.profile["BusinessAssembly"]["memberInstructions"]["california"]["source"] = "https://example.org"
         with self.assertRaisesRegex(ValueError, "instructions source"):
             validate(self.profile, True)
+
+    def test_member_obligation_and_signer_fields_cannot_move_silently(self):
+        for kind, key, value in [
+            ("CA568", "phone", [3,37]), ("CA568", "email", [3,38]),
+            ("K1", "obligation", [1,36,"1"]), ("K1", "codeX", [1,102]),
+            ("CAK1", "memberObligation", [1,50,"Yes"])
+        ]:
+            with self.subTest(document=kind, field=key):
+                profile = json.loads(json.dumps(self.profile))
+                profile["FilingFields"][kind][key] = value
+                with self.assertRaisesRegex(ValueError, "payment obligations|signer contact"):
+                    validate(profile, True)
 
     def test_member_guide_must_cover_each_code(self):
         self.profile["BusinessAssembly"]["memberInstructions"]["federal"]["sections"].pop()

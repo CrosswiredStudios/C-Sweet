@@ -294,6 +294,27 @@ def validate(profile, business=False):
                     [profile["FilingFields"][doc][key] for key in balances[doc]] == slots
                     for doc, slots in [("K1", [[1,46],[1,47]]), ("CAK1", [[2,10],[2,11]])]),
                 "Check beginning and ending 704(c) balances")
+        fields = profile["FilingFields"]
+        year = rules["year"]
+        policy = rules["obligations"]
+        require(policy["method"] == "recognized-payments-v1" and
+                policy["federal"] == f"https://www.irs.gov/pub/irs-prior/i1065--{year}.pdf#page=53" and
+                policy["state"] == f"https://www.ftb.ca.gov/forms/{year}/{year}-568-k-1.pdf#page=1" and
+                policy["marker"] == "X*" and policy["reference"] == "STMT" and
+                policy["member"] == "ObligationX" and policy["third"] == ["codeX", "statementX"] and
+                type(policy["maxItems"]) is int and 1 <= policy["maxItems"] <= 9 and
+                set(policy["types"]) == {"guarantee", "restoration", "other"} and
+                all(re.fullmatch("[A-Za-z ]{1,26}", v) for v in policy["types"].values()) and
+                [fields["K1"][key] for key in policy["third"]] == [[1,104], [1,105]] and
+                fields["K1"]["obligation"] == [1,37,"1"] and
+                fields["CAK1"]["memberObligation"] == [1,51,"Yes"],
+                "Check Form 1065 payment obligations and California item D")
+        contact = rules["signer"]
+        require(contact["method"] == "member-contact-v1" and contact["phoneDigits"] == 10 and
+                type(contact["emailMax"]) is int and 1 <= contact["emailMax"] <= 55 and
+                contact["source"] == f"https://www.ftb.ca.gov/forms/{year}/{year}-568-booklet.html" and
+                fields["CA568"]["phone"] == [3,38] and fields["CA568"]["email"] == [3,37],
+                "Check Form 568 authorized signer contact fields")
         require(rules["businessActivity"] == {
             "method":"single-ordinary-trade-v1",
             "source":f"https://www.irs.gov/pub/irs-prior/i1065--{profile['Year']}.pdf#page=60",
@@ -390,9 +411,9 @@ def validate_member_instructions(plan, year):
             "Check member instructions method")
     for region, doc, source, topics in (
         ("federal", "K1Guide", f"https://www.irs.gov/pub/irs-prior/i1065sk1--{year}.pdf",
-         ["always", "always", "services", "earnings", "cash", "serviceCash", "debt", "qualified", "activity"]),
+         ["always", "always", "services", "earnings", "cash", "serviceCash", "debt", "qualified", "activity", "obligation"]),
         ("california", "CAK1Guide", f"https://www.ftb.ca.gov/forms/{year}/{year}-568-k-1-instructions.html",
-         ["always", "always", "always", "services", "annual", "distribution", "receipts"])
+         ["always", "always", "always", "services", "annual", "distribution", "memberObligation", "receipts"])
     ):
         guide = plan[region]
         require(set(guide) == {"id", "title", "source", "sections"} and guide["id"] == doc and

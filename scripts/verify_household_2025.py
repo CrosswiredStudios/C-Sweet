@@ -1,6 +1,6 @@
 """Independent 2025 six-return benchmark. Read PDF values, never TaxPrep lines or field maps.
 
-Use only with annual-{north,south,household}25. All facts below are synthetic.
+Use only with annual-household25 or allocate25 and their linked LLCs. All facts below are synthetic.
 The exercise assumes current-year payments, two eligible children, no other
 items, and only the two operating businesses qualifying for simplified QBI.
 References and what requires separate review are in finance-annual-rules.md.
@@ -19,7 +19,7 @@ def dollars(amount):
 
 def expectation(allocated=False):
     # North and South are two independent cash businesses. No inventory.
-    # Both issued K-1s to their first member, one to each adult in the home.
+    # In the allocated case the first member is the same adult in both LLCs.
     result = {}
     carry = []
     for side, rent, guaranteed in (("north", 6000, 3000), ("south", 7000, 2000)):
@@ -135,33 +135,169 @@ def expectation(allocated=False):
     return result
 
 
-def compare(output, expected, label):
-    # Field suffixes come from the published PDFs, including the leading
-    # zeros in some IRS editions. Match strictly and reject ambiguity.
-    fields = PdfReader(io.BytesIO(output), strict=True).get_fields()
-    for key, number in expected.items():
-        if isinstance(key, int) or key in ("2006A","2006B"):
-            names = [n for n in fields if n.endswith(("_" + str(key), " - " + str(key)))]
-        else:
-            names = [n for n in fields if n.endswith("." + key + "[0]")]
-        if len(names) != 1:
-            raise ValueError(f"{label} {key} missing or ambiguous")
-        value = str(fields[names[0]].get("/V", ""))
-        # A member with no payments has an unused California K-1 line 4c.
-        if isinstance(number, str):
-            if value != number:
-                raise ValueError(f"{label} {key} expected {number}, found {value!r}")
+
+def filing_entries(result, allocated):
+    """Complete the independent fixture from the fictional ledgers, IDs and answers.
+
+    Keys here identify the published fields, including radio indices. No field
+    list is derived from a kit. Compare every populated field in both directions.
+    """
+    primary, spouse = "Test A O'Neil", "Other Example"
+    ssn, spouse_ssn = "123-45-6789", "234-56-7890"
+    street, city, zip_code = "77 Example <A>", "Sacramento", "95814"
+    office, town, postal = "22 Example St", "Fresno", "93701"
+    names = primary + " & " + spouse
+    home = result["home"]
+    main = home["1040"]
+    # Joint, US home, no digital assets, two children eligible for CTC,
+    # no designee, W-2 withholding only and no refundable credits.
+    main.update(f1_14="Test A", f1_15="O'Neil", f1_16=ssn.replace("-", ""), f1_17="Other",
+                f1_18="Example", f1_19=spouse_ssn.replace("-", ""), f1_20=street,
+                f1_22=city, f1_23="CA", f1_24=zip_code, f2_40="Writing & Editing", f2_42="Clerk",
+                f1_31="Test", f1_32="Test", f1_35="Child", f1_36="Child", f1_39="345678901",
+                f1_40="456789012", f1_43="Child", f1_44="Child",
+                f1_57=main["f1_47"], f2_05=main["f2_02"]+main["f2_03"], f2_10=main["f2_08"],
+                f2_13=main["f2_11"], f2_14=main["f2_08"]-main["f2_11"], f2_20=main["f2_17"],
+                f2_23=0, f2_24=0, f2_28=0)
+    main.update({f"c1_{i}": "/1" for i in (5, 12, 13, 14, 15, 20, 23, 28, 29)})
+    main.update({"c1_8[1]": "/2", "c1_10[1]": "/2", "c2_17[1]": "/2"})
+    for form in ("S1", "S2", "8995"):
+        home[form].update(f1_01=names, f1_02=ssn)
+    ctc = home["8812"]
+    ctc.update(f1_1=names, f1_2=ssn, f1_7=0, f1_8=ctc["f1_3"], f1_11=0, f1_12=0,
+               f1_13=ctc["f1_10"], f1_14=400000, f1_15=0, f1_16=0, f1_17=ctc["f1_10"])
+    ctc["c1_1[1]"] = "/2"
+    qbi = home["8995"]
+    qbi.update(f1_19=0, f1_20=qbi["f1_18"], f1_21=dollars(qbi["f1_18"]*D(".20")),
+               f1_22=0, f1_23=0, f1_24=0, f1_25=0, f1_26=qbi["f1_31"], f1_28=0,
+               f1_29=qbi["f1_27"], f1_30=dollars(qbi["f1_27"]*D(".20")), f1_32=0, f1_33=0)
+    e = home["E"]
+    e.update({"c1_1[1]": "/2", "c2_1[1]": "/2"})
+    e.update(f1_1=names, f1_2=ssn, f1_77=48000, f1_79=6000,
+             f1_80=home["4562-A"]["f2_2"]+home["4562-B"]["f2_2"],
+             f1_81=48000-e["f1_84"], f1_82=e["f1_84"], f1_83=0,
+             f2_36=0, f2_39=e["f2_47"], f2_40=0, f2_42=0, f2_45=e["f2_47"], f2_46=0)
+    for i, letter in enumerate("AB"):
+        home["4562-"+letter].update(f1_1=names, f1_2="Schedule E rental "+letter,
+                                   f1_3=ssn, f1_74="07/2025", f2_3=0, f2_4=0)
+        e.update({f"f1_{j+i}": v for j, v in [(3, f"{i+1} Test St, Fresno, CA 93701"), (6, i+1),
+                  (34, 600), (43, 3000), (46, 0), (49, 1000), (55, 1200), (58, 200)]})
+        e[f"f1_{9+i*2}"], e[f"f1_{10+i*2}"] = 180, 0
+        for column in (15, 16, 17):
+            e[f"f2_{column+5*i}"] = 0
+        se = home.get("SE-"+("spouse" if i else "primary"))
+        if se:
+            se.update(f1_1=spouse if i else primary, f1_2=spouse_ssn if i else ssn, f1_6=se["f1_5"],
+                      f1_9=se["f1_7"], f1_12=se["f1_7"], f1_17=se["f1_14"], f1_18=176100-se["f1_14"])
+
+    ca = home["CA540"]
+    ca.update({1003: "Test", 1004: "A", 1005: "O'Neil", 1007: ssn, 1008: "Other", 1010: "Example",
+               1012: spouse_ssn, 1015: street, 1018: city, 1019: "CA", 1020: zip_code, 1024: "03/16/1985",
+               1025: "08/23/1986", 1028: city, "1029 CB": "/Yes",
+               "1036 RB": "/2 . Married/R D P filing jointly (even if only one spouse / R D P had income). See instructions.",
+               2001: primary, 2002: ssn, 2003: "Test", 2004: "Child", 2005: "345-67-8901", 2006: "Child",
+               2007: "Test", 2008: "Child", 2009: "456-78-9012", 2010: "Child", 2018: main["f1_47"],
+               2021: ca[2019], "2027 CB": "/Yes", 2031: ca[2017], 2032: ca[3010], 2036: ca[3010],
+               3005: 0, 3006: ca[3010], 3018: ca[3011], 3019: 0, "3020 RB": "/0", "3021 CB": "/Yes",
+               3022: 0, 3023: ca[3011], 3025: ca[3011], 4005: ca[5006], 5002: ca[5006],
+               "5017 RB": "/1", "6008 RB": "/1"})
+    home["CAAdj"].update({1000: names, 1001: ssn, 1027: main["f1_47"], 3007: main["f1_73"],
+                          3009: ca[2022], 4029: main["f1_74"]})
+
+    for n, side in enumerate(("north", "south")):
+        firm, ein, sos = f"Example LLC {n+1}", f"12-345678{n}", f"20250000123{n}"
+        owner, tax_id = (spouse, spouse_ssn) if n and not allocated else (primary, ssn)
+        e.update({f"f2_{3+n*3}": firm, f"f2_{4+n*3}": "P", f"f2_{5+n*3}": ein})
+        qbi.update({f"f1_0{3+n*3}": firm, f"f1_0{4+n*3}": ein})
+        entity = result[side]
+        us, state = entity["1065"], entity["CA568"]
+        service = us["f1_30"]
+        entity["B1"] = dict(f1_1=firm, f1_2=ein, f1_38=owner, f1_39=tax_id, f1_40="United States", f1_41=60)
+        us.update(f1_04=firm, f1_05=office, f1_07=town, f1_08="CA", f1_10=postal, f1_11="Janitorial",
+                  f1_12="Office cleaning", f1_13="561720", f1_14=ein, f1_15="04/07/2021", c1_6="/1",
+                  f1_21=30000, f1_23=30000, f1_28=30000, f3_6=0, f3_7=0, f3_8=0, f3_11=0,
+                  f4_04="Sam", f4_05="Lake", f4_06=office, f4_07=town, f4_08="CA", f4_09=postal,
+                  f4_10="5595550100", f5_07=0, c5_2="/1")
+        us.update({f"f1_{j}": 0 for j in (20,22,27,29,31,32,35,38,39,40,41,42,43)})
+        # Domestic LLC, owner above 50%, small partnership filing all schedules,
+        # reportable payments and filed 1099s, designated individual PR, no election.
+        us.update({"c2_1[2]": "/3", "c2_3": "/1", "c2_6": "/1", "c3_7": "/1", "c3_8": "/1"})
+        for page, no in [(2, (2,4,5,7,8,9,10,11,12,13)), (3, (1,2,5,6,9,10,11,12,13,14,15,16)), (4, (1,2,3,4,6))]:
+            us.update({f"c{page}_{j}[1]": "/2" for j in no})
+        # Cash plus two notes, book net after service payments, tax capital adjusted
+        # for the guaranteed payment on M-2. Both LLC members use analysis row 2b.
+        us.update(f6_09=12000+service, f6_10=8000, f6_15=11000, f6_17=us["f1_16"],
+                  f6_87=11000, f6_95=400, f6_97=300, f6_111=600, f6_113=500, f6_119=10000,
+                  f6_123=11000, f6_126=20000, f6_129=service, f6_133=20000+service, f6_140=0,
+                  f6_142=10000, f6_143=2000, f6_148=32000+service, f6_152="Guaranteed payments",
+                  f6_154=6000+service)
+        state.update({1003: firm, 1004: sos, 1006: ein, 1007: office, 1009: town, 1010: "CA",
+                      1011: postal, "1015 RB": "/0", 1018: "04/07/2021", 1038: 800,
+                      2007: "561720", 2008: "Janitorial", 2009: "Office cleaning",
+                      3032: side+"@example.org", 3033: f"559555010{1+n}"})
+        # Published "No" appearance names vary between California questions.
+        state.update({f"{j} RB": "/No" for j in (1024,1025,1026)})
+        state.update({f"{j} RB": "/1" for j in (2011,2012,*range(2015,2023),*range(2026,2032),3003,3010,3014,3017)})
+        state.update({f"{j} RB": "/0" for j in (2013,2014,2025,3012,3013,3015)})
+        state.update({4018: 0, 4019: 30000, 4021: 30000, 4030: 30000, 4031: 0, 4033: 0, 4034: 0,
+                      4038: 0, 4039: 0, 4040: 0, 5016: service, 5018: service, 5022: service, 5105: 800,
+                      5107: 6200, 5122: 800, 5125: 12480+service, 5126: 8320, 6001: 11000,
+                      6002: state[1019], 6045: 11000, 6049: 400, 6050: 300, 6057: 600, 6058: 500,
+                      6061: 10000, 6063: 11000, 6065: 20000, 6067: service, 6072: 800, 6073: 20800+service,
+                      6080: 0, 6082: 10000, 6083: 2000, 6085: 20000, 6087: 32000, 6088: 6000, 6091: 6000, 7011: 30000})
+        for i, pct in enumerate([60,40]):
+            partner, number, address, place, code = ((owner,tax_id.replace("-", ""),street,city,zip_code)
+                if not i else ("Other Partner",f"56789012{n}",office,town,postal))
+            k1 = entity[f"K1-{i+1:02}"]
+            ck = entity[f"CAK1-{i+1:02}"]
+            k1.update(f1_6=ein, f1_7=firm+"\n"+office+", "+town+", CA "+postal, f1_8="e-file",
+                      f1_9=number, f1_10=partner+"\n"+address+", "+place+", CA "+code,
+                      c1_5="/1", f1_13="INDIVIDUAL", f1_20=0, f1_21=0, f1_22=0, f1_23=0,
+                      f1_24=pct*10, f1_25=pct*8, c1_10="/1", f1_26=pct*100, f1_27=pct*20,
+                      f1_29=0, f1_30=pct*60, f1_38=0, Line14="A", f1_61="C",
+                      Line19="A" if i else "F", f1_89=pct*60, f1_90="D", f1_91=pct*2,
+                      f1_95="X*", f1_96="STMT")
+            k1["c1_4[1]" if i else "c1_4"] = "/2" if i else "/1"
+            k1["c1_11[1]"] = "/2"
+            k1.update({f"f1_{j}": pct for j in range(14,20)})
+            ck.update({1003: partner, 1004: number, 1005: address, 1006: place, 1007: "CA",
+                       1008: code, 1009: ein.replace("-", ""), 1010: sos, 1011: firm, 1012: office,
+                       1013: town, 1014: "CA", 1015: postal, "1016 RB": "/See instructions. (1) Individual",
+                       "1027 RB": "/1", 1040: 0, 1041: 0, 1042: 0, 1043: 0, 1044: pct*10,
+                       1045: pct*8, "2004 RB": "/0", "2005 RB": "/1", 2007: pct*100,
+                       2008: pct*20, "2009A": 0, 2010: pct*60, 3072: pct*8,
+                       3075: pct*62, 3089: "See attached", 3090: "See attached"})
+            ck.update({j: "0000" if j%2 else pct for j in range(1028,1040)})
+            if not i:
+                ck.update({"1045B CB": "/Yes", 2024: service, 2026: service, 2032: service})
+
+
+def check_fields(fields, expected, label):
+    # Detect unexpected answers as well as missing ones. An unchanged blank
+    # or an Off button is not an answer. Never put identity data in failures.
+    actual = {}
+    for name, field in fields.items():
+        value = field.get("/V")
+        if value is None or str(value) == "" or (field.get("/FT") == "/Btn" and str(value) == "/Off"):
             continue
-        if number is None:
-            if value:
-                raise ValueError(f"{label} {key} unexpected entry")
-            continue
-        if not re.fullmatch(r"-?[0-9]+", value) or int(value) != number:
-            raise ValueError(f"{label} {key} expected {number}, found {value!r}")
+        short = re.sub(r"\[0\]$", "", name.split(".")[-1])
+        short = re.sub(r"^(?:540_form_|.* - )", "", short)
+        if short in actual:
+            raise ValueError(f"{label} ambiguous populated field {short}")
+        actual[short] = str(value)
+    wanted = {str(k): str(v) for k, v in expected.items() if v is not None}
+    unexpected = actual.keys() - wanted.keys()
+    missing = wanted.keys() - actual.keys()
+    changed = {k for k in actual.keys() & wanted.keys() if actual[k] != wanted[k]}
+    if unexpected or missing or changed:
+        raise ValueError(f"{label} unexpected {sorted(unexpected)}, missing {sorted(missing)}, changed {sorted(changed)}")
+    return len(actual)
 
 
 def verify(target, allocated=False):
     expected = expectation(allocated)
+    filing_entries(expected, allocated)
+    count = 0
     for who, forms in expected.items():
         path = target if who == "home" else str(target) + ".linked-" + who
         with zipfile.ZipFile(path) as pdfs:
@@ -170,6 +306,5 @@ def verify(target, allocated=False):
             for name, fields in forms.items():
                 folder = "California" if name.startswith("CA") else "Federal"
                 raw = pdfs.read(f"{folder}/{name}-review.pdf")
-                compare(raw, fields, f"{who} {name}")
-    count = sum(len(fields) for files in expected.values() for fields in files.values())
+                count += check_fields(PdfReader(io.BytesIO(raw), strict=True).get_fields(), fields, f"{who} {name}")
     print(f"2025 independent comparison passed for {count} PDF entries across all six returns", flush=True)

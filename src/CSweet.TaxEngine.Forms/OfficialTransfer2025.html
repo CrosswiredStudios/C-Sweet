@@ -31,6 +31,9 @@ header{color:white;background:#103945}h1{font-size:clamp(24px,5vw,36px);line-hei
 #cashMethod select{width:100%;min-width:0}
 #cashMethod fieldset{min-width:0}
 #paperReview select,#payments select{max-width:100%}#payments [role=alert]{color:#7e3006;font-weight:600}
+#obligations fieldset{display:block}
+#obligations label{align-items:center;flex-wrap:wrap;margin:.55rem 0}
+#obligations label:has(input:not([type=checkbox])),#obligations label:has(select){display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,225px),1fr))}
 #originals h3{margin-top:0}#originals strong{display:block}#originals input{max-width:100%}
 @media print{#originals,#paperReview,#deposits,#payments,#renterRecord,#installments{display:none}#statement article{break-inside:avoid}}
 #statement{display:none}
@@ -57,11 +60,11 @@ header{color:white;background:#103945}h1{font-size:clamp(24px,5vw,36px);line-hei
 <p class="brief" id="balances"></p><div id="activity"></div></section>
 <section><h2>2 &nbsp; Confirm the filing assumptions</h2>
 <p>Stop if any statement is inaccurate or uncertain. Use the complete agency instructions or get help with exceptions.</p>
-<div id="minimumTax"></div><div id="dependents"></div><div id="socialSecurity"></div><div id="dependentCare"></div><div id="wageRecipients"></div><div id="rentCredit"></div><div id="installments"></div><div id="checks"></div><div id="lossExceptions"></div><div id="cashMethod"></div><div id="centerQuestion"></div><div id="federalQuestions"></div><div id="businessActivity"></div><div id="caReceipts"></div><div id="californiaQuestions"></div><div id="refundChoices"></div></section>
+<div id="minimumTax"></div><div id="dependents"></div><div id="socialSecurity"></div><div id="dependentCare"></div><div id="wageRecipients"></div><div id="rentCredit"></div><div id="installments"></div><div id="checks"></div><div id="lossExceptions"></div><div id="cashMethod"></div><div id="centerQuestion"></div><div id="federalQuestions"></div><div id="businessActivity"></div><div id="obligations"></div><div id="caReceipts"></div><div id="californiaQuestions"></div><div id="refundChoices"></div></section>
 <section id="profile"><h2>3 &nbsp; Choose how to add personal details</h2>
 <p>Keep identity, bank details and IP PINs out of chat. The default option leaves identity fields for you to enter directly in the PDFs. No information is sent by this page.</p>
 <label><input id="personal" type="checkbox">Also include identity in the unencrypted PDFs, ZIP and data downloads on this device. I am using a private computer and can keep those files secure.</label>
-<div id="identity" hidden></div><div id="residence" hidden></div>
+<div id="identity" hidden></div><div id="signer" hidden></div><div id="residence" hidden></div>
 <p>Enter any required IP PINs and signatures only on the official forms. For a personal refund, enter bank instructions on the forms or use the separate private print option in step 4. This page has no autosave. Clearing fields does not erase downloaded files. Keep the ZIP and downloads out of shared or synced folders.</p>
 <button type="button" id="review">Show form entries</button><button class="clear" id="clear" type="button">Clear private fields</button>
 <p id="error" role="alert"></p></section>
@@ -97,6 +100,7 @@ __OFFLINE_PAPER__
 __OFFLINE_PARTNERSHIP_FILING__
 __OFFLINE_SETTLEMENT__
 __OFFLINE_CASH__
+__OFFLINE_OBLIGATIONS__
 __OFFLINE_BUSINESS_ACTIVITY__
 __OFFLINE_MEMBER_RECEIPTS__
 __OFFLINE_SOCIAL_SECURITY__
@@ -360,7 +364,10 @@ function partnership(data,person,add,owners) {
          ![item.Wages,item.Ubia].every(v=>Number.isInteger(v) && v>=0 && v<=99999999))
         throw Error("Recheck each Statement A against the K-1 and books.");
     }
-    for(const [key,value] of Object.entries(BusinessActivity.codes(data))) add(fed,key,value);
+    const obligations=data.obligations?.[i];
+    if(obligations?.items.length) add(fed,"obligation",true);
+    if(obligations?.state) add(ca,"memberObligation",true);
+    for(const [key,value] of Object.entries(BusinessActivity.codes(data,i))) add(fed,key,value);
     if(data.zero704===true) {
       const plan=data.assembly.unrecognizedBalances;
       if(plan?.method!=="verified-zero-704c-v1") throw Error("Check the section 704(c) edition.");
@@ -379,6 +386,18 @@ function partnership(data,person,add,owners) {
   }
   if (!person) return;
   const c=person.company;
+  const signer=person.signer, policy=data.assembly.signer;
+  if(signer?.phone || signer?.email) {
+    if(policy?.method!=="member-contact-v1" || signer.phone?.length!==policy.phoneDigits ||
+       !/^[2-9]\d{2}[2-9]\d{6}$/.test(signer.phone))
+      throw Error("Check the 10-digit US telephone of the authorized California signer.");
+    add("CA568","phone",signer.phone);
+    if(signer.email) {
+      if(signer.email.length>policy.emailMax || !/^[\w.+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/.test(signer.email))
+        throw Error("Check the optional California signer email or enter it on Form 568.");
+      add("CA568","email",signer.email);
+    }
+  }
   if (!/^\d{12}$/.test(c.sos) || person.members.length!==data.members.length)
     throw Error("Verify the California file number and member count.");
   const ein=displayEin(c.ein);
@@ -980,6 +999,10 @@ function attachmentPages(data,person) {
     pages.push(BusinessActivity.page(data,person,null));
     data.members.forEach((_,i)=>pages.push(BusinessActivity.page(data,person,i)));
   }
+  if(data.obligations) data.members.forEach((_,i)=>{
+    const page=PartnerObligations.page(data,person,i);
+    if(page) pages.push(page);
+  });
   if(data.memberReceipts || data.lines.CA568.K1c) data.members.forEach((_,i)=>pages.push(MemberReceipts.page(data,person,i)));
   return pages;
 }
@@ -1020,6 +1043,7 @@ function memberInstructions(data,i) {
     always:true, services:us["4c"]>0, earnings:Object.hasOwn(us,"14a"),
     cash:us["19A"]>0, serviceCash:us["19F"]>0, debt:us["19D"]>0,
     qualified:data.statements.length>0, activity:!!data.activityShares, annual:Object.hasOwn(ca,"18cd"),
+    obligation:!!data.obligations?.[i].items.length, memberObligation:!!data.obligations?.[i].state,
     distribution:ca["19dCA"]>0, receipts:!!data.memberReceipts
   };
   return [plan.federal,plan.california].map(spec=>{
@@ -1062,6 +1086,8 @@ function memberBundle(data,docs,person,i) {
     pages.push(statementPage(data,person,i));
   }
   if(data.activityShares) pages.push(BusinessActivity.page(data,person,i));
+  const obligation=PartnerObligations.page(data,person,i);
+  if(obligation) pages.push(obligation);
   if(data.memberReceipts || data.lines.CA568.K1c) pages.push(MemberReceipts.page(data,person,i));
   if(PartnerNotice.marked(docs)) pages.push(PartnerNotice.page(data,person,i));
   pages.push(...memberInstructions(data,i));
@@ -1105,7 +1131,7 @@ function start() {
   const put = (p,tag,text) => {const a=document.createElement(tag);a.textContent=text;p.append(a);return a;};
   const money = n => n.toLocaleString("en-US",{style:"currency",currency:"USD"});
   const cashMethod=CashMethod.mount(el("cashMethod"),base,put);
-  let checks, receiptReview, activityReview, elections, careCheck, rentCheck, dependents, childCheck;
+  let checks, receiptReview, activityReview, obligationReview, elections, careCheck, rentCheck, dependents, childCheck;
   if(data.business) {
     checks=businessSummary(data,el,put,money);
     const reviewBox=el("businessActivity");
@@ -1113,6 +1139,7 @@ function start() {
     put(reviewBox,"p","Check prior K-1s and any revaluations, including property contributed in earlier years. Leave this unchecked to complete federal item N and California item J separately. Check whether box 20 code AA or other reporting is required.");
     const zero=put(put(reviewBox,"label","I verified zero net unrecognized gains and losses for every partner at both dates under federal and California law. There were no section 704(c) allocations this year. "),"input","");
     zero.id="zero704"; zero.type="checkbox";
+    obligationReview=PartnerObligations.mount(el("obligations"),base,put,money);
     activityReview=BusinessActivity.mount(reviewBox,base,put,money);
     receiptReview=MemberReceipts.mount(el("caReceipts"),base,put,money);
     el("finish").replaceChildren();
@@ -1527,7 +1554,15 @@ function start() {
     const owners=reportableOwners(data);
     const members=data.members.map((alias,i)=>group("Member "+(i+1)+" · "+alias,{...contact,ssn:"SSN · 9 digits",
       role:"Federal K-1 item G",...(owners.some(o=>o.i===i)?{country:"Country of citizenship · Schedule B-1"}:{})}));
-    return ()=>({company:company(),members:members.map(f=>f())});
+    const box=put(el("signer"),"fieldset","");
+    put(box,"legend","Form 568 · Authorized member or manager");
+    const phone=put(put(box,"label","Signer’s US telephone · 10 digits"),"input","");
+    const email=put(put(box,"label","Signer’s email · optional"),"input","");
+    phone.type="tel";phone.inputMode="numeric";phone.maxLength=data.assembly.signer.phoneDigits;
+    email.type="email";email.maxLength=data.assembly.signer.emailMax;
+    phone.autocomplete=email.autocomplete="off";
+    put(el("signer"),"p","For California side 3 only. Leave both blank to complete separately. Sign and date the final return yourself.");
+    return ()=>({company:company(),members:members.map(f=>f()),signer:{phone:phone.value.trim(),email:email.value.trim()}});
   }
   const identity=data.business ? businessIdentity() : personalIdentity();
   const residence=data.business?null:TaxResidence.mount(el("residence"),base,put);
@@ -1823,6 +1858,7 @@ function start() {
           B1:"Schedule B-1",B2:"Schedule B-2","ScheduleK-20c":"Schedule K · line 20c","ScheduleK-AJ":"Schedule K · code AJ totals",
           "1065-21":"Form 1065 · line 21","CA568-B21":"Form 568 · Schedule B · line 21"})[doc] ||
           (doc.startsWith("StatementA-")?"Statement A · member "+Number(doc.slice(-2)):
+            doc.startsWith("ObligationX-")?"Code X · member "+Number(doc.slice(-2)):
             doc.startsWith("ActivityAJ-")?"Code AJ · member "+Number(doc.slice(-2)):
             doc.startsWith("CAReceipts-")?"California supplement · member "+Number(doc.slice(-2)):
             doc.startsWith("CAK1-")?"Schedule K-1 (568) · member "+Number(doc.slice(-2)):
@@ -1885,13 +1921,15 @@ function start() {
   function clear() {
     hide();
     residence?.clear();
-    for (const field of el("identity").querySelectorAll("input,select")) field.value="";
+    for (const field of document.querySelectorAll("#identity input,#identity select,#signer input")) field.value="";
+    el("signer").hidden=true;
     for(const resetField of resetActivities) resetField();
   }
   document.addEventListener("input",e=>{if(!el("originals").contains(e.target) && !el("paperReview").contains(e.target) && !el("deposits").contains(e.target) && !el("payments").contains(e.target) && !el("renterRecord").contains(e.target)) hide();});
   el("personal").onchange=()=>{
     clear();
     el("identity").hidden=!el("personal").checked;
+    el("signer").hidden=!data.business || el("identity").hidden;
     el("residence").hidden=!residence || el("identity").hidden;
   };
   function reset() {
@@ -1909,6 +1947,7 @@ function start() {
     noticeReview?.reset();
     stateChecks?.reset();
     cashMethod?.reset();
+    obligationReview?.reset();
     activityReview?.reset();
     receiptReview?.reset();
     if(receiptReview) data=base;
@@ -1923,7 +1962,7 @@ function start() {
   el("review").onclick=()=>{
     hide();
     try {
-      if(receiptReview) data=activityReview.read(receiptReview.read());
+      if(receiptReview) data=obligationReview.read(activityReview.read(receiptReview.read()));
       if(data.business) data={...data,zero704:el("zero704").checked,centerChoice:centerChoice.value,cashReview:cashMethod?.read()};
       if(minimum) {
         const current=minimum.read();
@@ -1984,7 +2023,7 @@ function start() {
         recipients.id="memberDownloads";
         put(recipients,"h3","Member review copies");
         put(recipients,"p",p?"Each unencrypted ZIP includes only the selected member’s federal and California K-1s, two item-specific instruction sheets"+
-          (data.statements.length?", Statement A":"")+(data.activityShares?", code AJ":"")+(data.memberReceipts || data.lines.CA568.K1c?", the California member supplement":"")+(PartnerNotice.marked(docs)?", and a K-3 notice draft":"")+". It contains full IDs. Verify the member and every page privately. Do not distribute drafts.":
+          (data.statements.length?", Statement A":"")+(data.activityShares?", code AJ":"")+(data.obligations?.some(row=>row.items.length)?", code X where applicable":"")+(data.memberReceipts || data.lines.CA568.K1c?", the California member supplement":"")+(PartnerNotice.marked(docs)?", and a K-3 notice draft":"")+". It contains full IDs. Verify the member and every page privately. Do not distribute drafts.":
           "Include private identity details in step 3 to save individual member copies. Keep the full LLC archive private.");
         if(p) data.members.forEach((alias,i)=>{
           const button=put(recipients,"button","Save member "+(i+1)+" · "+alias+" (.zip)");

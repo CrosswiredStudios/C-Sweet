@@ -62,6 +62,7 @@ For each row, confirm the agency sources, interview questions, calculation and l
 - [ ] **Rentals** · Two properties, depreciation by asset and date, improvements, prior deductions, basis, passive loss limits and separate California carryovers. Check both Schedule E pages and all applicable statements.
 - [ ] **Partnerships** · Two separate LLC cases with reconciled books, ownership, disclosures, elections, distributions, capital accounts and one K-1 per member. Feed each actual K-1 to its correct household recipient. Verify self-employment and qualified business income treatment.
 - [ ] **Prior-year loss records** · Compare the alias, recipient, jurisdiction and source year separately. Use only verified `PassiveSuspended` for opening passive balances. Keep `BasisSuspended` distinct from both closing basis and passive losses. Reconcile edited and replaced records before any future import.
+- [ ] **Member obligations and signer details** · Review the [annual disclosure tests](finance-annual-rules.md#check-the-partnership-disclosures). Recheck the K-1 questions for each agency, box 20 code order and statement content, the 568 signature section and the recipient instructions. Confirm that a related person and a member can give different answers. Rebuild the six-return benchmark against the correct edition before accepting its field inventory.
 - [ ] **Partner outside basis** · Follow the [basis checks](finance-annual-rules.md#2025-partnership-losses). Compare both opening balances and every cash movement. Verify independent closing basis, basis suspensions and passive losses even when state and federal totals agree. Keep prior basis suspensions separate until the release calculation and reporting are supported.
 - [ ] **Allocation rows** · Follow the [annual allocation row checks](finance-annual-rules.md#annual-allocation-rows) for Form 8582 and FTB 3801. Verify the number and printed order of rows for each year. Include two rentals and two losing partnerships, different state activity counts and overflows.
 - [ ] **Owner-approved K-1 imports** · Compare the target year's 1065, 568 and Schedule E rules for signed income, payments, box 14 and California adjustments. Reconcile the new projection with both entity replies and the manual household control. Only after review, register the edition and rule revision in TaxPrep’s `MemberWorkflows.json` and enable the corresponding Finance controls. Leave `Qbi` null until Statement A, Schedule SE and Form 8995 match the manual control. Replay all `MemberImport2025` scenarios with target-year data and retain the cross-year rejection. For `gross-income-by-filer`, review the allocation rule, verify the owner’s gross amounts against the new box 14 instructions, test a gross-only correction and reconcile both ownership cases through the printed PDFs. Keep the single-business option if only that path has passed.
@@ -116,7 +117,7 @@ The configuration table also compares individual workflows inside the two assemb
 | Inventory | 2025 | 2026 |
 | --- | --- | --- |
 | TaxPrep rule revision | 7 | 1 |
-| Forms revision | 33 | 3 |
+| Forms revision | 34 | 3 |
 | Pinned public sources | 37 | 13 |
 | Partnership interview | reviewed r5 | absent |
 | Official transfer bundle | present | absent |
@@ -139,9 +140,11 @@ The configuration table also compares individual workflows inside the two assemb
 | Business · `memberInstructions` | `member-instructions-v1` | absent | Review for 2026 |
 | Business · `memberReceipts` | `year-end-interest-v1` | absent | Review for 2026 |
 | Business · `nonfarmEarnings` | `ordinary-share-or-zero-v2` | absent | Review for 2026 |
+| Business · `obligations` | `recognized-payments-v1` | absent | Review for 2026 |
 | Business · `originals` | `paired-xfdf-v1` | absent | Review for 2026 |
 | Business · `partnershipFiling` | `original-ca-partnership-usps-v1` | absent | Review for 2026 |
 | Business · `servicePayments` | `ordinary-services-v1` | absent | Review for 2026 |
+| Business · `signer` | `member-contact-v1` | absent | Review for 2026 |
 | Business · `state` | 2 entries | absent | Review for 2026 |
 | Business · `stateStatements` | 1 entry | absent | Review for 2026 |
 | Business · `unrecognizedBalances` | `verified-zero-704c-v1` | absent | Review for 2026 |

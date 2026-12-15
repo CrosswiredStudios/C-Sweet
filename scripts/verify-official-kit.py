@@ -833,6 +833,8 @@ def verify_print_sets(target, sample, data, transfers, filled, render, forms=Non
                 federal.append(f"StatementA-{i:02}")
             if f"ActivityAJ-{i:02}" in filled:
                 federal.append(f"ActivityAJ-{i:02}")
+            if f"ObligationX-{i:02}" in filled:
+                federal.append(f"ObligationX-{i:02}")
             california.append(f"CAK1-{i:02}")
             if f"CAReceipts-{i:02}" in filled:
                 california.append(f"CAReceipts-{i:02}")
@@ -1095,7 +1097,7 @@ def verify_service_payments(sample, key, values):
             check(values[f"540_form_{number}"] == str(amount), f"{sample} {key} {number}")
 
 
-def check_member_guides(archive, i, data, print_check, receipts=False, activity=False):
+def check_member_guides(archive, i, data, print_check, receipts=False, activity=False, obligation=False, member_obligation=False):
     suffix = f"-{i+1:02}"
     fed, ca = (data["lines"][doc + suffix] for doc in ("K1", "CAK1"))
     paths = [f"Federal/K1Guide{suffix}-review.pdf", f"California/CAK1Guide{suffix}-review.pdf"]
@@ -1103,10 +1105,11 @@ def check_member_guides(archive, i, data, print_check, receipts=False, activity=
         (paths[0], "https://www.irs.gov/pub/irs-prior/i1065sk1--2025.pdf", {
             "Box 1 ": True, "Schedule E, Part II": True, "Boxes 4a": bool(fed.get("4a")),
             "Box 14 ": "14c" in fed, "Code A": "19A" in fed, "Code F": "19F" in fed,
-            "Code D": "19D" in fed, "Code Z": bool(data["statements"]), "Box 20 · Code AJ": activity, "Form 461": activity}),
+            "Code D": "19D" in fed, "Code Z": bool(data["statements"]), "Box 20 · Code AJ": activity, "Form 461": activity,
+            "Item K3 and box 20": obligation}),
         (paths[1], "https://www.ftb.ca.gov/forms/2025/2025-568-k-1-instructions.html", {
             "Full-year California": True, "FTB 3801": True, "Lines 4a": bool(ca.get("4ad")),
-            "Line 18c": "1c" in ca, "Line 19a": bool(ca.get("19dCA")), "Line 20c": receipts})
+            "Line 18c": "1c" in ca, "Line 19a": bool(ca.get("19dCA")), "Line 20c": receipts, "Item D · Payment obligations": member_obligation})
     ):
         text = " ".join(statement_text(archive, path, print_check).split())
         check(source in text and "Keep this guide out of the returns." in text, "member instructions source")
@@ -1278,7 +1281,18 @@ def verify_linked_returns(target, forms, render, allocated=False, jar=None):
                 with zipfile.ZipFile(str(packet) + ".member-" + str(i)) as single:
                     check(single.read(path) == archive.read(path), "wrong combined supplement")
                     check(single.read(activity) == archive.read(activity), "wrong AJ statement")
-                    check_member_guides(single, i, data, render, receipts=True, activity=True)
+                    obligation = "Federal/ObligationX" + suffix + "-review.pdf"
+                    payment = statement_text(single, obligation, render)
+                    for phrase in ("Code X", "Item K3", ids[i], "Note A", "Note B",
+                                   "Related person" if i else "Member", "320" if i else "480"):
+                        check(phrase in payment, "payment obligation " + phrase)
+                    check(ids[1-i] not in payment and archive.read(obligation) == single.read(obligation),
+                          "wrong obligation disclosure")
+                    for private in (alias+"@example.org", "559555010"+str(entity+1)):
+                        check(all(private.encode().hex().encode() not in single.read(k) and
+                                  private.encode() not in single.read(k) for k in single.namelist()), "private signer in K-1")
+                    check_member_guides(single, i, data, render, receipts=True, activity=True,
+                                        obligation=True, member_obligation=i==0)
                     check("Federal/ScheduleK-AJ-review.pdf" not in single.namelist(), "entity totals in member ZIP")
                     check(not any(f"-{2-i:02}-review.pdf" in name for name in single.namelist()),
                           "another member in a private copy")
@@ -1476,6 +1490,7 @@ def verify_payments(target, forms, sample, data, print_check):
 def verify(folder, forms, sample, jar, browser=False, print_check=False):
     # Only execute the repository's own pure functions. Never run code from an archive.
     template = SOURCE.read_text(encoding="utf-8").replace(
+        "__OFFLINE_OBLIGATIONS__", SOURCE.with_name("OfflinePartnerObligations.js").read_text(encoding="utf-8")).replace(
         "__OFFLINE_ORIGINALS__", SOURCE.with_name("OfflineOriginals.js").read_text(encoding="utf-8")).replace(
         "__OFFLINE_PDF__", SOURCE.with_name("OfflineTaxPdf.js").read_text(encoding="utf-8")).replace(
         "__OFFLINE_SETTLEMENT__", SOURCE.with_name("OfflineSettlement.js").read_text(encoding="utf-8")).replace(

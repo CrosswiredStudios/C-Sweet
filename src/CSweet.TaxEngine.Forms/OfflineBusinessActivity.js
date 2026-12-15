@@ -52,11 +52,16 @@ const BusinessActivity=(()=>{
     reconcile(data,amounts);
     return {...data,activityShares:amounts.slice()};
   }
-  function codes(data) {
+  function codes(data,i) {
     const rule=data.assembly.businessActivity, entries={};
     const put=([code,value],marker,reference)=>{entries[code]=marker;entries[value]=reference;};
     if(data.statements.length) put(rule.first,"Z*","STMT");
     if(data.activityShares) put(data.statements.length?rule.second:rule.first,rule.marker,rule.reference);
+    if(data.obligations?.[i].items.length) {
+      const policy=data.assembly.obligations;
+      const slot=[rule.first,rule.second,policy.third][Number(!!data.statements.length)+Number(!!data.activityShares)];
+      put(slot,policy.marker,policy.reference);
+    }
     return entries;
   }
   function page(data,person,i) {
@@ -99,11 +104,12 @@ const BusinessActivity=(()=>{
     const rule=data.assembly.businessActivity, pending=pages.filter(p=>p.id===rule.entity || p.id.startsWith(rule.member+"-"));
     const live=!!data.activityShares;
     if(live) reconcile(data,data.activityShares);
-    const expected=codes(data);
+    PartnerObligations.verify(data,docs,pages);
     function check(entries,i) {
       const field=key=>entries.find(e=>e.key===key)?.value;
       const entity=i===null;
-      if(!entity) for(const key of [...rule.first,...rule.second]) {
+      const expected=entity?{}:codes(data,i);
+      if(!entity) for(const key of [...rule.first,...rule.second,...data.assembly.obligations.third]) {
         if(entries.filter(e=>e.key===key).length!==(expected[key]?1:0) || field(key)!==expected[key])
           throw Error("Check each box 20 code and statement reference.");
       }

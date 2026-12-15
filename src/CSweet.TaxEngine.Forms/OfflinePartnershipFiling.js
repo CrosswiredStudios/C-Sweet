@@ -35,6 +35,11 @@ const PartnershipFiling=(()=>{
       us.push("Check section 704(c) beginning and ending amounts on every K-1 item N.");
       ca.push("Check section 704(c) beginning and ending amounts on every Schedule K-1 (568) item J.");
     }
+    if(!has("CA568","phone")) ca.push("Enter the authorized member or manager’s telephone on side 3.");
+    if(!data.obligations) {
+      us.push("Review payment obligations for each member in item K3 and box 20 code X.");
+      ca.push("Review the member payment obligation checkbox in item D on each California K-1.");
+    }
     if(!data.activityShares) us.push("Complete Schedule K line 20c and box 20 code AJ for each member.");
     if(!data.memberReceipts) ca.push("Complete line 20c and any receipts supplement for every California member.");
     return {"1065":us,CA568:ca};

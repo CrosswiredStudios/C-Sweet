@@ -1,7 +1,7 @@
 {
   "Year": 2025,
   "Schema": 1,
-  "Revision": 33,
+  "Revision": 34,
   "PersonalAssembly": {
     "year": 2025, "revision": 14,
     "originals": {
@@ -163,7 +163,7 @@
     "federalCopyExceptions":["A","B"]
   },
   "BusinessAssembly": {
-    "year": 2025, "revision": 14,
+    "year": 2025, "revision": 15,
     "originals": {
       "method": "paired-xfdf-v1",
       "US": "https://www.irs.gov/pub/irs-prior/i1065--2025.pdf",
@@ -218,7 +218,8 @@
           ["serviceCash", "Box 19 · Code F", "This cash was distributed for services in your partner capacity. Apply the distribution test to outside basis and check for gain on any excess. Keep it separate from guaranteed payments."],
           ["debt", "Box 19 · Code D", "A fall in your share of liabilities counts as a money distribution. Include it in the basis and gain test only once. Do not record another cash withdrawal."],
           ["qualified", "Box 20 · Code Z", "Use Statement A to evaluate each trade for the section 199A deduction on Form 8995 or 8995-A. Check carryovers, loss limits and partner expenses before using the amounts."],
-          ["activity", "Box 20 · Code AJ", "Use your statement of business income and deductions with your other activities to check the excess business loss limit on Form 461. Do not add these amounts to box 1."]
+          ["activity", "Box 20 · Code AJ", "Use your statement of business income and deductions with your other activities to check the excess business loss limit on Form 461. Do not add these amounts to box 1."],
+          ["obligation", "Item K3 and box 20 · Code X", "Check each ending balance and the total for you and related persons against the agreements. Do not add these balances to your liability share in item K1."]
         ]
       },
       "california": {
@@ -232,6 +233,7 @@
           ["services", "Lines 4a and 4c · Service payments", "Verify that line 4a is included in total payments on line 4c. For these matching amounts no California adjustment applies. Check Schedule CA line 8z if the final K-1 shows a difference in 4c column (c)."],
           ["annual", "Line 18c · Nondeductible expense", "Match the annual LLC tax on the supplement to the line 1 adjustment. Reduce California basis for the expense before applying ordinary loss limits. Keep any excess separate. Do not claim a second adjustment or personal payment."],
           ["distribution", "Line 19a · Distributions", "Combine cash and deemed money distributions. Compare the total with your available California basis at distribution. Reduce basis and review any excess for gain. Reconcile any difference from federal gain."],
+          ["memberObligation", "Item D · Payment obligations", "Check the member guarantee or other payment obligation against the agreements. Reconcile the liability shares separately."],
           ["receipts", "Line 20c · Member information", "Use the attached gross receipts information when testing the Schedule P (540) small business exclusion. Include other business interests in that review. This amount is not another item of income."]
         ]
       }
@@ -252,6 +254,18 @@
       "K1":["net704Begin","net704End"], "CAK1":["net704Begin","net704End"],
       "federal":"https://www.irs.gov/pub/irs-prior/i1065--2025.pdf#page=35",
       "state":"https://www.ftb.ca.gov/forms/2025/2025-568-booklet.html"
+    },
+    "obligations": {
+      "method":"recognized-payments-v1", "maxItems":9,
+      "federal":"https://www.irs.gov/pub/irs-prior/i1065--2025.pdf#page=53",
+      "state":"https://www.ftb.ca.gov/forms/2025/2025-568-k-1.pdf#page=1",
+      "marker":"X*", "reference":"STMT", "member":"ObligationX",
+      "third":["codeX","statementX"],
+      "types":{"guarantee":"Guarantee","restoration":"Deficit restoration","other":"Other payment obligation"}
+    },
+    "signer": {
+      "method":"member-contact-v1", "phoneDigits":10, "emailMax":55,
+      "source":"https://www.ftb.ca.gov/forms/2025/2025-568-booklet.html"
     },
     "businessActivity": {
       "method":"single-ordinary-trade-v1",
@@ -448,8 +462,9 @@
     }
   },
   "FilingFields": {
-    "K1": {"center":[1,9],"codeAJ":[1,102],"statementAJ":[1,103],"net704Begin":[1,46],"net704End":[1,47]},
-    "CAK1": {"net704Begin":[2,10],"net704End":[2,11]},
+    "CA568": {"phone":[3,38], "email":[3,37]},
+    "K1": {"center":[1,9],"obligation":[1,37,"1"],"codeX":[1,104],"statementX":[1,105],"codeAJ":[1,102],"statementAJ":[1,103],"net704Begin":[1,46],"net704End":[1,47]},
+    "CAK1": {"memberObligation":[1,51,"Yes"],"net704Begin":[2,10],"net704End":[2,11]},
     "1040": {"phone":[2,62], "email":[2,63], "fund":[1,32,"1"], "spouseFund":[1,33,"1"]},
     "CA540": {
       "suffix":[1,5], "spouseSuffix":[1,10], "priorLast":[1,25], "spousePriorLast":[1,26],

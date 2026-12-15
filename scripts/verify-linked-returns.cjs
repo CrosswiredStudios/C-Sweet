@@ -28,7 +28,25 @@ async function checkLinkedReturns(home,docs,person,save) {
     assert.equal(raw.caseTitle,"business 2025 "+alias);
     assert(checkedBooks(raw));
     const reviewed=MemberReceipts.project({...raw,centerChoice:"electronic",zero704:true},{mode:"direct",verified:true});
-    const data=BusinessActivity.project(reviewed,{mode:"direct",verified:true});
+    const trade=BusinessActivity.project(reviewed,{mode:"direct",verified:true});
+    // Independent synthetic guarantee agreements. The second partner has only
+    // related-person guarantees. Item D asks about that member personally.
+    const note=(party,ref,amount)=>({party,ref,amount,type:"guarantee"});
+    const rows=[
+      {id:"K1-01",state:true,items:[note("member","Note A",180),note("member","Note B",300)]},
+      {id:"K1-02",state:false,items:[note("related","Note A",120),note("related","Note B",200)]}
+    ];
+    const data=PartnerObligations.project(trade,{rows,verified:true});
+    assert.throws(()=>PartnerObligations.project(trade,{rows,verified:false}),/Confirm/);
+    for(const bad of [rows.slice(1),rows.slice().reverse(),[rows[0],rows[0]],
+        [{...rows[0],state:null},rows[1]]])
+      assert.throws(()=>PartnerObligations.project(trade,{rows:bad,verified:true}));
+    for(const item of [note("member","note b",2),note("other","A",1),note("member","A",1.5),
+        note("member","A",-1),note("related","123456789",1),note("member","<name>",1)]) {
+      const bad=structuredClone(rows);
+      bad[0].items[0]=item;
+      assert.throws(()=>PartnerObligations.project(trade,{rows:bad,verified:true}));
+    }
     // Code 14C is deliberately different for the second single-earner K-1.
     assert.deepEqual(data.activityShares,[18000,12000]);
     assert.throws(()=>BusinessActivity.project(reviewed,{mode:"direct"}),/Verify/);
@@ -43,6 +61,7 @@ async function checkLinkedReturns(home,docs,person,save) {
       company:{...address,name:person.shares[index].name,ein:person.shares[index].ein,
         sos:"20250000123"+index,activity:"Janitorial",product:"Office cleaning",code:"561720",
         caCode:"561720",started:"2021-04-07",caStarted:"2021-04-07",method:"cash"},
+      signer:{phone:"559555010"+(index+1),email:alias+"@example.org"},
       representative:{...address,first:"Sam",last:"Lake",phone:"5595550100"},
       members:[{...person.address,name:[owner.first,owner.middle,owner.last].filter(Boolean).join(" "),ssn:owner.ssn,country:"United States",role:"manager"},
                {...address,name:"Other Partner",ssn:"56789012"+index,country:"United States",role:"otherMember"}]
@@ -53,6 +72,9 @@ async function checkLinkedReturns(home,docs,person,save) {
     const notice={route:"small",scope:true,cutoff:true,
       partners:data.members.map(member=>({member,request:"none",delivery:"sent"}))};
     const forms=prepare(data,identity,{reporting:"yes"},undefined,federal,{answers:ca,applied:0},undefined,notice);
+    assert.equal(field(forms,"CA568","phone"),identity.signer.phone);
+    assert.equal(field(forms,"CA568","email"),identity.signer.email);
+    assert.equal(field(forms,"1065","pr_phone"),"5595550100");
     const remaining=PartnershipFiling.openItems(data,forms,true);
     assert.deepEqual(remaining,{"1065":[],CA568:[]});
     const incomplete=structuredClone(forms);
@@ -124,6 +146,26 @@ async function checkLinkedReturns(home,docs,person,save) {
       }
     }
     assert.throws(()=>TaxPdf.bundle({...data,zero704:false},forms,pages),/704/);
+    const x=pages.filter(p=>p.id.startsWith("ObligationX-"));
+    assert.equal(x.length,2);
+    assert.deepEqual(x.map(page=>page.rows.map(r=>r[1])),[[180,300,480],[120,200,320]]);
+    assert.equal(value(member,"obligation"),"1");
+    assert.equal(value(member,"codeX"),"X*");
+    assert.equal(value(member,"statementX"),"STMT");
+    assert.equal(value(state,"memberObligation"),"Yes");
+    assert(!forms["CAK1-02"].some(e=>e.key==="memberObligation"));
+    for(const key of ["codeX","statementX","obligation","memberObligation"]) {
+      const wrong=structuredClone(forms);
+      const doc=key==="memberObligation"?state:member;
+      wrong[doc]=wrong[doc].filter(e=>e.key!==key);
+      assert.throws(()=>memberBundle(data,wrong,identity,0),/obligation|box 20/);
+    }
+    const changed=structuredClone(x[0]);
+    changed.rows[0][1]++;
+    for(const replacement of [[],[changed],[{...x[1],id:x[0].id}],[x[0],x[0]]]) {
+      const altered=pages.flatMap(p=>p===x[0]?replacement:[p]);
+      assert.throws(()=>TaxPdf.originals(data,forms,{},altered,"US",true),/code X|statement/);
+    }
     const wrongCode=structuredClone(forms);
     wrongCode[member].find(e=>e.key==="codeAJ").value="Z*";
     assert.throws(()=>memberBundle(data,wrongCode,identity,0),/box 20/);
@@ -132,7 +174,16 @@ async function checkLinkedReturns(home,docs,person,save) {
     const singleCode={...data,statements:[]};
     const plain=prepare(singleCode,identity,{reporting:"yes"},undefined,federal,{answers:ca,applied:0},undefined,notice);
     assert.equal(field(plain,member,"codeZ"),"AJ*");
-    assert(!plain[member].some(e=>e.key==="codeAJ"));
+    assert.equal(field(plain,member,"codeAJ"),"X*");
+    assert(!plain[member].some(e=>e.key==="codeX"));
+    const only={...singleCode,activityShares:undefined};
+    const first=prepare(only,identity,{reporting:"yes"},undefined,federal,{answers:ca,applied:0},undefined,notice);
+    assert.equal(field(first,member,"codeZ"),"X*");
+    memberBundle(only,first,identity,0);
+    const clearObligations=PartnerObligations.project(trade,{verified:true,rows:rows.map(row=>({...row,state:false,items:[]}))});
+    const none=prepare(clearObligations,identity,{reporting:"yes"},undefined,federal,{answers:ca,applied:0},undefined,notice);
+    assert(!none[member].some(e=>["codeX","obligation"].includes(e.key)));
+    memberBundle(clearObligations,none,identity,0);
     memberBundle(singleCode,plain,identity,0);
     TaxPdf.printSets(singleCode,plain,{},attachmentPages(singleCode,identity));
     const sets=TaxPdf.printSets(data,forms,{},pages);
