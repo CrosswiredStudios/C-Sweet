@@ -128,7 +128,7 @@ public sealed class DeliveryEvidenceSafetyTests
                 "sha256:" + new string('c', 64), DateTimeOffset.UtcNow.AddMinutes(1)),
             new AgentArtifactReference("sha256:" + new string('c', 64), "signature", "1.0", "linux", "x64"),
             new RuntimeAgentIdentity(installationId, Guid.NewGuid().ToString("D"), Guid.NewGuid()),
-            new RepositoryDescriptor(internalGit ? "http://localhost/internal.git" : "https://github.com/example/private-game.git", commit, false, "recipe", "1"),
+            new RepositoryDescriptor(internalGit ? $"https://internal-git.csweet.invalid/{Guid.NewGuid():N}.git" : "https://github.com/example/private-game.git", commit, false, "recipe", "1"),
             buildId, 1, "recipe", "linux-x64", "{}", ["adapter"], [], 1024, 1024);
         var archive = Encoding.UTF8.GetBytes("trusted-source");
         var preparations = 0;
@@ -144,14 +144,28 @@ public sealed class DeliveryEvidenceSafetyTests
             },
             NullLogger.Instance);
 
-        var source = internalGit ? ToolchainTrustedSource.ArchiveUri(buildId, commit) : null;
+        var source = internalGit ? ToolchainTrustedSource.GuestFetch(buildId, commit) : null;
+        if (internalGit)
+        {
+            var guest = new Uri(ToolchainTrustedSource.GuestRepository(buildId));
+            Assert.Equal(source, $"https://codeload.github.com{guest.AbsolutePath[..^4]}/zip/{commit}");
+            var unbound = new ToolchainBuildBrokerOperationHandler(workload, new RejectingBrokerHandler(),
+                null!, _ => Task.CompletedTask, null, NullLogger.Instance);
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => unbound.HandleAsync(
+                Fetch(workloadId, installationId, commit, 0, 7, source), default));
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => handler.HandleAsync(
+                Fetch(workloadId, installationId, commit, 0, 7, ToolchainTrustedSource.GuestFetch(Guid.NewGuid(), commit)), default));
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => handler.HandleAsync(
+                Fetch(workloadId, installationId, commit, 0, 7, ToolchainTrustedSource.GuestFetch(buildId, new string('b', 40))), default));
+        }
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => handler.HandleAsync(Fetch(workloadId, installationId, commit, 0, 7,
             ToolchainTrustedSource.ArchiveUri(Guid.NewGuid(), commit)), default));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => handler.HandleAsync(Fetch(workloadId, installationId, commit, 0, 7,
             ToolchainTrustedSource.ArchiveUri(buildId, new string('b', 40))), default));
         Assert.Equal(0, preparations);
         var first = await handler.HandleAsync(Fetch(workloadId, installationId, commit, 0, 7, source), default);
-        var second = await handler.HandleAsync(Fetch(workloadId, installationId, commit, 7, 20, source), default);
+        var second = await handler.HandleAsync(Fetch(workloadId, installationId, commit, 7, 20,
+            internalGit ? ToolchainTrustedSource.ArchiveUri(buildId, commit) : source), default);
 
         Assert.Equal("trusted", Encoding.UTF8.GetString(first.Body.Span));
         Assert.Equal("-source", Encoding.UTF8.GetString(second.Body.Span));

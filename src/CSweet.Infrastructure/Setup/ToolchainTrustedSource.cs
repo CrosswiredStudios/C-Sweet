@@ -4,8 +4,33 @@ using CSweet.Domain.Setup;
 
 namespace CSweet.Infrastructure.Setup;
 
-internal static class ToolchainTrustedSource
+public static class ToolchainTrustedSource
 {
+    // Internal Git has no clone endpoint. The Office descriptor carries only an opaque,
+    // non-routable HTTPS identity. Actual bytes always come from the authenticated GitHost.
+    public static string RepositoryIdentity(SourceControlRepository repository)
+    {
+        if (repository.Connection?.Provider == SourceControlProvider.InternalGit)
+        {
+            if (!repository.IsPrivate || repository.Id == Guid.Empty ||
+                repository.Connection.OrganizationId != repository.OrganizationId)
+                throw new InvalidOperationException("An internal build needs a private repository in this organization.");
+            return $"https://internal-git.csweet.invalid/{repository.Id:N}.git";
+        }
+        if (!Uri.TryCreate(repository.CloneUrl, UriKind.Absolute, out var url) || url.Scheme != Uri.UriSchemeHttps ||
+            url.UserInfo.Length != 0 || url.Query.Length != 0 || url.Fragment.Length != 0 ||
+            url.Host == "internal-git.csweet.invalid")
+            throw new ArgumentException("Build repositories require a credential-free HTTPS clone URL.");
+        return repository.CloneUrl;
+    }
+
+    // The released guest only accepts BUILD_SOURCE_URL and emits a GitHub-shaped build.fetch
+    // message. This reserved owner is not a valid GitHub login. The broker consumes this
+    // build-specific alias locally and must reject it if a trusted snapshot is unavailable.
+    internal static string GuestRepository(Guid build) => $"https://github.com/__csweet_internal__/{build:N}.git";
+    internal static string GuestFetch(Guid build, string commit) =>
+        $"https://codeload.github.com/__csweet_internal__/{build:N}/zip/{commit}";
+
     internal static string ArchiveUri(Guid buildId, string revision) => $"csweet-source://build/{buildId:N}/{revision}";
 
     internal static async Task<ToolchainSourceArchive> PrepareAsync(ITrustedSourceControlHostClient host,

@@ -149,10 +149,10 @@ public static class ProjectPipelines
                 ?? Enqueue(db, pipeline, sha, stage.Id, "Candidate", false, now).Id;
             return (null, "Waiting for a build under the newly approved configuration.");
         }
-        if (q.Status == "Queued" && candidate.Status == "Failed" && candidate.Retry == 0 &&
+        if (q.Status == "Queued" && candidate.Status == "Failed" && candidate.Retry is 0 or 1 &&
             (candidate.Trigger == "Candidate" || candidate.Trigger == "Task") &&
             candidate.WorkstreamId == project && candidate.RepositoryId == repo &&
-            candidate.BuildId is Guid build && await LegacyUnsignedBuildAsync(db, pipeline, build, sha, ct))
+            candidate.BuildId is Guid build && await LegacySubmissionAsync(db, pipeline, build, sha, candidate.Retry, ct))
         {
             // Keep the original reservation and failed build for audit. The retry has a fresh
             // submission key and still goes through all ordinary dispatch and signature checks.
@@ -165,7 +165,7 @@ public static class ProjectPipelines
             candidate.DueAt = now;
             await PipelineAssessment.InvalidateAsync(db, org, project, null,
                 new { projectId = project, change = "pipeline.run" }, now, ct);
-            return (null, "Requeued the exact QA build after the Office workload serialization fix.");
+            return (null, "Requeued the exact QA build after correcting the Office workload descriptor.");
         }
         if (candidate.Status != "Succeeded") return (null, candidate.Diagnostic ?? "Waiting for the exact QA build.");
         if (env.ReservationId != q.Id)
@@ -186,21 +186,38 @@ public static class ProjectPipelines
         return (new(q.Id, stage.Id, digest, deployment, size), null);
     }
 
-    private static async Task<bool> LegacyUnsignedBuildAsync(CSweetDbContext db, ProjectPipeline pipeline,
-        Guid build, string sha, CancellationToken ct)
+    private static async Task<bool> LegacySubmissionAsync(CSweetDbContext db, ProjectPipeline pipeline,
+        Guid build, string sha, int retry, CancellationToken ct)
     {
         const string failure = "invalid-workload-authorization";
         var rows = await (from b in db.DeliveryBuilds
             join a in db.ExecutionWorkloadAssignments on b.Id equals a.DeliveryBuildId
             where b.Id == build && b.OrganizationId == pipeline.OrganizationId && b.WorkstreamId == pipeline.WorkstreamId &&
                 b.RepositoryId == pipeline.RepositoryId && b.SourceRevision == sha && b.Status == "Exhausted" &&
-                b.FailureCode == failure && a.FailureCode == failure && a.WorkloadKind == ExecutionWorkloadKind.ToolchainBuild
-            select new { a.AgentRuntimeInstanceId, a.SpecificationJson }).ToListAsync(ct);
+                a.WorkloadKind == ExecutionWorkloadKind.ToolchainBuild && b.FailureCode == a.FailureCode &&
+                ((retry == 0 && b.FailureCode == failure) ||
+                 (b.FailureCode == "office-error" && b.Attempt == 0 && a.StartedAt == null &&
+                    a.Status == ExecutionAssignmentStatus.Failed && db.SourceControlRepositories.Any(r =>
+                        r.Id == b.RepositoryId && r.OrganizationId == b.OrganizationId && r.IsPrivate &&
+                        r.Connection != null && r.Connection.Provider == SourceControlProvider.InternalGit)))
+            select new { a.AgentRuntimeInstanceId, a.SpecificationJson, a.FailureCode }).ToListAsync(ct);
         foreach (var row in rows)
         {
             using var document = JsonDocument.Parse(row.SpecificationJson);
             var root = document.RootElement;
-            if (root.ValueKind == JsonValueKind.Object && !root.TryGetProperty("WorkloadId", out _) &&
+            if (root.ValueKind != JsonValueKind.Object) continue;
+            if (row.FailureCode == "office-error")
+            {
+                if (root.TryGetProperty("SourceRepository", out var source) && source.ValueKind == JsonValueKind.Object &&
+                    source.TryGetProperty("RepositoryUrl", out var url) && url.ValueKind == JsonValueKind.String && url.GetString() == "" &&
+                    source.TryGetProperty("CommitSha", out var commit) && commit.ValueKind == JsonValueKind.String && commit.GetString() == sha &&
+                    root.TryGetProperty("WorkloadId", out var workload) && workload.ValueKind == JsonValueKind.String &&
+                    workload.TryGetGuid(out var instance) && instance != Guid.Empty && instance == row.AgentRuntimeInstanceId &&
+                    root.TryGetProperty("DeliveryBuildId", out var delivery) && delivery.ValueKind == JsonValueKind.String &&
+                    delivery.TryGetGuid(out var retainedId) && retainedId == build) return true;
+                continue;
+            }
+            if (!root.TryGetProperty("WorkloadId", out _) &&
                 root.TryGetProperty("workloadId", out var id) && id.ValueKind == JsonValueKind.String &&
                 id.TryGetGuid(out var runtime) && runtime != Guid.Empty && runtime == row.AgentRuntimeInstanceId &&
                 root.TryGetProperty("deliveryBuildId", out var key) && key.ValueKind == JsonValueKind.String &&

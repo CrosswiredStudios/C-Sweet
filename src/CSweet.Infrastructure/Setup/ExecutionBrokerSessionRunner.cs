@@ -386,6 +386,10 @@ public sealed class ExecutionBrokerSessionRunner(
         var sourceRepository = certification ? null : await dbContext.SourceControlRepositories.AsNoTracking()
             .Include(x => x.Connection)
             .SingleAsync(x => x.Id == deliveryBuild.RepositoryId && x.OrganizationId == deliveryBuild.OrganizationId, cancellationToken);
+        var internalSource = sourceRepository?.Connection?.Provider == SourceControlProvider.InternalGit;
+        if (sourceRepository != null && (workload.SourceRepository.RepositoryUrl != ToolchainTrustedSource.RepositoryIdentity(sourceRepository) ||
+            workload.SourceRepository.CommitSha != deliveryBuild.SourceRevision))
+            throw new InvalidDataException("The toolchain descriptor no longer matches the approved repository and commit.");
         var now = timeProvider.GetUtcNow();
         if (runtime.Status == AgentRuntimeStatus.Queued)
             runtime.TransitionTo(AgentRuntimeStatus.Starting, now, "Starting the assigned certified toolchain VM.");
@@ -487,10 +491,9 @@ public sealed class ExecutionBrokerSessionRunner(
             start.Environment.Add("CSWEET_BUILD_RECIPE_KEY", workload.RecipeKey);
             start.Environment.Add("CSWEET_BUILD_TARGET_KEY", workload.TargetKey);
             start.Environment.Add("CSWEET_BUILD_CONFIGURATION_JSON", workload.ConfigurationJson);
-            start.Environment.Add("CSWEET_BUILD_SOURCE_URL", workload.SourceRepository.RepositoryUrl);
+            start.Environment.Add("CSWEET_BUILD_SOURCE_URL", internalSource
+                ? ToolchainTrustedSource.GuestRepository(deliveryBuild.Id) : workload.SourceRepository.RepositoryUrl);
             start.Environment.Add("CSWEET_BUILD_SOURCE_COMMIT", workload.SourceRepository.CommitSha);
-            if (sourceRepository?.Connection?.Provider == SourceControlProvider.InternalGit)
-                start.Environment.Add("CSWEET_BUILD_SOURCE_ARCHIVE_URL", ToolchainTrustedSource.ArchiveUri(deliveryBuild.Id, deliveryBuild.SourceRevision));
             start.Environment.Add("CSWEET_BUILD_INPUT_ROOT", "/run/csweet/workload/source");
             start.Environment.Add("CSWEET_BUILD_OUTPUT_ROOT", "/run/csweet/workload/output");
             start.Environment.Add("CSWEET_BUILD_MAXIMUM_SOURCE_BYTES", workload.MaximumSourceBytes.ToString(CultureInfo.InvariantCulture));
