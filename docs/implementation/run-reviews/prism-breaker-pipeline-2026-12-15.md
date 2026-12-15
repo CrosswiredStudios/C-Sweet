@@ -32,4 +32,6 @@ All six QA reservations advanced to retry 2 on their original commits. Office ac
 
 At 11:24:19 Victor approved ticket 13 against the current story. The integration step detected conflicts. Adrian published a new revision at 11:28:34 after resolving `src/main.ts` and `src/scenarios/registry.ts`. Independent review was dispatched again.
 
-By 11:31 all six original reservations were attached to exhausted workloads. The exact 502 diagnostic, started guest, zero provider claims, absent output digest and matching private descriptor were verified on all six. The corrected launcher can recover that combination once at pipeline retry 2. A different error, claimed build, returned artifact, mismatched repository or repeat failure must remain visible for review.
+By 11:31 all six original reservations were attached to exhausted workloads. The exact 502 diagnostic, started guest, zero provider claims, absent output digest and matching private descriptor were verified on all six. The corrected launcher can recover that combination once per pipeline and commit. A different error, claimed build, returned artifact, mismatched repository or repeat failure must remain visible for review.
+
+At 11:34:15 Victor claimed the new review. He approved revision `8f8fc23` and the integration step recorded one completed receipt for `123bda00` at 11:35:09. Rohan's QA stage then waited for a site from this new commit. This seventh reservation encountered the same gateway failure on its first submission. Coverage includes fresh submissions and cohorts with earlier descriptor failures.

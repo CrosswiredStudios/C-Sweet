@@ -200,7 +200,7 @@ public static class ProjectPipelines
                 ((retry == 0 && b.FailureCode == failure) ||
                  (b.Attempt == 0 && a.ResultArtifactDigest == null &&
                     ((retry < 2 && b.FailureCode == "office-error" && a.StartedAt == null) ||
-                     (retry == 2 && b.FailureCode == rejected && a.StartedAt != null &&
+                     (b.FailureCode == rejected && a.StartedAt != null &&
                         a.ResultLogExcerpt == sourceFetchFailure)) &&
                     a.Status == ExecutionAssignmentStatus.Failed && db.SourceControlRepositories.Any(r =>
                         r.Id == b.RepositoryId && r.OrganizationId == b.OrganizationId && r.IsPrivate &&
@@ -214,7 +214,16 @@ public static class ProjectPipelines
             if (row.FailureCode is "office-error" or rejected)
             {
                 // The guest can start and fail during fetch before the adapter ever claims
-                // the build. Only the exact private descriptor at this retry is recoverable.
+                // the build. Fresh merges can see this on their very first run. A prior
+                // broker rejection for this pipeline and revision consumes the recovery.
+                if (row.FailureCode == rejected && retry > 0)
+                {
+                    var prefix = $"pipeline:{pipeline.Id:N}:{sha}:";
+                    if (await db.DeliveryBuilds.AnyAsync(b => b.Id != build && b.OrganizationId == pipeline.OrganizationId &&
+                        b.WorkstreamId == pipeline.WorkstreamId && b.RepositoryId == pipeline.RepositoryId &&
+                        b.SourceRevision == sha && b.IdempotencyKey.StartsWith(prefix) && b.FailureCode == rejected, ct))
+                        continue;
+                }
                 var expectedUrl = row.FailureCode == rejected
                     ? $"https://internal-git.csweet.invalid/{pipeline.RepositoryId:N}.git" : "";
                 if (root.TryGetProperty("SourceRepository", out var source) && source.ValueKind == JsonValueKind.Object &&

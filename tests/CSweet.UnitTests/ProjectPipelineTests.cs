@@ -351,6 +351,8 @@ public sealed class ProjectPipelineTests
     [InlineData("office-external", false)]
     [InlineData("office-repeated", false)]
     [InlineData("fetch-failed", true)]
+    [InlineData("fetch-first", true)]
+    [InlineData("fetch-previous", false)]
     [InlineData("fetch-claimed", false)]
     [InlineData("fetch-repeated", false)]
     [InlineData("fetch-other-log", false)]
@@ -375,7 +377,7 @@ public sealed class ProjectPipelineTests
         if (fetch)
         {
             failure = "headquarters-broker-rejected";
-            retry = scenario == "fetch-repeated" ? 3 : 2;
+            retry = scenario switch { "fetch-first" => 0, "fetch-previous" => 1, "fetch-repeated" => 3, _ => 2 };
         }
         var owner = Guid.NewGuid();
         Guid runId;
@@ -397,6 +399,10 @@ public sealed class ProjectPipelineTests
             runId = run.Id;
             if (scenario == "task") run.Trigger = "Task";
             run.BuildId = build; run.Status = "Failed"; run.Retry = retry;
+            if (scenario == "fetch-previous")
+                db.Add(new DeliveryBuildRecord { Id = Guid.NewGuid(), OrganizationId = org, WorkstreamId = project,
+                    RepositoryId = repo, SourceRevision = sha, Status = "Exhausted", FailureCode = failure,
+                    IdempotencyKey = $"pipeline:{run.PipelineId:N}:{sha}:0" });
             if (office)
                 db.Add(new SourceControlRepository { Id = repo, OrganizationId = org, IsPrivate = true,
                     Connection = new SourceControlConnection { Id = Guid.NewGuid(), OrganizationId = org,
@@ -433,7 +439,7 @@ public sealed class ProjectPipelineTests
             Assert.Equal(recover ? 0 : 1, (await OverviewIssueReader.PipelineAttentionAsync(db, org, owner, default)).Count);
             Assert.Equal(recover ? retry + 1 : retry, run.Retry);
             Assert.Equal(recover ? (Guid?)null : build, run.BuildId);
-            Assert.Equal("Exhausted", (await db.DeliveryBuilds.SingleAsync()).Status);
+            Assert.Equal("Exhausted", (await db.DeliveryBuilds.SingleAsync(b => b.Id == build)).Status);
         }
     }
 
