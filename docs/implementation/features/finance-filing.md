@@ -144,6 +144,15 @@ For a wholly California partnership LLC, enter negative ordinary allocations for
 
 This worksheet supports ordinary directly held residential rentals, continuing passive partnership interests, full amounts at risk and reviewed basis, matching California treatment and up to three activities with overall losses. Use separate preparation for other passive items, grouped activities, dispositions, special credits and differences between jurisdictions.
 
+### Review a 2025 partnership LLC in print order
+
+Open the LLC’s own **Start.html** and complete the review for that company. Use **Review in print order** to inspect the page ranges and save separate federal and California PDFs. Both files contain every member’s information. Store each LLC in its own private folder. The filenames omit company and member names.
+
+- Check [Form 1065](https://www.irs.gov/pub/irs-prior/i1065--2025.pdf#page=10), then match each K-1 to its Statement A when applicable. Verify Schedules B-1 and B-2 against the ownership review and the actual election. The complete editable originals include the B-1 instructions and unused B-2 continuation pages. Check any Schedule K line 20c totals at the end.
+- Check all seven sides of [Form 568](https://www.ftb.ca.gov/forms/2025/2025-568-booklet.html), the four sides of each member’s state K-1 and any Schedule B line 21 attachment. Verify additional disclosures and any required federal attachments separately.
+
+Use **Member review copies** for a separate archive for one member. Never give a member either combined PDF or the full LLC archive. Regenerate after corrections. Check all remaining fields and signatures and confirm electronic filing obligations separately before filing. Downloading a PDF does not issue a K-1 or file a return.
+
 ### Reviewing each partner’s 2025 Statement A
 
 For one qualifying domestic trade, use **Statement A · Schedule K-1 box 20** after recording allocations. Confirm that all box 1 income or loss qualifies before partner adjustments. The partnership statement shows the full signed amount. Check the [Form 8995 instructions](https://www.irs.gov/pub/irs-prior/i8995--2025.pdf) before entering figures on the personal return. Review basis, passive and QBI carryovers by year. Enter the verified [section 199A](https://www.irs.gov/pub/irs-prior/i1065--2025.pdf) W-2 wages and UBIA of qualified property for each member, including zeros. Reconcile the shares to the business records. Exclude specified service trades, publicly traded partnerships, aggregation, lower tiers, REIT dividends and additional items. Without this worksheet, check the reporting obligation and prepare any attachments separately.

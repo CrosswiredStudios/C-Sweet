@@ -19,6 +19,40 @@ class AnnualPrintOrder(unittest.TestCase):
         self.assertEqual({row["kind"]: row["keep"] for row in rules["federal"]+rules["state"] if "keep" in row},
                          {"CA3801": [3, 4], "EIC": [2]})
 
+    def test_business_edition(self):
+        rules = validate(self.profile, business=True)
+        self.assertEqual([r["pages"] for r in rules["state"]], [7, 4])
+        self.assertEqual(rules["federal"][2]["keep"], [2])
+        self.assertTrue(rules["federal"][3]["populatedOnly"])
+        self.assertNotIn("federalCopyExceptions", rules)
+
+    def test_business_wrong_year(self):
+        self.profile["BusinessAssembly"]["year"] += 1
+        with self.assertRaisesRegex(ValueError, "edition"):
+            PrintAssembly(self.profile)
+
+    def test_ownership_before_election(self):
+        us = self.profile["BusinessAssembly"]["federal"]
+        us[2], us[3] = us[3], us[2]
+        with self.assertRaisesRegex(ValueError, "schedule order"):
+            PrintAssembly(self.profile)
+
+    def test_all_member_sides_required(self):
+        self.profile["BusinessAssembly"]["state"][1]["keep"] = [4]
+        with self.assertRaisesRegex(ValueError, "member forms"):
+            PrintAssembly(self.profile)
+
+    def test_wrong_attachment(self):
+        self.profile["BusinessAssembly"]["federal"][1]["memberStatement"] = "ScheduleK-20c"
+        with self.assertRaisesRegex(ValueError, "member attachment"):
+            PrintAssembly(self.profile)
+
+    def test_wrong_statement_destination(self):
+        rules = self.profile["BusinessAssembly"]
+        rules["federalStatements"], rules["stateStatements"] = rules["stateStatements"], rules["federalStatements"]
+        with self.assertRaisesRegex(ValueError, "return statements"):
+            PrintAssembly(self.profile)
+
     def test_different_year(self):
         self.rules["year"] += 1
         with self.assertRaisesRegex(ValueError, "edition"):

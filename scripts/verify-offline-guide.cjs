@@ -44,10 +44,10 @@ async function saveBundle(page,business) {
     return zip;
 }
 
-async function savePrint(page,region,count) {
+async function savePrint(page,region,count,business=false) {
     const label=region==="CA"?"California":"Federal";
     const button=page.locator("#printSets").getByRole("button",{name:"Save "+label+" print review",exact:true});
-    const bytes=await download(page,button,"2025-"+region+"-print-review.pdf");
+    const bytes=await download(page,button,"2025-"+(business?"LLC-":"")+region+"-print-review.pdf");
     assert(bytes.subarray(0,8).toString()==="%PDF-1.7");
     const text=bytes.toString("latin1");
     const pages=Number(text.match(/\/Type \/Pages \/Count (\d+)/)[1]);
@@ -206,8 +206,16 @@ async function verify(page, sample) {
     assert.equal(await error.innerText(), "");
     assert(await output.isVisible());
     const redactedZip=await saveBundle(page,business);
-    if(business) assert.equal(await page.locator("#printSets button").count(),0);
-    else {
+    if(business) {
+        const box=page.locator("#printSets");
+        assert.match(await box.innerText(),/Both sets include every member/);
+        assert.match(await box.innerText(),/Each Statement A follows its K-1/);
+        for(const region of ["US","CA"]) {
+            const blank=await savePrint(page,region,region==="US"?12:16,true);
+            for(const id of ["123456789","234567890","12-3456780","123456780","Test LLC"])
+                assert(!blank.includes(Buffer.from(id).toString("hex")));
+        }
+    } else {
         await savePrint(page,"US",sample==="improvements25"?21:undefined);
         await savePrint(page,"CA",sample==="improvements25"?27:undefined);
         if(sample==="prior25") {
@@ -334,6 +342,18 @@ async function verify(page, sample) {
         const identifiedZip=await saveBundle(page,true);
         assert(identifiedZip.includes("/V <"+sampleId+">"));
         assert.equal(identifiedZip.includes("B2-review.pdf"),electing);
+        const order=page.locator("#printSets");
+        const federal=await savePrint(page,"US",electing?13:12,true);
+        const statePrint=await savePrint(page,"CA",16,true);
+        const items=await order.locator("li").allTextContents();
+        assert.deepEqual(items.slice(1,5),["Page 7 · Schedule K-1 (1065) · member 1","Page 8 · Statement A · member 1",
+            "Page 9 · Schedule K-1 (1065) · member 2","Page 10 · Statement A · member 2"]);
+        assert.equal(items.some(text=>text.includes("Schedule B-2")),electing);
+        assert.match(items.at(-1),/Page 16 .*line 21/);
+        for(const id of ["123456789","234567890"]) {
+            assert(federal.includes(Buffer.from(id).toString("hex")));
+            assert(statePrint.includes(Buffer.from(id).toString("hex")));
+        }
         const copies=page.locator("#memberDownloads button");
         assert.equal(await copies.count(),2);
         for (const [i,ssn] of ["123456789","234567890"].entries()) {

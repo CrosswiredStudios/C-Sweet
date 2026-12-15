@@ -773,6 +773,7 @@ function statementPage(data,person,i) {
       Ordinary:item.Ordinary,Wages:item.Wages,Ubia:item.Ubia};
   return {
     id:summary?"ScheduleK-20c":memberCopy("StatementA",i),year,identified:!!company,
+    memberIndex:i,memberId:member?.ssn,
     title:summary?year+" Form 1065 · Schedule K, line 20c":"Statement A · QBI Pass-Through Entity Reporting",
     subtitle:summary?"Other items and amounts · Section 199A":year+" Schedule K-1 (Form 1065) · Box 20 · Code Z",
     details,rows:attachmentRows.qbi.map(([key,label])=>[label,amounts[key]])
@@ -1369,14 +1370,15 @@ function start() {
       el("pdfError").scrollIntoView({block:"center"});
     }
   }
-  function showPrintSets(docs,identified) {
+  function showPrintSets(docs,identified,attachments) {
     const retained=Object.fromEntries(Object.entries(lossChoices).map(([kind,choice])=>[kind,choice.checked]));
-    const sets=TaxPdf.printSets(data,docs,retained);
+    const sets=TaxPdf.printSets(data,docs,retained,attachments);
     const box=el("printSets");
     put(box,"h3","Review in print order");
     put(box,"p","Each PDF is a fixed print copy. Check every page at actual size before use. "+
       (identified?"Includes private identity details.":"Identity is blank. Add it in step 3 to regenerate these copies.")+
       " For corrections, update the inputs and download both sets again. Later edits to an individual PDF will not appear here.");
+    if(data.business) put(box,"strong","For the LLC only. Both sets include every member. Keep these files private. Use the separate member downloads for individual review.");
     const columns=put(box,"div","");
     columns.className="print-columns";
     const booklet=(id,label,group,detail)=>{
@@ -1393,15 +1395,32 @@ function start() {
         const range=first===last?"Page "+first:"Pages "+first+"–"+last;
         const title=({"1040":"Form 1040",CA540:"Form 540",CAAdj:"Schedule CA",CA3801:"FTB 3801",EIC:"Schedule EIC",
           S1:"Schedule 1",S1A:"Schedule 1-A",S2:"Schedule 2",S3:"Schedule 3","8812":"Schedule 8812",
-          A:"Schedule A",B:"Schedule B",E:"Schedule E"})[doc] || (doc.startsWith("SE-")?"Schedule SE · "+doc.slice(3):
+          A:"Schedule A",B:"Schedule B",E:"Schedule E","1065":"Form 1065",CA568:"Form 568",
+          B1:"Schedule B-1",B2:"Schedule B-2","ScheduleK-20c":"Schedule K · line 20c",
+          "CA568-B21":"Form 568 · Schedule B · line 21"})[doc] ||
+          (doc.startsWith("StatementA-")?"Statement A · member "+Number(doc.slice(-2)):
+            doc.startsWith("CAK1-")?"Schedule K-1 (568) · member "+Number(doc.slice(-2)):
+            doc.startsWith("K1-")?"Schedule K-1 (1065) · member "+Number(doc.slice(-2)):
+            doc.startsWith("SE-")?"Schedule SE · "+doc.slice(3):
             doc.startsWith("4562-")?"Form 4562 · rental "+doc.slice(-1):"Form "+doc);
         put(list,"li",range+" · "+title+(id==="CA" && i>=sets.stateCount?" (copy)":""));
         first=last+1;
       });
       const downloadPrint=put(card,"button","Save "+label+" print review");
-      downloadPrint.onclick=()=>download(data.assembly.year+"-"+id+"-print-review.pdf",
+      const prefix=data.assembly.year+(data.business?"-LLC-":"-");
+      downloadPrint.onclick=()=>download(prefix+id+"-print-review.pdf",
         ()=>new Blob([TaxPdf.printCopy(data,group)],{type:"application/pdf"}));
     };
+    if(data.business) {
+      booklet("US","Federal",sets.federal,"Form 1065 and "+data.members.length+" K-1s."+
+        (data.statements.length?" Each Statement A follows its K-1. Check the Schedule K totals at the back.":"")+
+        (docs.B1?" Includes Schedule B-1.":"")+(docs.B2?" Includes the elected Schedule B-2 and any used continuation pages.":""));
+      booklet("CA","California",sets.california,"Form 568 and "+data.members.length+" four-sided K-1s."+
+        (data.lines.CA568.B21>0?" Includes the Schedule B line 21 statement.":"")+
+        " Check whether any additional federal attachments are required.");
+      put(box,"p","Check electronic filing requirements before choosing a filing method. These review PDFs do not file or issue any forms.");
+      return;
+    }
     booklet("US","Federal",sets.federal,"Attach your federal W-2 copies to Form 1040."+
       (docs.EIC?" Schedule EIC instructions stay in the editable set.":""));
     booklet("CA","California",sets.california,"Keep all six sides of Form 540."+
@@ -1468,6 +1487,7 @@ function start() {
         put(el("downloads"),"strong",el("refundChoices").querySelector("p").textContent);
       put(el("downloads"),"p",p?"Includes the private identity details you entered.":"Identity omitted. Complete all required identity fields before signing.");
       const attachments=attachmentPages(data,p);
+      showPrintSets(docs,!!p,attachments);
       const bundle=put(el("downloads"),"button","Save all "+(files+attachments.length)+" review PDFs (.zip)");
       bundle.dataset.attachments=String(attachments.length);
       bundle.onclick=()=>download("2025-"+(data.business?"LLC":"personal")+"-review.zip",()=>TaxPdf.bundle(data,docs,attachments));
@@ -1512,7 +1532,6 @@ function start() {
       } else {
       el("missing").textContent=(p?"Verify every personal field on the saved PDF. ":"Enter names, SSNs, birth dates, occupation, county, address and all dependent details directly on the original forms. ")+
         "Check the saved file and print preview, including names, numbers and all checkmarks. Check main home, status, digital assets, use tax, full-year coverage and designee choices. Fill in all other required declarations.";
-      showPrintSets(docs,!!p);
       if(docs.E) el("missing").textContent+=" Inspect the printed checkboxes for Schedule E questions A and 27 when applicable. Verify addresses, property types, partnership names, EINs and Form 8995 rows. Check loss forms, property descriptions and carryovers.";
       if(docs.B) el("missing").textContent+=" Verify each Schedule B payer name.";
       if(docs.S3) el("missing").textContent+=" Verify Schedule 3 line 15 against Form 1040 line 31.";
@@ -1532,7 +1551,7 @@ function start() {
         button.className="clear";
         button.onclick=()=>download(doc+".xfdf",()=>new Blob([xfdf(doc,entries)],{type:"application/vnd.adobe.xfdf"}));
         const table=put(row,"table","");
-        const line = k => data.assembly?.lineLabels[doc]?.[k] || k;
+        const line = k => data.assembly?.lineLabels?.[doc]?.[k] || k;
         const order = k => /^(\d+)/.test(line(k)) ? parseInt(line(k),10) : 0;
         for (const {key,value} of entries.slice().sort((a,b)=>order(a.key)-order(b.key))) {
           const tr=put(table,"tr","");

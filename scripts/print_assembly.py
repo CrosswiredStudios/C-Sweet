@@ -1,4 +1,4 @@
-"""Compile the reviewed personal print order and original PDF page artwork.
+"""Compile the reviewed annual print orders and original PDF page artwork.
 
 Only run on the digest-checked agency PDFs. The offline writer reuses the
 printed artwork and widget positions without PDF parsing or active forms.
@@ -12,19 +12,32 @@ from pypdf.generic import ArrayObject, DecodedStreamObject, DictionaryObject, In
 from official_pdf import pdf_token, require
 
 
-def validate(profile):
-    rules = profile["PersonalAssembly"]
+def validate(profile, business=False):
+    rules = profile["BusinessAssembly" if business else "PersonalAssembly"]
     us, state = rules["federal"], rules["state"]
     require(rules["year"] == profile["Year"] and rules["revision"] > 0, "Wrong assembly edition")
-    require(us and state and us[0]["kind"] == "1040" and state[0]["kind"] == "CA540", "Wrong main returns")
+    main = ("1065", "CA568") if business else ("1040", "CA540")
+    require(us and state and (us[0]["kind"], state[0]["kind"]) == main, "Wrong main returns")
     names = [row["kind"] for row in us + state]
     require(len(names) == len(set(names)), "Ambiguous document order")
-    for kind, labels in rules["lineLabels"].items():
+    if business:
+        require([r["kind"] for r in us[1:]] == ["K1", "B1", "B2"] and
+                [r["kind"] for r in state[1:]] == ["CAK1"], "Check partnership schedule order")
+        for row in us + state:
+            member = row["kind"] in ("K1", "CAK1")
+            require(row.get("perMember", False) is member and "instances" not in row and
+                    (not member or not (row.get("keep") or row.get("populatedOnly"))),
+                    "Check complete member forms")
+            require(row.get("memberStatement") == ("StatementA" if row["kind"] == "K1" else None),
+                    "Check member attachment")
+        require(rules["federalStatements"] == ["ScheduleK-20c"] and
+                rules["stateStatements"] == ["CA568-B21"], "Check return statements")
+    for kind, labels in rules.get("lineLabels", {}).items():
         require(kind in names and set(labels) <= set(profile["Fields"][kind]) and
                 all(re.fullmatch(r"[0-9]+[a-z]?", line) for line in labels.values()) and
                 len(labels) == len(set(labels.values())), "Check printed line labels")
     previous = (0, "")
-    for row in us[1:]:
+    for row in ([] if business else us[1:]):
         match = re.fullmatch(r"(\d+)([A-Z]?)", row["sequence"])
         require(match is not None, "Invalid attachment sequence")
         position = (int(match[1]), match[2])
@@ -42,6 +55,8 @@ def validate(profile):
             ids = row["instances"]
             require(ids and len(ids) == len(set(ids)) and all(re.fullmatch("[A-Za-z0-9]+", v) for v in ids),
                     "Duplicate or invalid instance")
+    if business:
+        return rules
     exempt = rules["federalCopyExceptions"]
     require(len(set(exempt)) == len(exempt) and set(exempt) <= {r["kind"] for r in us[1:]}
             and rules["stateOnlyItemization"] in exempt, "Invalid state attachment rule")
@@ -63,8 +78,10 @@ def check_resource(item, first, last):
 
 class PrintAssembly:
     def __init__(self, profile):
-        self.rules = validate(profile)
-        self.specs = {row["kind"]: row for row in self.rules["federal"] + self.rules["state"]}
+        self.rules = {"personal": validate(profile), "business": validate(profile, business=True)}
+        rows = [row for rules in self.rules.values() for row in rules["federal"] + rules["state"]]
+        self.specs = {row["kind"]: row for row in rows}
+        require(len(self.specs) == len(rows), "Duplicate print template")
         # One writer assigns stable, distinct IDs across all templates. Each
         # template's dependency closure stays independent for selective export.
         self.writer = PdfWriter()

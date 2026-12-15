@@ -448,6 +448,18 @@ public sealed partial class BankAccountsRenderingTests
         using var archive = new ZipArchive(new MemoryStream(bytes));
         using var reader = new StreamReader(archive.GetEntry("Start.html")!.Open());
         var text = reader.ReadToEnd();
+        const string marker = "<script type=\"application/json\" id=\"source\">";
+        using var data = System.Text.Json.JsonDocument.Parse(text.Split(marker)[1].Split("</script>")[0]);
+        var assembly = data.RootElement.GetProperty("assembly");
+        Assert.Equal(2025, assembly.GetProperty("year").GetInt32());
+        Assert.Equal(new[] { "1065", "K1", "B1", "B2" }, assembly.GetProperty("federal").EnumerateArray()
+            .Select(row => row.GetProperty("kind").GetString()));
+        Assert.Equal("StatementA", assembly.GetProperty("federal")[1].GetProperty("memberStatement").GetString());
+        Assert.Equal(7, assembly.GetProperty("state")[0].GetProperty("pages").GetInt32());
+        Assert.True(assembly.GetProperty("state")[1].GetProperty("perMember").GetBoolean());
+        Assert.Equal("CA568-B21", assembly.GetProperty("stateStatements")[0].GetString());
+        Assert.False(assembly.TryGetProperty("federalCopyExceptions", out _));
+        Assert.Contains("TaxPdf.printSets(data,docs,retained,attachments)", text);
         foreach (var key in new[] { "\"M2_1\":10000", "\"M2_2a\":2000", "\"M2_6a\":6000", "\"M2_9\":26000",
             "\"M1_9\":20000", "\"L14d\":26800", "\"L22d\":26800", "\"L21d\":26000", "\"assets\":26800" })
             Assert.Equal(3, text.Split(key).Length);

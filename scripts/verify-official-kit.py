@@ -28,12 +28,18 @@ const checkArchives=async(data,docs,person)=>{
         fs.writeFileSync(process.argv[2]+suffix,Buffer.from(await file.arrayBuffer()));
     }
     await save("",TaxPdf.bundle(data,docs,pages));
+    const sets=TaxPdf.printSets(data,docs,{},pages);
+    for(const [suffix,group] of [["US",sets.federal],["CA",sets.california]]) {
+        fs.writeFileSync(process.argv[2]+"."+suffix+".pdf",TaxPdf.printCopy(data,group));
+    }
     if(!data.business) {
         assert.equal(pages.length,0);
-        const sets=TaxPdf.printSets(data,docs);
-        for(const [suffix,group] of [["US",sets.federal],["CA",sets.california]]) {
-            fs.writeFileSync(process.argv[2]+"."+suffix+".pdf",TaxPdf.printCopy(data,group));
+        if(docs.EIC) {
+            const blank=TaxPdf.printSets(data,{...docs,EIC:[]});
+            assert.deepEqual(blank.federal.find(f=>f.doc==="EIC").pages,[1]);
+            assert.deepEqual(blank.california.find(f=>f.doc==="EIC").pages,[1]);
         }
+        assert.throws(()=>TaxPdf.printSets(data,{...docs,CA540:[]}));
         assert.throws(()=>TaxPdf.printSets(data,{...docs,CA540:null}));
         assert.throws(()=>TaxPdf.printSets(data,{...docs,extra:[]}));
         assert.throws(()=>TaxPdf.printSets(data,docs,{"1040":true}));
@@ -58,6 +64,27 @@ const checkArchives=async(data,docs,person)=>{
             assert(docs["8582"] && docs.CA3801);
         }
         return;
+    }
+    assert.equal(sets.copy,false);
+    const unnamed=TaxPdf.printSets({...data,caseTitle:"business 2025"},docs,{},pages);
+    assert.deepEqual(unnamed.federal.map(f=>f.doc),sets.federal.map(f=>f.doc));
+    assert.throws(()=>TaxPdf.printSets({...data,caseTitle:"business 2024"},docs,{},pages));
+    assert(!sets.california.some(g=>!g.doc.startsWith("CA")));
+    assert(!sets.federal.some(g=>g.doc.startsWith("CA")));
+    const attempt=(changes,extra=pages)=>TaxPdf.printSets(data,{...docs,...changes},{},extra);
+    for(const k of ["1065","CA568","K1-01","CAK1-02",...["B1","B2"].filter(k=>docs[k])])
+        assert.throws(()=>attempt({[k]:undefined}));
+    assert.throws(()=>attempt({"CAK1-01":docs["CAK1-02"],"CAK1-02":docs["CAK1-01"]}));
+    assert.throws(()=>attempt({"K1-99":docs["K1-01"]}));
+    assert.throws(()=>attempt({},[...pages,{id:"unknown",year:2025}]));
+    if(pages.length) {
+        assert.throws(()=>attempt({},[...pages,pages[0]]));
+        for(const entry of pages) assert.throws(()=>attempt({},pages.filter(p=>p!==entry)));
+        assert.throws(()=>attempt({},pages.map(p=>({...p,year:2024}))));
+    }
+    if(data.statements.length) {
+        const swapped=pages.map(p=>p.id==="StatementA-01"?{...p,memberIndex:1}:p);
+        assert.throws(()=>attempt({},swapped));
     }
     const anonymous=attachmentPages(data,null);
     assert(anonymous.every(page=>!page.identified));
@@ -543,18 +570,33 @@ def verify_print_sets(target, sample, data, transfers, filled, render):
     Compare artwork and every painted value to the original editable forms.
     """
     from collections import Counter
-    federal = [k for k in ("1040", "S1", "S1A", "S2", "S3", "A", "B", "E", "SE-primary", "SE-spouse",
-               "EIC", "8812", "8995", "4562-A", "4562-B", "4562-C", "8582") if k in filled]
-    california = [k for k in ("CA540", "CAAdj", "CA3801") if k in filled]
-    if data["stateOnlyScheduleA"]:
-        federal.remove("A")
-        california.append("A")
+    if data["business"]:
+        federal, california = ["1065"], ["CA568"]
+        for i in range(1, len(data["members"])+1):
+            federal.append(f"K1-{i:02}")
+            if data["statements"]:
+                federal.append(f"StatementA-{i:02}")
+            california.append(f"CAK1-{i:02}")
+        federal.extend(k for k in ("B1", "B2") if k in filled)
+        if data["statements"]:
+            federal.append("ScheduleK-20c")
+        if data["lines"]["CA568"]["B21"]:
+            california.append("CA568-B21")
+    else:
+        federal = [k for k in ("1040", "S1", "S1A", "S2", "S3", "A", "B", "E", "SE-primary", "SE-spouse",
+                   "EIC", "8812", "8995", "4562-A", "4562-B", "4562-C", "8582") if k in filled]
+        california = [k for k in ("CA540", "CAAdj", "CA3801") if k in filled]
+        if data["stateOnlyScheduleA"]:
+            federal.remove("A")
+            california.append("A")
+        if set(federal) - {"1040", "A", "B"}:
+            california.extend(federal)
     check(set(federal + california) == set(filled), "unclassified return attachment")
-    if set(federal) - {"1040", "A", "B"}:
-        california.extend(federal)
     originals = {k: PdfReader(io.BytesIO(v), strict=True) for k, v in filled.items()}
     active = {}
     for doc, reader in originals.items():
+        if doc not in transfers:
+            continue  # A fixed one-page supporting statement, checked separately.
         values = dict(unpack(et.fromstring(transfers[doc]).find(NS+"fields")))
         fields = reader.get_fields()
         for key in values:
@@ -572,7 +614,9 @@ def verify_print_sets(target, sample, data, transfers, filled, render):
     def pages(order):
         for key in order:
             for i, page in enumerate(originals[key].pages):
-                if (key == "EIC" and i > 0) or (key == "CA3801" and i > 1):
+                if key == "B2" and i > int(len(data["members"]) > 15):
+                    continue
+                if (key in ("EIC", "B1") and i > 0) or (key == "CA3801" and i > 1):
                     continue
                 if key == "E" and not (data["owners"] if i else data["properties"]):
                     continue
@@ -588,6 +632,10 @@ def verify_print_sets(target, sample, data, transfers, filled, render):
         for out, (key, i, before) in zip(reader.pages, expected):
             reason = f"{sample} {region} {key} page {i+1}"
             check("/Annots" not in out and before.mediabox == out.mediabox, reason+" size or annotations")
+            if key not in transfers:
+                check(out.get_contents().get_data() == before.get_contents().get_data() and
+                      out.extract_text() == before.extract_text(), reason+" wrong statement or member")
+                continue
             items = out["/Resources"]["/XObject"]
             check(items["/Base"].get_data() == before.get_contents().get_data(), reason+" original artwork")
             content = out.get_contents().get_data()
@@ -786,6 +834,8 @@ def check_archive(target, data, filled, print_check):
                 text = statement_text(blank, path, False)
                 check("Incomplete review copy" in text and not re.search(r"\d{9}|12-3456780|Test LLC|Studio LLC", text),
                       "identity in blank statement")
+    with zipfile.ZipFile(target) as archive:
+        return {Path(p).name.removesuffix("-review.pdf"): archive.read(p) for p in attachments}
 
 
 def verify(folder, forms, sample, jar, browser=False, print_check=False):
@@ -826,10 +876,8 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
                     check(len(archive.namelist()) == len(transfers), "unexpected review ZIP files")
                 filled = {k: archive.read(("California" if k.startswith("CA") or (k == "A" and data["stateOnlyScheduleA"]) else "Federal") + "/" +
                                           k + "-review.pdf") for k in transfers}
-            if data["business"]:
-                check_archive(target, data, filled, print_check)
-            else:
-                verify_print_sets(target, sample, data, transfers, filled, print_check)
+            statements = check_archive(target, data, filled, print_check) if data["business"] else {}
+            verify_print_sets(target, sample, data, transfers, filled | statements, print_check)
             check(("B2" in transfers) == electing, "B-2 must follow the explicit decision")
             optional = {"B2"} if data["business"] else set()
             if data["business"] and "J0" in data["lines"]["K1-01"]:

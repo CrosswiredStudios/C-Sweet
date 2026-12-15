@@ -1,7 +1,7 @@
 {
   "Year": 2025,
   "Schema": 1,
-  "Revision": 5,
+  "Revision": 6,
   "PersonalAssembly": {
     "year": 2025, "revision": 1,
     "federal": [
@@ -33,6 +33,21 @@
     },
     "stateOnlyItemization":"A",
     "federalCopyExceptions":["A","B"]
+  },
+  "BusinessAssembly": {
+    "year": 2025, "revision": 1,
+    "federal": [
+      {"kind":"1065", "pages":6},
+      {"kind":"K1", "pages":1, "perMember":true, "memberStatement":"StatementA"},
+      {"kind":"B1", "pages":2, "keep":[2]},
+      {"kind":"B2", "pages":5, "populatedOnly":true}
+    ],
+    "state": [
+      {"kind":"CA568", "pages":7},
+      {"kind":"CAK1", "pages":4, "perMember":true}
+    ],
+    "federalStatements":["ScheduleK-20c"],
+    "stateStatements":["CA568-B21"]
   },
   "PartnershipReview": {
     "revision": 3,

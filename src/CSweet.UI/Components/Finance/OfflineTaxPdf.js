@@ -128,7 +128,8 @@ const TaxPdf = (() => {
 
   // Static attachment pages use the same reviewed rows as the print view.
   // Only hex-encoded text enters the PDF stream. All offsets count ASCII bytes.
-  function statement(spec) {
+  const statementFont="<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>";
+  function statementInk(spec) {
     const {year,title,subtitle,details,rows,identified}=spec;
     if(!Number.isInteger(year) || year<1900 || year>9999 || details.length>6 ||
         !rows.length || rows.length>10) throw Error("Check the attachment layout and year.");
@@ -166,11 +167,15 @@ const TaxPdf = (() => {
     text(identified?"Private review copy. Check against the related return before use.":
       "Incomplete review copy. Add identifying details before use.",48,64,428,10,mute);
     text("1 of 1",564,64,60,10,mute,true);
+    return ink;
+  }
+  function statement(spec) {
+    const ink=statementInk(spec);
     const objects=[
       "<< /Type /Catalog /Pages 2 0 R >>",
       "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
       "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F0 4 0 R >> >> /Contents 5 0 R >>",
-      "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+      statementFont,
       stream("",ink)
     ];
     let body="%PDF-1.4\n", xref="xref\n0 "+(objects.length+1)+"\n0000000000 65535 f \n";
@@ -216,21 +221,42 @@ const TaxPdf = (() => {
   // Compile the selected return from reviewed page art and the exact same
   // appearance streams as the editable originals. No form names can collide,
   // and the output does not retain scripts, XFA, annotations or unused forms.
-  function printSets(data, docs, retain={}) {
-    const rules=data.assembly;
-    if(data.business || !rules || data.caseTitle!=="personal "+rules.year || !docs["1040"] || !docs.CA540 ||
-        Object.keys(docs).length!==Object.keys(data.lines).length ||
-        Object.keys(data.lines).some(k=>!Object.hasOwn(docs,k)))
+  function printSets(data, docs, retain={}, attachments=[]) {
+    const rules=data.assembly, business=data.business;
+    // An identity-only schedule (e.g. EIC) has no entries in a private
+    // preview until the taxpayer chooses to include identifying details.
+    if(!rules || !Object.entries(data.lines).every(([k,lines])=>Object.hasOwn(docs,k) &&
+        Array.isArray(docs[k]) && (docs[k].length || !Object.keys(lines).length)))
+      throw Error("Check the forms and assembly edition.");
+    const statements=new Map(attachments.map(s=>[s.id,s]));
+    if(statements.size!==attachments.length || attachments.some(s=>s.year!==rules.year))
+      throw Error("Check statement IDs and years.");
+    if(business) {
+      const title="business "+rules.year;
+      if((data.caseTitle!==title && !data.caseTitle.startsWith(title+" ")) ||
+          !docs["1065"] || !docs.CA568 || !rules.federalStatements || !rules.stateStatements)
+        throw Error("Check the partnership forms and assembly edition.");
+      checkBusinessSet(data,docs,statements);
+    } else if(data.caseTitle!=="personal "+rules.year || !docs["1040"] || !docs.CA540 ||
+        Object.keys(docs).length!==Object.keys(data.lines).length || statements.size)
       throw Error("Check the personal forms and assembly edition.");
     const eligible=optionalLossForms(data);
     for(const [key,skip] of Object.entries(retain))
       if(!eligible.includes(key) || typeof skip!=="boolean") throw Error("Check the loss form filing exception.");
     const plans=new Map(), seen=new Set(), renamed=rules.stateOnlyItemization;
-    function collect(rows) {
+    function collect(rows,additional=[]) {
       const group=[];
+      function appendStatement(doc) {
+        const spec=statements.get(doc);
+        if(!spec) return;
+        group.push({doc,pages:[1],spec});
+        statements.delete(doc);
+      }
       for(const rule of rows) {
         const kind=rule.kind;
-        for(const doc of rule.instances?.map(i=>kind+"-"+i) || [kind]) {
+        const copies=rule.perMember ? data.members.map((_,i)=>memberCopy(kind,i)) :
+          rule.instances?.map(i=>kind+"-"+i) || [kind];
+        for(const [i,doc] of copies.entries()) {
           if(!Object.hasOwn(docs,doc)) continue;
           if(seen.has(doc)) throw Error("Duplicate attachment.");
           seen.add(doc);
@@ -251,12 +277,15 @@ const TaxPdf = (() => {
           });
           if(!pages.length) throw Error("Missing return pages on "+doc+".");
           group.push({doc,kind,pages,entries,plan});
+          if(rule.memberStatement) appendStatement(memberCopy(rule.memberStatement,i));
         }
       }
+      additional.forEach(appendStatement);
       return group;
     }
-    const federal=collect(rules.federal), state=collect(rules.state);
-    if(seen.size!==Object.keys(docs).length) throw Error("An attachment has no reviewed print order.");
+    const federal=collect(rules.federal,rules.federalStatements), state=collect(rules.state,rules.stateStatements);
+    if(seen.size!==Object.keys(docs).length || statements.size) throw Error("An attachment has no reviewed print order.");
+    if(business) return {federal,california:state,copy:false,stateCount:state.length};
     if(data.stateOnlyScheduleA) {
       const index=federal.findIndex(f=>f.kind===renamed);
       if(index<0 || !docs.CAAdj) throw Error("Check state itemization.");
@@ -264,6 +293,27 @@ const TaxPdf = (() => {
     }
     const copy=federal.slice(1).some(f=>!rules.federalCopyExceptions.includes(f.kind));
     return {federal,california:copy?state.concat(federal):state,copy,stateCount:state.length};
+  }
+
+  function checkBusinessSet(data,docs,statements) {
+    const count=data.members.length, hasQbi=data.statements.length>0;
+    const entry=(doc,key)=>docs[doc]?.find(e=>e.key===key)?.value;
+    if(count<2 || data.lines["1065"].members!==count || data.lines.CA568.members!==count ||
+        !!entry("1065","hasOwners")!==!!docs.B1 || !!entry("1065","scheduleB33Yes")!==!!docs.B2 ||
+        (docs.B2 && entry("B2","total3")!==String(count)))
+      throw Error("Check Schedule B and the member count.");
+    if(statements.has("ScheduleK-20c")!==hasQbi ||
+        statements.has("CA568-B21")!==(data.lines.CA568.B21>0))
+      throw Error("Check the entity statements.");
+    for(const i of data.members.keys()) {
+      const fed=memberCopy("K1",i), ca=memberCopy("CAK1",i), page=statements.get(memberCopy("StatementA",i));
+      const amount=String(data.lines[fed]["1"]), id=entry(fed,"ssn");
+      if(entry(fed,"1")!==amount || entry(ca,"1b")!==amount || id!==entry(ca,"ssn") ||
+          hasQbi!==!!page || entry(fed,"codeZ")!==(hasQbi?"Z*":undefined) ||
+          entry(fed,"statement")!==(hasQbi?"STMT":undefined) ||
+          (page && (page.memberIndex!==i || page.memberId!==id)))
+        throw Error("Check each member’s K-1 and statement before printing.");
+    }
   }
 
   function optionalLossForms(data) {
@@ -278,7 +328,7 @@ const TaxPdf = (() => {
   }
 
   function printCopy(data, group) {
-    if(!group.length || data.business) throw Error("Missing personal return.");
+    if(!group.length || !group[0].plan) throw Error("Missing main return.");
     const resources=new Map(), objects=new Map();
     const ref=id=>id+" 0 R";
     function write(id,body) {
@@ -287,14 +337,22 @@ const TaxPdf = (() => {
       return ref(id);
     }
     for(const {kind,plan} of group) {
-      if(resources.has(kind)) continue;
+      if(!plan || resources.has(kind)) continue;
       const art=plan.print;
       art.objects.forEach((body,i)=>write(art.first+i,atob(body)));
       resources.set(kind,art);
     }
     let next=Math.max(...objects.keys())+1;
     const kids=[];
-    for(const {doc,kind,pages,entries,plan} of group) {
+    let font;
+    for(const {doc,kind,pages,entries,plan,spec} of group) {
+      if(spec) {
+        font ??= write(next++,statementFont);
+        const ink=write(next++,stream("",statementInk(spec)));
+        kids.push(write(next++,"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "+
+          "/Resources << /Font << /F0 "+font+" >> >> /Contents "+ink+" >>"));
+        continue;
+      }
       const placements=pages.map(()=>[]);
       const registered=new Set();
       for(const {key,name,value} of entries) {
