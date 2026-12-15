@@ -1,7 +1,7 @@
 {
   "Year": 2025,
   "Schema": 1,
-  "Revision": 27,
+  "Revision": 28,
   "PersonalAssembly": {
     "year": 2025, "revision": 13,
     "postal": {
@@ -158,7 +158,13 @@
     "federalCopyExceptions":["A","B"]
   },
   "BusinessAssembly": {
-    "year": 2025, "revision": 8,
+    "year": 2025, "revision": 9,
+    "filingCenter": {
+      "method": "partnership-item-c-v1", "field": "center", "state": "CA",
+      "electronic": "e-file", "paper": "Ogden, UT",
+      "instructions": "https://www.irs.gov/pub/irs-prior/i1065--2025.pdf#page=32",
+      "directory": "https://www.irs.gov/filing/where-to-file-your-taxes-for-form-1065"
+    },
     "nonfarmEarnings": {
       "method": "ordinary-share-or-zero-v2",
       "net": "14a", "gross": "14c", "totalNet": "K14a", "totalGross": "K14c",
@@ -395,6 +401,7 @@
     }
   },
   "FilingFields": {
+    "K1": {"center":[1,9]},
     "1040": {"phone":[2,62], "email":[2,63], "fund":[1,32,"1"], "spouseFund":[1,33,"1"]},
     "CA540": {
       "suffix":[1,5], "spouseSuffix":[1,10], "priorLast":[1,25], "spousePriorLast":[1,26],

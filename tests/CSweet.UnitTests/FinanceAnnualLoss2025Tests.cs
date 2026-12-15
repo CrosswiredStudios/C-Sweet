@@ -144,6 +144,12 @@ public sealed partial class BankAccountsRenderingTests
         }
         if (business)
         {
+            var center = kit.GetProperty("assembly").GetProperty("filingCenter");
+            Assert.Equal("e-file", center.GetProperty("electronic").GetString());
+            Assert.Equal("Ogden, UT", center.GetProperty("paper").GetString());
+            Assert.EndsWith(".f1_8[0]", kit.GetProperty("maps").GetProperty("K1").GetProperty("center")[0].GetString());
+            Assert.False(kit.TryGetProperty("centerChoice", out _));
+            Assert.False(docs.GetProperty("K1-01").TryGetProperty("center", out _));
             Assert.Equal(-20000, Number("1065", "23"));
             Assert.Equal(-8000, Number("1065", "K14a"));
             Assert.Equal(0, Number("K1-01", "14a"));

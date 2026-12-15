@@ -169,6 +169,21 @@ class AnnualPrintOrder(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "outside basis"):
             validate(self.profile, False)
 
+    def test_schedule_k1_item_c_is_distinct_from_company_and_member(self):
+        rules = self.profile["BusinessAssembly"]["filingCenter"]
+        self.assertEqual(rules["paper"], "Ogden, UT")
+        for key, value in [("state", "MA"), ("field", "company"), ("electronic", "submitted"),
+                           ("instructions", "https://example.org/"), ("paper", "e-file")]:
+            with self.subTest(key=key):
+                original = rules[key]
+                rules[key] = value
+                with self.assertRaisesRegex(ValueError, "filing center"):
+                    validate(self.profile, True)
+                rules[key] = original
+        self.profile["FilingFields"]["K1"]["center"] = [1, 8]
+        with self.assertRaisesRegex(ValueError, "filing center"):
+            validate(self.profile, True)
+
     def test_usps_routes_match_the_reviewed_agency_destinations(self):
         us, ca = self.profile["PersonalAssembly"]["postal"]["forms"]
         self.assertEqual(us["withoutPayment"], ["Department of the Treasury", "Internal Revenue Service", "Ogden, UT 84201-0002"])

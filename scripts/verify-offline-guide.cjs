@@ -1515,6 +1515,27 @@ async function verifyServices(page,business,annual=false,loss=false) {
     await confirmation.check();
     await page.locator("#review").click();
     assert.equal(await page.locator("#error").innerText(),"");
+    if(business) {
+        const center=page.locator("#centerQuestion select");
+        assert.equal(await center.inputValue(),"");
+        assert.match(await page.locator("#missing").innerText(),/Complete item C manually/);
+        assert(!(await saveForm(page,"K1-01")).includes('name="f1_8[0]"'));
+        for(const [method,value] of [["electronic","e-file"],["paper","Ogden, UT"],["",""]]) {
+            await center.selectOption(method);
+            assert(await page.locator("#result").isHidden());
+            await page.locator("#review").click();
+            assert.equal(await page.locator("#error").innerText(),"");
+            for(const id of ["K1-01","K1-02"]) {
+                const xfdf=await saveForm(page,id);
+                assert.equal(xfdf.includes('name="f1_8[0]"'),!!value);
+                if(value) {
+                    assert(xfdf.includes(">"+value+"<"));
+                    const pdf=await saveForm(page,id,true);
+                    assert(pdf.includes("/V <"+Buffer.from(value).toString("hex")+">"));
+                }
+            }
+        }
+    }
     const zip=await saveBundle(page,business,annual?2:0);
     if(annual) assert(zip.includes(business?"California/CAReceipts-01-review.pdf":"California/CAAdj-review.pdf"));
     for(const key of business?["1065","K1-01","K1-02"]:["E","SE-primary","SE-spouse","8995"])

@@ -210,6 +210,13 @@ def validate(profile, business=False):
     names = [row["kind"] for row in us + state]
     require(len(names) == len(set(names)), "Ambiguous document order")
     if business:
+        center = rules["filingCenter"]
+        require(center["method"] == "partnership-item-c-v1" and center["field"] == "center" and
+                center["state"] == "CA" and center["electronic"] == "e-file" and
+                re.fullmatch(r"[A-Za-z ]+, [A-Z]{2}", center["paper"]) and
+                center["instructions"].startswith(f"https://www.irs.gov/pub/irs-prior/i1065--{rules['year']}.pdf#page=") and
+                center["directory"] == "https://www.irs.gov/filing/where-to-file-your-taxes-for-form-1065" and
+                profile["FilingFields"]["K1"][center["field"]] == [1, 9], "Check filing center and Schedule K-1 item C")
         require([r["kind"] for r in us[1:]] == ["K1", "B1", "B2"] and
                 [r["kind"] for r in state[1:]] == ["CAK1"], "Check partnership schedule order")
         for row in us + state:

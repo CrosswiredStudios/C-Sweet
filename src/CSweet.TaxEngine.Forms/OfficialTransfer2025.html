@@ -53,7 +53,7 @@ header{color:white;background:#103945}h1{font-size:clamp(24px,5vw,36px);line-hei
 <p class="brief" id="balances"></p><div id="activity"></div></section>
 <section><h2>2 &nbsp; Confirm the filing assumptions</h2>
 <p>Stop if any statement is inaccurate or uncertain. Use the complete agency instructions or get help with exceptions.</p>
-<div id="minimumTax"></div><div id="dependents"></div><div id="socialSecurity"></div><div id="dependentCare"></div><div id="wageRecipients"></div><div id="rentCredit"></div><div id="installments"></div><div id="checks"></div><div id="lossExceptions"></div><div id="federalQuestions"></div><div id="caReceipts"></div><div id="californiaQuestions"></div><div id="refundChoices"></div></section>
+<div id="minimumTax"></div><div id="dependents"></div><div id="socialSecurity"></div><div id="dependentCare"></div><div id="wageRecipients"></div><div id="rentCredit"></div><div id="installments"></div><div id="checks"></div><div id="lossExceptions"></div><div id="centerQuestion"></div><div id="federalQuestions"></div><div id="caReceipts"></div><div id="californiaQuestions"></div><div id="refundChoices"></div></section>
 <section id="profile"><h2>3 &nbsp; Choose how to add personal details</h2>
 <p>Keep identity, bank details and IP PINs out of chat. The default option leaves identity fields for you to enter directly in the PDFs. No information is sent by this page.</p>
 <label><input id="personal" type="checkbox">Also include identity in the unencrypted PDFs, ZIP and data downloads on this device. I am using a private computer and can keep those files secure.</label>
@@ -280,6 +280,21 @@ function auditRegime(data,answers,person,docs,add) {
   for(const key of ["first","last","street","city","zip","phone"]) add("1065","pr_"+key,pr[key]);
   add("1065","pr_state","CA");
 }
+// Item C is an explicit return-level choice. Never infer it from an
+// address, the account location or the existence of an e-file connector.
+function filingCenter(data) {
+  const rules=data.assembly.filingCenter;
+  if(rules.method!=="partnership-item-c-v1" || rules.state!=="CA") throw Error("Check the filing center edition.");
+  if(data.centerChoice===undefined || data.centerChoice==="") return "";
+  if(!["electronic","paper"].includes(data.centerChoice)) throw Error("Check the Form 1065 filing method.");
+  return rules[data.centerChoice];
+}
+function checkCenter(data,rows) {
+  const expected=filingCenter(data), field=data.assembly.filingCenter.field;
+  const entries=rows?.filter(e=>e.key===field)??[];
+  if(entries.length!==(expected?1:0) || expected && (entries[0].value!==expected || entries[0].name!==data.maps.K1[field][0]))
+    throw Error("Verify Schedule K-1 item C on each member copy.");
+}
 function partnership(data,person,add,owners) {
   add("1065","domesticLLC",true);
   if(data.lines["K1-01"].J0!==undefined) {
@@ -288,6 +303,7 @@ function partnership(data,person,add,owners) {
   }
   for(const [i] of data.members.entries()) {
     const fed=memberCopy("K1",i), ca=memberCopy("CAK1",i);
+    add(fed,data.assembly.filingCenter.field,filingCenter(data));
     if(data.statements.length) {
       const item=data.statements[i];
       if(data.statements.length!==data.members.length || item.Ordinary!==data.lines[fed]["1"] ||
@@ -967,6 +983,7 @@ function memberBundle(data,docs,person,i) {
     if(rows?.length!==1 || rows[0].value!==String(value)) throw Error("Check this member's K-1, identity and allocation.");
   }
   for(const doc of [fed,ca]) match(doc,"ssn",member.ssn);
+  checkCenter(data,docs[fed]);
   match(fed,"member",member.name+"\n"+member.street+", "+member.city+", CA "+member.zip);
   match(ca,"member",member.name);
   match(fed,"ein",displayEin(company.ein));
@@ -1310,7 +1327,23 @@ function start() {
       checks.push("I verified the qualified business income decision and any carryover, all required statements, Medicare wages, investment income tax, capital gains and other filing obligations. No additional taxes or schedules are missing.");
     }
   }
-  let paymentReporting, otherLabel;
+  let paymentReporting, otherLabel, centerChoice;
+  if(data.business) {
+    const rules=data.assembly.filingCenter;
+    const panel=put(el("centerQuestion"),"fieldset","");
+    put(panel,"legend","Federal Schedule K-1 · Item C");
+    put(panel,"p","Check the partnership’s actual filing plan for Form 1065. This fills item C on each federal K-1 only. It does not submit a return or confirm acceptance.");
+    centerChoice=put(put(panel,"label","How will the partnership file?"),"select","");
+    centerChoice.autocomplete="off";
+    for(const [key,label] of [["","Leave blank for manual completion"],["electronic","Electronically · "+rules.electronic],
+        ["paper","Paper · "+rules.paper+" · verified California principal office and paper eligibility"]])
+      put(centerChoice,"option",label).value=key;
+    put(panel,"p","Check federal electronic filing requirements and any waiver first. If the filing destination differs, leave item C blank here and finish each original separately. California filing requirements are separate.");
+    for(const [title,url] of [["IRS instructions for item C",rules.instructions],["IRS filing locations",rules.directory]]) {
+      const link=put(put(panel,"div",""),"a",title+" ↗");
+      link.href=url;link.rel="noreferrer noopener";link.target="_blank";
+    }
+  }
   const first=data.business?"16a":"A", followup=data.business?"16b":"B";
   if(data.business || data.properties.length) {
     const section=put(el("activity"),"section","");
@@ -1796,6 +1829,7 @@ function start() {
     stateChecks?.reset();
     receiptReview?.reset();
     if(receiptReview) data=base;
+    if(centerChoice) centerChoice.value="";
     if(paymentReporting) paymentReporting.value="";
     if(otherLabel) otherLabel.value="";el("identity").hidden=true;
     for (const c of document.querySelectorAll("input[type=checkbox]")) c.checked=false;
@@ -1807,6 +1841,7 @@ function start() {
     hide();
     try {
       if(receiptReview) data=receiptReview.read();
+      if(data.business) data={...data,centerChoice:centerChoice.value};
       if(minimum) {
         const current=minimum.read();
         const household=care ? care.read(current) : current.data;
@@ -1893,7 +1928,8 @@ function start() {
         put(el("documents"),"small","Check the private printer destination and turn off browser headers and footers. Verify only the statement appears.");
       }
       if(data.business) {
-        el("missing").textContent="Check both sets of K-1s against the listed member order. Inspect the printed names and addresses for clipping and correct them on the originals. Complete all omitted fields on the official forms, including any state adjustments and required schedules.";
+        const center=filingCenter(data);
+        el("missing").textContent=(center?"Verify item C on every federal K-1 · "+center+". ":"Complete item C manually on each federal K-1. ")+"Check both sets of K-1s against the listed member order. Inspect the printed names and addresses for clipping and correct them on the originals. Complete all omitted fields on the official forms, including any state adjustments and required schedules.";
       } else {
       el("missing").textContent=(p?"Verify every personal field on the saved PDF. ":"Complete all identity and dependent fields directly on the originals. Replace generic activity labels with the matching names on the loss forms. Include prior last names if changed. Leave the county and principal residence blank unless you filed a California resident return for the prior year. ")+
         "Check the saved file and print preview, including names, numbers and all checkmarks. Check main home, status, digital assets, use tax, full-year coverage and designee choices. Fill in all other required declarations.";

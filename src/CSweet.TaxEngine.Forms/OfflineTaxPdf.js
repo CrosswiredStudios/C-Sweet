@@ -390,6 +390,7 @@ const TaxPdf = (() => {
       throw Error("Check the entity statements.");
     for(const i of data.members.keys()) {
       const fed=memberCopy("K1",i), ca=memberCopy("CAK1",i), page=statements.get(memberCopy("StatementA",i));
+      checkCenter(data,docs[fed]);
       const amount=String(data.lines[fed]["1"]), id=entry(fed,"ssn");
       if(entry(fed,"1")!==amount || entry(ca,"1b")!==amount || id!==entry(ca,"ssn") ||
           hasQbi!==!!page || entry(fed,"codeZ")!==(hasQbi?"Z*":undefined) ||

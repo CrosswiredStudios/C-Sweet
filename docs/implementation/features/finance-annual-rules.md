@@ -286,7 +286,7 @@ Test `MemberNetMatches` and `MemberEarningsIssue` in the agent and `PartnershipE
 
 ### Annual service payment checks
 
-The 2025 baseline uses TaxPrep 0.40.0 and forms revision 27. See the [worked business and household example](finance-filing.md#guaranteed-payments-for-services). Keep these checks separate from the interview for the next year until the agency releases and all affected paths have been verified.
+The 2025 baseline uses TaxPrep 0.40.0 and forms revision 28. See the [worked business and household example](finance-filing.md#guaranteed-payments-for-services). Keep these checks separate from the interview for the next year until the agency releases and all affected paths have been verified.
 
 1. Check the year’s [Form 1065 instructions](https://www.irs.gov/pub/irs-prior/i1065--2025.pdf), [recipient instructions](https://www.irs.gov/pub/irs-prior/i1065sk1--2025.pdf), [Form 8995 instructions](https://www.irs.gov/pub/irs-prior/i8995--2025.pdf), [California Form 568](https://www.ftb.ca.gov/forms/2025/2025-568.pdf) and [California booklet](https://www.ftb.ca.gov/forms/2025/2025-568-booklet.html). Record the new sources, eligibility, self-employment worksheet and treatment of capital accounts. Recheck partial payments, passive activity, expense timing, distribution codes and exclusions.
 2. Review TaxPrep `ServicePaymentIssue`, `MemberNetMatches` and `ServiceCandidate`. Require the split, each member’s box 14 and explicit confirmation for the correct recipient. Use `GuaranteedServices2025AChangedSplitReopensInvestmentReviewEvenWhenTotalsMatch` to check that a correction reopens the Form 8995 and Form 8960 decisions even when total earnings do not change. Verify ordinary profit excludes payments already in expenses. Validate section 199A amounts separately.
@@ -373,12 +373,22 @@ For the next edition, check [R&TC section 17220](https://leginfo.legislature.ca.
 
 ### 2025 loss regression evidence
 
-TaxPrep 0.40.0, Calculations 0.5.0 and Finance form revision 27 were exercised together. The filtered `Category=AgentHarness` run passed 529 agent and 120 Finance cases. The table lists selected cases within those totals. The browser and print checks used synthetic data. The independent standalone Finance run passed 231 cases.
+TaxPrep 0.40.0, Calculations 0.5.0 and Finance form revision 28 were exercised together. The filtered `Category=AgentHarness` run passed 529 agent and 120 Finance cases. The table lists selected cases within those totals. The browser and print checks used synthetic data. The independent standalone Finance run passed 231 cases.
+
+`BusinessAssembly.filingCenter` specifies the verified partnership filing options. `FilingFields.K1.center` binds item C. The selection stays in the private guide. `filingCenter` and `checkCenter` in `OfficialTransfer2025.html` apply it consistently across federal member forms, private archives and the partnership print review. The 2025 center is conditional on actual eligibility and location. `Finance2025AnnualLossChecksTaxReclassificationAndRejectsAlteredAmounts` checks the original field without preselecting a method. `verify-official-kit.py` checks all 32 recipients, mismatches and the manual option. `verifyServices` exercises edits and compares both XFDF and PDF output.
 
 `OfflinePaper.js` consumes `PersonalAssembly.postal`, the final totals checked by `TaxPayments.balances` and the actual print sets. `validate_postal` checks the year, agency sources, due lines, vouchers and matching routes. `Finance2025OfficialKitUsesOriginalFormsAndOfflineInputs` checks the packaged flow, and `verify-official-kit.py` checks all routes and page plans. In the browser, `verifyPayments` changes payment methods and checks the address, withheld address, no duplicate mailing path, private print contents and cleanup. Recheck both directories before publishing. See the [paper checklist](finance-filing.md#paper-filing-checklist-for-a-california-household).
 
 | Harness scenario | Cases passed | Verified result |
 | --- | ---: | --- |
+| `Partnership2025LossRequiresVerifiedSignedBox14ForEveryMember` | 2 | Rejected inconsistent member earnings and gross totals. Accepted reviewed losses and explicit zeros. |
+| `Finance2025SignedBox14RequiresACorrectNetShareAndGrossTotal` | 2 | Matched both signed earnings and reviewed zeros to the complete K-1 roster. |
+| `Nonpassive2025TransfersLlcLossAndAnnualTaxWithoutUsingPassiveIncome` | 1 | Used the actual second K-1 and Statement A on a joint return with two children, two rentals and a second interest. Checked $111,000 federal and $111,320 California AGI. |
+| `Nonpassive2025NetsScheduleSeOnlyForTheSameEarner` | 5 | Checked same and separate earners, cancellation, a small positive net and an independently reviewed zero. |
+| `Nonpassive2025RejectsPartialSharesAndPreviousSuspensions` | 1 | Stopped an unsupported partial amount and prior suspensions. Verified recovery after correction. |
+| `Finance2025NonpassiveChecksEachEarnerAndBlocksAlteredLosses` | 7 | Matched original agent packets with each recipient, annual adjustment and private report. Rejected edited columns, earnings and recipient changes. |
+| `Finance2025OfficialKitUsesOriginalFormsAndOfflineInputs` | 3 | Verified the original household forms, private guide and agency-specific payment routes. |
+| `WindowsOcr2026PhotoHandsOffConfirmedWagesAndStopsAfterActivities` | 1 | Confirmed the wage handoff and the limit on activities for that edition. |
 | `AnnualLoss2025UsesLlcLossInterestsAndTransfersBothK1AmountsToFamily` | 1 | A 60% loss share flowed into a joint return with two children and two rentals. Changing the annual tax invalidated the previous loss approval. |
 | `AnnualLoss2025ReconcilesBasisBeforePassiveRelease` | 5 | Tested a fully covered loss, limited basis, zero basis and a change from loss to profit with and without opening basis. |
 | `Finance2025AnnualLossChecksTaxReclassificationAndRejectsAlteredAmounts` | 7 | Verified member amounts, separate basis records, return totals and rejection of altered transfer rows. |

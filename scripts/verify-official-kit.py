@@ -131,6 +131,17 @@ const checkArchives=async(data,docs,person)=>{
     [wrong["CAK1-01"],wrong["CAK1-02"]]=[wrong["CAK1-02"],wrong["CAK1-01"]];
     assert.throws(()=>memberBundle(data,wrong,person,0),/identity/);
     assert.throws(()=>memberBundle(data,docs,null,0));
+    const expected=data.centerChoice==="electronic"?"e-file":data.centerChoice==="paper"?"Ogden, UT":undefined;
+    for(const i of data.members.keys()) {
+        const fed=docs[memberCopy("K1",i)], ca=docs[memberCopy("CAK1",i)];
+        assert.equal(fed.find(row=>row.key==="center")?.value,expected);
+        assert(!ca.some(row=>row.key==="center"));
+    }
+    assert.throws(()=>filingCenter({...data,centerChoice:"accepted"}),/filing method/);
+    const alteredCenter=structuredClone(docs["K1-01"]);
+    alteredCenter.push({key:"center",name:data.maps.K1.center[0],value:"filed"});
+    assert.throws(()=>attempt({"K1-01":alteredCenter}),/item C/);
+    assert.throws(()=>memberBundle(data,{...docs,"K1-01":alteredCenter},person,0),/item C/);
     if(data.lines["1065"].K14a!==undefined) {
         const wrongSign=structuredClone(data);
         wrongSign.lines["K1-01"]["14a"]=wrongSign.lines["K1-01"]["1"]-1;
@@ -180,6 +191,7 @@ const checkArchives=async(data,docs,person)=>{
 ROSTER_TEST = r"""
 const assert=require("node:assert/strict");
 const data=JSON.parse(require("node:fs").readFileSync(0,"utf8"));
+data.centerChoice="electronic";
 assert.equal(data.members.length,32);
 const contact={street:"123 Demo",city:"Fresno",zip:"93701"};
 const profile={
@@ -235,6 +247,8 @@ const person = data.business ? {
 if(data.kids) data.childReview=person.children.map((_,i)=>({
     residence:i?"overHalf":"12",student:i?"no":"yes",disabled:i?"yes":"no"
 }));
+if(process.argv[3]==="expense-llc25") data.centerChoice="electronic";
+if(process.argv[3]==="annual-north25") data.centerChoice="paper";
 const reporting=data.business ? (data.statements.length?"yes":data.lines.B1?"no":"none") :
     needsDescription(data) ? (data.jobs[0][0]===60000?"no":"yes") : "none";
 const reviewed=(input,profile)=>prepare(input,profile,{reporting,other:"Association dues"});
@@ -1592,6 +1606,10 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
                 for name, amount in expected.items():
                     check(any((n == name or n.endswith("." + name + "[0]")) and v == str(amount)
                               for n, v in pairs), f"{sample} {key} {name}")
+            if key.startswith("K1-"):
+                center = "e-file" if roster or sample == "expense-llc25" else "Ogden, UT" if sample == "annual-north25" else None
+                check([v for n,v in pairs if n.endswith(".f1_8[0]")] == ([center] if center else []),
+                      "Partnership filing center must follow the reviewed method")
             if sample.startswith("direct-"):
                 # Compare independent expectations with the agency fields in the completed documents.
                 income, transfer, primary, spouse, tax = {
