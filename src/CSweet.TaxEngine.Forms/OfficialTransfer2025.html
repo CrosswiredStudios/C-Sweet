@@ -603,7 +603,7 @@ function prepare(data, person, paymentReview, election, answers, state, family, 
   if (docs.B) flag("B","7aNo","8No");
   if (data.stateOnlyScheduleA) flag("CAAdj","caOnly");
   if (docs["8812"]) {
-    flag("8812","12yes");
+    flag("8812",data.lines["8812"]["12"]>0?"12yes":"12no");
     if (data.lines["8812"]["17"] > 0) flag("8812","19yes","16bNo");
   }
   DependentReview.entries(data,person,add);
@@ -656,7 +656,7 @@ function prepare(data, person, paymentReview, election, answers, state, family, 
     }
   }
   if (docs.E) schedule(data,person,add,full(person.primary)+(data.joint ? " & "+full(person.spouse) : ""),dashed(person.primary.ssn));
-  for (const doc of ["A","B","CAAdj","CAP","6251","8812","EIC","S1","S1A","S2","S3","E","8995","8582","CA3801","4562-A","4562-B","4562-C"]) if (docs[doc] && (doc!=="E" || data.properties.length)) {
+  for (const doc of ["A","B","CAAdj","CAP","6251","8812","EIC","S1","S1A","S2","S3","E","8995","8959","8960","8582","CA3801","4562-A","4562-B","4562-C"]) if (docs[doc] && (doc!=="E" || data.properties.length)) {
     add(doc,"names",full(person.primary)+(data.joint ? " & "+full(person.spouse) : ""));
     add(doc,"ssn",dashed(person.primary.ssn));
   }
@@ -996,6 +996,12 @@ function start() {
     if (fed["27a"]===0) checks.push("I checked the 2025 earned income credit instructions and verified that no EIC is due.");
     if (dependents) checks.push(childCheck="I verified each child’s relationship, support, citizenship, SSN, residence, student and disability answers. Each qualifies for the child tax credit and California exemption"+
       (data.lines.EIC?" and the earned income credit":"")+", is under "+data.assembly.dependents.creditUnder+" at year-end and younger than at least one filer. No competing claim, custody exception or deceased child applies.");
+    if(data.lines["8812"]?.["11"]>0) {
+      const child=data.lines["8812"];
+      put(el("activity"),"p","Schedule 8812 · line 11 reduction "+money(child["11"])+
+        " · credit after the income limit "+money(child["12"]||0)+
+        (child["12"]?". Check the final credit after other limits.":". No credit remains. Stop at line 12."));
+    }
     if(data.lines.S1A) {
       const section=el("activity"), w=data.lines.S1A;
       put(section,"h3","Schedule 1-A · Employee deductions");
@@ -1016,12 +1022,29 @@ function start() {
       if(data.lines.B && data.interestPayers.reduce((sum,p,i)=>sum+data.lines.B["amount"+i],0)!==fed["2b"])
         put(section,"p","The displayed payer rows round separately. Schedule B line 2 uses the sum of the original amounts including cents.");
       put(section,"p","Total federal withholding on line 25d is "+money(fed["25d"])+
-        ". This adds the rounded W-2 and 1099 lines and can differ from the exact-cent workpaper.");
+        ". This adds the rounded lines 25a through 25c and can differ from the exact-cent workpaper.");
       if(data.lines.B) put(section,"p","Schedule B required. Add payer names in this order in the optional identity step or on the saved copy. Check Part III lines 7a and 8 before use.");
       checks.push("I verified every interest payer and all federal withholding. This ordinary domestic interest is taxable in full in both returns. No foreign accounts, signing authority, foreign trusts, nominee arrangements, state withholding, seller financing, exempt interest, adjustments or other Schedule B triggers apply.");
     }
-    if(!hasE && fed["1a"]>=100000)
-      checks.push("I checked actual Medicare wages and withholding, investment tax and any additional payroll taxes. No additional form or payment applies.");
+    const {medicare,investment,additionalLines,withholding}=data.assembly.surtaxes;
+    const m=data.lines[medicare], n=data.lines[investment];
+    if(m || n) {
+      const section=el("activity");
+      put(section,"h3","Additional taxes and withholding");
+      if(m) {
+        put(section,"p","Form 8959 · Medicare wages "+money(m["1"])+" · self-employment earnings "+money(m["8"]||0)+
+          " · Schedule 2 line "+additionalLines[0]+" tax "+money(m["18"])+" · Form 1040 line "+withholding+" withholding "+money(m["24"])+".");
+        checks.push("I verified every W-2 box 5 and 6, both spouses’ earnings and the Form 8959 calculation. Line 24 is included once. No railroad pay, uncollected Medicare tax, Form 4137 or Form 8919 applies.");
+      }
+      if(n) {
+        put(section,"p","Form 8960 · line 4b "+money(n["4b"])+" · allocated taxes "+money(n["9b"])+
+          " · net investment income "+money(n["12"])+" · Schedule 2 line "+additionalLines[1]+" tax "+money(n["17"])+".");
+        checks.push("I verified MAGI equals AGI and reviewed all investment income. Rents and passive shares are included. Each excluded nonpassive business qualifies. I checked line 9b against deductible taxes and allocation records. No other adjustments or elections apply.");
+      }
+      put(section,"p","Check the rounded amounts. Form 1040 line 23 includes "+money(fed["23"]||0)+" in other taxes. Total withholding is "+money(fed["25d"])+".");
+    }
+    if(!m || !n)
+      checks.push("I checked every W-2 box 5 and 6 against the original, including any one employer over the withholding threshold. I verified whether Forms 8959 and 8960 are required. No additional form or payment is missing.");
     if(data.lines.A) {
       const section=el("activity"), a=data.lines.A;
       put(section,"h3","Schedule A · Personal deductions");
@@ -1074,7 +1097,7 @@ function start() {
         }
         if(doc.startsWith("SE-")) put(box,"p","Schedule SE · "+doc.slice(3)+" · net earnings before adjustment "+money(lines["2"])+" · Social Security wages and tips "+money(lines["8a"])+" · tax "+money(lines["12"])+" · deduction "+money(lines["13"]));
       }
-      if(data.lines.S2) checks.push("I checked each recipient’s final K-1 box 14 code A, W-2 boxes 3 and 7, actual Medicare wages and withholding, child credit earned income and QBI adjustments. No other self-employment income, optional method, railroad pay, unreported tips, Form 8919 or additional payroll tax applies.");
+      if(data.lines.S2?.["4"]) checks.push("I checked each recipient’s final K-1 box 14 code A, W-2 boxes 3 and 7, actual Medicare wages and withholding, child credit earned income and QBI adjustments. No other self-employment income, optional method, railroad pay, unreported tips, Form 8919 or unaccounted payroll tax applies.");
       if(data.assets.length || Object.keys(data.lines).some(doc=>doc.startsWith("4562-"))) checks.push("I checked the residential building, any separate structural improvements and prior depreciation records. Each asset was held through year-end. I checked first availability, rental days and depreciable basis excluding land. The 27.5-year mid-month straight-line method applies, with identical California treatment and no other assets or section 263A costs.");
       if(data.qualified) put(box,"p","Form 8995 deduction "+money(fed["13a"])+". Add each business in the same order as the verified line 1 amounts.");
       if(data.properties.length) checks.push("I verified ordinary residential rentals without real estate professional treatment, property types, ownership, expenses, prior depreciation and rental days. No personal use, substantial services, dispositions, unlisted new assets, changes in use or other unlisted schedules are required.");
@@ -1102,7 +1125,7 @@ function start() {
         checks.push("I verified the listed prior balances against the 2024 federal and California returns. I confirmed each activity remained passive, rental active participation and at least 10% ownership in the loss years and 2025, the basis limits shown and full at-risk amounts, modified income and identical California treatment. No unlisted suspensions, passive credits, dispositions, grouped activities, publicly traded partnerships or other passive activities apply.");
       }
       if(data.owners.length) checks.push("I verified each partnership share and its activity classification. There are no foreign partnerships, basis or at-risk attachments, separately reportable items, unreimbursed expenses, unlisted self-employment income, unlisted prior losses or special line 27 items.");
-      checks.push("I verified the qualified business income decision and any carryover, all required statements, Medicare wages, investment income tax, capital gains and other filing obligations. No additional taxes or schedules apply.");
+      checks.push("I verified the qualified business income decision and any carryover, all required statements, Medicare wages, investment income tax, capital gains and other filing obligations. No additional taxes or schedules are missing.");
     }
   }
   let paymentReporting, otherLabel;
@@ -1697,7 +1720,7 @@ function start() {
       }
       for (const [doc,entries] of Object.entries(docs)) {
         const row=put(el("documents"),"details","");
-        const title=({"2441":"Form 2441 · Child and dependent care","CA3506":"FTB 3506 · Child and dependent care","6251":"Form 6251 · Alternative minimum tax","CAP":"California Schedule P (540) · Minimum tax","B":"Schedule B · Interest","A":data.stateOnlyScheduleA?"Schedule A · California attachment only":"Schedule A · Itemized deductions","CAAdj":"Schedule CA (540) · California adjustments","1040":"Federal Form 1040","8812":"Schedule 8812","CA540":"California Form 540","EIC":"Schedule EIC","E":"Schedule E","S1":"Schedule 1","S1A":"Schedule 1-A · Additional deductions","S2":"Schedule 2","S3":"Schedule 3","8995":"Form 8995","8582":"Federal Form 8582","CA3801":"California Form 3801","B2":"Schedule B-2 · audit election","B1":"Schedule B-1 · ownership","1065":"Form 1065","CA568":"California Form 568"})[doc] ||
+        const title=({"2441":"Form 2441 · Child and dependent care","CA3506":"FTB 3506 · Child and dependent care","6251":"Form 6251 · Alternative minimum tax","CAP":"California Schedule P (540) · Minimum tax","B":"Schedule B · Interest","A":data.stateOnlyScheduleA?"Schedule A · California attachment only":"Schedule A · Itemized deductions","CAAdj":"Schedule CA (540) · California adjustments","1040":"Federal Form 1040","8812":"Schedule 8812","CA540":"California Form 540","EIC":"Schedule EIC","E":"Schedule E","S1":"Schedule 1","S1A":"Schedule 1-A · Additional deductions","S2":"Schedule 2","S3":"Schedule 3","8995":"Form 8995","8959":"Form 8959 · Additional Medicare Tax","8960":"Form 8960 · Net Investment Income Tax","8582":"Federal Form 8582","CA3801":"California Form 3801","B2":"Schedule B-2 · audit election","B1":"Schedule B-1 · ownership","1065":"Form 1065","CA568":"California Form 568"})[doc] ||
           (doc.startsWith("SE-") ? "Schedule SE · "+doc.slice(3) : doc.startsWith("4562-") ? "Form 4562 · rental "+doc.slice(-1) :
           (doc.startsWith("CA")?"California":"Federal")+" K-1 · "+data.members[Number(doc.split("-")[1])-1]);
         put(row,"summary",title);

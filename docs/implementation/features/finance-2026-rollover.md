@@ -23,7 +23,7 @@ Evidence for the checked items was collected December 14, 2026 using a freshly b
 
 ## 2. Review changes before copying any 2025 behavior
 
-- [x] Generate the draft field comparison from the pinned public PDFs. With forms revisions 17 and 3, 15 field numbers on Form 1040 and 66 on Schedule E are assigned to a different line than in the prior edition. Compare page and field number together. Identical positions can have different meanings.
+- [x] Generate the draft field comparison from the pinned public PDFs. With forms revisions 18 and 3, 15 field numbers on Form 1040 and 66 on Schedule E are assigned to a different line than in the prior edition. Compare page and field number together. Identical positions can have different meanings.
 - [x] Check placement of the mapped numeric amounts on Form 1040, Schedule E, Form 1065 and Schedule K-1 in both years’ generated drafts. The [printed box checks](finance-annual-rules.md#comparing-two-draft-form-editions) verified 162 positions in 2025 and 163 in 2026. In the 2026 draft, verify the two interest rows for each property, the rental totals on page 2 and the combined total on page 3. Repeat after any template update.
 - [ ] Review the changed lines against the printed forms and instructions. Start with Schedule E properties and partnership allocations, then check the Form 1040 totals that depend on them. Record tests for each change. Review the five missing draft maps separately. A passing placement check says nothing about the legal effect of an entry.
 
@@ -52,6 +52,7 @@ For each row, confirm the agency sources, interview questions, calculation and l
 
 - [ ] **Household** · W-2 photos for both spouses, multiple employers, duplicate and corrected forms, dependents, child and care credits, earned income, interest, itemization, employee deductions, additional taxes and minimum tax.
 - [ ] **Multiple employers** · Follow the [annual Social Security review](finance-annual-rules.md#annual-social-security-review). Confirm the employee rate and wage cap, repeat-employer handling, Schedule 3 payment fields and print position, both Schedule SE wage totals and the Form 2210 withholding rule. Repeat the extension, change-of-recipient and two-partnership cases.
+- [ ] **Additional taxes** · Follow the [annual additional tax and family credit checks](finance-annual-rules.md#annual-additional-tax-and-family-credit-checks). Both editions have draft maps for Forms 8959 and 8960. The 2026 Schedule 2 draft maps eight fields and the 2025 draft maps four. Review employment, self-employment and investment taxes separately against the 2026 instructions. Recheck 25c, the order on Form 8959, both sides of every threshold, zero investment income above the threshold and the change in the child credit. Require a 2026 packet that passes the original-form and print checks before marking this complete.
 - [ ] **Qualifying children** · Follow the [annual dependent review](finance-annual-rules.md#annual-dependent-review). Check the new 1040 columns, Schedule EIC age shortcut and months, Schedule 8812, California exemptions and care rules. Re-measure the dependent positions on all three forms and test swapped columns. Test a newborn, the January 1 age boundary, different student and disability answers by child, and a changed count that must stop. Repeat the print and privacy checks for both returns.
 - [ ] **Rentals** · Two properties, depreciation by asset and date, improvements, prior deductions, basis, passive loss limits and separate California carryovers. Check both Schedule E pages and all applicable statements.
 - [ ] **Partnerships** · Two separate LLC cases with reconciled books, ownership, disclosures, elections, distributions, capital accounts and one K-1 per member. Feed each actual K-1 to its correct household recipient. Verify self-employment and qualified business income treatment.
@@ -94,7 +95,7 @@ The configuration table also compares individual workflows inside the two assemb
 | Inventory | 2025 | 2026 |
 | --- | --- | --- |
 | TaxPrep rule revision | 7 | 1 |
-| Forms revision | 17 | 3 |
+| Forms revision | 18 | 3 |
 | Pinned public sources | 37 | 13 |
 | Partnership interview | reviewed r5 | absent |
 | Official transfer bundle | present | absent |
@@ -115,12 +116,13 @@ The configuration table also compares individual workflows inside the two assemb
 | Household · `dependentCare` | `work-related-care-v1` | absent | Review for 2026 |
 | Household · `dependents` | `qualifying-child-v1` | absent | Review for 2026 |
 | Household · `deposit` | present | absent | Review for 2026 |
-| Household · `federal` | 17 entries | absent | Review for 2026 |
+| Household · `federal` | 19 entries | absent | Review for 2026 |
 | Household · `installments` | `regular-calendar-v1` | absent | Review for 2026 |
 | Household · `minimumTax` | `ordinary-income-v1` | absent | Review for 2026 |
 | Household · `residence` | `ca-resident-v1` | absent | Review for 2026 |
 | Household · `socialSecurity` | `w2-excess-v1` | absent | Review for 2026 |
 | Household · `state` | 5 entries | absent | Review for 2026 |
+| Household · `surtaxes` | present | absent | Review for 2026 |
 | Payment · `business` | 1 entry | absent | Review for 2026 |
 | Payment · `personal` | 2 entries | absent | Review for 2026 |
 | Standalone · `WageDraft` | absent | `wages-only-v1` | Check new flow |

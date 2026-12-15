@@ -2,7 +2,7 @@
 // nonrefundable credits in worksheet order before allocating any refund.
 const HouseholdTax=(()=>{
   function childCredit(base,lines,f) {
-    if(!lines["8812"]) return;
+    if(!lines["8812"]?.["12"]) return;
     const rules=base.childLimits;
     const credit=lines["8812"]={...lines["8812"],"13":Math.max(0,f["18"]-(f["20"]||0))};
     f["19"]=credit["14"]=Math.min(credit["12"],credit["13"]);

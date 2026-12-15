@@ -9,7 +9,7 @@ namespace CSweet.TaxEngine.Forms;
 
 public static partial class ReturnForms2026
 {
-    private const string OfficialPin = "E8D977C03E0655335493BB0F960751CC1FF0061D8C9EB1632FBCF583B10777C2";
+    private const string OfficialPin = "4591087271A9DE2B4E6773EA86E557F6036BF75C0F6D75BC7F38F884D2CF1707";
     private const string Witness = "CA-W2/1 ", WagePayments = "CA-W2/2 ", SchedulePayments = "CA-E/2 ";
 
     private const string ScheduleWitness = "CA-E/1 ", Roster = "CA-ROWS/1 ", EntityWitness = "CA-LLC/1 ";
@@ -51,7 +51,7 @@ public static partial class ReturnForms2026
             var jobs = parts.Skip(firstJob).Select(x => x.Split(',').Select(Money).ToArray()).ToArray();
             if (jobs.Any(j => j.Length != 4 || j[0] == 0 || j[2] != j[0] || j[1] + j[3] > j[0])) throw Invalid();
             var wages = jobs.Sum(j => j[0]);
-            if (wages > Limits.SeJointThreshold || !activity && Round(wages, 0) < BankRules.MinimumWages) throw Invalid();
+            if (wages > 99_999_999 || !activity && Round(wages, 0) < BankRules.MinimumWages) throw Invalid();
             decimal withheld = jobs.Sum(j => j[1]), stateWithheld = jobs.Sum(j => j[3]);
             if (withheld + payments.Federal + payments.FederalExtension > 99_999_999.99m ||
                 stateWithheld + payments.California > 99_999_999.99m) throw Invalid();
@@ -140,28 +140,29 @@ public static partial class ReturnForms2026
         bool joint = main.Get("status") == 2;
         int wage = (int)Round(evidence.Wages, 0);
         var extra = new Dictionary<string, Dictionary<string, decimal>>();
-        if (order == null && sheets.Any(s => s.Kind is not ("1040" or "8812" or "S3" or "S1A"))) throw Invalid();
+        if (order == null && sheets.Any(s => s.Kind is not ("1040" or "8812" or "S3" or "S1A" or "S2" or "8959" or "8960"))) throw Invalid();
         var (schedule, qbi) = order == null ? (0, 0) : ActivityLines(order, sheets, extra, joint, tables);
-        if (evidence.Wages > (joint ? Limits.SeJointThreshold : Limits.SeThreshold)) throw Invalid();
         int interest = bank?.Totals.Line2b ?? 0;
         decimal backup = bank?.Totals.Withheld ?? 0;
         bank?.AddSchedule(extra);
         if (order != null) PassiveForms(wage + interest, order, extra["E"], extra);
         var jobs = extra.Where(p => p.Key is "SE-primary" or "SE-spouse").Select(p => p.Value).ToArray();
-        if (wage + jobs.Sum(j => j["6"]) > (joint ? Limits.SeJointThreshold : Limits.SeThreshold)) throw Invalid();
         decimal se = jobs.Sum(j => j["12"]);
         int half = (int)jobs.Sum(j => j["13"]);
         decimal earnedIncome = wage + jobs.Sum(j => j["2"]) - half;
         int total = checked(wage + interest + schedule);
         int income = total - half;
-        if (order != null && income < tables.HighestEarnedCutoff || income >= (joint ? Limits.SeJointThreshold : Limits.SeThreshold))
+        if (order != null && income < tables.HighestEarnedCutoff || income > (joint ? Limits.CaJointLimit : Limits.CaSingleLimit))
             throw Invalid();
         var (deduction, standard) = DeductionLines(costs, joint, wage, interest, evidence.StateWithholding, schedule, half, extra);
+        var surtaxes = AdditionalForms(evidence, sheets, extra, joint, income, deduction, jobs.Sum(j => j["6"]), se);
         int work = WorkEvidence.Reconcile(payroll, evidence, sheets.SingleOrDefault(s => s.Kind == "S1A"), income, extra);
         int taxable = Math.Max(0, income - deduction - qbi - work);
         decimal tax = tables.Federal(taxable, joint);
-        decimal used = Math.Min(tax, kids * Limits.Child);
-        decimal remaining = Math.Min(kids * Limits.Child - used, kids * Limits.Refundable);
+        var phaseout = FamilyPhaseout2025(joint, income);
+        decimal eligible = Math.Max(0, kids * Limits.Child - phaseout.Reduction);
+        decimal used = Math.Min(tax, eligible);
+        decimal remaining = Math.Min(eligible - used, kids * Limits.Refundable);
         decimal earned = Round(Math.Max(0, earnedIncome - Limits.EarnedFloor) * Limits.EarnedRate, 0);
         decimal additional = Math.Min(remaining, earned);
         int Lookup(int n) => tables.Earned(n, joint, kids);
@@ -171,14 +172,14 @@ public static partial class ReturnForms2026
         var payments = evidence.Payments;
         decimal estimated = Round(payments.Federal, 0);
         decimal extension = Round(payments.FederalExtension, 0);
-        decimal paid = withheld + (bank?.Totals.Line25b ?? 0) + estimated + extension + additional + eic;
-        decimal net = tax - used + se;
+        decimal paid = withheld + surtaxes.Withheld + (bank?.Totals.Line25b ?? 0) + estimated + extension + additional + eic;
+        decimal net = tax - used + surtaxes.OtherTax;
 
         Dictionary<string, decimal> federal = new()
         {
             ["1a"] = wage, ["1z"] = wage, ["9"] = total, ["10"] = half, ["11a"] = income, ["11b"] = income,
             ["12e"] = deduction, ["14"] = deduction + qbi + work, ["15"] = taxable, ["16"] = tax, ["18"] = tax,
-            ["19"] = used, ["21"] = used, ["22"] = tax - used, ["24"] = net, ["25a"] = withheld, ["25d"] = withheld,
+            ["19"] = used, ["21"] = used, ["22"] = tax - used, ["24"] = net, ["25a"] = withheld, ["25d"] = withheld + surtaxes.Withheld,
             ["27a"] = eic, ["28"] = additional, ["32"] = eic + additional + extension, ["33"] = paid
         };
         if (bank != null)
@@ -193,7 +194,8 @@ public static partial class ReturnForms2026
             federal["31"] = extension;
             extra["S3"] = new() { ["10"] = extension, ["15"] = extension };
         }
-        if (se > 0) federal["23"] = se;
+        if (surtaxes.OtherTax > 0) federal["23"] = surtaxes.OtherTax;
+        if (surtaxes.Withheld > 0) federal["25c"] = surtaxes.Withheld;
         if (order != null) federal["8"] = schedule;
         if (payroll != null) federal["13b"] = work;
         if (order?.Qualified > 0) federal["13a"] = qbi;
@@ -201,14 +203,15 @@ public static partial class ReturnForms2026
         if (paid < net) federal["37"] = net - paid;
         if (main.Get("1a") != wage || main.Get("25a") != evidence.Withholding ||
             main.Get("2b") != interest || main.Cost("25b", true) != backup ||
-            main.Get("25d") != evidence.Withholding + backup || main.Cost("26", true) != payments.Federal ||
+            main.Cost("25c", true) != surtaxes.OriginalWithheld ||
+            main.Get("25d") != evidence.Withholding + backup + surtaxes.OriginalWithheld || main.Cost("26", true) != payments.Federal ||
             main.Cost("31", true) != payments.FederalExtension ||
-            main.Get("33") != evidence.Withholding + backup + payments.Federal + payments.FederalExtension + additional + eic ||
+            main.Get("33") != evidence.Withholding + backup + surtaxes.OriginalWithheld + payments.Federal + payments.FederalExtension + additional + eic ||
             main.Cost("34", true) != Math.Max(0, main.Get("33") - main.Get("24")) ||
             main.Cost("37", true) != Math.Max(0, main.Get("24") - main.Get("33")) ||
             // The raw settlement uses cents. The official copy adds the rounded lines.
-            federal.Any(p => p.Key is not ("25d" or "33" or "34" or "37") && Round(main.Get(p.Key), 0) != p.Value) ||
-            main.Values.Any(p => p.Key is not ("status" or "34" or "37") && !federal.ContainsKey(p.Key) && p.Value != 0))
+            federal.Any(p => p.Key is not ("23" or "24" or "25c" or "25d" or "33" or "34" or "37") && Round(main.Get(p.Key), 0) != p.Value) ||
+            main.Values.Any(p => p.Key is not ("status" or "23" or "25c" or "34" or "37") && !federal.ContainsKey(p.Key) && p.Value != 0))
             throw Invalid();
         if (paid > net) federal["35a"] = paid - net;
 
@@ -257,12 +260,12 @@ public static partial class ReturnForms2026
         Dictionary<string, decimal> child = new()
         {
             ["1"] = income, ["2d"] = 0, ["3"] = income, ["4"] = kids, ["5"] = kids * Limits.Child, ["6"] = 0,
-            ["7"] = 0, ["8"] = kids * Limits.Child, ["9"] = joint ? Limits.FamilyJointThreshold : Limits.FamilyThreshold,
-            ["10"] = 0, ["11"] = 0, ["12"] = kids * Limits.Child, ["13"] = tax, ["14"] = used
+            ["7"] = 0, ["8"] = kids * Limits.Child, ["9"] = phaseout.Threshold,
+            ["10"] = phaseout.Excess, ["11"] = phaseout.Reduction, ["12"] = eligible, ["13"] = tax, ["14"] = used
         };
         if (remaining > 0)
         {
-            child["16a"] = kids * Limits.Child - used;
+            child["16a"] = eligible - used;
             child["count"] = kids;
             child["16b"] = kids * Limits.Refundable;
             child["17"] = remaining;
@@ -273,6 +276,14 @@ public static partial class ReturnForms2026
         }
         if (child.Any(p => Round(family.Get(p.Key), 0) != p.Value) ||
             family.Values.Any(p => !child.ContainsKey(p.Key) && p.Value != 0)) throw Invalid();
+        // The workpaper carries zeros and the limit even after the credit
+        // reaches zero. The paper schedule stops at the line 12 decision.
+        if (eligible == 0)
+        {
+            child.Remove("12");
+            child.Remove("13");
+            child.Remove("14");
+        }
         result.Add("8812", child);
         if (eic > 0) result.Add("EIC", []);
         return result;

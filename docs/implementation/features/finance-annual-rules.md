@@ -90,7 +90,7 @@ For 2026, `Test-TaxEdition.ps1` also verifies the separate wage draft. Review `W
 2. Run `python scripts/test-wage-profile.py` to check invalid years, overlapping positions, role of private fields and regenerated mappings. After source review run `python scripts/build-wage-draft.py artifacts/public-forms/2026/f1040.pdf artifacts/public-forms/2026/p1040.pdf` and review the diff. It regenerates the PDF, binary table and `WageLayout2026.g.cs` with hashes, UI labels and PDF field groups. Append `--check` to compare all three without writing. The tool currently accepts only the reviewed 2026 edition.
 3. Check the independent positions in `verify-wage-draft.py` against the original, including the total on 24c, estimates on 26 and amounts on 33–37. Seven synthetic PDFs exercise ordinary and payment cases. Recheck both the field values and the printed amounts after regenerating. Inspect the actual rendered pages with form annotations enabled. The 2026 scope excludes penalties, former spouse allocations, split bank deposits and extension payments.
 
-For two additional PDFs, run the following in PowerShell 7 on Windows with a local OCR language installed. Keep the matching TaxPrep checkout at version 0.31.0 or newer.
+For two additional PDFs, run the following in PowerShell 7 on Windows with a local OCR language installed. Keep the matching TaxPrep checkout at version 0.32.0 or newer.
 
 ```powershell
 ./scripts/Test-TaxEdition.ps1 -Year 2026 -TaxPrepRoot ../CSweet.Agent.Finance.TaxPrep -DownloadPublicForms -WindowsOcr
@@ -226,9 +226,19 @@ Review the [Form 2441 instructions](https://www.irs.gov/pub/irs-prior/i2441--202
 
 Run `TwoWagePhotosHandOffCareWithoutCollectingProviderIds` and `Finance2025TwoWagePhotosOpenPrivateCareReview` via the edition harness. The standalone fixtures reproduce the synthetic replies. `verify-care.cjs` also consumes the two Schedule SEs from the Windows OCR journey. `verify_care` checks filled fields, appearances and print order. The offline browser test submits invalid values, corrects them, downloads identity-free and identified forms and checks that editing or clearing removes sensitive inputs.
 
+## Annual additional tax and family credit checks
+
+The [2025 household walkthrough](finance-filing.md#medicare-and-investment-income-for-2025) describes the supported cases. Follow this sequence for a new edition.
+
+1. Review the agent edition’s `Payroll`, `Family` and California resident limits. Regenerate the Finance limits with `scripts/sync-return-checks.py`. Keep the measured rates in the edition and the formula in code. Check filing status separately for each program. Test a single employer over the individual threshold even when joint income is below the joint threshold.
+2. Check `ReturnFile.RequiredSurtaxReviews`, `SurtaxQuestions` and `SurtaxTransferIssue` against the year’s instructions. Never infer actual Medicare wages from box 1. Verify one credit in 25c, both recipients’ Schedule SE earnings, eligible trade exclusions and allowed itemized expenses. Reconfirm after a changed property, W-2, K-1 or bank statement.
+3. Keep the agent workpaper and printed order separate. In 2025 `ReconcileAdditional` checks the cent amounts before `MapFederal2025` puts self-employment ahead of railroad pay. `AdditionalForms` recomputes the displayed dollar amounts and reconciles Schedule 2. `FamilyPhaseout2025` applies the configured step. Check both answers to Schedule 8812 line 12. The guide must preserve the stopping point and the other taxes if care or minimum tax changes. Check [rounding](https://www.irs.gov/pub/irs-prior/i1040gi--2025.pdf) before reusing these rules.
+4. Update `Fields` and `PersonalAssembly.surtaxes` alongside the verified federal attachment order and field validation in `print_assembly.py`. Bump both revisions and rebuild the kit. Confirm the sequence against the original PDFs. Verify independently that changing the payment and tax fields or changing a sign fails. Match the generated pin before running both annual tests.
+5. Run `Surtax2025*`, `WageTransferBlocksUnreviewedInterestAndAdditionalTaxes` and `Finance2025Surtax*` through the agent handoff. The 2025 print cases are `surtaxes25`, `withheld25`, `interest-surtax25`, `zero-investment25`, `reduced-credit25` and `phased-credit25`. Preserve separate fixtures per edition and include the offline browser and print checks below.
+
 ## Testing the 2025 transfer
 
-Use TaxPrep 0.31.0 with this client. `scripts/build-official-kit.py` consumes the same pinned 2025 files including Schedule EIC, Schedule 3 and Schedule B-2 and checks the agent table digests. After reviewing a new edition, regenerate the original form resource separately, inspect each widget and update `ReturnForms2026.OfficialPin` only after verification. Use `--check` for read-only comparison.
+Use TaxPrep 0.32.0 with this client. `scripts/build-official-kit.py` consumes the same pinned 2025 files including Schedule EIC, Schedule 3 and Schedule B-2 and checks the agent table digests. After reviewing a new edition, regenerate the original form resource separately, inspect each widget and update `ReturnForms2026.OfficialPin` only after verification. Use `--check` for read-only comparison.
 
 ```powershell
 python scripts/build-official-kit.py artifacts/public-forms/2025 ../CSweet.Agent.Finance.TaxPrep --check

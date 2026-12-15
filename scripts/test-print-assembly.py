@@ -39,6 +39,19 @@ class AnnualPrintOrder(unittest.TestCase):
             with self.subTest(section=section, key=key), self.assertRaises(ValueError):
                 validate(candidate)
 
+    def test_surtax_routing_and_same_type_swaps(self):
+        import copy
+        for kind, key, other in [("8959", "8", "14"), ("8959", "18", "24"), ("8960", "4a", "4b"),
+                                 ("8960", "16", "17"), ("S2", "11", "12"), ("1040", "23", "25c")]:
+            candidate = copy.deepcopy(self.profile)
+            fields = candidate["Fields"][kind]
+            fields[key], fields[other] = fields[other], fields[key]
+            with self.subTest(kind=kind, key=key), self.assertRaises(ValueError):
+                validate(candidate)
+        self.rules["surtaxes"]["additionalLines"].reverse()
+        with self.assertRaises(ValueError):
+            validate(self.profile)
+
     def test_social_security_method_rate_and_binding(self):
         import copy
         for key, bad in [("method", "new"), ("employeeBps", 0), ("employeeBps", 10000),

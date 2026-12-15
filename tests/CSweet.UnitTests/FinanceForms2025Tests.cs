@@ -232,7 +232,7 @@ public sealed partial class BankAccountsRenderingTests
             .Select(e => e.GetString()));
         var us = assembly.GetProperty("federal").EnumerateArray().ToArray();
         Assert.Equal("1040", us.First().GetProperty("kind").GetString());
-        Assert.Equal(new[] { "01","1A","02","03","07","08","13","17","21","32","43","47","55","56","179","858" },
+        Assert.Equal(new[] { "01","1A","02","03","07","08","13","17","21","32","43","47","55","56","71","72","179","858" },
             us.Skip(1).Select(row => row.GetProperty("sequence").GetString()));
         Assert.Equal(6, assembly.GetProperty("state")[0].GetProperty("pages").GetInt32());
         var minimum = assembly.GetProperty("minimumTax");

@@ -556,6 +556,34 @@ async function verify(page, sample) {
     const error = page.locator("#error");
     if(["family25","ocr-family25"].includes(sample)) return verifyChildren(page);
     await answerChildren(page);
+    if(sample==="withheld25" || sample==="surtaxes25") {
+        const both=sample==="surtaxes25";
+        const detail=await page.locator("#activity").innerText();
+        assert.match(detail,/Form 8959/);
+        assert(detail.includes(both?"line 25c withholding $540.00":"line 25c withholding $90.00"));
+        assert.equal(detail.includes("Form 8960"),both);
+        if(both) {
+            assert(detail.includes("line 12 tax $950.00"));
+            await page.locator("#activity select").selectOption("none");
+        }
+        for(const check of await page.locator("#checks input").all()) await check.check();
+        const confirmation=page.locator("#checks label").filter({hasText:both?"MAGI equals":"Line 24 is included"}).locator("input");
+        await confirmation.uncheck();
+        await review.click();
+        assert.equal(await page.locator("#documents details").count(),0);
+        await confirmation.check();
+        await review.click();
+        assert.equal(await error.innerText(),"");
+        const bundle=await saveBundle(page,false);
+        assert(bundle.includes("Federal/8959-review.pdf"));
+        assert.equal(bundle.includes("Federal/8960-review.pdf"),both);
+        assert.equal(bundle.includes("Federal/S2-review.pdf"),both);
+        await savePrint(page,"US");
+        await savePrint(page,"CA");
+        await confirmation.uncheck();
+        assert(await output.isHidden());
+        return;
+    }
     if(sample.startsWith("payroll-")) return verifySocialSecurity(page,sample);
     if(["annual-due25","fee-due25"].includes(sample)) return verifyLlcPayment(page,sample);
     if(sample==="wages25") return verifyResidence(page);
@@ -1259,7 +1287,7 @@ async function verifyOperatingCosts(page) {
 
 async function main() {
     const [, , file, sample] = process.argv;
-    assert(["operating25","payroll-credit25","payroll-extension25","payroll-household25","family25","ocr-family25","installments25","wages25","annual-due25","fee-due25","single25","care25","workpay25","bank25","ca-only25","both-itemized25","ocr-itemized25","estimates25", "books25", "election25", "improvements25", "prior25", "basis25"].includes(sample));
+    assert(["surtaxes25","withheld25","operating25","payroll-credit25","payroll-extension25","payroll-household25","family25","ocr-family25","installments25","wages25","annual-due25","fee-due25","single25","care25","workpay25","bank25","ca-only25","both-itemized25","ocr-itemized25","estimates25", "books25", "election25", "improvements25", "prior25", "basis25"].includes(sample));
     const browser = await chromium.launch({executablePath:process.env.CSWEET_TEST_CHROMIUM || undefined});
     try {
         const page = await browser.newPage({offline:true, serviceWorkers:"block"});

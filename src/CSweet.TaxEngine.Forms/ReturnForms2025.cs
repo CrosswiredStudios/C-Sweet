@@ -39,6 +39,13 @@ public static partial class ReturnForms2026
             throw Invalid();
     }
 
+    private static (decimal Threshold, decimal Excess, decimal Reduction) FamilyPhaseout2025(bool joint, decimal income)
+    {
+        decimal threshold = joint ? TaxLimits2025.FamilyJointThreshold : TaxLimits2025.FamilyThreshold;
+        decimal steps = decimal.Ceiling(Math.Max(0, income - threshold) / TaxLimits2025.FamilyStep);
+        return (threshold, steps * TaxLimits2025.FamilyStep, steps * TaxLimits2025.Reduction);
+    }
+
     private static void CheckSettlement2025(Sheet main, Sheet? family, Sheet? income, Sheet? schedule, Sheet? payments)
     {
         decimal extension = main.Cost("31", true);
@@ -55,12 +62,12 @@ public static partial class ReturnForms2026
             throw Invalid();
         if (family == null) return;
         decimal children = family.Cost("4"), others = family.Cost("6");
+        var phaseout = FamilyPhaseout2025(main.Get("status") == 2, family.Get("3"));
         if (children + others is < 1 or > 30 || decimal.Truncate(children) != children || decimal.Truncate(others) != others ||
             family.Cost("5") != children * TaxLimits2025.Child || family.Cost("7") != others * TaxLimits2025.Other ||
             family.Get("8") != family.Get("5") + family.Get("7") || family.Get("1") + family.Get("2d") != family.Get("3") ||
-            family.Get("9") != (main.Get("status") == 2 ? TaxLimits2025.FamilyJointThreshold : TaxLimits2025.FamilyThreshold) ||
-            family.Get("10") != decimal.Ceiling(Math.Max(0, family.Get("3") - family.Get("9")) / TaxLimits2025.FamilyStep) * TaxLimits2025.FamilyStep ||
-            family.Get("11") != family.Get("10") / TaxLimits2025.FamilyStep * TaxLimits2025.Reduction ||
+            family.Get("9") != phaseout.Threshold || family.Get("10") != phaseout.Excess ||
+            family.Get("11") != phaseout.Reduction ||
             family.Get("12") != Math.Max(0, family.Get("8") - family.Get("11")) ||
             family.Cost("14") != Math.Min(family.Get("12"), family.Cost("13")) ||
             family.Cost("16a") != family.Get("12") - family.Get("14")) throw Invalid();

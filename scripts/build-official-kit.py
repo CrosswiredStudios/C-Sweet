@@ -83,7 +83,7 @@ def bindings(kind, raw, review):
                 register(key, f"540ca_form - {number} CB", "Yes")
             else:
                 register(key, f"540ca_form - {number}")
-    elif kind in ("SE", "S2", "S3"):
+    elif kind in ("SE", "S2", "S3", "8959", "8960"):
         widget("names", 1, 0)
         widget("ssn", 1, 1)
         if kind == "SE":
@@ -146,6 +146,7 @@ def bindings(kind, raw, review):
     elif kind == "8812":
         widget('names', 1, 0)
         widget('ssn', 1, 1)
+        widget('12no', 1, 17, '1')
         widget('12yes', 1, 18, '2')
         widget('19yes', 2, 8, '2')
         widget('16bNo', 2, 11, '1')
@@ -410,7 +411,8 @@ def build(folder, agent):
     with zipfile.ZipFile(buf, 'w') as z:
         def add(name, data):
             z.writestr(zipfile.ZipInfo(name), data, compress_type=zipfile.ZIP_DEFLATED)
-        for kind in ("1040", "CA540", "8812", "S1", "S1A", "E", "8995", "1065", "K1", "CA568", "CAK1", "SE", "S2", "S3", *PROFILE["Attachments"]):
+        for kind in ("1040", "CA540", "8812", "S1", "S1A", "E", "8995", "1065", "K1", "CA568", "CAK1", "SE", "S2", "S3", PROFILE["PersonalAssembly"]["surtaxes"]["medicare"],
+                     PROFILE["PersonalAssembly"]["surtaxes"]["investment"], *PROFILE["Attachments"]):
             source, pin = registry[kind]
             raw = checked(folder / (source + ".pdf"), pin)
             maps[kind] = bindings(kind, raw, review)

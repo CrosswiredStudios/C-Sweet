@@ -228,6 +228,18 @@ def validate(profile, business=False):
                     "Duplicate or invalid instance")
     if business:
         return rules
+    taxes = rules["surtaxes"]
+    require(taxes == {"medicare": "8959", "investment": "8960", "additionalLines": ["11", "12"], "withholding": "25c"}
+            and all({"kind": kind, "sequence": seq, "pages": 1} in us for kind, seq in (("8959","71"), ("8960","72"))),
+            "Review individual surtax routing and attachment order")
+    # Reviewed text widgets in the pinned PDFs. Counter a same-type field swap on rollover.
+    for kind, mapping in {
+            "8959": {str(n): n + 2 for n in range(1, 25)},
+            "8960": dict(zip("1 2 3 4a 4b 4c 5d 6 7 8 9a 9b 9c 9d 10 11 12 13 14 15 16 17".split(),
+                             [*range(3, 9), *range(12, 28)], strict=True)),
+            "S2": {"11": 22, "12": 23}, "1040": {"25c": 19, "23": 15}}.items():
+        require(all(profile["Fields"][kind].get(key) == [2 if kind == "1040" else 1, index]
+                    for key, index in mapping.items()), "Review surtax fields for " + kind)
     social = rules["socialSecurity"]
     require(set(social) == {"method", "employeeBps"} and social["method"] == "w2-excess-v1" and
             type(social["employeeBps"]) is int and 0 < social["employeeBps"] < 10000 and

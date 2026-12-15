@@ -16,7 +16,7 @@ from pypdf import PdfReader
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "src/CSweet.TaxEngine.Forms/OfficialTransfer2025.html"
-BLANKS = {"B":"f1040sb", "A":"f1040sa", "CAAdj":"ca540-ca", "B2":"f1065sb2", "B1":"f1065sb1", "4562":"f4562", "S2":"f1040s2", "S3":"f1040s3", "SE":"f1040sse", "1040":"f1040", "8812":"f1040s8", "CA540":"ca540", "EIC":"f1040sei",
+BLANKS = {"8959":"f8959", "8960":"f8960", "B":"f1040sb", "A":"f1040sa", "CAAdj":"ca540-ca", "B2":"f1065sb2", "B1":"f1065sb1", "4562":"f4562", "S2":"f1040s2", "S3":"f1040s3", "SE":"f1040sse", "1040":"f1040", "8812":"f1040s8", "CA540":"ca540", "EIC":"f1040sei",
           "S1":"f1040s1", "S1A":"f1040s1a", "E":"f1040se", "8995":"f8995", "1065":"f1065", "K1":"f1065sk1",
           "CA568":"ca568", "CAK1":"ca568-k-1", "8582":"f8582", "CA3801":"ca3801"}
 NS = "{http://ns.adobe.com/xfdf/}"
@@ -205,6 +205,21 @@ if(data.business || data.properties.length) {
         assert.deepEqual(e.filter(f=>f.key.includes("1099")).map(f=>f.key),
             response==="none"?["1099no"]:["1099yes","file1099"+response]);
     }
+}
+if(data.lines["8959"] || data.lines["8960"]) {
+    // Private AMT review must retain other taxes, withholding and the
+    // Schedule 8812 stop decision. It must not mutate the original packet.
+    const snapshot=JSON.stringify(data.lines);
+    const amt=MinimumTax.calculate(data,[{price:"5",value:"105",shares:"3000"}],{kind:"none"});
+    const lines=amt.data.lines, f=lines["1040"], original=data.lines["1040"];
+    assert(amt.us["11"]>0);
+    assert.equal(lines.S2["3"],amt.us["11"]);
+    for(const key of ["4","11","12","21"]) assert.equal(lines.S2[key],data.lines.S2?.[key]);
+    for(const key of ["19","23","25c","25d","33"]) assert.equal(f[key],original[key]);
+    assert.equal(f["24"],original["24"]+amt.us["11"]);
+    assert.equal((f["37"]||0)-(f["34"]||0),f["24"]-f["33"]);
+    if(data.lines["8812"] && !data.lines["8812"]["12"]) assert.deepEqual(lines["8812"],data.lines["8812"]);
+    assert.equal(JSON.stringify(data.lines),snapshot);
 }
 const redacted = reviewed(data,null);
 assert(!JSON.stringify(redacted).includes('123456789'));
@@ -647,7 +662,7 @@ def verify_print_sets(target, sample, data, transfers, filled, render):
             california.append("CA568-B21")
     else:
         federal = [k for k in ("1040", "S1", "S1A", "S2", "S3", "A", "B", "E", "SE-primary", "SE-spouse", "2441", "6251",
-                   "EIC", "8812", "8995", "4562-A", "4562-B", "4562-C", "8582") if k in filled]
+                   "EIC", "8812", "8995", "8959", "8960", "4562-A", "4562-B", "4562-C", "8582") if k in filled]
         california = [k for k in ("CA540", "CAAdj", "CAP", "CA3506", "CA3801") if k in filled]
         if data["stateOnlyScheduleA"]:
             federal.remove("A")
@@ -1208,7 +1223,7 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
             if data["business"] and "J0" in data["lines"]["K1-01"]:
                 optional.add("B1")
             check(set(data["originals"]) == {k.split("-")[0] for k in transfers} | optional, "unused original")
-            if browser and sample in ("operating25","payroll-credit25","payroll-extension25","payroll-household25","family25", "ocr-family25", "installments25", "wages25", "annual-due25", "fee-due25", "single25", "care25", "workpay25", "bank25", "ca-only25", "both-itemized25", "ocr-itemized25", "election25", "estimates25", "books25", "improvements25", "prior25", "basis25"):
+            if browser and sample in ("surtaxes25","withheld25","operating25","payroll-credit25","payroll-extension25","payroll-household25","family25", "ocr-family25", "installments25", "wages25", "annual-due25", "fee-due25", "single25", "care25", "workpay25", "bank25", "ca-only25", "both-itemized25", "ocr-itemized25", "election25", "estimates25", "books25", "improvements25", "prior25", "basis25"):
                 guide = Path(root) / "Start.html"
                 guide.write_bytes(page.encode("utf-8"))
                 test = Path(__file__).with_name("verify-offline-guide.cjs")
@@ -1239,6 +1254,42 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
                         check('/'+value in field["/_States_"], name)
                 if '/MaxLen' in field:
                     check(len(value) <= field['/MaxLen'], name)
+            if sample in ("withheld25", "surtaxes25", "interest-surtax25", "zero-investment25", "phased-credit25", "reduced-credit25"):
+                credit = sample == "withheld25"
+                expected = {
+                    "8959": {3:210000, 7:250000, 9:0, 20:0, 21:3135, 23:3045, 24:90, 26:90} if credit else
+                            {3:260000, 9:90, 10:18470, 11:250000, 12:260000, 14:18470, 15:166, 20:256, 26:540},
+                    "8960": {6:45000, 7:-20000, 8:25000, 22:25000, 23:304274, 24:250000, 25:54274, 26:25000, 27:950},
+                    "1040": {19:90, 20:30090, 31:992} if credit else {15:2657, 16:49417, 19:540, 20:40540, 35:8877},
+                    "S2": {15:1451, 22:256, 23:950}
+                }
+                if sample == "interest-surtax25":
+                    expected = {"8960":{3:71000, 22:71000, 25:1000, 26:1000, 27:38},
+                                "S2":{23:38}, "1040":{15:38, 35:18412}}
+                elif sample == "zero-investment25":
+                    expected = {"8959":{3:255000, 9:45, 20:45, 21:4193, 23:3698, 26:495},
+                                "8960":{25:1000, 26:0, 27:0}, "1040":{15:45, 19:495, 31:2076}}
+                elif sample in ("phased-credit25","reduced-credit25"):
+                    reduced = sample == "reduced-credit25"
+                    expected = {"8812":{15:1000,16:50,17:4350,19:4350} if reduced else {15:88000,16:4400},
+                                "8960":{27:0}, "1040":{11:4350,19:1800,31:20666} if reduced else {11:0,19:2592,35:9756}}
+                    if key == "8812":
+                        choices = [v for n,v in pairs if ".c1_1[" in n]
+                        check(choices == (["2"] if reduced else ["1"]), "Schedule 8812 line 12 decision")
+                        if not reduced:
+                            check(not any(n.endswith((".f1_17[0]",".f1_18[0]",".f1_19[0]")) for n,v in pairs),
+                                  "Schedule 8812 must stop at line 12")
+                if key in ("8959","8960"):
+                    check(any(n.endswith(".f1_2[0]") and v=="123-45-6789" for n,v in pairs), "missing SSN on "+key)
+                    check(any(n.endswith(".f1_1[0]") and "O'Neil" in v for n,v in pairs), "missing names on "+key)
+                for widget, amount in expected.get(key, {}).items():
+                    page_num = 2 if key == "1040" else 1
+                    check(any(n.endswith(f".f{page_num}_{widget}[0]") and v==str(amount) for n,v in pairs),
+                          f"{key} widget {widget} expected {amount}")
+                if jar:
+                    roundtrip(jar, binary, xml, values, key)
+                print(label, key, len(pairs), "original and field data verified", flush=True)
+                continue
             if roster:
                 # Check page 2 against each matching member copy, including both
                 # sides of the Part I -> Part IV boundary and the final row.
@@ -1745,5 +1796,5 @@ if __name__ == "__main__":
             logging.getLogger("pypdfium2._helpers.document").setLevel(logging.ERROR)
     if opts.pdfbox:
         check(hashlib.sha512(opts.pdfbox.read_bytes()).hexdigest() == PDFBOX_SHA512, "Unrecognized PDFBox binary")
-    for sample in ["operating25","payroll-credit25","payroll-extension25","payroll-household25","installments25","annual-due25","fee-due25","care25","care-low25","workpay25","tips25","overtime25","bank-cents25","high-cents25","bank25", "bank-loss25", "bank-threshold25", "high-131499-25", "high-131500-25", "high-180000-25", "fees25", "ca-only25", "both-itemized25", "federal-only25", "neither25", "roster25","election25","extension25", "estimates25", "rounded-payments25", "wages25", "family25", "single25", "household25", "qbi25", "north25", "south25", "loss25", "prior25", "released25", "partner-prior25", "members25", "payroll25", "earnings25", "cap25", "improvements25", "statement25", "books25", "negative-llc25", "basis25", "basis-0-25", "basis-3000-25", "basis-5000-25"] + (["ocr-workpay25","ocr-bank25", "ocr-itemized25", "ocr-family25", "ocr-activity25", "ocr-earnings25", "ocr-improvements25", "ocr-prior25", "ocr-basis25", "ocr-estimates25"] if opts.windows_ocr else []):
+    for sample in ["zero-investment25","interest-surtax25","phased-credit25","reduced-credit25","surtaxes25","withheld25","operating25","payroll-credit25","payroll-extension25","payroll-household25","installments25","annual-due25","fee-due25","care25","care-low25","workpay25","tips25","overtime25","bank-cents25","high-cents25","bank25", "bank-loss25", "bank-threshold25", "high-131499-25", "high-131500-25", "high-180000-25", "fees25", "ca-only25", "both-itemized25", "federal-only25", "neither25", "roster25","election25","extension25", "estimates25", "rounded-payments25", "wages25", "family25", "single25", "household25", "qbi25", "north25", "south25", "loss25", "prior25", "released25", "partner-prior25", "members25", "payroll25", "earnings25", "cap25", "improvements25", "statement25", "books25", "negative-llc25", "basis25", "basis-0-25", "basis-3000-25", "basis-5000-25"] + (["ocr-workpay25","ocr-bank25", "ocr-itemized25", "ocr-family25", "ocr-activity25", "ocr-earnings25", "ocr-improvements25", "ocr-prior25", "ocr-basis25", "ocr-estimates25"] if opts.windows_ocr else []):
         verify(opts.folder, opts.forms, sample, opts.pdfbox, opts.browser, opts.print_check)

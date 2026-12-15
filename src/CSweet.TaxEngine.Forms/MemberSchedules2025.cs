@@ -145,7 +145,7 @@ public static partial class ReturnForms2026
         Dictionary<string, Dictionary<string, decimal>> result)
     {
         if (order.Earnings.Length != 0 && order.Earnings.Length != order.Owners.Length) throw Invalid();
-        decimal total = 0, deduction = 0;
+        decimal deduction = 0;
         foreach (string owner in new[] { "primary", "spouse" })
         {
             decimal profit = 0;
@@ -181,15 +181,7 @@ public static partial class ReturnForms2026
                 lines.Remove("10");
             }
             result[key] = lines;
-            total += tax;
             deduction += half;
-        }
-        var s2 = sheets.Where(s => s.Kind == "S2").ToArray();
-        if (s2.Length != (total == 0 ? 0 : 1)) throw Invalid();
-        if (total > 0)
-        {
-            Exact(s2[0], new() { ["4"] = total, ["11"] = 0, ["12"] = 0, ["21"] = total });
-            result["S2"] = new() { ["4"] = total, ["21"] = total };
         }
         return deduction;
     }

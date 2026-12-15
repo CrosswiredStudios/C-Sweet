@@ -1,9 +1,10 @@
 {
   "Year": 2025,
   "Schema": 1,
-  "Revision": 17,
+  "Revision": 18,
   "PersonalAssembly": {
-    "year": 2025, "revision": 8,
+    "year": 2025, "revision": 9,
+    "surtaxes": {"medicare": "8959", "investment": "8960", "additionalLines": ["11","12"], "withholding": "25c"},
     "socialSecurity": {"method": "w2-excess-v1", "employeeBps": 620},
     "dependents": {
       "method": "qualifying-child-v1", "slots": 2, "creditUnder": 17, "eicSkipUnder": 19,
@@ -78,6 +79,8 @@
       {"kind":"8812", "sequence":"47", "pages":2},
       {"kind":"8995", "sequence":"55", "pages":1},
       {"kind":"8888", "sequence":"56", "pages":3, "keep":[2,3]},
+      {"kind":"8959", "sequence":"71", "pages":1},
+      {"kind":"8960", "sequence":"72", "pages":1},
       {"kind":"4562", "sequence":"179", "pages":3, "instances":["A","B","C"]},
       {"kind":"8582", "sequence":"858", "pages":3}
     ],
