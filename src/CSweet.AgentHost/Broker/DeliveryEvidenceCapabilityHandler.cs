@@ -250,11 +250,12 @@ public sealed partial class DeliveryEvidenceCapabilityHandler : IPlatformCapabil
             throw new ArgumentException("The recipe does not support the requested build target.");
         JsonSchemaValidator.ValidateSchema(recipe.ConfigurationSchema);
         JsonSchemaValidator.Validate(request.Configuration, recipe.ConfigurationSchema);
-        var repository = await db.SourceControlRepositories.AsNoTracking().SingleOrDefaultAsync(x =>
+        var repository = await db.SourceControlRepositories.AsNoTracking().Include(x => x.Connection).SingleOrDefaultAsync(x =>
             x.Id == request.RepositoryId && x.OrganizationId == organizationId &&
             x.Status == SourceControlRepositoryStatus.Ready && x.ArchivedAt == null &&
             x.Connection != null && x.Connection.Status == SourceControlConnectionStatus.Connected, token)
             ?? throw new ArgumentException("The source repository is not ready or does not belong to this organization.");
+        var sourceIdentity = CSweet.Infrastructure.Setup.ToolchainTrustedSource.RepositoryIdentity(repository);
         var provider = await db.AgentInstallations.AsNoTracking()
             .Include(x => x.PackageVersion)
             .SingleOrDefaultAsync(x => x.Id == eligible.ProviderInstallationId && x.BusinessId == organizationId.ToString("D") &&
@@ -287,7 +288,7 @@ public sealed partial class DeliveryEvidenceCapabilityHandler : IPlatformCapabil
             await db.SaveChangesAsync(token);
         }
         await QueueToolchainWorkloadAsync(
-            organizationId, build, eligible, definition, provider, package, repository, contract, token);
+            organizationId, build, eligible, definition, provider, package, sourceIdentity, contract, token);
         return MapBuild(build);
     }
 
@@ -333,7 +334,7 @@ public sealed partial class DeliveryEvidenceCapabilityHandler : IPlatformCapabil
         ToolchainAdapterDefinitionRecord definition,
         AgentInstallation provider,
         AgentPackageVersion package,
-        SourceControlRepository repository,
+        string sourceIdentity,
         W.ToolchainAdapterDefinition adapter,
         CancellationToken token)
     {
@@ -396,7 +397,7 @@ public sealed partial class DeliveryEvidenceCapabilityHandler : IPlatformCapabil
                 package.ArtifactArchitecture),
             new RuntimeAgentIdentity(provider.Id, organizationId.ToString("D"), runtime.TickId,
                 package.AgentName, "Toolchain build provider"),
-            new RepositoryDescriptor(repository.CloneUrl, build.SourceRevision, false, build.RecipeKey, "1.0"),
+            new RepositoryDescriptor(sourceIdentity, build.SourceRevision, false, build.RecipeKey, "1.0"),
             build.Id,
             build.Revision,
             build.RecipeKey,

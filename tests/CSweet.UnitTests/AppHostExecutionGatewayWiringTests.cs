@@ -3,6 +3,21 @@ namespace CSweet.UnitTests;
 public sealed class AppHostExecutionGatewayWiringTests
 {
     [Fact]
+    public void ExecutionGateway_ReceivesTrustedGitHostForPrivateToolchainSnapshots()
+    {
+        var root = FindRepositoryRoot();
+        var source = File.ReadAllText(Path.Combine(root, "src/CSweet.AppHost/Program.cs"));
+        var start = source.IndexOf("executionGateway.WithReference(gitHost)", StringComparison.Ordinal);
+        Assert.True(start >= 0);
+        var registration = source[start..source.IndexOf(';', start)];
+        Assert.Contains("CSweet__SourceControl__TrustedServiceKeyBase64\", trustedServiceKey)", registration);
+        Assert.Contains("CSweet__SourceControl__TrustedServiceKeyId\", \"core\")", registration);
+        Assert.Contains("CSweet__SourceControl__GitHostBaseUrl\", gitHostEndpoint)", registration);
+        Assert.Contains(".WaitFor(gitHost)", registration);
+        Assert.DoesNotContain("GitHubApp__", registration);
+    }
+
+    [Fact]
     public void AgentHost_ReceivesTrustedGitHostForDeliveryCapabilities()
     {
         var source = File.ReadAllText(Path.Combine(FindRepositoryRoot(), "src/CSweet.AppHost/Program.cs"));

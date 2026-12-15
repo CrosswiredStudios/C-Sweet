@@ -13,3 +13,25 @@ The owner enabled the proposed definition around 09:56. The subsequent builds fa
 The build broker uses the Office serializer. On the next reservation check, an exact legacy rejection can requeue once on the same QA reservation for the same project, repository and commit. The original exhausted build remains in the audit trail. The new submission receives normal authorization checks and retry limits. Other failures stay visible to the owner.
 
 Verify the new build reaches Office, a site is pinned to the original integrated commit and the assigned QA reviewer claims its stage. Confirm no extra merge, reservation or sprint start. Automated regression results are separate from live delivery evidence.
+
+## First restart and second failure
+
+The owner restarted Debug from Visual Studio at 10:57. Six retained reservations, including ticket 18, each advanced to retry 1 and reached Office. The gateway accepted their workload identities. Windows Office Node reported an invalid repository URL. All six assignments referred to one private Internal Git repository with an empty clone URL. None of the builds started a guest or acquired a build claim.
+
+The corrected Office descriptor uses a non-routable HTTPS identity for the private repository. The released guest only accepts the source URL and commit keys and generates a GitHub-shaped fetch request. Headquarters translates a build-specific alias inside the broker. The alias cannot reach the network. Only the exact build and commit with a trusted private source handler can read the GitHost snapshot. GitHub repository builds retain their existing URL.
+
+Recovery is restricted to an exhausted, unstarted Office rejection containing the old empty descriptor, matching runtime, build and commit on private Internal Git. A valid descriptor or started assignment cannot take that path. Confirm a fresh assignment, site receipt and independent QA pickup after the next restart.
+
+Ticket 13 is separate. The author resolved the previous integration conflicts and Technical Review approved revision `812f8e8`. GitHost returned HTTP 409 at 09:38 before a promotion receipt was recorded. No manual promotion or ticket rework was performed.
+
+## Second restart and observed recovery
+
+The owner restarted Debug from Visual Studio at 11:15. Headquarters read the current branch and checked for the original promotion receipt. At 11:18:18 ticket 13 advanced to Technical Review on the same published source `812f8e8` against the newer story `7d341ab`. Victor claimed that review at 11:21:55. The original HTTP 409 did not authorize a merge. GitHost now returns a structured diagnostic for branch requests. Only explicit lock contention permits one ordinary retry. The legacy unstructured failure allows read-only reconciliation and fresh review on target drift.
+
+All six QA reservations advanced to retry 2 on their original commits. Office accepted the corrected descriptors and started guests. The guests then reported HTTP 502 before the build provider claimed work. Debug AppHost omitted the GitHost connection for Execution Gateway, which handles the private snapshot request in `ExecutionBrokerSessionRunner`. AppHost now supplies that connection inside Headquarters. No repository credential goes to the guest. A full AppHost restart is required to change the process environment. Check actual build claims, the pinned QA site and reviewer pickup separately.
+
+At 11:24:19 Victor approved ticket 13 against the current story. The integration step detected conflicts. Adrian published a new revision at 11:28:34 after resolving `src/main.ts` and `src/scenarios/registry.ts`. Independent review was dispatched again.
+
+By 11:31 all six original reservations were attached to exhausted workloads. The exact 502 diagnostic, started guest, zero provider claims, absent output digest and matching private descriptor were verified on all six. The corrected launcher can recover that combination once per pipeline and commit. A different error, claimed build, returned artifact, mismatched repository or repeat failure must remain visible for review.
+
+At 11:34:15 Victor claimed the new review. He approved revision `8f8fc23` and the integration step recorded one completed receipt for `123bda00` at 11:35:09. Rohan's QA stage then waited for a site from this new commit. This seventh reservation encountered the same gateway failure on its first submission. Coverage includes fresh submissions and cohorts with earlier descriptor failures.

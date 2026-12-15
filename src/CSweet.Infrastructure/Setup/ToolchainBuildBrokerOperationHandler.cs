@@ -121,6 +121,10 @@ internal sealed class ToolchainBuildBrokerOperationHandler(
 
     private bool IsAllowedSource(Uri uri)
     {
+        if (uri.Host == "codeload.github.com" && uri.AbsolutePath.StartsWith("/__csweet_internal__/", StringComparison.Ordinal))
+            return prepareTrustedSource != null &&
+                workload.SourceRepository.RepositoryUrl.StartsWith("https://internal-git.csweet.invalid/", StringComparison.Ordinal) &&
+                uri.OriginalString == ToolchainTrustedSource.GuestFetch(workload.DeliveryBuildId, workload.SourceRepository.CommitSha);
         if (prepareTrustedSource is not null && uri.AbsoluteUri == ToolchainTrustedSource.ArchiveUri(workload.DeliveryBuildId, workload.SourceRepository.CommitSha))
             return true;
         if (uri.Scheme != Uri.UriSchemeHttps || !uri.IsDefaultPort || uri.UserInfo.Length != 0 || uri.Query.Length != 0 || uri.Fragment.Length != 0)

@@ -4,6 +4,7 @@ using CSweet.Application.WorkManagement;
 using CSweet.Domain.Setup;
 using CSweet.Domain.WorkManagement;
 using CSweet.Infrastructure.Persistence;
+using CSweet.TrustedServices;
 using CSweet.WorkManagement.Contracts;
 using Microsoft.EntityFrameworkCore;
 
@@ -21,18 +22,27 @@ public sealed class TaskIntegrationWorkActionExecutor(CSweetDbContext db, ITrust
         item.Stages.SingleOrDefault(s => s.Traversal == item.Traversal && s.StageKey == "technical-review" &&
             s.Status == WorkStageExecutionStatus.Completed && s.LastOutcomeCode == "approved");
 
-    // Older versions could consume an earlier blocked result when attempts loaded out of order.
+    private static bool LegacyBranchConflict(string? message) => message?.StartsWith(
+        "workspace.http_failure: GitHost rejected internal/v3/delivery/branches with HTTP 409 (Conflict); no structured diagnostic was returned.",
+        StringComparison.Ordinal) == true;
+
     // Allow one re-evaluation through the normal executor, including its branch and authority checks.
     internal static bool CanRecheckBinding(WorkStageExecution stage)
     {
         if (stage is not { StageKey: "task-integration", PlatformAction: ActionName, Status: WorkStageExecutionStatus.Blocked,
-            LastError: MissingBinding, Attempts.Count: 1, ItemExecution: { Status: WorkItemExecutionStatus.Blocked,
+            LastError: { } reason, Attempts.Count: 1, ItemExecution: { Status: WorkItemExecutionStatus.Blocked,
                 WorkItem.Status: CSweet.Domain.Core.WorkTaskStatus.Blocked } item } ||
             WorkOrchestrationService.ReadCompletedOutcome(stage) is not
-                { Disposition: "Blocked", OutcomeCode: "blocked", Summary: MissingBinding, Diagnostics: [MissingBinding] } ||
-            ApprovedReview(item) is not { Attempts.Count: > 1 } review ||
+                { Disposition: "Blocked", OutcomeCode: "blocked", Diagnostics: [var diagnostic] } stop ||
+            stop.Summary != reason || diagnostic != reason || item.BlockedReason != reason || item.WorkItem.BlockReason != reason ||
+            ApprovedReview(item) is not { } review ||
             WorkOrchestrationService.ReadCompletedOutcome(review) is not
                 { Disposition: "Completed", OutcomeCode: "approved", Evidence: { } evidence }) return false;
+        var staleBinding = reason == MissingBinding && review.Attempts.Count > 1;
+        var busy = stop.Output.ValueKind == JsonValueKind.Object &&
+            stop.Output.TryGetProperty("failureCode", out var code) && code.ValueKind == JsonValueKind.String &&
+            code.GetString() == "workspace.repository_busy";
+        if (!staleBinding && !busy && !LegacyBranchConflict(reason)) return false;
         return evidence.Count(e => e.Kind == "commit" && !string.IsNullOrWhiteSpace(e.Value)) == 1 &&
                evidence.Count(e => e.Kind == "target-commit" && !string.IsNullOrWhiteSpace(e.Value)) == 1;
     }
@@ -84,6 +94,24 @@ public sealed class TaskIntegrationWorkActionExecutor(CSweetDbContext db, ITrust
             var approvedTarget = targetSha;
             targetSha = current.TargetCommitSha;
             var targetChanged = approvedTarget != targetSha;
+            // A legacy HTTP 409 did not identify the failed operation. Reconcile by reading
+            // refs only. Never replay candidate creation or promotion on that evidence.
+            var integration = execution.Stages.Single(s => s.Id == context.StageExecutionId);
+            if (integration.Attempts.Count == 1 &&
+                LegacyBranchConflict(WorkOrchestrationService.ReadCompletedOutcome(integration)?.Summary))
+            {
+                if (receipt != null || item.MergeCommitSha != null || !targetChanged)
+                    throw new InvalidOperationException("The previous GitHost conflict needs reconciliation before integration. No branch was changed.");
+                var original = await host.DeliveryBranchAsync(WorkDeliveryService.Operation(plan, repository, binding,
+                    "receipt", $"task-integration:{publication.Id:N}:{sourceSha}:{approvedTarget}", sourceSha, approvedTarget), ct);
+                if (original.Promoted)
+                    throw new InvalidOperationException("A native promotion receipt already exists. Reconcile it before continuing.");
+                return ChangedTarget();
+            }
+            TrustedWorkActionResult ChangedTarget() => new(WorkExecutionDispositions.Completed, "target_changed",
+                "The Story advanced after approval. Independently review the same published source against the current Story before integration.",
+                JsonSerializer.SerializeToElement(new { sourceCommitSha = sourceSha, targetCommitSha = targetSha,
+                    approvedTargetCommitSha = approvedTarget, publicationId = publication.Id }), []);
             if (targetChanged && receipt is not null)
                 throw new InvalidOperationException("The Story changed after an integration receipt was prepared; reconcile its native promotion receipt before retrying.");
             var key = $"task-integration:{publication.Id:N}:{sourceSha}:{targetSha}";
@@ -108,11 +136,7 @@ public sealed class TaskIntegrationWorkActionExecutor(CSweetDbContext db, ITrust
                             assignmentRevision = item.AssignmentRevision }), []);
                 }
                 if (candidate.CandidateCommitSha is null) throw new InvalidOperationException(candidate.Error ?? "The task integration candidate could not be prepared.");
-                if (targetChanged)
-                    return new(WorkExecutionDispositions.Completed, "target_changed",
-                        "The Story advanced after approval. Independently review the same published source against the current Story before integration.",
-                        JsonSerializer.SerializeToElement(new { sourceCommitSha = sourceSha, targetCommitSha = targetSha,
-                            approvedTargetCommitSha = approvedTarget, publicationId = publication.Id }), []);
+                if (targetChanged) return ChangedTarget();
                 receipt = new() { Id = Guid.NewGuid(), OrganizationId = item.OrganizationId, PlanId = plan.Id, ScopeRevision = plan.ScopeRevision,
                     ItemExecutionId = execution.Id, WorkItemId = item.Id, RepositoryId = repository.Id, PublicationId = publication.Id,
                     SourceCommitSha = sourceSha, TargetCommitSha = targetSha, CandidateCommitSha = candidate.CandidateCommitSha, CreatedAt = clock.GetUtcNow() };
@@ -132,6 +156,9 @@ public sealed class TaskIntegrationWorkActionExecutor(CSweetDbContext db, ITrust
                 clock.GetUtcNow(), ct);
             await db.SaveChangesAsync(ct); return Completed(receipt.CandidateCommitSha);
         }
+        catch (WorkspaceOperationException error) when (error is { StatusCode: 409, Failure.Code: "workspace.repository_busy" })
+        { return new(WorkExecutionDispositions.Blocked, "blocked", error.Message,
+            JsonSerializer.SerializeToElement(new { failureCode = error.Failure.Code }), [error.Message]); }
         catch (Exception error) when (error is InvalidOperationException or UnauthorizedAccessException or ArgumentException or HttpRequestException)
         { return new(WorkExecutionDispositions.Blocked, "blocked", error.Message, JsonSerializer.SerializeToElement(new { }), [error.Message]); }
     }

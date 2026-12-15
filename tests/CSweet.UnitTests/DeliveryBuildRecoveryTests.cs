@@ -15,6 +15,7 @@ public sealed class DeliveryBuildRecoveryTests
 {
     [Theory]
     [InlineData("valid")]
+    [InlineData("internal-git")]
     [InlineData("missing")]
     [InlineData("wrong-type")]
     [InlineData("unknown-property")]
@@ -39,6 +40,11 @@ public sealed class DeliveryBuildRecoveryTests
         var repository = new SourceControlRepository { Id = Guid.NewGuid(), OrganizationId = org,
             Status = SourceControlRepositoryStatus.Ready, CloneUrl = "https://example.test/game.git",
             Connection = new SourceControlConnection { Id = Guid.NewGuid(), OrganizationId = org, Status = SourceControlConnectionStatus.Connected } };
+        if (configuration == "internal-git")
+        {
+            repository.CloneUrl = "";
+            repository.Connection.Provider = SourceControlProvider.InternalGit;
+        }
         db.AddRange(stream, provider, definition, repository,
             new ToolchainInstallationEligibilityRecord { Id = Guid.NewGuid(), OrganizationId = org,
                 ToolchainDefinitionId = definition.Id, ProviderInstallationId = provider.Id, ExpiresAt = DateTimeOffset.UtcNow.AddDays(1),
@@ -49,7 +55,7 @@ public sealed class DeliveryBuildRecoveryTests
             new ExecutionWorkloadOrchestrator(db, TimeProvider.System), images, null);
         var request = new RequestBuildV2Request(stream.Id, null, definition.Id, provider.Id, repository.Id,
             new string('b',40), "web", "browser", JsonSerializer.SerializeToElement(new { quality = "release" }), 3, "build-once");
-        if (configuration != "valid")
+        if (configuration is not ("valid" or "internal-git"))
         {
             request = request with { Configuration = JsonSerializer.Deserialize<JsonElement>(configuration switch
             {
@@ -79,6 +85,9 @@ public sealed class DeliveryBuildRecoveryTests
             .ResolveAuthorizedWorkloadId(assignment.WorkloadKind, assignment.SpecificationJson));
         var workload = JsonSerializer.Deserialize<ToolchainBuildWorkloadSpecification>(assignment.SpecificationJson)!;
         Assert.Equal(saved.Id, workload.DeliveryBuildId);
+        Assert.Equal(configuration == "internal-git" ? $"https://internal-git.csweet.invalid/{repository.Id:N}.git" :
+            repository.CloneUrl, workload.SourceRepository.RepositoryUrl);
+        Assert.Equal(request.SourceRevision, workload.SourceRepository.CommitSha);
         Assert.Contains(request.SourceRevision, assignment.SpecificationJson);
         await handler.RequestBuildAsync(org, caller, actor, request, default);
         Assert.Equal(2, images.Calls);
@@ -92,12 +101,12 @@ public sealed class DeliveryBuildRecoveryTests
             await Assert.ThrowsAsync<InvalidOperationException>(() => handler.RequestBuildAsync(org, caller, actor, changed, default));
     }
 
-    private sealed class Images : IGuestImageRegistry
+    internal sealed class Images(bool interruptFirst = true) : IGuestImageRegistry
     {
         public int Calls { get; private set; }
         public Task<GuestImageReference> ResolveAsync(GuestImageResolutionRequest request, CancellationToken cancellationToken = default)
         {
-            if (++Calls == 1) throw new IOException("Temporary image registry outage");
+            if (++Calls == 1 && interruptFirst) throw new IOException("Temporary image registry outage");
             return Task.FromResult(new GuestImageReference(request.LogicalImageId, "1.0", request.ExpectedDigest!, request.OperatingSystem, request.Architecture));
         }
     }

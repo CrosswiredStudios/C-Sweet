@@ -64,11 +64,12 @@ public sealed class ProjectPipelineTests
                         RequiredCapabilitiesJson = JsonSerializer.Serialize(new[] { ProjectPipelineCapabilities.Propose,
                             ProjectPipelineCapabilities.Read, DeliveryEvidenceCapabilityNames.ToolchainCatalogReadV2,
                             DeliveryEvidenceCapabilityNames.BuildRequestV2 }) } },
-                new AgentInstallation { Id = provider, BusinessId = org.ToString(), IsEnabled = true, SetupState = PluginSetupState.Ready,
+                new AgentInstallation { Id = provider, BusinessId = org.ToString(), IsEnabled = true, SetupState = PluginSetupState.Ready, ExecutionPoolId = Guid.NewGuid(),
                     PackageVersion = new AgentPackageVersion { Id = Guid.NewGuid(), AgentId = "test.adapter", Version = "1.0.0",
                         ArtifactSignature = "test", PackageDigest = new string('a', 64), ProjectPath = "Toolchain.csproj" } },
                 new SourceControlRepository { Id = repo, OrganizationId = org, Status = SourceControlRepositoryStatus.Ready,
-                    Connection = new SourceControlConnection { Id = Guid.NewGuid(), OrganizationId = org, Status = SourceControlConnectionStatus.Connected } },
+                    Connection = new SourceControlConnection { Id = Guid.NewGuid(), OrganizationId = org, Status = SourceControlConnectionStatus.Connected,
+                        Provider = SourceControlProvider.InternalGit } },
                 new OrganizationUser { Id = ownerId, OrganizationId = org, ApplicationUserId = Guid.NewGuid(),
                     IsActive = true, PermissionLevel = OrganizationPermissionLevel.Owner },
                 new TeamRepositoryPolicy { Id = Guid.NewGuid(), OrganizationId = org, TeamId = team, RepositoryId = repo },
@@ -92,17 +93,19 @@ public sealed class ProjectPipelineTests
             Assert.True(Assert.Single(await OverviewIssueReader.PipelineAttentionAsync(db, org, ownerId, default)).RequiresUserAction);
             Assert.Equal(actor, gap.ResolverId);
             Assert.Empty(db.AgentWorkItems);
-            db.AddRange(new ExecutionNodeProvider { Id = Guid.NewGuid(), IsAvailable = true, SupportsToolchainBuildWorkloads = true,
+            var digest = "sha256:" + new string('a', 64);
+            db.AddRange(new ExecutionNodeProvider { Id = Guid.NewGuid(), IsAvailable = true, SupportsToolchainBuildWorkloads = true, GuestImageDigest = digest,
                     ExecutionNode = new ExecutionNode { Id = Guid.NewGuid(), LastHeartbeatAt = now, Status = ExecutionNodeStatus.Ready } },
                 new ToolchainAdapterDefinitionRecord { Id = definition, ProviderPackageId = "test.adapter",
                     ProviderPackageVersion = "1.0.0", DefinitionJson = """
                     {"recipes":[{"key":"vite.static.v1","operations":["build"],"targetKeys":["web"],
                       "configurationSchema":{"type":"object","additionalProperties":false,"properties":{}},
                       "requiredEnvironmentProfileKeys":[],"certificationFixtures":[]}],"requiredExecutableVersions":{},
-                      "outputPolicy":{},"supportedContentTypes":["text/html"],"previewModes":["live-web"]}
+                      "outputPolicy":{"maximumTotalBytes":1024},"supportedContentTypes":["text/html"],"previewModes":["live-web"]}
                     """ },
                 new ToolchainInstallationEligibilityRecord { Id = Guid.NewGuid(), OrganizationId = org,
-                    ProviderInstallationId = provider, ToolchainDefinitionId = definition, ExpiresAt = now.AddDays(1) });
+                    ProviderInstallationId = provider, ToolchainDefinitionId = definition, ExpiresAt = now.AddDays(1),
+                    EnvironmentProfileKey = "linux-x64", EnvironmentImageDigest = digest });
             await db.SaveChangesAsync();
         }
         for (var i = 0; i < 2; i++)
@@ -207,6 +210,23 @@ public sealed class ProjectPipelineTests
         Assert.Equal(policy == "delegated", wait == null);
         if (policy == "delegated")
         {
+            var commit = new string('b', 40);
+            var receipt = Guid.NewGuid();
+            for (var i = 0; i < 2; i++)
+            {
+                await using var dispatch = new CSweetDbContext(options);
+                await ProjectPipelines.QueueMergeAsync(dispatch, plan, repo, commit, receipt, "Task", false, now, default);
+                await dispatch.SaveChangesAsync();
+                var runId = (await dispatch.Set<PipelineRun>().SingleAsync()).Id;
+                await new DeliveryEvidenceCapabilityHandler(dispatch, TimeProvider.System,
+                    new ExecutionWorkloadOrchestrator(dispatch, TimeProvider.System),
+                    new DeliveryBuildRecoveryTests.Images(false), null).AdvancePipelineAsync(runId, default);
+            }
+            var assignment = await restarted.ExecutionWorkloadAssignments.AsNoTracking().SingleAsync();
+            var workload = JsonSerializer.Deserialize<CSweet.Office.Contracts.Workloads.ToolchainBuildWorkloadSpecification>(assignment.SpecificationJson)!;
+            Assert.Equal($"https://internal-git.csweet.invalid/{repo:N}.git", workload.SourceRepository.RepositoryUrl);
+            Assert.Equal(commit, workload.SourceRepository.CommitSha);
+            Assert.Equal((await restarted.DeliveryBuilds.SingleAsync()).Id, workload.DeliveryBuildId);
             var envelope = await restarted.WorkstreamAuthorityEnvelopes.AsTracking().SingleAsync();
             envelope.HumanRequiredActionKeysJson = """["preview"]""";
             await restarted.SaveChangesAsync();
@@ -325,6 +345,19 @@ public sealed class ProjectPipelineTests
     [InlineData("other-build", false)]
     [InlineData("other-error", false)]
     [InlineData("already-retried", false)]
+    [InlineData("office-empty-url", true)]
+    [InlineData("office-started", false)]
+    [InlineData("office-valid-url", false)]
+    [InlineData("office-external", false)]
+    [InlineData("office-repeated", false)]
+    [InlineData("fetch-failed", true)]
+    [InlineData("fetch-first", true)]
+    [InlineData("fetch-previous", false)]
+    [InlineData("fetch-claimed", false)]
+    [InlineData("fetch-repeated", false)]
+    [InlineData("fetch-other-log", false)]
+    [InlineData("fetch-output", false)]
+    [InlineData("fetch-other-repo", false)]
     public async Task OnlyLegacyGatewayRejectionRequeuesTheOriginalReservationOnce(string scenario, bool recover)
     {
         var options = new DbContextOptionsBuilder<CSweetDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
@@ -334,6 +367,18 @@ public sealed class ProjectPipelineTests
         var build = Guid.NewGuid(); var runtime = Guid.NewGuid();
         var failure = scenario == "other-error" ? "build-failed" : "invalid-workload-authorization";
         var retry = scenario == "already-retried" ? 1 : 0;
+        var fetch = scenario.StartsWith("fetch-", StringComparison.Ordinal);
+        var office = fetch || scenario.StartsWith("office-", StringComparison.Ordinal);
+        if (office)
+        {
+            failure = "office-error";
+            retry = scenario == "office-repeated" ? 2 : 1;
+        }
+        if (fetch)
+        {
+            failure = "headquarters-broker-rejected";
+            retry = scenario switch { "fetch-first" => 0, "fetch-previous" => 1, "fetch-repeated" => 3, _ => 2 };
+        }
         var owner = Guid.NewGuid();
         Guid runId;
         await using (var db = new CSweetDbContext(options))
@@ -354,11 +399,28 @@ public sealed class ProjectPipelineTests
             runId = run.Id;
             if (scenario == "task") run.Trigger = "Task";
             run.BuildId = build; run.Status = "Failed"; run.Retry = retry;
+            if (scenario == "fetch-previous")
+                db.Add(new DeliveryBuildRecord { Id = Guid.NewGuid(), OrganizationId = org, WorkstreamId = project,
+                    RepositoryId = repo, SourceRevision = sha, Status = "Exhausted", FailureCode = failure,
+                    IdempotencyKey = $"pipeline:{run.PipelineId:N}:{sha}:0" });
+            if (office)
+                db.Add(new SourceControlRepository { Id = repo, OrganizationId = org, IsPrivate = true,
+                    Connection = new SourceControlConnection { Id = Guid.NewGuid(), OrganizationId = org,
+                        Provider = scenario == "office-external" ? SourceControlProvider.GitHub : SourceControlProvider.InternalGit } });
             db.Add(new DeliveryBuildRecord { Id = build, OrganizationId = org, WorkstreamId = project,
-                RepositoryId = repo, SourceRevision = sha, Status = "Exhausted", FailureCode = failure });
+                RepositoryId = repo, SourceRevision = sha, Status = "Exhausted", FailureCode = failure,
+                Attempt = scenario == "fetch-claimed" ? 1 : 0 });
             db.Add(new ExecutionWorkloadAssignment { Id = Guid.NewGuid(), AgentRuntimeInstanceId = runtime,
                 DeliveryBuildId = build, WorkloadKind = ExecutionWorkloadKind.ToolchainBuild, FailureCode = failure,
-                SpecificationJson = JsonSerializer.Serialize(new { WorkloadId = runtime,
+                Status = ExecutionAssignmentStatus.Failed, StartedAt = fetch || scenario == "office-started" ? now : null,
+                ResultArtifactDigest = scenario == "fetch-output" ? new string('b', 64) : null,
+                ResultLogExcerpt = fetch && scenario != "fetch-other-log"
+                    ? """{"peakMemoryBytes":0,"log":"Response status code does not indicate success: 502 (Bad Gateway)."}""" : null,
+                SpecificationJson = office ? JsonSerializer.Serialize(new { WorkloadId = runtime, DeliveryBuildId = build,
+                    SourceRepository = new { RepositoryUrl = fetch
+                        ? $"https://internal-git.csweet.invalid/{(scenario == "fetch-other-repo" ? Guid.NewGuid() : repo):N}.git"
+                        : scenario == "office-valid-url" ? "https://example.test/repo.git" : "", CommitSha = sha } }) :
+                    JsonSerializer.Serialize(new { WorkloadId = runtime,
                     DeliveryBuildId = scenario == "other-build" ? Guid.NewGuid() : build },
                     scenario == "canonical" ? JsonSerializerOptions.Default : JsonSerializerOptions.Web) });
             await db.SaveChangesAsync();
@@ -375,9 +437,9 @@ public sealed class ProjectPipelineTests
             Assert.Equal(runId, (await db.Set<QualityReservation>().SingleAsync()).RunId);
             Assert.Equal(recover ? "Queued" : "Failed", run.Status);
             Assert.Equal(recover ? 0 : 1, (await OverviewIssueReader.PipelineAttentionAsync(db, org, owner, default)).Count);
-            Assert.Equal(recover ? 1 : retry, run.Retry);
+            Assert.Equal(recover ? retry + 1 : retry, run.Retry);
             Assert.Equal(recover ? (Guid?)null : build, run.BuildId);
-            Assert.Equal("Exhausted", (await db.DeliveryBuilds.SingleAsync()).Status);
+            Assert.Equal("Exhausted", (await db.DeliveryBuilds.SingleAsync(b => b.Id == build)).Status);
         }
     }
 

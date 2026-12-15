@@ -248,7 +248,7 @@ app.MapPost("/internal/v3/merge", async (InternalGitMergeRequest request, Intern
     catch (Exception ex) when (ex is IOException or InvalidOperationException) { return Results.Conflict(); }
 });
 app.MapPost("/internal/v3/delivery/branches", async (DeliveryBranchOperation request,
-    InternalGitRepositoryStore store, GitHubAppClient github, CancellationToken ct) =>
+    InternalGitRepositoryStore store, GitHubAppClient github, ILogger<InternalGitRepositoryStore> logger, CancellationToken ct) =>
 {
     try
     {
@@ -259,10 +259,8 @@ app.MapPost("/internal/v3/delivery/branches", async (DeliveryBranchOperation req
             _ => throw new InvalidOperationException("The provider cannot guarantee governed delivery promotion.")
         });
     }
-    catch (KeyNotFoundException) { return Results.NotFound(); }
-    catch (ArgumentException error) { return Results.BadRequest(new { message = error.Message }); }
-    catch (Exception error) when (error is IOException or InvalidOperationException or HttpRequestException)
-    { return Results.Conflict(new { message = error.Message }); }
+    catch (Exception error) when (WorkspaceOperationErrors.IsExpected(error))
+    { return WorkspaceOperationErrors.Result(error, logger); }
 });
 app.Run();
 
