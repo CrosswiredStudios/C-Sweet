@@ -77,6 +77,8 @@ public sealed partial class BankAccountsRenderingTests
         Assert.DoesNotContain("__SCRIPT_HASH__", page);
         Assert.DoesNotContain("__OFFLINE_PDF__", page);
         Assert.DoesNotContain("__OFFLINE_REFUND__", page);
+        Assert.DoesNotContain("__OFFLINE_MINIMUM_TAX__", page);
+        Assert.Contains("MinimumTax.mount(", page);
         Assert.Contains("TaxRefund.mount(", page);
         Assert.Contains("TaxPdf.bundle(data,docs,attachments)", page);
         const string json = "<script type=\"application/json\" id=\"source\">";
@@ -95,9 +97,20 @@ public sealed partial class BankAccountsRenderingTests
             .Select(e => e.GetString()));
         var us = assembly.GetProperty("federal").EnumerateArray().ToArray();
         Assert.Equal("1040", us.First().GetProperty("kind").GetString());
-        Assert.Equal(new[] { "01","1A","02","03","07","08","13","17","43","47","55","56","179","858" },
+        Assert.Equal(new[] { "01","1A","02","03","07","08","13","17","32","43","47","55","56","179","858" },
             us.Skip(1).Select(row => row.GetProperty("sequence").GetString()));
         Assert.Equal(6, assembly.GetProperty("state")[0].GetProperty("pages").GetInt32());
+        var minimum = assembly.GetProperty("minimumTax");
+        Assert.Equal("ordinary-income-v1", minimum.GetProperty("method").GetString());
+        var extra = data.RootElement.GetProperty("supplemental");
+        Assert.Equal(new[] { "6251", "CAP", "S2" }, extra.EnumerateObject().Select(p => p.Name));
+        foreach (var (key, pages) in new[] { ("6251", 2), ("CAP", 4), ("S2", 2) })
+        {
+            var form = extra.GetProperty(key);
+            Assert.Equal(form.GetProperty("length").GetInt32(), form.GetProperty("bytes").GetBytesFromBase64().Length);
+            using var plan = System.Text.Json.JsonDocument.Parse(form.GetProperty("plan").GetBytesFromBase64());
+            Assert.Equal(pages, plan.RootElement.GetProperty("print").GetProperty("pages").GetArrayLength());
+        }
         var deposit = assembly.GetProperty("deposit");
         Assert.Equal(3, deposit.GetProperty("federal").GetProperty("count").GetInt32());
         Assert.Equal(2, deposit.GetProperty("california").GetProperty("count").GetInt32());

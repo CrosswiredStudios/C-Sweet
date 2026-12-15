@@ -39,6 +39,35 @@ def validate_deposit(profile, rules):
                         for p, i, *_ in targets.values()), "Check direct deposit fields")
 
 
+def validate_minimum_tax(profile, rules):
+    policy = rules["minimumTax"]
+    require(policy["method"] == "ordinary-income-v1", "Unreviewed minimum tax method")
+    for region in ("federal", "california"):
+        rule = policy[region]
+        for status in ("single", "joint"):
+            fields = rule[status]
+            require(all(type(v) is int and 0 < v <= 100000000 for v in fields.values())
+                    and fields["exemption"] < fields["phaseout"], "Check exemption and phaseout")
+        for key, value in rule.items():
+            if key.endswith("Bps"):
+                require(type(value) is int and 0 < value <= 10000, "Check rate in basis points")
+        require(rule["phaseoutBps"] > 0, "Missing phaseout")
+    us, ca = policy["federal"], policy["california"]
+    require(type(us["firstBand"]) is int and 0 < us["firstBand"] <= 10000000 and
+            us["lowBps"] <= us["highBps"] and ca["rateBps"] and ca["medicalBps"] and
+            type(ca["receiptsBelow"]) is int and 0 < ca["receiptsBelow"] <= 10000000 and
+            all(ca[s]["itemizedLimit"] > 0 for s in ("single", "joint")), "Check minimum tax thresholds")
+    keys = {"6251": "names ssn 1a 1b 2a 2i 4 5 6 7 9 10 11", "S2": "2 3", "1040": "17",
+            "CAP": "names ssn 1 2 3 5 10 14 15 17 19 21 22 23 24 25 26", "CA540": "61"}
+    for doc, labels in keys.items():
+        fields = profile["MinimumTaxFields"][doc]
+        require(set(fields) == set(labels.split()) and len({tuple(slot) for slot in fields.values()}) == len(fields)
+                and all(type(page) is int and page > 0 and type(i) is int and i >= 0
+                        for page, i in fields.values()), "Review minimum tax PDF fields for " + doc)
+        rows = rules["state" if doc.startswith("CA") else "federal"]
+        require(any(row["kind"] == doc and not row.get("keep") for row in rows), "Missing minimum tax form")
+
+
 def validate(profile, business=False):
     rules = profile["BusinessAssembly" if business else "PersonalAssembly"]
     us, state = rules["federal"], rules["state"]
@@ -85,6 +114,7 @@ def validate(profile, business=False):
     if business:
         return rules
     validate_deposit(profile, rules)
+    validate_minimum_tax(profile, rules)
     exempt = rules["federalCopyExceptions"]
     require(len(set(exempt)) == len(exempt) and set(exempt) <= {r["kind"] for r in us[1:]}
             and rules["stateOnlyItemization"] in exempt, "Invalid state attachment rule")

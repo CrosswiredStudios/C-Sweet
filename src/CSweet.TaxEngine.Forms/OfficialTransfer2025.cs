@@ -9,7 +9,7 @@ namespace CSweet.TaxEngine.Forms;
 
 public static partial class ReturnForms2026
 {
-    private const string OfficialPin = "33A3AE05414B5629DA7FBBB964495BF44B59371DA71B3861BDDFCE0457010F8B";
+    private const string OfficialPin = "0C1A52C7A09D2ADF83321F74EFE487CAA386EAAFAD6E1785E9AF8096B207836B";
     private const string Witness = "CA-W2/1 ", WagePayments = "CA-W2/2 ", SchedulePayments = "CA-E/2 ";
 
     private const string ScheduleWitness = "CA-E/1 ", Roster = "CA-ROWS/1 ", EntityWitness = "CA-LLC/1 ";
@@ -278,6 +278,8 @@ public static partial class ReturnForms2026
         return result;
     }
 
+    private sealed record OriginalForm(byte[] bytes, long length, byte[] plan);
+
     public static byte[] CreateOfficialTransfer(string title, string answer)
     {
         if (!HasOfficialTransfer(title, answer)) throw Invalid();
@@ -343,17 +345,17 @@ public static partial class ReturnForms2026
         // Related domestic individuals can become reportable even when
         // every direct interest is below the Schedule B-1 threshold.
         if (terms.Length > 0 && !lines.ContainsKey("B1")) templates = templates.Append("B1");
-        var originals = templates.Select(form => form.Split('-')[0]).Distinct().ToDictionary(kind => kind, kind =>
+        OriginalForm Original(string kind)
         {
             using var input = (source.GetEntry(kind + ".pdf") ?? throw Invalid()).Open();
             using var copy = new MemoryStream();
             input.CopyTo(copy);
-            return new
-            {
-                bytes = copy.ToArray(), length = copy.Length,
-                plan = Encoding.UTF8.GetBytes(ReadSource(source, kind + ".plan.json"))
-            };
-        });
+            return new(copy.ToArray(), copy.Length, Encoding.UTF8.GetBytes(ReadSource(source, kind + ".plan.json")));
+        }
+        var originals = templates.Select(form => form.Split('-')[0]).Distinct().ToDictionary(kind => kind, Original);
+        // These optional forms are activated only by the private minimum tax review.
+        var supplemental = business ? null : new[] { "6251", "CAP", "S2" }
+            .Where(kind => !originals.ContainsKey(kind)).ToDictionary(kind => kind, Original);
         var assembly = JsonSerializer.Deserialize<JsonElement>(ReadSource(source, "assembly.json"))
             .GetProperty(business ? "business" : "personal");
         // Include page artwork only for a possible split. Bank details never
@@ -368,7 +370,7 @@ public static partial class ReturnForms2026
         }
         var data = JsonSerializer.Serialize(new
         {
-            partnershipReview, assembly, splitPlan,
+            partnershipReview, assembly, splitPlan, supplemental,
             rentalAllowanceStart = Limits.PassiveCeiling - Limits.PassiveMaximum / Limits.PassiveRate,
             stateOnlyScheduleA = lines.TryGetValue("A", out var scheduleA) &&
                 scheduleA["17"] <= (sheets.First(x => x.Kind == "1040").Get("status") == 2 ? Limits.JointStandard : Limits.SingleStandard),
@@ -391,8 +393,10 @@ public static partial class ReturnForms2026
             using var template = new StreamReader(TransferResource("html"));
             using var start = new StreamWriter(archive.CreateEntry("Start.html").Open(), new UTF8Encoding(false));
             using var writer = new StreamReader(TransferResource("js"));
+            using var minimum = new StreamReader(TransferResource("minimum.js"));
             using var refund = new StreamReader(TransferResource("refund.js"));
             var html = template.ReadToEnd().Replace("__OFFLINE_PDF__", writer.ReadToEnd(), StringComparison.Ordinal)
+                .Replace("__OFFLINE_MINIMUM_TAX__", minimum.ReadToEnd(), StringComparison.Ordinal)
                 .Replace("__OFFLINE_REFUND__", refund.ReadToEnd(), StringComparison.Ordinal)
                 .ReplaceLineEndings("\n");
             var script = html.Split("<script>", StringSplitOptions.None)[1].Split("</script>", StringSplitOptions.None)[0];

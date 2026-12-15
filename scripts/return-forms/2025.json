@@ -1,9 +1,24 @@
 {
   "Year": 2025,
   "Schema": 1,
-  "Revision": 7,
+  "Revision": 8,
   "PersonalAssembly": {
-    "year": 2025, "revision": 2,
+    "year": 2025, "revision": 3,
+    "minimumTax": {
+      "method":"ordinary-income-v1",
+      "federal": {
+        "source":"https://www.irs.gov/pub/irs-prior/i6251--2025.pdf",
+        "single":{"exemption":88100,"phaseout":626350},
+        "joint":{"exemption":137000,"phaseout":1252700},
+        "phaseoutBps":2500, "firstBand":239100, "lowBps":2600, "highBps":2800
+      },
+      "california": {
+        "source":"https://www.ftb.ca.gov/forms/2025/2025-540-p-instructions.html",
+        "single":{"exemption":92749,"phaseout":347808,"itemizedLimit":252203},
+        "joint":{"exemption":123667,"phaseout":463745,"itemizedLimit":504411},
+        "phaseoutBps":2500, "rateBps":700, "medicalBps":250, "receiptsBelow":1000000
+      }
+    },
     "deposit": {
       "minimum":1, "routingRanges":[[1,12],[21,32]], "accountLength":17,
       "federal":{"main":"1040","refund":"35a","over":"34","credit":"36","count":3,"split":"8888"},
@@ -19,6 +34,7 @@
       {"kind":"B", "sequence":"08", "pages":1},
       {"kind":"E", "sequence":"13", "pages":2, "populatedOnly":true},
       {"kind":"SE", "sequence":"17", "pages":2, "instances":["primary","spouse"]},
+      {"kind":"6251", "sequence":"32", "pages":2},
       {"kind":"EIC", "sequence":"43", "pages":2, "keep":[2]},
       {"kind":"8812", "sequence":"47", "pages":2},
       {"kind":"8995", "sequence":"55", "pages":1},
@@ -29,6 +45,7 @@
     "state": [
       {"kind":"CA540", "pages":6},
       {"kind":"CAAdj", "pages":6},
+      {"kind":"CAP", "pages":4},
       {"kind":"CA3801", "pages":4, "keep":[3,4]}
     ],
     "lineLabels": {
@@ -83,6 +100,20 @@
     "fields": {"names": 0, "ssn": 1, "2": 30, "3": 31, "4": 32},
     "no": {"7aNo": 65, "8No": 71}
   },
+  "MinimumTaxFields": {
+    "6251": {
+      "names":[1,0], "ssn":[1,1], "1a":[1,2], "1b":[1,3], "2a":[1,4], "2i":[1,12],
+      "4":[1,25], "5":[1,26], "6":[1,27], "7":[1,28], "9":[1,30], "10":[1,31], "11":[1,32]
+    },
+    "CAP": {
+      "names":[1,0], "ssn":[1,1], "1":[1,2], "2":[1,3], "3":[1,4], "5":[1,6],
+      "10":[1,11], "14":[1,27], "15":[1,28], "17":[1,30], "19":[2,1], "21":[2,3],
+      "22":[2,4], "23":[2,5], "24":[2,6], "25":[2,7], "26":[2,8]
+    },
+    "S2":{"2":[1,19],"3":[1,20]},
+    "1040":{"17":[2,19]},
+    "CA540":{"61":[3,6]}
+  },
   "DepositFields": {
     "1040": {
       "split":[2,44,"1"], "route1":[2,46], "checking1":[2,47,"1"], "savings1":[2,48,"2"], "account1":[2,49]
@@ -100,6 +131,8 @@
     }
   },
   "Attachments": {
+    "6251": ["f6251", "6995BFD29C6FE1B80FDC396C9C4796C7CEF58A966070DB0346721EAE815FEA3F"],
+    "CAP": ["ca540-p", "87B27D1611D4085DA26B9F68E4957F9CBE08592C14EEFC4B7FF35D12DE0475EF"],
     "8888": ["f8888", "3EC67F517A0E540815536D520C541A1A0D9D79E6428423033B618B1AB41D8CAD"],
     "B": [
       "f1040sb",

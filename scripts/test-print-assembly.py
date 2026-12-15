@@ -53,6 +53,21 @@ class AnnualPrintOrder(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "return statements"):
             PrintAssembly(self.profile)
 
+    def test_minimum_tax_method_and_rates(self):
+        for name, value in (("phaseoutBps", -1), ("highBps", 2500), ("lowBps", 0.26), ("firstBand", 0)):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                profile = json.loads(json.dumps(self.profile))
+                profile["PersonalAssembly"]["minimumTax"]["federal"][name] = value
+                validate(profile)
+        self.rules["minimumTax"]["method"] = "later-year"
+        with self.assertRaises(ValueError):
+            validate(self.profile)
+
+    def test_minimum_tax_destination(self):
+        self.profile["MinimumTaxFields"]["CAP"]["26"] = [2, 7]
+        with self.assertRaises(ValueError):
+            validate(self.profile)
+
     def test_missing_deposit_account(self):
         self.rules["deposit"]["california"]["count"] += 1
         with self.assertRaisesRegex(ValueError, "direct deposit fields"):

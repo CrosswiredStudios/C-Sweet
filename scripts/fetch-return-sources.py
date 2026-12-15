@@ -39,7 +39,7 @@ def plan(year):
                     f"https://www.irs.gov/pub/irs-pdf/{name}.pdf")
             if year == 2026:
                 urls = urls[::-1]
-        elif name in ("ca3801", "ca540-ca", "ca540", "ca568", "ca568-k-1", "ca540-taxtable", "540-taxtable"):
+        elif name in ("ca3801", "ca540-ca", "ca540-p", "ca540", "ca568", "ca568-k-1", "ca540-taxtable", "540-taxtable"):
             urls = (f"https://www.ftb.ca.gov/forms/{year}/{year}-{name.removeprefix('ca')}.pdf",)
         else:
             raise ValueError(f"No approved URL for {name}")

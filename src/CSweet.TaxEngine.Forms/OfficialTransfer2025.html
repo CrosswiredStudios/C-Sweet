@@ -40,7 +40,7 @@ header{color:white;background:#103945}h1{font-size:clamp(24px,5vw,36px);line-hei
 <p class="brief" id="balances"></p><div id="activity"></div></section>
 <section><h2>2 &nbsp; Confirm the filing assumptions</h2>
 <p>Stop if any statement is inaccurate or uncertain. Use the complete agency instructions or get help with exceptions.</p>
-<div id="checks"></div><div id="lossExceptions"></div><div id="federalQuestions"></div><div id="californiaQuestions"></div><div id="refundChoices"></div></section>
+<div id="minimumTax"></div><div id="checks"></div><div id="lossExceptions"></div><div id="federalQuestions"></div><div id="californiaQuestions"></div><div id="refundChoices"></div></section>
 <section id="profile"><h2>3 &nbsp; Choose how to add personal details</h2>
 <p>Keep identity, bank details and IP PINs out of chat. The default option leaves identity fields for you to enter directly in the PDFs. No information is sent by this page.</p>
 <label><input id="personal" type="checkbox">Also include identity in the unencrypted PDFs, ZIP and data downloads on this device. I am using a private computer and can keep those files secure.</label>
@@ -70,6 +70,7 @@ header{color:white;background:#103945}h1{font-size:clamp(24px,5vw,36px);line-hei
 "use strict";
 __OFFLINE_PDF__
 __OFFLINE_REFUND__
+__OFFLINE_MINIMUM_TAX__
 function template(doc) {return doc.split("-")[0];}
 function memberCopy(kind,index) {return kind+"-"+String(index+1).padStart(2,"0");}
 function displayEin(value) {
@@ -622,7 +623,7 @@ function prepare(data, person, paymentReview, election, answers, state, family) 
     }
   }
   if (docs.E) schedule(data,person,add,full(person.primary)+(data.joint ? " & "+full(person.spouse) : ""),dashed(person.primary.ssn));
-  for (const doc of ["A","B","CAAdj","8812","EIC","S1","S1A","S2","S3","E","8995","8582","CA3801","4562-A","4562-B","4562-C"]) if (docs[doc] && (doc!=="E" || data.properties.length)) {
+  for (const doc of ["A","B","CAAdj","CAP","6251","8812","EIC","S1","S1A","S2","S3","E","8995","8582","CA3801","4562-A","4562-B","4562-C"]) if (docs[doc] && (doc!=="E" || data.properties.length)) {
     add(doc,"names",full(person.primary)+(data.joint ? " & "+full(person.spouse) : ""));
     add(doc,"ssn",dashed(person.primary.ssn));
   }
@@ -857,7 +858,8 @@ function printAttachment(render) {
 }
 function start() {
   const el = id => document.getElementById(id);
-  const data = JSON.parse(el("source").textContent);
+  const base = JSON.parse(el("source").textContent);
+  let data=base, minimum;
   const put = (p,tag,text) => {const a=document.createElement(tag);a.textContent=text;p.append(a);return a;};
   const money = n => n.toLocaleString("en-US",{style:"currency",currency:"USD"});
   let checks, elections;
@@ -876,7 +878,15 @@ function start() {
     }
     const fed=data.lines["1040"], ca=data.lines.CA540;
     const balance=(refund,due) => due ? "balance "+money(due) : "overpayment "+money(refund || 0);
-    el("balances").textContent="Federal "+balance(fed["35a"],fed["37"])+" · California "+balance(ca["115"],ca["114"])+" · Before any penalties or interest";
+    minimum=MinimumTax.mount(el("minimumTax"),base,put,money,next=>{
+      data=next||base;
+      el("refundChoices").replaceChildren();
+      elections=next ? refundChoices(data,el("refundChoices"),put,money) : null;
+      const us=data.lines["1040"], state=data.lines.CA540;
+      el("balances").textContent=next ? "Federal "+balance(us["35a"],us["37"])+" · California "+balance(state["115"],state["114"])+" · Before any penalties or interest" :
+        "Complete the minimum tax review in step 2 to see your balances.";
+      if(el("acceptMinimum")) el("acceptMinimum").checked=false;
+    });
     const payments=data.prepayments;
     if(payments.Federal || payments.FederalExtension || payments.Estimates || payments.Applied || payments.Extension) {
       const section=el("activity");
@@ -886,9 +896,10 @@ function start() {
       put(section,"p","California line 72 · Estimates "+money(payments.Estimates)+" · 2024 overpayment applied "+money(payments.Applied)+" · FTB 3519 "+money(payments.Extension));
       put(section,"p","Check both accounts and both spouses’ records where applicable. Verify whole-dollar totals after rounding each line. Correct any difference in TaxPrep and get a new kit.");
     }
-    elections=refundChoices(data,el("refundChoices"),put,money);
     const hasE=!!data.lines.E;
     checks=[
+      "I reviewed both minimum tax worksheets and all option exercises. No special exemption for a child under 24, mortgage adjustment, other preference, related adjustment, foreign or prior minimum tax credit, or other credit limitation applies."+
+        (hasE?" I verified the California business exclusion, K-1 box 17, depreciation, QBI, passive losses and prior suspensions. No other AMT differences apply.":""),
       hasE ? "I verified every W-2, bank interest entry, directly held rental and final partnership K-1 shown. Only these income sources apply. I checked federal and California basis, sourcing, full-year residence, prior losses, passive limits and state differences. There are no other adjustments."
            : "I verified all 2025 W-2s and any bank interest shown. I verified every box and payment, including corrections. There is no other income, rental activity, business or K-1.",
       "I verified W-2 withholding and the personal payments shown, including 2024 amounts applied to 2025. I excluded LLC payments and processing fees. No other payments, former-spouse allocations or extra payment statements are needed on this return.",
@@ -929,7 +940,7 @@ function start() {
       checks.push("I verified every interest payer and all federal withholding. This ordinary domestic interest is taxable in full in both returns. No foreign accounts, signing authority, foreign trusts, nominee arrangements, state withholding, seller financing, exempt interest, adjustments or other Schedule B triggers apply.");
     }
     if(!hasE && fed["1a"]>=100000)
-      checks.push("I checked actual Medicare wages and withholding, investment tax, AMT and any additional payroll taxes. No additional form or payment applies.");
+      checks.push("I checked actual Medicare wages and withholding, investment tax and any additional payroll taxes. No additional form or payment applies.");
     if(data.lines.A) {
       const section=el("activity"), a=data.lines.A;
       put(section,"h3","Schedule A · Personal deductions");
@@ -1010,7 +1021,7 @@ function start() {
         checks.push("I verified the listed prior balances against the 2024 federal and California returns. I confirmed each activity remained passive, rental active participation and at least 10% ownership in the loss years and 2025, the basis limits shown and full at-risk amounts, modified income and identical California treatment. No unlisted suspensions, passive credits, dispositions, grouped activities, publicly traded partnerships or other passive activities apply.");
       }
       if(data.owners.length) checks.push("I verified each partnership share and its activity classification. There are no foreign partnerships, basis or at-risk attachments, separately reportable items, unreimbursed expenses, unlisted self-employment income, unlisted prior losses or special line 27 items.");
-      checks.push("I verified the qualified business income decision and any carryover, all required statements, Medicare wages, investment income tax, AMT, capital gains and other filing obligations. No additional taxes or schedules apply.");
+      checks.push("I verified the qualified business income decision and any carryover, all required statements, Medicare wages, investment income tax, capital gains and other filing obligations. No additional taxes or schedules apply.");
     }
   }
   let paymentReporting, otherLabel;
@@ -1052,6 +1063,7 @@ function start() {
   }
   for (const text of checks) {
     const l=put(el("checks"),"label",text), c=document.createElement("input");
+    if(minimum && text===checks[0]) c.id="acceptMinimum";
     c.type="checkbox";c.autocomplete="off";l.prepend(c);
   }
   function group(title,fields,parent=el("identity")) {
@@ -1399,7 +1411,7 @@ function start() {
       group.forEach(({doc,pages},i)=>{
         const last=first+pages.length-1;
         const range=first===last?"Page "+first:"Pages "+first+"–"+last;
-        const title=({"1040":"Form 1040",CA540:"Form 540",CAAdj:"Schedule CA",CA3801:"FTB 3801",EIC:"Schedule EIC",
+        const title=({"1040":"Form 1040",CA540:"Form 540",CAAdj:"Schedule CA",CAP:"Schedule P (540)","6251":"Form 6251",CA3801:"FTB 3801",EIC:"Schedule EIC",
           S1:"Schedule 1",S1A:"Schedule 1-A",S2:"Schedule 2",S3:"Schedule 3","8812":"Schedule 8812",
           A:"Schedule A",B:"Schedule B",E:"Schedule E","1065":"Form 1065",CA568:"Form 568",
           B1:"Schedule B-1",B2:"Schedule B-2","ScheduleK-20c":"Schedule K · line 20c",
@@ -1462,6 +1474,7 @@ function start() {
   el("personal").onchange=()=>{clear();el("identity").hidden=!el("personal").checked;};
   function reset() {
     clear();
+    minimum?.reset();
     elections?.reset();
     relatives?.reset();
     businessChecks?.reset();
@@ -1476,6 +1489,7 @@ function start() {
   el("review").onclick=()=>{
     hide();
     try {
+      if(minimum) data=minimum.read().data;
       if (el("checks").querySelector("input:not(:checked)")) throw Error("Review each assumption first. Stop if any do not apply.");
       const p=el("personal").checked?identity():null;
       if(p && businessChecks) p.representative=businessChecks.representative();
@@ -1550,12 +1564,19 @@ function start() {
       }
       for (const [doc,entries] of Object.entries(docs)) {
         const row=put(el("documents"),"details","");
-        const title=({"B":"Schedule B · Interest","A":data.stateOnlyScheduleA?"Schedule A · California attachment only":"Schedule A · Itemized deductions","CAAdj":"Schedule CA (540) · California adjustments","1040":"Federal Form 1040","8812":"Schedule 8812","CA540":"California Form 540","EIC":"Schedule EIC","E":"Schedule E","S1":"Schedule 1","S1A":"Schedule 1-A · Additional deductions","S2":"Schedule 2","S3":"Schedule 3","8995":"Form 8995","8582":"Federal Form 8582","CA3801":"California Form 3801","B2":"Schedule B-2 · audit election","B1":"Schedule B-1 · ownership","1065":"Form 1065","CA568":"California Form 568"})[doc] ||
+        const title=({"6251":"Form 6251 · Alternative minimum tax","CAP":"California Schedule P (540) · Minimum tax","B":"Schedule B · Interest","A":data.stateOnlyScheduleA?"Schedule A · California attachment only":"Schedule A · Itemized deductions","CAAdj":"Schedule CA (540) · California adjustments","1040":"Federal Form 1040","8812":"Schedule 8812","CA540":"California Form 540","EIC":"Schedule EIC","E":"Schedule E","S1":"Schedule 1","S1A":"Schedule 1-A · Additional deductions","S2":"Schedule 2","S3":"Schedule 3","8995":"Form 8995","8582":"Federal Form 8582","CA3801":"California Form 3801","B2":"Schedule B-2 · audit election","B1":"Schedule B-1 · ownership","1065":"Form 1065","CA568":"California Form 568"})[doc] ||
           (doc.startsWith("SE-") ? "Schedule SE · "+doc.slice(3) : doc.startsWith("4562-") ? "Form 4562 · rental "+doc.slice(-1) :
           (doc.startsWith("CA")?"California":"Federal")+" K-1 · "+data.members[Number(doc.split("-")[1])-1]);
         put(row,"summary",title);
-        const link=put(row,"a","Open original "+doc+".pdf");
-        link.href="./"+doc+".pdf";link.target="_blank";link.rel="noopener noreferrer";
+        if(data.supplemental?.[doc]) {
+          const original=put(row,"button","Save original "+doc+".pdf");
+          original.className="clear";
+          original.onclick=()=>download(doc+".pdf",()=>new Blob([
+            Uint8Array.from(atob(data.originals[doc].bytes),c=>c.charCodeAt(0))],{type:"application/pdf"}));
+        } else {
+          const link=put(row,"a","Open original "+doc+".pdf");
+          link.href="./"+doc+".pdf";link.target="_blank";link.rel="noopener noreferrer";
+        }
         put(row,"br","");
         const pdf=put(row,"button","Save "+doc+" review PDF");
         pdf.onclick=()=>download(doc+"-review.pdf",()=>new Blob([TaxPdf.fill(data,doc,entries)],{type:"application/pdf"}));

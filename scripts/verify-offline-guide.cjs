@@ -60,6 +60,17 @@ async function savePrint(page,region,count,business=false) {
 async function verify(page, sample) {
     const output = page.locator("#result");
     const review = page.locator("#review");
+    if(await page.locator("#amtTrade").count()) {
+        assert.match(await page.locator("#balances").innerText(),/Complete the minimum tax/);
+        await page.locator("#amtTrade").selectOption("owned");
+        await page.locator("#amtReceipts").fill("999999.99");
+        await page.locator("#amtIncome").fill("8000");
+        assert.match(await page.locator("#minimumTax").innerText(),/exclusion \$8,000/);
+        await page.locator("#amtReceipts").fill("1000000");
+        assert(await page.locator("#amtIncome").isHidden());
+        assert.equal(await page.locator("#amtIncome").inputValue(),"");
+        await page.locator("#amtTrade").selectOption("none");
+    }
     const error = page.locator("#error");
     if (sample === "workpay25") {
         assert.match(await page.locator("#activity").innerText(),/One tipped employer/);
@@ -111,6 +122,7 @@ async function verify(page, sample) {
         const copy=await saveForm(page,"B",true);
         assert(copy.includes("/V <"+Buffer.from("Example Bank One").toString("hex")+">"));
         assert((await savePrint(page,"CA",12)).includes(privateName));
+        await verifyMinimumTax(page);
         await verifyRefund(page,fields.at(-1));
         assert.equal(await page.locator("#printSets button").count(),0);
         assert(await output.isHidden());
@@ -454,6 +466,45 @@ async function verify(page, sample) {
     if (sample === "improvements25") assert.equal(await description.inputValue(), "");
     assert(await page.locator("#identity input").evaluateAll(items => items.every(x => !x.value)));
     assert.equal(await page.locator("input:checked").count(), 0);
+}
+
+async function verifyMinimumTax(page) {
+    const review=page.locator("#review"), consent=page.locator("#acceptMinimum");
+    await page.locator("#applyFederal").fill("7000");
+    await page.locator("#confirmApplied").check();
+    await page.locator("#amtOptions").check();
+    assert(await page.locator("#result").isHidden());
+    assert.equal(await page.locator("#applyFederal").count(),0);
+    await review.click();
+    assert.match(await page.locator("#error").innerText(),/box 3/);
+    await page.locator("#amtPrice1").fill("1.00");
+    await page.locator("#amtValue1").fill("101.00");
+    await page.locator("#amtShares1").fill("1000");
+    assert.equal(await page.locator("#applyFederal").inputValue(),"");
+    assert.equal(await page.locator("#applyCalifornia").count(),0);
+    assert(!(await consent.isChecked()));
+    await consent.check();
+    await review.click();
+    assert.equal(await page.locator("#error").innerText(),"");
+    assert.match(await page.locator("#balances").innerText(),/4,607.*balance .*93/);
+    assert.match(await saveForm(page,"6251"),/3314/);
+    assert.match(await saveForm(page,"CAP"),/1893/);
+    await saveForm(page,"6251",true);
+    await saveForm(page,"CAP",true);
+    await savePrint(page,"US",10);
+    await savePrint(page,"CA",20);
+    const zip=await saveBundle(page,false);
+    assert(zip.includes("Federal/6251-review.pdf") && zip.includes("California/CAP-review.pdf"));
+    await page.getByRole("button",{name:"Add exercise"}).click();
+    assert(await page.locator("#result").isHidden());
+    await page.getByRole("button",{name:"Remove last exercise"}).click();
+    await page.locator("#amtOptions").uncheck();
+    assert.equal(await page.locator("#amtPrice1").count(),0);
+    await consent.check();
+    await review.click();
+    assert.equal(await page.locator("#error").innerText(),"");
+    assert.equal(await page.locator("#documents details").filter({hasText:"Form 6251"}).count(),0);
+    assert.match(await page.locator("#balances").innerText(),/7,921.*1,800/);
 }
 
 async function verifyRefund(page,identity) {

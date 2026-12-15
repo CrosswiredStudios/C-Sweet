@@ -20,13 +20,15 @@ BLANKS = {"B":"f1040sb", "A":"f1040sa", "CAAdj":"ca540-ca", "B2":"f1065sb2", "B1
           "S1":"f1040s1", "S1A":"f1040s1a", "E":"f1040se", "8995":"f8995", "1065":"f1065", "K1":"f1065sk1",
           "CA568":"ca568", "CAK1":"ca568-k-1", "8582":"f8582", "CA3801":"ca3801"}
 NS = "{http://ns.adobe.com/xfdf/}"
-ARCHIVE_TEST = Path(__file__).with_name("verify-refund.cjs").read_text(encoding="utf-8") + r"""
+ARCHIVE_TEST = "".join(Path(__file__).with_name(file).read_text(encoding="utf-8")
+                       for file in ["verify-refund.cjs", "verify-minimum-tax.cjs"]) + r"""
 const checkArchives=async(data,docs,person)=>{
     const pages=attachmentPages(data,person);
     const fs=require("node:fs");
     async function save(suffix,file) {
         fs.writeFileSync(process.argv[2]+suffix,Buffer.from(await file.arrayBuffer()));
     }
+    await checkMinimumTax(data,person,save);
     await checkRefund(data,docs,save);
     await save("",TaxPdf.bundle(data,docs,pages));
     const sets=TaxPdf.printSets(data,docs,{},pages);
@@ -584,9 +586,9 @@ def verify_print_sets(target, sample, data, transfers, filled, render):
         if data["lines"]["CA568"]["B21"]:
             california.append("CA568-B21")
     else:
-        federal = [k for k in ("1040", "S1", "S1A", "S2", "S3", "A", "B", "E", "SE-primary", "SE-spouse",
+        federal = [k for k in ("1040", "S1", "S1A", "S2", "S3", "A", "B", "E", "SE-primary", "SE-spouse", "6251",
                    "EIC", "8812", "8995", "4562-A", "4562-B", "4562-C", "8582") if k in filled]
-        california = [k for k in ("CA540", "CAAdj", "CA3801") if k in filled]
+        california = [k for k in ("CA540", "CAAdj", "CAP", "CA3801") if k in filled]
         if data["stateOnlyScheduleA"]:
             federal.remove("A")
             california.append("A")
@@ -839,10 +841,50 @@ def check_archive(target, data, filled, print_check):
         return {Path(p).name.removesuffix("-review.pdf"): archive.read(p) for p in attachments}
 
 
+def verify_minimum_tax(target, forms, sample, data, print_check):
+    if sample not in ("single25", "family25", "bank25", "improvements25"):
+        return
+    target = Path(str(target) + ".amt")
+    transfers = json.loads(Path(str(target) + ".json").read_text(encoding="utf-8"))
+    filled = {}
+    sources = {**BLANKS, "6251": "f6251", "CAP": "ca540-p"}
+    with zipfile.ZipFile(target) as archive:
+        check(len(archive.namelist()) == len(transfers), "Unexpected minimum tax attachment")
+        for key, xml in transfers.items():
+            folder = "California" if key.startswith("CA") else "Federal"
+            filled[key] = archive.read(folder + "/" + key + "-review.pdf")
+            if key in {"6251", "CAP", "1040", "CA540", "8812", "S2"}:
+                original = (forms / (sources[key] + ".pdf")).read_bytes()
+                values = dict(unpack(et.fromstring(xml).find(NS+"fields")))
+                verify_filled(original, filled[key], values, key, print_check)
+    # Pin the observed agency field names independently of the mapping,
+    # XFDF export and print writer. Swapping two valid widgets must fail.
+    if sample == "bank25":
+        for key, expected in {
+            "6251": {"f1_13[0]": 100000, "f1_26[0]": 162000, "f1_27[0]": 137000, "f1_29[0]": 6500,
+                     "f1_32[0]": 3186, "f1_33[0]": 3314},
+            "S2": {"f1_12[0]": 3314, "f1_13[0]": 3314},
+            "8812": {"f1_18[0]": 6500, "f1_19[0]": 4400, "f2_2[0]": "", "f2_16[0]": ""},
+            "1040": {"f2_09[0]": 3314, "f2_10[0]": 6500, "f2_16[0]": 2100, "f2_24[0]": 0,
+                     "f2_29[0]": 6707, "f2_31[0]": 4607, "f2_35[0]": ""},
+            "CAP": {"540P-1012": 100000, "540P-2004": 162000, "540P-2005": 123667, "540P-2007": 2683,
+                    "540P-2008": 790, "540P-2009": 1893},
+            "CA540": {"540_form_3007": 1893, "540_form_3010": 1893, "540_form_3027": "",
+                      "540_form_5006": 93, "540_form_5007": ""},
+        }.items():
+            pdf = PdfReader(io.BytesIO(filled[key]), strict=True)
+            fields = {k.split(".")[-1]: v.get("/V", "") for k, v in pdf.get_fields().items()}
+            for name, value in expected.items():
+                check(fields[name] == str(value), f"Minimum tax transfer {key} {name}")
+    verify_print_sets(target, sample + "-amt", data, transfers, filled, print_check)
+    print(sample, "minimum tax settlement and attachments verified")
+
+
 def verify(folder, forms, sample, jar, browser=False, print_check=False):
     # Only execute the repository's own pure functions. Never run code from an archive.
     template = SOURCE.read_text(encoding="utf-8").replace(
         "__OFFLINE_PDF__", SOURCE.with_name("OfflineTaxPdf.js").read_text(encoding="utf-8")).replace(
+        "__OFFLINE_MINIMUM_TAX__", SOURCE.with_name("OfflineMinimumTax.js").read_text(encoding="utf-8")).replace(
         "__OFFLINE_REFUND__", SOURCE.with_name("OfflineRefund.js").read_text(encoding="utf-8"))
     script = template.split("<script>")[1].split("</script>")[0]
     sha = base64.b64encode(hashlib.sha256(script.encode()).digest()).decode()
@@ -880,6 +922,7 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
                                           k + "-review.pdf") for k in transfers}
             statements = check_archive(target, data, filled, print_check) if data["business"] else {}
             verify_print_sets(target, sample, data, transfers, filled | statements, print_check)
+            verify_minimum_tax(target, forms, sample, data, print_check)
             import verify_deposit
             verify_deposit.verify(target, forms, sample, data, print_check)
             check(("B2" in transfers) == electing, "B-2 must follow the explicit decision")
