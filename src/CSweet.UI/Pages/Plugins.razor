@@ -62,6 +62,8 @@
                                         {
                                             @if (CanUpdateInPlace(installation))
                                             { <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" StartIcon="@Icons.Material.Outlined.SystemUpdateAlt" Disabled="_busy" OnClick="@(() => UpdateInstallationAsync(installation, available))">@L.Format("Plugins.Installed.UpdateTo", new { version = available.AvailableVersion })</MudButton> }
+                                            else if (available.ToolchainRelease is not null && installation.Accounts is null)
+                                            { <MudButton Variant="Variant.Outlined" Color="Color.Primary" Size="Size.Small" Disabled="_busy" OnClick="@(() => ReviewToolchainRelease(installation, available))">@L.Format("Plugins.Installed.UpdateReviewVersion", new { version = available.AvailableVersion })</MudButton> }
                                             else
                                             { <MudButton Variant="Variant.Outlined" Color="Color.Primary" Size="Size.Small" Href="@($"/settings/plugins/{installation.Id:D}")">@L.Format("Plugins.Installed.UpdateReviewVersion", new { version = available.AvailableVersion })</MudButton> }
                                         }
@@ -282,7 +284,12 @@
                         @if (_preview.WebAccess.Mode == PluginWebAccessMode.AllPublic) { <MudCheckBox @bind-Value="_acknowledgeAllPublic" Label="@L["Plugins.Import.AllPublic"]" Color="Color.Warning" Disabled="_busy" /> }
                         @if (_updateTarget is not null)
                         {
-                            <MudAlert Severity="@(UpdateMatches ? Severity.Info : Severity.Error)">@L.Format("Plugins.Import.UpdateTarget", new { name = _updateTarget.AgentName, version = _updateTarget.AgentVersion })</MudAlert>
+                            @if (_preview.PackageSourceMode == "PrebuiltRelease")
+                            {
+                                <MudAlert Severity="Severity.Info">Updating @_updateTarget.AgentName from @_updateTarget.AgentVersion using @_preview.ReleaseTag at @_preview.CommitSha. Certify the new version before using it for builds.</MudAlert>
+                            }
+                            else
+                            { <MudAlert Severity="@(UpdateMatches ? Severity.Info : Severity.Error)">@L.Format("Plugins.Import.UpdateTarget", new { name = _updateTarget.AgentName, version = _updateTarget.AgentVersion })</MudAlert> }
                         }
                         <MudCheckBox @bind-Value="_approve" Label="@L["Plugins.Import.Approve"]" Color="Color.Primary" Disabled="_busy" />
                         <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="InstallAsync" Disabled="@(!CanInstall)">@L[_updateTarget is null ? "Plugins.Import.BuildAndInstall" : "Plugins.Import.UpdatePublished"]</MudButton>

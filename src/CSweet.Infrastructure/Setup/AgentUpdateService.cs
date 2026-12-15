@@ -200,7 +200,12 @@ public sealed class AgentUpdateService : IAgentUpdateService
             update?.AgentVersion,
             update?.CommitSha,
             checkedAt,
-            error);
+            error)
+        {
+            ToolchainRelease = update is { PluginKind: "Service", Accounts: null, PackageSourceMode: "PrebuiltRelease",
+                ToolchainAdapters.Provides.Count: > 0 } && update.PublisherId == current.PublisherId &&
+                installation.RevisionStatus == PluginRevisionStatus.Active ? update : null
+        };
     }
 
     private static AgentDefinitionUpdateAvailabilityResponse ToDefinitionResponse(

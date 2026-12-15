@@ -282,6 +282,32 @@ public sealed class PluginSettingsTests
     }
 
     [Theory]
+    [InlineData("reviewed", 1)] [InlineData("resume", 1)] [InlineData("unapproved", 0)] [InlineData("failed", 0)]
+    public async Task RepositoryToolchainReviewsAndResumesOnlyTheVerifiedRelease(string scenario, int approvals)
+    {
+        var installed = Api.Installation("Service") with { InstallationScope = "Organization" };
+        var preview = await new Api().PreviewAsync(new("https://github.com/example/plugin"));
+        preview = preview with { PluginKind = "Service", AgentId = installed.AgentId, AgentVersion = "1.2.4",
+            PackageSourceMode = "PrebuiltRelease", ReleaseTag = "v1.2.4",
+            ToolchainAdapters = new() { Provides = [new() { Key = "node", Version = 1, DefinitionResource = "toolchains/node.json" }] } };
+        var staged = installed with { Id = Guid.NewGuid(), InstallationKey = installed.Id, PackageVersionId = preview.ImportId,
+            RevisionStatus = "Staged", Build = new(Guid.NewGuid(), scenario == "failed" ? "Failed" : "Succeeded", 1,
+                DateTimeOffset.UtcNow, null, null, false, null) };
+        var api = new Api { Release = staged, Installations = scenario == "resume" ? [installed, staged] : [installed] };
+        await Render(api, async page =>
+        {
+            Call(page, "ReviewToolchainRelease", installed, new AgentUpdateAvailabilityResponse(installed.Id,
+                installed.AgentId, installed.AgentName, installed.BusinessId, installed.AgentVersion, installed.CommitSha,
+                true, preview.ImportId, preview.AgentVersion, preview.CommitSha, DateTimeOffset.UtcNow) { ToolchainRelease = preview });
+            Set(page, "_approve", scenario != "unapproved");
+            await Invoke(page, "InstallAsync");
+        });
+        Assert.Equal(scenario is "unapproved" or "resume" ? 0 : 1, api.Stages);
+        Assert.Equal(approvals == 1 ? staged.Id : Guid.Empty, api.ApprovedId);
+        Assert.Null(api.InstalledRequest);
+    }
+
+    [Theory]
     [InlineData("reviewed", 1)] [InlineData("unapproved", 0)] [InlineData("other-package", 0)]
     [InlineData("other-business", 0)] [InlineData("source-build", 0)]
     public async Task PublishedServiceUpdateUsesTheExistingRevisionFlowAndExactReviewedScope(string scenario, int expected)
@@ -361,10 +387,11 @@ public sealed class PluginSettingsTests
         public bool AllPublic { get; init; }
         public PreviewAgentImportRequest? PreviewRequest { get; private set; }
         public InstallAgentRequest? InstalledRequest { get; private set; }
+        public AgentInstallationResponse? Release;
         public int Stages; public Guid UpdateTarget, ApprovedId; public readonly Guid StagedId = Guid.NewGuid();
         public InstallAgentRequest? UpdateRequest;
         public Task<AgentInstallationResponse> StageUpdateAsync(Guid id, Guid packageId, CancellationToken ct=default)
-        { Stages++; UpdateTarget=id; return Task.FromResult(Installation("Service") with { Id=StagedId, RevisionStatus="Staged", IsEnabled=false }); }
+        { Stages++; UpdateTarget=id; return Task.FromResult(Release ?? Installation("Service") with { Id=StagedId, RevisionStatus="Staged", IsEnabled=false }); }
         public Task<AgentInstallationResponse> ApproveUpdateAsync(Guid id, InstallAgentRequest request, CancellationToken ct=default)
         { ApprovedId=id; UpdateRequest=request; return Task.FromResult(Installation("Service") with { Id=id }); }
 

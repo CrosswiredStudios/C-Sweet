@@ -65,10 +65,56 @@ public sealed class ComputeNodeDependencyTests
             new(claim.ProviderId,["ubuntu-clean"],[InfrastructureActions.Execute],[ComputeNetworkMode.None],false,false),
             new(4,8192,40960),new Dictionary<string,ComputeTemplate>(),f.Time);
         Assert.NotNull(verifier.Verify(packet).Workload!.NodeDependencies);
+        var access = new ComputeDependencyAccess(db, null!, f.Broker.Broker, f.Time);
+        var calls = 0;
+        var service = new CSweet.Infrastructure.Packages.VerifiedPackageService((_, _) =>
+        {
+            calls++;
+            return Task.FromResult<byte[]>([1,2,3]);
+        });
+        var pins = workload.NodeDependencies!;
+        var key = ComputeNodeDependencies.FileName(pins.Packages.Single())[..^4];
+        Task<byte[]?> Fetch(ComputeDispatchAuthorization signed, string file, bool office = true) =>
+            access.FetchPackageAsync(signed, file, _ => Task.FromResult(office), service, default);
+        Assert.Null(await Fetch(claim, new string('f', 64)));
+        Assert.Null(await Fetch(claim with { DispatchId = Guid.NewGuid() }, key));
+        Assert.Null(await Fetch(claim with { WorkloadDigest = "wrong" }, key));
+        Assert.Equal(0, calls);
+        Assert.Equal(new byte[] { 1,2,3 }, await Fetch(claim, key));
+        Assert.Null(await Fetch(claim, key, false));
+        Assert.NotNull(await Fetch(claim, key));
+        Assert.Equal(1, calls);
         Assert.Throws<UnauthorizedAccessException>(()=>verifier.Verify(packet with { Workload=workload with {NodeDependencies=Dependencies([4])}}));
         var constraints=JsonSerializer.Deserialize<ComputeGrantConstraints>((await db.ScopedActionGrants.SingleAsync(x=>x.Action==InfrastructureActions.Outbound)).ConstraintsJson,ComputeProtocol.Json)!;
         var spec=JsonSerializer.Deserialize<ComputeSpecification>((await db.ComputeEnvironments.SingleAsync()).SpecificationJson,ComputeProtocol.Json)!;
         Assert.False(constraints.Allows(spec with {Network=new(ComputeNetworkMode.OutboundOnly,true)},0));
+    }
+
+    [Fact]
+    public async Task Concurrent_package_requests_share_only_verified_content_and_recheck_each_grant()
+    {
+        var calls = 0;
+        var pins = Dependencies();
+        var ready = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var packages = new CSweet.Infrastructure.Packages.VerifiedPackageService((_, _) =>
+        {
+            Interlocked.Increment(ref calls);
+            return ready.Task;
+        });
+        bool active = true;
+        Task<byte[]?> Fetch(Func<bool> grant) => packages.FetchAsync(pins, pins.Packages.Single(), 100,
+            _ => Task.FromResult(grant()), default);
+        var first = Fetch(() => true);
+        var second = Fetch(() => true);
+        var revoked = Fetch(() => active);
+        active = false;
+        ready.SetResult([1,2,3]);
+        Assert.NotNull(await first);
+        Assert.NotNull(await second);
+        Assert.Null(await revoked);
+        Assert.Equal(1, calls);
+        await Assert.ThrowsAsync<InvalidDataException>(() => packages.FetchAsync(pins, pins.Packages.Single(), 1,
+            _ => Task.FromResult(true), default));
     }
 
     [Fact]

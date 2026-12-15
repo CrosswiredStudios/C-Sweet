@@ -303,9 +303,25 @@ public sealed class ProjectPipelineTests
         resumed.ClaimId = Guid.NewGuid();
         await replay.SaveChangesAsync();
         Assert.True(await Allowed());
+        var archive = PackageArchive();
+        var pins = BuildPackageRestore.ReadLock(archive);
+        var key = BuildPackageRestore.Key(resumed.Id, pins.LockfileSha256, pin);
+        var downloads = 0;
+        var service = new CSweet.Infrastructure.Packages.VerifiedPackageService((_, _) =>
+        {
+            downloads++;
+            return Task.FromResult("package"u8.ToArray());
+        });
+        // A different authorized workload warms the gateway. The resumed build
+        // must present its own live grant even for the same verified bytes.
+        Assert.NotNull(await service.FetchAsync(pins, pin, 100, _ => Task.FromResult(true), default));
+        var restore = new BuildPackageRestore(resumed.Id, (_, _) => Allowed(), service);
+        Assert.Equal("package"u8.ToArray(), await restore.GetAsync(key, archive, default));
         replay.ComputeProjectPackages.Remove(await replay.ComputeProjectPackages.SingleAsync());
         await replay.SaveChangesAsync();
         Assert.False(await Allowed());
+        Assert.Null(await restore.GetAsync(key, archive, default));
+        Assert.Equal(1, downloads);
     }
 
     private sealed class LockHost : ITrustedSourceControlHostClient
@@ -341,9 +357,9 @@ public sealed class ProjectPipelineTests
         var key = BuildPackageRestore.Key(id, manifest.LockfileSha256, manifest.Packages.Single());
         var allowed = false;
         var calls = 0;
-        using var cache = new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions());
-        BuildPackageRestore NewBroker(Guid build) => new(build, (_,_) => Task.FromResult(allowed), (_,_) =>
-            { calls++; return Task.FromResult("package"u8.ToArray()); }, cache);
+        var packages = new CSweet.Infrastructure.Packages.VerifiedPackageService((_,_) =>
+            { calls++; return Task.FromResult("package"u8.ToArray()); });
+        BuildPackageRestore NewBroker(Guid build) => new(build, (_,_) => Task.FromResult(allowed), packages);
         var broker = NewBroker(id);
         Assert.Throws<InvalidDataException>(() => BuildPackageRestore.ReadLock(PackageArchive("example.test")));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => broker.GetAsync(key + "x", source, default));
@@ -361,7 +377,7 @@ public sealed class ProjectPipelineTests
         allowed = true;
         Assert.NotNull(await NewBroker(second).GetAsync(nextKey, source, default));
         Assert.Equal(1,calls);
-        var invalid = new BuildPackageRestore(id, (_,_) => Task.FromResult(true), (_,_) => Task.FromResult(new byte[]{1}));
+        var invalid = new BuildPackageRestore(id, (_,_) => Task.FromResult(true), new((_,_) => Task.FromResult(new byte[]{1})));
         await Assert.ThrowsAsync<InvalidDataException>(() => invalid.GetAsync(key, source, default));
     }
 
