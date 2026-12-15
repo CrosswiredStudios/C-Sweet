@@ -221,6 +221,11 @@ def validate(profile, business=False):
                     "Duplicate or invalid instance")
     if business:
         return rules
+    social = rules["socialSecurity"]
+    require(set(social) == {"method", "employeeBps"} and social["method"] == "w2-excess-v1" and
+            type(social["employeeBps"]) is int and 0 < social["employeeBps"] < 10000 and
+            set(profile["SocialSecurityFields"]) == {"S3"} and set(profile["SocialSecurityFields"]["S3"]) == {"11"},
+            "Review Social Security withholding method and Schedule 3 field")
     validate_dependents(profile, rules)
     validate_residence(profile, rules)
     validate_installments(rules)

@@ -148,7 +148,7 @@ const DependentCare=(()=>{
       if(care.state) add("CA3506","dob"+i,child.dob.slice(5,7)+"/"+child.dob.slice(8)+"/"+child.dob.slice(0,4));
     });
   }
-  function mount(box,base,put,money,group,changed) {
+  function mount(box,base,put,money,group,recipients,changed) {
     const policy=base.assembly.dependentCare;
     const check=(parent,text,id)=>{
       const label=put(parent,"label",text), input=put(label,"input","");
@@ -168,19 +168,13 @@ const DependentCare=(()=>{
     const providers=document.createElement("div");
     providers.id="careIdentity";
     result.setAttribute("aria-live","polite");
-    const owners=[], children=[], payments=[], funds=[];
+    const children=[], payments=[], funds=[];
     let benefit,plan,providerFields=[],providerKey="";
     function build() {
       put(detail,"p","Use whole dollars for care incurred and paid in "+base.assembly.year+
         " at up to "+policy.providerLimit+" California centers. Each filer must have worked or looked for work during care. Include eligible preschool and day camp. Exclude tuition from kindergarten onward, overnight camp and subsidies.");
       const jobs=put(detail,"fieldset","");
       put(jobs,"legend","Earnings and dependent care benefits");
-      if(base.joint) base.jobs.forEach(([w],i)=>{
-        const owner=put(put(jobs,"label","W-2 "+(i+1)+" · "+money(w)),"select","");
-        owner.id="careOwner"+i;owner.autocomplete="off";
-        for(const [v,t] of [["","Choose recipient"],["primary","You"],["spouse","Spouse"]]) put(owner,"option",t).value=v;
-        owners.push(owner);
-      });
       benefit=field(jobs,"Combined box 10 excluded from wages · enter 0 if none","careBenefits");
       plan=field(jobs,"Annual plan maximum","carePlan");
       put(detail,"p","Select every qualifying child under "+policy.ageLimit+" when care was provided, even if you paid for only one. Include only care before the birthday that ends eligibility. Use the same child order in step 3.");
@@ -208,10 +202,11 @@ const DependentCare=(()=>{
     function erase() {
       for(const field of detail.querySelectorAll("input,select")) field.value="";
       detail.replaceChildren();
-      owners.length=children.length=payments.length=funds.length=0;
+      children.length=payments.length=funds.length=0;
       benefit=plan=null;
     }
     function sync() {
+      recipients.use("care",use.checked);
       detail.hidden=!use.checked;
       if(!use.checked) {erase();return;}
       if(!benefit) build();
@@ -241,7 +236,7 @@ const DependentCare=(()=>{
       if(Number(benefit.value)>0 && children.some(c=>c.active.checked && !c.covered.value))
         throw Error("Enter the covered amount for each qualifying child, including zero.");
       const care=calculate(base,amt,{
-        owners:base.joint?owners.map(o=>o.value):base.jobs.map(()=>"primary"),
+        owners:recipients.read(),
         children:children.map(c=>c.active.checked?{paid:c.paid.value,covered:c.covered.value||"0"}:null),
         providers:payments.map(p=>p.value).filter((v,i)=>i===0||v),
         benefit:benefit.value,plan:plan.value,

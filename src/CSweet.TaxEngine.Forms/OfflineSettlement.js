@@ -43,6 +43,9 @@ const HouseholdTax=(()=>{
     f["21"]=f["19"]+(f["20"]||0);
     f["22"]=Math.max(0,f["18"]-f["21"]);
     f["24"]=f["22"]+(f["23"]||0);
+    settleFederal(f);
+  }
+  function settleFederal(f) {
     f["32"]=f["27a"]+f["28"]+(f["31"]||0);
     f["33"]=f["25d"]+(f["26"]||0)+f["32"];
     for(const key of ["34","35a","37"]) delete f[key];
@@ -92,5 +95,5 @@ const HouseholdTax=(()=>{
     }
     return {...base,lines,originals,care};
   }
-  return {project,settleCalifornia};
+  return {project,settleFederal,settleCalifornia};
 })();

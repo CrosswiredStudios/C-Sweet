@@ -11,7 +11,7 @@ async function checkRefund(data,docs,save) {
     const field=(doc,key)=>doc.find(x=>x.key===key)?.value;
     const us=docs["1040"], ca=docs.CA540;
     const fed=Number(field(us,"35a")||0), state=Number(field(ca,"115")||0);
-    assert.equal(Boolean(data.splitPlan),Boolean(data.kids)||(data.lines["1040"]["35a"]||0)>=2);
+    assert.equal(Boolean(data.splitPlan),Boolean(data.kids)||data.jobs.length>1||(data.lines["1040"]["35a"]||0)>=2);
     const row=(amount,number="00Z-109",type="checking",route="010000003")=>
         ({amount,number,repeatNumber:number,type,route,repeatRoute:route});
     const original=JSON.stringify(docs);

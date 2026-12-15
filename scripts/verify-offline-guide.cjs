@@ -427,6 +427,97 @@ async function verifyChildren(page) {
     assert(!await field("acceptChildren").isChecked());
 }
 
+async function verifySocialSecurity(page,sample) {
+    const field=id=>page.locator("#"+id), output=field("result"), status=field("socialSecurity");
+    const household=sample==="payroll-household25", extension=sample==="payroll-extension25"?100:0;
+    const confirm=async()=>{for(const box of await page.locator("#checks input").all()) await box.check();};
+    if(household) await page.locator("#activity select").selectOption("none");
+    await field("socialUse").check();
+    assert(await field("wageRecipients").isVisible());
+    await field("wageOwner0").selectOption("primary");
+    await field("wageOwner1").selectOption("primary");
+    await field("socialEmployer1").selectOption("1");
+    for(const [i,values] of [["109000","6820","1000"],["80000","4960.01","0"]].entries())
+        for(const [j,key] of ["Wages","Tax","Tips"].entries()) await field("social"+key+i).fill(values[j]);
+    await confirm();
+    await field("review").click();
+    assert.match(await field("error").innerText(),/payroll/);
+    assert(await output.isHidden());
+    await field("socialTax1").fill("4960");
+    assert.match(await status.innerText(),/line 11 · \$862/);
+    await field("socialEmployer1").selectOption("0");
+    assert.match(await status.innerText(),/payroll/);
+    await field("socialEmployer1").selectOption("1");
+    await confirm();
+    await field("review").click();
+    assert.equal(await field("error").innerText(),"");
+    assert(await output.isVisible());
+    const xml=await saveForm(page,"S3");
+    assert.match(xml,/f1_28\[0\]"><value>862</);
+    assert(xml.includes('f1_37[0]"><value>'+(862+extension)+'</value>'));
+    assert(!xml.includes("6820") && !xml.includes("4960"));
+    assert((await saveForm(page,"1040")).includes("<value>"+(household?6469:464+extension)+"</value>"));
+    await savePrint(page,"US",household?22:3);
+    await savePrint(page,"CA",household?28:9);
+    await saveForm(page,"S3",true);
+    await saveBundle(page,false);
+    if(!household) await field("applyFederal").fill("100");
+    else {
+        // The same spouse has both jobs. The other has positive Schedule SE earnings.
+        await field("careUse").check();
+        assert.equal(await field("wageOwner1").inputValue(),"primary");
+        await field("careBenefits").fill("0");
+        for(const i of [0,1]) {
+            await field("careChild"+i).check();
+            await field("carePaid"+i).fill("3000");
+        }
+        await field("careProvider0").fill("6000");
+        await confirm();
+        await field("review").click();
+        assert.equal(await field("error").innerText(),"");
+        const combined=await saveForm(page,"S3");
+        assert.match(combined,/f1_04\[0\]"><value>1200</);
+        assert.match(combined,/f1_25\[0\]"><value>1200</);
+        assert.match(combined,/f1_28\[0\]"><value>862</);
+        assert.match(combined,/f1_37\[0\]"><value>862</);
+        assert((await saveForm(page,"1040")).includes("<value>5269</value>"));
+        await savePrint(page,"US",24);
+        await savePrint(page,"CA",30);
+        await field("careUse").uncheck();
+        assert.equal(await field("wageOwner0").inputValue(),"primary");
+        assert.equal(await field("wageOwner1").inputValue(),"primary");
+    }
+    await field("wageOwner1").selectOption("spouse");
+    assert(await output.isHidden());
+    assert(!await field("acceptPayroll").isChecked());
+    assert(!await field("acceptInstallments").isChecked());
+    assert.equal(await field("applyFederal").count(),0);
+    if(household) {
+        await confirm();
+        await field("review").click();
+        assert.match(await field("error").innerText(),/Schedule SE/);
+    } else {
+        assert.match(await status.innerText(),/No whole-dollar/);
+        await confirm();
+        await field("review").click();
+        assert.equal(await field("error").innerText(),"");
+        const forms=page.locator("#documents details").filter({hasText:"Save S3 data"});
+        assert.equal(await forms.count(),extension?1:0);
+        if(extension) assert.doesNotMatch(await saveForm(page,"S3"),/f1_28\[0\]/);
+        await savePrint(page,"CA",extension?9:6);
+    }
+    await field("socialUse").uncheck();
+    assert(await field("wageRecipients").isHidden());
+    assert.equal(await field("socialTax1").count(),0);
+    await field("socialUse").check();
+    assert.equal(await field("wageOwner1").inputValue(),"");
+    assert.equal(await field("socialTax1").inputValue(),"");
+    await field("clear").click();
+    assert(await output.isHidden());
+    assert(await field("wageRecipients").isHidden());
+    assert.equal(await field("socialWages0").count(),0);
+}
+
 async function verify(page, sample) {
     const output = page.locator("#result");
     const review = page.locator("#review");
@@ -444,6 +535,7 @@ async function verify(page, sample) {
     const error = page.locator("#error");
     if(["family25","ocr-family25"].includes(sample)) return verifyChildren(page);
     await answerChildren(page);
+    if(sample.startsWith("payroll-")) return verifySocialSecurity(page,sample);
     if(["annual-due25","fee-due25"].includes(sample)) return verifyLlcPayment(page,sample);
     if(sample==="wages25") return verifyResidence(page);
     if(sample==="single25") return verifyPayments(page);
@@ -908,8 +1000,13 @@ async function verifyCare(page) {
     await page.locator("#careUse").check();
     await review.click();
     assert.match(await page.locator("#error").innerText(),/recipient/);
-    await page.locator("#careOwner0").selectOption("primary");
-    await page.locator("#careOwner1").selectOption("spouse");
+    await page.locator("#wageOwner0").selectOption("primary");
+    await page.locator("#wageOwner1").selectOption("spouse");
+    // Changing the shared recipient requires a new payroll and payment review.
+    for(const id of ["acceptPayroll","acceptInstallments"]) {
+        assert(!await page.locator("#"+id).isChecked());
+        await page.locator("#"+id).check();
+    }
     await page.locator("#careBenefits").fill("1000");
     await page.locator("#carePlan").fill("5000");
     for(const i of [0,1]) {
@@ -1086,7 +1183,7 @@ async function verifyRefund(page,identity) {
 
 async function main() {
     const [, , file, sample] = process.argv;
-    assert(["family25","ocr-family25","installments25","wages25","annual-due25","fee-due25","single25","care25","workpay25","bank25","ca-only25","both-itemized25","ocr-itemized25","estimates25", "books25", "election25", "improvements25", "prior25", "basis25"].includes(sample));
+    assert(["payroll-credit25","payroll-extension25","payroll-household25","family25","ocr-family25","installments25","wages25","annual-due25","fee-due25","single25","care25","workpay25","bank25","ca-only25","both-itemized25","ocr-itemized25","estimates25", "books25", "election25", "improvements25", "prior25", "basis25"].includes(sample));
     const browser = await chromium.launch({executablePath:process.env.CSWEET_TEST_CHROMIUM || undefined});
     try {
         const page = await browser.newPage({offline:true, serviceWorkers:"block"});

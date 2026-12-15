@@ -39,6 +39,18 @@ class AnnualPrintOrder(unittest.TestCase):
             with self.subTest(section=section, key=key), self.assertRaises(ValueError):
                 validate(candidate)
 
+    def test_social_security_method_rate_and_binding(self):
+        import copy
+        for key, bad in [("method", "new"), ("employeeBps", 0), ("employeeBps", 10000),
+                         ("employeeBps", True), ("employeeBps", 6.2)]:
+            draft = copy.deepcopy(self.profile)
+            draft["PersonalAssembly"]["socialSecurity"][key] = bad
+            with self.subTest(key=key, bad=bad), self.assertRaises(ValueError):
+                validate(draft)
+        self.profile["SocialSecurityFields"]["S3"]["10"] = [1, 26]
+        with self.assertRaises(ValueError):
+            validate(self.profile)
+
     def test_printed_child_columns_reject_same_type_swaps(self):
         from return_form_layout import load, verify_boxes
         centres = load(2025, "DependentFields")

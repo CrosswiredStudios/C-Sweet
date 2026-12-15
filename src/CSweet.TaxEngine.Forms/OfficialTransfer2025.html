@@ -49,7 +49,7 @@ header{color:white;background:#103945}h1{font-size:clamp(24px,5vw,36px);line-hei
 <p class="brief" id="balances"></p><div id="activity"></div></section>
 <section><h2>2 &nbsp; Confirm the filing assumptions</h2>
 <p>Stop if any statement is inaccurate or uncertain. Use the complete agency instructions or get help with exceptions.</p>
-<div id="minimumTax"></div><div id="dependents"></div><div id="dependentCare"></div><div id="rentCredit"></div><div id="installments"></div><div id="checks"></div><div id="lossExceptions"></div><div id="federalQuestions"></div><div id="californiaQuestions"></div><div id="refundChoices"></div></section>
+<div id="minimumTax"></div><div id="dependents"></div><div id="socialSecurity"></div><div id="dependentCare"></div><div id="wageRecipients"></div><div id="rentCredit"></div><div id="installments"></div><div id="checks"></div><div id="lossExceptions"></div><div id="federalQuestions"></div><div id="californiaQuestions"></div><div id="refundChoices"></div></section>
 <section id="profile"><h2>3 &nbsp; Choose how to add personal details</h2>
 <p>Keep identity, bank details and IP PINs out of chat. The default option leaves identity fields for you to enter directly in the PDFs. No information is sent by this page.</p>
 <label><input id="personal" type="checkbox">Also include identity in the unencrypted PDFs, ZIP and data downloads on this device. I am using a private computer and can keep those files secure.</label>
@@ -85,6 +85,7 @@ __OFFLINE_RENTER__
 __OFFLINE_INSTALLMENTS__
 __OFFLINE_PAYMENTS__
 __OFFLINE_SETTLEMENT__
+__OFFLINE_SOCIAL_SECURITY__
 __OFFLINE_MINIMUM_TAX__
 __OFFLINE_DEPENDENTS__
 __OFFLINE_CARE__
@@ -872,7 +873,7 @@ function printAttachment(render) {
 function start() {
   const el = id => document.getElementById(id);
   const base = JSON.parse(el("source").textContent);
-  let data=base, minimum, care, renter, installments, installmentCheck;
+  let data=base, minimum, care, renter, payroll, payrollCheck, installments, installmentCheck;
   const put = (p,tag,text) => {const a=document.createElement(tag);a.textContent=text;p.append(a);return a;};
   const money = n => n.toLocaleString("en-US",{style:"currency",currency:"USD"});
   let checks, elections, careCheck, rentCheck, dependents, childCheck;
@@ -897,7 +898,8 @@ function start() {
     let projection;
     function refresh() {
       const household=care ? care.display(projection) : projection?.data;
-      const next=renter ? renter.display(household) : household;
+      const paid=payroll ? payroll.display(household) : household;
+      const next=renter ? renter.display(paid) : paid;
       data=next||base;
       installments.refresh(next);
       el("refundChoices").replaceChildren();
@@ -912,9 +914,17 @@ function start() {
       el("acceptRent").checked=false;
       refresh();
     });
+    function wageChanged() {
+      if(el("acceptPayroll")) el("acceptPayroll").checked=false;
+      if(el("acceptInstallments")) el("acceptInstallments").checked=false;
+      refresh();
+    }
+    const recipients=wageRecipients(el("wageRecipients"),base,put,money,wageChanged);
+    if(base.jobs.length>1)
+      payroll=SocialSecurity.mount(el("socialSecurity"),base,put,money,recipients,wageChanged);
     if(base.kids) {
       dependents=DependentReview.mount(el("dependents"),base,put,()=>{el("acceptChildren").checked=false;});
-      care=DependentCare.mount(el("dependentCare"),base,put,money,group,refresh);
+      care=DependentCare.mount(el("dependentCare"),base,put,money,group,recipients,refresh);
     }
     minimum=MinimumTax.mount(el("minimumTax"),base,put,money,next=>{
       projection=next;
@@ -945,6 +955,7 @@ function start() {
       installmentCheck="I reviewed estimated tax for both returns, including any prior-year exceptions and payment timing. I checked deadlines, extensions, interest and late charges. I will use agency calculation where permitted or finish any required penalty forms and update payments separately.",
       "I verified EIC and child credit eligibility separately, including SSN rules and prior denials. No Form 8862 is required. I have no other dependents."
     ];
+    if(payroll) checks.push(payrollCheck="I verified each person’s W-2 boxes 3, 4 and 7 across employers. I reviewed any excess in this guide or confirmed none is due. No railroad compensation, uncollected tax, payroll correction or special employer arrangement applies.");
     if(renter) checks.push(rentCheck="I reviewed the California renter’s credit. Any claim is for a qualifying principal home. I checked the homeowner’s exemption for each spouse and will retain the qualification record.");
     if(care) {
       careCheck="I checked W-2 box 10 and all work-related care. Any care shown was paid and incurred this year for qualifying children before age "+base.assembly.dependentCare.ageLimit+" at licensed California organizations with an EIN and the same business and care address. I checked both spouses’ earned income where applicable and all other household funds. No shared custody, household employees, taxable benefits, partner plans, carryovers, forfeitures, special income rules or other care expenses apply.";
@@ -1104,6 +1115,7 @@ function start() {
     if(minimum && text===checks[0]) c.id="acceptMinimum";
     if(installments && text===installmentCheck) c.id="acceptInstallments";
     if(dependents && text===childCheck) c.id="acceptChildren";
+    if(payroll && text===payrollCheck) c.id="acceptPayroll";
     if(care && text===careCheck) c.id="acceptCare";
     if(renter && text===rentCheck) c.id="acceptRent";
     c.type="checkbox";c.autocomplete="off";l.prepend(c);
@@ -1531,6 +1543,7 @@ function start() {
     renter?.reset();
     dependents?.reset();
     care?.reset();
+    payroll?.reset();
     el("residence").hidden=true;
     minimum?.reset();
     elections?.reset();
@@ -1551,7 +1564,8 @@ function start() {
       if(minimum) {
         const current=minimum.read();
         const household=care ? care.read(current) : current.data;
-        data=renter ? renter.read(household) : household;
+        const paid=payroll ? payroll.read(household) : household;
+        data=renter ? renter.read(paid) : paid;
         installments.read(data);
       }
       if (el("checks").querySelector("input:not(:checked)")) throw Error("Review each assumption first. Stop if any do not apply.");
@@ -1632,6 +1646,7 @@ function start() {
       if(data.renter) el("missing").textContent+=" Retain the renter’s qualification record separately, including dates, addresses and landlord information.";
       if(docs.E) el("missing").textContent+=" Inspect the printed checkboxes for Schedule E questions A and 27 when applicable. Verify addresses, property types, partnership names, EINs and Form 8995 rows. Check loss forms, property descriptions and carryovers.";
       if(docs.B) el("missing").textContent+=" Verify each Schedule B payer name.";
+      if(data.lines.S3?.["11"]) el("missing").textContent+=" Check excess Social Security withholding on Schedule 3 line 11 and attach each W-2. Keep this credit separate from income tax withholding.";
       if(data.lines.S3?.["15"]) el("missing").textContent+=" Verify Schedule 3 line 15 against Form 1040 line 31.";
       if(docs["2441"]) el("missing").textContent+=" Verify all care provider names, addresses, IDs and qualifying children. Check benefits and Schedule 3 line 2 if applicable.";
       if(docs.CA3506) el("missing").textContent+=" Verify FTB 3506 Part I and Schedule P Part III line 5 column b against Form 540 line 40.";

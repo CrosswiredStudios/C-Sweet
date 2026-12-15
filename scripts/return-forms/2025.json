@@ -1,9 +1,10 @@
 {
   "Year": 2025,
   "Schema": 1,
-  "Revision": 14,
+  "Revision": 15,
   "PersonalAssembly": {
-    "year": 2025, "revision": 7,
+    "year": 2025, "revision": 8,
+    "socialSecurity": {"method": "w2-excess-v1", "employeeBps": 620},
     "dependents": {
       "method": "qualifying-child-v1", "slots": 2, "creditUnder": 17, "eicSkipUnder": 19,
       "studentMonths": 5, "disabilityMonths": 12, "residenceFloor": 7
@@ -219,6 +220,7 @@
       "deposit2":[5,14], "route2":[5,15], "checking2":[5,16,"Yes"], "savings2":[5,17,"Yes"], "account2":[5,18]
     }
   },
+  "SocialSecurityFields": {"S3": {"11":[1,27]}},
   "DependentFields": {
     "1040": {
       "first0":[1,46], "last0":[1,50], "ssn0":[1,54], "relation0":[1,58],

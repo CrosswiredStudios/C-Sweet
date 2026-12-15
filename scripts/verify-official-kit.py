@@ -21,7 +21,7 @@ BLANKS = {"B":"f1040sb", "A":"f1040sa", "CAAdj":"ca540-ca", "B2":"f1065sb2", "B1
           "CA568":"ca568", "CAK1":"ca568-k-1", "8582":"f8582", "CA3801":"ca3801"}
 NS = "{http://ns.adobe.com/xfdf/}"
 ARCHIVE_TEST = "".join(Path(__file__).with_name(file).read_text(encoding="utf-8")
-                       for file in ["verify-dependents.cjs", "verify-installments.cjs", "verify-residence.cjs", "verify-payments.cjs", "verify-refund.cjs", "verify-minimum-tax.cjs", "verify-care.cjs"]) + r"""
+                       for file in ["verify-social-security.cjs", "verify-dependents.cjs", "verify-installments.cjs", "verify-residence.cjs", "verify-payments.cjs", "verify-refund.cjs", "verify-minimum-tax.cjs", "verify-care.cjs"]) + r"""
 const checkArchives=async(data,docs,person)=>{
     const pages=attachmentPages(data,person);
     const fs=require("node:fs");
@@ -29,6 +29,7 @@ const checkArchives=async(data,docs,person)=>{
         fs.writeFileSync(process.argv[2]+suffix,Buffer.from(await file.arrayBuffer()));
     }
     checkDependents(data,person);
+    await checkSocialSecurity(data,person,save);
     checkInstallments(data);
     await checkResidence(data,person,save);
     await checkCare(data,person,save);
@@ -908,6 +909,27 @@ def private_household(target, forms, sample, data, print_check):
     return filled
 
 
+def verify_payroll_forms(target, forms, sample, data, print_check):
+    if sample not in ("payroll-credit25", "payroll-extension25", "payroll-household25"):
+        return
+    filled = private_household(Path(str(target) + ".social"), forms, sample + "-credit", data, print_check)
+    extension = 100 if sample == "payroll-extension25" else 0
+    activity = sample == "payroll-household25"
+    expected = {
+        "S3": {"f1_27": extension or None, "f1_28": 862, "f1_37": 862 + extension},
+        "1040": {"f2_20": 24300, "f2_27": 862 + extension, "f2_28": 862 + extension,
+                 "f2_29": 25162 + extension, "f2_31": None if activity else 464 + extension,
+                 "f2_35": 6469 if activity else None},
+        "CA540": {"540_form_5006": 4966 if activity else 1380}
+    }
+    for key, entries in expected.items():
+        fields = PdfReader(io.BytesIO(filled[key])).get_fields()
+        for name, value in entries.items():
+            item, = [field for label, field in fields.items() if label == name or label.endswith(f".{name}[0]")]
+            check(str(item.get("/V") or "") == ("" if value is None else str(value)), f"{sample} {key} {name}")
+    print(sample, "Social Security credit, extension and settlement verified")
+
+
 def verify_residence(target, forms, data, print_check):
     filled = private_household(Path(str(target) + ".residence"), forms, "care25-renter", data, print_check)
     for key, expected in {
@@ -1046,6 +1068,7 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
         "__OFFLINE_DEPENDENTS__", SOURCE.with_name("OfflineDependents.js").read_text(encoding="utf-8")).replace(
         "__OFFLINE_RESIDENCE__", SOURCE.with_name("OfflineResidence.js").read_text(encoding="utf-8")).replace(
         "__OFFLINE_PARTNER_NOTICE__", SOURCE.with_name("OfflinePartnerNotice.js").read_text(encoding="utf-8")).replace(
+        "__OFFLINE_SOCIAL_SECURITY__", SOURCE.with_name("OfflineSocialSecurity.js").read_text(encoding="utf-8")).replace(
         "__OFFLINE_INSTALLMENTS__", SOURCE.with_name("OfflineInstallments.js").read_text(encoding="utf-8")).replace(
         "__OFFLINE_RENTER__", SOURCE.with_name("OfflineRenterCredit.js").read_text(encoding="utf-8")).replace(
         "__OFFLINE_PAYMENTS__", SOURCE.with_name("OfflinePayments.js").read_text(encoding="utf-8")).replace(
@@ -1064,6 +1087,9 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
             check(data["partnershipReview"] == expected, "embedded disclosure edition")
         else:
             check(data["partnershipReview"] is None, "unexpected business review")
+        if sample == "payroll-credit25":
+            import verify_social_security
+            verify_social_security.verify_2025(data["assembly"]["socialSecurity"], data["socialWageCap"])
         if sample == "installments25":
             import verify_installments
             verify_installments.verify_2025(data["assembly"]["installments"])
@@ -1090,6 +1116,7 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
             statements = check_archive(target, data, filled, print_check, sample in ("books25","members25")) if data["business"] else {}
             verify_print_sets(target, sample, data, transfers, filled | statements, print_check)
             verify_payments(target, forms, sample, data, print_check)
+            verify_payroll_forms(target, forms, sample, data, print_check)
             verify_care(target, forms, sample, data, print_check)
             verify_minimum_tax(target, forms, sample, data, print_check)
             import verify_deposit
@@ -1099,7 +1126,7 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
             if data["business"] and "J0" in data["lines"]["K1-01"]:
                 optional.add("B1")
             check(set(data["originals"]) == {k.split("-")[0] for k in transfers} | optional, "unused original")
-            if browser and sample in ("family25", "ocr-family25", "installments25", "wages25", "annual-due25", "fee-due25", "single25", "care25", "workpay25", "bank25", "ca-only25", "both-itemized25", "ocr-itemized25", "election25", "estimates25", "books25", "improvements25", "prior25", "basis25"):
+            if browser and sample in ("payroll-credit25","payroll-extension25","payroll-household25","family25", "ocr-family25", "installments25", "wages25", "annual-due25", "fee-due25", "single25", "care25", "workpay25", "bank25", "ca-only25", "both-itemized25", "ocr-itemized25", "election25", "estimates25", "books25", "improvements25", "prior25", "basis25"):
                 guide = Path(root) / "Start.html"
                 guide.write_bytes(page.encode("utf-8"))
                 test = Path(__file__).with_name("verify-offline-guide.cjs")
@@ -1424,20 +1451,22 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
                 if key == "CA540":
                     check(values["540_form_5006"] == "1299", "loss case state tax due")
             improvements = sample in ("improvements25", "ocr-improvements25")
-            earnings = improvements or sample in ("earnings25", "ocr-earnings25")
+            combined = sample == "payroll-household25"
+            earnings = combined or improvements or sample in ("earnings25", "ocr-earnings25")
             if earnings or sample in ("payroll25", "statement25", "books25"):
                 def at(tag):
                     return next(v for n,v in pairs if n.endswith("." + tag + "[0]"))
                 ocr = sample.startswith("ocr-")
                 net = "44950" if improvements else "49500"
+                se_deduction, se_tax = ("726","1451") if combined else ("1413","2825")
                 if key == "1040":
-                    check(at("f1_74") == "1413" and at("f2_15") == "2825", "1040 taxes")
+                    check(at("f1_74") == se_deduction and at("f2_15") == se_tax, "1040 taxes")
                     if improvements:
                         check(at("f2_35" if ocr else "f2_31") == ("147" if ocr else "17"), "revised settlement")
                     else:
-                        check(at("f2_35") == ("693" if ocr else "984"), "federal balance")
+                        check(at("f2_35") == ("7331" if combined else "693" if ocr else "984"), "federal balance")
                 if key == "CA540":
-                    amount = ("460" if ocr else "3969") if improvements else ("184" if ocr else "4392")
+                    amount = ("460" if ocr else "3969") if improvements else ("4966" if combined else "184" if ocr else "4392")
                     check(values["540_form_5007" if ocr else "540_form_5006"] == amount, "CA settlement")
                 if key == "E":
                     check([at("f1_71"),at("f1_72")] == (["12400","12550"] if improvements else ["12500","17000"]), "net rents")
@@ -1458,12 +1487,12 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
                 if key.startswith("SE-"):
                     spouse = key.endswith("spouse")
                     check(at("f1_2") == ("234-56-7890" if spouse else "123-45-6789"), "SE filer")
-                    check(at("f1_14") == ("0" if spouse else "60000" if ocr else "120000"), "SE wage base")
-                    check(at("f1_21") == ("1130" if spouse else "1695") and at("f1_22") == ("565" if spouse else "848"), "SE tax")
+                    check(at("f1_14") == ("0" if spouse else "190000" if combined else "60000" if ocr else "120000"), "SE wage base")
+                    check(at("f1_21") == ("1130" if spouse else "321" if combined else "1695") and at("f1_22") == ("565" if spouse else "161" if combined else "848"), "SE tax")
                 if key == "S1":
-                    check(at("f1_09") == net and at("f2_05") == at("f2_30") == "1413", "SE deduction")
+                    check(at("f1_09") == net and at("f2_05") == at("f2_30") == se_deduction, "SE deduction")
                 if key == "S2":
-                    check(at("f1_15") == at("f2_24") == "2825", "SE tax transfer")
+                    check(at("f1_15") == at("f2_24") == se_tax, "SE tax transfer")
                 if key == "1065":
                     check(at("f5_29") == "20000" and at("f5_31") == "30000", "Schedule K")
                 if key.startswith("K1-"):
@@ -1496,7 +1525,7 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
             if key == "S1" and not basis and not prior and not earnings and sample not in ("bank-loss25","cap25"):
                 check(any(n.endswith(".f1_09[0]") and v == ("-3000" if sample == "loss25" else "48000") for n,v in pairs), "Schedule 1")
             if key == "8995" and sample not in ("ocr-basis25","ocr-estimates25"):
-                check(any(n.endswith(".f1_31[0]") and v == ("3717" if earnings else "3400" if sample == "ocr-prior25" else "4000") for n,v in pairs), "QBI deduction")
+                check(any(n.endswith(".f1_31[0]") and v == ("3855" if combined else "3717" if earnings else "3400" if sample == "ocr-prior25" else "4000") for n,v in pairs), "QBI deduction")
             if sample == "ocr-activity25" and key == "1040":
                 check(values["topmostSubform[0].Page2[0].f2_31[0]"] == "2174", "revised federal refund")
             if sample in ("ocr-activity25","ocr-workpay25") and key == "CA540":
@@ -1632,5 +1661,5 @@ if __name__ == "__main__":
             logging.getLogger("pypdfium2._helpers.document").setLevel(logging.ERROR)
     if opts.pdfbox:
         check(hashlib.sha512(opts.pdfbox.read_bytes()).hexdigest() == PDFBOX_SHA512, "Unrecognized PDFBox binary")
-    for sample in ["installments25","annual-due25","fee-due25","care25","care-low25","workpay25","tips25","overtime25","bank-cents25","high-cents25","bank25", "bank-loss25", "bank-threshold25", "high-131499-25", "high-131500-25", "high-180000-25", "fees25", "ca-only25", "both-itemized25", "federal-only25", "neither25", "roster25","election25","extension25", "estimates25", "rounded-payments25", "wages25", "family25", "single25", "household25", "qbi25", "north25", "south25", "loss25", "prior25", "released25", "partner-prior25", "members25", "payroll25", "earnings25", "cap25", "improvements25", "statement25", "books25", "negative-llc25", "basis25", "basis-0-25", "basis-3000-25", "basis-5000-25"] + (["ocr-workpay25","ocr-bank25", "ocr-itemized25", "ocr-family25", "ocr-activity25", "ocr-earnings25", "ocr-improvements25", "ocr-prior25", "ocr-basis25", "ocr-estimates25"] if opts.windows_ocr else []):
+    for sample in ["payroll-credit25","payroll-extension25","payroll-household25","installments25","annual-due25","fee-due25","care25","care-low25","workpay25","tips25","overtime25","bank-cents25","high-cents25","bank25", "bank-loss25", "bank-threshold25", "high-131499-25", "high-131500-25", "high-180000-25", "fees25", "ca-only25", "both-itemized25", "federal-only25", "neither25", "roster25","election25","extension25", "estimates25", "rounded-payments25", "wages25", "family25", "single25", "household25", "qbi25", "north25", "south25", "loss25", "prior25", "released25", "partner-prior25", "members25", "payroll25", "earnings25", "cap25", "improvements25", "statement25", "books25", "negative-llc25", "basis25", "basis-0-25", "basis-3000-25", "basis-5000-25"] + (["ocr-workpay25","ocr-bank25", "ocr-itemized25", "ocr-family25", "ocr-activity25", "ocr-earnings25", "ocr-improvements25", "ocr-prior25", "ocr-basis25", "ocr-estimates25"] if opts.windows_ocr else []):
         verify(opts.folder, opts.forms, sample, opts.pdfbox, opts.browser, opts.print_check)

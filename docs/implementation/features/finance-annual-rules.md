@@ -90,7 +90,7 @@ For 2026, `Test-TaxEdition.ps1` also verifies the separate wage draft. Review `W
 2. Run `python scripts/test-wage-profile.py` to check invalid years, overlapping positions, role of private fields and regenerated mappings. After source review run `python scripts/build-wage-draft.py artifacts/public-forms/2026/f1040.pdf artifacts/public-forms/2026/p1040.pdf` and review the diff. It regenerates the PDF, binary table and `WageLayout2026.g.cs` with hashes, UI labels and PDF field groups. Append `--check` to compare all three without writing. The tool currently accepts only the reviewed 2026 edition.
 3. Check the independent positions in `verify-wage-draft.py` against the original, including the total on 24c, estimates on 26 and amounts on 33–37. Seven synthetic PDFs exercise ordinary and payment cases. Recheck both the field values and the printed amounts after regenerating. Inspect the actual rendered pages with form annotations enabled. The 2026 scope excludes penalties, former spouse allocations, split bank deposits and extension payments.
 
-For two additional PDFs, run the following in PowerShell 7 on Windows with a local OCR language installed. Keep the matching TaxPrep checkout at version 0.30.2 or newer.
+For two additional PDFs, run the following in PowerShell 7 on Windows with a local OCR language installed. Keep the matching TaxPrep checkout at version 0.30.3 or newer.
 
 ```powershell
 ./scripts/Test-TaxEdition.ps1 -Year 2026 -TaxPrepRoot ../CSweet.Agent.Finance.TaxPrep -DownloadPublicForms -WindowsOcr
@@ -161,6 +161,15 @@ Use the [2025 Form 540 instructions](https://www.ftb.ca.gov/forms/2025/2025-540-
 3. `RenterCredit.qualify` checks line 17 and the housing answers. `RenterCredit.apply` uses the result after minimum tax and dependent care. Compare Part III lines 11 and 15 with Form 540 lines 46–48 and recompute the balance before allocating an overpayment. The guide requires renewed confirmation after edits. Keep the qualification record out of all agency documents.
 4. Run `test-print-assembly.py` and the full annual command above. `verify-residence.cjs` varies thresholds, exemptions, available tax and the rule profile. Check the combined `care25` example in the saved forms and fixed copies. Use the `wages25` browser scenario to check private entry, changes, record printing and clearing. Rebuild and verify the resource digest before shipping a revision. Existing archived kits retain their original behavior.
 
+## Annual Social Security review
+
+Use the year’s [W-2 instructions](https://www.irs.gov/pub/irs-prior/iw2w3--2025.pdf), [Form 1040 instructions](https://www.irs.gov/pub/irs-prior/i1040gi--2025.pdf), [Schedule 3](https://www.irs.gov/pub/irs-prior/f1040s3--2025.pdf), [Schedule SE](https://www.irs.gov/pub/irs-prior/f1040sse--2025.pdf) and [Form 2210 instructions](https://www.irs.gov/pub/irs-prior/i2210--2025.pdf). The links point to the 2025 reference editions.
+
+1. Review the TaxPrep wage cap that supplies `Limits.SeWageCap`. Both Schedule SE and the private payroll calculation use that value. Set `PersonalAssembly.socialSecurity.employeeBps` from the published employee rate. The 2025 method groups covered pay by employer and recipient, limits each filer separately and rounds once for the combined credit. Rework the method if these rules change.
+2. Verify the `SocialSecurityFields` widget and the independent print position in the landmarks file. Check every affected Schedule 3 subtotal and payment line, the California federal copy rule, the withholding definition for the regular installment method and any new agency adjustments. Rebuild the official kit and refresh the annual inventory.
+3. `wageRecipients` shares W-2 assignments with work-related care. `SocialSecurity.calculate` checks the separately supplied boxes 3, 4 and 7 against employer limits and Schedule SE line 8a. `SocialSecurity.apply` updates line 11 after care and minimum tax. `HouseholdTax.settleFederal` reconciles the balance before refund choices. Social Security details stay on the private page. A new guide starts with no payroll credit.
+4. Run the two `Two2025EmployersHandOffPrivateSocialSecurityReview` cases and `TwoEmployersRentalsAndPartnershipsRespectSeparateSpouseWageBases`. The Finance suite consumes all three packets. `verify_social_security.py` compares 3,000 reproducible wage combinations using independent decimal arithmetic. `verify-social-security.cjs` checks grouping, spouse separation, rounding, Schedule SE, extensions and duplicate application. The browser tests correct an employer, change a recipient and verify invalidated downloads. Compare each populated PDF and both print sets with the original agency fields. Recheck the [user workflow](finance-filing.md#multiple-w-2s-and-social-security-for-2025).
+
 ## Annual estimated tax review
 
 `PersonalAssembly.installments` in `scripts/return-forms/<year>.json` supplies the effective dates, prior year, thresholds, higher-income rules, withholding and installment shares and penalty line numbers. Check [Form 2210](https://www.irs.gov/pub/irs-prior/f2210--2025.pdf), [IRS instructions](https://www.irs.gov/pub/irs-prior/i2210--2025.pdf), [Form 1040-ES](https://www.irs.gov/pub/irs-prior/f1040es--2025.pdf), [FTB 5805](https://www.ftb.ca.gov/forms/2025/2025-5805.pdf) and [California instructions](https://www.ftb.ca.gov/forms/2025/2025-5805-instructions.html) for that year. Adjust for weekends and legal holidays. For example, the regular June deadline in the 2025 edition is June 16. The calendar does not apply special postponements.
@@ -212,7 +221,7 @@ Run `TwoWagePhotosHandOffCareWithoutCollectingProviderIds` and `Finance2025TwoWa
 
 ## Testing the 2025 transfer
 
-Use TaxPrep 0.30.2 with this client. `scripts/build-official-kit.py` consumes the same pinned 2025 files including Schedule EIC, Schedule 3 and Schedule B-2 and checks the agent table digests. After reviewing a new edition, regenerate the original form resource separately, inspect each widget and update `ReturnForms2026.OfficialPin` only after verification. Use `--check` for read-only comparison.
+Use TaxPrep 0.30.3 with this client. `scripts/build-official-kit.py` consumes the same pinned 2025 files including Schedule EIC, Schedule 3 and Schedule B-2 and checks the agent table digests. After reviewing a new edition, regenerate the original form resource separately, inspect each widget and update `ReturnForms2026.OfficialPin` only after verification. Use `--check` for read-only comparison.
 
 ```powershell
 python scripts/build-official-kit.py artifacts/public-forms/2025 ../CSweet.Agent.Finance.TaxPrep --check

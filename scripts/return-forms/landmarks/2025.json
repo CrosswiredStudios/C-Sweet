@@ -1,5 +1,8 @@
 {
   "year": 2025,
+  "SocialSecurityFields": {
+    "S3": [{"page": 1, "columns": {"*": 540}, "rows": {"11": 462}}]
+  },
   "DependentFields": {
     "1040": [
       {"page": 1, "columns": {"*0": 198, "*1": 306}, "rows": {"first": 315, "last": 327, "ssn": 339, "relation": 351}},

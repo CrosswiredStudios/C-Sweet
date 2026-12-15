@@ -23,11 +23,13 @@ const Installments=(()=>{
     // Only refundable credits enter Form 2210 line 3. An extension payment
     // on Schedule 3 is neither withholding nor a refundable credit.
     const tax=us?Math.max(0,dollars(f["24"])-get("27a")-get("28")):dollars(f["64"]);
-    const withheld=us?get("25d"):get("71")+get("73");
+    // Form 2210 treats Schedule 3 line 11 as withholding, unlike line 10.
+    const excess=us?dollars(data.lines.S3?.["11"]??0):0;
+    const withheld=us?get("25d")+excess:get("71")+get("73");
     const paid=cents(us?p.Federal:p.Estimates), credit=us?0:cents(p.Applied);
     const extension=cents(us?p.FederalExtension:p.Extension);
     if(us ? get("24")!==get("22")+get("23") || get("26")!==Math.round(paid/100) ||
-       get("31")!==Math.round(extension/100) || get("32")!==get("27a")+get("28")+get("31") :
+       get("31")!==Math.round(extension/100)+excess || get("32")!==get("27a")+get("28")+get("31") :
        get("64")!==get("48")+get("61")+get("62") || get("63") ||
        get("72")!==Math.round((paid+credit+extension)/100))
       throw Error("Reconcile estimated payments, credits and tax before checking installments.");

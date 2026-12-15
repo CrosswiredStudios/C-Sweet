@@ -9,7 +9,7 @@ namespace CSweet.TaxEngine.Forms;
 
 public static partial class ReturnForms2026
 {
-    private const string OfficialPin = "75EC77808DC6FF0685E2DB67F1F67D47E2F105900D3BDD69EE2FF9A84B1AE9D8";
+    private const string OfficialPin = "252194B9D8A24A829DD8B0F13AC6C395FA455881F5A7F85BE0686569D161F8AA";
     private const string Witness = "CA-W2/1 ", WagePayments = "CA-W2/2 ", SchedulePayments = "CA-E/2 ";
 
     private const string ScheduleWitness = "CA-E/1 ", Roster = "CA-ROWS/1 ", EntityWitness = "CA-LLC/1 ";
@@ -358,8 +358,10 @@ public static partial class ReturnForms2026
         {
             refundable = Limits.Refundable, floor = Limits.EarnedFloor, rateBps = Limits.EarnedRate * 10000
         } : null;
+        bool multipleJobs = evidence?.Jobs.Length > 1;
         var supplemental = business ? null : new[] { "6251", "CAP", "S2" }
-            .Concat(childLimits == null ? [] : new[] { "2441", "CA3506", "S3" })
+            .Concat(childLimits == null ? [] : new[] { "2441", "CA3506" })
+            .Concat(childLimits != null || multipleJobs ? new[] { "S3" } : [])
             .Where(kind => !originals.ContainsKey(kind)).ToDictionary(kind => kind, Original);
         var assembly = JsonSerializer.Deserialize<JsonElement>(ReadSource(source, "assembly.json"))
             .GetProperty(business ? "business" : "personal");
@@ -370,8 +372,8 @@ public static partial class ReturnForms2026
         {
             var deposit = assembly.GetProperty("deposit");
             var us = deposit.GetProperty("federal");
-            // A private care credit can turn an original balance into a refund.
-            if (childLimits != null || lines["1040"].GetValueOrDefault("35a") >= 2 * deposit.GetProperty("minimum").GetInt32())
+            // A care credit or excess withholding can turn an original balance into a refund.
+            if (multipleJobs || childLimits != null || lines["1040"].GetValueOrDefault("35a") >= 2 * deposit.GetProperty("minimum").GetInt32())
                 splitPlan = Encoding.UTF8.GetBytes(ReadSource(source, us.GetProperty("split").GetString() + ".plan.json"));
         }
         // Vouchers are never part of a return or a member copy. The private review can
@@ -392,6 +394,7 @@ public static partial class ReturnForms2026
         var data = JsonSerializer.Serialize(new
         {
             payments, vouchers, partnershipReview, assembly, splitPlan, supplemental, childLimits,
+            socialWageCap = Limits.SeWageCap,
             rentalAllowanceStart = Limits.PassiveCeiling - Limits.PassiveMaximum / Limits.PassiveRate,
             stateOnlyScheduleA = lines.TryGetValue("A", out var scheduleA) &&
                 scheduleA["17"] <= (sheets.First(x => x.Kind == "1040").Get("status") == 2 ? Limits.JointStandard : Limits.SingleStandard),
@@ -421,6 +424,7 @@ public static partial class ReturnForms2026
             using var dependents = new StreamReader(TransferResource("dependents.js"));
             using var residence = new StreamReader(TransferResource("residence.js"));
             using var partnerNotice = new StreamReader(TransferResource("partner-notice.js"));
+            using var social = new StreamReader(TransferResource("social.js"));
             using var installments = new StreamReader(TransferResource("installments.js"));
             using var renter = new StreamReader(TransferResource("renter.js"));
             using var paymentGuide = new StreamReader(TransferResource("payments.js"));
@@ -431,6 +435,7 @@ public static partial class ReturnForms2026
                 .Replace("__OFFLINE_DEPENDENTS__", dependents.ReadToEnd(), StringComparison.Ordinal)
                 .Replace("__OFFLINE_RESIDENCE__", residence.ReadToEnd(), StringComparison.Ordinal)
                 .Replace("__OFFLINE_PARTNER_NOTICE__", partnerNotice.ReadToEnd(), StringComparison.Ordinal)
+                .Replace("__OFFLINE_SOCIAL_SECURITY__", social.ReadToEnd(), StringComparison.Ordinal)
                 .Replace("__OFFLINE_INSTALLMENTS__", installments.ReadToEnd(), StringComparison.Ordinal)
                 .Replace("__OFFLINE_RENTER__", renter.ReadToEnd(), StringComparison.Ordinal)
                 .Replace("__OFFLINE_PAYMENTS__", paymentGuide.ReadToEnd(), StringComparison.Ordinal)
