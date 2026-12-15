@@ -143,7 +143,7 @@ public static class PipelineAuthority
         return await ProviderGapAsync(db, org, spec, now, ct, branches[0].Build == null);
     }
 
-    private static async Task<string?> ProviderGapAsync(CSweetDbContext db, Guid org, WorkDeliveryBuildSpecification spec,
+    internal static async Task<string?> ProviderGapAsync(CSweetDbContext db, Guid org, WorkDeliveryBuildSpecification spec,
         DateTimeOffset now, CancellationToken ct, bool requiresLiveWeb = false)
     {
         var certified = await (from e in db.ToolchainInstallationEligibilities

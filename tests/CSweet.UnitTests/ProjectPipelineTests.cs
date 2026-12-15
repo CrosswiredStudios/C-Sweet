@@ -1,4 +1,6 @@
 using System.IO.Compression;
+using CSweet.Application.SourceControl;
+using CSweet.Contracts.SourceControl;
 using CSweet.Agent.SDK;
 using CSweet.Infrastructure.Setup;
 using Microsoft.AspNetCore.DataProtection;
@@ -98,7 +100,7 @@ public sealed class ProjectPipelineTests
                     ExecutionNode = new ExecutionNode { Id = Guid.NewGuid(), LastHeartbeatAt = now, Status = ExecutionNodeStatus.Ready } },
                 new ToolchainAdapterDefinitionRecord { Id = definition, ProviderPackageId = "test.adapter",
                     ProviderPackageVersion = "1.0.0", DefinitionJson = """
-                    {"recipes":[{"key":"vite.static.v1","operations":["build"],"targetKeys":["web"],
+                    {"allowedDependencyRegistryHosts":["registry.npmjs.org"],"recipes":[{"key":"vite.static.v1","operations":["build"],"targetKeys":["web"],
                       "configurationSchema":{"type":"object","additionalProperties":false,"properties":{}},
                       "requiredEnvironmentProfileKeys":[],"certificationFixtures":[]}],"requiredExecutableVersions":{},
                       "outputPolicy":{"maximumTotalBytes":1024},"supportedContentTypes":["text/html"],"previewModes":["live-web"]}
@@ -239,6 +241,128 @@ public sealed class ProjectPipelineTests
         Assert.Equal(2, await restarted.AgentPlatformEventOutbox.CountAsync(e =>
             e.EventType == WorkDeliveryCapabilities.Changed && e.TargetInstallationId == builder));
         Assert.Single(await restarted.AgentPlatformEventOutbox.Where(e => e.EventType == ProjectPipelineCapabilities.Changed).ToListAsync());
+        if (policy == "delegated")
+            await ReviewPinnedBuildAsync(options, ownerId, org, project, definition, provider);
+    }
+
+    private static async Task ReviewPinnedBuildAsync(DbContextOptions<CSweetDbContext> options, Guid ownerId, Guid org,
+        Guid project, Guid definition, Guid provider)
+    {
+        var host = new LockHost();
+        await using var db = new CSweetDbContext(options);
+        var user = (await db.CoreOrganizationUsers.SingleAsync(u => u.Id == ownerId)).ApplicationUserId!.Value;
+        var build = await db.DeliveryBuilds.AsTracking().SingleAsync();
+        var run = await db.Set<PipelineRun>().AsTracking().SingleAsync();
+        build.Status = run.Status = "Failed";
+        build.FailureCode = "node-toolchain-failed";
+        build.FailureSummary = "npm error code ENOTCACHED";
+        var stage = Guid.NewGuid();
+        db.Add(new QualityReservation { Id = Guid.NewGuid(), WorkstreamId = project, RunId = run.Id, StageId = stage, Status = "Queued" });
+        await db.SaveChangesAsync();
+        var card = Assert.Single(await OverviewIssueReader.PipelineAttentionAsync(db, org, ownerId, default));
+        Assert.Equal("Review packages", Assert.Single(card.Actions).Label);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => PipelinePackageReview.ReviewAsync(db, host, org, project, Guid.NewGuid(), null, default));
+        var pending = await PipelinePackageReview.ReviewAsync(db, host, org, project, user, null, default);
+        Assert.NotNull(pending!.Hold);
+        var old = await db.ToolchainAdapterDefinitions.SingleAsync(d => d.Id == definition);
+        var next = Guid.NewGuid();
+        var installation = await db.AgentInstallations.AsTracking().Include(x => x.PackageVersion).SingleAsync(i => i.Id == provider);
+        installation.PackageVersion!.Version = "1.2.0";
+        db.Add(new ToolchainAdapterDefinitionRecord { Id = next, Key = old.Key, ProviderPackageId = old.ProviderPackageId,
+            ProviderPackageVersion = "1.2.0", DefinitionJson = old.DefinitionJson.Insert(1, "\"dependencyRestore\":\"npm-pinned-v1\",") });
+        db.Add(new ToolchainInstallationEligibilityRecord { Id = Guid.NewGuid(), OrganizationId = org,
+            ProviderInstallationId = provider, ToolchainDefinitionId = next, ExpiresAt = DateTimeOffset.UtcNow.AddDays(1),
+            EnvironmentProfileKey = "linux-x64", EnvironmentImageDigest = "sha256:" + new string('a',64) });
+        await db.SaveChangesAsync();
+        await Assert.ThrowsAsync<InvalidOperationException>(() => PipelinePackageReview.ReviewAsync(db, host, org, project, user, pending.Digest, default));
+        Assert.Empty(db.ComputeProjectPackages);
+        var ready = await PipelinePackageReview.ReviewAsync(db, host, org, project, user, null, default);
+        Assert.Null(ready!.Hold);
+        Assert.True(ready.ChangeProvider);
+        Assert.Single(ready.Packages);
+        await PipelinePackageReview.ReviewAsync(db, host, org, project, user, ready.Digest, default);
+        await using var replay = new CSweetDbContext(options);
+        Assert.Null(await PipelinePackageReview.ReviewAsync(replay, host, org, project, user, ready.Digest, default));
+        Assert.Single(replay.ComputeProjectPackages);
+        Assert.Equal(stage, (await replay.Set<QualityReservation>().SingleAsync()).StageId);
+        var queued = await replay.Set<PipelineRun>().SingleAsync(r => r.Status == "Queued");
+        Assert.Equal(build.SourceRevision, queued.CommitSha);
+        Assert.Equal(next, ProjectPipelines.Definition(await replay.Set<ProjectPipeline>().SingleAsync(p => p.Status == "Active")).Build.ToolchainDefinitionId);
+        await new DeliveryEvidenceCapabilityHandler(replay, TimeProvider.System,
+            new ExecutionWorkloadOrchestrator(replay, TimeProvider.System),
+            new DeliveryBuildRecoveryTests.Images(false), null).AdvancePipelineAsync(queued.Id, default);
+        var resumed = await replay.DeliveryBuilds.AsTracking().SingleAsync(b => b.ToolchainDefinitionId == next);
+        var assignment = await replay.ExecutionWorkloadAssignments.AsTracking().SingleAsync(a => a.DeliveryBuildId == resumed.Id);
+        var pin = ready.Packages.Single();
+        Task<bool> Allowed() => BuildPackageRestore.AuthorizedAsync(replay, resumed, assignment.AgentRuntimeInstanceId!.Value,
+            "sha256:" + new string('a',64), pin, default);
+        Assert.False(await Allowed());
+        assignment.Status = ExecutionAssignmentStatus.Running;
+        resumed.Status = "Claimed";
+        resumed.LeaseExpiresAt = DateTimeOffset.UtcNow.AddMinutes(5);
+        resumed.ClaimId = Guid.NewGuid();
+        await replay.SaveChangesAsync();
+        Assert.True(await Allowed());
+        replay.ComputeProjectPackages.Remove(await replay.ComputeProjectPackages.SingleAsync());
+        await replay.SaveChangesAsync();
+        Assert.False(await Allowed());
+    }
+
+    private sealed class LockHost : ITrustedSourceControlHostClient
+    {
+        public Task<TrustedWorkspaceSnapshot> PrepareInternalWorkspaceAsync(InternalGitWorkspaceRequest request, CancellationToken cancellationToken = default)
+        {
+            var bytes = PackageArchive();
+            return Task.FromResult(new TrustedWorkspaceSnapshot("build", request.ExpectedSha!, false, bytes, new string('d',64),1,bytes.Length));
+        }
+        public Task<TrustedWorkspaceSnapshot> PrepareWorkspaceAsync(TrustedWorkspaceSnapshotRequest request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<TrustedInstallationDescriptor> DescribeInstallationAsync(long installationId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<TrustedRepositoryDescriptor>> ListRepositoriesAsync(long installationId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<TrustedMergeResult> MergeAsync(TrustedMergeRequest request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    }
+
+    private static byte[] PackageArchive(string registry = "registry.npmjs.org")
+    {
+        using var buffer = new MemoryStream();
+        using (var zip = new ZipArchive(buffer, ZipArchiveMode.Create, true))
+        using (var stream = zip.CreateEntry("package-lock.json").Open())
+            JsonSerializer.Serialize(stream, new { packages = new Dictionary<string,object> {
+                ["node_modules/vite"] = new { resolved = $"https://{registry}/vite/-/vite-8.4.4.tgz",
+                    integrity = "sha512-" + Convert.ToBase64String(System.Security.Cryptography.SHA512.HashData("package"u8)) } } });
+        return buffer.ToArray();
+    }
+
+    [Fact]
+    public async Task LockedRestoreRechecksAuthorityAndIntegrityEvenAfterCacheHits()
+    {
+        var source = PackageArchive();
+        var manifest = BuildPackageRestore.ReadLock(source);
+        var id = Guid.NewGuid();
+        var key = BuildPackageRestore.Key(id, manifest.LockfileSha256, manifest.Packages.Single());
+        var allowed = false;
+        var calls = 0;
+        using var cache = new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions());
+        BuildPackageRestore NewBroker(Guid build) => new(build, (_,_) => Task.FromResult(allowed), (_,_) =>
+            { calls++; return Task.FromResult("package"u8.ToArray()); }, cache);
+        var broker = NewBroker(id);
+        Assert.Throws<InvalidDataException>(() => BuildPackageRestore.ReadLock(PackageArchive("example.test")));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => broker.GetAsync(key + "x", source, default));
+        Assert.Null(await broker.GetAsync(key, source, default));
+        Assert.Equal(0,calls);
+        allowed = true;
+        Assert.Equal("package"u8.ToArray(), await broker.GetAsync(key, source, default));
+        Assert.NotNull(await broker.GetAsync(key, source, default));
+        allowed = false;
+        Assert.Null(await broker.GetAsync(key, source, default));
+        Assert.Equal(1,calls);
+        var second = Guid.NewGuid();
+        var nextKey = BuildPackageRestore.Key(second, manifest.LockfileSha256, manifest.Packages.Single());
+        Assert.Null(await NewBroker(second).GetAsync(nextKey, source, default));
+        allowed = true;
+        Assert.NotNull(await NewBroker(second).GetAsync(nextKey, source, default));
+        Assert.Equal(1,calls);
+        var invalid = new BuildPackageRestore(id, (_,_) => Task.FromResult(true), (_,_) => Task.FromResult(new byte[]{1}));
+        await Assert.ThrowsAsync<InvalidDataException>(() => invalid.GetAsync(key, source, default));
     }
 
     [Theory, Trait("Category", "AgentHarness")]

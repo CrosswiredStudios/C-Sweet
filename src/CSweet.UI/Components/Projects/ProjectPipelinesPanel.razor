@@ -47,6 +47,33 @@
         }
         @if (data.Definitions.Count > 0)
         {
+            @if (Owner && _packages is { } packages)
+            {
+                <section aria-label="Review build dependencies">
+                    <h3>Review build dependencies</h3>
+                    <p>@packages.Commits.Length QA builds need an offline restore. Approval allows these exact URLs and SHA-512 hashes for this project's builds and Compute workspaces. Revoke them in Compute.</p>
+                    <details>
+                        <summary>@packages.Packages.Length new packages · @string.Join(", ", packages.Commits.Select(c => c[..Math.Min(8, c.Length)]))</summary>
+                        @foreach (var pin in packages.Packages)
+                        {
+                            <p style="overflow-wrap:anywhere">@pin.Url<br /><code>@pin.Integrity</code></p>
+                        }
+                    </details>
+                    @if (packages.Hold != null)
+                    {
+                        <p role="status">@packages.Hold <a href="/settings/toolchains">Toolchains</a></p>
+                    }
+                    else
+                    {
+                        @if (packages.ChangeProvider)
+                        {
+                            <p>This also activates a new pipeline revision using certified provider @packages.ProviderVersion (installation @packages.ProviderInstallation) with the same repository, recipe and target.</p>
+                        }
+                        <MudButton Disabled="_busy" Color="Color.Primary" Variant="Variant.Filled"
+                            OnClick="@(() => RefreshAsync($"packages?digest={packages.Digest}"))">Approve and resume builds</MudButton>
+                    }
+                </section>
+            }
             <p>Development · <a href="@DevelopmentUrl">Latest healthy build</a> · @(data.Development?.CommitSha ?? "Awaiting first deployment")</p>
             <p>QA · @(data.ReviewingStageId.HasValue ? "Reserved" : "Available") · @data.QueueLength waiting</p>
             @if (data.Quality is { } qa) { <p><a href="@qa.AccessReference">QA build @qa.CommitSha</a> · generation @qa.Generation</p> }
@@ -74,6 +101,10 @@
     [Parameter] public Guid ProjectId { get; set; }
     [Parameter] public bool Owner { get; set; }
     private ProjectPipelineSnapshot? _snapshot;
+    private sealed record Pin(string Url, string Integrity);
+    private sealed record PackageReview(string Digest, string[] Commits, Pin[] Packages, string? ProviderVersion,
+        Guid? ProviderInstallation, bool ChangeProvider, string? Hold);
+    private PackageReview? _packages;
     private string? _problem;
     private bool _busy;
     private string Api => $"api/core/organizations/{OrganizationId}/workstreams/{ProjectId}/pipeline";
@@ -84,6 +115,7 @@
         if (_loaded == Api) return;
         _loaded = Api;
         _snapshot = null;
+        _packages = null;
         await LoadAsync();
     }
     private Task LoadAsync() => RefreshAsync(null);
@@ -102,7 +134,17 @@
                 result.EnsureSuccessStatusCode();
             }
             var data = await Http.GetFromJsonAsync<ProjectPipelineSnapshot>(api);
-            if (api == Api) _snapshot = data;
+            if (api == Api) { _snapshot = data; _packages = null; }
+            if (Owner && data?.Runs.Any(r => r.Status == "Failed") == true)
+            {
+                using var response = await Http.GetAsync($"{api}/packages");
+                response.EnsureSuccessStatusCode();
+                if (response.StatusCode != System.Net.HttpStatusCode.NoContent)
+                {
+                    var review = await response.Content.ReadFromJsonAsync<PackageReview>();
+                    if (api == Api) _packages = review;
+                }
+            }
         }
         catch (Exception e) when (e is HttpRequestException or System.Text.Json.JsonException or TaskCanceledException)
         { _problem = "Pipeline request failed. Refresh and check project access or the active review."; }
