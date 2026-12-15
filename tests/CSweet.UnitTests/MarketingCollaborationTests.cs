@@ -246,6 +246,73 @@ public sealed class MarketingCollaborationTests
         });
     }
 
+    [Fact]
+    public async Task ProductPhotoRequiresReviewAndRecoversOnlyTheMatchingJob()
+    {
+        var org=Guid.NewGuid();
+        var campaign=Guid.NewGuid();
+        var artist=new MarketingAgent(Guid.NewGuid(),Guid.NewGuid(),"Robin","Artist",[ProductPhotoBrief.Capability],false,[],[]);
+        var lead=artist with { Id=Guid.NewGuid(), Name="Alex", Skills=[] };
+        var state=new MarketingSnapshot(1,"UTC",null,"Cafe",new(),[lead,artist],[],[]) { MemberId=Guid.NewGuid() };
+        var api=new Conversation(org,artist.Id,state.MemberId) { Product=true };
+        var realtime=new Realtime();
+        await using var root=Services(api,realtime);
+        await using var renderer=new Panel(root,root.GetRequiredService<ILoggerFactory>());
+        MediaAssetResponse? selected=null;
+        var parameters=new Dictionary<string,object?>
+        {
+            [nameof(ProductStudio.OrganizationId)]=org,[nameof(ProductStudio.State)]=state,
+            [nameof(ProductStudio.Brand)]=new BrandKit { Style="Private style", Offer="Private offer" },
+            [nameof(ProductStudio.CampaignId)]=campaign,
+            [nameof(ProductStudio.Apply)]=EventCallback.Factory.Create<MediaAssetResponse>(this,x=>selected=x)
+        };
+        await renderer.Dispatcher.InvokeAsync(async()=>
+        {
+            await renderer.MountProduct(parameters);
+            Assert.False(api.PrivateRoom);
+            await renderer.Click("Open private workspace with Robin");
+            Assert.True(api.PrivateRoom);
+            await renderer.Click("product.png");
+            await renderer.Click("Fill and crop");
+            await renderer.Click("Square 1080 \u00d7 1080");
+            await renderer.Click("Review request \u00b7 2 PNG");
+            Assert.Empty(api.Requests);
+            await renderer.Click("Send to Robin");
+            var sent=Assert.Single(api.Requests);
+            Assert.Equal(api.Asset,Assert.Single(sent.AttachmentMediaAssetIds!));
+            Assert.DoesNotContain("Private",sent.Content);
+            var brief=ProductPhotoBrief.Parse(sent.Content);
+            Assert.Equal(campaign,brief.CampaignId);
+            Assert.Equal("original",brief.Treatment);
+            Assert.Equal(["cover","contain"],brief.Layouts.Select(l=>l.Fit));
+            if (Environment.GetEnvironmentVariable("KAI_PHOTO_PROOF") is { Length:>0 } path)
+                await File.WriteAllTextAsync(Path.Combine(path,"studio.txt"),sent.Content);
+            await renderer.Click("Review request \u00b7 2 PNG");
+            Assert.True(renderer.Disabled("Send to Robin"));
+            await renderer.Click("Back to edit");
+            api.Finished=true;
+            realtime.Reconnect();
+            await renderer.Click("Refresh results");
+            Assert.Null(selected);
+            await renderer.Click("Use in post");
+            Assert.Equal(api.Result,selected!.Id);
+            Assert.True(selected.Generated);
+            Assert.Single(api.Requests);
+            Assert.Equal(0,api.WorkspaceWrites);
+        });
+        await using var reopened=new Panel(root,root.GetRequiredService<ILoggerFactory>());
+        await reopened.Dispatcher.InvokeAsync(async()=>
+        {
+            selected=null;
+            await reopened.MountProduct(parameters);
+            await reopened.Click("Open private workspace with Robin");
+            Assert.Null(selected);
+            await reopened.Click("Use in post");
+            Assert.Equal(api.Result,selected!.Id);
+            Assert.Single(api.Requests);
+        });
+    }
+
     private sealed class Navigation : NavigationManager
     {
         public Navigation(Guid org) => Initialize("https://localhost/", $"https://localhost/organizations/{org}/marketing");
@@ -267,6 +334,9 @@ public sealed class MarketingCollaborationTests
         public readonly Guid Asset=Guid.NewGuid();
         public readonly List<SendCommunicationMessageRequest> Requests=[];
         public bool PrivateRoom,ReadStream;
+        public bool Product,Finished;
+        public readonly Guid Result=Guid.NewGuid();
+        private readonly Guid job=Guid.NewGuid();
         public bool Pending, LibraryInCurrentRoom;
         public int HistoryReads, TurnReads;
         private readonly Guid room=Guid.NewGuid();
@@ -289,6 +359,17 @@ public sealed class MarketingCollaborationTests
             if (path == "/api/media-assets/library" && request.Method == HttpMethod.Get)
             {
                 Assert.Contains($"conversationId={room}",request.RequestUri!.Query);
+                if (Product)
+                {
+                    Assert.Contains("requests=true",request.RequestUri.Query);
+                    var output=new MediaAssetResponse(Result,"feed.png","image/png",45,new string('b',64),1080,1350,null,now) { Generated=true };
+                    var other=output with { Id=Guid.NewGuid(), FileName="wrong.png" };
+                    return Ok(new MediaLibraryPage([new(other,Guid.NewGuid(),room,"edit","",null),
+                        new(other,job,Guid.NewGuid(),"edit","",null),new(output,job,room,"edit","",null)],[],false)
+                    {
+                        Requests=Requests.Count==0 ? [] : [new(job,history.Last().Id,Finished?"Succeeded":"Running",null)]
+                    });
+                }
                 var file = new MediaAssetResponse(Asset,"cover.jpg","image/jpeg",43,new string('a',64),null,null,null,now);
                 return Ok(new MediaLibraryPage([new(file,Guid.NewGuid(),LibraryInCurrentRoom ? room : Guid.NewGuid(),
                     "edit","owner",null)],[],false));
@@ -297,6 +378,11 @@ public sealed class MarketingCollaborationTests
             {
                 var chat=(await request.Content!.ReadFromJsonAsync<CreateCommunicationChatRequest>(ct))!;
                 PrivateRoom=chat.IsPrivate && chat.IsDirect && chat.ParticipantOrganizationUserIds.SequenceEqual([person]);
+                if (Product && history.Count==0)
+                    history.Add(new(Guid.NewGuid(),1,room,member,"Me","Human","Source photo",now)
+                    {
+                        Attachments=[new(Guid.NewGuid(),Guid.NewGuid(),"product.png","image/png",43,new string('a',64)){ MediaAssetId=Asset }]
+                    });
                 return Ok(new CommunicationChatResponse(room,"Robin",null,true,true,false,false,now,
                     [new(member,"Me","Human",""),new(person,"Robin","Agent","")],null,null,0));
             }
@@ -325,6 +411,7 @@ public sealed class MarketingCollaborationTests
             Requests.Add(send);
             turn=Guid.NewGuid();
             var message=new CommunicationHubMessageResponse(Guid.NewGuid(),history.Count+1,room,member,"Me","Human",send.Content,now,turn);
+            if (Product) message=message with { Attachments=history.First().Attachments };
             history.Add(message);
             current=new(turn,org,room,message.Id,null,"Queued",1,"",null,null,now,null,null,null,null,0)
                 { TargetAgentOrganizationUserId=person };
@@ -343,6 +430,11 @@ public sealed class MarketingCollaborationTests
         {
             Component=(StudioChat)InstantiateComponent(typeof(StudioChat));
             id=AssignRootComponentId(Component);
+            return RenderRootComponentAsync(id,ParameterView.FromDictionary(parameters));
+        }
+        public Task MountProduct(Dictionary<string,object?> parameters)
+        {
+            id=AssignRootComponentId(InstantiateComponent(typeof(ProductStudio)));
             return RenderRootComponentAsync(id,ParameterView.FromDictionary(parameters));
         }
         public Task MountWorkspace(Guid org)
@@ -369,8 +461,10 @@ public sealed class MarketingCollaborationTests
             new Dictionary<string,object?> { [nameof(StudioChat.Open)] = open }));
         public Task ChangeCampaign() => RenderRootComponentAsync(id, ParameterView.FromDictionary(
             new Dictionary<string,object?> { [nameof(StudioChat.CampaignId)] = Guid.NewGuid() }));
-        public async Task Click(string label)
+        public bool Disabled(string label) => Button(label).Any(x=>x.FrameType==RenderTreeFrameType.Attribute && x.AttributeName=="disabled" && x.AttributeValue is true);
+        private RenderTreeFrame[] Button(string label)
         {
+            var seen=new List<string>();
             foreach (var node in Descendants(id))
             {
                 var frames=GetCurrentRenderTreeFrames(node);
@@ -379,15 +473,20 @@ public sealed class MarketingCollaborationTests
                     var f=frames.Array[i];
                     if(f.FrameType!=RenderTreeFrameType.Element || f.ElementName!="button") continue;
                     var button=frames.Array.Skip(i+1).Take(f.ElementSubtreeLength-1).ToArray();
-                    var text=string.Concat(button.Where(x=>x.FrameType==RenderTreeFrameType.Text).Select(x=>x.TextContent));
-                    if(text.Trim()!=label) continue;
-                    Assert.DoesNotContain(button,x=>x.FrameType==RenderTreeFrameType.Attribute && x.AttributeName=="disabled" && x.AttributeValue is true);
-                    var click=Assert.Single(button,x=>x.FrameType==RenderTreeFrameType.Attribute && x.AttributeName=="onclick");
-                    await DispatchEventAsync(click.AttributeEventHandlerId,null!,new MouseEventArgs());
-                    return;
+                    var text=string.Concat(button.Where(x=>x.FrameType is RenderTreeFrameType.Text or RenderTreeFrameType.Markup)
+                        .Select(x=>x.FrameType==RenderTreeFrameType.Text ? x.TextContent : x.MarkupContent)).Trim();
+                    seen.Add(text);
+                    if(text==label || button.Any(x=>x.FrameType==RenderTreeFrameType.Attribute && x.AttributeName=="title" && Equals(x.AttributeValue,label))) return button;
                 }
             }
-            Assert.Fail($"Button missing · {label}");
+            throw new InvalidOperationException($"Button missing {label} among {string.Join(" / ",seen)}");
+        }
+        public async Task Click(string label)
+        {
+            var button=Button(label);
+            Assert.False(Disabled(label));
+            var click=Assert.Single(button,x=>x.FrameType==RenderTreeFrameType.Attribute && x.AttributeName=="onclick");
+            await DispatchEventAsync(click.AttributeEventHandlerId,null!,new MouseEventArgs());
         }
     }
 #pragma warning restore BL0006

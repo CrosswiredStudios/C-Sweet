@@ -437,7 +437,7 @@ public sealed class MediaAssetService(
     }
 
     internal static MediaAssetResponse ToResponse(MediaAsset x) =>
-        new(x.Id, x.FileName, x.ContentType, x.SizeBytes, x.Sha256, x.Width, x.Height, x.DurationSeconds, x.CreatedAt);
+        new(x.Id, x.FileName, x.ContentType, x.SizeBytes, x.Sha256, x.Width, x.Height, x.DurationSeconds, x.CreatedAt) { Generated = x.GenAiJobId.HasValue };
 
     internal static string NormalizeContentType(string value) => value.Split(';', 2)[0].Trim().ToLowerInvariant() switch
     {

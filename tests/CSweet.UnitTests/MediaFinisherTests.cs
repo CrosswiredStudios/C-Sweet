@@ -186,6 +186,54 @@ public class MediaFinisherTests
         await File.WriteAllBytesAsync(Path.Combine(folder.FullName,"follow.review.jpg"),samples);
     }
 
+    [Fact]
+    public void ProductPhotoBandsRejectInvalidColorsDimensionsAndMultilineText()
+    {
+        var band=new MediaTitleBand("Tea: 50% off","Shop today","302347",true);
+        var export=new MediaExport(1080,1350,Format:"png") { TitleBand=band };
+        void Check(MediaExport e) => MediaFinisher.Validate(new([e],Local:true),1);
+        Check(export);
+        Assert.Throws<ArgumentException>(()=>Check(export with { TitleBand=band with { Color="black,split" } }));
+        Assert.Throws<ArgumentException>(()=>Check(export with { TitleBand=band with { Headline="A\nB" } }));
+        Assert.Throws<ArgumentException>(()=>Check(export with { Width=null,Height=null }));
+        Assert.Throws<ArgumentException>(()=>Check(export with { Format="mp4" }));
+    }
+
+    private sealed class PhotoTheoryAttribute : TheoryAttribute
+    {
+        public PhotoTheoryAttribute()
+        {
+            if (Environment.GetEnvironmentVariable("KAI_PHOTO_PROOF")==null)
+                Skip="Supply the product photo harness plans, original.png and styled-source.png.";
+        }
+    }
+
+    [PhotoTheory]
+    [InlineData("original","original.png")]
+    [InlineData("styled","styled-source.png")]
+    public async Task ProductPhotoFinishesFourRealLayoutsFromOneArtistPlan(string mode,string file)
+    {
+        var root=Environment.GetEnvironmentVariable("KAI_PHOTO_PROOF")!;
+        using var doc=JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(root,mode+".json")));
+        var plan=doc.RootElement.GetProperty("production").Deserialize<MediaProduction>(JsonSerializerOptions.Web)!;
+        Assert.Equal(mode=="original",plan.Local);
+        MediaFinisher.Validate(plan,1);
+        await using var source=File.OpenRead(Path.Combine(root,file));
+        var outputs=await MediaFinisher.ProcessAsync(plan,[new(file,"image/png",source)],default);
+        Assert.Equal(4,outputs.Count);
+        await GenAiJobWorker.ValidateOutputsAsync(outputs,default);
+        foreach (var result in outputs)
+        {
+            await using var stream=result.Content;
+            Assert.Contains(plan.Exports,e=>e.Width==result.Width && e.Height==result.Height);
+            Assert.Equal("image/png",result.ContentType);
+            stream.Position=0;
+            await using var output=File.Create(Path.Combine(root,$"{mode}-{result.Width}x{result.Height}.png"));
+            await stream.CopyToAsync(output);
+        }
+        Assert.Equal(4,outputs.DistinctBy(o=>(o.Width,o.Height)).Count());
+    }
+
     private sealed class FixtureTheoryAttribute : TheoryAttribute
     {
         public FixtureTheoryAttribute()

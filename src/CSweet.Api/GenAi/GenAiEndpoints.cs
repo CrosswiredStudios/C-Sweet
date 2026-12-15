@@ -119,7 +119,7 @@ public static class GenAiEndpoints
         });
 
         var media = endpoints.MapGroup("/api/media-assets");
-        media.MapGet("/library", async (Guid organizationId, Guid conversationId, bool? all, ClaimsPrincipal user,
+        media.MapGet("/library", async (Guid organizationId, Guid conversationId, bool? all, bool? requests, ClaimsPrincipal user,
             CSweetDbContext db, CancellationToken token) =>
         {
             if (!await CanAccessAsync(user, organizationId, db, token) ||
@@ -145,14 +145,22 @@ public static class GenAiEndpoints
                     (j.Status == CSweet.Domain.Setup.GenAiJobStatus.Queued || j.Status == CSweet.Domain.Setup.GenAiJobStatus.Running))
                 .OrderBy(j => j.CreatedAt).Take(20).Select(j => new { j.Id, j.Status, j.CreatedAt,
                     ScheduledAt = j.StartedAt == null && j.LeaseOwner == null ? j.LeaseExpiresAt : null }).ToListAsync(token);
+            // Correlate jobs only in this authorized conversation, even for a combined library.
+            var activity = requests == true ? await jobsQuery
+                .Where(j => j.ConversationId == conversationId && j.MessageId.HasValue)
+                .OrderByDescending(j => j.CreatedAt).ThenBy(j => j.Id).Take(60)
+                .Select(j => new { j.Id, j.MessageId, j.Status, j.ErrorCode }).ToListAsync(token) : [];
             return Results.Ok(new MediaLibraryPage(rows.Select(r =>
             {
                 var a = r.Asset;
                 return new LibraryAsset(new(a.Id, a.FileName, a.ContentType, a.SizeBytes, a.Sha256, a.Width, a.Height,
-                    a.DurationSeconds, a.CreatedAt), a.GenAiJobId!.Value, r.ConversationId!.Value, r.OperationTypeKey,
+                    a.DurationSeconds, a.CreatedAt) { Generated = true }, a.GenAiJobId!.Value, r.ConversationId!.Value, r.OperationTypeKey,
                     a.ProvenanceJson, a.LibraryJson == null ? null : System.Text.Json.JsonSerializer.Deserialize<LibraryReview>(a.LibraryJson));
             }).ToList(), running.Select(j => new LibraryActivity(j.Id, j.Status.ToString(), j.CreatedAt, j.ScheduledAt)).ToList(),
-                user.IsInRole(CSweet.Infrastructure.Auth.AuthenticationService.AdministratorRole)));
+                user.IsInRole(CSweet.Infrastructure.Auth.AuthenticationService.AdministratorRole))
+            {
+                Requests = activity.Select(j => new LibraryRequest(j.Id,j.MessageId!.Value,j.Status.ToString(),j.ErrorCode)).ToList()
+            });
         });
         media.MapPost("/{id:guid}/reference-copy", async (Guid id, Guid organizationId, Guid conversationId,
             ClaimsPrincipal user, CSweetDbContext db, IMediaAssetService service, CancellationToken token) =>

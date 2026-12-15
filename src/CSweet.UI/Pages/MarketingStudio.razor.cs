@@ -156,6 +156,7 @@ public partial class MarketingStudio : IDisposable
     }
     private void Edit(CampaignPost item,bool open = true)
     {
+        products = false; undo = null;
         draft = item with {};
         localTime = item.Due == default ? Local(DateTimeOffset.UtcNow).Date.AddDays(1).AddHours(10) : Local(item.Due);
         if (open) Go("Content");
@@ -208,7 +209,49 @@ public partial class MarketingStudio : IDisposable
         }
         notice = "Added to the editor. Review and save when ready.";
     }
-    private void UseAsset((Guid Id,string Name,string Format,bool Logo) asset)
+    private bool products;
+    private void UseProduct(CSweet.Contracts.GenAi.MediaAssetResponse asset)
+    {
+        products = false;
+        SetMedia(asset.Id,asset.FileName,asset.ContentType,true);
+    }
+
+    private void SetMedia(Guid id,string name,string format,bool generated)
+    {
+        BeginPostEdit();
+        var previous = (draft.MediaId,draft.MediaName,draft.Format,draft.Generated);
+        (draft.MediaId,draft.MediaName,draft.Format,draft.Generated) = (id,name,format,generated);
+        undo = () => (draft.MediaId,draft.MediaName,draft.Format,draft.Generated) = previous;
+        notice = generated ? "AI-generated media added. Verify product details and disclosure before saving."
+            : "Media added to the editor. Check the file and any disclosure requirements before saving.";
+    }
+
+    private async Task<CSweet.Contracts.GenAi.MediaAssetResponse?> Lookup(Guid id)
+    {
+        try
+        {
+            var asset = await Http.GetFromJsonAsync<CSweet.Contracts.GenAi.MediaAssetResponse>(
+                $"api/media-assets/{id}?organizationId={OrganizationId}",stop.Token);
+            if (asset?.Id == id) return asset;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or JsonException or OperationCanceledException) { }
+        notice = "Could not verify access to that file. Refresh the media library.";
+        return null;
+    }
+
+    private async Task RestoreVersion(PostVersion v)
+    {
+        var target = draft;
+        var media = v.MediaId is Guid id ? await Lookup(id) : null;
+        if (!ReferenceEquals(target,draft) || v.MediaId != media?.Id) return;
+        var previous = (draft.Caption,draft.MediaId,draft.MediaName,draft.Format,draft.Generated);
+        (draft.Caption,draft.MediaId,draft.MediaName,draft.Format,draft.Generated) =
+            (v.Caption,v.MediaId,media?.FileName,media?.ContentType,media != null && (v.Generated || media.Generated));
+        undo = () => (draft.Caption,draft.MediaId,draft.MediaName,draft.Format,draft.Generated) = previous;
+        notice = "Restored the caption and media in the editor.";
+    }
+
+    private async Task UseAsset((Guid Id,string Name,string Format,bool Logo) asset)
     {
         if (asset.Logo)
         {
@@ -219,12 +262,11 @@ public partial class MarketingStudio : IDisposable
         }
         else
         {
-            BeginPostEdit();
-            var previous = (draft.MediaId,draft.MediaName,draft.Format,draft.Generated);
-            (draft.MediaId,draft.MediaName,draft.Format,draft.Generated) = (asset.Id,asset.Name,asset.Format,false);
-            undo = () => (draft.MediaId,draft.MediaName,draft.Format,draft.Generated) = previous;
+            var target = (org,plan.Id,tab,reviewId);
+            var post = draft;
+            if (await Lookup(asset.Id) is { } file && target == (org,plan.Id,tab,reviewId) && ReferenceEquals(post,draft))
+                SetMedia(file.Id,file.FileName,file.ContentType,file.Generated);
         }
-        notice = "Media added to the editor. Check the file and any disclosure requirements before saving.";
     }
     private void Init()
     {

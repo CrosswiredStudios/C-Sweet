@@ -81,7 +81,11 @@ public sealed record CampaignRevision(DateTimeOffset At, string Name, string Goa
 public sealed record StudioDecision(DateTimeOffset At, Guid Actor, Guid? CampaignId, string Summary);
 public sealed record PublisherDirectory(Guid Installation, Guid RequestId, DateTimeOffset Requested,
     DateTimeOffset? Received, PublicationAccount[] Accounts);
-public sealed record PostVersion(DateTimeOffset At, string Caption, Guid? MediaId, string Channel, string? MediaName);
+public sealed record PostVersion(DateTimeOffset At, string Caption, Guid? MediaId, string Channel, string? MediaName)
+{
+    public string? Format { get; init; }
+    public bool Generated { get; init; }
+}
 public sealed record CampaignPost
 {
     public Guid Id { get; set; }
