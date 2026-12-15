@@ -89,6 +89,35 @@ public sealed class CampaignStudioTests
     }
 
     [Fact]
+    public async Task ProductPhotoDraftPreservesMediaHistoryAndRequiresCopyForReview()
+    {
+        await using var f=await Fixture.Create();
+        var campaign=await Seed(f);
+        var owner=(await Get(f)).MemberId;
+        var photo=Guid.NewGuid();
+        var room=Guid.NewGuid();
+        var job=Guid.NewGuid();
+        f.Db.GenAiJobs.Add(new() { Id=job, OrganizationId=f.Organization, ConversationId=room,
+            Status=CSweet.Domain.Setup.GenAiJobStatus.Succeeded });
+        f.Db.MediaAssets.Add(new() { Id=photo, OrganizationId=f.Organization, ContentType="image/png",
+            GenAiJobId=job, Sha256=new string('a',64),FileName="product.png" });
+        f.Db.ConversationParticipants.Add(new(){ Id=Guid.NewGuid(),ConversationId=room,OrganizationUserId=owner });
+        await f.Db.SaveChangesAsync();
+        MarketingAction Save(CampaignPost post) => new(0,"post",post.Id,campaign,Post:post,LocalTime:new(2027,1,5,10,30,0));
+        await Act(f,Save(new() { MediaId=photo, Channel="Social" }));
+        var draft=Assert.Single((await Get(f)).Board.Posts);
+        Assert.True(draft.Generated);
+        Assert.Equal("Draft",draft.Stage);
+        await Assert.ThrowsAsync<ArgumentException>(()=>Act(f,Save(draft with { Stage="Review" })));
+        await Assert.ThrowsAsync<ArgumentException>(()=>Act(f,new(0,"remind",draft.Id,campaign)));
+        await Act(f,Save(draft with { Caption="New product",MediaId=null }));
+        var previous=Assert.Single(Assert.Single((await Get(f)).Board.Posts).History);
+        Assert.Equal(photo,previous.MediaId);
+        Assert.Equal("image/png",previous.Format);
+        Assert.True(previous.Generated);
+    }
+
+    [Fact]
     public async Task MediaLinkChecksClaimRightsAndCurrentConversationMembership()
     {
         await using var f=await Fixture.Create();
