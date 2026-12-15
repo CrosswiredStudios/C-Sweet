@@ -141,7 +141,7 @@ const TaxPdf = (() => {
   // Static attachment pages use the same reviewed rows as the print view.
   // Only hex-encoded text enters the PDF stream. All offsets count ASCII bytes.
   const statementFont="<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>";
-  function recipientInk(guide,text,rule,accent,mute) {
+  function recipientInk(guide,text,rule,accent,mute,forMember) {
     const compact=guide.sections.length>7;
     let y=633;
     for(const [heading,body] of guide.sections) {
@@ -163,7 +163,7 @@ const TaxPdf = (() => {
     if(y<97) throw Error("The K-1 instructions exceed one page. Review this year's layout.");
     text("Full instructions · "+guide.source,48,98,516,10,mute);
     rule(85,0.7,accent);
-    text("Private review copy. Keep this guide out of the returns.",48,64,428,10,mute);
+    text(forMember?"Member instructions. Keep this guide out of the returns.":"Private review copy. Keep this guide out of the returns.",48,64,428,10,mute);
     text("1 of 1",564,64,60,10,mute,true);
   }
 
@@ -177,7 +177,7 @@ const TaxPdf = (() => {
     if(!Number.isInteger(year) || year<1900 || year>9999 || (details.length>6 && !combined) || lastRule<=85 ||
         (spec.guide ? rows.length!==0 || details.length!==0 || spec.notice ||
           !/^(CA)?K1Guide-\d{2}$/.test(spec.id) || !spec.guide.sections.length :
-          spec.notice ? rows.length!==0 || !/^K3Notice-\d{2}$/.test(spec.id) : !rows.length) ||
+          spec.notice ? rows.length!==0 || !/^(K3|B2)Notice-\d{2}$/.test(spec.id) : !rows.length) ||
         rows.length>(spec.id==="CA568-B21" && details.length===3?13:10)) throw Error("Check the attachment layout and year.");
     const navy="0.08 0.16 0.23", accent="0.04 0.32 0.31", mute="0.25 0.31 0.37";
     let ink="";
@@ -198,13 +198,15 @@ const TaxPdf = (() => {
     text(title,48,690,516,22);
     text(subtitle,48,666,516,13,mute);
     if(spec.guide) {
-      recipientInk(spec.guide,text,rule,accent,mute);
+      recipientInk(spec.guide,text,rule,accent,mute,form==="member");
       return ink;
     }
     details.forEach((detail,i)=>text(detail,48,625-i*22,516,11));
     if(spec.notice) {
       rule(85,0.7,accent);
-      text(identified?"Private review copy. Verify the notice and recipient before use.":
+      if(form==="member" && !identified) throw Error("Complete the notice identities first.");
+      text(form==="member"?"Partner notice. Keep with your records.":
+        identified?"Private review copy. Verify the notice and recipient before use.":
         "Incomplete review copy. Add the partnership and recipient names before use.",48,64,428,10,mute);
       text("1 of 1",564,64,60,10,mute,true);
       return ink;
@@ -347,7 +349,7 @@ const TaxPdf = (() => {
 
   // Fill the agency fields directly, with the original file as the first
   // revision. Never use reconstructed print pages for these packages.
-  function prepared(data,docs,retain,attachments,request) {
+  function prepared(data,docs,retain,attachments,request,notice) {
     const {assembly,business}=data, policy=assembly.prepared;
     if(policy?.method!=="filled-agency-v1" || request?.compared!==true || request?.authorized!==true)
       throw Error("Check the edition, entries and destination before saving.");
@@ -371,8 +373,14 @@ const TaxPdf = (() => {
       "Private and unencrypted. No signature, payment, filing or delivery has taken place.",
       "Check every field, selection and page in a desktop PDF viewer and in print preview.",
       "Keep unused pages and this list out of the returns. Only use the latest corrected copies."];
-    if(member>=0) notes.push("Match both K-1s and statements to the final LLC forms before issue.",
-      "Provide the recipient instructions separately. Check all notice and delivery requirements.");
+    const enclosures=member<0?[]:PartnerNotice.enclosures(data,docs,notice,member);
+    if(member>=0) {
+      notes.push("Match both K-1s and statements to the final LLC forms before issue.",
+        "Give the member both sets of instructions. Keep proof of delivery.",
+        enclosures.some(p=>p.notice)?"Deliver the enclosed Schedule K-3 notice with the initial K-1.":
+          "Schedule K-3 notice previously received. Keep the delivery record.");
+      if(docs.B2) notes.push("Handle the separate election notice after the timely election is made.");
+    }
     else notes.push("Complete missing items on the originals. Follow the agency instructions and steps 4 and 5.",
       "Use the chosen filing channel’s signature process. Paper signature pages below apply only if eligible.",
       "Bank details, PINs, payment vouchers and separate notices are excluded. Never submit this ZIP.");
@@ -407,6 +415,14 @@ const TaxPdf = (() => {
             assembly.partnershipFiling.instructions);
         } else notes.push("Use an authorized electronic filing channel unless an applicable waiver is confirmed.",
           assembly.partnershipFiling.waiver,"Keep federal K-1s separate. Check any additional required attachments.");
+      }
+      if(enclosures.length) {
+        notes.push("","Member only");
+        for(const page of enclosures) {
+          const path="Member/"+page.id+".pdf";
+          append(path,statement(page,"member"));
+          notes.push(path+" · PDF pages 1");
+        }
       }
       append("START.txt",new TextEncoder().encode(notes.join("\r\n")+"\r\n"));
     });
@@ -687,5 +703,9 @@ const TaxPdf = (() => {
     return binary(body+xref+"trailer\n<< /Size "+next+" /Root 1 0 R >>\nstartxref\n"+body.length+"\n%%EOF\n");
   }
   const noticePdf=spec=>new Blob([statement(spec)],{type:"application/pdf"});
-  return {fill,bundle,originals,prepared,supporting,privateBundle,printSets,printCopy,optionalLossForms,noticePdf};
+  function electionNotice(data,docs,i,request) {
+    const page=PartnerNotice.election(data,docs,i,request);
+    return new Blob([statement(page,"member")],{type:"application/pdf"});
+  }
+  return {fill,bundle,originals,prepared,electionNotice,supporting,privateBundle,printSets,printCopy,optionalLossForms,noticePdf};
 })();

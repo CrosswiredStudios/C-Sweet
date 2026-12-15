@@ -300,6 +300,19 @@ def validate(profile, business=False):
             "totalNet":"K14a", "totalGross":"K14c", "ordinary":"1", "services":"4c", "receipts":"1c"
         }, "Check nonfarm earnings and gross income codes")
         validate_member_instructions(rules["memberInstructions"], profile["Year"])
+        delivery = rules["memberDelivery"]
+        require(delivery.get("method") == "individual-k1-delivery-v1" and
+                delivery.get("federal") == f"https://www.irs.gov/pub/irs-prior/i1065--{year}.pdf#page=31" and
+                delivery.get("california") == f"https://www.ftb.ca.gov/forms/{year}/{year}-568-booklet.html" and
+                delivery.get("exception") == f"https://www.irs.gov/pub/irs-prior/i1065s23--{year}.pdf#page=2" and
+                delivery.get("electionRule") == "https://www.law.cornell.edu/cfr/text/26/301.6221(b)-1#c_3" and
+                type(delivery.get("notifyDays")) is int and 0 < delivery["notifyDays"] <= 365,
+                "Check member delivery method, instructions and deadline")
+        paragraphs = delivery.get("electionText")
+        require(isinstance(paragraphs, list) and 1 <= len(paragraphs) <= 4 and
+                all(isinstance(line, str) and 0 < len(line) <= 95 and line.strip() == line and
+                    line.isascii() and line.isprintable() and not (set("<>") & set(line)) for line in paragraphs),
+                "Check election notice layout")
         balances = rules["unrecognizedBalances"]
         require(balances["method"] == "verified-zero-704c-v1" and
                 balances["federal"] == f"https://www.irs.gov/pub/irs-prior/i1065--{profile['Year']}.pdf#page=35" and

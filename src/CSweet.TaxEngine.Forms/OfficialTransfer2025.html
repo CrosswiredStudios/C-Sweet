@@ -1719,7 +1719,7 @@ function start() {
     for (const [key,label] of [
       ["timely","I checked the actual filing deadline including any valid extension or relief. This election is on a timely filed return."],
       ["eligible","The roster includes every required K-1. All partners held their interests directly as eligible individuals throughout the year. There are no nominees, disregarded entities, trusts or other partners."],
-      ["notice","I will notify every partner within 30 days of the election and keep proof."],
+      ["notice","I will notify every partner within "+data.assembly.memberDelivery.notifyDays+" days of the election and keep proof."],
       ["elect","The partnership authorizes electing out for 2025. I verified that no representative should be designated on this return."]
     ]) {
       const control=answers[key]=select(election,label,[["","Choose…"],["verified","Confirmed"]]);
@@ -1869,10 +1869,10 @@ function start() {
       el("pdfError").scrollIntoView({block:"center"});
     }
   }
-  function showPrintSets(docs,identified,attachments) {
+  function showPrintSets(docs,identified,attachments,notice) {
     const retained=Object.fromEntries(Object.entries(lossChoices).map(([kind,choice])=>[kind,choice.checked]));
     const sets=TaxPdf.printSets(data,docs,retained,attachments);
-    OriginalForms.mount(el("originals"),data,docs,retained,attachments,identified,sets,put,download);
+    OriginalForms.mount(el("originals"),data,docs,retained,attachments,identified,sets,put,download,notice);
     const box=el("printSets");
     put(box,"h3","Review in print order");
     put(box,"p","Each PDF is a fixed print copy. Check every page at actual size before use. "+
@@ -2031,7 +2031,7 @@ function start() {
         const small=docs["1065"].some(f=>f.key==="scheduleB4Yes");
         const q4=checkedBooks(data)?"Question 4 · "+(small?"Yes. ":"No. "):"Review questions 1–32 separately. ";
         put(el("documents"),"p","Schedule B · "+q4+(docs.B2?
-          "Question 33 · Yes. Attach Schedule B-2 to the timely filed Form 1065. Notify every partner within 30 days of making the election. Keep proof. "+(p?"Verify all names and TINs.":"Complete all names and TINs on Schedule B-2."):
+          "Question 33 · Yes. Attach Schedule B-2 to the timely filed Form 1065. Notify every partner within "+data.assembly.memberDelivery.notifyDays+" days of making the election. Keep proof. "+(p?"Verify all names and TINs.":"Complete all names and TINs on Schedule B-2."):
           "Question 33 · No. "+(p?"Check the representative’s details on page 4.":"Complete the designation on page 4."))+
           " Verify all six pages. Keep the complete roster private.");
       }
@@ -2039,7 +2039,7 @@ function start() {
         put(el("downloads"),"strong",el("refundChoices").querySelector("p").textContent);
       put(el("downloads"),"p",p?"Includes the private identity details you entered.":"Identity omitted. Complete all required identity fields before signing.");
       const attachments=attachmentPages(data,p);
-      const printGroups=showPrintSets(docs,!!p,attachments);
+      const printGroups=showPrintSets(docs,!!p,attachments,notice);
       TaxPayments.mount(el("payments"),data,docs,put,money,download);
       if(data.business) PartnershipFiling.mount(el("paperReview"),data,docs,!!p,el("payments"),put,printAttachment);
       else PaperReview.mount(el("paperReview"),data,docs,printGroups,!!p,el("payments"),put,printAttachment);

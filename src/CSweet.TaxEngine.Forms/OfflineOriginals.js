@@ -51,7 +51,7 @@ const OriginalForms=(()=>{
     messages.push("Verify the taxpayer, printed pages, selections and any other entries separately.");
     return messages.join(" ");
   }
-  function destination(box,data,docs,retain,attachments,put,download,sheetsOnly=false) {
+  function destination(box,data,docs,retain,attachments,put,download,notice,sheetsOnly=false) {
     const panel=put(box,sheetsOnly?"details":"div","");
     panel.id=sheetsOnly?"supportingSheets":"preparedReturns";
     if(sheetsOnly) {
@@ -97,7 +97,9 @@ const OriginalForms=(()=>{
       compared.disabled=authorized.disabled=outstanding();
       message.textContent=!choice || !selected()?"":outstanding()?"Resolve the outstanding items under Finish this LLC’s returns first.":
         member?(sheetsOnly?"Only this member’s statements are included. Match them to both completed K-1s.":
-        "Check both K-1s and supplements against the final LLC returns. Provide instructions and any notices separately. Saving does not issue them."):
+        "Includes both K-1s, supplements and instructions. "+
+        (notice?.partners.find((_,i)=>memberCopy("K1",i)===selected())?.delivery==="attach"?"Deliver the included Schedule K-3 notice with the initial K-1.":
+        "Schedule K-3 notice marked received. Keep proof of delivery.")+" Saving does not send these files."):
         "Includes private information for all members. Keep this set with the LLC return.";
       refresh();
     }
@@ -109,13 +111,16 @@ const OriginalForms=(()=>{
       const request={destination:selected(),compared:compared.checked,authorized:authorized.checked};
       const filename=data.assembly.year+"-"+selected()+(sheetsOnly?"-statements.zip":"-filled.zip");
       download(filename,()=>sheetsOnly?TaxPdf.supporting(data,docs,attachments,request):
-        TaxPdf.prepared(data,docs,retain,attachments,request));
+        TaxPdf.prepared(data,docs,retain,attachments,request,notice));
       reset();
     };
   }
 
-  function mount(box,data,docs,retain,attachments,identified,sets,put,download) {
-    if(identified) destination(box,data,docs,retain,attachments,put,download);
+  function mount(box,data,docs,retain,attachments,identified,sets,put,download,notice) {
+    if(identified) {
+      destination(box,data,docs,retain,attachments,put,download,notice);
+      if(data.business && docs.B2) PartnerNotice.electionPanel(box,data,docs,put,download);
+    }
     else put(box,"strong","Add identity details in step 3 to save both filled returns.");
     put(box,"h3","Blank originals and data files");
     put(box,"p","Extract each ZIP into its own private folder. Open START.txt for the order and page selection. Each form has a blank agency PDF and a matching data file. Fill by hand or import with a compatible desktop editor. Save new copies.");
@@ -164,7 +169,7 @@ const OriginalForms=(()=>{
       try {status.textContent=compare(doc,entries,plan,xml);}
       catch(error) {status.textContent=error.message;}
     };
-    if(data.business && identified && attachments.length) destination(box,data,docs,retain,attachments,put,download,true);
+    if(data.business && identified && attachments.length) destination(box,data,docs,retain,attachments,put,download,notice,true);
   }
   return {mount};
 })();

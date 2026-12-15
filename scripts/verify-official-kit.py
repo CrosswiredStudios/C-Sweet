@@ -867,6 +867,12 @@ def verify_prepared(target, data, federal, california, transfers, filled, pages)
                     else:
                         with zipfile.ZipFile(str(target) + ".sheets-" + (dest if single else keys[0])) as sheets:
                             check(sheets.read(folder + "/" + doc + ".pdf") == raw, "wrong identified statement " + doc)
+            if single:
+                suffix = dest[-3:]
+                expected.extend(f"Member/{doc}{suffix}.pdf" for doc in ("K1Guide", "CAK1Guide"))
+                if dest == "K1-01":
+                    expected.append("Member/K3Notice-01.pdf")
+                check(("Deliver the enclosed" in notes) == (dest == "K1-01"), "wrong K-3 instructions")
             check(z.namelist() == expected + ["START.txt"], "wrong files, order or recipient " + dest)
     print("Checked filled PDFs, page selection and recipients for", ", ".join(destinations), flush=True)
 
@@ -1080,7 +1086,10 @@ def verify_filled(original, output, expected, doc, print_check=False):
 
 
 def statement_text(archive, path, print_check):
-    raw = archive.read(path)
+    return read_statement(archive.read(path), print_check)
+
+
+def read_statement(raw, print_check):
     pdf = PdfReader(io.BytesIO(raw), strict=True)
     check(len(pdf.pages) == 1 and not pdf.is_encrypted and not pdf.get_fields(), "unexpected statement structure")
     check(list(pdf.pages[0].mediabox) == [0, 0, 612, 792], "expected letter paper")
@@ -1151,10 +1160,11 @@ def verify_service_payments(sample, key, values):
             check(values[f"540_form_{number}"] == str(amount), f"{sample} {key} {number}")
 
 
-def check_member_guides(archive, i, data, print_check, receipts=False, activity=False, obligation=False, member_obligation=False):
+def check_member_guides(archive, i, data, print_check, receipts=False, activity=False, obligation=False, member_obligation=False, prepared=False):
     suffix = f"-{i+1:02}"
     fed, ca = (data["lines"][doc + suffix] for doc in ("K1", "CAK1"))
-    paths = [f"Federal/K1Guide{suffix}-review.pdf", f"California/CAK1Guide{suffix}-review.pdf"]
+    paths = ([f"Member/K1Guide{suffix}.pdf", f"Member/CAK1Guide{suffix}.pdf"] if prepared else
+             [f"Federal/K1Guide{suffix}-review.pdf", f"California/CAK1Guide{suffix}-review.pdf"])
     for path, source, topics in (
         (paths[0], "https://www.irs.gov/pub/irs-prior/i1065sk1--2025.pdf", {
             "Box 1 ": True, "Schedule E, Part II": True, "Boxes 4a": bool(fed.get("4a")),
@@ -1167,6 +1177,7 @@ def check_member_guides(archive, i, data, print_check, receipts=False, activity=
     ):
         text = " ".join(statement_text(archive, path, print_check).split())
         check(source in text and "Keep this guide out of the returns." in text, "member instructions source")
+        check(("Private review copy." in text) != prepared, "wrong member guide status")
         check("Test LLC" not in text and not re.search(r"Partner \d|\d{5}|\d{2}-\d{7}", text),
               "unexpected private information on member instructions")
         for name, required in topics.items():
@@ -1331,6 +1342,30 @@ def verify_supporting_sheets(packet, archive, ids, render):
     print("19 supporting sheets matched across two returns and two private member packets", flush=True)
 
 
+def verify_delivery(packet, data, render, entity, allocated):
+    names = ["Test A O'Neil" if entity == 0 or allocated else "Other Example", "Other Partner"]
+    company = "Example LLC " + str(entity+1)
+
+    def check_recipient(text, i):
+        check(names[i] in text and names[1-i] not in text and company in text, "notice for wrong member")
+        check("Partner notice." in text and "review copy" not in text.lower(), "wrong notice status")
+        check(not re.search(r"\d{5}|\d{3}-\d{2}-\d{4}|@|Fresno|Sacramento", text), "private notice details")
+
+    for i in (0, 1):
+        election = read_statement(Path(str(packet)+f".election-{i}").read_bytes(), render)
+        check_recipient(election, i)
+        check("elected out" in election and "6221(b)" in election, "missing election wording")
+        with zipfile.ZipFile(str(packet)+f".filled-K1-{i+1:02}") as member:
+            check_member_guides(member, i, data, render, receipts=True, activity=True,
+                                obligation=True, member_obligation=i == 0, prepared=True)
+            if i == 0:
+                notice = statement_text(member, "Member/K3Notice-01.pdf", render)
+                check_recipient(notice, i)
+                check("2025 Schedule K-3" in notice and "only if you request" in notice, "notice content")
+            else:
+                check(not any("K3Notice" in name for name in member.namelist()), "duplicate notice")
+
+
 def verify_linked_returns(target, forms, render, allocated=False, jar=None):
     """Reopen both matching LLC exports, including all four private supplements."""
     for entity, alias in enumerate(("north", "south")):
@@ -1352,6 +1387,7 @@ def verify_linked_returns(target, forms, render, allocated=False, jar=None):
                 check(phrase in summary, "business activity totals " + phrase)
             ids = [("123456789", "234567890")[0 if allocated else entity], "56789012" + str(entity)]
             verify_supporting_sheets(packet, archive, ids, render)
+            verify_delivery(packet, data, render, entity, allocated)
             for i, (tax, receipts) in enumerate([("480.00", "18,000.00"), ("320.00", "12,000.00")]):
                 suffix = f"-{i+1:02}"
                 path = "California/CAReceipts" + suffix + "-review.pdf"

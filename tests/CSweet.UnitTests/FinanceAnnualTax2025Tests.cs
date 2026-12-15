@@ -70,6 +70,11 @@ public sealed partial class BankAccountsRenderingTests
             """);
         var kit = ServiceKit(title, sample, reply);
         CheckFilledSet(kit, "1065", 1, "CA568", 3);
+        var delivery = kit.GetProperty("assembly").GetProperty("memberDelivery");
+        Assert.Equal("individual-k1-delivery-v1", delivery.GetProperty("method").GetString());
+        Assert.Equal(30, delivery.GetProperty("notifyDays").GetInt32());
+        Assert.EndsWith("/i1065s23--2025.pdf#page=2", delivery.GetProperty("exception").GetString());
+        Assert.False(kit.TryGetProperty("notice", out _));
         var sheets = kit.GetProperty("assembly").GetProperty("supportingSheets");
         Assert.Equal("identified-llc-statements-v1", sheets.GetProperty("method").GetString());
         Assert.Equal(new[] { "1065", "CA568" },

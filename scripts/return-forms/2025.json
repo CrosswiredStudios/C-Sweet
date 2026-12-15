@@ -1,7 +1,7 @@
 {
   "Year": 2025,
   "Schema": 1,
-  "Revision": 38,
+  "Revision": 39,
   "PersonalAssembly": {
     "year": 2025, "revision": 16,
     "prepared": {
@@ -170,7 +170,7 @@
     "federalCopyExceptions":["A","B"]
   },
   "BusinessAssembly": {
-    "year": 2025, "revision": 18,
+    "year": 2025, "revision": 19,
     "prepared": {
       "method":"filled-agency-v1",
       "federal":{"form":"1065","signaturePage":1},
@@ -214,6 +214,19 @@
       "method": "ordinary-share-or-zero-v2",
       "net": "14a", "gross": "14c", "totalNet": "K14a", "totalGross": "K14c",
       "ordinary": "1", "services": "4c", "receipts": "1c"
+    },
+    "memberDelivery": {
+      "method": "individual-k1-delivery-v1",
+      "federal": "https://www.irs.gov/pub/irs-prior/i1065--2025.pdf#page=31",
+      "california": "https://www.ftb.ca.gov/forms/2025/2025-568-booklet.html",
+      "exception": "https://www.irs.gov/pub/irs-prior/i1065s23--2025.pdf#page=2",
+      "electionRule": "https://www.law.cornell.edu/cfr/text/26/301.6221(b)-1#c_3",
+      "notifyDays": 30,
+      "electionText": [
+        "The partnership elected out of the centralized partnership audit regime",
+        "under section 6221(b) for the tax year shown above.",
+        "Keep this notice with your Schedule K-1 and contact the partnership with any questions."
+      ]
     },
     "memberInstructions": {
       "method": "member-instructions-v1",

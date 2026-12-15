@@ -50,6 +50,7 @@ async function verifyPrepared(page,business) {
         return;
     }
     assert(file.includes("applicable waiver") && file.includes("-StatementA-02.pdf"));
+    assert(!file.includes("Member/") && !file.includes("K3Notice"));
     await approve.first().check();
     await approve.last().check();
     await box.locator("select").selectOption("K1-01");
@@ -57,6 +58,13 @@ async function verifyPrepared(page,business) {
     const member=await confirm("K1-01");
     for(const key of ["K1-01","CAK1-01","StatementA-01","ObligationX-01","CAReceipts-01"]) assert(member.includes("-"+key+".pdf"));
     for(const key of ["-02.pdf","-1065.pdf","-CA568.pdf","ScheduleK-","north@example.org"]) assert(!member.includes(key));
+    for(const key of ["K1Guide","CAK1Guide","K3Notice"]) assert(member.includes("Member/"+key+"-01.pdf"));
+    assert(member.includes("Deliver the enclosed Schedule K-3 notice"));
+    await box.locator("select").selectOption("K1-02");
+    const second=await confirm("K1-02");
+    for(const key of ["K1Guide","CAK1Guide"]) assert(second.includes("Member/"+key+"-02.pdf"));
+    assert(!second.includes("-01.pdf") && !second.includes("K3Notice"));
+    assert(second.includes("Schedule K-3 notice previously received"));
 }
 
 async function verifyOriginals(page,business,identified) {
@@ -1252,6 +1260,23 @@ async function verify(page, sample) {
             assert.match(roster,/123-45-6789/);
             assert.match(roster,/234-56-7890/);
             assert.match(roster,/Partner Two/);
+            const notices=page.locator("#electionNotices");
+            await notices.locator("summary").click();
+            const action=notices.locator("button"), boxes=notices.locator("input"), choose=notices.locator("select");
+            assert(await action.isDisabled());
+            await choose.selectOption("0");
+            await boxes.first().check();
+            assert(await action.isDisabled());
+            await boxes.last().check();
+            await choose.selectOption("1");
+            assert(await action.isDisabled() && !(await boxes.first().isChecked()));
+            await boxes.first().check();
+            await boxes.last().check();
+            const note=await download(page,action,"2025-B2Notice-02.pdf");
+            for(const word of ["Partner Two","elected out","6221(b)"]) assert(note.includes(Buffer.from(word).toString("hex")));
+            for(const word of ["Partner One","234567890","123-45-6789","north@example.org"])
+                assert(!note.includes(Buffer.from(word).toString("hex")));
+            assert(await action.isDisabled() && await choose.inputValue()==="");
         } else {
             assert.match(identified, /5595550100/);
             assert.match(identified, /Sam/);
@@ -1261,6 +1286,7 @@ async function verify(page, sample) {
         const member=await saveForm(page,"K1-01",true);
         assert(member.includes("/V <"+sampleId+">"));
         assert(!member.includes("/V <"+Buffer.from("234567890").toString("hex")+">"));
+        assert.equal(await page.locator("#electionNotices").count(),electing?1:0);
         const identifiedZip=await saveBundle(page,true);
         if(sample==="books25") await verifyOriginals(page,true,true);
         assert(identifiedZip.includes("/V <"+sampleId+">"));

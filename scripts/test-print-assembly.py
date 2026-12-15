@@ -336,6 +336,18 @@ class AnnualPrintOrder(unittest.TestCase):
                         validate(self.profile, group == "BusinessAssembly")
                     pair[region] = old
 
+    def test_member_delivery_is_bound_to_the_edition_and_notice_layout(self):
+        delivery = self.profile["BusinessAssembly"]["memberDelivery"]
+        self.assertEqual(30, delivery["notifyDays"])
+        for key, value in (("exception", delivery["exception"].replace("2025", "2026")),
+                           ("federal", delivery["california"]), ("notifyDays", 0),
+                           ("electionText", []), ("electionText", ["<script>"])):
+            with self.subTest(key=key):
+                old, delivery[key] = delivery[key], value
+                with self.assertRaisesRegex(ValueError, "member delivery|election notice"):
+                    validate(self.profile, True)
+                delivery[key] = old
+
     def test_member_guide_source_is_tied_to_the_edition(self):
         self.profile["BusinessAssembly"]["memberInstructions"]["california"]["source"] = "https://example.org"
         with self.assertRaisesRegex(ValueError, "instructions source"):

@@ -74,7 +74,7 @@ async function checkLinkedReturns(home,docs,person,save) {
     const federal={...no(data.partnershipReview.scheduleB),4:"yes",scope:"verified",authority:"verified"};
     const ca={...no(data.partnershipReview.form568),scope:"verified",N:"yes",distribution:"verified"};
     const notice={route:"small",scope:true,cutoff:true,
-      partners:data.members.map(member=>({member,request:"none",delivery:"sent"}))};
+      partners:data.members.map((member,i)=>({member,request:"none",delivery:i?"sent":"attach"}))};
     const forms=prepare(data,identity,{reporting:"yes"},undefined,federal,{answers:ca,applied:0},undefined,notice);
     assert.equal(field(forms,"CA568","phone"),identity.signer.phone);
     assert.equal(field(forms,"CA568","email"),identity.signer.email);
@@ -222,7 +222,7 @@ async function checkLinkedReturns(home,docs,person,save) {
     assert.throws(()=>TaxPdf.supporting(data,anonymous,attachmentPages(data,null),release));
     for(const destination of ["1065","CA568","K1-01","K1-02"])
       await save(suffix+".sheets-"+destination,attachments({...release,destination}));
-    const pack=(destination,records=forms,sheets=pages)=>TaxPdf.prepared(data,records,{},sheets,{...release,destination});
+    const pack=(destination,records=forms,sheets=pages)=>TaxPdf.prepared(data,records,{},sheets,{...release,destination},notice);
     for(const invalid of ["1065","CA568","K1-03","personal"]) assert.throws(()=>pack(invalid));
     assert.throws(()=>pack("LLC",incomplete),/outstanding/);
     assert.throws(()=>pack("K1-01",incorrect));
@@ -230,6 +230,24 @@ async function checkLinkedReturns(home,docs,person,save) {
     assert.throws(()=>pack("LLC",forms,pages.slice(1)));
     for(const destination of ["LLC","K1-01","K1-02"])
       await save(suffix+".filled-"+destination,pack(destination));
+    // A member packet must match the reviewed K-3 instructions. A proposed
+    // Schedule B-2 decision cannot assert a filed election.
+    const memberRequest={...release,destination:"K1-01"};
+    for(const bad of [null, {...notice,scope:false}, {...notice,partners:[...notice.partners].reverse()},
+        {...notice,partners:notice.partners.map(p=>({...p,request:"early"}))}])
+      assert.throws(()=>TaxPdf.prepared(data,forms,{},pages,memberRequest,bad));
+    const final={filed:true,authorized:true};
+    assert.throws(()=>TaxPdf.electionNotice(data,forms,0,final));
+    const elect={...federal,33:"yes",authority:undefined,eligible:"verified",timely:"verified",elect:"verified",notice:"verified"};
+    const roster=prepare(data,{...identity,representative:null},{reporting:"yes"},undefined,elect,{answers:ca,applied:0},undefined,notice);
+    for(const bad of [null,{}, {...final,filed:false},{...final,authorized:false}])
+      assert.throws(()=>TaxPdf.electionNotice(data,roster,0,bad));
+    for(const key of ["name","ein","partner0","ssn0","type0"]) {
+      const changed=structuredClone(roster);
+      changed.B2.find(row=>row.key===key).value="mismatch";
+      assert.throws(()=>TaxPdf.electionNotice(data,changed,0,final));
+    }
+    for(const i of data.members.keys()) await save(suffix+".election-"+i,TaxPdf.electionNotice(data,roster,i,final));
     const combined=pages.find(page=>page.id==="CAReceipts-01");
     assert.equal(combined.details.length,8);
     assert.equal(combined.rows.length,4);
