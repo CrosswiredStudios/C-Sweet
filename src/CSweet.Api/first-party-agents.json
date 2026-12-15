@@ -876,10 +876,10 @@
           "CompanyLogoUrl": "_content/CSweet.UI/images/csweet-icon.svg",
           "AccentColor": "#7C8B2F",
           "Name": "Kai Nakoa",
-          "Summary": "Creates AI-generated images and video from a brief using your connected generative media providers.",
+          "Summary": "Creates and edits images and videos with ComfyUI, approved visual references and reusable character, product and scene profiles.",
           "Category": "Creative",
           "RoleKey": "artist",
-          "RoleName": "Generative Artist",
+          "RoleName": "Generative Artist — ComfyUI Specialist",
           "LicenseSpdxId": "MIT",
           "IconUrls": [],
           "Capabilities": [
@@ -891,13 +891,15 @@
             "agent.configuration.update.v1"
           ],
           "RoleAliases": [
+            "Generative Artist",
             "AI Artist",
             "Generative Media Artist"
           ],
           "SpecializationKeys": [
             "generative-media",
             "image-generation",
-            "video-generation"
+            "video-generation",
+            "comfyui"
           ],
           "Keywords": [
             "image generation",
@@ -909,8 +911,8 @@
           ],
           "IsFeatured": false,
           "Availability": "Available",
-          "RepositoryUrl": "https://github.com/CrosswiredStudios/CSweet.Agent.GenerativeArtist",
-          "DocumentationUrl": "https://github.com/CrosswiredStudios/CSweet.Agent.GenerativeArtist#readme"
+          "RepositoryUrl": "https://github.com/CrosswiredStudios/CSweet.Agent.GenerativeArtist.ComfyUI",
+          "DocumentationUrl": "https://github.com/CrosswiredStudios/CSweet.Agent.GenerativeArtist.ComfyUI#readme"
         },
         {
           "Id": "1da78215-23c3-4067-b2ad-06a7ef3094fa",

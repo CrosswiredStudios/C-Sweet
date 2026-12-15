@@ -324,7 +324,22 @@ public sealed partial class GenAiTestRunEndpointTests
         }
     }
 
-    private static async Task BenchAsync(bool imageTools)
+    [LocalH3Fact]
+    [Trait("Category", "LocalComfy")]
+    public async Task H3_operator_visual_profile_uses_ordered_product_and_environment()
+    {
+        var path = Environment.GetEnvironmentVariable("KAI_PROFILE_PROOF");
+        var profile = path == null
+            ? new GenAiMediaRequest("A red teapot on the stone ledge. Picture 1 supplies product. Picture 2 supplies environment.",
+                Production:new([new(1024,576)], LocalOnly:true, ImageTool:"reference"))
+            : JsonSerializer.Deserialize<GenAiMediaRequest>(await File.ReadAllTextAsync(path), JsonSerializerOptions.Web)!;
+        Assert.Equal("reference",profile.Production!.ImageTool);
+        Assert.True(profile.Production.LocalOnly);
+        Assert.Contains("Picture 1 supplies product. Picture 2 supplies environment.",profile.Prompt);
+        await BenchAsync(false,profile);
+    }
+
+    private static async Task BenchAsync(bool imageTools, GenAiMediaRequest? visual = null)
     {
         var root = Environment.GetEnvironmentVariable("CSWEET_H3_TEST_ROOT")!;
         var output = Directory.CreateDirectory(Path.Combine(root, "artifacts", "h3", imageTools ? "image-tools" : "")).FullName;
@@ -339,7 +354,12 @@ public sealed partial class GenAiTestRunEndpointTests
         var adapter = new ComfyUiLocalGenAiProviderAdapter(scope.ServiceProvider.GetRequiredService<IHttpClientFactory>());
         var profile = await db.GenAiProviderProfiles.SingleAsync(ct);
         Assert.Equal("http://127.0.0.1:8188",profile.BaseUrl);
-        var cases = imageTools ? new[]
+        var cases = visual != null ? new[]
+        {
+            ("product", GenAiOperationType.ImageGeneration, "A single glossy red ceramic teapot, round body, white polka dots and gold handle. Studio photograph, white background."),
+            ("environment", GenAiOperationType.ImageGeneration, "A white lighthouse with a blue roof on the rocky coast behind a weathered stone ledge, warm sunrise, photographic."),
+            ("reference", GenAiOperationType.ImageEditing, visual.Prompt)
+        } : imageTools ? new[]
         {
             ("transparent", GenAiOperationType.ImageGeneration, "Studio product photo of a single bright red ceramic teapot, handle and spout visible, isolated on plain white, no shadows, centered with ample margins."),
             ("background-removed", GenAiOperationType.ImageEditing, "Remove the background."),
@@ -352,13 +372,14 @@ public sealed partial class GenAiTestRunEndpointTests
             ("image-to-video", GenAiOperationType.VideoEditing, "Waves move around the rocks below the lighthouse, slow cinematic camera push forward."),
             ("text-to-video", GenAiOperationType.VideoGeneration, "A paper airplane gracefully flies through a sunlit library, tracking shot, warm light through tall windows.")
         };
-        MediaAsset? previous = null;
+        MediaAsset? product = null, previous = null;
         foreach (var (name, type, prompt) in cases)
         {
             var video = name.EndsWith("video");
             var path = Path.Combine(output, name + (video ? ".mp4" : ".png"));
             var operation = Operation(Guid.NewGuid(), name, true, DateTimeOffset.UtcNow);
-            var workflow = !imageTools ? name : previous == null ? "text-to-image" : "image-to-image";
+            var workflow = visual != null ? (name=="reference" ? "image-to-image" : "text-to-image") :
+                !imageTools ? name : previous == null ? "text-to-image" : "image-to-image";
             var tool = name.StartsWith("upscale") ? name : "cutout";
             operation.OperationType = type;
             operation.OutputSelector = "9";
@@ -366,7 +387,10 @@ public sealed partial class GenAiTestRunEndpointTests
             db.GenAiOperationConfigurations.Add(operation);
             await db.SaveChangesAsync(ct);
             var source = workflow.StartsWith("image-") ? previous! : null;
-            var request = new GenAiMediaRequest(prompt, Seed: 5128, Width: 1024, Height: 576,
+            // Bind the two newly generated files in the test organization, never use external IDs.
+            var request = name=="reference" ? new GenAiMediaRequest(prompt, Seed:5128, Width:visual!.Width, Height:visual.Height,
+                NegativePrompt:visual.NegativePrompt, Production:visual.Production, SourceAssetIds:[product!.Id,source!.Id]) :
+                new GenAiMediaRequest(prompt, Seed: 5128, Width: 1024, Height: 576,
                 Production: imageTools ? new([new()],LocalOnly:true,ImageTool:tool) : null,
                 DurationSeconds: video ? 5 : null, SourceAssetIds: source is null ? null : [source.Id]);
             {
@@ -377,6 +401,8 @@ public sealed partial class GenAiTestRunEndpointTests
                 var job = await db.GenAiJobs.AsNoTracking().SingleAsync(x => x.Id == accepted!.Id, ct);
                 var submitted = JsonSerializer.Deserialize<GenAiMediaRequest>(job.RequestJson, JsonSerializerOptions.Web)!;
                 var inputs = new Dictionary<Guid, GenAiAdapterInput>();
+                using var subject = name=="reference" ? File.OpenRead(Path.Combine(output, product!.FileName)) : null;
+                if (subject != null) inputs.Add(product!.Id,new(product.Id,product.FileName,product.ContentType,subject));
                 using var stream = source == null ? null : File.OpenRead(Path.Combine(output, source.FileName));
                 if (source != null) inputs.Add(source.Id, new(source.Id, source.FileName, source.ContentType, stream!));
                 var receipt = await adapter.SubmitAsync(profile, operation, submitted, inputs, null, ct);
@@ -419,6 +445,7 @@ public sealed partial class GenAiTestRunEndpointTests
                 }
                 previous = new MediaAsset { Id = Guid.NewGuid(), OrganizationId = OrganizationId,
                     FileName = Path.GetFileName(path), ContentType = opaque ? "image/jpeg" : "image/png", SizeBytes = new FileInfo(path).Length };
+                if (name == "product") product = previous;
                 db.MediaAssets.Add(previous);
                 await db.SaveChangesAsync(ct);
             }

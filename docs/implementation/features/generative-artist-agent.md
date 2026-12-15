@@ -1,6 +1,14 @@
 # Generative Artist agent and the artist role family
 
-Kai Nakoa 0.2.0 supports direct messages, delegated briefs and assigned project tasks. The agent depends on CSweet.Agent.SDK 5.55.0 and CSweet.WorkManagement.Contracts 5.15.0.
+Kai Nakoa 1.3.0 supports direct messages, delegated briefs and assigned project tasks. The agent depends on CSweet.Agent.SDK 5.55.0 and CSweet.WorkManagement.Contracts 5.15.0.
+
+## ComfyUI visual profiles in 1.3.0
+
+The [ComfyUI specialist](https://github.com/CrosswiredStudios/CSweet.Agent.GenerativeArtist.ComfyUI#reusable-visual-profiles) keeps the agent ID `com.csweet.generative-artist`, the `artist` role and the original capability names. Source integrations now reference `CSweet.Agent.GenerativeArtist.ComfyUI`. Use Installed Agents for upgrades.
+
+`CreativeProfiles.Apply` reads the owner's saved `creativeProfiles` configuration. A request such as "Create the teapot beside the lighthouse at dawn. visual:harbor" binds the configured pictures in order. Named images require approval and retained attachments in the requesting conversation. Direct attachments and explicit project assets require matching SHA-256 pins. Project references also require current media grants.
+
+`GenerativeArtistAgent` selects a local reference-capable image edit operation. The platform supplies the actual [H3 Image workflow](../../../samples/comfyui/minimax-h3/README.md). `GenAiTestRunEndpointTests.H3_operator_visual_profile_uses_ordered_product_and_environment` exercises the two-reference adapter. Inspect the output before approval because fine details can vary.
 
 ## Runtime and recovery
 
@@ -18,7 +26,7 @@ The sections below describe the original rollout and its follow-up plan.
 
 ## Decisions
 
-- A new, generic agent, `CSweet.Agent.GenerativeArtist` (`com.csweet.generative-artist`), creates
+- The ComfyUI specialist, `CSweet.Agent.GenerativeArtist.ComfyUI` (`com.csweet.generative-artist`), creates
   AI-generated images and video for any business. The Video Game Artist (Clara Hayes,
   `CSweet.Agent.Artist.VideoGame`) stays as the game-tailored artist, with its own personality and
   experience.
@@ -134,7 +142,7 @@ only. Embedding it in the file itself (C2PA or XMP/PNG text metadata) is an open
    - `CSweet.Agent.Director.VideoGame` (roster selection).
 
    Agents that only declare `game-artist` need no change.
-3. Create the GitHub repository `CrosswiredStudios/CSweet.Agent.GenerativeArtist`, push the
+3. Create the GitHub repository `CrosswiredStudios/CSweet.Agent.GenerativeArtist.ComfyUI`, push the
    scaffold, and let `agent-release` publish v0.1.0.
 4. Add a first-party catalog entry in `src/CSweet.Api/first-party-agents.json`
    (`com.csweet.generative-artist`, `RoleKey: "artist"`) and the matching
