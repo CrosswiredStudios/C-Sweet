@@ -15,6 +15,7 @@ python scripts/tax-rollover.py 2025 2026 --tax-prep-root $agent --check
 - [x] A reviewed 2026 edition exists in TaxPrep. The generated Finance limits match its fingerprint.
 - [x] Verify the pinned forms, California table, federal wage table and standalone Form 1040 template. The annual check rebuilds both wage resources in memory.
 - [x] Pass synthetic TaxPrep replies to Finance and inspect the draft PDFs, including household, partnership, state worksheet and activity cases. Reopen the standalone single, joint and zero-balance wage PDFs and verify every widget.
+- [x] On Windows, repeat the 2026 command with `-WindowsOcr`. Check that the confirmed synthetic photo produces `wage-drafts/synthetic-worksheet.txt` in a fresh run, Finance consumes it, and `synthetic.pdf` passes both pages and all 207 field checks. Confirm that adding two properties and two K-1s closes the wages-only path. See [how to reproduce the handoff](finance-annual-rules.md#rebuilding-and-checking-a-release).
 - [ ] Verify the 2026 photo handoff with a synthetic image through the selected vision provider. The deterministic annual check disables live inference. See [live handoff](finance-filing.md#reproducing-the-review).
 
 Evidence for the checked items was collected December 14, 2026 using a freshly built Finance client and `-SkipClientBuild`. Repeat the command above with a full build for release. Keep `agent.trx`, `client.trx`, draft archives and `wage-drafts/` under the same `artifacts/tax-editions/2026/<run>/`.
@@ -40,6 +41,7 @@ For each row, confirm the agency sources, interview questions, calculation and l
 - [ ] **Rentals** · Two properties, depreciation by asset and date, improvements, prior deductions, basis, passive loss limits and separate California carryovers. Check both Schedule E pages and all applicable statements.
 - [ ] **Partnerships** · Two separate LLC cases with reconciled books, ownership, disclosures, elections, distributions, capital accounts and one K-1 per member. Feed each actual K-1 to its correct household recipient. Verify self-employment and qualified business income treatment.
 - [ ] **California** · Review [FTB forms by year](https://www.ftb.ca.gov/forms/). Complete Form 540, California adjustments, Form 568, member schedules, fee and annual tax. Verify e-file obligations, any waiver and paper attachment rules.
+- [ ] **Home and renter’s credit** · Follow the [annual residence review](finance-annual-rules.md#annual-residence-and-credit-review). Verify when to ask about the 2025 resident return, physical address, suffixes and prior names. Recheck 2026 AGI cutoffs, rent period, homeowner exemptions, Schedule P ordering and tax after care credits. Test blank and changed addresses, the separate private record and federal copy privacy.
 - [ ] **Other jurisdictions** · Track individual and business coverage separately for every applicable state, DC, territory and locality. Record residency, sourcing, reciprocal credits, official forms, no-return exceptions and remaining gaps. Rate comparisons alone cannot establish filing readiness.
 - [ ] **Settlement** · Test refunds, allocation to 2027, direct deposit, $0, outstanding balances, late charges and payments already made. Recheck voucher eligibility, government destinations and e-pay requirements for 2026 before enabling them.
 
@@ -48,7 +50,7 @@ For each row, confirm the agency sources, interview questions, calculation and l
 - [ ] Stage the partnership interview once. Review changed branches and source hashes. Promote the reviewed flow to `scripts/return-forms/flows/2026.json` and register it in the forms manifest.
 - [ ] Review the inventory below. Resolve each difference by adding the 2026 source and mapping, documenting its replacement, or explicitly narrowing coverage. Confirm field names, geometry, radio exports, print order and which pages stay with the user.
 - [ ] Extend the year-specific companion compiler, checks and embedded resources. Select them by the validated return year. Reject mismatched years and stale fingerprints. Keep prior return history readable.
-- [ ] Enable the 2026 equivalents of `-WindowsOcr`, `-Browser` and `-PrintCheck` in `Test-TaxEdition.ps1` when supported. Today these options are restricted to 2025.
+- [ ] Extend `-WindowsOcr` from the 2026 federal wage draft to all supported 2026 returns. Enable `-Browser` and `-PrintCheck` for the 2026 companion when it exists. Those two options currently require 2025.
 
 ```powershell
 python scripts/partnership_review.py stage 2025 2026
@@ -70,13 +72,13 @@ The comparison uses source IDs, so a renamed file for the same table is counted 
 | Inventory | 2025 | 2026 |
 | --- | --- | --- |
 | TaxPrep rule revision | 7 | 1 |
-| Forms revision | 10 | 2 |
+| Forms revision | 11 | 2 |
 | Pinned public sources | 37 | 13 |
 | Partnership interview | reviewed r3 | absent |
 | Official transfer bundle | present | absent |
 
 - **Source IDs** · 2025 only (24) · `1040V`, `2441`, `4562`, `6251`, `8582`, `8888`, `8995`, `A`, `B`, `B1`, `B2`, `CA3506`, `CA3522`, `CA3582`, `CA3588`, `CA3801`, `CA540`, `CA568`, `CAAdj`, `CAK1`, `CAP`, `EIC`, `S3`, `table.Residential`
 - **Form mappings** · 2025 only (5) · `8995`, `CA540`, `CA568`, `CAK1`, `S3`
-- **Forms configuration** · 2025 only (12) · `BusinessAssembly`, `CareFields`, `CareOrganizations`, `DepositFields`, `EmployeeDeductions`, `InterestSchedule`, `MinimumTaxFields`, `PartnershipReview`, `Payments`, `PersonalAssembly`, `PersonalDeductions`, `VoucherFields`
+- **Forms configuration** · 2025 only (13) · `BusinessAssembly`, `CareFields`, `CareOrganizations`, `DepositFields`, `EmployeeDeductions`, `FilingFields`, `InterestSchedule`, `MinimumTaxFields`, `PartnershipReview`, `Payments`, `PersonalAssembly`, `PersonalDeductions`, `VoucherFields`
 - **TaxPrep rule sections** · 2025 only (8) · `Bank`, `EarnedCredit`, `FederalTableSha256`, `Itemization`, `Passive`, `Qbi`, `ResidentDefaults`, `Residential`
 <!-- tax-rollover:end -->

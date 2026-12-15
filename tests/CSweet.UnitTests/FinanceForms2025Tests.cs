@@ -109,6 +109,10 @@ public sealed partial class BankAccountsRenderingTests
         Assert.Contains("MinimumTax.mount(", page);
         Assert.Contains("TaxRefund.mount(", page);
         Assert.Contains("TaxPayments.mount(", page);
+        Assert.Contains("TaxResidence.mount(", page);
+        Assert.Contains("RenterCredit.mount(", page);
+        Assert.DoesNotContain("__OFFLINE_RESIDENCE__", page);
+        Assert.DoesNotContain("__OFFLINE_RENTER__", page);
         Assert.DoesNotContain("__OFFLINE_PAYMENTS__", page);
         Assert.Contains("TaxPdf.bundle(data,docs,attachments)", page);
         const string json = "<script type=\"application/json\" id=\"source\">";
@@ -126,6 +130,17 @@ public sealed partial class BankAccountsRenderingTests
         Assert.Contains("TaxPdf.printCopy(data,group)", page);
         var assembly = data.RootElement.GetProperty("assembly");
         Assert.Equal(2025, assembly.GetProperty("year").GetInt32());
+        var residence = assembly.GetProperty("residence");
+        Assert.Equal(2024, residence.GetProperty("priorYear").GetInt32());
+        var rent = residence.GetProperty("renter");
+        Assert.Equal(53994, rent.GetProperty("single").GetProperty("maximumAgi").GetInt32());
+        Assert.Equal(120, rent.GetProperty("joint").GetProperty("credit").GetInt32());
+        var state = data.RootElement.GetProperty("lines").GetProperty("CA540");
+        foreach (var key in new[] { "same", "county", "physicalStreet", "priorLast", "phone", "email", "46" })
+            Assert.False(state.TryGetProperty(key, out _), key + " must be resolved privately.");
+        var filingFields = data.RootElement.GetProperty("maps").GetProperty("CA540");
+        Assert.Equal("540_form_1030", filingFields.GetProperty("physicalStreet")[0].GetString());
+        Assert.Equal("540_form_3004", filingFields.GetProperty("46")[0].GetString());
         Assert.Equal(new[] { "A", "B" }, assembly.GetProperty("federalCopyExceptions").EnumerateArray()
             .Select(e => e.GetString()));
         var us = assembly.GetProperty("federal").EnumerateArray().ToArray();

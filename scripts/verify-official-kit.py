@@ -21,13 +21,14 @@ BLANKS = {"B":"f1040sb", "A":"f1040sa", "CAAdj":"ca540-ca", "B2":"f1065sb2", "B1
           "CA568":"ca568", "CAK1":"ca568-k-1", "8582":"f8582", "CA3801":"ca3801"}
 NS = "{http://ns.adobe.com/xfdf/}"
 ARCHIVE_TEST = "".join(Path(__file__).with_name(file).read_text(encoding="utf-8")
-                       for file in ["verify-payments.cjs", "verify-refund.cjs", "verify-minimum-tax.cjs", "verify-care.cjs"]) + r"""
+                       for file in ["verify-residence.cjs", "verify-payments.cjs", "verify-refund.cjs", "verify-minimum-tax.cjs", "verify-care.cjs"]) + r"""
 const checkArchives=async(data,docs,person)=>{
     const pages=attachmentPages(data,person);
     const fs=require("node:fs");
     async function save(suffix,file) {
         fs.writeFileSync(process.argv[2]+suffix,Buffer.from(await file.arrayBuffer()));
     }
+    await checkResidence(data,person,save);
     await checkCare(data,person,save);
     await checkMinimumTax(data,person,save);
     await checkRefund(data,docs,save);
@@ -166,7 +167,8 @@ const person = data.business ? {
     primary:{first:"Test",middle:"A",last:"O'Neil",occupation:"Writing & Editing",ssn:"123456789",dob:"1985-03-16"},
     spouse:data.joint ? {first:"Other",middle:"",last:"Example",occupation:"Clerk",ssn:"234567890",dob:"1986-08-23"} : null,
     children:["345678901","456789012"].slice(0,data.kids).map((ssn,i)=>({first:"Test",last:"Child",ssn,dob:"201"+(i+2)+"-01-07",relation:"Child"})),
-    address:{street:"77 Example <A>",unit:"",city:"Sacramento",zip:"95814",county:"Sacramento"}
+    address:{street:"77 Example <A>",unit:"",city:"Sacramento",zip:"95814"},
+    filing:{residence:"same",county:"Sacramento"}
 };
 const reporting=data.business ? (data.statements.length?"yes":data.lines.B1?"no":"none") :
     needsDescription(data) ? (data.jobs[0][0]===60000?"no":"yes") : "none";
@@ -843,10 +845,7 @@ def check_archive(target, data, filled, print_check):
         return {Path(p).name.removesuffix("-review.pdf"): archive.read(p) for p in attachments}
 
 
-def verify_care(target, forms, sample, data, print_check):
-    if sample not in ("care25", "care-low25", "improvements25", "ocr-improvements25"):
-        return
-    target = Path(str(target) + ".care")
+def private_household(target, forms, sample, data, print_check):
     transfers = json.loads(Path(str(target) + ".json").read_text(encoding="utf-8"))
     filled = {}
     sources = {**BLANKS, "2441": "f2441", "CA3506": "ca3506", "CAP": "ca540-p"}
@@ -859,6 +858,37 @@ def verify_care(target, forms, sample, data, print_check):
                 original = (forms / (sources[key] + ".pdf")).read_bytes()
                 values = dict(unpack(et.fromstring(xml).find(NS+"fields")))
                 verify_filled(original, filled[key], values, key, print_check)
+    verify_print_sets(target, sample, data, transfers, filled, print_check)
+    return filled
+
+
+def verify_residence(target, forms, data, print_check):
+    filled = private_household(Path(str(target) + ".residence"), forms, "care25-renter", data, print_check)
+    for key, expected in {
+        "1040": {"f1_15[0]": "O'Neil JR", "c1_6[0]": "/1", "f2_44[0]": "5595550123",
+                 "f2_45[0]": "test@example.org", "f2_31[0]": 4854},
+        "CA540": {"540_form_1006": "JR", "540_form_1027": "Prior", "540_form_1028": "Fresno",
+                  "540_form_1030": "44 Test St", "540_form_1031": "A", "540_form_1032": "Fresno",
+                  "540_form_1033": "CA", "540_form_1034": "93701", "540_form_2037": 340,
+                  "540_form_3004": 120, "540_form_3005": 460, "540_form_3006": 156,
+                  "540_form_5007": 1644, "540_form_6002": "test@example.org", "540_form_6003": "5595550123"},
+        "CAP": {"540P-3029": 276, "540P-3039": 120, "540P-3040": 120, "540P-3041": 156},
+    }.items():
+        pdf = PdfReader(io.BytesIO(filled[key]), strict=True)
+        fields = {k.split(".")[-1]: v.get("/V", "") for k, v in pdf.get_fields().items()}
+        for name, value in expected.items():
+            check(fields[name] == str(value), f"Residence transfer {key} {name}")
+        if key == "CA540":
+            check(fields["540_form_1029 CB"] in ("", "/Off"), "incorrect same address")
+        if key == "1040":
+            check(fields["c1_7[0]"] in ("", "/Off"), "spouse election changed")
+    print("Combined residence, renter and child care fields verified")
+
+
+def verify_care(target, forms, sample, data, print_check):
+    if sample not in ("care25", "care-low25", "improvements25", "ocr-improvements25"):
+        return
+    filled = private_household(Path(str(target) + ".care"), forms, sample + "-care", data, print_check)
     if sample == "care25":
         for key, expected in {
             "2441": {"f1_5[0]": "12-3456781", "f1_18[0]": 6000, "f1_27[0]": 5000, "f1_32[0]": 20,
@@ -874,7 +904,8 @@ def verify_care(target, forms, sample, data, print_check):
             fields = {k.split(".")[-1]: v.get("/V", "") for k, v in pdf.get_fields().items()}
             for name, value in expected.items():
                 check(fields[name] == str(value), f"Dependent care transfer {key} {name}")
-    verify_print_sets(target, sample + "-care", data, transfers, filled, print_check)
+    if sample == "care25":
+        verify_residence(target, forms, data, print_check)
     print(sample, "private care credit and settlement verified")
 
 
@@ -966,6 +997,8 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
         "__OFFLINE_SETTLEMENT__", SOURCE.with_name("OfflineSettlement.js").read_text(encoding="utf-8")).replace(
         "__OFFLINE_CARE__", SOURCE.with_name("OfflineDependentCare.js").read_text(encoding="utf-8")).replace(
         "__OFFLINE_MINIMUM_TAX__", SOURCE.with_name("OfflineMinimumTax.js").read_text(encoding="utf-8")).replace(
+        "__OFFLINE_RESIDENCE__", SOURCE.with_name("OfflineResidence.js").read_text(encoding="utf-8")).replace(
+        "__OFFLINE_RENTER__", SOURCE.with_name("OfflineRenterCredit.js").read_text(encoding="utf-8")).replace(
         "__OFFLINE_PAYMENTS__", SOURCE.with_name("OfflinePayments.js").read_text(encoding="utf-8")).replace(
         "__OFFLINE_REFUND__", SOURCE.with_name("OfflineRefund.js").read_text(encoding="utf-8"))
     script = template.split("<script>")[1].split("</script>")[0]
@@ -1014,7 +1047,7 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
             if data["business"] and "J0" in data["lines"]["K1-01"]:
                 optional.add("B1")
             check(set(data["originals"]) == {k.split("-")[0] for k in transfers} | optional, "unused original")
-            if browser and sample in ("annual-due25", "fee-due25", "single25", "care25", "workpay25", "bank25", "ca-only25", "both-itemized25", "ocr-itemized25", "election25", "estimates25", "books25", "improvements25", "prior25", "basis25"):
+            if browser and sample in ("wages25", "annual-due25", "fee-due25", "single25", "care25", "workpay25", "bank25", "ca-only25", "both-itemized25", "ocr-itemized25", "election25", "estimates25", "books25", "improvements25", "prior25", "basis25"):
                 guide = Path(root) / "Start.html"
                 guide.write_bytes(page.encode("utf-8"))
                 test = Path(__file__).with_name("verify-offline-guide.cjs")

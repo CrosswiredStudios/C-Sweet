@@ -103,6 +103,7 @@ async function checkCare(base,person,save) {
   }
   const profile={...person,children:person.children.map((child,i)=>({...child,dob:"201"+(5+i)+"-03-04"})),providers:["123456781","234567892"].map((ein,i)=>({
     ein,name:"Example Center "+(i+1),street:(i+1)+" Cedar St",city:"Fresno",zip:"93701",phone:"5595550123"}))};
+  if(high) await saveResidence(data,profile,save);
   const docs=reviewed(data,profile);
   assert.equal(docs["2441"].find(item=>item.key==="address0").value,"1 Cedar St\nFresno, CA 93701");
   assert.throws(()=>reviewed(data,{...profile,providers:[profile.providers[0],profile.providers[0]]}));

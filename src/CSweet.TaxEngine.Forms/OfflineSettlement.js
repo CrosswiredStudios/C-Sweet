@@ -65,7 +65,10 @@ const HouseholdTax=(()=>{
       c["40"]=c["47"]=used;
       c["48"]=c["35"]-used;
     }
-    c["64"]=c["48"]+tax;
+    settleCalifornia(c);
+  }
+  function settleCalifornia(c) {
+    c["64"]=c["48"]+(c["61"]||0);
     for(const key of ["97","99","100","111","114","115"]) delete c[key];
     if(c["95"]>=c["64"]) c["97"]=c["99"]=c["115"]=c["95"]-c["64"];
     else c["100"]=c["111"]=c["114"]=c["64"]-c["95"];
@@ -89,5 +92,5 @@ const HouseholdTax=(()=>{
     }
     return {...base,lines,originals,care};
   }
-  return {project};
+  return {project,settleCalifornia};
 })();

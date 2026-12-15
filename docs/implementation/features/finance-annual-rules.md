@@ -74,6 +74,14 @@ Use `--output <folder>` and `-PublicForms <folder>` for a custom cache. Without 
 
 For 2026, `Test-TaxEdition.ps1` also verifies the separate wage draft. `build-wage-draft.py` reads the Form 1040 and US table hashes from the annual manifest. Its `--check` option compares both embedded resources without writing files. `verify-wage-draft.py` reopens three synthetic PDFs from the run’s `wage-drafts` directory and checks the status, amounts and unused fields.
 
+For a fourth PDF, run the following in PowerShell 7 on Windows with a local OCR language installed. Keep the matching TaxPrep checkout at version 0.30.1 or newer.
+
+```powershell
+./scripts/Test-TaxEdition.ps1 -Year 2026 -TaxPrepRoot ../CSweet.Agent.Finance.TaxPrep -DownloadPublicForms -WindowsOcr
+```
+
+TaxPrep `Read-SyntheticW2.ps1` selects the fixed image and field positions by year and reads the year from the image. `WindowsOcr2026PhotoHandsOffConfirmedWagesAndStopsAfterActivities` verifies its digest and attachment reference. It confirms the proposal through the agent and saves the actual worksheet. The annual script requires that file in the fresh run before starting Finance. `FinanceWorkspaceAcceptsSyntheticPreparerReplyForThePublished2026Form` imports it, and `verify-wage-draft.py --handoff` checks `synthetic.pdf`. Missing output must stop the run. The other three PDF samples exercise ordinary entry. The agent test also reuses the confirmed image and rejects the wages-only export once the household adds rentals and K-1s. The adapter uses coordinates for test images only. Exercise the configured vision provider separately for inference.
+
 The check compares generated limits, imported table data and template bytes, runs the agent harness, passes fresh synthetic replies to the client tests and inspects their exported PDF archives. Reports and examples go under `artifacts/tax-editions/<year>/<run>`. Run live vision checks separately. The fast path uses the last build under `bin/TaxEdition/`. Repeat the gate before release without `-SkipClientBuild`.
 
 ## Simplified qualified business income
@@ -128,6 +136,15 @@ The annual agent harness passes the actual employee cases to `Finance2025Reconci
 
 Run `scripts/Test-TaxEdition.ps1` with `-Year 2025 -WindowsOcr -Browser -PrintCheck` and the TaxPrep checkout. This includes `test-print-assembly.py`, the agent and Finance handoff, independent comparison of page artwork, positions and appearance streams, PDFium rendering, and offline Chromium downloads. Review the alternative attachment decisions, family and payroll schedules, both spouse copies of Schedule SE, and repeated rental forms before accepting a new digest.
 
+## Annual residence and credit review
+
+Use the [2025 Form 540 instructions](https://www.ftb.ca.gov/forms/2025/2025-540-instructions.html), [qualification record](https://www.ftb.ca.gov/forms/2025/2025-540-booklet.html), [Schedule P credit limits](https://www.ftb.ca.gov/forms/2025/2025-540-p-instructions.html) and [Form 1040 instructions](https://www.irs.gov/pub/irs-prior/i1040gi--2025.pdf) as the **2025** baseline. Repeat the following for the target year using its final instructions.
+
+1. Review `PersonalAssembly.residence` in `scripts/return-forms/2025.json`. Set the prior return year, state, minimum age, permitted suffixes, election amount and `renter` duration, income limits and amounts. Review `FilingFields` against actual widget indices, button values and printed locations on Form 1040, Form 540 and Schedule P. Increment the reviewed revisions. `print_assembly.validate_residence` rejects unsupported methods, inconsistent years and incomplete field sets.
+2. Keep address-at-filing, tax-year rent and rental income separate. `TaxResidence.entries` works only with explicit private choices. Keep optional contact details off unselected forms and verify any federal copy behind the state return. Recheck age, dependency, residency and status restrictions before expanding the interview. New eligibility branches need a reviewed method and tests in addition to annual values.
+3. `RenterCredit.qualify` checks line 17 and the housing answers. `RenterCredit.apply` uses the result after minimum tax and dependent care. Compare Part III lines 11 and 15 with Form 540 lines 46–48 and recompute the balance before allocating an overpayment. The guide requires renewed confirmation after edits. Keep the qualification record out of all agency documents.
+4. Run `test-print-assembly.py` and the full annual command above. `verify-residence.cjs` varies thresholds, exemptions, available tax and the rule profile. Check the combined `care25` example in the saved forms and fixed copies. Use the `wages25` browser scenario to check private entry, changes, record printing and clearing. Rebuild and verify the resource digest before shipping a revision. Existing archived kits retain their original behavior.
+
 ## Annual payment instructions
 
 `Payments` in `scripts/return-forms/2025.json` describes the tax, payments, overpayment and amount-due lines, methods, official links, thresholds and check instructions. `VoucherFields` identifies page-one widgets. Review these with the PDF pins in `Attachments` and the current instructions. For 2026, review the move from line 24 to 24c on the [federal return](https://www.irs.gov/pub/irs-pdf/f1040.pdf) before enabling the workflow.
@@ -162,7 +179,7 @@ Run `TwoWagePhotosHandOffCareWithoutCollectingProviderIds` and `Finance2025TwoWa
 
 ## Testing the 2025 transfer
 
-Use TaxPrep 0.30.0 with this client. `scripts/build-official-kit.py` consumes the same pinned 2025 files including Schedule EIC, Schedule 3 and Schedule B-2 and checks the agent table digests. After reviewing a new edition, regenerate the original form resource separately, inspect each widget and update `ReturnForms2026.OfficialPin` only after verification. Use `--check` for read-only comparison.
+Use TaxPrep 0.30.1 with this client. `scripts/build-official-kit.py` consumes the same pinned 2025 files including Schedule EIC, Schedule 3 and Schedule B-2 and checks the agent table digests. After reviewing a new edition, regenerate the original form resource separately, inspect each widget and update `ReturnForms2026.OfficialPin` only after verification. Use `--check` for read-only comparison.
 
 ```powershell
 python scripts/build-official-kit.py artifacts/public-forms/2025 ../CSweet.Agent.Finance.TaxPrep --check

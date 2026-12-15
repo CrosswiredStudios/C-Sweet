@@ -86,6 +86,7 @@ public sealed partial class BankAccountsRenderingTests
     }
 
     [Fact]
+    [Trait("Category", "AgentHarness")]
     public void FinanceWorkspaceAcceptsSyntheticPreparerReplyForThePublished2026Form()
     {
         const string fixture = "W2-2026|single|1\n62348.27|6721.49";

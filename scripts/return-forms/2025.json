@@ -1,9 +1,19 @@
 {
   "Year": 2025,
   "Schema": 1,
-  "Revision": 10,
+  "Revision": 11,
   "PersonalAssembly": {
-    "year": 2025, "revision": 4,
+    "year": 2025, "revision": 5,
+    "residence": {
+      "method": "ca-resident-v1", "priorYear": 2024, "state": "CA", "minimumAge": 18,
+      "suffixes": ["JR","SR","II","III","IV","V","VI","VII","VIII","IX","X"],
+      "electionDollars": 3,
+      "renter": {
+        "months": 6,
+        "single": {"maximumAgi": 53994, "credit": 60},
+        "joint": {"maximumAgi": 107988, "credit": 120, "separateHomes": 60}
+      }
+    },
     "dependentCare": {
       "method":"work-related-care-v1", "ageLimit":13, "providerLimit":2, "fundRows":6,
       "one":3000, "multiple":6000, "benefitLimit":5000,
@@ -191,6 +201,16 @@
       "deposit1":[5,9], "route1":[5,10], "checking1":[5,11,"Yes"], "savings1":[5,12,"Yes"], "account1":[5,13],
       "deposit2":[5,14], "route2":[5,15], "checking2":[5,16,"Yes"], "savings2":[5,17,"Yes"], "account2":[5,18]
     }
+  },
+  "FilingFields": {
+    "1040": {"phone":[2,62], "email":[2,63], "fund":[1,32,"1"], "spouseFund":[1,33,"1"]},
+    "CA540": {
+      "suffix":[1,5], "spouseSuffix":[1,10], "priorLast":[1,25], "spousePriorLast":[1,26],
+      "county":[1,27], "same":[1,28,"Yes"], "physicalStreet":[1,29], "physicalUnit":[1,30],
+      "physicalCity":[1,31], "physicalState":[1,32], "physicalZip":[1,33],
+      "email":[6,3], "phone":[6,4], "46":[3,3]
+    },
+    "CAP": {"III11":[3,28], "III15a":[3,38], "III15b":[3,39], "III15c":[3,40]}
   },
   "Payments": {
     "year": 2025, "revision": 1,

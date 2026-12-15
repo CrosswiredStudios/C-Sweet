@@ -108,7 +108,7 @@ const DependentCare=(()=>{
     care.sources.forEach((s,i)=>add("CA3506","source"+i,s));
     if(!person) return;
     const adult=person.primary;
-    const name=who=>[who.first,who.middle,who.last].filter(Boolean).join(" ");
+    const name=who=>[who.first,who.middle,TaxResidence.last(who)].filter(Boolean).join(" ");
     const names=[adult,person.spouse].filter(Boolean).map(name).join(" & ");
     const dashed=s=>s.slice(0,3)+"-"+s.slice(3,5)+"-"+s.slice(5);
     const forms=care.state?["2441","CA3506"]:["2441"];

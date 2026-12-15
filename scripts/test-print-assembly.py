@@ -19,6 +19,22 @@ class AnnualPrintOrder(unittest.TestCase):
         self.assertEqual({row["kind"]: row["keep"] for row in rules["federal"]+rules["state"] if "keep" in row},
                          {"CA3801": [3, 4], "EIC": [2], "8888": [2, 3]})
 
+    def test_residence_and_credit_edition(self):
+        import copy
+        for change in ({"priorYear": 2025}, {"method": "untested"}, {"state": "MA"}):
+            draft = copy.deepcopy(self.profile)
+            draft["PersonalAssembly"]["residence"].update(change)
+            with self.assertRaises(ValueError):
+                validate(draft)
+        for key, bad in (("credit", 0), ("separateHomes", 130), ("maximumAgi", 100)):
+            draft = copy.deepcopy(self.profile)
+            draft["PersonalAssembly"]["residence"]["renter"]["joint"][key] = bad
+            with self.assertRaises(ValueError):
+                validate(draft)
+        self.profile["FilingFields"]["CA540"]["physicalCity"] = [1, 29]
+        with self.assertRaises(ValueError):
+            validate(self.profile)
+
     def test_business_edition(self):
         rules = validate(self.profile, business=True)
         self.assertEqual([r["pages"] for r in rules["state"]], [7, 4])

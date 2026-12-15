@@ -102,6 +102,111 @@ async function verifyLlcPayment(page,sample) {
     assert.equal(await card.count(),0);
 }
 
+async function verifyResidence(page) {
+    const field=id=>page.locator("#"+id);
+    const review=field("review"), result=field("result"), error=field("error");
+    for(const box of await page.locator("#checks input").all()) await box.check();
+    await review.click();
+    const blank=await saveForm(page,"CA540");
+    assert.doesNotMatch(blank,/540_form_1029|540_form_1028/);
+    await field("personal").check();
+    const fields=await page.locator("#identity input").all();
+    const identity=["Test","Gray","123456789","1980-03-10","A","Writing",
+        "Demo","Sample","234567890","1985-04-07","","Sales",
+        "77 Example Street","","Sacramento","95814"];
+    assert.equal(fields.length,identity.length);
+    for (const [i,input] of fields.entries()) await input.fill(identity[i]);
+    await review.click();
+    assert.match(await error.innerText(),/prior-year California/);
+    await field("residenceMode").selectOption("none");
+    await review.click();
+    assert.equal(await error.innerText(),"");
+    assert.doesNotMatch(await saveForm(page,"CA540"),/540_form_102[89]|540_form_103[0-4]/);
+    await field("residenceMode").selectOption("different");
+    assert(await result.isHidden());
+    await field("filingCounty").fill("Fresno");
+    await field("physicalStreet").fill("PO Box 23");
+    await field("physicalCity").fill("Fresno");
+    await field("physicalZip").fill("93701");
+    await review.click();
+    assert.match(await error.innerText(),/physical California/);
+    await field("physicalStreet").fill("89 Demo Street");
+    await field("primarySuffix").selectOption("JR");
+    await field("spousePrior").fill("Previous");
+    await field("spouseFund").check();
+    await field("contactScope").selectOption("state");
+    await field("contactPhone").fill("55955");
+    await review.click();
+    assert.match(await error.innerText(),/contact/);
+    await field("contactPhone").fill("5595550123");
+    await field("contactEmail").fill("synthetic@example.org");
+    await review.click();
+    assert.equal(await error.innerText(),"");
+    const state=await saveForm(page,"CA540"), us=await saveForm(page,"1040");
+    for(const value of ["89 Demo Street","Fresno","Previous","5595550123","synthetic@example.org"])
+        assert(state.includes(value) && !us.includes(value));
+    assert(!state.includes("540_form_1029"));
+    assert(us.includes("Gray JR") && us.includes("c1_7[0]") && !us.includes("c1_6[0]"));
+    await field("residenceMode").selectOption("same");
+    await field("filingCounty").fill("Sacramento");
+    assert.equal(await field("physicalStreet").inputValue(),"");
+    await field("contactScope").selectOption("");
+    assert.equal(await field("contactPhone").inputValue(),"");
+    assert.equal(await field("contactEmail").inputValue(),"");
+    await field("applyCalifornia").fill("100");
+    await field("reviewRent").check();
+    assert.equal(await field("applyCalifornia").count(),0);
+    await review.click();
+    assert.match(await error.innerText(),/renter/);
+    for(const [id,value] of [["paid","yes"],["exempt","no"],["owner","yes"],["spouse","no"],["apart","yes"]])
+        await field("rent-"+id).selectOption(value);
+    assert.match(await field("balances").innerText(),/1,416/);
+    await field("rent-owner").selectOption("no");
+    assert(await field("rent-apart").isHidden());
+    assert.equal(await field("rent-apart").inputValue(),"");
+    assert.match(await field("balances").innerText(),/1,476/);
+    assert.equal(await field("applyCalifornia").inputValue(),"");
+    assert(!(await field("acceptRent").isChecked()));
+    await field("acceptRent").check();
+    await review.click();
+    assert.equal(await error.innerText(),"");
+    const updated=await saveForm(page,"CA540");
+    assert(updated.includes("540_form_1029") && updated.includes("1476"));
+    assert.doesNotMatch(updated,/89 Demo|synthetic@example.org/);
+    const record=field("renterRecord");
+    await record.locator("summary").click();
+    const home=record.locator("fieldset").first();
+    const inputs=await home.locator("input").all();
+    const details=["Private rental","2025-01-01","2025-12-31","Owner Of Home","42 Test Rd","5595550102"];
+    await inputs[0].fill(details[0]);
+    const print=record.getByRole("button",{name:"Print private qualification record"});
+    await print.click();
+    assert.match(await record.getByRole("alert").innerText(),/Complete rental/);
+    for(const [i,input] of inputs.entries()) await input.fill(details[i]);
+    await page.evaluate(()=>{window.print=()=>{window.recordText=document.querySelector("#statement").innerText;};});
+    await print.click();
+    const evidence=await page.evaluate(()=>window.recordText);
+    for(const value of [...details,"$120.00","Do not mail"]) assert(evidence.includes(value));
+    assert.equal(await inputs[0].inputValue(),"");
+    assert.equal(await field("statement").textContent(),"");
+    assert(!evidence.includes("123456789"));
+    await inputs[0].fill(details[0]);
+    const stale=await inputs[0].elementHandle();
+    assert(!(await saveForm(page,"CA540")).includes(details[0]));
+    await field("rent-exempt").selectOption("yes");
+    assert.equal(await stale.evaluate(e=>e.value),"");
+    assert.equal(await record.textContent(),"");
+    assert(await result.isHidden());
+    assert.match(await field("balances").innerText(),/1,356/);
+    await field("residenceMode").selectOption("none");
+    assert.equal(await field("filingCounty").inputValue(),"");
+    await field("clear").click();
+    assert(!(await field("spouseFund").isChecked()));
+    assert.equal(await field("spousePrior").inputValue(),"");
+    assert.equal(await field("residenceMode").inputValue(),"");
+    assert.equal(await field("rent-paid").inputValue(),"");
+}
+
 async function verifyPayments(page) {
     const box=page.locator("#payments");
     const federal=box.locator('[data-form="1040"]');
@@ -117,9 +222,11 @@ async function verifyPayments(page) {
     assert.equal(await box.locator("button").count(),0);
     await page.locator("#personal").check();
     assert.equal(await box.innerText(),"");
+    await page.locator("#residenceMode").selectOption("same");
+    await page.locator("#filingCounty").fill("Sacramento");
     const fields=await page.locator("#identity input").all();
     const identity=["Test","Gray","123456789","1980-03-10","A","Writing",
-        "77 Example Street","","Sacramento","95814","Sacramento"];
+        "77 Example Street","","Sacramento","95814"];
     assert.equal(fields.length,identity.length);
     for (const [i,input] of fields.entries()) await input.fill(identity[i]);
     await page.locator("#review").click();
@@ -176,6 +283,7 @@ async function verify(page, sample) {
     }
     const error = page.locator("#error");
     if(["annual-due25","fee-due25"].includes(sample)) return verifyLlcPayment(page,sample);
+    if(sample==="wages25") return verifyResidence(page);
     if(sample==="single25") return verifyPayments(page);
     if(sample==="care25") return verifyCare(page);
     if (sample === "workpay25") {
@@ -214,10 +322,12 @@ async function verify(page, sample) {
         assert(!blank.includes("Example Bank"));
         assert((await saveBundle(page,false)).includes("Federal/B-review.pdf"));
         await page.locator("#personal").check();
+        await page.locator("#residenceMode").selectOption("same");
+        await page.locator("#filingCounty").fill("Sacramento");
         const fields=await page.locator("#identity input").all();
         const values=["Test","Gray","123456789","1980-03-10","A","Writing",
             "Demo","Sample","234567890","1985-04-07","","Sales",
-            "77 Example Street","","Sacramento","95814","Sacramento",
+            "77 Example Street","","Sacramento","95814",
             "First","Child","345678901","2012-01-07","Child","Second","Child","456789012","2013-01-07","Child",
             "Example Bank One","Example Bank Two"];
         assert.equal(fields.length,values.length);
@@ -531,10 +641,12 @@ async function verify(page, sample) {
     }
     if(sample==="basis25") {
         await page.locator("#personal").check();
+        await page.locator("#residenceMode").selectOption("same");
+        await page.locator("#filingCounty").fill("Sacramento");
         const fields=await page.locator("#identity input").all();
         const identity=["Test","García","123456789","1980-03-10","A","Writing",
             "Demo","Sample","234567890","1985-04-07","","Sales",
-            "77 Example <A>","","Sacramento","95814","Sacramento",
+            "77 Example <A>","","Sacramento","95814",
             "1 Test Street, Fresno CA 93701","1","2 Test Street, Fresno CA 93701","2",
             "Example LLC","123456780","Other LLC","123456781"];
         assert.equal(fields.length,identity.length);
@@ -603,10 +715,12 @@ async function verifyCare(page) {
     assert.equal(await page.locator("#error").innerText(),"");
     assert(!(await saveForm(page,"2441")).includes("Example Center"));
     await page.locator("#personal").check();
+    await page.locator("#residenceMode").selectOption("same");
+    await page.locator("#filingCounty").fill("Sacramento");
     const fields=await page.locator("#identity input").all();
     const values=["Test","Gray","123456789","1980-03-10","A","Writing",
         "Demo","Sample","234567890","1985-04-07","","Sales",
-        "77 Example Street","","Sacramento","95814","Sacramento",
+        "77 Example Street","","Sacramento","95814",
         "First","Child","345678901","2015-01-07","Child","Second","Child","456789012","2016-01-07","Child",
         "Example Center 1","123456781","1 Cedar St","Fresno","93701","5595550123",
         "Example Center 2","234567892","2 Cedar St","Fresno","93701","5595550124"];
@@ -758,7 +872,7 @@ async function verifyRefund(page,identity) {
 
 async function main() {
     const [, , file, sample] = process.argv;
-    assert(["annual-due25","fee-due25","single25","care25","workpay25","bank25","ca-only25","both-itemized25","ocr-itemized25","estimates25", "books25", "election25", "improvements25", "prior25", "basis25"].includes(sample));
+    assert(["wages25","annual-due25","fee-due25","single25","care25","workpay25","bank25","ca-only25","both-itemized25","ocr-itemized25","estimates25", "books25", "election25", "improvements25", "prior25", "basis25"].includes(sample));
     const browser = await chromium.launch({executablePath:process.env.CSWEET_TEST_CHROMIUM || undefined});
     try {
         const page = await browser.newPage({offline:true, serviceWorkers:"block"});

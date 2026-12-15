@@ -28,9 +28,10 @@ foreach ($file in 'CSweet.TaxEngine.Calculations.csproj', 'Itemization.cs', 'Ban
 }
 $prior = $env:CSWEET_TEST_PACKET_DIR
 $oldOcr = $env:CSWEET_TAX_FIXTURE_OCR
+$oldOcr2026 = $env:CSWEET_TAX_FIXTURE_OCR_2026
 $oldWageDirectory = $env:CSWEET_TEST_WAGE_PDF_DIR
 $oldWageHandoff = $env:CSWEET_TEST_WAGE_HANDOFF_DIR
-if ($WindowsOcr -and (!$IsWindows -or $Year -ne 2025)) { throw 'The OCR fixture requires Windows and tax year 2025.' }
+if ($WindowsOcr -and !$IsWindows) { throw 'The OCR fixtures require Windows.' }
 $network = $env:CSWEET_TAX_DEMO
 $live = $env:CSWEET_TAX_VISION_URL
 # Only editions with a reviewed form implementation may run this release check.
@@ -57,13 +58,17 @@ if ($SkipClientBuild) { $flags += '--no-build' }
 Push-Location $root
 try {
     $env:CSWEET_TAX_FIXTURE_OCR = $null
+    $env:CSWEET_TAX_FIXTURE_OCR_2026 = $null
     $env:CSWEET_TEST_WAGE_PDF_DIR = $null
     $env:CSWEET_TEST_WAGE_HANDOFF_DIR = $null
     if ($WindowsOcr) {
-        $scan = & powershell.exe -NoProfile -NonInteractive -File (Join-Path $source 'scripts/Read-SyntheticW2.ps1')
+        $scan = & powershell.exe -NoProfile -NonInteractive -File (Join-Path $source 'scripts/Read-SyntheticW2.ps1') -Year $Year
         if ($LASTEXITCODE) { throw 'Windows OCR fixture failed' }
-        $env:CSWEET_TAX_FIXTURE_OCR = Join-Path $run 'ocr.json'
-        $scan | Set-Content $env:CSWEET_TAX_FIXTURE_OCR -Encoding utf8NoBOM
+        if (($scan | ConvertFrom-Json).proposal.taxYear -ne $Year) { throw 'Wrong OCR fixture year' }
+        $ocrFile = Join-Path $run 'ocr.json'
+        $scan | Set-Content $ocrFile -Encoding utf8NoBOM
+        if ($Year -eq 2025) { $env:CSWEET_TAX_FIXTURE_OCR = $ocrFile }
+        else { $env:CSWEET_TAX_FIXTURE_OCR_2026 = $ocrFile }
     }
     & $Python scripts/sync-return-checks.py $edition --year $Year
     if ($LASTEXITCODE) { throw 'Client rule mismatch' }
@@ -97,6 +102,12 @@ try {
     if ($LASTEXITCODE) { throw 'Agent test failure' }
     $expected = if ($Year -eq 2025) { "forms-household25.txt" } else { "forms-household.txt" }
     if (!(Test-Path "$run/$expected")) { throw 'No cross-repository draft produced' }
+    if ($Year -eq 2026 -and $WindowsOcr) {
+        if (!(Test-Path -LiteralPath (Join-Path $wages 'synthetic-worksheet.txt') -PathType Leaf)) {
+            throw 'No confirmed 2026 worksheet was produced from the synthetic photo.'
+        }
+        $env:CSWEET_TEST_WAGE_HANDOFF_DIR = $wages
+    }
     dotnet test tests/CSweet.UnitTests @flags --filter 'FullyQualifiedName~FinanceWorkspace|FullyQualifiedName~Finance2025' --logger 'trx;LogFileName=client.trx' --results-directory $run
     if ($LASTEXITCODE) { throw 'Client test failure' }
     & $Python scripts/verify-return-forms.py $run --year $Year
@@ -110,13 +121,16 @@ try {
         & $Python scripts/verify-official-kit.py $run $forms @options
         if ($LASTEXITCODE) { throw 'Original forms transfer verification failed' }
     } elseif ($Year -eq 2026) {
-        & $Python scripts/verify-wage-draft.py $wages
+        $options = @()
+        if ($WindowsOcr) { $options += '--handoff' }
+        & $Python scripts/verify-wage-draft.py $wages @options
         if ($LASTEXITCODE) { throw '2026 synthetic wage draft verification failed' }
     }
     Write-Output "Local release checks passed. Synthetic evidence in $run"
 } finally {
     Pop-Location
     $env:CSWEET_TAX_FIXTURE_OCR = $oldOcr
+    $env:CSWEET_TAX_FIXTURE_OCR_2026 = $oldOcr2026
     $env:CSWEET_TEST_WAGE_PDF_DIR = $oldWageDirectory
     $env:CSWEET_TEST_WAGE_HANDOFF_DIR = $oldWageHandoff
     $env:CSWEET_TEST_PACKET_DIR = $prior

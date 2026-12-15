@@ -12,6 +12,33 @@ from pypdf.generic import ArrayObject, DecodedStreamObject, DictionaryObject, In
 from official_pdf import pdf_token, require
 
 
+def validate_residence(profile, rules):
+    policy = rules["residence"]
+    require(policy["method"] == "ca-resident-v1" and policy["state"] == "CA" and
+            policy["priorYear"] == rules["year"] - 1 and policy["minimumAge"] == 18 and
+            type(policy["electionDollars"]) is int and policy["electionDollars"] > 0 and
+            policy["suffixes"] and all(re.fullmatch("[A-Z]{1,4}", x) for x in policy["suffixes"]),
+            "Review filing and residence rules")
+    rent = policy["renter"]
+    require(type(rent["months"]) is int and 1 <= rent["months"] <= 12 and
+            all(type(rent[s][key]) is int and 0 < rent[s][key] <= 1000000
+                for s in ("single", "joint") for key in ("maximumAgi", "credit")) and
+            type(rent["joint"]["separateHomes"]) is int and
+            0 < rent["joint"]["separateHomes"] <= rent["joint"]["credit"] and
+            rent["single"]["maximumAgi"] <= rent["joint"]["maximumAgi"], "Check renter limits")
+    required = {"1040": "phone email fund spouseFund",
+                "CA540": "suffix spouseSuffix priorLast spousePriorLast county same physicalStreet "
+                         "physicalUnit physicalCity physicalState physicalZip email phone 46",
+                "CAP": "III11 III15a III15b III15c"}
+    pages = {row["kind"]: row["pages"] for row in rules["state"] + rules["federal"]}
+    for kind, labels in required.items():
+        fields = profile["FilingFields"][kind]
+        require(set(fields) == set(labels.split()) and
+                len({tuple(slot[:2]) for slot in fields.values()}) == len(fields) and
+                all(type(p) is int and 1 <= p <= pages[kind] and type(i) is int and i >= 0
+                    for p, i, *_ in fields.values()), "Review residence fields for " + kind)
+
+
 def validate_deposit(profile, rules):
     policy, bindings = rules["deposit"], profile["DepositFields"]
     us, ca = policy["federal"], policy["california"]
@@ -139,6 +166,7 @@ def validate(profile, business=False):
                     "Duplicate or invalid instance")
     if business:
         return rules
+    validate_residence(profile, rules)
     validate_deposit(profile, rules)
     validate_minimum_tax(profile, rules)
     validate_care(profile, rules)

@@ -308,7 +308,7 @@ def bindings(kind, raw, review):
         for key, number in dict(first=1003, middle=1004, last=1005, ssn=1007, spouseFirst=1008,
                                 spouseMiddle=1009, spouseLast=1010, spouseSsn=1012, street=1015,
                                 unit=1016, city=1018, state=1019, zip=1020, dob=1024, spouseDob=1025,
-                                county=1028, repeatName=2001, repeatSsn=2002).items():
+                                repeatName=2001, repeatSsn=2002).items():
             register(key, f"540_form_{number}")
         for i in range(2):
             for j, key in enumerate(("first", "last", "ssn", "relation")):
@@ -316,7 +316,7 @@ def bindings(kind, raw, review):
         for key, number in {47:3005, 91:3019, 92:3022, 93:3023, 95:3025, 98:4003, 99:4004, 111:5002,
                             114:5006, 115:5007}.items():
             register(str(key), f"540_form_{number}")
-        for key, number in dict(same=1029, table=2026, rate=2027, coverage=3021).items():
+        for key, number in dict(table=2026, rate=2027, coverage=3021).items():
             register(key, f"540_form_{number} CB", 'Yes')
         for key, number, value in [('noUseTax', 3020, '0'), ('noSharing', 5017, '1'), ('noDesignee', 6008, '1')]:
             register(key, f"540_form_{number} RB", value)
@@ -339,6 +339,10 @@ def bindings(kind, raw, review):
                 raise ValueError("Check provider type")
     for key, entry in PROFILE["DepositFields"].get(kind, {}).items():
         widget(key, *entry)
+    for key, entry in PROFILE["FilingFields"].get(kind, {}).items():
+        widget(key, *entry)
+        if any(label != key and name == result[key][0] for label, (name, _) in result.items()):
+            raise ValueError("Filing field overlaps another line on " + kind)
     for key, index in PROFILE["VoucherFields"].get(kind, {}).items():
         widget(key, 1, index)
     return result

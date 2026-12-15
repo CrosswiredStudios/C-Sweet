@@ -64,6 +64,10 @@ const TaxPayments = (() => {
         if(["unit","middle","spouseMiddle","dba"].includes(key) || (!data.joint && key.startsWith("spouse"))) continue;
         throw Error("Complete the return identity before creating a voucher.");
       }
+      if(kind==="CA3582" && (key==="last" || key==="spouseLast")) {
+        const suffix=field(source,key==="last"?"suffix":"spouseSuffix");
+        if(suffix) value+=" "+suffix;
+      }
       if(key==="ein") value=value.replaceAll("-","");
       if(kind==="1040V" && /ssn/i.test(key)) value=value.slice(0,3)+"-"+value.slice(3,5)+"-"+value.slice(5);
       if(kind.startsWith("CA")) value=value.toUpperCase();
