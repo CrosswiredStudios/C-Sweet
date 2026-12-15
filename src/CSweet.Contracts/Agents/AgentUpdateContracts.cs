@@ -12,6 +12,9 @@ public sealed record AgentUpdateAvailabilityResponse(
     string? AvailableVersion,
     string? AvailableCommitSha,
     DateTimeOffset CheckedAt,
-    string? Error = null);
+    string? Error = null)
+{
+    public AgentImportPreviewResponse? ToolchainRelease { get; init; }
+}
 
 public sealed record UpdateAgentInstallationRequest(Guid PackageVersionId);

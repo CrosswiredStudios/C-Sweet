@@ -3,6 +3,7 @@ using CSweet.Application.Compute;
 using CSweet.Compute.Contracts;
 using CSweet.Domain.Compute;
 using CSweet.Infrastructure.Persistence;
+using CSweet.Infrastructure.Packages;
 using Microsoft.EntityFrameworkCore;
 
 namespace CSweet.Infrastructure.Compute;
@@ -49,6 +50,38 @@ public sealed class ComputeDependencyAccess(CSweetDbContext db, ComputeProviderW
         }
         if (transaction != null) await transaction.CommitAsync(token);
         return new(operation.Id, true);
+    }
+
+    // Caller verifies the Office signature and pool. A progress renewal can extend
+    // the original dispatch lease, but a replacement dispatch invalidates its receipt.
+    public Task<byte[]?> FetchPackageAsync(ComputeDispatchAuthorization claim, string key,
+        Func<CancellationToken, Task<bool>> officeAllowed, CancellationToken ct) =>
+        FetchPackageAsync(claim, key, officeAllowed, VerifiedPackageService.Shared, ct);
+
+    internal async Task<byte[]?> FetchPackageAsync(ComputeDispatchAuthorization claim, string key,
+        Func<CancellationToken, Task<bool>> officeAllowed, VerifiedPackageService packages, CancellationToken ct)
+    {
+        if (claim.Mode != ComputeDispatchMode.Execute || claim.Action != InfrastructureActions.Execute ||
+            key.Length != 64 || claim.WorkloadDigest == null) return null;
+        async Task<string?> CurrentAsync(CancellationToken token)
+        {
+            var now = clock.GetUtcNow();
+            if (claim.EnvironmentLeaseExpiresAt <= now || !await officeAllowed(token) ||
+                !(await CheckCurrentAsync(claim.OperationId, claim.OrganizationId, claim.NodeId, claim.ProviderId, token)).Allowed)
+                return null;
+            return await db.ComputeOperations.AsNoTracking().Where(o => o.Id == claim.OperationId &&
+                o.OrganizationId == claim.OrganizationId && o.EnvironmentId == claim.EnvironmentId &&
+                o.InstallationId == claim.InstallationId && o.Generation == claim.Generation && o.Status == "Dispatching" &&
+                o.DispatchLeaseId == claim.DispatchId && o.DispatchLeaseExpiresAt > now)
+                .Select(o => o.WorkloadJson).SingleOrDefaultAsync(token);
+        }
+        var json = await CurrentAsync(ct);
+        if (json == null || JsonSerializer.Deserialize<ComputeWorkload>(json, ComputeProtocol.Json) is not { NodeDependencies: { } pins } workload ||
+            ComputeBroker.Digest(JsonSerializer.Serialize(workload, ComputeBroker.Json)) != claim.WorkloadDigest) return null;
+        var pin = pins.Validate().Packages.SingleOrDefault(p => ComputeNodeDependencies.FileName(p) == key + ".tgz");
+        if (pin == null) return null;
+        return await packages.FetchAsync(pins, pin, ComputeNodeDependencies.MaximumPackageBytes,
+            async token => await CurrentAsync(token) == json, ct);
     }
 
     public async Task<ComputePublicationPermission> CheckCurrentAsync(Guid id, Guid organizationId, Guid nodeId, string providerId, CancellationToken token)

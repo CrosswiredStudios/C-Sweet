@@ -445,7 +445,7 @@ public sealed class ExecutionBrokerSessionRunner(
                     ? new BuildPackageRestore(deliveryBuild.Id,
                         (pin, ct) => BuildPackageRestore.AuthorizedAsync(dbContext, deliveryBuild, runtime.Id,
                             workload.GuestImage.Digest, pin, ct),
-                        ToolchainBuildBrokerOperationHandler.DownloadPackageAsync, BuildPackageRestore.Verified)
+                        CSweet.Infrastructure.Packages.VerifiedPackageService.Shared)
                     : null);
             var grant = new AgentBrokerGrant(
                 workload.WorkloadId,

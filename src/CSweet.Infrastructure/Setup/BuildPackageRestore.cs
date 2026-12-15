@@ -7,17 +7,15 @@ using CSweet.Domain.WorkManagement;
 using CSweet.Infrastructure.Persistence;
 using CSweet.Infrastructure.WorkManagement;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Caching.Memory;
+using CSweet.Infrastructure.Packages;
 
 namespace CSweet.Infrastructure.Setup;
 
 // The guest supplies an opaque content key. URLs come only from the trusted exact source.
 internal sealed class BuildPackageRestore(Guid buildId, Func<ComputeNodePackage, CancellationToken, Task<bool>> authorized,
-    Func<Uri, CancellationToken, Task<byte[]>> download, IMemoryCache? cache = null)
+    VerifiedPackageService packages)
 {
-    // Only immutable public registry bytes are shared. Authority and private lockfiles
-    // belong to one workload and must never be cached across sessions.
-    internal static readonly MemoryCache Verified = new(new MemoryCacheOptions { SizeLimit = 256L * 1024 * 1024 });
+    private ComputeNodeDependencies? manifest;
     private IReadOnlyDictionary<string, ComputeNodePackage>? requests;
     private readonly Dictionary<string, byte[]> received = [];
     private long total;
@@ -61,19 +59,14 @@ internal sealed class BuildPackageRestore(Guid buildId, Func<ComputeNodePackage,
         {
             if (requests == null)
             {
-                var manifest = ReadLock(source);
+                manifest = ReadLock(source);
                 requests = manifest.Packages.ToDictionary(p => Key(buildId, manifest.LockfileSha256, p));
             }
             if (!requests.TryGetValue(key, out var pin)) throw new UnauthorizedAccessException("Unknown package key.");
-            if (!await authorized(pin, ct)) return null;
-            if (received.TryGetValue(key, out var bytes)) return bytes;
-            bytes = cache?.Get<byte[]>(pin) ?? await download(new Uri(pin.Url), ct);
-            if (bytes.Length is 0 or > ComputeNodeDependencies.MaximumPackageBytes ||
-                total + bytes.Length > ComputeNodeDependencies.MaximumTotalBytes ||
-                !CryptographicOperations.FixedTimeEquals(SHA512.HashData(bytes), Convert.FromBase64String(pin.Integrity[7..])))
-                throw new InvalidDataException("Package size or integrity mismatch.");
-            if (!await authorized(pin, ct)) return null;
-            cache?.Set(pin, bytes, new MemoryCacheEntryOptions().SetSize(bytes.Length).SetSlidingExpiration(TimeSpan.FromMinutes(30)));
+            if (received.TryGetValue(key, out var bytes)) return await authorized(pin, ct) ? bytes : null;
+            bytes = await packages.FetchAsync(manifest!, pin, ComputeNodeDependencies.MaximumTotalBytes - total,
+                token => authorized(pin, token), ct);
+            if (bytes == null) return null;
             total += bytes.Length;
             received.Add(key, bytes);
             return bytes;

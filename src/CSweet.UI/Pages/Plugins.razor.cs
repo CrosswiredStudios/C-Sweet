@@ -21,7 +21,10 @@ public partial class Plugins
     private AgentInstallationResponse? _updateTarget;
     private Guid? _stagedUpdateId;
     private bool IsDocumentTool => _preview?.PackageSourceMode == "DocumentTool";
-    private bool UpdateMatches => _updateTarget is null || (_preview is { PluginKind: "Service", Accounts: null, PackageSourceMode: "PluginBundle" or "DocumentTool" } &&
+    private Guid? _reviewedRelease;
+    private bool UpdateMatches => _updateTarget is null || (_preview is { PluginKind: "Service", Accounts: null } &&
+        (_preview.PackageSourceMode is "PluginBundle" or "DocumentTool" ||
+            (IsToolchainProvider && _preview.PackageSourceMode == "PrebuiltRelease" && _reviewedRelease == _preview.ImportId)) &&
         _updateTarget.IsDocumentTool == IsDocumentTool &&
         _preview.AgentId == _updateTarget.AgentId && (_updateTarget.InstallationScope == "System" ||
             _businessId?.ToString("D") == _updateTarget.BusinessId));
@@ -72,8 +75,22 @@ public partial class Plugins
         ClearPreview(); _uploadBundle = false; _repositoryUrl = entry.RepositoryUrl; _commitSha = string.Empty;
         ChangeTab(2); await PreviewAsync();
     }
+    private void ReviewToolchainRelease(AgentInstallationResponse installed, AgentUpdateAvailabilityResponse update)
+    {
+        if (_busy || installed.Accounts != null || installed.PluginKind != "Service" || installed.RemovalPending ||
+            installed.RevisionStatus != "Active" || installed.InstallationScope != "Organization" ||
+            update.InstallationId != installed.Id || update.BusinessId != installed.BusinessId ||
+            update.ToolchainRelease is not { PackageSourceMode: "PrebuiltRelease", Accounts: null, PluginKind: "Service",
+                ToolchainAdapters.Provides.Count: > 0 } preview || preview.ImportId != update.AvailablePackageVersionId ||
+            preview.CommitSha != update.AvailableCommitSha || preview.AgentId != installed.AgentId) return;
+        ReviewPublishedUpdate(installed);
+        _reviewedRelease = preview.ImportId;
+        _preview = preview;
+        _uploadBundle = false;
+    }
     private void ClearPreview()
     {
+        _reviewedRelease = null;
         _preview = null; _stagedUpdateId = null; _approve = false; _acknowledgeAllPublic = false; _configurationValues.Clear(); ResetProviderForm();
     }
     private void BundleSelected(InputFileChangeEventArgs args)
@@ -291,9 +308,29 @@ public partial class Plugins
             AgentInstallationResponse installed;
             if (_updateTarget is not null)
             {
-                if (!_stagedUpdateId.HasValue)
+                if (_reviewedRelease.HasValue)
+                {
+                    var target = _updateTarget;
+                    var staged = (await PluginApi.ListAsync()).SingleOrDefault(x => x.RevisionStatus == "Staged" &&
+                        x.InstallationKey == (target.InstallationKey == Guid.Empty ? target.Id : target.InstallationKey) &&
+                        x.BusinessId == target.BusinessId && x.PackageVersionId == _preview.ImportId)
+                        ?? await PluginApi.StageUpdateAsync(target.Id, _preview.ImportId);
+                    _stagedUpdateId = staged.Id;
+                    var deadline = DateTimeOffset.UtcNow + StagedBuildTimeout;
+                    while (staged.Build?.Status is not ("Succeeded" or "Failed" or "Cancelled"))
+                    {
+                        if (DateTimeOffset.UtcNow > deadline) throw new InvalidOperationException(L["Plugins.Installed.UpdateTimedOut"]);
+                        await Task.Delay(TimeSpan.FromSeconds(3));
+                        staged = (await PluginApi.ListAsync()).Single(x => x.Id == staged.Id);
+                    }
+                    if (staged.Build.Status != "Succeeded" || staged.RevisionStatus != "Staged" ||
+                        staged.BusinessId != target.BusinessId || staged.PackageVersionId != _preview.ImportId)
+                        throw new InvalidOperationException(L.Format("Plugins.Installed.UpdateVerificationFailed", new { detail = staged.Build.FailureMessage ?? staged.Build.Status }));
+                }
+                else if (!_stagedUpdateId.HasValue)
                     _stagedUpdateId = (await PluginApi.StageUpdateAsync(_updateTarget.Id, _preview.ImportId)).Id;
                 installed = await PluginApi.ApproveUpdateAsync(_stagedUpdateId.Value, request);
+                _updates.Remove(_updateTarget.Id);
             }
             else installed = await PluginApi.InstallAsync(_preview.ImportId, request);
             _updateTarget = null; _stagedUpdateId = null;

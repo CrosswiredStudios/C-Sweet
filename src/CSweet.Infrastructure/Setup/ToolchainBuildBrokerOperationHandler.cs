@@ -166,7 +166,7 @@ internal sealed class ToolchainBuildBrokerOperationHandler(
         return response;
     }
 
-    private static async ValueTask<Stream> ConnectPublicAsync(SocketsHttpConnectionContext context, CancellationToken token)
+    internal static async ValueTask<Stream> ConnectPublicAsync(SocketsHttpConnectionContext context, CancellationToken token)
     {
         var addresses = await Dns.GetHostAddressesAsync(context.DnsEndPoint.Host, token);
         var address = addresses.FirstOrDefault(BuilderBrokerOperationHandler.IsPublicAddress)
@@ -175,24 +175,6 @@ internal sealed class ToolchainBuildBrokerOperationHandler(
         try { await socket.ConnectAsync(new IPEndPoint(address, context.DnsEndPoint.Port), token); return new NetworkStream(socket, true); }
         catch { socket.Dispose(); throw; }
     }
-
-    internal static async Task<byte[]> DownloadPackageAsync(Uri uri, CancellationToken ct)
-    {
-        const int maximum = CSweet.Compute.Contracts.ComputeNodeDependencies.MaximumPackageBytes;
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(TimeSpan.FromSeconds(60));
-        using var response = await PackageClient.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
-        if (response.StatusCode != HttpStatusCode.OK || response.Content.Headers.ContentLength > maximum)
-            throw new InvalidDataException("Registry did not supply a bounded package.");
-        await response.Content.LoadIntoBufferAsync(maximum, timeout.Token);
-        return await response.Content.ReadAsByteArrayAsync(timeout.Token);
-    }
-
-    private static readonly HttpClient PackageClient = new(new SocketsHttpHandler
-    {
-        UseProxy = false, UseCookies = false, AllowAutoRedirect = false, ConnectCallback = ConnectPublicAsync,
-        AutomaticDecompression = DecompressionMethods.None
-    });
 
     private static HttpClient CreateDownloadClient() => new(new SocketsHttpHandler
     {

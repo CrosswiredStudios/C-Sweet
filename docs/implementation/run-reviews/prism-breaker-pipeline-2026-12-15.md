@@ -49,3 +49,13 @@ Readiness ticket 26 recorded the product build as non-executable on an empty rep
 Node TypeScript 1.2.0 was published with a bounded offline retry. `PipelinePackageReview.ReviewAsync` groups the waiting commits and computes the missing project grants from trusted snapshots. The owner can review those exact tarballs, hashes and any provider change from Project Delivery. `BuildPackageRestore` checks the current build lease and project permissions even on shared cache hits. The approval transaction schedules recovery on the retained revisions.
 
 Verification after installation requires an eligible provider, an owner decision on any new pins, a successful site build on each affected commit and a QA claim. Count build attempts separately from integration receipts. Publishing a provider or passing a fixture alone does not demonstrate live recovery.
+
+## Shared service and provider update
+
+The installation came from a GitHub release. Its review link went to account management for a service without accounts. The published bundle preview matched the service and business, but staging correctly rejected the change of source. No new provider was activated by that attempt. The release review now uses the original repository, checked version and commit. A resumed review can reuse the staged revision after verification.
+
+Read-only inspection of commit `123bda00` found 63 distinct lockfile tarballs with public registry paths and SHA-512 pins. Nineteen matched Linux x64. The owner review covers the project lockfile set. The provider filters by guest platform before requesting content.
+
+`VerifiedPackageService.FetchAsync` shares verified public bytes across QA builds and Office Compute requests on the same Execution Gateway. The 256 MiB memory cache expires idle entries after 30 minutes and starts cold on restart. No grants are cached. Concurrent misses for a pin share a download. Compute uses the signed dispatch, current dispatch lease, Office pool and two live grants through `ComputeDependencyAccess.FetchPackageAsync`. QA uses the current claim, installation, project pins and certification through `BuildPackageRestore.AuthorizedAsync`. Deploy Headquarters before Office. Existing Offices retain their previous restore path until updated.
+
+The installation, owner decision and subsequent QA claims are separate from the automated tests. Preserve the original work and check each reservation against its original commit after recovery.
