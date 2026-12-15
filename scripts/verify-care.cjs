@@ -32,7 +32,7 @@ async function checkCare(base,person,save) {
     assert.equal(us["23"],2825);
     assert.equal(us["35a"],(base.lines["1040"]["35a"]||0)-(base.lines["1040"]["37"]||0)+1200);
     assert.equal(lines.S2["21"],2825);
-    assert(data.splitPlan && !us["37"]);
+    assert(data.splitOriginal && !us["37"]);
   } else {
     assert.throws(()=>apply({owners:["primary","primary"]}),/earned/);
     assert.throws(()=>apply({owners:["","spouse"]}),/recipient/);

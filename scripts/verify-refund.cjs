@@ -2,16 +2,17 @@
 // The routing numbers below are synthetic examples with valid checksums.
 async function checkRefund(data,docs,save) {
     const attempt=(request,forms=docs)=>TaxRefund.assemble(data,forms,{},request);
+    const exportForms=request=>TaxRefund.originals(data,docs,{},request);
     const empty={confirmed:true,copyConfirmed:true,federal:[],california:[]};
     assert.throws(()=>attempt(empty));
     if(data.business) {
-        assert.equal(data.splitPlan,null);
+        assert.equal(data.splitOriginal,null);
         return;
     }
     const field=(doc,key)=>doc.find(x=>x.key===key)?.value;
     const us=docs["1040"], ca=docs.CA540;
     const fed=Number(field(us,"35a")||0), state=Number(field(ca,"115")||0);
-    assert.equal(Boolean(data.splitPlan),Boolean(data.kids)||data.jobs.length>1||(data.lines["1040"]["35a"]||0)>=2);
+    assert.equal(Boolean(data.splitOriginal),Boolean(data.kids)||data.jobs.length>1||(data.lines["1040"]["35a"]||0)>=2);
     const row=(amount,number="00Z-109",type="checking",route="010000003")=>
         ({amount,number,repeatNumber:number,type,route,repeatRoute:route});
     const original=JSON.stringify(docs);
@@ -29,6 +30,13 @@ async function checkRefund(data,docs,save) {
     assert.equal(field(ftb,"account1"),state?"00CA-908":undefined);
     if(!["wages25","bank25","estimates25","ocr-workpay25","improvements25"].includes(process.argv[3])) return;
     await save(".one",TaxPdf.privateBundle(data,direct));
+    assert.throws(()=>exportForms(single),/editable agency/);
+    assert.throws(()=>exportForms({...single,editable:true,confirmed:false}),/Confirm/);
+    const allow={compared:true,authorized:true};
+    assert.throws(()=>TaxPdf.prepared(data,docs,{},[],{...allow,destination:"private-refund"}),/bank entries/);
+    assert.throws(()=>TaxPdf.prepared(data,{...docs,"1040":first,CA540:ftb},{},[],
+      {...allow,destination:"personal"}),/separate private/);
+    await save(".one-filled",exportForms({...single,editable:true}));
     const change=patch=>attempt({...single,federal:[{...row(fed),...patch}]});
     for(const bad of [{amount:0},{amount:fed-1},{amount:fed+1},{amount:1.5},{amount:"1"},{type:"other"},
         {repeatNumber:"wrong"},{repeatRoute:"000000000"},{number:""},{number:"(redacted)"}])
@@ -61,5 +69,7 @@ async function checkRefund(data,docs,save) {
     assert.equal(JSON.stringify(docs),original);
     assert(!JSON.stringify(data).includes("00AZ-423809001234"));
     await save(".split",TaxPdf.privateBundle(data,sets));
+    assert.throws(()=>exportForms({...split,editable:true,copyConfirmed:false}),/California/);
+    await save(".split-filled",exportForms({...split,editable:true}));
     assert.equal(JSON.stringify(docs),original);
 }

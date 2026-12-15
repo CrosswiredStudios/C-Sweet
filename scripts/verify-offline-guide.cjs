@@ -56,6 +56,9 @@ async function verifyPrepared(page,business) {
     if(!business) {
         for(const key of ["4562-A","4562-B","E","8995","SE-primary","SE-spouse"]) assert(file.includes("-"+key+".pdf"));
         assert(file.includes("Federal copy required."));
+        for(const key of ["1040","4562-A","4562-B","E","8995","SE-primary","SE-spouse"]) {
+            assert(new RegExp("Federal-Copy/[0-9]{3}-"+key+"[.]pdf").test(file.toString("latin1")));
+        }
         return;
     }
     assert(file.includes("applicable waiver") && file.includes("-StatementA-02.pdf"));
@@ -1791,6 +1794,44 @@ async function verifyRefund(page,identity) {
     assert.equal(await state.inputValue(),"");
     assert(!(await saveBundle(page,false)).includes(Buffer.from("00CA-004").toString("hex")));
     assert(!(await savePrint(page,"CA",12)).includes(Buffer.from("00CA-004").toString("hex")));
+    // A second export must require fresh bank details, copy authorization
+    // and independent permission for the editable files.
+    const editable=box.locator("input[type=checkbox]").nth(2);
+    const filled=box.getByRole("button",{name:"Save both filled returns with direct deposit (.zip)"});
+    await federal.selectOption("2");
+    await state.selectOption("1");
+    await account(0,"00AAA-019");
+    await account(1,"00941");
+    await account(2,"00CA-004");
+    await amount.fill("100");
+    await confirm.check();
+    await filled.click();
+    assert.match(await problem.innerText(),/editable agency/);
+    await editable.check();
+    await filled.click();
+    assert.match(await problem.innerText(),/California attachment/);
+    await consent.check();
+    assert(!(await editable.isChecked()));
+    await editable.check();
+    await amount.fill("125");
+    for(const item of [editable,confirm,consent]) assert(!(await item.isChecked()));
+    await consent.check();
+    await confirm.check();
+    await editable.check();
+    const packet=await download(page,filled,"2025-private-filled.zip");
+    assert(packet.includes("Federal/001-1040.pdf") && packet.includes("California/001-CA540.pdf") &&
+        packet.includes("Federal-Copy/001-1040.pdf") && packet.includes("-8888.pdf"));
+    for(const token of ["00AAA-019","00941","00CA-004"])
+        assert(packet.includes(Buffer.from(token).toString("hex")));
+    assert(!packet.includes(".xfdf") && !packet.includes("Start.html"));
+    assert.equal(await box.locator("input[type=password]").count(),0);
+    for(const item of [editable,confirm,consent]) assert(!(await item.isChecked()));
+    const clean=page.locator("#preparedReturns");
+    for(const control of await clean.locator("input").all()) await control.check();
+    const ordinary=await download(page,clean.locator("button"),"2025-personal-filled.zip");
+    assert(!ordinary.includes("-8888.pdf"));
+    for(const token of ["00AAA-019","00941","00CA-004"])
+        assert(!ordinary.includes(Buffer.from(token).toString("hex")));
     await federal.selectOption("1");
     await account(0,"Z000-129");
     await box.getByRole("button",{name:"Clear deposit details"}).click();

@@ -147,6 +147,11 @@ def validate_residence(profile, rules):
 def validate_deposit(profile, rules):
     policy, bindings = rules["deposit"], profile["DepositFields"]
     us, ca = policy["federal"], policy["california"]
+    folder = rules["prepared"].get("federalCopyFolder")
+    require(policy.get("editable") == "private-originals-v1" and
+            isinstance(folder, str) and 1 <= len(folder) <= 48 and
+            all(c.isascii() and (c.isalnum() or c == "-") for c in folder) and
+            folder.lower() not in ("federal", "california", "member"), "Invalid private original or federal copy configuration")
     require(type(policy["minimum"]) is int and policy["minimum"] >= 1 and
             type(policy["accountLength"]) is int and 0 < policy["accountLength"] <= 17 and
             policy["routingRanges"] and all(type(a) is int and type(b) is int and 1 <= a <= b <= 99

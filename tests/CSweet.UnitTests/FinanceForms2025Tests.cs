@@ -109,7 +109,7 @@ public sealed partial class BankAccountsRenderingTests
             Assert.False(schedule.TryGetProperty("11", out _));
         }
         Assert.Equal(extension == 0, root.GetProperty("supplemental").TryGetProperty("S3", out _));
-        Assert.NotEmpty(root.GetProperty("splitPlan").GetBytesFromBase64());
+        Assert.NotEmpty(root.GetProperty("splitOriginal").GetProperty("plan").GetBytesFromBase64());
         if (Environment.GetEnvironmentVariable("CSWEET_TEST_PACKET_DIR") is { Length: > 0 } folder)
             File.WriteAllBytes(Path.Combine(folder, $"official-{sample}.zip"), output);
     }
@@ -261,8 +261,15 @@ public sealed partial class BankAccountsRenderingTests
         var deposit = assembly.GetProperty("deposit");
         Assert.Equal(3, deposit.GetProperty("federal").GetProperty("count").GetInt32());
         Assert.Equal(2, deposit.GetProperty("california").GetProperty("count").GetInt32());
-        var split = data.RootElement.GetProperty("splitPlan");
-        using (var form = System.Text.Json.JsonDocument.Parse(split.GetBytesFromBase64()))
+        Assert.Equal("private-originals-v1", deposit.GetProperty("editable").GetString());
+        Assert.Equal("Federal-Copy", assembly.GetProperty("prepared").GetProperty("federalCopyFolder").GetString());
+        var split = data.RootElement.GetProperty("splitOriginal");
+        var bytes8888 = split.GetProperty("bytes").GetBytesFromBase64();
+        Assert.Equal(split.GetProperty("length").GetInt32(), bytes8888.Length);
+        Assert.True(bytes8888.AsSpan().StartsWith("%PDF-"u8));
+        Assert.Null(zip.GetEntry("8888.pdf"));
+        Assert.False(data.RootElement.GetProperty("originals").TryGetProperty("8888", out _));
+        using (var form = System.Text.Json.JsonDocument.Parse(split.GetProperty("plan").GetBytesFromBase64()))
         {
             var pages8888 = form.RootElement.GetProperty("print").GetProperty("pages");
             Assert.Equal(3, pages8888.GetArrayLength());

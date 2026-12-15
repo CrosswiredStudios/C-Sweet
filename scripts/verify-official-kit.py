@@ -867,6 +867,12 @@ def verify_prepared(target, data, federal, california, transfers, filled, pages)
                     else:
                         with zipfile.ZipFile(str(target) + ".sheets-" + (dest if single else keys[0])) as sheets:
                             check(sheets.read(folder + "/" + doc + ".pdf") == raw, "wrong identified statement " + doc)
+            if "1040" in california:
+                for source in [p for p in expected if p.startswith("Federal/")]:
+                    copy = source.replace("Federal/", "Federal-Copy/")
+                    expected.append(copy)
+                    check(z.read(copy) == z.read(source), "wrong federal attachment " + source)
+                check("Put Federal-Copy behind California" in notes, "missing assembly instructions")
             if single:
                 suffix = dest[-3:]
                 expected.extend(f"Member/{doc}{suffix}.pdf" for doc in ("K1Guide", "CAK1Guide"))
@@ -1698,7 +1704,7 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False, referen
             verify_care(target, forms, sample, data, print_check)
             verify_minimum_tax(target, forms, sample, data, print_check)
             import verify_deposit
-            verify_deposit.verify(target, forms, sample, data, print_check)
+            verify_deposit.verify(target, forms, sample, data, print_check, verify_filled)
             check(("B2" in transfers) == electing, "B-2 must follow the explicit decision")
             optional = {"B2"} if data["business"] else set()
             if data["business"] and "J0" in data["lines"]["K1-01"]:

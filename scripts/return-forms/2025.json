@@ -1,9 +1,9 @@
 {
   "Year": 2025,
   "Schema": 1,
-  "Revision": 40,
+  "Revision": 41,
   "PersonalAssembly": {
-    "year": 2025, "revision": 17,
+    "year": 2025, "revision": 18,
     "memberMatch": {
       "method": "positive-service-member-v1",
       "federal": "K1", "california": "CAK1",
@@ -12,6 +12,7 @@
     },
     "prepared": {
       "method":"filled-agency-v1",
+      "federalCopyFolder":"Federal-Copy",
       "federal":{"form":"1040","signaturePage":2},
       "california":{"form":"CA540","signaturePage":6}
     },
@@ -134,6 +135,7 @@
       }
     },
     "deposit": {
+      "editable":"private-originals-v1",
       "minimum":1, "routingRanges":[[1,12],[21,32]], "accountLength":17,
       "federal":{"main":"1040","refund":"35a","over":"34","credit":"36","count":3,"split":"8888"},
       "california":{"main":"CA540","refund":"115","over":"97","credit":"98","count":2}

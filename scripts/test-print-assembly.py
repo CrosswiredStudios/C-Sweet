@@ -314,6 +314,14 @@ class AnnualPrintOrder(unittest.TestCase):
                     validate(self.profile, False)
                 rules[key] = original
 
+    def test_private_deposits_need_a_known_method_and_separate_federal_copy(self):
+        for section, key, value in (("deposit", "editable", "always"), ("prepared", "federalCopyFolder", "federal"),
+                                    ("prepared", "federalCopyFolder", "../copies")):
+            draft = json.loads(json.dumps(self.profile))
+            draft["PersonalAssembly"][section][key] = value
+            with self.assertRaisesRegex(ValueError, "private original"):
+                validate(draft, False)
+
     def test_member_match_cannot_swap_earnings_or_the_california_adjustment(self):
         for key, wrong in (("method", "unknown"), ("earnings", "14c"), ("adjustment", "1d"), ("scheduleE", "h")):
             draft = json.loads(json.dumps(self.profile))

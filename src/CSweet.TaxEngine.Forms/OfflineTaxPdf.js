@@ -353,13 +353,20 @@ const TaxPdf = (() => {
     const {assembly,business}=data, policy=assembly.prepared;
     if(policy?.method!=="filled-agency-v1" || request?.compared!==true || request?.authorized!==true)
       throw Error("Check the edition, entries and destination before saving.");
-    let member=-1;
+    const privateRefund=!business && request.destination==="private-refund";
+    let member=-1, usBank=false;
     if(business) {
       ({member}=verifyBusiness(data,docs,attachments,request,true));
       if(member<0 && request.destination!=="LLC") throw Error("Select the LLC or one member.");
       verifyNonfarmEarnings(data);
     } else {
-      if(request.destination!=="personal") throw Error("Choose the household return.");
+      if(!privateRefund && request.destination!=="personal") throw Error("Choose the household return.");
+      const policy=assembly.deposit;
+      const hasBank=rule=>docs[rule.main].some(row=>/^(?:route|account|checking|savings|deposit)\d+$/.test(row.key) || row.key==="split");
+      usBank=hasBank(policy.federal) || !!docs[policy.federal.split];
+      if((usBank || hasBank(policy.california))!==privateRefund ||
+         (privateRefund && policy.editable!=="private-originals-v1"))
+        throw Error("Use the separate private deposit download for bank entries.");
       const keys=["ssn",...(data.joint?["spouseSsn"]:[]),...Array.from({length:data.kids},(_,i)=>"ssn"+i)];
       const used=new Set();
       for(const key of keys) {
@@ -369,6 +376,10 @@ const TaxPdf = (() => {
       }
     }
     const sets=printSets(data,docs,retain,attachments);
+    const copyFolder=policy.federalCopyFolder;
+    if(sets.copy && (business || !copyFolder)) throw Error("Check this year's federal copy instructions.");
+    if(privateRefund && sets.copy && usBank && request.copyConfirmed!==true)
+      throw Error("Confirm the federal account instructions in the California copy.");
     const notes=[assembly.year+" · "+(member>=0?"One member’s K-1 set":business?"LLC returns · all members":"Individual returns"),
       "Private and unencrypted. No signature, payment, filing or delivery has taken place.",
       "Check every field, selection and page in a desktop PDF viewer and in print preview.",
@@ -383,8 +394,11 @@ const TaxPdf = (() => {
     }
     else notes.push("Complete missing items on the originals. Follow the agency instructions and steps 4 and 5.",
       "Use the chosen filing channel’s signature process. Paper signature pages below apply only if eligible.",
-      "Bank details, PINs, payment vouchers and separate notices are excluded. Never submit this ZIP.");
+      privateRefund?"Contains bank details in editable PDFs. Keep these files private and verify every digit. No PINs or payment vouchers. Never submit this ZIP.":
+        "Bank details, PINs, payment vouchers and separate notices are excluded. Never submit this ZIP.");
+    if(!business) notes.push("Attach the correct W-2 copies to the two originals. Complete any applicable IP PINs by hand.");
     return zip(append=>{
+      const copies=[];
       for(const [scope,folder,items] of [["federal","Federal",sets.federal],
           ["california","California",sets.california.slice(0,sets.stateCount)]]) {
         const us=scope==="federal", {form,signaturePage}=policy[scope];
@@ -397,7 +411,9 @@ const TaxPdf = (() => {
           const name=String(i+1).padStart(3,"0")+"-"+doc+".pdf";
           if(spec && (!spec.identified || spec.guide || spec.notice || k1 && spec.memberId!==requiredValue(docs,k1,"ssn")))
             throw Error("Check the statement identities.");
-          append(folder+"/"+name,spec?statement(spec,form):fill(data,doc,entries));
+          const bytes=spec?statement(spec,form):fill(data,doc,entries);
+          append(folder+"/"+name,bytes);
+          if(us && sets.copy) copies.push([name,bytes]);
           notes.push(name+" · PDF pages "+pages.join(", "));
         }
         if(k1) {
@@ -409,13 +425,16 @@ const TaxPdf = (() => {
           assembly.originals[us?"US":"CA"]);
         if(!business) {
           notes.push(assembly.postal.forms.find(rule=>rule.form===form).attachments);
-          if(!us && sets.copy) notes.push("Federal copy required. Attach a copy of the completed Federal folder in order, including all final changes.");
+          if(!us && sets.copy) notes.push("Federal copy required. Put "+copyFolder+" behind California using the Federal page list above.",
+            "This copy reflects the federal files as downloaded. If anything changes, replace it with a copy of the final federal return, including all schedules.");
         } else if(us) {
           notes.push("Recheck electronic filing requirements and item C on each K-1 before choosing a route.",
             assembly.partnershipFiling.instructions);
         } else notes.push("Use an authorized electronic filing channel unless an applicable waiver is confirmed.",
           assembly.partnershipFiling.waiver,"Keep federal K-1s separate. Check any additional required attachments.");
       }
+      // Reuse the actual bytes so even the incremental revision IDs agree.
+      for(const [name,bytes] of copies) append(copyFolder+"/"+name,bytes);
       if(enclosures.length) {
         notes.push("","Member only");
         for(const page of enclosures) {

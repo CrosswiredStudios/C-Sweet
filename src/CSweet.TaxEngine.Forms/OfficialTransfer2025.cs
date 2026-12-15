@@ -9,7 +9,7 @@ namespace CSweet.TaxEngine.Forms;
 
 public static partial class ReturnForms2026
 {
-    private const string OfficialPin = "A0156F285660EB06715F86EAC0D8C958DAA22ECF712A15D1F02672EEBAA601B6";
+    private const string OfficialPin = "266FA1666CE2DF29204F68D78DC68334534E232C1A1DC23F4FF5B3D9C7ED94D1";
     private const string Witness = "CA-W2/1 ", WagePayments = "CA-W2/2 ", SchedulePayments = "CA-E/2 ";
 
     private const string ScheduleWitness = "CA-E/1 ", Roster = "CA-ROWS/1 ", EntityWitness = "CA-LLC/1 ";
@@ -396,16 +396,16 @@ public static partial class ReturnForms2026
                     .ToDictionary(kind => kind, Original),
                 memberReceipts = assemblies.GetProperty("business").GetProperty("memberReceipts")
             } : null;
-        // Include page artwork only for a possible split. Bank details never
-        // enter the interview packet or the editable form collection.
-        byte[]? splitPlan = null;
+        // Embed the blank split form separately from the ordinary originals.
+        // Deposit instructions are entered only in the user's offline guide.
+        OriginalForm? splitOriginal = null;
         if (!business)
         {
             var deposit = assembly.GetProperty("deposit");
             var us = deposit.GetProperty("federal");
             // A care credit or excess withholding can turn an original balance into a refund.
             if (multipleJobs || childLimits != null || lines["1040"].GetValueOrDefault("35a") >= 2 * deposit.GetProperty("minimum").GetInt32())
-                splitPlan = Encoding.UTF8.GetBytes(ReadSource(source, us.GetProperty("split").GetString() + ".plan.json"));
+                splitOriginal = Original(us.GetProperty("split").GetString() ?? throw Invalid());
         }
         // Vouchers are never part of a return or a member copy. The private review can
         // change the final balance, so supply the applicable templates independently.
@@ -424,7 +424,7 @@ public static partial class ReturnForms2026
         }
         var data = JsonSerializer.Serialize(new
         {
-            payments, vouchers, partnershipReview, assembly, splitPlan, supplemental, childLimits,
+            payments, vouchers, partnershipReview, assembly, splitOriginal, supplemental, childLimits,
             socialWageCap = Limits.SeWageCap,
             rentalAllowanceStart = Limits.PassiveCeiling - Limits.PassiveMaximum / Limits.PassiveRate,
             stateOnlyScheduleA = lines.TryGetValue("A", out var scheduleA) &&

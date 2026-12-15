@@ -62,7 +62,7 @@ const OriginalForms=(()=>{
       put(panel,"p","Open START.txt after extracting the ZIP. The editable agency PDFs are filled in order. Check every page before signing. No file import is needed.");
       put(panel,"p",data.business?
         "Includes the matching statements. Check the electronic filing requirements for each return. California requires an authorized electronic channel unless an applicable waiver is confirmed.":
-        "Finish the withholding attachments and any bank or PIN entries separately. Keep signatures and payments in the chosen filing channel.");
+        "Attach the W-2s separately. Complete any applicable IP PINs by hand. This download omits bank details. For direct deposit, use the separate private download below instead.");
     }
     const pending=data.business?PartnershipFiling.openItems(data,docs,true):{};
     const choice=data.business?put(put(panel,"label","Who is this set for?"),"select",""):null;
