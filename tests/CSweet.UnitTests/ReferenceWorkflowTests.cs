@@ -16,6 +16,63 @@ public class ReferenceWorkflowTests
         return new() { OutputSelector="9", TemplateJson=File.ReadAllText(path) };
     }
 
+    [Theory]
+    [InlineData("pose","SDPoseDrawKeypoints")]
+    [InlineData("depth","DA3Render")]
+    [InlineData("composition","Canny")]
+    public void SpatialControl_wires_one_guide_and_honors_prepared_maps(string kind, string node)
+    {
+        foreach (bool video in new[] { false, true })
+        {
+            var op = Template(video ? "control-to-video" : "control-to-image");
+            op.OperationType = video ? GenAiOperationType.VideoEditing : GenAiOperationType.ImageEditing;
+            Assert.True(ReferenceWorkflow.IsControl(op.TemplateJson, video, "9"));
+            Assert.False(ReferenceWorkflow.IsControl(op.TemplateJson, !video, "9"));
+            Assert.False(ReferenceWorkflow.IsControl(op.TemplateJson, video, "8"));
+            Assert.False(ReferenceWorkflow.IsVideo(op.TemplateJson));
+            Assert.False(ReferenceWorkflow.IsSwap(op.TemplateJson));
+            var plan = new MediaProduction([new()], LocalOnly:true) { Control = new(kind, Strength:.75) };
+            var request = new GenAiMediaRequest("Snow", Width:1010, Height:570, DurationSeconds:video ? 5 : null, Production:plan);
+            string Render(GenAiMediaRequest input) => ComfyUiGenAiProviderAdapter.RenderWorkflow(op, input, ["source (1).png"]);
+            var graph = JsonNode.Parse(Render(request))!.AsObject();
+            var patch = graph["17"]!["inputs"]!;
+            if (!video)
+            {
+                Assert.Equal(39, graph["4"]!["inputs"]!["length"]!.GetValue<int>());
+                Assert.Equal(19, graph["19"]!["inputs"]!["batch_index"]!.GetValue<int>());
+            }
+            if (kind == "pose")
+                Assert.Equal(.2, graph["guide_skeleton"]!["inputs"]!["score_threshold"]!.GetValue<double>());
+            Assert.Equal(.75, patch["strength"]!.GetValue<double>());
+            Assert.Equal("1024",graph["4"]!["inputs"]!["width"]!.ToString());
+            Assert.Equal("source (1).png", graph["5"]!["inputs"]!["image"]!.ToString());
+            Assert.Equal(node, graph[patch["control_video"]![0]!.ToString()]!["class_type"]!.ToString());
+            var raw = JsonNode.Parse(Render(request with { Production = plan with { Control = new(kind, true) } }))!;
+            Assert.Equal("5",raw["17"]!["inputs"]!["control_video"]![0]!.ToString());
+            Assert.DoesNotContain(node, raw.ToJsonString());
+            Assert.Throws<GenAiProviderException>(() => Render(request with { Production = null }));
+            var disconnected = JsonNode.Parse(op.TemplateJson!)!;
+            disconnected["11"]!["inputs"]!["model"]![0] = "6";
+            op.TemplateJson = disconnected.ToJsonString();
+            Assert.False(ReferenceWorkflow.IsControl(op.TemplateJson, video, "9"));
+            Assert.Throws<GenAiProviderException>(() => Render(request));
+        }
+    }
+
+    [Fact]
+    public void SpatialControl_rejects_unbounded_or_incompatible_requests()
+    {
+        var plan = new MediaProduction([new()], LocalOnly:true) { Control = new("depth") };
+        MediaFinisher.Validate(plan, 1);
+        foreach (var invalid in new[] { plan with { LocalOnly=false }, plan with { Local=true }, plan with { Variants=2 },
+            plan with { ReferenceVideo=true }, plan with { ImageTool="reference" }, plan with { FirstLast=true },
+            plan with { Control=new("unknown") }, plan with { Control=new("pose", Strength:double.NaN) },
+            plan with { Control=new("depth", Strength:2.1) }, plan with { Control=new("composition", Strength:0) } })
+            Assert.Throws<ArgumentException>(() => MediaFinisher.Validate(invalid, 1));
+        Assert.Throws<ArgumentException>(() => MediaFinisher.Validate(plan, 0));
+        Assert.Throws<ArgumentException>(() => MediaFinisher.Validate(plan, 2));
+    }
+
     private static MediaProduction Video() => new MediaProduction([new(1024,576,Seconds:5)],LocalOnly:true){ReferenceVideo=true};
     private static MediaProduction Swap() => new([new()],LocalOnly:true,ImageTool:"character-swap");
 

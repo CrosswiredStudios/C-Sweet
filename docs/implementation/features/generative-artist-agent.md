@@ -1,6 +1,14 @@
 # Generative Artist agent and the artist role family
 
-Kai Nakoa 1.4.0 supports direct messages, delegated briefs and assigned project tasks. The agent depends on CSweet.Agent.SDK 5.55.0 and CSweet.WorkManagement.Contracts 5.15.0.
+Kai Nakoa 1.5.0 supports direct messages, delegated briefs and assigned project tasks. The agent depends on CSweet.Agent.SDK 5.55.0 and CSweet.WorkManagement.Contracts 5.15.0.
+
+## Spatial guides in 1.5.0
+
+`MediaProduction.Control` specifies one spatial control with kind `pose`, `depth` or `composition`, a prepared-map flag and strength in (0, 2].
+Kai selects an operation advertised in `media.production.v1.controlOperations`. The server rechecks the selected local graph, input count,
+MIME type, organization and grants. The adapter inserts trusted extraction nodes or passes a prepared guide straight to H3.
+A raw still or control video request cannot fall back to an ordinary edit. Old hosts can still handle a prepared pose or depth map at default
+strength through a dedicated tagged local still workflow. See the [local H3 setup](../../../samples/comfyui/minimax-h3/README.md).
 
 ## Character replacement and reference video in 1.4.0
 

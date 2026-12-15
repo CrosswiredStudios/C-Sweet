@@ -549,6 +549,15 @@ public sealed class GenAiJobService(
         request = MediaResourcePolicy.Read(operation).Estimate(request,scope?.WorkstreamId)
             with { WorkflowSha256 = WorkflowDigest(operation) };
         var sourceIds = request.SourceAssetIds ?? [];
+        if (request.Production?.Control != null || ReferenceWorkflow.HasControl(operation.TemplateJson))
+        {
+            var video = operationType == GenAiOperationType.VideoEditing;
+            if (request.Production?.Control == null || request.MaskAssetId.HasValue ||
+                operation.ProviderProfile.ProviderType != GenAiProviderType.ComfyUiLocal ||
+                !video && operationType != GenAiOperationType.ImageEditing ||
+                !ReferenceWorkflow.IsControl(operation.TemplateJson, video, operation.OutputSelector))
+                throw new InvalidOperationException("Choose the matching local control workflow and a single still guide without a mask.");
+        }
         if (ReferenceWorkflow.IsVideo(operation.TemplateJson) != (request.Production?.ReferenceVideo==true) ||
             ReferenceWorkflow.IsSwap(operation.TemplateJson) != (request.Production?.ImageTool=="character-swap"))
             throw new InvalidOperationException("Choose the dedicated workflow matching the requested reference inputs.");
@@ -562,7 +571,7 @@ public sealed class GenAiJobService(
                 throw new InvalidOperationException("Choose a reference-to-video workflow and one to four distinct still images.");
             if (plan.ImageTool=="character-swap" && !ReferenceWorkflow.IsSwap(operation.TemplateJson))
                 throw new InvalidOperationException("Choose the character replacement workflow.");
-            if (plan.ReferenceVideo || plan.ImageTool=="character-swap")
+            if (plan.Control != null || plan.ReferenceVideo || plan.ImageTool=="character-swap")
             {
                 var count = await db.MediaAssets.AsNoTracking().CountAsync(a => a.OrganizationId == organizationId &&
                     sourceIds.Contains(a.Id) && (a.ContentType=="image/png" || a.ContentType=="image/jpeg" || a.ContentType=="image/webp"), cancellationToken);
