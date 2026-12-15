@@ -1,6 +1,6 @@
 using System.IO.Compression;
 using System.Text;
-using CSweet.UI.Components.Finance;
+using CSweet.TaxEngine.Forms;
 
 namespace CSweet.UnitTests;
 
@@ -79,6 +79,13 @@ public sealed partial class BankAccountsRenderingTests
         Assert.Contains("TaxPdf.bundle(data,docs,attachments)", page);
         const string json = "<script type=\"application/json\" id=\"source\">";
         using var data = System.Text.Json.JsonDocument.Parse(page.Split(json)[1].Split("</script>")[0]);
+        var generator = typeof(ReturnForms2026).Assembly;
+        Assert.Equal("CSweet.TaxEngine.Forms", generator.GetName().Name);
+        Assert.Same(generator, typeof(WageDraft2026).Assembly);
+        Assert.DoesNotContain(generator.GetReferencedAssemblies(),
+            reference => reference.Name is "CSweet.UI" or "CSweet.Contracts" or "CSweet.Agent.SDK");
+        Assert.Equal(14, ReturnForms2026.InterestPayerLimit(2025));
+        Assert.Equal(0, ReturnForms2026.InterestPayerLimit(2026));
         Assert.Contains("TaxPdf.printCopy(data,group)", page);
         var assembly = data.RootElement.GetProperty("assembly");
         Assert.Equal(2025, assembly.GetProperty("year").GetInt32());

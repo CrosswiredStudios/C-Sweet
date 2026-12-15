@@ -1,8 +1,8 @@
 using System.Globalization;
 using CSweet.TaxEngine.Calculations;
-using Limits = CSweet.UI.Components.Finance.TaxLimits2025;
+using Limits = CSweet.TaxEngine.Forms.TaxLimits2025;
 
-namespace CSweet.UI.Components.Finance;
+namespace CSweet.TaxEngine.Forms;
 
 public static partial class ReturnForms2026
 {

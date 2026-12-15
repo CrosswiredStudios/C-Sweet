@@ -38,6 +38,7 @@
     </Project>
     <Project Path="src/CSweet.Plugin.SDK/CSweet.Plugin.SDK.csproj" />
     <Project Path="src/CSweet.TaxEngine.Calculations/CSweet.TaxEngine.Calculations.csproj" />
+    <Project Path="src/CSweet.TaxEngine.Forms/CSweet.TaxEngine.Forms.csproj" />
     <Project Path="src/CSweet.UI/CSweet.UI.csproj" />
     <Project Path="src/CSweet.ServiceDefaults/CSweet.ServiceDefaults.csproj" />
     <Project Path="src/CSweet.SourceControlProvisionerHost/CSweet.SourceControlProvisionerHost.csproj" />

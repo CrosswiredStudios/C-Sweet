@@ -3,7 +3,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 
-namespace CSweet.UI.Components.Finance;
+namespace CSweet.TaxEngine.Forms;
 
 // This code runs in the browser. Neither the draft nor any personal inputs are
 // sent to a PDF service. Resources are rebuilt by scripts/build-wage-draft.py.

@@ -13,7 +13,7 @@ from partnership_review import load_review, rows
 
 ROOT = Path(__file__).resolve().parents[1]
 PROFILE = json.loads((ROOT / "scripts/return-forms/2025.json").read_text(encoding="utf-8"))
-OUT = ROOT / "src/CSweet.UI/Components/Finance/Forms/OfficialTransfer2025.bin"
+OUT = ROOT / "src/CSweet.TaxEngine.Forms/Forms/OfficialTransfer2025.bin"
 
 
 def checked(path, digest, text=False):

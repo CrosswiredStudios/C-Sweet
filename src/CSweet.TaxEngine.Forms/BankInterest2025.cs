@@ -1,11 +1,19 @@
 using System.Globalization;
 using CSweet.TaxEngine.Calculations;
-using Limits = CSweet.UI.Components.Finance.TaxLimits2025;
+using Limits = CSweet.TaxEngine.Forms.TaxLimits2025;
 
-namespace CSweet.UI.Components.Finance;
+namespace CSweet.TaxEngine.Forms;
 
 public static partial class ReturnForms2026
 {
+    // Expose the form's supported capacity without coupling the organizer
+    // to generated tax tables or the shape of a specific edition.
+    public static int InterestPayerLimit(int taxYear) => taxYear switch
+    {
+        2025 => (int)Limits.BankPayerRows,
+        _ => 0
+    };
+
     private static readonly InterestRules BankRules = new((int)Limits.BankScheduleBThreshold,
         (int)Limits.BankPayerRows, (int)Limits.BankEicInvestmentLimit, (int)Limits.BankMinimumWages);
 

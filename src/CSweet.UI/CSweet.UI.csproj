@@ -13,7 +13,7 @@
     <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" />
     <PackageReference Include="MudBlazor" />
     <PackageReference Include="Markdig" />
-    <ProjectReference Include="..\CSweet.TaxEngine.Calculations\CSweet.TaxEngine.Calculations.csproj" />
+    <ProjectReference Include="..\CSweet.TaxEngine.Forms\CSweet.TaxEngine.Forms.csproj" />
     <ProjectReference Include="..\CSweet.Contracts\CSweet.Contracts.csproj" />
   </ItemGroup>
 
@@ -26,13 +26,6 @@
     <Content Remove="Catalog\plugins.json" />
     <None Remove="Catalog\plugins.json" />
     <EmbeddedResource Include="Catalog\plugins.json" LogicalName="CSweet.PluginCatalog" />
-    <EmbeddedResource Include="Components\Finance\Forms\WageForm2026.bin" LogicalName="Finance.WageForm2026.bin" />
-    <EmbeddedResource Include="Components\Finance\Forms\TaxTable2026.bin" LogicalName="Finance.TaxTable2026.bin" />
-    <EmbeddedResource Include="Components\Finance\Forms\ReturnForms2025.bin" LogicalName="Finance.ReturnForms2025.bin" />
-    <EmbeddedResource Include="Components\Finance\Forms\OfficialTransfer2025.bin" LogicalName="Finance.OfficialTransfer2025.bin" />
-    <EmbeddedResource Include="Components\Finance\OfflineTaxPdf.js" LogicalName="Finance.OfficialTransfer2025.js" />
-    <EmbeddedResource Include="Components\Finance\OfficialTransfer2025.html" LogicalName="Finance.OfficialTransfer2025.html" />
-    <EmbeddedResource Include="Components\Finance\Forms\ReturnForms2026.bin" LogicalName="Finance.ReturnForms2026.bin" />
     <EmbeddedResource Include="Setup\connection-service.compose.yaml" LogicalName="CSweet.ConnectionService.Compose" />
   </ItemGroup>
 

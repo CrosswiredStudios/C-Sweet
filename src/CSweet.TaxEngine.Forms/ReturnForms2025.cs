@@ -1,6 +1,6 @@
 using System.IO.Compression;
 
-namespace CSweet.UI.Components.Finance;
+namespace CSweet.TaxEngine.Forms;
 
 // Annual adapters share the strict parser, schedule reconciliation and AcroForm
 // writer. Keep the exported client API compatible with prior releases.

@@ -1,3 +1,4 @@
+@using CSweet.TaxEngine.Forms
 @using System.Text.RegularExpressions
 
 <details class="panel organizer" open="@(Focus != null)">
@@ -62,7 +63,7 @@
                 </div>
             }
             <small>Replace the full list each time. Enter federal withholding again in the 1099 payment total. Other boxes and foreign accounts need separate review.</small>
-            <button disabled="@(_payers.Count >= TaxLimits2025.BankPayerRows)" @onclick="() => _payers.Add(new())">Add interest payer</button>
+            <button disabled="@(_payers.Count >= ReturnForms2026.InterestPayerLimit(Year))" @onclick="() => _payers.Add(new())">Add interest payer</button>
             <button disabled="@(_payers.Count < 2)" @onclick="() => _payers.RemoveAt(_payers.Count-1)">Remove last payer</button>
             <button disabled="@(BankCommand() == null)" @onclick="() => Stage.InvokeAsync(BankCommand()!)">Review bank interest</button>
         }
@@ -389,7 +390,7 @@
     private readonly List<PayerEntry> _payers = [new()];
     private string? BankCommand()
     {
-        if (!Personal || Year != 2025 || _payers.Count > TaxLimits2025.BankPayerRows) return null;
+        if (!Personal || Year != 2025 || _payers.Count > ReturnForms2026.InterestPayerLimit(Year)) return null;
         var entries = new List<string>();
         foreach (var payer in _payers)
         {

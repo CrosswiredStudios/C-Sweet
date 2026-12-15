@@ -15,7 +15,7 @@ from pypdf import PdfReader, PdfWriter
 from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject as N, RectangleObject
 from reportlab.pdfgen import canvas
 
-ROOT = Path("src/CSweet.UI/Components/Finance/Forms")
+ROOT = Path("src/CSweet.TaxEngine.Forms/Forms")
 # Ordered by form line. A template slot replaces both the field and its appearance.
 LINES = {
     "1a": "f1_47", "1z": "f1_57", "9": "f1_73", "11a": "f1_75",

@@ -33,6 +33,12 @@ Finance bundles the reviewed disclosure flow with the original PDFs. No network 
 
 All questions in an active review require an answer. None of these operations grants consent or files anything. Federal targets are one-based pages and zero-based widget indices. California targets are numbered radio fields with choices resolved from the original export options.
 
+## Project boundaries
+
+`src/CSweet.TaxEngine.Forms` is a .NET library in this repository. It owns the verified return readers, official templates, annual limits, schedules and offline guide. Build it independently with `dotnet build src/CSweet.TaxEngine.Forms -c Release`. Its only project dependency is `CSweet.TaxEngine.Calculations`. The UI uses `ReturnForms2026` for both supported editions and `WageDraft2026` for the wage preview. The organizer queries `ReturnForms2026.InterestPayerLimit` for the selected year. Keep raw tax tables internal.
+
+Finance screens, sign-in, chat and history remain in the host. TaxPrep supplies the checked interview packet. Producing a local document does not invoke the separate filing service. Keep templates and offline scripts as explicit embedded resources in the forms project and verify their hashes through the annual checks after a change.
+
 ## What a clone needs
 
 A normal build uses the files in Git. A user needs a compatible Finance client and installed TaxPrep agent. Building the application, starting the agent and generating a draft do not download public PDFs or require Python. Image reading uses the configured vision provider. Optional publication research is a separate operation and cannot change calculations.
@@ -40,7 +46,7 @@ A normal build uses the files in Git. A user needs a compatible Finance client a
 | Location | Supplied by |
 | --- | --- |
 | TaxPrep `src/CSweet.Agent.Finance.TaxPrep/Rules/<year>.json` and the federal, earned credit and California CSVs | The agent repository. The build embeds these reviewed resources. |
-| `src/CSweet.UI/Components/Finance/Forms/ReturnForms<year>.bin` and `TaxLimits<year>.g.cs` in the Finance component | The C-Sweet repository. The client uses the reviewed templates and checks the edition of the agent reply before export. The separate `OfficialTransfer2025.bin` embeds the unchanged agency PDFs, their original field names and the tables needed for an independent calculation. |
+| `src/CSweet.TaxEngine.Forms/Forms/ReturnForms<year>.bin` and `TaxLimits<year>.g.cs` in the forms project | The C-Sweet repository. The client uses the reviewed templates and checks the edition of the agent reply before export. The separate `OfficialTransfer2025.bin` embeds the unchanged agency PDFs, their original field names and the tables needed for an independent calculation. |
 | `scripts/return-forms/<year>.json` | The C-Sweet repository. This is the reviewed manifest for rebuilding templates and locating source documents. |
 | `artifacts/public-forms/<year>` | Optional, ignored cache of public sources for verification. Never put a taxpayer document here. |
 

@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <Description>Offline tax return verification, schedules and official form generation.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\CSweet.TaxEngine.Calculations\CSweet.TaxEngine.Calculations.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Forms\WageForm2026.bin" LogicalName="Finance.WageForm2026.bin" />
+    <EmbeddedResource Include="Forms\TaxTable2026.bin" LogicalName="Finance.TaxTable2026.bin" />
+    <EmbeddedResource Include="Forms\ReturnForms2025.bin" LogicalName="Finance.ReturnForms2025.bin" />
+    <EmbeddedResource Include="Forms\OfficialTransfer2025.bin" LogicalName="Finance.OfficialTransfer2025.bin" />
+    <EmbeddedResource Include="OfflineTaxPdf.js" LogicalName="Finance.OfficialTransfer2025.js" />
+    <EmbeddedResource Include="OfficialTransfer2025.html" LogicalName="Finance.OfficialTransfer2025.html" />
+    <EmbeddedResource Include="Forms\ReturnForms2026.bin" LogicalName="Finance.ReturnForms2026.bin" />
+  </ItemGroup>
+</Project>

@@ -1,4 +1,4 @@
-namespace CSweet.UI.Components.Finance;
+namespace CSweet.TaxEngine.Forms;
 
 public static partial class ReturnForms2026
 {

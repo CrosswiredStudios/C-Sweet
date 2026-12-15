@@ -204,7 +204,7 @@ def build(kind, source):
 
 if __name__ == "__main__":
     logging.getLogger("pypdf").setLevel(logging.ERROR)
-    target = Path(f"src/CSweet.UI/Components/Finance/Forms/ReturnForms{YEAR}.bin")
+    target = Path(f"src/CSweet.TaxEngine.Forms/Forms/ReturnForms{YEAR}.bin")
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as archive:
         for kind in [*PINS, "STATE"]:

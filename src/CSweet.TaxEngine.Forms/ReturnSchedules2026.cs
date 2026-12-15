@@ -1,7 +1,7 @@
 using System.IO.Compression;
 using System.Text;
 
-namespace CSweet.UI.Components.Finance;
+namespace CSweet.TaxEngine.Forms;
 
 internal sealed record ReturnScheduleLimits(
     decimal Threshold, decimal JointThreshold, decimal Additional, decimal InvestmentRate, decimal RegularWithholding,

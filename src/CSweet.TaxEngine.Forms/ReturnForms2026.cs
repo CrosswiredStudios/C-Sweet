@@ -3,7 +3,7 @@ using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
 
-namespace CSweet.UI.Components.Finance;
+namespace CSweet.TaxEngine.Forms;
 
 // Browser-only review copies. Only canonical numbers can reach a pinned
 // AcroForm slot. Filenames, resource names and offsets are owned by code.
@@ -186,7 +186,7 @@ public static partial class ReturnForms2026
         return (year, header[0], block[1], pieces[1..], sheets);
     }
 
-    internal static bool CanRecreateDraft(string title, string answer)
+    public static bool CanRecreateDraft(string title, string answer)
     {
         try { ReadDraft(title, answer); return true; }
         catch (Exception ex) when (ex is InvalidDataException or InvalidOperationException or OverflowException or ArgumentException)
