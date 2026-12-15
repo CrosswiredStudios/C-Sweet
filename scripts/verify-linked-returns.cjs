@@ -1,9 +1,17 @@
 // Three independent, synthetic agent exports. Use consistent private identities
 // across all six returns and compare the printed values to the editable PDFs.
 async function checkLinkedReturns(home,docs,person,save) {
-  if(process.argv[3]!=="annual-household25") return;
+  const allocated=process.argv[3]==="allocate25";
+  if(!allocated && process.argv[3]!=="annual-household25") return;
   const fs=require("node:fs");
-  assert.deepEqual(home.owners,["north:primary","south:spouse"]);
+  assert.deepEqual(home.owners,["north:primary",allocated?"south:primary":"south:spouse"]);
+  if(allocated) {
+    assert.deepEqual(home.memberGross,[18000,21000]);
+    assert.equal(docs["SE-spouse"],undefined);
+    const duplicate=structuredClone(person);
+    duplicate.shares[1].ein=duplicate.shares[0].ein;
+    assert.throws(()=>schedule(home,duplicate,()=>{},"",""),/distinct partnership/);
+  }
   assert.deepEqual(home.properties,["birch","loft"]);
   assert.equal(home.kids,2);
   const field=(set,doc,key)=>{
@@ -60,7 +68,7 @@ async function checkLinkedReturns(home,docs,person,save) {
     for(const id of [value("CA568","ein"),value(member,"ein"),value(state,"ein"),
         entry("E",row+"ein"),entry("8995","ein"+index)]) assert.equal(id.replaceAll("-",""),identity.company.ein);
     for(const id of [value(member,"ssn"),value(state,"ssn"),entry(se,"ssn"),
-        entry("1040",index?"spouseSsn":"ssn"),entry("CA540",index?"spouseSsn":"ssn")])
+        entry("1040",recipient==="spouse"?"spouseSsn":"ssn"),entry("CA540",recipient==="spouse"?"spouseSsn":"ssn")])
       assert.equal(id.replaceAll("-",""),owner.ssn);
     assert.equal(value("1065","name"),entry("E",row+"name"));
     assert.equal(value(member,"center"),"e-file");
@@ -68,8 +76,15 @@ async function checkLinkedReturns(home,docs,person,save) {
     assert.equal(+value("CA568","B23"),+value(state,"1d") + +value("CAK1-02","1d"));
     const amount=+value(member,"1") + +value(member,"4c");
     assert.equal(+entry("E",row+"k"),amount);
-    assert.equal(entry(se,"2"),value(member,"14a"));
-    assert.equal(+entry("8995","B"+(index+1)),data.statements[0].Ordinary - +entry(se,"13"));
+    assert.equal(entry("8995","name"+index),identity.company.name);
+    if(allocated) {
+      assert.equal(+value(member,"14c"),home.memberGross[index]);
+      assert.equal(+value(member,"14a"),amount);
+      assert.equal(+entry("8995","B"+(index+1)),data.statements[0].Ordinary - [946,1103][index]);
+    } else {
+      assert.equal(entry(se,"2"),value(member,"14a"));
+      assert.equal(+entry("8995","B"+(index+1)),data.statements[0].Ordinary - +entry(se,"13"));
+    }
     partnerships+=amount;
     const addition=+value(state,"1c");
     assert.equal(addition,home.annualShares[index]);
@@ -91,6 +106,10 @@ async function checkLinkedReturns(home,docs,person,save) {
       Object.fromEntries(Object.entries(forms).map(([key,entries])=>[key,xfdf(key,entries)]))));
   }
   for(const letter of ["A","B"]) assert.equal(entry("E",letter+"18"),entry("4562-"+letter,"22"));
+  if(allocated) {
+    assert.equal(+entry("SE-primary","2"),partnerships);
+    assert.equal(+entry("SE-primary","13"),2049);
+  }
   assert.equal(partnerships,+entry("E","32"));
   assert.equal(partnerships + +entry("E","26"),+entry("1040","8"));
   assert.equal(caAddition,+entry("CAAdj","I5C"));

@@ -74,6 +74,14 @@ public sealed partial class BankAccountsRenderingTests
         var lines = kit.GetProperty("lines");
         void Amount(string form, string line, decimal expected) =>
             Assert.Equal(expected, lines.GetProperty(form).GetProperty(line).GetDecimal());
+        if (alias == "south")
+        {
+            var reassigned = FormReply("allocate-south25",
+                reply.Replace("|se=14000:18000,8000:12000", "|se=14000:21000,8000:9000"));
+            var corrected = ServiceKit(title, "allocate-south25", reassigned).GetProperty("lines");
+            Assert.Equal(21000, corrected.GetProperty("K1-01").GetProperty("14c").GetInt32());
+            Assert.Equal(9000, corrected.GetProperty("K1-02").GetProperty("14c").GetInt32());
+        }
         Amount("1065", "14", 1000);
         Amount("1065", "23", 20000);
         Amount("1065", "M1_9", 20000 + service);
@@ -105,12 +113,7 @@ public sealed partial class BankAccountsRenderingTests
                 reply.Replace("|annual=480,320", bad)));
     }
 
-    [Fact]
-    [Trait("Category", "AgentHarness")]
-    public void Finance2025AnnualTaxAddsOnlyTheConfirmedCaliforniaK1Shares()
-    {
-        const string sample = "annual-household25";
-        var reply = AnnualHouseholdReply(sample, """
+    private const string AnnualHome = """
             # 2025 form drafts · personal 2025
             Tax rules · 2025 revision 7 · 16AEDFE852D4298E8286B253EF3738E0B515DCEDDF8F72C7731D7D9CD5DCC31B
             CA-ROWS/1 birch,loft|north:primary,south:spouse|2|build=7:330000,7:330000|earn=15000,14000|services=12000:3000,12000:2000|annual=480,480
@@ -130,7 +133,48 @@ public sealed partial class BankAccountsRenderingTests
             ## State worksheet · CA
             CSWEET-STATE/1 CA resident california STATE federal=171951 sub=0 add=960 agi=172911 deduction=11412 basis=161499 regular=7897 credits=1256 health=0 other=0 tax=6641 paid=1800 over=0 due=4841 wages=120000 withheld=1800 dependents=2 taxpayers=2
             End of review · personal 2025 · 1 state worksheets
-            """);
+            """;
+
+    [Fact]
+    [Trait("Category", "AgentHarness")]
+    public void Finance2025OneScheduleSeReconcilesEveryForm8995RowAndRecipient()
+    {
+        const string sample = "allocate25";
+        const string gross = "|qbiGross=north:primary:18000,south:primary:21000";
+        int start = AnnualHome.IndexOf("SE-primary ", StringComparison.Ordinal);
+        int end = AnnualHome.IndexOf("8995 B1=", StringComparison.Ordinal);
+        var fallback = (AnnualHome[..start] +
+            "SE-primary 2=29000 3=29000 4a=26782 4c=26782 6=26782 8d=120000 9=56100 10=3321 11=777 12=4098 13=2049\n" + AnnualHome[end..])
+            .Replace("annual=480,480", "annual=480,480" + gross)
+            .Replace("south:spouse", "south:primary").Replace("B1=10940 B2=11011", "B1=11054 B2=10897");
+        var reply = FormReply(sample, fallback);
+        var kit = ServiceKit("personal 2025", sample, reply);
+        Assert.Equal(new[] { 18000, 21000 }, kit.GetProperty("memberGross").EnumerateArray().Select(n => n.GetInt32()));
+        var lines = kit.GetProperty("lines");
+        Assert.False(lines.TryGetProperty("SE-spouse", out _));
+        Assert.Equal(2049, lines.GetProperty("SE-primary").GetProperty("13").GetInt32());
+        Assert.Equal(11054, lines.GetProperty("8995").GetProperty("B1").GetInt32());
+        Assert.Equal(10897, lines.GetProperty("8995").GetProperty("B2").GetInt32());
+        Assert.Equal(4390, lines.GetProperty("1040").GetProperty("13a").GetInt32());
+        Assert.Equal(172911, lines.GetProperty("CA540").GetProperty("17").GetInt32());
+        foreach (var broken in new[] {
+            reply.Replace("B1=11054 B2=10897", "B1=10897 B2=11054"),
+            reply.Replace("B1=11054 B2=10897", "B1=11055 B2=10896"),
+            reply.Replace(gross, gross.Replace("primary:21000", "primary:20000")),
+            reply.Replace(gross, gross.Replace("north:primary", "north:spouse")),
+            reply.Replace(gross, gross.Replace("north:primary:18000,", "")),
+            reply.Replace(gross, gross.Replace("21000", "0")),
+            reply.Replace(gross, gross + gross)
+        })
+            Assert.Throws<InvalidDataException>(() => ReturnForms2026.CreateOfficialTransfer("personal 2025", broken));
+    }
+
+    [Fact]
+    [Trait("Category", "AgentHarness")]
+    public void Finance2025AnnualTaxAddsOnlyTheConfirmedCaliforniaK1Shares()
+    {
+        const string sample = "annual-household25";
+        var reply = AnnualHouseholdReply(sample, AnnualHome);
         var kit = ServiceKit("personal 2025", sample, reply);
         var lines = kit.GetProperty("lines");
         void Amount(string form, string line, decimal expected) =>

@@ -425,6 +425,7 @@ public static partial class ReturnForms2026
             serviceShares = order?.Services ?? [], annualShares = order?.Annual ?? [],
             differingPrior = order != null && !order.Prior.SequenceEqual(order.StatePrior),
             differingBasis = order != null && order.Basis.Any(b => b != null && b.Opening != b.StateOpening),
+            memberGross = order?.QbiGross.Select(row => Whole(row.Split(':')[2])).ToArray() ?? [],
             qualified = order?.Qualified ?? 0, joint = !business && sheets.Single(x => x.Kind == "1040").Get("status") == 2,
             interestPayers = bank?.Payers ?? [],
             kids = evidence?.Children ?? 0, jobs = evidence?.Jobs ?? [], lines,

@@ -11,6 +11,7 @@ public partial class FinanceTaxInterview
     [Parameter] public int Year { get; set; }
     [Parameter] public EventCallback<string> Stage { get; set; }
 
+    private const string GrossConfirmation = @"\Aqbi confirm gross [0-9a-f]{12}\z";
     private const string MemberPrefix = @"\Ak1 (?<company>[a-z][a-z-]{0,19}) (?<owner>primary|spouse) ";
     private const string MemberAlias = @"(?<member>[a-z][a-z-]{0,19})";
     private const string ImportPattern = MemberPrefix + "import " + MemberAlias + @" [a-p]{16}\z";
@@ -49,9 +50,13 @@ public partial class FinanceTaxInterview
         if ((personal || !title.StartsWith("business 2025", StringComparison.Ordinal)) && field is "partner terms" or "partner capital" or "partner se" or "partner statement" or "partner closing" or "balance") return null;
         if (field == "state CA annualtax" && !title.StartsWith("business 2025", StringComparison.Ordinal)) return null;
         if (personal && field is "add partner" or "partner" or "members" or "entity" or "deductions") return null;
+        if (field.StartsWith("qbi confirm ", StringComparison.Ordinal) &&
+            (title != "personal 2025" || !Regex.IsMatch(field, GrossConfirmation) ||
+                !lines.Any(line => line.StartsWith("Form 8995 · ", StringComparison.Ordinal) &&
+                    line.EndsWith($"before “{field}”.", StringComparison.Ordinal)))) return null;
         if (field.StartsWith("passive ", StringComparison.Ordinal) && (title != "personal 2025" ||
             !Regex.IsMatch(field, @"\Apassive (manual|confirm [0-9a-f]{12})\z"))) return null;
-        if (field is "workpay" or "bankinterest" or "schedulea" or "qbi" or "qbi linked" or "qbi confirm" or "prior review" && title != "personal 2025") return null;
+        if (field is "workpay" or "bankinterest" or "schedulea" or "qbi" or "qbi linked" or "qbi allocate" or "qbi confirm" or "prior review" && title != "personal 2025") return null;
         return field;
     }
 
@@ -128,6 +133,7 @@ public partial class FinanceTaxInterview
         "records" => "records checked",
         "distinct w2" => "confirm distinct w2",
         "confirm w2" or "family confirm" or "qbi confirm" => Field,
+        _ when Personal && Year == 2025 && Regex.IsMatch(Field, GrossConfirmation) => Field,
         _ when Year == 2025 && Personal && Regex.IsMatch(Field, @"\Apassive (manual|confirm [0-9a-f]{12})\z") => Field,
         _ when Year == 2025 && Personal && K1("confirm( services)? linked") => Field[..^" linked".Length],
         _ when Year == 2025 && Personal && K1("confirm services") => Field,
@@ -138,11 +144,11 @@ public partial class FinanceTaxInterview
     private static bool Money(string value) => Regex.IsMatch(value, @"\A[0-9]{1,8}(?:\.[0-9]{1,2})?\z");
     private string? Answer()
     {
-        if (Field is "qbi" or "qbi linked")
+        if (Field is "qbi" or "qbi linked" or "qbi allocate")
         {
             if (_value is "none" or "external") return "qbi " + _value;
-            if (_value == "linked" && Field == "qbi linked" && Personal && Year == 2025)
-                return Regex.IsMatch(_loss, @"\A[0-9]{1,8}\z") ? "qbi linked " + _loss : null;
+            if (_value == "linked" && Field is "qbi linked" or "qbi allocate" && Personal && Year == 2025)
+                return Regex.IsMatch(_loss, @"\A[0-9]{1,8}\z") ? Field + " " + _loss : null;
             if (_value != "simplified" || !Money(_loss)) return null;
             int entered = _businesses.TakeWhile(x => x.Length > 0).Count();
             if (entered == 0 || _businesses.Skip(entered).Any(x => x.Length != 0) ||

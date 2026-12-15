@@ -1,3 +1,4 @@
+using CSweet.TaxEngine.Calculations;
 using System.Text.RegularExpressions;
 using Limits = CSweet.TaxEngine.Forms.TaxLimits2025;
 
@@ -17,7 +18,7 @@ public static partial class ReturnForms2026
     }
 
     private sealed record ActivityOrder(string[] Properties, string[] Owners, int Qualified, bool WithLosses,
-        string[] Buildings, string[] Earnings, ServiceShare?[] Services, int[] Annual, int[] Prior, int[] StatePrior, string[] StateAllocation, PartnerBasis?[] Basis)
+        string[] Buildings, string[] Earnings, ServiceShare?[] Services, int[] Annual, int[] Prior, int[] StatePrior, string[] StateAllocation, PartnerBasis?[] Basis, string[] QbiGross)
     {
         internal List<RentalAsset> Assets { get; } = [];
         internal List<LossRecord> LossRecords { get; } = [];
@@ -26,6 +27,7 @@ public static partial class ReturnForms2026
 
         internal static ActivityOrder Read(string line)
         {
+            var gross = ScheduleRows(ref line, "qbiGross");
             var annual = ScheduleRows(ref line, "annual");
             var basis = ScheduleRows(ref line, "basis");
             var balances = ScheduleRows(ref line, "prior");
@@ -41,6 +43,8 @@ public static partial class ReturnForms2026
                 count[0] is < '0' or > '5' || (rentals.Length == 0 && shares.Length == 0)) throw Invalid();
             var properties = Aliases(rentals, 3);
             var owners = Aliases(shares, 4, true);
+            if (gross.Length != 0 && (gross.Length != owners.Length || owners.Length != count[0] - '0' ||
+                owners.Select(x => x.Split(':')[0]).Distinct().Count() != owners.Length)) throw Invalid();
             var names = properties.Concat(owners).ToArray();
             var prior = new int[names.Length];
             var statePrior = new int[names.Length];
@@ -62,7 +66,7 @@ public static partial class ReturnForms2026
             bool separate = !prior.SequenceEqual(statePrior) || limits.Any(b => b is { Separate: true });
             if ((separate && losses) != (allocation.Length > 0)) throw Invalid();
             return new(properties, owners, count[0] - '0', losses, buildings, earnings, ServiceShare.Read(services, owners),
-                sharesByMember, prior, statePrior, allocation, limits);
+                sharesByMember, prior, statePrior, allocation, limits, gross);
         }
     }
 
@@ -164,11 +168,46 @@ public static partial class ReturnForms2026
             if (q.Values.Count != order.Qualified + 16 || !q.HasAny("B" + order.Qualified) ||
                 q.Values.Keys.Any(k => !Regex.IsMatch(k, @"\A(B[1-5]|[2-9]|1[0-7])\z")) ||
                 q.Values.Any(p => p.Value != decimal.Truncate(p.Value))) throw Invalid();
+            if (order.QbiGross.Length != 0) VerifyQbiAllocation(order, q, result);
             deduction = q.Cost("15");
             result["8995"] = q.Values;
         }
         if (income > 1000000 || deduction > 1000000) throw Invalid();
         return ((int)income, (int)deduction);
+    }
+
+    // The signed-off allocation is one-to-one with the Schedule E businesses.
+    // Rebuild every line 1 amount even if a swap would leave the household total unchanged.
+    private static void VerifyQbiAllocation(ActivityOrder order, Sheet q,
+        Dictionary<string, Dictionary<string, decimal>> forms)
+    {
+        if (order.Earnings.Length != order.Owners.Length) throw Invalid();
+        var groups = order.Owners.Index().GroupBy(x => x.Item.Split(':')[1]).ToArray();
+        if (groups.Length >= order.Owners.Length) throw Invalid();
+        foreach (var group in groups)
+        {
+            var members = group.ToArray();
+            var weights = new int[members.Length];
+            for (int j = 0; j < members.Length; j++)
+            {
+                var (i, owner) = members[j];
+                var prefix = owner + ":";
+                var row = order.QbiGross[i];
+                if (!row.StartsWith(prefix, StringComparison.Ordinal)) throw Invalid();
+                weights[j] = Whole(row[prefix.Length..]);
+                int net = Whole(order.Earnings[i]);
+                if (net <= 0 || net > weights[j]) throw Invalid();
+            }
+            if (!forms.TryGetValue("SE-" + group.Key, out var schedule) ||
+                !schedule.TryGetValue("13", out var deduction)) throw Invalid();
+            var shares = MemberDeduction.Allocate((int)deduction, weights) ?? throw Invalid();
+            for (int j = 0; j < members.Length; j++)
+            {
+                int i = members[j].Index;
+                int ordinary = order.Services.ElementAtOrDefault(i)?.Ordinary ?? Whole(order.Earnings[i]);
+                if (q.Get("B" + (i + 1)) != ordinary - shares[j]) throw Invalid();
+            }
+        }
     }
 
     private static decimal[][] MemberTerms(string[] raw, int count)

@@ -17,7 +17,7 @@ def dollars(amount):
     return int(D(amount).quantize(D(1), rounding=ROUND_HALF_UP))
 
 
-def expectation():
+def expectation(allocated=False):
     # North and South are two independent cash businesses. No inventory.
     # Both issued K-1s to their first member, one to each adult in the home.
     result = {}
@@ -56,7 +56,7 @@ def expectation():
             net = income + payment
             capital = dollars(ending * share)
             entity[f"K1-{i:02}"] = dict(f1_28=income, f1_31=capital, f1_34=income,
-                                         f1_37=payment, f1_39=payment, f1_60=net, f1_62=dollars(sales*share))
+                                         f1_37=payment, f1_39=payment, f1_60=net, f1_62=([21000, 9000][i-1] if allocated and side == "south" else dollars(sales*share)))
             entity[f"CAK1-{i:02}"] = {2009: income, 2011: capital, 2012: income, 2013: addition,
                                        2014: dollars(california * share), 2034: payment or None, 3073: addition,
                                        3077: dollars((withdrawn+1000-debt)*share)}
@@ -81,6 +81,10 @@ def expectation():
         businesses += net
         adjustments += ca_difference
         schedule[f"f2_{19+5*i}"] = net
+        if allocated:
+            if i == 0:
+                continue
+            adult, ss_wages, net = "primary", wages, businesses
         earnings = dollars(net*D(".9235"))
         social = dollars(min(176100-ss_wages, earnings)*D(".124"))
         medicare = dollars(earnings*D(".029"))
@@ -89,7 +93,13 @@ def expectation():
                                   f1_19=social, f1_20=medicare, f1_21=social+medicare, f1_22=half)
         deductions += half
         se_tax += social + medicare
-        qbi.append(income-half)
+        if allocated:
+            # One Schedule SE. Use the verified gross shares of the two
+            # activities, independently of the product allocation routine.
+            first = dollars(D(half)*18000/(18000+21000))
+            qbi.extend([carry[0][0]-first, carry[1][0]-(half-first)])
+        else:
+            qbi.append(income-half)
     extra = properties + businesses
     schedule.update(f1_84=properties, f2_47=businesses, f2_78=extra)
     home["S1"] = dict(f1_09=extra, f1_38=extra, f2_05=deductions, f2_30=deductions)
@@ -145,11 +155,13 @@ def compare(output, expected, label):
             raise ValueError(f"{label} {key} expected {number}, found {value!r}")
 
 
-def verify(target):
-    expected = expectation()
+def verify(target, allocated=False):
+    expected = expectation(allocated)
     for who, forms in expected.items():
         path = target if who == "home" else str(target) + ".linked-" + who
         with zipfile.ZipFile(path) as pdfs:
+            if allocated and who == "home" and "Federal/SE-spouse-review.pdf" in pdfs.namelist():
+                raise ValueError("Unexpected second Schedule SE")
             for name, fields in forms.items():
                 folder = "California" if name.startswith("CA") else "Federal"
                 raw = pdfs.read(f"{folder}/{name}-review.pdf")

@@ -790,7 +790,7 @@ async function verify(page, sample) {
         assert(await page.locator("#result").isHidden());
         return;
     }
-    if(sample==="annual-household25") return verifyServices(page,false,true);
+    if(sample==="annual-household25" || sample==="allocate25") return verifyServices(page,false,true,false,sample==="allocate25");
     if(sample==="service-household25") return verifyServices(page,false);
     if(sample==="withheld25" || sample==="surtaxes25") {
         const both=sample==="surtaxes25";
@@ -1557,7 +1557,7 @@ async function verifyRefund(page,identity) {
     assert.equal(await box.locator("details").count(),0);
 }
 
-async function verifyServices(page,business,annual=false,loss=false) {
+async function verifyServices(page,business,annual=false,loss=false,allocated=false) {
     const activity=page.locator("#activity");
     const detail=await activity.innerText();
     if(loss) {
@@ -1569,6 +1569,11 @@ async function verifyServices(page,business,annual=false,loss=false) {
         assert(detail.includes("California M-2 uses book income of $20,000.00"));
     } else {
         assert(detail.includes("$3,000.00") && detail.includes("$2,000.00"));
+    }
+    if(allocated) {
+        assert(detail.includes("Gross $18,000.00 · Qualified income $11,054.00"));
+        assert(detail.includes("Gross $21,000.00 · Qualified income $10,897.00"));
+        assert.equal(await page.locator("#identity").getByText(/Form 8995 · row/).count(),0);
     }
     if(annual && !loss) {
         assert(detail.includes(business?"California income $12,480.00":"California AGI $172,911.00"));
@@ -1629,7 +1634,8 @@ async function verifyServices(page,business,annual=false,loss=false) {
     }
     const zip=await saveBundle(page,business,annual?2:0);
     if(annual) assert(zip.includes(business?"California/CAReceipts-01-review.pdf":"California/CAAdj-review.pdf"));
-    for(const key of business?["1065","K1-01","K1-02"]:["E","SE-primary","SE-spouse","8995"])
+    if(!business) assert.equal(zip.includes("Federal/SE-spouse-review.pdf"),!allocated);
+    for(const key of business?["1065","K1-01","K1-02"]:["E","SE-primary","8995"])
         assert(zip.includes("Federal/"+key+"-review.pdf"));
     await savePrint(page,"US",undefined,business);
     await savePrint(page,"CA",undefined,business);
@@ -1665,7 +1671,7 @@ async function verifyOperatingCosts(page) {
 
 async function main() {
     const [, , file, sample] = process.argv;
-    assert(["direct-loss25","direct-split25","direct-cancel25","expense-llc25","expense-family25","expense-full25","expense-excess25","expense-zero25","expense-turn25","expense-profit25","four-loss25","five-loss25","ca-five-loss25","covered-loss25","split-mixed25","split-state25","split-us25","split-higher25","split-closing25","state-prior25","federal-prior25","only-ca25","only-us25","combined25","mixed25","offset25","annual-north25","annual-household25","service-north25","service-household25","surtaxes25","withheld25","operating25","payroll-credit25","payroll-extension25","payroll-household25","family25","ocr-family25","installments25","wages25","annual-due25","fee-due25","single25","care25","workpay25","bank25","ca-only25","both-itemized25","ocr-itemized25","estimates25", "books25", "election25", "improvements25", "prior25", "basis25"].includes(sample));
+    assert(["allocate25","direct-loss25","direct-split25","direct-cancel25","expense-llc25","expense-family25","expense-full25","expense-excess25","expense-zero25","expense-turn25","expense-profit25","four-loss25","five-loss25","ca-five-loss25","covered-loss25","split-mixed25","split-state25","split-us25","split-higher25","split-closing25","state-prior25","federal-prior25","only-ca25","only-us25","combined25","mixed25","offset25","annual-north25","annual-household25","service-north25","service-household25","surtaxes25","withheld25","operating25","payroll-credit25","payroll-extension25","payroll-household25","family25","ocr-family25","installments25","wages25","annual-due25","fee-due25","single25","care25","workpay25","bank25","ca-only25","both-itemized25","ocr-itemized25","estimates25", "books25", "election25", "improvements25", "prior25", "basis25"].includes(sample));
     const browser = await chromium.launch({executablePath:process.env.CSWEET_TEST_CHROMIUM || undefined});
     try {
         const page = await browser.newPage({offline:true, serviceWorkers:"block"});

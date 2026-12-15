@@ -430,7 +430,7 @@ function partnership(data,person,add,owners) {
 }
 function schedule(data,person,add,names,ssn) {
   if (person.rentals.length!==data.properties.length || person.shares.length!==data.owners.length ||
-      person.activities.length!==data.qualified) throw Error("Check the activity counts.");
+      (data.memberGross?.length ? person.shares.length : person.activities.length)!==data.qualified) throw Error("Check the activity counts.");
   person.rentals.forEach((r,i)=>{
     if(!/^[12]$/.test(r.kind) || !r.address.trim()) throw Error("Check the rental address and type.");
     add("E","ABC"[i]+"address",r.address);
@@ -448,7 +448,10 @@ function schedule(data,person,add,names,ssn) {
     add("E",row+"name",k.name);
     add("E",row+"ein",displayEin(k.ein));
   });
-  person.activities.forEach((a,i)=>{
+  const qualified=data.memberGross?.length ? person.shares.map(s=>({name:s.name,taxId:s.ein})) : person.activities;
+  if(data.memberGross?.length && new Set(qualified.map(a=>a.taxId)).size!==qualified.length)
+    throw Error("Check the EIN for each distinct partnership on Form 8995.");
+  qualified.forEach((a,i)=>{
     add("8995","name"+i,a.name);
     const id = a.taxId;
     if (id==="spouse" && !person.spouse) throw Error("Check the owner of the business.");
@@ -1334,7 +1337,11 @@ function start() {
       }
       if(Object.keys(data.lines).some(doc=>doc.startsWith("SE-"))) checks.push("I checked each recipient’s final K-1 box 14 code A, W-2 boxes 3 and 7, actual Medicare wages and withholding, child credit earned income and QBI adjustments. No other self-employment income, optional method, railroad pay, unreported tips, Form 8919 or unaccounted payroll tax applies.");
       if(data.assets.length || Object.keys(data.lines).some(doc=>doc.startsWith("4562-"))) checks.push("I checked the residential building, any separate structural improvements and prior depreciation records. Each asset was held through year-end. I checked first availability, rental days and depreciable basis excluding land. The 27.5-year mid-month straight-line method applies, with identical California treatment and no other assets or section 263A costs.");
-      if(data.qualified) put(box,"p","Form 8995 deduction "+money(fed["13a"])+". Add each business in the same order as the verified line 1 amounts.");
+      if(data.memberGross?.length) {
+        put(box,"p","Form 8995 deduction "+money(fed["13a"])+". Review each Statement A amount and the gross income used to split Schedule SE line 13. The partnership name and EIN carry over from Schedule E.");
+        data.owners.forEach((owner,i)=>put(box,"p","Row "+(i+1)+" · "+owner.replace(":"," · ")+" · Gross "+money(data.memberGross[i])+" · Qualified income "+money(data.lines["8995"]["B"+(i+1)])));
+      }
+      else if(data.qualified) put(box,"p","Form 8995 deduction "+money(fed["13a"])+". Add each business in the same order as the verified line 1 amounts.");
       if(data.properties.length) checks.push("I verified ordinary residential rentals without real estate professional treatment, property types, ownership, expenses, prior depreciation and rental days. No personal use, substantial services, dispositions, unlisted new assets, changes in use or other unlisted schedules are required.");
       if(data.lossRecords.length) {
         put(box,"h3","Loss records for "+(data.assembly.year+1));
@@ -1490,7 +1497,7 @@ function start() {
   const rentals=data.properties.map((alias,i)=>group("Rental "+"ABC"[i]+" · "+alias,{address:"Street, city, state and ZIP",kind:"Type · 1 single-family or 2 multi-family",...activityName}));
   const shares=data.owners.map((alias,i)=>group("Partnership "+"ABCD"[i]+" · "+alias.replace(":"," · "),{name:"Partnership name",ein:"EIN · 9 digits",...activityName}));
   const payers=data.lines.B ? data.interestPayers.map((p,i)=>group("Schedule B · Payer "+(i+1)+" · "+money(p.Taxable),{name:"Interest payer name only"})) : [];
-  const activities=Array.from({length:data.qualified},(_,i)=>group("Form 8995 · row "+(i+1)+" · "+money(data.lines["8995"]["B"+(i+1)]),{name:"Business name",taxId:"Nine-digit EIN, or enter primary or spouse for that owner’s SSN"}));
+  const activities=Array.from({length:data.memberGross?.length ? 0 : data.qualified},(_,i)=>group("Form 8995 · row "+(i+1)+" · "+money(data.lines["8995"]["B"+(i+1)]),{name:"Business name",taxId:"Nine-digit EIN, or enter primary or spouse for that owner’s SSN"}));
   return ()=>({primary:primary(),spouse:spouse?.(),address:address(),payers:payers.map(f=>f()),children:children.map(f=>f()),rentals:rentals.map(f=>f()),shares:shares.map(f=>f()),activities:activities.map(f=>f())});
   }
   function businessIdentity() {

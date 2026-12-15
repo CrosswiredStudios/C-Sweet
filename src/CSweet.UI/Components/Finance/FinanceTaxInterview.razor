@@ -72,6 +72,12 @@
             <button @onclick="() => Stage.InvokeAsync(confirmation)">@(Field == "distinct w2" ? "Review as a separate W-2" : "Review W-2 confirmation")</button>
             <button @onclick='() => Stage.InvokeAsync("discard w2")'>Review rejection</button>
         }
+        else if (Field.StartsWith("qbi confirm gross ", StringComparison.Ordinal))
+        {
+            <strong>Review each business’s share of self-employment tax</strong>
+            <small>Verify the gross income used for each business and each filer’s line 13 total. Confirm only if the imported amounts match your records and cover all eligible activities.</small>
+            <button @onclick="() => Stage.InvokeAsync(confirmation)">Review allocation confirmation</button>
+        }
         else if (K1("confirm services( linked)?"))
         {
             <small>Check boxes 4a and 4c match, 4b is zero and all of boxes 1 and 4a belong in nonpassive income and box 14 code A. Keep service pay out of QBI.</small>
@@ -86,12 +92,16 @@
     else
     {
         var supported = true;
-        @if (Field is "qbi" or "qbi linked")
+        @if (Field is "qbi" or "qbi linked" or "qbi allocate")
         {
             <label>Qualified business income
                 <select @bind="_value">
                     <option value="">Choose after review…</option>
-                    @if (Field == "qbi linked" && Personal && Year == 2025)
+                    @if (Field == "qbi allocate" && Personal && Year == 2025)
+                    {
+                        <option value="linked">Preview the Schedule SE split by business</option>
+                    }
+                    else if (Field == "qbi linked" && Personal && Year == 2025)
                     {
                         <option value="linked">Preview from imported Statements A</option>
                     }
@@ -106,7 +116,11 @@
                     <input inputmode="decimal" maxlength="11" autocomplete="off" @bind="_loss" @bind:event="oninput" />
                 </label>
             }
-            @if (_value == "linked")
+            @if (_value == "linked" && Field == "qbi allocate")
+            {
+                <small>Use a whole-dollar prior loss. Compare each K-1’s box 14 code C with the gross income attributable to that filer’s deduction. If they differ or rentals also qualify, enter all reviewed business amounts manually.</small>
+            }
+            else if (_value == "linked")
             {
                 <small>Preview only. Use whole dollars for the prior loss. Check that each filer’s entire Schedule SE line 13 belongs to that filer’s business. If rentals or other adjustments affect QBI, enter all activities manually instead.</small>
             }

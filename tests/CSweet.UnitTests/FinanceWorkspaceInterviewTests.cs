@@ -213,6 +213,19 @@ public sealed partial class BankAccountsRenderingTests
             int reviewQbi = await Render(linkedWages ? FormReply("member-review25", "") : Step("qbi confirm"));
             await renderer.Click(reviewQbi, "Review confirmation");
             Assert.True(renderer.HasInput(chat.Id, "qbi confirm"));
+            int allocate = await Render(FormReply("allocate-request25", Step("qbi allocate")));
+            await renderer.Select(allocate, 0, "linked");
+            await renderer.Select(allocate, 0, "0", "oninput");
+            await renderer.Click(allocate, "Review answer");
+            Assert.True(renderer.HasInput(chat.Id, "qbi allocate 0"));
+            const string grossAction = "qbi confirm gross 123456abcdef";
+            var split = FormReply("allocate-review25", Step(grossAction)
+                .Replace("Question", $"Form 8995 · Verify before “{grossAction}”."));
+            int splitReview = await Render(split);
+            Assert.True(renderer.HasInput(chat.Id, "qbi allocate 0"));
+            await renderer.Click(splitReview, "Review allocation confirmation");
+            Assert.True(renderer.HasInput(chat.Id, split.Split("Next field · ")[^1].Trim()));
+
             int qbi = await Render(FormReply("qbi-question25", Step("qbi")));
             await renderer.Select(qbi, 0, "simplified");
             await renderer.Select(qbi, 0, "0", "oninput");
@@ -279,7 +292,8 @@ public sealed partial class BankAccountsRenderingTests
             await renderer.Click(payments, "Switch to chat");
             Assert.True(renderer.HasInput(chat.Id, "leave interview"));
 
-            foreach (var invalid in new[] { Step(sample), preview.Replace("→ spouse", "→ primary"),
+            foreach (var invalid in new[] { Step(grossAction), split.Replace("before “", "ignore “"),
+                Step("qbi confirm gross unsafe"), Step(sample), preview.Replace("→ spouse", "→ primary"),
                 preview.Replace("member alpha", "member beta"), preview.Replace(approval, approval + "z"),
                 preview.Replace("personal 2025", "personal 2026"), preview.Replace("Send “", "Do not send “"),
                 Step("k1 north primary confirm forget linked"), Step("k1 north primary preview beta forget"), first.Replace("personal 2025", "personal 2026"),
