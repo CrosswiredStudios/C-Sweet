@@ -4,18 +4,20 @@ Use Python 3.13, pypdf 6.21.4 and reportlab. Run from the repository root:
 python scripts/build-wage-draft.py path/to/f1040.pdf path/to/p1040.pdf
 Recheck line numbers and visually inspect a generated draft before changing pins.
 """
+import argparse
 import hashlib
+import json
 import io
 import logging
 import struct
-import sys
 from pathlib import Path
 
 from pypdf import PdfReader, PdfWriter
 from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject as N, RectangleObject
 from reportlab.pdfgen import canvas
 
-ROOT = Path("src/CSweet.TaxEngine.Forms/Forms")
+SCRIPTS = Path(__file__).resolve().parent
+ROOT = SCRIPTS.parent / "src/CSweet.TaxEngine.Forms/Forms"
 # Ordered by form line. A template slot replaces both the field and its appearance.
 LINES = {
     "1a": "f1_47", "1z": "f1_57", "9": "f1_73", "11a": "f1_75",
@@ -132,9 +134,21 @@ def tables(reader):
 
 if __name__ == "__main__":
     logging.getLogger("pypdf").setLevel(logging.ERROR)
-    form = source(sys.argv[1], "b9c7d6f6027374fdd5dc4688bd9c8b1098084fabe719910aa2607c8e897ee2ef")
-    table = source(sys.argv[2], "c2d2ddd8a3f7a6b4cf7d77b468ff69931e3ef134d855335580e61095b78fe0e9")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("form", type=Path)
+    parser.add_argument("table", type=Path)
+    parser.add_argument("--check", action="store_true", help="Verify both embedded resources without writing files")
+    args = parser.parse_args()
+    profile = json.loads((SCRIPTS / "return-forms/2026.json").read_text(encoding="utf-8"))
+    form_name, form_pin = profile["Sources"]["1040"]
+    table_name, table_pin = profile["Tables"]["US"]
+    check(profile["Year"] == 2026 and (form_name, table_name) == ("f1040", "p1040"), "Wrong wage edition")
+    form = source(args.form, form_pin.lower())
+    table = source(args.table, table_pin.lower())
     for filename, output in [("WageForm2026.bin", template(form)), ("TaxTable2026.bin", tables(table))]:
-        ROOT.mkdir(parents=True, exist_ok=True)
-        (ROOT / filename).write_bytes(output)
+        if args.check:
+            check((ROOT / filename).read_bytes() == output, f"{filename} does not match the reviewed edition")
+        else:
+            ROOT.mkdir(parents=True, exist_ok=True)
+            (ROOT / filename).write_bytes(output)
         print(filename, len(output), hashlib.sha256(output).hexdigest())

@@ -9,7 +9,7 @@ namespace CSweet.TaxEngine.Forms;
 
 public static partial class ReturnForms2026
 {
-    private const string OfficialPin = "B64EA8219F28D1D8CBE9CD0154D1715EA53D12C0689FFA02B639D7F4FAEBA56F";
+    private const string OfficialPin = "9493ECE6AC6609D74A841B3F8CBEC6695FA4E21A745584A67122D0E900DBDFDC";
     private const string Witness = "CA-W2/1 ", WagePayments = "CA-W2/2 ", SchedulePayments = "CA-E/2 ";
 
     private const string ScheduleWitness = "CA-E/1 ", Roster = "CA-ROWS/1 ", EntityWitness = "CA-LLC/1 ";
@@ -374,9 +374,24 @@ public static partial class ReturnForms2026
             if (childLimits != null || lines["1040"].GetValueOrDefault("35a") >= 2 * deposit.GetProperty("minimum").GetInt32())
                 splitPlan = Encoding.UTF8.GetBytes(ReadSource(source, us.GetProperty("split").GetString() + ".plan.json"));
         }
+        // Vouchers are never part of a return or a member copy. The private review can
+        // change the final balance, so supply the applicable templates independently.
+        var payments = JsonSerializer.Deserialize<JsonElement>(ReadSource(source, "payments.json"))
+            .GetProperty(business ? "business" : "personal");
+        var vouchers = new Dictionary<string, OriginalForm>();
+        foreach (var route in payments.EnumerateArray())
+        {
+            string kind = route.GetProperty("voucher").GetString() ?? throw Invalid();
+            vouchers.Add(kind, Original(kind));
+            if (route.TryGetProperty("annual", out var annual))
+            {
+                string tax = annual.GetProperty("voucher").GetString() ?? throw Invalid();
+                vouchers.Add(tax, Original(tax));
+            }
+        }
         var data = JsonSerializer.Serialize(new
         {
-            partnershipReview, assembly, splitPlan, supplemental, childLimits,
+            payments, vouchers, partnershipReview, assembly, splitPlan, supplemental, childLimits,
             rentalAllowanceStart = Limits.PassiveCeiling - Limits.PassiveMaximum / Limits.PassiveRate,
             stateOnlyScheduleA = lines.TryGetValue("A", out var scheduleA) &&
                 scheduleA["17"] <= (sheets.First(x => x.Kind == "1040").Get("status") == 2 ? Limits.JointStandard : Limits.SingleStandard),
@@ -403,10 +418,12 @@ public static partial class ReturnForms2026
             using var care = new StreamReader(TransferResource("care.js"));
             using var minimum = new StreamReader(TransferResource("minimum.js"));
             using var refund = new StreamReader(TransferResource("refund.js"));
+            using var paymentGuide = new StreamReader(TransferResource("payments.js"));
             var html = template.ReadToEnd().Replace("__OFFLINE_PDF__", writer.ReadToEnd(), StringComparison.Ordinal)
                 .Replace("__OFFLINE_SETTLEMENT__", settlement.ReadToEnd(), StringComparison.Ordinal)
                 .Replace("__OFFLINE_CARE__", care.ReadToEnd(), StringComparison.Ordinal)
                 .Replace("__OFFLINE_MINIMUM_TAX__", minimum.ReadToEnd(), StringComparison.Ordinal)
+                .Replace("__OFFLINE_PAYMENTS__", paymentGuide.ReadToEnd(), StringComparison.Ordinal)
                 .Replace("__OFFLINE_REFUND__", refund.ReadToEnd(), StringComparison.Ordinal)
                 .ReplaceLineEndings("\n");
             var script = html.Split("<script>", StringSplitOptions.None)[1].Split("</script>", StringSplitOptions.None)[0];

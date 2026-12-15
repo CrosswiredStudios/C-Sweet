@@ -57,6 +57,109 @@ async function savePrint(page,region,count,business=false) {
     return bytes;
 }
 
+async function verifyLlcPayment(page,sample) {
+    const annual=sample==="annual-due25", kind=annual?"CA3522":"CA3588";
+    const card=page.locator('#payments [data-form="CA568"]');
+    for(const input of await page.locator("#checks input").all()) await input.check();
+    await page.locator("#activity select").selectOption("none");
+    await page.locator("#personal").check();
+    const fields=await page.locator("#identity input:visible, #identity select:visible").all();
+    const values=["Test LLC","123 Demo","Fresno","93701","123456780","202500001234","Consulting","Design",
+        "541611","541611","2021-04-07","2022-06-08","cash","25000",
+        "Partner One","1 Demo","Fresno","93701","123456789","manager",
+        "Partner Two","2 Demo","Fresno","93701","234567890","otherMember"];
+    assert.equal(fields.length,values.length);
+    for(const [i,field] of fields.entries()) {
+        if(await field.evaluate(e=>e.tagName==="SELECT")) await field.selectOption(values[i]);
+        else await field.fill(values[i]);
+    }
+    await page.locator("#review").click();
+    assert.equal(await page.locator("#error").innerText(),"");
+    await card.locator("summary").click();
+    if(annual) assert.match(await card.innerText(),/2024 in the footer/);
+    else {
+        await card.locator("select").selectOption("paper");
+        assert.match(await card.innerText(),/waiver/);
+        assert.equal(await card.locator("button").count(),0);
+    }
+    await card.locator("select").selectOption(annual?"check":"efile");
+    const button=card.locator("button"), confirmed=card.locator("input[type=checkbox]");
+    await confirmed.check();
+    await button.click();
+    assert.match(await card.getByRole("alert").innerText(),/contact number/);
+    const phone=card.locator("input[type=tel]");
+    await phone.fill("5595550123");
+    assert.equal(await confirmed.isChecked(),false);
+    await confirmed.check();
+    const pdf=await download(page,button,"2025-"+kind+"-review.pdf");
+    for(const value of ["5595550123",annual?"800":"700","123456780","202500001234"])
+        assert(pdf.includes("/V <"+Buffer.from(value).toString("hex")+">"));
+    assert(!pdf.includes("/V <"+Buffer.from("123456789").toString("hex")+">"));
+    await card.locator("select").selectOption("online");
+    assert.equal(await phone.count(),0);
+    assert.equal(await card.locator("button").count(),0);
+    await page.locator("#clear").click();
+    assert.equal(await card.count(),0);
+}
+
+async function verifyPayments(page) {
+    const box=page.locator("#payments");
+    const federal=box.locator('[data-form="1040"]');
+    const state=box.locator('[data-form="CA540"]');
+    for(const input of await page.locator("#checks input").all()) await input.check();
+    await page.locator("#review").click();
+    assert.equal(await page.locator("#error").innerText(),"");
+    assert.match(await federal.innerText(),/\$6,954\.00/);
+    assert.match(await state.innerText(),/\$2,474\.00/);
+    await federal.locator("summary").click();
+    await federal.locator("select").selectOption("check");
+    assert.match(await federal.innerText(),/include identity/);
+    assert.equal(await box.locator("button").count(),0);
+    await page.locator("#personal").check();
+    assert.equal(await box.innerText(),"");
+    const fields=await page.locator("#identity input").all();
+    const identity=["Test","Gray","123456789","1980-03-10","A","Writing",
+        "77 Example Street","","Sacramento","95814","Sacramento"];
+    assert.equal(fields.length,identity.length);
+    for (const [i,input] of fields.entries()) await input.fill(identity[i]);
+    await page.locator("#review").click();
+    assert.equal(await page.locator("#error").innerText(),"");
+    for(const [card,kind,method,value,href] of [
+        [federal,"1040V","check","6954","https://www.irs.gov/payments/direct-pay-with-bank-account"],
+        [state,"CA3582","efile","2474","https://www.ftb.ca.gov/pay/bank-account/"]
+    ]) {
+        await card.locator("summary").click();
+        const select=card.locator("select");
+        await select.selectOption("online");
+        const link=card.getByRole("link",{name:/Web Pay|Direct Pay/});
+        assert.equal(await link.getAttribute("href"),href);
+        assert.match(await link.getAttribute("rel"),/noreferrer/);
+        assert.equal(await card.locator("button").count(),0);
+        if(card===state) {
+            await select.selectOption("paper");
+            assert.match(await card.innerText(),/omit FTB 3582/);
+            assert.equal(await card.locator("button").count(),0);
+        }
+        await select.selectOption(method);
+        const save=card.locator("button");
+        await save.click();
+        assert.match(await card.getByRole("alert").innerText(),/unpaid balance/);
+        for(const input of await card.locator("input").all()) await input.check();
+        const pdf=await download(page,save,"2025-"+kind+"-review.pdf");
+        assert(pdf.includes("/V <"+Buffer.from(value).toString("hex")+">"));
+        assert.equal(await card.locator("input").last().isChecked(),false);
+        await select.selectOption("paid");
+        assert.match(await card.innerText(),/Do not pay twice/);
+        assert.equal(await card.locator("button").count(),0);
+        await select.selectOption(method);
+        assert.equal(await card.locator("input:checked").count(),0);
+    }
+    await fields[1].fill("Revised");
+    assert.equal(await box.textContent(),"");
+    await page.locator("#clear").click();
+    assert.equal(await fields[2].inputValue(),"");
+}
+
 async function verify(page, sample) {
     const output = page.locator("#result");
     const review = page.locator("#review");
@@ -72,6 +175,8 @@ async function verify(page, sample) {
         await page.locator("#amtTrade").selectOption("none");
     }
     const error = page.locator("#error");
+    if(["annual-due25","fee-due25"].includes(sample)) return verifyLlcPayment(page,sample);
+    if(sample==="single25") return verifyPayments(page);
     if(sample==="care25") return verifyCare(page);
     if (sample === "workpay25") {
         assert.match(await page.locator("#activity").innerText(),/One tipped employer/);
@@ -653,7 +758,7 @@ async function verifyRefund(page,identity) {
 
 async function main() {
     const [, , file, sample] = process.argv;
-    assert(["care25","workpay25","bank25","ca-only25","both-itemized25","ocr-itemized25","estimates25", "books25", "election25", "improvements25", "prior25", "basis25"].includes(sample));
+    assert(["annual-due25","fee-due25","single25","care25","workpay25","bank25","ca-only25","both-itemized25","ocr-itemized25","estimates25", "books25", "election25", "improvements25", "prior25", "basis25"].includes(sample));
     const browser = await chromium.launch({executablePath:process.env.CSWEET_TEST_CHROMIUM || undefined});
     try {
         const page = await browser.newPage({offline:true, serviceWorkers:"block"});

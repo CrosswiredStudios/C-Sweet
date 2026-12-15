@@ -226,6 +226,8 @@ public sealed partial class BankAccountsRenderingTests
         const string source = "<script type=\"application/json\" id=\"source\">";
         var page = reader.ReadToEnd();
         using var payload = System.Text.Json.JsonDocument.Parse(page.Split(source)[1].Split("</script>")[0]);
+        Assert.Equal(new[] { "CA3588", "CA3522" }, payload.RootElement.GetProperty("vouchers").EnumerateObject().Select(p => p.Name));
+        Assert.DoesNotContain(archive.Entries, entry => entry.Name is "CA3588.pdf" or "CA3522.pdf");
         var review = payload.RootElement.GetProperty("partnershipReview");
         Assert.Equal(2025, review.GetProperty("year").GetInt32());
         Assert.Equal(3, review.GetProperty("revision").GetInt32());
@@ -241,6 +243,37 @@ public sealed partial class BankAccountsRenderingTests
             reply.Replace("ownerbf|", "ownerbf,ownerbg|")));
         if (Environment.GetEnvironmentVariable("CSWEET_TEST_PACKET_DIR") is { Length: > 0 } folder)
             File.WriteAllBytes(Path.Combine(folder, "official-roster25.zip"), bytes);
+    }
+
+    [Theory]
+    [Trait("Category", "AgentHarness")]
+    [InlineData("annual-due25", 0, 800)]
+    [InlineData("fee-due25", 1000, 700)]
+    public void Finance2025KeepsUnpaidLlcTaxAndFeeSeparate(string sample, int paid, int due)
+    {
+        const string title = "business 2025 north";
+        // Vary the activity and the payment worksheet of the harness's two-member LLC.
+        // Keep net profit and both K-1s unchanged.
+        string original = OfficialReply("north");
+        string packet = paid == 0
+            ? original.Replace("paid=800 over=0 due=0", "paid=0 over=0 due=800")
+            : original.Replace("CA-LLC/1 alpha,beta", "CA-LLC/1 alpha,beta|ftb=800:200:0:0")
+                      .Replace("=30000 ", "=300000 ").Replace("=10000 ", "=280000 ")
+                      .Replace("fee=0 tax=800 paid=800 over=0 due=0", "fee=900 tax=1700 paid=1000 over=0 due=700");
+        var bytes = ReturnForms2026.CreateOfficialTransfer(title, packet);
+        using var archive = new ZipArchive(new MemoryStream(bytes));
+        using var reader = new StreamReader(archive.GetEntry("Start.html")!.Open());
+        const string source = "<script type=\"application/json\" id=\"source\">";
+        using var payload = System.Text.Json.JsonDocument.Parse(reader.ReadToEnd().Split(source)[1].Split("</script>")[0]);
+        var ca = payload.RootElement.GetProperty("lines").GetProperty("CA568");
+        Assert.Equal(due, ca.GetProperty("21").GetInt32());
+        Assert.Equal(paid, ca.GetProperty("14").GetInt32());
+        Assert.Equal(800, ca.GetProperty("3").GetInt32());
+        Assert.Equal(paid == 0 ? 0 : 900, ca.GetProperty("2").GetInt32());
+        Assert.Throws<InvalidDataException>(() =>
+            ReturnForms2026.CreateOfficialTransfer(title, packet.Replace($"due={due}", "due=1")));
+        if (Environment.GetEnvironmentVariable("CSWEET_TEST_PACKET_DIR") is { Length: > 0 } folder)
+            File.WriteAllBytes(Path.Combine(folder, $"official-{sample}.zip"), bytes);
     }
 
     private static string OfficialReply(string sample)

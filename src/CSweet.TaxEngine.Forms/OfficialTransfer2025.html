@@ -15,7 +15,10 @@ header{color:white;background:#103945}h1{font-size:clamp(24px,5vw,36px);line-hei
 #deposits>details{padding:1rem;border:1px solid #aaccc5;border-radius:10px}
 #deposits [role=alert]{font-weight:600;color:#7e3006}
 #deposits label:has(select){flex-wrap:wrap;align-items:center}
-@media print{#deposits{display:none}}
+#payments details{border:1px solid #aaccc5;border-radius:10px;padding:1rem}
+#payments label:has(select),#payments label:has(input[type=tel]){flex-wrap:wrap;align-items:center}
+#payments select{max-width:100%}#payments [role=alert]{color:#7e3006;font-weight:600}
+@media print{#deposits,#payments{display:none}}
 #statement{display:none}
 @media print {
   body.print-statement{background:white;color:black}
@@ -50,7 +53,7 @@ header{color:white;background:#103945}h1{font-size:clamp(24px,5vw,36px);line-hei
 <p id="error" role="alert"></p></section>
 <section id="result" hidden><h2>4 &nbsp; Download and verify</h2>
 <p>Save the editable review PDFs together or open a form below to save one copy. The ZIP separates federal and California forms. The LLC archive includes the supported statements shown below. Use step 3 for identified copies. Review copies are incomplete and unencrypted. Do not file them or share the full ZIP with a member.</p>
-<div id="downloads"></div><div id="printSets"></div><div id="deposits"></div>
+<div id="downloads"></div><div id="printSets"></div><div id="deposits"></div><div id="payments"></div>
 <p id="pdfError" role="alert" style="color:#8b2506;font-weight:bold"></p>
 <details><summary>Other ways to fill the originals</summary>
 <p>Open each original PDF. Enter the listed values by hand for free, or use Import Data in a compatible desktop PDF editor with the matching XFDF file. Some viewers lack import support or ignore fields. Compare every page after saving and again in print preview. Some viewers leave checked boxes looking empty. Check the filing status, all selections and repeated names on the actual printed copy. If anything is missing, complete a fresh original manually.</p>
@@ -70,6 +73,7 @@ header{color:white;background:#103945}h1{font-size:clamp(24px,5vw,36px);line-hei
 "use strict";
 __OFFLINE_PDF__
 __OFFLINE_REFUND__
+__OFFLINE_PAYMENTS__
 __OFFLINE_SETTLEMENT__
 __OFFLINE_MINIMUM_TAX__
 __OFFLINE_CARE__
@@ -1479,6 +1483,7 @@ function start() {
     clearDeposits?.();
     clearDeposits=undefined;
     el("deposits").replaceChildren();
+    el("payments").replaceChildren();
     el("printSets").replaceChildren();
     el("pdfError").textContent="";
     el("result").hidden=true;el("documents").replaceChildren();el("error").textContent="";
@@ -1487,7 +1492,7 @@ function start() {
     hide();
     for (const field of el("identity").querySelectorAll("input,select")) field.value="";
   }
-  document.addEventListener("input",e=>{if(!el("deposits").contains(e.target)) hide();});
+  document.addEventListener("input",e=>{if(!el("deposits").contains(e.target) && !el("payments").contains(e.target)) hide();});
   el("personal").onchange=()=>{clear();el("identity").hidden=!el("personal").checked;};
   function reset() {
     clear();
@@ -1536,6 +1541,7 @@ function start() {
       put(el("downloads"),"p",p?"Includes the private identity details you entered.":"Identity omitted. Complete all required identity fields before signing.");
       const attachments=attachmentPages(data,p);
       showPrintSets(docs,!!p,attachments);
+      TaxPayments.mount(el("payments"),data,docs,put,money,download);
       const bundle=put(el("downloads"),"button","Save all "+(files+attachments.length)+" review PDFs (.zip)");
       bundle.dataset.attachments=String(attachments.length);
       bundle.onclick=()=>download("2025-"+(data.business?"LLC":"personal")+"-review.zip",()=>TaxPdf.bundle(data,docs,attachments));

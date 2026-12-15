@@ -28,6 +28,8 @@ foreach ($file in 'CSweet.TaxEngine.Calculations.csproj', 'Itemization.cs', 'Ban
 }
 $prior = $env:CSWEET_TEST_PACKET_DIR
 $oldOcr = $env:CSWEET_TAX_FIXTURE_OCR
+$oldWageDirectory = $env:CSWEET_TEST_WAGE_PDF_DIR
+$oldWageHandoff = $env:CSWEET_TEST_WAGE_HANDOFF_DIR
 if ($WindowsOcr -and (!$IsWindows -or $Year -ne 2025)) { throw 'The OCR fixture requires Windows and tax year 2025.' }
 $network = $env:CSWEET_TAX_DEMO
 $live = $env:CSWEET_TAX_VISION_URL
@@ -55,6 +57,8 @@ if ($SkipClientBuild) { $flags += '--no-build' }
 Push-Location $root
 try {
     $env:CSWEET_TAX_FIXTURE_OCR = $null
+    $env:CSWEET_TEST_WAGE_PDF_DIR = $null
+    $env:CSWEET_TEST_WAGE_HANDOFF_DIR = $null
     if ($WindowsOcr) {
         $scan = & powershell.exe -NoProfile -NonInteractive -File (Join-Path $source 'scripts/Read-SyntheticW2.ps1')
         if ($LASTEXITCODE) { throw 'Windows OCR fixture failed' }
@@ -75,6 +79,12 @@ try {
         if ($LASTEXITCODE) { throw 'Annual return assembly checks failed.' }
         & $Python scripts/build-official-kit.py $forms $source --check
         if ($LASTEXITCODE) { throw '2025 original forms, fields or reference tables changed' }
+    } elseif ($Year -eq 2026) {
+        & $Python scripts/build-wage-draft.py (Join-Path $forms 'f1040.pdf') (Join-Path $forms 'p1040.pdf') --check
+        if ($LASTEXITCODE) { throw '2026 wage form or tax table mismatch' }
+        $wages = Join-Path $run 'wage-drafts'
+        [void][IO.Directory]::CreateDirectory($wages)
+        $env:CSWEET_TEST_WAGE_PDF_DIR = $wages
     }
     & $Python (Join-Path $source 'scripts/build-california-table.py') (Join-Path $forms $table) --check
     if ($LASTEXITCODE) { throw 'California tax table mismatch' }
@@ -99,11 +109,16 @@ try {
         if ($PdfBoxJar) { $options += @('--pdfbox', $PdfBoxJar) }
         & $Python scripts/verify-official-kit.py $run $forms @options
         if ($LASTEXITCODE) { throw 'Original forms transfer verification failed' }
+    } elseif ($Year -eq 2026) {
+        & $Python scripts/verify-wage-draft.py $wages
+        if ($LASTEXITCODE) { throw '2026 synthetic wage draft verification failed' }
     }
     Write-Output "Local release checks passed. Synthetic evidence in $run"
 } finally {
     Pop-Location
     $env:CSWEET_TAX_FIXTURE_OCR = $oldOcr
+    $env:CSWEET_TEST_WAGE_PDF_DIR = $oldWageDirectory
+    $env:CSWEET_TEST_WAGE_HANDOFF_DIR = $oldWageHandoff
     $env:CSWEET_TEST_PACKET_DIR = $prior
     $env:CSWEET_TAX_DEMO = $network
     $env:CSWEET_TAX_VISION_URL = $live

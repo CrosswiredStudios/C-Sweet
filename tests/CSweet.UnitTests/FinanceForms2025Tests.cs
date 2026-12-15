@@ -108,9 +108,14 @@ public sealed partial class BankAccountsRenderingTests
         Assert.Contains("DependentCare.mount(", page);
         Assert.Contains("MinimumTax.mount(", page);
         Assert.Contains("TaxRefund.mount(", page);
+        Assert.Contains("TaxPayments.mount(", page);
+        Assert.DoesNotContain("__OFFLINE_PAYMENTS__", page);
         Assert.Contains("TaxPdf.bundle(data,docs,attachments)", page);
         const string json = "<script type=\"application/json\" id=\"source\">";
         using var data = System.Text.Json.JsonDocument.Parse(page.Split(json)[1].Split("</script>")[0]);
+        Assert.Equal(new[] { "1040V", "CA3582" }, data.RootElement.GetProperty("vouchers").EnumerateObject().Select(p => p.Name));
+        Assert.Equal(new[] { "37", "114" }, data.RootElement.GetProperty("payments").EnumerateArray().Select(p => p.GetProperty("due").GetString()));
+        Assert.DoesNotContain(zip.Entries, entry => entry.Name is "1040V.pdf" or "CA3582.pdf");
         var generator = typeof(ReturnForms2026).Assembly;
         Assert.Equal("CSweet.TaxEngine.Forms", generator.GetName().Name);
         Assert.Same(generator, typeof(WageDraft2026).Assembly);

@@ -65,7 +65,10 @@ class PublicSourceTests(unittest.TestCase):
         self.assertEqual("https://www.irs.gov/pub/irs-prior/f1040sa--2025.pdf", plan(2025)["f1040sa"][1][0])
         self.assertEqual("https://www.ftb.ca.gov/forms/2025/2025-540-ca.pdf", plan(2025)["ca540-ca"][1][0])
         self.assertEqual("https://www.irs.gov/pub/irs-prior/f1040sb--2025.pdf", plan(2025)["f1040sb"][1][0])
-        for year, count in [(2025, 33), (2026, 12)]:
+        self.assertEqual("https://www.ftb.ca.gov/forms/2025/2025-3582-e-file.pdf", plan(2025)["ca3582-e-file"][1][0])
+        self.assertEqual("https://www.irs.gov/pub/irs-prior/f1040v--2025.pdf", plan(2025)["f1040v"][1][0])
+        self.assertEqual("https://www.irs.gov/pub/irs-pdf/p1040.pdf", plan(2026)["p1040"][1][0])
+        for year, count in [(2025, 37), (2026, 13)]:
             entries = plan(year)
             self.assertEqual(count, len(entries))
             for _, urls in entries.values():

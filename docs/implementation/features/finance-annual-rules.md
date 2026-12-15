@@ -2,6 +2,8 @@
 
 The agent owns calculations and evidence. Finance owns the private preview, checks on the reply and local downloads. Each release pairs a reviewed edition with a compatible client. The [filing guide](finance-filing.md) covers the interview and limitations.
 
+Use the [2026 rollout checklist](finance-2026-rollover.md) for the current edition. Run `scripts/tax-rollover.py` against both checkouts to compare logical sources, form configuration, rule sections and packaged resources. Use `--check` to detect a stale inventory and `--refresh` to update just that section. Review legal applicability and completion manually.
+
 ## Updating a year
 
 1. In TaxPrep, follow `docs/annual-rules.md`. Use `python scripts/tax-edition.py stage 2026 2027` for a separate candidate and checklist. Compare the edited candidate with `python scripts/tax-edition.py compare 2026 artifacts/rule-review/2027/2027.json`. Verify every continuing, expiring or new rule against official publications for the new year. Keep prior years reproducible.
@@ -70,6 +72,8 @@ python scripts/build-return-forms.py artifacts/public-forms/2025 --year 2025 --c
 
 Use `--output <folder>` and `-PublicForms <folder>` for a custom cache. Without `-DownloadPublicForms` the annual check only reads cached public documents. NuGet restore may still need package feeds. The downloader derives HTTPS paths only for approved IRS and California FTB documents, rejects redirects and verifies PDF headers, sizes and SHA-256 hashes before caching. A verified file is reused. A changed, unrecognized or corrupt file stops the check and stays untouched. Inspect any agency revision before changing pins. If the agency removes an old file, supply a previously verified copy in the cache. Do not accept new hashes automatically.
 
+For 2026, `Test-TaxEdition.ps1` also verifies the separate wage draft. `build-wage-draft.py` reads the Form 1040 and US table hashes from the annual manifest. Its `--check` option compares both embedded resources without writing files. `verify-wage-draft.py` reopens three synthetic PDFs from the run’s `wage-drafts` directory and checks the status, amounts and unused fields.
+
 The check compares generated limits, imported table data and template bytes, runs the agent harness, passes fresh synthetic replies to the client tests and inspects their exported PDF archives. Reports and examples go under `artifacts/tax-editions/<year>/<run>`. Run live vision checks separately. The fast path uses the last build under `bin/TaxEdition/`. Repeat the gate before release without `-SkipClientBuild`.
 
 ## Simplified qualified business income
@@ -123,6 +127,14 @@ The annual agent harness passes the actual employee cases to `Finance2025Reconci
 `BusinessAssembly` in the same annual profile controls the separate federal and state sets for a partnership LLC. Review [Form 1065 assembly](https://www.irs.gov/pub/irs-prior/i1065--2025.pdf#page=10), [Statement A](https://www.irs.gov/pub/irs-prior/i1065--2025.pdf#page=57), [Schedule B-2 continuation pages](https://www.irs.gov/pub/irs-pdf/f1065sb2.pdf) and the [Form 568 booklet](https://www.ftb.ca.gov/forms/2025/2025-568-booklet.html) before renewing this profile. Each `perMember` row expands in roster order. A `memberStatement` travels with its own K-1. Entity statements follow the schedules for the selected jurisdiction. Update `print_assembly.validate` and the independently expected order in `verify_print_sets` if the agency changes a required relationship. Verify the two-member case with and without the audit election and the 32-member continuation. Compare the statements in both formats, including the absence of other members’ information from each individual archive.
 
 Run `scripts/Test-TaxEdition.ps1` with `-Year 2025 -WindowsOcr -Browser -PrintCheck` and the TaxPrep checkout. This includes `test-print-assembly.py`, the agent and Finance handoff, independent comparison of page artwork, positions and appearance streams, PDFium rendering, and offline Chromium downloads. Review the alternative attachment decisions, family and payroll schedules, both spouse copies of Schedule SE, and repeated rental forms before accepting a new digest.
+
+## Annual payment instructions
+
+`Payments` in `scripts/return-forms/2025.json` describes the tax, payments, overpayment and amount-due lines, methods, official links, thresholds and check instructions. `VoucherFields` identifies page-one widgets. Review these with the PDF pins in `Attachments` and the current instructions. For 2026, review the move from line 24 to 24c on the [federal return](https://www.irs.gov/pub/irs-pdf/f1040.pdf) before enabling the workflow.
+
+- `build-official-kit.py` validates agency destinations, routing and referenced fields. `OfficialTransfer2025.cs` embeds the applicable voucher templates separately from ordinary returns and member documents.
+- `OfflinePayments.js` checks the payment equation after private credits and minimum tax. It rejects stale balances, duplicate entries and missing identity. Never infer how the FTB applied partial annual payments or prior credits. See [payment choices](finance-filing.md#paying-a-2025-balance).
+- `Finance2025KeepsUnpaidLlcTaxAndFeeSeparate` varies a synthetic harness packet for annual tax and fee balances. `verify-payments.cjs`, `verify-official-kit.py` and `verify-offline-guide.cjs` check the original PDF bytes, field values, appearance streams, separate downloads, eligibility and cleanup.
 
 ## Annual refund instructions
 

@@ -339,7 +339,55 @@ def bindings(kind, raw, review):
                 raise ValueError("Check provider type")
     for key, entry in PROFILE["DepositFields"].get(kind, {}).items():
         widget(key, *entry)
+    for key, index in PROFILE["VoucherFields"].get(kind, {}).items():
+        widget(key, 1, index)
     return result
+
+
+def payments(profile, maps):
+    procedures = profile["Payments"]
+    if procedures["year"] != profile["Year"] or procedures["revision"] != 1:
+        raise ValueError("Review payment workflow version")
+    expected = {"personal": {"1040": ("1040V", "check"), "CA540": ("CA3582", "efile")},
+                "business": {"CA568": ("CA3588", "efile")}}
+    vouchers = set()
+    for scope, targets in expected.items():
+        routes = procedures[scope]
+        if sorted(row["form"] for row in routes) != sorted(targets):
+            raise ValueError("Review payment coverage")
+        for row in routes:
+            form = row["form"]
+            links = [row["online"], row["instructions"]]
+            if (row["voucher"], row["mail"]) != targets[form]:
+                raise ValueError("Review payment route")
+            kinds = [row["voucher"]]
+            lines = [row[k] for k in ("tax", "paid", "over", "due")]
+            if form == "CA568":
+                annual = row["annual"]
+                if annual["voucher"] != "CA3522":
+                    raise ValueError("Review annual tax voucher")
+                kinds.append(annual["voucher"])
+                links.append(annual["instructions"])
+                lines.extend([annual["line"], annual["fee"]])
+            if form == "CA540":
+                epay = row["ePay"]
+                if not 0 < epay["payment"] < epay["liability"]:
+                    raise ValueError("Review electronic payment thresholds")
+                links.append(epay["instructions"])
+            origin = "https://www.irs.gov/" if form == "1040" else "https://www.ftb.ca.gov/"
+            if (any(not url.startswith(origin) for url in links) or
+                    len(set(lines)) != len(lines) or not set(lines) <= maps[form].keys()):
+                raise ValueError("Review payment sources for " + form)
+            for kind in kinds:
+                fields = maps[kind]
+                if (kind in vouchers or len({name for name, _ in fields.values()}) != len(fields)
+                        or not {"amount", "street", "city", "state", "zip"} <= fields.keys()
+                        or not (fields.keys() - {"amount", "phone"}) <= maps[form].keys()):
+                    raise ValueError("Review voucher fields for " + kind)
+                vouchers.add(kind)
+    if vouchers != profile["VoucherFields"].keys():
+        raise ValueError("Unrouted payment voucher")
+    return procedures
 
 
 def build(folder, agent):
@@ -363,6 +411,7 @@ def build(folder, agent):
             assembly.add(kind, raw, plan)
             add(kind + ".plan.json", json.dumps(plan, sort_keys=True, separators=(',', ':')).encode())
             add(kind + ".pdf", raw)
+        add("payments.json", json.dumps(payments(PROFILE, maps), sort_keys=True, separators=(',', ':')).encode())
         add("assembly.json", json.dumps(assembly.finish(), sort_keys=True, separators=(',', ':')).encode())
         add("partnership.json", json.dumps(compiled, sort_keys=True, separators=(',', ':')).encode())
         add("fields.json", json.dumps(maps, sort_keys=True, separators=(',', ':')).encode())

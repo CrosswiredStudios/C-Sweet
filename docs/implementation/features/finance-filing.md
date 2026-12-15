@@ -97,6 +97,17 @@ Extract the kit on your own private computer and open **Start.html** as a local 
 
 These are still review copies. Complete any remaining entries and verify the permitted filing method. Supply required IP PINs and signatures only on the actual official forms. C-Sweet does not send the instructions, initiate a payment, or submit a return.
 
+### Paying a 2025 balance
+
+Open **Review payments separately** in step 4 for each balance due. These figures exclude penalties and interest. Verify prior payments, late charges and scheduled withdrawals with the agency. If your balance differs, follow the agency’s current instructions.
+
+- **Pay online** opens [IRS Direct Pay](https://www.irs.gov/payments/direct-pay-with-bank-account) or [FTB Web Pay](https://www.ftb.ca.gov/pay/bank-account/) separately. Verify taxpayer, year and payment type there. Save payment confirmation separately from proof of filing.
+- **Federal household check** downloads [Form 1040-V](https://www.irs.gov/pub/irs-prior/f1040v--2025.pdf) for the confirmed amount on line 37. Verify the current payment address.
+- **California household check** requires a [mandatory e-pay review](https://www.ftb.ca.gov/pay/mandatory-e-pay.html). Enclose a paper payment with [paper Form 540](https://www.ftb.ca.gov/forms/2025/2025-540-instructions.html). The guide offers [FTB 3582](https://www.ftb.ca.gov/forms/2025/2025-3582-e-file.pdf) only after a matching e-file was accepted outside C-Sweet.
+- **California LLC** uses [FTB 3522](https://www.ftb.ca.gov/forms/2025/2025-3522.pdf) separately for unpaid annual tax. The published PDF displays 2025 above the voucher and 2024 in its footer. Verify the year with FTB before mailing. Update your worksheet after payment. For a verified remaining fee balance on an accepted e-file, check [FTB 3588](https://www.ftb.ca.gov/forms/2025/2025-3588.pdf). Check the [business e-file requirement and waiver](https://www.ftb.ca.gov/tax-pros/efile/business-eFile-waiver-request.asp) before using [paper Form 568](https://www.ftb.ca.gov/forms/2025/2025-568-booklet.html).
+
+Include identity privately in step 3 to prepare a voucher. Verify the downloaded original. Changing methods clears private payment inputs. Editing earlier answers invalidates the review. Previously downloaded files remain on your device. Choosing **Already paid or scheduled** prevents another voucher. Payment choices do not update filing history or send money.
+
 ### Completing agency forms offline
 
 ### Employee tips and overtime
@@ -203,6 +214,8 @@ Editing capital or terms reopens the affected member review. Refresh older cases
 
 ## Private federal wage draft for 2026
 
+See the [2026 rollout checklist](finance-2026-rollover.md) for the current scope, remaining returns and annual verification steps.
+
 Open **Finance → Personal → Tax prep**, choose **2026** and expand **2026 wage draft · Form 1040**. The manual path needs no agent, bank connection or filing provider.
 
 1. Select Single or Married filing jointly. Enter boxes 1 and 2 in dollars and cents for each distinct W-2. Include both spouses on a joint worksheet. Verify zero withholding explicitly.
@@ -216,8 +229,8 @@ This first worksheet supports 1–16 W-2s, at least $40,000 in rounded wages and
 
 ### Reproducing the review
 
-- Use Python 3.13 with pypdf 6.21.4 and ReportLab 4.4.9 for development only. From the repository root, run `python scripts/build-wage-draft.py path/to/f1040.pdf path/to/p1040.pdf` with the reviewed public PDFs. Changed source hashes stop the build. Verify regenerated hashes against `WageDraft2026.Read` call sites before accepting changes.
-- Set `CSWEET_TEST_WAGE_PDF_DIR` to an empty temporary directory for the synthetic outputs. Run `dotnet test tests/CSweet.UnitTests -c Release --filter "FullyQualifiedName`FinanceWorkspaceDraftWritesBothAppearances"`, then `python scripts/verify-wage-draft.py path/to/directory`. Check the status and amount alignment on both rendered pages with a PDF viewer.
+- Use Python 3.13 with pypdf 6.21.4 and ReportLab 4.4.9 for development only. From the repository root, run `python scripts/build-wage-draft.py path/to/f1040.pdf path/to/p1040.pdf --check` with the reviewed public PDFs. Changed source hashes stop the build. Verify regenerated hashes against `WageDraft2026.Read` call sites before accepting changes.
+- Set `CSWEET_TEST_WAGE_PDF_DIR` to an empty temporary directory for the synthetic outputs. Run `dotnet test tests/CSweet.UnitTests -c Release --filter "FullyQualifiedName~FinanceWorkspaceDraftWritesBothAppearances"`, then `python scripts/verify-wage-draft.py path/to/directory`. Check the status and amount alignment on both rendered pages with a PDF viewer.
 - For the optional live handoff, run TaxPrep's `LiveSyntheticWageImageBecomesAProposalThenConfirmedIncome` with its vision configuration and the same PDF directory. Set `CSWEET_TEST_WAGE_HANDOFF_DIR` to that directory and run `FinanceWorkspaceAcceptsSyntheticPreparerReplyForThePublished2026Form` in the UI tests. Repeat the Python check with `--handoff`. The live test writes only an exact match to a known synthetic worksheet. Keep all fixtures outside source control.
 
 ## Family and business filing review
