@@ -367,6 +367,46 @@ if (data.kids) {
     assert.throws(()=>reviewed(data,adult));
 }
 let completed=reviewed(data,person);
+if(data.lines.CA3801) {
+    // The same fit and naming checks apply on state-only activity packets.
+    const original=JSON.stringify(data);
+    const trial=structuredClone(person);
+    const all=[...trial.rentals,...trial.shares];
+    for(const bad of ["123456789","12-3456789", "123-45-6789", "Too many letters here", "<script>"]) {
+        all[0].shortName=bad;
+        assert.throws(()=>reviewed(data,trial),/short activity name/);
+    }
+    if(all.length>1) {
+        all[0].shortName="Demo B";
+        all[1].shortName="DEMO-B";
+        assert.throws(()=>reviewed(data,trial),/distinct short/);
+    }
+    all.forEach((x,i)=>x.shortName="Site "+(i+1));
+    const withNames=reviewed(data,trial);
+    const read=(doc,key)=>withNames[doc].find(x=>x.key===key)?.value;
+    for(const [i,item] of all.entries()) assert.equal(read("CA3801","after"+i+"a"),item.shortName);
+    for(const form of ["8582","CA3801"]) {
+        if(!withNames[form]) continue;
+        for(const [i,r] of trial.rentals.entries()) assert.equal(read(form,"IV"+i+"n"),r.shortName);
+        let j=0;
+        for(const [i,r] of trial.shares.entries()) {
+            if(!data.lines.E["P"+"ABCD"[i]+"k"]) assert.equal(read(form,"V"+(j++)+"n"),r.shortName);
+        }
+        for(const part of ["VI","VII","VIII"]) {
+            for(let i=0;read(form,part+i+"a")!==undefined;i++) {
+                const name=read(form,part+i+"n"), line=read(form,part+i+"s");
+                const index="ABCD".indexOf(line.at(-1));
+                const row=line.startsWith("Sch E 22")?trial.rentals[index]:trial.shares[index];
+                assert.equal(name,row.shortName);
+            }
+        }
+    }
+    const again=reviewed(data,null);
+    assert.deepEqual(again,redacted);
+    assert.equal(JSON.stringify(data),original);
+    assert(!JSON.stringify(again).includes("Site "));
+    assert(!JSON.stringify(again).includes("Test St"));
+}
 const allocation={federal:1000,california:500,confirmed:true};
 if(data.business) {
     assert.throws(()=>applyToNextYear(data,allocation));
@@ -1492,7 +1532,7 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
                         amount = 5000 + 1000*"ABCD".index(letter)
                         for top, offset in [(101 if state else 70, 4), (134 if state else 98, 3)]:
                             row = top + 5*i
-                            verify_fields({field(row):"Partner "+letter, field(row+1):"Sch E 28"+letter,
+                            verify_fields({field(row):"Example LLC "+str("ABCD".index(letter)+1), field(row+1):"Sch E 28"+letter,
                                            field(row+2):amount, field(row+offset):amount})
                     held = (0 if covered else 25000) + sum(5000 + 1000*"ABCD".index(x) for x in rows)
                     verify_fields({field(133 if state else 97):held,field(160 if state else 124):held})
@@ -1675,7 +1715,7 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
                     }.get(key, {}))
                 elif sample == "basis25":
                     verify_fields({
-                        "8582": {"f1_08":7000, "f1_09":1000, "f1_17":15000, "f2_07":"Sch E 28B",
+                        "8582": {"f1_08":7000, "f1_09":1000, "f1_17":15000, "f2_07":"Example LLC 2",
                                  "f2_09":7000, "f2_10":1000, "f2_79":3200, "f2_107":4800},
                         "CA3801": {"3801_3042":7000, "3801_3043":1000, "3801_3110":3200,
                                    "3801_3143":4800, "3801_2089":-4800},
@@ -1705,7 +1745,7 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
                 if sample == "ocr-prior25":
                     if key == "8582":
                         verify_fields({"f1_05":6000, "f1_09":3000, "f1_11":39000,
-                                       "f2_07":"Sch E 28B", "f2_10":3000, "f2_11":5000})
+                                       "f2_07":"Example LLC 2", "f2_10":3000, "f2_11":5000})
                     if key == "CA3801":
                         verify_fields({"3801_1005":6000, "3801_1009":3000, "3801_2088":5000, "3801_2103":39000})
                     if key == "E":
@@ -1720,13 +1760,13 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
                         verify_fields({"f1_05":14000,"f1_09":18000,"f1_11":-50000,"f1_12":44000,
                             "f1_14":128000,"f1_17":11000,"f1_19":25000,"f1_23":1000,"f1_29":13000,
                             "f1_31":11000,"f2_04":18000,"f2_06":6000,"f2_40":8250,"f2_46":2750,
-                            "f2_74":24750,"f2_79":8250,"f2_84":6000,"f2_108":"Partner A","f2_109":"Sch E 28A",
+                            "f2_74":24750,"f2_79":8250,"f2_84":6000,"f2_108":"Example LLC 1","f2_109":"Sch E 28A",
                             "f2_110":18000,"f2_111":6000,"f2_112":12000,"f2_123":64000,"f2_124":39000,"f2_125":25000})
                     if key == "CA3801":
                         verify_fields({"3801_"+str(n):v for n,v in {1005:14000,1009:18000,1011:-50000,
                             1012:44000,1017:11000,1019:25000,2010:2000,2076:-8250,2080:-2750,2084:0,
                             2088:8000,2102:-3000,2103:-3000,2104:0,3004:1000,3010:13000,3037:18000,
-                            3115:6000,3144:"Partner A",3145:"Sch E 28A",3148:12000,3160:39000}.items()})
+                            3115:6000,3144:"Example LLC 1",3145:"Sch E 28A",3148:12000,3160:39000}.items()})
                     if key == "E":
                         verify_fields({"f1_71":-32000,"f1_72":2000,"f1_74":8250,"f1_75":4750,"f1_82":2000,
                             "f1_83":13000,"f1_84":-11000,"f2_15":12000,"f2_16":12000,"f2_40":12000,
@@ -1758,7 +1798,7 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
                                            "f2_40":8800, "f2_101":13600, "f2_102":18400,
                                            "f2_124":17000, "f2_125":23000}.items():
                         check(field(name) == str(expected), "Form 8582 " + name)
-                    check(field("f2_01") == "Sch E 28A", "passive K-1 classification")
+                    check(field("f2_01") == "Example LLC 1", "passive K-1 classification")
                 if key == "CA3801":
                     for number, expected in {1014:128000, 1017:11000, 1019:23000, 2004:-32000, 2006:-32000,
                                              2076:-18400, 2080:-4600, 2083:"Passive", 2087:"Nonpassive",
@@ -1968,12 +2008,25 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
             print(label, key, len(pairs), "original and field data verified", "with PDFBox" if jar else "", flush=True)
 
 
+def verify_case(args):
+    # PDFium state is process-local. Each case creates its own private temporary
+    # directory and browser. Never share a PDFium handle across threads.
+    logging.getLogger("pypdf").setLevel(logging.ERROR)
+    logging.getLogger("pypdfium2._helpers.document").setLevel(logging.ERROR)
+    try:
+        verify(*args)
+    except Exception as error:
+        raise RuntimeError(f"Verification failed for {args[2]}") from error
+
+
 if __name__ == "__main__":
     logging.getLogger("pypdf").setLevel(logging.ERROR)
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("folder", type=Path)
     cli.add_argument("forms", type=Path)
     cli.add_argument("--windows-ocr", action="store_true")
+    cli.add_argument("--workers", type=int, choices=range(1, 5), default=1,
+                     help="Isolate up to four synthetic kits in separate verification processes")
     cli.add_argument("--print-check", action="store_true", help="Compare printed widgets with originals using pypdfium2 and Pillow")
     cli.add_argument("--browser", action="store_true", help="Test offline guide interactions and downloads in Playwright Chromium")
     cli.add_argument("--pdfbox", type=Path, help="Optional Apache PDFBox 3.0.8 application JAR")
@@ -1985,5 +2038,16 @@ if __name__ == "__main__":
             logging.getLogger("pypdfium2._helpers.document").setLevel(logging.ERROR)
     if opts.pdfbox:
         check(hashlib.sha512(opts.pdfbox.read_bytes()).hexdigest() == PDFBOX_SHA512, "Unrecognized PDFBox binary")
-    for sample in ["four-loss25","five-loss25","ca-five-loss25","covered-loss25","split-mixed25","split-state25","split-us25","split-higher25","split-closing25","state-prior25","federal-prior25","only-ca25","only-us25","combined25","mixed25","offset25","annual-north25","annual-south25","annual-household25","service-north25","service-south25","service-household25","zero-investment25","interest-surtax25","phased-credit25","reduced-credit25","surtaxes25","withheld25","operating25","payroll-credit25","payroll-extension25","payroll-household25","installments25","annual-due25","fee-due25","care25","care-low25","workpay25","tips25","overtime25","bank-cents25","high-cents25","bank25", "bank-loss25", "bank-threshold25", "high-131499-25", "high-131500-25", "high-180000-25", "fees25", "ca-only25", "both-itemized25", "federal-only25", "neither25", "roster25","election25","extension25", "estimates25", "rounded-payments25", "wages25", "family25", "single25", "household25", "qbi25", "north25", "south25", "loss25", "prior25", "released25", "partner-prior25", "members25", "payroll25", "earnings25", "cap25", "improvements25", "statement25", "books25", "negative-llc25", "basis25", "basis-0-25", "basis-3000-25", "basis-5000-25"] + (["ocr-workpay25","ocr-bank25", "ocr-itemized25", "ocr-family25", "ocr-activity25", "ocr-earnings25", "ocr-improvements25", "ocr-prior25", "ocr-basis25", "ocr-estimates25"] if opts.windows_ocr else []):
-        verify(opts.folder, opts.forms, sample, opts.pdfbox, opts.browser, opts.print_check)
+    samples = ["four-loss25","five-loss25","ca-five-loss25","covered-loss25","split-mixed25","split-state25","split-us25","split-higher25","split-closing25","state-prior25","federal-prior25","only-ca25","only-us25","combined25","mixed25","offset25","annual-north25","annual-south25","annual-household25","service-north25","service-south25","service-household25","zero-investment25","interest-surtax25","phased-credit25","reduced-credit25","surtaxes25","withheld25","operating25","payroll-credit25","payroll-extension25","payroll-household25","installments25","annual-due25","fee-due25","care25","care-low25","workpay25","tips25","overtime25","bank-cents25","high-cents25","bank25", "bank-loss25", "bank-threshold25", "high-131499-25", "high-131500-25", "high-180000-25", "fees25", "ca-only25", "both-itemized25", "federal-only25", "neither25", "roster25","election25","extension25", "estimates25", "rounded-payments25", "wages25", "family25", "single25", "household25", "qbi25", "north25", "south25", "loss25", "prior25", "released25", "partner-prior25", "members25", "payroll25", "earnings25", "cap25", "improvements25", "statement25", "books25", "negative-llc25", "basis25", "basis-0-25", "basis-3000-25", "basis-5000-25"] + (["ocr-workpay25","ocr-bank25", "ocr-itemized25", "ocr-family25", "ocr-activity25", "ocr-earnings25", "ocr-improvements25", "ocr-prior25", "ocr-basis25", "ocr-estimates25"] if opts.windows_ocr else [])
+    check(len(samples) == len(set(samples)), "duplicate verification case")
+    cases = [(opts.folder, opts.forms, sample, opts.pdfbox, opts.browser, opts.print_check) for sample in samples]
+    if opts.workers == 1:
+        for case in cases:
+            verify_case(case)
+    else:
+        from concurrent.futures import ProcessPoolExecutor
+        import multiprocessing
+        with ProcessPoolExecutor(opts.workers, mp_context=multiprocessing.get_context("spawn")) as pool:
+            for _ in pool.map(verify_case, cases):
+                pass
+    print(f"Verified {len(cases)} synthetic kits")

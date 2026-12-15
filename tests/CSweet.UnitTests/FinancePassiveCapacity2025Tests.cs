@@ -83,6 +83,11 @@ public sealed partial class BankAccountsRenderingTests
         });
         const string title = "personal 2025";
         var kit = ServiceKit(title, sample, reply);
+        // Agency activity names are supplied only in the private review.
+        // The agent handoff contains aliases and a separate map for every row.
+        Assert.False(kit.TryGetProperty("shortName", out _));
+        Assert.Equal("birch", kit.GetProperty("properties")[0].GetString());
+        Assert.Equal("ash:primary", kit.GetProperty("owners")[0].GetString());
         var docs = kit.GetProperty("lines");
         bool covered = sample == "covered-loss25";
         int allowed = covered ? 14000 : 15000;
@@ -92,6 +97,13 @@ public sealed partial class BankAccountsRenderingTests
         foreach (var (form, rows, held) in new[] { ("8582", usRows, usHeld), ("CA3801", caRows, caHeld) })
         {
             var pal = docs.GetProperty(form);
+            var map = kit.GetProperty("maps").GetProperty(form);
+            foreach (string part in new[] { "VII", "VIII" })
+            {
+                var labels = Enumerable.Range(0, rows).Select(i => part + i + "n").ToArray();
+                Assert.All(labels, label => Assert.False(pal.TryGetProperty(label, out _)));
+                Assert.Equal(rows, labels.Select(label => map.GetProperty(label)[0].GetString()).Distinct().Count());
+            }
             Assert.Equal(allowed, pal.GetProperty("VITc").GetInt32());
             Assert.Equal(held, pal.GetProperty("VIITc").GetInt32());
             Assert.Equal(held, pal.GetProperty("VIIITb").GetInt32());

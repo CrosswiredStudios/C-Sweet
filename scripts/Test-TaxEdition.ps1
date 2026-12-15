@@ -15,6 +15,7 @@ param(
     [switch]$WindowsOcr,
     [switch]$Browser,
     [switch]$PrintCheck,
+    [ValidateRange(1, 4)][int]$KitWorkers = 1,
     [switch]$SkipClientBuild
 )
 $ErrorActionPreference = 'Stop'
@@ -124,7 +125,7 @@ try {
         if ($Browser) { $options += '--browser' }
         if ($PrintCheck) { $options += '--print-check' }
         if ($PdfBoxJar) { $options += @('--pdfbox', $PdfBoxJar) }
-        & $Python scripts/verify-official-kit.py $run $forms @options
+        & $Python scripts/verify-official-kit.py $run $forms --workers $KitWorkers @options
         if ($LASTEXITCODE) { throw 'Original forms transfer verification failed' }
     } elseif ($Year -eq 2026) {
         $options = @()

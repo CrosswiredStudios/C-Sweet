@@ -1090,12 +1090,33 @@ async function verify(page, sample) {
         const identity=["Test","García","123456789","1980-03-10","A","Writing",
             "Demo","Sample","234567890","1985-04-07","","Sales",
             "77 Example <A>","","Sacramento","95814",
-            "1 Test Street, Fresno CA 93701","1","2 Test Street, Fresno CA 93701","2",
-            "Example LLC","123456780","Other LLC","123456781"];
+            "1 Test Street, Fresno CA 93701","1","","2 Test Street, Fresno CA 93701","2","",
+            "Example LLC","123456780","","Other LLC","123456781","Private South"];
         assert.equal(fields.length,identity.length);
         for (const [i,input] of fields.entries()) await input.fill(identity[i]);
+        const names=page.getByLabel("Short activity name if needed");
+        assert.equal(await names.count(),4);
+        await names.last().fill("123-45-6789");
+        await review.click();
+        assert.match(await error.innerText(),/short activity name/);
+        assert(await output.isHidden());
+        await names.last().fill("Example LLC");
+        await review.click();
+        assert.match(await error.innerText(),/distinct short/);
+        await names.last().fill("Private South");
         await review.click();
         assert.equal(await error.innerText(),"");
+        for(const form of ["8582","CA3801"]) {
+            const namesData=await saveForm(page,form);
+            assert.match(namesData,/Private South/);
+            assert.match(namesData,/1 Test Street/);
+            assert.doesNotMatch(namesData,/Other LLC|123456781/);
+            const pdf=await saveForm(page,form,true);
+            assert(pdf.includes("/V <"+Buffer.from("Private South").toString("hex")+">"));
+        }
+        const fullSchedule=await saveForm(page,"E");
+        assert.match(fullSchedule,/Other LLC/);
+        assert.doesNotMatch(fullSchedule,/Private South/);
         const primary=await saveForm(page,"1040",true);
         assert(primary.includes("/V <"+sampleId+">"));
         assert(primary.includes("/V <feff004700610072006300ed0061>"));
@@ -1103,6 +1124,18 @@ async function verify(page, sample) {
         assert(primary.includes("77 Example &#60;A&#62;"));
         const joint=await saveBundle(page,false);
         assert(joint.includes("/V <"+sampleId+">"));
+        await names.last().fill("Private West");
+        assert(await output.isHidden());
+        assert.equal(await page.locator("#downloads button").count(),0);
+        await page.locator("#personal").uncheck();
+        await review.click();
+        assert.equal(await error.innerText(),"");
+        for(const form of ["8582","CA3801"]) {
+            const redacted=await saveForm(page,form);
+            assert.match(redacted,/Sch E 28B/);
+            assert.doesNotMatch(redacted,/Private South|Private West|Test Street|Example LLC/);
+        }
+        await page.locator("#personal").check();
         await fields[1].fill("Sample");
         assert(await output.isHidden());
         assert.equal(await page.locator("#downloads button").count(),0);

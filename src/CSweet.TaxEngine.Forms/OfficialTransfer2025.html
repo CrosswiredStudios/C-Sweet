@@ -388,8 +388,30 @@ function schedule(data,person,add,names,ssn) {
   });
 }
 
-// Keep labels aligned with Schedule E when addresses and names are omitted.
-function passiveLabels(data, add) {
+// A local, identified copy uses the same activity name on every loss row.
+// Keep the Schedule E reference even when allocation rows differ by state.
+function passiveNames(data, person) {
+  if(!person) return null;
+  if(person.rentals?.length!==data.properties.length || person.shares?.length!==data.owners.length)
+    throw Error("Check the activity counts.");
+  const used=new Set();
+  const name=(item,original,row)=>{
+    const value=(item.shortName||original||"").trim();
+    if(!/^[A-Za-z0-9 .,&'()#/-]{1,15}$/.test(value) || !/[A-Za-z]/.test(value) ||
+        value.replace(/[^0-9]/g,"").length>=9)
+      throw Error("Enter a short activity name for "+row+" in step 3. Use up to 15 letters, numbers and common punctuation. Leave out tax IDs.");
+    const normalized=value.replace(/[^a-z0-9]/gi,"").toLowerCase();
+    if(used.has(normalized)) throw Error("Choose distinct short activity names for each Schedule E row. Check "+row+" in step 3.");
+    used.add(normalized);
+    return value;
+  };
+  return {
+    rentals:person.rentals.map((r,i)=>name(r,r.address?.split(",")[0],"rental "+"ABC"[i])),
+    shares:person.shares.map((k,i)=>name(k,k.name,"partnership "+"ABCD"[i]))
+  };
+}
+function passiveLabels(data, add, person) {
+  const names=passiveNames(data,person);
   const e=data.lines.E;
   // A California K-1 adjustment can turn an overall loss into income.
   // Derive allocation labels and offsets separately for each jurisdiction.
@@ -402,7 +424,7 @@ function passiveLabels(data, add) {
       add(doc,"after"+i+"b",treatment);
     };
     data.properties.forEach((_,i)=>{
-      const col="ABC"[i], label="Rental "+col;
+      const col="ABC"[i], label=names?.rentals[i]??"Rental "+col;
       add(doc,"IV"+i+"n",label);
       if(doc==="CA3801") {
         add(doc,"before"+i+"a",label);
@@ -414,11 +436,11 @@ function passiveLabels(data, add) {
     const rentals=lossRows.length;
     let other=0;
     data.owners.forEach((_,i)=>{
-      const col="ABCD"[i], label="Sch E 28"+col, passive=e["P"+col+"k"]===0;
+      const col="ABCD"[i], line="Sch E 28"+col, label=names?.shares[i]??line, passive=e["P"+col+"k"]===0;
       if(passive) {
         const row="V"+other++;
         add(doc,row+"n",label);
-        if(pal[row+"e"]>0) lossRows.push(["Partner "+col,label]);
+        if(pal[row+"e"]>0) lossRows.push([names?.shares[i]??"Partner "+col,line]);
       }
       adjustment(data.properties.length+i,label,passive?"Passive":"Nonpassive");
     });
@@ -622,7 +644,7 @@ function prepare(data, person, paymentReview, election, answers, state, family, 
     if (data.lines["8812"]["17"] > 0) flag("8812","19yes","16bNo");
   }
   DependentReview.entries(data,person,add);
-  if (docs.CA3801) passiveLabels(data,add);
+  if (docs.CA3801) passiveLabels(data,add,person);
   if (docs.E) {
     if (data.owners.length) flag("E","27no");
     data.owners.forEach((_,i)=>add("E","P"+"ABCD"[i]+"kind","P"));
@@ -1261,9 +1283,9 @@ function start() {
         continue;
       }
       const input=put(put(box,"label",label),"input","");
-      input.autocomplete="off";input.spellcheck=false;input.required=!["middle","unit","assets"].includes(key);
+      input.autocomplete="off";input.spellcheck=false;input.required=!["middle","unit","assets","shortName"].includes(key);
       input.type=["dob","started","caStarted"].includes(key)?"date":["ssn","ein","sos","taxId"].includes(key)?"password":"text";
-      input.maxLength=({middle:1,zip:5,ssn:9,sos:12,ein:9,taxId:9,kind:1,address:65,first:16,last:20,relation:12,occupation:20,unit:8})[key]||32;
+      input.maxLength=({shortName:15,middle:1,zip:5,ssn:9,sos:12,ein:9,taxId:9,kind:1,address:65,first:16,last:20,relation:12,occupation:20,unit:8})[key]||32;
       if (title.startsWith("Schedule B · Payer ")) input.maxLength=40;
       if (key==="zip") input.pattern="9[0-6][0-9]{3}";
       if(key==="started" || key==="caStarted") {input.min="1800-01-01";input.max="2025-12-31";}
@@ -1289,8 +1311,10 @@ function start() {
   const primary=group("You",adult), spouse=data.joint?group("Spouse",adult):null;
   const address=group("California mailing address",{street:"Number and street",unit:"Unit if any",city:"City",zip:"California ZIP"});
   const children=Array.from({length:data.kids},(_,i)=>group("Child "+(i+1),{...basic,relation:"Relationship"}));
-  const rentals=data.properties.map((alias,i)=>group("Rental "+"ABC"[i]+" · "+alias,{address:"Street, city, state and ZIP",kind:"Type · 1 single-family or 2 multi-family"}));
-  const shares=data.owners.map((alias,i)=>group("Partnership "+"ABCD"[i]+" · "+alias.replace(":"," · "),{name:"Partnership name",ein:"EIN · 9 digits"}));
+  const activityName=data.lines.CA3801 ? {shortName:"Short activity name if needed · up to 15 characters"} : {};
+  if(data.lines.CA3801) put(el("identity"),"p","The loss forms use the rental street before the first comma and the partnership name. If either is long or repeats, enter a distinct short name for each affected row. Match your prior-year records. Keep full addresses and legal names on Schedule E.");
+  const rentals=data.properties.map((alias,i)=>group("Rental "+"ABC"[i]+" · "+alias,{address:"Street, city, state and ZIP",kind:"Type · 1 single-family or 2 multi-family",...activityName}));
+  const shares=data.owners.map((alias,i)=>group("Partnership "+"ABCD"[i]+" · "+alias.replace(":"," · "),{name:"Partnership name",ein:"EIN · 9 digits",...activityName}));
   const payers=data.lines.B ? data.interestPayers.map((p,i)=>group("Schedule B · Payer "+(i+1)+" · "+money(p.Taxable),{name:"Interest payer name only"})) : [];
   const activities=Array.from({length:data.qualified},(_,i)=>group("Form 8995 · row "+(i+1)+" · "+money(data.lines["8995"]["B"+(i+1)]),{name:"Business name",taxId:"Nine-digit EIN, or enter primary or spouse for that owner’s SSN"}));
   return ()=>({primary:primary(),spouse:spouse?.(),address:address(),payers:payers.map(f=>f()),children:children.map(f=>f()),rentals:rentals.map(f=>f()),shares:shares.map(f=>f()),activities:activities.map(f=>f())});
@@ -1779,7 +1803,7 @@ function start() {
       if(data.business) {
         el("missing").textContent="Check both sets of K-1s against the listed member order. Inspect the printed names and addresses for clipping and correct them on the originals. Complete all omitted fields on the official forms, including any state adjustments and required schedules.";
       } else {
-      el("missing").textContent=(p?"Verify every personal field on the saved PDF. ":"Complete all identity and dependent fields directly on the originals. Include prior last names if changed. Leave the county and principal residence blank unless you filed a California resident return for the prior year. ")+
+      el("missing").textContent=(p?"Verify every personal field on the saved PDF. ":"Complete all identity and dependent fields directly on the originals. Replace generic activity labels with the matching names on the loss forms. Include prior last names if changed. Leave the county and principal residence blank unless you filed a California resident return for the prior year. ")+
         "Check the saved file and print preview, including names, numbers and all checkmarks. Check main home, status, digital assets, use tax, full-year coverage and designee choices. Fill in all other required declarations.";
       if(data.renter) el("missing").textContent+=" Retain the renter’s qualification record separately, including dates, addresses and landlord information.";
       if(docs.E) el("missing").textContent+=" Inspect the printed checkboxes for Schedule E questions A and 27 when applicable. Verify addresses, property types, partnership names, EINs and Form 8995 rows. Check loss forms, property descriptions and carryovers.";
