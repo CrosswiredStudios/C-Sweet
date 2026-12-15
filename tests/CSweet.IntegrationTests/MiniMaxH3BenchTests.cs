@@ -347,7 +347,12 @@ public sealed partial class GenAiTestRunEndpointTests
     [Trait("Category", "LocalComfy")]
     public Task H3_operator_spatial_controls() => BenchAsync(false, controls:true);
 
-    private static async Task BenchAsync(bool imageTools, GenAiMediaRequest? visual = null, bool characters = false, bool controls = false)
+    [LocalH3Fact]
+    [Trait("Category", "LocalComfy")]
+    public Task H3_operator_pose_contact_and_dynamic_motion() => BenchAsync(false, controls:true, motion:true);
+
+    private static async Task BenchAsync(bool imageTools, GenAiMediaRequest? visual = null, bool characters = false,
+        bool controls = false, bool motion = false)
     {
         var root = Environment.GetEnvironmentVariable("CSWEET_H3_TEST_ROOT")!;
         var output = Directory.CreateDirectory(Path.Combine(root, "artifacts", "h3", controls ? "controls" : characters ? "characters" : imageTools ? "image-tools" : "")).FullName;
@@ -363,7 +368,12 @@ public sealed partial class GenAiTestRunEndpointTests
         var profile = await db.GenAiProviderProfiles.SingleAsync(ct);
         Assert.Equal("http://127.0.0.1:8188",profile.BaseUrl);
         const string portrait = "An adult cyclist in a red coat with a silver bicycle at a snowy winter market, cinematic lighting.";
-        var cases = controls ? new[]
+        var cases = motion ? new[]
+        {
+            ("pose-contact", GenAiOperationType.ImageEditing, portrait),
+            ("pose-contact-video", GenAiOperationType.VideoEditing, portrait + " Keep hand contact as snow falls."),
+            ("composition-dynamic-video", GenAiOperationType.VideoEditing, portrait + " Snow blows across the scene.")
+        } : controls ? new[]
         {
             ("pose", GenAiOperationType.ImageEditing, portrait),
             ("depth", GenAiOperationType.ImageEditing, portrait),
@@ -452,13 +462,14 @@ public sealed partial class GenAiTestRunEndpointTests
             {
                 var kind = name.Split('-')[0];
                 request = request with { Production = new MediaProduction([new(1024,576,Seconds:video ? 5 : null)], LocalOnly:true)
-                    { Control = new(kind) } };
+                    { Control = new(kind, Strength: motion && video ? .6 : 1) { PreserveEdges = motion && kind == "pose" } } };
                 if (Environment.GetEnvironmentVariable("KAI_CONTROL_PROOF") is { Length: > 0 } proofDir)
                 {
                     var json = await File.ReadAllTextAsync(Path.Combine(proofDir, name + ".json"), ct);
                     var agent = JsonSerializer.Deserialize<GenAiMediaRequest>(json, JsonSerializerOptions.Web)!;
                     Assert.Single(agent.SourceAssetIds!);
                     Assert.Equal(kind, agent.Production!.Control!.Kind);
+                    Assert.Equal(motion && kind == "pose",agent.Production.Control.PreserveEdges);
                     request = agent with { Seed = agent.Seed ?? request.Seed, SourceAssetIds = [product!.Id] };
                 }
             }
@@ -479,6 +490,12 @@ public sealed partial class GenAiTestRunEndpointTests
                 var accepted = await queued.Content.ReadFromJsonAsync<GenAiJobResponse>(ct);
                 var job = await db.GenAiJobs.AsNoTracking().SingleAsync(x => x.Id == accepted!.Id, ct);
                 var submitted = JsonSerializer.Deserialize<GenAiMediaRequest>(job.RequestJson, JsonSerializerOptions.Web)!;
+                if (motion)
+                {
+                    Assert.Equal(request.Production!.Control, submitted.Production!.Control);
+                    Assert.Equal(request.Prompt, submitted.Prompt);
+                    Assert.Equal(product!.Id, Assert.Single(submitted.SourceAssetIds!));
+                }
                 var inputs = new Dictionary<Guid, GenAiAdapterInput>();
                 using var subject = name is "reference" or "character-swap" or "reference-to-video" ? File.OpenRead(Path.Combine(output, product!.FileName)) : null;
                 if (subject != null) inputs.Add(product!.Id,new(product.Id,product.FileName,product.ContentType,subject));
