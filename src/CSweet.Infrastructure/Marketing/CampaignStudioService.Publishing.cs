@@ -55,8 +55,11 @@ public sealed partial class CampaignStudioService
                 b.Posts.Insert(0,item);
             }
             if (item == null || !item.Editable) throw new ArgumentException("Stop the scheduled version before editing.");
-            if (item.Caption != "") item.History = item.History.Prepend(new(Now,item.Caption,item.MediaId,item.Channel,item.MediaName)).Take(12).ToList();
-            item.Caption = CSweet.Application.Common.AuthoredText.Required(edit.Caption, "a caption");
+            if (item.Caption != "" || item.MediaId != null)
+                item.History = item.History.Prepend(new(Now,item.Caption,item.MediaId,item.Channel,item.MediaName)
+                    { Format = item.Format, Generated = item.Generated }).Take(12).ToList();
+            item.Caption = edit.Stage == "Draft" && edit.MediaId != null && string.IsNullOrWhiteSpace(edit.Caption)
+                ? "" : CSweet.Application.Common.AuthoredText.Required(edit.Caption, "a caption");
             item.Creative = edit.Creative?.Trim() ?? "";
             item.Account = edit.Account == null ? null : b.Directories.SingleOrDefault(x => x.Installation == edit.Publisher)?
                 .Accounts.SingleOrDefault(x => x == edit.Account) ?? throw new ArgumentException("Refresh accounts and choose a destination.");
@@ -103,6 +106,7 @@ public sealed partial class CampaignStudioService
 
         async Task Schedule(CampaignPost post,bool reminder)
         {
+            if (string.IsNullOrWhiteSpace(post.Caption)) throw new ArgumentException("Add a caption before scheduling.");
             if (b.Policy.Paused || campaign.Paused || post.Zone != zone || post.Due < Now.AddMinutes(1) ||
                 post.Due > Now.AddYears(1) || Day(post.Due) > campaign.Ends)
                 throw new ArgumentException("Check pauses, the business time zone and the campaign dates. Choose a future time.");

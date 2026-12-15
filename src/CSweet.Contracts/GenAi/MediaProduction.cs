@@ -14,7 +14,10 @@ public sealed record MediaExport(int? Width = null, int? Height = null, string F
 {
     /// <summary>Optional inset from the bottom of the sized output, in pixels. Omission preserves the standard placement.</summary>
     public int? CaptionBottomInset { get; init; }
+    public MediaTitleBand? TitleBand { get; init; }
 }
+
+public sealed record MediaTitleBand(string Headline, string CallToAction, string Color, bool Top);
 
 /// <summary>Visual center relative to the active frame, measured from the top left.</summary>
 public sealed record SubjectPoint(double X, double Y);

@@ -61,6 +61,13 @@ public static class MediaFinisher
             throw new ArgumentException("Check the number of source files for this operation.");
         foreach (var e in plan.Exports)
         {
+            if (e?.TitleBand is { } band &&
+                (e.Format != "png" || e.Width is null or < 480 || e.Height is null or < 480 ||
+                 band.Headline == null || band.CallToAction == null || !Color(band.Color) ||
+                 band.Headline.Length > 38 || band.CallToAction.Length > 25 ||
+                 band.Headline.Any(char.IsControl) || band.CallToAction.Any(char.IsControl) ||
+                 string.IsNullOrWhiteSpace(band.Headline + band.CallToAction)))
+                throw new ArgumentException("Use a sized PNG and short single-line copy for a title band.");
             if (e == null || e.Width.HasValue != e.Height.HasValue || e.Width is < 1 or > 8192 ||
                 e.Height is < 1 or > 8192 || e.Width * e.Height > 16777216 ||
                 e.Fit is not ("cover" or "contain" or "stretch") ||
@@ -358,6 +365,9 @@ public static class MediaFinisher
         if (e.Flip != null) filters.Add(e.Flip == "horizontal" ? "hflip" : "vflip");
         if (e.Width is int w && e.Height is int h)
         {
+            // Reserve copy space before fitting the photograph. Never cover the product with text.
+            var bandHeight = e.TitleBand == null ? 0 : Math.Min(w,h) / 8 * 2;
+            h -= bandHeight;
             var scale = $"scale={w}:{h}:flags=lanczos";
             filters.Add(e.Fit switch
             {
@@ -366,9 +376,33 @@ public static class MediaFinisher
                     $"x={FollowExpression(points,true,src.Seconds,e.Start)}:" +
                     $"y={FollowExpression(points,false,src.Seconds,e.Start)}:exact=1," + scale,
                 "cover" => scale + $":force_original_aspect_ratio=increase,crop={w}:{h}:(iw-ow)*{N(e.AnchorX)}:(ih-oh)*{N(e.AnchorY)}:exact=1",
-                "contain" => scale + $":force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)*{N(e.AnchorX)}:(oh-ih)*{N(e.AnchorY)}:0x{e.Background}" + (plan.ImageTool == null ? "" : "00"),
+                "contain" => scale + $":force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)*{N(e.AnchorX)}:(oh-ih)*{N(e.AnchorY)}:0x{e.Background}" + (plan.ImageTool is null or "reference" ? "" : "00"),
                 _ => scale
             });
+            if (e.TitleBand is { } band)
+            {
+                var top = band.Top ? 0 : h;
+                filters.Add($"pad={w}:{h+bandHeight}:0:{(band.Top ? bandHeight : 0)}:0x{band.Color}");
+                var font = "font=Sans";
+                if (OperatingSystem.IsWindows())
+                {
+                    File.Copy(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts),"arialbd.ttf"),
+                        Path.Combine(dir,"band.ttf"), true);
+                    font = "fontfile=band.ttf";
+                }
+                var rgb = Convert.FromHexString(band.Color);
+                var ink = rgb[0]*299 + rgb[1]*587 + rgb[2]*114 >= 145000 ? "151426" : "FFFFFF";
+                var both = band.Headline.Length > 0 && band.CallToAction.Length > 0;
+                async Task Line(string text, string name, int size, int center)
+                {
+                    if (text.Length == 0) return;
+                    await File.WriteAllTextAsync(Path.Combine(dir,name), text,ct);
+                    var pixels = Math.Min(size, w * 88 / (100 * text.Length));
+                    filters.Add($"drawtext=textfile={name}:expansion=none:{font}:fontsize={pixels}:fontcolor=0x{ink}:x=(w-tw)/2:y={top+center}-th/2");
+                }
+                await Line(band.Headline,"headline.txt",bandHeight/4,both ? bandHeight*37/100 : bandHeight/2);
+                await Line(band.CallToAction,"action.txt",bandHeight/7,both ? bandHeight*71/100 : bandHeight/2);
+            }
         }
         filters.Add("setsar=1");
         if (e.KeyColor != null) filters.Add($"format=rgba,colorkey=0x{e.KeyColor}:0.15:0.04");

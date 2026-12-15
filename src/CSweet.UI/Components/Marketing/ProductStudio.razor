@@ -1,0 +1,192 @@
+@using CSweet.UI.Components.Communications
+<div class="product">
+    <div class="row">
+        <h3 class="grow">Product studio</h3>
+        @if (Artists.Any())
+        {
+            <select aria-label="Product artist" disabled="@(busy || uploading || review!=null)" value="@recipient"
+                    @onchange="e=>Choose(Guid.Parse(e.Value!.ToString()!))">
+                @foreach (var person in Artists) { <option value="@person.Id">@person.Name</option> }
+            </select>
+        }
+    </div>
+    @if (Artist==null)
+    {
+        <p>Hire or update an artist in Installed Agents and approve the product photography capability to create social images.</p>
+    }
+    else if (conversation?.ChatId is not Guid room)
+    {
+        <p>Start with one product photo. Make up to four social layouts or try a new scene. Opening the private conversation sends no brief.</p>
+        <button disabled="@busy" @onclick="Open">Open private workspace with @Artist.Name</button>
+    }
+    else if (review is { } check)
+    {
+        <div class="proof">
+            <img crossorigin="use-credentials" src="@Url(check.Source.Id)" alt="@check.Source.Name" />
+            <div class="stack">
+                <h3>Review request for @Artist.Name</h3>
+                <b>@check.Source.Name</b>
+                @if (check.Brief.Treatment=="styled")
+                {
+                    <p>One local AI scene. Check the product, label and color before use.</p>
+                    <p>@check.Brief.Scene</p>
+                    @if (check.Brief.Preserve!=""){ <p>Keep · @check.Brief.Preserve</p> }
+                    @if (check.Brief.Style!=""){ <p>Style · @check.Brief.Style</p> }
+                }
+                else { <p>Local layout only. No generative redraw.</p> }
+                @foreach (var l in check.Brief.Layouts)
+                {
+                    <div><b>@l.Width × @l.Height PNG</b> · @l.Fit · @l.X% / @l.Y%
+                        @if (l.Headline+l.CallToAction!="")
+                        { <div>@(l.Top?"Top":"Bottom") · #@l.Color · @l.Headline / @l.CallToAction</div> }
+                    </div>
+                }
+                <small>Shares this photo and brief in your private chat, including campaign and saved post IDs. Your caption, budget and other brand fields stay here. Nothing is published.</small>
+                <details><summary>Exact message</summary><code>@check.Wire</code></details>
+                @if (Duplicate)
+                { <label><input type="checkbox" @bind="repeat" /> This request was sent before. Make another set.</label> }
+                <div class="row">
+                    <button disabled="@busy" @onclick="()=>review=null">Back to edit</button>
+                    <button class="primary" disabled="@(busy || Duplicate && !repeat)" @onclick="Send">Send to @Artist.Name</button>
+                </div>
+            </div>
+        </div>
+    }
+    else
+    {
+        <div class="workspace">
+            <div class="stack controls">
+                <b>1 · Product photo</b>
+                <ConversationMediaUploader @key="room" OrganizationId="OrganizationId" ConversationId="room"
+                    Disabled="@busy" Uploaded="Uploaded" StateChanged="UploadState"/>
+                <small>PNG, JPEG or WebP. Uploads are staged for this private chat.</small>
+                @if (photos.Length>0)
+                {
+                    <div class="rail" aria-label="Images in this chat">
+                        @foreach (var item in photos)
+                        {
+                            <button disabled="@uploading" title="@item.Name" aria-pressed="@((item.Id==source?.Id).ToString().ToLowerInvariant())" @onclick="()=>Select(item)">
+                                <img loading="lazy" crossorigin="use-credentials" src="@Url(item.Id)" alt="@item.Name"/>
+                            </button>
+                        }
+                    </div>
+                }
+                @if (source!=null) { <small>@source.Name</small> }
+                <div class="row">
+                    <button aria-pressed="@((!styled).ToString().ToLowerInvariant())" @onclick="()=>styled=false">Keep original</button>
+                    <button aria-pressed="@styled.ToString().ToLowerInvariant()" @onclick="()=>styled=true">Style a scene</button>
+                </div>
+                @if (styled)
+                {
+                    <label>Scene<textarea maxlength="500" @bind="scene" placeholder="Soft morning light on a limestone counter"></textarea></label>
+                    <label>Product details to preserve<input maxlength="240" @bind="preserve" placeholder="Cap shape, label, color"/></label>
+                    <label>Art direction<textarea maxlength="240" @bind="style"></textarea></label>
+                    @if (!string.IsNullOrWhiteSpace(Brand.Style))
+                    { <button @onclick="()=>style=Brand.Style">Insert brand style</button> }
+                    <small>AI can change packaging. Leave the copy blank for a clean image you can reuse.</small>
+                }
+                else { <small>Resize and add copy locally without redrawing the product.</small> }
+                <b>2 · Social layouts</b>
+                <div class="formats">
+                    @foreach (var x in layouts)
+                    {
+                        <div>
+                            <input aria-label="Include @x.Name" type="checkbox" checked="@x.Selected"
+                                disabled="@(x.Selected && Selected.Count()==1)" @onchange="()=>Toggle(x)"/>
+                            <button aria-pressed="@((active==x).ToString().ToLowerInvariant())" @onclick="()=>Edit(x)">@x.Name <small>@x.Width × @x.Height</small></button>
+                        </div>
+                    }
+                </div>
+                <b>3 · @active.Name layout</b>
+                <div class="row">
+                    <button aria-pressed="@((active.Fit=="contain").ToString().ToLowerInvariant())" @onclick='()=>active.Fit="contain"'>Fit whole photo</button>
+                    <button aria-pressed="@((active.Fit=="cover").ToString().ToLowerInvariant())" @onclick='()=>active.Fit="cover"'>Fill and crop</button>
+                </div>
+                @if (active.Fit=="cover") { <small>Filling the frame can trim the product. Check the edges before using it.</small> }
+                <label>Horizontal · @active.X%<input type="range" min="0" max="100" @bind="active.X" @bind:event="oninput"/></label>
+                <label>Vertical · @active.Y%<input type="range" min="0" max="100" @bind="active.Y" @bind:event="oninput"/></label>
+                <label>Headline<input maxlength="38" @bind="active.Headline" @bind:event="oninput" placeholder="Optional"/></label>
+                <label>Call to action<input maxlength="25" @bind="active.Action" @bind:event="oninput" placeholder="Shop the collection"/></label>
+                @if (active.HasCopy)
+                {
+                    <div class="row">
+                        <input aria-label="Band color" type="color" @bind="active.Color"/>
+                        <label><input type="checkbox" @bind="active.Top"/> Move copy to top</label>
+                    </div>
+                }
+                @if (Selected.Count()>1) { <button @onclick="Copy">Copy text and color to selected sizes</button> }
+            </div>
+            <div>
+                <div class="canvas stack">
+                    <div class="row">
+                        <b class="grow">@(original?"Original":active.Name+" preview")</b>
+                        <button disabled="@(source==null)" aria-pressed="@original.ToString().ToLowerInvariant()" @onclick="()=>original=!original">Show original</button>
+                    </div>
+                    <div class="mat">
+                        @if (source==null)
+                        {
+                            <div class="empty"><MudIcon Icon="@Icons.Material.Outlined.AddPhotoAlternate" Size="Size.Large"/>
+                                <p>Choose a photo to preview your layout.</p></div>
+                        }
+                        else if (original)
+                        { <img class="original" src="@Url(source.Id)" crossorigin="use-credentials" alt="@source.Name"/> }
+                        else
+                        {
+                            <div class="print" style="aspect-ratio:@active.Width / @active.Height;width:min(100%,calc(440px * @active.Width / @active.Height))">
+                                <img src="@Url(source.Id)" alt="@source.Name" crossorigin="use-credentials"
+                                    style="object-fit:@active.Fit;object-position:@active.X% @active.Y%"/>
+                                @if (active.HasCopy)
+                                {
+                                    <div class="band" style="background:@active.Color;color:@active.Ink;order:@(active.Top?-1:1);flex-basis:calc(100% * 270 / @active.Height)">
+                                        <b style="font-size:@active.TextSize(active.Headline,67);top:@(string.IsNullOrWhiteSpace(active.Action)?50:37)%">@active.Headline.Trim()</b>
+                                        <b style="font-size:@active.TextSize(active.Action,38);top:@(string.IsNullOrWhiteSpace(active.Headline)?50:71)%">@active.Action.Trim()</b>
+                                    </div>
+                                }
+                                @if (guide) { <div class="guide"></div> }
+                            </div>
+                        }
+                    </div>
+                    <label><input type="checkbox" disabled="@original" @bind="guide"/> Approximate safe area · preview only</label>
+                    @if (styled) { <small>The preview uses your source. The artist frames one new scene for @Selected.First().Name and adapts it to every selected size.</small> }
+                    <button class="primary" disabled="@(source==null || busy || uploading || styled && string.IsNullOrWhiteSpace(scene))" @onclick="Prepare">
+                        Review request · @Selected.Count() PNG
+                    </button>
+                </div>
+            </div>
+        </div>
+    }
+    <div role="status">@notice</div>
+    @if (error!=null) { <div role="alert">@error</div> }
+    @if (conversation?.ChatId!=null && review==null)
+    {
+        <div class="row"><h3 class="grow">Recent requests</h3><button disabled="@busy" @onclick="Refresh">Refresh results</button></div>
+        @if (attempts.Length==0){ <small>Results will appear here. Only you can add them to the post.</small> }
+        @foreach (var run in attempts.Take(8))
+        {
+            <div class="run" @key="run.Id">
+                <div class="row"><b>@run.Input.Name</b> · @run.Brief.Treatment · @(run.Job?.Status ?? "Sent to artist")
+                    @if (run.Job?.ErrorCode!=null){ <span>@run.Job.ErrorCode · Check the private chat before retrying.</span> }
+                </div>
+                @if (run.Job==null && run.Reply!=null){ <p>@run.Reply</p> }
+                @if (run.Job?.Status=="Succeeded" && run.Outputs.Length<run.Brief.Layouts.Length)
+                { <p>Some exports are unavailable. Refresh or check the original conversation.</p> }
+                @if (run.Outputs.Length>0)
+                {
+                    <small>AI-generated media · Compare labels, colors and proportions before use.</small>
+                    <div class="gallery">
+                        <div><img crossorigin="use-credentials" src="@Url(run.Input.Id)" alt="@run.Input.Name"/><b>Original</b></div>
+                        @foreach (var file in run.Outputs)
+                        {
+                            <div class="stack" @key="file.Id">
+                                <a href="@Url(file.Id)" target="_blank" rel="noopener"><img crossorigin="use-credentials" src="@Url(file.Id)" alt="@file.FileName"/></a>
+                                <b>@file.Width × @file.Height</b>
+                                <button class="primary" @onclick="()=>Apply.InvokeAsync(file)">Use in post</button>
+                                <button disabled="@uploading" @onclick="()=>Revise(file)">Use as reference</button>
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+        }
+    }
+</div>

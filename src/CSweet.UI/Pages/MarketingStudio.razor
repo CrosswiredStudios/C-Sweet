@@ -263,7 +263,15 @@
                 else if (tab=="Content")
                 {
                     <section><div class="row"><h2 class="grow">@(draft.Id==default?"New post":"Edit post")</h2>
+                        <button class="primary" aria-expanded="@products" @onclick="()=>products=!products">
+                            <MudIcon Icon="@Icons.Material.Outlined.PhotoCamera" />@(products ? "Close product studio" : "Create product images")
+                        </button>
                         <button @onclick="()=>Edit(new())">Start another</button></div>
+                        @if (products)
+                        {
+                            <ProductStudio @key="(OrganizationId,plan.Id,draft.Id)" OrganizationId="OrganizationId"
+                                State="state" CampaignId="plan.Id" PostId="draft.Id" Brand="brand" Apply="UseProduct" />
+                        }
                         <div class="split-fields editor">
                         <div class="stack">
                         <label>Where should it go?
@@ -306,7 +314,7 @@
                         @foreach(var v in draft.History)
                         {
                             <details><summary>@Local(v.At) · @v.Channel · @v.MediaName</summary><p class="copy">@v.Caption</p>
-                                <button @onclick="()=>{draft.Caption=v.Caption;draft.MediaId=v.MediaId;draft.MediaName=v.MediaName;draft.Format=null;}">Restore copy and media</button>
+                                <button @onclick="()=>RestoreVersion(v)">Restore copy and media</button>
                             </details>
                         }
                     </section>

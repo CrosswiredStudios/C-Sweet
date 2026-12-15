@@ -17,6 +17,51 @@ Use **Campaigns** to compare plans and **Content** to switch between the editor,
 7. Create a separate source in Results for each channel or test variant. Add the link to a post or download a QR image for print. With no public server, give the source a promo code and record orders manually. Record completed costs in Research. Release unused reservations.
 8. Check the weekly reminder, open questions and any held posts. Use the customer and revenue figures to decide which ideas merit another test. Public searches in Research send just the phrase when the owner presses Send. The search requires a teammate with research access.
 
+## Product photography and social layouts
+
+In **Content**, choose **Create product images**. `ProductStudio` lists artists that have
+the approved `generative-art.product-photo.v1` capability. Deploy the API, UI, worker
+and agent host together. Install or update the artist through Installed Agents. Kai
+1.7.0 needs local image editing enabled. Opening the private workspace retrieves the
+recent direct conversation, including photos from other campaigns with that artist.
+Nothing is sent to the artist until you confirm the brief.
+
+1. Upload a photo or select one from the conversation. **Keep original** fits or crops
+   the source locally. **Style a scene** uses one local reference edit for the entire
+   set. You can insert brand style explicitly. Check for changed labels, proportions
+   and product details after generation.
+2. Select feed (1080 x 1350), square (1080 x 1080), story (1080 x 1920) or landscape
+   (1920 x 1080). Adjust the crop separately for each. The first selected format in
+   display order determines the styled scene framing. Safe area guides are approximate.
+   The preview shows the source photo until the new scene is available.
+3. Optional headlines and calls to action use a separate title band. To reuse a scene
+   with different copy, create a clean image first, then **Use as reference** and
+   **Keep original**. Text on an existing PNG is part of the image.
+4. Review the photo, placements and exact message. `ProductPhotoBrief` carries campaign
+   and saved post IDs for grouping. The chat attachment supplies the authorized source.
+   The request excludes budget, caption, inbox and unselected brand fields.
+5. Compare the results with the original. **Use in post** replaces one media selection
+   in the editor and leaves the caption in place. Use **Undo change** before navigating
+   away or saving. You can save a media-only draft. Add a caption before review or
+   scheduling. Generated files still require disclosure and manual publication.
+
+Unsent controls are local to the open editor. After reconnect, `ProductStudio.Refresh`
+reads the last 60 messages and recent scoped library requests. Only succeeded jobs
+matching the message, conversation and output dimensions supply candidates. Requests
+made before a post was saved are visible within that campaign. Older files remain
+available in the conversation. Reopening the editor never sends a new request.
+
+### Product studio verification
+
+Run `MarketingCollaborationTests`, `CampaignStudioTests` and `MediaFinisherTests` plus
+the artist's `Category=AgentHarness` tests. For the optional cross-repository test,
+set `KAI_PHOTO_PROOF` to an isolated absolute directory. Run
+`ProductPhotoRequiresReviewAndRecoversOnlyTheMatchingJob` to capture the UI brief,
+then the artist's product harness to consume it and emit the two production plans.
+Place the reference and a locally rendered scene in that directory as `original.png`
+and `styled-source.png`. Run `ProductPhotoFinishesFourRealLayoutsFromOneArtistPlan`
+to verify all eight files using the production finisher.
+
 ## Approvals, spend and privacy
 
 `MarketingStudio` provides a single owner workspace. The first authorized human who saves becomes the owner. Conversation membership governs private files. Teammates get only the context and files the owner sends or an approved, currently due publication. Selecting a lead is an attribution choice. Assign actual work by messaging the responsible person. Realtime events invalidate views. Concurrent changes to an edited item require a reload, so copy unsaved text first.
