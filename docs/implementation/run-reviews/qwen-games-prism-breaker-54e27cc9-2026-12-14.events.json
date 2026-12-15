@@ -1,0 +1,116 @@
+{
+  "organization": "54e27cc9-08f0-41c2-b47c-0ab62d57051d",
+  "project": "3485ba4f-2e85-441e-bd54-f62d087d1608",
+  "events": [
+    {
+      "id": "brief",
+      "observedAt": "2026-12-15T04:47:25.121265Z",
+      "from": "Owner",
+      "to": "Marcus",
+      "purpose": "Set the desktop web scope",
+      "result": "Procedural graphics and sound requested",
+      "nextOwner": "Marcus",
+      "source": "CoreConversationMessages 3f1cceda-bd47-4314-8e3f-a64b1b5ede1b"
+    },
+    {
+      "id": "first-draft",
+      "observedAt": "2026-12-15T05:07:12.252796Z",
+      "from": "Victor",
+      "to": "Gabriel",
+      "purpose": "Refine first Story",
+      "result": "First session completed",
+      "nextOwner": "Gabriel",
+      "source": "AgentCoordinationSessions 1844c887-2e75-499d-88b8-b61212e697a5"
+    },
+    {
+      "id": "second-draft",
+      "observedAt": "2026-12-15T05:16:59.070342Z",
+      "from": "Victor",
+      "to": "Gabriel",
+      "purpose": "Return revised briefs",
+      "result": "Received page verification with preview command",
+      "nextOwner": "Gabriel",
+      "source": "AgentCoordinationSessions bfd05ece-9ce8-4f44-908f-37be672ff11b"
+    },
+    {
+      "id": "create-browser",
+      "observedAt": "2026-12-15T05:17:53.196665Z",
+      "from": "Gabriel",
+      "to": "Headquarters",
+      "purpose": "Publish shared browser scenario harness",
+      "result": "Existing Story and scaffold retained. Browser origin missing",
+      "nextOwner": "Gabriel",
+      "source": "AuditEvents b4199f99-d15c-4594-9861-825ddf8a32cf"
+    },
+    {
+      "id": "toolchain",
+      "observedAt": "2026-12-15T05:18:45.070193Z",
+      "from": "Marcus",
+      "to": "Production team",
+      "purpose": "Select certified provider",
+      "result": "Web provider selected",
+      "nextOwner": "Gabriel",
+      "source": "WorkstreamDecisions f8716d71-43f2-4abb-ab59-3658dc2caef5"
+    },
+    {
+      "id": "catalog",
+      "observedAt": "2026-12-15T05:18:46.206992Z",
+      "from": "Evelyn",
+      "to": "Headquarters",
+      "purpose": "Select QA candidate",
+      "result": "Catalog rate limit recorded with retry time",
+      "nextOwner": "Headquarters",
+      "source": "AuditEvents 49e5b75a-ab13-4013-9d8d-6d2fcda61c67"
+    },
+    {
+      "id": "retry-1",
+      "observedAt": "2026-12-15T05:19:58.585061Z",
+      "from": "Gabriel",
+      "to": "Headquarters",
+      "purpose": "Retry shared harness publication",
+      "result": "Rejected for missing browser origin",
+      "nextOwner": "Gabriel",
+      "source": "AuditEvents ee107c9f-67ce-4153-8737-430c5ba83b32"
+    },
+    {
+      "id": "retry-2",
+      "observedAt": "2026-12-15T05:22:18.312192Z",
+      "from": "Gabriel",
+      "to": "Headquarters",
+      "purpose": "Retry shared harness publication",
+      "result": "Rejected for missing browser origin",
+      "nextOwner": "Gabriel",
+      "source": "AuditEvents fc251535-8bbb-4d39-a975-97fc1955a971"
+    },
+    {
+      "id": "retry-3",
+      "observedAt": "2026-12-15T05:28:33.336892Z",
+      "from": "Gabriel",
+      "to": "Headquarters",
+      "purpose": "Retry shared harness publication",
+      "result": "Rejected for missing browser origin",
+      "nextOwner": "Gabriel",
+      "source": "AuditEvents a6628f1c-5089-42c0-919c-5239a0df640e"
+    },
+    {
+      "id": "retry-4",
+      "observedAt": "2026-12-15T05:43:48.830745Z",
+      "from": "Gabriel",
+      "to": "Headquarters",
+      "purpose": "Retry shared harness publication",
+      "result": "Rejected for missing browser origin",
+      "nextOwner": "Gabriel",
+      "source": "AuditEvents ad07f377-4534-4e6d-8292-70478611275f"
+    },
+    {
+      "id": "qa-hired",
+      "observedAt": "2026-12-15T05:44:49.072205Z",
+      "from": "Headquarters",
+      "to": "Evelyn",
+      "purpose": "Resume hiring",
+      "result": "One QA position fulfilled by Rohan Desai",
+      "nextOwner": "Gabriel",
+      "source": "WorkforcePlans 0635ac7f-5cbb-4ef2-a2bd-4e8bf174843c"
+    }
+  ]
+}

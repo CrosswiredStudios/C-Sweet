@@ -8,6 +8,7 @@ The [Pocket Lab explainer harness](pocket-lab-explainer-2026-12-12.md) records t
 
 | Run | Installed Producer / Director | Last verified milestone | Interpretation |
 |---|---|---|---|
+| [Qwen Games and Prism Breaker, December 14 evening](./qwen-games-prism-breaker-54e27cc9-2026-12-14.md) | 6.28.2 / 0.17.0, Technical Director 6.18.1 | Story 9 and scaffold 10 retained. QA hiring recovered automatically. | Five browser task rejections. Sprint 1 empty. Producer 6.28.3 verified locally. |
 | [Qwen Games and Prism Breaker, December 14](qwen-games-prism-breaker-36d76137-2026-12-14.md) | 6.27.0 to 6.27.1 / 0.17.0, Technical Director 6.18.0 to 6.18.1 | Sprints 1 and 2 completed. The owner approved the restore for ticket 18. It resumed once and failed at 15:06 Pacific. | Sixteen first-Story requests. The company recovered before rollout of the dependency review changes. |
 | [Qwen Games and Prism Break, December 13](qwen-games-prism-break-4a8deba9-2026-12-13.md) | 6.25.0 to 6.27.0 / 0.17.0, Technical Director 6.17.0 | Tickets 12, 13 and 14 completed in successive sprints. Ticket 15 awaited verification in Sprint 5. | Gabriel connected after the 6.27.0 update. Active replanning still needs verification against the rebuilt Headquarters. |
 | [Qwen Studio and Prism Breaker, December 13](qwen-studio-prism-breaker-16255eb0-2026-12-13.md) | 6.24.26 / 0.16.6 | QA hired, three tickets planned for 19 points. | The original ticket completed without a CEO staffing decision. The older manager escalation remained visible before the reconciliation fix. |
