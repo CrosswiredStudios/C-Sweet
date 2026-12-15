@@ -17,6 +17,32 @@ public class ReferenceWorkflowTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Pose_contact_keeps_skeleton_and_edges_on_the_same_authorized_source(bool video)
+    {
+        var op = Template(video ? "control-to-video" : "control-to-image");
+        op.OperationType = video ? GenAiOperationType.VideoEditing : GenAiOperationType.ImageEditing;
+        var guide = new SpatialControl("pose", Strength:1.25) { PreserveEdges = true };
+        var plan = new MediaProduction([new()], LocalOnly:true) { Control = guide };
+        var input = new GenAiMediaRequest("Market", Width:1024, Height:576, DurationSeconds:video ? 5 : null, Production:plan);
+        var graph = JsonNode.Parse(ComfyUiGenAiProviderAdapter.RenderWorkflow(op, input, ["guide.png"]))!;
+        Assert.Equal("guide_contacts",graph["17"]!["inputs"]!["control_video"]![0]!.ToString());
+        Assert.Equal("ImageBlend",graph["guide_contacts"]!["class_type"]!.ToString());
+        var blend = graph["guide_contacts"]!["inputs"]!;
+        Assert.Equal("screen",blend["blend_mode"]!.ToString());
+        Assert.Equal(.65,blend["blend_factor"]!.GetValue<double>());
+        Assert.Equal("guide_skeleton",blend["image1"]![0]!.ToString());
+        Assert.Equal("guide_edges",blend["image2"]![0]!.ToString());
+        foreach (var id in new[] { "guide_edges", "guide_points", "guide_people" })
+            Assert.Equal("5",graph[id]!["inputs"]!["image"]![0]!.ToString());
+        Assert.Equal("guide.png",graph["5"]!["inputs"]!["image"]!.ToString());
+        Assert.Equal(1.25,graph["17"]!["inputs"]!["strength"]!.GetValue<double>());
+        Assert.Throws<ArgumentException>(() => (guide with { Prepared=true }).Validate(plan,1));
+        Assert.Throws<ArgumentException>(() => (guide with { Kind="depth" }).Validate(plan,1));
+    }
+
+    [Theory]
     [InlineData("pose","SDPoseDrawKeypoints")]
     [InlineData("depth","DA3Render")]
     [InlineData("composition","Canny")]

@@ -57,10 +57,12 @@ Both require the reference-to-video base weights and Turbo LoRA. Install the fol
 
 `ReferenceWorkflow.IsControl` checks the path from the selected output through the sampler and the H3 Union patch to the guide.
 `ComfyControlTools.Render` uses SDPose and person detection for pose, Depth Anything 3 Mono for depth, or Canny edges for composition.
+With `preserveEdges` enabled for a raw pose photo, the adapter uses ImageBlend in screen mode to combine the skeleton with Canny contours from the same source. The resulting map helps place hands on objects and may retain background outlines. The provider catalogue advertises `poseContact` alongside the eligible local control operations. The existing templates and weights are sufficient.
 A prepared skeleton, depth map or edge map bypasses extraction. For prepared maps only the Union patch is needed in addition to the base weights.
 One still drives the whole clip. Stills use the middle frame of a 39-frame sequence. Match the guide's aspect ratio to limit center cropping.
 The guide influences geometry, with no identity guarantee. Use an unobstructed person for pose and a prepared skeleton if detection misses the person.
 
 To test serially on an idle local backend, set `CSWEET_H3_TEST_ROOT` to the checkout and `KAI_CONTROL_SOURCE` to a PNG with a visible person.
 Run `H3_operator_spatial_controls` in CSweet.IntegrationTests. Optionally point `KAI_CONTROL_PROOF` at Kai's four live harness request files.
+For pose contact and motion, run `H3_operator_pose_contact_and_dynamic_motion` separately. Set `KAI_CONTROL_PROOF` to the folder containing `pose-contact.json`, `pose-contact-video.json` and `composition-dynamic-video.json` from the live Kai harness to replay the actual agent requests.
 The test binds a new asset in its test organization and retains outputs and job receipts under `artifacts/h3/controls`.

@@ -25,6 +25,8 @@ internal static class ComfyControlTools
             return new JsonArray(id, 0);
         }
 
+        JsonArray Edges() => Add("edges", "Canny", new { image, low_threshold = .3, high_threshold = .65 });
+
         JsonArray Pose()
         {
             var checkpoint = Add("pose", "CheckpointLoaderSimple", new { ckpt_name = "sdpose_wholebody_fp16.safetensors" });
@@ -34,10 +36,18 @@ internal static class ComfyControlTools
             {
                 model = checkpoint, vae = new JsonArray(checkpoint[0]!.ToString(), 2), image, batch_size = 16, bboxes = boxes
             });
-            return Add("skeleton", "SDPoseDrawKeypoints", new
+            var skeleton = Add("skeleton", "SDPoseDrawKeypoints", new
             {
                 keypoints = points, draw_body = true, draw_hands = true, draw_face = true, draw_feet = true,
                 stick_width = 4, face_point_size = 2, score_threshold = .2, draw_head = true
+            });
+            if (!guide.PreserveEdges) return skeleton;
+
+            // Screen keeps the bright joint colors and fills the black background with
+            // softer contours, anchoring props without copying the source appearance.
+            return Add("contacts", "ImageBlend", new
+            {
+                image1 = skeleton, image2 = Edges(), blend_mode = "screen", blend_factor = .65
             });
         }
 
@@ -59,7 +69,7 @@ internal static class ComfyControlTools
         {
             "pose" => Pose(),
             "depth" => Depth(),
-            "composition" => Add("edges", "Canny", new { image, low_threshold = .3, high_threshold = .65 }),
+            "composition" => Edges(),
             _ => throw new GenAiProviderException("invalid_workflow", "Unknown spatial control.")
         };
         return graph.ToJsonString();

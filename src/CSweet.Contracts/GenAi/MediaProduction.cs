@@ -38,8 +38,13 @@ public sealed record MediaCaption(double Start, double End, string Text)
 /// <summary>One still guide. Prepared guides already contain skeletons, depth or edges.</summary>
 public sealed record SpatialControl(string Kind, bool Prepared = false, double Strength = 1)
 {
+    // Include object contours with the skeleton only on request. A map has no scene pixels.
+    public bool PreserveEdges { get; init; }
+
     public void Validate(MediaProduction plan, int sources)
     {
+        if (PreserveEdges && (Kind != "pose" || Prepared))
+            throw new ArgumentException("Use one original pose photo for contact guidance. A prepared map has no object outlines.");
         if (Kind is not ("pose" or "depth" or "composition") || !double.IsFinite(Strength) ||
             Strength is <= 0 or > 2 || sources != 1 || plan.Local || !plan.LocalOnly ||
             plan.Combine != "single" || plan.Variants != 1 || plan.ReferenceVideo || plan.FirstLast ||
