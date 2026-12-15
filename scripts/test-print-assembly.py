@@ -76,6 +76,10 @@ class AnnualPrintOrder(unittest.TestCase):
                 ("ServicePaymentFields", "CAK1", "4ad", "4cd"),
                 ("AnnualTaxFields", "CA568", "K18cc", "K18cd"),
                 ("AnnualTaxFields", "CAK1", "18cc", "18cd"),
+                ("PassiveAllocationFields", "CA3801", "VIII2n", "VIII3n"),
+                ("PassiveAllocationFields", "CA3801", "VII3c", "VII4c"),
+                ("PassiveAllocationFields", "8582", "VIII3b", "VIII4b"),
+                ("PassiveAllocationFields", "8582", "VII4n", "VII4s"),
                 ("PassiveAdjustmentFields", "CAAdj", "I5C", "I27C"),
                 ("PassiveAdjustmentFields", "CAAdj", "I5B", "I5C"),
                 ("PassiveAdjustmentFields", "CAAdj", "I10B", "I10C"),
@@ -90,6 +94,19 @@ class AnnualPrintOrder(unittest.TestCase):
             addresses[first], addresses[other] = addresses[other], addresses[first]
             with self.subTest(form=form, key=first), self.assertRaises(ValueError):
                 verify_boxes(form, addresses, widgets, centres[form])
+
+    def test_passive_rows_need_both_parts_and_both_jurisdictions(self):
+        import copy
+        for n in [0, 3, 4, 6, True, 5.0]:
+            draft = copy.deepcopy(self.profile)
+            draft["PassiveAllocationRows"] = n
+            with self.subTest(n=n), self.assertRaises(ValueError):
+                validate(draft)
+        for kind in ["8582", "CA3801"]:
+            draft = copy.deepcopy(self.profile)
+            del draft["PassiveAllocationFields"][kind]["VIII4c"]
+            with self.subTest(kind=kind), self.assertRaises(ValueError):
+                validate(draft)
 
     def test_qualifying_child_scope_and_bindings(self):
         import copy

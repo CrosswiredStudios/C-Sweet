@@ -90,7 +90,7 @@ For 2026, `Test-TaxEdition.ps1` also verifies the separate wage draft. Review `W
 2. Run `python scripts/test-wage-profile.py` to check invalid years, overlapping positions, role of private fields and regenerated mappings. After source review run `python scripts/build-wage-draft.py artifacts/public-forms/2026/f1040.pdf artifacts/public-forms/2026/p1040.pdf` and review the diff. It regenerates the PDF, binary table and `WageLayout2026.g.cs` with hashes, UI labels and PDF field groups. Append `--check` to compare all three without writing. The tool currently accepts only the reviewed 2026 edition.
 3. Check the independent positions in `verify-wage-draft.py` against the original, including the total on 24c, estimates on 26 and amounts on 33–37. Seven synthetic PDFs exercise ordinary and payment cases. Recheck both the field values and the printed amounts after regenerating. Inspect the actual rendered pages with form annotations enabled. The 2026 scope excludes penalties, former spouse allocations, split bank deposits and extension payments.
 
-For two additional PDFs, run the following in PowerShell 7 on Windows with a local OCR language installed. Keep the matching TaxPrep checkout at version 0.36.0 or newer.
+For two additional PDFs, run the following in PowerShell 7 on Windows with a local OCR language installed. Keep the matching TaxPrep checkout at version 0.37.0 or newer.
 
 ```powershell
 ./scripts/Test-TaxEdition.ps1 -Year 2026 -TaxPrepRoot ../CSweet.Agent.Finance.TaxPrep -DownloadPublicForms -WindowsOcr
@@ -238,7 +238,7 @@ The [2025 household walkthrough](finance-filing.md#medicare-and-investment-incom
 
 ## Testing the 2025 transfer
 
-Use TaxPrep 0.36.0 with this client. `scripts/build-official-kit.py` consumes the same pinned 2025 files including Schedule EIC, Schedule 3 and Schedule B-2 and checks the agent table digests. After reviewing a new edition, regenerate the original form resource separately, inspect each widget and update `ReturnForms2026.OfficialPin` only after verification. Use `--check` for read-only comparison.
+Use TaxPrep 0.37.0 with this client. `scripts/build-official-kit.py` consumes the same pinned 2025 files including Schedule EIC, Schedule 3 and Schedule B-2 and checks the agent table digests. After reviewing a new edition, regenerate the original form resource separately, inspect each widget and update `ReturnForms2026.OfficialPin` only after verification. Use `--check` for read-only comparison.
 
 ```powershell
 python scripts/build-official-kit.py artifacts/public-forms/2025 ../CSweet.Agent.Finance.TaxPrep --check
@@ -274,7 +274,7 @@ For 2025, use the [LLC and member walkthrough](finance-filing.md#california-annu
 
 ### Annual service payment checks
 
-The 2025 baseline uses TaxPrep 0.36.0 and forms revision 21. See the [worked business and household example](finance-filing.md#guaranteed-payments-for-services). Keep these checks separate from the interview for the next year until the agency releases and all affected paths have been verified.
+The 2025 baseline uses TaxPrep 0.37.0 and forms revision 22. See the [worked business and household example](finance-filing.md#guaranteed-payments-for-services). Keep these checks separate from the interview for the next year until the agency releases and all affected paths have been verified.
 
 1. Check the year’s [Form 1065 instructions](https://www.irs.gov/pub/irs-prior/i1065--2025.pdf), [recipient instructions](https://www.irs.gov/pub/irs-prior/i1065sk1--2025.pdf), [Form 8995 instructions](https://www.irs.gov/pub/irs-prior/i8995--2025.pdf), [California Form 568](https://www.ftb.ca.gov/forms/2025/2025-568.pdf) and [California booklet](https://www.ftb.ca.gov/forms/2025/2025-568-booklet.html). Record the new sources, eligibility, self-employment worksheet and treatment of capital accounts. Recheck partial payments, passive activity, expense timing, distribution codes and exclusions.
 2. Review TaxPrep `ServicePaymentIssue`, `MemberNetMatches` and `ServiceCandidate`. Require the split, each member’s box 14 and explicit confirmation for the correct recipient. Use `GuaranteedServices2025AChangedSplitReopensInvestmentReviewEvenWhenTotalsMatch` to check that a correction reopens the Form 8995 and Form 8960 decisions even when total earnings do not change. Verify ordinary profit excludes payments already in expenses. Validate section 199A amounts separately.
@@ -331,6 +331,14 @@ To exercise the offline controls, run `python scripts/verify-official-kit.py <sy
 `ReturnFile.SetBasis` records the partner's opening outside basis and cash movements independently of item L. The optional `|basis=` section before any `|annual=` contains one row for each recipient in order. A zero denotes an income share. A loss row carries the alias, recipient, original loss magnitude, opening federal and California bases, cash contributed and cash distributed. For different openings require an explicit review. Only those rows append the California admitted loss, amount held by basis and closing basis. `ReadBasis` checks the roster, recalculates each limit with `PartnerLossLimit.Calculate` and rejects partial or unreviewed state rows. A changed basis invalidates prior confirmation. Keep `|caLoss=` even when the net adjustment is zero. It must match the recomputed California allowance and suspension for every affected activity. A prior passive loss never consumes outside basis again. A fully basis-suspended current loss alone does not start Form 8582. `PassiveForms` uses only the current amount admitted plus any separate passive carryover. Preserve both carryovers in the offline review. On an entity return only net book income may be signed in the cash input, and `AddMemberDetails` checks loss percentages when Form 1065 line 23 is negative.
 
 Run `Photo2025UsesActualLossK1FromLlcAndSeparatesBasisFromPassiveLimits`, `CaliforniaBasis2025SeparateOpeningLimitsAreReviewedBeforeEachPassiveRelease` and `Finance2025CaliforniaBasisReconcilesTheCashLedgerBeforePassiveLosses` through the annual harness. Check the [California loss limitations](https://www.ftb.ca.gov/forms/2025/2025-568-k-1-instructions.html) and test different opening amounts, cash changes and one-sided loss pools. Check both generated packets against the [2025 partner instructions](https://www.irs.gov/pub/irs-prior/i1065sk1--2025.pdf) and [California Form 568 booklet](https://www.ftb.ca.gov/forms/2025/2025-568-booklet.html). Verify the zero, partial and fully admitted cases and the independent limits in the offline guide.
+
+### Annual allocation rows
+
+The annual Finance profile owns the paper layout. `PassiveAllocationRows` is the common usable capacity for Parts VII and VIII of both forms. On the 2025 originals Part VII of the state worksheet has an extra row that Part VIII cannot reproduce. Each usable row in `PassiveAllocationFields` must have a name, Schedule E reference and all three numeric columns. Verify the centers independently in the annual landmarks file. On California Side 3 the third and fourth Part VIII name widgets are out of sequence.
+
+1. Read the [2025 Form 8582 instructions](https://www.irs.gov/pub/irs-prior/i8582--2025.pdf) for the Part VI stopping point and the [California instructions](https://www.ftb.ca.gov/forms/2025/2025-3801-instructions.html) for the state worksheets. Recheck this behavior for the target year.
+2. Review both profiles, run `scripts/test-print-assembly.py` and rebuild the pinned kit. The 2025 `scripts/sync-return-checks.py --write` path also updates `PassiveCapacity2025.g.cs` beside the agent sources. Commit both generated checks. Changes in print capacity alone leave the tax edition fingerprint intact.
+3. Run `Photo2025TwoRentalsWithSeveralLosingPartnershipsUseTheAvailableRows`, `Photo2025StopsBeforeAnAllocationWouldBeTruncatedInEitherJurisdiction` and `Finance2025PassiveCapacityKeepsEachActivityInItsOwnJurisdictionRow`. Check all four handoffs in the annual browser and print tests. Confirm one-sided fifth rows, separate names and suspension totals, full rental allowance and overflow handling.
 
 ### Annual passive loss checks
 

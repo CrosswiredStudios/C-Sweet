@@ -1,7 +1,7 @@
 {
   "Year": 2025,
   "Schema": 1,
-  "Revision": 21,
+  "Revision": 22,
   "PersonalAssembly": {
     "year": 2025, "revision": 10,
     "surtaxes": {"medicare": "8959", "investment": "8960", "additionalLines": ["11","12"], "withholding": "25c"},
@@ -244,6 +244,33 @@
   "AnnualTaxFields": {
     "CA568": {"K1c":[5,1], "K18cc":[5,107], "K18cd":[5,108], "K21aDiff":[5,124], "M1_4c":[6,69], "M1_4e":[6,71]},
     "CAK1": {"1c":[2,19], "18cc":[3,74], "18cd":[3,75]}
+  },
+  "PassiveAllocationRows": 5,
+  "PassiveAllocationFields": {
+    "8582": {
+      "VII0n":[2,69], "VII0s":[2,70], "VII0a":[2,71], "VII0b":[2,72], "VII0c":[2,73],
+      "VII1n":[2,74], "VII1s":[2,75], "VII1a":[2,76], "VII1b":[2,77], "VII1c":[2,78],
+      "VII2n":[2,79], "VII2s":[2,80], "VII2a":[2,81], "VII2b":[2,82], "VII2c":[2,83],
+      "VII3n":[2,84], "VII3s":[2,85], "VII3a":[2,86], "VII3b":[2,87], "VII3c":[2,88],
+      "VII4n":[2,89], "VII4s":[2,90], "VII4a":[2,91], "VII4b":[2,92], "VII4c":[2,93],
+      "VIII0n":[2,97], "VIII0s":[2,98], "VIII0a":[2,99], "VIII0b":[2,100], "VIII0c":[2,101],
+      "VIII1n":[2,102], "VIII1s":[2,103], "VIII1a":[2,104], "VIII1b":[2,105], "VIII1c":[2,106],
+      "VIII2n":[2,107], "VIII2s":[2,108], "VIII2a":[2,109], "VIII2b":[2,110], "VIII2c":[2,111],
+      "VIII3n":[2,112], "VIII3s":[2,113], "VIII3a":[2,114], "VIII3b":[2,115], "VIII3c":[2,116],
+      "VIII4n":[2,117], "VIII4s":[2,118], "VIII4a":[2,119], "VIII4b":[2,120], "VIII4c":[2,121]
+    },
+    "CA3801": {
+      "VII0n":[3,100], "VII0s":[3,101], "VII0a":[3,102], "VII0b":[3,103], "VII0c":[3,104],
+      "VII1n":[3,105], "VII1s":[3,106], "VII1a":[3,107], "VII1b":[3,108], "VII1c":[3,109],
+      "VII2n":[3,110], "VII2s":[3,111], "VII2a":[3,112], "VII2b":[3,113], "VII2c":[3,114],
+      "VII3n":[3,115], "VII3s":[3,116], "VII3a":[3,117], "VII3b":[3,118], "VII3c":[3,119],
+      "VII4n":[3,120], "VII4s":[3,121], "VII4a":[3,122], "VII4b":[3,123], "VII4c":[3,124],
+      "VIII0n":[3,133], "VIII0s":[3,134], "VIII0a":[3,135], "VIII0b":[3,136], "VIII0c":[3,137],
+      "VIII1n":[3,138], "VIII1s":[3,139], "VIII1a":[3,140], "VIII1b":[3,141], "VIII1c":[3,142],
+      "VIII2n":[3,143], "VIII2s":[3,145], "VIII2a":[3,146], "VIII2b":[3,147], "VIII2c":[3,148],
+      "VIII3n":[3,144], "VIII3s":[3,149], "VIII3a":[3,150], "VIII3b":[3,151], "VIII3c":[3,152],
+      "VIII4n":[3,153], "VIII4s":[3,154], "VIII4a":[3,155], "VIII4b":[3,156], "VIII4c":[3,157]
+    }
   },
   "PassiveAdjustmentFields": {
     "CAAdj": {"I5B":[1,65], "I5C":[1,66], "I10B":[3,7], "I10C":[3,8], "I27B":[4,32], "I27C":[4,33]}

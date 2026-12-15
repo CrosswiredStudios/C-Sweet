@@ -104,24 +104,24 @@ def bindings(kind, raw, review):
         for part, page, first, columns, count, totals in [
                 ("IV", 1, 19, "nabcde", 3, [49, 50, 51]),
                 ("V", 2, 0, "nabcde", 4, [30, 31, 32]),
-                ("VI", 2, 35, "nsabcd", 3, [65, None, 67, 68]),
-                ("VII", 2, 69, "nsabc", 3, [94, None, 96]),
-                ("VIII", 2, 97, "nsabc", 3, [122, 123, 124])]:
+                ("VI", 2, 35, "nsabcd", 3, [65, None, 67, 68])]:
             if ca:
                 first, totals = {"IV": (0, [30, 31, 32]), "V": (33, [63, 64, 65]),
-                                 "VI": (66, [96, None, 98, 99]), "VII": (100, [130, None, 132]),
-                                 "VIII": (133, [158, 159, 160])}[part]
+                                 "VI": (66, [96, None, 98, 99])}[part]
                 page = 3
             for row in range(count):
                 for col, tag in enumerate(columns):
                     index = first + row * len(columns) + col
-                    # California's third name widget is followed by the fourth name.
-                    if ca and part == "VIII" and row == 2 and col > 0:
-                        index += 1
                     widget(f"{part}{row}{tag}", page, index)
             for col, index in enumerate(totals):
                 if index is not None:
                     widget(f"{part}T{'abcd'[col]}", page, index)
+        # Variable-length Parts VII and VIII use annual profile rows, including
+        # the out-of-order third and fourth name widgets on California Side 3.
+        for part, start in [("VII", 130 if ca else 94), ("VIII", 158 if ca else 122)]:
+            for col, name in enumerate("abc"):
+                if part == "VIII" or name != "b":
+                    widget(part + "T" + name, 3 if ca else 2, start + col)
         if ca:
             for i in range(3):
                 for j, col in enumerate("abcdef"):
@@ -332,7 +332,7 @@ def bindings(kind, raw, review):
                 raise ValueError("Check provider type")
     for key, entry in PROFILE["DepositFields"].get(kind, {}).items():
         widget(key, *entry)
-    for section in ("DependentFields", "SocialSecurityFields", "MemberReceiptFields", "ServicePaymentFields", "AnnualTaxFields", "PassiveAdjustmentFields"):
+    for section in ("DependentFields", "SocialSecurityFields", "MemberReceiptFields", "ServicePaymentFields", "AnnualTaxFields", "PassiveAdjustmentFields", "PassiveAllocationFields"):
         if kind not in PROFILE[section]:
             continue
         # Two adjacent boxes often share the exact type and export value.
@@ -342,7 +342,7 @@ def bindings(kind, raw, review):
         widgets = {(p, i): (key, doc.pages[p - 1]["/Annots"][i].get_object())
                    for key, (p, i) in addresses.items()}
         return_form_layout.verify_boxes(kind, addresses, widgets, expected)
-    for section in ("FilingFields", "DependentFields", "SocialSecurityFields", "MemberReceiptFields", "ServicePaymentFields", "AnnualTaxFields", "PassiveAdjustmentFields"):
+    for section in ("FilingFields", "DependentFields", "SocialSecurityFields", "MemberReceiptFields", "ServicePaymentFields", "AnnualTaxFields", "PassiveAdjustmentFields", "PassiveAllocationFields"):
         for key, entry in PROFILE[section].get(kind, {}).items():
             widget(key, *entry)
             if any(label != key and name == result[key][0] for label, (name, _) in result.items()):

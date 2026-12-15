@@ -1,5 +1,17 @@
 {
   "year": 2025,
+  "PassiveAllocationFields": {
+    "8582": [
+      {"page":2, "columns":{"*n":133,"*s":274,"*a":360,"*b":446,"*c":533},
+       "rows":{"VII0":402,"VII1":414,"VII2":426,"VII3":438,"VII4":450,
+               "VIII0":546,"VIII1":558,"VIII2":570,"VIII3":582,"VIII4":594}}
+    ],
+    "CA3801": [
+      {"page":3, "columns":{"*n":126,"*s":261,"*a":351,"*b":441,"*c":531},
+       "rows":{"VII0":512,"VII1":523,"VII2":534,"VII3":545,"VII4":556,
+               "VIII0":634,"VIII1":645,"VIII2":656,"VIII3":667,"VIII4":678}}
+    ]
+  },
   "AnnualTaxFields": {
     "CA568": [
       {"page":5, "columns":{"*":464}, "rows":{"K1c":101,"K21aDiff":687}},

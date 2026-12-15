@@ -219,6 +219,12 @@ def validate(profile, business=False):
         require(rules["federalStatements"] == ["1065-21", "ScheduleK-20c"] and
                 rules["stateStatements"] == ["CA568-B21"], "Check return statements")
     else:
+        rows = profile["PassiveAllocationRows"]
+        require(type(rows) is int and 0 < rows <= 7, "Check passive allocation capacity")
+        required = {f"{part}{index}{column}" for index in range(rows)
+                    for part in ("VII", "VIII") for column in "nsabc"}
+        require({k: set(v) for k, v in profile["PassiveAllocationFields"].items()} ==
+                {"8582": required, "CA3801": required}, "Check both passive loss worksheets")
         require({k: set(v) for k, v in profile["PassiveAdjustmentFields"].items()} == {
             "CAAdj": {line + column for line in ("I5", "I10", "I27") for column in "BC"}
         }, "Check California Schedule E adjustments")

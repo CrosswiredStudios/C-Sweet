@@ -143,7 +143,6 @@ public static partial class ReturnForms2026
         if (special != calculation.Special || held != Math.Max(0, -net - special)) throw Invalid();
         var entries = rows.Select((row, i) => (row, allocation: calculation.Allocations[i]))
             .Where(x => x.row.Overall > 0).ToArray();
-        if (entries.Length > 3) throw Invalid();
         var losses = entries.Select(x => x.row).ToArray();
         var rentals = losses.Where(x => x.Rental).Select(x => x.Overall).ToArray();
         var allocations = entries.Where(x => x.row.Rental).Select(x => x.allocation.Special).ToArray();
@@ -169,6 +168,7 @@ public static partial class ReturnForms2026
             var ratios = Apportion(residual, 1000000);
             // Omit Part IV activities when Part VI fully absorbed those losses.
             int start = special == rentals.Sum() ? rentals.Length : 0;
+            if (losses.Length - start > Limits.PassiveAllocationRows) throw Invalid();
             for (int i = start; i < losses.Length; i++)
             {
                 string row = "VII" + (i - start);
