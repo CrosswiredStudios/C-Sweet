@@ -14,11 +14,21 @@ class PartnershipReviewTests(unittest.TestCase):
 
     def test_reviewed_questions_and_limits(self):
         data = self.compiled
-        self.assertEqual((2025, 3, 34, 32), (data["year"], data["revision"],
+        self.assertEqual((2025, 4, 34, 32), (data["year"], data["revision"],
                                              len(data["scheduleB"]), len(data["form568"])))
         self.assertEqual({"assetsBelow": 1000000, "receiptsBelow": 250000, "reportOwnershipAtPercent": 50}, data["limits"])
         self.assertIn("during 2025", next(x["prompt"] for x in data["scheduleB"] if x["id"] == "6"))
         self.assertEqual(2014, next(x["radio"] for x in rows(self.flow, "form568") if x["id"] == "N"))
+
+    def test_partner_notice_changes_with_the_edition(self):
+        self.assertIn("2025 Schedule K-3", self.compiled["partnerNotice"]["notice"][0])
+        for changes in ({"extendedLast": "2025-08-15"}, {"extendedLast": "2026-02-30"},
+                        {"method": "always"}, {"exception": [5, -1]}, {"widget": "c2_3[0]"},
+                        {"scope": ""}, {"notice": ["No schedule"]}, {"notice": []}):
+            flow = deepcopy(self.flow)
+            flow["partnerNotice"].update(changes)
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                compile_review(flow, self.profile)
 
     def test_scope_cannot_shrink_silently(self):
         for section in ("scheduleB", "form568"):
@@ -82,6 +92,7 @@ class PartnershipReviewTests(unittest.TestCase):
             stage(self.flow, 2026, path)
             candidate = read(path)
             self.assertEqual("candidate", candidate["status"])
+            self.assertEqual("REVIEW", candidate["partnerNotice"]["extendedLast"])
             self.assertEqual({"REVIEW"}, set(candidate["sources"].values()))
             self.assertIn('+"year":2026', comparison(self.flow, candidate).replace(" ", ""))
             with self.assertRaises(FileExistsError):
@@ -96,12 +107,14 @@ class PartnershipReviewTests(unittest.TestCase):
         candidate = deepcopy(self.flow)
         profile = deepcopy(self.profile)
         profile["Year"] = candidate["year"] = 2099
+        candidate["partnerNotice"]["extendedLast"] = "2100-08-15"
         candidate["limits"]["assetsBelow"] = 1234567
         candidate["scheduleB"].reverse()
         candidate["form568"][0]["questions"].append(dict(id="I4", action="reviewOnly", prompt="New {year} test?"))
         profile["PartnershipReview"]["form568"] += " I4"
         built = compile_review(candidate, profile)
         self.assertEqual("33", built["scheduleB"][0]["id"])
+        self.assertIn("2099 Schedule K-3", built["partnerNotice"]["notice"][0])
         self.assertEqual("New 2099 test?", built["form568"][3]["prompt"])
         self.assertEqual(1234567, built["limits"]["assetsBelow"])
         self.assertEqual(1000000, self.compiled["limits"]["assetsBelow"])

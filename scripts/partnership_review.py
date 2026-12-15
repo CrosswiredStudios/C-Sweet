@@ -1,6 +1,7 @@
 """Stage, compare and compile the private partnership review for a form edition."""
 import argparse
 from copy import deepcopy
+from datetime import date
 import difflib
 import json
 from pathlib import Path
@@ -76,10 +77,28 @@ def attachment_rows(source, year):
     return result
 
 
+def partner_notice(policy, year):
+    require(isinstance(policy, dict) and set(policy) ==
+            {"method", "exception", "widget", "extendedLast", "scope", "notice"} and
+            policy["method"] == "domestic-small-v1", "K-3 notice method")
+    pair = policy["exception"]
+    require(isinstance(pair, list) and len(pair) == 2 and integer(pair[0]) and integer(pair[1], 0)
+            and isinstance(policy["widget"], str) and re.fullmatch(rf"c{pair[0]}_\d+\[0\]", policy["widget"]),
+            "Schedule K exception checkbox")
+    cutoff = policy["extendedLast"]
+    require(isinstance(cutoff, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", cutoff) and
+            date.fromisoformat(cutoff).year == year+1, "extended K-3 request cutoff")
+    lines = policy["notice"]
+    require(isinstance(lines, list) and 1 <= len(lines) <= 3 and all(isinstance(v, str) and
+            "{year}" in v and "K-3" in v and v.isascii() and len(v) <= 94 for v in lines), "K-3 notice")
+    return {"method": policy["method"], "extendedLast": cutoff, "scope": label(policy["scope"], year),
+            "notice": [label(v, year) for v in lines]}
+
+
 def compile_review(flow, profile):
     """Return only the text, operations and limits used at run time."""
     require(isinstance(flow, dict) and set(flow) ==
-            {"schema", "year", "revision", "status", "sources", "limits", "attachmentRows", *OPERATIONS}, "top-level keys")
+            {"schema", "year", "revision", "status", "sources", "limits", "partnerNotice", "attachmentRows", *OPERATIONS}, "top-level keys")
     year = profile["Year"]
     expected = profile.get("PartnershipReview")
     require(type(flow["schema"]) is int and flow["schema"] == 1 and integer(flow["year"]) and
@@ -91,6 +110,7 @@ def compile_review(flow, profile):
     require(isinstance(limits, dict) and set(limits) == {"receiptsBelow", "assetsBelow", "reportOwnershipAtPercent"} and
             all(integer(n) for n in limits.values()) and limits["reportOwnershipAtPercent"] <= 100, "thresholds")
     result = {"year": year, "revision": flow["revision"], "limits": limits}
+    result["partnerNotice"] = partner_notice(flow["partnerNotice"], year)
     result["attachmentRows"] = attachment_rows(flow["attachmentRows"], year)
     for section, operations in OPERATIONS.items():
         seen, targets, compiled = set(), set(), []
@@ -135,6 +155,7 @@ def stage(source, year, destination):
     candidate = deepcopy(source)
     candidate.update(year=year, revision=1, status="candidate",
                      sources=dict.fromkeys(source["sources"], "REVIEW"))
+    candidate["partnerNotice"]["extendedLast"] = "REVIEW"
     destination.parent.mkdir(parents=True, exist_ok=True)
     with destination.open("x", encoding="utf-8", newline="\n") as stream:
         stream.write(json.dumps(candidate, ensure_ascii=False, indent=2) + "\n")

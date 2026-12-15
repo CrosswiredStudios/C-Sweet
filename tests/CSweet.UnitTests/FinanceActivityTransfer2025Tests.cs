@@ -230,7 +230,12 @@ public sealed partial class BankAccountsRenderingTests
         Assert.DoesNotContain(archive.Entries, entry => entry.Name is "CA3588.pdf" or "CA3522.pdf");
         var review = payload.RootElement.GetProperty("partnershipReview");
         Assert.Equal(2025, review.GetProperty("year").GetInt32());
-        Assert.Equal(3, review.GetProperty("revision").GetInt32());
+        Assert.Equal(4, review.GetProperty("revision").GetInt32());
+        var notices = review.GetProperty("partnerNotice");
+        Assert.Equal("domestic-small-v1", notices.GetProperty("method").GetString());
+        Assert.Equal("2026-08-17", notices.GetProperty("extendedLast").GetString());
+        Assert.Contains("2025 Schedule K-3", notices.GetProperty("notice")[0].GetString());
+        Assert.Contains("PartnerNotice.page(data,person,i)", page);
         var statements = review.GetProperty("attachmentRows");
         Assert.Equal(10, statements.GetProperty("qbi").GetArrayLength());
         Assert.Equal("11", statements.GetProperty("caOther")[0][0].GetString());
@@ -498,6 +503,10 @@ public sealed partial class BankAccountsRenderingTests
             Assert.Equal(3, text.Split(key).Length);
         Assert.Contains("Form 1065 · Schedule B", text);
         Assert.Contains("\"scheduleB4Yes\"", text);
+        var form = data.RootElement.GetProperty("maps").GetProperty("1065");
+        Assert.EndsWith(".c5_2[0]", form.GetProperty("K16b")[0].GetString());
+        Assert.False(data.RootElement.GetProperty("lines").GetProperty("1065").TryGetProperty("K16b", out _));
+        Assert.Contains("PartnerNotice.apply(data,docs,notice,add)", text);
         Assert.Contains("\"scheduleB33No\"", text);
         Assert.Contains("\"scheduleB33Count\"", text);
         Assert.Contains("\"caI1No\"", text);

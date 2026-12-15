@@ -476,7 +476,46 @@ async function verify(page, sample) {
         const reviewed=await saveForm(page,"1065");
         assert.match(reviewed,/c2_6\[0\]/);
         assert.match(reviewed,/c4_6\[1\]/);
-        assert.doesNotMatch(reviewed,/f4_10/);
+        assert.doesNotMatch(reviewed,/f4_10|c5_2\[0\]/);
+        assert.equal(await page.locator("#k3Route").inputValue(),"manual");
+        assert(await page.locator("#k3Scope").isHidden());
+        if(!electing) {
+            const draft=page.getByRole("button",{name:"Save K-3 notice draft · alpha"});
+            await page.locator("#k3Route").selectOption("small");
+            await review.click();
+            assert.match(await error.innerText(),/request cutoff/);
+            await page.locator("#k3Scope").check();
+            await page.locator("#k3Cutoff").check();
+            await page.locator("#b4").selectOption("no");
+            assert(!await page.locator("#k3Cutoff").isChecked());
+            await review.click();
+            assert.match(await error.innerText(),/question 4/);
+            await page.locator("#b4").selectOption("yes");
+            await page.locator("#k3Scope").check();
+            await page.locator("#k3Cutoff").check();
+            for(const [value,reason] of [["early",/on or before/],["late",/within one month/]]) {
+                await page.locator("#k3Request0").selectOption(value);
+                assert(await page.locator("#k3Delivery0").isHidden());
+                await review.click();
+                assert.match(await error.innerText(),reason);
+                assert.equal(await draft.count(),0);
+            }
+            for(const i of [0,1]) {
+                await page.locator("#k3Request"+i).selectOption("none");
+                await page.locator("#k3Delivery"+i).selectOption(i?"sent":"attach");
+            }
+            await review.click();
+            assert.equal(await error.innerText(),"");
+            assert.match(await saveForm(page,"1065"),/c5_2\[0\]/);
+            const blank=await download(page,draft,"2025-K3Notice-01-review.pdf");
+            assert(blank.includes(Buffer.from("____").toString("hex")));
+            assert(!blank.includes(Buffer.from("Partner One").toString("hex")));
+            await page.locator("#k3Request1").selectOption("early");
+            assert(await output.isHidden());
+            await page.locator("#k3Request1").selectOption("none");
+            assert.equal(await page.locator("#k3Delivery1").inputValue(),"");
+            await page.locator("#k3Delivery1").selectOption("sent");
+        }
         await page.locator("#b33").selectOption("yes");
         await review.click();
         assert.match(await error.innerText(),/Schedule B-2/);
@@ -587,7 +626,16 @@ async function verify(page, sample) {
         for (const [i,ssn] of ["123456789","234567890"].entries()) {
             const n="0"+(i+1), id=Buffer.from(ssn).toString("hex");
             const zip=await download(page,copies.nth(i),"2025-member-"+n+"-review.zip");
-            assert.equal(zip.readUInt16LE(zip.length-12),3);
+            assert.equal(zip.readUInt16LE(zip.length-12),electing?3:4);
+            assert.equal(zip.includes("Federal/K3Notice-"+n+"-review.pdf"),!electing);
+            if(!electing) {
+                const button=page.getByRole("button",{name:"Save K-3 notice draft · "+(i?"beta":"alpha")});
+                const note=await download(page,button,"2025-K3Notice-"+n+"-review.pdf");
+                assert(zip.includes(note));
+                assert(note.includes(Buffer.from(i?"Partner Two":"Partner One").toString("hex")));
+                assert(!note.includes(Buffer.from(i?"Partner One":"Partner Two").toString("hex")));
+                assert(!note.includes(id));
+            }
             for(const token of ["Federal/K1-"+n,"California/CAK1-"+n,"Federal/StatementA-"+n])
                 assert(zip.includes(token+"-review.pdf"));
             assert(zip.includes("/V <"+id+">"));
@@ -675,6 +723,9 @@ async function verify(page, sample) {
         assert.equal(await page.locator("#scheduleBMode").inputValue(),"manual");
         assert(await page.locator("#scheduleBChecks").isHidden());
         assert.equal(await page.locator("#b33").inputValue(),"");
+        assert.equal(await page.locator("#k3Route").inputValue(),"manual");
+        assert(await page.locator("#k3Scope").isHidden());
+        assert.equal(await page.locator("#k3Request1").inputValue(),"");
         assert.equal(await page.locator("#familyOwnership").textContent(),"");
         assert.equal(await page.locator("#familyFirst").inputValue(),"");
         assert.equal(await page.locator("#caMode").inputValue(),"manual");

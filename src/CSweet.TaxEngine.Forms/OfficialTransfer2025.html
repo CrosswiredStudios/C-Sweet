@@ -76,6 +76,7 @@ header{color:white;background:#103945}h1{font-size:clamp(24px,5vw,36px);line-hei
 __OFFLINE_PDF__
 __OFFLINE_REFUND__
 __OFFLINE_RESIDENCE__
+__OFFLINE_PARTNER_NOTICE__
 __OFFLINE_RENTER__
 __OFFLINE_PAYMENTS__
 __OFFLINE_SETTLEMENT__
@@ -532,7 +533,7 @@ function refundChoices(data, box, put, money) {
   }};
 }
 
-function prepare(data, person, paymentReview, election, answers, state, family) {
+function prepare(data, person, paymentReview, election, answers, state, family, notice) {
   const docs = {};
   const add = (doc, key, value) => {
     if (value === "") return;
@@ -565,6 +566,7 @@ function prepare(data, person, paymentReview, election, answers, state, family) 
   if (data.business) {
     partnership(data,person,add,owners);
     scheduleB(data,answers,person,docs,add);
+    PartnerNotice.apply(data,docs,notice,add);
     californiaEntries(data,state,person,add);
     return docs;
   }
@@ -834,6 +836,7 @@ function memberBundle(data,docs,person,i) {
   } else if(docs[fed].some(e=>e.key==="codeZ" || e.key==="statement")) {
     throw Error("Check the missing Statement A.");
   }
+  if(PartnerNotice.marked(docs)) pages.push(PartnerNotice.page(data,person,i));
   return TaxPdf.bundle(data,{[fed]:docs[fed],[ca]:docs[ca]},pages);
 }
 
@@ -1310,6 +1313,7 @@ function start() {
     };
   }
   const businessChecks=businessReview();
+  const noticeReview=PartnerNotice.mount(base,el("federalQuestions"),put);
   function californiaReview() {
     if(!data.business) return null;
     const section=el("californiaQuestions"), ca=data.lines.CA568;
@@ -1523,6 +1527,7 @@ function start() {
     elections?.reset();
     relatives?.reset();
     businessChecks?.reset();
+    noticeReview?.reset();
     stateChecks?.reset();
     if(paymentReporting) paymentReporting.value="";
     if(otherLabel) otherLabel.value="";el("identity").hidden=true;
@@ -1545,7 +1550,8 @@ function start() {
       if(p && data.care) p.providers=care.providers();
       if(p && businessChecks) p.representative=businessChecks.representative();
       const state=stateChecks?.read(p);
-      const docs=prepare(data,p,{reporting:paymentReporting?.value,other:otherLabel?.value},elections?.choice(),businessChecks?.answers(),state,relatives?.read(p));
+      const notice=noticeReview?.read();
+      const docs=prepare(data,p,{reporting:paymentReporting?.value,other:otherLabel?.value},elections?.choice(),businessChecks?.answers(),state,relatives?.read(p),notice);
       if(state) {
         if(state.applied) put(el("downloads"),"strong","California LLC · Applied to 2026 "+money(state.applied)+" · Refund "+money(data.lines.CA568["17"]-state.applied));
         if(state.answers) put(el("documents"),"p","Check Form 568 sides 1–3 including property, member and reporting answers."+
@@ -1573,11 +1579,12 @@ function start() {
       if(data.business) {
         if(attachments.length) put(el("downloads"),"p","Includes "+attachments.length+" supporting statement"+(attachments.length===1?"":"s")+
           (p?". Check each statement against the related form.":". Identity lines are blank. Add private details in step 3 to regenerate them."));
+        PartnerNotice.result(data,docs,notice,p,el("documents"),put,download);
         const recipients=put(el("documents"),"div","");
         recipients.id="memberDownloads";
         put(recipients,"h3","Member review copies");
         put(recipients,"p",p?"Each unencrypted ZIP includes only the selected member’s federal and California K-1s"+
-          (data.statements.length?" and Statement A":"")+". It contains full IDs. Verify the member and every page privately. Do not distribute drafts.":
+          (data.statements.length?", Statement A":"")+(PartnerNotice.marked(docs)?", and a K-3 notice draft":"")+". It contains full IDs. Verify the member and every page privately. Do not distribute drafts.":
           "Include private identity details in step 3 to save individual member copies. Keep the full LLC archive private.");
         if(p) data.members.forEach((alias,i)=>{
           const button=put(recipients,"button","Save member "+(i+1)+" · "+alias+" (.zip)");
@@ -1644,7 +1651,7 @@ function start() {
         const order = k => /^(\d+)/.test(line(k)) ? parseInt(line(k),10) : 0;
         for (const {key,value} of entries.slice().sort((a,b)=>order(a.key)-order(b.key))) {
           const tr=put(table,"tr","");
-          const label=({manager:"G · LLC member-manager",otherMember:"G · Other LLC member",domesticLLC:"Schedule B · 1c",noEntities:"Schedule B · 2a No",hasOwners:"Schedule B · 2b Yes",noOwners:"Schedule B · 2b No",noBuiltIn:"Built-in gain or loss contribution · No",resident:"California resident · Yes",domestic:"Domestic member",taxpayers:"7 · Personal count",personal:"7 · Exemptions",dependents:"10 · Dependent count",dependentCredit:"10 · Credit",count:"16b · Children",home:"U.S. main home",noDigital:"Digital assets · No",noDesignee:"Designee · No",same:"Same residence",fund:"Election fund",spouseFund:"Spouse election fund",physicalStreet:"Principal street",priorLast:"Prior last name",table:"31 · Tax table",rate:"31 · Tax rate schedule","1099yes":first+" · Yes","1099no":first+" · No","file1099yes":followup+" · Yes","file1099no":followup+" · No","otherLabel":"19 · Description","27no":"27 · No",coverage:"92 · Full year",noSharing:"Health information · No",noUseTax:"91 · None owed","19yes":"19 · Yes","12yes":"12 · Yes","16bNo":"16b below $5,100 · No"})[key] || line(key);
+          const label=({manager:"G · LLC member-manager",otherMember:"G · Other LLC member",domesticLLC:"Schedule B · 1c",noEntities:"Schedule B · 2a No",hasOwners:"Schedule B · 2b Yes",noOwners:"Schedule B · 2b No",noBuiltIn:"Built-in gain or loss contribution · No",resident:"California resident · Yes",domestic:"Domestic member",taxpayers:"7 · Personal count",personal:"7 · Exemptions",dependents:"10 · Dependent count",dependentCredit:"10 · Credit",count:"16b · Children",home:"U.S. main home",noDigital:"Digital assets · No",noDesignee:"Designee · No",same:"Same residence",K16b:"Schedule K line 16b · K-2 filing exception",fund:"Election fund",spouseFund:"Spouse election fund",physicalStreet:"Principal street",priorLast:"Prior last name",table:"31 · Tax table",rate:"31 · Tax rate schedule","1099yes":first+" · Yes","1099no":first+" · No","file1099yes":followup+" · Yes","file1099no":followup+" · No","otherLabel":"19 · Description","27no":"27 · No",coverage:"92 · Full year",noSharing:"Health information · No",noUseTax:"91 · None owed","19yes":"19 · Yes","12yes":"12 · Yes","16bNo":"16b below $5,100 · No"})[key] || line(key);
           const dependent = /^(first|last|ssn|relation|resident|us|ctc|name|months)([01])$/.exec(key);
           const birth = /^birth([01])([0-3])$/.exec(key);
           const words = {first:"First name",last:"Last name",ssn:"SSN",relation:"Relationship",resident:"Lived together",us:"In U.S.",ctc:"Child tax credit",name:"Name",months:"Months"};

@@ -137,7 +137,7 @@ const TaxPdf = (() => {
   function statementInk(spec) {
     const {year,title,subtitle,details,rows,identified}=spec;
     if(!Number.isInteger(year) || year<1900 || year>9999 || details.length>6 ||
-        !rows.length || rows.length>10) throw Error("Check the attachment layout and year.");
+        (spec.notice ? rows.length!==0 || !/^K3Notice-\d{2}$/.test(spec.id) : !rows.length) || rows.length>10) throw Error("Check the attachment layout and year.");
     const navy="0.08 0.16 0.23", accent="0.04 0.32 0.31", mute="0.25 0.31 0.37";
     let ink="";
     function text(value,x,y,max,size,colour=navy,right=false) {
@@ -157,6 +157,13 @@ const TaxPdf = (() => {
     text(title,48,690,516,22);
     text(subtitle,48,666,516,13,mute);
     details.forEach((detail,i)=>text(detail,48,625-i*22,516,11));
+    if(spec.notice) {
+      rule(85,0.7,accent);
+      text(identified?"Private review copy. Verify the notice and recipient before use.":
+        "Incomplete review copy. Add the partnership and recipient names before use.",48,64,428,10,mute);
+      text("1 of 1",564,64,60,10,mute,true);
+      return ink;
+    }
     const y=625-details.length*22-18;
     ink+=navy+" rg 48 "+(y-10)+" 516 30 re f\n";
     text("Item",60,y,300,11,"1 1 1");
@@ -409,5 +416,6 @@ const TaxPdf = (() => {
     }
     return binary(body+xref+"trailer\n<< /Size "+next+" /Root 1 0 R >>\nstartxref\n"+body.length+"\n%%EOF\n");
   }
-  return {fill,bundle,privateBundle,printSets,printCopy,optionalLossForms};
+  const noticePdf=spec=>new Blob([statement(spec)],{type:"application/pdf"});
+  return {fill,bundle,privateBundle,printSets,printCopy,optionalLossForms,noticePdf};
 })();

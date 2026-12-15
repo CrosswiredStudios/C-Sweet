@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "year": 2025,
-  "revision": 3,
+  "revision": 4,
   "status": "reviewed",
   "sources": {
     "1065": "0F19F556E12EF53C41BA27E5930B4373103F3ABCF64693C4EA686451B2A8F56F",
@@ -13,6 +13,17 @@
     "receiptsBelow": 250000,
     "assetsBelow": 1000000,
     "reportOwnershipAtPercent": 50
+  },
+  "partnerNotice": {
+    "method": "domestic-small-v1",
+    "exception": [5, 41],
+    "widget": "c5_2[0]",
+    "extendedLast": "2026-08-17",
+    "scope": "I verified a domestic partnership with no foreign activity or qualified derivatives dealer status. Every direct partner was a US citizen or resident alien individual throughout {year}.",
+    "notice": [
+      "You will receive a {year} Schedule K-3 from this partnership only if you request it.",
+      "Contact the partnership for the {year} Schedule K-3 information you need."
+    ]
   },
   "attachmentRows": {
     "qbi": [

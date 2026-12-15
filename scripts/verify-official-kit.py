@@ -119,6 +119,11 @@ const checkArchives=async(data,docs,person)=>{
         assert.throws(()=>TaxPdf.bundle(data,{},[{...pages[0],details:["X".repeat(200)]}]),/too long/);
         await save(".blank",TaxPdf.bundle(data,{},anonymous));
     }
+    if(PartnerNotice.marked(docs)) {
+        await save(".notice",TaxPdf.noticePdf(PartnerNotice.page(data,person,0)));
+        await save(".notice-blank",TaxPdf.noticePdf(PartnerNotice.page(data,null,0)));
+        assert.throws(()=>PartnerNotice.page(data,person,data.members.length),/member/);
+    }
     for(const [i] of data.members.entries()) await save(".member-"+i,memberBundle(data,docs,person,i));
 };
 """
@@ -145,6 +150,13 @@ assert.throws(()=>generate(data,duplicate,answers),/SSN/);
 const redacted=generate(data,null,answers);
 assert.equal(redacted.B2.length,35);
 assert(!JSON.stringify(redacted).includes("123450001"));
+const domestic={route:"domestic",scope:true,cutoff:true,
+  partners:data.members.map(member=>({member,request:"none",delivery:"attach"}))};
+const full=prepare(data,profile,{reporting:"none"},undefined,answers,undefined,undefined,domestic);
+assert(PartnerNotice.marked(full));
+assert.equal(PartnerNotice.page(data,profile,31).id,"K3Notice-32");
+assert.throws(()=>prepare(data,profile,{reporting:"none"},undefined,answers,undefined,undefined,
+  {...domestic,partners:domestic.partners.slice(0,31)}),/roster/);
 const docs=generate(data,profile,answers);
 assert.equal(docs.B2.length,103);
 checkArchives(data,docs,profile).then(()=>{
@@ -407,7 +419,26 @@ if(checkedBooks(data)) {
         assert(!caCase({},250,true).CA568.some(f=>f.key==="19"));
         completed=caCase({},100,true);
     } else {
-        completed=prepare(data,{...profile,dba:local.dba},{reporting},undefined,answers,{answers:caAnswers,applied:0});
+        const partners=data.members.map((member,i)=>({member,request:"none",delivery:i?"sent":"attach"}));
+        const choice={route:"small",scope:true,cutoff:true,partners};
+        const reviewed=(changes,disclosures=answers)=>prepare(data,{...profile,dba:local.dba},
+            {reporting},undefined,disclosures,{answers:caAnswers,applied:0},undefined,{...choice,...changes});
+        assert(!PartnerNotice.marked(review({})));
+        for(const changes of [{scope:false},{cutoff:undefined},{route:"automatic"},{partners:null},
+            {partners:partners.slice(1)},{partners:[...partners].reverse()},{partners:[...partners,partners[0]]}])
+            assert.throws(()=>reviewed(changes),/Schedule K/);
+        const last=changes=>reviewed({partners:[partners[0],{...partners[1],...changes}]});
+        assert.throws(()=>last({delivery:""}),/timely notice/);
+        assert.throws(()=>last({request:""}),/request/);
+        assert.throws(()=>last({request:"early"}),/on or before/);
+        assert.throws(()=>last({request:"late"}),/within one month/);
+        assert.throws(()=>reviewed({},{...answers,4:"no"}),/question 4/);
+        const redacted=route=>prepare(data,null,{reporting},undefined,undefined,undefined,undefined,{...choice,route});
+        assert.throws(()=>redacted("small"),/question 4/);
+        assert(PartnerNotice.marked(redacted("domestic")));
+        if(process.argv[3]==="books25") completed=reviewed({});
+        else if(process.argv[3]==="members25") completed=reviewed({route:"domestic"});
+        else completed=prepare(data,{...profile,dba:local.dba},{reporting},undefined,answers,{answers:caAnswers,applied:0});
     }
     const family={verified:true,pairs:[[0,1]]};
     const related=(choice=family,AA="yes",p=local)=>prepare(data,p,{reporting},undefined,optOut,
@@ -785,7 +816,7 @@ def statement_text(archive, path, print_check):
     return text
 
 
-def check_archive(target, data, filled, print_check):
+def check_archive(target, data, filled, print_check, notices):
     qbi = data["statements"]
     attachments = set()
     ca = "California/CA568-B21-review.pdf"
@@ -823,7 +854,17 @@ def check_archive(target, data, filled, print_check):
             if qbi:
                 paths.append(f"Federal/StatementA-{i+1:02}-review.pdf")
             with zipfile.ZipFile(str(target) + f".member-{i}") as private:
-                check(sorted(private.namelist()) == sorted(paths), "unexpected member file")
+                notice = f"Federal/K3Notice-{i+1:02}-review.pdf"
+                check(sorted(private.namelist()) == sorted(paths + ([notice] if notices else [])), "unexpected member file")
+                if notices:
+                    text = statement_text(private, notice, print_check)
+                    check("Test LLC" in text and f"Partner {i+1}" in text and f"Partner {2-i}" not in text and
+                          "2025 Schedule K-3" in text and "only if you request" in text and
+                          not re.search(r"\d{2,3}-?\d{2}-?\d{4,5}", text), "notice identity or wording")
+                    if i == 0:
+                        check(private.read(notice) == Path(str(target) + ".notice").read_bytes(), "standalone notice")
+                        blank = PdfReader(str(target) + ".notice-blank", strict=True).pages[0].extract_text()
+                        check("Test LLC" not in blank and "Partner 1" not in blank and "____" in blank, "blank notice")
                 for path in paths:
                     copy, original = private.read(path), archive.read(path)
                     if "StatementA" not in path:
@@ -998,6 +1039,7 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
         "__OFFLINE_CARE__", SOURCE.with_name("OfflineDependentCare.js").read_text(encoding="utf-8")).replace(
         "__OFFLINE_MINIMUM_TAX__", SOURCE.with_name("OfflineMinimumTax.js").read_text(encoding="utf-8")).replace(
         "__OFFLINE_RESIDENCE__", SOURCE.with_name("OfflineResidence.js").read_text(encoding="utf-8")).replace(
+        "__OFFLINE_PARTNER_NOTICE__", SOURCE.with_name("OfflinePartnerNotice.js").read_text(encoding="utf-8")).replace(
         "__OFFLINE_RENTER__", SOURCE.with_name("OfflineRenterCredit.js").read_text(encoding="utf-8")).replace(
         "__OFFLINE_PAYMENTS__", SOURCE.with_name("OfflinePayments.js").read_text(encoding="utf-8")).replace(
         "__OFFLINE_REFUND__", SOURCE.with_name("OfflineRefund.js").read_text(encoding="utf-8"))
@@ -1035,7 +1077,7 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
                     check(len(archive.namelist()) == len(transfers), "unexpected review ZIP files")
                 filled = {k: archive.read(("California" if k.startswith("CA") or (k == "A" and data["stateOnlyScheduleA"]) else "Federal") + "/" +
                                           k + "-review.pdf") for k in transfers}
-            statements = check_archive(target, data, filled, print_check) if data["business"] else {}
+            statements = check_archive(target, data, filled, print_check, sample in ("books25","members25")) if data["business"] else {}
             verify_print_sets(target, sample, data, transfers, filled | statements, print_check)
             verify_payments(target, forms, sample, data, print_check)
             verify_care(target, forms, sample, data, print_check)
@@ -1474,7 +1516,12 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
                     for number,expected in [(1033,"650"),(1035,"400"),(1036,"1050"),(1038,"1050"),
                                             (1041,"250"),(2003,"100"),(2004,"150")]:
                         check(values[f"Form 568 - {number}"]==expected, "Form 568 payment or credit")
+            if key.startswith("K1-"):
+                check(not any(n.endswith(".c1_12[0]") for n,v in pairs), "unexpected K-3 attached")
             if key == "1065":
+                check(not any(n.endswith(".c5_1[0]") for n,v in pairs), "unexpected Schedule K line 16a")
+                check(any(n.endswith(".c5_2[0]") and v == "1" for n,v in pairs) ==
+                      (sample in ("books25","members25") and not electing), "Schedule K line 16b")
                 if sample == "books25" and not electing:
                     for page, numbers in [(2,[4,5,7,8,9,10,11,12,13]), (3,[1,2,5,6,9,10,11,12,13,14,15,16]), (4,[1,2,3,4,6])]:
                         for number in numbers:

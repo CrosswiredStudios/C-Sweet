@@ -20,6 +20,7 @@
     <EmbeddedResource Include="OfflineDependentCare.js" LogicalName="Finance.OfficialTransfer2025.care.js" />
     <EmbeddedResource Include="OfflineMinimumTax.js" LogicalName="Finance.OfficialTransfer2025.minimum.js" />
     <EmbeddedResource Include="OfflineResidence.js" LogicalName="Finance.OfficialTransfer2025.residence.js" />
+    <EmbeddedResource Include="OfflinePartnerNotice.js" LogicalName="Finance.OfficialTransfer2025.partner-notice.js" />
     <EmbeddedResource Include="OfflineRenterCredit.js" LogicalName="Finance.OfficialTransfer2025.renter.js" />
     <EmbeddedResource Include="OfflinePayments.js" LogicalName="Finance.OfficialTransfer2025.payments.js" />
     <EmbeddedResource Include="OfflineRefund.js" LogicalName="Finance.OfficialTransfer2025.refund.js" />

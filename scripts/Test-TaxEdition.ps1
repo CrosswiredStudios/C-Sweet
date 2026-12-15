@@ -40,6 +40,10 @@ if ($Year -ne 2025 -and ($Browser -or $PrintCheck)) { throw 'Browser and print c
 if (!$PublicForms) { $PublicForms = Join-Path $root "artifacts/public-forms/$Year" }
 & $Python (Join-Path $root 'scripts/test-fetch-return-sources.py')
 if ($LASTEXITCODE) { throw 'Public form cache tests failed.' }
+& $Python (Join-Path $root 'scripts/test-tax-rollover.py')
+if ($LASTEXITCODE) { throw 'Annual inventory checks failed.' }
+& $Python (Join-Path $root 'scripts/test-return-form-comparison.py')
+if ($LASTEXITCODE) { throw 'Annual field comparison checks failed.' }
 $fetch = @("--year", $Year, "--output", $PublicForms)
 if (!$DownloadPublicForms) { $fetch += '--offline' }
 & $Python (Join-Path $root 'scripts/fetch-return-sources.py') @fetch

@@ -11,9 +11,13 @@ from pathlib import Path
 
 from pypdf import PdfReader
 
+import return_form_layout
+
 builder = runpy.run_path(str(Path(__file__).with_name("build-return-forms.py")))
 check = builder["check"]
 year = builder["YEAR"]
+landmarks = return_form_layout.load(year)
+verified = set()
 files = {"1040": "Form-1040", "S1": "Schedule-1", "S2": "Schedule-2", "S3": "Schedule-3", "8812": "Schedule-8812",
          "S1A": "Schedule-1-A", "8995": "Form-8995", "8959": "Form-8959", "8960": "Form-8960",
          "SE-primary": "Schedule-SE-primary", "SE-spouse": "Schedule-SE-spouse",
@@ -67,6 +71,14 @@ def verify(folder, example):
             doc = PdfReader(io.BytesIO(raw), strict=True)
             canonical = doc.get_fields()
             nodes = builder["widgets"](doc, kind)
+            if kind in landmarks:
+                # Schedule E rounds Letter to 611.976 by 791.968 points.
+                for page in doc.pages:
+                    check(not page.rotation and page.user_unit == 1, name)
+                    for box in (page.mediabox, page.cropbox):
+                        check(all(abs(a-b) <= 0.05 for a,b in zip(box, (0, 0, 612, 792), strict=True)), name)
+                return_form_layout.verify_boxes(kind, builder["MAP"][kind], nodes, landmarks[kind])
+                verified.add(kind)
             for line, key in builder["MAP"][kind].items():
                 expected = fields.pop(line, "")
                 path, widget = nodes[key]
@@ -126,7 +138,9 @@ if __name__ == "__main__":
         for case in ("estimates25", "extension25", "household25", "qbi25", "family25", "wages25", "north25", "south25"):
             verify(Path(sys.argv[1]), case)
             california(Path(sys.argv[1]), case)
-        sys.exit(0)
-    for case in ("household", "family", "partnership", "wage-lines", "member-lines", "split-lines",
-                 "additional", "resident", "llc", "surtaxes", "activities"):
-        verify(Path(sys.argv[1]), case)
+    else:
+        for case in ("household", "family", "partnership", "wage-lines", "member-lines", "split-lines",
+                     "additional", "resident", "llc", "surtaxes", "activities"):
+            verify(Path(sys.argv[1]), case)
+    check(verified == landmarks.keys(), f"Untested printed forms {landmarks.keys() - verified}")
+    print(year, sum(map(len, landmarks.values())), "printed box locations verified on", sorted(verified))

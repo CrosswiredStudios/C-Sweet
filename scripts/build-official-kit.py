@@ -212,6 +212,10 @@ def bindings(kind, raw, review):
         widget("noEntities", 2, 8, "2")
         widget("hasOwners", 2, 9, "1")
         widget("noOwners", 2, 10, "2")
+        policy = review["partnerNotice"]
+        widget("K16b", *policy["exception"], "1")
+        if not result["K16b"][0].endswith("." + policy["widget"]):
+            raise ValueError("Wrong exception checkbox on Schedule K")
         for question in rows(review, "scheduleB"):
             for target, selected in (("yes", "1"), ("no", "2"), ("count", None)):
                 if target in question:
