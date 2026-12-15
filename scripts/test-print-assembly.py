@@ -169,6 +169,21 @@ class AnnualPrintOrder(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "outside basis"):
             validate(self.profile, False)
 
+    def test_member_guide_source_is_tied_to_the_edition(self):
+        self.profile["BusinessAssembly"]["memberInstructions"]["california"]["source"] = "https://example.org"
+        with self.assertRaisesRegex(ValueError, "instructions source"):
+            validate(self.profile, True)
+
+    def test_member_guide_must_cover_each_code(self):
+        self.profile["BusinessAssembly"]["memberInstructions"]["federal"]["sections"].pop()
+        with self.assertRaisesRegex(ValueError, "instructions topics"):
+            validate(self.profile, True)
+
+    def test_member_guide_does_not_accept_html(self):
+        self.profile["BusinessAssembly"]["memberInstructions"]["federal"]["title"] = "<script>"
+        with self.assertRaisesRegex(ValueError, "plain text"):
+            validate(self.profile, True)
+
     def test_business_wrong_year(self):
         self.profile["BusinessAssembly"]["year"] += 1
         with self.assertRaisesRegex(ValueError, "edition"):

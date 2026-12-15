@@ -898,6 +898,34 @@ function attachmentPages(data,person) {
   return pages;
 }
 
+// Recipient pages use edition text and item presence only. Do not pass a
+// company, a person, a dollar amount or an identifier to the page renderer.
+function memberInstructions(data,i) {
+  const plan=data.assembly.memberInstructions, us=data.lines[memberCopy("K1",i)];
+  const ca=data.lines[memberCopy("CAK1",i)];
+  if(plan?.method!=="member-instructions-v1" || !us || !ca ||
+      (us["4c"]||0)!==(ca["4cd"]||0) ||
+      (us["19A"]||0)+(us["19D"]||0)+(us["19F"]||0)!==(ca["19dCA"]||0) ||
+      (ca["1c"]||0)!==(ca["18cd"]||0))
+    throw Error("Recheck the member instructions and the two K-1s.");
+  const include={
+    always:true, services:us["4c"]>0, earnings:Object.hasOwn(us,"14a"),
+    cash:us["19A"]>0, serviceCash:us["19F"]>0, debt:us["19D"]>0,
+    qualified:data.statements.length>0, annual:Object.hasOwn(ca,"18cd"),
+    distribution:ca["19dCA"]>0, receipts:!!data.memberReceipts
+  };
+  return [plan.federal,plan.california].map(spec=>{
+    const sections=[];
+    for(const [topic,heading,body] of spec.sections) {
+      if(!Object.hasOwn(include,topic)) throw Error("Unknown K-1 instruction topic.");
+      if(include[topic]) sections.push([heading,body]);
+    }
+    return {id:memberCopy(spec.id,i),year:data.assembly.year,title:spec.title,
+      subtitle:"For the recipient's records · Review with the final K-1 and its supplements",
+      guide:{source:spec.source,sections},details:[],rows:[]};
+  });
+}
+
 // Select from scratch. No entity forms, rosters, partner lists, sibling
 // statements, original source JSON or other member data enter this archive.
 function memberBundle(data,docs,person,i) {
@@ -926,6 +954,7 @@ function memberBundle(data,docs,person,i) {
   }
   if(data.memberReceipts || data.lines.CA568.K1c) pages.push(MemberReceipts.page(data,person,i));
   if(PartnerNotice.marked(docs)) pages.push(PartnerNotice.page(data,person,i));
+  pages.push(...memberInstructions(data,i));
   return TaxPdf.bundle(data,{[fed]:docs[fed],[ca]:docs[ca]},pages);
 }
 
@@ -1785,7 +1814,7 @@ function start() {
         const recipients=put(el("documents"),"div","");
         recipients.id="memberDownloads";
         put(recipients,"h3","Member review copies");
-        put(recipients,"p",p?"Each unencrypted ZIP includes only the selected member’s federal and California K-1s"+
+        put(recipients,"p",p?"Each unencrypted ZIP includes only the selected member’s federal and California K-1s, two item-specific instruction sheets"+
           (data.statements.length?", Statement A":"")+(data.memberReceipts || data.lines.CA568.K1c?", the California member supplement":"")+(PartnerNotice.marked(docs)?", and a K-3 notice draft":"")+". It contains full IDs. Verify the member and every page privately. Do not distribute drafts.":
           "Include private identity details in step 3 to save individual member copies. Keep the full LLC archive private.");
         if(p) data.members.forEach((alias,i)=>{

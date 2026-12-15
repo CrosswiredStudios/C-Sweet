@@ -137,10 +137,37 @@ const TaxPdf = (() => {
   // Static attachment pages use the same reviewed rows as the print view.
   // Only hex-encoded text enters the PDF stream. All offsets count ASCII bytes.
   const statementFont="<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>";
+  function recipientInk(guide,text,rule,accent,mute) {
+    let y=633;
+    for(const [heading,body] of guide.sections) {
+      text(heading,48,y,516,12,accent);
+      y-=17;
+      let line="";
+      for(const word of body.split(" ")) {
+        const candidate=line?line+" "+word:word;
+        if(width(candidate)*10.5<=514) line=candidate;
+        else {
+          text(line,48,y,516,10.5);
+          y-=14;
+          line=word;
+        }
+      }
+      text(line,48,y,516,10.5);
+      y-=25;
+    }
+    if(y<97) throw Error("The K-1 instructions exceed one page. Review this year's layout.");
+    text("Full instructions · "+guide.source,48,98,516,10,mute);
+    rule(85,0.7,accent);
+    text("Private review copy. Keep this guide out of the returns.",48,64,428,10,mute);
+    text("1 of 1",564,64,60,10,mute,true);
+  }
+
   function statementInk(spec) {
     const {year,title,subtitle,details,rows,identified}=spec;
     if(!Number.isInteger(year) || year<1900 || year>9999 || details.length>6 ||
-        (spec.notice ? rows.length!==0 || !/^K3Notice-\d{2}$/.test(spec.id) : !rows.length) ||
+        (spec.guide ? rows.length!==0 || details.length!==0 || spec.notice ||
+          !/^(CA)?K1Guide-\d{2}$/.test(spec.id) || !spec.guide.sections.length :
+          spec.notice ? rows.length!==0 || !/^K3Notice-\d{2}$/.test(spec.id) : !rows.length) ||
         rows.length>(spec.id==="CA568-B21" && details.length===3?13:10)) throw Error("Check the attachment layout and year.");
     const navy="0.08 0.16 0.23", accent="0.04 0.32 0.31", mute="0.25 0.31 0.37";
     let ink="";
@@ -160,6 +187,10 @@ const TaxPdf = (() => {
     rule(728,1.4,accent);
     text(title,48,690,516,22);
     text(subtitle,48,666,516,13,mute);
+    if(spec.guide) {
+      recipientInk(spec.guide,text,rule,accent,mute);
+      return ink;
+    }
     details.forEach((detail,i)=>text(detail,48,625-i*22,516,11));
     if(spec.notice) {
       rule(85,0.7,accent);

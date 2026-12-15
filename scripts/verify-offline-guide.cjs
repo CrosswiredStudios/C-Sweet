@@ -1024,7 +1024,11 @@ async function verify(page, sample) {
         for (const [i,ssn] of ["123456789","234567890"].entries()) {
             const n="0"+(i+1), id=Buffer.from(ssn).toString("hex");
             const zip=await download(page,copies.nth(i),"2025-member-"+n+"-review.zip");
-            assert.equal(zip.readUInt16LE(zip.length-12),electing?3:4);
+            assert.equal(zip.readUInt16LE(zip.length-12),electing?5:6);
+            for(const heading of ["Federal/K1Guide-","California/CAK1Guide-"]) {
+                assert(zip.includes(heading+n+"-review.pdf"));
+                assert(!zip.includes(heading+(i?"01":"02")+"-review.pdf"));
+            }
             assert.equal(zip.includes("Federal/K3Notice-"+n+"-review.pdf"),!electing);
             if(!electing) {
                 const button=page.getByRole("button",{name:"Save K-3 notice draft · "+(i?"beta":"alpha")});

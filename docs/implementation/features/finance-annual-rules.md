@@ -263,6 +263,12 @@ For an actual import round trip, supply `-PdfBoxJar path/to/pdfbox-app-3.0.8.jar
 
 A passing run verifies the supported draft paths. Remaining work includes federal schedules for additional credits and business activity, state-specific adjustments and official returns, authorized versioned schemas, agency tests, signing, submission and acknowledgments. See [e-file application](finance-efile-application.md).
 
+### Recipient instructions
+
+`BusinessAssembly.memberInstructions` defines the annual federal and California titles, sources, topics and wording. Compare all supported codes and any added codes to the [2025 partner instructions](https://www.irs.gov/pub/irs-prior/i1065sk1--2025.pdf) and [California instructions](https://www.ftb.ca.gov/forms/2025/2025-568-k-1-instructions.html). Review Form 8995 and Schedule SE separately. Replace each source with the target edition. Update `validate_member_instructions` for changed topics and URLs, then rebuild and inspect the resource before updating its pin.
+
+`memberInstructions` selects topics from the recipient's two K-1s without copying identification into the text. `memberBundle` includes these two one-page PDFs in the private member archive only. `recipientInk` rejects page overflow. Run `check_member_guides` through the normal browser and print suite. Check services, loss, cash, debt, annual tax and California receipts. Confirm both guide pages are absent from the LLC archive and print sets. Test the highest indexed member as well as the first member.
+
 ### California annual tax checks
 
 For 2025, use the [LLC and member walkthrough](finance-filing.md#california-annual-llc-tax). Review the following before enabling another edition.
@@ -274,7 +280,7 @@ For 2025, use the [LLC and member walkthrough](finance-filing.md#california-annu
 
 ### Annual service payment checks
 
-The 2025 baseline uses TaxPrep 0.38.0 and forms revision 23. See the [worked business and household example](finance-filing.md#guaranteed-payments-for-services). Keep these checks separate from the interview for the next year until the agency releases and all affected paths have been verified.
+The 2025 baseline uses TaxPrep 0.38.0 and forms revision 24. See the [worked business and household example](finance-filing.md#guaranteed-payments-for-services). Keep these checks separate from the interview for the next year until the agency releases and all affected paths have been verified.
 
 1. Check the year’s [Form 1065 instructions](https://www.irs.gov/pub/irs-prior/i1065--2025.pdf), [recipient instructions](https://www.irs.gov/pub/irs-prior/i1065sk1--2025.pdf), [Form 8995 instructions](https://www.irs.gov/pub/irs-prior/i8995--2025.pdf), [California Form 568](https://www.ftb.ca.gov/forms/2025/2025-568.pdf) and [California booklet](https://www.ftb.ca.gov/forms/2025/2025-568-booklet.html). Record the new sources, eligibility, self-employment worksheet and treatment of capital accounts. Recheck partial payments, passive activity, expense timing, distribution codes and exclusions.
 2. Review TaxPrep `ServicePaymentIssue`, `MemberNetMatches` and `ServiceCandidate`. Require the split, each member’s box 14 and explicit confirmation for the correct recipient. Use `GuaranteedServices2025AChangedSplitReopensInvestmentReviewEvenWhenTotalsMatch` to check that a correction reopens the Form 8995 and Form 8960 decisions even when total earnings do not change. Verify ordinary profit excludes payments already in expenses. Validate section 199A amounts separately.
@@ -355,7 +361,7 @@ For the next edition, check [R&TC section 17220](https://leginfo.legislature.ca.
 
 ### 2025 loss regression evidence
 
-TaxPrep 0.38.0, Calculations 0.5.0 and Finance form revision 23 were exercised together. The filtered `Category=AgentHarness` run passed 520 agent and 111 Finance cases. The table lists selected cases within those totals. The browser and print checks used synthetic data. The independent standalone Finance run passed 222 cases.
+TaxPrep 0.38.0, Calculations 0.5.0 and Finance form revision 24 were exercised together. The filtered `Category=AgentHarness` run passed 520 agent and 111 Finance cases. The table lists selected cases within those totals. The browser and print checks used synthetic data. The independent standalone Finance run passed 222 cases.
 
 | Harness scenario | Cases passed | Verified result |
 | --- | ---: | --- |

@@ -1,7 +1,7 @@
 {
   "Year": 2025,
   "Schema": 1,
-  "Revision": 23,
+  "Revision": 24,
   "PersonalAssembly": {
     "year": 2025, "revision": 11,
     "partnershipLoss": {
@@ -105,7 +105,39 @@
     "federalCopyExceptions":["A","B"]
   },
   "BusinessAssembly": {
-    "year": 2025, "revision": 6,
+    "year": 2025, "revision": 7,
+    "memberInstructions": {
+      "method": "member-instructions-v1",
+      "federal": {
+        "id": "K1Guide",
+        "title": "Partner instructions · Schedule K-1 (1065)",
+        "source": "https://www.irs.gov/pub/irs-prior/i1065sk1--2025.pdf",
+        "sections": [
+          ["always", "Your partnership interest", "Check your name, ID, partner type, ownership percentages and liabilities. Ask for a corrected K-1 if needed. Track outside basis separately from item L capital. Keep this copy with your records."],
+          ["always", "Box 1 · Ordinary business income or loss", "Use Schedule E, Part II, line 28. For an individual, report passive income in (h) or nonpassive income in (k). Test losses for basis, at-risk and passive limits in order. Check Forms 6198 and 8582. Report allowed passive losses in (g) and nonpassive losses in (i)."],
+          ["services", "Boxes 4a to 4c · Guaranteed payments", "Report the service payment in Schedule E line 28, column (k). Box 4c totals the payments. Do not add box 4a a second time. Exclude guaranteed payments from qualified business income."],
+          ["earnings", "Box 14 · Self-employment", "Check code A against the Schedule SE line 2 instructions for this partner. Adjust for eligible deductions first. Code C is gross nonfarm income for the optional method. Neither amount is a second receipt."],
+          ["cash", "Box 19 · Code A", "Include cash in the distribution test against outside basis immediately before distribution. Reduce basis by the covered amount. Excess cash generally creates taxable gain. Check Form 8949 and Schedule D."],
+          ["serviceCash", "Box 19 · Code F", "This cash was distributed for services in your partner capacity. Apply the distribution test to outside basis and check for gain on any excess. Keep it separate from guaranteed payments."],
+          ["debt", "Box 19 · Code D", "A fall in your share of liabilities counts as a money distribution. Include it in the basis and gain test only once. Do not record another cash withdrawal."],
+          ["qualified", "Box 20 · Code Z", "Use Statement A to evaluate each trade for the section 199A deduction on Form 8995 or 8995-A. Check carryovers, loss limits and partner expenses before using the amounts."]
+        ]
+      },
+      "california": {
+        "id": "CAK1Guide",
+        "title": "Member instructions · Schedule K-1 (568)",
+        "source": "https://www.ftb.ca.gov/forms/2025/2025-568-k-1-instructions.html",
+        "sections": [
+          ["always", "Full-year California resident", "Check the member information, ownership and liability shares. Reconcile California outside basis using your own records. Item K tracks capital. Retain this copy and ask the LLC to correct any discrepancies."],
+          ["always", "Line 1 · California ordinary income or loss", "Column (b) starts with your federal share. Column (c) adjusts it to the California amount in (d). Apply California basis and at-risk limits before passive limits. Review FTB 3801 and its adjustments worksheet for passive activities."],
+          ["always", "Reporting a difference", "Compare the amounts reportable after limits with federal Schedule E. Use Schedule CA (540), Part I, Section B, line 5 for the net difference. Use column B for a decrease or C for an increase."],
+          ["services", "Lines 4a and 4c · Service payments", "Verify that line 4a is included in total payments on line 4c. For these matching amounts no California adjustment applies. Check Schedule CA line 8z if the final K-1 shows a difference in 4c column (c)."],
+          ["annual", "Line 18c · Nondeductible expense", "Match the annual LLC tax on the supplement to the line 1 adjustment. Reduce California basis for the expense before applying ordinary loss limits. Keep any excess separate. Do not claim a second adjustment or personal payment."],
+          ["distribution", "Line 19a · Distributions", "Combine cash and deemed money distributions. Compare the total with your available California basis at distribution. Reduce basis and review any excess for gain. Reconcile any difference from federal gain."],
+          ["receipts", "Line 20c · Member information", "Use the attached gross receipts information when testing the Schedule P (540) small business exclusion. Include other business interests in that review. This amount is not another item of income."]
+        ]
+      }
+    },
     "annualTax": {
       "method": "fixed-profit-or-loss-shares-v2",
       "federalTaxes": "14", "stateTaxes": "B21", "stateAdjustment": "M1_4c",

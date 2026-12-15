@@ -274,9 +274,15 @@ Open the LLC’s own **Start.html** and complete the review for that company. Us
 
 Use **Member review copies** for a separate archive for one member. Never give a member either combined PDF or the full LLC archive. Regenerate after corrections. Check all remaining fields and signatures and confirm electronic filing obligations separately before filing. Downloading a PDF does not issue a K-1 or file a return.
 
+#### Recipient instructions
+
+With Finance forms revision 24, choose **Member review copies** after entering private identification. In that member's ZIP, review `Federal/K1Guide-NN-review.pdf` and `California/CAK1Guide-NN-review.pdf` beside the corresponding K-1s. The two pages cover the supported items, including any reported service payments, distribution codes, Statement A, California annual tax or line 20c receipts. They never show names, tax IDs or dollar amounts. The K-1s themselves contain private information.
+
+The [IRS instructions for partnerships](https://www.irs.gov/pub/irs-prior/i1065--2025.pdf#page=31) and the [California LLC booklet](https://www.ftb.ca.gov/forms/2025/2025-568-booklet.html) describe furnishing instructions to recipients. Check each final item before issuing any copies. For additional items or any manual change, also provide the applicable [federal partner instructions](https://www.irs.gov/pub/irs-prior/i1065sk1--2025.pdf) and [California member instructions](https://www.ftb.ca.gov/forms/2025/2025-568-k-1-instructions.html). The private guides stay out of the LLC's federal and California print sets.
+
 ### California annual LLC tax
 
-Use 2025 forms revision 23 with TaxPrep 0.38.0. Review one LLC at a time. The interview records the payment and the deduction separately. A Form 3522 payment alone never creates an adjustment.
+Use 2025 forms revision 24 with TaxPrep 0.38.0. Review one LLC at a time. The interview records the payment and the deduction separately. A Form 3522 payment alone never creates an adjustment.
 
 1. Check the ledger against [Form 1065 line 14](https://www.irs.gov/pub/irs-prior/i1065--2025.pdf). When line 14 is positive, enter `state CA annualtax 800` only if that deduction includes the full annual tax for this LLC. Enter `state CA annualtax 0` if it includes none. Review partial deductions, prior years, fees, estimates, penalties and different allocations separately. Verify the cash books, the nonzero federal ordinary profit or loss and the fixed interests. Use the fixed loss shares when the federal result is a loss. If the addback creates California profit and the two percentages differ, review the allocation separately. Run `records checked` again.
 2. For $1,000 of federal taxes including that $800, verify $200 of taxes on the [Form 568](https://www.ftb.ca.gov/forms/2025/2025-568-booklet.html) Schedule B expense statement. Check the $800 increase to California ordinary income and the M-1 reconciliation. Book profit and ending capital stay unchanged. With a 60/40 profit split, check $480 and $320 on the respective California K-1s and member statements. Verify line 1 columns (b), (c) and (d), line 18c and the resident answer to question H. Column (e) stays blank for the supported resident individuals.

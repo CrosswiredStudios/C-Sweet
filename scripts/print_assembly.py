@@ -209,6 +209,7 @@ def validate(profile, business=False):
             "1065": {"M1_3", "M2_7", "M2_7label"}, "CA568": {"4ad", "4cd", "M1_3"},
             "CAK1": {"4ad", "4cd"}
         }, "Check guaranteed services and tax capital reconciliation")
+        validate_member_instructions(rules["memberInstructions"], profile["Year"])
         receipts = rules["memberReceipts"]
         require(receipts["method"] == "year-end-interest-v1" and receipts["line"] == "20c" and
                 receipts["columns"] == ["20cFed", "20cCA"] and receipts["marker"] == "See attached" and
@@ -284,6 +285,27 @@ def validate(profile, business=False):
     require(len(set(exempt)) == len(exempt) and set(exempt) <= {r["kind"] for r in us[1:]}
             and rules["stateOnlyItemization"] in exempt, "Invalid state attachment rule")
     return rules
+
+
+def validate_member_instructions(plan, year):
+    require(set(plan) == {"method", "federal", "california"} and plan["method"] == "member-instructions-v1",
+            "Check member instructions method")
+    for region, doc, source, topics in (
+        ("federal", "K1Guide", f"https://www.irs.gov/pub/irs-prior/i1065sk1--{year}.pdf",
+         ["always", "always", "services", "earnings", "cash", "serviceCash", "debt", "qualified"]),
+        ("california", "CAK1Guide", f"https://www.ftb.ca.gov/forms/{year}/{year}-568-k-1-instructions.html",
+         ["always", "always", "always", "services", "annual", "distribution", "receipts"])
+    ):
+        guide = plan[region]
+        require(set(guide) == {"id", "title", "source", "sections"} and guide["id"] == doc and
+                guide["source"] == source, "Check the member instructions source and edition")
+        sections = guide["sections"]
+        require(all(len(row) == 3 for row in sections) and [s[0] for s in sections] == topics,
+                "Check the member instructions topics")
+        require(all(isinstance(s, str) and 0 < len(s) <= 320 and s.strip() == s and
+                    all(" " <= c <= "~" or c == "·" for c in s) and not (set("<>") & set(s))
+                    for s in [guide["title"], *(v for row in sections for v in row[1:])]),
+                "Check plain text in member instructions")
 
 
 def check_resource(item, first, last):

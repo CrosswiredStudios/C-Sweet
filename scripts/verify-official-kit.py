@@ -108,6 +108,12 @@ const checkArchives=async(data,docs,person)=>{
     [wrong["CAK1-01"],wrong["CAK1-02"]]=[wrong["CAK1-02"],wrong["CAK1-01"]];
     assert.throws(()=>memberBundle(data,wrong,person,0),/identity/);
     assert.throws(()=>memberBundle(data,docs,null,0));
+    const wrongGuide=structuredClone(data);
+    wrongGuide.lines["CAK1-01"]["19dCA"]=(wrongGuide.lines["CAK1-01"]["19dCA"]||0)+1;
+    assert.throws(()=>memberBundle(wrongGuide,docs,person,0),/instructions/);
+    const altered=structuredClone(data);
+    altered.assembly.memberInstructions.federal.sections[0][0]="unrecognized";
+    assert.throws(()=>memberBundle(altered,docs,person,0),/instruction topic/);
     assert.throws(()=>memberBundle(data,docs,person,-1));
     assert.throws(()=>memberBundle(data,docs,person,person.members.length));
     if(data.statements.length) {
@@ -779,30 +785,31 @@ def verify_print_sets(target, sample, data, transfers, filled, render):
 
 def verify_print_artwork(raw, expected, filled, label):
     """Exercise the actual static print path as well as the AcroForm renderer."""
-    from contextlib import ExitStack, closing
+    from contextlib import closing
+    from itertools import groupby
     import pypdfium2 as pdfium
     from PIL import ImageChops
-    with ExitStack() as stack:
-        packet = stack.enter_context(pdfium.PdfDocument(raw))
-        sources = {}
-        for n, (key, i, _) in enumerate(expected):
-            if key not in sources:
-                sources[key] = stack.enter_context(pdfium.PdfDocument(filled[key]))
-                sources[key].init_forms()
-            with closing(packet[n]) as combined, closing(sources[key][i]) as single:
-                options = dict(scale=1.5, grayscale=True, optimize_mode="print")
-                left = combined.render(**options)
-                right = single.render(**options)
-                try:
-                    diff = ImageChops.difference(left.to_pil(), right.to_pil())
-                    # PDFium snaps widget rectangles to device pixels. Form
-                    # XObjects use fractional positions. Appearance bytes and
-                    # page coordinates must still match exactly above.
-                    dark = sum(diff.histogram()[80:])
-                    check(dark < left.width*left.height*0.012, f"{label} {key} page {i+1} render drift {dark}")
-                finally:
-                    left.close()
-                    right.close()
+    # The same K-1 template can be filled dozens of times. Keep only the
+    # current source open while comparing its contiguous pages to the packet.
+    with pdfium.PdfDocument(raw) as packet:
+        for key, group in groupby(enumerate(expected), key=lambda pair: pair[1][0]):
+            with pdfium.PdfDocument(filled[key]) as source:
+                source.init_forms()
+                for n, (_, i, _) in group:
+                    with closing(packet[n]) as combined, closing(source[i]) as single:
+                        options = dict(scale=1.5, grayscale=True, optimize_mode="print")
+                        left = combined.render(**options)
+                        right = single.render(**options)
+                        try:
+                            diff = ImageChops.difference(left.to_pil(), right.to_pil())
+                            # PDFium snaps widget rectangles to device pixels. Form
+                            # XObjects use fractional positions. Appearance bytes and
+                            # page coordinates must still match exactly above.
+                            dark = sum(diff.histogram()[80:])
+                            check(dark < left.width*left.height*0.012, f"{label} {key} page {i+1} render drift {dark}")
+                        finally:
+                            left.close()
+                            right.close()
 
 
 def verify_printed(original, output, pages, widgets, doc):
@@ -955,6 +962,29 @@ def verify_service_payments(sample, key, values):
             check(values[f"540_form_{number}"] == str(amount), f"{sample} {key} {number}")
 
 
+def check_member_guides(archive, i, data, print_check, receipts=False):
+    suffix = f"-{i+1:02}"
+    fed, ca = (data["lines"][doc + suffix] for doc in ("K1", "CAK1"))
+    paths = [f"Federal/K1Guide{suffix}-review.pdf", f"California/CAK1Guide{suffix}-review.pdf"]
+    for path, source, topics in (
+        (paths[0], "https://www.irs.gov/pub/irs-prior/i1065sk1--2025.pdf", {
+            "Box 1 ": True, "Schedule E, Part II": True, "Boxes 4a": bool(fed.get("4a")),
+            "Box 14 ": "14c" in fed, "Code A": "19A" in fed, "Code F": "19F" in fed,
+            "Code D": "19D" in fed, "Code Z": bool(data["statements"])}),
+        (paths[1], "https://www.ftb.ca.gov/forms/2025/2025-568-k-1-instructions.html", {
+            "Full-year California": True, "FTB 3801": True, "Lines 4a": bool(ca.get("4ad")),
+            "Line 18c": "1c" in ca, "Line 19a": bool(ca.get("19dCA")), "Line 20c": receipts})
+    ):
+        text = " ".join(statement_text(archive, path, print_check).split())
+        check(source in text and "Keep this guide out of the returns." in text, "member instructions source")
+        check("Test LLC" not in text and not re.search(r"Partner \d|\d{5}|\d{2}-\d{7}", text),
+              "unexpected private information on member instructions")
+        for name, required in topics.items():
+            check(((name if not name.startswith("Code ") else ("20 · " if name=="Code Z" else "19 · ")+name) in text) == required,
+                  f"{path} wrong topic {name}")
+    return paths
+
+
 def check_archive(target, data, filled, print_check, notices):
     qbi = data["statements"]
     attachments = set()
@@ -1028,7 +1058,8 @@ def check_archive(target, data, filled, print_check, notices):
                 paths.append(f"Federal/StatementA-{i+1:02}-review.pdf")
             with zipfile.ZipFile(str(target) + f".member-{i}") as private:
                 notice = f"Federal/K3Notice-{i+1:02}-review.pdf"
-                check(sorted(private.namelist()) == sorted(paths + ([notice] if notices else [])), "unexpected member file")
+                guides = check_member_guides(private, i, data, print_check)
+                check(sorted(private.namelist()) == sorted(paths + guides + ([notice] if notices else [])), "unexpected member file")
                 if notices:
                     text = statement_text(private, notice, print_check)
                     check("Test LLC" in text and f"Partner {i+1}" in text and f"Partner {2-i}" not in text and
@@ -1106,7 +1137,8 @@ def verify_member_receipts(target, forms, sample, data, print_check):
                 check(phrase in text, "missing supplemental detail " + phrase)
             check(len(re.findall(r"(?<![\d,])0\.00\b", text)) == 2, "zone statement amounts")
             with zipfile.ZipFile(str(target) + ".member-" + str(i)) as single:
-                check(set(single.namelist()) == {path, "California/" + doc + "-review.pdf",
+                guides = check_member_guides(single, i, data, print_check, receipts=True)
+                check(set(single.namelist()) == {*guides, path, "California/" + doc + "-review.pdf",
                       "Federal/K1" + suffix + "-review.pdf", "Federal/StatementA" + suffix + "-review.pdf"},
                       "unexpected California member archive")
                 check(single.read(path) == archive.read(path), "incorrect member statement")
@@ -1350,7 +1382,14 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
             check(z.read("B2.pdf") == (forms/"f1065sb2.pdf").read_bytes(), "B-2 original")
         if electing and not roster:
             sample = "books25"  # same operating and member inputs, different private decisions and LLC payments
-        for key, xml in transfers.items():
+        import gc
+        if roster:
+            # PdfReader and the pages from the print comparisons reference
+            # each other. Release them before rendering the individual copies.
+            gc.collect()
+        for position, (key, xml) in enumerate(transfers.items()):
+            if roster and position and position % 4 == 0:
+                gc.collect()
             binary = z.read(key + ".pdf")
             check(binary == (forms / (BLANKS[key.split("-")[0]] + ".pdf")).read_bytes(), key + " original changed")
             pdf = PdfReader(io.BytesIO(binary), strict=True)
@@ -2059,6 +2098,10 @@ def verify_case(args):
         verify(*args)
     except Exception as error:
         raise RuntimeError(f"Verification failed for {args[2]}") from error
+    finally:
+        # A worker can validate the entire edition in one process.
+        import gc
+        gc.collect()
 
 
 if __name__ == "__main__":

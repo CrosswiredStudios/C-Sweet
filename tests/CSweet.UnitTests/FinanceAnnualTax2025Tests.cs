@@ -41,7 +41,12 @@ public sealed partial class BankAccountsRenderingTests
             CSWEET-STATE/1 CA nexus llc STATE revenue=30000 annual=800 fee=0 tax=800 paid=800 over=0 due=0
             End of review · business 2025 south · 1 state worksheets
             """);
-        var lines = ServiceKit(title, sample, reply).GetProperty("lines");
+        var kit = ServiceKit(title, sample, reply);
+        var guides = kit.GetProperty("assembly").GetProperty("memberInstructions");
+        Assert.Equal("member-instructions-v1", guides.GetProperty("method").GetString());
+        Assert.Contains("2025", guides.GetProperty("federal").GetProperty("source").GetString());
+        Assert.Contains("2025", guides.GetProperty("california").GetProperty("source").GetString());
+        var lines = kit.GetProperty("lines");
         void Amount(string form, string line, decimal expected) =>
             Assert.Equal(expected, lines.GetProperty(form).GetProperty(line).GetDecimal());
         Amount("1065", "14", 1000);
