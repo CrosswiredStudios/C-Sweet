@@ -143,8 +143,13 @@ public abstract class ComfyUiGenAiProviderAdapter(IHttpClientFactory clients) : 
     internal static string RenderWorkflow(GenAiOperationConfiguration operation, GenAiMediaRequest request, IReadOnlyList<string> sourceFileNames)
     {
         var plan = request.Production;
+        var swap = plan?.ImageTool == "character-swap";
+        var reference = plan?.ReferenceVideo == true;
+        if (swap != ReferenceWorkflow.IsSwap(operation.TemplateJson) || reference != ReferenceWorkflow.IsVideo(operation.TemplateJson) ||
+            swap && sourceFileNames.Count != 2 || reference && sourceFileNames.Count is < 1 or > 4)
+            throw new GenAiProviderException("invalid_workflow","Choose the dedicated workflow matching the requested reference inputs.");
         // H3 keyframe latents require paired 16-pixel patches. The export remains exact.
-        if (plan!=null && (operation.TemplateJson!.Contains("MiniMaxH3ImageToVideo",StringComparison.Ordinal) ||
+        if (plan!=null && (reference || operation.TemplateJson!.Contains("MiniMaxH3ImageToVideo",StringComparison.Ordinal) ||
             operation.TemplateJson.Contains("MiniMaxH3ImageConditioning",StringComparison.Ordinal)))
         {
             int? Canvas(int? n) => n switch {
@@ -157,9 +162,9 @@ public abstract class ComfyUiGenAiProviderAdapter(IHttpClientFactory clients) : 
         var workflow = GenAiAdapterHelpers.RenderTemplate(operation.TemplateJson!, request);
         for (var index = 0; index < sourceFileNames.Count; index++)
             workflow = workflow.Replace($"{{{{source_asset_{index}}}}}", GenAiAdapterHelpers.JsonStringContent(sourceFileNames[index]), StringComparison.Ordinal);
-        if (request.Production?.ImageTool is { } tool)
+        if (!swap && request.Production?.ImageTool is { } tool)
             workflow = ComfyImageTools.Render(workflow, operation.OutputSelector!, sourceFileNames, tool);
-        if (plan is { FirstLast:true } or { GenerateAudio:true })
+        if (plan is { FirstLast:true } or { GenerateAudio:true } or { ReferenceVideo:true })
             workflow = ComfyVideoTools.Render(workflow,operation.OutputSelector!,sourceFileNames,plan);
         if (plan == null) return workflow;
         int branches=plan.Shots?.Count ?? plan.Variants;
@@ -194,7 +199,15 @@ public abstract class ComfyUiGenAiProviderAdapter(IHttpClientFactory clients) : 
         var client = clients.CreateClient("GenAi");
         if (!Cloud) await CheckResourcesAsync(client,profile,operation,apiKey,cancellationToken);
         var uploadedNames = new List<string>(inputs.Count);
-        if (request.Production?.FirstLast==true)
+        if (request.Production?.ReferenceVideo==true || request.Production?.ImageTool=="character-swap")
+        {
+            var ids = request.SourceAssetIds ?? [];
+            if (ids.Count!=inputs.Count || ids.Distinct().Count()!=ids.Count || ids.Any(id=>!inputs.ContainsKey(id)))
+                throw new GenAiProviderException("invalid_source","All reference images must be distinct and available.");
+            // Render in request order even if storage returned a differently ordered dictionary.
+            inputs = ids.ToDictionary(id=>id,id=>inputs[id]);
+        }
+        if (request.Production is { FirstLast:true } or { ReferenceVideo:true })
             foreach (var input in inputs.Values)
                 await MediaFinisher.CheckImageInputAsync(input,"reference",cancellationToken);
         if (request.Production?.ImageTool is { } tool)
@@ -204,7 +217,7 @@ public abstract class ComfyUiGenAiProviderAdapter(IHttpClientFactory clients) : 
                 geometry.Add(await MediaFinisher.CheckImageInputAsync(input, tool, cancellationToken));
             if (tool == "inpaint" && (geometry.Count != 2 || geometry[0]!=geometry[1]))
                 throw new GenAiProviderException("media_export_failed","Use a black-and-white PNG mask matching the original dimensions.");
-            if (tool is "inpaint" or "outpaint" or "replace-background" && geometry.Count>0)
+            if (tool is "inpaint" or "outpaint" or "replace-background" or "character-swap" && geometry.Count>0)
             {
                 var (w,h)=geometry[0];
                 if (tool=="outpaint") w+=256;
