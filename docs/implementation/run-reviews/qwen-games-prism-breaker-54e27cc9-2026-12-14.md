@@ -3,7 +3,7 @@
 Organization `54e27cc9-08f0-41c2-b47c-0ab62d57051d` opened at 20:42 Pacific. The desktop web
 proof of concept uses code-generated visuals and audio. Project `3485ba4f-2e85-441e-bd54-f62d087d1608`
 was created at 20:50 and approved. The owner excluded profiling and stress testing. This review covers
-the planning incident from 21:28 through 21:52 Pacific and includes earlier [recorded events](./qwen-games-prism-breaker-54e27cc9-2026-12-14.events.json).
+planning and sprint pickup across December 14 and 15 Pacific. See the [recorded events](./qwen-games-prism-breaker-54e27cc9-2026-12-14.events.json).
 
 Installed agents were Evelyn 2.21.0, Marcus 0.17.0, Naomi 4.3.0, Gabriel 6.28.2,
 Victor 6.18.1, Adrian 4.9.1 and, after recovery, Rohan 5.11.1. Inference used `qwen4-35b-a3b`.
@@ -28,7 +28,7 @@ recommendation once. Rohan joined at 21:44:48. No manual candidate selection was
 
 ## Local verification and rollout
 
-Inspection used read-only queries. No operator changed work, retried a task or installed an agent.
+Initial inspection used read-only queries. No operator changed work or retried a task.
 Producer 6.28.3 checks the proposed increment with `WorkItemVerifications.ValidatePlanning`.
 `ResolveBrowserSurfaceAsync` distinguishes a local build from a service requirement. Unsupported
 and ambiguous cases stop before new publication. `EnsureCommitmentAsync` can reassess the exact
@@ -44,7 +44,7 @@ dependency and interaction indexes through replay.
 Publish and install Producer 6.28.3 through Installed Agents. Check the original commitment,
 one new task under Story 9, the existing scaffold dependency, then sprint activation and a worker lease.
 A repeated-failure stop reserved for the reporting manager still requires that manager's review.
-Live planning recovery remains unverified.
+The next two sections record the installation and subsequent recovery separately.
 
 ## Owner-authorized installation at 21:59 Pacific
 
@@ -70,3 +70,59 @@ his runtime started and returned it at 22:16:49. The estimate task became Ready 
 session completion, ahead of its 22:30 review. The same event woke broader planning first.
 Gabriel deferred speculative planning and claimed the estimate task at 22:17:32. At 22:17:42
 the eight sprint items had estimates totaling 34 points. Sprint 1 was still Planned at that check.
+
+## A direction reached Gabriel but left Adrian waiting
+
+At 22:20:24 Marcus required one bounded build and Chromium readiness pass before the scaffold
+could start. Adrian owned the check. The availability event arrived within half a second.
+The platform rejected direct delegation outside Gabriel's reporting line. Gabriel left a comment
+on ticket 10 and updated the estimate commitment from revision 8 to 9. The model follow-up
+exceeded its context limit. Deferring revision 8 then failed with a conflict. The original
+claim recovered at 22:26:13. At 22:59:13 the saved follow-through preserved the hold.
+
+All eight items waited for evidence. The comment on an unscheduled ticket gave Adrian no way
+to claim the check. Reaching the next 15-minute review could only rediscover this condition.
+
+## Owner intervention on December 15
+
+The owner installed [Producer 6.28.4](https://github.com/CrosswiredStudios/CSweet.Agent.Producer.VideoGame/pull/30)
+at 07:30:07. It includes [SDK 5.62.0](https://github.com/CrosswiredStudios/CSweet.Agent.Sdk/pull/33),
+which retains the accepted revision and records actions before the model summarizes them.
+The installation applied configuration revision 3 at 07:32:30.
+
+## Independent verification
+
+Gabriel reviewed the original commitments at 07:35:53 and 07:36:23. The sprint remained
+Planned with zero worker leases. Ticket count stayed at 25. These successful callbacks
+confirmed the update was running. They did not resolve the scheduling hold.
+
+`Qwen_saved_hold_recovers_only_schedulable_work_through_platform_preflight` exercised seven
+cases with scripted and live scheduling judgments. With a separate check directed, the
+engineer claimed only the check under the existing Story. Replay after restart left one
+attempt. A plain pause produced no lease. These are harness results, separate from live pickup.
+
+## Published update and runtime capacity
+
+At 07:48:24 the operator applied [Producer 6.28.5](https://github.com/CrosswiredStudios/CSweet.Agent.Producer.VideoGame/pull/31)
+through Installed Agents. The manifest changed only its version. The previous runtime stopped
+and Headquarters recovered the interrupted shutdown at 07:49:05. The installation waited
+for its next on-demand start. No operator restarted the company, edited a ticket or sent a wake.
+
+## Autonomous pickup on December 15
+
+Planning became Ready at 07:51:12. The notification arrived at 07:51:14. Gabriel queued at
+07:51:15, waited for an Office slot until 07:51:47 and applied revision 4 at 07:52:18.
+He picked estimation ahead of the earlier planning card. At 07:52:24 he created one check,
+ticket 26, for revision 2 of Marcus's direction under the same Story. Adrian claimed the
+estimate request in 321 ms and returned two points at 07:52:35.
+
+The return waited 47 seconds while Gabriel was already reviewing speculative planning.
+After the turn completed at 07:53:22 he resumed the original estimate commitment within a
+second, well before the 08:07:25 fallback, and saved two points on ticket 26.
+
+Production Sprint 1 activated at 07:53:50 with ticket 26 alone. Headquarters dispatched
+the execution at 07:53:52.255. Adrian claimed it 204 ms later. There was one attempt,
+`fb7a91f5-8a5a-4053-8a71-793a1caf54fd`. Tickets 10 through 17 remained Ready outside the
+sprint with their original 34 points. The three additional preparation and acceptance cards
+were in the backlog. No proposal key was repeated. Adrian sent 42 progress records through
+07:54:45. The build and browser findings were still outstanding at that observation.
