@@ -299,6 +299,47 @@ function checkCenter(data,rows) {
   if(entries.length!==(expected?1:0) || expected && (entries[0].value!==expected || entries[0].name!==data.maps.K1[field][0]))
     throw Error("Verify Schedule K-1 item C on each member copy.");
 }
+function activityList(data,key) {
+  const rules=data.assembly.activityCodes;
+  const region=key==="code"?"federal":"california";
+  if(rules?.method!=="partnership-activity-v1" || data.assembly.year!==data.partnershipReview.year)
+    throw Error("Regenerate this year's activity lists.");
+  const list={...rules.labels.common,...rules.labels[region]};
+  if(Object.keys(list).length!==rules[region]) throw Error("Check the business activity lists.");
+  return list;
+}
+function checkActivity(data,company) {
+  for(const key of ["code","caCode"]) {
+    const code=company[key];
+    if(typeof code!=="string" || !/^[0-9]{6}$/.test(code) || !Object.hasOwn(activityList(data,key),code))
+      throw Error("Choose a listed "+(key==="code"?"Form 1065":"Form 568")+" activity code for "+data.assembly.year+".");
+  }
+}
+function activityField(data,key,input,box,put) {
+  const list=activityList(data,key), name=key==="code"?"Form 1065":"Form 568";
+  const choices=put(box,"datalist","");
+  choices.id=key+"Activities";
+  for(const [code,title] of Object.entries(list)) {
+    const option=put(choices,"option",title);
+    option.value=code;
+  }
+  input.setAttribute("list",choices.id);
+  input.pattern="[0-9]{6}";
+  input.placeholder="Find a code or activity";
+  input.maxLength=180;
+  const hint=put(box,"small","");
+  hint.id=key+"Hint";
+  hint.setAttribute("role","status");
+  input.setAttribute("aria-describedby",hint.id);
+  const update=()=>{
+    const value=input.value;
+    const valid=/^[0-9]{6}$/.test(value) && Object.hasOwn(list,value);
+    hint.textContent=valid?name+" · "+list[value]:value?"Choose a listed six-digit "+name+" code.":"";
+    input.setAttribute("aria-invalid",String(!!value && !valid));
+  };
+  input.addEventListener("input",update);
+  return update;
+}
 function partnership(data,person,add,owners) {
   add("1065","domesticLLC",true);
   if(data.lines["K1-01"].J0!==undefined) {
@@ -332,7 +373,8 @@ function partnership(data,person,add,owners) {
   if (!/^\d{12}$/.test(c.sos) || person.members.length!==data.members.length)
     throw Error("Verify the California file number and member count.");
   const ein=displayEin(c.ein);
-  if(!["cash","accrual"].includes(c.method) || !/^\d{6}$/.test(c.code) || !/^\d{6}$/.test(c.caCode) ||
+  checkActivity(data,c);
+  if(!["cash","accrual"].includes(c.method) ||
      !c.activity?.trim() || !c.product?.trim() || c.caStarted<c.started ||
      (c.assets && !/^(0|[1-9]\d{0,10})$/.test(c.assets))) throw Error("Check business details and verified codes.");
   for(const doc of ["1065","CA568"]) {
@@ -1398,6 +1440,7 @@ function start() {
     if(renter && text===rentCheck) c.id="acceptRent";
     c.type="checkbox";c.autocomplete="off";l.prepend(c);
   }
+  const resetActivities=[];
   function group(title,fields,parent=el("identity")) {
     const box=put(parent,"fieldset","");
     put(box,"legend",title);
@@ -1419,7 +1462,7 @@ function start() {
       if (title.startsWith("Schedule B · Payer ")) input.maxLength=40;
       if (key==="zip") input.pattern="9[0-6][0-9]{3}";
       if(key==="started" || key==="caStarted") {input.min="1800-01-01";input.max="2025-12-31";}
-      if(key==="code" || key==="caCode") {input.pattern="[0-9]{6}";input.maxLength=6;}
+      if(key==="code" || key==="caCode") resetActivities.push(activityField(base,key,input,box,put));
       if(key==="assets") {input.pattern="0|[1-9][0-9]{0,10}";input.maxLength=11;}
       if(key==="phone") {input.pattern="[2-9][0-9]{2}[2-9][0-9]{6}";input.maxLength=10;input.inputMode="numeric";}
       if(key==="sos") input.pattern="[0-9]{12}";
@@ -1450,6 +1493,7 @@ function start() {
   return ()=>({primary:primary(),spouse:spouse?.(),address:address(),payers:payers.map(f=>f()),children:children.map(f=>f()),rentals:rentals.map(f=>f()),shares:shares.map(f=>f()),activities:activities.map(f=>f())});
   }
   function businessIdentity() {
+    put(el("identity"),"p","Choose the principal activity from each agency’s "+base.assembly.year+" list. Type a word or six digits and check the description. Codes may differ. Verify the business and its tax treatment separately.");
     const contact={name:"Legal name",street:"Street and unit",city:"City in California",zip:"California ZIP"};
     const company=group("LLC", {...contact,ein:"EIN · 9 digits",sos:"California SOS number · 12 digits",
       activity:"Principal business activity",product:"Principal product or service",code:"Federal activity code · 6 digits",
@@ -1814,6 +1858,7 @@ function start() {
     hide();
     residence?.clear();
     for (const field of el("identity").querySelectorAll("input,select")) field.value="";
+    for(const resetField of resetActivities) resetField();
   }
   document.addEventListener("input",e=>{if(!el("paperReview").contains(e.target) && !el("deposits").contains(e.target) && !el("payments").contains(e.target) && !el("renterRecord").contains(e.target)) hide();});
   el("personal").onchange=()=>{

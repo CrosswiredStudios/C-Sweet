@@ -29,6 +29,7 @@ foreach ($file in 'CSweet.TaxEngine.Calculations.csproj', 'Itemization.cs', 'Ban
 }
 $prior = $env:CSWEET_TEST_PACKET_DIR
 $oldOcr = $env:CSWEET_TAX_FIXTURE_OCR
+$oldLinkedOcr = $env:CSWEET_TAX_LINKED_OCR_2025
 $oldOcr2026 = $env:CSWEET_TAX_FIXTURE_OCR_2026
 $oldWageDirectory = $env:CSWEET_TEST_WAGE_PDF_DIR
 $oldWageHandoff = $env:CSWEET_TEST_WAGE_HANDOFF_DIR
@@ -63,6 +64,7 @@ if ($SkipClientBuild) { $flags += '--no-build' }
 Push-Location $root
 try {
     $env:CSWEET_TAX_FIXTURE_OCR = $null
+    $env:CSWEET_TAX_LINKED_OCR_2025 = $null
     $env:CSWEET_TAX_FIXTURE_OCR_2026 = $null
     $env:CSWEET_TEST_WAGE_PDF_DIR = $null
     $env:CSWEET_TEST_WAGE_HANDOFF_DIR = $null
@@ -72,7 +74,15 @@ try {
         if (($scan | ConvertFrom-Json).proposal.taxYear -ne $Year) { throw 'Wrong OCR fixture year' }
         $ocrFile = Join-Path $run 'ocr.json'
         $scan | Set-Content $ocrFile -Encoding utf8NoBOM
-        if ($Year -eq 2025) { $env:CSWEET_TAX_FIXTURE_OCR = $ocrFile }
+        if ($Year -eq 2025) {
+            $env:CSWEET_TAX_FIXTURE_OCR = $ocrFile
+            $linked = & powershell.exe -NoProfile -NonInteractive -File (Join-Path $source 'scripts/Read-SyntheticW2.ps1') -Year $Year -LinkedHousehold
+            if ($LASTEXITCODE -or ($linked | ConvertFrom-Json).proposal.taxYear -ne $Year) {
+                throw 'Linked household OCR fixture failed'
+            }
+            $env:CSWEET_TAX_LINKED_OCR_2025 = Join-Path $run 'linked-ocr.json'
+            $linked | Set-Content $env:CSWEET_TAX_LINKED_OCR_2025 -Encoding utf8NoBOM
+        }
         else { $env:CSWEET_TAX_FIXTURE_OCR_2026 = $ocrFile }
     }
     & $Python scripts/sync-return-checks.py $edition --year $Year
@@ -137,6 +147,7 @@ try {
 } finally {
     Pop-Location
     $env:CSWEET_TAX_FIXTURE_OCR = $oldOcr
+    $env:CSWEET_TAX_LINKED_OCR_2025 = $oldLinkedOcr
     $env:CSWEET_TAX_FIXTURE_OCR_2026 = $oldOcr2026
     $env:CSWEET_TEST_WAGE_PDF_DIR = $oldWageDirectory
     $env:CSWEET_TEST_WAGE_HANDOFF_DIR = $oldWageHandoff

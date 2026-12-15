@@ -1,7 +1,7 @@
 {
   "Year": 2025,
   "Schema": 1,
-  "Revision": 29,
+  "Revision": 30,
   "PersonalAssembly": {
     "year": 2025, "revision": 13,
     "postal": {
@@ -158,7 +158,13 @@
     "federalCopyExceptions":["A","B"]
   },
   "BusinessAssembly": {
-    "year": 2025, "revision": 10,
+    "year": 2025, "revision": 11,
+    "activityCodes": {
+      "method": "partnership-activity-v1", "federal": 405, "california": 399,
+      "irs": "https://www.irs.gov/pub/irs-prior/i1065--2025.pdf",
+      "ftb": "https://www.ftb.ca.gov/forms/2025/2025-568-booklet.html",
+      "sha256": "0785f6e7a5cc04a045718916497f889b265a7d5de388a1cf2b0becbe939181db"
+    },
     "cashLoss": {
       "method": "current-nonfarm-fixed-v1",
       "limitBasisPoints": 3500,

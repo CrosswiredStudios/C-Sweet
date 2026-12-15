@@ -301,7 +301,8 @@ def validate(profile, business=False):
             require(ids and len(ids) == len(set(ids)) and all(re.fullmatch("[A-Za-z0-9]+", v) for v in ids),
                     "Duplicate or invalid instance")
     if business:
-        return rules
+        from business_activities import load
+        return dict(rules, activityCodes=load(rules["year"], rules["activityCodes"]))
     validate_postal(profile, rules)
     taxes = rules["surtaxes"]
     require(taxes == {"medicare": "8959", "investment": "8960", "additionalLines": ["11", "12"], "withholding": "25c"}

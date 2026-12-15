@@ -65,7 +65,7 @@ async function verifyLlcPayment(page,sample) {
     await page.locator("#personal").check();
     const fields=await page.locator("#identity input:visible, #identity select:visible").all();
     const values=["Test LLC","123 Demo","Fresno","93701","123456780","202500001234","Consulting","Design",
-        "541611","541611","2021-04-07","2022-06-08","cash","25000",
+        "541600","541600","2021-04-07","2022-06-08","cash","25000",
         "Partner One","1 Demo","Fresno","93701","123456789","manager",
         "Partner Two","2 Demo","Fresno","93701","234567890","otherMember"];
     assert.equal(fields.length,values.length);
@@ -1056,7 +1056,7 @@ async function verify(page, sample) {
         const inputs = await page.locator("#identity input:visible, #identity select:visible").all();
         const values = [
             "Test LLC","123 Demo","Fresno","93701","123456780","202500001234","Retail","Household goods",
-            "455219","455219","2021-04-07","2022-06-08","cash",
+            "455210","455210","2021-04-07","2022-06-08","cash",
             "Partner One","1 Demo","Fresno","93701","123456789","manager","USA",
             "Partner Two","2 Demo","Fresno","93701","234567890","otherMember",
             ...(electing ? ["USA"] : ["Sam","Lake","123 Demo","Fresno","93701","5595550100"]), "Example Consulting"
@@ -1066,6 +1066,20 @@ async function verify(page, sample) {
             if (await input.evaluate(e => e.tagName === "SELECT")) await input.selectOption(values[i]);
             else await input.fill(values[i]);
         }
+        assert.equal(await page.locator("#codeActivities option").count(),405);
+        assert.equal(await page.locator("#caCodeActivities option").count(),399);
+        const code=page.locator('[list="codeActivities"]'), ca=page.locator('[list="caCodeActivities"]');
+        await code.fill("541611");
+        await review.click();
+        assert.match(await error.innerText(),/1065 activity code/);
+        assert(await output.isHidden());
+        await code.fill("455210");
+        await ca.fill("456130");
+        await review.click();
+        assert.match(await error.innerText(),/568 activity code/);
+        assert(await output.isHidden());
+        await ca.fill("455210");
+        assert.match(await page.locator("#caCodeHint").innerText(),/Warehouse Clubs/);
         await review.click();
         assert.equal(await error.innerText(), "");
         const identified = await saveForm(page, "1065");

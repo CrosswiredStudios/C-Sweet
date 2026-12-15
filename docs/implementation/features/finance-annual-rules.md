@@ -13,9 +13,26 @@ The release case checks one California household and two California partnerships
 | Interview and records | `CaliforniaAnnualTax2025TwoLlcAdjustmentsReachOnlyTheResidentReturn` | 1 | The agent uses each business reply in the household. Editing one K-1 invalidates the old review. The photo response here is scripted. |
 | Entity transfers | `Finance2025AnnualTaxRebuildsScheduleKAndMemberAmounts` | 2 | `annual-north25` and `annual-south25` contain their own 1065, 568 and member schedules. |
 | Household transfer | `Finance2025AnnualTaxAddsOnlyTheConfirmedCaliforniaK1Shares` | 1 | `annual-household25` reconciles the 1040, Schedule E, both Schedule SEs, two depreciation schedules, Schedule CA and 540. |
+| Linked photo and both companies | `WindowsOcr2025JointReturnUsesTwoRentalsAndBothLlcReplies` | 1 | A repeat upload and confirmation leave one wage record. The test transfers the actual K-1 amounts to the correct spouse using the owner commands. |
 | Photo recognition | `WindowsOcrSyntheticPhotoToCaliforniaKit` | 1 | A separate synthetic W-2 with different dollar amounts goes through Windows OCR. The simulated owner confirms the proposed fields. |
 
 `checkLinkedReturns` in `scripts/verify-linked-returns.cjs` supplies matching fictional private identities and explicit decisions to the three offline kits. It checks ownership, distinct EINs, income, service payments, self-employment, QBI, California additions, rental depreciation and balances. `verify_linked_returns` in `scripts/verify-official-kit.py` reopens the additional LLC files, checks the visible fields against the originals, compares each recipient's combined supplement with its entity copy and inspects both print sets. This runs with `annual-household25` in the annual verifier. Previously the attachment limit rejected eight detail lines when an annual tax adjustment and member receipts appeared together. `statementInk` allows the combined layout with four amounts and checks the footer boundary. Regenerate older affected kits from reviewed records.
+
+Run the full photo case on Windows with PowerShell 7, the prerequisites below and TaxPrep 0.40.1.
+
+```powershell
+./scripts/Test-TaxEdition.ps1 -Year 2025 -TaxPrepRoot ../CSweet.Agent.Finance.TaxPrep -DownloadPublicForms -WindowsOcr -Browser -PrintCheck
+```
+
+TaxPrep’s `scripts/build-linked-specimen.py` builds the fictional input on [IRS Form W-2, Copy C](https://www.irs.gov/pub/irs-prior/fw2--2025.pdf). The Windows test adapter uses the exact image digest for the edition because the printed year is stylized. It reads the state and boxes 1, 2, 16 and 17 at fixed positions. The owner, platform callback and K-1 transfer are scripted. This does not exercise a live vision model or prove recognition on arbitrary phone photos. With `-WindowsOcr`, `AnnualHouseholdReply` requires all three fresh `forms-ocr-annual-*.txt` replies and compares them with the scripted outputs before building the kits.
+
+### Reconcile the saved forms
+
+`verify_household_2025.expectation` works from the synthetic inputs, independently of the product calculators and form maps. `compare` checks 253 amounts and required blanks by field on the saved individual PDFs. The print check separately verifies the assembled copies. For a new edition, rework the expectations using the new instructions and inspect the printed field positions before accepting a baseline.
+
+* Each business has $30,000 of receipts, $20,000 of federal ordinary income and $20,800 of California ordinary income. Reconcile the $800 federal deduction separately from the $800 payment. Only the two household members’ $480 shares enter the joint California adjustment. Check the [1065 instructions](https://www.irs.gov/pub/irs-prior/i1065--2025.pdf) and [568 booklet](https://www.ftb.ca.gov/forms/2025/2025-568-booklet.html).
+* Each rental nets $12,500 after $5,500 of first-year depreciation. The businesses contribute $15,000 and $14,000 including service payments. Only the operating businesses are treated as qualified for this example. See [Publication 946](https://www.irs.gov/pub/irs-prior/p946--2025.pdf), [Schedule SE](https://www.irs.gov/pub/irs-prior/i1040se--2025.pdf) and [Form 8995](https://www.irs.gov/pub/irs-prior/i8995--2025.pdf).
+* Reconcile federal AGI of $171,951 and California AGI of $172,911. After withholding, the example shows $2,959 federal and $4,841 California due before any penalties or interest. Check [the federal computation worksheet, section B](https://www.irs.gov/pub/irs-prior/i1040gi--2025.pdf#page=80), [540 instructions](https://www.ftb.ca.gov/forms/2025/2025-540-instructions.html) and [rate schedule Y](https://www.ftb.ca.gov/forms/2025/2025-540-tax-rate-schedules.pdf).
 
 This is a preparation regression. The production guide still requires private human entry and review for each return. The test supplies decisions programmatically. It cannot prove completeness for someone else's facts, establish a filing channel or substitute for an independently prepared comparison.
 
@@ -38,6 +55,18 @@ Use `scripts/return-forms/landmarks/<year>.json` for an independent record of th
 `return_form_layout.verify_boxes` checks the page and centre of each mapped field within two points on an unrotated Letter page. `verify-return-forms.py` checks each copy in the Finance draft archives and requires a case for every form with landmarks. Review the individual form, Schedule E, partnership return and partner schedules even when no numbers changed. These tests check placement. Verify calculations, unsupported cases, the private companion and final filing readiness separately.
 
 Run `scripts/test-return-form-comparison.py` to check field reuse, swapped amounts, geometry changes, missing forms, unverified inputs and preservation of review notes. Both editions of `Test-TaxEdition.ps1` include these tests and `scripts/test-tax-rollover.py`. Each annual build verifies the corresponding draft against its pinned resource.
+
+## Updating principal activity codes
+
+Download the year’s official [1065 instructions](https://www.irs.gov/pub/irs-prior/i1065--2025.pdf#page=66) and [568 booklet](https://www.ftb.ca.gov/forms/2025/2025-568-booklet.html) locally for review. Specify the actual PDF page numbers. The following command stages a candidate only.
+
+```powershell
+python scripts/business_activities.py 2025 artifacts/activity-2025/i1065.pdf artifacts/activity-2025/ca568.html 66 67 68
+```
+
+Compare `artifacts/rule-review/2025/activities.json` with both printed lists. Check wrapped titles, duplicates and jurisdiction differences. For 2025, rejoin the titles for 456190, 513140 and 523210. The reviewed counts are 396 shared, nine IRS-only and three FTB-only. Search labels help users locate candidates. The code must be on the corresponding agency list.
+
+Save the reviewed UTF-8 file with LF endings in `scripts/return-forms/activities/<year>.json`. Pin the reviewed SHA-256, sources, method and counts in `BusinessAssembly.activityCodes` for that year. Increment the assembly and form revisions, rebuild the kit and review the new template digest. Run `scripts/test-print-assembly.py`, then the browser checks with valid, invalid and corrected choices. Consumers use the embedded lists offline.
 
 ## Updating a partnership interview
 
@@ -253,7 +282,7 @@ The [2025 household walkthrough](finance-filing.md#medicare-and-investment-incom
 
 ## Testing the 2025 transfer
 
-Use TaxPrep 0.40.0 with this client. `scripts/build-official-kit.py` consumes the same pinned 2025 files including Schedule EIC, Schedule 3 and Schedule B-2 and checks the agent table digests. After reviewing a new edition, regenerate the original form resource separately, inspect each widget and update `ReturnForms2026.OfficialPin` only after verification. Use `--check` for read-only comparison.
+Use TaxPrep 0.40.1 with this client. `scripts/build-official-kit.py` consumes the same pinned 2025 files including Schedule EIC, Schedule 3 and Schedule B-2 and checks the agent table digests. After reviewing a new edition, regenerate the original form resource separately, inspect each widget and update `ReturnForms2026.OfficialPin` only after verification. Use `--check` for read-only comparison.
 
 ```powershell
 python scripts/build-official-kit.py artifacts/public-forms/2025 ../CSweet.Agent.Finance.TaxPrep --check
@@ -301,7 +330,7 @@ Test `MemberNetMatches` and `MemberEarningsIssue` in the agent and `PartnershipE
 
 ### Annual service payment checks
 
-The 2025 baseline uses TaxPrep 0.40.0 and forms revision 28. See the [worked business and household example](finance-filing.md#guaranteed-payments-for-services). Keep these checks separate from the interview for the next year until the agency releases and all affected paths have been verified.
+The 2025 baseline uses TaxPrep 0.40.1 and forms revision 30. See the [worked business and household example](finance-filing.md#guaranteed-payments-for-services). Keep these checks separate from the interview for the next year until the agency releases and all affected paths have been verified.
 
 1. Check the year’s [Form 1065 instructions](https://www.irs.gov/pub/irs-prior/i1065--2025.pdf), [recipient instructions](https://www.irs.gov/pub/irs-prior/i1065sk1--2025.pdf), [Form 8995 instructions](https://www.irs.gov/pub/irs-prior/i8995--2025.pdf), [California Form 568](https://www.ftb.ca.gov/forms/2025/2025-568.pdf) and [California booklet](https://www.ftb.ca.gov/forms/2025/2025-568-booklet.html). Record the new sources, eligibility, self-employment worksheet and treatment of capital accounts. Recheck partial payments, passive activity, expense timing, distribution codes and exclusions.
 2. Review TaxPrep `ServicePaymentIssue`, `MemberNetMatches` and `ServiceCandidate`. Require the split, each member’s box 14 and explicit confirmation for the correct recipient. Use `GuaranteedServices2025AChangedSplitReopensInvestmentReviewEvenWhenTotalsMatch` to check that a correction reopens the Form 8995 and Form 8960 decisions even when total earnings do not change. Verify ordinary profit excludes payments already in expenses. Validate section 199A amounts separately.
@@ -388,7 +417,7 @@ For the next edition, check [R&TC section 17220](https://leginfo.legislature.ca.
 
 ### 2025 loss regression evidence
 
-TaxPrep 0.40.0, Calculations 0.5.0 and Finance form revision 29 were exercised together. The filtered `Category=AgentHarness` run passed 529 agent and 120 Finance cases. The table lists selected cases within those totals. The browser and print checks used synthetic data. The independent standalone Finance run passed 231 cases.
+TaxPrep 0.40.1, Calculations 0.5.0 and Finance form revision 30 were exercised together. The filtered `Category=AgentHarness` run passed 530 agent and 120 Finance cases. The table lists selected cases within those totals. The browser and print checks used synthetic data. The independent standalone Finance run passed 231 cases.
 
 `BusinessAssembly.cashLoss` holds the nonfarm loss test, item J fields and references. `OfflineCashMethod.js` checks fixed interests as hundredths of a percent, before rounding dollar amounts. The private guide requires the current-year basis and a classification for every member. Neither role nor passive activity determines classification. The browser exercises missing answers, an excessive share, a confirmed exception, changes and reset. The PDF verifier exercises both sides of the exact threshold, including shares that round to zero dollars.
 

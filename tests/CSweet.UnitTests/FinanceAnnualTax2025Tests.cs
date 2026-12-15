@@ -4,6 +4,20 @@ namespace CSweet.UnitTests;
 
 public sealed partial class BankAccountsRenderingTests
 {
+    // -WindowsOcr must consume the three actual agent replies from the
+    // photo journey. A missing file cannot fall back to the scripted case.
+    private static string AnnualHouseholdReply(string sample, string fallback)
+    {
+        var scripted = FormReply(sample, fallback);
+        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("CSWEET_TAX_LINKED_OCR_2025")))
+            return scripted;
+        Assert.False(string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("CSWEET_TEST_PACKET_DIR")));
+        var scanned = FormReply("ocr-" + sample, "");
+        Assert.NotEmpty(scanned);
+        Assert.Equal(scripted, scanned);
+        return scanned;
+    }
+
     [Theory]
     [Trait("Category", "AgentHarness")]
     [InlineData("north", 3000)]
@@ -12,7 +26,7 @@ public sealed partial class BankAccountsRenderingTests
     {
         var title = $"business 2025 {alias}";
         var sample = $"annual-{alias}25";
-        var reply = FormReply(sample, alias == "north" ? """
+        var reply = AnnualHouseholdReply(sample, alias == "north" ? """
             # 2025 form drafts · business 2025 north
             Tax rules · 2025 revision 7 · 16AEDFE852D4298E8286B253EF3738E0B515DCEDDF8F72C7731D7D9CD5DCC31B
             CA-LLC/1 alpha,beta|60,60,60,0,0,0,0,600,480|40,40,40,0,0,0,0,400,320|se=15000:18000,8000:12000|qbi=12000:0:0,8000:0:0|close=f:3600:120:active,a:2400:80:passive|books=11000:26800:20000:400:300:600:500|annual=480,320
@@ -42,6 +56,11 @@ public sealed partial class BankAccountsRenderingTests
             End of review · business 2025 south · 1 state worksheets
             """);
         var kit = ServiceKit(title, sample, reply);
+        var activities = kit.GetProperty("assembly").GetProperty("activityCodes").GetProperty("labels");
+        Assert.Equal("Janitorial Services", activities.GetProperty("common").GetProperty("561720").GetString());
+        Assert.False(activities.GetProperty("common").TryGetProperty("541611", out _));
+        Assert.Equal("Optical Goods Retailers", activities.GetProperty("california").GetProperty("445130").GetString());
+        Assert.Equal("Optical Goods Retailers", activities.GetProperty("federal").GetProperty("456130").GetString());
         var guides = kit.GetProperty("assembly").GetProperty("memberInstructions");
         Assert.Equal("member-instructions-v1", guides.GetProperty("method").GetString());
         Assert.Contains("2025", guides.GetProperty("federal").GetProperty("source").GetString());
@@ -85,7 +104,7 @@ public sealed partial class BankAccountsRenderingTests
     public void Finance2025AnnualTaxAddsOnlyTheConfirmedCaliforniaK1Shares()
     {
         const string sample = "annual-household25";
-        var reply = FormReply(sample, """
+        var reply = AnnualHouseholdReply(sample, """
             # 2025 form drafts · personal 2025
             Tax rules · 2025 revision 7 · 16AEDFE852D4298E8286B253EF3738E0B515DCEDDF8F72C7731D7D9CD5DCC31B
             CA-ROWS/1 birch,loft|north:primary,south:spouse|2|build=7:330000,7:330000|earn=15000,14000|services=12000:3000,12000:2000|annual=480,480

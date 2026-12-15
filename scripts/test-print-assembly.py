@@ -169,6 +169,20 @@ class AnnualPrintOrder(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "outside basis"):
             validate(self.profile, False)
 
+    def test_company_activity_lists_are_separate_and_pinned(self):
+        policy = self.profile["BusinessAssembly"]["activityCodes"]
+        lists = validate(self.profile, True)["activityCodes"]["labels"]
+        self.assertEqual(lists["common"]["561720"], "Janitorial Services")
+        self.assertEqual(lists["federal"]["456130"], lists["california"]["445130"])
+        for invalid in ("541611", "455219", "123456"):
+            self.assertFalse(any(invalid in codes for codes in lists.values()))
+        for field, value in [("sha256", "0"*64), ("irs", ""), ("ftb", ""), ("federal", 399), ("california", 405)]:
+            with self.subTest(field=field):
+                old, policy[field] = policy[field], value
+                with self.assertRaisesRegex(ValueError, "activity code"):
+                    validate(self.profile, True)
+                policy[field] = old
+
     def test_cash_method_uses_loss_percentages_and_current_nonfarm_rule(self):
         cash = self.profile["BusinessAssembly"]["cashLoss"]
         self.assertEqual(cash["limitBasisPoints"], 3500)

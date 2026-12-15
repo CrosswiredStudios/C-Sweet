@@ -197,7 +197,7 @@ assert.equal(data.members.length,32);
 const contact={street:"123 Demo",city:"Fresno",zip:"93701"};
 const profile={
   company:{...contact,name:"Studio LLC",ein:"123456780",sos:"202500001234",method:"cash",assets:"42000",
-           activity:"Consulting",product:"Design",code:"541611",caCode:"541611",started:"2021-04-07",caStarted:"2022-06-08"},
+           activity:"Consulting",product:"Design",code:"541600",caCode:"541600",started:"2021-04-07",caStarted:"2022-06-08"},
   members:data.members.map((alias,i)=>({...contact,name:"Member "+alias,role:i?"otherMember":"manager",ssn:String(123450001+i)}))
 };
 const answers={33:"yes",eligible:"verified",timely:"verified",elect:"verified",notice:"verified"};
@@ -229,9 +229,9 @@ checkArchives(data,docs,profile).then(()=>{
 TEST = r"""
 const assert = require("node:assert/strict");
 const data = JSON.parse(require('node:fs').readFileSync(0, "utf8"));
-const company={activity:"Consulting",product:"Design",code:"541611",caCode:"541611",method:"cash",
+const company={activity:"Consulting",product:"Design",code:"541600",caCode:"541600",method:"cash",
     started:"2021-04-07",caStarted:"2022-06-08",assets:"25000",name:"Test LLC",ein:"123456780",sos:"202500001234",street:"123 Demo",city:"Fresno",zip:"93701"};
-if(data.statements.length) Object.assign(company,{activity:"Retail",product:"Household goods",code:"455219",caCode:"455219"});
+if(data.statements.length) Object.assign(company,{activity:"Retail",product:"Household goods",code:"455210",caCode:"455210"});
 const person = data.business ? {
   company, members:data.members.map((alias,i)=>({name:"Partner "+(i+1),role:i?"otherMember":"manager",country:"United States",ssn:i?"234567890":"123456789",street:"1 Test",city:"Fresno",zip:"93701"}))
 } : {
@@ -322,6 +322,9 @@ if (data.business) {
         ["started","2021-02-29"],["caStarted","2020-10-14"],["caStarted","2026-02-23"]]) {
         assert.throws(()=>reviewed(data,{...person,company:{...company,[key]:value}}));
     }
+    for(const [key,value] of [["code","541611"],["caCode","455219"],["code","445130"],["caCode","456130"]])
+        assert.throws(()=>reviewed(data,{...person,company:{...company,[key]:value}}),/activity code/);
+    checkActivity(data,{code:"456130",caCode:"445130"});
     const wrongMember=structuredClone(person);
     wrongMember.members[0].role="";
     assert.throws(()=>reviewed(data,wrongMember));
@@ -1462,6 +1465,8 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
             verify_payments(target, forms, sample, data, print_check)
             if sample == "annual-household25":
                 verify_linked_returns(target, forms, print_check)
+                import verify_household_2025
+                verify_household_2025.verify(target)
             verify_member_receipts(target, forms, sample, data, print_check)
             verify_payroll_forms(target, forms, sample, data, print_check)
             verify_care(target, forms, sample, data, print_check)
@@ -2197,7 +2202,7 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
                 check(any(n.endswith(".c2_3[0]") and v == "1" for n,v in pairs) == (sample in ("members25", "books25", "negative-llc25")), "question 2b")
             if key == "CA568":
                 check(values["Form 568 - 1018"] == "06/08/2022" and
-                      values["Form 568 - 2007"] == ("455219" if sample in ("statement25", "books25", "negative-llc25") else "541611"), "California details")
+                      values["Form 568 - 2007"] == ("455210" if sample in ("statement25", "books25", "negative-llc25") else "541600"), "California details")
                 check(values["Form 568 - 1015 RB"] == "(1) Cash", "LLC accounting method")
             if key == "B1":
                 check(sample in ("members25", "books25", "negative-llc25"), "unexpected disclosure")
@@ -2278,6 +2283,12 @@ if __name__ == "__main__":
     if opts.pdfbox:
         check(hashlib.sha512(opts.pdfbox.read_bytes()).hexdigest() == PDFBOX_SHA512, "Unrecognized PDFBox binary")
     samples = ["direct-loss25","direct-same25","direct-split25","direct-cancel25","direct-small25","direct-zero25","direct-exempt25","loss-earned25","loss-exempt25","expense-llc25","expense-family25","expense-full25","expense-excess25","expense-zero25","expense-turn25","expense-profit25","four-loss25","five-loss25","ca-five-loss25","covered-loss25","split-mixed25","split-state25","split-us25","split-higher25","split-closing25","state-prior25","federal-prior25","only-ca25","only-us25","combined25","mixed25","offset25","annual-north25","annual-south25","annual-household25","service-north25","service-south25","service-household25","zero-investment25","interest-surtax25","phased-credit25","reduced-credit25","surtaxes25","withheld25","operating25","payroll-credit25","payroll-extension25","payroll-household25","installments25","annual-due25","fee-due25","care25","care-low25","workpay25","tips25","overtime25","bank-cents25","high-cents25","bank25", "bank-loss25", "bank-threshold25", "high-131499-25", "high-131500-25", "high-180000-25", "fees25", "ca-only25", "both-itemized25", "federal-only25", "neither25", "roster25","election25","extension25", "estimates25", "rounded-payments25", "wages25", "family25", "single25", "household25", "qbi25", "north25", "south25", "loss25", "prior25", "released25", "partner-prior25", "members25", "payroll25", "earnings25", "cap25", "improvements25", "statement25", "books25", "negative-llc25", "basis25", "basis-0-25", "basis-3000-25", "basis-5000-25"] + (["ocr-workpay25","ocr-bank25", "ocr-itemized25", "ocr-family25", "ocr-activity25", "ocr-earnings25", "ocr-improvements25", "ocr-prior25", "ocr-basis25", "ocr-estimates25"] if opts.windows_ocr else [])
+    if opts.windows_ocr:
+        for key in ("north", "south", "household"):
+            base = f"annual-{key}25.txt"
+            scanned = (opts.folder / ("forms-ocr-" + base)).read_bytes()
+            check(scanned and scanned == (opts.folder / ("forms-" + base)).read_bytes(),
+                  "Linked Windows OCR and deterministic run differ for " + key)
     check(len(samples) == len(set(samples)), "duplicate verification case")
     cases = [(opts.folder, opts.forms, sample, opts.pdfbox, opts.browser, opts.print_check) for sample in samples]
     if opts.workers == 1:

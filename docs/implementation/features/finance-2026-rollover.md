@@ -26,6 +26,8 @@ Evidence for the checked items was collected December 14, 2026 using a freshly b
 
 ## 2. Review changes before copying any 2025 behavior
 
+- [ ] [Stage both principal activity lists](finance-annual-rules.md#updating-principal-activity-codes) from the final 2026 instructions. Review removed, renamed and agency-specific codes. Pin the reviewed edition and verify offline corrections.
+
 - [x] Generate the draft field comparison from the pinned public PDFs. With forms revisions 21 and 3, 15 field numbers on Form 1040 and 66 on Schedule E are assigned to a different line than in the prior edition. Compare page and field number together. Identical positions can have different meanings.
 - [x] Check placement of the mapped numeric amounts on Form 1040, Schedule E, Form 1065 and Schedule K-1 in both years’ generated drafts. The [printed box checks](finance-annual-rules.md#comparing-two-draft-form-editions) verified 162 positions in 2025 and 163 in 2026. In the 2026 draft, verify the two interest rows for each property, the rental totals on page 2 and the combined total on page 3. Repeat after any template update.
 - [ ] Review the changed lines against the printed forms and instructions. Start with Schedule E properties and partnership allocations, then check the Form 1040 totals that depend on them. Record tests for each change. Review the five missing draft maps separately. A passing placement check says nothing about the legal effect of an entry.
@@ -85,6 +87,7 @@ For each row, confirm the agency sources, interview questions, calculation and l
 - [ ] Review changed branches and source hashes. Promote the reviewed flow to `scripts/return-forms/flows/2026.json` and register it in the forms manifest.
 - [ ] Review the inventory below. Resolve each difference by adding the 2026 source and mapping, documenting its replacement, or explicitly narrowing coverage. Confirm field names, geometry, radio exports, print order and which pages stay with the user.
 - [ ] Extend the year-specific companion compiler, checks and embedded resources. Select them by the validated return year. Reject mismatched years and stale fingerprints. Keep prior return history readable.
+- [ ] Rebuild the printed W-2 specimen for 2026. Repeat the [two-company reconciliation](finance-annual-rules.md#reconcile-the-saved-forms) from the three real harness replies. Independently check the new tax worksheets, changed fields, unused boxes and six print sets. Keep the 2025 comparison runnable.
 - [ ] Extend `-WindowsOcr` from the 2026 federal wage draft to all supported 2026 returns. Enable `-Browser` and `-PrintCheck` for the 2026 companion when it exists. Those two options currently require 2025.
 
 ```powershell
@@ -109,7 +112,7 @@ The configuration table also compares individual workflows inside the two assemb
 | Inventory | 2025 | 2026 |
 | --- | --- | --- |
 | TaxPrep rule revision | 7 | 1 |
-| Forms revision | 29 | 3 |
+| Forms revision | 30 | 3 |
 | Pinned public sources | 37 | 13 |
 | Partnership interview | reviewed r5 | absent |
 | Official transfer bundle | present | absent |
@@ -122,6 +125,7 @@ The configuration table also compares individual workflows inside the two assemb
 
 | Configuration | 2025 | 2026 | Next review |
 | --- | --- | --- | --- |
+| Business · `activityCodes` | `partnership-activity-v1` | absent | Review for 2026 |
 | Business · `annualTax` | `fixed-profit-or-loss-shares-v2` | absent | Review for 2026 |
 | Business · `cashLoss` | `current-nonfarm-fixed-v1` | absent | Review for 2026 |
 | Business · `federal` | 4 entries | absent | Review for 2026 |

@@ -24,8 +24,8 @@ async function checkLinkedReturns(home,docs,person,save) {
     const owner=person[recipient];
     const identity={
       company:{...address,name:person.shares[index].name,ein:person.shares[index].ein,
-        sos:"20250000123"+index,activity:"Consulting",product:"Design",code:"541611",
-        caCode:"541611",started:"2021-04-07",caStarted:"2021-04-07",method:"cash"},
+        sos:"20250000123"+index,activity:"Janitorial",product:"Office cleaning",code:"561720",
+        caCode:"561720",started:"2021-04-07",caStarted:"2021-04-07",method:"cash"},
       representative:{...address,first:"Sam",last:"Lake",phone:"5595550100"},
       members:[{...person.address,name:[owner.first,owner.middle,owner.last].filter(Boolean).join(" "),ssn:owner.ssn,country:"United States",role:"manager"},
                {...address,name:"Other Partner",ssn:"56789012"+index,country:"United States",role:"otherMember"}]
