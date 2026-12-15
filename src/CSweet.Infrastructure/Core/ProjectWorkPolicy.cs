@@ -4,6 +4,7 @@ using CSweet.Domain.WorkManagement;
 using CSweet.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using System.Text.Json;
+using Shared = CSweet.WorkManagement.Contracts;
 
 namespace CSweet.Infrastructure.Core;
 
@@ -23,6 +24,15 @@ public sealed class ProjectWorkPolicy(CSweetDbContext db, TimeProvider clock)
     }
     public async Task RequireCapabilityWorkAsync(Guid org, Guid installation, string capability, System.Text.Json.JsonElement payload, CancellationToken ct)
     {
+        if (capability is Shared.ProjectPipelineCapabilities.Diagnose or Shared.ProjectPipelineCapabilities.Coordinate)
+        {
+            var builder = capability == Shared.ProjectPipelineCapabilities.Diagnose;
+            var coordination = builder ? null : payload.Deserialize<Shared.CoordinatePipelineRecovery>(JsonSerializerOptions.Web);
+            var failure = builder ? payload.Deserialize<Shared.PipelineFailure>(JsonSerializerOptions.Web) : coordination?.Failure;
+            if (failure == null || (!builder && coordination?.BoardId != failure.BoardId) ||
+                !await CanReadFailedBuildAsync(org, installation, failure, builder, ct))
+                throw new UnauthorizedAccessException("Build recovery requires the current failed reservation and assigned project responder.");
+        }
         if (capability == CSweet.WorkManagement.Contracts.ProjectPipelineCapabilities.Assess)
         {
             var request = payload.Deserialize<CSweet.WorkManagement.Contracts.AssessProjectPipeline>(JsonSerializerOptions.Web);
@@ -62,6 +72,38 @@ public sealed class ProjectWorkPolicy(CSweetDbContext db, TimeProvider clock)
         }
         if (Id("boardId") is { } board) { await RequireAsync(org, employee, board, ct); return; }
         throw new InvalidOperationException("project.required: Delivery requires an assigned project and its delivery ticket. Retain the request through project intake before dispatching work.");
+    }
+
+    // Recheck at lease as well as enqueue, including roles that can work outside a project.
+    private async Task<bool> CanReadFailedBuildAsync(Guid org, Guid installation, Shared.PipelineFailure failure,
+        bool builder, CancellationToken ct)
+    {
+        var project = failure.WorkstreamId;
+        if (!await WorkManagement.ProjectPipelines.GrantedAsync(db, installation, org, Shared.ProjectPipelineCapabilities.Read, ct) ||
+            !await WorkManagement.ProjectPipelines.RepositoryAllowedAsync(db, org, project, failure.RepositoryId, ct))
+            return false;
+        var request = await (from r in db.Set<PipelineRun>()
+            join p in db.Set<ProjectPipeline>() on r.PipelineId equals p.Id
+            join w in db.Workstreams on p.WorkstreamId equals w.Id
+            join b in db.WorkBoards on w.Id equals b.WorkstreamId
+            where r.Id == failure.RunId && r.BuildId == failure.BuildId && r.Status == "Failed" &&
+                r.CommitSha == failure.CommitSha && r.RepositoryId == failure.RepositoryId && r.WorkstreamId == project &&
+                p.OrganizationId == org && p.Status == "Active" && p.RepositoryId == r.RepositoryId && p.ApprovedBy != null &&
+                w.OrganizationId == org && w.Id == project && w.Status == WorkstreamStatus.Active &&
+                b.Id == failure.BoardId && b.OrganizationId == org && b.ArchivedAt == null &&
+                w.AccountableManagerOrganizationUserId == b.ManagerOrganizationUserId &&
+                db.Set<QualityReservation>().Any(q => q.RunId == r.Id && q.WorkstreamId == project &&
+                    q.Status == "Queued" && q.Digest == r.CommitSha)
+            select new { p.ActorId, p.InstallationId, b.ManagerOrganizationUserId }).SingleOrDefaultAsync(ct);
+        if (request == null || builder && request.InstallationId != installation) return false;
+        var actor = builder ? request.ActorId : request.ManagerOrganizationUserId;
+        return await db.CoreOrganizationUsers.AnyAsync(u => u.OrganizationId == org && u.Id == actor &&
+            u.AgentInstallationId == installation && u.IsActive && u.ArchivedAt == null &&
+            (!builder || db.WorkstreamSupervisionAssignments.Any(s => s.OrganizationId == org &&
+                s.WorkstreamId == project && s.SupervisorOrganizationUserId == u.Id && s.EndsAt == null) ||
+             db.TeamMemberships.Any(m => m.OrganizationId == org && m.OrganizationUserId == u.Id && m.EndedAt == null &&
+                db.WorkstreamTeamAssignments.Any(t => t.OrganizationId == org && t.WorkstreamId == project &&
+                    t.TeamId == m.TeamId && t.EndsAt == null))), ct);
     }
 
     private async Task RequireDeliveryAssignmentAsync(Guid org, Guid installation, Guid employee,
