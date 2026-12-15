@@ -23,7 +23,7 @@ public sealed partial class FreshTeamSprintJourneyTests
 
     // Live run 2026-12-09: Gabriel's roadmap ownership review expanded every cited evidence entry into each
     // commitment and the resulting record exceeded the 128,000-character operating-state limit. The planning
-    // task exhausted its retries and Sprint 2 was never planned. The review is now saved as a paged snapshot.
+    // task exhausted its retries and Sprint 2 was never planned. Operating state now pins a review document.
     [Fact, Trait("Category","AgentHarness")]
     public Task Neon_Breaker_oversized_ownership_review_is_saved_and_reused_after_restart() => NeonBreakerAsync(false, oversized: true);
 
@@ -182,10 +182,21 @@ public sealed partial class FreshTeamSprintJourneyTests
         var writes=team.CallsOf(platform.Gabriel).Where(c=>c.Capability==PlatformCapabilities.AgentOperatingStateWrite && c.Succeeded)
             .Select(c=>c.Arguments).ToArray();
         Assert.All(writes,w=>Assert.True(w.GetProperty("payload").GetRawText().Length<=AgentOperatingStateValidation.MaximumPayloadCharacters));
-        var pages=writes.Where(w=>w.GetProperty("schemaId").GetString()=="video-game.paged-snapshot.v1")
-            .Select(w=>w.GetProperty("payload").GetProperty("length").GetInt32()).ToArray();
-        Assert.Contains(pages,length=>length>AgentOperatingStateValidation.MaximumPayloadCharacters);
-        Assert.Contains(writes,w=>w.GetProperty("schemaId").GetString()=="video-game.planning-state-pointer.v1");
+        var pins = writes.Where(w => w.GetProperty("schemaId").GetString() == "game.review-document.v1")
+            .Select(w => w.GetProperty("payload").GetProperty("document")
+                .Deserialize<CollaborationDocumentReference>(JsonSerializerOptions.Web)!).Distinct().ToArray();
+        var reviews = new List<string>();
+        foreach (var pin in pins)
+        {
+            var document = await platform.Db.CoreArtifacts.SingleAsync(a => a.Id == pin.DocumentId);
+            if (document.DocumentType != "video-game.roadmap-ownership.v1") continue;
+            var revision = await platform.Db.ArtifactRevisions.SingleAsync(r =>
+                r.ArtifactId == pin.DocumentId && r.Id == pin.RevisionId);
+            Assert.Equal(pin.ContentSha256, revision.ContentSha256);
+            reviews.Add(revision.Content);
+        }
+        Assert.Contains(reviews, content => content.Length > AgentOperatingStateValidation.MaximumPayloadCharacters
+            && content.Contains(OversizedStatement(OversizedCommitments - 1), StringComparison.Ordinal));
     }
 
     internal sealed partial class PlanningTeam
