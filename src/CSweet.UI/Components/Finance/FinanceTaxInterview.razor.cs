@@ -11,6 +11,13 @@ public partial class FinanceTaxInterview
     [Parameter] public int Year { get; set; }
     [Parameter] public EventCallback<string> Stage { get; set; }
 
+    private const string MemberPrefix = @"\Ak1 (?<company>[a-z][a-z-]{0,19}) (?<owner>primary|spouse) ";
+    private const string MemberAlias = @"(?<member>[a-z][a-z-]{0,19})";
+    private const string ImportPattern = MemberPrefix + "import " + MemberAlias + @" [a-p]{16}\z";
+    private const string PreviewPattern = MemberPrefix + "preview " + MemberAlias + @"\z";
+    private bool ImportMember => Personal && Year == 2025 && Regex.IsMatch(Field, ImportPattern);
+    private bool PreviewMember => Personal && Year == 2025 && Regex.IsMatch(Field, PreviewPattern);
+
     // Replies are untrusted. The final line selects a known local control.
     // Never turn prose or an unknown field into an executable command.
     internal static string? ReadField(string title, string answer)
@@ -21,6 +28,19 @@ public partial class FinanceTaxInterview
             !lines[^1].StartsWith(marker, StringComparison.Ordinal) ||
             lines.Count(l => l.StartsWith(marker, StringComparison.Ordinal)) != 1) return null;
         var field = lines[^1][marker.Length..];
+        if (field.Length > 80) return null;
+        if (field.StartsWith("k1 ", StringComparison.Ordinal) && field.Split(' ').ElementAtOrDefault(3) is "preview" or "import")
+        {
+            if (title != "personal 2025") return null;
+            if (Regex.IsMatch(field, PreviewPattern)) return field;
+            var match = Regex.Match(field, ImportPattern);
+            if (!match.Success) return null;
+            var g = match.Groups;
+            var header = $"Preview only · 2025 · LLC {g["company"].Value} · member {g["member"].Value} → {g["owner"].Value}";
+            return lines[2] == header && lines.Contains($"Send “{field}” to import or “k1 cancel” to discard.") ? field : null;
+        }
+        if (field.EndsWith(" linked", StringComparison.Ordinal) && field.StartsWith("k1 ", StringComparison.Ordinal) &&
+            (title != "personal 2025" || !Regex.IsMatch(field, MemberPrefix + @"confirm( services)? linked\z"))) return null;
         if (field.Length is < 1 or > 64 || !Regex.IsMatch(field, @"\A[a-zA-Z0-9]+(?: [a-zA-Z0-9-]+)*\z")) return null;
         bool personal = title.StartsWith("personal ", StringComparison.Ordinal);
         if (!personal && (field is "jobs" or "properties" or "k1s" or "confirm w2" or "distinct w2" or "upload" or
@@ -109,6 +129,7 @@ public partial class FinanceTaxInterview
         "distinct w2" => "confirm distinct w2",
         "confirm w2" or "family confirm" or "qbi confirm" => Field,
         _ when Year == 2025 && Personal && Regex.IsMatch(Field, @"\Apassive (manual|confirm [0-9a-f]{12})\z") => Field,
+        _ when Year == 2025 && Personal && K1("confirm( services)? linked") => Field[..^" linked".Length],
         _ when Year == 2025 && Personal && K1("confirm services") => Field,
         _ when K1("confirm") || Rental("confirm") => Field,
         _ => null

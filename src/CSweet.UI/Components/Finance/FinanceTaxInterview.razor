@@ -35,6 +35,20 @@
         <button @onclick='() => Stage.InvokeAsync("schedulea clear")'>Clear Schedule A worksheet</button>
         <FinanceTaxOrganizer Year="Year" Personal="true" Stage="Stage" Focus="schedulea" />
     }
+    else if (ImportMember)
+    {
+        var entry = Field.Split(' ');
+        <strong>Check member @entry[4] of @entry[1] for the @entry[2] filer</strong>
+        <small>Compare the preview with both final K-1s. If box 14A needs adjustment, discard this preview and enter the amounts manually. Imported entries still need your review.</small>
+        <button @onclick="() => Stage.InvokeAsync(Field)">Review K-1 import</button>
+        <button @onclick='() => Stage.InvokeAsync("k1 cancel")'>Discard preview</button>
+    }
+    else if (PreviewMember)
+    {
+        <small>Recheck the LLC records before requesting a fresh preview. Your earlier amounts stay in place until you approve the replacement.</small>
+        <button @onclick="() => Stage.InvokeAsync(Field)">Review updated K-1</button>
+        <button @onclick='() => Stage.InvokeAsync("k1 cancel")'>Discard any pending preview</button>
+    }
     else if (Worksheet is { } sheet)
     {
         <FinanceTaxOrganizer Year="Year" Personal="Personal" Stage="Stage" Focus="@sheet" />
@@ -58,7 +72,7 @@
             <button @onclick="() => Stage.InvokeAsync(confirmation)">@(Field == "distinct w2" ? "Review as a separate W-2" : "Review W-2 confirmation")</button>
             <button @onclick='() => Stage.InvokeAsync("discard w2")'>Review rejection</button>
         }
-        else if (K1("confirm services"))
+        else if (K1("confirm services( linked)?"))
         {
             <small>Check boxes 4a and 4c match, 4b is zero and all of boxes 1 and 4a belong in nonpassive income and box 14 code A. Keep service pay out of QBI.</small>
             <button @onclick="() => Stage.InvokeAsync(confirmation)">Review service payment confirmation</button>
@@ -227,12 +241,13 @@
             </details>
         }
     }
-    @if (Personal && Year == 2025 && (Field is "prior review" or "records" or "complete" ||
+    @if (Personal && Year == 2025 && !ImportMember && !PreviewMember && (Field is "prior review" or "records" or "complete" ||
         Field.StartsWith("passive ") || Field.StartsWith("rental ") || Field.StartsWith("k1 ")))
     {
-        @if (K1("losses") || K1("confirm") || K1("treatment"))
+        @if (K1("losses") || K1("confirm( linked)?") || K1("treatment"))
         {
-            <FinancePartnerBasis @key="Field" Source="@(Field[..Field.LastIndexOf(' ')])" Stage="Stage" />
+            var basisStep = Confirmation ?? Field;
+            <FinancePartnerBasis @key="Field" Source="@(basisStep[..basisStep.LastIndexOf(' ')])" Stage="Stage" />
         }
         <FinancePriorPassive @key="(Field, Year)" Stage="Stage" />
     }

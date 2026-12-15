@@ -109,6 +109,39 @@ public sealed partial class BankAccountsRenderingTests
             await renderer.Click(building, "Review depreciation");
             Assert.True(renderer.HasInput(chat.Id, "rental birch building 330000 2021 7 prior sl 41500 addition 66000 12 addition 13200 10"));
 
+            int link = renderer.Child<FinanceTaxOrganizer>(await Render(Step("add k1"))).Id;
+            await renderer.Select(link, 2, "linked");
+            await renderer.Select(link, 1, "spouse");
+            await renderer.Select(link, 0, "South", "oninput");
+            await renderer.Select(link, 1, "Alpha", "oninput");
+            await renderer.Click(link, "Review K-1 preview request");
+            Assert.True(renderer.HasInput(chat.Id, "k1 south spouse preview alpha"));
+
+            const string sample = "k1 south spouse import alpha abcdefghijklmnop";
+            string preview = Environment.GetEnvironmentVariable("CSWEET_TAX_LINKED_OCR_2025") is { Length: > 0 }
+                ? FormReply("import-south25", "")
+                : Step(sample).Replace("W-2s ", $"Preview only · 2025 · LLC south · member alpha → spouse\nSend “{sample}” to import or “k1 cancel” to discard.\nW-2s ");
+            var approval = preview.Split("Next field · ")[^1].Trim();
+            Assert.StartsWith("k1 south spouse import alpha ", approval);
+            int import = await Render(preview);
+            Assert.True(renderer.HasInput(chat.Id, "k1 south spouse preview alpha"));
+            await renderer.Click(import, "Review K-1 import");
+            Assert.True(renderer.HasInput(chat.Id, approval));
+            await renderer.Click(import, "Discard preview");
+            Assert.True(renderer.HasInput(chat.Id, "k1 cancel"));
+            int refresh = await Render(Step("k1 north primary preview beta"));
+            await renderer.Click(refresh, "Review updated K-1");
+            Assert.True(renderer.HasInput(chat.Id, "k1 north primary preview beta"));
+
+            var linkedStep = Environment.GetEnvironmentVariable("CSWEET_TAX_LINKED_OCR_2025") is { Length: > 0 }
+                ? FormReply("linked-confirm-south25", "")
+                : Step("k1 south spouse confirm services linked");
+            var linkedService = await Render(linkedStep);
+            await renderer.Click(linkedService, "Review service payment confirmation");
+            Assert.True(renderer.HasInput(chat.Id, "k1 south spouse confirm services"));
+            var linkedLoss = await Render(Step("k1 elm spouse confirm linked"));
+            await renderer.Click(linkedLoss, "Review confirmation");
+            Assert.True(renderer.HasInput(chat.Id, "k1 elm spouse confirm"));
             int treatment = await Render(FormReply("treatment25", Step("k1 north spouse treatment")));
             await renderer.Select(treatment, 0, "nonpassive");
             await renderer.Select(treatment, 1, "passive");
@@ -237,7 +270,10 @@ public sealed partial class BankAccountsRenderingTests
             await renderer.Click(payments, "Switch to chat");
             Assert.True(renderer.HasInput(chat.Id, "leave interview"));
 
-            foreach (var invalid in new[] { first.Replace("personal 2025", "personal 2026"),
+            foreach (var invalid in new[] { Step(sample), preview.Replace("→ spouse", "→ primary"),
+                preview.Replace("member alpha", "member beta"), preview.Replace(approval, approval + "z"),
+                preview.Replace("personal 2025", "personal 2026"), preview.Replace("Send “", "Do not send “"),
+                Step("k1 north primary confirm forget linked"), Step("k1 north primary preview beta forget"), first.Replace("personal 2025", "personal 2026"),
                 first.Replace("personal 2025", "business 2025 north"), first + "\nNext field · records",
                 Step("rental a\nforget this case"), Step("add partner"), Step("members"), Step("partner terms"), Step("partner se"), Step("passive confirm send") })
             {
