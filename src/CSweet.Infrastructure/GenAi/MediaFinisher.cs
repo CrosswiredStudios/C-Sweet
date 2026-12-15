@@ -24,6 +24,7 @@ public static class MediaFinisher
             plan.Exports.Count * plan.Variants > 4 || plan.Quality is not ("draft" or "standard" or "production") ||
             sources is < 0 or > 8 || plan.Style?.Length > 500 || plan.DelayMinutes is < 0 or > 1440)
             throw new ArgumentException("Choose a quality mode and one to four total outputs.");
+        plan.Control?.Validate(plan, sources);
         if (plan.ReferenceVideo && (plan.Local || !plan.LocalOnly || plan.Combine!="single" || plan.Variants!=1 ||
             plan.FirstLast || plan.GenerateAudio || plan.Shots!=null || plan.ImageTool!=null || (!rendered && sources is <1 or >4) ||
             plan.Exports.Any(e=>e==null || e.Frame!=null || e.Format is not (null or "mp4" or "webm"))))

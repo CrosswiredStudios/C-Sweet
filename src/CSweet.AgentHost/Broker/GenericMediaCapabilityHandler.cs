@@ -101,6 +101,10 @@ public sealed class GenericMediaCapabilityHandler(CSweetDbContext db, IGenAiJobS
                 imageTools = profile.ProviderType == GenAiProviderType.ComfyUiLocal,
                 characterSwapOperations = group.Where(o => profile.ProviderType == GenAiProviderType.ComfyUiLocal &&
                     o.OperationType == GenAiOperationType.ImageEditing && ReferenceWorkflow.IsSwap(o.TemplateJson)).Select(o=>o.Id).ToArray(),
+                controlOperations = group.Where(o => profile.ProviderType == GenAiProviderType.ComfyUiLocal &&
+                    o.OperationType is GenAiOperationType.ImageEditing or GenAiOperationType.VideoEditing &&
+                    ReferenceWorkflow.IsControl(o.TemplateJson, o.OperationType == GenAiOperationType.VideoEditing, o.OutputSelector))
+                    .Select(o => o.Id).ToArray(),
                 referenceVideoOperations = group.Where(o => profile.ProviderType == GenAiProviderType.ComfyUiLocal &&
                     o.OperationType == GenAiOperationType.VideoEditing && ReferenceWorkflow.IsVideo(o.TemplateJson)).Select(o=>o.Id).ToArray(),
                 referenceOperations = group.Where(o=>profile.ProviderType == GenAiProviderType.ComfyUiLocal &&

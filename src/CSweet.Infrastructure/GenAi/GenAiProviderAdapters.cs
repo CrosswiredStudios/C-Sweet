@@ -145,11 +145,19 @@ public abstract class ComfyUiGenAiProviderAdapter(IHttpClientFactory clients) : 
         var plan = request.Production;
         var swap = plan?.ImageTool == "character-swap";
         var reference = plan?.ReferenceVideo == true;
+        if (plan?.Control != null || ReferenceWorkflow.HasControl(operation.TemplateJson))
+        {
+            if (plan?.Control == null || request.MaskAssetId.HasValue ||
+                operation.OperationType is not (GenAiOperationType.VideoEditing or GenAiOperationType.ImageEditing) ||
+                !ReferenceWorkflow.IsControl(operation.TemplateJson, operation.OperationType == GenAiOperationType.VideoEditing, operation.OutputSelector))
+                throw new GenAiProviderException("invalid_workflow", "Choose a matching control workflow.");
+            plan.Control.Validate(plan, sourceFileNames.Count);
+        }
         if (swap != ReferenceWorkflow.IsSwap(operation.TemplateJson) || reference != ReferenceWorkflow.IsVideo(operation.TemplateJson) ||
             swap && sourceFileNames.Count != 2 || reference && sourceFileNames.Count is < 1 or > 4)
             throw new GenAiProviderException("invalid_workflow","Choose the dedicated workflow matching the requested reference inputs.");
         // H3 keyframe latents require paired 16-pixel patches. The export remains exact.
-        if (plan!=null && (reference || operation.TemplateJson!.Contains("MiniMaxH3ImageToVideo",StringComparison.Ordinal) ||
+        if (plan!=null && (plan.Control != null || reference || operation.TemplateJson!.Contains("MiniMaxH3ImageToVideo",StringComparison.Ordinal) ||
             operation.TemplateJson.Contains("MiniMaxH3ImageConditioning",StringComparison.Ordinal)))
         {
             int? Canvas(int? n) => n switch {
@@ -162,6 +170,7 @@ public abstract class ComfyUiGenAiProviderAdapter(IHttpClientFactory clients) : 
         var workflow = GenAiAdapterHelpers.RenderTemplate(operation.TemplateJson!, request);
         for (var index = 0; index < sourceFileNames.Count; index++)
             workflow = workflow.Replace($"{{{{source_asset_{index}}}}}", GenAiAdapterHelpers.JsonStringContent(sourceFileNames[index]), StringComparison.Ordinal);
+        if (plan?.Control is { } guide) return ComfyControlTools.Render(workflow, guide);
         if (!swap && request.Production?.ImageTool is { } tool)
             workflow = ComfyImageTools.Render(workflow, operation.OutputSelector!, sourceFileNames, tool);
         if (plan is { FirstLast:true } or { GenerateAudio:true } or { ReferenceVideo:true })
@@ -199,7 +208,13 @@ public abstract class ComfyUiGenAiProviderAdapter(IHttpClientFactory clients) : 
         var client = clients.CreateClient("GenAi");
         if (!Cloud) await CheckResourcesAsync(client,profile,operation,apiKey,cancellationToken);
         var uploadedNames = new List<string>(inputs.Count);
-        if (request.Production?.ReferenceVideo==true || request.Production?.ImageTool=="character-swap")
+        if (request.Production?.Control is { } guide)
+        {
+            if (Cloud || inputs.Count != 1)
+                throw new GenAiProviderException("invalid_source", "Choose one still guide on local ComfyUI.");
+            guide.Validate(request.Production, inputs.Count);
+        }
+        if (request.Production?.Control != null || request.Production?.ReferenceVideo==true || request.Production?.ImageTool=="character-swap")
         {
             var ids = request.SourceAssetIds ?? [];
             if (ids.Count!=inputs.Count || ids.Distinct().Count()!=ids.Count || ids.Any(id=>!inputs.ContainsKey(id)))
@@ -207,7 +222,7 @@ public abstract class ComfyUiGenAiProviderAdapter(IHttpClientFactory clients) : 
             // Render in request order even if storage returned a differently ordered dictionary.
             inputs = ids.ToDictionary(id=>id,id=>inputs[id]);
         }
-        if (request.Production is { FirstLast:true } or { ReferenceVideo:true })
+        if (request.Production is { Control:not null } or { FirstLast:true } or { ReferenceVideo:true })
             foreach (var input in inputs.Values)
                 await MediaFinisher.CheckImageInputAsync(input,"reference",cancellationToken);
         if (request.Production?.ImageTool is { } tool)
