@@ -9,7 +9,7 @@ namespace CSweet.TaxEngine.Forms;
 
 public static partial class ReturnForms2026
 {
-    private const string OfficialPin = "A3071A443418B7B50A4F9A4C3A48F65146CD5403D6A569E5CAE3A3F940CC14ED";
+    private const string OfficialPin = "C142E373820ADAD0EBC5BDD60142479319747176D88D58F417D5E85B4DDCF076";
     private const string Witness = "CA-W2/1 ", WagePayments = "CA-W2/2 ", SchedulePayments = "CA-E/2 ";
 
     private const string ScheduleWitness = "CA-E/1 ", Roster = "CA-ROWS/1 ", EntityWitness = "CA-LLC/1 ";
@@ -424,7 +424,7 @@ public static partial class ReturnForms2026
             caseTitle = title, business, members, properties = order?.Properties ?? [], owners = order?.Owners ?? [],
             serviceShares = order?.Services ?? [], annualShares = order?.Annual ?? [],
             differingPrior = order != null && !order.Prior.SequenceEqual(order.StatePrior),
-            differingBasis = order != null && order.Basis.Any(b => b is { Separate: true }),
+            differingBasis = order != null && order.Basis.Any(b => b != null && b.Opening != b.StateOpening),
             qualified = order?.Qualified ?? 0, joint = !business && sheets.Single(x => x.Kind == "1040").Get("status") == 2,
             interestPayers = bank?.Payers ?? [],
             kids = evidence?.Children ?? 0, jobs = evidence?.Jobs ?? [], lines,

@@ -45,7 +45,7 @@
         {
             <details>
                 <summary>California LLC annual tax adjustment</summary>
-                <small>Use the final Schedule K-1 (568) line 1 column (c) for this member. Verify the matching nondeductible annual tax on line 18c. Enter zero to remove an earlier addition. Confirm the K-1 again after saving.</small>
+                <small>Use the final Schedule K-1 (568) line 1 column (c) for this member. Verify the matching nondeductible annual tax on line 18c. For a loss, check how much California basis remains for the loss after this expense. Enter zero to remove an earlier addition. Confirm the K-1 again after saving.</small>
                 <label>Member’s share in whole dollars
                     <input inputmode="numeric" maxlength="8" autocomplete="off" @bind="_value" @bind:event="oninput" />
                 </label>
@@ -167,7 +167,7 @@
         {
             @if (AnnualTax)
             {
-                <small>Check federal Form 1065 line 14. Enter the full annual LLC tax deducted there or zero if excluded. Keep the LLC fee and payment credit separate.</small>
+                <small>Check federal Form 1065 line 14. Enter the full annual LLC tax deducted there or zero if excluded. Check the allocation against the fixed profit or loss percentages. Keep the LLC fee and payment credit separate.</small>
             }
             <label>@(Field is "miles1" or "miles2" ? "Business miles" : "Reviewed amount in USD")
                 <input inputmode="decimal" maxlength="11" placeholder="0.00" autocomplete="off" @bind="_value" @bind:event="oninput" />

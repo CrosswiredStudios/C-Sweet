@@ -21,6 +21,8 @@ public static partial class ReturnForms2026
     {
         internal List<RentalAsset> Assets { get; } = [];
         internal List<LossRecord> LossRecords { get; } = [];
+        internal int AnnualIncomeChange => Annual.Index().Sum(p => Basis[p.Index] is { } b
+            ? (int)b.Adjustment.Income : p.Item);
 
         internal static ActivityOrder Read(string line)
         {
@@ -53,11 +55,12 @@ public static partial class ReturnForms2026
                 }
                 if (prior.All(n => n == 0) && statePrior.All(n => n == 0)) throw Invalid();
             }
-            var limits = ReadBasis(basis, owners);
+            var sharesByMember = AnnualMemberShares(annual, owners);
+            var limits = ReadBasis(basis, owners, sharesByMember);
             bool separate = !prior.SequenceEqual(statePrior) || limits.Any(b => b is { Separate: true });
-            if (separate != (allocation.Length > 0) || separate && !losses) throw Invalid();
+            if ((separate && losses) != (allocation.Length > 0)) throw Invalid();
             return new(properties, owners, count[0] - '0', losses, buildings, earnings, ServiceShare.Read(services, owners),
-                AnnualMemberShares(annual, owners), prior, statePrior, allocation, limits);
+                sharesByMember, prior, statePrior, allocation, limits);
         }
     }
 

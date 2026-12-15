@@ -997,7 +997,12 @@ def check_archive(target, data, filled, print_check, notices):
                 check("Annual LLC tax" in text and "Line 18c" in text and f"{amount}.00" in text, "annual tax statement")
             elif path == ca:
                 if annual:
-                    check(re.search(r"Taxes and licenses\s*200(?![\d,])", text), "California deductible taxes")
+                    remaining = data["lines"]["1065"]["14"] - annual
+                    if remaining:
+                        check(re.search(r"Taxes and licenses\s*" + f"{remaining:,}" + r"(?![\d,])", text),
+                              "California deductible taxes")
+                    else:
+                        check("Taxes and licenses" not in text, "the annual tax cannot remain in state deductions")
                 check("Form 568" in text and "California SOS 202500001234" in text and
                       "Total other deductions" in text and f"{other:,}" in text and "Rent" in text, "state expenses")
             else:
@@ -1335,7 +1340,7 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
             if data["business"] and "J0" in data["lines"]["K1-01"]:
                 optional.add("B1")
             check(set(data["originals"]) == {k.split("-")[0] for k in transfers} | optional, "unused original")
-            if browser and sample in ("four-loss25","five-loss25","ca-five-loss25","covered-loss25","split-mixed25","split-state25","split-us25","split-higher25","split-closing25","state-prior25","federal-prior25","only-ca25","only-us25","combined25","mixed25","offset25","annual-north25","annual-household25","service-north25","service-household25","surtaxes25","withheld25","operating25","payroll-credit25","payroll-extension25","payroll-household25","family25", "ocr-family25", "installments25", "wages25", "annual-due25", "fee-due25", "single25", "care25", "workpay25", "bank25", "ca-only25", "both-itemized25", "ocr-itemized25", "election25", "estimates25", "books25", "improvements25", "prior25", "basis25"):
+            if browser and sample in ("expense-llc25","expense-family25","expense-full25","expense-excess25","expense-zero25","expense-turn25","expense-profit25","four-loss25","five-loss25","ca-five-loss25","covered-loss25","split-mixed25","split-state25","split-us25","split-higher25","split-closing25","state-prior25","federal-prior25","only-ca25","only-us25","combined25","mixed25","offset25","annual-north25","annual-household25","service-north25","service-household25","surtaxes25","withheld25","operating25","payroll-credit25","payroll-extension25","payroll-household25","family25", "ocr-family25", "installments25", "wages25", "annual-due25", "fee-due25", "single25", "care25", "workpay25", "bank25", "ca-only25", "both-itemized25", "ocr-itemized25", "election25", "estimates25", "books25", "improvements25", "prior25", "basis25"):
                 guide = Path(root) / "Start.html"
                 guide.write_bytes(page.encode("utf-8"))
                 test = Path(__file__).with_name("verify-offline-guide.cjs")
@@ -1516,6 +1521,43 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
                 for name, amount in expected.items():
                     check(any((n == name or n.endswith("." + name + "[0]")) and v == str(amount)
                               for n, v in pairs), f"{sample} {key} {name}")
+            if sample.startswith("expense-"):
+                if data["business"]:
+                    expected = {
+                        "1065":{"f1_34":800, "f1_45":-20000},
+                        "CA568":{"Form 568 - "+str(n):v for n,v in [
+                            (4041,49200),(4042,49200),(4043,-19200),(5003,-19200),(5106,800),(6081,-19200),(6085,-20000)]}
+                    }
+                    for i, (ordinary, share) in enumerate([(-12000,480),(-8000,320)],1):
+                        expected[f"K1-{i:02}"] = {"f1_34":ordinary}
+                        expected[f"CAK1-{i:02}"] = {"Sch K-1 (568) Form - "+str(n):v for n,v in [
+                            (2012,ordinary),(2013,share),(2014,ordinary+share),(3072,share),(3073,share)]}
+                else:
+                    federal, change, schedule, released, passive = {
+                        "expense-family25":(105000,0,-15000,4375,True),
+                        "expense-full25":(103000,480,3000,5000,True),
+                        "expense-excess25":(107800,200,7800,200,True),
+                        "expense-zero25":(108000,0,8000,0,False),
+                        "expense-turn25":(107700,480,7700,300,True),
+                        "expense-profit25":(108000,180,8000,0,False)
+                    }[sample]
+                    check(("CAAdj" in filled) == bool(change), "Schedule CA income difference")
+                    for doc in ("8582","CA3801"):
+                        check((doc in filled) == passive, "unexpected loss schedule set")
+                    expected = {
+                        "1040":{"f1_75":federal,"f2_01":federal}, "S1":{"f1_09":schedule},
+                        "E":{"f2_78":schedule, "f2_15":released}, "8812":{"f1_19":4400},
+                        "CA540":{"540_form_2019":federal, "540_form_2023":federal+change},
+                        "CAAdj":{"540ca_form - 1064":change,"540ca_form - 4034":change},
+                        "CA3801":{"3801_2102":schedule+change,"3801_2103":schedule,"3801_2104":change}
+                    }
+                    if sample == "expense-family25":
+                        expected["CA3801"].update({"3801_2084":-1231, "3801_2085":-4375})
+                verify_fields(expected.get(key, {}))
+                if jar:
+                    roundtrip(jar, binary, xml, values, key)
+                print(label, key, len(pairs), "original and field data verified", flush=True)
+                continue
             if sample in ("four-loss25","five-loss25","ca-five-loss25","covered-loss25"):
                 covered = sample == "covered-loss25"
                 check("CAAdj" not in filled and "8582" in filled and "CA3801" in filled, "wrong schedule set")
@@ -2038,7 +2080,7 @@ if __name__ == "__main__":
             logging.getLogger("pypdfium2._helpers.document").setLevel(logging.ERROR)
     if opts.pdfbox:
         check(hashlib.sha512(opts.pdfbox.read_bytes()).hexdigest() == PDFBOX_SHA512, "Unrecognized PDFBox binary")
-    samples = ["four-loss25","five-loss25","ca-five-loss25","covered-loss25","split-mixed25","split-state25","split-us25","split-higher25","split-closing25","state-prior25","federal-prior25","only-ca25","only-us25","combined25","mixed25","offset25","annual-north25","annual-south25","annual-household25","service-north25","service-south25","service-household25","zero-investment25","interest-surtax25","phased-credit25","reduced-credit25","surtaxes25","withheld25","operating25","payroll-credit25","payroll-extension25","payroll-household25","installments25","annual-due25","fee-due25","care25","care-low25","workpay25","tips25","overtime25","bank-cents25","high-cents25","bank25", "bank-loss25", "bank-threshold25", "high-131499-25", "high-131500-25", "high-180000-25", "fees25", "ca-only25", "both-itemized25", "federal-only25", "neither25", "roster25","election25","extension25", "estimates25", "rounded-payments25", "wages25", "family25", "single25", "household25", "qbi25", "north25", "south25", "loss25", "prior25", "released25", "partner-prior25", "members25", "payroll25", "earnings25", "cap25", "improvements25", "statement25", "books25", "negative-llc25", "basis25", "basis-0-25", "basis-3000-25", "basis-5000-25"] + (["ocr-workpay25","ocr-bank25", "ocr-itemized25", "ocr-family25", "ocr-activity25", "ocr-earnings25", "ocr-improvements25", "ocr-prior25", "ocr-basis25", "ocr-estimates25"] if opts.windows_ocr else [])
+    samples = ["expense-llc25","expense-family25","expense-full25","expense-excess25","expense-zero25","expense-turn25","expense-profit25","four-loss25","five-loss25","ca-five-loss25","covered-loss25","split-mixed25","split-state25","split-us25","split-higher25","split-closing25","state-prior25","federal-prior25","only-ca25","only-us25","combined25","mixed25","offset25","annual-north25","annual-south25","annual-household25","service-north25","service-south25","service-household25","zero-investment25","interest-surtax25","phased-credit25","reduced-credit25","surtaxes25","withheld25","operating25","payroll-credit25","payroll-extension25","payroll-household25","installments25","annual-due25","fee-due25","care25","care-low25","workpay25","tips25","overtime25","bank-cents25","high-cents25","bank25", "bank-loss25", "bank-threshold25", "high-131499-25", "high-131500-25", "high-180000-25", "fees25", "ca-only25", "both-itemized25", "federal-only25", "neither25", "roster25","election25","extension25", "estimates25", "rounded-payments25", "wages25", "family25", "single25", "household25", "qbi25", "north25", "south25", "loss25", "prior25", "released25", "partner-prior25", "members25", "payroll25", "earnings25", "cap25", "improvements25", "statement25", "books25", "negative-llc25", "basis25", "basis-0-25", "basis-3000-25", "basis-5000-25"] + (["ocr-workpay25","ocr-bank25", "ocr-itemized25", "ocr-family25", "ocr-activity25", "ocr-earnings25", "ocr-improvements25", "ocr-prior25", "ocr-basis25", "ocr-estimates25"] if opts.windows_ocr else [])
     check(len(samples) == len(set(samples)), "duplicate verification case")
     cases = [(opts.folder, opts.forms, sample, opts.pdfbox, opts.browser, opts.print_check) for sample in samples]
     if opts.workers == 1:

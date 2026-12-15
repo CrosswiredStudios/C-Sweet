@@ -90,7 +90,7 @@ For 2026, `Test-TaxEdition.ps1` also verifies the separate wage draft. Review `W
 2. Run `python scripts/test-wage-profile.py` to check invalid years, overlapping positions, role of private fields and regenerated mappings. After source review run `python scripts/build-wage-draft.py artifacts/public-forms/2026/f1040.pdf artifacts/public-forms/2026/p1040.pdf` and review the diff. It regenerates the PDF, binary table and `WageLayout2026.g.cs` with hashes, UI labels and PDF field groups. Append `--check` to compare all three without writing. The tool currently accepts only the reviewed 2026 edition.
 3. Check the independent positions in `verify-wage-draft.py` against the original, including the total on 24c, estimates on 26 and amounts on 33–37. Seven synthetic PDFs exercise ordinary and payment cases. Recheck both the field values and the printed amounts after regenerating. Inspect the actual rendered pages with form annotations enabled. The 2026 scope excludes penalties, former spouse allocations, split bank deposits and extension payments.
 
-For two additional PDFs, run the following in PowerShell 7 on Windows with a local OCR language installed. Keep the matching TaxPrep checkout at version 0.37.0 or newer.
+For two additional PDFs, run the following in PowerShell 7 on Windows with a local OCR language installed. Keep the matching TaxPrep checkout at version 0.38.0 or newer.
 
 ```powershell
 ./scripts/Test-TaxEdition.ps1 -Year 2026 -TaxPrepRoot ../CSweet.Agent.Finance.TaxPrep -DownloadPublicForms -WindowsOcr
@@ -238,7 +238,7 @@ The [2025 household walkthrough](finance-filing.md#medicare-and-investment-incom
 
 ## Testing the 2025 transfer
 
-Use TaxPrep 0.37.0 with this client. `scripts/build-official-kit.py` consumes the same pinned 2025 files including Schedule EIC, Schedule 3 and Schedule B-2 and checks the agent table digests. After reviewing a new edition, regenerate the original form resource separately, inspect each widget and update `ReturnForms2026.OfficialPin` only after verification. Use `--check` for read-only comparison.
+Use TaxPrep 0.38.0 with this client. `scripts/build-official-kit.py` consumes the same pinned 2025 files including Schedule EIC, Schedule 3 and Schedule B-2 and checks the agent table digests. After reviewing a new edition, regenerate the original form resource separately, inspect each widget and update `ReturnForms2026.OfficialPin` only after verification. Use `--check` for read-only comparison.
 
 ```powershell
 python scripts/build-official-kit.py artifacts/public-forms/2025 ../CSweet.Agent.Finance.TaxPrep --check
@@ -274,7 +274,7 @@ For 2025, use the [LLC and member walkthrough](finance-filing.md#california-annu
 
 ### Annual service payment checks
 
-The 2025 baseline uses TaxPrep 0.37.0 and forms revision 22. See the [worked business and household example](finance-filing.md#guaranteed-payments-for-services). Keep these checks separate from the interview for the next year until the agency releases and all affected paths have been verified.
+The 2025 baseline uses TaxPrep 0.38.0 and forms revision 23. See the [worked business and household example](finance-filing.md#guaranteed-payments-for-services). Keep these checks separate from the interview for the next year until the agency releases and all affected paths have been verified.
 
 1. Check the year’s [Form 1065 instructions](https://www.irs.gov/pub/irs-prior/i1065--2025.pdf), [recipient instructions](https://www.irs.gov/pub/irs-prior/i1065sk1--2025.pdf), [Form 8995 instructions](https://www.irs.gov/pub/irs-prior/i8995--2025.pdf), [California Form 568](https://www.ftb.ca.gov/forms/2025/2025-568.pdf) and [California booklet](https://www.ftb.ca.gov/forms/2025/2025-568-booklet.html). Record the new sources, eligibility, self-employment worksheet and treatment of capital accounts. Recheck partial payments, passive activity, expense timing, distribution codes and exclusions.
 2. Review TaxPrep `ServicePaymentIssue`, `MemberNetMatches` and `ServiceCandidate`. Require the split, each member’s box 14 and explicit confirmation for the correct recipient. Use `GuaranteedServices2025AChangedSplitReopensInvestmentReviewEvenWhenTotalsMatch` to check that a correction reopens the Form 8995 and Form 8960 decisions even when total earnings do not change. Verify ordinary profit excludes payments already in expenses. Validate section 199A amounts separately.
@@ -344,12 +344,24 @@ The offline `passiveNames` and `passiveLabels` functions pair the local names wi
 
 `RecordLosses` supplies the guide and the alias-only loss CSV from the same checked allocation results. Retain two rows per affected activity even when only one jurisdiction has a loss or the entire amount is held by basis. For `split-mixed25`, compare the separate basis suspensions of $5,000 and $10,000 to the passive balances of $3,200 and $750. The four amounts represent different limits and jurisdictions. `verify-offline-guide.cjs` checks the cash and passive reconciliations, and compares identified and redacted downloads byte for byte.
 
+### Annual tax on a partnership loss
+
+For the next edition, check [R&TC section 17220](https://leginfo.legislature.ca.gov/faces/codes_displaySection.xhtml?sectionNum=17220.&lawCode=RTC), the [568 booklet](https://www.ftb.ca.gov/forms/2025/2025-568-booklet.html), the [member instructions](https://www.ftb.ca.gov/forms/2025/2025-568-k-1-instructions.html) and [partner basis worksheet](https://www.irs.gov/pub/irs-prior/i1065sk1--2025.pdf#page=7) for the target year. Compare California Form 3801 Step 4 to Schedule CA and Form 540.
+
+1. Update the reviewed edition's `California.AnnualTax`, limits and tables. Regenerate the Finance limits. Keep the payment record separate from the amount verified as a federal deduction. Never infer one from the other.
+2. Review `BusinessAssembly.annualTax`, `AnnualTaxFields` and `PersonalAssembly.partnershipLoss` in the forms profile. Confirm the fixed allocation and the order of the income, cash, expense, ordinary loss and passive tests. The assembly validator rejects a reordered worksheet. If law changes the method, add a separately tested method and keep existing editions reproducible.
+3. `PartnerLossAdjustment.Calculate` accepts the verified recipient amount. The agent adds the state admitted, held and closing amounts to the transfer, then the line 18c amount and excess. Finance rebuilds all five figures from the opening, cash movements, federal loss and separate member allocation. Entries without a reclassification retain their prior layout.
+4. Test each limit independently. Include a California profit against a federal loss and a zero-basis case with no passive release. Compare net taxable changes with any change in allowed losses. Only adjusted loss cases extend the CSV with `AnnualTax` and `ExpenseExcess`. Follow the [worked example](finance-filing.md#example-with-a-passive-loss).
+
 ### 2025 loss regression evidence
 
-TaxPrep 0.37.0, Calculations 0.4.0 and Finance form revision 22 were exercised together. The filtered `Category=AgentHarness` run passed 514 agent and 104 Finance cases. The table lists selected cases within those totals. The browser and print checks used synthetic data. The independent standalone Finance run passed 215 cases.
+TaxPrep 0.38.0, Calculations 0.5.0 and Finance form revision 23 were exercised together. The filtered `Category=AgentHarness` run passed 520 agent and 111 Finance cases. The table lists selected cases within those totals. The browser and print checks used synthetic data. The independent standalone Finance run passed 222 cases.
 
 | Harness scenario | Cases passed | Verified result |
 | --- | ---: | --- |
+| `AnnualLoss2025UsesLlcLossInterestsAndTransfersBothK1AmountsToFamily` | 1 | A 60% loss share flowed into a joint return with two children and two rentals. Changing the annual tax invalidated the previous loss approval. |
+| `AnnualLoss2025ReconcilesBasisBeforePassiveRelease` | 5 | Tested a fully covered loss, limited basis, zero basis and a change from loss to profit with and without opening basis. |
+| `Finance2025AnnualLossChecksTaxReclassificationAndRejectsAlteredAmounts` | 7 | Verified member amounts, separate basis records, return totals and rejection of altered transfer rows. |
 | `WindowsOcrSyntheticPhotoToCaliforniaKit` | 1 | Windows OCR read a synthetic wage image. After scripted user confirmation, the harness transferred two generated LLC shares to a household with two children and two rentals. |
 | `CaliforniaAnnualTax2025TwoBusinessesWithServiceIncomeAndRentalLosses` | 1 | The service payments entered modified income and both member additions reached California. |
 | `CaliforniaPrior2025SeparateCarryoversRequireReviewAndReleaseOnce` | 4 | Different openings, including a zero on one side, invalidated previous approval after edits. |
@@ -365,7 +377,7 @@ Model responses in deterministic scenarios are scripted. The OS OCR runs use loc
 
 ### Annual passive loss checks
 
-1. Verify federal modified income and state conformity against the instructions below. Review the edition’s `Passive` values. `CSweet.TaxEngine.Calculations` 0.4.0 calculates whole-dollar allocations from the supplied limits. `PassiveLoss.Calculate` accepts only rows that have passed the caller’s basis, participation and at-risk checks.
+1. Verify federal modified income and state conformity against the instructions below. Review the edition’s `Passive` values. `CSweet.TaxEngine.Calculations` 0.5.0 calculates whole-dollar allocations from the supplied limits. `PassiveLoss.Calculate` accepts only rows that have passed the caller’s basis, participation and at-risk checks.
 2. Recheck both spouse allocations and service payments. The federal calculation uses the nonpassive amount including qualifying guaranteed payments. For the supported California resident calculation use federal modified income and substitute state passive shares and prior balances. Include both passive and nonpassive Schedule E amounts in FTB 3801 Step 4. Check the net difference before transferring it to Schedule CA. An annual LLC addition can be offset in full.
 3. Check `PassiveAdjustmentFields` against the printed B and C columns on Schedule CA lines 5, 10 and 27. Verify Form 540 lines 14–17. Keep current property income, federal allowed loss, state allowed loss and both ending balances distinct. Recheck eligibility before applying any filing exception.
 4. Run `CaliforniaAnnualTax2025TwoBusinessesWithServiceIncomeAndRentalLosses`, `CaliforniaAnnualTax2025PassiveIncomeReleasesOnlyStateLosses`, `CaliforniaPrior2025SeparateCarryoversRequireReviewAndReleaseOnce` and both `Finance2025CaliforniaPassiveAdjustment` journeys. Check corrections, a zero on either side, mixed passive and nonpassive recipients and an offset that eliminates the state addition. Compare each form and both print sets. Regenerate prior drafts with guaranteed service payments from the revised preview.

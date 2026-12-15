@@ -7,15 +7,17 @@ public static partial class ReturnForms2026
     // Reconcile the original loss with outside basis before testing the
     // Schedule E deduction. A prior passive loss does not use basis twice.
     private sealed record PartnerBasis(int Loss, int Opening, int Added, int Withdrawn, int StateOpening,
-        PartnerLossLimit Federal, PartnerLossLimit California)
+        PartnerLossLimit Federal, PartnerLossAdjustment Adjustment)
     {
+        public PartnerLossLimit California => Adjustment.Limit;
+        public decimal Annual => Adjustment.ExpenseApplied + Adjustment.ExpenseExcess;
         public decimal Admitted => Federal.Admitted;
         public decimal Held => Federal.Held;
         public decimal Closing => Federal.Closing;
-        public bool Separate => Opening != StateOpening;
+        public bool Separate => Opening != StateOpening || Annual != 0;
     }
 
-    private static PartnerBasis?[] ReadBasis(string[] rows, string[] owners)
+    private static PartnerBasis?[] ReadBasis(string[] rows, string[] owners, int[] annual)
     {
         var result = new PartnerBasis?[owners.Length];
         if (rows.Length == 0) return result;
@@ -30,12 +32,17 @@ public static partial class ReturnForms2026
             PartnerLossLimit Limit(int amount) =>
                 PartnerLossLimit.Calculate(loss, amount, added, withdrawn) is { Available: <= 99999999 } limit
                     ? limit : throw Invalid();
-            var basis = new PartnerBasis(loss, opening, added, withdrawn, ca, Limit(opening), Limit(ca));
+            int expense = annual.ElementAtOrDefault(i);
+            if (ca + (long)added - withdrawn > 99999999 ||
+                PartnerLossAdjustment.Calculate(loss, ca, added, withdrawn, expense) is not { } adjustment)
+                throw Invalid();
+            var basis = new PartnerBasis(loss, opening, added, withdrawn, ca, Limit(opening), adjustment);
             // Reject legacy rows with unequal openings. Each state result must
             // reconcile with both the cash ledger and the reviewed loss pool.
-            if (basis.Separate ? fields.Length != 8 || fields[5] != basis.California.Admitted ||
+            if (basis.Separate ? fields.Length != (expense > 0 ? 10 : 8) || fields[5] != basis.California.Admitted ||
                 fields[6] != basis.California.Held || fields[7] != basis.California.Closing :
                 fields.Length != 5) throw Invalid();
+            if (expense > 0 && (fields[8] != expense || fields[9] != adjustment.ExpenseExcess)) throw Invalid();
             result[i] = basis;
         }
         return result;

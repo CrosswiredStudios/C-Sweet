@@ -24,16 +24,17 @@ public static partial class ReturnForms2026
         {
             if (amount == 0) continue;
             var key = "P" + "ABCD"[i];
-            if (order.Basis[i] != null || e[key+"i"] != 0 || e[key+"k"] + e[key+"h"] <= 0) throw Invalid();
+            if (order.Basis[i] != null) continue; // Reconciled by ReadBasis.
+            if (e[key+"i"] != 0 || e[key+"k"] + e[key+"h"] <= 0) throw Invalid();
         }
-        int addition = order.Annual.Sum();
+        int addition = order.AnnualIncomeChange;
         if (order.WithLosses)
         {
             if (!forms.TryGetValue("CA3801", out var pal) || pal["afterTd"] != schedule ||
                 Math.Abs(pal["afterTe"]) > 99999999) throw Invalid();
             addition = (int)pal["afterTe"];
-            if (addition == 0) return 0;
         }
+        if (addition == 0) return 0;
 
         if (!forms.TryGetValue("CAAdj", out var ca))
         {
@@ -66,10 +67,12 @@ public static partial class ReturnForms2026
         if (rows is ["0"]) return;
         var ca = forms["CA568"];
         decimal amount = Limits.AnnualTax;
-        if (taxes < amount || federal["23"] <= 0 || terms.Length != rows.Length || closing.Length != rows.Length ||
+        if (taxes < amount || federal["23"] == 0 || terms.Length != rows.Length || closing.Length != rows.Length ||
             !ca.ContainsKey("M1_9") || ca["B21"] < amount) throw Invalid();
 
-        var exact = terms.Select(t => t[0] * amount / 100m).ToArray();
+        bool loss = federal["23"] < 0;
+        if (loss && federal["23"] + amount > 0 && terms.Any(t => t[0] != t[1])) throw Invalid();
+        var exact = terms.Select(t => t[loss ? 1 : 0] * amount / 100m).ToArray();
         var shares = exact.Select(decimal.Floor).ToArray();
         var remainder = (int)(amount - shares.Sum());
         foreach (int i in Enumerable.Range(0, shares.Length).OrderByDescending(i => exact[i] - shares[i])

@@ -21,6 +21,8 @@ python scripts/tax-rollover.py 2025 2026 --tax-prep-root $agent --check
 
 Evidence for the checked items was collected December 14, 2026 using a freshly built Finance client and `-SkipClientBuild`. Repeat the command above with a full build for release. Keep `agent.trx`, `client.trx`, draft archives and `wage-drafts/` under the same `artifacts/tax-editions/2026/<run>/`.
 
+- [ ] Recheck annual tax on both fixed profit and fixed loss shares. Confirm the new year’s California treatment of a line 18c expense before enabling the [basis and passive sequence](finance-annual-rules.md#annual-tax-on-a-partnership-loss). Run the expense, excess, zero-basis and sign-change scenarios with the new forms.
+
 ## 2. Review changes before copying any 2025 behavior
 
 - [x] Generate the draft field comparison from the pinned public PDFs. With forms revisions 21 and 3, 15 field numbers on Form 1040 and 66 on Schedule E are assigned to a different line than in the prior edition. Compare page and field number together. Identical positions can have different meanings.
@@ -101,7 +103,7 @@ The configuration table also compares individual workflows inside the two assemb
 | Inventory | 2025 | 2026 |
 | --- | --- | --- |
 | TaxPrep rule revision | 7 | 1 |
-| Forms revision | 22 | 3 |
+| Forms revision | 23 | 3 |
 | Pinned public sources | 37 | 13 |
 | Partnership interview | reviewed r5 | absent |
 | Official transfer bundle | present | absent |
@@ -114,7 +116,7 @@ The configuration table also compares individual workflows inside the two assemb
 
 | Configuration | 2025 | 2026 | Next review |
 | --- | --- | --- | --- |
-| Business · `annualTax` | `fixed-profit-shares-v1` | absent | Review for 2026 |
+| Business · `annualTax` | `fixed-profit-or-loss-shares-v2` | absent | Review for 2026 |
 | Business · `federal` | 4 entries | absent | Review for 2026 |
 | Business · `federalStatements` | 2 entries | absent | Review for 2026 |
 | Business · `memberReceipts` | `year-end-interest-v1` | absent | Review for 2026 |
@@ -127,6 +129,7 @@ The configuration table also compares individual workflows inside the two assemb
 | Household · `federal` | 19 entries | absent | Review for 2026 |
 | Household · `installments` | `regular-calendar-v1` | absent | Review for 2026 |
 | Household · `minimumTax` | `ordinary-income-v1` | absent | Review for 2026 |
+| Household · `partnershipLoss` | `cash-outside-basis-v2` | absent | Review for 2026 |
 | Household · `residence` | `ca-resident-v1` | absent | Review for 2026 |
 | Household · `socialSecurity` | `w2-excess-v1` | absent | Review for 2026 |
 | Household · `state` | 5 entries | absent | Review for 2026 |

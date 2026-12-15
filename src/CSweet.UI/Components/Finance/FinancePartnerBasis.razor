@@ -2,7 +2,7 @@
 <details>
     <summary>2025 passive partnership loss · outside basis</summary>
     <p>Use this worksheet for @Source only if box 1 is the only income or loss item and you held the interest all year.
-        Use the partner's basis records, not the K-1 capital account. Verify that all contributions came before withdrawals.</p>
+        Use the partner's outside basis records. Verify that contributions came before withdrawals. Enter any California annual tax from line 18c at the K-1 confirmation step. Leave opening balances unchanged for that expense.</p>
     @foreach (var (label, index) in Labels.Select((label, i) => (label, i)))
     {
         <label>@label<input autocomplete="off" inputmode="numeric" maxlength="8" @bind="_values[index]" @bind:event="oninput" @bind:after="Reset" /></label>

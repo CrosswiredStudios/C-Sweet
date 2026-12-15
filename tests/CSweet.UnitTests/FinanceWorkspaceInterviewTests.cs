@@ -177,6 +177,10 @@ public sealed partial class BankAccountsRenderingTests
             await renderer.Select(worksheet, 4, "405", "oninput");
             await renderer.Click(worksheet, "Review worksheet");
             Assert.True(renderer.HasInput(chat.Id, "payments 6000 0 0 0 405"));
+            var lossShare = await Render(FormReply("expense-question25", Step("k1 elm spouse confirm")));
+            await renderer.Select(lossShare, 0, "480", "oninput");
+            await renderer.Click(lossShare, "Review California addition");
+            Assert.True(renderer.HasInput(chat.Id, "k1 elm spouse caannual 480"));
             var service = await Render(FormReply("service-step25", Step("k1 south spouse confirm services")));
             await renderer.Select(service, 0, "480", "oninput");
             await renderer.Click(service, "Review California addition");

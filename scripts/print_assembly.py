@@ -195,7 +195,7 @@ def validate(profile, business=False):
             require(row.get("memberStatement") == {"K1": "StatementA", "CAK1": "CAReceipts"}.get(row["kind"]),
                     "Check member attachment")
         require(rules["annualTax"] == {
-            "method":"fixed-profit-shares-v1", "federalTaxes":"14", "stateTaxes":"B21",
+            "method":"fixed-profit-or-loss-shares-v2", "federalTaxes":"14", "stateTaxes":"B21",
             "stateAdjustment":"M1_4c", "memberAdjustment":"1c", "memberExpense":"18cd",
             "knownResidentsOnly":True
         } and {k: set(v) for k, v in profile["AnnualTaxFields"].items()} == {
@@ -219,6 +219,10 @@ def validate(profile, business=False):
         require(rules["federalStatements"] == ["1065-21", "ScheduleK-20c"] and
                 rules["stateStatements"] == ["CA568-B21"], "Check return statements")
     else:
+        require(rules["partnershipLoss"] == {
+            "method":"cash-outside-basis-v2", "stateExpense":"18c",
+            "steps":["income","cash","nondeductible","ordinaryLoss","passive"]
+        }, "Check outside basis and passive loss ordering")
         rows = profile["PassiveAllocationRows"]
         require(type(rows) is int and 0 < rows <= 7, "Check passive allocation capacity")
         required = {f"{part}{index}{column}" for index in range(rows)

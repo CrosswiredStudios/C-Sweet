@@ -557,26 +557,33 @@ async function verify(page, sample) {
     if(["family25","ocr-family25"].includes(sample)) return verifyChildren(page);
     await answerChildren(page);
     const priorCases={"state-prior25":-3000,"federal-prior25":3000,"only-ca25":-5000,"only-us25":5000};
+    const expenseCases={"expense-family25":0,"expense-full25":480,"expense-excess25":200,"expense-zero25":0,"expense-turn25":480,"expense-profit25":180};
+    const expense=Object.hasOwn(expenseCases,sample);
     const basisCases={"split-mixed25":0,"split-state25":-2000,"split-us25":3000,"split-higher25":-3000,"split-closing25":0};
     const separate=Object.hasOwn(basisCases,sample);
     const many=["four-loss25","five-loss25","ca-five-loss25","covered-loss25"].includes(sample);
-    if(many || separate || Object.hasOwn(priorCases,sample) || ["combined25","mixed25","offset25"].includes(sample)) {
+    if(expense || many || separate || Object.hasOwn(priorCases,sample) || ["combined25","mixed25","offset25"].includes(sample)) {
         const activity=page.locator("#activity");
         const text=await activity.innerText();
         const prior=Object.hasOwn(priorCases,sample);
         const lossFile=await download(page,activity.getByRole("button",{name:"Save loss records (.csv)"}),"2025-loss-records.csv");
         const records=lossFile.toString("utf8").trim().split("\r\n");
-        assert.equal(records[0],"TaxYear,Activity,Alias,Recipient,Jurisdiction,OriginalBox1Loss,OpeningBasis,Contributed,Distributed,ClosingBasis,BasisSuspended,CurrentIncome,CurrentLoss,OpeningPassive,PassiveAllowed,PassiveSuspended");
+        assert.equal(records[0],"TaxYear,Activity,Alias,Recipient,Jurisdiction,OriginalBox1Loss,OpeningBasis,Contributed,Distributed,ClosingBasis,BasisSuspended,CurrentIncome,CurrentLoss,OpeningPassive,PassiveAllowed,PassiveSuspended"+(expense?",AnnualTax,ExpenseExcess":""));
         assert(records.length>1 && records.length%2===1);
         for(const [index,row] of records.slice(1).entries()) {
             const values=row.split(",");
-            assert.equal(values.length,16);
+            assert.equal(values.length,expense?18:16);
             assert.equal(values[0],"2025");
             assert.equal(values[4],index%2?"CA":"US");
             assert.equal(+values[12]+ +values[13],+values[14]+ +values[15]);
             if(values[5]!=="") {
-                assert.equal(+values[5],+values[10]+ +values[12]);
-                assert.equal(+values[6]+ +values[7]-values[8]-values[12],+values[9]);
+                const tax=Number(values[16]||0), excess=Number(values[17]||0);
+                assert.equal(+values[5]+ +values[11],+values[10]+ +values[12]+tax);
+                assert.equal(+values[6]+ +values[7]-values[8]+ +values[11]-tax+excess-values[12],+values[9]);
+                if(expense && values[4]==="CA") {
+                    assert.equal(tax,480);
+                    assert.equal(excess,{"expense-profit25":300,"expense-excess25":280,"expense-zero25":480}[sample]??0);
+                } else assert.equal(tax,0);
             }
         }
         if(sample==="split-mixed25") {
@@ -585,8 +592,15 @@ async function verify(page, sample) {
             assert.equal(records[4],"2025,Partnership,south,spouse,CA,12000,2000,0,0,0,10000,0,2000,1000,2250,750");
         }
         if(sample==="only-ca25") assert(records[2].endsWith(",12000,0,5000,5000,0"));
-        const net=many?0:{...basisCases,...priorCases,combined25:960,mixed25:320,offset25:0}[sample];
-        if(many) {
+        const net=many?0:{...expenseCases,...basisCases,...priorCases,combined25:960,mixed25:320,offset25:0}[sample];
+        if(expense) {
+            assert(text.includes("line 18c annual tax $480.00"));
+            assert(text.includes("excess nondeductible expense"));
+            if(sample==="expense-family25") {
+                assert(records.includes("2025,Partnership,elm,spouse,CA,12000,2000,0,0,0,10000,0,1520,0,1231,289,480,0"));
+                assert(text.includes("net adjustment $0.00"));
+            }
+        } else if(many) {
             assert(text.includes("K-1 · bay · spouse · prior $0.00 · current loss $6,000.00 · allowed $0.00 · suspended for 2026 $6,000.00"));
             if(sample==="covered-loss25") assert(text.includes("Special allowance $14,000.00"));
             if(sample.includes("five-loss")) {
@@ -615,7 +629,7 @@ async function verify(page, sample) {
             assert(text.includes(sample==="combined25"?"suspended for 2026 $6,500.00":"suspended for 2026 $13,216.00"));
             if(sample!=="combined25") assert(text.includes("additional allowed losses $480.00"));
         }
-        if(!separate || sample==="split-mixed25") await activity.locator("select").selectOption("none");
+        if(expense ? sample==="expense-family25" : !separate || sample==="split-mixed25") await activity.locator("select").selectOption("none");
         for(const input of await page.locator("#checks input").all()) await input.check();
         const confirmation=page.locator("#checks label").filter({hasText:many?"verified the listed prior balances":separate?"each different opening outside basis":prior?"each different prior loss":"each annual LLC tax addition"}).locator("input");
         await confirmation.uncheck();
@@ -625,8 +639,9 @@ async function verify(page, sample) {
         await page.locator("#review").click();
         assert.equal(await error.innerText(),"");
         const zip=await saveBundle(page,false);
-        assert(zip.includes("California/CA3801-review.pdf"));
-        assert.equal(zip.includes("Federal/8582-review.pdf"),sample!=="only-ca25" && sample!=="split-state25");
+        const passive=!["expense-zero25","expense-profit25"].includes(sample);
+        assert.equal(zip.includes("California/CA3801-review.pdf"),passive);
+        assert.equal(zip.includes("Federal/8582-review.pdf"),passive && sample!=="only-ca25" && sample!=="split-state25");
         assert.equal(zip.includes("California/CAAdj-review.pdf"),net!==0);
         for(const region of ["US","CA"]) await savePrint(page,region);
         await confirmation.uncheck();
@@ -1382,16 +1397,19 @@ async function verifyRefund(page,identity) {
     assert.equal(await box.locator("details").count(),0);
 }
 
-async function verifyServices(page,business,annual=false) {
+async function verifyServices(page,business,annual=false,loss=false) {
     const activity=page.locator("#activity");
     const detail=await activity.innerText();
-    if(business) {
+    if(loss) {
+        assert(detail.includes("Line 18c nondeductible expense $480.00"));
+        assert(detail.includes("Line 18c nondeductible expense $320.00"));
+    } else if(business) {
         assert(detail.includes("Form 1065 line 10 $3,000.00"));
         assert(detail.includes("California M-2 uses book income of $20,000.00"));
     } else {
         assert(detail.includes("$3,000.00") && detail.includes("$2,000.00"));
     }
-    if(annual) {
+    if(annual && !loss) {
         assert(detail.includes(business?"California income $12,480.00":"California AGI $172,911.00"));
         assert(detail.includes(business?"Line 18c nondeductible expense $480.00":"Form 540 line 16 · $960.00"));
     }
@@ -1439,7 +1457,7 @@ async function verifyOperatingCosts(page) {
 
 async function main() {
     const [, , file, sample] = process.argv;
-    assert(["four-loss25","five-loss25","ca-five-loss25","covered-loss25","split-mixed25","split-state25","split-us25","split-higher25","split-closing25","state-prior25","federal-prior25","only-ca25","only-us25","combined25","mixed25","offset25","annual-north25","annual-household25","service-north25","service-household25","surtaxes25","withheld25","operating25","payroll-credit25","payroll-extension25","payroll-household25","family25","ocr-family25","installments25","wages25","annual-due25","fee-due25","single25","care25","workpay25","bank25","ca-only25","both-itemized25","ocr-itemized25","estimates25", "books25", "election25", "improvements25", "prior25", "basis25"].includes(sample));
+    assert(["expense-llc25","expense-family25","expense-full25","expense-excess25","expense-zero25","expense-turn25","expense-profit25","four-loss25","five-loss25","ca-five-loss25","covered-loss25","split-mixed25","split-state25","split-us25","split-higher25","split-closing25","state-prior25","federal-prior25","only-ca25","only-us25","combined25","mixed25","offset25","annual-north25","annual-household25","service-north25","service-household25","surtaxes25","withheld25","operating25","payroll-credit25","payroll-extension25","payroll-household25","family25","ocr-family25","installments25","wages25","annual-due25","fee-due25","single25","care25","workpay25","bank25","ca-only25","both-itemized25","ocr-itemized25","estimates25", "books25", "election25", "improvements25", "prior25", "basis25"].includes(sample));
     const browser = await chromium.launch({executablePath:process.env.CSWEET_TEST_CHROMIUM || undefined});
     try {
         const page = await browser.newPage({offline:true, serviceWorkers:"block"});
@@ -1450,7 +1468,8 @@ async function main() {
             if (!/^(file|blob):/.test(request.url())) errors.push("Unexpected network request");
         });
         await page.goto(pathToFileURL(file).href);
-        if(sample==="annual-north25") await verifyServices(page,true,true);
+        if(sample==="expense-llc25") await verifyServices(page,true,true,true);
+        else if(sample==="annual-north25") await verifyServices(page,true,true);
         else if(sample==="service-north25") await verifyServices(page,true);
         else if(sample==="operating25") await verifyOperatingCosts(page);
         else await verify(page, sample);

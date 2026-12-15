@@ -158,6 +158,17 @@ class AnnualPrintOrder(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate(self.profile, True)
 
+    def test_annual_tax_requires_loss_interests(self):
+        self.profile["BusinessAssembly"]["annualTax"]["method"] = "fixed-profit-shares-v1"
+        with self.assertRaisesRegex(ValueError, "annual tax"):
+            validate(self.profile, True)
+
+    def test_expense_cannot_follow_the_ordinary_loss(self):
+        steps = self.profile["PersonalAssembly"]["partnershipLoss"]["steps"]
+        steps[2], steps[3] = steps[3], steps[2]
+        with self.assertRaisesRegex(ValueError, "outside basis"):
+            validate(self.profile, False)
+
     def test_business_wrong_year(self):
         self.profile["BusinessAssembly"]["year"] += 1
         with self.assertRaisesRegex(ValueError, "edition"):

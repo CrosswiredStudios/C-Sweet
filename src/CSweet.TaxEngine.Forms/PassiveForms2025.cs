@@ -36,17 +36,21 @@ public static partial class ReturnForms2026
                 var basis = order.Basis[i];
                 decimal current = e[prefix + "h"] - (basis?.Admitted ?? 0);
                 decimal adjustment = basis == null ? order.Annual.ElementAtOrDefault(i)
-                    : basis.Admitted - basis.California.Admitted;
+                    : basis.Admitted + basis.Adjustment.Income - basis.California.Admitted;
                 rows.Add(new("V" + (rows.Count - count), current, order.Prior[count + i], e[prefix + "g"], count + i, adjustment));
             }
         }
         bool federalLoss = rows.Any(x => x.Gross > 0);
         if (order.WithLosses != (federalLoss || order.StatePrior.Any(p => p > 0) || order.Basis.Any(b => b?.California.Admitted > 0))) throw Invalid();
+        var adjusted = rows.Select(r => r with
+        {
+            Current = r.Current + r.Adjustment, Prior = order.StatePrior[r.ScheduleIndex]
+        }).ToList();
         if (!order.WithLosses)
         {
             // The entire current loss can be suspended by basis in both
             // jurisdictions. Keep that record even without a passive worksheet.
-            RecordLosses(order, rows, rows, null, null);
+            RecordLosses(order, rows, adjusted, null, null);
             return;
         }
 
@@ -61,10 +65,6 @@ public static partial class ReturnForms2026
 
         // FTB 3801 uses federal modified income. Step 1 excludes passive K-1s.
         // Apply each California basis limit to current losses before Part V.
-        var adjusted = rows.Select(r => r with
-        {
-            Current = r.Current + r.Adjustment, Prior = order.StatePrior[r.ScheduleIndex]
-        }).ToList();
         if (adjusted.Any(r => r.Gross > 99999999)) throw Invalid();
         var ca = Calculate(adjusted);
         if (order.StateAllocation.Length > 0)
@@ -99,7 +99,7 @@ public static partial class ReturnForms2026
         state["afterTd"] = indices.Sum(i => state[$"after{i}d"]);
         state["afterTe"] = state["afterTc"] - state["afterTd"];
         if (state["afterTd"] != e.GetValueOrDefault("26") + e.GetValueOrDefault("32") ||
-            state["afterTe"] != order.Annual.Sum() - (ca.Allowed - us.Allowed)) throw Invalid();
+            state["afterTe"] != order.AnnualIncomeChange - (ca.Allowed - us.Allowed)) throw Invalid();
         RecordLosses(order, rows, adjusted, us, ca);
     }
 

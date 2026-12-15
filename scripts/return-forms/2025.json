@@ -1,9 +1,13 @@
 {
   "Year": 2025,
   "Schema": 1,
-  "Revision": 22,
+  "Revision": 23,
   "PersonalAssembly": {
-    "year": 2025, "revision": 10,
+    "year": 2025, "revision": 11,
+    "partnershipLoss": {
+      "method": "cash-outside-basis-v2", "stateExpense": "18c",
+      "steps": ["income", "cash", "nondeductible", "ordinaryLoss", "passive"]
+    },
     "surtaxes": {"medicare": "8959", "investment": "8960", "additionalLines": ["11","12"], "withholding": "25c"},
     "socialSecurity": {"method": "w2-excess-v1", "employeeBps": 620},
     "dependents": {
@@ -101,9 +105,9 @@
     "federalCopyExceptions":["A","B"]
   },
   "BusinessAssembly": {
-    "year": 2025, "revision": 5,
+    "year": 2025, "revision": 6,
     "annualTax": {
-      "method": "fixed-profit-shares-v1",
+      "method": "fixed-profit-or-loss-shares-v2",
       "federalTaxes": "14", "stateTaxes": "B21", "stateAdjustment": "M1_4c",
       "memberAdjustment": "1c", "memberExpense": "18cd", "knownResidentsOnly": true
     },

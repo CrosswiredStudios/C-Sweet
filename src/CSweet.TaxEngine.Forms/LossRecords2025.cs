@@ -9,7 +9,7 @@ public static partial class ReturnForms2026
     private sealed record LossRecord(string Activity, string Alias, string Recipient, string Jurisdiction,
         decimal? OriginalBox1Loss, decimal? OpeningBasis, decimal? Contributed, decimal? Distributed,
         decimal? ClosingBasis, decimal? BasisSuspended, decimal CurrentIncome, decimal CurrentLoss,
-        decimal OpeningPassive, decimal PassiveAllowed, decimal PassiveSuspended);
+        decimal OpeningPassive, decimal PassiveAllowed, decimal PassiveSuspended, decimal? AnnualTax, decimal? ExpenseExcess);
 
     private static void RecordLosses(ActivityOrder order, List<PassiveActivity> federal,
         List<PassiveActivity> california, PassiveResult? us, PassiveResult? ca)
@@ -35,7 +35,9 @@ public static partial class ReturnForms2026
                     throw Invalid();
                 order.LossRecords.Add(new(row.Rental ? "Rental" : "Partnership", source[0], source[1], jurisdiction,
                     basis?.Loss, opening, basis?.Added, basis?.Withdrawn, limit?.Closing, limit?.Held,
-                    activity.Profit, activity.Expense, activity.Prior, allowed, held));
+                    activity.Profit, activity.Expense, activity.Prior, allowed, held,
+                    jurisdiction == "CA" && basis?.Annual > 0 ? basis.Annual : null,
+                    jurisdiction == "CA" && basis?.Annual > 0 ? basis.Adjustment.ExpenseExcess : null));
             }
         }
     }
