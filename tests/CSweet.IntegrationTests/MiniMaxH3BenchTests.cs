@@ -339,10 +339,14 @@ public sealed partial class GenAiTestRunEndpointTests
         await BenchAsync(false,profile);
     }
 
-    private static async Task BenchAsync(bool imageTools, GenAiMediaRequest? visual = null)
+    [LocalH3Fact]
+    [Trait("Category", "LocalComfy")]
+    public Task H3_operator_swaps_character_then_renders_reference_video() => BenchAsync(false, characters:true);
+
+    private static async Task BenchAsync(bool imageTools, GenAiMediaRequest? visual = null, bool characters = false)
     {
         var root = Environment.GetEnvironmentVariable("CSWEET_H3_TEST_ROOT")!;
-        var output = Directory.CreateDirectory(Path.Combine(root, "artifacts", "h3", imageTools ? "image-tools" : "")).FullName;
+        var output = Directory.CreateDirectory(Path.Combine(root, "artifacts", "h3", characters ? "characters" : imageTools ? "image-tools" : "")).FullName;
         if (Directory.EnumerateFileSystemEntries(output).Any())
             output = Directory.CreateDirectory(Path.Combine(output, Guid.NewGuid().ToString("N"))).FullName;
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(45));
@@ -354,7 +358,13 @@ public sealed partial class GenAiTestRunEndpointTests
         var adapter = new ComfyUiLocalGenAiProviderAdapter(scope.ServiceProvider.GetRequiredService<IHttpClientFactory>());
         var profile = await db.GenAiProviderProfiles.SingleAsync(ct);
         Assert.Equal("http://127.0.0.1:8188",profile.BaseUrl);
-        var cases = visual != null ? new[]
+        var cases = characters ? new[]
+        {
+            ("scene",GenAiOperationType.ImageGeneration,"A single adult woman with short black hair in a red coat standing beside a teal bicycle in a sunlit flower market. Medium shot, whimsical clay stop motion film, wide composition."),
+            ("identity",GenAiOperationType.ImageGeneration,"A single original clay animation character, adult man with curly ginger hair, round blue glasses, ginger beard and a bright yellow raincoat. Front view, waist up, plain gray backdrop."),
+            ("character-swap",GenAiOperationType.ImageEditing,"Replace only the character, keeping the pose, teal bicycle, sunlit flower market, lighting and composition. Keep the new character's ginger beard, blue glasses and yellow coat."),
+            ("reference-to-video",GenAiOperationType.VideoEditing,"The ginger bearded man in round blue glasses and a bright yellow coat from <Picture 2> walks slowly beside his teal bicycle in the flower market of <Picture 1>. Gentle camera pan. Clay stop motion.")
+        } : visual != null ? new[]
         {
             ("product", GenAiOperationType.ImageGeneration, "A single glossy red ceramic teapot, round body, white polka dots and gold handle. Studio photograph, white background."),
             ("environment", GenAiOperationType.ImageGeneration, "A white lighthouse with a blue roof on the rocky coast behind a weathered stone ledge, warm sunrise, photographic."),
@@ -372,27 +382,62 @@ public sealed partial class GenAiTestRunEndpointTests
             ("image-to-video", GenAiOperationType.VideoEditing, "Waves move around the rocks below the lighthouse, slow cinematic camera push forward."),
             ("text-to-video", GenAiOperationType.VideoGeneration, "A paper airplane gracefully flies through a sunlit library, tracking shot, warm light through tall windows.")
         };
-        MediaAsset? product = null, previous = null;
+        MediaAsset? product = null, previous = null, identity = null;
         foreach (var (name, type, prompt) in cases)
         {
             var video = name.EndsWith("video");
             var path = Path.Combine(output, name + (video ? ".mp4" : ".png"));
             var operation = Operation(Guid.NewGuid(), name, true, DateTimeOffset.UtcNow);
-            var workflow = visual != null ? (name=="reference" ? "image-to-image" : "text-to-image") :
+            var workflow = characters && type==GenAiOperationType.ImageGeneration ? "text-to-image" :
+                visual != null ? (name=="reference" ? "image-to-image" : "text-to-image") :
                 !imageTools ? name : previous == null ? "text-to-image" : "image-to-image";
             var tool = name.StartsWith("upscale") ? name : "cutout";
             operation.OperationType = type;
+            operation.OperationTypeKey = type switch
+            {
+                GenAiOperationType.ImageEditing => "media.image.edit.v1",
+                GenAiOperationType.VideoEditing => "media.video.edit.v1",
+                GenAiOperationType.VideoGeneration => "media.video.generate.v1",
+                _ => "media.image.generate.v1"
+            };
             operation.OutputSelector = "9";
             operation.TemplateJson = await File.ReadAllTextAsync(Path.Combine(root, "samples", "comfyui", "minimax-h3", workflow + ".json"), ct);
             db.GenAiOperationConfigurations.Add(operation);
             await db.SaveChangesAsync(ct);
-            var source = workflow.StartsWith("image-") ? previous! : null;
+            var source = (workflow.StartsWith("image-") || name=="character-swap") ? previous :
+                name=="reference-to-video" ? identity : null;
+            if (name=="reference-to-video")
+            {
+                product=previous;
+                // The live bench uses a dedicated local server. Never evict a running or queued job.
+                using var backend=new HttpClient { BaseAddress=new Uri(profile.BaseUrl!) };
+                var queue=await backend.GetFromJsonAsync<JsonElement>("/queue",ct);
+                Assert.Equal(0,queue.GetProperty("queue_running").GetArrayLength());
+                Assert.Equal(0,queue.GetProperty("queue_pending").GetArrayLength());
+                using var freed=await backend.PostAsJsonAsync("/free",new { unload_models=true,free_memory=true },ct);
+                freed.EnsureSuccessStatusCode();
+            }
             // Bind the two newly generated files in the test organization, never use external IDs.
-            var request = name=="reference" ? new GenAiMediaRequest(prompt, Seed:5128, Width:visual!.Width, Height:visual.Height,
+            var request = name=="character-swap" ? new GenAiMediaRequest(prompt, Seed:5128, Width:1024, Height:576,
+                Production:new([new(1024,576)], LocalOnly:true, ImageTool:"character-swap"), SourceAssetIds:[product!.Id,source!.Id]) :
+                name=="reference-to-video" ? new GenAiMediaRequest(prompt, Seed:5128, Width:1024, Height:576, DurationSeconds:5,
+                Production:new MediaProduction([new(1024,576,Seconds:5)], LocalOnly:true) { ReferenceVideo=true },
+                SourceAssetIds:[product!.Id,source!.Id]) :
+                name=="reference" ? new GenAiMediaRequest(prompt, Seed:5128, Width:visual!.Width, Height:visual.Height,
                 NegativePrompt:visual.NegativePrompt, Production:visual.Production, SourceAssetIds:[product!.Id,source!.Id]) :
                 new GenAiMediaRequest(prompt, Seed: 5128, Width: 1024, Height: 576,
                 Production: imageTools ? new([new()],LocalOnly:true,ImageTool:tool) : null,
                 DurationSeconds: video ? 5 : null, SourceAssetIds: source is null ? null : [source.Id]);
+            if (characters && source!=null && Environment.GetEnvironmentVariable("KAI_REFERENCE_PROOF") is {Length:>0} dir)
+            {
+                var proof=await File.ReadAllTextAsync(Path.Combine(dir,video ? "reference-video.json" : "character-swap.json"),ct);
+                var agent=JsonSerializer.Deserialize<GenAiMediaRequest>(proof,JsonSerializerOptions.Web)!;
+                Assert.Equal(2,agent.SourceAssetIds!.Count);
+                Assert.Equal(video,agent.Production!.ReferenceVideo);
+                if (!video) Assert.Equal("character-swap",agent.Production.ImageTool);
+                request=request with { Prompt=agent.Prompt, NegativePrompt=agent.NegativePrompt, Production=agent.Production,
+                    DurationSeconds=agent.DurationSeconds, Width=agent.Width, Height=agent.Height };
+            }
             {
                 using var queued = await client.PostAsJsonAsync("/api/genai-test-runs",
                     new StartGenAiTestRunRequest(OrganizationId, operation.Id, request), ct);
@@ -401,7 +446,7 @@ public sealed partial class GenAiTestRunEndpointTests
                 var job = await db.GenAiJobs.AsNoTracking().SingleAsync(x => x.Id == accepted!.Id, ct);
                 var submitted = JsonSerializer.Deserialize<GenAiMediaRequest>(job.RequestJson, JsonSerializerOptions.Web)!;
                 var inputs = new Dictionary<Guid, GenAiAdapterInput>();
-                using var subject = name=="reference" ? File.OpenRead(Path.Combine(output, product!.FileName)) : null;
+                using var subject = name is "reference" or "character-swap" or "reference-to-video" ? File.OpenRead(Path.Combine(output, product!.FileName)) : null;
                 if (subject != null) inputs.Add(product!.Id,new(product.Id,product.FileName,product.ContentType,subject));
                 using var stream = source == null ? null : File.OpenRead(Path.Combine(output, source.FileName));
                 if (source != null) inputs.Add(source.Id, new(source.Id, source.FileName, source.ContentType, stream!));
@@ -445,7 +490,8 @@ public sealed partial class GenAiTestRunEndpointTests
                 }
                 previous = new MediaAsset { Id = Guid.NewGuid(), OrganizationId = OrganizationId,
                     FileName = Path.GetFileName(path), ContentType = opaque ? "image/jpeg" : "image/png", SizeBytes = new FileInfo(path).Length };
-                if (name == "product") product = previous;
+                if (name is "product" or "scene") product = previous;
+                if (name == "identity") identity = previous;
                 db.MediaAssets.Add(previous);
                 await db.SaveChangesAsync(ct);
             }

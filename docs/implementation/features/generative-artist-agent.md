@@ -1,6 +1,12 @@
 # Generative Artist agent and the artist role family
 
-Kai Nakoa 1.3.0 supports direct messages, delegated briefs and assigned project tasks. The agent depends on CSweet.Agent.SDK 5.55.0 and CSweet.WorkManagement.Contracts 5.15.0.
+Kai Nakoa 1.4.0 supports direct messages, delegated briefs and assigned project tasks. The agent depends on CSweet.Agent.SDK 5.55.0 and CSweet.WorkManagement.Contracts 5.15.0.
+
+## Character replacement and reference video in 1.4.0
+
+`ReferenceWorkflow.IsSwap` and `ReferenceWorkflow.IsVideo` identify the dedicated [local workflows](../../../samples/comfyui/minimax-h3/README.md) from the configured graph. `GenericMediaCapabilityHandler` publishes their operation IDs under `characterSwapOperations` and `referenceVideoOperations` in `media.production.v1`. Agents select within those sets. Configure both operations separately and retain the ordinary editing defaults.
+
+`MediaProduction.ImageTool` set to `character-swap` binds a scene, then a replacement character. `MediaProduction.ReferenceVideo` binds one to four ordered still references. `GenAiJobService` checks the workflow and source types in addition to the broker's access checks. `ComfyVideoTools.Render` adds inputs and reference tags in order. `MediaFinisher.ValidateResults` expects a single rendered result for either operation, regardless of source count.
 
 ## ComfyUI visual profiles in 1.3.0
 

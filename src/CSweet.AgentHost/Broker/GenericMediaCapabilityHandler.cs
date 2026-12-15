@@ -99,10 +99,14 @@ public sealed class GenericMediaCapabilityHandler(CSweetDbContext db, IGenAiJobS
                     o.TemplateJson.Contains("{{duration}}",StringComparison.Ordinal) &&
                     o.TemplateJson.Contains("{{seed}}",StringComparison.Ordinal)).Select(o=>o.Id).ToArray(),
                 imageTools = profile.ProviderType == GenAiProviderType.ComfyUiLocal,
+                characterSwapOperations = group.Where(o => profile.ProviderType == GenAiProviderType.ComfyUiLocal &&
+                    o.OperationType == GenAiOperationType.ImageEditing && ReferenceWorkflow.IsSwap(o.TemplateJson)).Select(o=>o.Id).ToArray(),
+                referenceVideoOperations = group.Where(o => profile.ProviderType == GenAiProviderType.ComfyUiLocal &&
+                    o.OperationType == GenAiOperationType.VideoEditing && ReferenceWorkflow.IsVideo(o.TemplateJson)).Select(o=>o.Id).ToArray(),
                 referenceOperations = group.Where(o=>profile.ProviderType == GenAiProviderType.ComfyUiLocal &&
                     o.OperationType==GenAiOperationType.ImageEditing && o.TemplateJson != null &&
                     o.TemplateJson.Contains("MiniMaxH3ImageConditioning",StringComparison.Ordinal) &&
-                    o.TemplateJson.Contains("images.image_1",StringComparison.Ordinal) &&
+                    o.TemplateJson.Contains("images.image_1",StringComparison.Ordinal) && !ReferenceWorkflow.IsSwap(o.TemplateJson) &&
                     o.TemplateJson.Contains("{{source_asset_0}}",StringComparison.Ordinal)).Select(o=>o.Id).ToArray(),
                 renderEstimates = group.Select(op => RenderEstimate(op,seconds.GetValueOrDefault(op.Id))).ToArray(),
                 continuousOperations = group.Where(op => profile.ProviderType == GenAiProviderType.ComfyUiLocal &&

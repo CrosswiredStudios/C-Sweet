@@ -549,10 +549,25 @@ public sealed class GenAiJobService(
         request = MediaResourcePolicy.Read(operation).Estimate(request,scope?.WorkstreamId)
             with { WorkflowSha256 = WorkflowDigest(operation) };
         var sourceIds = request.SourceAssetIds ?? [];
+        if (ReferenceWorkflow.IsVideo(operation.TemplateJson) != (request.Production?.ReferenceVideo==true) ||
+            ReferenceWorkflow.IsSwap(operation.TemplateJson) != (request.Production?.ImageTool=="character-swap"))
+            throw new InvalidOperationException("Choose the dedicated workflow matching the requested reference inputs.");
         if (request.Production is { } plan)
         {
             try { MediaFinisher.Validate(plan, sourceIds.Count); }
             catch (ArgumentException error) { throw new InvalidOperationException(error.Message, error); }
+            if (plan.ReferenceVideo && (operationType!=GenAiOperationType.VideoEditing ||
+                request.MaskAssetId.HasValue || sourceIds.Distinct().Count()!=sourceIds.Count ||
+                !ReferenceWorkflow.IsVideo(operation.TemplateJson)))
+                throw new InvalidOperationException("Choose a reference-to-video workflow and one to four distinct still images.");
+            if (plan.ImageTool=="character-swap" && !ReferenceWorkflow.IsSwap(operation.TemplateJson))
+                throw new InvalidOperationException("Choose the character replacement workflow.");
+            if (plan.ReferenceVideo || plan.ImageTool=="character-swap")
+            {
+                var count = await db.MediaAssets.AsNoTracking().CountAsync(a => a.OrganizationId == organizationId &&
+                    sourceIds.Contains(a.Id) && (a.ContentType=="image/png" || a.ContentType=="image/jpeg" || a.ContentType=="image/webp"), cancellationToken);
+                if (count != sourceIds.Count) throw new InvalidOperationException("Choose accessible PNG, JPEG or WebP reference images.");
+            }
             if ((plan.FirstLast || plan.GenerateAudio) &&
                 (operation.ProviderProfile.ProviderType!=GenAiProviderType.ComfyUiLocal ||
                  operationType is not (GenAiOperationType.VideoGeneration or GenAiOperationType.VideoEditing) ||
@@ -574,7 +589,7 @@ public sealed class GenAiJobService(
                 (operationType == GenAiOperationType.ImageGeneration
                     ? sourceIds.Count != 0 || plan.ImageTool != "cutout"
                     : operationType != GenAiOperationType.ImageEditing || sourceIds.Count < 1 ||
-                      sourceIds.Count > (plan.ImageTool=="reference" ? 4 : 1) || plan.Variants != 1)))
+                      sourceIds.Count > (plan.ImageTool=="reference" ? 4 : plan.ImageTool=="character-swap" ? 2 : 1) || plan.Variants != 1)))
                 throw new InvalidOperationException("Choose local image generation for a new cutout or local editing with one still image.");
             if (plan.DelayMinutes > 0 && scope?.AssignmentWorkId != null)
                 throw new InvalidOperationException("Schedule the work item instead of delaying its assigned execution.");
@@ -590,7 +605,7 @@ public sealed class GenAiJobService(
             if (plan.Variants > 1 && (operation.ProviderProfile.ProviderType != GenAiProviderType.ComfyUiLocal ||
                 operation.TemplateJson?.Contains("{{seed}}", StringComparison.Ordinal) != true))
                 throw new InvalidOperationException("Multiple variations require a local workflow with a seed input.");
-            if (!plan.Local && !plan.FirstLast && plan.ImageTool!="reference" && sourceIds.Count > 1 && !Enumerable.Range(0,sourceIds.Count).All(i =>
+            if (!plan.Local && !plan.FirstLast && !plan.ReferenceVideo && plan.ImageTool!="reference" && sourceIds.Count > 1 && !Enumerable.Range(0,sourceIds.Count).All(i =>
                 operation.TemplateJson?.Contains("{{source_asset_" + i + "}}", StringComparison.Ordinal) == true))
                 throw new InvalidOperationException("Choose a workflow with enough reference inputs.");
             if (!plan.Local && request.Seed == null) request = request with { Seed = Random.Shared.Next() };

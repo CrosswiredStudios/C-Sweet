@@ -51,6 +51,22 @@ internal static class ComfyVideoTools
             return new JsonArray(id,0);
         }
         var create=Linked(Inputs(graph[output],"SaveVideo")["video"],"CreateVideo");
+        if (plan.ReferenceVideo)
+        {
+            var nodes = graph.Where(p => p.Value?["class_type"]?.GetValue<string>()=="MiniMaxH3ReferenceToVideo").ToArray();
+            if (nodes.Length!=1 || uploads.Count is <1 or >4 || plan.FirstLast || plan.GenerateAudio) throw Invalid();
+            var inputs = Inputs(nodes[0].Value, "MiniMaxH3ReferenceToVideo");
+            if (Linked(inputs["ref_images.ref_image_0"],"LoadImage")["image"]?.GetValue<string>()!=uploads[0]) throw Invalid();
+            for (int i=1;i<uploads.Count;i++)
+            {
+                var id = $"csweet_reference_{i}";
+                if (graph.ContainsKey(id)) throw Invalid();
+                graph.Add(id,JsonSerializer.SerializeToNode(new { class_type="LoadImage", inputs=new { image=uploads[i] } }));
+                inputs.Add($"ref_images.ref_image_{i}",new JsonArray(id,0));
+            }
+            var labels = string.Join(" ",Enumerable.Range(1,uploads.Count).Select(i=>$"<Picture {i}>"));
+            inputs["prompt"] = $"Use {labels} as visual references. " + inputs["prompt"]!.GetValue<string>();
+        }
         if (plan.FirstLast)
         {
             var nodes=graph.Where(p=>p.Value?["class_type"]?.GetValue<string>()=="MiniMaxH3ImageToVideo").ToArray();
