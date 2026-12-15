@@ -36,6 +36,22 @@ async function checkLinkedReturns(home,docs,person,save) {
     const notice={route:"small",scope:true,cutoff:true,
       partners:data.members.map(member=>({member,request:"none",delivery:"sent"}))};
     const forms=prepare(data,identity,{reporting:"yes"},undefined,federal,{answers:ca,applied:0},undefined,notice);
+    const remaining=PartnershipFiling.openItems(data,forms,true);
+    assert.deepEqual(remaining,{"1065":[],CA568:[]});
+    const incomplete=structuredClone(forms);
+    incomplete["1065"]=forms["1065"].filter(e=>e.key!=="scheduleB33No" && e.key!=="K16b");
+    incomplete.CA568=forms.CA568.filter(e=>e.key!=="caI1No");
+    const missing=PartnershipFiling.openItems(data,incomplete,true);
+    assert.match(missing["1065"].join(),/question 33/);
+    assert.match(missing["1065"].join(),/K-2 and K-3/);
+    assert.match(missing.CA568.join(),/questions I/);
+    const route=(form,plan)=>PartnershipFiling.route(data,forms,form,plan,"");
+    assert.equal(route("1065","below").address,undefined);
+    assert.equal(route("1065","electronic").address,undefined);
+    assert.equal(route("CA568","sent").address,undefined);
+    assert.equal(route("CA568","waiver").address.at(-1),"Sacramento, CA 94257-0500");
+    for(const bad of [{...data,centerChoice:"paper"}, {...data,members:data.members.slice(1)}])
+        assert.throws(()=>PartnershipFiling.openItems(bad,forms,true));
     const value=(doc,key)=>field(forms,doc,key);
     const row="P"+"AB"[index], member="K1-01", state="CAK1-01", se="SE-"+recipient;
     const ein=value("1065","ein");

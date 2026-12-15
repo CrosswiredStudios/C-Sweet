@@ -27,6 +27,7 @@
     <EmbeddedResource Include="OfflineMemberReceipts.js" LogicalName="Finance.OfficialTransfer2025.receipts.js" />
     <EmbeddedResource Include="OfflineSocialSecurity.js" LogicalName="Finance.OfficialTransfer2025.social.js" />
     <EmbeddedResource Include="OfflineInstallments.js" LogicalName="Finance.OfficialTransfer2025.installments.js" />
+    <EmbeddedResource Include="OfflinePartnershipFiling.js" LogicalName="Finance.OfficialTransfer2025.partnership-filing.js" />
     <EmbeddedResource Include="OfflinePaper.js" LogicalName="Finance.OfficialTransfer2025.paper.js" />
     <EmbeddedResource Include="OfflinePayments.js" LogicalName="Finance.OfficialTransfer2025.payments.js" />
     <EmbeddedResource Include="OfflineRefund.js" LogicalName="Finance.OfficialTransfer2025.refund.js" />

@@ -66,6 +66,7 @@ For each row, confirm the agency sources, interview questions, calculation and l
 - [ ] **Allocation rows** · Follow the [annual allocation row checks](finance-annual-rules.md#annual-allocation-rows) for Form 8582 and FTB 3801. Verify the number and printed order of rows for each year. Include two rentals and two losing partnerships, different state activity counts and overflows.
 - [ ] **Separate passive balances** · Follow the [annual passive loss checks](finance-annual-rules.md#annual-passive-loss-checks). Reconcile both jurisdictions’ prior balances, service payments, K-1 offsets and the new ending balances by activity.
 - [ ] **K-1 item C** · Review the target Form 1065 instructions, [service centers](https://www.irs.gov/filing/where-to-file-your-taxes-for-form-1065), electronic entry, paper eligibility and K-1 field placement. Update `BusinessAssembly.filingCenter` and `FilingFields.K1.center` together. Check named, blank and large rosters, member-only ZIPs, electronic, paper and manual choices. Verify that a filing method never changes submission history.
+- [ ] **LLC delivery** · [Recheck the partnership filing rules](finance-annual-rules.md#updating-partnership-filing-instructions) for the target year. Verify the form answers, electronic filing thresholds, signatures, printed destinations, waiver and payment routes. Compare with the prior year independently of personal returns.
 - [ ] **Paper checklist** · Recheck the [IRS Form 1040 addresses](https://www.irs.gov/filing/where-to-file-addresses-for-taxpayers-and-tax-professionals-filing-form-1040), [FTB directory](https://www.ftb.ca.gov/help/contact/mailing-addresses.html) and both annual instructions. Review `PersonalAssembly.postal` including the balance lines, vouchers, signatures, method choices, USPS scope, mandatory e-pay and any conflicting sources. Confirm that address changes, split refunds, already-submitted returns, private checklist printing and cleanup are tested.
 - [ ] **Nonpassive partnership losses** · Review `PersonalAssembly.partnershipLoss` against final Schedule E, Schedule SE, Schedule 8812 and California Form 3801. Recheck the [2025 worked example](finance-filing.md#nonpassive-losses-and-spouses), direct loss column, stopping rule, rounding, earnings by spouse, limitations and California adjustment. Verify the short and full schedules, named recipients, return attachments and private loss export through the agent harness.
 - [ ] **K-1 box 14** · Review the [nonfarm self-employment worksheet](finance-annual-rules.md#nonfarm-self-employment-items) and the target year’s member classifications. Test net losses, zero earnings, gross income and mixed treatment on the same roster.
@@ -112,7 +113,7 @@ The configuration table also compares individual workflows inside the two assemb
 | Inventory | 2025 | 2026 |
 | --- | --- | --- |
 | TaxPrep rule revision | 7 | 1 |
-| Forms revision | 30 | 3 |
+| Forms revision | 31 | 3 |
 | Pinned public sources | 37 | 13 |
 | Partnership interview | reviewed r5 | absent |
 | Official transfer bundle | present | absent |
@@ -134,6 +135,7 @@ The configuration table also compares individual workflows inside the two assemb
 | Business · `memberInstructions` | `member-instructions-v1` | absent | Review for 2026 |
 | Business · `memberReceipts` | `year-end-interest-v1` | absent | Review for 2026 |
 | Business · `nonfarmEarnings` | `ordinary-share-or-zero-v2` | absent | Review for 2026 |
+| Business · `partnershipFiling` | `original-ca-partnership-usps-v1` | absent | Review for 2026 |
 | Business · `servicePayments` | `ordinary-services-v1` | absent | Review for 2026 |
 | Business · `state` | 2 entries | absent | Review for 2026 |
 | Business · `stateStatements` | 1 entry | absent | Review for 2026 |

@@ -1409,6 +1409,7 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
         "__OFFLINE_SOCIAL_SECURITY__", SOURCE.with_name("OfflineSocialSecurity.js").read_text(encoding="utf-8")).replace(
         "__OFFLINE_INSTALLMENTS__", SOURCE.with_name("OfflineInstallments.js").read_text(encoding="utf-8")).replace(
         "__OFFLINE_RENTER__", SOURCE.with_name("OfflineRenterCredit.js").read_text(encoding="utf-8")).replace(
+        "__OFFLINE_PARTNERSHIP_FILING__", SOURCE.with_name("OfflinePartnershipFiling.js").read_text(encoding="utf-8")).replace(
         "__OFFLINE_PAPER__", SOURCE.with_name("OfflinePaper.js").read_text(encoding="utf-8")).replace(
         "__OFFLINE_PAYMENTS__", SOURCE.with_name("OfflinePayments.js").read_text(encoding="utf-8")).replace(
         "__OFFLINE_REFUND__", SOURCE.with_name("OfflineRefund.js").read_text(encoding="utf-8"))

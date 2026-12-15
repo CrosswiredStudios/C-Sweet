@@ -79,41 +79,44 @@ const PaperReview = (() => {
         }
         const info=details(data,docs,sets,item.form,method?.value??"");
         if(info.stop) {put(output,"p",info.stop).className="brief";return;}
-        const checks=info.steps.map(step=>{
-          const label=put(output,"label","");
-          const box=put(label,"input","");
-          box.type="checkbox";box.autocomplete="off";
-          put(label,"span",step);
-          return box;
-        });
-        const status=put(output,"p","");
-        const preview=put(output,"div","");
-        function refresh() {
-          preview.replaceChildren();
-          const remaining=checks.filter(c=>!c.checked).length;
-          status.textContent=remaining?remaining+" items to check before showing the address.":"Verify this address with the agency before mailing.";
-          if(remaining) return;
-          const render=parent=>{
-            put(parent,"h4",data.assembly.year+" · "+item.title+" · "+info.route);
-            for(const line of info.address) put(parent,"div",line);
-            put(parent,"p","Use a separate envelope. Keep a copy and proof of mailing. Leave this checklist out of the return.");
-          };
-          render(preview);
-          const save=put(preview,"button","Print private checklist");
-          save.type="button";
-          save.onclick=()=>print(page=>{
-            put(page,"h2",title+" · "+item.agency);
-            put(page,"p","For your records only. Confirm the current address. This is not a filing receipt.");
-            render(page);
-            for(const step of info.steps) put(page,"p",step);
-          });
-        }
-        for(const input of checks) input.onchange=refresh;
-        refresh();
+        confirm(output,data,item,info,title,put,print);
       }
       select.onchange=update;
       method?.addEventListener("change",update);
     }
   }
-  return {details,mount};
+  function confirm(output,data,item,info,title,put,print) {
+    const checks=info.steps.map(step=>{
+      const label=put(output,"label","");
+      const box=put(label,"input","");
+      box.type="checkbox";box.autocomplete="off";
+      put(label,"span",step);
+      return box;
+    });
+    const status=put(output,"p","");
+    const preview=put(output,"div","");
+    function refresh() {
+      preview.replaceChildren();
+      const remaining=checks.filter(c=>!c.checked).length;
+      status.textContent=remaining?remaining+" items to check before showing the address.":"Verify this address with the agency before mailing.";
+      if(remaining) return;
+      const render=parent=>{
+        put(parent,"h4",data.assembly.year+" · "+item.title+" · "+info.route);
+        for(const line of info.address) put(parent,"div",line);
+        put(parent,"p","Use a separate envelope. Keep a copy and proof of mailing. Leave this checklist out of the return.");
+      };
+      render(preview);
+      const save=put(preview,"button","Print private checklist");
+      save.type="button";
+      save.onclick=()=>print(page=>{
+        put(page,"h2",title+" · "+item.agency);
+        put(page,"p","For your records only. Confirm the current address. This is not a filing receipt.");
+        render(page);
+        for(const step of info.steps) put(page,"p",step);
+      });
+    }
+    for(const input of checks) input.onchange=refresh;
+    refresh();
+  }
+  return {details,mount,confirm};
 })();

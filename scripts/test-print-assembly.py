@@ -146,6 +146,25 @@ class AnnualPrintOrder(unittest.TestCase):
         self.assertEqual(rules["federal"][2]["keep"], [2])
         self.assertTrue(rules["federal"][3]["populatedOnly"])
         self.assertNotIn("federalCopyExceptions", rules)
+        delivery = rules["partnershipFiling"]
+        self.assertEqual((delivery["requiredReturns"], delivery["maxPaperPartners"]), (10, 100))
+        self.assertEqual(delivery["federal"][-1], "Ogden, UT 84201-0011")
+        self.assertEqual(delivery["withPayment"][-1], "Sacramento, CA 94257-0501")
+        self.assertEqual(delivery["withoutPayment"][-1], "Sacramento, CA 94257-0500")
+
+    def test_partnership_delivery_binds_edition_and_payment_methods(self):
+        from copy import deepcopy
+        for key, bad in (("instructions", "https://www.irs.gov/pub/irs-prior/i1065--2024.pdf#page=5"),
+                         ("waiver", "https://example.com"), ("maxPaperPartners", 0), ("requiredReturns", True),
+                         ("withPayment", self.profile["BusinessAssembly"]["partnershipFiling"]["withoutPayment"])):
+            with self.subTest(key=key):
+                draft = deepcopy(self.profile)
+                draft["BusinessAssembly"]["partnershipFiling"][key] = bad
+                with self.assertRaises(ValueError):
+                    validate(draft, True)
+        self.profile["Payments"]["business"][0]["mail"] = "paper"
+        with self.assertRaises(ValueError):
+            validate(self.profile, True)
 
     def test_member_capital_adjustment_is_edition_specific(self):
         rules = self.profile["BusinessAssembly"]["servicePayments"]

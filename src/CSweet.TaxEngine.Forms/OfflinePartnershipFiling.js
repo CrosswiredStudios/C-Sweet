@@ -1,0 +1,125 @@
+// Plan delivery against the current company copies. This module never accepts
+// personal identifiers, persists acknowledgments or initiates a filing.
+const PartnershipFiling=(()=>{
+  function openItems(data,docs,identified) {
+    const {assembly,partnershipReview}=data;
+    const policy=assembly.partnershipFiling;
+    if(!data.business || policy?.method!=="original-ca-partnership-usps-v1" ||
+       assembly.year!==partnershipReview?.year || !docs["1065"] || !docs.CA568 ||
+       data.members.length!==data.lines["1065"].members || data.members.length!==data.lines.CA568.members)
+      throw Error("Check the LLC, member roster and filing edition.");
+    const us=[], ca=[];
+    const has=(form,key)=>docs[form].some(row=>row.key===key);
+    const answered=(form,key)=>has(form,key+"Yes")!==has(form,key+"No");
+    for(const i of data.members.keys()) {
+      checkCenter(data,docs[memberCopy("K1",i)]);
+      if(!docs[memberCopy("CAK1",i)]) throw Error("Recheck each member’s California K-1.");
+    }
+    if(!identified) {
+      us.push("Enter the LLC and member details in step 3.");
+      ca.push("Enter the private details and verify the SOS file number in step 3.");
+    }
+    if(!checkedBooks(data)) {
+      us.push("Reconcile the books, member percentages, capital, liabilities and any Schedule B-1 ownership disclosure.");
+      ca.push("Complete the book schedules and member capital, liabilities and classifications.");
+    }
+    if(!answered("1065","scheduleB4")) us.push("Finish Schedule B questions 1–32 on pages 2–4.");
+    if(!answered("1065","scheduleB33"))
+      us.push("Resolve Schedule B question 33 and the representative or election.");
+    if(has("1065","file1099no")) us.push("Review outstanding Forms 1099 and Schedule B question 16b.");
+    if(!PartnerNotice.marked(docs)) us.push("Resolve Schedules K-2 and K-3 and any required partner notices.");
+    if(!filingCenter(data)) us.push("Choose the Form 1065 route in step 2 or complete item C on every K-1 separately.");
+    if(partnershipReview.form568.some(({id,action})=>!["reviewOnly","tradeName"].includes(action) &&
+        !answered("CA568","ca"+id))) ca.push("Complete Form 568 questions I–KK on sides 1–3.");
+    if(!data.memberReceipts) ca.push("Complete line 20c and any receipts supplement for every California member.");
+    return {"1065":us,CA568:ca};
+  }
+
+  function route(data,docs,form,plan,payment) {
+    const {partnershipFiling:policy}=data.assembly;
+    if(!data.business || policy?.method!=="original-ca-partnership-usps-v1" ||
+       !["1065","CA568"].includes(form)) throw Error("Check the LLC filing plan.");
+    const steps=["I verified this is an unfiled original, checked the actual deadline and any relief, and completed all outstanding entries on the final forms."];
+    if(plan==="sent") return {stop:"Check the agency acknowledgment or proof of delivery before acting. Do not file again."};
+    if(plan==="electronic") return {stop:"Use an authorized electronic filing channel. Complete its signature process and retain the agency acknowledgment. Do not mail a second return."};
+    if(form==="1065") {
+      if(data.centerChoice!=="paper") return {stop:"For a paper return, first verify the correct destination and update item C in step 2."};
+      if(data.members.length>policy.maxPaperPartners)
+        return {stop:"This roster exceeds the paper limit. Review the IRS electronic filing requirement separately."};
+      if(!["below","waiver"].includes(plan)) return {stop:"Check the IRS requirement before mailing. A pending waiver request does not establish permission."};
+      steps.push(plan==="below"?"I confirmed the required return count, the California principal office and eligibility to file by mail.":
+        "I verified the IRS waiver for this partnership and period and confirmed the California principal office and mailing instructions.");
+      steps.push("I checked all "+data.members.length+" K-1s and the supporting statements against the originals."+
+        (docs.B1?" I included Schedule B-1.":"")+
+        (docs.B2?" I verified the timely election, attached Schedule B-2 and scheduled partner notices.":""));
+      steps.push("A partner or LLC member signed and dated Form 1065 on page 1.");
+      return {address:policy.federal,route:"Original by mail",steps};
+    }
+    if(plan!=="waiver") return {stop:"Use an authorized electronic filing channel unless an applicable California waiver is confirmed."};
+    const balance=TaxPayments.balances(data,docs).find(item=>item.rule.form==="CA568");
+    if(balance) {
+      if(balance.blocked) return {stop:balance.blocked};
+      if(balance.kind===balance.rule.annual.voucher)
+        return {stop:"Reconcile the separate annual tax payment and regenerate Form 568 before checking a mailing address. Do not enclose an annual tax voucher."};
+      if(payment==="efile") return {stop:"The payment choice is for an e-filed return. Do not mail another return."};
+      if(!["paper","paid","online"].includes(payment))
+        return {stop:"Select the Form 568 payment method above first."};
+    }
+    const enclosed=!!balance && payment==="paper";
+    steps.push("I confirmed an FTB waiver for this LLC and period. I checked all seven sides, "+data.members.length+" California K-1s and required attachments.");
+    steps.push("An authorized member or manager signed and dated Form 568 on side 3 and supplied the telephone number.");
+    steps.push(enclosed?balance.rule.paper:"I verified any payments and credits. No check or payment voucher is enclosed.");
+    return {address:enclosed?policy.withPayment:policy.withoutPayment,route:enclosed?"Payment enclosed":"No payment enclosed",steps};
+  }
+
+  function mount(box,data,docs,identified,payments,put,print) {
+    const outstanding=openItems(data,docs,identified);
+    const {filingCenter:center,partnershipFiling:policy,year}=data.assembly;
+    const title="Finish this LLC’s returns";
+    put(box,"h3",title);
+    put(box,"p","These copies have not been submitted here. Complete the items below in the guide or on the originals. Confirm any separate disclosures and keep proof for each agency. Mailing instructions cover original returns by regular USPS only.");
+    const cards=put(box,"div","");
+    cards.className="print-columns";
+    for(const form of ["1065","CA568"]) {
+      const federal=form==="1065";
+      const item=federal?{title:"Form 1065",agency:"IRS"}:{title:"Form 568",agency:"California"};
+      const card=put(cards,"div","");
+      card.dataset.form=form;
+      put(card,"strong",item.agency+" · "+item.title);
+      const list=put(card,"ul","");
+      for(const step of outstanding[form]) put(list,"li",step);
+      if(!outstanding[form].length) put(list,"li","Verify all final entries, required attachments, signatures and dates.");
+      put(card,"p",federal?
+        "Check all required returns for calendar year "+year+", including information, income, employment and excise returns. At least "+policy.requiredReturns+" returns or more than "+policy.maxPaperPartners+" partners generally triggers the e-file requirement.":
+        "California requires e-filing for software-prepared LLC returns unless a waiver applies. A federal decision does not cover California.");
+      const links=federal?[["IRS requirements",policy.instructions],["IRS mailing directory",center.directory]]:
+        [["FTB waiver",policy.waiver],["FTB instructions",data.payments[0].instructions]];
+      for(const [label,url] of links) {
+        const link=put(card,"a",label+" ↗");
+        link.href=url;link.rel="noreferrer noopener";link.target="_blank";
+      }
+      if(!identified || (federal && !filingCenter(data))) continue;
+      const choices=[["","Choose…"],["sent","Already sent"]];
+      if(!federal || data.centerChoice==="electronic") choices.push(["electronic","File electronically"]);
+      if(!federal) choices.push(["waiver","Paper · FTB waiver confirmed"]);
+      else if(data.centerChoice==="paper") choices.push(["below","Fewer than "+policy.requiredReturns+" returns · eligible for mail"],
+        ["waiver","Paper · IRS waiver confirmed"],["required","E-file required or eligibility unresolved"]);
+      const method=federal?null:payments.querySelector('[data-form="CA568"] select');
+      const select=put(put(card,"label","Filing plan"),"select","");
+      select.autocomplete="off";
+      for(const [value,label] of choices) put(select,"option",label).value=value;
+      const output=put(card,"div","");
+      output.setAttribute("aria-live","polite");
+      function update() {
+        output.replaceChildren();
+        if(!select.value) return;
+        const info=route(data,docs,form,select.value,method?.value);
+        if(info.stop) put(output,"p",info.stop);
+        else PaperReview.confirm(output,data,item,info,title,put,print);
+      }
+      select.onchange=update;
+      method?.addEventListener("change",update);
+    }
+  }
+  return {openItems,route,mount};
+})();

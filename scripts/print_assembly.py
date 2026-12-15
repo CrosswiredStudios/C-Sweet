@@ -38,6 +38,31 @@ def validate_postal(profile, rules):
         require(all(rule[k].strip() for k in ("sign","title","agency","attachments")), "Check postal checklist")
 
 
+def validate_partnership_filing(profile, rules):
+    policy, year = rules["partnershipFiling"], rules["year"]
+    payments = profile["Payments"]
+    require(policy["method"] == "original-ca-partnership-usps-v1" and payments["year"] == year
+            and policy["instructions"] == f"https://www.irs.gov/pub/irs-prior/i1065--{year}.pdf#page=5"
+            and policy["waiver"] == "https://www.ftb.ca.gov/tax-pros/efile/business-eFile-waiver-request.asp"
+            and all(type(policy[k]) is int and policy[k] > 0 for k in ("requiredReturns", "maxPaperPartners")),
+            "Check the partnership filing edition")
+    require(len(payments["business"]) == 1, "Check business payment coverage")
+    ca = payments["business"][0]
+    require(ca["form"] == "CA568" and ca["mail"] == "efile" and ca["due"] == "21"
+            and ca["annual"]["voucher"] == "CA3522" and ca["voucher"] == "CA3588"
+            and ca["instructions"] == rules["activityCodes"]["ftb"], "Check Form 568 payment methods")
+    federal = policy["federal"]
+    require(len(federal) == 3 and federal[:2] == ["Department of the Treasury", "Internal Revenue Service"]
+            and re.fullmatch(re.escape(rules["filingCenter"]["paper"]) + r" [0-9]{5}-[0-9]{4}", federal[-1]),
+            "Check Form 1065 mailing address against the item C filing center")
+    require(policy["withPayment"] != policy["withoutPayment"]
+            and all(len(address) == 3 and address[0] == "Franchise Tax Board"
+                    and re.fullmatch(r"PO Box [0-9]+", address[1])
+                    and re.fullmatch(r"[A-Za-z ]+, CA [0-9]{5}-[0-9]{4}", address[-1])
+                    for address in (policy["withPayment"], policy["withoutPayment"])),
+            "Check Form 568 mailing addresses")
+
+
 def validate_installments(rules):
     policy = rules["installments"]
     year = rules["year"]
@@ -302,7 +327,9 @@ def validate(profile, business=False):
                     "Duplicate or invalid instance")
     if business:
         from business_activities import load
-        return dict(rules, activityCodes=load(rules["year"], rules["activityCodes"]))
+        codes = load(rules["year"], rules["activityCodes"])
+        validate_partnership_filing(profile, rules)
+        return dict(rules, activityCodes=codes)
     validate_postal(profile, rules)
     taxes = rules["surtaxes"]
     require(taxes == {"medicare": "8959", "investment": "8960", "additionalLines": ["11", "12"], "withholding": "25c"}

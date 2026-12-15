@@ -68,6 +68,14 @@ Compare `artifacts/rule-review/2025/activities.json` with both printed lists. Ch
 
 Save the reviewed UTF-8 file with LF endings in `scripts/return-forms/activities/<year>.json`. Pin the reviewed SHA-256, sources, method and counts in `BusinessAssembly.activityCodes` for that year. Increment the assembly and form revisions, rebuild the kit and review the new template digest. Run `scripts/test-print-assembly.py`, then the browser checks with valid, invalid and corrected choices. Consumers use the embedded lists offline.
 
+## Updating partnership filing instructions
+
+Review `BusinessAssembly.partnershipFiling` with `filingCenter` and `Payments.business`. Verify the return count and partner thresholds, exclusions, agency waiver procedures, signature locations and regular mail destinations in the final instructions. Check California destinations for payment enclosed, electronic payment, no balance and refunds. Cross-check the federal destination with the K-1 center for the covered location. See [Finish this LLC’s returns](finance-filing.md#finish-this-llcs-returns). The guide does not determine an entity’s filing obligations or validate a waiver.
+
+`validate_partnership_filing` checks the method, sources, balance line and voucher pairing at build time. Update the annual expectations in `test-print-assembly.py` independently. For a change to eligibility or mailing logic, introduce a new method in `OfflinePartnershipFiling.js`. `openItems` inspects the generated entries for the current LLC. `route` uses `TaxPayments.balances` for California. `PaperReview.confirm` handles the local confirmations shared with personal returns.
+
+Run the linked 2025 test with `-Browser -PrintCheck`. `checkLinkedReturns` removes answers in a copy of the output and verifies the remaining tasks. `verifyLlcPayment` checks approved and unresolved routes, clearing, change of payment, annual tax and the separate fee payment, including both state destinations. Retain the prior edition’s tests for replay. None of these tests submits anything.
+
 ## Updating a partnership interview
 
 Finance bundles the reviewed disclosure flow with the original PDFs. No network lookup or writable configuration on an end user's device is required. The TaxPrep numerical rules and the private Finance interview have separate release checks. Use this process for the private federal Schedule B and California Form 568 questions.
@@ -330,7 +338,7 @@ Test `MemberNetMatches` and `MemberEarningsIssue` in the agent and `PartnershipE
 
 ### Annual service payment checks
 
-The 2025 baseline uses TaxPrep 0.40.1 and forms revision 30. See the [worked business and household example](finance-filing.md#guaranteed-payments-for-services). Keep these checks separate from the interview for the next year until the agency releases and all affected paths have been verified.
+The 2025 baseline uses TaxPrep 0.40.1 and forms revision 31. See the [worked business and household example](finance-filing.md#guaranteed-payments-for-services). Keep these checks separate from the interview for the next year until the agency releases and all affected paths have been verified.
 
 1. Check the year’s [Form 1065 instructions](https://www.irs.gov/pub/irs-prior/i1065--2025.pdf), [recipient instructions](https://www.irs.gov/pub/irs-prior/i1065sk1--2025.pdf), [Form 8995 instructions](https://www.irs.gov/pub/irs-prior/i8995--2025.pdf), [California Form 568](https://www.ftb.ca.gov/forms/2025/2025-568.pdf) and [California booklet](https://www.ftb.ca.gov/forms/2025/2025-568-booklet.html). Record the new sources, eligibility, self-employment worksheet and treatment of capital accounts. Recheck partial payments, passive activity, expense timing, distribution codes and exclusions.
 2. Review TaxPrep `ServicePaymentIssue`, `MemberNetMatches` and `ServiceCandidate`. Require the split, each member’s box 14 and explicit confirmation for the correct recipient. Use `GuaranteedServices2025AChangedSplitReopensInvestmentReviewEvenWhenTotalsMatch` to check that a correction reopens the Form 8995 and Form 8960 decisions even when total earnings do not change. Verify ordinary profit excludes payments already in expenses. Validate section 199A amounts separately.
@@ -417,7 +425,7 @@ For the next edition, check [R&TC section 17220](https://leginfo.legislature.ca.
 
 ### 2025 loss regression evidence
 
-TaxPrep 0.40.1, Calculations 0.5.0 and Finance form revision 30 were exercised together. The filtered `Category=AgentHarness` run passed 530 agent and 120 Finance cases. The table lists selected cases within those totals. The browser and print checks used synthetic data. The independent standalone Finance run passed 231 cases.
+TaxPrep 0.40.1, Calculations 0.5.0 and Finance form revision 31 were exercised together. The filtered `Category=AgentHarness` run passed 530 agent and 120 Finance cases. The table lists selected cases within those totals. The browser and print checks used synthetic data. The independent standalone Finance run passed 231 cases.
 
 `BusinessAssembly.cashLoss` holds the nonfarm loss test, item J fields and references. `OfflineCashMethod.js` checks fixed interests as hundredths of a percent, before rounding dollar amounts. The private guide requires the current-year basis and a classification for every member. Neither role nor passive activity determines classification. The browser exercises missing answers, an excessive share, a confirmed exception, changes and reset. The PDF verifier exercises both sides of the exact threshold, including shares that round to zero dollars.
 

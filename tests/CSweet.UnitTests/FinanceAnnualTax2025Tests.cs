@@ -56,6 +56,12 @@ public sealed partial class BankAccountsRenderingTests
             End of review · business 2025 south · 1 state worksheets
             """);
         var kit = ServiceKit(title, sample, reply);
+        var filing = kit.GetProperty("assembly").GetProperty("partnershipFiling");
+        Assert.Equal(10, filing.GetProperty("requiredReturns").GetInt32());
+        Assert.Equal(100, filing.GetProperty("maxPaperPartners").GetInt32());
+        Assert.Equal("Ogden, UT 84201-0011", filing.GetProperty("federal")[2].GetString());
+        Assert.Equal("Sacramento, CA 94257-0501", filing.GetProperty("withPayment")[2].GetString());
+        Assert.Equal("Sacramento, CA 94257-0500", filing.GetProperty("withoutPayment")[2].GetString());
         var activities = kit.GetProperty("assembly").GetProperty("activityCodes").GetProperty("labels");
         Assert.Equal("Janitorial Services", activities.GetProperty("common").GetProperty("561720").GetString());
         Assert.False(activities.GetProperty("common").TryGetProperty("541611", out _));

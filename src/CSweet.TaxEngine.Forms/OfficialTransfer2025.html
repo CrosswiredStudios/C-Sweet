@@ -92,6 +92,7 @@ __OFFLINE_RENTER__
 __OFFLINE_INSTALLMENTS__
 __OFFLINE_PAYMENTS__
 __OFFLINE_PAPER__
+__OFFLINE_PARTNERSHIP_FILING__
 __OFFLINE_SETTLEMENT__
 __OFFLINE_CASH__
 __OFFLINE_MEMBER_RECEIPTS__
@@ -1932,7 +1933,8 @@ function start() {
       const attachments=attachmentPages(data,p);
       const printGroups=showPrintSets(docs,!!p,attachments);
       TaxPayments.mount(el("payments"),data,docs,put,money,download);
-      if(!data.business) PaperReview.mount(el("paperReview"),data,docs,printGroups,!!p,el("payments"),put,printAttachment);
+      if(data.business) PartnershipFiling.mount(el("paperReview"),data,docs,!!p,el("payments"),put,printAttachment);
+      else PaperReview.mount(el("paperReview"),data,docs,printGroups,!!p,el("payments"),put,printAttachment);
       clearRental=RenterCredit.record(el("renterRecord"),data,put,money,printAttachment);
       const bundle=put(el("downloads"),"button","Save all "+(files+attachments.length)+" review PDFs (.zip)");
       bundle.dataset.attachments=String(attachments.length);

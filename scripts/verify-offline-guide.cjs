@@ -75,14 +75,34 @@ async function verifyLlcPayment(page,sample) {
     }
     await page.locator("#review").click();
     assert.equal(await page.locator("#error").innerText(),"");
+    const filing=page.locator("#paperReview");
+    const ca=filing.locator('[data-form="CA568"]'), us=filing.locator('[data-form="1065"]');
+    assert.match(await us.innerText(),/item C/);
+    assert.match(await ca.innerText(),/questions I/);
+    assert.equal(await us.locator("select").count(),0);
+    const statePlan=ca.locator("select");
+    await statePlan.selectOption("waiver");
+    assert.doesNotMatch(await ca.innerText(),/94257-/);
+    if(annual) assert.match(await ca.innerText(),/separate annual tax/);
+    else assert.match(await ca.innerText(),/payment method/);
     await card.locator("summary").click();
     if(annual) assert.match(await card.innerText(),/2024 in the footer/);
     else {
         await card.locator("select").selectOption("paper");
         assert.match(await card.innerText(),/waiver/);
         assert.equal(await card.locator("button").count(),0);
+        await verifyMailChecks(ca,"94257-0501");
+        await card.locator("select").selectOption("paid");
+        assert.doesNotMatch(await ca.innerText(),/94257-/);
+        await verifyMailChecks(ca,"94257-0500");
+        await statePlan.selectOption("sent");
+        assert.match(await ca.innerText(),/Do not file again/);
+        assert.doesNotMatch(await ca.innerText(),/94257-/);
+        await statePlan.selectOption("waiver");
     }
     await card.locator("select").selectOption(annual?"check":"efile");
+    assert.doesNotMatch(await ca.innerText(),/94257-/);
+    if(!annual) assert.match(await ca.innerText(),/e-filed return/);
     const button=card.locator("button"), confirmed=card.locator("input[type=checkbox]");
     await confirmed.check();
     await button.click();
@@ -98,8 +118,45 @@ async function verifyLlcPayment(page,sample) {
     await card.locator("select").selectOption("online");
     assert.equal(await phone.count(),0);
     assert.equal(await card.locator("button").count(),0);
+    const center=page.locator("#centerQuestion select");
+    await center.selectOption("paper");
+    assert.equal(await us.count(),0);
+    await page.locator("#review").click();
+    const federal=us.locator("select");
+    assert.equal(await statePlan.inputValue(),"");
+    await federal.selectOption("required");
+    assert.doesNotMatch(await us.innerText(),/84201-/);
+    await federal.selectOption("below");
+    await verifyMailChecks(us,"84201-0011");
+    await federal.selectOption("waiver");
+    assert.doesNotMatch(await us.innerText(),/84201-/);
+    await verifyMailChecks(us,"84201-0011");
+    await center.selectOption("electronic");
+    assert.equal(await us.count(),0);
+    await page.locator("#review").click();
+    await federal.selectOption("electronic");
+    assert.match(await us.innerText(),/authorized electronic/);
+    assert.doesNotMatch(await us.innerText(),/84201-/);
+    assert.equal(await us.locator('option[value="below"]').count(),0);
+    assert.doesNotMatch(await filing.innerText(),/123456780|Partner Two|5595550123/);
     await page.locator("#clear").click();
     assert.equal(await card.count(),0);
+    assert.equal(await ca.count(),0);
+}
+
+async function verifyMailChecks(card,address) {
+    const checks=await card.locator('input[type="checkbox"]').all();
+    assert(checks.length>=3);
+    for(const box of checks) {
+        assert.equal(await card.locator("button").count(),0);
+        assert(!(await card.innerText()).includes(address));
+        await box.check();
+    }
+    assert((await card.innerText()).includes(address));
+    assert.equal(await card.locator("button").count(),1);
+    await checks[0].uncheck();
+    assert(!(await card.innerText()).includes(address));
+    await checks[0].check();
 }
 
 async function verifyResidence(page) {
@@ -1549,6 +1606,8 @@ async function verifyServices(page,business,annual=false,loss=false) {
     assert.equal(await page.locator("#error").innerText(),"");
     if(business) {
         const center=page.locator("#centerQuestion select");
+        assert.equal(await page.locator("#paperReview select").count(),0);
+        assert.match(await page.locator("#paperReview").innerText(),/step 3/);
         assert.equal(await center.inputValue(),"");
         assert.match(await page.locator("#missing").innerText(),/Complete item C manually/);
         assert(!(await saveForm(page,"K1-01")).includes('name="f1_8[0]"'));

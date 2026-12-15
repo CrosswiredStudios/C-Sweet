@@ -1,7 +1,7 @@
 {
   "Year": 2025,
   "Schema": 1,
-  "Revision": 30,
+  "Revision": 31,
   "PersonalAssembly": {
     "year": 2025, "revision": 13,
     "postal": {
@@ -158,7 +158,7 @@
     "federalCopyExceptions":["A","B"]
   },
   "BusinessAssembly": {
-    "year": 2025, "revision": 11,
+    "year": 2025, "revision": 12,
     "activityCodes": {
       "method": "partnership-activity-v1", "federal": 405, "california": 399,
       "irs": "https://www.irs.gov/pub/irs-prior/i1065--2025.pdf",
@@ -172,6 +172,15 @@
       "instructions": "https://www.irs.gov/pub/irs-prior/i1065--2025.pdf#page=7",
       "regulation": "https://www.law.cornell.edu/cfr/text/26/1.448-2",
       "management": "https://www.law.cornell.edu/uscode/text/26/1256"
+    },
+    "partnershipFiling": {
+      "method": "original-ca-partnership-usps-v1",
+      "requiredReturns": 10, "maxPaperPartners": 100,
+      "instructions": "https://www.irs.gov/pub/irs-prior/i1065--2025.pdf#page=5",
+      "waiver": "https://www.ftb.ca.gov/tax-pros/efile/business-eFile-waiver-request.asp",
+      "federal": ["Department of the Treasury", "Internal Revenue Service", "Ogden, UT 84201-0011"],
+      "withPayment": ["Franchise Tax Board", "PO Box 942857", "Sacramento, CA 94257-0501"],
+      "withoutPayment": ["Franchise Tax Board", "PO Box 942857", "Sacramento, CA 94257-0500"]
     },
     "filingCenter": {
       "method": "partnership-item-c-v1", "field": "center", "state": "CA",
