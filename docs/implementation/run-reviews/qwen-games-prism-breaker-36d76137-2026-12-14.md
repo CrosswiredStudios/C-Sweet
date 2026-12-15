@@ -202,3 +202,27 @@ The active package matched merge commit `71db01b` and its applied configuration
 matched the desired revision. A new runtime started at 16:10:35. Neither the sprint
 start nor a successful recovery can be attributed to this update. Both tickets
 were still blocked at inspection. No operator retry or decision was submitted.
+
+## Decision and failed transition on ticket 19
+
+Marcus decided `4dfd13f9-9408-4378-b926-2e2c49dd1a64` at 15:11:45 Pacific.
+He selected “Close as already satisfied” on the blocked development attempt. At 15:12:06
+Gabriel posted that the ticket had moved to Done. The comment was accepted. Both moves
+failed because an executable ticket needs an execution outcome. Both cancellation attempts
+failed because the activated corrective plan still owned the ticket. Those protections remain
+in force. The release plan was Paused, the correction was Assigned, and tickets 20 and 21
+waited on the corrective work. The worker's local checks did not establish release readiness.
+
+Read-only inspection after 16:11 found the same decision at revision 2, no publication,
+integration receipt or approval on the repair, and the original blocked tickets. No operator
+changed the work. The local [recovery changes](../features/work-management/runtime-handoffs.md#failed-package-transfers)
+require updated Headquarters and Producer 6.28.2. The previous installation cannot run them.
+
+The delivery harness `Owner_recovers_a_scoped_restore_after_verified_dispatch_history`
+passed 16 scripted cases. The retained case issued one fresh lease on the same candidate
+after replay. The automatic case stopped after the second failure without opening a correction.
+`Decided_repair_requests_validation_without_claiming_completion_on_replay` passed four scripted
+cases including reconnect and refusal. Basalt's `qwen4-35b-a3b` passed
+`Live_restore_direction_revalidates_only_an_approved_unchanged_repair` with two decisions.
+Only the approved case requested recovery. These were isolated tests. Live recovery still
+requires evidence of a new build-readiness lease, successful restore and subsequent reviews.

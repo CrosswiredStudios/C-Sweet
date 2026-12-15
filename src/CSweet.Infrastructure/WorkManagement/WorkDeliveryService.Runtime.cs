@@ -222,6 +222,18 @@ public sealed partial class WorkDeliveryService
             if (!review.Approved)
             {
                 Stop(execution, review.Summary);
+                // A verified transfer failure before npm ran is a processing stop. A new
+                // review gets its own SDK operation key and must obtain fresh authority.
+                if (review.Summary == FailedManagedFetch && review.Findings is [FailedManagedFetch] &&
+                    await IsInterruptedManagedRestoreAsync(plan, execution, ct))
+                {
+                    stage.LastSummary = review.Summary;
+                    if (execution.Stages.Count(s => s.StageKey == stage.StageKey &&
+                        s.LastOutcomeCode == "changes_requested" && s.LastSummary == FailedManagedFetch) == 1)
+                        await CreateReviewAsync(plan, execution, scope, stage.StageKey, ct);
+                    // On repetition retain the failed stage for explicit processing recovery.
+                    return;
+                }
                 await RecordFindingsAsync(plan, execution, review.Findings, ct);
             }
             else await AdvanceDeliveryAsync(plan, execution, scope, stage, ct);

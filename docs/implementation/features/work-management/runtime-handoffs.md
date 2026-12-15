@@ -41,3 +41,27 @@ in the owner's summary. `OverviewAttentionItems.ComputeRequests` drives both the
 card and badge. `ComputeChanged` invalidates those views when the workspace or its grant
 changes. The card links to Compute where the owner can inspect and approve a specific
 restore. A missing approval cannot be resolved by restarting an agent.
+
+## Failed package transfers
+
+`WorkDeliveryService.ReconcileDeliveryAsync` retries a managed dependency fetch once
+when `IsInterruptedManagedRestoreAsync` verifies the exact candidate, reviewer, operation,
+workspace generation and restore recipe. The operation must have failed before a command
+result existed. The new review has a fresh identity and still requires compute authorization.
+A second verified fetch failure stays blocked for explicit processing recovery. Actual test
+failures and mixed findings keep the ordinary correction path.
+
+For an existing paused release, `SpecialistAgent.HandleRestoreDecisionAsync` interprets
+the selected management option and the engineer's verification. Decision delivery and
+`ResumeAssignedRepairAsync` both read the current decision and blocked attempt. A qualified
+release manager can use `work.delivery.recover.v1` with the original plan, execution, expected
+revision, reason and stable idempotency key. The single finding resolution names the sole
+linked repair and supplies `decision:<decision GUID>:<revision>` as its evidence.
+
+`WorkDeliveryService.RetireUnchangedRestoreAsync` checks the current grants, decision,
+attempt, source and both plans. Publications, approvals, outside dependents and independent
+review progress prevent withdrawal. The operation cancels the redundant repair and its
+unstarted review tickets, supersedes the transport finding and queues fresh validation on
+the original release. The activity history, confirmation comment, receipt and notifications
+commit with that change. Sprint completion remains subject to the normal orchestration and
+acceptance checks. No passing verdict or development credit is granted by recovery.
