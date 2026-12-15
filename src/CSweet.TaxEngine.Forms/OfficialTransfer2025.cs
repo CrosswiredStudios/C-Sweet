@@ -9,7 +9,7 @@ namespace CSweet.TaxEngine.Forms;
 
 public static partial class ReturnForms2026
 {
-    private const string OfficialPin = "D61BA3901B1D709C910548B545D354AE7C48D439C4643A7DACE3AE8373483B4B";
+    private const string OfficialPin = "34DAAD86D26CE709901DA9014306AD123AF1E8E7D6DEB53D5F646F25B7062A91";
     private const string Witness = "CA-W2/1 ", WagePayments = "CA-W2/2 ", SchedulePayments = "CA-E/2 ";
 
     private const string ScheduleWitness = "CA-E/1 ", Roster = "CA-ROWS/1 ", EntityWitness = "CA-LLC/1 ";

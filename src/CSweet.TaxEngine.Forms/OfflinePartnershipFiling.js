@@ -64,7 +64,7 @@ const PartnershipFiling=(()=>{
       steps.push("I checked all "+data.members.length+" K-1s and the supporting statements against the originals."+
         (docs.B1?" I included Schedule B-1.":"")+
         (docs.B2?" I verified the timely election, attached Schedule B-2 and scheduled partner notices.":""));
-      steps.push("A partner or LLC member signed and dated Form 1065 on page 1.");
+      steps.push("A partner or LLC member signed and dated Form 1065 on page "+data.assembly.prepared.federal.signaturePage+".");
       return {address:policy.federal,route:"Original by mail",steps};
     }
     if(plan!=="waiver") return {stop:"Use an authorized electronic filing channel unless an applicable California waiver is confirmed."};
@@ -79,7 +79,7 @@ const PartnershipFiling=(()=>{
     }
     const enclosed=!!balance && payment==="paper";
     steps.push("I confirmed an FTB waiver for this LLC and period. I checked all seven sides, "+data.members.length+" California K-1s and required attachments.");
-    steps.push("An authorized member or manager signed and dated Form 568 on side 3 and supplied the telephone number.");
+    steps.push("An authorized member or manager signed and dated Form 568 on side "+data.assembly.prepared.california.signaturePage+" and supplied the telephone number.");
     steps.push(enclosed?balance.rule.paper:"I verified any payments and credits. No check or payment voucher is enclosed.");
     return {address:enclosed?policy.withPayment:policy.withoutPayment,route:enclosed?"Payment enclosed":"No payment enclosed",steps};
   }

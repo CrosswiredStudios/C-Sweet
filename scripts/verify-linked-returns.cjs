@@ -222,6 +222,14 @@ async function checkLinkedReturns(home,docs,person,save) {
     assert.throws(()=>TaxPdf.supporting(data,anonymous,attachmentPages(data,null),release));
     for(const destination of ["1065","CA568","K1-01","K1-02"])
       await save(suffix+".sheets-"+destination,attachments({...release,destination}));
+    const pack=(destination,records=forms,sheets=pages)=>TaxPdf.prepared(data,records,{},sheets,{...release,destination});
+    for(const invalid of ["1065","CA568","K1-03","personal"]) assert.throws(()=>pack(invalid));
+    assert.throws(()=>pack("LLC",incomplete),/outstanding/);
+    assert.throws(()=>pack("K1-01",incorrect));
+    assert.throws(()=>pack("LLC",anonymous,attachmentPages(data,null)));
+    assert.throws(()=>pack("LLC",forms,pages.slice(1)));
+    for(const destination of ["LLC","K1-01","K1-02"])
+      await save(suffix+".filled-"+destination,pack(destination));
     const combined=pages.find(page=>page.id==="CAReceipts-01");
     assert.equal(combined.details.length,8);
     assert.equal(combined.rows.length,4);

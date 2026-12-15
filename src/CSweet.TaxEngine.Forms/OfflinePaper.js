@@ -32,7 +32,8 @@ const PaperReview = (() => {
       if(data.stateOnlyScheduleA) card.steps.push("Include the state-only Schedule A with California.");
       card.steps.push("If the federal refund uses account instructions, verify the California copy against the final federal version.");
     }
-    card.steps.push((data.joint?"Both spouses must sign and date":"Sign and date")+" the completed original by hand on "+rule.title+" "+rule.sign+".");
+    const sign=data.assembly.prepared[federal?"federal":"california"];
+    card.steps.push((data.joint?"Both spouses must sign and date":"Sign and date")+" the completed original by hand on "+rule.title+" "+(federal?"page ":"side ")+sign.signaturePage+".");
     if(enclosed) card.steps.push(federal?
       "Enclose the check or money order and Form 1040-V separately in the same envelope. Leave these loose.":
       "Verify mandatory e-pay and any waiver first. Enclose the check or money order without staples. Omit FTB 3582 on paper.");

@@ -29,6 +29,36 @@ async function saveForm(page,id,pdf=false) {
     return bytes.toString("utf8");
 }
 
+async function verifyPrepared(page,business) {
+    const box=page.locator("#preparedReturns"), approve=box.locator("input"), save=box.locator("button");
+    const confirm=async dest=>{
+        assert(await save.isDisabled());
+        await approve.first().check();
+        assert(await save.isDisabled());
+        await approve.last().check();
+        const file=await download(page,save,"2025-"+dest+"-filled.zip");
+        assert(file.includes("START.txt") && !file.includes("-review.pdf") && !file.includes(".xfdf"));
+        assert(await save.isDisabled() && !(await approve.first().isChecked()));
+        return file;
+    };
+    const file=await confirm(business?"LLC":"personal");
+    assert(file.includes(business?"Federal/001-1065.pdf":"Federal/001-1040.pdf"));
+    assert(file.includes(business?"California/001-CA568.pdf":"California/001-CA540.pdf"));
+    if(!business) {
+        for(const key of ["4562-A","4562-B","E","8995","SE-primary","SE-spouse"]) assert(file.includes("-"+key+".pdf"));
+        assert(file.includes("Federal copy required."));
+        return;
+    }
+    assert(file.includes("applicable waiver") && file.includes("-StatementA-02.pdf"));
+    await approve.first().check();
+    await approve.last().check();
+    await box.locator("select").selectOption("K1-01");
+    assert(!(await approve.first().isChecked()));
+    const member=await confirm("K1-01");
+    for(const key of ["K1-01","CAK1-01","StatementA-01","ObligationX-01","CAReceipts-01"]) assert(member.includes("-"+key+".pdf"));
+    for(const key of ["-02.pdf","-1065.pdf","-CA568.pdf","ScheduleK-","north@example.org"]) assert(!member.includes(key));
+}
+
 async function verifyOriginals(page,business,identified) {
     const panel=page.locator("#originals");
     for(const code of ["US","CA"]) {
@@ -1334,6 +1364,8 @@ async function verify(page, sample) {
             assert(!one.includes(Buffer.from("234567890").toString("hex")));
             assert.match(await field("paperReview").innerText(),/item K3/);
             const sheets=field("supportingSheets");
+            assert(await field("preparedReturns").locator("button").isDisabled());
+            assert.match(await field("preparedReturns").innerText(),/outstanding/);
             await sheets.locator("summary").click();
             await sheets.locator("select").selectOption("1065");
             assert(await sheets.locator("button").isDisabled());
@@ -1365,6 +1397,7 @@ async function verify(page, sample) {
             assert(item.includes("Federal/ObligationX-01-review.pdf"));
             assert(!item.includes(Buffer.from("north@example.org").toString("hex")));
             assert(!item.includes("ObligationX-02"));
+            await verifyPrepared(page,true);
             await sheets.locator("summary").click();
             const target=sheets.locator("select"), approve=sheets.locator("input"), final=sheets.locator("button");
             assert.equal(await target.inputValue(),"");
@@ -1384,6 +1417,7 @@ async function verify(page, sample) {
             assert(await final.isDisabled());
             await partner.getByText("Add obligation",{exact:true}).click();
             assert.equal(await sheets.count(),0);
+            assert.equal(await field("preparedReturns").count(),0);
             assert(await output.isHidden());
             assert(!await field("verifyObligations").isChecked());
             await partner.getByText("Remove obligation",{exact:true}).last().click();
@@ -1799,7 +1833,27 @@ async function verifyRentalQbi(page,sample) {
     assert.equal(bundle.includes("Federal/8582-review.pdf"),loss);
     await savePrint(page,"US");
     await savePrint(page,"CA");
+    assert.equal(await page.locator("#preparedReturns").count(),0);
+    if(sample==="rental-qbi25") {
+        await page.locator("#personal").check();
+        await page.locator("#residenceMode").selectOption("same");
+        await page.locator("#filingCounty").fill("Sacramento");
+        const fields=await identity.locator("input").all();
+        const values=["Test","Example","123456789","1985-03-16","A","Writer",
+            "Other","Example","234567890","1986-08-23","","Clerk",
+            "77 Example","","Sacramento","95814","Test","Child","345678901","2012-01-07","Child",
+            "Other","Child","456789012","2013-01-07","Child",
+            "1 Test St, Fresno, CA 93701","1","2 Test St, Fresno, CA 93701","2",
+            "Example LLC 1","123456780","Example LLC 2","123456781",
+            "Birch Rentals","primary","Loft Rentals","spouse"];
+        assert.equal(fields.length,values.length);
+        for(const [i,input] of fields.entries()) await input.fill(values[i]);
+        await page.locator("#review").click();
+        assert.equal(await page.locator("#error").innerText(),"");
+        await verifyPrepared(page,false);
+    }
     await decision.uncheck();
+    assert.equal(await page.locator("#preparedReturns").count(),0);
     assert(await page.locator("#result").isHidden());
     await page.locator("#clear").click();
     assert(!(await decision.isChecked()));

@@ -1,9 +1,14 @@
 {
   "Year": 2025,
   "Schema": 1,
-  "Revision": 37,
+  "Revision": 38,
   "PersonalAssembly": {
-    "year": 2025, "revision": 15,
+    "year": 2025, "revision": 16,
+    "prepared": {
+      "method":"filled-agency-v1",
+      "federal":{"form":"1040","signaturePage":2},
+      "california":{"form":"CA540","signaturePage":6}
+    },
     "rentalQbi": {
       "method": "direct-162-current-year",
       "instructions": "https://www.irs.gov/pub/irs-prior/i8995--2025.pdf"
@@ -21,7 +26,6 @@
           "form": "1040",
           "agency": "Federal",
           "title": "Form 1040",
-          "sign": "page 2",
           "line": "37",
           "withCheck": "check",
           "voucher": "1040V",
@@ -44,7 +48,6 @@
           "form": "CA540",
           "agency": "California",
           "title": "Form 540",
-          "sign": "side 6",
           "line": "114",
           "withCheck": "paper",
           "voucher": "CA3582",
@@ -167,7 +170,12 @@
     "federalCopyExceptions":["A","B"]
   },
   "BusinessAssembly": {
-    "year": 2025, "revision": 17,
+    "year": 2025, "revision": 18,
+    "prepared": {
+      "method":"filled-agency-v1",
+      "federal":{"form":"1065","signaturePage":1},
+      "california":{"form":"CA568","signaturePage":3}
+    },
     "originals": {
       "method": "paired-xfdf-v1",
       "US": "https://www.irs.gov/pub/irs-prior/i1065--2025.pdf",

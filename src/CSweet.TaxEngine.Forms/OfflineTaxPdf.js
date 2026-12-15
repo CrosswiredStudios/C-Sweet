@@ -283,25 +283,26 @@ const TaxPdf = (() => {
     return new Blob([...files,...directory,new Uint8Array([80,75,5,6,0,0,0,0,...count,...count,...long(length),...long(offset),0,0])],
       {type:"application/zip"});
   }
-  // Only supporting pages reach this path. Never include agency forms,
-  // notices, instructions, or another recipient's details in a member set.
-  function supporting(data,docs,attachments,request) {
+  function requiredValue(docs,form,key) {
+    const entries=docs[form].filter(e=>e.key===key);
+    if(entries.length!==1 || !entries[0].value?.trim()) throw Error("Check "+form+" and the "+key+" entry.");
+    return entries[0].value;
+  }
+
+  // Statements and prepared returns share the same authorization, roster,
+  // outstanding item and regeneration checks. Never trust a supplied sheet.
+  function verifyBusiness(data,docs,attachments,request,both) {
     const plan=data.assembly.supportingSheets;
     if(!data.business || plan?.method!=="identified-llc-statements-v1" || data.assembly.year!==data.partnershipReview.year ||
        request?.compared!==true || request?.authorized!==true)
       throw Error("Confirm the statement contents and destination before downloading.");
     const {destination}=request, member=data.members.findIndex((_,i)=>memberCopy("K1",i)===destination);
-    if(!plan.returns.includes(destination) && member<0)
+    if(!plan.returns.includes(destination) && member<0 && !(both && destination==="LLC"))
       throw Error("Choose a return or individual recipient.");
-    const sets=printSets(data,docs,{},attachments);
     const pending=PartnershipFiling.openItems(data,docs,true);
-    if(Object.entries(pending).some(([id,items])=>(member>=0 || id===destination) && items.length))
+    if(Object.entries(pending).some(([id,items])=>(both || member>=0 || id===destination) && items.length))
       throw Error("Complete outstanding items under Finish this LLC’s returns before saving these statements.");
-    function read(form,key) {
-      const entries=docs[form].filter(e=>e.key===key);
-      if(entries.length!==1 || !entries[0].value?.trim()) throw Error("Check "+form+" and the "+key+" entry.");
-      return entries[0].value;
-    }
+    const read=(form,key)=>requiredValue(docs,form,key);
     const company={name:read("1065","name"),ein:read("1065","ein").replace("-",""),
       activity:read("1065","activity"),product:read("1065","product"),sos:read("CA568","sos")};
     if(read("CA568","ein")!==displayEin(company.ein) || read("CA568","name")!==company.name ||
@@ -322,6 +323,12 @@ const TaxPdf = (() => {
     const expected=attachmentPages(data,{company,members:people});
     if(JSON.stringify(expected)!==JSON.stringify(attachments))
       throw Error("Regenerate all supporting statements from the current entries.");
+    return {member,people,destination};
+  }
+
+  function supporting(data,docs,attachments,request) {
+    const {member,people,destination}=verifyBusiness(data,docs,attachments,request,false);
+    const sets=printSets(data,docs,{},attachments);
     return zip(append=>{
       let count=0;
       for(const [form,folder,group] of [["1065","Federal",sets.federal],["CA568","California",sets.california]]) {
@@ -335,6 +342,73 @@ const TaxPdf = (() => {
         }
       }
       if(!count) throw Error("No supporting statements for this selection.");
+    });
+  }
+
+  // Fill the agency fields directly, with the original file as the first
+  // revision. Never use reconstructed print pages for these packages.
+  function prepared(data,docs,retain,attachments,request) {
+    const {assembly,business}=data, policy=assembly.prepared;
+    if(policy?.method!=="filled-agency-v1" || request?.compared!==true || request?.authorized!==true)
+      throw Error("Check the edition, entries and destination before saving.");
+    let member=-1;
+    if(business) {
+      ({member}=verifyBusiness(data,docs,attachments,request,true));
+      if(member<0 && request.destination!=="LLC") throw Error("Select the LLC or one member.");
+      verifyNonfarmEarnings(data);
+    } else {
+      if(request.destination!=="personal") throw Error("Choose the household return.");
+      const keys=["ssn",...(data.joint?["spouseSsn"]:[]),...Array.from({length:data.kids},(_,i)=>"ssn"+i)];
+      const used=new Set();
+      for(const key of keys) {
+        const id=requiredValue(docs,"1040",key);
+        validateSSN(id,used);
+        if(requiredValue(docs,"CA540",key)!==dashed(id)) throw Error("Check household IDs on both returns.");
+      }
+    }
+    const sets=printSets(data,docs,retain,attachments);
+    const notes=[assembly.year+" · "+(member>=0?"One member’s K-1 set":business?"LLC returns · all members":"Individual returns"),
+      "Private and unencrypted. No signature, payment, filing or delivery has taken place.",
+      "Check every field, selection and page in a desktop PDF viewer and in print preview.",
+      "Keep unused pages and this list out of the returns. Only use the latest corrected copies."];
+    if(member>=0) notes.push("Match both K-1s and statements to the final LLC forms before issue.",
+      "Provide the recipient instructions separately. Check all notice and delivery requirements.");
+    else notes.push("Complete missing items on the originals. Follow the agency instructions and steps 4 and 5.",
+      "Use the chosen filing channel’s signature process. Paper signature pages below apply only if eligible.",
+      "Bank details, PINs, payment vouchers and separate notices are excluded. Never submit this ZIP.");
+    return zip(append=>{
+      for(const [scope,folder,items] of [["federal","Federal",sets.federal],
+          ["california","California",sets.california.slice(0,sets.stateCount)]]) {
+        const us=scope==="federal", {form,signaturePage}=policy[scope];
+        if(form!==items[0].doc || !items[0].pages.includes(signaturePage)) throw Error("Check the main form and signature page.");
+        const k1=member>=0?memberCopy(us?"K1":"CAK1",member):null;
+        const selected=k1?items.filter(row=>row.spec?row.spec.memberIndex===member:row.doc===k1):items;
+        if(k1 && selected[0]?.doc!==k1) throw Error("Missing recipient form.");
+        notes.push("",folder);
+        for(const [i,{doc,entries,pages,spec}] of selected.entries()) {
+          const name=String(i+1).padStart(3,"0")+"-"+doc+".pdf";
+          if(spec && (!spec.identified || spec.guide || spec.notice || k1 && spec.memberId!==requiredValue(docs,k1,"ssn")))
+            throw Error("Check the statement identities.");
+          append(folder+"/"+name,spec?statement(spec,form):fill(data,doc,entries));
+          notes.push(name+" · PDF pages "+pages.join(", "));
+        }
+        if(k1) {
+          notes.push(assembly.memberInstructions[scope].source);
+          continue;
+        }
+        const signer=business?(us?"Partner or LLC member":"Authorized member or manager"):data.joint?"Both spouses":"Taxpayer";
+        notes.push(signer+" · sign and date "+form+" on PDF page "+signaturePage+" if filing on paper.",
+          assembly.originals[us?"US":"CA"]);
+        if(!business) {
+          notes.push(assembly.postal.forms.find(rule=>rule.form===form).attachments);
+          if(!us && sets.copy) notes.push("Federal copy required. Attach a copy of the completed Federal folder in order, including all final changes.");
+        } else if(us) {
+          notes.push("Recheck electronic filing requirements and item C on each K-1 before choosing a route.",
+            assembly.partnershipFiling.instructions);
+        } else notes.push("Use an authorized electronic filing channel unless an applicable waiver is confirmed.",
+          assembly.partnershipFiling.waiver,"Keep federal K-1s separate. Check any additional required attachments.");
+      }
+      append("START.txt",new TextEncoder().encode(notes.join("\r\n")+"\r\n"));
     });
   }
 
@@ -613,5 +687,5 @@ const TaxPdf = (() => {
     return binary(body+xref+"trailer\n<< /Size "+next+" /Root 1 0 R >>\nstartxref\n"+body.length+"\n%%EOF\n");
   }
   const noticePdf=spec=>new Blob([statement(spec)],{type:"application/pdf"});
-  return {fill,bundle,originals,supporting,privateBundle,printSets,printCopy,optionalLossForms,noticePdf};
+  return {fill,bundle,originals,prepared,supporting,privateBundle,printSets,printCopy,optionalLossForms,noticePdf};
 })();

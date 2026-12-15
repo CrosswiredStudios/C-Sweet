@@ -35,7 +35,7 @@ def validate_postal(profile, rules):
                     all(isinstance(line, str) and line and line.isprintable() for line in addr) and
                     re.fullmatch(r"[A-Za-z ]+, [A-Z]{2} [0-9]{5}-[0-9]{4}", addr[-1])
                     for addr in (rule["withPayment"],rule["withoutPayment"])), "Check postal destinations")
-        require(all(rule[k].strip() for k in ("sign","title","agency","attachments")), "Check postal checklist")
+        require(all(rule[k].strip() for k in ("title","agency","attachments")), "Check postal checklist")
 
 
 def validate_partnership_filing(profile, rules):
@@ -240,6 +240,15 @@ def validate(profile, business=False):
         "CA": f"https://www.ftb.ca.gov/forms/{year}/{year}-{state_book}-booklet.html"
     }, "Check original form instructions and edition")
     require(us and state and (us[0]["kind"], state[0]["kind"]) == main, "Wrong main returns")
+    prepared = rules.get("prepared", {})
+    require(prepared.get("method") == "filled-agency-v1", "Unknown filled form workflow")
+    for scope, rows in (("federal", us), ("california", state)):
+        sign = prepared.get(scope, {})
+        page = sign.get("signaturePage")
+        first = rows[0]
+        require(sign.get("form") == first["kind"] and type(page) is int and
+                1 <= page <= first["pages"],
+                "Check signature page and main return for " + scope)
     names = [row["kind"] for row in us + state]
     require(len(names) == len(set(names)), "Ambiguous document order")
     if not business:

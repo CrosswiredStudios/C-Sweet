@@ -44,6 +44,15 @@ const checkArchives=async(data,docs,person)=>{
         await save("."+code+".zip",TaxPdf.originals(data,docs,{},pages,code,!!person));
     assert.throws(()=>TaxPdf.originals(data,docs,{},pages,"other",!!person));
     if(!data.business) {
+        const request={destination:"personal",compared:true,authorized:true};
+        const pack=(values=docs,options=request)=>TaxPdf.prepared(data,values,{},pages,options);
+        for(const refusal of [{...request,compared:false},{...request,authorized:false},{...request,destination:"LLC"}])
+          assert.throws(()=>pack(docs,refusal));
+        const wrong=structuredClone(docs);
+        wrong.CA540.find(e=>e.key==="ssn").value="111-22-3333";
+        assert.throws(()=>pack(wrong),/household IDs/);
+        assert.throws(()=>pack({...docs,"1040":docs["1040"].filter(e=>e.key!=="ssn")}));
+        await save(".filled-personal",pack());
         const mail=(form,method)=>PaperReview.details(data,docs,sets,form,method);
         const due=TaxPayments.balances(data,docs);
         assert.throws(()=>mail("CA568","paper"));
@@ -822,6 +831,46 @@ def verify_originals(packet, forms, order, pages, transfers, filled, instruction
         check(z.namelist() == expected + ["START.txt"], "wrong order, duplicate or unexpected data")
 
 
+def verify_prepared(target, data, federal, california, transfers, filled, pages):
+    """The only allowed agency-PDF difference from the inspected fill is its fresh revision ID."""
+    destinations = ["LLC", "K1-01", "K1-02"] if data["business"] else ["personal"]
+    trailer = rb"/ID \[<[0-9a-fA-F]+> <([0-9a-f]{32})>\] >>\nstartxref\n\d+\n%%EOF\n\Z"
+    state = [key for key in california if key not in federal]
+    signatures = {"1040": 2, "CA540": 6, "1065": 1, "CA568": 3}
+    for dest in destinations:
+        single = dest.startswith("K1-")
+        expected = []
+        with zipfile.ZipFile(str(target) + ".filled-" + dest) as z:
+            notes = z.read("START.txt").decode("utf-8")
+            check(("Federal copy required." in notes) == ("1040" in california), "wrong federal copy instruction")
+            check(("Both spouses" in notes) == bool(data.get("joint")), "wrong signer count")
+            check(("applicable waiver" in notes) == (dest == "LLC"), "wrong California route")
+            for folder, keys in [("Federal", federal), ("California", state)]:
+                if single:
+                    keys = [k for k in keys if k.endswith(dest[-3:]) and k.split("-")[0] in
+                            {"K1", "CAK1", "StatementA", "ActivityAJ", "ObligationX", "CAReceipts"}]
+                    check(keys[0] == (dest if folder == "Federal" else "CA"+dest), "wrong member")
+                else:
+                    check(f"{keys[0]} on PDF page {signatures[keys[0]]}" in notes, "wrong signature page")
+                for index, doc in enumerate(keys, 1):
+                    name = f"{index:03}-{doc}.pdf"
+                    path = folder + "/" + name
+                    expected.append(path)
+                    allowed = ", ".join(str(i+1) for _, i, _ in pages([doc]))
+                    check(f"{name} · PDF pages {allowed}" in notes.splitlines(), "wrong page selection " + doc)
+                    raw = z.read(path)
+                    if doc in transfers:
+                        original = filled[doc]
+                        one, two = re.search(trailer, original), re.search(trailer, raw)
+                        check(one and two and one[1] != two[1], "missing incremental PDF " + doc)
+                        check(raw[:two.start(1)] + one[1] + raw[two.end(1):] == original, "changed filled PDF " + doc)
+                    else:
+                        with zipfile.ZipFile(str(target) + ".sheets-" + (dest if single else keys[0])) as sheets:
+                            check(sheets.read(folder + "/" + doc + ".pdf") == raw, "wrong identified statement " + doc)
+            check(z.namelist() == expected + ["START.txt"], "wrong files, order or recipient " + dest)
+    print("Checked filled PDFs, page selection and recipients for", ", ".join(destinations), flush=True)
+
+
 def verify_print_sets(target, sample, data, transfers, filled, render, forms=None):
     """Check complete paper order against independent expected sequences.
     Compare artwork and every painted value to the original editable forms.
@@ -888,6 +937,9 @@ def verify_print_sets(target, sample, data, transfers, filled, render, forms=Non
                 if key == "E" and not (data["owners"] if i else data["properties"]):
                     continue
                 yield key, i, page
+
+    if forms is not None and (not data["business"] or sample.startswith("linked-")):
+        verify_prepared(target, data, federal, california, transfers, filled, pages)
 
     for region, order in [("US", federal), ("CA", california)]:
         raw = Path(str(target)+"."+region+".pdf").read_bytes()

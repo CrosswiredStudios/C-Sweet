@@ -51,18 +51,31 @@ const OriginalForms=(()=>{
     messages.push("Verify the taxpayer, printed pages, selections and any other entries separately.");
     return messages.join(" ");
   }
-  function supporting(box,data,docs,attachments,put,download) {
-    const panel=put(box,"details","");
-    panel.id="supportingSheets";
-    put(panel,"summary","Prepare supporting statements");
-    put(panel,"p","Check the completed originals and every statement before continuing. This download includes supporting pages only. It does not sign, file, issue a K-1 or include any separate notices.");
-    const pending=PartnershipFiling.openItems(data,docs,true);
-    const choice=put(put(panel,"label","Who is this set for?"),"select","");
-    choice.autocomplete="off";
-    put(choice,"option","Choose a destination").value="";
-    for(const id of data.assembly.supportingSheets.returns)
-      put(choice,"option",(id==="1065"?"Form 1065":"Form 568")+" · All members").value=id;
-    data.members.forEach((alias,i)=>put(choice,"option","Member "+(i+1)+" · "+alias+" · Both K-1s").value=memberCopy("K1",i));
+  function destination(box,data,docs,retain,attachments,put,download,sheetsOnly=false) {
+    const panel=put(box,sheetsOnly?"details":"div","");
+    panel.id=sheetsOnly?"supportingSheets":"preparedReturns";
+    if(sheetsOnly) {
+      put(panel,"summary","Prepare supporting statements");
+      put(panel,"p","Use this if the originals are already complete. Only the statements are included.");
+    } else {
+      put(panel,"h3","Save filled forms");
+      put(panel,"p","Open START.txt after extracting the ZIP. The editable agency PDFs are filled in order. Check every page before signing. No file import is needed.");
+      put(panel,"p",data.business?
+        "Includes the matching statements. Check the electronic filing requirements for each return. California requires an authorized electronic channel unless an applicable waiver is confirmed.":
+        "Finish the withholding attachments and any bank or PIN entries separately. Keep signatures and payments in the chosen filing channel.");
+    }
+    const pending=data.business?PartnershipFiling.openItems(data,docs,true):{};
+    const choice=data.business?put(put(panel,"label","Who is this set for?"),"select",""):null;
+    if(choice) {
+      choice.autocomplete="off";
+      if(sheetsOnly) {
+        put(choice,"option","Choose a destination").value="";
+        for(const id of data.assembly.supportingSheets.returns)
+          put(choice,"option",(id==="1065"?"Form 1065":"Form 568")+" · All members").value=id;
+      } else put(choice,"option","LLC · Both returns and all members").value="LLC";
+      data.members.forEach((alias,i)=>put(choice,"option","Member "+(i+1)+" · "+alias+" · Both K-1s").value=memberCopy("K1",i));
+    }
+    const selected=()=>choice?.value??"personal";
     const message=put(panel,"p","");
     message.setAttribute("aria-live","polite");
     const confirm=text=>{
@@ -70,33 +83,41 @@ const OriginalForms=(()=>{
       field.type="checkbox";field.autocomplete="off";
       return field;
     };
-    const compared=confirm("I compared names, IDs, amounts, codes and required statements with the final forms.");
-    const authorized=confirm("I verified the destination and may prepare these unencrypted pages for it.");
-    const save=put(panel,"button","Save supporting statements");
-    const outstanding=()=>!choice.value || Object.entries(pending).some(([id,items])=>
-      (id===choice.value || choice.value.startsWith("K1-")) && items.length>0);
+    const compared=confirm(sheetsOnly?"I compared names, IDs, amounts, codes and required statements with the final forms.":
+      "I checked the identities, amounts and attachments against my records.");
+    const authorized=confirm("I verified the destination and may save these private, unencrypted files.");
+    const save=put(panel,"button","");
+    const outstanding=()=>!selected() || Object.entries(pending).some(([id,items])=>
+      (!sheetsOnly || id===selected() || selected().startsWith("K1-")) && items.length>0);
     const refresh=()=>save.disabled=outstanding() || !compared.checked || !authorized.checked;
     function reset(){
+      const member=selected().startsWith("K1-");
+      save.textContent=sheetsOnly?"Save supporting statements":member?"Save this member’s K-1s and statements":"Save both filled returns";
       compared.checked=authorized.checked=false;
       compared.disabled=authorized.disabled=outstanding();
-      message.textContent=!choice.value?"":outstanding()?"Finish the outstanding items below for this selection.":
-        choice.value.startsWith("K1-")?"Only this member’s statements are included. Match them to both completed K-1s.":
+      message.textContent=!choice || !selected()?"":outstanding()?"Resolve the outstanding items under Finish this LLC’s returns first.":
+        member?(sheetsOnly?"Only this member’s statements are included. Match them to both completed K-1s.":
+        "Check both K-1s and supplements against the final LLC returns. Provide instructions and any notices separately. Saving does not issue them."):
         "Includes private information for all members. Keep this set with the LLC return.";
       refresh();
     }
-    choice.onchange=reset;
+    if(choice) choice.onchange=reset;
     compared.onchange=authorized.onchange=refresh;
     reset();
     save.onclick=()=>{
       if(!box.contains(panel) || save.disabled) return;
-      const request={destination:choice.value,compared:compared.checked,authorized:authorized.checked};
-      download(data.assembly.year+"-"+choice.value+"-statements.zip",()=>TaxPdf.supporting(data,docs,attachments,request));
+      const request={destination:selected(),compared:compared.checked,authorized:authorized.checked};
+      const filename=data.assembly.year+"-"+selected()+(sheetsOnly?"-statements.zip":"-filled.zip");
+      download(filename,()=>sheetsOnly?TaxPdf.supporting(data,docs,attachments,request):
+        TaxPdf.prepared(data,docs,retain,attachments,request));
       reset();
     };
   }
 
   function mount(box,data,docs,retain,attachments,identified,sets,put,download) {
-    put(box,"h3","Complete the agency originals");
+    if(identified) destination(box,data,docs,retain,attachments,put,download);
+    else put(box,"strong","Add identity details in step 3 to save both filled returns.");
+    put(box,"h3","Blank originals and data files");
     put(box,"p","Extract each ZIP into its own private folder. Open START.txt for the order and page selection. Each form has a blank agency PDF and a matching data file. Fill by hand or import with a compatible desktop editor. Save new copies.");
     put(box,"strong",identified?"Unencrypted files include your private entries.":"Identity omitted. Add it in step 3 or complete the originals by hand.");
     if(data.business) put(box,"p","The originals ZIP includes all members and review statements. To prepare separate attachments, complete the LLC and member details and review all outstanding entries.");
@@ -143,7 +164,7 @@ const OriginalForms=(()=>{
       try {status.textContent=compare(doc,entries,plan,xml);}
       catch(error) {status.textContent=error.message;}
     };
-    if(data.business && identified && attachments.length) supporting(box,data,docs,attachments,put,download);
+    if(data.business && identified && attachments.length) destination(box,data,docs,retain,attachments,put,download,true);
   }
   return {mount};
 })();

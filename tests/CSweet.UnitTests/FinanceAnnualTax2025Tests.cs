@@ -4,6 +4,19 @@ namespace CSweet.UnitTests;
 
 public sealed partial class BankAccountsRenderingTests
 {
+    private static void CheckFilledSet(System.Text.Json.JsonElement kit, string federal, int federalPage, string state, int statePage)
+    {
+        var policy = kit.GetProperty("assembly").GetProperty("prepared");
+        Assert.Equal("filled-agency-v1", policy.GetProperty("method").GetString());
+        foreach (var (region, form, page) in new[] { ("federal", federal, federalPage), ("california", state, statePage) })
+        {
+            var entry = policy.GetProperty(region);
+            Assert.Equal(form, entry.GetProperty("form").GetString());
+            Assert.Equal(page, entry.GetProperty("signaturePage").GetInt32());
+            Assert.True(kit.GetProperty("originals").TryGetProperty(form, out _));
+        }
+    }
+
     // -WindowsOcr must consume the three actual agent replies from the
     // photo journey. A missing file cannot fall back to the scripted case.
     private static string AnnualHouseholdReply(string sample, string fallback)
@@ -56,6 +69,7 @@ public sealed partial class BankAccountsRenderingTests
             End of review · business 2025 south · 1 state worksheets
             """);
         var kit = ServiceKit(title, sample, reply);
+        CheckFilledSet(kit, "1065", 1, "CA568", 3);
         var sheets = kit.GetProperty("assembly").GetProperty("supportingSheets");
         Assert.Equal("identified-llc-statements-v1", sheets.GetProperty("method").GetString());
         Assert.Equal(new[] { "1065", "CA568" },
@@ -204,6 +218,7 @@ public sealed partial class BankAccountsRenderingTests
             .Replace("19459.42", allocated ? "18909.42" : "18359.42").Replace("2959.42", allocated ? "2409.42" : "1859.42");
         var reply = FormReply(sample, fallback);
         var kit = ServiceKit("personal 2025", sample, reply);
+        CheckFilledSet(kit, "1040", 2, "CA540", 6);
         Assert.Equal(new[] { !allocated, true }, kit.GetProperty("rentalQbi").EnumerateArray().Select(x => x.GetBoolean()));
         var lines = kit.GetProperty("lines");
         Assert.Equal(12500, lines.GetProperty("8995").GetProperty("B3").GetInt32());

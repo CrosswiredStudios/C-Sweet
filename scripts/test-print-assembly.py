@@ -288,7 +288,9 @@ class AnnualPrintOrder(unittest.TestCase):
         self.assertEqual(us["withPayment"], ["Internal Revenue Service", "P.O. Box 931000", "Louisville, KY 40293-1000"])
         self.assertEqual(ca["withoutPayment"], ["Franchise Tax Board", "PO Box 942840", "Sacramento, CA 94240-0001"])
         self.assertEqual(ca["withPayment"], ["Franchise Tax Board", "PO Box 942867", "Sacramento, CA 94267-0001"])
-        self.assertEqual((us["sign"], ca["sign"]), ("page 2", "side 6"))
+        for group, expected in (("PersonalAssembly", (2, 6)), ("BusinessAssembly", (1, 3))):
+            plan = self.profile[group]["prepared"]
+            self.assertEqual(tuple(plan[region]["signaturePage"] for region in ("federal", "california")), expected)
 
     def test_rejects_unsupported_postal_terms(self):
         rule = self.profile["PersonalAssembly"]["postal"]["forms"][1]
@@ -311,6 +313,17 @@ class AnnualPrintOrder(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "outside basis"):
                     validate(self.profile, False)
                 rules[key] = original
+
+    def test_filled_packages_select_a_signature_page_on_the_right_main_form(self):
+        for group in ("BusinessAssembly", "PersonalAssembly"):
+            for scope in ("federal", "california"):
+                sign = self.profile[group]["prepared"][scope]
+                for key, wrong in (("signaturePage", 0), ("signaturePage", 20), ("form", "K1")):
+                    with self.subTest(group=group, scope=scope, invalid=wrong):
+                        old, sign[key] = sign[key], wrong
+                        with self.assertRaisesRegex(ValueError, "signature page"):
+                            validate(self.profile, group == "BusinessAssembly")
+                        sign[key] = old
 
     def test_originals_check_tax_year_and_return_family(self):
         for group in ("BusinessAssembly", "PersonalAssembly"):
