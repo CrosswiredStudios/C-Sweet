@@ -271,6 +271,36 @@
       "result": "Victor returned changes_requested. Release ticket 18 blocked. Sprint 3 remained empty.",
       "nextOwner": "Delivery manager",
       "source": "WorkStageExecutions traversal 15 on b211e69f-3687-420d-92cb-9c781733d9a9"
+    },
+    {
+      "id": "corrective-sprint-started",
+      "observedAt": "2026-12-14T23:10:12.057061Z",
+      "from": "Delivery",
+      "to": "Sprint 3",
+      "purpose": "Start corrective work",
+      "result": "Production Sprint 3 started before the Producer update. Ticket 18 remained outside the sprint.",
+      "nextOwner": "Assigned worker",
+      "source": "WorkSprints 4e6d57f7-5762-491c-a60b-7dfded45bf30"
+    },
+    {
+      "id": "unchanged-correction-blocked",
+      "observedAt": "2026-12-14T23:11:07.736199Z",
+      "from": "Assigned worker",
+      "to": "Delivery",
+      "purpose": "Correct the pinned dependency restore",
+      "result": "Ticket 19 blocked after validation passed without a new change to publish.",
+      "nextOwner": "Decision owner",
+      "source": "CoreWorkTasks 83100040-2a0e-4225-bcbc-676181d294f2"
+    },
+    {
+      "id": "operator-producer-6281",
+      "observedAt": "2026-12-15T00:08:15.381031Z",
+      "from": "Operator",
+      "to": "Gabriel",
+      "purpose": "Install the owner-requested published Producer update",
+      "result": "Installed Agents reported 6.28.1 ready. The active installation matched commit 71db01b. Tickets 18 and 19 remained blocked.",
+      "nextOwner": "Decision owner",
+      "source": "AgentInstallations 251e358e-7611-489b-a431-3320ee435511"
     }
   ]
 }

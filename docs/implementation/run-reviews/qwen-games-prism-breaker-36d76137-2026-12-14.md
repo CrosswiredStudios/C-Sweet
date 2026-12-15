@@ -185,4 +185,20 @@ Deterministic evidence from local verification
   with a local Docker image and simulated forwarder. A live Office VM was not exercised.
 
 No new model judgment was introduced. The checks above used deterministic callbacks.
-No live inference, publication, installation or production recovery was performed.
+These local checks did not perform live inference, publication, installation or production recovery.
+
+## Autonomous follow-up before the update
+
+Production Sprint 3 started at 15:10:12 Pacific with corrective work. At 15:11:07
+ticket 19 blocked pending a decision. The retained candidate passed the worker's
+checks and the worker found no new change to publish. Ticket 18 remained blocked
+outside the sprint with the original dependency fetch failure.
+
+## Operator installation at 16:08 Pacific
+
+At the owner's request, the operator installed the published Producer 6.28.1 through
+Installed Agents. The installation retained its identity and its permission set.
+The active package matched merge commit `71db01b` and its applied configuration
+matched the desired revision. A new runtime started at 16:10:35. Neither the sprint
+start nor a successful recovery can be attributed to this update. Both tickets
+were still blocked at inspection. No operator retry or decision was submitted.
