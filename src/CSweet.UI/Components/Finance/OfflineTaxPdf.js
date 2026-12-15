@@ -121,20 +121,77 @@ const TaxPdf = (() => {
     return binary(original+changes+index+trailer);
   }
 
+  // Static attachment pages use the same reviewed rows as the print view.
+  // Only hex-encoded text enters the PDF stream. All offsets count ASCII bytes.
+  function statement(spec) {
+    const {year,title,subtitle,details,rows,identified}=spec;
+    if(!Number.isInteger(year) || year<1900 || year>9999 || details.length>6 ||
+        !rows.length || rows.length>10) throw Error("Check the attachment layout and year.");
+    const navy="0.08 0.16 0.23", accent="0.04 0.32 0.31", mute="0.25 0.31 0.37";
+    let ink="";
+    function text(value,x,y,max,size,colour=navy,right=false) {
+      if(typeof value!=="string" || !/^[\x20-\x7e\u00b7\u00c0-\u00ff]+$/.test(value))
+        throw Error("Unsupported character in a statement.");
+      const units=width(value.replaceAll("·","."));
+      const font=Math.min(size,max/units);
+      if(!Number.isFinite(font) || font<8) throw Error("An entry is too long to print on the statement.");
+      ink+="BT /F0 "+num(font)+" Tf "+colour+" rg 1 0 0 1 "+num(right?x-units*font:x)+" "+y+" Tm "+hex(value)+" Tj ET\n";
+    }
+    function rule(y,weight=0.45,colour="0.74 0.78 0.8") {
+      ink+=colour+" RG "+weight+" w 48 "+y+" m 564 "+y+" l S\n";
+    }
+    text("TAX YEAR "+year,48,741,210,10,accent);
+    text(spec.id.startsWith("CA")?"CALIFORNIA   /   LLC":"FEDERAL   /   PARTNERSHIP",564,741,260,10,accent,true);
+    rule(728,1.4,accent);
+    text(title,48,690,516,22);
+    text(subtitle,48,666,516,13,mute);
+    details.forEach((detail,i)=>text(detail,48,625-i*22,516,11));
+    const y=625-details.length*22-18;
+    ink+=navy+" rg 48 "+(y-10)+" 516 30 re f\n";
+    text("Item",60,y,300,11,"1 1 1");
+    text("Amount (USD)",552,y,155,11,"1 1 1",true);
+    rows.forEach(([label,amount],i)=>{
+      if(!Number.isSafeInteger(amount)) throw Error("Recheck whole-dollar statement amounts.");
+      const baseline=y-31-i*31;
+      text(label,60,baseline,335,11);
+      text(amount.toLocaleString("en-US"),552,baseline,145,11,navy,true);
+      rule(baseline-10);
+    });
+    rule(85,0.7,accent);
+    text(identified?"Private review copy. Check against the related return before use.":
+      "Incomplete review copy. Add identifying details before use.",48,64,428,10,mute);
+    text("1 of 1",564,64,60,10,mute,true);
+    const objects=[
+      "<< /Type /Catalog /Pages 2 0 R >>",
+      "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+      "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F0 4 0 R >> >> /Contents 5 0 R >>",
+      "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+      stream("",ink)
+    ];
+    let body="%PDF-1.4\n", xref="xref\n0 "+(objects.length+1)+"\n0000000000 65535 f \n";
+    objects.forEach((object,index)=>{
+      xref+=String(body.length).padStart(10,"0")+" 00000 n \n";
+      body+=(index+1)+" 0 obj\n"+object+"\nendobj\n";
+    });
+    return binary(body+xref+"trailer\n<< /Size "+(objects.length+1)+" /Root 1 0 R >>\nstartxref\n"+body.length+"\n%%EOF\n");
+  }
+
   // Store without recompressing the already-compressed agency PDFs. Paths
   // contain form IDs only. No names, identifiers, tax amounts or user paths.
   const crcTable=Uint32Array.from({length:256},(_,v)=>{
     for(let i=0;i<8;i++) v=(v>>>1)^((v&1)?0xedb88320:0);
     return v;
   });
-  function bundle(data, docs) {
+  function bundle(data, docs, attachments=[]) {
     const files=[], directory=[];
     let offset=0, length=0;
     const word=v=>[v&255,(v>>>8)&255], long=v=>[...word(v),...word(v>>>16)];
-    for(const [doc,entries] of Object.entries(docs)) {
-      if(!/^[A-Za-z0-9-]+$/.test(doc)) throw Error("Unexpected document ID.");
+    const ids=new Set();
+    function append(doc,bytes) {
+      if(!/^[A-Za-z0-9-]+$/.test(doc) || ids.has(doc)) throw Error("Unexpected or duplicate document ID.");
+      ids.add(doc);
       const path=(doc.startsWith("CA") || doc==="A" && data.stateOnlyScheduleA?"California/":"Federal/")+doc+"-review.pdf";
-      const name=binary(path), bytes=fill(data,doc,entries);
+      const name=binary(path);
       let crc=0xffffffff;
       for(const byte of bytes) crc=crcTable[(crc^byte)&255]^(crc>>>8);
       const meta=[...word(20),0,0,0,0,0,0,...word(33),...long(~crc),...long(bytes.length),...long(bytes.length),...word(name.length),0,0];
@@ -145,6 +202,8 @@ const TaxPdf = (() => {
       offset+=local.length+bytes.length;
       length+=central.length;
     }
+    for(const [doc,entries] of Object.entries(docs)) append(doc,fill(data,doc,entries));
+    for(const page of attachments) append(page.id,statement(page));
     const count=word(directory.length);
     return new Blob([...files,...directory,new Uint8Array([80,75,5,6,0,0,0,0,...count,...count,...long(length),...long(offset),0,0])],
       {type:"application/zip"});

@@ -20,6 +20,48 @@ BLANKS = {"B":"f1040sb", "A":"f1040sa", "CAAdj":"ca540-ca", "B2":"f1065sb2", "B1
           "S1":"f1040s1", "E":"f1040se", "8995":"f8995", "1065":"f1065", "K1":"f1065sk1",
           "CA568":"ca568", "CAK1":"ca568-k-1", "8582":"f8582", "CA3801":"ca3801"}
 NS = "{http://ns.adobe.com/xfdf/}"
+ARCHIVE_TEST = r"""
+const checkArchives=async(data,docs,person)=>{
+    const pages=attachmentPages(data,person);
+    const fs=require("node:fs");
+    async function save(suffix,file) {
+        fs.writeFileSync(process.argv[2]+suffix,Buffer.from(await file.arrayBuffer()));
+    }
+    await save("",TaxPdf.bundle(data,docs,pages));
+    if(!data.business) {
+        assert.equal(pages.length,0);
+        return;
+    }
+    const anonymous=attachmentPages(data,null);
+    assert(anonymous.every(page=>!page.identified));
+    for(const member of person.members) assert(!JSON.stringify(anonymous).includes(member.ssn));
+    assert(!JSON.stringify(anonymous).includes(person.company.ein));
+    const wrong=structuredClone(docs);
+    [wrong["CAK1-01"],wrong["CAK1-02"]]=[wrong["CAK1-02"],wrong["CAK1-01"]];
+    assert.throws(()=>memberBundle(data,wrong,person,0),/identity/);
+    assert.throws(()=>memberBundle(data,docs,null,0));
+    assert.throws(()=>memberBundle(data,docs,person,-1));
+    assert.throws(()=>memberBundle(data,docs,person,person.members.length));
+    if(data.statements.length) {
+        const incomplete=structuredClone(data);
+        incomplete.statements.pop();
+        assert.throws(()=>memberBundle(incomplete,docs,person,0));
+        incomplete.statements=[];
+        assert.throws(()=>memberBundle(incomplete,docs,person,0),/missing Statement A/);
+        const missing=structuredClone(docs);
+        missing["K1-01"]=missing["K1-01"].filter(e=>e.key!=="statement");
+        assert.throws(()=>memberBundle(data,missing,person,0));
+    }
+    if(pages.length) {
+        assert.throws(()=>TaxPdf.bundle(data,{},[pages[0],pages[0]]),/duplicate/);
+        assert.throws(()=>TaxPdf.bundle(data,{},[{...pages[0],id:"../secret"}]),/Unexpected/);
+        assert.throws(()=>TaxPdf.bundle(data,{},[{...pages[0],details:["Bad\nName"]}]),/Unsupported/);
+        assert.throws(()=>TaxPdf.bundle(data,{},[{...pages[0],details:["X".repeat(200)]}]),/too long/);
+        await save(".blank",TaxPdf.bundle(data,{},anonymous));
+    }
+    for(const [i] of data.members.entries()) await save(".member-"+i,memberBundle(data,docs,person,i));
+};
+"""
 ROSTER_TEST = r"""
 const assert=require("node:assert/strict");
 const data=JSON.parse(require("node:fs").readFileSync(0,"utf8"));
@@ -45,8 +87,7 @@ assert.equal(redacted.B2.length,35);
 assert(!JSON.stringify(redacted).includes("123450001"));
 const docs=generate(data,profile,answers);
 assert.equal(docs.B2.length,103);
-TaxPdf.bundle(data,docs).arrayBuffer().then(bytes=>{
-  require("node:fs").writeFileSync(process.argv[2],Buffer.from(bytes));
+checkArchives(data,docs,profile).then(()=>{
   console.log(JSON.stringify(Object.fromEntries(Object.entries(docs).map(([k,v])=>[k,xfdf(k,v)]))));
 });
 """
@@ -349,8 +390,7 @@ assert.throws(()=>TaxPdf.fill(data,first,[{...rows[0],name:"wrong"}]),/Unexpecte
 const plain=rows.find(e=>!data.maps[template(first)][e.key][1]);
 assert.throws(()=>TaxPdf.fill(data,first,[{...plain,value:"W".repeat(3000)}]),/small|length/);
 assert.throws(()=>TaxPdf.fill(data,first,[{...plain,value:"bad"+String.fromCharCode(0)}]),/Unsupported/);
-TaxPdf.bundle(data,completed).arrayBuffer().then(bytes=>{
-    require("node:fs").writeFileSync(process.argv[2],Buffer.from(bytes));
+checkArchives(data,completed,person).then(()=>{
     console.log(JSON.stringify(Object.fromEntries(output)));
 });
 """
@@ -549,6 +589,86 @@ def verify_filled(original, output, expected, doc, print_check=False):
         verify_printed(original, output, reader.pages, widgets, doc)
 
 
+def statement_text(archive, path, print_check):
+    raw = archive.read(path)
+    pdf = PdfReader(io.BytesIO(raw), strict=True)
+    check(len(pdf.pages) == 1 and not pdf.is_encrypted and not pdf.get_fields(), "unexpected statement structure")
+    check(list(pdf.pages[0].mediabox) == [0, 0, 612, 792], "expected letter paper")
+    text = pdf.pages[0].extract_text()
+    check("TAX YEAR 2025" in text and "1 of 1" in text, "statement scope")
+    if print_check:
+        import pypdfium2 as pdfium
+        with pdfium.PdfDocument(raw) as file:
+            page = file[0]
+            bitmap = page.render(scale=1.5, optimize_mode="print")
+            image = bitmap.to_pil().convert("L")
+            check(image.getextrema()[0] < 65, "blank statement")
+            w, h = image.size
+            for bounds in ((0, 0, w, 42), (0, h-42, w, h), (0, 0, 42, h), (w-42, 0, w, h)):
+                check(image.crop(bounds).getextrema()[0] == 255, "statement outside print area")
+            bitmap.close()
+            page.close()
+    return text
+
+
+def check_archive(target, data, filled, print_check):
+    qbi = data["statements"]
+    attachments = set()
+    ca = "California/CA568-B21-review.pdf"
+    other = data["lines"]["CA568"]["B21"]
+    summary = "Federal/ScheduleK-20c-review.pdf"
+    if other:
+        attachments.add(ca)
+    if qbi:
+        attachments.add(summary)
+        attachments.update(f"Federal/StatementA-{i+1:02}-review.pdf" for i in range(len(qbi)))
+    with zipfile.ZipFile(target) as archive:
+        check(len(archive.namelist()) == len(filled) + len(attachments), "unexpected files in partnership return")
+        for path in attachments:
+            text = statement_text(archive, path, print_check)
+            check("12-3456780" in text and "Private review copy" in text, "missing partnership ID")
+            if path == ca:
+                check("Form 568" in text and "California SOS 202500001234" in text and
+                      "Total other deductions" in text and f"{other:,}" in text and "Rent" in text, "state expenses")
+            else:
+                check("Form 1065" in text and "W-2 wages" in text and "UBIA of qualified property" in text, "QBI rows")
+                row = None if path == summary else int(path.split("-")[1])-1
+                for key, label in [("Ordinary", "Ordinary business income (loss)"), ("Wages", "W-2 wages"),
+                                   ("Ubia", "UBIA of qualified property")]:
+                    value = sum(item[key] for item in qbi) if row is None else qbi[row][key]
+                    check(re.search(re.escape(label) + r"\s*" + re.escape(f"{value:,}") + r"(?![\d,])", text), key)
+            for i in range(len(data["members"])):
+                ssn = str(123450001+i) if len(data["members"]) == 32 else ("234567890" if i else "123456789")
+                belongs = path == f"Federal/StatementA-{i+1:02}-review.pdf"
+                check((ssn in text) == belongs, "unexpected partner on attachment")
+                if belongs:
+                    check(f"Partner {i+1} " in text and "Statement A" in text, "statement attached to wrong name")
+        for i in range(len(data["members"])):
+            fed, state = f"K1-{i+1:02}", f"CAK1-{i+1:02}"
+            paths = [f"Federal/{fed}-review.pdf", f"California/{state}-review.pdf"]
+            if qbi:
+                paths.append(f"Federal/StatementA-{i+1:02}-review.pdf")
+            with zipfile.ZipFile(str(target) + f".member-{i}") as private:
+                check(sorted(private.namelist()) == sorted(paths), "unexpected member file")
+                for path in paths:
+                    copy, original = private.read(path), archive.read(path)
+                    if "StatementA" not in path:
+                        # Each incremental PDF save includes a new random second file identifier.
+                        # Compare every other byte, including the original ID and the entire XFA packet.
+                        trailer = rb"/ID \[<[0-9a-fA-F]+> <([0-9a-f]{32})>\] >>\nstartxref\n\d+\n%%EOF\n\Z"
+                        one, two = re.search(trailer, copy), re.search(trailer, original)
+                        check(one and two and one.span(1) == two.span(1) and one[1] != two[1], "member PDF revision IDs")
+                        copy = copy[:one.start(1)] + two[1] + copy[one.end(1):]
+                    check(copy == original, "different bound K-1 or statement")
+    if attachments:
+        with zipfile.ZipFile(str(target) + ".blank") as blank:
+            check(sorted(blank.namelist()) == sorted(attachments), "missing identity-free statements")
+            for path in attachments:
+                text = statement_text(blank, path, False)
+                check("Incomplete review copy" in text and not re.search(r"\d{9}|12-3456780|Test LLC|Studio LLC", text),
+                      "identity in blank statement")
+
+
 def verify(folder, forms, sample, jar, browser=False, print_check=False):
     # Only execute the repository's own pure functions. Never run code from an archive.
     template = SOURCE.read_text(encoding="utf-8").replace(
@@ -576,16 +696,19 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
         # exceeds the Windows process argument limit on some editions.
         with tempfile.TemporaryDirectory() as root:
             runner = Path(root) / "verify.cjs"
-            runner.write_text(script.split("\nfunction start()")[0] + (ROSTER_TEST if roster else TEST), encoding="utf-8")
+            runner.write_text(script.split("\nfunction start()")[0] + ARCHIVE_TEST + (ROSTER_TEST if roster else TEST), encoding="utf-8")
             target = Path(root) / "review.zip"
             result = subprocess.run(["node", str(runner), str(target)], input=raw, text=True, encoding="utf-8",
                                     capture_output=True, timeout=30)
             check(result.returncode == 0, f"{sample} offline checks: {result.stderr[-1200:]}")
             transfers = json.loads(result.stdout)
             with zipfile.ZipFile(target) as archive:
-                check(len(archive.namelist()) == len(transfers), "unexpected review ZIP files")
+                if not data["business"]:
+                    check(len(archive.namelist()) == len(transfers), "unexpected review ZIP files")
                 filled = {k: archive.read(("California" if k.startswith("CA") or (k == "A" and data["stateOnlyScheduleA"]) else "Federal") + "/" +
                                           k + "-review.pdf") for k in transfers}
+            if data["business"]:
+                check_archive(target, data, filled, print_check)
             check(("B2" in transfers) == electing, "B-2 must follow the explicit decision")
             optional = {"B2"} if data["business"] else set()
             if data["business"] and "J0" in data["lines"]["K1-01"]:

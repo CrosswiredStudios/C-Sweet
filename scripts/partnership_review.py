@@ -54,10 +54,32 @@ def rows(flow, section):
         yield from group["questions"]
 
 
+def attachment_rows(source, year):
+    # These are the supported source amounts, including the confirmed
+    # zero categories of the ordinary-income-only Statement A workflow.
+    allowed = {"qbi": {"Ordinary", "Rental", "Royalty", "Gain1231", "OtherIncome",
+                       "Section179", "OtherDeductions", "Wages", "Ubia", "Reit"},
+               "caOther": {"11", "13", "14"}}
+    require(isinstance(source, dict) and set(source) == set(allowed), "statement types")
+    result = {}
+    for key, fields in allowed.items():
+        rows = source[key]
+        require(isinstance(rows, list) and len(rows) == len(fields), key + " rows")
+        compiled = []
+        for row in rows:
+            require(isinstance(row, list) and len(row) == 2 and isinstance(row[0], str), key + " source")
+            text = label(row[1], year)
+            require(len(text) <= 48 and text.isascii() and text.isprintable(), key + " label")
+            compiled.append([row[0], text])
+        require({r[0] for r in compiled} == fields and len({r[1] for r in compiled}) == len(fields), key + " coverage")
+        result[key] = compiled
+    return result
+
+
 def compile_review(flow, profile):
     """Return only the text, operations and limits used at run time."""
     require(isinstance(flow, dict) and set(flow) ==
-            {"schema", "year", "revision", "status", "sources", "limits", *OPERATIONS}, "top-level keys")
+            {"schema", "year", "revision", "status", "sources", "limits", "attachmentRows", *OPERATIONS}, "top-level keys")
     year = profile["Year"]
     expected = profile.get("PartnershipReview")
     require(type(flow["schema"]) is int and flow["schema"] == 1 and integer(flow["year"]) and
@@ -69,6 +91,7 @@ def compile_review(flow, profile):
     require(isinstance(limits, dict) and set(limits) == {"receiptsBelow", "assetsBelow", "reportOwnershipAtPercent"} and
             all(integer(n) for n in limits.values()) and limits["reportOwnershipAtPercent"] <= 100, "thresholds")
     result = {"year": year, "revision": flow["revision"], "limits": limits}
+    result["attachmentRows"] = attachment_rows(flow["attachmentRows"], year)
     for section, operations in OPERATIONS.items():
         seen, targets, compiled = set(), set(), []
         require(isinstance(flow[section], list) and flow[section], section)

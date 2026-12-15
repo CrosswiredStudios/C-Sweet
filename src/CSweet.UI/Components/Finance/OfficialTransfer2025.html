@@ -42,7 +42,7 @@ header{color:white;background:#103945}h1{font-size:clamp(24px,5vw,36px);line-hei
 <button type="button" id="review">Show form entries</button><button class="clear" id="clear" type="button">Clear private fields</button>
 <p id="error" role="alert"></p></section>
 <section id="result" hidden><h2>4 &nbsp; Download and verify</h2>
-<p>Save the editable review PDFs together or open a form below to save one copy. The ZIP separates federal and California forms. Print any additional statements listed below separately. Review copies are incomplete and unencrypted. Do not file them or share the full ZIP with a member.</p>
+<p>Save the editable review PDFs together or open a form below to save one copy. The ZIP separates federal and California forms. The LLC archive includes the supported statements shown below. Use step 3 for identified copies. Review copies are incomplete and unencrypted. Do not file them or share the full ZIP with a member.</p>
 <div id="downloads"></div>
 <p id="pdfError" role="alert" style="color:#8b2506;font-weight:bold"></p>
 <details><summary>Other ways to fill the originals</summary>
@@ -133,7 +133,7 @@ function businessDate(value) {
 }
 function otherDeductions(data) {
   const b=data.lines["1065"];
-  const rows=[["11","Repairs and maintenance"],["13","Rent"],["14","Taxes and licenses"]]
+  const rows=partnershipReview(data).attachmentRows.caOther
     .filter(([key])=>b[key]>0).map(([key,label])=>[label,b[key]]);
   if(rows.reduce((total,row)=>total+row[1],0)!==data.lines.CA568.B21)
     throw Error("Reconcile California Schedule B line 21 before preparing this attachment.");
@@ -719,52 +719,120 @@ function businessSummary(data,el,put,money) {
     "I verified deadlines, extensions, penalties and filing mandates. I will use an authorized filing channel and deliver each completed K-1 only to the correct member."
   ];
 }
-function printDeductions(data,company,put,money) {
-  const rows=otherDeductions(data);
-  printAttachment(page=>{
-    put(page,"h1","2025 California Form 568");
-    put(page,"h2","Schedule B, line 21 · Other deductions");
-    put(page,"p","Calendar year ending December 31, 2025");
-    put(page,"p",company.name);
-    put(page,"p","FEIN "+displayEin(company.ein)+" · California SOS "+company.sos);
-    const table=put(page,"table","");
-    for(const [label,amount] of [...rows,["Total other deductions",data.lines.CA568.B21]]) {
-      const row=put(table,"tr","");
-      put(row,"td",label);put(row,"td",money(amount));
-    }
-  });
+function deductionsPage(data,company) {
+  const year=partnershipReview(data).year;
+  return {
+    id:"CA568-B21", year,
+    title:year+" California Form 568", subtitle:"Schedule B, line 21 · Other deductions",
+    identified:!!company,
+    details:[
+      "Calendar year ending December 31, "+year,
+      company?.name || "LLC name ________________________________________",
+      company ? "FEIN "+displayEin(company.ein)+" · California SOS "+company.sos : "FEIN __________________   California SOS __________________"
+    ],
+    rows:[...otherDeductions(data),["Total other deductions",data.lines.CA568.B21]]
+  };
 }
+
 function statementTotals(data) {
   if(!data.statements.length || data.members.length!==data.statements.length)
     throw Error("Check the number of statements.");
+  for(const [i,row] of data.statements.entries()) {
+    if(!row || row.Ordinary!==data.lines[memberCopy("K1",i)]["1"] ||
+        ![row.Ordinary,row.Wages,row.Ubia].every(Number.isSafeInteger) || row.Wages<0 || row.Ubia<0)
+      throw Error("Check the member and statement order.");
+  }
   const sum=key=>data.statements.reduce((n,s)=>n+s[key],0);
   const totals={Ordinary:sum("Ordinary"),Wages:sum("Wages"),Ubia:sum("Ubia")};
   if(totals.Ordinary!==data.lines["1065"]["K1"]) throw Error("Check Schedule K line 1.");
   return totals;
 }
-function printStatementA(data,person,i,put,money) {
-  const company=person.company, summary=i===null;
-  const member=summary?null:person.members[i], item=summary?statementTotals(data):data.statements[i];
-  if(!summary && (!member || !item || item.Ordinary!==data.lines[memberCopy("K1",i)]["1"]))
-    throw Error("Check the member and statement order.");
+
+function statementPage(data,person,i) {
+  const {year,attachmentRows}=partnershipReview(data);
+  const company=person?.company, summary=i===null;
+  const totals=statementTotals(data);
+  const member=summary?null:person?.members[i], item=summary?totals:data.statements[i];
+  if(!item || (person && !summary && !member)) throw Error("Check the member and statement order.");
+  const details=[
+    company ? "Partnership · "+company.name+" · EIN "+displayEin(company.ein) :
+      "Partnership _____________________________________   EIN __________________"
+  ];
+  if(!summary) details.push(member ? "Partner · "+member.name+" · ID "+member.ssn :
+    "Partner "+(i+1)+" _____________________________________   ID __________________");
+  details.push(company ? "Trade or business · "+company.activity+" · "+company.product :
+      "Trade or business ______________________________________________________",
+    "PTP · No     Aggregated · No     SSTB · No",
+    summary?"Partnership totals · Code Z · Before partner adjustments":"Partner's share of QBI items subject to partner-specific determinations");
+  // Only one ordinary domestic trade is in scope. The interview rules out
+  // other source types. Never use a default zero for a required amount.
+  const amounts={Rental:0,Royalty:0,Gain1231:0,OtherIncome:0,Section179:0,OtherDeductions:0,Reit:0,
+      Ordinary:item.Ordinary,Wages:item.Wages,Ubia:item.Ubia};
+  return {
+    id:summary?"ScheduleK-20c":memberCopy("StatementA",i),year,identified:!!company,
+    title:summary?year+" Form 1065 · Schedule K, line 20c":"Statement A · QBI Pass-Through Entity Reporting",
+    subtitle:summary?"Other items and amounts · Section 199A":year+" Schedule K-1 (Form 1065) · Box 20 · Code Z",
+    details,rows:attachmentRows.qbi.map(([key,label])=>[label,amounts[key]])
+  };
+}
+
+function attachmentPages(data,person) {
+  if(!data.business) return [];
+  const pages=[];
+  if(data.lines.CA568.B21>0) pages.push(deductionsPage(data,person?.company));
+  if(data.statements.length) {
+    pages.push(statementPage(data,person,null));
+    data.members.forEach((_,i)=>pages.push(statementPage(data,person,i)));
+  }
+  return pages;
+}
+
+// Select from scratch. No entity forms, rosters, partner lists, sibling
+// statements, original source JSON or other member data enter this archive.
+function memberBundle(data,docs,person,i) {
+  if(!data.business || !Number.isInteger(i) || i<0 || i>=data.members.length || !person ||
+      person.members.length!==data.members.length) throw Error("Select a reviewed member with identity.");
+  const member=person.members[i], company=person.company;
+  const fed=memberCopy("K1",i), ca=memberCopy("CAK1",i);
+  function match(doc,key,value) {
+    const rows=docs[doc]?.filter(row=>row.key===key);
+    if(rows?.length!==1 || rows[0].value!==String(value)) throw Error("Check this member's K-1, identity and allocation.");
+  }
+  for(const doc of [fed,ca]) match(doc,"ssn",member.ssn);
+  match(fed,"member",member.name+"\n"+member.street+", "+member.city+", CA "+member.zip);
+  match(ca,"member",member.name);
+  match(fed,"ein",displayEin(company.ein));
+  match(ca,"ein",company.ein);
+  match(fed,"1",data.lines[fed]["1"]);
+  match(ca,"1b",data.lines[fed]["1"]);
+  const pages=[];
+  if(data.statements.length) {
+    match(fed,"codeZ","Z*");
+    match(fed,"statement","STMT");
+    pages.push(statementPage(data,person,i));
+  } else if(docs[fed].some(e=>e.key==="codeZ" || e.key==="statement")) {
+    throw Error("Check the missing Statement A.");
+  }
+  return TaxPdf.bundle(data,{[fed]:docs[fed],[ca]:docs[ca]},pages);
+}
+
+function printPage(spec,put,money) {
   printAttachment(page=>{
-    put(page,"h1",summary?"2025 Form 1065 · Schedule K, line 20c":"Statement A · QBI Pass-Through Entity Reporting");
-    put(page,"h2",summary?"Other items and amounts · Section 199A":"2025 Schedule K-1 (Form 1065) · Box 20 · Code Z");
-    put(page,"p","Partnership · "+company.name+" · EIN "+displayEin(company.ein));
-    if(!summary) put(page,"p","Partner · "+member.name+" · ID "+member.ssn);
-    put(page,"p","Trade or business · "+company.activity+" · "+company.product);
-    put(page,"p","PTP · No     Aggregated · No     SSTB · No");
-    put(page,"p",summary?"Partnership totals · Code Z · Before partner adjustments":"Partner’s share of QBI items subject to partner-specific determinations");
+    put(page,"h1",spec.title);
+    put(page,"h2",spec.subtitle);
+    for(const item of spec.details) put(page,"p",item);
     const table=put(page,"table","");
-    for(const [label,amount] of [
-      ["Ordinary business income (loss)",item.Ordinary],["Rental income (loss)",0],["Royalty income (loss)",0],
-      ["Section 1231 gain (loss)",0],["Other income (loss)",0],["Section 179 deduction",0],["Other deductions",0],
-      ["W-2 wages",item.Wages],["UBIA of qualified property",item.Ubia],["Qualified REIT dividends",0]
-    ]) {
+    for(const [label,amount] of spec.rows) {
       const row=put(table,"tr","");
       put(row,"td",label);put(row,"td",money(amount));
     }
   });
+}
+function printDeductions(data,company,put,money) {
+  printPage(deductionsPage(data,company),put,money);
+}
+function printStatementA(data,person,i,put,money) {
+  printPage(statementPage(data,person,i),put,money);
 }
 function printAttachment(render) {
   const page=document.getElementById("statement");
@@ -1324,8 +1392,24 @@ function start() {
       if(elections && (elections.choice().federal || elections.choice().california))
         put(el("downloads"),"strong",el("refundChoices").querySelector("p").textContent);
       put(el("downloads"),"p",p?"Includes the private identity details you entered.":"Identity omitted. Complete all required identity fields before signing.");
-      const bundle=put(el("downloads"),"button","Save all "+files+" review PDFs (.zip)");
-      bundle.onclick=()=>download("2025-"+(data.business?"LLC":"personal")+"-review.zip",()=>TaxPdf.bundle(data,docs));
+      const attachments=attachmentPages(data,p);
+      const bundle=put(el("downloads"),"button","Save all "+(files+attachments.length)+" review PDFs (.zip)");
+      bundle.dataset.attachments=String(attachments.length);
+      bundle.onclick=()=>download("2025-"+(data.business?"LLC":"personal")+"-review.zip",()=>TaxPdf.bundle(data,docs,attachments));
+      if(data.business) {
+        if(attachments.length) put(el("downloads"),"p","Includes "+attachments.length+" supporting statement"+(attachments.length===1?"":"s")+
+          (p?". Check each statement against the related form.":". Identity lines are blank. Add private details in step 3 to regenerate them."));
+        const recipients=put(el("documents"),"div","");
+        recipients.id="memberDownloads";
+        put(recipients,"h3","Member review copies");
+        put(recipients,"p",p?"Each unencrypted ZIP includes only the selected member’s federal and California K-1s"+
+          (data.statements.length?" and Statement A":"")+". It contains full IDs. Verify the member and every page privately. Do not distribute drafts.":
+          "Include private identity details in step 3 to save individual member copies. Keep the full LLC archive private.");
+        if(p) data.members.forEach((alias,i)=>{
+          const button=put(recipients,"button","Save member "+(i+1)+" · "+alias+" (.zip)");
+          button.onclick=()=>download(data.partnershipReview.year+"-"+memberCopy("member",i)+"-review.zip",()=>memberBundle(data,docs,p,i));
+        });
+      }
       if(paymentReporting?.value==="no")
         put(el("documents"),"strong","You answered No to "+(data.business?"Schedule B question 16b":"Schedule E question B")+". Review outstanding information returns and any late filings separately.");
       if(data.business && data.statements.length) {

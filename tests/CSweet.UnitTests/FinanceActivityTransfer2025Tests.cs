@@ -224,10 +224,15 @@ public sealed partial class BankAccountsRenderingTests
         Assert.NotNull(archive.GetEntry("B2.pdf"));
         using var reader = new StreamReader(archive.GetEntry("Start.html")!.Open());
         const string source = "<script type=\"application/json\" id=\"source\">";
-        using var payload = System.Text.Json.JsonDocument.Parse(reader.ReadToEnd().Split(source)[1].Split("</script>")[0]);
+        var page = reader.ReadToEnd();
+        using var payload = System.Text.Json.JsonDocument.Parse(page.Split(source)[1].Split("</script>")[0]);
         var review = payload.RootElement.GetProperty("partnershipReview");
         Assert.Equal(2025, review.GetProperty("year").GetInt32());
-        Assert.Equal(2, review.GetProperty("revision").GetInt32());
+        Assert.Equal(3, review.GetProperty("revision").GetInt32());
+        var statements = review.GetProperty("attachmentRows");
+        Assert.Equal(10, statements.GetProperty("qbi").GetArrayLength());
+        Assert.Equal("11", statements.GetProperty("caOther")[0][0].GetString());
+        Assert.Contains("memberBundle(data,docs,p,i)", page);
         Assert.Equal(50, review.GetProperty("limits").GetProperty("reportOwnershipAtPercent").GetInt32());
         Assert.Equal(250000, review.GetProperty("limits").GetProperty("receiptsBelow").GetInt32());
         Assert.Equal(34, review.GetProperty("scheduleB").GetArrayLength());

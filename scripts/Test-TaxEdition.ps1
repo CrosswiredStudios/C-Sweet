@@ -13,6 +13,8 @@ param(
     [string]$Python = 'python',
     [string]$PdfBoxJar,
     [switch]$WindowsOcr,
+    [switch]$Browser,
+    [switch]$PrintCheck,
     [switch]$SkipClientBuild
 )
 $ErrorActionPreference = 'Stop'
@@ -31,6 +33,7 @@ $network = $env:CSWEET_TAX_DEMO
 $live = $env:CSWEET_TAX_VISION_URL
 # Only editions with a reviewed form implementation may run this release check.
 if ($Year -notin 2025, 2026) { throw 'Missing reviewed return generator for the selected edition.' }
+if ($Year -ne 2025 -and ($Browser -or $PrintCheck)) { throw 'Browser and print checks require the 2025 official forms guide.' }
 if (!$PublicForms) { $PublicForms = Join-Path $root "artifacts/public-forms/$Year" }
 & $Python (Join-Path $root 'scripts/test-fetch-return-sources.py')
 if ($LASTEXITCODE) { throw 'Public form cache tests failed.' }
@@ -89,6 +92,8 @@ try {
     if ($Year -eq 2025) {
         $options = @()
         if ($WindowsOcr) { $options += '--windows-ocr' }
+        if ($Browser) { $options += '--browser' }
+        if ($PrintCheck) { $options += '--print-check' }
         if ($PdfBoxJar) { $options += @('--pdfbox', $PdfBoxJar) }
         & $Python scripts/verify-official-kit.py $run $forms @options
         if ($LASTEXITCODE) { throw 'Original forms transfer verification failed' }

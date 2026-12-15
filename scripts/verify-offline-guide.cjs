@@ -33,7 +33,11 @@ async function saveBundle(page,business) {
     const zip=await download(page,page.locator("#downloads button"),"2025-"+(business?"LLC":"personal")+"-review.zip");
     assert.equal(zip.readUInt32LE(0),0x04034b50);
     assert.equal(zip.readUInt32LE(zip.length-22),0x06054b50);
-    assert.equal(zip.readUInt16LE(zip.length-12),await page.locator("#documents details").count());
+    const count = await page.locator("#documents details").count();
+    const attachments = business ? 4 : 0;
+    assert.equal(zip.readUInt16LE(zip.length-12),count+attachments);
+    if(business) for (const file of ["California/CA568-B21","Federal/ScheduleK-20c","Federal/StatementA-01","Federal/StatementA-02"])
+        assert(zip.includes(file+"-review.pdf"));
     assert(zip.includes("Federal/"+(business?"1065":"1040")+"-review.pdf"));
     assert(zip.includes("California/"+(business?"CA568":"CA540")+"-review.pdf"));
     assert(!zip.includes("Start.html"));
@@ -159,6 +163,7 @@ async function verify(page, sample) {
     if (business) {
         assert.match(await page.locator("#activity").innerText(), /Closing cash \$26,800/);
         assert.match(await output.textContent(), /16b · Yes/);
+        assert.equal(await page.locator("#memberDownloads button").count(),0);
         const redacted = await saveForm(page, "1065");
         assert.match(redacted, /26800/);
         assert.doesNotMatch(redacted, /Test LLC|123456780|12-3456780/);
@@ -270,6 +275,18 @@ async function verify(page, sample) {
         const identifiedZip=await saveBundle(page,true);
         assert(identifiedZip.includes("/V <"+sampleId+">"));
         assert.equal(identifiedZip.includes("B2-review.pdf"),electing);
+        const copies=page.locator("#memberDownloads button");
+        assert.equal(await copies.count(),2);
+        for (const [i,ssn] of ["123456789","234567890"].entries()) {
+            const n="0"+(i+1), id=Buffer.from(ssn).toString("hex");
+            const zip=await download(page,copies.nth(i),"2025-member-"+n+"-review.zip");
+            assert.equal(zip.readUInt16LE(zip.length-12),3);
+            for(const token of ["Federal/K1-"+n,"California/CAK1-"+n,"Federal/StatementA-"+n])
+                assert(zip.includes(token+"-review.pdf"));
+            assert(zip.includes("/V <"+id+">"));
+            assert(!zip.includes(Buffer.from(i?"123456789":"234567890").toString("hex")));
+            assert(!zip.includes("ScheduleK-20c") && !zip.includes("B2-review") && !zip.includes("Start.html"));
+        }
         if(electing) {
             const b1=await saveForm(page,"B1");
             assert.match(b1,/Partner Two/);

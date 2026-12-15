@@ -127,6 +127,14 @@ For an actual import round trip, supply `-PdfBoxJar path/to/pdfbox-app-3.0.8.jar
 
 A passing run verifies the supported draft paths. Remaining work includes federal schedules for additional credits and business activity, state-specific adjustments and official returns, authorized versioned schemas, agency tests, signing, submission and acknowledgments. See [e-file application](finance-efile-application.md).
 
+### Annual attachment checks
+
+The 2025 partnership flow, revision 3, defines the ordered `attachmentRows.qbi` and `attachmentRows.caOther` lists in `scripts/return-forms/flows/2025.json`. Update the flow and the matching `PartnershipReview.revision` in the annual form profile together. The compiler validates all supported rows. Reorder or relabel rows in the flow. When a new income category or source line becomes eligible, implement the amount and eligibility checks before changing the compiler allowlist. Verify the year, regenerate `OfficialTransfer2025.bin` with `scripts/build-official-kit.py`, review the change and update `ReturnForms2026.OfficialPin`.
+
+The offline page uses `statementPage` and `deductionsPage` for both browser printing and ZIP downloads. `memberBundle` selects one pair of K-1s and the matching statement from the reviewed roster. `Finance2025CarriesTheWholePartnershipRosterIntoTheOfflineKit` exercises the agent handoff. `verify-official-kit.py` compares each extracted member PDF with its matching LLC copy, accounting for the random incremental PDF revision ID. It also checks layouts with no identities, negative allocations, swapped forms, incomplete statements and a 32-member election.
+
+Pass `-Browser` and `-PrintCheck` to `Test-TaxEdition.ps1 -Year 2025` with the optional browser and PDFium dependencies installed. The browser check runs with networking disabled. It exercises real download controls, identity removal and file isolation. The print check also renders the supporting pages and tests their margins. XFA data is checked separately from AcroForm rendering.
+
 ### 2025 residential assets and member statements
 
 TaxPrep 0.21.0 uses revision 5 without changing the rate table or recovery period. `ReturnFile.RecordBuilding` and `ReturnForms2026.BuildingForms` separately validate whole-dollar basis, available days, asset months and the Schedule E line 18 cross-check. In `|build=` a current-year building uses a month and basis pair followed by at most one new improvement pair. Legacy transfers for a prior building use its four-digit year, month and basis followed by one or two improvement pairs. Zero indicates no Form 4562 for the property. The agent includes each improvement in the loss review fingerprint.

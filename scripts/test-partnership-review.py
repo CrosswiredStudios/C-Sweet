@@ -14,7 +14,7 @@ class PartnershipReviewTests(unittest.TestCase):
 
     def test_reviewed_questions_and_limits(self):
         data = self.compiled
-        self.assertEqual((2025, 2, 34, 32), (data["year"], data["revision"],
+        self.assertEqual((2025, 3, 34, 32), (data["year"], data["revision"],
                                              len(data["scheduleB"]), len(data["form568"])))
         self.assertEqual({"assetsBelow": 1000000, "receiptsBelow": 250000, "reportOwnershipAtPercent": 50}, data["limits"])
         self.assertIn("during 2025", next(x["prompt"] for x in data["scheduleB"] if x["id"] == "6"))
@@ -48,6 +48,21 @@ class PartnershipReviewTests(unittest.TestCase):
             path.write_text('{"revision":1,"revision":2}', encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "duplicate key"):
                 read(path)
+
+    def test_attachment_sources_and_reviewed_order(self):
+        rows = deepcopy(self.flow["attachmentRows"])
+        rows["caOther"].reverse()
+        rows["qbi"][0][1] = "Ordinary income in {year}"
+        compiled = compile_review({**self.flow, "attachmentRows": rows}, self.profile)
+        self.assertEqual(["14", "Taxes and licenses"], compiled["attachmentRows"]["caOther"][0])
+        self.assertEqual("Ordinary income in 2025", compiled["attachmentRows"]["qbi"][0][1])
+        for source in (["Wages", "Another label"], ["Unknown", "Third"], ["Ordinary", "W-2 wages"],
+                       ["Ordinary", "X" * 49], ["Ordinary", "</script>"], [1, "Untyped"], []):
+            rows["qbi"][0] = source
+            with self.subTest(source=source), self.assertRaises(ValueError):
+                compile_review({**self.flow, "attachmentRows": rows}, self.profile)
+        with self.assertRaises(ValueError):
+            compile_review({**self.flow, "attachmentRows": {}}, self.profile)
 
     def test_invalid_edition_never_compiles(self):
         for change in ({"status": "candidate"}, {"year": 2026}, {"revision": 9}, {"schema": 2},
