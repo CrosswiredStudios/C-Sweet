@@ -56,6 +56,13 @@ public sealed partial class BankAccountsRenderingTests
             End of review · business 2025 south · 1 state worksheets
             """);
         var kit = ServiceKit(title, sample, reply);
+        var sheets = kit.GetProperty("assembly").GetProperty("supportingSheets");
+        Assert.Equal("identified-llc-statements-v1", sheets.GetProperty("method").GetString());
+        Assert.Equal(new[] { "1065", "CA568" },
+            sheets.GetProperty("returns").EnumerateArray().Select(value => value.GetString()));
+        Assert.EndsWith("i1065--2025.pdf#page=10", sheets.GetProperty("federal").GetString());
+        Assert.EndsWith("2025-568-booklet.html", sheets.GetProperty("california").GetString());
+        Assert.False(kit.TryGetProperty("authorized", out _));
         var comparison = kit.GetProperty("assembly").GetProperty("nonfarmAllocation");
         Assert.Equal("review-gross-shares-v1", comparison.GetProperty("method").GetString());
         Assert.EndsWith("i1065--2025.pdf#page=44", comparison.GetProperty("source").GetString());

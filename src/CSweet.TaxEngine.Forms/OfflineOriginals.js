@@ -51,11 +51,55 @@ const OriginalForms=(()=>{
     messages.push("Verify the taxpayer, printed pages, selections and any other entries separately.");
     return messages.join(" ");
   }
+  function supporting(box,data,docs,attachments,put,download) {
+    const panel=put(box,"details","");
+    panel.id="supportingSheets";
+    put(panel,"summary","Prepare supporting statements");
+    put(panel,"p","Check the completed originals and every statement before continuing. This download includes supporting pages only. It does not sign, file, issue a K-1 or include any separate notices.");
+    const pending=PartnershipFiling.openItems(data,docs,true);
+    const choice=put(put(panel,"label","Who is this set for?"),"select","");
+    choice.autocomplete="off";
+    put(choice,"option","Choose a destination").value="";
+    for(const id of data.assembly.supportingSheets.returns)
+      put(choice,"option",(id==="1065"?"Form 1065":"Form 568")+" · All members").value=id;
+    data.members.forEach((alias,i)=>put(choice,"option","Member "+(i+1)+" · "+alias+" · Both K-1s").value=memberCopy("K1",i));
+    const message=put(panel,"p","");
+    message.setAttribute("aria-live","polite");
+    const confirm=text=>{
+      const field=put(put(panel,"label",text),"input","");
+      field.type="checkbox";field.autocomplete="off";
+      return field;
+    };
+    const compared=confirm("I compared names, IDs, amounts, codes and required statements with the final forms.");
+    const authorized=confirm("I verified the destination and may prepare these unencrypted pages for it.");
+    const save=put(panel,"button","Save supporting statements");
+    const outstanding=()=>!choice.value || Object.entries(pending).some(([id,items])=>
+      (id===choice.value || choice.value.startsWith("K1-")) && items.length>0);
+    const refresh=()=>save.disabled=outstanding() || !compared.checked || !authorized.checked;
+    function reset(){
+      compared.checked=authorized.checked=false;
+      compared.disabled=authorized.disabled=outstanding();
+      message.textContent=!choice.value?"":outstanding()?"Finish the outstanding items below for this selection.":
+        choice.value.startsWith("K1-")?"Only this member’s statements are included. Match them to both completed K-1s.":
+        "Includes private information for all members. Keep this set with the LLC return.";
+      refresh();
+    }
+    choice.onchange=reset;
+    compared.onchange=authorized.onchange=refresh;
+    reset();
+    save.onclick=()=>{
+      if(!box.contains(panel) || save.disabled) return;
+      const request={destination:choice.value,compared:compared.checked,authorized:authorized.checked};
+      download(data.assembly.year+"-"+choice.value+"-statements.zip",()=>TaxPdf.supporting(data,docs,attachments,request));
+      reset();
+    };
+  }
+
   function mount(box,data,docs,retain,attachments,identified,sets,put,download) {
     put(box,"h3","Complete the agency originals");
     put(box,"p","Extract each ZIP into its own private folder. Open START.txt for the order and page selection. Each form has a blank agency PDF and a matching data file. Fill by hand or import with a compatible desktop editor. Save new copies.");
     put(box,"strong",identified?"Unencrypted files include your private entries.":"Identity omitted. Add it in step 3 or complete the originals by hand.");
-    if(data.business) put(box,"p","Contains every member. Supporting statements are for review. Check filing requirements and prepare final attachments separately.");
+    if(data.business) put(box,"p","The originals ZIP includes all members and review statements. To prepare separate attachments, complete the LLC and member details and review all outstanding entries.");
     if(sets.copy) put(box,"p","California includes a federal reference set. Attach a copy of the final federal return with any changes.");
     for(const [region,label] of [["US","federal"],["CA","California"]]) {
       const button=put(box,"button","Save "+label+" originals and data");
@@ -64,6 +108,7 @@ const OriginalForms=(()=>{
         ()=>TaxPdf.originals(data,docs,retain,attachments,region,identified));
     }
     const check=put(box,"details","");
+    check.id="compareSaved";
     put(check,"summary","Compare a saved form with your entries");
     put(check,"p","If your editor can export form data, reopen your saved PDF and export an XFDF file. Choose the matching form and member or rental below. This check runs locally, compares exact field values and cannot verify printed appearance or filing eligibility.");
     const fields=put(check,"fieldset","");
@@ -98,6 +143,7 @@ const OriginalForms=(()=>{
       try {status.textContent=compare(doc,entries,plan,xml);}
       catch(error) {status.textContent=error.message;}
     };
+    if(data.business && identified && attachments.length) supporting(box,data,docs,attachments,put,download);
   }
   return {mount};
 })();

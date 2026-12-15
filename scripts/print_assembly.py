@@ -315,6 +315,11 @@ def validate(profile, business=False):
                 contact["source"] == f"https://www.ftb.ca.gov/forms/{year}/{year}-568-booklet.html" and
                 fields["CA568"]["phone"] == [3,38] and fields["CA568"]["email"] == [3,37],
                 "Check Form 568 authorized signer contact fields")
+        require(rules["supportingSheets"] == {
+            "method":"identified-llc-statements-v1", "returns":["1065","CA568"],
+            "federal":f"https://www.irs.gov/pub/irs-prior/i1065--{year}.pdf#page=10",
+            "california":f"https://www.ftb.ca.gov/forms/{year}/{year}-568-booklet.html"
+        }, "Check supporting statement destinations and instructions")
         require(rules["nonfarmAllocation"] == {
             "method":"review-gross-shares-v1",
             "source":f"https://www.irs.gov/pub/irs-prior/i1065--{year}.pdf#page=44"

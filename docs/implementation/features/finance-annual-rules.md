@@ -43,13 +43,13 @@ TaxPrep’s `scripts/build-linked-specimen.py` builds the fictional input on [IR
 
 ### Verify original PDF transfers
 
-The 2025 forms profile uses revision 35 with personal assembly revision 14 and business assembly revision 16. Each plan's `originals` policy pairs the transfer method with its household or LLC instruction URLs. `print_assembly.validate` rejects mismatched books and years. `TaxPdf.originals` uses `printSets` to select the reviewed forms, statements, retained pages and federal copy. Only the original form bytes and matching XFDF travel together. Supporting statements remain separate review files. The ZIP index follows the reviewed page selection, even when the blank PDF includes further pages.
+The 2025 forms profile uses revision 36 with personal assembly revision 14 and business assembly revision 17. Each plan's `originals` policy pairs the transfer method with its household or LLC instruction URLs. `print_assembly.validate` rejects mismatched books and years. `TaxPdf.originals` uses `printSets` to select the reviewed forms, statements, retained pages and federal copy. Only the original form bytes and matching XFDF travel together. The originals ZIP preserves separate review copies of supporting statements. The ZIP index follows the reviewed page selection, even when the blank PDF includes further pages.
 
 `OriginalForms.mount` compares a local, UTF-8, single-form XFDF export with current entries. It accepts a selected button's label or the corresponding numeric state compiled from the PDF. Empty fields are distinct from checked fields. The parser rejects duplicate paths, declarations of external entities, oversized documents and unexpected markup. It displays trusted field keys and counts only. The original PDF, entry values and prepared status stay unchanged.
 
 `verify_originals` checks every returned file against the independently ordered set, pinned public PDF, exact transfer payload or supporting statement. `verifyOriginals` in the browser suite exercises a rental and a K-1 swap, missing, changed and additional fields, malformed exports and cleanup. Use `-PdfBoxJar` for actual import and re-export of the linked household and LLC cases. The package contains no editor dependency. Model inference is unnecessary for comparison.
 
-For the revision 35 `allocate25` rehearsal, PDFBox 3.0.8 imported and re-exported 1,152 entries on 25 original form instances. The browser checker matched those exports. This counts each rental and recipient separately and excludes the duplicate federal reference set. The 2025 release run covered 109 kits and 57 browser journeys. PDFium checked AcroForm rendering. The separate XFA data checks do not establish XFA rendering in other viewers. These checks establish transfer fidelity only. The independent return comparison below remains necessary.
+For the revision 36 `allocate25` rehearsal, PDFBox 3.0.8 imported and re-exported 1,152 entries on 25 original form instances. The browser checker matched those exports. This counts each rental and recipient separately and excludes the duplicate federal reference set. The 2025 release run covered 109 kits and 57 browser journeys. PDFium checked AcroForm rendering. The separate XFA data checks do not establish XFA rendering in other viewers. These checks establish transfer fidelity only. The independent return comparison below remains necessary.
 
 ### Reuse a reviewed K-1
 
@@ -413,7 +413,7 @@ Test `MemberNetMatches` and `MemberEarningsIssue` in the agent and `PartnershipE
 
 ### Annual service payment checks
 
-The 2025 baseline uses TaxPrep 0.44.0 and forms revision 35. See the [worked business and household example](finance-filing.md#guaranteed-payments-for-services). Keep these checks separate from the interview for the next year until the agency releases and all affected paths have been verified.
+The 2025 baseline uses TaxPrep 0.44.0 and forms revision 36. See the [worked business and household example](finance-filing.md#guaranteed-payments-for-services). Keep these checks separate from the interview for the next year until the agency releases and all affected paths have been verified.
 
 1. Check the year’s [Form 1065 instructions](https://www.irs.gov/pub/irs-prior/i1065--2025.pdf), [recipient instructions](https://www.irs.gov/pub/irs-prior/i1065sk1--2025.pdf), [Form 8995 instructions](https://www.irs.gov/pub/irs-prior/i8995--2025.pdf), [California Form 568](https://www.ftb.ca.gov/forms/2025/2025-568.pdf) and [California booklet](https://www.ftb.ca.gov/forms/2025/2025-568-booklet.html). Record the new sources, eligibility, self-employment worksheet and treatment of capital accounts. Recheck partial payments, passive activity, expense timing, distribution codes and exclusions.
 2. Review TaxPrep `ServicePaymentIssue`, `MemberNetMatches` and `ServiceCandidate`. Require the split, each member’s box 14 and explicit confirmation for the correct recipient. Use `GuaranteedServices2025AChangedSplitReopensInvestmentReviewEvenWhenTotalsMatch` to check that a correction reopens the Form 8995 and Form 8960 decisions even when total earnings do not change. Verify ordinary profit excludes payments already in expenses. Validate section 199A amounts separately.
@@ -422,6 +422,16 @@ The 2025 baseline uses TaxPrep 0.44.0 and forms revision 35. See the [worked bus
 5. Run `GuaranteedServices2025TwoEntitiesFeedTheCorrectSpousesAndDoNotIncreaseCapital` through the harness. Feed all three replies into `Finance2025ServicePaymentsReconcileBothCapitalSchedules` and `Finance2025ServiceIncomeIsCheckedAgainstEachSpousesEarnings`. Verify the two LLCs and household with `verify_service_payments` and the offline browser. Confirm the guide blocks downloads before confirmation, removes stale output on a change and separates both print sets. Require rejection of swapped recipients, a capital payment, omitted earnings, a duplicate deduction and an overstated Statement A. Retain this test for the prior year.
 
 ### Annual attachment checks
+
+#### Separate LLC and recipient copies
+
+Review `BusinessAssembly.supportingSheets` and the [LLC user steps](finance-filing.md#prepare-llc-supporting-statements) for each new edition. Verify the IRS and FTB sources, statement headers, required details, jurisdiction order and the `memberStatement` relationships. `print_assembly.validate` rejects changed methods, destinations or source years until reviewed. Keep review markings on the originals ZIP and previews.
+
+`OriginalForms.mount` offers a separate action after entering private details. `TaxPdf.supporting` requires the explicit comparison and destination confirmations, calls `PartnershipFiling.openItems` and reconstructs the attachments from the form identities and case facts. It uses the validated print order and excludes agency forms, guides and notices. This check cannot validate the taxpayer’s assertions or changes in a desktop editor.
+
+Run `verify_linked_returns` for both ownership cases. `verify_supporting_sheets` compares the body of every statement with its review copy and each member's bytes with the corresponding LLC PDF. Each example LLC produces eight federal and three California sheets, plus four copies for each of two members. Check the 19 PDFs for each LLC and exclude the other recipient. Keep the browser test for incomplete answers, destination changes, reset and subsequent edits in `books25`.
+
+#### Expense disclosures
 
 The 2025 partnership flow, revision 5, defines the ordered `attachmentRows.qbi`, `attachmentRows.fedOther` and `attachmentRows.caOther` lists in `scripts/return-forms/flows/2025.json`. Update the flow and the matching `PartnershipReview.revision` in the annual form profile together. The compiler validates all supported rows. Reorder or relabel rows in the flow. When a new income category or source line becomes eligible, implement the amount and eligibility checks before changing the compiler allowlist. Verify the year, regenerate `OfficialTransfer2025.bin` with `scripts/build-official-kit.py`, review the change and update `ReturnForms2026.OfficialPin`.
 
@@ -500,7 +510,7 @@ For the next edition, check [R&TC section 17220](https://leginfo.legislature.ca.
 
 ### 2025 loss regression evidence
 
-TaxPrep 0.44.0, Calculations 0.6.0 and Finance form revision 35 were exercised together. The filtered `Category=AgentHarness` run passed 540 agent and 121 Finance cases. The table lists selected cases within those totals. The browser and print checks used synthetic data. The independent standalone Finance run passed 232 cases.
+TaxPrep 0.44.0, Calculations 0.6.0 and Finance form revision 36 were exercised together. The filtered `Category=AgentHarness` run passed 540 agent and 121 Finance cases. The table lists selected cases within those totals. The browser and print checks used synthetic data. The independent standalone Finance run passed 232 cases.
 
 `BusinessAssembly.cashLoss` holds the nonfarm loss test, item J fields and references. `OfflineCashMethod.js` checks fixed interests as hundredths of a percent, before rounding dollar amounts. The private guide requires the current-year basis and a classification for every member. Neither role nor passive activity determines classification. The browser exercises missing answers, an excessive share, a confirmed exception, changes and reset. The PDF verifier exercises both sides of the exact threshold, including shares that round to zero dollars.
 

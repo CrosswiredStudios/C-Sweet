@@ -203,6 +203,24 @@ async function checkLinkedReturns(home,docs,person,save) {
     TaxPdf.printSets(singleCode,plain,{},attachmentPages(singleCode,identity));
     const sets=TaxPdf.printSets(data,forms,{},pages);
     const suffix=".linked-"+alias;
+    const release={compared:true,authorized:true,destination:"1065"};
+    const attachments=(request,items=pages,docs=forms)=>TaxPdf.supporting(data,docs,items,request);
+    for(const refusal of [null,{}, {...release,compared:false},{...release,authorized:false},
+        {...release,destination:"K1-00"},{...release,destination:"CAK1-01"},{...release,destination:"1065/.."}])
+      assert.throws(()=>attachments(refusal));
+    assert.throws(()=>attachments(release,pages,incomplete),/outstanding/);
+    for(const id of ["StatementA-01","ScheduleK-20c"]) {
+      const wrong=structuredClone(pages);
+      wrong.find(item=>item.id===id).rows[0][1]++;
+      assert.throws(()=>attachments(release,wrong),/Regenerate|statement/);
+    }
+    const incorrect=structuredClone(forms);
+    incorrect["K1-01"].find(e=>e.key==="member").value="Another Partner";
+    assert.throws(()=>attachments(release,pages,incorrect));
+    const anonymous=prepare(data,null,{reporting:"yes"},undefined,federal,{answers:ca,applied:0},undefined,notice);
+    assert.throws(()=>TaxPdf.supporting(data,anonymous,attachmentPages(data,null),release));
+    for(const destination of ["1065","CA568","K1-01","K1-02"])
+      await save(suffix+".sheets-"+destination,attachments({...release,destination}));
     const combined=pages.find(page=>page.id==="CAReceipts-01");
     assert.equal(combined.details.length,8);
     assert.equal(combined.rows.length,4);

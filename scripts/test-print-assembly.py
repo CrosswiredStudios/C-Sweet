@@ -371,6 +371,15 @@ class AnnualPrintOrder(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "member forms"):
             PrintAssembly(self.profile)
 
+    def test_supporting_statements_require_current_destinations_and_sources(self):
+        for key, bad in [("method", "auto"), ("returns", ["1065", "1065"]), ("returns", ["1065", "K1"]),
+                         ("federal", "prior"), ("california", "prior")]:
+            with self.subTest(key=key, bad=bad):
+                copy = json.loads(json.dumps(self.profile))
+                copy["BusinessAssembly"]["supportingSheets"][key] = bad
+                with self.assertRaisesRegex(ValueError, "supporting statement"):
+                    PrintAssembly(copy)
+
     def test_member_business_activity_columns(self):
         for section, key, bad in (("businessActivity", "income", "14c"),
                                   ("businessActivity", "marker", "AG*"),

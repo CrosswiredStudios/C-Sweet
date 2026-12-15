@@ -69,7 +69,7 @@ Review the totals by filer, then check each row before sending the matching conf
 
 ### Complete the original 2025 PDFs
 
-Use Finance forms revision 35 with TaxPrep 0.44.0 for the paired downloads. For an existing case, request `official forms` again. Keep earlier downloads and their filing records separate. Nothing in an older ZIP updates automatically.
+Use Finance forms revision 36 with TaxPrep 0.44.0 for the paired downloads. For an existing case, request `official forms` again. Keep earlier downloads and their filing records separate. Nothing in an older ZIP updates automatically.
 
 1. Extract the kit privately. Open **Start.html** and review the evidence and elections. Step 3 controls whether private identity details enter the downloads. These files are unencrypted. Keep each LLC in a different local folder and keep the household separate.
 2. In step 4 choose **Save federal originals and data** or **Save California originals and data**. Extract the ZIP before using it. **START.txt** lists the selected pages in order and links to the applicable instructions. File names use a sequence and a form identifier. For example, each rental has its own Form 4562 pair and each LLC member has a separate K-1 pair.
@@ -78,6 +78,20 @@ Use Finance forms revision 35 with TaxPrep 0.44.0 for the paired downloads. For 
 5. If facts change, correct the case and regenerate every affected package. Clearing the guide discards the comparison and leaves your downloads intact. Exporting or comparing a file does not change any filing status.
 
 Use the all-member package only for the LLC. Prepare the final statements and issue each member's own approved set separately. With a federal [box 20 code AJ statement](https://www.irs.gov/pub/irs-prior/i1065sk1--2025.pdf#page=31), review Form 461 across activities. The guide does not determine the final excess business loss limitation. Check [IRS substitute form requirements](https://www.irs.gov/pub/irs-prior/p1167--2025.pdf#page=31), [California form approval](https://www.ftb.ca.gov/tax-pros/efile/substitute-forms.html) and [California business electronic filing requirements](https://www.ftb.ca.gov/tax-pros/efile/business-eFile-waiver-request.asp) separately. Saving original PDF bytes does not certify the software or obtain a filing waiver.
+
+### Prepare LLC supporting statements
+
+Use 2025 Finance forms revision 36 with TaxPrep 0.44.0. Request a fresh kit for each LLC. Retain the prior version with its history. Complete the private LLC and member details in step 3. In step 4, open **Prepare supporting statements** if there are attachments. Keep all downloads in a private folder because the PDFs contain unencrypted identifiers.
+
+| Selection | Who may need this set | What to compare |
+| --- | --- | --- |
+| Form 1065 | LLC federal return | Partnership totals and each member’s federal statements with Schedule K and every federal K-1 |
+| Form 568 | LLC California return | California totals and each member’s state statements with Form 568 and every California K-1 |
+| Member and alias | The selected member only | Just that recipient’s supporting pages with their own two completed K-1s |
+
+Resolve the outstanding items under **Finish this LLC’s returns** for the chosen return. Member sets require both returns to be checked. Review the destination, identity, codes and amounts against the final originals before confirming both boxes. Changing the destination or saving clears the confirmations. Check the downloaded pages against the [IRS assembly instructions](https://www.irs.gov/pub/irs-prior/i1065--2025.pdf#page=10), [Statement A](https://www.irs.gov/pub/irs-prior/i1065--2025.pdf#page=57) and [California Form 568 booklet](https://www.ftb.ca.gov/forms/2025/2025-568-booklet.html).
+
+These ZIPs contain statements only. Handle any separate notices, K-1 delivery, additional disclosures, signatures and filing outside this action. A member may have different statements from the other partners. Never distribute either all-member download to an individual member. If a form changed outside the guide, correct the source and compare fresh copies before using any attachments. The guide cannot see external edits or recall an earlier download.
 
 ### Review the personal return in print order
 
@@ -332,7 +346,7 @@ Use **Member review copies** for a separate archive for one member. Never give a
 
 #### Review business activity and prior property balances
 
-Use TaxPrep 0.44.0 and Finance forms revision 35. Older 2025 kits left the code AJ statements and section 704(c) balances for separate completion. After updating, request `official forms` again for each LLC. Use the newly extracted kit and check the regenerated member copies. If a return or member copy has already gone out, check the applicable correction process before taking further action.
+Use TaxPrep 0.44.0 and Finance forms revision 36. Older 2025 kits left the code AJ statements and section 704(c) balances for separate completion. After updating, request `official forms` again for each LLC. Use the newly extracted kit and check the regenerated member copies. If a return or member copy has already gone out, check the applicable correction process before taking further action.
 
 1. In step 2, compare the opening and closing section 704(c) balances with prior schedules and the ledger. Review property contributions and revaluations from earlier years. Use the zero confirmation only when every member has zero net unrecognized gain or loss at both dates for both agencies and no section 704(c) allocations this year. Otherwise complete [federal item N](https://www.irs.gov/pub/irs-prior/i1065--2025.pdf#page=35) and [California item J](https://www.ftb.ca.gov/forms/2025/2025-568-booklet.html) separately. Check [federal code AA](https://www.irs.gov/pub/irs-prior/i1065--2025.pdf#page=59) as applicable.
 2. Under **Federal K-1 · Box 20 code AJ**, check Form 1065 lines 8 and 22. For a single ordinary trade, use the proposed split when fixed profit and loss shares match, the division is exact and the books agree. Otherwise enter the verified gross share of each member in whole dollars. Review each deduction, calculated as the gross share less signed box 1. Service payments are shown separately for reference. Use separate preparation for special allocations, additional activities, separately stated expenses or other items that change these amounts.
@@ -343,7 +357,7 @@ Use TaxPrep 0.44.0 and Finance forms revision 35. Older 2025 kits left the code 
 
 #### Member guarantees and signer contact
 
-For 2025, regenerate each LLC kit with Finance forms revision 35. Older kits leave the obligations and signer contact for separate completion. Recheck previously distributed copies before deciding whether a correction is needed.
+For 2025, regenerate each LLC kit with Finance forms revision 36. Older kits leave the obligations and signer contact for separate completion. Recheck previously distributed copies before deciding whether a correction is needed.
 
 1. After reconciling the liability shares, review each loan and agreement in step 2. Answer [federal K-1 item K3](https://www.irs.gov/pub/irs-prior/i1065--2025.pdf#page=34) for recognized obligations of the partner or a related person. Answer [California K-1 item D](https://www.ftb.ca.gov/forms/2025/2025-568-k-1.pdf#page=1) separately for the member. The debt allocation cannot establish who guaranteed a loan.
 2. For a federal yes, enter each obligor category, obligation type, short reference and whole-dollar closing balance. Keep names and account numbers out of these references. Check the [code X statement](https://www.irs.gov/pub/irs-prior/i1065--2025.pdf#page=53) for each member, including the total. Do not count these amounts again as additional liabilities. For more than nine items per member or an unresolved classification, finish the review separately. Leaving the review off keeps the items on the checklist.
@@ -351,7 +365,7 @@ For 2025, regenerate each LLC kit with Finance forms revision 35. Older kits lea
 
 #### Finish this LLC’s returns
 
-In Finance forms revision 35 or later, review **Finish this LLC’s returns** after generating the preview. It identifies items left for completion on the originals, including omitted Schedule B answers, the audit decision, K-2/K-3 review, California disclosures and member receipts. It cannot see edits in an external PDF viewer. Review the actual forms and any additional schedules with the current agency instructions.
+In Finance forms revision 36 or later, review **Finish this LLC’s returns** after generating the preview. It identifies items left for completion on the originals, including omitted Schedule B answers, the audit decision, K-2/K-3 review, California disclosures and member receipts. It cannot see edits in an external PDF viewer. Review the actual forms and any additional schedules with the current agency instructions.
 
 * **Form 1065** uses the method you chose for K-1 item C. If you left it blank, complete every K-1 before distribution. The [2025 IRS instructions](https://www.irs.gov/pub/irs-prior/i1065--2025.pdf#page=5) explain the electronic filing requirement, thresholds and exceptions. Verify the count across all applicable returns, including information and payroll returns. The paper option covers an eligible California principal office. Check the [current IRS directory](https://www.irs.gov/filing/where-to-file-your-taxes-for-form-1065) before using regular mail.
 * **Form 568** has a separate [FTB e-file requirement and annual waiver process](https://www.ftb.ca.gov/tax-pros/efile/business-eFile-waiver-request.asp). A pending request cannot establish permission. If a waiver applies, confirm it for the correct LLC and year. Choose the payment method above the checklist if there is a balance. Verify Section E of the [568 booklet](https://www.ftb.ca.gov/forms/2025/2025-568-booklet.html). Keep annual tax separate and reconcile prior payments first.
@@ -361,13 +375,13 @@ These choices are local to the preview. They never initiate a payment, submit a 
 
 #### Recipient instructions
 
-With Finance forms revision 35, choose **Member review copies** after entering private identification. In that member's ZIP, review `Federal/K1Guide-NN-review.pdf` and `California/CAK1Guide-NN-review.pdf` beside the corresponding K-1s. The two pages cover the supported items, including any reported service payments, distribution codes, Statement A, California annual tax or line 20c receipts. They never show names, tax IDs or dollar amounts. The K-1s themselves contain private information.
+With Finance forms revision 36, choose **Member review copies** after entering private identification. In that member's ZIP, review `Federal/K1Guide-NN-review.pdf` and `California/CAK1Guide-NN-review.pdf` beside the corresponding K-1s. The two pages cover the supported items, including any reported service payments, distribution codes, Statement A, California annual tax or line 20c receipts. They never show names, tax IDs or dollar amounts. The K-1s themselves contain private information.
 
 The [IRS instructions for partnerships](https://www.irs.gov/pub/irs-prior/i1065--2025.pdf#page=31) and the [California LLC booklet](https://www.ftb.ca.gov/forms/2025/2025-568-booklet.html) describe furnishing instructions to recipients. Check each final item before issuing any copies. For additional items or any manual change, also provide the applicable [federal partner instructions](https://www.irs.gov/pub/irs-prior/i1065sk1--2025.pdf) and [California member instructions](https://www.ftb.ca.gov/forms/2025/2025-568-k-1-instructions.html). The private guides stay out of the LLC's federal and California print sets.
 
 ### California annual LLC tax
 
-Use 2025 forms revision 35 with TaxPrep 0.44.0. Review one LLC at a time. The interview records the payment and the deduction separately. A Form 3522 payment alone never creates an adjustment.
+Use 2025 forms revision 36 with TaxPrep 0.44.0. Review one LLC at a time. The interview records the payment and the deduction separately. A Form 3522 payment alone never creates an adjustment.
 
 1. Check the ledger against [Form 1065 line 14](https://www.irs.gov/pub/irs-prior/i1065--2025.pdf). When line 14 is positive, enter `state CA annualtax 800` only if that deduction includes the full annual tax for this LLC. Enter `state CA annualtax 0` if it includes none. Review partial deductions, prior years, fees, estimates, penalties and different allocations separately. Verify the cash books, the nonzero federal ordinary profit or loss and the fixed interests. Use the fixed loss shares when the federal result is a loss. If the addback creates California profit and the two percentages differ, review the allocation separately. Run `records checked` again.
 2. For $1,000 of federal taxes including that $800, verify $200 of taxes on the [Form 568](https://www.ftb.ca.gov/forms/2025/2025-568-booklet.html) Schedule B expense statement. Check the $800 increase to California ordinary income and the M-1 reconciliation. Book profit and ending capital stay unchanged. With a 60/40 profit split, check $480 and $320 on the respective California K-1s and member statements. Verify line 1 columns (b), (c) and (d), line 18c and the resident answer to question H. Column (e) stays blank for the supported resident individuals.

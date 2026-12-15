@@ -43,6 +43,9 @@ header{color:white;background:#103945}h1{font-size:clamp(24px,5vw,36px);line-hei
 #obligations fieldset{display:block}
 #obligations label{align-items:center;flex-wrap:wrap;margin:.55rem 0}
 #obligations label:has(input:not([type=checkbox])),#obligations label:has(select){display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,225px),1fr))}
+#supportingSheets{border:1px solid #aaccc5;padding:1rem;border-radius:10px}
+#supportingSheets label:has(select){display:grid}#supportingSheets select{max-width:100%}
+#supportingSheets button:disabled{opacity:.55;cursor:default}
 #originals h3{margin-top:0}#originals strong{display:block}#originals input{max-width:100%}
 @media print{#originals,#paperReview,#deposits,#payments,#renterRecord,#installments{display:none}#statement article{break-inside:avoid}}
 #statement{display:none}

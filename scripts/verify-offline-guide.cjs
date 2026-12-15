@@ -44,8 +44,8 @@ async function verifyOriginals(page,business,identified) {
     }
     const doc=business?"K1-01":"4562-A";
     const data=await saveForm(page,doc);
-    await panel.locator("summary").click();
-    const select=panel.locator("select"), file=panel.locator("input[type=file]");
+    await panel.locator("#compareSaved summary").click();
+    const select=panel.locator("#compareSaved select"), file=panel.locator("input[type=file]");
     await select.selectOption(doc);
     const status=panel.getByRole("status");
     async function compare(xml,pattern) {
@@ -80,7 +80,7 @@ async function verifyOriginals(page,business,identified) {
         assert(!/Missing|Different|additional/.test(await status.innerText()));
         await compare(state.replace(label,"<value>1</value>"),/Different · noUseTax/);
     }
-    await panel.locator("summary").click();
+    await panel.locator("#compareSaved summary").click();
 }
 
 async function saveBundle(page,business,additional=0) {
@@ -1332,6 +1332,12 @@ async function verify(page, sample) {
             }
             assert(!one.includes(Buffer.from("234567890").toString("hex")));
             assert.match(await field("paperReview").innerText(),/item K3/);
+            const sheets=field("supportingSheets");
+            await sheets.locator("summary").click();
+            await sheets.locator("select").selectOption("1065");
+            assert(await sheets.locator("button").isDisabled());
+            assert.match(await sheets.innerText(),/outstanding/);
+            await page.locator("#centerQuestion select").selectOption("electronic");
             await field("reviewObligations").check();
             const partners=page.locator("#obligations > div > fieldset");
             const partner=partners.first();
@@ -1358,7 +1364,25 @@ async function verify(page, sample) {
             assert(item.includes("Federal/ObligationX-01-review.pdf"));
             assert(!item.includes(Buffer.from("north@example.org").toString("hex")));
             assert(!item.includes("ObligationX-02"));
+            await sheets.locator("summary").click();
+            const target=sheets.locator("select"), approve=sheets.locator("input"), final=sheets.locator("button");
+            assert.equal(await target.inputValue(),"");
+            await target.selectOption("1065");
+            assert(!(await approve.first().isDisabled()),await field("paperReview").innerText());
+            await approve.first().check();
+            assert(await final.isDisabled());
+            await approve.last().check();
+            await target.selectOption("K1-01");
+            assert(await final.isDisabled() && !(await approve.first().isChecked()));
+            await approve.first().check();
+            await approve.last().check();
+            const attachments=await download(page,final,"2025-K1-01-statements.zip");
+            assert(attachments.includes("Federal/StatementA-01.pdf") && attachments.includes("California/CAReceipts-01.pdf"));
+            assert(!attachments.includes("-review.pdf") && !attachments.includes("-02.pdf"));
+            assert(!attachments.includes(Buffer.from("234567890").toString("hex")));
+            assert(await final.isDisabled());
             await partner.getByText("Add obligation",{exact:true}).click();
+            assert.equal(await sheets.count(),0);
             assert(await output.isHidden());
             assert(!await field("verifyObligations").isChecked());
             await partner.getByText("Remove obligation",{exact:true}).last().click();

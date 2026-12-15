@@ -167,7 +167,7 @@ const TaxPdf = (() => {
     text("1 of 1",564,64,60,10,mute,true);
   }
 
-  function statementInk(spec) {
+  function statementInk(spec,form) {
     const {year,title,subtitle,details,rows,identified}=spec;
     // A combined California K-1 supplement has two identity lines and two
     // three-line explanations. Reserve the entire footer before drawing it.
@@ -222,13 +222,14 @@ const TaxPdf = (() => {
       rule(baseline-10);
     });
     rule(85,0.7,accent);
-    text(identified?"Private review copy. Check against the related return before use.":
+    text(form?"Supporting statement · Form "+(form==="1065"?"1065":"568")+" · "+year:
+      identified?"Private review copy. Check against the related return before use.":
       "Incomplete review copy. Add identifying details before use.",48,64,428,10,mute);
     text("1 of 1",564,64,60,10,mute,true);
     return ink;
   }
-  function statement(spec) {
-    const ink=statementInk(spec);
+  function statement(spec,form) {
+    const ink=statementInk(spec,form);
     const objects=[
       "<< /Type /Catalog /Pages 2 0 R >>",
       "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
@@ -282,6 +283,61 @@ const TaxPdf = (() => {
     return new Blob([...files,...directory,new Uint8Array([80,75,5,6,0,0,0,0,...count,...count,...long(length),...long(offset),0,0])],
       {type:"application/zip"});
   }
+  // Only supporting pages reach this path. Never include agency forms,
+  // notices, instructions, or another recipient's details in a member set.
+  function supporting(data,docs,attachments,request) {
+    const plan=data.assembly.supportingSheets;
+    if(!data.business || plan?.method!=="identified-llc-statements-v1" || data.assembly.year!==data.partnershipReview.year ||
+       request?.compared!==true || request?.authorized!==true)
+      throw Error("Confirm the statement contents and destination before downloading.");
+    const {destination}=request, member=data.members.findIndex((_,i)=>memberCopy("K1",i)===destination);
+    if(!plan.returns.includes(destination) && member<0)
+      throw Error("Choose a return or individual recipient.");
+    const sets=printSets(data,docs,{},attachments);
+    const pending=PartnershipFiling.openItems(data,docs,true);
+    if(Object.entries(pending).some(([id,items])=>(member>=0 || id===destination) && items.length))
+      throw Error("Complete outstanding items under Finish this LLC’s returns before saving these statements.");
+    function read(form,key) {
+      const entries=docs[form].filter(e=>e.key===key);
+      if(entries.length!==1 || !entries[0].value?.trim()) throw Error("Check "+form+" and the "+key+" entry.");
+      return entries[0].value;
+    }
+    const company={name:read("1065","name"),ein:read("1065","ein").replace("-",""),
+      activity:read("1065","activity"),product:read("1065","product"),sos:read("CA568","sos")};
+    if(read("CA568","ein")!==displayEin(company.ein) || read("CA568","name")!==company.name ||
+       !/^\d{12}$/.test(company.sos)) throw Error("Check both LLC identities.");
+    const seen=new Set();
+    const people=data.members.map((_,i)=>{
+      const us=memberCopy("K1",i), ca=memberCopy("CAK1",i);
+      const name=read(ca,"member"),ssn=read(ca,"ssn");
+      validateSSN(ssn,seen);
+      if(read(us,"ssn")!==ssn || read(us,"member").split("\n")[0]!==name ||
+         read(us,"company").split("\n")[0]!==company.name || read(ca,"name")!==company.name ||
+         read(us,"ein")!==displayEin(company.ein) || read(ca,"ein")!==company.ein || read(ca,"sos")!==company.sos)
+        throw Error("Check the member and LLC identities on both K-1s.");
+      return {name,ssn};
+    });
+    // Regenerate all statement contents from the identities in these forms.
+    // This also binds the summary and each Statement A to the current trade.
+    const expected=attachmentPages(data,{company,members:people});
+    if(JSON.stringify(expected)!==JSON.stringify(attachments))
+      throw Error("Regenerate all supporting statements from the current entries.");
+    return zip(append=>{
+      let count=0;
+      for(const [form,folder,group] of [["1065","Federal",sets.federal],["CA568","California",sets.california]]) {
+        if(member<0 && form!==destination) continue;
+        for(const {doc,spec} of group) {
+          if(!spec || member>=0 && spec.memberIndex!==member) continue;
+          if(!spec.identified || spec.guide || spec.notice || spec.year!==data.assembly.year ||
+              (member>=0 && spec.memberId!==people[member].ssn)) throw Error("Check the supporting statement recipient.");
+          append(folder+"/"+doc+".pdf",statement(spec,form));
+          count++;
+        }
+      }
+      if(!count) throw Error("No supporting statements for this selection.");
+    });
+  }
+
   // Reuse the checked page selection, but never modify the agency PDFs.
   // One folder per instance keeps each XFDF reference local and unambiguous.
   function originals(data,docs,retain,attachments,region,identified) {
@@ -308,7 +364,7 @@ const TaxPdf = (() => {
           lines.push("","Federal copy required. Use a copy of the completed federal return including later changes.",
             "The following pairs are for reference only. Do not complete the federal return twice.");
         if(spec) {
-          lines.push(folder+" · Supporting statement for review. Prepare the final attachment separately.");
+          lines.push(folder+" · Supporting statement for review. Use Prepare supporting statements in the guide or complete separately.");
           append(folder+"/"+doc+"-review.pdf",statement(spec));
           continue;
         }
@@ -557,5 +613,5 @@ const TaxPdf = (() => {
     return binary(body+xref+"trailer\n<< /Size "+next+" /Root 1 0 R >>\nstartxref\n"+body.length+"\n%%EOF\n");
   }
   const noticePdf=spec=>new Blob([statement(spec)],{type:"application/pdf"});
-  return {fill,bundle,originals,privateBundle,printSets,printCopy,optionalLossForms,noticePdf};
+  return {fill,bundle,originals,supporting,privateBundle,printSets,printCopy,optionalLossForms,noticePdf};
 })();

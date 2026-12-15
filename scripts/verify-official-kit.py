@@ -1245,6 +1245,38 @@ def private_household(target, forms, sample, data, print_check):
     return filled
 
 
+def verify_supporting_sheets(packet, archive, ids, render):
+    """Verify the separate entity and recipient copies against the reviewed PDFs."""
+    federal = ["Federal/ScheduleK-20c.pdf", "Federal/ScheduleK-AJ.pdf"]
+    california = ["California/CA568-B21.pdf"]
+    recipients = {}
+    for suffix in ("01", "02"):
+        us = [f"Federal/{kind}-{suffix}.pdf" for kind in ("StatementA", "ActivityAJ", "ObligationX")]
+        ca = [f"California/CAReceipts-{suffix}.pdf"]
+        federal.extend(us)
+        california.extend(ca)
+        recipients["K1-" + suffix] = us + ca
+    originals = {}
+    for destination, paths in {"1065": federal, "CA568": california, **recipients}.items():
+        with zipfile.ZipFile(str(packet) + ".sheets-" + destination) as sheets:
+            check(sorted(sheets.namelist()) == sorted(paths), "unexpected supporting sheets for " + destination)
+            for path in paths:
+                page = " ".join(statement_text(sheets, path, render).split())
+                form = "1065" if path.startswith("Federal/") else "568"
+                footer = f"Supporting statement · Form {form} · 2025"
+                check(footer in page and "Private review copy" not in page, "incorrect supporting footer")
+                if destination in recipients:
+                    member = int(destination[-1]) - 1
+                    check(ids[member] in page and ids[1-member] not in page, "wrong supporting recipient")
+                    check(sheets.read(path) == originals[path], "member statements differ from LLC statements")
+                else:
+                    originals[path] = sheets.read(path)
+                    review = statement_text(archive, path[:-4] + "-review.pdf", False)
+                    before, label, _ = " ".join(review.split()).partition("Private review copy.")
+                    check(label and before.strip() == page.partition(footer)[0].strip(), "changed statement " + path)
+    print("19 supporting sheets matched across two returns and two private member packets", flush=True)
+
+
 def verify_linked_returns(target, forms, render, allocated=False, jar=None):
     """Reopen both matching LLC exports, including all four private supplements."""
     for entity, alias in enumerate(("north", "south")):
@@ -1265,6 +1297,7 @@ def verify_linked_returns(target, forms, render, allocated=False, jar=None):
             for phrase in ("Code AJ", "Schedule K, line 20c", "30,000", "10,000", "20,000"):
                 check(phrase in summary, "business activity totals " + phrase)
             ids = [("123456789", "234567890")[0 if allocated else entity], "56789012" + str(entity)]
+            verify_supporting_sheets(packet, archive, ids, render)
             for i, (tax, receipts) in enumerate([("480.00", "18,000.00"), ("320.00", "12,000.00")]):
                 suffix = f"-{i+1:02}"
                 path = "California/CAReceipts" + suffix + "-review.pdf"
