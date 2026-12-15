@@ -49,7 +49,7 @@ header{color:white;background:#103945}h1{font-size:clamp(24px,5vw,36px);line-hei
 <p class="brief" id="balances"></p><div id="activity"></div></section>
 <section><h2>2 &nbsp; Confirm the filing assumptions</h2>
 <p>Stop if any statement is inaccurate or uncertain. Use the complete agency instructions or get help with exceptions.</p>
-<div id="minimumTax"></div><div id="dependentCare"></div><div id="rentCredit"></div><div id="installments"></div><div id="checks"></div><div id="lossExceptions"></div><div id="federalQuestions"></div><div id="californiaQuestions"></div><div id="refundChoices"></div></section>
+<div id="minimumTax"></div><div id="dependents"></div><div id="dependentCare"></div><div id="rentCredit"></div><div id="installments"></div><div id="checks"></div><div id="lossExceptions"></div><div id="federalQuestions"></div><div id="californiaQuestions"></div><div id="refundChoices"></div></section>
 <section id="profile"><h2>3 &nbsp; Choose how to add personal details</h2>
 <p>Keep identity, bank details and IP PINs out of chat. The default option leaves identity fields for you to enter directly in the PDFs. No information is sent by this page.</p>
 <label><input id="personal" type="checkbox">Also include identity in the unencrypted PDFs, ZIP and data downloads on this device. I am using a private computer and can keep those files secure.</label>
@@ -86,6 +86,7 @@ __OFFLINE_INSTALLMENTS__
 __OFFLINE_PAYMENTS__
 __OFFLINE_SETTLEMENT__
 __OFFLINE_MINIMUM_TAX__
+__OFFLINE_DEPENDENTS__
 __OFFLINE_CARE__
 function template(doc) {return doc.split("-")[0];}
 function memberCopy(kind,index) {return kind+"-"+String(index+1).padStart(2,"0");}
@@ -585,7 +586,7 @@ function prepare(data, person, paymentReview, election, answers, state, family, 
     flag("8812","12yes");
     if (data.lines["8812"]["17"] > 0) flag("8812","19yes","16bNo");
   }
-  for (let i=0; i<data.kids; i++) flag("1040","resident"+i,"us"+i,"ctc"+i);
+  DependentReview.entries(data,person,add);
   if (docs["8582"]) passiveLabels(data,add);
   if (docs.E) {
     if (data.owners.length) flag("E","27no");
@@ -594,21 +595,15 @@ function prepare(data, person, paymentReview, election, answers, state, family, 
   DependentCare.entries(data,person,add);
   if (!person) return docs;
   const used = new Set();
-  function validate(p,child) {
-    validateSSN(p.ssn,used);
-    if (child && (p.dob < "2009-01-01" || p.dob > "2025-12-31" ||
-        ![person.primary, person.spouse].some(a => a && a.dob < p.dob)))
-      throw Error("Verify each child's age against the 2025 eligibility rules.");
-    if (!child && (p.dob <= "1961-01-01" || p.dob > (data.assembly.year-data.assembly.residence.minimumAge)+"-12-31"))
-      throw Error("This guide covers adult filers under 65 for 2025 only.");
-  }
   const first = p => [p.first,p.middle].filter(Boolean).join(" ");
   const full = p => first(p)+" "+TaxResidence.last(p);
   const dashed = n => n.slice(0,3)+"-"+n.slice(3,5)+"-"+n.slice(5);
   const date = n => n.slice(5,7)+"/"+n.slice(8)+"/"+n.slice(0,4);
   for (const [a,prefix] of [[person.primary,""],[person.spouse,"spouse"]]) {
     if (!a) continue;
-    validate(a,false);
+    validateSSN(a.ssn,used);
+    if (a.dob <= "1961-01-01" || a.dob > (data.assembly.year-data.assembly.residence.minimumAge)+"-12-31")
+      throw Error("This guide covers adult filers under 65 for 2025 only.");
     const se=prefix ? "SE-spouse" : "SE-primary";
     if(docs[se]) {
       add(se,"names",full(a));
@@ -646,7 +641,7 @@ function prepare(data, person, paymentReview, election, answers, state, family, 
     add(doc,"ssn",dashed(person.primary.ssn));
   }
   person.children.forEach((c,i) => {
-    validate(c,true);
+    validateSSN(c.ssn,used);
     for (const doc of ["1040","CA540"]) {
       for (const key of ["first","last","relation"]) add(doc,key+i,c[key]);
       add(doc,"ssn"+i,doc==="1040" ? c.ssn : dashed(c.ssn));
@@ -656,7 +651,6 @@ function prepare(data, person, paymentReview, election, answers, state, family, 
       add("EIC","ssn"+i,dashed(c.ssn));
       for (let digit=0;digit<4;digit++) add("EIC","birth"+i+digit,c.dob[digit]);
       add("EIC","relation"+i,c.relation);
-      add("EIC","months"+i,"12");
     }
   });
   return docs;
@@ -881,7 +875,7 @@ function start() {
   let data=base, minimum, care, renter, installments, installmentCheck;
   const put = (p,tag,text) => {const a=document.createElement(tag);a.textContent=text;p.append(a);return a;};
   const money = n => n.toLocaleString("en-US",{style:"currency",currency:"USD"});
-  let checks, elections, careCheck, rentCheck;
+  let checks, elections, careCheck, rentCheck, dependents, childCheck;
   if(data.business) {
     checks=businessSummary(data,el,put,money);
     el("finish").replaceChildren();
@@ -918,7 +912,10 @@ function start() {
       el("acceptRent").checked=false;
       refresh();
     });
-    if(base.kids) care=DependentCare.mount(el("dependentCare"),base,put,money,group,refresh);
+    if(base.kids) {
+      dependents=DependentReview.mount(el("dependents"),base,put,()=>{el("acceptChildren").checked=false;});
+      care=DependentCare.mount(el("dependentCare"),base,put,money,group,refresh);
+    }
     minimum=MinimumTax.mount(el("minimumTax"),base,put,money,next=>{
       projection=next;
       if(el("acceptMinimum")) el("acceptMinimum").checked=false;
@@ -954,9 +951,8 @@ function start() {
       checks.push(careCheck);
     }
     if (fed["27a"]===0) checks.push("I checked the 2025 earned income credit instructions and verified that no EIC is due.");
-    if (data.kids) checks.push(hasE
-      ? "Each child qualifies for the child tax credit and California exemption, is under 17 at year-end, lived with us in the U.S. all year and has no competing claim. I will check any required student and disability boxes separately."
-      : "Each child qualifies for both federal credits and the California exemption, is under 17 at year-end, lived with us in the U.S. all year and has no competing claim. I will check student and disability boxes separately.");
+    if (dependents) checks.push(childCheck="I verified each child’s relationship, support, citizenship, SSN, residence, student and disability answers. Each qualifies for the child tax credit and California exemption"+
+      (data.lines.EIC?" and the earned income credit":"")+", is under "+data.assembly.dependents.creditUnder+" at year-end and younger than at least one filer. No competing claim, custody exception or deceased child applies.");
     if(data.lines.S1A) {
       const section=el("activity"), w=data.lines.S1A;
       put(section,"h3","Schedule 1-A · Employee deductions");
@@ -1107,6 +1103,7 @@ function start() {
     const l=put(el("checks"),"label",text), c=document.createElement("input");
     if(minimum && text===checks[0]) c.id="acceptMinimum";
     if(installments && text===installmentCheck) c.id="acceptInstallments";
+    if(dependents && text===childCheck) c.id="acceptChildren";
     if(care && text===careCheck) c.id="acceptCare";
     if(renter && text===rentCheck) c.id="acceptRent";
     c.type="checkbox";c.autocomplete="off";l.prepend(c);
@@ -1532,6 +1529,7 @@ function start() {
     clear();
     installments?.reset();
     renter?.reset();
+    dependents?.reset();
     care?.reset();
     el("residence").hidden=true;
     minimum?.reset();
@@ -1563,7 +1561,8 @@ function start() {
       if(p && businessChecks) p.representative=businessChecks.representative();
       const state=stateChecks?.read(p);
       const notice=noticeReview?.read();
-      const docs=prepare(data,p,{reporting:paymentReporting?.value,other:otherLabel?.value},elections?.choice(),businessChecks?.answers(),state,relatives?.read(p),notice);
+      const source=dependents ? {...data,childReview:dependents.read()} : data;
+      const docs=prepare(source,p,{reporting:paymentReporting?.value,other:otherLabel?.value},elections?.choice(),businessChecks?.answers(),state,relatives?.read(p),notice);
       if(state) {
         if(state.applied) put(el("downloads"),"strong","California LLC · Applied to 2026 "+money(state.applied)+" · Refund "+money(data.lines.CA568["17"]-state.applied));
         if(state.answers) put(el("documents"),"p","Check Form 568 sides 1–3 including property, member and reporting answers."+
@@ -1664,15 +1663,15 @@ function start() {
         for (const {key,value} of entries.slice().sort((a,b)=>order(a.key)-order(b.key))) {
           const tr=put(table,"tr","");
           const label=({manager:"G · LLC member-manager",otherMember:"G · Other LLC member",domesticLLC:"Schedule B · 1c",noEntities:"Schedule B · 2a No",hasOwners:"Schedule B · 2b Yes",noOwners:"Schedule B · 2b No",noBuiltIn:"Built-in gain or loss contribution · No",resident:"California resident · Yes",domestic:"Domestic member",taxpayers:"7 · Personal count",personal:"7 · Exemptions",dependents:"10 · Dependent count",dependentCredit:"10 · Credit",count:"16b · Children",home:"U.S. main home",noDigital:"Digital assets · No",noDesignee:"Designee · No",same:"Same residence",K16b:"Schedule K line 16b · K-2 filing exception",fund:"Election fund",spouseFund:"Spouse election fund",physicalStreet:"Principal street",priorLast:"Prior last name",table:"31 · Tax table",rate:"31 · Tax rate schedule","1099yes":first+" · Yes","1099no":first+" · No","file1099yes":followup+" · Yes","file1099no":followup+" · No","otherLabel":"19 · Description","27no":"27 · No",coverage:"92 · Full year",noSharing:"Health information · No",noUseTax:"91 · None owed","19yes":"19 · Yes","12yes":"12 · Yes","16bNo":"16b below $5,100 · No"})[key] || line(key);
-          const dependent = /^(first|last|ssn|relation|resident|us|ctc|name|months)([01])$/.exec(key);
+          const dependent = /^(first|last|ssn|relation|resident|us|student|disabled|ctc|name|months)([01])$/.exec(key);
           const birth = /^birth([01])([0-3])$/.exec(key);
-          const words = {first:"First name",last:"Last name",ssn:"SSN",relation:"Relationship",resident:"Lived together",us:"In U.S.",ctc:"Child tax credit",name:"Name",months:"Months"};
+          const words = {first:"First name",last:"Last name",ssn:"SSN",relation:"Relationship",resident:"Lived together",us:"In U.S.",student:"Full-time student",disabled:"Permanently and totally disabled",ctc:"Child tax credit",name:"Name",months:"Months"};
           put(tr,"td",dependent ? "Child "+(+dependent[2]+1)+" · "+words[dependent[1]] :
               birth ? "Child "+(+birth[1]+1)+" · Birth year digit "+(+birth[2]+1) :
               label.replace(/([a-z])([A-Z])/g,"$1 $2"));
           put(tr,"td",data.maps[template(doc)][key][1]?"Check":/^(email|phone)$/.test(key)?"Private":/ssn|ein|sos/i.test(key)?"•••-••-"+value.slice(-4):value);
         }
-        if (doc==="EIC") put(row,"p","Complete each child's name, SSN, year of birth, relationship and qualifying months. Check the age and residency instructions before skipping lines 4a and 4b.");
+        if (doc==="EIC") put(row,"p","Check each name, SSN, year of birth, relationship and line 6 months. Lines 4a and 4b stay blank for the ages and younger-child test confirmed here.");
       }
       el("result").hidden=false;el("result").scrollIntoView({behavior:"smooth"});
     } catch (err) {

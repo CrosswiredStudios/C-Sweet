@@ -22,7 +22,7 @@ class Rollover(unittest.TestCase):
             info = dict(Schema=1, Year=year, Revision=2)
             manifest = dict(info, Tables={"CA": [f"table-{year}", "hash"]}, Fields={"1040": {}})
             if year == 2025:
-                manifest.update(Attachments={"B": ["f1040sb", "hash"]}, Payments={})
+                manifest.update(Attachments={"B": ["f1040sb", "hash"]}, Payments={"year": year, "revision": 1})
             else:
                 manifest.update(NewCredit={})
             (self.forms / f"{year}.json").write_text(json.dumps(manifest))
@@ -37,6 +37,36 @@ class Rollover(unittest.TestCase):
         self.assertIn("2026 only (1) · `NewCredit`", result)
         self.assertNotIn("table.CA", result)
         self.assertIn("| Official transfer bundle | absent | absent |", result)
+
+    def test_partial_companion_tracks_each_policy_and_new_method(self):
+        for year in (2025, 2026):
+            path = self.forms / f"{year}.json"
+            data = json.loads(path.read_text())
+            data["PersonalAssembly"] = {
+                "year": year, "revision": 1,
+                "dependents": {"method": "child-v1", "studentMonths": 5 if year == 2025 else 6},
+                "federal": [{"kind": "1040"}]
+            }
+            if year == 2025:
+                data["PersonalAssembly"]["dependentCare"] = {"method": "care-v1"}
+            else:
+                data["WageDraft"] = {"Year": year, "Method": "wage-v2"}
+            path.write_text(json.dumps(data))
+        result = self.report()
+        self.assertIn("child-v1` | `child-v1` | Compare changes", result)
+        self.assertIn("care-v1` | absent | Review for 2026", result)
+        self.assertIn("1 entry | 1 entry | Verify unchanged inputs", result)
+        self.assertIn("absent | `wage-v2` | Check new flow", result)
+
+    def test_wrong_year_in_companion_or_standalone_draft(self):
+        path = self.forms / "2026.json"
+        data = json.loads(path.read_text())
+        for key, bad in [("PersonalAssembly", {"year": 2025, "revision": 1}),
+                         ("BusinessAssembly", {"year": 2026, "revision": False}),
+                         ("WageDraft", {"Year": 2025})]:
+            path.write_text(json.dumps({**data, key: bad}))
+            with self.subTest(section=key), self.assertRaises(ValueError):
+                self.report()
 
     def test_preserves_checklist_and_evidence(self):
         original = "- [x] retained\n" + tool["START"] + "\nold\n" + tool["END"] + "\nnotes\n"

@@ -358,6 +358,75 @@ async function verifyPayments(page) {
     assert.equal(await fields[2].inputValue(),"");
 }
 
+async function answerChildren(page) {
+    const groups=await page.locator("#dependents fieldset").all();
+    for(const [i,group] of groups.entries()) {
+        const [home,student,disabled]=await group.locator("select").all();
+        await home.selectOption(i?"overHalf":"12");
+        await student.selectOption(i?"no":"yes");
+        await disabled.selectOption(i?"yes":"no");
+    }
+}
+
+async function verifyChildren(page) {
+    const field=id=>page.locator("#"+id);
+    const review=field("review"), error=field("error");
+    assert.equal(await field("dependents").locator("select").count(),6);
+    for(const box of await page.locator("#checks input").all()) await box.check();
+    await review.click();
+    assert.match(await error.innerText(),/Child 1/);
+    assert(await field("result").isHidden());
+    await answerChildren(page);
+    assert(!await field("acceptChildren").isChecked());
+    await field("childResidence1").selectOption("review");
+    await field("acceptChildren").check();
+    await review.click();
+    assert.match(await error.innerText(),/Child 2.*residency/);
+    await field("childResidence1").selectOption("overHalf");
+    await field("acceptChildren").check();
+    await review.click();
+    assert.equal(await error.innerText(),"");
+    const us=await saveForm(page,"1040"), eic=await saveForm(page,"EIC");
+    assert.match(us,/c1_20\[0\]/);
+    assert.match(us,/c1_23\[0\]/);
+    assert.doesNotMatch(us,/c1_2[12]\[0\]/);
+    assert.match(eic,/f1_24\[0\]"><value>12</);
+    assert.match(eic,/f1_25\[0\]"><value>7</);
+    assert.doesNotMatch(eic,/345-67|456-78|f1_0?[35]\[0\]/);
+    await field("childStudent0").selectOption("no");
+    assert(await field("result").isHidden());
+    assert.equal(await field("downloads").locator("button").count(),0);
+    await field("childResidence0").selectOption("born");
+    await field("acceptChildren").check();
+    await field("personal").check();
+    await field("residenceMode").selectOption("none");
+    const inputs=await page.locator("#identity input").all();
+    const answers=["Test","Gray","123456789","1980-03-10","A","Writing",
+        "Demo","Sample","234567890","1985-04-07","","Sales",
+        "77 Example Street","","Sacramento","95814",
+        "First","Child","345678901","2014-10-02","Child","Second","Child","456789012","2009-01-01","Child"];
+    assert.equal(inputs.length,answers.length);
+    for(const [i,input] of inputs.entries()) await input.fill(answers[i]);
+    await review.click();
+    assert.match(await error.innerText(),/birth year/);
+    await inputs[19].fill("2025-10-02");
+    await review.click();
+    assert.equal(await error.innerText(),"");
+    assert.doesNotMatch(await saveForm(page,"1040"),/c1_20\[0\]/);
+    const final=await saveForm(page,"EIC");
+    assert.match(final,/345-67-8901/);
+    assert.match(final,/f1_24\[0\]"><value>12</);
+    assert.doesNotMatch(final,/c1_/);
+    await savePrint(page,"US",5);
+    await savePrint(page,"CA");
+    await saveForm(page,"1040",true);
+    await saveBundle(page,false);
+    await field("clear").click();
+    assert(await field("result").isHidden());
+    assert(await page.locator("#dependents select, #identity input").evaluateAll(items=>items.every(i=>!i.value)));
+    assert(!await field("acceptChildren").isChecked());
+}
+
 async function verify(page, sample) {
     const output = page.locator("#result");
     const review = page.locator("#review");
@@ -373,6 +442,8 @@ async function verify(page, sample) {
         await page.locator("#amtTrade").selectOption("none");
     }
     const error = page.locator("#error");
+    if(["family25","ocr-family25"].includes(sample)) return verifyChildren(page);
+    await answerChildren(page);
     if(["annual-due25","fee-due25"].includes(sample)) return verifyLlcPayment(page,sample);
     if(sample==="wages25") return verifyResidence(page);
     if(sample==="single25") return verifyPayments(page);
@@ -1015,7 +1086,7 @@ async function verifyRefund(page,identity) {
 
 async function main() {
     const [, , file, sample] = process.argv;
-    assert(["installments25","wages25","annual-due25","fee-due25","single25","care25","workpay25","bank25","ca-only25","both-itemized25","ocr-itemized25","estimates25", "books25", "election25", "improvements25", "prior25", "basis25"].includes(sample));
+    assert(["family25","ocr-family25","installments25","wages25","annual-due25","fee-due25","single25","care25","workpay25","bank25","ca-only25","both-itemized25","ocr-itemized25","estimates25", "books25", "election25", "improvements25", "prior25", "basis25"].includes(sample));
     const browser = await chromium.launch({executablePath:process.env.CSWEET_TEST_CHROMIUM || undefined});
     try {
         const page = await browser.newPage({offline:true, serviceWorkers:"block"});

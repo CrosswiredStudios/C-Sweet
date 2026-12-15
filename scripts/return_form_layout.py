@@ -20,11 +20,11 @@ def expand(blocks):
     return cells
 
 
-def load(year):
+def load(year, section="forms"):
     path = Path(__file__).with_name("return-forms") / "landmarks" / f"{year}.json"
     data = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique)
     check(data["year"] == year and {"1040", "1065", "K1", "E"} <= data["forms"].keys(), "Incomplete print landmarks")
-    return {kind: expand(blocks) for kind, blocks in data["forms"].items()}
+    return {kind: expand(blocks) for kind, blocks in data[section].items()}
 
 
 def verify_boxes(kind, mapping, widgets, expected):

@@ -106,6 +106,16 @@ Open **Start.html** and check **Alternative minimum tax** in step 2 before alloc
 - Compare Form 6251 line 11, Schedule 2 lines 2–3 and Form 1040 line 17 when included. California Schedule P can appear with zero added tax. Compare its line 26 with Form 540 line 61. Check the revised totals, penalties and estimates before making any payment.
 - Stop for other AMT adjustments, ambiguous business classification, special exemption limits for younger filers, credit limitations or carryovers. Arrange separate preparation for these cases.
 
+### Qualifying children for 2025
+
+Use **Your qualifying children** in step 2 of the official forms kit after verifying the child count in TaxPrep. This path supports one or two qualifying children under 17, each younger than at least one filer. Confirm the credit, dependency and California exemption rules independently. Stop for competing claims, custody exceptions, a deceased child, other dependents or uncertain eligibility. If the count changes, correct it with the agent and regenerate the kit.
+
+1. Use the same child order for this review, care expenses and identity. Select how long each child shared your U.S. home. Count qualifying temporary absences. For a child born in 2025, select the birth option if you shared a home for more than half their time alive in 2025. Check the date of birth in step 3.
+2. Answer both status questions. A child can meet both tests. The school’s full-time standard can apply to elementary and secondary students. Open the definitions in the guide and check the [2025 Form 1040 instructions](https://www.irs.gov/pub/irs-prior/i1040gi--2025.pdf) and [Publication 501](https://www.irs.gov/pub/irs-prior/p501--2025.pdf). Keep school and medical records private.
+3. Verify rows 5–7 in each dependent column of Form 1040 and the corresponding identities on California Form 540. If [Schedule EIC](https://www.irs.gov/pub/irs-prior/f1040sei--2025.pdf) is present, check line 6. The guide enters 7 for over half a year but less than seven months and 12 for the qualifying birth case. For these ages and the confirmed younger-child test, lines 4a and 4b stay blank.
+
+Downloads can reveal student and disability status and qualifying months even with names left blank. Keep them private. Changing answers invalidates the current preview. Clear the guide when finished and secure any files you already saved.
+
 ### Child care expenses for 2025
 
 TaxPrep 0.30.2 flags care expenses and W-2 box 10 in a family interview. Open the official kit from the matching Finance client and check **Child care while working** in step 2. These adjustments stay on this device. The estimate in the conversation and earlier downloads stay unchanged. Recheck the revised refund or balance before choosing how to apply it.

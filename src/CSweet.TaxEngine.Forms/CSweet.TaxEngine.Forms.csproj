@@ -17,6 +17,7 @@
     <EmbeddedResource Include="Forms\ReturnForms2025.bin" LogicalName="Finance.ReturnForms2025.bin" />
     <EmbeddedResource Include="Forms\OfficialTransfer2025.bin" LogicalName="Finance.OfficialTransfer2025.bin" />
     <EmbeddedResource Include="OfflineSettlement.js" LogicalName="Finance.OfficialTransfer2025.settlement.js" />
+    <EmbeddedResource Include="OfflineDependents.js" LogicalName="Finance.OfficialTransfer2025.dependents.js" />
     <EmbeddedResource Include="OfflineDependentCare.js" LogicalName="Finance.OfficialTransfer2025.care.js" />
     <EmbeddedResource Include="OfflineMinimumTax.js" LogicalName="Finance.OfficialTransfer2025.minimum.js" />
     <EmbeddedResource Include="OfflineResidence.js" LogicalName="Finance.OfficialTransfer2025.residence.js" />

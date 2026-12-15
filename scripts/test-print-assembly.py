@@ -39,6 +39,37 @@ class AnnualPrintOrder(unittest.TestCase):
             with self.subTest(section=section, key=key), self.assertRaises(ValueError):
                 validate(candidate)
 
+    def test_printed_child_columns_reject_same_type_swaps(self):
+        from return_form_layout import load, verify_boxes
+        centres = load(2025, "DependentFields")
+        self.assertEqual(42, sum(map(len, centres.values())))
+        for form, first, other in [("1040", "disabled0", "student0"), ("1040", "ctc0", "ctc1"),
+                                    ("EIC", "birth00", "birth01"), ("CA540", "ssn0", "ssn1")]:
+            fields = self.profile["DependentFields"][form]
+            addresses = {key: tuple(entry[:2]) for key, entry in fields.items()}
+            widgets = {addresses[key]: (key, {"/Rect": [x-1, 791-y, x+1, 793-y]})
+                       for key, (_, x, y) in centres[form].items()}
+            verify_boxes(form, addresses, widgets, centres[form])
+            addresses[first], addresses[other] = addresses[other], addresses[first]
+            with self.subTest(form=form, key=first), self.assertRaises(ValueError):
+                verify_boxes(form, addresses, widgets, centres[form])
+
+    def test_qualifying_child_scope_and_bindings(self):
+        import copy
+        for key, value in [("slots", 3), ("creditUnder", 20), ("eicSkipUnder", 16),
+                           ("studentMonths", 13), ("disabilityMonths", True), ("residenceFloor", 6),
+                           ("method", "later")]:
+            draft = copy.deepcopy(self.profile)
+            draft["PersonalAssembly"]["dependents"][key] = value
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                validate(draft)
+        for form, key, value in [("1040", "student0", [1, 70]), ("1040", "disabled1", [1, 71, "1"]),
+                                 ("EIC", "birth02", [3, 10]), ("CA540", "ssn1", [2, 8, "1"])]:
+            draft = copy.deepcopy(self.profile)
+            draft["DependentFields"][form][key] = value
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                validate(draft)
+
     def test_residence_and_credit_edition(self):
         import copy
         for change in ({"priorYear": 2025}, {"method": "untested"}, {"state": "MA"}):

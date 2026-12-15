@@ -21,13 +21,14 @@ BLANKS = {"B":"f1040sb", "A":"f1040sa", "CAAdj":"ca540-ca", "B2":"f1065sb2", "B1
           "CA568":"ca568", "CAK1":"ca568-k-1", "8582":"f8582", "CA3801":"ca3801"}
 NS = "{http://ns.adobe.com/xfdf/}"
 ARCHIVE_TEST = "".join(Path(__file__).with_name(file).read_text(encoding="utf-8")
-                       for file in ["verify-installments.cjs", "verify-residence.cjs", "verify-payments.cjs", "verify-refund.cjs", "verify-minimum-tax.cjs", "verify-care.cjs"]) + r"""
+                       for file in ["verify-dependents.cjs", "verify-installments.cjs", "verify-residence.cjs", "verify-payments.cjs", "verify-refund.cjs", "verify-minimum-tax.cjs", "verify-care.cjs"]) + r"""
 const checkArchives=async(data,docs,person)=>{
     const pages=attachmentPages(data,person);
     const fs=require("node:fs");
     async function save(suffix,file) {
         fs.writeFileSync(process.argv[2]+suffix,Buffer.from(await file.arrayBuffer()));
     }
+    checkDependents(data,person);
     checkInstallments(data);
     await checkResidence(data,person,save);
     await checkCare(data,person,save);
@@ -183,6 +184,9 @@ const person = data.business ? {
     address:{street:"77 Example <A>",unit:"",city:"Sacramento",zip:"95814"},
     filing:{residence:"same",county:"Sacramento"}
 };
+if(data.kids) data.childReview=person.children.map((_,i)=>({
+    residence:i?"overHalf":"12",student:i?"no":"yes",disabled:i?"yes":"no"
+}));
 const reporting=data.business ? (data.statements.length?"yes":data.lines.B1?"no":"none") :
     needsDescription(data) ? (data.jobs[0][0]===60000?"no":"yes") : "none";
 const reviewed=(input,profile)=>prepare(input,profile,{reporting,other:"Association dues"});
@@ -1039,6 +1043,7 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
         "__OFFLINE_SETTLEMENT__", SOURCE.with_name("OfflineSettlement.js").read_text(encoding="utf-8")).replace(
         "__OFFLINE_CARE__", SOURCE.with_name("OfflineDependentCare.js").read_text(encoding="utf-8")).replace(
         "__OFFLINE_MINIMUM_TAX__", SOURCE.with_name("OfflineMinimumTax.js").read_text(encoding="utf-8")).replace(
+        "__OFFLINE_DEPENDENTS__", SOURCE.with_name("OfflineDependents.js").read_text(encoding="utf-8")).replace(
         "__OFFLINE_RESIDENCE__", SOURCE.with_name("OfflineResidence.js").read_text(encoding="utf-8")).replace(
         "__OFFLINE_PARTNER_NOTICE__", SOURCE.with_name("OfflinePartnerNotice.js").read_text(encoding="utf-8")).replace(
         "__OFFLINE_INSTALLMENTS__", SOURCE.with_name("OfflineInstallments.js").read_text(encoding="utf-8")).replace(
@@ -1094,7 +1099,7 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
             if data["business"] and "J0" in data["lines"]["K1-01"]:
                 optional.add("B1")
             check(set(data["originals"]) == {k.split("-")[0] for k in transfers} | optional, "unused original")
-            if browser and sample in ("installments25", "wages25", "annual-due25", "fee-due25", "single25", "care25", "workpay25", "bank25", "ca-only25", "both-itemized25", "ocr-itemized25", "election25", "estimates25", "books25", "improvements25", "prior25", "basis25"):
+            if browser and sample in ("family25", "ocr-family25", "installments25", "wages25", "annual-due25", "fee-due25", "single25", "care25", "workpay25", "bank25", "ca-only25", "both-itemized25", "ocr-itemized25", "election25", "estimates25", "books25", "improvements25", "prior25", "basis25"):
                 guide = Path(root) / "Start.html"
                 guide.write_bytes(page.encode("utf-8"))
                 test = Path(__file__).with_name("verify-offline-guide.cjs")
@@ -1150,6 +1155,10 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
                 print(label,key,len(pairs),"original and field data verified",flush=True)
                 continue
             if key == "1040":
+                if data["kids"]:
+                    marked = {n.split(".")[-1] for n, v in pairs if ".Row6[" in n and v == "1"}
+                    check(marked == ({"c1_20[0]", "c1_23[0]"} if data["kids"] == 2 else {"c1_20[0]"}),
+                          "wrong dependent student/disability widgets " + repr(marked))
                 check(values["topmostSubform[0].Page1[0].f1_16[0]"] == "123456789", key)
                 check(values["topmostSubform[0].Page2[0].f2_40[0]"] == "Writing & Editing", key)
                 check("77 Example <A>" in values.values(), "xml escape")
@@ -1164,7 +1173,10 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
             if sample == "single25" and key == "1040":
                 check(values["topmostSubform[0].Page2[0].f2_35[0]"] == "6954", "federal due")
             if key == "EIC":
-                check("345-67-8901" in values.values() and "12" in values.values(), "missing EIC child")
+                check("345-67-8901" in values.values(), "missing EIC child")
+                for i, months in enumerate(["12", "7"][:data["kids"]]):
+                    check(any(n.endswith(f".f1_{24+i}[0]") and v == months for n,v in pairs), "EIC months")
+                check(not any(".c1_" in n for n in values), "unexpected EIC line 4 mark")
             def verify_fields(expected):
                 for name, amount in expected.items():
                     check(any((n == name or n.endswith("." + name + "[0]")) and v == str(amount)

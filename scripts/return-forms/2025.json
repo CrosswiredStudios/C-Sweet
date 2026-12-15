@@ -1,9 +1,13 @@
 {
   "Year": 2025,
   "Schema": 1,
-  "Revision": 13,
+  "Revision": 14,
   "PersonalAssembly": {
-    "year": 2025, "revision": 6,
+    "year": 2025, "revision": 7,
+    "dependents": {
+      "method": "qualifying-child-v1", "slots": 2, "creditUnder": 17, "eicSkipUnder": 19,
+      "studentMonths": 5, "disabilityMonths": 12, "residenceFloor": 7
+    },
     "installments": {
       "method": "regular-calendar-v1",
       "priorYear": 2024,
@@ -213,6 +217,24 @@
     "CA540": {
       "deposit1":[5,9], "route1":[5,10], "checking1":[5,11,"Yes"], "savings1":[5,12,"Yes"], "account1":[5,13],
       "deposit2":[5,14], "route2":[5,15], "checking2":[5,16,"Yes"], "savings2":[5,17,"Yes"], "account2":[5,18]
+    }
+  },
+  "DependentFields": {
+    "1040": {
+      "first0":[1,46], "last0":[1,50], "ssn0":[1,54], "relation0":[1,58],
+      "first1":[1,47], "last1":[1,51], "ssn1":[1,55], "relation1":[1,59],
+      "resident0":[1,62,"1"], "us0":[1,63,"1"], "student0":[1,70,"1"], "disabled0":[1,71,"1"], "ctc0":[1,78,"1"],
+      "resident1":[1,64,"1"], "us1":[1,65,"1"], "student1":[1,72,"1"], "disabled1":[1,73,"1"], "ctc1":[1,80,"1"]
+    },
+    "CA540": {
+      "first0":[2,2], "last0":[2,3], "ssn0":[2,4], "relation0":[2,5],
+      "first1":[2,6], "last1":[2,7], "ssn1":[2,8], "relation1":[2,9]
+    },
+    "EIC": {
+      "name0":[1,2], "ssn0":[1,5], "relation0":[1,32], "months0":[1,35],
+      "name1":[1,3], "ssn1":[1,6], "relation1":[1,33], "months1":[1,36],
+      "birth00":[1,8], "birth01":[1,9], "birth02":[1,10], "birth03":[1,11],
+      "birth10":[1,12], "birth11":[1,13], "birth12":[1,14], "birth13":[1,15]
     }
   },
   "FilingFields": {

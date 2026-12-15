@@ -15,6 +15,55 @@ def read(path, year):
     return value
 
 
+def workflows(profile, year):
+    """Include nested interview rules even after both editions have an assembly."""
+    found = {}
+    for section, label in (("PersonalAssembly", "Household"), ("BusinessAssembly", "Business"),
+                           ("Payments", "Payment")):
+        if section not in profile:
+            continue
+        plan = profile[section]
+        if plan.get("year") != year or type(plan.get("revision")) is not int or plan["revision"] < 1:
+            raise ValueError(f"Check {section} edition for {year}")
+        for key, rule in plan.items():
+            if key in ("year", "revision", "lineLabels", "stateOnlyItemization", "federalCopyExceptions"):
+                continue
+            found[f"{label} · `{key}`"] = rule
+    if "WageDraft" in profile:
+        wage = profile["WageDraft"]
+        if wage.get("Year") != year:
+            raise ValueError(f"Check WageDraft edition for {year}")
+        found["Standalone · `WageDraft`"] = {k: v for k, v in wage.items() if k != "Year"}
+    return found
+
+
+def workflow_rows(base, target):
+    before, after = base["workflows"], target["workflows"]
+
+    def label(source, name):
+        if name not in source:
+            return "absent"
+        rule = source[name]
+        if isinstance(rule, list):
+            return "1 entry" if len(rule) == 1 else f"{len(rule)} entries"
+        if isinstance(rule, dict):
+            method = rule.get("method", rule.get("Method"))
+            if method:
+                return f"`{method}`"
+        return "present"
+
+    for name in sorted(before.keys() | after.keys(), key=lambda key: key.strip("`")):
+        if name not in after:
+            review = f'Review for {target["year"]}'
+        elif name not in before:
+            review = "Check new flow"
+        elif before[name] == after[name]:
+            review = "Verify unchanged inputs"
+        else:
+            review = "Compare changes"
+        yield f"| {name} | {label(before, name)} | {label(after, name)} | {review} |"
+
+
 def edition(root, agent, year):
     forms = root / "scripts/return-forms"
     profile = read(forms / f"{year}.json", year)
@@ -39,6 +88,7 @@ def edition(root, agent, year):
     return {
         "year": year, "forms": profile["Revision"], "rules": rules["Revision"],
         "flow": state, "kit": (resources / f"OfficialTransfer{year}.bin").is_file(),
+        "workflows": workflows(profile, year),
         "Source IDs": set(docs),
         "Form mappings": set(profile["Fields"]),
         "Forms configuration": set(profile) - {"Year", "Schema", "Revision", "Tables", "Sources", "Attachments", "Fields"},
@@ -69,6 +119,9 @@ def inventory(base, target):
             if diff:
                 labels = ", ".join(f"`{key}`" for key in diff)
                 lines.append(f'- **{group}** · {left["year"]} only ({len(diff)}) · {labels}')
+    if base["workflows"] or target["workflows"]:
+        lines.extend(["", f'| Configuration | {base["year"]} | {target["year"]} | Next review |',
+                      "| --- | --- | --- | --- |", *workflow_rows(base, target)])
     return "\n".join(lines + [END])
 
 

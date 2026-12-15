@@ -58,6 +58,33 @@ public sealed partial class BankAccountsRenderingTests
 
     [Theory]
     [Trait("Category", "AgentHarness")]
+    [InlineData("family25", true)]
+    [InlineData("household", false)]
+    public void Finance2025QualifyingChildrenOpenPrivateDependentReview(string sample, bool withEarnedCredit)
+    {
+        var packet = sample == "household" ? OfficialReply(sample) : Reply2025(sample);
+        var output = ReturnForms2026.CreateOfficialTransfer("personal 2025", packet);
+        using var zip = new ZipArchive(new MemoryStream(output));
+        using var reader = new StreamReader(zip.GetEntry("Start.html")!.Open());
+        var page = reader.ReadToEnd();
+        using var data = System.Text.Json.JsonDocument.Parse(page.Split("<script type=\"application/json\" id=\"source\">")[1].Split("</script>")[0]);
+        var root = data.RootElement;
+        Assert.Equal(2, root.GetProperty("kids").GetInt32());
+        Assert.Equal(withEarnedCredit, root.GetProperty("lines").TryGetProperty("EIC", out _));
+        var rules = root.GetProperty("assembly").GetProperty("dependents");
+        Assert.Equal("qualifying-child-v1", rules.GetProperty("method").GetString());
+        Assert.Equal(17, rules.GetProperty("creditUnder").GetInt32());
+        Assert.Equal(7, rules.GetProperty("residenceFloor").GetInt32());
+        Assert.False(root.TryGetProperty("childReview", out _));
+        Assert.Contains("DependentReview.mount(", page);
+        Assert.DoesNotContain("I will check student and disability boxes separately", page);
+        var fields = root.GetProperty("maps").GetProperty("1040");
+        Assert.EndsWith(".c1_20[0]", fields.GetProperty("student0")[0].GetString());
+        Assert.EndsWith(".c1_23[0]", fields.GetProperty("disabled1")[0].GetString());
+    }
+
+    [Theory]
+    [Trait("Category", "AgentHarness")]
     [InlineData("care25", 90000)]
     [InlineData("care-low25", 60000)]
     public void Finance2025TwoWagePhotosOpenPrivateCareReview(string sample, int wages)

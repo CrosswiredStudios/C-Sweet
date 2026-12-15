@@ -8,6 +8,7 @@ from pathlib import Path
 import zipfile
 from pypdf import PdfReader
 from official_pdf import compile_plan
+import return_form_layout
 from print_assembly import PrintAssembly
 from partnership_review import load_review, rows
 
@@ -137,11 +138,6 @@ def bindings(kind, raw, review):
         for label, index, value in [('home', 31, '1'), ('single', 34, '1'), ('joint', 35, '2'),
                                     ('noDigital', 44, '2')]:
             widget(label, 1, index, value)
-        for i in range(2):
-            for j, key in enumerate(("first", "last", "ssn", "relation")):
-                widget(f"{key}{i}", 1, 46 + 4*j + i)
-            for key, index in [('resident', 62), ('us', 63), ('ctc', 78)]:
-                widget(f"{key}{i}", 1, index + i*2, '1')
         widget('35a', 2, 45)
         widget('36', 2, 50)
         widget('noDesignee', 2, 54, '2')
@@ -156,11 +152,6 @@ def bindings(kind, raw, review):
     elif kind == "EIC":
         widget('names', 1, 0)
         widget('ssn', 1, 1)
-        for i in range(2):
-            for key, index in [('name', 2), ('ssn', 5), ('relation', 32), ('months', 35)]:
-                widget(f"{key}{i}", 1, index + i)
-            for j in range(4):
-                widget(f"birth{i}{j}", 1, 8 + i*4 + j)
     elif kind in ("S1", "E", "8995"):
         widget("names", 1, 0)
         widget("ssn", 1, 1)
@@ -314,9 +305,6 @@ def bindings(kind, raw, review):
                                 unit=1016, city=1018, state=1019, zip=1020, dob=1024, spouseDob=1025,
                                 repeatName=2001, repeatSsn=2002).items():
             register(key, f"540_form_{number}")
-        for i in range(2):
-            for j, key in enumerate(("first", "last", "ssn", "relation")):
-                register(f"{key}{i}", f"540_form_{2003 + 4*i + j}")
         for key, number in {47:3005, 91:3019, 92:3022, 93:3023, 95:3025, 98:4003, 99:4004, 111:5002,
                             114:5006, 115:5007}.items():
             register(str(key), f"540_form_{number}")
@@ -343,10 +331,19 @@ def bindings(kind, raw, review):
                 raise ValueError("Check provider type")
     for key, entry in PROFILE["DepositFields"].get(kind, {}).items():
         widget(key, *entry)
-    for key, entry in PROFILE["FilingFields"].get(kind, {}).items():
-        widget(key, *entry)
-        if any(label != key and name == result[key][0] for label, (name, _) in result.items()):
-            raise ValueError("Filing field overlaps another line on " + kind)
+    if kind in PROFILE["DependentFields"]:
+        # Two adjacent boxes often share the exact type and export value.
+        # Cross-check against the printed columns independently of annotation order.
+        expected = return_form_layout.load(PROFILE["Year"], "DependentFields")[kind]
+        addresses = {key: (p, i) for key, (p, i, *_) in PROFILE["DependentFields"][kind].items()}
+        widgets = {(p, i): (key, doc.pages[p - 1]["/Annots"][i].get_object())
+                   for key, (p, i) in addresses.items()}
+        return_form_layout.verify_boxes(kind, addresses, widgets, expected)
+    for section in ("FilingFields", "DependentFields"):
+        for key, entry in PROFILE[section].get(kind, {}).items():
+            widget(key, *entry)
+            if any(label != key and name == result[key][0] for label, (name, _) in result.items()):
+                raise ValueError("Filing field overlaps another line on " + kind)
     for key, index in PROFILE["VoucherFields"].get(kind, {}).items():
         widget(key, 1, index)
     return result

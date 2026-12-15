@@ -41,6 +41,32 @@ def validate_installments(rules):
                 "Check installment shares for " + region)
 
 
+def validate_dependents(profile, rules):
+    policy = rules["dependents"]
+    keys = {"slots", "creditUnder", "eicSkipUnder", "studentMonths", "disabilityMonths", "residenceFloor"}
+    require(set(policy) == keys | {"method"} and policy["method"] == "qualifying-child-v1" and
+            all(type(policy[k]) is int and policy[k] > 0 for k in keys) and
+            policy["slots"] <= 2 and policy["creditUnder"] <= policy["eicSkipUnder"] <= 19 and
+            policy["studentMonths"] <= 12 and policy["disabilityMonths"] <= 120 and
+            6 < policy["residenceFloor"] <= 12, "Review qualifying child rules")
+    identity = {"first", "last", "relation", "ssn"}
+    flags = {"resident", "us", "ctc", "student", "disabled"}
+    sections = {"1040": identity | flags, "CA540": identity, "EIC": {"name", "ssn", "relation", "months"}}
+    pages = {row["kind"]: row["pages"] for row in rules["state"] + rules["federal"]}
+    require(set(profile["DependentFields"]) == set(sections), "Review dependent forms")
+    for kind, names in sections.items():
+        fields = profile["DependentFields"][kind]
+        expected = {name + str(i): name in flags for name in names for i in range(policy["slots"])}
+        if kind == "EIC":
+            expected.update({f"birth{i}{j}": False for i in range(policy["slots"]) for j in range(4)})
+        require(set(fields) == set(expected) and
+                all(isinstance(v, list) and len(v) == 2 + expected[k] and
+                    type(v[0]) is int and 1 <= v[0] <= pages[kind] and type(v[1]) is int and v[1] >= 0 and
+                    (not expected[k] or isinstance(v[2], str) and v[2]) for k, v in fields.items()) and
+                len({tuple(v[:2]) for v in fields.values()}) == len(fields),
+                "Review dependent fields for " + kind)
+
+
 def validate_residence(profile, rules):
     policy = rules["residence"]
     require(policy["method"] == "ca-resident-v1" and policy["state"] == "CA" and
@@ -195,6 +221,7 @@ def validate(profile, business=False):
                     "Duplicate or invalid instance")
     if business:
         return rules
+    validate_dependents(profile, rules)
     validate_residence(profile, rules)
     validate_installments(rules)
     validate_deposit(profile, rules)
