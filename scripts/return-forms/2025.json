@@ -1,7 +1,7 @@
 {
   "Year": 2025,
   "Schema": 1,
-  "Revision": 18,
+  "Revision": 19,
   "PersonalAssembly": {
     "year": 2025, "revision": 9,
     "surtaxes": {"medicare": "8959", "investment": "8960", "additionalLines": ["11","12"], "withholding": "25c"},
@@ -101,7 +101,13 @@
     "federalCopyExceptions":["A","B"]
   },
   "BusinessAssembly": {
-    "year": 2025, "revision": 3,
+    "year": 2025, "revision": 4,
+    "servicePayments": {
+      "method": "ordinary-services-v1",
+      "capitalLabel": "Guaranteed payments",
+      "federalDecrease": "M2_7",
+      "stateExpense": "B14"
+    },
     "memberReceipts": {
       "method": "year-end-interest-v1",
       "line": "20c",
@@ -229,6 +235,11 @@
       "deposit1":[5,9], "route1":[5,10], "checking1":[5,11,"Yes"], "savings1":[5,12,"Yes"], "account1":[5,13],
       "deposit2":[5,14], "route2":[5,15], "checking2":[5,16,"Yes"], "savings2":[5,17,"Yes"], "account2":[5,18]
     }
+  },
+  "ServicePaymentFields": {
+    "1065": {"M1_3":[6,128], "M2_7label":[6,151], "M2_7":[6,152]},
+    "CA568": {"4ad":[5,17], "4cd":[5,23], "M1_3":[6,66]},
+    "CAK1": {"4ad":[2,32], "4ae":[2,33], "4cd":[2,40], "4ce":[2,41]}
   },
   "MemberReceiptFields": {"CAK1": {"20cFed":[3,91],"20cCA":[3,92]}},
   "SocialSecurityFields": {"S3": {"11":[1,27]}},

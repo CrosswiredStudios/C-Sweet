@@ -17,7 +17,7 @@ public static partial class ReturnForms2026
     }
 
     private sealed record ActivityOrder(string[] Properties, string[] Owners, int Qualified, bool WithLosses,
-        string[] Buildings, string[] Earnings, int[] Prior, PartnerBasis?[] Basis)
+        string[] Buildings, string[] Earnings, ServiceShare?[] Services, int[] Prior, PartnerBasis?[] Basis)
     {
         internal List<RentalAsset> Assets { get; } = [];
 
@@ -25,6 +25,7 @@ public static partial class ReturnForms2026
         {
             var basis = ScheduleRows(ref line, "basis");
             var balances = ScheduleRows(ref line, "prior");
+            var services = ScheduleRows(ref line, "services");
             var earnings = ScheduleRows(ref line, "earn");
             var buildings = ScheduleRows(ref line, "build");
             bool losses = line.EndsWith("|pal", StringComparison.Ordinal);
@@ -48,7 +49,7 @@ public static partial class ReturnForms2026
                 }
                 if (prior.All(n => n == 0)) throw Invalid();
             }
-            return new(properties, owners, count[0] - '0', losses, buildings, earnings, prior, ReadBasis(basis, owners));
+            return new(properties, owners, count[0] - '0', losses, buildings, earnings, ServiceShare.Read(services, owners), prior, ReadBasis(basis, owners));
         }
     }
 
@@ -200,18 +201,20 @@ public static partial class ReturnForms2026
         var members = sheets.Where(s => s.Kind == "K1").ToArray();
         if (members.Length != aliases.Length || ca.Kind != "STATE") throw Invalid();
         decimal N(string line) => entity.Cost(line);
-        decimal gross = N("1c"), profit = entity.Get("23");
-        if (gross <= 0 || profit == 0 || N("2") + N("7") + N("10") + N("16c") + N("K4a") + N("K4b") != 0 ||
+        decimal gross = N("1c"), profit = entity.Get("23"), service = N("10");
+        if (service > 0 && profit <= 0 || entity.OrZero("K4a") != service || entity.OrZero("K4b") != 0)
+            throw Invalid();
+        if (gross <= 0 || profit == 0 || N("2") + N("7") + N("16c") != 0 ||
             entity.Values.Any(p => p.Value < 0 && p.Key is not ("23" or "K1") || p.Value != decimal.Truncate(p.Value) || Math.Abs(p.Value) > 99999999) ||
             entity.OrZero("20") != 0) throw Invalid();
         string[] baseKeys = ["1a","1b","1c","2","3","7","8","10","16c","22","23","K1","K4a","K4b","K4c"];
         string[] costs = ["9","11","12","13","14","15","17","18","19","20","21"];
         if (entity.Values.Keys.Except(baseKeys.Concat(costs)).Any() ||
             entity.HasAny(costs) && !costs.All(entity.Values.ContainsKey) ||
-            costs.Sum(entity.OrZero) != N("22")) throw Invalid();
+            costs.Sum(entity.OrZero) + service != N("22")) throw Invalid();
         var federal = new Dictionary<string, decimal>(entity.Values)
         {
-            ["analysis1"] = profit, ["members"] = members.Length
+            ["analysis1"] = profit + service, ["members"] = members.Length
         };
         decimal annual = Limits.AnnualTax, fee = Limits.LlcFee(gross), tax = annual + fee, paid = ca.Cost("paid");
         if (paid != decimal.Truncate(paid) || paid > 99999999) throw Invalid();
@@ -225,21 +228,27 @@ public static partial class ReturnForms2026
             ["members"] = aliases.Length, ["1"] = gross, ["2"] = fee, ["3"] = annual, ["7"] = tax,
             ["8"] = paid, ["12"] = paid, ["14"] = paid, ["16"] = ca.Get("due"), ["17"] = ca.Get("over"),
             ["B1a"] = N("1a"), ["B1b"] = N("1b"), ["B1c"] = gross, ["B3"] = gross, ["B12"] = gross,
-            ["B13"] = entity.OrZero("9"), ["B14"] = 0, ["B15"] = entity.OrZero("12"),
+            ["B13"] = entity.OrZero("9"), ["B14"] = service, ["B15"] = entity.OrZero("12"),
             ["B16"] = entity.OrZero("15"), ["B18"] = entity.OrZero("17"), ["B19"] = entity.OrZero("18"), ["B20"] = entity.OrZero("19"),
             ["B21"] = entity.OrZero("21") + review.GetProperty("attachmentRows").GetProperty("caOther")
                 .EnumerateArray().Sum(row => entity.OrZero(row[0].GetString()!)),
             ["B22"] = N("22"), ["B23"] = profit, ["K1b"] = profit, ["K1d"] = profit,
             ["IW1a"] = gross, ["IW7"] = gross, ["IW17"] = gross
         };
+        if (service > 0)
+            state["4ab"] = state["4ad"] = state["4cb"] = state["4cd"] = service;
         var result = new Dictionary<string, Dictionary<string, decimal>> { ["1065"] = federal, ["CA568"] = state };
         foreach (var (i, m) in members.Index())
         {
-            decimal share = m.Get("1");
-            if (Math.Sign(share) != Math.Sign(profit) || share != decimal.Truncate(share) || m.Cost("4c") != 0 ||
+            decimal share = m.Get("1"), paidForServices = m.Cost("4c");
+            if (Math.Sign(share) != Math.Sign(profit) || share != decimal.Truncate(share) ||
+                paidForServices != decimal.Truncate(paidForServices) || m.OrZero("4a") != paidForServices || m.OrZero("4b") != 0 ||
                 m.Values.Keys.Except(["1","4a","4b","4c","L1","L2","L3","L4","L5","L6"]).Any()) throw Invalid();
             var member = result[$"K1-{i+1:00}"] = new(m.Values);
             var california = result[$"CAK1-{i+1:00}"] = new() { ["1b"] = share, ["1d"] = share, ["1e"] = share };
+            if (paidForServices > 0)
+                california["4ab"] = california["4ad"] = california["4ae"] =
+                    california["4cb"] = california["4cd"] = california["4ce"] = paidForServices;
             if (terms.Length > 0)
                 AddMemberDetails(member, california, terms[i], profit);
         }

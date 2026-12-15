@@ -141,10 +141,27 @@ public static partial class ReturnForms2026
         }).ToArray();
     }
 
+    private sealed record ServiceShare(int Ordinary, int Payment)
+    {
+        internal static ServiceShare?[] Read(string[] rows, string[] owners)
+        {
+            if (rows.Length == 0) return [];
+            if (rows.Length != owners.Length) throw Invalid();
+            return rows.Select(row =>
+            {
+                if (row == "0") return null;
+                if (row.Split(':') is not [var first, var second]) throw Invalid();
+                var share = new ServiceShare(Whole(first), Whole(second));
+                return share.Ordinary > 0 && share.Payment > 0 ? share : throw Invalid();
+            }).ToArray();
+        }
+    }
+
     private static decimal MemberForms(ActivityOrder order, List<Sheet> sheets, Dictionary<string, decimal> e,
         Dictionary<string, Dictionary<string, decimal>> result)
     {
-        if (order.Earnings.Length != 0 && order.Earnings.Length != order.Owners.Length) throw Invalid();
+        if ((order.Earnings.Length != 0 || order.Services.Length != 0) &&
+            order.Earnings.Length != order.Owners.Length) throw Invalid();
         decimal deduction = 0;
         foreach (string owner in new[] { "primary", "spouse" })
         {
@@ -153,6 +170,8 @@ public static partial class ReturnForms2026
             {
                 if (!order.Owners[i].EndsWith(":" + owner, StringComparison.Ordinal)) continue;
                 int net = Whole(row);
+                if (order.Services.ElementAtOrDefault(i) is { } split && net != split.Ordinary + split.Payment)
+                    throw Invalid();
                 if (net != 0 && net != e["P" + "ABCD"[i] + "k"]) throw Invalid();
                 profit += net;
             }
@@ -189,7 +208,11 @@ public static partial class ReturnForms2026
     private static void PartnershipEarnings(string[] amounts, int count,
         Dictionary<string, Dictionary<string, decimal>> result)
     {
-        if (amounts.Length == 0) return;
+        if (amounts.Length == 0)
+        {
+            if (result["1065"]["10"] != 0) throw Invalid();
+            return;
+        }
         if (amounts.Length != count) throw Invalid();
         decimal a = 0, c = 0;
         foreach (var (i, row) in amounts.Index())
@@ -197,7 +220,8 @@ public static partial class ReturnForms2026
             if (row.Split(':') is not [var net, var gross]) throw Invalid();
             var member = result[$"K1-{i+1:00}"];
             decimal earned = Whole(net), receipts = Whole(gross);
-            if (earned > receipts || earned != 0 && earned != member["1"]) throw Invalid();
+            if (earned > receipts || (earned != 0 || member["4c"] != 0) && earned != member["1"] + member["4c"])
+                throw Invalid();
             a += member["14a"] = earned;
             c += member["14c"] = receipts;
         }

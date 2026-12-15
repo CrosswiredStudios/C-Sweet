@@ -160,6 +160,11 @@ public sealed partial class BankAccountsRenderingTests
             await renderer.Select(worksheet, 4, "405", "oninput");
             await renderer.Click(worksheet, "Review worksheet");
             Assert.True(renderer.HasInput(chat.Id, "payments 6000 0 0 0 405"));
+            var service = await Render(FormReply("service-step25", Step("k1 south spouse confirm services")));
+            await renderer.Click(service, "Review for draft only");
+            Assert.True(renderer.HasInput(chat.Id, "k1 south spouse confirm"));
+            await renderer.Click(service, "Review service payment confirmation");
+            Assert.True(renderer.HasInput(chat.Id, "k1 south spouse confirm services"));
             int bank = renderer.Child<FinanceTaxOrganizer>(await Render(Step("interest"))).Id;
             await renderer.Select(bank, 0, "1200.25", "oninput");
             await renderer.Select(bank, 1, "120.10", "oninput");

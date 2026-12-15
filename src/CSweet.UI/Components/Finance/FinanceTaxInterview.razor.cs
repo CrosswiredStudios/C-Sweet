@@ -103,6 +103,7 @@ public partial class FinanceTaxInterview
         "distinct w2" => "confirm distinct w2",
         "confirm w2" or "family confirm" or "qbi confirm" => Field,
         _ when Year == 2025 && Personal && Regex.IsMatch(Field, @"\Apassive (manual|confirm [0-9a-f]{12})\z") => Field,
+        _ when Year == 2025 && Personal && K1("confirm services") => Field,
         _ when K1("confirm") || Rental("confirm") => Field,
         _ => null
     };

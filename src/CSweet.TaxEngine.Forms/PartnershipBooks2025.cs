@@ -24,6 +24,7 @@ public static partial class ReturnForms2026
 
         var federal = forms["1065"];
         var state = forms["CA568"];
+        decimal services = federal["10"];
         if (income != federal["23"] || income != federal["K1"] ||
             terms.Sum(t => t[7]) != shortOpen + longOpen ||
             terms.Sum(t => t[8]) != shortEnd + longEnd) throw Invalid();
@@ -45,8 +46,9 @@ public static partial class ReturnForms2026
             withdrawals += cash;
             ending += member["L6"];
             deemed += reduction;
-            if (parts[3] == "active") active += member["1"];
-            else passive += member["1"];
+            if (parts[0] == "a" && member["4c"] > 0) throw Invalid();
+            if (parts[3] == "active") active += member["1"] + member["4c"];
+            else passive += member["1"] + member["4c"];
 
             // Store only the amounts. The offline guide maps these constrained
             // codes to the first and second available box 19 rows.
@@ -55,13 +57,13 @@ public static partial class ReturnForms2026
             if (cash + reduction > 0)
                 california["19bFed"] = california["19dCA"] = cash + reduction;
         }
-        if (active + passive != income || opening + shortOpen + longOpen != open ||
+        if (active + passive != income + services || opening + shortOpen + longOpen != open ||
             ending + shortEnd + longEnd != end || opening + contributions + income - withdrawals != ending)
             throw Invalid();
 
         federal["analysisActive"] = state["K21active"] = active;
         federal["analysisPassive"] = state["K21passive"] = passive;
-        state["K21aFed"] = state["K21aCA"] = income;
+        state["K21aFed"] = state["K21aCA"] = income + services;
         if (withdrawals + deemed > 0)
             federal["K19a"] = state["K19aFed"] = state["K19aCA"] = withdrawals + deemed;
 
@@ -76,11 +78,22 @@ public static partial class ReturnForms2026
             form["L19bd"] = longEnd;
             form["L21b"] = form["M2_1"] = opening;
             form["L21d"] = form["M2_9"] = ending;
-            form["M1_1"] = form["M1_5"] = form["M1_9"] = form["M2_3"] = income;
+            form["M1_1"] = form["M2_3"] = income;
+            if (services > 0) form["M1_3"] = services;
+            form["M1_5"] = form["M1_9"] = income + services;
             form["M1_8"] = 0;
             form["M2_2a"] = contributions;
             form["M2_5"] = opening + contributions + income;
             form["M2_6a"] = form["M2_8"] = withdrawals;
+        }
+        // Federal M-2 starts at the analysis total. California M-2 uses
+        // net income per books. Neither adds service pay to tax capital.
+        if (services > 0)
+        {
+            federal["M2_3"] = federal["analysis1"];
+            federal["M2_5"] += services;
+            federal["M2_7"] = services;
+            federal["M2_8"] += services;
         }
     }
 }

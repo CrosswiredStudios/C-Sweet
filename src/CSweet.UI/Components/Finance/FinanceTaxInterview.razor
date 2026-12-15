@@ -47,6 +47,12 @@
             <button @onclick="() => Stage.InvokeAsync(confirmation)">@(Field == "distinct w2" ? "Review as a separate W-2" : "Review W-2 confirmation")</button>
             <button @onclick='() => Stage.InvokeAsync("discard w2")'>Review rejection</button>
         }
+        else if (K1("confirm services"))
+        {
+            <small>Check boxes 4a and 4c match, 4b is zero and all of boxes 1 and 4a belong in nonpassive income and box 14 code A. Keep service pay out of QBI.</small>
+            <button @onclick="() => Stage.InvokeAsync(confirmation)">Review service payment confirmation</button>
+            <button @onclick="() => Stage.InvokeAsync(confirmation[..^9])">Review for draft only</button>
+        }
         else
         {
             <button @onclick="() => Stage.InvokeAsync(confirmation)">@(Field == "records" ? "Review final confirmation" : "Review confirmation")</button>

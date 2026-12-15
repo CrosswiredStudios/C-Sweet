@@ -194,6 +194,13 @@ def validate(profile, business=False):
                     "Check complete member forms")
             require(row.get("memberStatement") == {"K1": "StatementA", "CAK1": "CAReceipts"}.get(row["kind"]),
                     "Check member attachment")
+        require(rules["servicePayments"] == {
+            "method": "ordinary-services-v1", "capitalLabel": "Guaranteed payments",
+            "federalDecrease": "M2_7", "stateExpense": "B14"
+        } and {k: set(v) for k, v in profile["ServicePaymentFields"].items()} == {
+            "1065": {"M1_3", "M2_7", "M2_7label"}, "CA568": {"4ad", "4cd", "M1_3"},
+            "CAK1": {"4ad", "4ae", "4cd", "4ce"}
+        }, "Check guaranteed services and tax capital reconciliation")
         receipts = rules["memberReceipts"]
         require(receipts["method"] == "year-end-interest-v1" and receipts["line"] == "20c" and
                 receipts["columns"] == ["20cFed", "20cCA"] and receipts["marker"] == "See attached" and

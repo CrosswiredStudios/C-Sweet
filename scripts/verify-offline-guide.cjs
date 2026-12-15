@@ -556,6 +556,7 @@ async function verify(page, sample) {
     const error = page.locator("#error");
     if(["family25","ocr-family25"].includes(sample)) return verifyChildren(page);
     await answerChildren(page);
+    if(sample==="service-household25") return verifyServices(page,false);
     if(sample==="withheld25" || sample==="surtaxes25") {
         const both=sample==="surtaxes25";
         const detail=await page.locator("#activity").innerText();
@@ -1265,6 +1266,35 @@ async function verifyRefund(page,identity) {
     assert.equal(await box.locator("details").count(),0);
 }
 
+async function verifyServices(page,business) {
+    const activity=page.locator("#activity");
+    const detail=await activity.innerText();
+    if(business) {
+        assert(detail.includes("Form 1065 line 10 $3,000.00"));
+        assert(detail.includes("California M-2 uses book income of $20,000.00"));
+    } else {
+        assert(detail.includes("$3,000.00") && detail.includes("$2,000.00"));
+    }
+    await activity.locator("select").selectOption(business?"yes":"none");
+    for(const box of await page.locator("#checks input").all()) await box.check();
+    const confirmation=page.locator("#checks label").filter({
+        hasText:business?"each service payment":"each final K-1 and recipient"
+    }).locator("input");
+    await confirmation.uncheck();
+    await page.locator("#review").click();
+    assert.equal(await page.locator("#documents details").count(),0);
+    await confirmation.check();
+    await page.locator("#review").click();
+    assert.equal(await page.locator("#error").innerText(),"");
+    const zip=await saveBundle(page,business);
+    for(const key of business?["1065","K1-01","K1-02"]:["E","SE-primary","SE-spouse","8995"])
+        assert(zip.includes("Federal/"+key+"-review.pdf"));
+    await savePrint(page,"US",undefined,business);
+    await savePrint(page,"CA",undefined,business);
+    await confirmation.uncheck();
+    assert(await page.locator("#result").isHidden());
+}
+
 async function verifyOperatingCosts(page) {
     const activity=page.locator("#activity"), result=page.locator("#result");
     const text=await activity.innerText();
@@ -1287,7 +1317,7 @@ async function verifyOperatingCosts(page) {
 
 async function main() {
     const [, , file, sample] = process.argv;
-    assert(["surtaxes25","withheld25","operating25","payroll-credit25","payroll-extension25","payroll-household25","family25","ocr-family25","installments25","wages25","annual-due25","fee-due25","single25","care25","workpay25","bank25","ca-only25","both-itemized25","ocr-itemized25","estimates25", "books25", "election25", "improvements25", "prior25", "basis25"].includes(sample));
+    assert(["service-north25","service-household25","surtaxes25","withheld25","operating25","payroll-credit25","payroll-extension25","payroll-household25","family25","ocr-family25","installments25","wages25","annual-due25","fee-due25","single25","care25","workpay25","bank25","ca-only25","both-itemized25","ocr-itemized25","estimates25", "books25", "election25", "improvements25", "prior25", "basis25"].includes(sample));
     const browser = await chromium.launch({executablePath:process.env.CSWEET_TEST_CHROMIUM || undefined});
     try {
         const page = await browser.newPage({offline:true, serviceWorkers:"block"});
@@ -1298,7 +1328,8 @@ async function main() {
             if (!/^(file|blob):/.test(request.url())) errors.push("Unexpected network request");
         });
         await page.goto(pathToFileURL(file).href);
-        if(sample==="operating25") await verifyOperatingCosts(page);
+        if(sample==="service-north25") await verifyServices(page,true);
+        else if(sample==="operating25") await verifyOperatingCosts(page);
         else await verify(page, sample);
         assert.deepEqual(errors, []);
         console.log(sample, "offline review, download and cleanup passed");

@@ -71,6 +71,9 @@ class AnnualPrintOrder(unittest.TestCase):
         for section, form, first, other in [
                 (child, "1040", "disabled0", "student0"), (child, "1040", "ctc0", "ctc1"),
                 (child, "EIC", "birth00", "birth01"), (child, "CA540", "ssn0", "ssn1"),
+                ("ServicePaymentFields", "1065", "M2_7label", "M2_7"),
+                ("ServicePaymentFields", "CA568", "4ad", "4cd"),
+                ("ServicePaymentFields", "CAK1", "4ad", "4ae"),
                 ("MemberReceiptFields", "CAK1", "20cFed", "20cCA")]:
             centres = load(2025, section)
             fields = self.profile[section][form]
@@ -120,6 +123,12 @@ class AnnualPrintOrder(unittest.TestCase):
         self.assertEqual(rules["federal"][2]["keep"], [2])
         self.assertTrue(rules["federal"][3]["populatedOnly"])
         self.assertNotIn("federalCopyExceptions", rules)
+
+    def test_member_capital_adjustment_is_edition_specific(self):
+        rules = self.profile["BusinessAssembly"]["servicePayments"]
+        rules["federalDecrease"] = "M2_6a"
+        with self.assertRaises(ValueError):
+            validate(self.profile, True)
 
     def test_business_wrong_year(self):
         self.profile["BusinessAssembly"]["year"] += 1

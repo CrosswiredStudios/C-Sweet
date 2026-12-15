@@ -1,5 +1,17 @@
 {
   "year": 2025,
+  "ServicePaymentFields": {
+    "1065": [
+      {"page":6, "columns":{"*":266}, "rows":{"M1_3":594}},
+      {"page":6, "columns":{"*label":414,"*":540}, "rows":{"M2_7":726}}
+    ],
+    "CA568": [
+      {"page":5, "columns":{"*":540}, "rows":{"4ad":168}},
+      {"page":5, "columns":{"*":545}, "rows":{"4cd":192}},
+      {"page":6, "columns":{"*":266}, "rows":{"M1_3":493}}
+    ],
+    "CAK1": [{"page":2, "columns":{"*d":457,"*e":541}, "rows":{"4a":434,"4c":482}}]
+  },
   "MemberReceiptFields": {
     "CAK1": [{"page": 3, "columns": {"*Fed": 274, "*CA": 449}, "rows": {"20c": 681}}]
   },

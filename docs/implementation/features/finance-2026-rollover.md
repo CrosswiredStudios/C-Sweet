@@ -23,7 +23,7 @@ Evidence for the checked items was collected December 14, 2026 using a freshly b
 
 ## 2. Review changes before copying any 2025 behavior
 
-- [x] Generate the draft field comparison from the pinned public PDFs. With forms revisions 18 and 3, 15 field numbers on Form 1040 and 66 on Schedule E are assigned to a different line than in the prior edition. Compare page and field number together. Identical positions can have different meanings.
+- [x] Generate the draft field comparison from the pinned public PDFs. With forms revisions 19 and 3, 15 field numbers on Form 1040 and 66 on Schedule E are assigned to a different line than in the prior edition. Compare page and field number together. Identical positions can have different meanings.
 - [x] Check placement of the mapped numeric amounts on Form 1040, Schedule E, Form 1065 and Schedule K-1 in both years’ generated drafts. The [printed box checks](finance-annual-rules.md#comparing-two-draft-form-editions) verified 162 positions in 2025 and 163 in 2026. In the 2026 draft, verify the two interest rows for each property, the rental totals on page 2 and the combined total on page 3. Repeat after any template update.
 - [ ] Review the changed lines against the printed forms and instructions. Start with Schedule E properties and partnership allocations, then check the Form 1040 totals that depend on them. Record tests for each change. Review the five missing draft maps separately. A passing placement check says nothing about the legal effect of an entry.
 
@@ -56,6 +56,7 @@ For each row, confirm the agency sources, interview questions, calculation and l
 - [ ] **Qualifying children** · Follow the [annual dependent review](finance-annual-rules.md#annual-dependent-review). Check the new 1040 columns, Schedule EIC age shortcut and months, Schedule 8812, California exemptions and care rules. Re-measure the dependent positions on all three forms and test swapped columns. Test a newborn, the January 1 age boundary, different student and disability answers by child, and a changed count that must stop. Repeat the print and privacy checks for both returns.
 - [ ] **Rentals** · Two properties, depreciation by asset and date, improvements, prior deductions, basis, passive loss limits and separate California carryovers. Check both Schedule E pages and all applicable statements.
 - [ ] **Partnerships** · Two separate LLC cases with reconciled books, ownership, disclosures, elections, distributions, capital accounts and one K-1 per member. Feed each actual K-1 to its correct household recipient. Verify self-employment and qualified business income treatment.
+- [ ] **Guaranteed payments for services** · Follow the [annual service payment checks](finance-annual-rules.md#annual-service-payment-checks). Recheck 2026 boxes 4, 14 and 19, federal and California expense lines, both capital reconciliations and the section 199A exclusions. Verify two separate spouse transfers, one member without a payment and a correction. Keep unreviewed service or capital payments outside the official transfer.
 - [ ] **Operating expenses** · Follow the [annual attachment checks](finance-annual-rules.md#annual-attachment-checks). Verify both years’ federal and state source lines and any different treatment. Test a full category list, an expense replacement, a missing statement, and a zero total. Confirm the two statements print with the correct entities and stay out of member downloads.
 - [ ] **Member receipts** · Follow the [annual California member receipts review](finance-annual-rules.md#annual-california-member-receipts-review). Check both K-1 columns, field formatting, interest rules, zone disclosures and each recipient’s statement. Carry one share per owner to the household with two rentals. Test a joint return one cent below, at and above the 2026 Schedule P threshold. Keep the new workflow off until the year’s forms and instructions are verified.
 - [ ] **California** · Review [FTB forms by year](https://www.ftb.ca.gov/forms/). Complete Form 540, California adjustments, Form 568, member schedules, fee and annual tax. Verify e-file obligations, any waiver and paper attachment rules.
@@ -95,14 +96,14 @@ The configuration table also compares individual workflows inside the two assemb
 | Inventory | 2025 | 2026 |
 | --- | --- | --- |
 | TaxPrep rule revision | 7 | 1 |
-| Forms revision | 18 | 3 |
+| Forms revision | 19 | 3 |
 | Pinned public sources | 37 | 13 |
 | Partnership interview | reviewed r5 | absent |
 | Official transfer bundle | present | absent |
 
 - **Source IDs** · 2025 only (24) · `1040V`, `2441`, `4562`, `6251`, `8582`, `8888`, `8995`, `A`, `B`, `B1`, `B2`, `CA3506`, `CA3522`, `CA3582`, `CA3588`, `CA3801`, `CA540`, `CA568`, `CAAdj`, `CAK1`, `CAP`, `EIC`, `S3`, `table.Residential`
 - **Form mappings** · 2025 only (5) · `8995`, `CA540`, `CA568`, `CAK1`, `S3`
-- **Forms configuration** · 2025 only (16) · `BusinessAssembly`, `CareFields`, `CareOrganizations`, `DependentFields`, `DepositFields`, `EmployeeDeductions`, `FilingFields`, `InterestSchedule`, `MemberReceiptFields`, `MinimumTaxFields`, `PartnershipReview`, `Payments`, `PersonalAssembly`, `PersonalDeductions`, `SocialSecurityFields`, `VoucherFields`
+- **Forms configuration** · 2025 only (17) · `BusinessAssembly`, `CareFields`, `CareOrganizations`, `DependentFields`, `DepositFields`, `EmployeeDeductions`, `FilingFields`, `InterestSchedule`, `MemberReceiptFields`, `MinimumTaxFields`, `PartnershipReview`, `Payments`, `PersonalAssembly`, `PersonalDeductions`, `ServicePaymentFields`, `SocialSecurityFields`, `VoucherFields`
 - **Forms configuration** · 2026 only (1) · `WageDraft`
 - **TaxPrep rule sections** · 2025 only (8) · `Bank`, `EarnedCredit`, `FederalTableSha256`, `Itemization`, `Passive`, `Qbi`, `ResidentDefaults`, `Residential`
 
@@ -111,6 +112,7 @@ The configuration table also compares individual workflows inside the two assemb
 | Business · `federal` | 4 entries | absent | Review for 2026 |
 | Business · `federalStatements` | 2 entries | absent | Review for 2026 |
 | Business · `memberReceipts` | `year-end-interest-v1` | absent | Review for 2026 |
+| Business · `servicePayments` | `ordinary-services-v1` | absent | Review for 2026 |
 | Business · `state` | 2 entries | absent | Review for 2026 |
 | Business · `stateStatements` | 1 entry | absent | Review for 2026 |
 | Household · `dependentCare` | `work-related-care-v1` | absent | Review for 2026 |

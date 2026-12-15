@@ -590,6 +590,9 @@ function prepare(data, person, paymentReview, election, answers, state, family, 
   }
   if (data.business || data.properties.length) paymentEntries(data,paymentReview,add);
   if (data.business) {
+    const policy=data.assembly.servicePayments;
+    if(lines["1065"][policy.federalDecrease])
+      add("1065",policy.federalDecrease+"label",policy.capitalLabel);
     partnership(data,person,add,owners);
     scheduleB(data,answers,person,docs,add);
     PartnerNotice.apply(data,docs,notice,add);
@@ -706,6 +709,7 @@ function businessSummary(data,el,put,money) {
   for (const [i,alias] of data.members.entries()) {
     const member=data.lines[memberCopy("K1",i)];
     put(box,"p","Member "+(i+1)+" · "+alias+" · Box 1 "+money(member["1"]));
+    if(member["4a"]) put(box,"p","Boxes 4a and 4c · services "+money(member["4a"])+". Verify box 14 independently. Keep these payments separate from distributions and Statement A.");
     if(member["14a"]!==undefined) put(box,"p","K-1 box 14 · A net earnings "+money(member["14a"])+" · C gross nonfarm income "+money(member["14c"]));
     if(data.statements.length) {
       const q=data.statements[i];
@@ -719,12 +723,19 @@ function businessSummary(data,el,put,money) {
         put(box,"p",label+" liabilities · "+money(member["D"+(j*2)])+" to "+money(member["D"+(j*2+1)])));
     }
   }
+  if(b["10"]) {
+    put(box,"h3","Guaranteed payments for services");
+    put(box,"p","Form 1065 line 10 "+money(b["10"])+" · California Schedule B line 14 "+money(ca[data.assembly.servicePayments.stateExpense])+
+        " · Return income including services "+money(b.analysis1)+".");
+    if(b.assets!==undefined) put(box,"p","M-1 line 3 adds back "+money(b.M1_3)+
+      ". Federal M-2 starts with return income and removes service pay on line 7. California M-2 uses book income of "+money(ca.M2_3)+". Compare ending capital with each K-1.");
+  }
   if(b.assets!==undefined) {
     put(box,"h3","Schedules L, M-1 and M-2 · reconcile with the ledger");
     put(box,"p","Opening cash "+money(b.L1b)+" · Closing cash "+money(b.L1d)+" · Ending notes "+money(b.L16d+b.L19bd));
     put(box,"p","Book income "+money(b.M1_1)+" · Individual analysis · active "+money(b.analysisActive)+" · passive "+money(b.analysisPassive));
     put(box,"p","Opening capital "+money(b.M2_1)+" plus contributions "+money(b.M2_2a)+" and profit less cash distributed "+money(b.M2_6a)+" gives ending capital "+money(b.M2_9)+".");
-    put(box,"p","Schedule K line 19a "+money(b.K19a||0)+" includes any code D amounts. Only actual cash distributions reduce M-2. Check each member’s outside basis and any taxable gain separately.");
+    put(box,"p","Schedule K line 19a "+money(b.K19a||0)+" includes any code D amounts. Deemed distributions stay outside M-2. Check each member’s outside basis and any taxable gain separately.");
   }
   if(data.statements.length) {
     const totals=statementTotals(data);
@@ -754,9 +765,10 @@ function businessSummary(data,el,put,money) {
     "I verified this calendar-year LLC is a partnership operating entirely in California, with no ownership changes, foreign or nonresident members, other entities, special allocations or unitary issues. All members are California resident individuals.",
     "This is a domestic LLC. All members are direct domestic individuals, full-year California residents, with no disregarded owners, dual member roles or contributions of property with built-in gain or loss. I verified item G independently of self-employment treatment.",
     "I checked Schedule B questions 2a and 2b for direct and indirect ownership and family attribution. I entered every qualifying family pair if I provided member terms. No other owners or indirect interests apply. I will complete missing ownership schedules separately.",
-    "The books support the receipts, returns, itemized expenses and allocations shown. I checked federal and California treatment including taxes and fees. I checked the agreement, unchanged percentages, liabilities, capital accounts and California conformity. No California adjustments, other income, inventory, guaranteed payments, depreciation, additional taxes, elective tax, use tax or other payment types apply. I verified current payments on line 8 and any prior credit on line 10. No penalties or interest apply.",
+    "The books support the receipts, returns, itemized expenses and allocations shown. I checked federal and California treatment including taxes and fees. I checked the agreement, unchanged percentages, liabilities, capital accounts and California conformity. No California adjustments, other income, inventory, unreported guaranteed payments, depreciation, additional taxes, elective tax, use tax or other payment types apply. I verified current payments on line 8 and any prior credit on line 10. No penalties or interest apply.",
     b.assets===undefined ? "I will review distributions, balance sheets, member analysis and reconciliation schedules separately." :
       "I checked the cash-only books, prior closing balances, short and long recourse debt, item L, codes A, F and D, outside basis, cash contributions and LLC income classifications. No additional asset, debt, distribution, book-tax difference or Schedule M-3 applies. I verified that reported debt relief reflects actual transactions.",
+    ...(b["10"] ? ["I verified each service payment is currently deductible, paid without regard to income, included once in expenses and reported for the correct member. I checked the agreement, self-employment treatment and both capital reconciliations. No payments for capital, insurance, benefits or capitalized services apply."] : []),
     b.K14a===undefined ? "I will complete Schedule K line 14 and each K-1 box 14 separately." :
       "I checked each member’s classification and codes A and C against the partnership self-employment worksheet. No other box 14 adjustments apply.",
     data.statements.length ?
@@ -1080,11 +1092,15 @@ function start() {
       data.owners.forEach((alias,i)=>{
         const col="P"+"ABCD"[i], b=data.basis[i];
         put(box,"p","Line 28 row "+"ABCD"[i]+" · "+alias.replace(":"," · ")+" · net "+money(e[col+"h"]+e[col+"k"]-e[col+"g"]));
+        const split=data.serviceShares[i];
+        if(split) put(box,"p","Ordinary income "+money(split.Ordinary)+" plus service payment "+money(split.Payment)+
+          " · Schedule E column (k) "+money(e[col+"k"])+". Box 14 is used for self-employment, never added again as income.");
         if(!b) return;
         put(box,"p","Box 1 loss "+money(b.Loss)+" · opening outside basis "+money(b.Opening)+
           " · cash in "+money(b.Added)+" · cash out "+money(b.Withdrawn)+" · closing outside basis "+money(b.Closing));
         put(box,"p","Loss entering passive review "+money(b.Admitted)+" · suspended by basis for 2026 "+money(b.Held));
       });
+      if(data.serviceShares.some(Boolean)) checks.push("I verified each final K-1 and recipient. All service amounts are in boxes 4a and 4c with zero in 4b. The ordinary share and service pay are nonpassive and included once in self-employment earnings. I excluded guaranteed payments from QBI and checked attributable adjustments.");
       if(data.basis.some(Boolean)) checks.push("I verified each loss against the original box 1 and both outside basis records. Only cash contributions before withdrawals apply. All investment was at risk. No debt, other adjustments, prior basis or at-risk carryovers, or changes in ownership apply. I kept basis and passive suspensions separate.");
       for (const [doc,lines] of Object.entries(data.lines)) {
         if(doc.startsWith("4562-")) {

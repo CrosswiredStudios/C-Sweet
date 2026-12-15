@@ -287,6 +287,11 @@
             </div>
             <button disabled="@(!ValidName || _ordinary.Length == 0 || _rent.Length == 0)" @onclick='() => Stage.InvokeAsync($"k1 {Alias} {_person} treatment {_ordinary} {_rent}")'>Review Schedule E columns</button>
             <button disabled="@(!ValidName)" @onclick='() => Stage.InvokeAsync($"k1 {Alias} {_person} confirm")'>Review K-1 confirmation</button>
+            @if (Year == 2025 && _form == "1065")
+            {
+                <small>Only for service payments with 4a equal to 4c, 4b zero, nonpassive income and all of boxes 1 and 4a in box 14 code A. Verify the final K-1 first.</small>
+                <button disabled="@(!ValidName)" @onclick='() => Stage.InvokeAsync($"k1 {Alias} {_person} confirm services")'>Review service payment confirmation</button>
+            }
         }
         else
         {
@@ -425,11 +430,11 @@
         "balance" => "Enter independent book balances. Use cash as the only asset and third-party recourse notes as the only liabilities. Book, federal and California income must agree. Check the prior closing balances, eligibility for M-1 and cash-only contributions.",
         "closing" => "Review capital and terms first. Verify code D from actual liability changes, including zero. Check outside basis and the federal analysis instructions separately. Only simple cash distributions and one-direction debt changes qualify. Exclude property, securities, fees and guaranteed payments.",
         "statement" => "For one qualified domestic trade only. All box 1 income or loss must qualify before partner adjustments. Exclude specified service trades, publicly traded partnerships, aggregation, lower tiers, REIT dividends and other QBI items. Verify each member’s allocated wages and unadjusted basis immediately after acquisition (UBIA).",
-        "payroll" => "Enter verified whole-dollar box 14 amounts for each existing member. Check the self-employment worksheet and member classification first. Code A must be zero or the full ordinary share. Code C must reconcile across members to net receipts. No inventory or guaranteed payments.",
+        "payroll" => "Enter verified whole-dollar box 14 amounts for each existing member. Check the self-employment worksheet and member classification first. For a service recipient, code A must include the ordinary share plus all of 4a. Otherwise enter zero or the full ordinary share. Reconcile code C across members to net receipts. Exclude inventory.",
         "terms" => "Use one worksheet per member for fixed percentages held all year. Enter percentages from 0 to 100 and whole-dollar liability shares, including zeros. Verify matching California amounts and add member capital separately.",
         "capital" => "Enter item L for an existing member. Check tax capital separately from outside basis. Beginning, net and other changes may be negative. Enter zeros where needed.",
-        "split" => "Replace this member's allocation. Enter ordinary income or loss and both parts of guaranteed payments. Enter zeros where needed.",
-        "deductions" when Year == 2025 => "Replace the entire breakdown. Blank lines count as zero. Exclude depreciation and guaranteed payments. Count each cost once and reconcile the total plus guaranteed payments to expenses. For the California LLC kit, use eligible whole-dollar costs without guaranteed payments or line 20. Check line 21 on both statements. California also lists repairs, rent and taxes there.",
+        "split" => "Replace this member's allocation. Enter ordinary income or loss and both parts of guaranteed payments. Enter zeros where needed. For the 2025 California kit, use eligible service payments only. Include them once in total expenses and reconcile each member’s box 14.",
+        "deductions" when Year == 2025 => "Replace the entire breakdown. Blank lines count as zero. Exclude depreciation and guaranteed payments. Count each cost once and reconcile the total plus guaranteed payments to expenses. For the California LLC kit, enter qualifying service payments separately on line 10. Use whole dollars and exclude line 20. Check line 21 on both statements. California also lists repairs, rent and taxes there.",
         _ => "Replace all itemized costs. Blank lines count as zero. Exclude depreciation and guaranteed payments. Count each cost once. These costs plus guaranteed payments must equal expenses."
     };
     private static readonly (string Key, string Label)[] FederalPayments = [("25a", "25a · W-2"), ("25b", "25b · 1099"), ("25c", "25c · Other withholding"), ("26", "26 · Estimates and applied overpayment")];
