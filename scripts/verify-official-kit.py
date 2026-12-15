@@ -164,7 +164,7 @@ const checkArchives=async(data,docs,person)=>{
         incomplete.statements.pop();
         assert.throws(()=>memberBundle(incomplete,docs,person,0));
         incomplete.statements=[];
-        assert.throws(()=>memberBundle(incomplete,docs,person,0),/missing Statement A/);
+        assert.throws(()=>memberBundle(incomplete,docs,person,0),/Check each box 20 code and statement reference/);
         const missing=structuredClone(docs);
         missing["K1-01"]=missing["K1-01"].filter(e=>e.key!=="statement");
         assert.throws(()=>memberBundle(data,missing,person,0));
@@ -424,6 +424,27 @@ if (data.business) {
     }
     const duplicate = structuredClone(person);
     duplicate.members[1].ssn = person.members[0].ssn;
+    if(["negative-llc25","north25"].includes(process.argv[3])) {
+        // A different profit/loss split or absent terms require the actual allocation.
+        assert.throws(()=>BusinessActivity.project(data,{mode:"direct",verified:true}));
+        const projected=BusinessActivity.project(data,{mode:"entered",values:[18000,12000],verified:true});
+        const loss=process.argv[3]==="negative-llc25";
+        for(const identity of [person,null]) {
+            const forms=reviewed(projected,identity), pages=attachmentPages(projected,identity);
+            const first=pages.find(p=>p.id==="ActivityAJ-01");
+            assert.deepEqual(first.rows.map(r=>r[1]),loss?[18000,30000,-12000]:[18000,6000,12000]);
+            assert.equal(first.identified,!!identity);
+            const matches=forms["K1-01"].filter(e=>e.value==="AJ*");
+            assert.equal(matches.length,1);
+            assert.equal(matches[0].key,loss?"codeAJ":"codeZ");
+            assert(!forms["K1-01"].some(e=>e.key==="net704Begin"));
+            assert(!forms["CAK1-01"].some(e=>e.key==="net704End"));
+            const sets=TaxPdf.printSets(projected,forms,{},pages);
+            TaxPdf.printCopy(projected,sets.federal);
+            TaxPdf.bundle(projected,forms,pages);
+            if(identity) memberBundle(projected,forms,identity,0);
+        }
+    }
     assert.throws(()=>reviewed(data,duplicate));
 }
 if (data.properties.length) {
@@ -774,6 +795,8 @@ def verify_print_sets(target, sample, data, transfers, filled, render):
             federal.append(f"K1-{i:02}")
             if data["statements"]:
                 federal.append(f"StatementA-{i:02}")
+            if f"ActivityAJ-{i:02}" in filled:
+                federal.append(f"ActivityAJ-{i:02}")
             california.append(f"CAK1-{i:02}")
             if f"CAReceipts-{i:02}" in filled:
                 california.append(f"CAReceipts-{i:02}")
@@ -782,6 +805,8 @@ def verify_print_sets(target, sample, data, transfers, filled, render):
             federal.append("1065-21")
         if data["statements"]:
             federal.append("ScheduleK-20c")
+        if "ScheduleK-AJ" in filled:
+            federal.append("ScheduleK-AJ")
         if data["lines"]["CA568"]["B21"]:
             california.append("CA568-B21")
     else:
@@ -1191,6 +1216,9 @@ def verify_linked_returns(target, forms, render, allocated=False):
                 original = (forms / (BLANKS[form] + ".pdf")).read_bytes()
                 expected = dict(unpack(et.fromstring(xml).find(NS + "fields")))
                 verify_filled(original, filled[key], expected, key, render)
+            summary = statement_text(archive, "Federal/ScheduleK-AJ-review.pdf", render)
+            for phrase in ("Code AJ", "Schedule K, line 20c", "30,000", "10,000", "20,000"):
+                check(phrase in summary, "business activity totals " + phrase)
             ids = [("123456789", "234567890")[0 if allocated else entity], "56789012" + str(entity)]
             for i, (tax, receipts) in enumerate([("480.00", "18,000.00"), ("320.00", "12,000.00")]):
                 suffix = f"-{i+1:02}"
@@ -1199,8 +1227,16 @@ def verify_linked_returns(target, forms, render, allocated=False):
                 for phrase in [tax, receipts, ids[i], "Line 18c", "20c", "Example LLC " + str(entity+1)]:
                     check(phrase in text, "missing linked member information " + phrase)
                 check(ids[1-i] not in text, "another member in the linked supplement")
+                activity = "Federal/ActivityAJ" + suffix + "-review.pdf"
+                text = statement_text(archive, activity, render)
+                for phrase in ("Code AJ", ids[i], "Example LLC " + str(entity + 1),
+                               ("18,000", "12,000")[i], ("6,000", "4,000")[i], ("12,000", "8,000")[i]):
+                    check(phrase in text, "missing AJ amount or identity " + phrase)
+                check(ids[1-i] not in text, "another member in AJ statement")
                 with zipfile.ZipFile(str(packet) + ".member-" + str(i)) as single:
                     check(single.read(path) == archive.read(path), "wrong combined supplement")
+                    check(single.read(activity) == archive.read(activity), "wrong AJ statement")
+                    check("Federal/ScheduleK-AJ-review.pdf" not in single.namelist(), "entity totals in member ZIP")
                     check(not any(f"-{2-i:02}-review.pdf" in name for name in single.namelist()),
                           "another member in a private copy")
         verify_print_sets(packet, "linked-" + alias, data, transfers, filled, render)
@@ -1405,6 +1441,7 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
         "__OFFLINE_RESIDENCE__", SOURCE.with_name("OfflineResidence.js").read_text(encoding="utf-8")).replace(
         "__OFFLINE_PARTNER_NOTICE__", SOURCE.with_name("OfflinePartnerNotice.js").read_text(encoding="utf-8")).replace(
         "__OFFLINE_CASH__", SOURCE.with_name("OfflineCashMethod.js").read_text(encoding="utf-8")).replace(
+        "__OFFLINE_BUSINESS_ACTIVITY__", SOURCE.with_name("OfflineBusinessActivity.js").read_text(encoding="utf-8")).replace(
         "__OFFLINE_MEMBER_RECEIPTS__", SOURCE.with_name("OfflineMemberReceipts.js").read_text(encoding="utf-8")).replace(
         "__OFFLINE_SOCIAL_SECURITY__", SOURCE.with_name("OfflineSocialSecurity.js").read_text(encoding="utf-8")).replace(
         "__OFFLINE_INSTALLMENTS__", SOURCE.with_name("OfflineInstallments.js").read_text(encoding="utf-8")).replace(

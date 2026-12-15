@@ -31,6 +31,11 @@ const PartnershipFiling=(()=>{
     if(!filingCenter(data)) us.push("Choose the Form 1065 route in step 2 or complete item C on every K-1 separately.");
     if(partnershipReview.form568.some(({id,action})=>!["reviewOnly","tradeName"].includes(action) &&
         !answered("CA568","ca"+id))) ca.push("Complete Form 568 questions I–KK on sides 1–3.");
+    if(data.zero704!==true) {
+      us.push("Check section 704(c) beginning and ending amounts on every K-1 item N.");
+      ca.push("Check section 704(c) beginning and ending amounts on every Schedule K-1 (568) item J.");
+    }
+    if(!data.activityShares) us.push("Complete Schedule K line 20c and box 20 code AJ for each member.");
     if(!data.memberReceipts) ca.push("Complete line 20c and any receipts supplement for every California member.");
     return {"1065":us,CA568:ca};
   }

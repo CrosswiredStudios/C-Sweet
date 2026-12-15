@@ -27,7 +27,16 @@ async function checkLinkedReturns(home,docs,person,save) {
     const raw=JSON.parse(fs.readFileSync(process.argv[2]+"."+alias,"utf8"));
     assert.equal(raw.caseTitle,"business 2025 "+alias);
     assert(checkedBooks(raw));
-    const data=MemberReceipts.project({...raw,centerChoice:"electronic"},{mode:"direct",verified:true});
+    const reviewed=MemberReceipts.project({...raw,centerChoice:"electronic",zero704:true},{mode:"direct",verified:true});
+    const data=BusinessActivity.project(reviewed,{mode:"direct",verified:true});
+    // Code 14C is deliberately different for the second single-earner K-1.
+    assert.deepEqual(data.activityShares,[18000,12000]);
+    assert.throws(()=>BusinessActivity.project(reviewed,{mode:"direct"}),/Verify/);
+    const manual=values=>BusinessActivity.project(reviewed,{mode:"entered",verified:true,values});
+    for(const bad of [[18000],[18000,11999],[11000,19000],[18000.01,11999.99],[NaN,12000]])
+      assert.throws(()=>manual(bad));
+    assert.deepEqual(manual([18000,12000]).activityShares,[18000,12000]);
+    assert.throws(()=>manual([17000,13000]),/fixed interest/);
     const address={city:"Fresno",zip:"93701",street:"22 Example St"};
     const owner=person[recipient];
     const identity={
@@ -90,6 +99,42 @@ async function checkLinkedReturns(home,docs,person,save) {
     assert.equal(addition,home.annualShares[index]);
     caAddition+=addition;
     const pages=attachmentPages(data,identity);
+    const aj=pages.filter(p=>p.id.startsWith("ActivityAJ-"));
+    assert.equal(aj.length,2);
+    assert.equal(value(member,"codeAJ"),"AJ*");
+    assert.equal(value(member,"statementAJ"),"STMT");
+    assert.deepEqual(aj[0].rows.map(r=>r[1]),[18000,6000,12000,index?2000:3000]);
+    assert.deepEqual(aj[1].rows.map(r=>r[1]),[12000,4000,8000]);
+    const unconfirmed=prepare(reviewed,identity,{reporting:"yes"},undefined,federal,{answers:ca,applied:0},undefined,notice);
+    assert.match(PartnershipFiling.openItems(reviewed,unconfirmed,true)["1065"].join(),/code AJ/);
+    const altered=structuredClone(aj[0]);
+    altered.rows[0][1]++;
+    for(const replacement of [[],[altered],[{...aj[1],id:aj[0].id}],[aj[0],aj[0]]]) {
+      const corrupted=pages.flatMap(p=>p===aj[0]?replacement:[p]);
+      assert.throws(()=>TaxPdf.bundle(data,forms,corrupted),/activity statement/);
+      assert.throws(()=>TaxPdf.printSets(data,forms,{},corrupted));
+    }
+    for(const form of ["K1-01","CAK1-01"]) {
+      for(const key of ["net704Begin","net704End"]) {
+        assert.equal(value(form,key),"0");
+        const missing=structuredClone(forms);
+        missing[form]=missing[form].filter(row=>row.key!==key);
+        assert.throws(()=>memberBundle(data,missing,identity,0),/704/);
+        assert.throws(()=>TaxPdf.printSets(data,missing,{},pages),/704/);
+      }
+    }
+    assert.throws(()=>TaxPdf.bundle({...data,zero704:false},forms,pages),/704/);
+    const wrongCode=structuredClone(forms);
+    wrongCode[member].find(e=>e.key==="codeAJ").value="Z*";
+    assert.throws(()=>memberBundle(data,wrongCode,identity,0),/box 20/);
+    assert.throws(()=>TaxPdf.bundle(data,forms,pages.filter(p=>p.id!=="ScheduleK-AJ")),/activity statement/);
+    // A non-QBI trade uses the first entry in box 20.
+    const singleCode={...data,statements:[]};
+    const plain=prepare(singleCode,identity,{reporting:"yes"},undefined,federal,{answers:ca,applied:0},undefined,notice);
+    assert.equal(field(plain,member,"codeZ"),"AJ*");
+    assert(!plain[member].some(e=>e.key==="codeAJ"));
+    memberBundle(singleCode,plain,identity,0);
+    TaxPdf.printSets(singleCode,plain,{},attachmentPages(singleCode,identity));
     const sets=TaxPdf.printSets(data,forms,{},pages);
     const suffix=".linked-"+alias;
     const combined=pages.find(page=>page.id==="CAReceipts-01");

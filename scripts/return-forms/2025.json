@@ -1,7 +1,7 @@
 {
   "Year": 2025,
   "Schema": 1,
-  "Revision": 31,
+  "Revision": 32,
   "PersonalAssembly": {
     "year": 2025, "revision": 13,
     "postal": {
@@ -158,7 +158,7 @@
     "federalCopyExceptions":["A","B"]
   },
   "BusinessAssembly": {
-    "year": 2025, "revision": 12,
+    "year": 2025, "revision": 13,
     "activityCodes": {
       "method": "partnership-activity-v1", "federal": 405, "california": 399,
       "irs": "https://www.irs.gov/pub/irs-prior/i1065--2025.pdf",
@@ -236,6 +236,19 @@
       "federalDecrease": "M2_7",
       "stateExpense": "B14"
     },
+    "unrecognizedBalances": {
+      "method":"verified-zero-704c-v1",
+      "K1":["net704Begin","net704End"], "CAK1":["net704Begin","net704End"],
+      "federal":"https://www.irs.gov/pub/irs-prior/i1065--2025.pdf#page=35",
+      "state":"https://www.ftb.ca.gov/forms/2025/2025-568-booklet.html"
+    },
+    "businessActivity": {
+      "method":"single-ordinary-trade-v1",
+      "source":"https://www.irs.gov/pub/irs-prior/i1065--2025.pdf#page=60",
+      "income":"8", "deductions":"22", "ordinary":"23", "memberOrdinary":"1",
+      "marker":"AJ*", "reference":"STMT", "first":["codeZ","statement"], "second":["codeAJ","statementAJ"],
+      "entity":"ScheduleK-AJ", "member":"ActivityAJ"
+    },
     "memberReceipts": {
       "method": "year-end-interest-v1",
       "line": "20c",
@@ -253,7 +266,7 @@
       {"kind":"CA568", "pages":7},
       {"kind":"CAK1", "pages":4, "perMember":true, "memberStatement":"CAReceipts"}
     ],
-    "federalStatements":["1065-21","ScheduleK-20c"],
+    "federalStatements":["1065-21","ScheduleK-20c","ScheduleK-AJ"],
     "stateStatements":["CA568-B21"]
   },
   "PartnershipReview": {
@@ -424,7 +437,8 @@
     }
   },
   "FilingFields": {
-    "K1": {"center":[1,9]},
+    "K1": {"center":[1,9],"codeAJ":[1,102],"statementAJ":[1,103],"net704Begin":[1,46],"net704End":[1,47]},
+    "CAK1": {"net704Begin":[2,10],"net704End":[2,11]},
     "1040": {"phone":[2,62], "email":[2,63], "fund":[1,32,"1"], "spouseFund":[1,33,"1"]},
     "CA540": {
       "suffix":[1,5], "spouseSuffix":[1,10], "priorLast":[1,25], "spousePriorLast":[1,26],

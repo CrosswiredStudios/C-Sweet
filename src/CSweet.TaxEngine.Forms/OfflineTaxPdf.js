@@ -274,6 +274,7 @@ const TaxPdf = (() => {
     CashMethod.verify(data);
     verifyDeductions(data,docs,attachments);
     MemberReceipts.verify(data,docs,attachments);
+    BusinessActivity.verify(data,docs,attachments);
     return archive(data,append=>{
       for(const [doc,entries] of Object.entries(docs)) append(doc,fill(data,doc,entries));
       for(const page of attachments) append(page.id,statement(page));
@@ -305,6 +306,7 @@ const TaxPdf = (() => {
         throw Error("Check the partnership forms and assembly edition.");
       verifyDeductions(data,docs,attachments);
       MemberReceipts.verify(data,docs,attachments);
+      BusinessActivity.verify(data,docs,attachments);
       checkBusinessSet(data,docs,statements);
     } else if(data.caseTitle!=="personal "+rules.year || !docs["1040"] || !docs.CA540 ||
         Object.keys(docs).length!==Object.keys(data.lines).length || statements.size)
@@ -347,6 +349,7 @@ const TaxPdf = (() => {
           if(!pages.length) throw Error("Missing return pages on "+doc+".");
           group.push({doc,kind,pages,entries,plan});
           if(rule.memberStatement) appendStatement(memberCopy(rule.memberStatement,i));
+          if(kind==="K1") appendStatement(memberCopy(rules.businessActivity.member,i));
         }
       }
       additional.forEach(appendStatement);
@@ -400,8 +403,7 @@ const TaxPdf = (() => {
       checkCenter(data,docs[fed]);
       const amount=String(data.lines[fed]["1"]), id=entry(fed,"ssn");
       if(entry(fed,"1")!==amount || entry(ca,"1b")!==amount || id!==entry(ca,"ssn") ||
-          hasQbi!==!!page || entry(fed,"codeZ")!==(hasQbi?"Z*":undefined) ||
-          entry(fed,"statement")!==(hasQbi?"STMT":undefined) ||
+          hasQbi!==!!page ||
           (page && (page.memberIndex!==i || page.memberId!==id)))
         throw Error("Check each member’s K-1 and statement before printing.");
     }

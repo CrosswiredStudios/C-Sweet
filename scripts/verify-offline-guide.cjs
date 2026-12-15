@@ -1202,6 +1202,44 @@ async function verify(page, sample) {
         }
         if(!electing) {
             const field=id=>page.locator("#"+id);
+            assert.match(await field("paperReview").innerText(),/item N/);
+            assert.match(await field("paperReview").innerText(),/item J/);
+            await field("zero704").check();
+            assert(await output.isHidden());
+            await field("activityMode").selectOption("direct");
+            assert(await output.isHidden());
+            assert.equal(await field("activityGross0").inputValue(),"18000");
+            assert.equal(await field("activityGross1").inputValue(),"12000");
+            await review.click();
+            assert.match(await error.innerText(),/Verify the code AJ/);
+            await field("activityVerified").check();
+            await review.click();
+            assert.equal(await error.innerText(),"");
+            assert.doesNotMatch(await field("paperReview").innerText(),/item N|item J/);
+            const names=await order.locator("li").allTextContents();
+            assert.equal(names[3],"Page 9 · Code AJ · member 1");
+            assert.equal(names[6],"Page 12 · Code AJ · member 2");
+            assert(names.includes("Page 15 · Schedule K · code AJ totals"));
+            await savePrint(page,"US",15,true);
+            const activityZip=await download(page,copies.first(),"2025-member-01-review.zip");
+            assert(activityZip.includes("Federal/ActivityAJ-01-review.pdf"));
+            assert(!activityZip.includes("ActivityAJ-02") && !activityZip.includes("ScheduleK-AJ"));
+            await field("activityMode").selectOption("entered");
+            assert(!(await field("activityVerified").isChecked()));
+            await field("activityGross0").fill("17000");
+            await field("activityGross1").fill("13000");
+            assert(await field("activityVerified").isDisabled());
+            await field("activityGross0").fill("18000");
+            await field("activityGross1").fill("12000");
+            await field("activityVerified").check();
+            await review.click();
+            assert.equal(await error.innerText(),"");
+            await field("activityGross1").fill("12001");
+            assert(await output.isHidden());
+            assert(await field("activityVerified").isDisabled());
+            assert(!(await field("activityVerified").isChecked()));
+            await field("activityMode").selectOption("direct");
+            await field("activityVerified").check();
             await field("receiptMode").selectOption("direct");
             assert(await output.isHidden());
             assert.equal(await field("receiptShare0").inputValue(),"18000.00");
@@ -1349,6 +1387,10 @@ async function verify(page, sample) {
     assert.equal(await page.locator("#pdfError").textContent(), "");
     assert.equal(await choice.inputValue(), "");
     if (business) {
+        assert(!(await page.locator("#zero704").isChecked()));
+        assert.equal(await page.locator("#activityMode").inputValue(),"separate");
+        assert.equal(await page.locator("#activityGross0").inputValue(),"");
+        assert(!(await page.locator("#activityVerified").isChecked()));
         assert.equal(await page.locator("#receiptMode").inputValue(),"separate");
         assert.equal(await page.locator("#receiptShare0").inputValue(),"");
         assert.equal(await page.locator("#scheduleBMode").inputValue(),"manual");

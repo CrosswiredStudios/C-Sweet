@@ -56,6 +56,21 @@ public sealed partial class BankAccountsRenderingTests
             End of review · business 2025 south · 1 state worksheets
             """);
         var kit = ServiceKit(title, sample, reply);
+        var policy = kit.GetProperty("assembly").GetProperty("businessActivity");
+        Assert.Equal("single-ordinary-trade-v1", policy.GetProperty("method").GetString());
+        Assert.Equal("AJ*", policy.GetProperty("marker").GetString());
+        Assert.Equal("STMT", policy.GetProperty("reference").GetString());
+        Assert.Contains("2025", policy.GetProperty("source").GetString());
+        var k1 = kit.GetProperty("maps").GetProperty("K1");
+        Assert.EndsWith("f1_93[0]", k1.GetProperty("codeAJ")[0].GetString());
+        Assert.EndsWith("f1_94[0]", k1.GetProperty("statementAJ")[0].GetString());
+        Assert.False(kit.TryGetProperty("activityShares", out _));
+        Assert.False(kit.TryGetProperty("zero704", out _));
+        var stateK1 = kit.GetProperty("maps").GetProperty("CAK1");
+        Assert.EndsWith("f1_32[0]", k1.GetProperty("net704Begin")[0].GetString());
+        Assert.EndsWith("f1_33[0]", k1.GetProperty("net704End")[0].GetString());
+        Assert.EndsWith("2006A", stateK1.GetProperty("net704Begin")[0].GetString());
+        Assert.EndsWith("2006B", stateK1.GetProperty("net704End")[0].GetString());
         var filing = kit.GetProperty("assembly").GetProperty("partnershipFiling");
         Assert.Equal(10, filing.GetProperty("requiredReturns").GetInt32());
         Assert.Equal(100, filing.GetProperty("maxPaperPartners").GetInt32());
@@ -82,6 +97,8 @@ public sealed partial class BankAccountsRenderingTests
             Assert.Equal(21000, corrected.GetProperty("K1-01").GetProperty("14c").GetInt32());
             Assert.Equal(9000, corrected.GetProperty("K1-02").GetProperty("14c").GetInt32());
         }
+        Amount("1065", policy.GetProperty("income").GetString()!, 30000);
+        Amount("1065", policy.GetProperty("deductions").GetString()!, 10000);
         Amount("1065", "14", 1000);
         Amount("1065", "23", 20000);
         Amount("1065", "M1_9", 20000 + service);

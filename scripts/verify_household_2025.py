@@ -55,9 +55,10 @@ def expectation(allocated=False):
             addition = dollars(annual * share)
             net = income + payment
             capital = dollars(ending * share)
-            entity[f"K1-{i:02}"] = dict(f1_28=income, f1_31=capital, f1_34=income,
+            entity[f"K1-{i:02}"] = dict(f1_28=income, f1_31=capital, f1_32=0, f1_33=0, f1_34=income,
+                                         Line20="Z*", f1_92="STMT", f1_93="AJ*", f1_94="STMT",
                                          f1_37=payment, f1_39=payment, f1_60=net, f1_62=([21000, 9000][i-1] if allocated and side == "south" else dollars(sales*share)))
-            entity[f"CAK1-{i:02}"] = {2009: income, 2011: capital, 2012: income, 2013: addition,
+            entity[f"CAK1-{i:02}"] = {"2006A": 0, "2006B": 0, 2009: income, 2011: capital, 2012: income, 2013: addition,
                                        2014: dollars(california * share), 2034: payment or None, 3073: addition,
                                        3077: dollars((withdrawn+1000-debt)*share)}
             if i == 1:
@@ -139,7 +140,7 @@ def compare(output, expected, label):
     # zeros in some IRS editions. Match strictly and reject ambiguity.
     fields = PdfReader(io.BytesIO(output), strict=True).get_fields()
     for key, number in expected.items():
-        if isinstance(key, int):
+        if isinstance(key, int) or key in ("2006A","2006B"):
             names = [n for n in fields if n.endswith(("_" + str(key), " - " + str(key)))]
         else:
             names = [n for n in fields if n.endswith("." + key + "[0]")]
@@ -147,6 +148,10 @@ def compare(output, expected, label):
             raise ValueError(f"{label} {key} missing or ambiguous")
         value = str(fields[names[0]].get("/V", ""))
         # A member with no payments has an unused California K-1 line 4c.
+        if isinstance(number, str):
+            if value != number:
+                raise ValueError(f"{label} {key} expected {number}, found {value!r}")
+            continue
         if number is None:
             if value:
                 raise ValueError(f"{label} {key} unexpected entry")

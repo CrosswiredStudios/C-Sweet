@@ -278,6 +278,23 @@ def validate(profile, business=False):
             "totalNet":"K14a", "totalGross":"K14c", "ordinary":"1", "services":"4c", "receipts":"1c"
         }, "Check nonfarm earnings and gross income codes")
         validate_member_instructions(rules["memberInstructions"], profile["Year"])
+        balances = rules["unrecognizedBalances"]
+        require(balances["method"] == "verified-zero-704c-v1" and
+                balances["federal"] == f"https://www.irs.gov/pub/irs-prior/i1065--{profile['Year']}.pdf#page=35" and
+                balances["state"] == f"https://www.ftb.ca.gov/forms/{profile['Year']}/{profile['Year']}-568-booklet.html" and
+                all(balances[doc] == ["net704Begin","net704End"] and
+                    [profile["FilingFields"][doc][key] for key in balances[doc]] == slots
+                    for doc, slots in [("K1", [[1,46],[1,47]]), ("CAK1", [[2,10],[2,11]])]),
+                "Check beginning and ending 704(c) balances")
+        require(rules["businessActivity"] == {
+            "method":"single-ordinary-trade-v1",
+            "source":f"https://www.irs.gov/pub/irs-prior/i1065--{profile['Year']}.pdf#page=60",
+            "income":"8", "deductions":"22", "ordinary":"23", "memberOrdinary":"1",
+            "marker":"AJ*", "reference":"STMT", "first":["codeZ","statement"], "second":["codeAJ","statementAJ"],
+            "entity":"ScheduleK-AJ", "member":"ActivityAJ"
+        } and profile["FilingFields"]["K1"]["codeAJ"] == [1,102] and
+            profile["FilingFields"]["K1"]["statementAJ"] == [1,103],
+            "Check the federal business activity statement and box 20 columns")
         receipts = rules["memberReceipts"]
         require(receipts["method"] == "year-end-interest-v1" and receipts["line"] == "20c" and
                 receipts["columns"] == ["20cFed", "20cCA"] and receipts["marker"] == "See attached" and
@@ -285,7 +302,7 @@ def validate(profile, business=False):
                 set(profile["MemberReceiptFields"]) == {"CAK1"} and
                 set(profile["MemberReceiptFields"]["CAK1"]) == set(receipts["columns"]),
                 "Check member receipts and supplemental columns")
-        require(rules["federalStatements"] == ["1065-21", "ScheduleK-20c"] and
+        require(rules["federalStatements"] == ["1065-21", "ScheduleK-20c", "ScheduleK-AJ"] and
                 rules["stateStatements"] == ["CA568-B21"], "Check return statements")
     else:
         require(rules["partnershipLoss"] == {

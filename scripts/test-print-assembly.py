@@ -297,6 +297,24 @@ class AnnualPrintOrder(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "member forms"):
             PrintAssembly(self.profile)
 
+    def test_member_business_activity_columns(self):
+        for section, key, bad in (("businessActivity", "income", "14c"),
+                                  ("businessActivity", "marker", "AG*"),
+                                  ("businessActivity", "member", "StatementA"),
+                                  ("unrecognizedBalances", "method", "assumed-zero"),
+                                  ("unrecognizedBalances", "K1", ["net704End","net704Begin"])):
+            with self.subTest(section=section, key=key):
+                copy = json.loads(json.dumps(self.profile))
+                copy["BusinessAssembly"][section][key] = bad
+                with self.assertRaisesRegex(ValueError, "business activity|704"):
+                    PrintAssembly(copy)
+        for doc in ("K1", "CAK1"):
+            copy = json.loads(json.dumps(self.profile))
+            fields = copy["FilingFields"][doc]
+            fields["net704Begin"] = fields["net704End"]
+            with self.assertRaisesRegex(ValueError, "704"):
+                PrintAssembly(copy)
+
     def test_wrong_attachment(self):
         self.profile["BusinessAssembly"]["federal"][1]["memberStatement"] = "ScheduleK-20c"
         with self.assertRaisesRegex(ValueError, "member attachment"):

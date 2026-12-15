@@ -66,6 +66,7 @@ For each row, confirm the agency sources, interview questions, calculation and l
 - [ ] **Allocation rows** · Follow the [annual allocation row checks](finance-annual-rules.md#annual-allocation-rows) for Form 8582 and FTB 3801. Verify the number and printed order of rows for each year. Include two rentals and two losing partnerships, different state activity counts and overflows.
 - [ ] **Owner-approved K-1 imports** · Compare the target year's 1065, 568 and Schedule E rules for signed income, payments, box 14 and California adjustments. Reconcile the new projection with both entity replies and the manual household control. Only after review, register the edition and rule revision in TaxPrep’s `MemberWorkflows.json` and enable the corresponding Finance controls. Leave `Qbi` null until Statement A, Schedule SE and Form 8995 match the manual control. Replay all `MemberImport2025` scenarios with target-year data and retain the cross-year rejection. For `gross-income-by-filer`, review the allocation rule, verify the owner’s gross amounts against the new box 14 instructions, test a gross-only correction and reconcile both ownership cases through the printed PDFs. Keep the single-business option if only that path has passed.
 - [ ] **Separate passive balances** · Follow the [annual passive loss checks](finance-annual-rules.md#annual-passive-loss-checks). Reconcile both jurisdictions’ prior balances, service payments, K-1 offsets and the new ending balances by activity.
+- [ ] **Business activity and section 704(c)** · Recheck [partnership disclosures](finance-annual-rules.md#check-the-partnership-disclosures) against the new IRS and FTB instructions. Verify both code slots with and without Statement A, independent AJ allocations for a profit and a loss, statement order, recipient isolation, and the two agencies’ beginning and ending balance fields. Enable each method only after comparing the saved and printed forms.
 - [ ] **K-1 item C** · Review the target Form 1065 instructions, [service centers](https://www.irs.gov/filing/where-to-file-your-taxes-for-form-1065), electronic entry, paper eligibility and K-1 field placement. Update `BusinessAssembly.filingCenter` and `FilingFields.K1.center` together. Check named, blank and large rosters, member-only ZIPs, electronic, paper and manual choices. Verify that a filing method never changes submission history.
 - [ ] **LLC delivery** · [Recheck the partnership filing rules](finance-annual-rules.md#updating-partnership-filing-instructions) for the target year. Verify the form answers, electronic filing thresholds, signatures, printed destinations, waiver and payment routes. Compare with the prior year independently of personal returns.
 - [ ] **Paper checklist** · Recheck the [IRS Form 1040 addresses](https://www.irs.gov/filing/where-to-file-addresses-for-taxpayers-and-tax-professionals-filing-form-1040), [FTB directory](https://www.ftb.ca.gov/help/contact/mailing-addresses.html) and both annual instructions. Review `PersonalAssembly.postal` including the balance lines, vouchers, signatures, method choices, USPS scope, mandatory e-pay and any conflicting sources. Confirm that address changes, split refunds, already-submitted returns, private checklist printing and cleanup are tested.
@@ -114,7 +115,7 @@ The configuration table also compares individual workflows inside the two assemb
 | Inventory | 2025 | 2026 |
 | --- | --- | --- |
 | TaxPrep rule revision | 7 | 1 |
-| Forms revision | 31 | 3 |
+| Forms revision | 32 | 3 |
 | Pinned public sources | 37 | 13 |
 | Partnership interview | reviewed r5 | absent |
 | Official transfer bundle | present | absent |
@@ -129,9 +130,10 @@ The configuration table also compares individual workflows inside the two assemb
 | --- | --- | --- | --- |
 | Business · `activityCodes` | `partnership-activity-v1` | absent | Review for 2026 |
 | Business · `annualTax` | `fixed-profit-or-loss-shares-v2` | absent | Review for 2026 |
+| Business · `businessActivity` | `single-ordinary-trade-v1` | absent | Review for 2026 |
 | Business · `cashLoss` | `current-nonfarm-fixed-v1` | absent | Review for 2026 |
 | Business · `federal` | 4 entries | absent | Review for 2026 |
-| Business · `federalStatements` | 2 entries | absent | Review for 2026 |
+| Business · `federalStatements` | 3 entries | absent | Review for 2026 |
 | Business · `filingCenter` | `partnership-item-c-v1` | absent | Review for 2026 |
 | Business · `memberInstructions` | `member-instructions-v1` | absent | Review for 2026 |
 | Business · `memberReceipts` | `year-end-interest-v1` | absent | Review for 2026 |
@@ -140,6 +142,7 @@ The configuration table also compares individual workflows inside the two assemb
 | Business · `servicePayments` | `ordinary-services-v1` | absent | Review for 2026 |
 | Business · `state` | 2 entries | absent | Review for 2026 |
 | Business · `stateStatements` | 1 entry | absent | Review for 2026 |
+| Business · `unrecognizedBalances` | `verified-zero-704c-v1` | absent | Review for 2026 |
 | Household · `dependentCare` | `work-related-care-v1` | absent | Review for 2026 |
 | Household · `dependents` | `qualifying-child-v1` | absent | Review for 2026 |
 | Household · `deposit` | present | absent | Review for 2026 |
