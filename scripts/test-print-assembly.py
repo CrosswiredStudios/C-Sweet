@@ -169,6 +169,26 @@ class AnnualPrintOrder(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "outside basis"):
             validate(self.profile, False)
 
+    def test_usps_routes_match_the_reviewed_agency_destinations(self):
+        us, ca = self.profile["PersonalAssembly"]["postal"]["forms"]
+        self.assertEqual(us["withoutPayment"], ["Department of the Treasury", "Internal Revenue Service", "Ogden, UT 84201-0002"])
+        self.assertEqual(us["withPayment"], ["Internal Revenue Service", "P.O. Box 931000", "Louisville, KY 40293-1000"])
+        self.assertEqual(ca["withoutPayment"], ["Franchise Tax Board", "PO Box 942840", "Sacramento, CA 94240-0001"])
+        self.assertEqual(ca["withPayment"], ["Franchise Tax Board", "PO Box 942867", "Sacramento, CA 94267-0001"])
+        self.assertEqual((us["sign"], ca["sign"]), ("page 2", "side 6"))
+
+    def test_rejects_unsupported_postal_terms(self):
+        rule = self.profile["PersonalAssembly"]["postal"]["forms"][1]
+        for key, value in [("route","enclosure"), ("line","37"), ("withCheck","efile"),
+                           ("source","https://www.ftb.ca.gov.example.org/"),
+                           ("instructions","https://www.ftb.ca.gov/forms/2024/"), ("withPayment",rule["withoutPayment"])]:
+            with self.subTest(key=key):
+                original = rule[key]
+                rule[key] = value
+                with self.assertRaisesRegex(ValueError, "postal"):
+                    validate(self.profile, False)
+                rule[key] = original
+
     def test_active_loss_placement_and_schedule_se_stop_are_reviewed_together(self):
         rules = self.profile["PersonalAssembly"]["partnershipLoss"]["nonpassive"]
         for key, value in (("method","partial"), ("scheduleELoss","g"), ("seStop","12")):

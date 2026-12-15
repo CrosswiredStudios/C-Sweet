@@ -56,6 +56,16 @@ In the **2025** personal case, request `official forms`. Extract the original ZI
 
 These are unencrypted review copies. Editing an individual PDF does not update either combined copy. After a correction, regenerate both sets and check every page at actual size, including the copy behind Form 540. Supply the required W-2 copies, corrections, missing fields, supporting statements, signatures and any IP PINs separately. Verify deadlines, payments, the accepted filing channel and current mailing instructions before using the results. Each LLC still needs its own separate return. No submission is sent.
 
+### Paper filing checklist for a California household
+
+In the extracted 2025 guide, finish the personal identity step and review the entries. Under **Paper filing checklist** choose a filing plan independently for each return. Use this only for standard original individual returns mailed from California by USPS. If a return was already submitted, check the receipt and status first. The guide does not submit a return or track an envelope.
+
+If the return shows a balance, choose the payment method in the payment section above first. Check each reminder against the completed originals. Verify identity, signatures, any applicable filing-year IP PIN, W-2 attachments and the current federal copy behind the California forms. Recount after adding a form such as Form 8888. Use **Print private checklist** for your records. Leave it out of the envelope. It contains no names, IDs, bank details or amounts. The number of pages refers to the base print review. Keep each completed return and proof of mailing separately.
+
+The [IRS Form 1040 directory](https://www.irs.gov/filing/where-to-file-addresses-for-taxpayers-and-tax-professionals-filing-form-1040) distinguishes whether payment is enclosed. The [2025 Form 540 instructions](https://www.ftb.ca.gov/forms/2025/2025-540-instructions.html) distinguish a balance due from a refund or zero balance. The [FTB address directory](https://www.ftb.ca.gov/help/contact/mailing-addresses.html) uses payment enclosure. If Form 540 shows a balance and no payment goes in the envelope, verify the destination with the FTB. The guide withholds that address. Check mandatory electronic payment and never pay twice.
+
+Verify the current addresses before mailing. Changing the payment method clears that return's confirmations. Editing identities or calculations removes the old checklist. Earlier downloads and printed copies do not update. Use completed official forms and applicable agency instructions. A checked list is not proof of filing or authorization to file a substitute form.
+
 ### Personal payments and refunds
 
 Reconcile payments separately for the IRS and California using the original confirmations and account records. If filing jointly, check both spouses’ records. Exclude processing fees, LLC payments and amounts already included elsewhere. Use zero for an absent payment. Each worksheet replaces the previous breakdown.
@@ -276,13 +286,13 @@ Use **Member review copies** for a separate archive for one member. Never give a
 
 #### Recipient instructions
 
-With Finance forms revision 26, choose **Member review copies** after entering private identification. In that member's ZIP, review `Federal/K1Guide-NN-review.pdf` and `California/CAK1Guide-NN-review.pdf` beside the corresponding K-1s. The two pages cover the supported items, including any reported service payments, distribution codes, Statement A, California annual tax or line 20c receipts. They never show names, tax IDs or dollar amounts. The K-1s themselves contain private information.
+With Finance forms revision 27, choose **Member review copies** after entering private identification. In that member's ZIP, review `Federal/K1Guide-NN-review.pdf` and `California/CAK1Guide-NN-review.pdf` beside the corresponding K-1s. The two pages cover the supported items, including any reported service payments, distribution codes, Statement A, California annual tax or line 20c receipts. They never show names, tax IDs or dollar amounts. The K-1s themselves contain private information.
 
 The [IRS instructions for partnerships](https://www.irs.gov/pub/irs-prior/i1065--2025.pdf#page=31) and the [California LLC booklet](https://www.ftb.ca.gov/forms/2025/2025-568-booklet.html) describe furnishing instructions to recipients. Check each final item before issuing any copies. For additional items or any manual change, also provide the applicable [federal partner instructions](https://www.irs.gov/pub/irs-prior/i1065sk1--2025.pdf) and [California member instructions](https://www.ftb.ca.gov/forms/2025/2025-568-k-1-instructions.html). The private guides stay out of the LLC's federal and California print sets.
 
 ### California annual LLC tax
 
-Use 2025 forms revision 26 with TaxPrep 0.40.0. Review one LLC at a time. The interview records the payment and the deduction separately. A Form 3522 payment alone never creates an adjustment.
+Use 2025 forms revision 27 with TaxPrep 0.40.0. Review one LLC at a time. The interview records the payment and the deduction separately. A Form 3522 payment alone never creates an adjustment.
 
 1. Check the ledger against [Form 1065 line 14](https://www.irs.gov/pub/irs-prior/i1065--2025.pdf). When line 14 is positive, enter `state CA annualtax 800` only if that deduction includes the full annual tax for this LLC. Enter `state CA annualtax 0` if it includes none. Review partial deductions, prior years, fees, estimates, penalties and different allocations separately. Verify the cash books, the nonzero federal ordinary profit or loss and the fixed interests. Use the fixed loss shares when the federal result is a loss. If the addback creates California profit and the two percentages differ, review the allocation separately. Run `records checked` again.
 2. For $1,000 of federal taxes including that $800, verify $200 of taxes on the [Form 568](https://www.ftb.ca.gov/forms/2025/2025-568-booklet.html) Schedule B expense statement. Check the $800 increase to California ordinary income and the M-1 reconciliation. Book profit and ending capital stay unchanged. With a 60/40 profit split, check $480 and $320 on the respective California K-1s and member statements. Verify line 1 columns (b), (c) and (d), line 18c and the resident answer to question H. Column (e) stays blank for the supported resident individuals.

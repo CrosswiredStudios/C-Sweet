@@ -1,9 +1,61 @@
 {
   "Year": 2025,
   "Schema": 1,
-  "Revision": 26,
+  "Revision": 27,
   "PersonalAssembly": {
-    "year": 2025, "revision": 12,
+    "year": 2025, "revision": 13,
+    "postal": {
+      "method": "original-resident-usps-v1",
+      "state": "CA",
+      "forms": [
+        {
+          "form": "1040",
+          "agency": "Federal",
+          "title": "Form 1040",
+          "sign": "page 2",
+          "line": "37",
+          "withCheck": "check",
+          "voucher": "1040V",
+          "route": "enclosure",
+          "source": "https://www.irs.gov/filing/where-to-file-addresses-for-taxpayers-and-tax-professionals-filing-form-1040",
+          "instructions": "https://www.irs.gov/pub/irs-prior/i1040gi--2025.pdf#page=67",
+          "withPayment": [
+            "Internal Revenue Service",
+            "P.O. Box 931000",
+            "Louisville, KY 40293-1000"
+          ],
+          "withoutPayment": [
+            "Department of the Treasury",
+            "Internal Revenue Service",
+            "Ogden, UT 84201-0002"
+          ],
+          "attachments": "Attach the federal W-2 copies and any W-2c corrections to the main return. Include any other required withholding statements. Enter a current filing-year IP PIN by hand for each filer who has one. Never enter a PIN here."
+        },
+        {
+          "form": "CA540",
+          "agency": "California",
+          "title": "Form 540",
+          "sign": "side 6",
+          "line": "114",
+          "withCheck": "paper",
+          "voucher": "CA3582",
+          "route": "balance-and-enclosure",
+          "source": "https://www.ftb.ca.gov/help/contact/mailing-addresses.html",
+          "instructions": "https://www.ftb.ca.gov/forms/2025/2025-540-instructions.html",
+          "withPayment": [
+            "Franchise Tax Board",
+            "PO Box 942867",
+            "Sacramento, CA 94267-0001"
+          ],
+          "withoutPayment": [
+            "Franchise Tax Board",
+            "PO Box 942840",
+            "Sacramento, CA 94240-0001"
+          ],
+          "attachments": "Include all six sides. Attach state W-2 copies and any W-2G copies to the lower front. Include Forms 1099, 592-B and 593 with California withholding. Confirm the addresses for the standard Form 540."
+        }
+      ]
+    },
     "partnershipLoss": {
       "method": "cash-outside-basis-v3", "stateExpense": "18c",
       "nonpassive": {"method": "fully-covered-v1", "scheduleELoss": "i", "seStop": "4c"},

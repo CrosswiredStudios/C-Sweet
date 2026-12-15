@@ -39,6 +39,29 @@ const checkArchives=async(data,docs,person)=>{
     await checkPayments(data,docs,person,save);
     await save("",TaxPdf.bundle(data,docs,pages));
     const sets=TaxPdf.printSets(data,docs,{},pages);
+    if(!data.business) {
+        const mail=(form,method)=>PaperReview.details(data,docs,sets,form,method);
+        const due=TaxPayments.balances(data,docs);
+        assert.throws(()=>mail("CA568","paper"));
+        for(const form of ["1040","CA540"]) {
+            const federal=form==="1040";
+            const owing=due.some(e=>e.rule.form===form);
+            const route=mail(form,owing?(federal?"check":"paper"):"");
+            assert.equal(route.address.at(-1),federal?
+                (owing?"Louisville, KY 40293-1000":"Ogden, UT 84201-0002"):
+                (owing?"Sacramento, CA 94267-0001":"Sacramento, CA 94240-0001"));
+            assert.equal(route.steps.some(s=>s.includes("Both spouses")),data.joint);
+            if(!federal) assert.equal(route.steps.some(s=>s.includes("Include the updated federal")),sets.copy);
+            if(owing) {
+                for(const invalid of ["","efile","other"]) assert(!mail(form,invalid).address);
+                for(const pay of ["paid","online"]) {
+                    const review=mail(form,pay);
+                    if(federal) assert.equal(review.address.at(-1),"Ogden, UT 84201-0002");
+                    else assert(review.stop.includes("Confirm the destination"));
+                }
+            } else assert.throws(()=>mail(form,"paper"));
+        }
+    } else assert.throws(()=>PaperReview.details(data,docs,sets,"CA540","paper"));
     for(const [suffix,group] of [["US",sets.federal],["CA",sets.california]]) {
         fs.writeFileSync(process.argv[2]+"."+suffix+".pdf",TaxPdf.printCopy(data,group));
     }
@@ -1318,6 +1341,7 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
         "__OFFLINE_SOCIAL_SECURITY__", SOURCE.with_name("OfflineSocialSecurity.js").read_text(encoding="utf-8")).replace(
         "__OFFLINE_INSTALLMENTS__", SOURCE.with_name("OfflineInstallments.js").read_text(encoding="utf-8")).replace(
         "__OFFLINE_RENTER__", SOURCE.with_name("OfflineRenterCredit.js").read_text(encoding="utf-8")).replace(
+        "__OFFLINE_PAPER__", SOURCE.with_name("OfflinePaper.js").read_text(encoding="utf-8")).replace(
         "__OFFLINE_PAYMENTS__", SOURCE.with_name("OfflinePayments.js").read_text(encoding="utf-8")).replace(
         "__OFFLINE_REFUND__", SOURCE.with_name("OfflineRefund.js").read_text(encoding="utf-8"))
     script = template.split("<script>")[1].split("</script>")[0]

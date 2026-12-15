@@ -194,6 +194,9 @@ public sealed partial class BankAccountsRenderingTests
         Assert.Contains("MinimumTax.mount(", page);
         Assert.Contains("TaxRefund.mount(", page);
         Assert.Contains("TaxPayments.mount(", page);
+        Assert.Contains("PaperReview.mount(", page);
+        Assert.DoesNotContain("__OFFLINE_PAPER__", page);
+        Assert.Contains("Print private checklist", page);
         Assert.Contains("TaxResidence.mount(", page);
         Assert.Contains("RenterCredit.mount(", page);
         Assert.Contains("Installments.mount(", page);
@@ -217,6 +220,13 @@ public sealed partial class BankAccountsRenderingTests
         Assert.Contains("TaxPdf.printCopy(data,group)", page);
         var assembly = data.RootElement.GetProperty("assembly");
         Assert.Equal(2025, assembly.GetProperty("year").GetInt32());
+        var postal = assembly.GetProperty("postal");
+        Assert.Equal("original-resident-usps-v1", postal.GetProperty("method").GetString());
+        Assert.Equal("CA", postal.GetProperty("state").GetString());
+        Assert.Equal(new[] { "1040", "CA540" },
+            postal.GetProperty("forms").EnumerateArray().Select(r => r.GetProperty("form").GetString()));
+        Assert.Equal(new[] { "37", "114" },
+            postal.GetProperty("forms").EnumerateArray().Select(r => r.GetProperty("line").GetString()));
         var residence = assembly.GetProperty("residence");
         Assert.Equal(2024, residence.GetProperty("priorYear").GetInt32());
         var rent = residence.GetProperty("renter");

@@ -13,6 +13,31 @@ from pypdf.generic import ArrayObject, DecodedStreamObject, DictionaryObject, In
 from official_pdf import pdf_token, require
 
 
+def validate_postal(profile, rules):
+    postal = rules["postal"]
+    year = rules["year"]
+    require(postal["method"] == "original-resident-usps-v1" and postal["state"] == "CA"
+            and len(postal["forms"]) == 2, "Check postal scope")
+    payments = profile["Payments"]
+    require(payments["year"] == year, "Check postal payment year")
+    methods = [("1040", "enclosure", "check", "1040V", "www.irs.gov"),
+               ("CA540", "balance-and-enclosure", "paper", "CA3582", "www.ftb.ca.gov")]
+    for rule, (form, route, check, voucher, host) in zip(postal["forms"], methods):
+        match = [p for p in payments["personal"] if p["form"] == form]
+        require(len(match) == 1 and rule["form"] == form and rule["route"] == route and
+                rule["line"] == match[0]["due"] and rule["withCheck"] == check and
+                rule["voucher"] == match[0]["voucher"] == voucher, "Check postal balance routing")
+        require(all(rule[k].startswith("https://" + host + "/") and "?" not in rule[k]
+                    for k in ("instructions", "source")) and str(year) in rule["instructions"],
+                "Check postal instructions and year")
+        require(rule["withPayment"] != rule["withoutPayment"] and
+                all(isinstance(addr, list) and len(addr) in (2, 3) and
+                    all(isinstance(line, str) and line and line.isprintable() for line in addr) and
+                    re.fullmatch(r"[A-Za-z ]+, [A-Z]{2} [0-9]{5}-[0-9]{4}", addr[-1])
+                    for addr in (rule["withPayment"],rule["withoutPayment"])), "Check postal destinations")
+        require(all(rule[k].strip() for k in ("sign","title","agency","attachments")), "Check postal checklist")
+
+
 def validate_installments(rules):
     policy = rules["installments"]
     year = rules["year"]
@@ -263,6 +288,7 @@ def validate(profile, business=False):
                     "Duplicate or invalid instance")
     if business:
         return rules
+    validate_postal(profile, rules)
     taxes = rules["surtaxes"]
     require(taxes == {"medicare": "8959", "investment": "8960", "additionalLines": ["11", "12"], "withholding": "25c"}
             and all({"kind": kind, "sequence": seq, "pages": 1} in us for kind, seq in (("8959","71"), ("8960","72"))),

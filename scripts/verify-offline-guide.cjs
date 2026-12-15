@@ -305,6 +305,9 @@ async function verifyPayments(page) {
     for(const input of await page.locator("#checks input").all()) await input.check();
     await page.locator("#review").click();
     assert.equal(await page.locator("#error").innerText(),"");
+    const paper=page.locator("#paperReview");
+    assert.match(await paper.innerText(),/Complete the identity step/);
+    assert.equal(await paper.locator("select").count(),0);
     assert.match(await federal.innerText(),/\$6,954\.00/);
     assert.match(await state.innerText(),/\$2,474\.00/);
     await federal.locator("summary").click();
@@ -352,7 +355,51 @@ async function verifyPayments(page) {
         await select.selectOption(method);
         assert.equal(await card.locator("input:checked").count(),0);
     }
+    const post=async (card,form,withCheck,expected)=>{
+        const panel=paper.locator('[data-form="'+form+'"]');
+        const period=panel.locator("select"), method=card.locator("select");
+        const checkAll=async()=>{
+            for(const input of await panel.locator("input").all()) await input.check();
+        };
+        const link=panel.getByRole("link",{name:"Current mailing addresses"});
+        assert.equal(await link.getAttribute("rel"),"noreferrer noopener");
+        assert.equal(new URL(await link.getAttribute("href")).hostname,form==="1040"?"www.irs.gov":"www.ftb.ca.gov");
+        await method.selectOption("");
+        await period.selectOption("paper");
+        assert.match(await panel.innerText(),/Choose the payment/);
+        await method.selectOption(withCheck);
+        assert(!(await panel.innerText()).includes(expected));
+        await checkAll();
+        assert((await panel.innerText()).includes(expected));
+        await page.evaluate(()=>{window.print=()=>{window.postText=document.querySelector("#statement").innerText;};});
+        await panel.getByRole("button",{name:"Print private checklist"}).click();
+        const output=await page.evaluate(()=>window.postText);
+        assert(output.includes(expected));
+        assert.doesNotMatch(output,/123456789|123-45-6789|Test Gray|Example Street|6954|2474|5595550123/);
+        assert.equal(await page.locator("#statement").textContent(),"");
+        await panel.locator("input").first().uncheck();
+        assert(!(await panel.innerText()).includes(expected));
+        await checkAll();
+        await method.selectOption("online");
+        assert.equal(await panel.locator("input:checked").count(),0);
+        assert(!(await panel.innerText()).includes(expected));
+        if(form==="1040") {
+            await checkAll();
+            assert.match(await panel.innerText(),/84201-0002/);
+        } else {
+            assert.match(await panel.innerText(),/Confirm the destination/);
+            await method.selectOption("efile");
+            assert.match(await panel.innerText(),/Do not mail another/);
+            assert.equal(await panel.locator("input").count(),0);
+        }
+        await period.selectOption("other");
+        assert.match(await panel.innerText(),/Do not mail a duplicate/);
+        assert.doesNotMatch(await panel.innerText(),/84201-0002|94267-0001|40293-1000/);
+    };
+    await post(federal,"1040","check","40293-1000");
+    await post(state,"CA540","paper","94267-0001");
     await fields[1].fill("Revised");
+    assert.equal(await paper.textContent(),"");
     assert.equal(await box.textContent(),"");
     await page.locator("#clear").click();
     assert.equal(await fields[2].inputValue(),"");
