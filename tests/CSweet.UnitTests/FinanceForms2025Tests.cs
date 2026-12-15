@@ -76,6 +76,8 @@ public sealed partial class BankAccountsRenderingTests
         Assert.DoesNotContain("__TRANSFER__", page);
         Assert.DoesNotContain("__SCRIPT_HASH__", page);
         Assert.DoesNotContain("__OFFLINE_PDF__", page);
+        Assert.DoesNotContain("__OFFLINE_REFUND__", page);
+        Assert.Contains("TaxRefund.mount(", page);
         Assert.Contains("TaxPdf.bundle(data,docs,attachments)", page);
         const string json = "<script type=\"application/json\" id=\"source\">";
         using var data = System.Text.Json.JsonDocument.Parse(page.Split(json)[1].Split("</script>")[0]);
@@ -93,9 +95,23 @@ public sealed partial class BankAccountsRenderingTests
             .Select(e => e.GetString()));
         var us = assembly.GetProperty("federal").EnumerateArray().ToArray();
         Assert.Equal("1040", us.First().GetProperty("kind").GetString());
-        Assert.Equal(new[] { "01","1A","02","03","07","08","13","17","43","47","55","179","858" },
+        Assert.Equal(new[] { "01","1A","02","03","07","08","13","17","43","47","55","56","179","858" },
             us.Skip(1).Select(row => row.GetProperty("sequence").GetString()));
         Assert.Equal(6, assembly.GetProperty("state")[0].GetProperty("pages").GetInt32());
+        var deposit = assembly.GetProperty("deposit");
+        Assert.Equal(3, deposit.GetProperty("federal").GetProperty("count").GetInt32());
+        Assert.Equal(2, deposit.GetProperty("california").GetProperty("count").GetInt32());
+        var split = data.RootElement.GetProperty("splitPlan");
+        if (sample == "single25") Assert.Equal(System.Text.Json.JsonValueKind.Null, split.ValueKind);
+        else
+        {
+            using var form = System.Text.Json.JsonDocument.Parse(split.GetBytesFromBase64());
+            var pages8888 = form.RootElement.GetProperty("print").GetProperty("pages");
+            Assert.Equal(3, pages8888.GetArrayLength());
+            Assert.Equal(System.Text.Json.JsonValueKind.Array, pages8888[0].ValueKind);
+            Assert.Equal(System.Text.Json.JsonValueKind.Null, pages8888[1].ValueKind);
+            Assert.Equal(System.Text.Json.JsonValueKind.Null, pages8888[2].ValueKind);
+        }
         var originals = data.RootElement.GetProperty("originals");
         Assert.Equal(count - 1, originals.EnumerateObject().Count());
         foreach (var form in originals.EnumerateObject())

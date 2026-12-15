@@ -111,7 +111,7 @@ async function verify(page, sample) {
         const copy=await saveForm(page,"B",true);
         assert(copy.includes("/V <"+Buffer.from("Example Bank One").toString("hex")+">"));
         assert((await savePrint(page,"CA",12)).includes(privateName));
-        await fields.at(-1).fill("");
+        await verifyRefund(page,fields.at(-1));
         assert.equal(await page.locator("#printSets button").count(),0);
         assert(await output.isHidden());
         await page.locator("#clear").click();
@@ -454,6 +454,66 @@ async function verify(page, sample) {
     if (sample === "improvements25") assert.equal(await description.inputValue(), "");
     assert(await page.locator("#identity input").evaluateAll(items => items.every(x => !x.value)));
     assert.equal(await page.locator("input:checked").count(), 0);
+}
+
+async function verifyRefund(page,identity) {
+    const box=page.locator("#deposits");
+    await box.locator("summary").click();
+    const federal=box.locator("#deposit-federal"), state=box.locator("#deposit-california");
+    const consent=box.locator("input[type=checkbox]").nth(0), confirm=box.locator("input[type=checkbox]").nth(1);
+    const save=box.getByRole("button",{name:"Save private print copies (.zip)"});
+    const problem=box.getByRole("alert");
+    await federal.selectOption("2");
+    await state.selectOption("1");
+    const account=async(index,number)=>{
+        const group=box.locator("fieldset").nth(index);
+        await group.locator("select").selectOption(index===0?"checking":"savings");
+        const fields=group.locator("input[type=password]");
+        for(const [i,s] of ["010000003","010000003",number,number].entries()) await fields.nth(i).fill(s);
+    };
+    await account(0,"00AAA-019");
+    await account(1,"00941");
+    await account(2,"00CA-004");
+    const first=box.locator("fieldset").first();
+    const amount=first.locator("input:not([type=password])");
+    await amount.fill("7921");
+    await consent.check();
+    await confirm.check();
+    await save.click();
+    assert.match(await problem.innerText(),/positive whole-dollar/);
+    await amount.fill("100");
+    assert(!(await consent.isChecked()) && !(await confirm.isChecked()));
+    assert.match(await box.innerText(),/Account 2 receives \$7,821/);
+    const check=first.locator("input[type=password]").last();
+    await check.fill("999");
+    await confirm.check();
+    await save.click();
+    assert.match(await problem.innerText(),/two entries/);
+    await check.fill("00AAA-019");
+    await confirm.check();
+    await save.click();
+    assert.match(await problem.innerText(),/California attachment/);
+    await consent.check();
+    assert(!await box.evaluate(node=>node.outerHTML.includes("00AAA-019")));
+    const saved=await download(page,save,"2025-private-print.zip");
+    assert.equal(saved.readUInt16LE(saved.length-12),2);
+    assert(saved.includes("Federal/Federal-private-review.pdf") && saved.includes("California/CA-private-review.pdf"));
+    assert(saved.includes(Buffer.from("00CA-004").toString("hex")));
+    assert.equal(await box.locator("input[type=password]").count(),0);
+    assert.equal(await federal.inputValue(),"");
+    assert.equal(await state.inputValue(),"");
+    assert(!(await saveBundle(page,false)).includes(Buffer.from("00CA-004").toString("hex")));
+    assert(!(await savePrint(page,"CA",12)).includes(Buffer.from("00CA-004").toString("hex")));
+    await federal.selectOption("1");
+    await account(0,"Z000-129");
+    await box.getByRole("button",{name:"Clear deposit details"}).click();
+    assert.equal(await box.locator("input[type=password]").count(),0);
+    await federal.selectOption("1");
+    await account(0,"Z000-129");
+    const stale=await box.locator("input[type=password]").last().elementHandle();
+    await identity.fill("");
+    assert.equal(await stale.evaluate(e=>e.value),"");
+    assert.equal(await box.locator("details").count(),0);
 }
 
 async function main() {

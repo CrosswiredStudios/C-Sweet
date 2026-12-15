@@ -20,13 +20,14 @@ BLANKS = {"B":"f1040sb", "A":"f1040sa", "CAAdj":"ca540-ca", "B2":"f1065sb2", "B1
           "S1":"f1040s1", "S1A":"f1040s1a", "E":"f1040se", "8995":"f8995", "1065":"f1065", "K1":"f1065sk1",
           "CA568":"ca568", "CAK1":"ca568-k-1", "8582":"f8582", "CA3801":"ca3801"}
 NS = "{http://ns.adobe.com/xfdf/}"
-ARCHIVE_TEST = r"""
+ARCHIVE_TEST = Path(__file__).with_name("verify-refund.cjs").read_text(encoding="utf-8") + r"""
 const checkArchives=async(data,docs,person)=>{
     const pages=attachmentPages(data,person);
     const fs=require("node:fs");
     async function save(suffix,file) {
         fs.writeFileSync(process.argv[2]+suffix,Buffer.from(await file.arrayBuffer()));
     }
+    await checkRefund(data,docs,save);
     await save("",TaxPdf.bundle(data,docs,pages));
     const sets=TaxPdf.printSets(data,docs,{},pages);
     for(const [suffix,group] of [["US",sets.federal],["CA",sets.california]]) {
@@ -841,7 +842,8 @@ def check_archive(target, data, filled, print_check):
 def verify(folder, forms, sample, jar, browser=False, print_check=False):
     # Only execute the repository's own pure functions. Never run code from an archive.
     template = SOURCE.read_text(encoding="utf-8").replace(
-        "__OFFLINE_PDF__", SOURCE.with_name("OfflineTaxPdf.js").read_text(encoding="utf-8"))
+        "__OFFLINE_PDF__", SOURCE.with_name("OfflineTaxPdf.js").read_text(encoding="utf-8")).replace(
+        "__OFFLINE_REFUND__", SOURCE.with_name("OfflineRefund.js").read_text(encoding="utf-8"))
     script = template.split("<script>")[1].split("</script>")[0]
     sha = base64.b64encode(hashlib.sha256(script.encode()).digest()).decode()
     with zipfile.ZipFile(folder / f"official-{sample}.zip") as z:
@@ -867,7 +869,7 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
             runner = Path(root) / "verify.cjs"
             runner.write_text(script.split("\nfunction start()")[0] + ARCHIVE_TEST + (ROSTER_TEST if roster else TEST), encoding="utf-8")
             target = Path(root) / "review.zip"
-            result = subprocess.run(["node", str(runner), str(target)], input=raw, text=True, encoding="utf-8",
+            result = subprocess.run(["node", str(runner), str(target), sample], input=raw, text=True, encoding="utf-8",
                                     capture_output=True, timeout=30)
             check(result.returncode == 0, f"{sample} offline checks: {result.stderr[-1200:]}")
             transfers = json.loads(result.stdout)
@@ -878,6 +880,8 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
                                           k + "-review.pdf") for k in transfers}
             statements = check_archive(target, data, filled, print_check) if data["business"] else {}
             verify_print_sets(target, sample, data, transfers, filled | statements, print_check)
+            import verify_deposit
+            verify_deposit.verify(target, forms, sample, data, print_check)
             check(("B2" in transfers) == electing, "B-2 must follow the explicit decision")
             optional = {"B2"} if data["business"] else set()
             if data["business"] and "J0" in data["lines"]["K1-01"]:

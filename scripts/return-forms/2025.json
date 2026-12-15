@@ -1,9 +1,14 @@
 {
   "Year": 2025,
   "Schema": 1,
-  "Revision": 6,
+  "Revision": 7,
   "PersonalAssembly": {
-    "year": 2025, "revision": 1,
+    "year": 2025, "revision": 2,
+    "deposit": {
+      "minimum":1, "routingRanges":[[1,12],[21,32]], "accountLength":17,
+      "federal":{"main":"1040","refund":"35a","over":"34","credit":"36","count":3,"split":"8888"},
+      "california":{"main":"CA540","refund":"115","over":"97","credit":"98","count":2}
+    },
     "federal": [
       {"kind":"1040", "pages":2},
       {"kind":"S1", "sequence":"01", "pages":2},
@@ -17,6 +22,7 @@
       {"kind":"EIC", "sequence":"43", "pages":2, "keep":[2]},
       {"kind":"8812", "sequence":"47", "pages":2},
       {"kind":"8995", "sequence":"55", "pages":1},
+      {"kind":"8888", "sequence":"56", "pages":3, "keep":[2,3]},
       {"kind":"4562", "sequence":"179", "pages":3, "instances":["A","B","C"]},
       {"kind":"8582", "sequence":"858", "pages":3}
     ],
@@ -77,7 +83,24 @@
     "fields": {"names": 0, "ssn": 1, "2": 30, "3": 31, "4": 32},
     "no": {"7aNo": 65, "8No": 71}
   },
+  "DepositFields": {
+    "1040": {
+      "split":[2,44,"1"], "route1":[2,46], "checking1":[2,47,"1"], "savings1":[2,48,"2"], "account1":[2,49]
+    },
+    "8888": {
+      "year":[1,0], "names":[1,1], "ssn":[1,2],
+      "deposit1":[1,3], "route1":[1,4], "checking1":[1,5,"1"], "savings1":[1,6,"2"], "account1":[1,7],
+      "deposit2":[1,8], "route2":[1,9], "checking2":[1,10,"1"], "savings2":[1,11,"2"], "account2":[1,12],
+      "deposit3":[1,13], "route3":[1,14], "checking3":[1,15,"1"], "savings3":[1,16,"2"], "account3":[1,17],
+      "total":[1,19]
+    },
+    "CA540": {
+      "deposit1":[5,9], "route1":[5,10], "checking1":[5,11,"Yes"], "savings1":[5,12,"Yes"], "account1":[5,13],
+      "deposit2":[5,14], "route2":[5,15], "checking2":[5,16,"Yes"], "savings2":[5,17,"Yes"], "account2":[5,18]
+    }
+  },
   "Attachments": {
+    "8888": ["f8888", "3EC67F517A0E540815536D520C541A1A0D9D79E6428423033B618B1AB41D8CAD"],
     "B": [
       "f1040sb",
       "DD1EC3719954532BD219343D81385A2ADA3C8E9573FC755A3893F1FBBECC63E2"

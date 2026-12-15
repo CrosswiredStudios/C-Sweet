@@ -324,6 +324,8 @@ def bindings(kind, raw, review):
             name = '540_form_1036 RB'
             state, = [v for v in fields[name]['/_States_'] if v.startswith('/' + value + ' .')]
             register(key, name, state[1:])
+    for key, entry in PROFILE["DepositFields"].get(kind, {}).items():
+        widget(key, *entry)
     return result
 
 

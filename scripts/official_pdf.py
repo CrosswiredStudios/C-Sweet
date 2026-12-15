@@ -113,6 +113,11 @@ def compile_plan(kind, raw, bindings):
                 fields=fields)
     for key, field in fields.items():
         if field.get("comb"):
+            if kind in ("1040", "8888") and re.fullmatch(r"(route|account)[123]", key):
+                cells = 9 if key.startswith("route") else 17
+                require(field["limit"] == cells and
+                        all(abs(w["w"]-14.4*cells) < 0.1 for w in field["widgets"]), "Bank box geometry")
+                continue
             require(kind == "1040" and key in ("ssn", "spouseSsn", "ssn0", "ssn1")
                     and field["limit"] == 9, "Unreviewed comb layout")
             # Tied to the pinned 2025 original, in points from the widget edge.

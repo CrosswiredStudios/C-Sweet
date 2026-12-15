@@ -9,7 +9,7 @@ namespace CSweet.TaxEngine.Forms;
 
 public static partial class ReturnForms2026
 {
-    private const string OfficialPin = "E0C53D80509F16509C3B825AD35A4631E36AF8BF37274AF48D0AC409AD50CA77";
+    private const string OfficialPin = "33A3AE05414B5629DA7FBBB964495BF44B59371DA71B3861BDDFCE0457010F8B";
     private const string Witness = "CA-W2/1 ", WagePayments = "CA-W2/2 ", SchedulePayments = "CA-E/2 ";
 
     private const string ScheduleWitness = "CA-E/1 ", Roster = "CA-ROWS/1 ", EntityWitness = "CA-LLC/1 ";
@@ -354,11 +354,21 @@ public static partial class ReturnForms2026
                 plan = Encoding.UTF8.GetBytes(ReadSource(source, kind + ".plan.json"))
             };
         });
+        var assembly = JsonSerializer.Deserialize<JsonElement>(ReadSource(source, "assembly.json"))
+            .GetProperty(business ? "business" : "personal");
+        // Include page artwork only for a possible split. Bank details never
+        // enter the interview packet or the editable form collection.
+        byte[]? splitPlan = null;
+        if (!business)
+        {
+            var deposit = assembly.GetProperty("deposit");
+            var us = deposit.GetProperty("federal");
+            if (lines["1040"].GetValueOrDefault("35a") >= 2 * deposit.GetProperty("minimum").GetInt32())
+                splitPlan = Encoding.UTF8.GetBytes(ReadSource(source, us.GetProperty("split").GetString() + ".plan.json"));
+        }
         var data = JsonSerializer.Serialize(new
         {
-            partnershipReview,
-            assembly = JsonSerializer.Deserialize<JsonElement>(ReadSource(source, "assembly.json"))
-                .GetProperty(business ? "business" : "personal"),
+            partnershipReview, assembly, splitPlan,
             rentalAllowanceStart = Limits.PassiveCeiling - Limits.PassiveMaximum / Limits.PassiveRate,
             stateOnlyScheduleA = lines.TryGetValue("A", out var scheduleA) &&
                 scheduleA["17"] <= (sheets.First(x => x.Kind == "1040").Get("status") == 2 ? Limits.JointStandard : Limits.SingleStandard),
@@ -381,7 +391,9 @@ public static partial class ReturnForms2026
             using var template = new StreamReader(TransferResource("html"));
             using var start = new StreamWriter(archive.CreateEntry("Start.html").Open(), new UTF8Encoding(false));
             using var writer = new StreamReader(TransferResource("js"));
+            using var refund = new StreamReader(TransferResource("refund.js"));
             var html = template.ReadToEnd().Replace("__OFFLINE_PDF__", writer.ReadToEnd(), StringComparison.Ordinal)
+                .Replace("__OFFLINE_REFUND__", refund.ReadToEnd(), StringComparison.Ordinal)
                 .ReplaceLineEndings("\n");
             var script = html.Split("<script>", StringSplitOptions.None)[1].Split("</script>", StringSplitOptions.None)[0];
             string hash = Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(script)));

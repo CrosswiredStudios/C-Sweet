@@ -42,6 +42,11 @@ const TaxPdf = (() => {
       if(field.comb) {
         // The 1040 draws two group dividers in each SSN box. Center
         // digits inside the three groups, not across those printed lines.
+        if(!field.dividers) {
+          const step=w/field.limit;
+          [...line].forEach((c,j)=>show((j+.5)*step-width(c)*size/2,y,c));
+          return;
+        }
         const [a,b]=field.dividers;
         [...line].forEach((c,j)=>{
           const center=j<3 ? (j+.5)*a/3 : j<5 ? a+(j-2.5)*(b-a)/2 : b+(j-4.5)*(w-b)/4;
@@ -192,7 +197,7 @@ const TaxPdf = (() => {
     for(let i=0;i<8;i++) v=(v>>>1)^((v&1)?0xedb88320:0);
     return v;
   });
-  function bundle(data, docs, attachments=[]) {
+  function archive(data,compose) {
     const files=[], directory=[];
     let offset=0, length=0;
     const word=v=>[v&255,(v>>>8)&255], long=v=>[...word(v),...word(v>>>16)];
@@ -212,11 +217,22 @@ const TaxPdf = (() => {
       offset+=local.length+bytes.length;
       length+=central.length;
     }
-    for(const [doc,entries] of Object.entries(docs)) append(doc,fill(data,doc,entries));
-    for(const page of attachments) append(page.id,statement(page));
+    compose(append);
     const count=word(directory.length);
     return new Blob([...files,...directory,new Uint8Array([80,75,5,6,0,0,0,0,...count,...count,...long(length),...long(offset),0,0])],
       {type:"application/zip"});
+  }
+  function bundle(data, docs, attachments=[]) {
+    return archive(data,append=>{
+      for(const [doc,entries] of Object.entries(docs)) append(doc,fill(data,doc,entries));
+      for(const page of attachments) append(page.id,statement(page));
+    });
+  }
+  function privateBundle(data,sets) {
+    return archive(data,append=>{
+      append("Federal-private",printCopy(data,sets.federal));
+      append("CA-private",printCopy(data,sets.california));
+    });
   }
   // Compile the selected return from reviewed page art and the exact same
   // appearance streams as the editable originals. No form names can collide,
@@ -393,5 +409,5 @@ const TaxPdf = (() => {
     }
     return binary(body+xref+"trailer\n<< /Size "+next+" /Root 1 0 R >>\nstartxref\n"+body.length+"\n%%EOF\n");
   }
-  return {fill,bundle,printSets,printCopy,optionalLossForms};
+  return {fill,bundle,privateBundle,printSets,printCopy,optionalLossForms};
 })();

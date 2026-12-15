@@ -17,7 +17,7 @@ class AnnualPrintOrder(unittest.TestCase):
         self.assertEqual(rules["federalCopyExceptions"], ["A", "B"])
         self.assertEqual(rules["stateOnlyItemization"], "A")
         self.assertEqual({row["kind"]: row["keep"] for row in rules["federal"]+rules["state"] if "keep" in row},
-                         {"CA3801": [3, 4], "EIC": [2]})
+                         {"CA3801": [3, 4], "EIC": [2], "8888": [2, 3]})
 
     def test_business_edition(self):
         rules = validate(self.profile, business=True)
@@ -52,6 +52,27 @@ class AnnualPrintOrder(unittest.TestCase):
         rules["federalStatements"], rules["stateStatements"] = rules["stateStatements"], rules["federalStatements"]
         with self.assertRaisesRegex(ValueError, "return statements"):
             PrintAssembly(self.profile)
+
+    def test_missing_deposit_account(self):
+        self.rules["deposit"]["california"]["count"] += 1
+        with self.assertRaisesRegex(ValueError, "direct deposit fields"):
+            PrintAssembly(self.profile)
+
+    def test_duplicate_deposit_fields(self):
+        fields = self.profile["DepositFields"]["8888"]
+        fields["route1"] = fields["route2"]
+        with self.assertRaisesRegex(ValueError, "direct deposit fields"):
+            validate(self.profile)
+
+    def test_bad_deposit_limits(self):
+        self.rules["deposit"]["routingRanges"][0] = [12, 1]
+        with self.assertRaisesRegex(ValueError, "deposit limits"):
+            validate(self.profile)
+
+    def test_split_requires_a_complete_copy(self):
+        self.rules["federalCopyExceptions"].append("8888")
+        with self.assertRaisesRegex(ValueError, "split deposit"):
+            validate(self.profile)
 
     def test_different_year(self):
         self.rules["year"] += 1

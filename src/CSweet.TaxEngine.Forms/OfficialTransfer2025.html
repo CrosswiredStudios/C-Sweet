@@ -12,6 +12,10 @@ header{color:white;background:#103945}h1{font-size:clamp(24px,5vw,36px);line-hei
 .print-columns{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,295px),1fr));gap:1rem}
 .print-columns>div{display:flex;flex-direction:column;background:#f1f7f6;border:1px solid #c3dcd6;border-radius:10px;padding:1rem}
 .print-columns>div>button{margin:auto 0 0}.print-columns details{margin:.5rem 0 1rem}.print-columns ol{padding-left:1.25rem;font-size:.92rem}
+#deposits>details{padding:1rem;border:1px solid #aaccc5;border-radius:10px}
+#deposits [role=alert]{font-weight:600;color:#7e3006}
+#deposits label:has(select){flex-wrap:wrap;align-items:center}
+@media print{#deposits{display:none}}
 #statement{display:none}
 @media print {
   body.print-statement{background:white;color:black}
@@ -41,12 +45,12 @@ header{color:white;background:#103945}h1{font-size:clamp(24px,5vw,36px);line-hei
 <p>Keep identity, bank details and IP PINs out of chat. The default option leaves identity fields for you to enter directly in the PDFs. No information is sent by this page.</p>
 <label><input id="personal" type="checkbox">Also include identity in the unencrypted PDFs, ZIP and data downloads on this device. I am using a private computer and can keep those files secure.</label>
 <div id="identity" hidden></div>
-<p>Enter bank instructions, any required IP PINs and signatures only on the official forms. This page has no autosave. Clearing fields does not erase downloaded files. Keep the ZIP and downloads out of shared or synced folders.</p>
+<p>Enter any required IP PINs and signatures only on the official forms. For a personal refund, enter bank instructions on the forms or use the separate private print option in step 4. This page has no autosave. Clearing fields does not erase downloaded files. Keep the ZIP and downloads out of shared or synced folders.</p>
 <button type="button" id="review">Show form entries</button><button class="clear" id="clear" type="button">Clear private fields</button>
 <p id="error" role="alert"></p></section>
 <section id="result" hidden><h2>4 &nbsp; Download and verify</h2>
 <p>Save the editable review PDFs together or open a form below to save one copy. The ZIP separates federal and California forms. The LLC archive includes the supported statements shown below. Use step 3 for identified copies. Review copies are incomplete and unencrypted. Do not file them or share the full ZIP with a member.</p>
-<div id="downloads"></div><div id="printSets"></div>
+<div id="downloads"></div><div id="printSets"></div><div id="deposits"></div>
 <p id="pdfError" role="alert" style="color:#8b2506;font-weight:bold"></p>
 <details><summary>Other ways to fill the originals</summary>
 <p>Open each original PDF. Enter the listed values by hand for free, or use Import Data in a compatible desktop PDF editor with the matching XFDF file. Some viewers lack import support or ignore fields. Compare every page after saving and again in print preview. Some viewers leave checked boxes looking empty. Check the filing status, all selections and repeated names on the actual printed copy. If anything is missing, complete a fresh original manually.</p>
@@ -65,6 +69,7 @@ header{color:white;background:#103945}h1{font-size:clamp(24px,5vw,36px);line-hei
 <script>
 "use strict";
 __OFFLINE_PDF__
+__OFFLINE_REFUND__
 function template(doc) {return doc.split("-")[0];}
 function memberCopy(kind,index) {return kind+"-"+String(index+1).padStart(2,"0");}
 function displayEin(value) {
@@ -1351,6 +1356,7 @@ function start() {
   }
   const stateChecks=californiaReview();
   const pending=new Map();
+  let clearDeposits;
   function release(url) {
     clearTimeout(pending.get(url));
     pending.delete(url);
@@ -1427,6 +1433,9 @@ function start() {
       (data.stateOnlyScheduleA?" Includes Schedule A for California only.":"")+
       (sets.copy?" Includes the federal copy at the back.":" No federal return copy is needed for the schedules shown.")+
       (docs.CA3801 && !retained.CA3801?" Includes FTB 3801 sides 1 and 2. Retain sides 3 and 4.":""));
+    if(identified) clearDeposits=TaxRefund.mount(el("deposits"),data,docs,retained,sets,put,money,download);
+    else if(data.lines["1040"]["35a"] || data.lines.CA540["115"])
+      put(el("deposits"),"p","For private direct deposit copies, include identity in step 3 first. Or add the instructions directly to the official forms.");
     const kept=Object.keys(retained).filter(k=>retained[k]);
     if(kept.length) put(box,"p","Kept only in the editable ZIP under the selected filing exceptions · "+kept.join(", "));
     const n=data.jobs.length;
@@ -1438,6 +1447,9 @@ function start() {
   function hide() {
     for(const url of pending.keys()) release(url);
     el("downloads").replaceChildren();
+    clearDeposits?.();
+    clearDeposits=undefined;
+    el("deposits").replaceChildren();
     el("printSets").replaceChildren();
     el("pdfError").textContent="";
     el("result").hidden=true;el("documents").replaceChildren();el("error").textContent="";
@@ -1446,7 +1458,7 @@ function start() {
     hide();
     for (const field of el("identity").querySelectorAll("input,select")) field.value="";
   }
-  document.addEventListener("input",hide);
+  document.addEventListener("input",e=>{if(!el("deposits").contains(e.target)) hide();});
   el("personal").onchange=()=>{clear();el("identity").hidden=!el("personal").checked;};
   function reset() {
     clear();

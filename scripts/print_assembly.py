@@ -12,6 +12,33 @@ from pypdf.generic import ArrayObject, DecodedStreamObject, DictionaryObject, In
 from official_pdf import pdf_token, require
 
 
+def validate_deposit(profile, rules):
+    policy, bindings = rules["deposit"], profile["DepositFields"]
+    us, ca = policy["federal"], policy["california"]
+    require(type(policy["minimum"]) is int and policy["minimum"] >= 1 and
+            type(policy["accountLength"]) is int and 0 < policy["accountLength"] <= 17 and
+            policy["routingRanges"] and all(type(a) is int and type(b) is int and 1 <= a <= b <= 99
+                                            for a, b in policy["routingRanges"]), "Invalid deposit limits")
+    for region, rows in [(us, rules["federal"]), (ca, rules["state"])]:
+        require(region["main"] == rows[0]["kind"] and type(region["count"]) is int and
+                1 <= region["count"] <= 9 and len({region[k] for k in ("over", "refund", "credit")}) == 3,
+                "Check the refund lines and destination")
+    split = us["split"]
+    require(any(row["kind"] == split and row.get("keep") == list(range(2, row["pages"]+1))
+                for row in rules["federal"]) and split not in rules["federalCopyExceptions"],
+            "Check split deposit attachment")
+    for name, count, keys in [(us["main"], 1, {"split"}), (ca["main"], ca["count"], set()),
+                              (split, us["count"], {"year", "names", "ssn", "total"})]:
+        labels = ["route", "account", "checking", "savings"]
+        if name != us["main"]:
+            labels.append("deposit")
+        keys.update(label+str(i+1) for i in range(count) for label in labels)
+        targets = bindings[name]
+        require(set(targets) == keys and len(set(tuple(row[:2]) for row in targets.values())) == len(keys)
+                and all(type(p) is int and p > 0 and type(i) is int and i >= 0
+                        for p, i, *_ in targets.values()), "Check direct deposit fields")
+
+
 def validate(profile, business=False):
     rules = profile["BusinessAssembly" if business else "PersonalAssembly"]
     us, state = rules["federal"], rules["state"]
@@ -57,6 +84,7 @@ def validate(profile, business=False):
                     "Duplicate or invalid instance")
     if business:
         return rules
+    validate_deposit(profile, rules)
     exempt = rules["federalCopyExceptions"]
     require(len(set(exempt)) == len(exempt) and set(exempt) <= {r["kind"] for r in us[1:]}
             and rules["stateOnlyItemization"] in exempt, "Invalid state attachment rule")
