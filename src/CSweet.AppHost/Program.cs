@@ -258,6 +258,14 @@ agentHost.WithReference(gitHost)
     .WithEnvironment("CSweet__SourceControl__GitHostBaseUrl", gitHostEndpoint)
     .WaitFor(gitHost);
 
+// Private source fetches terminate in ExecutionBrokerSessionRunner in this process.
+// The Office guest receives snapshot bytes only. GitHost trust stays in Headquarters.
+executionGateway.WithReference(gitHost)
+    .WithEnvironment("CSweet__SourceControl__TrustedServiceKeyId", "core")
+    .WithEnvironment("CSweet__SourceControl__TrustedServiceKeyBase64", trustedServiceKey)
+    .WithEnvironment("CSweet__SourceControl__GitHostBaseUrl", gitHostEndpoint)
+    .WaitFor(gitHost);
+
 var provisionerHost = builder.AddDotnetProject("provisionerhost",
     "../CSweet.SourceControlProvisionerHost/CSweet.SourceControlProvisionerHost.csproj")
     .WithEnvironment("TrustedServiceAuthentication__KeyId", "core")

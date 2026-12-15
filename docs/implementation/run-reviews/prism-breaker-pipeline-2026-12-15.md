@@ -23,3 +23,9 @@ The corrected Office descriptor uses a non-routable HTTPS identity for the priva
 Recovery is restricted to an exhausted, unstarted Office rejection containing the old empty descriptor, matching runtime, build and commit on private Internal Git. A valid descriptor or started assignment cannot take that path. Confirm a fresh assignment, site receipt and independent QA pickup after the next restart.
 
 Ticket 13 is separate. The author resolved the previous integration conflicts and Technical Review approved revision `812f8e8`. GitHost returned HTTP 409 at 09:38 before a promotion receipt was recorded. No manual promotion or ticket rework was performed.
+
+## Second restart and observed recovery
+
+The owner restarted Debug from Visual Studio at 11:15. Headquarters read the current branch and checked for the original promotion receipt. At 11:18:18 ticket 13 advanced to Technical Review on the same published source `812f8e8` against the newer story `7d341ab`. Victor claimed that review at 11:21:55. The original HTTP 409 did not authorize a merge. GitHost now returns a structured diagnostic for branch requests. Only explicit lock contention permits one ordinary retry. The legacy unstructured failure allows read-only reconciliation and fresh review on target drift.
+
+All six QA reservations advanced to retry 2 on their original commits. Office accepted the corrected descriptors and started guests. The guests then reported HTTP 502 before the build provider claimed work. Debug AppHost omitted the GitHost connection for Execution Gateway, which handles the private snapshot request in `ExecutionBrokerSessionRunner`. AppHost now supplies that connection inside Headquarters. No repository credential goes to the guest. A full AppHost restart is required to change the process environment. Check actual build claims, the pinned QA site and reviewer pickup separately.

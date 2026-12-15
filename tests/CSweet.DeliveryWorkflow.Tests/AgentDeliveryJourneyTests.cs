@@ -236,7 +236,9 @@ public sealed partial class AgentDeliveryJourneyTests
                     PlanningRevision=f.Task.PlanningRevision,DeliveryPlanId=f.PlanId,Deadline=DateTimeOffset.UtcNow.AddMinutes(10),StageKey=stage,Evidence=[],
                     Item=Element(new {id=f.Task.Id,deliverySpecificationJson=f.Task.DeliverySpecificationJson}),Input=Element(input)};
             }
-            await HierarchicalTaskRuntimeTests.RunJourney(f,false,publishCandidate:Publish,technicalReview:Review,qualityReview:Quality,reviewRetryHistory:true);
+            ((Host)f.Client).BusyCandidateOnce = true;
+            await HierarchicalTaskRuntimeTests.RunJourney(f,false,publishCandidate:Publish,technicalReview:Review,qualityReview:Quality,
+                reviewRetryHistory:true,busyIntegration:true);
             Assert.True(reviewedPages>=15, $"Reviewed {reviewedPages} pages.");
             Assert.True(correctedPage, "The reviewer must correct the malformed fourth page.");
             Assert.Equal(3,qaRuns); // rejected candidate, interrupted QA pass, and a fresh verification after release
@@ -280,7 +282,18 @@ public sealed partial class AgentDeliveryJourneyTests
     public class Host:DispatchProxy
     {
         public InternalGitRepositoryStore Store=null!;
-        protected override object? Invoke(MethodInfo? method,object?[]? args)=>method!.Name==nameof(ITrustedSourceControlHostClient.DeliveryBranchAsync)
-            ? Store.DeliveryBranchAsync((DeliveryBranchOperation)args![0]!) : throw new NotSupportedException(method.Name);
+        public bool BusyCandidateOnce;
+        protected override object? Invoke(MethodInfo? method,object?[]? args)
+        {
+            if (method!.Name != nameof(ITrustedSourceControlHostClient.DeliveryBranchAsync)) throw new NotSupportedException(method.Name);
+            var operation = (DeliveryBranchOperation)args![0]!;
+            if (BusyCandidateOnce && operation.Operation == "candidate" && operation.IdempotencyKey.StartsWith("task-integration:", StringComparison.Ordinal))
+            {
+                BusyCandidateOnce = false;
+                throw new WorkspaceOperationException(new("workspace.repository_busy", "Repository lock busy.",
+                    "Retry after the competing operation completes.", Guid.NewGuid().ToString("N")), 409);
+            }
+            return Store.DeliveryBranchAsync(operation);
+        }
     }
 }

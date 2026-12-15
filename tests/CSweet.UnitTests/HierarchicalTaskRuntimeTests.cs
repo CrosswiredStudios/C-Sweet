@@ -122,7 +122,8 @@ public sealed class HierarchicalTaskRuntimeTests
         Func<Fixture,string,bool,Task<WorkExecutionOutcomeV1>>? qualityReview = null,
         bool identicalStageTimestamps = false, bool integrationConflict = false, bool oldPolicy = false, bool targetChange = false,
         int publicSprintSequence = 0, AgentInstallation? claimAs = null,
-        Func<Task<CSweet.WorkManagement.Contracts.WorkSprint>>? prepareAgentSprint = null, bool reviewRetryHistory = false)
+        Func<Task<CSweet.WorkManagement.Contracts.WorkSprint>>? prepareAgentSprint = null, bool reviewRetryHistory = false,
+        bool busyIntegration = false)
     {
         foreach (var person in new[] { f.Author, f.Qa, f.Technical }.Where(person => person.EmployeeType == EmployeeType.Human))
         {
@@ -336,10 +337,14 @@ public sealed class HierarchicalTaskRuntimeTests
                         JsonSerializer.SerializeToElement(new { reviewProcessingError = error }), [], [error]), Json);
                     f.Db.WorkExecutionAttempts.Add(stop);
                     review.Attempts = [approval, stop];
-                    if (cycle == 1)
+                }
+                var retainedConflict = targetChange && oldPolicy && cycle == 0;
+                if (reviewRetryHistory || retainedConflict)
+                {
+                    if (cycle == 1 || retainedConflict)
                     {
-                        // Retained stop from an older executor which consumed the blocked attempt last.
-                        const string reason = "Technical Review must bind the exact published source and current story target commits.";
+                        const string legacy = "workspace.http_failure: GitHost rejected internal/v3/delivery/branches with HTTP 409 (Conflict); no structured diagnostic was returned.";
+                        var reason = retainedConflict ? legacy : "Technical Review must bind the exact published source and current story target commits.";
                         var action = Current();
                         Assert.Equal("task-integration", action.StageKey);
                         var failed = new WorkExecutionAttempt { Id = Guid.NewGuid(), StageExecutionId = action.Id, Attempt = 1,
@@ -360,8 +365,22 @@ public sealed class HierarchicalTaskRuntimeTests
                 var assignmentBeforeIntegration = f.Task.AssignmentRevision;
                 if (targetChange && cycle == 0) f.Host.AdvanceStory(publication.RepositoryId, publication.TargetBranch);
                 await Pulse();
+                if (busyIntegration && cycle == 0)
+                {
+                    Assert.Equal(WorkStageExecutionStatus.Blocked, Current().Status);
+                    Assert.Contains("workspace.repository_busy", Current().LastError);
+                    Assert.Empty(await f.Db.WorkTaskIntegrationReceipts.ToListAsync());
+                    Assert.Null(f.Task.MergeCommitSha);
+                    await Pulse();
+                }
                 if (targetChange && cycle == 0)
                 {
+                    if (retainedConflict)
+                    {
+                        var rechecked = item.Stages.Single(s => s.StageKey == "task-integration" && s.Traversal == 0);
+                        Assert.Equal(2, rechecked.Attempts.Count);
+                        Assert.Equal("target_changed", rechecked.LastOutcomeCode);
+                    }
                     Assert.Equal("technical-review", item.CurrentStageKey); Assert.Null(f.Task.MergeCommitSha);
                     Assert.Equal(assignmentBeforeIntegration, f.Task.AssignmentRevision);
                     Assert.Empty(await f.Db.WorkTaskIntegrationReceipts.ToListAsync());
@@ -396,7 +415,7 @@ public sealed class HierarchicalTaskRuntimeTests
                     Assert.Single(await f.Db.WorkTaskIntegrationReceipts.Where(r => r.PublicationId == publication.Id &&
                         r.SourceCommitSha == publication.CommitSha && r.Status == "Completed").ToListAsync());
                     var integrated = item.Stages.Single(s => s.StageKey == "task-integration" && s.Traversal == item.Traversal);
-                    Assert.Equal(cycle + 1, integrated.Attempts.Count);
+                    Assert.Equal(busyIntegration ? 2 : cycle + 1, integrated.Attempts.Count);
                     Assert.Equal("merged", integrated.LastOutcomeCode);
                 }
             }
