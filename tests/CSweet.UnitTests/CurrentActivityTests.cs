@@ -404,6 +404,48 @@ public sealed partial class CurrentActivityTests
     }
 
     [Fact]
+    public async Task Restore_is_visible_without_a_model_run_or_active_sprint_only_to_board_readers()
+    {
+        await using var f = new Fixture(); await f.SeedAsync();
+        var delivery = await f.DeliveryAsync("build-readiness");
+        var stage = await f.Db.WorkStageExecutions.SingleAsync();
+        var attempt = await f.Db.WorkExecutionAttempts.SingleAsync();
+        var work = await f.Db.AgentWorkItems.SingleAsync();
+        work.Status = AgentWorkStatus.Completed;
+        attempt.Status = WorkExecutionAttemptStatus.Completed;
+        stage.LastOutcomeCode = "awaiting-compute";
+        delivery.Status = "WaitingForEvidence";
+        delivery.Plan!.Status = "Active";
+        delivery.ScopeRevision = delivery.Plan.ScopeRevision;
+        var candidate = JsonSerializer.Deserialize<Wire.WorkDeliveryCandidate>("{}")! with { Digest = "test-candidate" };
+        delivery.CandidateJson = JsonSerializer.Serialize(candidate, JsonSerializerOptions.Web);
+        delivery.Plan.ScopesJson = JsonSerializer.Serialize(new Wire.WorkDeliveryScopeSnapshot[] {
+            new("Release", null, delivery.BoardId, 1, [], new(["A"], ["B"]), []) { TicketWorkflow = new(f.Ticket.Id, []) }
+        }, JsonSerializerOptions.Web);
+        var env = new CSweet.Domain.Compute.ComputeEnvironment { Id = Guid.NewGuid(), OrganizationId = f.Org,
+            WorkstreamId = delivery.Plan.WorkstreamId, InstallationId = f.Agent.AgentInstallationId!.Value, Generation = 2,
+            ProviderId = "fixture", ProviderNodeId = Guid.NewGuid() };
+        var op = new CSweet.Domain.Compute.ComputeOperation { Id = Guid.NewGuid(), OrganizationId = f.Org,
+            EnvironmentId = env.Id, InstallationId = env.InstallationId, Generation = 2, Action = "compute.execute.v1",
+            Status = "Dispatching", DependencyProgressAt = DateTimeOffset.UtcNow, DependencyVerifiedBytes = 5000,
+            DependencyBytesPerSecond = 1024, WorkloadJson = JsonSerializer.Serialize(new CSweet.Compute.Contracts.ComputeWorkload(
+                NodeDependencies: ComputeNodeDependencyTests.Dependencies()), CSweet.Compute.Contracts.ComputeProtocol.Json) };
+        attempt.ResultJson = JsonSerializer.Serialize(new Wire.WorkExecutionOutcomeV1(stage.Id, attempt.Id, "Completed",
+            "awaiting-compute", "Pending", JsonSerializer.SerializeToElement(new Wire.WorkDeliveryComputePending(
+                candidate.Digest, [op.Id], DateTimeOffset.UtcNow.AddMinutes(5)), JsonSerializerOptions.Web), [], []), JsonSerializerOptions.Web);
+        f.Ticket.Status = WorkTaskStatus.Ready;
+        f.Ticket.AssignedEmployeeId = null;
+        f.Ticket.AssignedAgentInstallationId = null;
+        f.Db.AddRange(env, op); await f.Db.SaveChangesAsync();
+        var row = Assert.Single((await f.Service.ReadAsync(f.Org, f.User)).Items);
+        Assert.Equal(f.Ticket.Id, row.WorkItemId);
+        Assert.Equal("Executing", row.State);
+        Assert.Contains("KiB/s, last progress", row.CurrentAction);
+        f.Grants.Allow = false;
+        Assert.Empty((await f.Service.ReadAsync(f.Org, f.User)).Items);
+    }
+
+    [Fact]
     public async Task EpicReviewKeepsTaskAuthorizationAndDoesNotInheritItsDependencyWait()
     {
         await using var f = new Fixture(); await f.SeedAsync();
@@ -473,6 +515,39 @@ public sealed partial class CurrentActivityTests
         Assert.Equal("Waiting", row.State);
         if (canInspect) Assert.Contains("Producer is generating a response", row.CurrentAction);
         else Assert.DoesNotContain("Producer", row.CurrentAction);
+    }
+
+    [Fact]
+    public async Task Pending_assignment_tracks_admission_without_exposing_runtime_details()
+    {
+        await using var f = new Fixture(); await f.SeedAsync();
+        var work = await f.QueueTicketAsync("assigned");
+        var now = DateTimeOffset.UtcNow;
+        work.AvailableAt = now;
+        work.DeadlineAt = now.AddHours(1);
+        await f.Db.SaveChangesAsync();
+        async Task Check(string expected)
+        {
+            var row = Assert.Single((await f.Service.ReadAsync(f.Org, f.User)).Items);
+            Assert.Equal("Waiting", row.State);
+            Assert.Equal(expected, row.CurrentAction);
+        }
+        await Check("Pending work");
+        var vm = new AgentRuntimeInstance { Id = Guid.NewGuid(), TickId = Guid.NewGuid(),
+            AgentInstallationId = work.AgentInstallationId, QueuedAt = now };
+        f.Db.Add(vm);
+        vm.TransitionTo(AgentRuntimeStatus.Queued, now, "Waiting for isolated workload capacity: private pool");
+        await f.Db.SaveChangesAsync();
+        await Check("Waiting for runtime capacity");
+        vm.TransitionTo(AgentRuntimeStatus.Starting, now);
+        await f.Db.SaveChangesAsync();
+        await Check("Starting runtime");
+        vm.TransitionTo(AgentRuntimeStatus.Queued, now, "Office is full");
+        await f.Db.SaveChangesAsync();
+        await Check("Waiting for runtime capacity");
+        f.Owner.PermissionLevel = OrganizationPermissionLevel.Contributor;
+        await f.Db.SaveChangesAsync();
+        await Check("Waiting for an agent claim");
     }
 
     [Fact]

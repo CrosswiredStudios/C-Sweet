@@ -51,13 +51,21 @@ public static class ComputeNetworkGrantEndpoints
             catch (InvalidOperationException) { return Results.Conflict(new { error = "The resource or its permissions changed. Refresh Compute." }); }
         }).RequireAuthorization();
         endpoints.MapPut("/api/organizations/{organizationId:guid}/compute/{environmentId:guid}/restore-grants/{operationId:guid}", async
-            (Guid organizationId, Guid environmentId, Guid operationId, bool enabled, HttpContext http, CSweetDbContext db,
+            (Guid organizationId, Guid environmentId, Guid operationId, bool enabled, bool? project, HttpContext http, CSweetDbContext db,
                 ComputeGrantAdministration grants, CancellationToken ct) =>
         {
             if (http.User.GetApplicationUserId() is not { } user) return Results.Unauthorized();
-            try { await SetRestoreAsync(db, grants, organizationId, user, environmentId, operationId, enabled, ct); return Results.NoContent(); }
+            try { await SetRestoreAsync(db, grants, organizationId, user, environmentId, operationId, enabled, ct, project == true); return Results.NoContent(); }
             catch (UnauthorizedAccessException) { return Results.Forbid(); }
             catch (InvalidOperationException) { return Results.Conflict(new { error = "Refresh the workspace and check its current restore." }); }
+        }).RequireAuthorization();
+        endpoints.MapDelete("/api/organizations/{organizationId:guid}/compute/package-approvals/{projectId:guid}", async
+            (Guid organizationId, Guid projectId, long revision, HttpContext http, CSweetDbContext db, CancellationToken ct) =>
+        {
+            if (http.User.GetApplicationUserId() is not { } user) return Results.Unauthorized();
+            try { await RevokeProjectAsync(db, organizationId, projectId, user, revision, ct); return Results.NoContent(); }
+            catch (UnauthorizedAccessException) { return Results.Forbid(); }
+            catch (InvalidOperationException) { return Results.Conflict(); }
         }).RequireAuthorization();
         return endpoints;
     }
@@ -73,7 +81,7 @@ public static class ComputeNetworkGrantEndpoints
     }
 
     internal static async Task SetRestoreAsync(CSweetDbContext db, ComputeGrantAdministration grants, Guid business,
-        Guid user, Guid environmentId, Guid operationId, bool enabled, CancellationToken ct)
+        Guid user, Guid environmentId, Guid operationId, bool enabled, CancellationToken ct, bool project = false)
     {
         if (!await db.CoreOrganizationUsers.AnyAsync(x => x.OrganizationId == business && x.ApplicationUserId == user &&
             x.EmployeeType == EmployeeType.Human && x.PermissionLevel == OrganizationPermissionLevel.Owner && x.IsActive && x.ArchivedAt == null, ct))
@@ -99,15 +107,57 @@ public static class ComputeNetworkGrantEndpoints
             o.Generation == environment.Generation && o.InstallationId == environment.InstallationId && o.OrganizationId == business, ct);
         var restore = RecoverableRestore(operation) ?? throw new InvalidOperationException("The current operation has no recoverable restore.");
         var spec = JsonSerializer.Deserialize<ComputeSpecification>(environment.SpecificationJson, ComputeProtocol.Json)!;
-        var scope = new ComputeGrantConstraints(2, spec.Resources, 1, spec.LifetimeSeconds, [spec.OperatingSystem], [spec.Architecture],
-            [spec.TemplateId], AllowOutbound: true, EnvironmentId: environment.Id, AllowedDependencyRegistries: [ComputeNodeDependencies.Registry])
-            { DependencyManifestDigest = ComputeGrantConstraints.RestoreDigest(restore.NodeDependencies!, restore.Command!) };
+        var scope = ComputeGrantConstraints.ForRestore(spec, environment.Id, restore) with { FromProjectPackages = project };
+        if (project)
+        {
+            var approver = await db.CoreOrganizationUsers.SingleAsync(m => m.OrganizationId == business &&
+                m.ApplicationUserId == user && m.IsActive && m.ArchivedAt == null, ct);
+            var policy = await db.ComputeProjectPackages.SingleOrDefaultAsync(p =>
+                p.OrganizationId == business && p.WorkstreamId == environment.WorkstreamId, ct);
+            if (policy == null) db.ComputeProjectPackages.Add(policy = new()
+                { OrganizationId = business, WorkstreamId = environment.WorkstreamId });
+            var pins = JsonSerializer.Deserialize<ComputeNodePackage[]>(policy.PinsJson, ComputeProtocol.Json)!;
+            var merged = pins.Union(restore.NodeDependencies!.Packages).ToArray();
+            if (merged.Length > 2048) throw new InvalidOperationException("Review the project's package approvals.");
+            if (merged.Length != pins.Length)
+            {
+                policy.PinsJson = JsonSerializer.Serialize(merged, ComputeProtocol.Json);
+                policy.ApprovedBy = approver.Id;
+                policy.UpdatedAt = DateTimeOffset.UtcNow;
+                policy.Revision++;
+            }
+        }
         if (!scope.Allows(spec, 0)) throw new InvalidOperationException("The workspace must be offline.");
         if (prior is null)
             await grants.PutAsync(business, operation.Id, new(0, environment.InstallationId, environment.WorkstreamId,
                 InfrastructureActions.Outbound, scope, environment.LeaseExpiresAt), ct);
         else if (prior.RevokedAt is not null || recorded?.DependencyManifestDigest != scope.DependencyManifestDigest)
             throw new InvalidOperationException("This restore authorization is closed or has changed.");
+        await db.SaveChangesAsync(ct);
+        if (tx != null) await tx.CommitAsync(ct);
+    }
+
+    internal static async Task RevokeProjectAsync(CSweetDbContext db, Guid org, Guid project, Guid user, long revision, CancellationToken ct)
+    {
+        await using var tx = db.Database.IsRelational() ? await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, ct) : null;
+        var owner = await db.CoreOrganizationUsers.SingleOrDefaultAsync(x => x.OrganizationId == org && x.ApplicationUserId == user &&
+            x.EmployeeType == EmployeeType.Human && x.IsActive && x.ArchivedAt == null && x.PermissionLevel == OrganizationPermissionLevel.Owner, ct)
+            ?? throw new UnauthorizedAccessException();
+        var policy = await db.ComputeProjectPackages.SingleAsync(x => x.OrganizationId == org && x.WorkstreamId == project, ct);
+        if (policy.Revision != revision) throw new InvalidOperationException();
+        policy.PinsJson = "[]";
+        policy.UpdatedAt = DateTimeOffset.UtcNow;
+        policy.ApprovedBy = owner.Id;
+        policy.Revision++;
+        var grants = await db.ScopedActionGrants.Where(g => g.OrganizationId == org && g.ScopeId == project &&
+            g.Action == InfrastructureActions.Outbound && g.RevokedAt == null).ToListAsync(ct);
+        foreach (var grant in grants)
+            if (JsonSerializer.Deserialize<ComputeGrantConstraints>(grant.ConstraintsJson, ComputeProtocol.Json) is { FromProjectPackages: true })
+            {
+                grant.RevokedAt = policy.UpdatedAt;
+                grant.Revision++;
+            }
+        await db.SaveChangesAsync(ct);
         if (tx != null) await tx.CommitAsync(ct);
     }
 

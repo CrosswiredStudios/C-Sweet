@@ -42,10 +42,33 @@
             <MudAlert id="@($"restore-{resource.Id:N}")" Severity="Severity.Warning" Class="mb-3" @key="resource.Id">
                 <strong>@resource.Project · @resource.Agent needs package restore approval</strong>
                 <p>Allow the Office to fetch only the packages pinned by lockfile <code>@(resource.RecoverableLockfileSha256![..12])</code>
-                    from registry.npmjs.org for workspace <code>@(resource.Id.ToString("N")[..8])</code>. Access ends when the restore succeeds. The workspace stays offline.</p>
+                    from registry.npmjs.org for workspace <code>@(resource.Id.ToString("N")[..8])</code>. The workspace stays offline.</p>
+                <details>
+                    <summary>@resource.Packages.Count packages (@resource.Packages.Count(p => !p.PreviouslyApproved) new or changed)</summary>
+                    <ul style="max-height:18rem;overflow:auto;overflow-wrap:anywhere">
+                    @foreach (var pin in resource.Packages)
+                    {
+                        <li><strong>@(pin.PreviouslyApproved ? "Already approved" : "Review")</strong>
+                            @pin.Url <code>@pin.Integrity</code></li>
+                    }
+                    </ul>
+                </details>
+                <p>One-time access ends after success. Project approval lets authorized agents reuse these exact packages until revoked.</p>
+                <MudButton Color="Color.Primary" Variant="Variant.Outlined" Disabled="_grantBusy.HasValue"
+                    OnClick="@(() => SetRestoreAsync(resource.Id, resource.LatestOperation!.Id, true, true))">Approve packages for project</MudButton>
                 <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="_grantBusy.HasValue"
                            OnClick="@(() => SetRestoreAsync(resource.Id, resource.LatestOperation!.Id, true))">Allow this package restore</MudButton>
             </MudAlert>
+        }
+        @foreach (var policy in dashboard.PackageApprovals)
+        {
+            <details class="mb-3">
+                <summary>@policy.Name - @policy.Packages.Count approved packages</summary>
+                <ul style="max-height:18rem;overflow:auto;overflow-wrap:anywhere">
+                @foreach (var pin in policy.Packages) { <li>@pin.Url <code>@pin.Integrity</code></li> }
+                </ul>
+                <MudButton Disabled="_grantBusy.HasValue" OnClick="@(() => RevokePackagesAsync(policy))">Revoke project package approvals</MudButton>
+            </details>
         }
         <MudTabs @bind-ActivePanelIndex="_tab" KeepPanelsAlive="true" Elevation="0" Class="compute-tabs">
         <MudTabPanel Text="@L["Compute.ComputeTypes"]">
@@ -501,15 +524,30 @@
         catch (Exception) { _error = L["Compute.CouldNotChangeTheNetwork"]; }
         finally { _grantBusy = null; }
     }
-    private async Task SetRestoreAsync(Guid workspace, Guid operation, bool enabled)
+    private async Task RevokePackagesAsync(ProjectPackageApproval policy)
+    {
+        if (_grantBusy.HasValue) return;
+        _grantBusy = policy.ProjectId;
+        try
+        {
+            using var response = await Http.DeleteAsync($"api/organizations/{OrganizationId}/compute/package-approvals/{policy.ProjectId}?revision={policy.Revision}", _stop.Token);
+            response.EnsureSuccessStatusCode();
+            _actionNotice = "Project package approvals revoked.";
+            await LoadAsync();
+        }
+        catch (HttpRequestException) { _actionNotice = "Could not revoke approvals. Refresh Compute to check the current project."; }
+        finally { _grantBusy = null; }
+    }
+
+    private async Task SetRestoreAsync(Guid workspace, Guid operation, bool enabled, bool project = false)
     {
         if (_grantBusy.HasValue) return;
         _grantBusy = workspace;
         try
         {
-            using var response = await Http.PutAsync($"api/organizations/{OrganizationId}/compute/{workspace}/restore-grants/{operation}?enabled={enabled}", null, _stop.Token);
+            using var response = await Http.PutAsync($"api/organizations/{OrganizationId}/compute/{workspace}/restore-grants/{operation}?enabled={enabled}&project={project}", null, _stop.Token);
             response.EnsureSuccessStatusCode();
-            _actionNotice = enabled ? "Package restore authorized for this workspace until it succeeds." : "Package restore access revoked.";
+            _actionNotice = project ? "Exact packages approved for this project." : enabled ? "Package restore authorized for this workspace until it succeeds." : "Package restore access revoked.";
             await LoadAsync();
         }
         catch (HttpRequestException) { _error = "Could not authorize the current restore. Refresh the workspace and try again."; }

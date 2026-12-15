@@ -14,6 +14,8 @@ public sealed class SprintAcceptance
     internal sealed record Repair(Guid PlanId, Guid CorrectionId, Guid TicketId, HashSet<Guid> Tasks);
     private readonly Dictionary<Guid, List<Repair>> repairs = [];
     public bool HasPendingCompletion { get; private set; }
+    private readonly HashSet<Guid> restoring = [];
+    public bool RestoringDependencies(Guid ticket) => restoring.Contains(ticket);
     private readonly Dictionary<Guid, string> computeWaits = [];
 
     public Guid? SprintFor(Guid ticket) => tickets.TryGetValue(ticket, out var sprint) ? sprint : null;
@@ -63,6 +65,12 @@ public sealed class SprintAcceptance
                         .Select(s => s.LastOutcomeCode).FirstOrDefault() == "awaiting-compute" }).ToList() })
             .ToListAsync(ct);
         if (plans.Count == 0) return result;
+        if (includeCards)
+            foreach (var restore in await DeliveryRestoreActivity.ReadAsync(db, organization, [board], ct))
+            {
+                result.restoring.Add(restore.Ticket);
+                result.computeWaits[restore.Ticket] = restore.Summary;
+            }
         var tasks = await db.CoreWorkTasks.AsNoTracking()
             .Where(t => t.OrganizationId == organization && t.BoardId == board && t.IsExecutable && t.SprintId != null)
             .ToDictionaryAsync(t => t.Id, t => t.SprintId!.Value, ct);
@@ -92,7 +100,7 @@ public sealed class SprintAcceptance
             {
                 if (!current.TryGetValue((scope.Scope, scope.ItemId), out var execution)) continue;
                 if (execution.Waiting && execution.BlockedReason is { } reason)
-                    result.computeWaits[ticket] = reason;
+                    result.computeWaits.TryAdd(ticket, reason);
                 if (Resolve(ticket) is not Guid sprint) continue;
                 result.tickets[ticket] = sprint;
                 // Later follow-up plans must never reopen an accepted sprint.

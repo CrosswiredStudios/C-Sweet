@@ -17,6 +17,8 @@ public sealed class ComputeOperation
     public string TemplateJson { get; set; } = "{}";
     public string Status { get; set; } = "Pending";
     public string? FailureCode { get; set; }
+    public DateTimeOffset? DependencyProgressAt { get; set; }
+    public long? DependencyBytesPerSecond { get; set; }
     public int? DependencyVerifiedBytes { get; set; }
     public long LastResultSequence { get; set; }
     public string? LastResultDigest { get; set; }

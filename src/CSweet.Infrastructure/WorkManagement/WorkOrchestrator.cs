@@ -44,18 +44,26 @@ public sealed partial class WorkOrchestrator(
         }
     }
 
-    private async Task QueueSprintWakeAsync(WorkSprintExecution execution, CSweet.Domain.WorkManagement.WorkSprint sprint,
+    internal static async Task QueueSprintWakeAsync(CSweetDbContext db, WorkSprintExecution execution, CSweet.Domain.WorkManagement.WorkSprint sprint,
         string action, DateTimeOffset now, CancellationToken cancellationToken)
     {
         var board = await db.WorkBoards.AsNoTracking().SingleAsync(x => x.Id == execution.BoardId && x.OrganizationId == execution.OrganizationId, cancellationToken);
         if (board.WorkstreamId is { } projectId)
         {
+            Guid? recipient = null;
+            if (action == "started")
+            {
+                recipient = await db.CoreOrganizationUsers.AsNoTracking().Where(u => u.OrganizationId == execution.OrganizationId &&
+                    u.Id == board.ManagerOrganizationUserId && u.EmployeeType == EmployeeType.Agent)
+                    .Select(u => u.AgentInstallationId).SingleOrDefaultAsync(cancellationToken);
+                if (recipient is null) return;
+            }
             var wake = new Shared.GenericResourceEvent(Guid.NewGuid(), now,
                 new(execution.OrganizationId, projectId, board.TeamId, board.Id, null, null, null, execution.Id, null, null),
                 "Sprint", sprint.Id, sprint.Revision, "work-sprint", action,
                 JsonSerializer.SerializeToElement(new { executionId = execution.Id }, JsonOptions));
             db.AgentPlatformEventOutbox.Add(new() { Id = Guid.NewGuid(), OrganizationId = execution.OrganizationId,
-                EventType = Shared.WorkstreamEventNames.SprintChangedV1, DataJson = JsonSerializer.Serialize(wake, JsonOptions),
+                TargetInstallationId = recipient, EventType = Shared.WorkstreamEventNames.SprintChangedV1, DataJson = JsonSerializer.Serialize(wake, JsonOptions),
                 IdempotencyKey = $"sprint-{action}:{sprint.Id:N}:{sprint.Revision}", OccurredAt = now, NextAttemptAt = now });
         }
     }
@@ -150,7 +158,7 @@ public sealed partial class WorkOrchestrator(
                     sprint.Revision++;
                     AddEvent(execution, null, null, null, "sprint.correction.assigned", new { execution.SprintId });
                     await WorkOrchestrationBoardState.QueueSprintChangedAsync(db, sprint, "sprint.correction.assigned", now, cancellationToken);
-                    await QueueSprintWakeAsync(execution, sprint, "correction-assigned", now, cancellationToken);
+                    await QueueSprintWakeAsync(db, execution, sprint, "correction-assigned", now, cancellationToken);
                 }
                 else if (!await db.WorkOrchestrationEvents.AnyAsync(e => e.SprintExecutionId == execution.Id &&
                     e.EventType == "sprint.awaiting-acceptance", cancellationToken))
@@ -169,7 +177,7 @@ public sealed partial class WorkOrchestrator(
             await WorkSprintSnapshotFactory.EnsureAsync(db, sprint, cancellationToken);
             AddEvent(execution, null, null, null, "sprint.execution.completed", new { execution.SprintId });
             await WorkOrchestrationBoardState.QueueSprintChangedAsync(db, sprint, "sprint.completed", now, cancellationToken);
-            await QueueSprintWakeAsync(execution, sprint, "completed", now, cancellationToken);
+            await QueueSprintWakeAsync(db, execution, sprint, "completed", now, cancellationToken);
             await WorkOrchestrationBoardState.SaveBoardChangesAsync(db, execution, now, cancellationToken);
             return;
         }

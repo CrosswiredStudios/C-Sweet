@@ -7,13 +7,14 @@ using CSweet.Domain.Core;
 using CSweet.Domain.Security;
 using CSweet.Infrastructure.Compute;
 using CSweet.Infrastructure.Setup;
+using CSweet.UI.Services;
 using Microsoft.EntityFrameworkCore;
 
 namespace CSweet.UnitTests;
 
 public sealed class ComputeExplicitNetworkGrantTests
 {
-    internal static async Task ApprovePendingRestoreAsync(ComputeDispatchTests.Fixture fixture, Guid operationId)
+    internal static async Task ApprovePendingRestoreAsync(ComputeDispatchTests.Fixture fixture, Guid operationId, bool project = false)
     {
         var store = fixture.Broker;
         var db = store.Db;
@@ -29,14 +30,26 @@ public sealed class ComputeExplicitNetworkGrantTests
         Assert.Equal(operationId, resource.LatestOperation!.Id);
         Assert.Equal(ComputeNodeDependencyTests.Dependencies().LockfileSha256, resource.RecoverableLockfileSha256);
         Assert.Null(resource.ActiveRestoreGrantId);
+        var requested = Assert.Single(resource.Packages);
+        Assert.False(requested.PreviouslyApproved);
+        Assert.Equal(ComputeNodeDependencyTests.Dependencies().Packages.Single().Url, requested.Url);
+        var summary = await ComputeDashboardEndpoints.ReadAsync(db, store.Organization, user, "", "", default);
+        Assert.Equal(1, OverviewAttentionItems.Count(null, null, null, summary));
+        var card = Assert.Single(OverviewAttentionItems.ComputeRequests(summary));
+        Assert.Equal((operationId, resource.RecoverableLockfileSha256), (card.LatestOperation!.Id, card.RecoverableLockfileSha256));
         var admin = new ComputeGrantAdministration(db, fixture.Time, new AuditExecutionContextAccessor());
         for (var i = 0; i < 2; i++)
-            await ComputeNetworkGrantEndpoints.SetRestoreAsync(db, admin, store.Organization, user, environment.Id, operationId, true, default);
+            await ComputeNetworkGrantEndpoints.SetRestoreAsync(db, admin, store.Organization, user, environment.Id, operationId, true, default, project);
         Assert.Single(await db.AgentPlatformEventOutbox.Where(e => e.IdempotencyKey.StartsWith($"compute-grant:{operationId:N}:")).ToListAsync());
+        summary = await ComputeDashboardEndpoints.ReadAsync(db, store.Organization, user, "", "", default);
+        Assert.Equal(0, OverviewAttentionItems.Count(null, null, null, summary));
+        Assert.DoesNotContain(OverviewAttentionItems.ComputeRequests(summary), OverviewAttentionItems.NeedsPackageRestore);
     }
 
-    [Fact]
-    public async Task Owner_approves_one_recorded_manifest_and_can_revoke_it_during_recovery()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Owner_approves_one_recorded_manifest_and_can_revoke_it_during_recovery(bool project)
     {
         await using var f = new ComputeBrokerTests.Fixture();
         await f.SeedAsync();
@@ -59,12 +72,21 @@ public sealed class ComputeExplicitNetworkGrantTests
         f.Db.CoreOrganizationUsers.Add(owner);
         await f.Db.SaveChangesAsync();
         var admin = new ComputeGrantAdministration(f.Db, TimeProvider.System, new AuditExecutionContextAccessor());
-        Task Set(bool enable) => ComputeNetworkGrantEndpoints.SetRestoreAsync(f.Db, admin, f.Organization, user, view.Id, interrupted.Id, enable, default);
+        Task Set(bool enable) => ComputeNetworkGrantEndpoints.SetRestoreAsync(f.Db, admin, f.Organization, user, view.Id, interrupted.Id, enable, default, project);
+        var memberView = await ComputeDashboardEndpoints.ReadAsync(f.Db, f.Organization, user, "", "", default);
+        var hidden = Assert.Single(memberView!.Resources);
+        Assert.Null(hidden.LatestOperation);
+        Assert.Null(hidden.RecoverableLockfileSha256);
+        Assert.Empty(OverviewAttentionItems.ComputeRequests(memberView));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Set(true));
         owner.PermissionLevel = OrganizationPermissionLevel.Owner;
         await f.Db.SaveChangesAsync();
+        var before = await ComputeDashboardEndpoints.ReadAsync(f.Db, f.Organization, user, "", "", default);
+        Assert.Equal(interrupted.Id, Assert.Single(OverviewAttentionItems.ComputeRequests(before)).LatestOperation!.Id);
         await Set(true);
         await Set(true);
+        var after = await ComputeDashboardEndpoints.ReadAsync(f.Db, f.Organization, user, "", "", default);
+        Assert.DoesNotContain(OverviewAttentionItems.ComputeRequests(after), OverviewAttentionItems.NeedsPackageRestore);
         var grant = await f.Db.ScopedActionGrants.SingleAsync(g => g.Action == InfrastructureActions.Outbound);
         var scope = JsonSerializer.Deserialize<ComputeGrantConstraints>(grant.ConstraintsJson, ComputeProtocol.Json)!;
         Assert.Equal((view.Id, ComputeGrantConstraints.RestoreDigest(pins, restore.Command!)), (scope.EnvironmentId!.Value, scope.DependencyManifestDigest));
@@ -74,6 +96,17 @@ public sealed class ComputeExplicitNetworkGrantTests
         Assert.False(scope.AllowsRestore(restore with { Command = restore.Command! with { WorkingDirectory = "/different" } }));
         env.Generation++;
         await f.Db.SaveChangesAsync();
+        Assert.Equal(project, scope.FromProjectPackages);
+        if (project)
+        {
+            var policy = await f.Db.ComputeProjectPackages.SingleAsync();
+            Assert.Equal(1, policy.Revision);
+            Assert.Equal(owner.Id, policy.ApprovedBy);
+            Assert.Equal(env.WorkstreamId, policy.WorkstreamId);
+            await ComputeNetworkGrantEndpoints.RevokeProjectAsync(f.Db, f.Organization, env.WorkstreamId, user, policy.Revision, default);
+            Assert.Equal("[]", policy.PinsJson);
+        }
+        else Assert.Empty(await f.Db.ComputeProjectPackages.ToListAsync());
         await Set(false);
         await Set(false);
         Assert.NotNull(grant.RevokedAt);

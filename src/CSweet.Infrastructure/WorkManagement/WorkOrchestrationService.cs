@@ -246,6 +246,8 @@ public sealed partial class WorkOrchestrationService(
         AddEvent(organizationId, boardId, execution.Id, null, null, null,
             existing is null ? "sprint.execution.started" : "sprint.repairs.admitted",
             new { sprintId, policyRevisionId = policy.Id, member.Id, request.IdempotencyKey, items = items.Select(t => t.Id) });
+        if (existing is null)
+            await WorkOrchestrator.QueueSprintWakeAsync(db, execution, sprint, "started", now, cancellationToken);
         await WorkOrchestrationBoardState.QueueSprintChangedAsync(db, sprint,
             existing is null ? "sprint.started" : "sprint.repairs.admitted", now, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);

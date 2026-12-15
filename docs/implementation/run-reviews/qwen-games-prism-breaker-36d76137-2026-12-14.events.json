@@ -1,0 +1,306 @@
+{
+  "organization": "36d76137-7884-45d5-b8b5-52f1e138aaf5",
+  "project": "c2f5285e-49b5-48a2-86de-e78e5147ff17",
+  "events": [
+    {
+      "id": "first-request",
+      "observedAt": "2026-12-14T20:53:29.478696Z",
+      "from": "Gabriel",
+      "to": "Victor",
+      "purpose": "Refine the first engineering Story",
+      "result": "First of 16 requests for this Story",
+      "nextOwner": "Victor",
+      "source": "AgentCoordinationSessions 811ddd4b-682a-4183-843f-2fd623f9ab76"
+    },
+    {
+      "id": "failed-page",
+      "observedAt": "2026-12-14T21:05:31.933005Z",
+      "from": "Gabriel",
+      "to": "Victor",
+      "purpose": "Revise two tickets",
+      "result": "Three attempts ended with missing browserVerification and observeInteraction",
+      "nextOwner": "Gabriel",
+      "source": "AgentCoordinationSessions at 21:05:31.933005Z"
+    },
+    {
+      "id": "failed-replacements",
+      "observedAt": "2026-12-14T21:21:14.785030Z",
+      "from": "Gabriel",
+      "to": "Victor",
+      "purpose": "Separate overlapping verification obligations",
+      "result": "Targeted corrections failed the nonempty replacement group check",
+      "nextOwner": "Gabriel",
+      "source": "AgentCoordinationSessions 9b43f014-1e8b-49f7-8598-0951125d2c7b"
+    },
+    {
+      "id": "reader",
+      "observedAt": "2026-12-14T21:25:07.456577Z",
+      "from": "Victor",
+      "to": "Gabriel",
+      "purpose": "Supply stack and license plan",
+      "result": "Two tickets. The document uses the committed dependency record.",
+      "nextOwner": "Gabriel",
+      "source": "AgentCoordinationSessions 8b313fe5-4942-44c1-9b05-a5f17056cb06"
+    },
+    {
+      "id": "reverse",
+      "observedAt": "2026-12-14T21:25:52.752942Z",
+      "from": "Gabriel",
+      "to": "Victor",
+      "purpose": "Request missing input",
+      "result": "The record named its reader and the Producer requested reconciliation of a reverse input.",
+      "nextOwner": "Victor",
+      "source": "AgentCoordinationSessions 087e14c1-6718-4aa9-b64b-d5290161045c"
+    },
+    {
+      "id": "wording",
+      "observedAt": "2026-12-14T21:27:11.143597Z",
+      "from": "Gabriel",
+      "to": "Victor",
+      "purpose": "Review contradictory library counts",
+      "result": "Requested focused edits to D7",
+      "nextOwner": "Victor",
+      "source": "AgentCoordinationSessions bf7ee454-2d95-4bab-99d3-2f9d7aa48a55"
+    },
+    {
+      "id": "final-return",
+      "observedAt": "2026-12-14T21:28:17.548495Z",
+      "from": "Gabriel",
+      "to": "Victor",
+      "purpose": "Refine the engineering foundation",
+      "result": "Last of 14 completed and two blocked requests",
+      "nextOwner": "Gabriel",
+      "source": "AgentCoordinationSessions a7cf4c73-8058-4e72-9d59-893a1050b01b"
+    },
+    {
+      "id": "tasks",
+      "observedAt": "2026-12-14T21:29:18.897248Z",
+      "from": "Gabriel",
+      "to": "Board",
+      "purpose": "Publish the original increment",
+      "result": "Three tasks assigned to the planned sprint",
+      "nextOwner": "Gabriel",
+      "source": "CoreWorkTasks VGC2F5285E49-13 to 15"
+    },
+    {
+      "id": "sprint",
+      "observedAt": "2026-12-14T21:37:57.043161Z",
+      "from": "Gabriel",
+      "to": "Board",
+      "purpose": "Start Sprint 1",
+      "result": "Active",
+      "nextOwner": "Adrian",
+      "source": "WorkSprints af38c1d9-cd1d-4805-9f06-db34551149bc"
+    },
+    {
+      "id": "pickup",
+      "observedAt": "2026-12-14T21:37:58.300262Z",
+      "from": "Headquarters",
+      "to": "Adrian",
+      "purpose": "Execute ticket 13",
+      "result": "One specialist execution lease, attempt 1",
+      "nextOwner": "Adrian",
+      "source": "WorkExecutionAttempts ab3ee503-baa8-49fc-9e0a-d932f9022dd7"
+    },
+    {
+      "id": "quality",
+      "observedAt": "2026-12-14T21:42:30.218378Z",
+      "from": "Orchestration",
+      "to": "Quality review",
+      "purpose": "Advance ticket 13",
+      "result": "Quality pending at observation",
+      "nextOwner": "Quality review",
+      "source": "WorkItemExecutions VGC2F5285E49-13"
+    },
+    {
+      "id": "quality-completed",
+      "observedAt": "2026-12-14T21:45:25.104789Z",
+      "from": "Rohan",
+      "to": "Gabriel",
+      "purpose": "Verify ticket 13",
+      "result": "One quality attempt completed. Ticket 13 and Sprint 1 completed. Tickets 14 and 15 were ready outside the sprint.",
+      "nextOwner": "Gabriel",
+      "source": "WorkExecutionAttempts 8f83896d-e5da-4724-8962-8b6e22af2dfe, WorkSprints af38c1d9-cd1d-4805-9f06-db34551149bc"
+    },
+    {
+      "id": "second-sprint",
+      "observedAt": "2026-12-14T21:52:53.863855Z",
+      "from": "Gabriel",
+      "to": "Adrian and Victor",
+      "purpose": "Continue production",
+      "result": "Sprint 2 started with one execution each for tickets 14 and 15 before the updates.",
+      "nextOwner": "Adrian",
+      "source": "WorkSprints f3dcd4f2-0207-4caf-9446-b87aa2fe6a67"
+    },
+    {
+      "id": "second-pickup",
+      "observedAt": "2026-12-14T21:55:00.490627Z",
+      "from": "Sprint 2",
+      "to": "Adrian",
+      "purpose": "Implement ticket 14",
+      "result": "One implementation attempt started before rollout.",
+      "nextOwner": "Adrian",
+      "source": "WorkExecutionAttempts ceefb047-6fc1-4a63-93e4-4d534eee53e7"
+    },
+    {
+      "id": "operator-technical-director",
+      "observedAt": "2026-12-14T21:55:18.988305Z",
+      "from": "Operator",
+      "to": "Installed Agents",
+      "purpose": "Update Technical Director",
+      "result": "Installed 6.18.1 (9fe18f1d) on the existing installation.",
+      "nextOwner": "Victor",
+      "source": "AgentInstallations 1f601207-a678-4e87-8725-2557433d8144"
+    },
+    {
+      "id": "operator-producer",
+      "observedAt": "2026-12-14T21:55:50.431066Z",
+      "from": "Operator",
+      "to": "Installed Agents",
+      "purpose": "Update Producer",
+      "result": "Installed 6.27.1 (0c2b5c86) on the existing installation.",
+      "nextOwner": "Gabriel",
+      "source": "AgentInstallations 251e358e-7611-489b-a431-3320ee435511"
+    },
+    {
+      "id": "old-start-interrupted",
+      "observedAt": "2026-12-14T21:56:50.249360Z",
+      "from": "Runtime supervisor",
+      "to": "Producer",
+      "purpose": "Retire interrupted start",
+      "result": "The start that preceded the update ended as Failed during shutdown without establishing a session.",
+      "nextOwner": "Runtime supervisor",
+      "source": "AgentRuntimeInstances 3027cedc-e232-42b8-97fe-b60d79a9ba80"
+    },
+    {
+      "id": "technical-director-connected",
+      "observedAt": "2026-12-14T21:56:51.481581Z",
+      "from": "Victor",
+      "to": "Headquarters",
+      "purpose": "Reconnect after update",
+      "result": "Established a session with configuration revision 2 current.",
+      "nextOwner": "Victor",
+      "source": "AgentRuntimeInstances b59d5f86-f85c-42c2-9656-f26edc645bfa"
+    },
+    {
+      "id": "producer-connected",
+      "observedAt": "2026-12-14T21:57:57.655601Z",
+      "from": "Gabriel",
+      "to": "Headquarters",
+      "purpose": "Reconnect after update",
+      "result": "The replacement runtime established a session with configuration revision 2 current.",
+      "nextOwner": "Gabriel",
+      "source": "AgentRuntimeInstances fd525237-35f2-4de9-97f8-853e55b9ea33"
+    },
+    {
+      "id": "second-sprint-closed",
+      "observedAt": "2026-12-14T22:06:15.631722Z",
+      "from": "Quality review",
+      "to": "Delivery",
+      "purpose": "Complete the engineering increment",
+      "result": "Production Sprint 2 and ticket 15 completed. Ticket 14 was already done.",
+      "nextOwner": "Victor",
+      "source": "WorkSprints and WorkItemExecutions VGC2F5285E49-15"
+    },
+    {
+      "id": "release-workspace-ready",
+      "observedAt": "2026-12-14T22:08:43.008831Z",
+      "from": "Office",
+      "to": "Victor",
+      "purpose": "Provision the workspace for ticket 18",
+      "result": "Workspace ready. The first transfer began around 14:11:25 Pacific.",
+      "nextOwner": "Victor",
+      "source": "ComputeOperations for 2bc60a2c-cc66-473b-aee3-35570a808a8f"
+    },
+    {
+      "id": "release-restore-approval",
+      "observedAt": "2026-12-14T22:13:23.568510Z",
+      "from": "Victor",
+      "to": "Organization owner",
+      "purpose": "Restore the pinned npm packages",
+      "result": "Stopped before dispatch with dispatch-authority-denied. No matching outbound approval.",
+      "nextOwner": "Organization owner",
+      "source": "ComputeOperations 255e98b9-906c-4583-8821-a64eaff730fd"
+    },
+    {
+      "id": "owner-granted-restore",
+      "observedAt": "2026-12-14T22:44:45.082318Z",
+      "from": "Organization owner",
+      "to": "Office",
+      "purpose": "Allow the scoped restore for release ticket 18",
+      "result": "Owner approved the pinned restore. Headquarters published one compute change for the grant.",
+      "nextOwner": "Victor",
+      "source": "ScopedActionGrants 255e98b9-906c-4583-8821-a64eaff730fd and AgentPlatformEventOutbox"
+    },
+    {
+      "id": "restore-resumed",
+      "observedAt": "2026-12-14T22:44:49.828203Z",
+      "from": "Headquarters",
+      "to": "Victor",
+      "purpose": "Recheck the retained release review",
+      "result": "Review resumed within five seconds of approval and returned Waiting for restore. The Office accepted the original operation for dispatch.",
+      "nextOwner": "Office",
+      "source": "WorkStageExecutions traversal 11 on b211e69f-3687-420d-92cb-9c781733d9a9"
+    },
+    {
+      "id": "restore-in-progress",
+      "observedAt": "2026-12-14T22:58:23.672601Z",
+      "from": "Office",
+      "to": "Victor",
+      "purpose": "Transfer the verified packages to the isolated workspace",
+      "result": "The original restore advanced from 107596848 to 131372803 verified bytes between 14:56:03 and 14:58:23 Pacific. One dispatch. No result yet.",
+      "nextOwner": "Office",
+      "source": "ComputeOperations 255e98b9-906c-4583-8821-a64eaff730fd"
+    },
+    {
+      "id": "restore-failed",
+      "observedAt": "2026-12-14T23:06:11.210142Z",
+      "from": "Office",
+      "to": "Victor",
+      "purpose": "Return the pinned dependency restore result",
+      "result": "One dispatch returned dependency-fetch-failed with no command result. The last reported 200451640 bytes were within 874952 bytes of the 192 MiB limit. The error does not identify the failed step.",
+      "nextOwner": "Victor",
+      "source": "ComputeOperations 255e98b9-906c-4583-8821-a64eaff730fd"
+    },
+    {
+      "id": "release-review-blocked",
+      "observedAt": "2026-12-14T23:08:14.303235Z",
+      "from": "Victor",
+      "to": "Delivery",
+      "purpose": "Review build readiness",
+      "result": "Victor returned changes_requested. Release ticket 18 blocked. Sprint 3 remained empty.",
+      "nextOwner": "Delivery manager",
+      "source": "WorkStageExecutions traversal 15 on b211e69f-3687-420d-92cb-9c781733d9a9"
+    },
+    {
+      "id": "corrective-sprint-started",
+      "observedAt": "2026-12-14T23:10:12.057061Z",
+      "from": "Delivery",
+      "to": "Sprint 3",
+      "purpose": "Start corrective work",
+      "result": "Production Sprint 3 started before the Producer update. Ticket 18 remained outside the sprint.",
+      "nextOwner": "Assigned worker",
+      "source": "WorkSprints 4e6d57f7-5762-491c-a60b-7dfded45bf30"
+    },
+    {
+      "id": "unchanged-correction-blocked",
+      "observedAt": "2026-12-14T23:11:07.736199Z",
+      "from": "Assigned worker",
+      "to": "Delivery",
+      "purpose": "Correct the pinned dependency restore",
+      "result": "Ticket 19 blocked after validation passed without a new change to publish.",
+      "nextOwner": "Decision owner",
+      "source": "CoreWorkTasks 83100040-2a0e-4225-bcbc-676181d294f2"
+    },
+    {
+      "id": "operator-producer-6281",
+      "observedAt": "2026-12-15T00:08:15.381031Z",
+      "from": "Operator",
+      "to": "Gabriel",
+      "purpose": "Install the owner-requested published Producer update",
+      "result": "Installed Agents reported 6.28.1 ready. The active installation matched commit 71db01b. Tickets 18 and 19 remained blocked.",
+      "nextOwner": "Decision owner",
+      "source": "AgentInstallations 251e358e-7611-489b-a431-3320ee435511"
+    }
+  ]
+}

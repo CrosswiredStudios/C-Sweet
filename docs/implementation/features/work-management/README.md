@@ -39,6 +39,8 @@ A board manager can use `work.orchestration.replan.v1` or `POST /api/organizatio
 
 `WorkOrchestrator.ReleaseReplannedItems` checks the durable graph after completion processing. A waiting item keeps its original stage and attempt history. When the last prerequisite completes, the scheduler can dispatch the next attempt in the same pulse. See `WorkDispatchRecoveryTests.Active_replan_leases_the_new_input_then_resumes_the_original_attempt_chain_once` for restart and retry behavior.
 
+See [runtime and sprint handoffs](runtime-handoffs.md) for scheduling, provisional estimates and recovery from a compute wait.
+
 See [progressive sprint continuation](progressive-sprint-continuation.md) for increment-scoped staffing, provenance-bound planning, aggregate dispatch persistence, bounded continuation recovery and successor-sprint regression coverage.
 
 See [artifact QA rework recovery](artifact-qa-rework.md) for current-cycle document

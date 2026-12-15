@@ -3391,6 +3391,11 @@
     {
         if (_disposed || envelope.OrganizationId != OrganizationId) return;
         var data = envelope.Data;
+        if (envelope.EventType == AppRealtimeEvents.ComputeChanged)
+        {
+            if (_detail?.Items.Any(item => item.WaitingForCompute) == true) QueueRealtimeRefresh();
+            return;
+        }
         if (envelope.EventType == AppRealtimeEvents.WorkDeliveryChanged)
         {
             if (_detail?.Board.WorkstreamId is { } projectId && data.ValueKind == JsonValueKind.Object &&

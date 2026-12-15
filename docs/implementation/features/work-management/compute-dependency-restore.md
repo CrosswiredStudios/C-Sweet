@@ -1,8 +1,56 @@
 # Compute internet access and dependency restore
 
-## Current development path
+## Managed npm restore and project approvals
 
-At the owner's request, new Node readiness runs use ordinary compute internet access. SDK 4.9.0 `DeliveryComputeTest` identifies the exact Node source before provisioning and durably records an `outboundOnly` request. `StartNetworkRestoreScript` starts ordinary `npm ci` as a durable guest service with no overall installation deadline. `ObserveNetworkRestoreScript` reads progress and the atomic exit result using short commands; runtime restarts and lost launch replies resume the same job. Missing compute or outbound grants produce an explicit wait. Source ZIP and lockfile hashes, actual tests/build, HTTP proof, adjacent publication receipts and independent acceptance remain required. Existing saved operations keep their original terms; the older bridge remains compatibility code and is not used for new Node readiness runs.
+`DeliveryComputeTest` chooses the offline path on an Office advertising
+`office-npm-restore-v1`. Other providers and saved networked requests retain their existing
+terms. Apply the `ProjectPackageRestores` migration before serving the new API.
+
+A human organization owner can review each pinned registry URL and SHA-512 digest in
+Compute. The one-time option authorizes one workspace recipe until success or revocation.
+Project approval adds exact pairs to `ComputeProjectPackages` for that project. Approval
+does not extend to other versions, different sources or replacement bytes. The list can
+include optional packages for other platforms. Revoking the project list also revokes
+outstanding grants derived from it. Independent one-time decisions remain in force.
+
+`ComputeBroker.SubmitWorkloadAsync` checks actor, installation, project, environment and
+execution authority before issuing a scoped grant for a covered manifest. A new pin without
+other covering authority creates an undispatched request. After approval the reviewer
+resubmits that same request. Duplicate callbacks read its receipt. Authorization still
+applies to cache hits and each block sent to the guest.
+
+`ComputePackageProxy` runs npm with only the two manifests in a disposable container
+without an external network adapter. It disables install scripts, auditing and the update
+check for that step. npm selects the target platform's dependencies. The provider maps each
+exact path to a validated npm tarball, verifies its SHA-512 and transfers binary data over
+the VM channel in blocks up to 512 KiB. Each 4 MiB segment opens a connection below the
+8 MiB relay limit. Continuations must match the path and next offset. The in-memory
+cache holds up to 256 MiB and 1,024
+entries. The 32 MiB single-package and 192 MiB total transfer limits still apply. The
+original signed command checks the archive and lockfile and runs the actual offline install.
+Custom commands without the managed review archive use the older fixed-offset transport.
+
+`ComputeRestoreProgress` coalesces advances for three seconds and flushes before installation.
+`ComputeDependencyAccess` stores verified bytes, interval throughput and the last advance
+with the dispatch lease. A repeated offset cannot refresh them. `DeliveryRestoreActivity`
+matches the saved compute wait to the current candidate, reviewer, project and generation.
+The ticket and Current Activity can therefore show progress after the agent has yielded.
+
+For an already rejected legacy fetch with no command receipt, use the project's Delivery
+recovery action after upgrading the provider. `IsInterruptedManagedRestoreAsync` checks the
+failure, candidate, command, workspace and prior wait. Recovery preserves the old attempt
+and starts fresh validation. It grants no package access or acceptance. A changed candidate,
+mismatched receipt, or actual npm failure requires separate review.
+
+`HierarchicalProjectDelivery.IsValidatingRelease` allows explicit independent scope during
+build or quality validation once other scopes finish. The Producer checks the proposed
+dependency chain and the SDK checks published board dependencies before staffing. A blocked
+release, open finding, unresolved correction, shared epic, pending sprint acceptance or
+final project acceptance remains a boundary.
+
+## Historical networked development path
+
+At the owner's request, new Node readiness runs use ordinary compute internet access. SDK 4.9.0 `DeliveryComputeTest` identifies the exact Node source before provisioning and durably records an `outboundOnly` request. `StartNetworkRestoreScript` starts ordinary `npm ci` as a durable guest service with no overall installation deadline. `ObserveNetworkRestoreScript` reads progress and the atomic exit result using short commands; runtime restarts and lost launch replies resume the same job. Missing compute or outbound grants produce an explicit wait. Source ZIP and lockfile hashes, actual tests/build, HTTP proof, adjacent publication receipts and independent acceptance remain required. Existing saved operations keep their original terms. See the managed Office path above for current offline behavior.
 
 `HyperVComputeDriver` supports `None` and `OutboundOnly`. The latter uses the installed development NAT switch, one fixed adapter, stateful public IPv4 egress and fixed private/metadata destination blocks with narrowly scoped resolver/DHCP exceptions. The agent supplies no host switch, interface or command. Other network modes remain unsupported. `ComputeDispatchVerifier`, `ComputeBroker.SubmitWorkloadAsync` and `ComputeDispatchAuthorizer` require independent current outbound authority for ordinary commands and previews on a networked VM. Preview port limits apply to their separate inbound/publish grants; an outbound grant does not grant publication. New instance-bound preview constraints accept the VM's network specification without becoming an outbound-action grant. The fixed switch is a development-host option; arbitrary host routing, public endpoints and provider-agnostic network management are outside this change. Hyper-V's [extended ACL documentation](https://learn.microsoft.com/en-us/powershell/module/hyper-v/add-vmnetworkadapterextendedacl?view=windowsserver2025-ps) documents the stateful rules and priority ordering.
 

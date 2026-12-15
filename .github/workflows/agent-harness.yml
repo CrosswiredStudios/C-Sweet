@@ -27,6 +27,12 @@ jobs:
     env:
       DOTNET_CLI_TELEMETRY_OPTOUT: '1'
       DOTNET_NOLOGO: '1'
+      # Keep the whole journey on the checked-out contracts, including projects
+      # that opt in explicitly instead of discovering sibling repositories.
+      UseLocalCSweetAgentSdk: 'true'
+      CSweetAgentSdkRepositoryRoot: ${{ github.workspace }}/CSweet.Agent.Sdk
+      UseLocalCSweetWorkManagementContracts: 'true'
+      CSweetWorkManagementContractsRepositoryRoot: ${{ github.workspace }}/CSweet.WorkManagement.Contracts
     steps:
       - uses: actions/checkout@v4
         with:

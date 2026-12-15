@@ -63,7 +63,7 @@ cd C-Sweet
 
 Keep the terminal open during the first package restore, container downloads and database migration. Open the Aspire dashboard URL printed in the terminal, then the **app** endpoint. The local HTTP profile serves Headquarters at <http://localhost:5097>. Press Control-C in the launcher terminal to stop. On macOS, run `dotnet dev-certs https --trust` before launching if you want to use local HTTPS.
 
-An enrolled Mac Studio can host generic Linux Compute VMs locally using Apple Virtualization. Build and approve the arm64 template, then create a workspace from **Compute**. [Mac Studio Compute setup](build/apple-compute/README.md)
+To run agents on a Mac, follow the [macOS Office setup guide](Documentation/Operations/DISTRIBUTED_EXECUTION_FLEET.md#macos-office). For generic Compute workspaces, connect Headquarters to a Windows Hyper-V Office.
 
 <details>
 <summary><strong>Prefer a terminal or IDE?</strong></summary>
