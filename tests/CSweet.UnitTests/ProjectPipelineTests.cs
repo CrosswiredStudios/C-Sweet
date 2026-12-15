@@ -350,6 +350,12 @@ public sealed class ProjectPipelineTests
     [InlineData("office-valid-url", false)]
     [InlineData("office-external", false)]
     [InlineData("office-repeated", false)]
+    [InlineData("fetch-failed", true)]
+    [InlineData("fetch-claimed", false)]
+    [InlineData("fetch-repeated", false)]
+    [InlineData("fetch-other-log", false)]
+    [InlineData("fetch-output", false)]
+    [InlineData("fetch-other-repo", false)]
     public async Task OnlyLegacyGatewayRejectionRequeuesTheOriginalReservationOnce(string scenario, bool recover)
     {
         var options = new DbContextOptionsBuilder<CSweetDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
@@ -359,11 +365,17 @@ public sealed class ProjectPipelineTests
         var build = Guid.NewGuid(); var runtime = Guid.NewGuid();
         var failure = scenario == "other-error" ? "build-failed" : "invalid-workload-authorization";
         var retry = scenario == "already-retried" ? 1 : 0;
-        var office = scenario.StartsWith("office-", StringComparison.Ordinal);
+        var fetch = scenario.StartsWith("fetch-", StringComparison.Ordinal);
+        var office = fetch || scenario.StartsWith("office-", StringComparison.Ordinal);
         if (office)
         {
             failure = "office-error";
             retry = scenario == "office-repeated" ? 2 : 1;
+        }
+        if (fetch)
+        {
+            failure = "headquarters-broker-rejected";
+            retry = scenario == "fetch-repeated" ? 3 : 2;
         }
         var owner = Guid.NewGuid();
         Guid runId;
@@ -390,12 +402,18 @@ public sealed class ProjectPipelineTests
                     Connection = new SourceControlConnection { Id = Guid.NewGuid(), OrganizationId = org,
                         Provider = scenario == "office-external" ? SourceControlProvider.GitHub : SourceControlProvider.InternalGit } });
             db.Add(new DeliveryBuildRecord { Id = build, OrganizationId = org, WorkstreamId = project,
-                RepositoryId = repo, SourceRevision = sha, Status = "Exhausted", FailureCode = failure });
+                RepositoryId = repo, SourceRevision = sha, Status = "Exhausted", FailureCode = failure,
+                Attempt = scenario == "fetch-claimed" ? 1 : 0 });
             db.Add(new ExecutionWorkloadAssignment { Id = Guid.NewGuid(), AgentRuntimeInstanceId = runtime,
                 DeliveryBuildId = build, WorkloadKind = ExecutionWorkloadKind.ToolchainBuild, FailureCode = failure,
-                Status = ExecutionAssignmentStatus.Failed, StartedAt = scenario == "office-started" ? now : null,
+                Status = ExecutionAssignmentStatus.Failed, StartedAt = fetch || scenario == "office-started" ? now : null,
+                ResultArtifactDigest = scenario == "fetch-output" ? new string('b', 64) : null,
+                ResultLogExcerpt = fetch && scenario != "fetch-other-log"
+                    ? """{"peakMemoryBytes":0,"log":"Response status code does not indicate success: 502 (Bad Gateway)."}""" : null,
                 SpecificationJson = office ? JsonSerializer.Serialize(new { WorkloadId = runtime, DeliveryBuildId = build,
-                    SourceRepository = new { RepositoryUrl = scenario == "office-valid-url" ? "https://example.test/repo.git" : "", CommitSha = sha } }) :
+                    SourceRepository = new { RepositoryUrl = fetch
+                        ? $"https://internal-git.csweet.invalid/{(scenario == "fetch-other-repo" ? Guid.NewGuid() : repo):N}.git"
+                        : scenario == "office-valid-url" ? "https://example.test/repo.git" : "", CommitSha = sha } }) :
                     JsonSerializer.Serialize(new { WorkloadId = runtime,
                     DeliveryBuildId = scenario == "other-build" ? Guid.NewGuid() : build },
                     scenario == "canonical" ? JsonSerializerOptions.Default : JsonSerializerOptions.Web) });

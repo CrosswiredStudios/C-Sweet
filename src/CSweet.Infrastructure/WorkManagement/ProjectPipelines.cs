@@ -149,7 +149,7 @@ public static class ProjectPipelines
                 ?? Enqueue(db, pipeline, sha, stage.Id, "Candidate", false, now).Id;
             return (null, "Waiting for a build under the newly approved configuration.");
         }
-        if (q.Status == "Queued" && candidate.Status == "Failed" && candidate.Retry is 0 or 1 &&
+        if (q.Status == "Queued" && candidate.Status == "Failed" && candidate.Retry is 0 or 1 or 2 &&
             (candidate.Trigger == "Candidate" || candidate.Trigger == "Task") &&
             candidate.WorkstreamId == project && candidate.RepositoryId == repo &&
             candidate.BuildId is Guid build && await LegacySubmissionAsync(db, pipeline, build, sha, candidate.Retry, ct))
@@ -165,7 +165,7 @@ public static class ProjectPipelines
             candidate.DueAt = now;
             await PipelineAssessment.InvalidateAsync(db, org, project, null,
                 new { projectId = project, change = "pipeline.run" }, now, ct);
-            return (null, "Requeued the exact QA build after correcting the Office workload descriptor.");
+            return (null, "Requeued the exact QA build after correcting Office submission or private source delivery.");
         }
         if (candidate.Status != "Succeeded") return (null, candidate.Diagnostic ?? "Waiting for the exact QA build.");
         if (env.ReservationId != q.Id)
@@ -190,13 +190,18 @@ public static class ProjectPipelines
         Guid build, string sha, int retry, CancellationToken ct)
     {
         const string failure = "invalid-workload-authorization";
+        const string rejected = "headquarters-broker-rejected";
+        const string sourceFetchFailure = """{"peakMemoryBytes":0,"log":"Response status code does not indicate success: 502 (Bad Gateway)."}""";
         var rows = await (from b in db.DeliveryBuilds
             join a in db.ExecutionWorkloadAssignments on b.Id equals a.DeliveryBuildId
             where b.Id == build && b.OrganizationId == pipeline.OrganizationId && b.WorkstreamId == pipeline.WorkstreamId &&
                 b.RepositoryId == pipeline.RepositoryId && b.SourceRevision == sha && b.Status == "Exhausted" &&
                 a.WorkloadKind == ExecutionWorkloadKind.ToolchainBuild && b.FailureCode == a.FailureCode &&
                 ((retry == 0 && b.FailureCode == failure) ||
-                 (b.FailureCode == "office-error" && b.Attempt == 0 && a.StartedAt == null &&
+                 (b.Attempt == 0 && a.ResultArtifactDigest == null &&
+                    ((retry < 2 && b.FailureCode == "office-error" && a.StartedAt == null) ||
+                     (retry == 2 && b.FailureCode == rejected && a.StartedAt != null &&
+                        a.ResultLogExcerpt == sourceFetchFailure)) &&
                     a.Status == ExecutionAssignmentStatus.Failed && db.SourceControlRepositories.Any(r =>
                         r.Id == b.RepositoryId && r.OrganizationId == b.OrganizationId && r.IsPrivate &&
                         r.Connection != null && r.Connection.Provider == SourceControlProvider.InternalGit)))
@@ -206,10 +211,14 @@ public static class ProjectPipelines
             using var document = JsonDocument.Parse(row.SpecificationJson);
             var root = document.RootElement;
             if (root.ValueKind != JsonValueKind.Object) continue;
-            if (row.FailureCode == "office-error")
+            if (row.FailureCode is "office-error" or rejected)
             {
+                // The guest can start and fail during fetch before the adapter ever claims
+                // the build. Only the exact private descriptor at this retry is recoverable.
+                var expectedUrl = row.FailureCode == rejected
+                    ? $"https://internal-git.csweet.invalid/{pipeline.RepositoryId:N}.git" : "";
                 if (root.TryGetProperty("SourceRepository", out var source) && source.ValueKind == JsonValueKind.Object &&
-                    source.TryGetProperty("RepositoryUrl", out var url) && url.ValueKind == JsonValueKind.String && url.GetString() == "" &&
+                    source.TryGetProperty("RepositoryUrl", out var url) && url.ValueKind == JsonValueKind.String && url.GetString() == expectedUrl &&
                     source.TryGetProperty("CommitSha", out var commit) && commit.ValueKind == JsonValueKind.String && commit.GetString() == sha &&
                     root.TryGetProperty("WorkloadId", out var workload) && workload.ValueKind == JsonValueKind.String &&
                     workload.TryGetGuid(out var instance) && instance != Guid.Empty && instance == row.AgentRuntimeInstanceId &&
