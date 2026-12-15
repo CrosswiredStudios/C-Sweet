@@ -293,14 +293,34 @@
       "source": "CoreWorkTasks 83100040-2a0e-4225-bcbc-676181d294f2"
     },
     {
+      "id": "unchanged-correction-decided",
+      "observedAt": "2026-12-14T23:11:45.738803Z",
+      "from": "Marcus",
+      "to": "Delivery",
+      "purpose": "Respond to the decision on ticket 19",
+      "result": "Close as already satisfied was selected at revision 2. The ticket remained blocked.",
+      "nextOwner": "Delivery manager",
+      "source": "WorkstreamDecisions 4dfd13f9-9408-4378-b926-2e2c49dd1a64"
+    },
+    {
       "id": "operator-producer-6281",
       "observedAt": "2026-12-15T00:08:15.381031Z",
       "from": "Operator",
       "to": "Gabriel",
       "purpose": "Install the owner-requested published Producer update",
       "result": "Installed Agents reported 6.28.1 ready. The active installation matched commit 71db01b. Tickets 18 and 19 remained blocked.",
-      "nextOwner": "Decision owner",
+      "nextOwner": "Delivery manager",
       "source": "AgentInstallations 251e358e-7611-489b-a431-3320ee435511"
+    },
+    {
+      "id": "operator-engineer-491",
+      "observedAt": "2026-12-15T00:45:09.496201Z",
+      "from": "Operator",
+      "to": "Adrian",
+      "purpose": "Update the installed Engineer from the verified release",
+      "result": "Installed Agents reported 4.9.1 ready. The active installation matched commit 5a1a4d8. Configuration was pending the next start at inspection.",
+      "nextOwner": "Delivery manager",
+      "source": "AgentInstallations f16fa11f-6e17-48a8-a5cc-194066fca280"
     }
   ]
 }
