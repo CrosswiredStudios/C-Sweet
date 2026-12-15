@@ -9,7 +9,7 @@ namespace CSweet.TaxEngine.Forms;
 
 public static partial class ReturnForms2026
 {
-    private const string OfficialPin = "E00F1B96FF3117A4213D24CD3AB6A5917BC3DC60A4ADECA24456D023AB20C209";
+    private const string OfficialPin = "49B3EE6C8107793B1249A48817779469D9368E77847E498B0B308BAB7A3EA3C7";
     private const string Witness = "CA-W2/1 ", WagePayments = "CA-W2/2 ", SchedulePayments = "CA-E/2 ";
 
     private const string ScheduleWitness = "CA-E/1 ", Roster = "CA-ROWS/1 ", EntityWitness = "CA-LLC/1 ";
@@ -459,7 +459,9 @@ public static partial class ReturnForms2026
             using var businessFiling = new StreamReader(TransferResource("partnership-filing.js"));
             using var paperGuide = new StreamReader(TransferResource("paper.js"));
             using var paymentGuide = new StreamReader(TransferResource("payments.js"));
+            using var originalsGuide = new StreamReader(TransferResource("originals.js"));
             var html = template.ReadToEnd().Replace("__OFFLINE_PDF__", writer.ReadToEnd(), StringComparison.Ordinal)
+                .Replace("__OFFLINE_ORIGINALS__", originalsGuide.ReadToEnd(), StringComparison.Ordinal)
                 .Replace("__OFFLINE_SETTLEMENT__", settlement.ReadToEnd(), StringComparison.Ordinal)
                 .Replace("__OFFLINE_CARE__", care.ReadToEnd(), StringComparison.Ordinal)
                 .Replace("__OFFLINE_MINIMUM_TAX__", minimum.ReadToEnd(), StringComparison.Ordinal)

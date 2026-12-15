@@ -89,6 +89,7 @@ For each row, confirm the agency sources, interview questions, calculation and l
 - [ ] Recheck the final 2026 Schedule K line 16 and K-1 attachment fields, both K-2 exceptions, partner types, foreign activity, standing requests and the K-3 notice timing and wording. Replace the staged `partnerNotice.extendedLast` marker with the reviewed 2027 cutoff. Confirm that any request stops the no-request flow. Inspect each member ZIP and both entity print sets for misplaced notices. See [partnership configuration](finance-annual-rules.md#updating-a-partnership-interview).
 - [ ] Review changed branches and source hashes. Promote the reviewed flow to `scripts/return-forms/flows/2026.json` and register it in the forms manifest.
 - [ ] Review the inventory below. Resolve each difference by adding the 2026 source and mapping, documenting its replacement, or explicitly narrowing coverage. Confirm field names, geometry, radio exports, print order and which pages stay with the user.
+- [ ] Configure each assembly's `originals` policy with the final federal and California instruction URLs. Check `verify_originals` against every public template, including each rental and K-1 copy. Recheck recipient topics such as box 20 code AJ, confirm the final California attachment rules, and import and re-export all six returns with `-PdfBoxJar`. Reconcile both the original labels and numeric states for radio buttons.
 - [ ] Extend the year-specific companion compiler, checks and embedded resources. Select them by the validated return year. Reject mismatched years and stale fingerprints. Keep prior return history readable.
 - [ ] Rebuild the printed W-2 specimen for 2026. Repeat the [two-company reconciliation](finance-annual-rules.md#reconcile-the-saved-forms) from the three real harness replies. Independently check the new tax worksheets, changed fields, unused boxes and six print sets. Keep the 2025 comparison runnable.
 - [ ] Extend `-WindowsOcr` from the 2026 federal wage draft to all supported 2026 returns. Enable `-Browser` and `-PrintCheck` for the 2026 companion when it exists. Those two options currently require 2025.
@@ -115,7 +116,7 @@ The configuration table also compares individual workflows inside the two assemb
 | Inventory | 2025 | 2026 |
 | --- | --- | --- |
 | TaxPrep rule revision | 7 | 1 |
-| Forms revision | 32 | 3 |
+| Forms revision | 33 | 3 |
 | Pinned public sources | 37 | 13 |
 | Partnership interview | reviewed r5 | absent |
 | Official transfer bundle | present | absent |
@@ -138,6 +139,7 @@ The configuration table also compares individual workflows inside the two assemb
 | Business · `memberInstructions` | `member-instructions-v1` | absent | Review for 2026 |
 | Business · `memberReceipts` | `year-end-interest-v1` | absent | Review for 2026 |
 | Business · `nonfarmEarnings` | `ordinary-share-or-zero-v2` | absent | Review for 2026 |
+| Business · `originals` | `paired-xfdf-v1` | absent | Review for 2026 |
 | Business · `partnershipFiling` | `original-ca-partnership-usps-v1` | absent | Review for 2026 |
 | Business · `servicePayments` | `ordinary-services-v1` | absent | Review for 2026 |
 | Business · `state` | 2 entries | absent | Review for 2026 |
@@ -149,6 +151,7 @@ The configuration table also compares individual workflows inside the two assemb
 | Household · `federal` | 19 entries | absent | Review for 2026 |
 | Household · `installments` | `regular-calendar-v1` | absent | Review for 2026 |
 | Household · `minimumTax` | `ordinary-income-v1` | absent | Review for 2026 |
+| Household · `originals` | `paired-xfdf-v1` | absent | Review for 2026 |
 | Household · `partnershipLoss` | `cash-outside-basis-v3` | absent | Review for 2026 |
 | Household · `postal` | `original-resident-usps-v1` | absent | Review for 2026 |
 | Household · `residence` | `ca-resident-v1` | absent | Review for 2026 |

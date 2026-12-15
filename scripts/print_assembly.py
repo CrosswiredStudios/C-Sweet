@@ -231,6 +231,14 @@ def validate(profile, business=False):
     us, state = rules["federal"], rules["state"]
     require(rules["year"] == profile["Year"] and rules["revision"] > 0, "Wrong assembly edition")
     main = ("1065", "CA568") if business else ("1040", "CA540")
+    year = rules["year"]
+    federal_book = "1065" if business else "1040gi"
+    state_book = "568" if business else "540"
+    require(rules.get("originals") == {
+        "method": "paired-xfdf-v1",
+        "US": f"https://www.irs.gov/pub/irs-prior/i{federal_book}--{year}.pdf",
+        "CA": f"https://www.ftb.ca.gov/forms/{year}/{year}-{state_book}-booklet.html"
+    }, "Check original form instructions and edition")
     require(us and state and (us[0]["kind"], state[0]["kind"]) == main, "Wrong main returns")
     names = [row["kind"] for row in us + state]
     require(len(names) == len(set(names)), "Ambiguous document order")
@@ -382,7 +390,7 @@ def validate_member_instructions(plan, year):
             "Check member instructions method")
     for region, doc, source, topics in (
         ("federal", "K1Guide", f"https://www.irs.gov/pub/irs-prior/i1065sk1--{year}.pdf",
-         ["always", "always", "services", "earnings", "cash", "serviceCash", "debt", "qualified"]),
+         ["always", "always", "services", "earnings", "cash", "serviceCash", "debt", "qualified", "activity"]),
         ("california", "CAK1Guide", f"https://www.ftb.ca.gov/forms/{year}/{year}-568-k-1-instructions.html",
          ["always", "always", "always", "services", "annual", "distribution", "receipts"])
     ):

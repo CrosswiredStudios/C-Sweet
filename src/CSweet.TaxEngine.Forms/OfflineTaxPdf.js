@@ -82,11 +82,15 @@ const TaxPdf = (() => {
     return field;
   }
   const paint=(widget,field,value)=>field.state ? tick(widget) : lettering(widget,field,value);
-  function fill(data, doc, entries) {
-    const kind=template(doc), asset=data.originals[kind], plan=JSON.parse(atob(asset.plan));
+  function blank(asset,plan) {
     const original=atob(asset.bytes);
     if(original.length!==asset.length || !original.startsWith("%PDF-") ||
         !new RegExp("startxref\\s+"+plan.prev+"\\s+%%EOF\\s*$").test(original.slice(-80))) throw Error("The original PDF is missing or incomplete.");
+    return original;
+  }
+  function fill(data, doc, entries) {
+    const kind=template(doc), asset=data.originals[kind], plan=JSON.parse(atob(asset.plan));
+    const original=blank(asset,plan);
     const objects=new Map(), values=new Map();
     let size=plan.size;
     function write(id,content) {
@@ -141,19 +145,19 @@ const TaxPdf = (() => {
     let y=633;
     for(const [heading,body] of guide.sections) {
       text(heading,48,y,516,12,accent);
-      y-=17;
+      y-=16;
       let line="";
       for(const word of body.split(" ")) {
         const candidate=line?line+" "+word:word;
         if(width(candidate)*10.5<=514) line=candidate;
         else {
           text(line,48,y,516,10.5);
-          y-=14;
+          y-=13;
           line=word;
         }
       }
       text(line,48,y,516,10.5);
-      y-=25;
+      y-=21;
     }
     if(y<97) throw Error("The K-1 instructions exceed one page. Review this year's layout.");
     text("Full instructions · "+guide.source,48,98,516,10,mute);
@@ -246,14 +250,21 @@ const TaxPdf = (() => {
     return v;
   });
   function archive(data,compose) {
+    return zip(append=>compose((doc,bytes)=>{
+      if(!/^[A-Za-z0-9-]+$/.test(doc)) throw Error("Unexpected document ID.");
+      const path=(doc.startsWith("CA") || doc==="A" && data.stateOnlyScheduleA?"California/":"Federal/")+doc+"-review.pdf";
+      append(path,bytes);
+    }));
+  }
+  function zip(compose) {
     const files=[], directory=[];
     let offset=0, length=0;
     const word=v=>[v&255,(v>>>8)&255], long=v=>[...word(v),...word(v>>>16)];
     const ids=new Set();
-    function append(doc,bytes) {
-      if(!/^[A-Za-z0-9-]+$/.test(doc) || ids.has(doc)) throw Error("Unexpected or duplicate document ID.");
-      ids.add(doc);
-      const path=(doc.startsWith("CA") || doc==="A" && data.stateOnlyScheduleA?"California/":"Federal/")+doc+"-review.pdf";
+    function append(path,bytes) {
+      if(!/^(?:[A-Za-z0-9-]+\/)?[A-Za-z0-9-]+\.(?:pdf|xfdf|txt)$/.test(path) || ids.has(path.toLowerCase()))
+        throw Error("Unexpected or duplicate document ID.");
+      ids.add(path.toLowerCase());
       const name=binary(path);
       let crc=0xffffffff;
       for(const byte of bytes) crc=crcTable[(crc^byte)&255]^(crc>>>8);
@@ -269,6 +280,57 @@ const TaxPdf = (() => {
     const count=word(directory.length);
     return new Blob([...files,...directory,new Uint8Array([80,75,5,6,0,0,0,0,...count,...count,...long(length),...long(offset),0,0])],
       {type:"application/zip"});
+  }
+  // Reuse the checked page selection, but never modify the agency PDFs.
+  // One folder per instance keeps each XFDF reference local and unambiguous.
+  function originals(data,docs,retain,attachments,region,identified) {
+    const policy=data.assembly.originals;
+    if(policy?.method!=="paired-xfdf-v1" || !["US","CA"].includes(region) || !policy[region])
+      throw Error("Check the original form instructions.");
+    const sets=printSets(data,docs,retain,attachments);
+    const state=region==="CA", group=state?sets.california:sets.federal;
+    const utf8=new TextEncoder(), encode=text=>utf8.encode(text);
+    const lines=[data.assembly.year+" · "+(state?"California":"Federal")+" · "+group[0].doc+" · Private working files",
+      "Extract this ZIP into a new private folder for this taxpayer or LLC. It is unencrypted.",
+      identified?"Includes private details. Check all identities.":"Identity omitted. Enter all required details on the forms.",
+      "For each folder, open the blank PDF. Import the matching XFDF with a compatible desktop editor",
+      "or use the entries in step 4 to fill it manually. Save a new copy. Reopen and check every field,",
+      "selection, continuation page and attachment in print preview. Page numbers refer to the blank PDF.",
+      "If supported, export XFDF from the saved copy to compare in step 4. Never submit the data files.",
+      "Only the pages listed below were selected for review. Keep unused pages and instructions separately.",""];
+    return zip(append=>{
+      for(const [index,item] of group.entries()) {
+        const {doc,kind,pages,entries,plan,spec}=item;
+        if(!/^[A-Za-z0-9-]+$/.test(doc)) throw Error("Unexpected original form name.");
+        const folder=String(index+1).padStart(3,"0")+"-"+doc;
+        if(state && index===sets.stateCount)
+          lines.push("","Federal copy required. Use a copy of the completed federal return including later changes.",
+            "The following pairs are for reference only. Do not complete the federal return twice.");
+        if(spec) {
+          lines.push(folder+" · Supporting statement for review. Prepare the final attachment separately.");
+          append(folder+"/"+doc+"-review.pdf",statement(spec));
+          continue;
+        }
+        const used=new Set();
+        for(const {key,name,value} of entries) {
+          validateEntry(data,kind,plan,key,name,value);
+          if(used.has(name)) throw Error("Duplicate form field.");
+          used.add(name);
+        }
+        lines.push(folder+" · PDF pages "+pages.join(", ")+" · "+entries.length+" fields");
+        append(folder+"/"+doc+".pdf",binary(blank(data.originals[kind],plan)));
+        append(folder+"/"+doc+".xfdf",encode(xfdf(doc,entries)));
+      }
+      lines.push("","Before filing",policy[region],
+        "Return to steps 4 and 5 to check missing items, signatures, filing method, deadlines and payments.",
+        "Keep checklists and payment vouchers separate. Bank details and signing PINs are not included.",
+        "This ZIP does not file, authorize, pay or establish filing eligibility.");
+      if(data.business) lines.push("Keep all-member files private. Do not issue review copies to members.",
+        state?"Check additional federal attachments separately. Keep federal K-1s out of the California set.":
+        "Match every K-1 to its member and supplements. Verify box 20 codes and statement markers.");
+      else lines.push("Reconcile W-2s and withholding statements and attach the required copies separately.");
+      append("START.txt",encode(lines.join("\r\n")+"\r\n"));
+    });
   }
   function bundle(data, docs, attachments=[]) {
     CashMethod.verify(data);
@@ -487,5 +549,5 @@ const TaxPdf = (() => {
     return binary(body+xref+"trailer\n<< /Size "+next+" /Root 1 0 R >>\nstartxref\n"+body.length+"\n%%EOF\n");
   }
   const noticePdf=spec=>new Blob([statement(spec)],{type:"application/pdf"});
-  return {fill,bundle,privateBundle,printSets,printCopy,optionalLossForms,noticePdf};
+  return {fill,bundle,originals,privateBundle,printSets,printCopy,optionalLossForms,noticePdf};
 })();

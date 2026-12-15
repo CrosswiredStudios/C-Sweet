@@ -40,6 +40,9 @@ const checkArchives=async(data,docs,person)=>{
     await checkPayments(data,docs,person,save);
     await save("",TaxPdf.bundle(data,docs,pages));
     const sets=TaxPdf.printSets(data,docs,{},pages);
+    for(const code of ["US","CA"])
+        await save("."+code+".zip",TaxPdf.originals(data,docs,{},pages,code,!!person));
+    assert.throws(()=>TaxPdf.originals(data,docs,{},pages,"other",!!person));
     if(!data.business) {
         const mail=(form,method)=>PaperReview.details(data,docs,sets,form,method);
         const due=TaxPayments.balances(data,docs);
@@ -92,6 +95,8 @@ const checkArchives=async(data,docs,person)=>{
                 "8582":{"1c":0,"1d":-5500,"9":5500,"6":100000}}};
             const omit={"8582":true,CA3801:true};
             assert(!TaxPdf.printSets(example,docs,omit).california.some(i=>omit[i.doc]));
+            const reduced=Buffer.from(await TaxPdf.originals(example,docs,omit,[],"CA",true).arrayBuffer());
+            for(const id of Object.keys(omit)) assert(!reduced.includes("/"+id+".xfdf"));
             example.lines["8582"]["6"]++;
             assert.deepEqual(TaxPdf.optionalLossForms(example),["CA3801"]);
             example.lines["8582"]["6"]--;
@@ -719,6 +724,7 @@ def roundtrip(jar, original, xml, values, form):
                 appearance = widget.get("/AP", {}).get("/N")
                 check(appearance and appearance.get_object().get_data(), "text appearance " + key)
             check(str(f.get("/V")) == value, "import " + key)
+        return target.read_bytes()
 
 
 def verify_books(key, pairs, distributed):
@@ -784,7 +790,37 @@ def reexport(jar, binary, values, fields, doc):
             check(restored.get(key) == expected, f"{doc} PDFBox re-export {key}")
 
 
-def verify_print_sets(target, sample, data, transfers, filled, render):
+def verify_originals(packet, forms, order, pages, transfers, filled, instructions, federal_copy):
+    """Compare actual download pairs to public PDFs and independently validated form entries."""
+    expected = []
+    with zipfile.ZipFile(packet) as z:
+        lines = z.read("START.txt").decode("utf-8").splitlines()
+        check(instructions in lines, "wrong official instructions")
+        check(any(s.startswith("Federal copy required.") for s in lines) == federal_copy, "federal copy routing")
+        for index, key in enumerate(order, 1):
+            folder = f"{index:03}-{key}"
+            stem = folder + "/" + key
+            if key not in transfers:
+                path = stem + "-review.pdf"
+                expected.append(path)
+                check(z.read(path) == filled[key], "supporting statement differs " + key)
+                check(any(s.startswith(folder + " · Supporting statement") for s in lines), "statement omitted")
+                continue
+            pdf, xfdf = stem + ".pdf", stem + ".xfdf"
+            expected.extend([pdf, xfdf])
+            public = forms / (BLANKS[key.split("-")[0]] + ".pdf")
+            check(z.read(pdf) == public.read_bytes(), "modified original " + key)
+            payload = z.read(xfdf).decode("utf-8")
+            check(payload == transfers[key], "wrong transfer " + key)
+            root = et.fromstring(payload)
+            check(root.find(NS+"f").get("href") == key+".pdf", "cross-folder reference")
+            count = len(dict(unpack(root.find(NS+"fields"))))
+            used = ", ".join(str(i+1) for k, i, _ in pages if k == key)
+            check(f"{folder} · PDF pages {used} · {count} fields" in lines, "transfer index " + key)
+        check(z.namelist() == expected + ["START.txt"], "wrong order, duplicate or unexpected data")
+
+
+def verify_print_sets(target, sample, data, transfers, filled, render, forms=None):
     """Check complete paper order against independent expected sequences.
     Compare artwork and every painted value to the original editable forms.
     """
@@ -855,6 +891,9 @@ def verify_print_sets(target, sample, data, transfers, filled, render):
         check(set(reader.root_object) == {"/Type", "/Pages", "/ViewerPreferences"} and not reader.is_encrypted,
               "unexpected form, action or attachment in print set")
         expected = list(pages(order))
+        if forms is not None:
+            verify_originals(str(target)+"."+region+".zip", forms, order, expected, transfers, filled,
+                             data["assembly"]["originals"][region], region=="CA" and "1040" in order)
         check(len(reader.pages) == len(expected), f"{sample} {region} page count")
         for out, (key, i, before) in zip(reader.pages, expected):
             reason = f"{sample} {region} {key} page {i+1}"
@@ -1056,7 +1095,7 @@ def verify_service_payments(sample, key, values):
             check(values[f"540_form_{number}"] == str(amount), f"{sample} {key} {number}")
 
 
-def check_member_guides(archive, i, data, print_check, receipts=False):
+def check_member_guides(archive, i, data, print_check, receipts=False, activity=False):
     suffix = f"-{i+1:02}"
     fed, ca = (data["lines"][doc + suffix] for doc in ("K1", "CAK1"))
     paths = [f"Federal/K1Guide{suffix}-review.pdf", f"California/CAK1Guide{suffix}-review.pdf"]
@@ -1064,7 +1103,7 @@ def check_member_guides(archive, i, data, print_check, receipts=False):
         (paths[0], "https://www.irs.gov/pub/irs-prior/i1065sk1--2025.pdf", {
             "Box 1 ": True, "Schedule E, Part II": True, "Boxes 4a": bool(fed.get("4a")),
             "Box 14 ": "14c" in fed, "Code A": "19A" in fed, "Code F": "19F" in fed,
-            "Code D": "19D" in fed, "Code Z": bool(data["statements"])}),
+            "Code D": "19D" in fed, "Code Z": bool(data["statements"]), "Box 20 · Code AJ": activity, "Form 461": activity}),
         (paths[1], "https://www.ftb.ca.gov/forms/2025/2025-568-k-1-instructions.html", {
             "Full-year California": True, "FTB 3801": True, "Lines 4a": bool(ca.get("4ad")),
             "Line 18c": "1c" in ca, "Line 19a": bool(ca.get("19dCA")), "Line 20c": receipts})
@@ -1203,7 +1242,7 @@ def private_household(target, forms, sample, data, print_check):
     return filled
 
 
-def verify_linked_returns(target, forms, render, allocated=False):
+def verify_linked_returns(target, forms, render, allocated=False, jar=None):
     """Reopen both matching LLC exports, including all four private supplements."""
     for entity, alias in enumerate(("north", "south")):
         data = json.loads(Path(str(target) + "." + alias).read_text(encoding="utf-8"))
@@ -1216,6 +1255,9 @@ def verify_linked_returns(target, forms, render, allocated=False):
                 original = (forms / (BLANKS[form] + ".pdf")).read_bytes()
                 expected = dict(unpack(et.fromstring(xml).find(NS + "fields")))
                 verify_filled(original, filled[key], expected, key, render)
+                if jar:
+                    imported = roundtrip(jar, original, xml, expected, key)
+                    reexport(jar, imported, expected, PdfReader(io.BytesIO(original)).get_fields(), key)
             summary = statement_text(archive, "Federal/ScheduleK-AJ-review.pdf", render)
             for phrase in ("Code AJ", "Schedule K, line 20c", "30,000", "10,000", "20,000"):
                 check(phrase in summary, "business activity totals " + phrase)
@@ -1236,10 +1278,11 @@ def verify_linked_returns(target, forms, render, allocated=False):
                 with zipfile.ZipFile(str(packet) + ".member-" + str(i)) as single:
                     check(single.read(path) == archive.read(path), "wrong combined supplement")
                     check(single.read(activity) == archive.read(activity), "wrong AJ statement")
+                    check_member_guides(single, i, data, render, receipts=True, activity=True)
                     check("Federal/ScheduleK-AJ-review.pdf" not in single.namelist(), "entity totals in member ZIP")
                     check(not any(f"-{2-i:02}-review.pdf" in name for name in single.namelist()),
                           "another member in a private copy")
-        verify_print_sets(packet, "linked-" + alias, data, transfers, filled, render)
+        verify_print_sets(packet, "linked-" + alias, data, transfers, filled, render, forms)
     print("Two LLCs, four private member supplements and the joint return reconciled", flush=True)
 
 
@@ -1433,6 +1476,7 @@ def verify_payments(target, forms, sample, data, print_check):
 def verify(folder, forms, sample, jar, browser=False, print_check=False):
     # Only execute the repository's own pure functions. Never run code from an archive.
     template = SOURCE.read_text(encoding="utf-8").replace(
+        "__OFFLINE_ORIGINALS__", SOURCE.with_name("OfflineOriginals.js").read_text(encoding="utf-8")).replace(
         "__OFFLINE_PDF__", SOURCE.with_name("OfflineTaxPdf.js").read_text(encoding="utf-8")).replace(
         "__OFFLINE_SETTLEMENT__", SOURCE.with_name("OfflineSettlement.js").read_text(encoding="utf-8")).replace(
         "__OFFLINE_CARE__", SOURCE.with_name("OfflineDependentCare.js").read_text(encoding="utf-8")).replace(
@@ -1501,11 +1545,11 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
                 filled = {k: archive.read(("California" if k.startswith("CA") or (k == "A" and data["stateOnlyScheduleA"]) else "Federal") + "/" +
                                           k + "-review.pdf") for k in transfers}
             statements = check_archive(target, data, filled, print_check, sample in ("books25","members25")) if data["business"] else {}
-            verify_print_sets(target, sample, data, transfers, filled | statements, print_check)
+            verify_print_sets(target, sample, data, transfers, filled | statements, print_check, forms)
             verify_payments(target, forms, sample, data, print_check)
             if sample in ("annual-household25", "allocate25"):
                 allocated = sample == "allocate25"
-                verify_linked_returns(target, forms, print_check, allocated)
+                verify_linked_returns(target, forms, print_check, allocated, jar)
                 import verify_household_2025
                 verify_household_2025.verify(target, allocated)
             verify_member_receipts(target, forms, sample, data, print_check)
@@ -2285,7 +2329,9 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
             if jar:
                 if sample in ("workpay25", "ocr-workpay25", "bank25", "ocr-bank25", "bank-loss25", "ca-only25", "both-itemized25", "ocr-itemized25", "ocr-basis25", "books25", "extension25", "installments25", "estimates25", "ocr-estimates25"):
                     reexport(jar, filled[key], values, fields, key)
-                roundtrip(jar, binary, xml, values, key)
+                imported = roundtrip(jar, binary, xml, values, key)
+                if sample in ("annual-household25", "allocate25"):
+                    reexport(jar, imported, values, fields, key)
             print(label, key, len(pairs), "original and field data verified", "with PDFBox" if jar else "", flush=True)
 
 

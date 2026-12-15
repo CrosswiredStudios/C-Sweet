@@ -145,6 +145,10 @@ async function checkLinkedReturns(home,docs,person,save) {
     assert.throws(()=>TaxPdf.noticePdf(oversized),/layout/);
     for(const i of data.members.keys()) await save(suffix+".member-"+i,memberBundle(data,forms,identity,i));
     await save(suffix,TaxPdf.bundle(data,forms,pages));
+    for(const code of ["US","CA"])
+      await save(suffix+"."+code+".zip",TaxPdf.originals(data,forms,{},pages,code,true));
+    assert.throws(()=>TaxPdf.originals(data,forms,{},pages.slice(1),"US",true));
+    assert.throws(()=>TaxPdf.originals(data,wrongCode,{},pages,"US",true),/box 20/);
     for(const [code,group] of [["US",sets.federal],["CA",sets.california]])
       fs.writeFileSync(process.argv[2]+suffix+"."+code+".pdf",TaxPdf.printCopy(data,group));
     fs.writeFileSync(process.argv[2]+suffix+".json",JSON.stringify(

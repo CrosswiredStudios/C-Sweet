@@ -261,6 +261,17 @@ class AnnualPrintOrder(unittest.TestCase):
                     validate(self.profile, False)
                 rules[key] = original
 
+    def test_originals_check_tax_year_and_return_family(self):
+        for group in ("BusinessAssembly", "PersonalAssembly"):
+            for region in ("US", "CA"):
+                with self.subTest(group=group, region=region):
+                    pair = self.profile[group]["originals"]
+                    old = pair[region]
+                    pair[region] = old.replace("2025", "2026")
+                    with self.assertRaisesRegex(ValueError, "original form instructions"):
+                        validate(self.profile, group == "BusinessAssembly")
+                    pair[region] = old
+
     def test_member_guide_source_is_tied_to_the_edition(self):
         self.profile["BusinessAssembly"]["memberInstructions"]["california"]["source"] = "https://example.org"
         with self.assertRaisesRegex(ValueError, "instructions source"):

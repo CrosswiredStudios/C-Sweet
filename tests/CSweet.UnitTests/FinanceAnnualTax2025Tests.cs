@@ -83,6 +83,12 @@ public sealed partial class BankAccountsRenderingTests
         Assert.Equal("Optical Goods Retailers", activities.GetProperty("california").GetProperty("445130").GetString());
         Assert.Equal("Optical Goods Retailers", activities.GetProperty("federal").GetProperty("456130").GetString());
         var guides = kit.GetProperty("assembly").GetProperty("memberInstructions");
+        var originals = kit.GetProperty("assembly").GetProperty("originals");
+        Assert.Equal("paired-xfdf-v1", originals.GetProperty("method").GetString());
+        Assert.EndsWith("/i1065--2025.pdf", originals.GetProperty("US").GetString());
+        Assert.EndsWith("/2025-568-booklet.html", originals.GetProperty("CA").GetString());
+        Assert.Contains(guides.GetProperty("federal").GetProperty("sections").EnumerateArray(),
+            row => row[0].GetString() == "activity" && row[2].GetString()!.Contains("Form 461"));
         Assert.Equal("member-instructions-v1", guides.GetProperty("method").GetString());
         Assert.Contains("2025", guides.GetProperty("federal").GetProperty("source").GetString());
         Assert.Contains("2025", guides.GetProperty("california").GetProperty("source").GetString());

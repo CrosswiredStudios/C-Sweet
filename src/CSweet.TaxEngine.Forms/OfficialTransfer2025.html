@@ -31,7 +31,8 @@ header{color:white;background:#103945}h1{font-size:clamp(24px,5vw,36px);line-hei
 #cashMethod select{width:100%;min-width:0}
 #cashMethod fieldset{min-width:0}
 #paperReview select,#payments select{max-width:100%}#payments [role=alert]{color:#7e3006;font-weight:600}
-@media print{#paperReview,#deposits,#payments,#renterRecord,#installments{display:none}#statement article{break-inside:avoid}}
+#originals h3{margin-top:0}#originals strong{display:block}#originals input{max-width:100%}
+@media print{#originals,#paperReview,#deposits,#payments,#renterRecord,#installments{display:none}#statement article{break-inside:avoid}}
 #statement{display:none}
 @media print {
   body.print-statement{background:white;color:black}
@@ -66,7 +67,7 @@ header{color:white;background:#103945}h1{font-size:clamp(24px,5vw,36px);line-hei
 <p id="error" role="alert"></p></section>
 <section id="result" hidden><h2>4 &nbsp; Download and verify</h2>
 <p>Save the editable review PDFs together or open a form below to save one copy. The ZIP separates federal and California forms. The LLC archive includes the supported statements shown below. Use step 3 for identified copies. Review copies are incomplete and unencrypted. Do not file them or share the full ZIP with a member.</p>
-<div id="downloads"></div><div id="printSets"></div><div id="deposits"></div><div id="payments"></div><div id="paperReview"></div><div id="renterRecord"></div>
+<div id="originals" class="brief"></div><div id="downloads"></div><div id="printSets"></div><div id="deposits"></div><div id="payments"></div><div id="paperReview"></div><div id="renterRecord"></div>
 <p id="pdfError" role="alert" style="color:#8b2506;font-weight:bold"></p>
 <details><summary>Other ways to fill the originals</summary>
 <p>Open each original PDF. Enter the listed values by hand for free, or use Import Data in a compatible desktop PDF editor with the matching XFDF file. Some viewers lack import support or ignore fields. Compare every page after saving and again in print preview. Some viewers leave checked boxes looking empty. Check the filing status, all selections and repeated names on the actual printed copy. If anything is missing, complete a fresh original manually.</p>
@@ -85,6 +86,7 @@ header{color:white;background:#103945}h1{font-size:clamp(24px,5vw,36px);line-hei
 <script>
 "use strict";
 __OFFLINE_PDF__
+__OFFLINE_ORIGINALS__
 __OFFLINE_REFUND__
 __OFFLINE_RESIDENCE__
 __OFFLINE_PARTNER_NOTICE__
@@ -1017,7 +1019,7 @@ function memberInstructions(data,i) {
   const include={
     always:true, services:us["4c"]>0, earnings:Object.hasOwn(us,"14a"),
     cash:us["19A"]>0, serviceCash:us["19F"]>0, debt:us["19D"]>0,
-    qualified:data.statements.length>0, annual:Object.hasOwn(ca,"18cd"),
+    qualified:data.statements.length>0, activity:!!data.activityShares, annual:Object.hasOwn(ca,"18cd"),
     distribution:ca["19dCA"]>0, receipts:!!data.memberReceipts
   };
   return [plan.federal,plan.california].map(spec=>{
@@ -1794,6 +1796,7 @@ function start() {
   function showPrintSets(docs,identified,attachments) {
     const retained=Object.fromEntries(Object.entries(lossChoices).map(([kind,choice])=>[kind,choice.checked]));
     const sets=TaxPdf.printSets(data,docs,retained,attachments);
+    OriginalForms.mount(el("originals"),data,docs,retained,attachments,identified,sets,put,download);
     const box=el("printSets");
     put(box,"h3","Review in print order");
     put(box,"p","Each PDF is a fixed print copy. Check every page at actual size before use. "+
@@ -1874,6 +1877,7 @@ function start() {
     clearRental?.();
     clearRental=undefined;
     el("renterRecord").replaceChildren();
+    el("originals").replaceChildren();
     el("printSets").replaceChildren();
     el("pdfError").textContent="";
     el("result").hidden=true;el("documents").replaceChildren();el("error").textContent="";
@@ -1884,7 +1888,7 @@ function start() {
     for (const field of el("identity").querySelectorAll("input,select")) field.value="";
     for(const resetField of resetActivities) resetField();
   }
-  document.addEventListener("input",e=>{if(!el("paperReview").contains(e.target) && !el("deposits").contains(e.target) && !el("payments").contains(e.target) && !el("renterRecord").contains(e.target)) hide();});
+  document.addEventListener("input",e=>{if(!el("originals").contains(e.target) && !el("paperReview").contains(e.target) && !el("deposits").contains(e.target) && !el("payments").contains(e.target) && !el("renterRecord").contains(e.target)) hide();});
   el("personal").onchange=()=>{
     clear();
     el("identity").hidden=!el("personal").checked;

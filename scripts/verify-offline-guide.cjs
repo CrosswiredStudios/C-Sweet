@@ -29,6 +29,60 @@ async function saveForm(page,id,pdf=false) {
     return bytes.toString("utf8");
 }
 
+async function verifyOriginals(page,business,identified) {
+    const panel=page.locator("#originals");
+    for(const code of ["US","CA"]) {
+        const packet=await download(page,panel.locator('[data-region="'+code+'"]'),
+            "2025-"+(business?"LLC":"personal")+"-"+code+"-originals.zip");
+        assert.equal(packet.readUInt32LE(0),0x04034b50);
+        assert(packet.includes("START.txt"));
+        assert(packet.includes(identified?"Includes private details":"Identity omitted"));
+        const first=business?(code==="US"?"1065":"CA568"):(code==="US"?"1040":"CA540");
+        for(const ext of ["pdf","xfdf"]) assert(packet.includes("001-"+first+"/"+first+"."+ext));
+        if(business) assert(!packet.includes(code==="US"?"/CAK1-01.":"/K1-01."));
+        else for(const copy of ["4562-A","4562-B"]) assert(packet.includes("/"+copy+".xfdf"));
+    }
+    const doc=business?"K1-01":"4562-A";
+    const data=await saveForm(page,doc);
+    await panel.locator("summary").click();
+    const select=panel.locator("select"), file=panel.locator("input[type=file]");
+    await select.selectOption(doc);
+    const status=panel.getByRole("status");
+    async function compare(xml,pattern) {
+        await file.setInputFiles({name:"export.xfdf",mimeType:"application/vnd.adobe.xfdf",buffer:Buffer.from(xml)});
+        await page.waitForFunction(re=>new RegExp(re).test(document.querySelector("#originals [role=status]").textContent),
+            pattern.source);
+        assert.equal(await file.inputValue(),"");
+        assert(!/PRIVATE|123456789|123-45-6789/.test(await status.innerText()));
+    }
+    await compare(data,/identical to the original/);
+    await compare(data.replace("<fields>",'<fields>\n'),/expected values match/);
+    assert(!/Missing|Different|additional/.test(await status.innerText()));
+    await compare(data.replace(/<value>[^<]*<\/value>/,"<value>PRIVATE</value>"),/Different/);
+    await compare(data.replace(/<value>[^<]*<\/value>/,"<value/>"),/Missing or blank/);
+    await compare(data.replace("</fields>",'<field name="PRIVATE"><value>PRIVATE</value></field></fields>'),/1 additional/);
+    await compare(data.replace("</fields>","<field name='blank'></field></fields>"),/expected values match/);
+    assert(!/Missing|Different|additional/.test(await status.innerText()));
+    const fields=data.split("<fields>")[1].split("</fields>")[0];
+    await compare(data.replace("</fields>",fields+"</fields>"),/unmodified UTF-8/);
+    await compare('<!DOCTYPE xfdf SYSTEM "https://invalid.example/test">'+data,/unmodified UTF-8/);
+    await compare("x".repeat(1048577),/up to 1 MiB/);
+    await select.selectOption(business?"K1-02":"4562-B");
+    assert.equal(await status.innerText(),"");
+    await compare(data,/Different|Missing/);
+    if(!business) {
+        // PDFBox exports the numeric /Opt state, including "0" for a checked choice.
+        await select.selectOption("CA540");
+        const state=await saveForm(page,"CA540");
+        const label="<value>No use tax is owed.</value>";
+        assert(state.includes(label));
+        await compare(state.replace(label,"<value>0</value>"),/expected values match/);
+        assert(!/Missing|Different|additional/.test(await status.innerText()));
+        await compare(state.replace(label,"<value>1</value>"),/Different · noUseTax/);
+    }
+    await panel.locator("summary").click();
+}
+
 async function saveBundle(page,business,additional=0) {
     const zip=await download(page,page.locator("#downloads button"),"2025-"+(business?"LLC":"personal")+"-review.zip");
     assert.equal(zip.readUInt32LE(0),0x04034b50);
@@ -1161,6 +1215,7 @@ async function verify(page, sample) {
         assert(member.includes("/V <"+sampleId+">"));
         assert(!member.includes("/V <"+Buffer.from("234567890").toString("hex")+">"));
         const identifiedZip=await saveBundle(page,true);
+        if(sample==="books25") await verifyOriginals(page,true,true);
         assert(identifiedZip.includes("/V <"+sampleId+">"));
         assert.equal(identifiedZip.includes("B2-review.pdf"),electing);
         const order=page.locator("#printSets");
@@ -1381,6 +1436,7 @@ async function verify(page, sample) {
     }
     await page.locator("#clear").click();
     assert(await output.isHidden());
+    assert.equal(await page.locator("#originals").textContent(), "");
     assert.equal(await page.locator("#printSets").textContent(), "");
     assert.equal(await page.locator("#documents").textContent(), "");
     assert.equal(await page.locator("#downloads").textContent(), "");
@@ -1679,6 +1735,7 @@ async function verifyServices(page,business,annual=false,loss=false,allocated=fa
     if(!business) assert.equal(zip.includes("Federal/SE-spouse-review.pdf"),!allocated);
     for(const key of business?["1065","K1-01","K1-02"]:["E","SE-primary","8995"])
         assert(zip.includes("Federal/"+key+"-review.pdf"));
+    if(allocated) await verifyOriginals(page,false,false);
     await savePrint(page,"US",undefined,business);
     await savePrint(page,"CA",undefined,business);
     if(loss) {
