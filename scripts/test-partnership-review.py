@@ -14,7 +14,7 @@ class PartnershipReviewTests(unittest.TestCase):
 
     def test_reviewed_questions_and_limits(self):
         data = self.compiled
-        self.assertEqual((2025, 4, 34, 32), (data["year"], data["revision"],
+        self.assertEqual((2025, 5, 34, 32), (data["year"], data["revision"],
                                              len(data["scheduleB"]), len(data["form568"])))
         self.assertEqual({"assetsBelow": 1000000, "receiptsBelow": 250000, "reportOwnershipAtPercent": 50}, data["limits"])
         self.assertIn("during 2025", next(x["prompt"] for x in data["scheduleB"] if x["id"] == "6"))
@@ -62,8 +62,10 @@ class PartnershipReviewTests(unittest.TestCase):
     def test_attachment_sources_and_reviewed_order(self):
         rows = deepcopy(self.flow["attachmentRows"])
         rows["caOther"].reverse()
+        rows["fedOther"].reverse()
         rows["qbi"][0][1] = "Ordinary income in {year}"
         compiled = compile_review({**self.flow, "attachmentRows": rows}, self.profile)
+        self.assertEqual(["utilities", "Utilities"], compiled["attachmentRows"]["fedOther"][0])
         self.assertEqual(["14", "Taxes and licenses"], compiled["attachmentRows"]["caOther"][0])
         self.assertEqual("Ordinary income in 2025", compiled["attachmentRows"]["qbi"][0][1])
         for source in (["Wages", "Another label"], ["Unknown", "Third"], ["Ordinary", "W-2 wages"],
@@ -73,6 +75,13 @@ class PartnershipReviewTests(unittest.TestCase):
                 compile_review({**self.flow, "attachmentRows": rows}, self.profile)
         with self.assertRaises(ValueError):
             compile_review({**self.flow, "attachmentRows": {}}, self.profile)
+
+    def test_combined_expense_statement(self):
+        for label in ("Rent", "REPAIRS AND MAINTENANCE", "Total other deductions"):
+            rows = deepcopy(self.flow["attachmentRows"])
+            rows["fedOther"][0][1] = label
+            with self.subTest(label=label), self.assertRaisesRegex(ValueError, "expense statement"):
+                compile_review({**self.flow, "attachmentRows": rows}, self.profile)
 
     def test_invalid_edition_never_compiles(self):
         for change in ({"status": "candidate"}, {"year": 2026}, {"revision": 9}, {"schema": 2},

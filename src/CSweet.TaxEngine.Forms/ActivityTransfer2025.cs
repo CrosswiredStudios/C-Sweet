@@ -193,8 +193,9 @@ public static partial class ReturnForms2026
     }
 
     private static Dictionary<string, Dictionary<string, decimal>> PartnershipLines(
-        string[] aliases, List<Sheet> sheets, Sheet ca, decimal[][] terms, int ownershipThreshold)
+        string[] aliases, List<Sheet> sheets, Sheet ca, decimal[][] terms, System.Text.Json.JsonElement review)
     {
+        var ownershipThreshold = review.GetProperty("limits").GetProperty("reportOwnershipAtPercent").GetInt32();
         var entity = sheets.Single(s => s.Kind == "1065");
         var members = sheets.Where(s => s.Kind == "K1").ToArray();
         if (members.Length != aliases.Length || ca.Kind != "STATE") throw Invalid();
@@ -202,7 +203,7 @@ public static partial class ReturnForms2026
         decimal gross = N("1c"), profit = entity.Get("23");
         if (gross <= 0 || profit == 0 || N("2") + N("7") + N("10") + N("16c") + N("K4a") + N("K4b") != 0 ||
             entity.Values.Any(p => p.Value < 0 && p.Key is not ("23" or "K1") || p.Value != decimal.Truncate(p.Value) || Math.Abs(p.Value) > 99999999) ||
-            entity.OrZero("20") != 0 || entity.OrZero("21") != 0) throw Invalid();
+            entity.OrZero("20") != 0) throw Invalid();
         string[] baseKeys = ["1a","1b","1c","2","3","7","8","10","16c","22","23","K1","K4a","K4b","K4c"];
         string[] costs = ["9","11","12","13","14","15","17","18","19","20","21"];
         if (entity.Values.Keys.Except(baseKeys.Concat(costs)).Any() ||
@@ -226,7 +227,8 @@ public static partial class ReturnForms2026
             ["B1a"] = N("1a"), ["B1b"] = N("1b"), ["B1c"] = gross, ["B3"] = gross, ["B12"] = gross,
             ["B13"] = entity.OrZero("9"), ["B14"] = 0, ["B15"] = entity.OrZero("12"),
             ["B16"] = entity.OrZero("15"), ["B18"] = entity.OrZero("17"), ["B19"] = entity.OrZero("18"), ["B20"] = entity.OrZero("19"),
-            ["B21"] = entity.OrZero("11") + entity.OrZero("13") + entity.OrZero("14"),
+            ["B21"] = entity.OrZero("21") + review.GetProperty("attachmentRows").GetProperty("caOther")
+                .EnumerateArray().Sum(row => entity.OrZero(row[0].GetString()!)),
             ["B22"] = N("22"), ["B23"] = profit, ["K1b"] = profit, ["K1d"] = profit,
             ["IW1a"] = gross, ["IW7"] = gross, ["IW17"] = gross
         };

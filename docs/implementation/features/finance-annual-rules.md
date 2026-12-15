@@ -90,7 +90,7 @@ For 2026, `Test-TaxEdition.ps1` also verifies the separate wage draft. Review `W
 2. Run `python scripts/test-wage-profile.py` to check invalid years, overlapping positions, role of private fields and regenerated mappings. After source review run `python scripts/build-wage-draft.py artifacts/public-forms/2026/f1040.pdf artifacts/public-forms/2026/p1040.pdf` and review the diff. It regenerates the PDF, binary table and `WageLayout2026.g.cs` with hashes, UI labels and PDF field groups. Append `--check` to compare all three without writing. The tool currently accepts only the reviewed 2026 edition.
 3. Check the independent positions in `verify-wage-draft.py` against the original, including the total on 24c, estimates on 26 and amounts on 33–37. Seven synthetic PDFs exercise ordinary and payment cases. Recheck both the field values and the printed amounts after regenerating. Inspect the actual rendered pages with form annotations enabled. The 2026 scope excludes penalties, former spouse allocations, split bank deposits and extension payments.
 
-For two additional PDFs, run the following in PowerShell 7 on Windows with a local OCR language installed. Keep the matching TaxPrep checkout at version 0.30.3 or newer.
+For two additional PDFs, run the following in PowerShell 7 on Windows with a local OCR language installed. Keep the matching TaxPrep checkout at version 0.31.0 or newer.
 
 ```powershell
 ./scripts/Test-TaxEdition.ps1 -Year 2026 -TaxPrepRoot ../CSweet.Agent.Finance.TaxPrep -DownloadPublicForms -WindowsOcr
@@ -228,7 +228,7 @@ Run `TwoWagePhotosHandOffCareWithoutCollectingProviderIds` and `Finance2025TwoWa
 
 ## Testing the 2025 transfer
 
-Use TaxPrep 0.30.3 with this client. `scripts/build-official-kit.py` consumes the same pinned 2025 files including Schedule EIC, Schedule 3 and Schedule B-2 and checks the agent table digests. After reviewing a new edition, regenerate the original form resource separately, inspect each widget and update `ReturnForms2026.OfficialPin` only after verification. Use `--check` for read-only comparison.
+Use TaxPrep 0.31.0 with this client. `scripts/build-official-kit.py` consumes the same pinned 2025 files including Schedule EIC, Schedule 3 and Schedule B-2 and checks the agent table digests. After reviewing a new edition, regenerate the original form resource separately, inspect each widget and update `ReturnForms2026.OfficialPin` only after verification. Use `--check` for read-only comparison.
 
 ```powershell
 python scripts/build-official-kit.py artifacts/public-forms/2025 ../CSweet.Agent.Finance.TaxPrep --check
@@ -255,7 +255,11 @@ A passing run verifies the supported draft paths. Remaining work includes federa
 
 ### Annual attachment checks
 
-The 2025 partnership flow, revision 3, defines the ordered `attachmentRows.qbi` and `attachmentRows.caOther` lists in `scripts/return-forms/flows/2025.json`. Update the flow and the matching `PartnershipReview.revision` in the annual form profile together. The compiler validates all supported rows. Reorder or relabel rows in the flow. When a new income category or source line becomes eligible, implement the amount and eligibility checks before changing the compiler allowlist. Verify the year, regenerate `OfficialTransfer2025.bin` with `scripts/build-official-kit.py`, review the change and update `ReturnForms2026.OfficialPin`.
+The 2025 partnership flow, revision 5, defines the ordered `attachmentRows.qbi`, `attachmentRows.fedOther` and `attachmentRows.caOther` lists in `scripts/return-forms/flows/2025.json`. Update the flow and the matching `PartnershipReview.revision` in the annual form profile together. The compiler validates all supported rows. Reorder or relabel rows in the flow. When a new income category or source line becomes eligible, implement the amount and eligibility checks before changing the compiler allowlist. Verify the year, regenerate `OfficialTransfer2025.bin` with `scripts/build-official-kit.py`, review the change and update `ReturnForms2026.OfficialPin`.
+
+For [Form 1065 line 21](https://www.irs.gov/pub/irs-prior/i1065--2025.pdf#page=24) compare the approved category keys in `ReturnFile.OtherCosts` with `fedOther`. `ReturnFile.WriteRoster` sends only positive, whole-dollar items in ordinal key order at the end of the LLC marker. The section is absent for zero. `ReconcileOperatingCosts` rejects noncanonical or duplicate entries, unknown categories and a subtotal that disagrees with line 21. The [Form 568 instructions](https://www.ftb.ca.gov/forms/2025/2025-568-booklet.html) also include repairs, rent and taxes on Schedule B line 21. Recheck those separate federal source lines in `caOther` and the permitted state adjustments each year. The state statement can contain twelve rows plus its total. Review the page count, margins, identity and privacy checks before adding rows.
+
+Run `PartnershipTransfersReviewedOperatingCostsAndReopensAfterReplacement` followed by `Finance2025ReconcilesOperatingExpensesOnBothEntityReturns` against the same packet directory. Verify the worksheet and scoped download using `FinanceWorkspaceStagesExpensesAndDownloadsTheMatchingPartnershipReturn`. The `operating25` checks exercise the actual agent reply through the editable archive, private browser and fixed PDFs. Verify each jurisdiction’s amount and ensure the entity detail stays out of member archives.
 
 The offline page uses `statementPage` and `deductionsPage` for both browser printing and ZIP downloads. `memberBundle` selects one pair of K-1s and the matching statement from the reviewed roster. `Finance2025CarriesTheWholePartnershipRosterIntoTheOfflineKit` exercises the agent handoff. `verify-official-kit.py` compares each extracted member PDF with its matching LLC copy, accounting for the random incremental PDF revision ID. It also checks layouts with no identities, negative allocations, swapped forms, incomplete statements and a 32-member election.
 

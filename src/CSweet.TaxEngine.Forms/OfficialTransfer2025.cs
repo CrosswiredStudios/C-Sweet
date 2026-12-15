@@ -9,7 +9,7 @@ namespace CSweet.TaxEngine.Forms;
 
 public static partial class ReturnForms2026
 {
-    private const string OfficialPin = "D4FFEC525C51EC442819AE859FA8E35FA631F965251CB262338AC586D9B48FB2";
+    private const string OfficialPin = "E8D977C03E0655335493BB0F960751CC1FF0061D8C9EB1632FBCF583B10777C2";
     private const string Witness = "CA-W2/1 ", WagePayments = "CA-W2/2 ", SchedulePayments = "CA-E/2 ";
 
     private const string ScheduleWitness = "CA-E/1 ", Roster = "CA-ROWS/1 ", EntityWitness = "CA-LLC/1 ";
@@ -295,7 +295,7 @@ public static partial class ReturnForms2026
             .Any(k => l.StartsWith(k, StringComparison.Ordinal))).ToArray();
         if (markers.Length == 0) throw Invalid();
         ActivityOrder? order = null;
-        string[] members = [], memberAmounts = [], statementRows = [], closing = [], books = [], paymentRows = [];
+        string[] members = [], memberAmounts = [], statementRows = [], closing = [], books = [], paymentRows = [], operatingRows = [];
         int[]? llcPayments = null;
         decimal[][] terms = [];
         WageEvidence? evidence = null;
@@ -303,6 +303,7 @@ public static partial class ReturnForms2026
         {
             if (markers.Length != 1 || !markers[0].StartsWith(EntityWitness, StringComparison.Ordinal)) throw Invalid();
             string row = markers[0][EntityWitness.Length..];
+            operatingRows = ScheduleRows(ref row, "other");
             paymentRows = ScheduleRows(ref row, "ftb");
             books = ScheduleRows(ref row, "books");
             closing = ScheduleRows(ref row, "close");
@@ -328,8 +329,10 @@ public static partial class ReturnForms2026
         JsonElement? partnershipReview = business
             ? JsonSerializer.Deserialize<JsonElement>(ReadSource(source, "partnership.json")) : null;
         var lines = business ? PartnershipLines(members, sheets, ca, terms,
-                partnershipReview!.Value.GetProperty("limits").GetProperty("reportOwnershipAtPercent").GetInt32())
+                partnershipReview!.Value)
             : TransferLines(evidence!, sheets, ca, new PublishedTables(source), order, costs, bank, payroll);
+        var operatingCosts = business ? ReconcileOperatingCosts(operatingRows,
+            partnershipReview!.Value, lines["1065"].GetValueOrDefault("21")) : null;
         var statements = PartnershipStatements(statementRows, members.Length, lines);
         if (business)
         {
@@ -398,7 +401,7 @@ public static partial class ReturnForms2026
             rentalAllowanceStart = Limits.PassiveCeiling - Limits.PassiveMaximum / Limits.PassiveRate,
             stateOnlyScheduleA = lines.TryGetValue("A", out var scheduleA) &&
                 scheduleA["17"] <= (sheets.First(x => x.Kind == "1040").Get("status") == 2 ? Limits.JointStandard : Limits.SingleStandard),
-            prepayments = evidence?.Payments, llcPayments, originals, statements, basis = order?.Basis ?? [], assets = order?.Assets ?? [],
+            prepayments = evidence?.Payments, llcPayments, originals, statements, operatingCosts, basis = order?.Basis ?? [], assets = order?.Assets ?? [],
             caseTitle = title, business, members, properties = order?.Properties ?? [], owners = order?.Owners ?? [],
             qualified = order?.Qualified ?? 0, joint = !business && sheets.Single(x => x.Kind == "1040").Get("status") == 2,
             interestPayers = bank?.Payers ?? [],

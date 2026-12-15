@@ -1237,9 +1237,29 @@ async function verifyRefund(page,identity) {
     assert.equal(await box.locator("details").count(),0);
 }
 
+async function verifyOperatingCosts(page) {
+    const activity=page.locator("#activity"), result=page.locator("#result");
+    const text=await activity.innerText();
+    assert(text.includes("Form 1065 · Line 21") && text.includes("Form 568 · Schedule B line 21"));
+    assert(text.includes("Total $4,500.00") && text.includes("Total $10,000.00"));
+    for(const box of await page.locator("#checks input").all()) await box.check();
+    await activity.locator("select").selectOption("yes");
+    await page.locator("#review").click();
+    assert.equal(await page.locator("#error").innerText(),"");
+    const zip=await download(page,page.locator("#downloads button"),"2025-LLC-review.zip");
+    assert(zip.includes("Federal/1065-21-review.pdf") && zip.includes("California/CA568-B21-review.pdf"));
+    const us=await savePrint(page,"US",9,true);
+    const ca=await savePrint(page,"CA",16,true);
+    assert(us.includes(Buffer.from("4,500").toString("hex")));
+    assert(ca.includes(Buffer.from("10,000").toString("hex")));
+    await page.locator("#clear").click();
+    assert(await result.isHidden());
+    assert.equal(await page.locator("#downloads button").count(),0);
+}
+
 async function main() {
     const [, , file, sample] = process.argv;
-    assert(["payroll-credit25","payroll-extension25","payroll-household25","family25","ocr-family25","installments25","wages25","annual-due25","fee-due25","single25","care25","workpay25","bank25","ca-only25","both-itemized25","ocr-itemized25","estimates25", "books25", "election25", "improvements25", "prior25", "basis25"].includes(sample));
+    assert(["operating25","payroll-credit25","payroll-extension25","payroll-household25","family25","ocr-family25","installments25","wages25","annual-due25","fee-due25","single25","care25","workpay25","bank25","ca-only25","both-itemized25","ocr-itemized25","estimates25", "books25", "election25", "improvements25", "prior25", "basis25"].includes(sample));
     const browser = await chromium.launch({executablePath:process.env.CSWEET_TEST_CHROMIUM || undefined});
     try {
         const page = await browser.newPage({offline:true, serviceWorkers:"block"});
@@ -1250,7 +1270,8 @@ async function main() {
             if (!/^(file|blob):/.test(request.url())) errors.push("Unexpected network request");
         });
         await page.goto(pathToFileURL(file).href);
-        await verify(page, sample);
+        if(sample==="operating25") await verifyOperatingCosts(page);
+        else await verify(page, sample);
         assert.deepEqual(errors, []);
         console.log(sample, "offline review, download and cleanup passed");
     } finally {

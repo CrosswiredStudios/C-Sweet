@@ -201,7 +201,7 @@ def validate(profile, business=False):
                 set(profile["MemberReceiptFields"]) == {"CAK1"} and
                 set(profile["MemberReceiptFields"]["CAK1"]) == set(receipts["columns"]),
                 "Check member receipts and supplemental columns")
-        require(rules["federalStatements"] == ["ScheduleK-20c"] and
+        require(rules["federalStatements"] == ["1065-21", "ScheduleK-20c"] and
                 rules["stateStatements"] == ["CA568-B21"], "Check return statements")
     for kind, labels in rules.get("lineLabels", {}).items():
         require(kind in names and set(labels) <= set(profile["Fields"][kind]) and

@@ -167,13 +167,21 @@ function businessDate(value) {
      value<"1800-01-01" || value>"2025-12-31") throw Error("Verify the business start dates.");
   return value.slice(5,7)+"/"+value.slice(8)+"/"+value.slice(0,4);
 }
-function otherDeductions(data) {
-  const b=data.lines["1065"];
-  const rows=partnershipReview(data).attachmentRows.caOther
-    .filter(([key])=>b[key]>0).map(([key,label])=>[label,b[key]]);
-  if(rows.reduce((total,row)=>total+row[1],0)!==data.lines.CA568.B21)
+function otherDeductions(data,california=true) {
+  const b=data.lines["1065"], costs=data.operatingCosts;
+  const {fedOther,caOther}=partnershipReview(data).attachmentRows;
+  function rows(fields,source) {
+    return fields.filter(([key])=>source[key]>0).map(([key,label])=>[label,source[key]]);
+  }
+  const sum=items=>items.reduce((n,[,amount])=>n+amount,0);
+  const federal=rows(fedOther,costs);
+  if(Object.keys(costs).length!==federal.length || !federal.every(([,v])=>Number.isSafeInteger(v)) ||
+     sum(federal)!==(b["21"]??0)) throw Error("Check the federal line 21 expense categories.");
+  if(!california) return federal;
+  const state=[...rows(caOther,b),...federal];
+  if(sum(state)!==data.lines.CA568.B21)
     throw Error("Reconcile California Schedule B line 21 before preparing this attachment.");
-  return rows;
+  return state;
 }
 // These prompts are a checklist for the checked cash-only return. The caller
 // opts in explicitly. Missing answers and exceptions never become "No".
@@ -729,6 +737,12 @@ function businessSummary(data,el,put,money) {
     if(!owners.length) put(box,"p","No direct member reaches the reporting threshold. Verify indirect ownership and family attribution.");
     for(const {alias,pct} of owners) put(box,"p","Schedule B-1 Part II · "+alias+" · maximum direct interest "+pct+"%");
   } else put(box,"p","No fixed ownership worksheet. Complete Schedule B questions 2a and 2b and any Schedule B-1 separately.");
+  if(b["21"]>0) {
+    put(box,"h3","Form 1065 · Line 21 attachment");
+    put(box,"p","Check each expense against the books, including limits on travel. Exclude personal costs, capital items, expenses reported elsewhere and separately stated deductions. Stop if California treatment differs.");
+    for(const [label,amount] of otherDeductions(data,false)) put(box,"p",label+" · "+money(amount));
+    put(box,"strong","Total "+money(b["21"]));
+  }
   if (ca.B21>0) {
     put(box,"h3","Form 568 · Schedule B line 21 attachment");
     put(box,"p","Check California deductibility. Include identity below to print a separate statement, or complete one manually.");
@@ -752,18 +766,21 @@ function businessSummary(data,el,put,money) {
     "I verified deadlines, extensions, penalties and filing mandates. I will use an authorized filing channel and deliver each completed K-1 only to the correct member."
   ];
 }
-function deductionsPage(data,company) {
+function deductionsPage(data,company,california=true) {
   const year=partnershipReview(data).year;
+  const identity=company ? "FEIN "+displayEin(company.ein) : "FEIN __________________";
   return {
-    id:"CA568-B21", year,
-    title:year+" California Form 568", subtitle:"Schedule B, line 21 · Other deductions",
+    id:california?"CA568-B21":"1065-21", year,
+    title:year+(california?" California Form 568":" Federal Form 1065"),
+    subtitle:(california?"Schedule B, line 21":"Line 21")+" · Other deductions",
     identified:!!company,
     details:[
       "Calendar year ending December 31, "+year,
       company?.name || "LLC name ________________________________________",
-      company ? "FEIN "+displayEin(company.ein)+" · California SOS "+company.sos : "FEIN __________________   California SOS __________________"
+      california?identity+" · California SOS "+(company?.sos || "__________________"):identity
     ],
-    rows:[...otherDeductions(data),["Total other deductions",data.lines.CA568.B21]]
+    rows:[...otherDeductions(data,california),
+      ["Total other deductions",california?data.lines.CA568.B21:data.lines["1065"]["21"]]]
   };
 }
 
@@ -813,6 +830,7 @@ function statementPage(data,person,i) {
 function attachmentPages(data,person) {
   if(!data.business) return [];
   const pages=[];
+  if(data.lines["1065"]["21"]>0) pages.push(deductionsPage(data,person?.company,false));
   if(data.lines.CA568.B21>0) pages.push(deductionsPage(data,person?.company));
   if(data.statements.length) {
     pages.push(statementPage(data,person,null));
@@ -865,8 +883,8 @@ function printPage(spec,put,money) {
     }
   });
 }
-function printDeductions(data,company,put,money) {
-  printPage(deductionsPage(data,company),put,money);
+function printDeductions(data,company,put,money,california=true) {
+  printPage(deductionsPage(data,company,california),put,money);
 }
 function printStatementA(data,person,i,put,money) {
   printPage(statementPage(data,person,i),put,money);
@@ -1485,7 +1503,7 @@ function start() {
           S1:"Schedule 1",S1A:"Schedule 1-A",S2:"Schedule 2",S3:"Schedule 3","8812":"Schedule 8812",
           A:"Schedule A",B:"Schedule B",E:"Schedule E","1065":"Form 1065",CA568:"Form 568",
           B1:"Schedule B-1",B2:"Schedule B-2","ScheduleK-20c":"Schedule K · line 20c",
-          "CA568-B21":"Form 568 · Schedule B · line 21"})[doc] ||
+          "1065-21":"Form 1065 · line 21","CA568-B21":"Form 568 · Schedule B · line 21"})[doc] ||
           (doc.startsWith("StatementA-")?"Statement A · member "+Number(doc.slice(-2)):
             doc.startsWith("CAReceipts-")?"Line "+data.assembly.memberReceipts.line+" · member "+Number(doc.slice(-2)):
             doc.startsWith("CAK1-")?"Schedule K-1 (568) · member "+Number(doc.slice(-2)):
@@ -1503,6 +1521,7 @@ function start() {
     if(data.business) {
       booklet("US","Federal",sets.federal,"Form 1065 and "+data.members.length+" K-1s."+
         (data.statements.length?" Each Statement A follows its K-1. Check the Schedule K totals at the back.":"")+
+        (data.lines["1065"]["21"]>0?" Includes the line 21 statement.":"")+
         (docs.B1?" Includes Schedule B-1.":"")+(docs.B2?" Includes the elected Schedule B-2 and any used continuation pages.":""));
       booklet("CA","California",sets.california,"Form 568 and "+data.members.length+" four-sided K-1s."+
         (data.lines.CA568.B21>0?" Includes the Schedule B line 21 statement.":"")+
@@ -1655,6 +1674,10 @@ function start() {
         });
       }
       if(data.business && data.lines.CA568.B21>0 && p) {
+        if(data.lines["1065"]["21"]>0) {
+          const federal=put(el("documents"),"button","Print Form 1065 line 21 attachment with full IDs");
+          federal.onclick=()=>printDeductions(data,p.company,put,money,false);
+        }
         const print=put(el("documents"),"button","Print Form 568 line 21 attachment with full IDs");
         print.onclick=()=>printDeductions(data,p.company,put,money);
         put(el("documents"),"small","Check the private printer destination and turn off browser headers and footers. Verify only the statement appears.");

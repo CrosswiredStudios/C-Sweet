@@ -42,6 +42,51 @@ public sealed partial class BankAccountsRenderingTests
     }
 
     [Fact]
+    [Trait("Category", "AgentHarness")]
+    public async Task FinanceWorkspaceStagesExpensesAndDownloadsTheMatchingPartnershipReturn()
+    {
+        var org = Guid.NewGuid();
+        var handler = new FinanceHandler(org, true);
+        var services = new ServiceCollection().AddLogging();
+        services.AddMudServices();
+        services.AddCSweetApiClients();
+        var download = new PacketDownload();
+        services.AddSingleton<IJSRuntime>(download);
+        services.AddSingleton<NavigationManager, Navigation>();
+        services.AddSingleton(new HttpClient(handler) { BaseAddress = new Uri("https://localhost") });
+        await using var provider = services.BuildServiceProvider();
+        await using var renderer = new ChatEvents(provider, provider.GetRequiredService<ILoggerFactory>());
+        await renderer.Dispatcher.InvokeAsync(async () =>
+        {
+            int id = await renderer.OpenDesk(org);
+            await renderer.Click(id, "Tax prep");
+            await renderer.Select(id, 0, "2025");
+            await renderer.Select(id, 0, "North", "oninput");
+            await renderer.Click(id, "Select business case");
+            var chat = renderer.Child<ContextualAgentChat>(id);
+            Assert.Equal("[business 2025 north] ", chat.Instance.Prefix);
+            var business = renderer.Child<FinanceTaxOrganizer>(id);
+            await renderer.Select(business.Id, 0, "deductions");
+            Assert.True(renderer.Shows(business.Id, "Check line 21 on both statements"));
+            foreach (var (index, amount) in new (int, string)[] {
+                (1, "1000"), (3, "2000"), (4, "2500"), (10, "400"), (11, "200"), (12, "600"),
+                (13, "300"), (14, "500"), (15, "900"), (16, "100"), (17, "800"), (18, "700") })
+                await renderer.Select(business.Id, index, amount, "oninput");
+            await renderer.Click(business.Id, "Review worksheet");
+            Assert.True(renderer.HasInput(chat.Id, "deductions 11=1000 13=2000 14=2500 legal=400 bank=200 " +
+                "professional=600 insurance=300 office=500 utilities=900 advertising=100 travel=800 software=700"));
+            int other = await renderer.RenderTools(chat.Instance, OfficialReply("south"));
+            Assert.False(renderer.Shows(other, "Download official forms kit (.zip)"));
+            int tools = await renderer.RenderTools(chat.Instance, OperatingReply());
+            Assert.Empty(download.OfficialDownloads);
+            await renderer.Click(tools, "Download official forms kit (.zip)");
+            using var archive = new System.IO.Compression.ZipArchive(new MemoryStream(Assert.Single(download.OfficialDownloads)));
+            using var reader = new StreamReader(archive.GetEntry("Start.html")!.Open());
+            Assert.Contains("\"B21\":10000", reader.ReadToEnd());
+        });
+    }
+
+    [Fact]
     public async Task FinanceWorkspaceSeparatesEntityCasesAndStagesHouseholdCommandsWithoutSending()
     {
         var org = Guid.NewGuid();

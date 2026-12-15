@@ -21,6 +21,30 @@ public static partial class ReturnForms2026
         value.Length <= 8 && int.TryParse(value, NumberStyles.None, Invariant, out int n) &&
         n.ToString(Invariant) == value ? n : throw Invalid();
 
+    // Only supported category keys cross the boundary. Descriptions and order
+    // come from the reviewed edition, never from user-entered or model text.
+    private static Dictionary<string, int> ReconcileOperatingCosts(string[] rows,
+        System.Text.Json.JsonElement review, decimal amount)
+    {
+        var allowed = review.GetProperty("attachmentRows").GetProperty("fedOther").EnumerateArray()
+            .Select(pair => pair[0].GetString()!).ToHashSet(StringComparer.Ordinal);
+        if (rows.Length > allowed.Count) throw Invalid();
+        Dictionary<string, int> result = new(StringComparer.Ordinal);
+        string previous = "";
+        foreach (string row in rows)
+        {
+            if (row.Split(':') is not [var category, var value] ||
+                !allowed.Contains(category) || string.CompareOrdinal(previous, category) >= 0)
+                throw Invalid();
+            int dollars = Whole(value);
+            if (dollars <= 0) throw Invalid();
+            result.Add(category, dollars);
+            previous = category;
+        }
+        if (result.Values.Sum() != amount) throw Invalid();
+        return result;
+    }
+
     private static int SignedWhole(string value) =>
         value.StartsWith('-') && value != "-0" ? -Whole(value[1..]) : Whole(value);
 

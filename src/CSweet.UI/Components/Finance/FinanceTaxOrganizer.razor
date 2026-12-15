@@ -429,6 +429,7 @@
         "terms" => "Use one worksheet per member for fixed percentages held all year. Enter percentages from 0 to 100 and whole-dollar liability shares, including zeros. Verify matching California amounts and add member capital separately.",
         "capital" => "Enter item L for an existing member. Check tax capital separately from outside basis. Beginning, net and other changes may be negative. Enter zeros where needed.",
         "split" => "Replace this member's allocation. Enter ordinary income or loss and both parts of guaranteed payments. Enter zeros where needed.",
+        "deductions" when Year == 2025 => "Replace the entire breakdown. Blank lines count as zero. Exclude depreciation and guaranteed payments. Count each cost once and reconcile the total plus guaranteed payments to expenses. For the California LLC kit, use eligible whole-dollar costs without guaranteed payments or line 20. Check line 21 on both statements. California also lists repairs, rent and taxes there.",
         _ => "Replace all itemized costs. Blank lines count as zero. Exclude depreciation and guaranteed payments. Count each cost once. These costs plus guaranteed payments must equal expenses."
     };
     private static readonly (string Key, string Label)[] FederalPayments = [("25a", "25a · W-2"), ("25b", "25b · 1099"), ("25c", "25c · Other withholding"), ("26", "26 · Estimates and applied overpayment")];

@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "year": 2025,
-  "revision": 4,
+  "revision": 5,
   "status": "reviewed",
   "sources": {
     "1065": "0F19F556E12EF53C41BA27E5930B4373103F3ABCF64693C4EA686451B2A8F56F",
@@ -37,6 +37,17 @@
       ["Wages", "W-2 wages"],
       ["Ubia", "UBIA of qualified property"],
       ["Reit", "Qualified REIT dividends"]
+    ],
+    "fedOther": [
+      ["advertising", "Advertising"],
+      ["bank", "Bank fees"],
+      ["insurance", "Insurance"],
+      ["legal", "Legal and accounting"],
+      ["office", "Office expenses"],
+      ["professional", "Professional fees"],
+      ["software", "Software"],
+      ["travel", "Travel"],
+      ["utilities", "Utilities"]
     ],
     "caOther": [
       ["11", "Repairs and maintenance"],

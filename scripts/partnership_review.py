@@ -60,6 +60,8 @@ def attachment_rows(source, year):
     # zero categories of the ordinary-income-only Statement A workflow.
     allowed = {"qbi": {"Ordinary", "Rental", "Royalty", "Gain1231", "OtherIncome",
                        "Section179", "OtherDeductions", "Wages", "Ubia", "Reit"},
+               "fedOther": {"advertising", "bank", "insurance", "legal", "office", "professional",
+                            "software", "travel", "utilities"},
                "caOther": {"11", "13", "14"}}
     require(isinstance(source, dict) and set(source) == set(allowed), "statement types")
     result = {}
@@ -74,6 +76,10 @@ def attachment_rows(source, year):
             compiled.append([row[0], text])
         require({r[0] for r in compiled} == fields and len({r[1] for r in compiled}) == len(fields), key + " coverage")
         result[key] = compiled
+    # California presents these together on one page with a final total.
+    labels = [" ".join(text.casefold().split()) for _, text in result["caOther"] + result["fedOther"]]
+    require(len(labels) <= 12 and len(set(labels)) == len(labels) and "total other deductions" not in labels,
+            "combined expense statement labels")
     return result
 
 

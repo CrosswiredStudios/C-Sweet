@@ -140,7 +140,8 @@ const TaxPdf = (() => {
   function statementInk(spec) {
     const {year,title,subtitle,details,rows,identified}=spec;
     if(!Number.isInteger(year) || year<1900 || year>9999 || details.length>6 ||
-        (spec.notice ? rows.length!==0 || !/^K3Notice-\d{2}$/.test(spec.id) : !rows.length) || rows.length>10) throw Error("Check the attachment layout and year.");
+        (spec.notice ? rows.length!==0 || !/^K3Notice-\d{2}$/.test(spec.id) : !rows.length) ||
+        rows.length>(spec.id==="CA568-B21" && details.length===3?13:10)) throw Error("Check the attachment layout and year.");
     const navy="0.08 0.16 0.23", accent="0.04 0.32 0.31", mute="0.25 0.31 0.37";
     let ink="";
     function text(value,x,y,max,size,colour=navy,right=false) {
@@ -234,6 +235,7 @@ const TaxPdf = (() => {
       {type:"application/zip"});
   }
   function bundle(data, docs, attachments=[]) {
+    verifyDeductions(data,docs,attachments);
     MemberReceipts.verify(data,docs,attachments);
     return archive(data,append=>{
       for(const [doc,entries] of Object.entries(docs)) append(doc,fill(data,doc,entries));
@@ -264,6 +266,7 @@ const TaxPdf = (() => {
       if((data.caseTitle!==title && !data.caseTitle.startsWith(title+" ")) ||
           !docs["1065"] || !docs.CA568 || !rules.federalStatements || !rules.stateStatements)
         throw Error("Check the partnership forms and assembly edition.");
+      verifyDeductions(data,docs,attachments);
       MemberReceipts.verify(data,docs,attachments);
       checkBusinessSet(data,docs,statements);
     } else if(data.caseTitle!=="personal "+rules.year || !docs["1040"] || !docs.CA540 ||
@@ -324,6 +327,27 @@ const TaxPdf = (() => {
     return {federal,california:copy?state.concat(federal):state,copy,stateCount:state.length};
   }
 
+  // Entity statements must match their return, including identity and every
+  // category. Neither belongs in a member archive or on the other return.
+  function verifyDeductions(data,docs,attachments) {
+    if(!data.business || !Object.keys(docs).length) return;
+    for(const [form,key,id] of [["1065","21","1065-21"],["CA568","B21","CA568-B21"]]) {
+      const matches=attachments.filter(item=>item.id===id);
+      if(!docs[form]) {
+        if(matches.length) throw Error("Unexpected entity expense statement.");
+        continue;
+      }
+      const entry=k=>docs[form].find(row=>row.key===k)?.value;
+      const amount=data.lines[form][key];
+      if(matches.length!==(amount>0?1:0) || (amount!==undefined && entry(key)!==String(amount)))
+        throw Error("Check the deduction statement and total on "+form+".");
+      if(!matches.length) continue;
+      const company=entry("ein")?{ein:entry("ein").replace("-",""),name:entry("name"),sos:entry("sos")}:null;
+      if(JSON.stringify(matches[0])!==JSON.stringify(deductionsPage(data,company,form==="CA568")))
+        throw Error("Recheck expense categories and identity against "+form+".");
+    }
+  }
+
   function checkBusinessSet(data,docs,statements) {
     const count=data.members.length, hasQbi=data.statements.length>0;
     const entry=(doc,key)=>docs[doc]?.find(e=>e.key===key)?.value;
@@ -331,8 +355,7 @@ const TaxPdf = (() => {
         !!entry("1065","hasOwners")!==!!docs.B1 || !!entry("1065","scheduleB33Yes")!==!!docs.B2 ||
         (docs.B2 && entry("B2","total3")!==String(count)))
       throw Error("Check Schedule B and the member count.");
-    if(statements.has("ScheduleK-20c")!==hasQbi ||
-        statements.has("CA568-B21")!==(data.lines.CA568.B21>0))
+    if(statements.has("ScheduleK-20c")!==hasQbi)
       throw Error("Check the entity statements.");
     for(const i of data.members.keys()) {
       const fed=memberCopy("K1",i), ca=memberCopy("CAK1",i), page=statements.get(memberCopy("StatementA",i));

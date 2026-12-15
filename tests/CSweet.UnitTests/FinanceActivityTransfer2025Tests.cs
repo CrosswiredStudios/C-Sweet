@@ -230,7 +230,7 @@ public sealed partial class BankAccountsRenderingTests
         Assert.DoesNotContain(archive.Entries, entry => entry.Name is "CA3588.pdf" or "CA3522.pdf");
         var review = payload.RootElement.GetProperty("partnershipReview");
         Assert.Equal(2025, review.GetProperty("year").GetInt32());
-        Assert.Equal(4, review.GetProperty("revision").GetInt32());
+        Assert.Equal(5, review.GetProperty("revision").GetInt32());
         var notices = review.GetProperty("partnerNotice");
         Assert.Equal("domestic-small-v1", notices.GetProperty("method").GetString());
         Assert.Equal("2026-08-17", notices.GetProperty("extendedLast").GetString());
@@ -468,6 +468,44 @@ public sealed partial class BankAccountsRenderingTests
             Assert.Throws<InvalidDataException>(() => ReturnForms2026.CreateOfficialTransfer(title, reply.Replace(amounts, change)));
         if (Environment.GetEnvironmentVariable("CSWEET_TEST_PACKET_DIR") is { Length: > 0 } folder)
             File.WriteAllBytes(Path.Combine(folder, "official-statement25.zip"), bytes);
+    }
+
+    private const string OperatingEvidence = "|other=advertising:100,bank:200,insurance:300,legal:400,office:500,professional:600,software:700,travel:800,utilities:900";
+    private static string OperatingReply() => FormReply("operating-official25", OfficialReply("north")
+            .Replace("CA-LLC/1 alpha,beta", "CA-LLC/1 alpha,beta" + OperatingEvidence)
+            .Replace("11=0 12=0 13=10000 14=0", "11=1000 12=0 13=2000 14=2500")
+            .Replace("20=0 21=0", "20=0 21=4500"));
+
+    [Fact]
+    [Trait("Category", "AgentHarness")]
+    public void Finance2025ReconcilesOperatingExpensesOnBothEntityReturns()
+    {
+        const string title = "business 2025 north";
+        const string marker = OperatingEvidence;
+        var reply = OperatingReply();
+        var bytes = ReturnForms2026.CreateOfficialTransfer(title, reply);
+        using var archive = new ZipArchive(new MemoryStream(bytes));
+        using var reader = new StreamReader(archive.GetEntry("Start.html")!.Open());
+        var text = reader.ReadToEnd();
+        using var payload = System.Text.Json.JsonDocument.Parse(text.Split("id=\"source\">")[1].Split("</script>")[0]);
+        var lines = payload.RootElement.GetProperty("lines");
+        var expenses = payload.RootElement.GetProperty("operatingCosts");
+        Assert.Equal(9, expenses.EnumerateObject().Count());
+        Assert.Equal(200, expenses.GetProperty("bank").GetInt32());
+        Assert.Equal(4500, lines.GetProperty("1065").GetProperty("21").GetInt32());
+        Assert.Equal(10000, lines.GetProperty("CA568").GetProperty("B21").GetInt32());
+        Assert.Equal(20000, lines.GetProperty("CA568").GetProperty("B23").GetInt32());
+        foreach (var invalid in new[] { "", marker + marker, marker.Replace("bank", "banking"),
+            marker.Replace("bank:200", "bank:201"), marker.Replace("bank:200", "bank:0200"),
+            marker.Replace("bank:200", "bank:100,bank:100"), marker.Replace("bank:200", "bank:200.00"),
+            marker.Replace("bank:200", "bank:200,legal:0"), marker.Replace("bank:200", "bank:-200"),
+            marker.Replace("advertising:100,bank:200", "bank:200,advertising:100") })
+            Assert.Throws<InvalidDataException>(() =>
+                ReturnForms2026.CreateOfficialTransfer(title, reply.Replace(marker, invalid)));
+        Assert.Throws<InvalidDataException>(() => ReturnForms2026.CreateOfficialTransfer(title,
+            OfficialReply("north").Replace("CA-LLC/1 alpha,beta", "CA-LLC/1 alpha,beta" + marker)));
+        if (Environment.GetEnvironmentVariable("CSWEET_TEST_PACKET_DIR") is { Length: > 0 } folder)
+            File.WriteAllBytes(Path.Combine(folder, "official-operating25.zip"), bytes);
     }
 
     [Fact]
