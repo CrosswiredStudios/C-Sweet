@@ -44,15 +44,19 @@
     {
         <section class="board-info"><strong>@Detail.Board.Key</strong><p>@Detail.Board.Description</p></section>
     }
-    @if (!IsLeadershipView && Detail.Items.Any(IsWaitingForInput))
+    @if (!IsLeadershipView)
     {
-        <details class="board-info">
-            <summary>Waiting for input (@Detail.Items.Count(IsWaitingForInput))</summary>
-            @foreach (var waiting in Detail.Items.Where(IsWaitingForInput))
-            {
-                <p @key="waiting.Id"><MudButton Size="Size.Small" OnClick="() => OnOpenItem.InvokeAsync(waiting)">@waiting.Identifier @waiting.Title</MudButton> · @waiting.InputWaitReason</p>
-            }
-        </details>
+        @foreach (var waits in Detail.Items.Where(IsWaitingForInput).GroupBy(item => item.RestoringDependencies ? "Restoring dependencies" :
+            item.WaitingForCompute ? "Waiting for compute" : "Waiting for input"))
+        {
+            <details class="board-info" @key="waits.Key">
+                <summary>@waits.Key (@waits.Count())</summary>
+                @foreach (var waiting in waits)
+                {
+                    <p @key="waiting.Id"><MudButton Size="Size.Small" OnClick="() => OnOpenItem.InvokeAsync(waiting)">@waiting.Identifier @waiting.Title</MudButton> · @waiting.InputWaitReason</p>
+                }
+            </details>
+        }
     }
     @if (!IsLeadershipView && Detail.History.Count > 0)
     {
@@ -250,17 +254,21 @@
                                         <span class="ticket-sprint" title="@parentLabel">@parentLabel</span>
                                     }
                                     @if (_showDescriptions && !string.IsNullOrWhiteSpace(item.Description)) { <span class="ticket-description">@WorkBoardPresentation.DescriptionPreview(item.Description)</span> }
-                                    @if (dependencyWait is not null)
+                                    @if (item.RestoringDependencies)
+                                    {
+                                        <span class="ticket-restore-progress">@item.InputWaitReason</span>
+                                    }
+                                    else if (dependencyWait is not null)
                                     {
                                         <span class="ticket-attention" title="@dependencyWait"><MudIcon Icon="@Icons.Material.Outlined.ErrorOutline" Size="Size.Small" /><span class="ticket-dependency-label">@dependencyWait</span></span>
                                     }
                                     @if (_view == WorkBoardView.All && Sprints.FirstOrDefault(x => x.Id == item.SprintId) is { } sprint) { <span class="ticket-sprint" title="@($"{sprint.Name} · {Present.SprintLabel(sprint)}")">@Present.CardText($"{sprint.Name} · {Present.SprintLabel(sprint)}")</span> }
-                                    else if (_view == WorkBoardView.All && item.SprintId is null && item.Planning?.Workflow is not null) { <span class="ticket-sprint">Outside sprints</span> }
+                                    else if (_view == WorkBoardView.All && item.SprintId is null && item.Planning?.Workflow is not null) { <span class="ticket-sprint">Delivery review outside sprints</span> }
                                 </Details>
                                 <FooterContent>
                                     @if (item.WaitingForCompute)
                                     {
-                                        <a href="@($"/organizations/{Detail.Board.OrganizationId:D}/compute?tab=instances")">Review compute access</a>
+                                        <a href="@($"/organizations/{Detail.Board.OrganizationId:D}/compute?tab=instances")">@(item.RestoringDependencies ? "View compute" : "Review compute access")</a>
                                     }
                                     @if (execution is not null)
                                     {

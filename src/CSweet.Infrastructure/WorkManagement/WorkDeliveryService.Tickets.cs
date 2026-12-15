@@ -208,8 +208,12 @@ public sealed partial class WorkDeliveryService
             "Running" or "Promoting" => WorkTaskStatus.Running, "Cancelled" or "Superseded" => WorkTaskStatus.Cancelled, _ => WorkTaskStatus.WaitingForApproval };
         var current = execution.Stages.LastOrDefault(s => s.StageKey == execution.CurrentStageKey);
         var owner = current?.OrganizationUserId ?? ticket.AccountableOrganizationUserId;
-        var waiting = execution.Status is "WaitingForChildren" or "WaitingForDependencies"
-            ? "Waiting for predecessor tickets" : execution.CurrentStageKey;
+        var waiting = execution.Status switch
+        {
+            "WaitingForChildren" or "WaitingForDependencies" => "Waiting for predecessor tickets",
+            "Running" or "Ready" or "Promoting" or "Completed" or "Cancelled" or "Superseded" => null,
+            _ => execution.CurrentStageKey
+        };
         if (ticket.Status == status && ticket.AssignedEmployeeId == owner && ticket.BlockReason == execution.BlockedReason && ticket.WaitingReason == waiting) return;
         ticket.Status = status; ticket.AssignedEmployeeId = owner; ticket.AssignedAgentInstallationId = current?.AgentInstallationId;
         ticket.WaitingReason = waiting; ticket.BlockReason = execution.BlockedReason;

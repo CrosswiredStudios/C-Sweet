@@ -14,6 +14,34 @@ namespace CSweet.UnitTests;
 
 public sealed partial class AgentWorkInboxTests
 {
+    [Theory]
+    [InlineData(Wire.WorkstreamEventNames.DecisionRequestedV1)]
+    [InlineData(Wire.WorkstreamEventNames.DecisionDecidedV1)]
+    [InlineData(Wire.WorkstreamEventNames.SprintChangedV1)]
+    [InlineData(Sdk.AgentCoordinationEvents.TurnRequested)]
+    [InlineData("work.execution.run")]
+    public async Task Handoff_precedes_attention_but_older_work_eventually_runs(string name)
+    {
+        await using var db = CreateDb(); var clock = new MutableTimeProvider(DateTimeOffset.UtcNow);
+        var installation = Installation(clock.GetUtcNow()); var runtime = Runtime(installation, clock.GetUtcNow());
+        db.AddRange(installation, runtime); await db.SaveChangesAsync();
+        var inbox = new AgentWorkInbox(db, new EphemeralDataProtectionProvider(), clock);
+        var session = Session(installation, runtime);
+        var routine = await inbox.EnqueueAsync(installation.BusinessId, installation.Id, AgentWorkKind.Event,
+            Sdk.AgentAttentionEvents.ReviewDue, Json("{}"), "routine", clock.GetUtcNow().AddHours(1), sourceId: Guid.NewGuid().ToString("D"));
+        clock.Advance(TimeSpan.FromSeconds(1));
+        var kind = name == "work.execution.run" ? AgentWorkKind.Capability : AgentWorkKind.Event;
+        var urgent = await inbox.EnqueueAsync(installation.BusinessId, installation.Id, kind, name, Json("{}"),
+            "urgent", clock.GetUtcNow().AddHours(1), sourceId: Guid.NewGuid().ToString("D"));
+        var claim = Assert.IsType<ClaimedAgentWork>(await inbox.ClaimAsync(session, default));
+        Assert.Equal(urgent.Id, claim.WorkId);
+        await inbox.CompleteAsync(session, claim.WorkId, claim.Attempt, claim.LeaseToken, new(true, Json("{}"), null), default);
+        clock.Advance(TimeSpan.FromMinutes(2));
+        await inbox.EnqueueAsync(installation.BusinessId, installation.Id, kind, name, Json("{}"),
+            "next", clock.GetUtcNow().AddHours(1), sourceId: Guid.NewGuid().ToString("D"));
+        Assert.Equal(routine.Id, (await inbox.ClaimAsync(session, default))!.WorkId);
+    }
+
     [Fact]
     public async Task DeliveryWakeBacklogDoesNotCrowdOutCoordinationContinuation()
     {

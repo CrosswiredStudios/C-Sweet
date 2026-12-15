@@ -30,9 +30,16 @@ public sealed partial class AgentDeliveryJourneyTests
     [InlineData("changed-digest")]
     [InlineData("power-cycle")]
     [InlineData("unconfirmed-power-cycle")]
+    [InlineData("fetch-retry")]
+    [InlineData("fetch-retained")]
+    [InlineData("fetch-stale")]
+    [InlineData("fetch-published")]
+    [InlineData("fetch-denied")]
+    [InlineData("fetch-dependent")]
     public async Task Owner_recovers_a_scoped_restore_after_verified_dispatch_history(string scenario)
     {
         var powerCycle = scenario is "power-cycle" or "unconfirmed-power-cycle";
+        var fetch = scenario.StartsWith("fetch-", StringComparison.Ordinal);
         var options = new DbContextOptionsBuilder<CSweet.Infrastructure.Persistence.CSweetDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString())
             .ConfigureWarnings(w => w.Ignore(Microsoft.EntityFrameworkCore.Diagnostics.InMemoryEventId.TransactionIgnoredWarning)).Options;
@@ -105,14 +112,16 @@ public sealed partial class AgentDeliveryJourneyTests
         await service.PulseAsync();
         op.Status = "Blocked";
         env.LastFailureCode = op.FailureCode = "dispatch-authority-denied";
-        if (powerCycle)
+        if (powerCycle || fetch)
         {
             op.Status = "Completed";
             op.Attempts = 1;
             op.CompletedAt = clock.Now;
             env.LastFailureCode = op.FailureCode = null;
             env.State = ComputeLifecycleState.Ready;
-            op.ResultJson = JsonSerializer.Serialize(new ComputeWorkloadResult(ErrorCode: "outcome-unknown"), Json);
+            op.ResultJson = JsonSerializer.Serialize(new ComputeWorkloadResult(ErrorCode: fetch ? "dependency-fetch-failed" : "outcome-unknown"), Json);
+            // A retained rejection predates automatic recovery. Hold its environment until the handoff exists.
+            if (fetch && scenario != "fetch-retry") env.State = ComputeLifecycleState.Busy;
         }
         if (scenario == "attempted") op.Attempts = 1;
         if (scenario == "lease") op.DispatchLeaseId = Guid.NewGuid();
@@ -125,9 +134,72 @@ public sealed partial class AgentDeliveryJourneyTests
         var review = second.Payload.Deserialize<WorkExecutionAssignment>(Json)!;
         var rejection = await Run(review, "changes_requested");
         await inbox.CompleteAsync(session, second.WorkId, second.Attempt, second.LeaseToken, new(true, rejection, null), default);
+        clock.Now = clock.Now.AddSeconds(1);
         await service.PulseAsync();
         var plan = await f.Read();
         var stopped = plan.Executions.Single(x => x.Id == assignment.ExecutionId);
+        if (fetch)
+        {
+            if (scenario == "fetch-retry")
+            {
+                Assert.Empty(plan.Corrections);
+                Assert.Empty(plan.Findings);
+                Assert.Equal("Ready", stopped.Status);
+            }
+            else
+            {
+                Assert.Equal(DeliveryProcessingFailures.FailedManagedFetch, stopped.BlockedReason);
+                env.State = ComputeLifecycleState.Ready;
+                if (!await RecoverRetainedFetchAsync(f, service, plan, stopped, scenario)) return;
+            }
+            await inbox.CompleteAsync(session, second.WorkId, second.Attempt, second.LeaseToken, new(true, rejection, null), default);
+            await service.PulseAsync();
+            await service.PulseAsync();
+            var lease = Assert.IsType<CSweet.Infrastructure.Setup.ClaimedAgentWork>(await inbox.ClaimAsync(session, default));
+            var fresh = lease.Payload.Deserialize<WorkExecutionAssignment>(Json)!;
+            Assert.Equal((review.ExecutionId, installation.Id, candidate.Digest), (fresh.ExecutionId, fresh.AgentInstallationId, fresh.Candidate!.Digest));
+            Assert.NotEqual(review.AttemptId, fresh.AttemptId);
+            Assert.Equal(3, await f.Db.AgentWorkItems.CountAsync(w => w.SourceType == "WorkDeliveryStage"));
+            Assert.Equal(("Completed", 1), (op.Status, op.Attempts));
+            if (scenario == "fetch-retry")
+            {
+                // A fresh host and SDK epoch must not revive the old operation or enter a retry loop.
+                var retryKey = $"compute-node2:{assignment.ExecutionId:N}:{Hash(candidate.Digest + ":" + review.StageExecutionId.ToString("N"))}";
+                command = command with { RequestId = new Guid(SHA256.HashData(Encoding.UTF8.GetBytes(retryKey + ":0")).AsSpan(0, 16)) };
+                workload = new ComputeWorkload(command, NodeDependencies: deps);
+                op = new ComputeOperation { Id = Guid.NewGuid(), OrganizationId = f.Org, InstallationId = installation.Id,
+                    EnvironmentId = env.Id, Generation = ++env.Generation, Action = InfrastructureActions.Execute,
+                    IdempotencyKey = retryKey + ":cmd:0", AuthorityJson = JsonSerializer.Serialize(authority, ComputeProtocol.Json),
+                    WorkloadJson = JsonSerializer.Serialize(workload, ComputeProtocol.Json),
+                    RequestDigest = ComputeProtocol.Digest(JsonSerializer.Serialize(new { EnvironmentId = env.Id, ExpectedGeneration = 2L, workload }, ComputeProtocol.Json)) };
+                f.Db.Add(op);
+                await f.Db.SaveChangesAsync();
+                states.Seed(retryKey, new { environmentId = env.Id, generation = 2, mode = "node", networked = false, pendingStage = "restore",
+                    pending = new { environmentId = env.Id, expectedGeneration = 2, idempotencyKey = op.IdempotencyKey, command, nodeDependencies = deps },
+                    operationId = op.Id });
+                var pending = await Run(fresh, "awaiting-compute");
+                await inbox.CompleteAsync(session, lease.WorkId, lease.Attempt, lease.LeaseToken, new(true, pending, null), default);
+                await service.PulseAsync();
+                op.Status = "Completed";
+                op.Attempts = 1;
+                op.CompletedAt = clock.Now;
+                op.ResultJson = JsonSerializer.Serialize(new ComputeWorkloadResult(ErrorCode: "dependency-fetch-failed"), Json);
+                await f.Db.SaveChangesAsync();
+                await service.PulseAsync();
+                var final = await inbox.ClaimAsync(session, default);
+                Assert.NotNull(final);
+                var refusal = await Run(final.Payload.Deserialize<WorkExecutionAssignment>(Json)!, "changes_requested");
+                await inbox.CompleteAsync(session, final.WorkId, final.Attempt, final.LeaseToken, new(true, refusal, null), default);
+                await service.PulseAsync();
+                await service.PulseAsync();
+                var exhausted = await f.Read();
+                Assert.Equal("Blocked", exhausted.Executions.Single(e => e.Id == fresh.ExecutionId).Status);
+                Assert.Empty(exhausted.Corrections);
+                Assert.Equal(4, await f.Db.AgentWorkItems.CountAsync(w => w.SourceType == "WorkDeliveryStage"));
+                Assert.Null(await inbox.ClaimAsync(session, default));
+            }
+            return;
+        }
         Assert.Equal(powerCycle ? DeliveryProcessingFailures.InterruptedManagedRestore : DeliveryProcessingFailures.UndispatchedManagedRestore, stopped.BlockedReason);
         if (powerCycle)
         {

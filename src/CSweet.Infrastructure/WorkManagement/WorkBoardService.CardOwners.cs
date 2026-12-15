@@ -42,6 +42,7 @@ public sealed partial class WorkBoardService
             {
                 SprintId = item.SprintId ?? acceptance?.SprintFor(item.Id),
                 WaitingForCompute = acceptance?.ComputeWait(item.Id) != null,
+                RestoringDependencies = acceptance?.RestoringDependencies(item.Id) == true,
                 InputWaitReason = acceptance?.ComputeWait(item.Id) ?? item.InputWaitReason,
                 AssignedEmployeeId = member?.Id ?? employeeId,
                 AssignedInstallationId = installationId ?? member?.AgentInstallationId,

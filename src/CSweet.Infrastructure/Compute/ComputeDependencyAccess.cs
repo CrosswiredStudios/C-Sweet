@@ -36,6 +36,11 @@ public sealed class ComputeDependencyAccess(CSweetDbContext db, ComputeProviderW
             if (until <= now) throw ComputeDispatchFence.Denied();
             var tracked = await db.ComputeOperations.SingleAsync(o => o.Id == operation.Id, token);
             if (tracked.Revision != operation.Revision || tracked.DispatchLeaseId != fence.DispatchId) throw ComputeDispatchFence.Denied();
+            var previous = tracked.DependencyProgressAt ?? fence.Environment.LastAttemptAt;
+            if (previous.HasValue && (now - previous.Value).TotalSeconds >= 0.1)
+                tracked.DependencyBytesPerSecond = (long)((fence.Offset - (tracked.DependencyVerifiedBytes ?? 0)) /
+                    (now - previous.Value).TotalSeconds);
+            tracked.DependencyProgressAt = now;
             tracked.DependencyVerifiedBytes = fence.Offset;
             tracked.NextAttemptAt = until;
             tracked.DispatchLeaseExpiresAt = until;

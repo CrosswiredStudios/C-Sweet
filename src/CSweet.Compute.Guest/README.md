@@ -10,7 +10,7 @@ The operator must install this payload only in the isolated guest, with no host 
 
 Publish output is available at `artifacts/compute/mvp/guest` and requires .NET 10 inside the Windows guest. Broker command routing and physical VM acceptance are still pending. See `docs/implementation/compute-mvp.md` for the test-release gates.
 
-On Apple silicon the packaged systemd service runs `CSweet.Compute.Guest --serve-virtio`. The guest listens on AF_VSOCK port 2763 and admits host CID 2. [Build and test the Apple guest](../../build/apple-compute/README.md).
+In a Linux guest, `CSweet.Compute.Guest --serve-virtio` listens on AF_VSOCK port 2763 and admits host CID 2. See [macOS Office setup](../../Documentation/Operations/DISTRIBUTED_EXECUTION_FLEET.md#macos-office) for supported workloads.
 
 ## Linux (preferred MVP)
 

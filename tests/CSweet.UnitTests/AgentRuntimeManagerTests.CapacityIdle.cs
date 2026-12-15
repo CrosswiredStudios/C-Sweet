@@ -6,6 +6,51 @@ namespace CSweet.UnitTests;
 
 public sealed partial class AgentRuntimeManagerTests
 {
+    [Fact]
+    public async Task Execution_claim_gets_the_slot_ahead_of_an_older_attention_wake()
+    {
+        await using var db = CreateDb();
+        var (donor, waiting, work) = await SeedCapacityPressureAsync(db);
+        donor.TransitionTo(AgentRuntimeStatus.Stopping, DateTimeOffset.UtcNow);
+        donor.TransitionTo(AgentRuntimeStatus.Cancelled, DateTimeOffset.UtcNow);
+        var other = await SeedAsync(db, due: false);
+        other.Schedule!.ActivationMode = ActivationMode.OnDemand;
+        var routine = CapacityWork(other.Id);
+        routine.Kind = AgentWorkKind.Event;
+        routine.Name = CSweet.Agent.SDK.AgentAttentionEvents.ReviewDue;
+        var first = new AgentRuntimeInstance { Id = Guid.NewGuid(), TickId = Guid.NewGuid(),
+            AgentInstallationId = other.Id, AgentInstallation = other, QueuedAt = waiting.QueuedAt.AddSeconds(-10) };
+        db.AddRange(first, routine);
+        await db.SaveChangesAsync();
+        var runner = new FakeRunner();
+        await CreateManager(db, runner).ReconcileAsync();
+        Assert.Equal(AgentRuntimeStatus.WaitingForMcpSession, waiting.Status);
+        Assert.Equal(AgentRuntimeStatus.Queued, first.Status);
+        Assert.Single(runner.Starts);
+        Assert.Equal(0, work.AttemptCount);
+    }
+
+    [Fact]
+    public async Task Near_term_follow_up_keeps_a_warm_slot_only_for_a_bounded_grace_period()
+    {
+        await using var db = CreateDb();
+        var (donor, waiting, work) = await SeedCapacityPressureAsync(db);
+        work.Kind = AgentWorkKind.Event;
+        work.Name = CSweet.Agent.SDK.AgentAttentionEvents.ReviewDue;
+        var followUp = CapacityWork(donor.AgentInstallationId);
+        followUp.AvailableAt = DateTimeOffset.UtcNow.AddSeconds(14);
+        db.Add(followUp);
+        await db.SaveChangesAsync();
+        var runner = new FakeRunner();
+        var manager = CreateManager(db, runner);
+        await manager.ReconcileAsync();
+        Assert.Empty(runner.Stops);
+        waiting.QueuedAt = DateTimeOffset.UtcNow.AddSeconds(-46);
+        await db.SaveChangesAsync();
+        await manager.ReconcileAsync();
+        Assert.Single(runner.Stops);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

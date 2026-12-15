@@ -1,5 +1,6 @@
 using AgentAttentionEvents = CSweet.Agent.SDK.AgentAttentionEvents;
 using CSweet.Domain.Setup;
+using CSweet.Domain.Communications;
 using Microsoft.EntityFrameworkCore;
 
 namespace CSweet.Infrastructure.Setup;
@@ -42,9 +43,31 @@ public sealed partial class AgentRuntimeManager
         if (await candidates.AnyAsync(runtime => runtime.Status == AgentRuntimeStatus.Stopping &&
                 runtime.Reason == OnDemandCapacityReleaseReason, token)) return;
 
-        var ids = await candidates.Where(runtime => runtime.Status == AgentRuntimeStatus.Running)
-            .OrderBy(runtime => runtime.IdleDeadlineAt).ThenBy(runtime => runtime.QueuedAt)
-            .Select(runtime => runtime.Id).ToListAsync(token);
+        var cutoff = now.AddSeconds(-45);
+        var urgent = waiting.QueuedAt <= cutoff || await dbContext.AgentWorkItems.AsNoTracking()
+            .Where(w => w.AgentInstallationId == installation.Id && w.Status == AgentWorkStatus.Pending &&
+                w.AvailableAt <= now && w.DeadlineAt > now)
+            .Rank(now).AnyAsync(w => w.Priority <= AgentWorkPriority.Handoff, token);
+
+        // Prefer an unrelated idle VM. A conversation awaiting a reply, a recent
+        // handoff or scheduled near-term work makes another cold start more likely.
+        var donors = candidates.Where(r => r.Status == AgentRuntimeStatus.Running)
+            .Select(r => new
+            {
+                r.Id, r.IdleDeadlineAt, r.QueuedAt,
+                Returning = dbContext.AgentCoordinationSessions.Any(s =>
+                    (s.InitiatorInstallationId == r.AgentInstallationId || s.TargetInstallationId == r.AgentInstallationId) &&
+                    (s.Status == AgentCoordinationStatus.Active || s.Status == AgentCoordinationStatus.Summarizing) &&
+                    s.UpdatedAt >= cutoff) ||
+                    dbContext.AgentWorkAttempts.Any(a => a.RuntimeInstanceId == r.Id && a.FinishedAt >= cutoff &&
+                        a.AgentWorkItem!.Name != AgentAttentionEvents.ReviewDue) ||
+                    dbContext.AgentWorkItems.Any(w => w.AgentInstallationId == r.AgentInstallationId &&
+                        w.Status == AgentWorkStatus.Pending && w.AvailableAt > now && w.AvailableAt <= now.AddSeconds(15) &&
+                        w.DeadlineAt > w.AvailableAt)
+            });
+        var ids = await donors.Where(r => urgent || !r.Returning)
+            .OrderBy(r => r.Returning).ThenBy(r => r.IdleDeadlineAt).ThenBy(r => r.QueuedAt)
+            .Select(r => r.Id).ToListAsync(token);
         foreach (var id in ids)
         {
             var donor = await dbContext.AgentRuntimeInstances

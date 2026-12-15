@@ -13,6 +13,8 @@ builder.Services.AddCommunicationPluginRuntime();
 
 builder.Services.AddHostedService<AgentRuntimeStartupCleanupWorker>();
 builder.Services.AddHostedService<AgentBuildWorker>();
+builder.Services.AddSingleton<AgentScheduleWake>();
+builder.Services.AddHostedService<AgentScheduleListener>();
 builder.Services.AddHostedService<AgentScheduleWorker>();
 builder.Services.AddHostedService<AgentRuntimeCleanupWorker>();
 builder.Services.AddHostedService<PluginBootstrapWorker>();

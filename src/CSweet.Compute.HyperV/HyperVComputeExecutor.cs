@@ -102,7 +102,7 @@ internal sealed class HyperVComputeExecutor
                                 result = await ComputeNodeDependencyInstaller.ExecuteWithProgressAsync(dependencies, command, claim.OperationId,
                                     ct => connectGuest(vm, ct), ct => AuthorizeDependencies is null ? Task.FromResult(false) : AuthorizeDependencies(claim.OperationId, ct),
                                     new ComputeRestoreProgress(progress, (bytes, ct) => ReportDependencyProgress?.Invoke(claim.OperationId,
-                                        claim.DispatchId, bytes, ct) ?? Task.FromResult(false), TimeProvider.System).AdvanceAsync, cancellation);
+                                        claim.DispatchId, bytes, ct) ?? Task.FromResult(false), TimeProvider.System), cancellation);
                             else result = new(Command: await ComputeGuestCommandClient.ExecuteAsync(ct => connectGuest(vm, ct), command,
                                 dispatch.Specification.OperatingSystem, cancellation));
                         }

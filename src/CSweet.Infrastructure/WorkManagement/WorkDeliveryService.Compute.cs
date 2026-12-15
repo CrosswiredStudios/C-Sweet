@@ -5,6 +5,7 @@ using CSweet.Agent.SDK;
 using CSweet.Compute.Contracts;
 using CSweet.Domain.Compute;
 using CSweet.Domain.Setup;
+using CSweet.Domain.Security;
 using CSweet.Infrastructure.Compute;
 using Microsoft.EntityFrameworkCore;
 
@@ -20,6 +21,32 @@ public sealed partial class WorkDeliveryService
                 r.ProjectId == plan.WorkstreamId && r.OrganizationId == plan.OrganizationId, ct)) return null;
         return await OfficeComputePlacement.FindProjectPlacementAsync(db, plan.OrganizationId, installation,
             plan.WorkstreamId, clock.GetUtcNow(), ct) is not null;
+    }
+
+    // Older agents sometimes report a workspace or restore wait without an operation ID.
+    // A change after this review began is a reason to recheck, never a successful verdict.
+    internal static async Task<bool> ComputeChangedSinceReviewAsync(Persistence.CSweetDbContext db,
+        WorkDeliveryPlan plan, WorkStageExecution stage,
+        DateTimeOffset now, CancellationToken ct)
+    {
+        if (stage.AgentInstallationId is not Guid reviewer) return false;
+        var since = stage.Attempts.MaxBy(a => a.Attempt)?.StartedAt ?? stage.CreatedAt;
+        return await (from environment in db.ComputeEnvironments
+                      join operation in db.ComputeOperations on environment.Id equals operation.EnvironmentId
+                      where environment.OrganizationId == plan.OrganizationId && environment.WorkstreamId == plan.WorkstreamId &&
+                            environment.InstallationId == reviewer && environment.DesiredState == ComputeDesiredState.Running &&
+                            environment.LeaseExpiresAt > now && environment.TeardownConfirmedAt == null &&
+                            operation.Generation == environment.Generation && operation.OrganizationId == plan.OrganizationId &&
+                            operation.InstallationId == reviewer &&
+                            ((operation.Action == InfrastructureActions.Provision || operation.Action == InfrastructureActions.Start) &&
+                                operation.Status == "Completed" && operation.CompletedAt > since && environment.State == ComputeLifecycleState.Ready ||
+                             operation.Action == InfrastructureActions.Execute && db.ScopedActionGrants.Any(grant =>
+                                grant.Id == operation.Id && grant.OrganizationId == plan.OrganizationId &&
+                                grant.ScopeKind == GrantScopeKind.Workstream && grant.ScopeId == plan.WorkstreamId &&
+                                grant.SubjectKind == GrantSubjectKind.AgentInstallation && grant.SubjectId == reviewer &&
+                                grant.Action == InfrastructureActions.Outbound && grant.GrantedAt > since && grant.GrantedAt <= now &&
+                                grant.RevokedAt == null && (grant.ExpiresAt == null || grant.ExpiresAt > now)))
+                      select operation.Id).AnyAsync(ct);
     }
 
     private async Task<bool> CanResumeUnclaimedOfficeReviewAsync(WorkDeliveryPlan plan, WorkDeliveryExecution execution, CancellationToken ct)

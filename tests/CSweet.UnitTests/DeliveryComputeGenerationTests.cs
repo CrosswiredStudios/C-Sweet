@@ -321,6 +321,7 @@ public sealed class DeliveryComputeGenerationTests
     [InlineData("restore-foreign-installation",false)]
     [InlineData("restore-wrong-key",false)] [InlineData("restore-wrong-request",false)]
     [InlineData("restore-closed-evidence-grant",true)]
+    [InlineData("restore-fetch",true)] [InlineData("restore-fetch-mismatch",false)]
     [InlineData("restore-retired-finding",true)]
     [InlineData("truncated",true)] [InlineData("truncated-real-failure",false)]
     [InlineData("truncated-not-truncated",false)] [InlineData("truncated-changed-script",false)]
@@ -341,7 +342,7 @@ public sealed class DeliveryComputeGenerationTests
         } f.Host.SnapshotArchive=buffer.ToArray(); }
         var ready=await ReachReadiness(f);
         var missing=condition.StartsWith("missing",StringComparison.Ordinal);
-        var error=provision?WorkDeliveryService.FailedProvisionCursor:truncated?WorkDeliveryService.TruncatedComputeValidation:managed?WorkDeliveryService.InterruptedManagedRestore:missing?"Compute validation failed or its result is unknown: FAIL: could not read/parse node_modules/example-engine/package.json: /app/node_modules/example-engine/package.json (ENOENT: no such file or directory, open '/app/node_modules/example-engine/package.json')":condition.StartsWith("archive",StringComparison.Ordinal)?WorkDeliveryService.LegacySourceArchiveFailure:WorkDeliveryService.LegacyComputeCursorFailure;
+        var error=provision?WorkDeliveryService.FailedProvisionCursor:truncated?WorkDeliveryService.TruncatedComputeValidation:condition.StartsWith("restore-fetch",StringComparison.Ordinal)?WorkDeliveryService.FailedManagedFetch:managed?WorkDeliveryService.InterruptedManagedRestore:missing?"Compute validation failed or its result is unknown: FAIL: could not read/parse node_modules/example-engine/package.json: /app/node_modules/example-engine/package.json (ENOENT: no such file or directory, open '/app/node_modules/example-engine/package.json')":condition.StartsWith("archive",StringComparison.Ordinal)?WorkDeliveryService.LegacySourceArchiveFailure:WorkDeliveryService.LegacyComputeCursorFailure;
         var rejection=f.Review(ready);rejection=rejection with {Result=rejection.Result with {Approved=false,Summary=error,
             Criteria=[new("Requirement works",false,error)],Findings=[error]}};
         await f.Service.CompleteReviewAsync(f.Org,f.Technical.Id,rejection);
@@ -376,7 +377,7 @@ public sealed class DeliveryComputeGenerationTests
             var ingress=new ComputeNodeDependencies(condition=="restore-wrong-lock"?new string('b',64):dependencies.LockfileSha256,
                 dependencies.Packages.Select(p=>new ComputeNodePackage(p.Url,p.Integrity)).ToArray());
             operation.WorkloadJson=Encode(new ComputeWorkload(command,NodeDependencies:ingress));
-            operation.ResultJson=condition=="restore-real-failure"?Encode(new ComputeWorkloadResult(new(1,Guid.NewGuid(),command.RequestId,1,false,[],Encoding.UTF8.GetBytes("Real npm failure"),false))):Encode(new ComputeWorkloadResult(ErrorCode:"outcome-unknown"));
+            operation.ResultJson=condition=="restore-real-failure"?Encode(new ComputeWorkloadResult(new(1,Guid.NewGuid(),command.RequestId,1,false,[],Encoding.UTF8.GetBytes("Real npm failure"),false))):Encode(new ComputeWorkloadResult(ErrorCode:condition=="restore-fetch"?"dependency-fetch-failed":"outcome-unknown"));
             if(condition is "restore-diagnostic" or "restore-wrong-diagnostic") {
                 environment.Generation++;
                 var inspection=new ComputeGuestCommand(Guid.NewGuid(),"/bin/sh","/var/lib/csweet-compute/work",["-c",condition=="restore-wrong-diagnostic"?"echo unrelated":WorkDeliveryService.ManagedRestoreDiagnosticScript],30,8192);

@@ -24,6 +24,7 @@ public sealed partial class AgentRuntimeManager(
     CSweet.Infrastructure.Compute.ComputeDefaultsService? computeDefaults = null,
     AgentWorkInbox? workInbox = null) : IPluginRuntimeManager
 {
+    internal const string CapacityWaitPrefix = "Waiting for isolated workload capacity";
     private const int MaximumAlwaysOnStartupAttempts = 3;
     private const string StartupCleanupReasonPrefix = "runtime.start_cleanup: ";
     private static readonly AgentRuntimeStatus[] WorkloadActiveStatuses =
@@ -377,11 +378,23 @@ public sealed partial class AgentRuntimeManager(
                 .Select(x => x.Id).Take(32).ToArrayAsync(cancellationToken);
             foreach (var id in memoryFailures) await workInbox.RecoverResourceFailureAsync(id, cancellationToken);
         }
-        var instanceIds = await dbContext.AgentRuntimeInstances.AsNoTracking()
+        var instances = await dbContext.AgentRuntimeInstances.AsNoTracking()
             .Where(x => x.DeliveryBuildId == null && (x.Status == AgentRuntimeStatus.Queued || WorkloadActiveStatuses.Contains(x.Status)))
-            .OrderBy(x => x.QueuedAt)
-            .Select(x => x.Id)
+            .Select(x => new { x.Id, x.Status, x.AgentInstallationId, x.QueuedAt })
             .ToListAsync(cancellationToken);
+        var queued = instances.Where(x => x.Status == AgentRuntimeStatus.Queued).Select(x => x.AgentInstallationId).ToArray();
+        var priorities = await dbContext.AgentWorkItems.AsNoTracking()
+            .Where(w => queued.Contains(w.AgentInstallationId) && w.Status == AgentWorkStatus.Pending &&
+                w.AvailableAt <= now && w.DeadlineAt > now)
+            .Rank(now).GroupBy(x => x.Item.AgentInstallationId)
+            .Select(g => new { Installation = g.Key, Priority = g.Min(x => x.Priority) })
+            .ToDictionaryAsync(x => x.Installation, x => x.Priority, cancellationToken);
+        // Complete recovery and teardown before spending a free slot. Bound queue preference
+        // for manual starts and scheduled work too, even when they have no inbox entry.
+        var instanceIds = instances.OrderBy(x => x.Status != AgentRuntimeStatus.Queued ? -1 :
+                x.QueuedAt <= now.AddMinutes(-2) ? AgentWorkPriority.Handoff :
+                priorities.GetValueOrDefault(x.AgentInstallationId, AgentWorkPriority.Normal))
+            .ThenBy(x => x.QueuedAt).ThenBy(x => x.Id).Select(x => x.Id);
 
         foreach (var instanceId in instanceIds)
         {
@@ -795,7 +808,7 @@ public sealed partial class AgentRuntimeManager(
         {
             var globalLimit = settings.GlobalMaxActiveWorkloads == 0 ? "unlimited" : settings.GlobalMaxActiveWorkloads.ToString();
             var businessLimit = settings.PerBusinessMaxActiveWorkloads == 0 ? "unlimited" : settings.PerBusinessMaxActiveWorkloads.ToString();
-            var capacityReason = $"Waiting for isolated workload capacity: global {globalCount}/{globalLimit}, business {businessCount}/{businessLimit}, installation {installationCount}/{settings.PerInstallationMaxActiveWorkloads}.";
+            var capacityReason = $"{CapacityWaitPrefix}: global {globalCount}/{globalLimit}, business {businessCount}/{businessLimit}, installation {installationCount}/{settings.PerInstallationMaxActiveWorkloads}.";
             if (!string.Equals(instance.Reason, capacityReason, StringComparison.Ordinal))
             {
                 Transition(instance, AgentRuntimeStatus.Queued, now, capacityReason);

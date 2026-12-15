@@ -111,7 +111,8 @@ public sealed partial class WorkDeliveryService
                 if (operations.Count == 0)
                 {
                     var available = await RequestedOfficeAvailableAsync(plan, CurrentDeliveryStage(execution), ct);
-                    if (available == false || (available == null && wait.RetryAt > now)) return;
+                    if (available == false || (available == null && wait.RetryAt > now &&
+                        !await ComputeChangedSinceReviewAsync(db, plan, CurrentDeliveryStage(execution), now, ct))) return;
                 }
                 else if (operations.Any(x => x.Status is "Pending" or "Dispatching") && wait.RetryAt > now) return;
                 await CreateReviewAsync(plan, execution, scope, execution.CurrentStageKey, ct);
@@ -221,6 +222,18 @@ public sealed partial class WorkDeliveryService
             if (!review.Approved)
             {
                 Stop(execution, review.Summary);
+                // A verified transfer failure before npm ran is a processing stop. A new
+                // review gets its own SDK operation key and must obtain fresh authority.
+                if (review.Summary == FailedManagedFetch && review.Findings is [FailedManagedFetch] &&
+                    await IsInterruptedManagedRestoreAsync(plan, execution, ct))
+                {
+                    stage.LastSummary = review.Summary;
+                    if (execution.Stages.Count(s => s.StageKey == stage.StageKey &&
+                        s.LastOutcomeCode == "changes_requested" && s.LastSummary == FailedManagedFetch) == 1)
+                        await CreateReviewAsync(plan, execution, scope, stage.StageKey, ct);
+                    // On repetition retain the failed stage for explicit processing recovery.
+                    return;
+                }
                 await RecordFindingsAsync(plan, execution, review.Findings, ct);
             }
             else await AdvanceDeliveryAsync(plan, execution, scope, stage, ct);
@@ -300,6 +313,7 @@ public sealed partial class WorkDeliveryService
             Status = assignment.AgentInstallationId.HasValue ? WorkStageExecutionStatus.Pending : WorkStageExecutionStatus.WaitingForHuman,
             CreatedAt = clock.GetUtcNow(), UpdatedAt = clock.GetUtcNow() };
         execution.Stages.Add(stage); db.WorkStageExecutions.Add(stage); execution.CurrentStageKey = key;
+        execution.BlockedReason = null;
         foreach (var document in Candidate(execution)!.Documents.DistinctBy(x => x.ArtifactId))
             db.ScopedActionGrants.Add(new() { Id = Guid.NewGuid(), OrganizationId = plan.OrganizationId,
                 SubjectKind = assignment.AgentInstallationId.HasValue ? GrantSubjectKind.AgentInstallation : GrantSubjectKind.OrganizationUser,

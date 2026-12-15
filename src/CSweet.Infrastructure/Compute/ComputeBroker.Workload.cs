@@ -78,19 +78,47 @@ public sealed partial class ComputeBroker
             var now = clock.GetUtcNow();
             var authority = new List<ComputeActionAuthorization>();
             var needsRestoreApproval = false;
+            var operationId = prior?.Id ?? Guid.NewGuid();
             foreach (var required in actions)
             {
                 await RequireActorAsync(organizationId, installationId, environment.WorkstreamId, required, token, environment.Id);
                 // Hold an offline restore for its first owner grant. An existing
                 // grant with incompatible constraints still fails admission.
-                if (prior is null && required == InfrastructureActions.Outbound &&
-                    !grants.Any(g => g.Action == required) &&
+                if ((prior is null || WasDeniedBeforeDispatch(prior)) && required == InfrastructureActions.Outbound &&
+                    !grants.Any(g => g.Action == required && Match(g.ConstraintsJson, required, g.ExpiresAt) != null) &&
                     workload is { NodeDependencies: not null, Command: not null } &&
                     spec.NetworkPolicy.Mode == ComputeNetworkMode.None && spec.OperatingSystem == "linux" &&
                     spec.Persistence != ComputePersistence.Persistent)
                 {
-                    needsRestoreApproval = true;
-                    continue;
+                    var policy = await db.ComputeProjectPackages.AsNoTracking().SingleOrDefaultAsync(p =>
+                        p.OrganizationId == organizationId && p.WorkstreamId == environment.WorkstreamId, token);
+                    var pins = JsonSerializer.Deserialize<ComputeNodePackage[]>(policy?.PinsJson ?? "[]", Json)!;
+                    if (policy == null || workload.NodeDependencies.Packages.Count == 0 ||
+                        workload.NodeDependencies.Packages.Except(pins).Any() ||
+                        await db.ScopedActionGrants.AnyAsync(g => g.Id == operationId, token))
+                    {
+                        if (prior != null || grants.Any(g => g.Action == required &&
+                            JsonSerializer.Deserialize<ComputeGrantConstraints>(g.ConstraintsJson, Json)?.IsRestoreScope != true))
+                            throw new UnauthorizedAccessException("Workload exceeds current grants.");
+                        needsRestoreApproval = true;
+                        continue;
+                    }
+                    // Materialize the same single-operation authority as a one-time approval.
+                    // The project record alone is never dispatch authority.
+                    var constraints = ComputeGrantConstraints.ForRestore(spec, environment.Id, workload);
+                    if (!constraints.Allows(spec, 0)) throw new UnauthorizedAccessException();
+                    var scoped = new CSweet.Domain.Security.ScopedActionGrant
+                    {
+                        Id = operationId, SubjectId = installationId, OrganizationId = organizationId,
+                        SubjectKind = CSweet.Domain.Security.GrantSubjectKind.AgentInstallation,
+                        ScopeKind = CSweet.Domain.Security.GrantScopeKind.Workstream, ScopeId = environment.WorkstreamId,
+                        GrantedBySubjectKind = CSweet.Domain.Security.GrantSubjectKind.OrganizationUser,
+                        GrantedBySubjectId = policy.ApprovedBy, Action = required, GrantedAt = now,
+                        ExpiresAt = environment.LeaseExpiresAt,
+                        ConstraintsJson = JsonSerializer.Serialize(constraints with { FromProjectPackages = true }, Json)
+                    };
+                    db.ScopedActionGrants.Add(scoped);
+                    grants.Add(scoped);
                 }
                 RequireAction(grants, required, now);
                 var grant = grants.Where(g => g.Action == required && g.Id != Guid.Empty && g.Revision > 0)
@@ -133,7 +161,7 @@ public sealed partial class ComputeBroker
                 throw new InvalidOperationException("Environment has outstanding work.");
             environment.Generation = checked(environment.Generation + 1);
             environment.State = ComputeLifecycleState.Busy; environment.UpdatedAt = now; environment.NextAttemptAt = now;
-            var operation = new ComputeOperation { Id = Guid.NewGuid(), OrganizationId = organizationId, InstallationId = installationId,
+            var operation = new ComputeOperation { Id = operationId, OrganizationId = organizationId, InstallationId = installationId,
                 EnvironmentId = environment.Id, Generation = environment.Generation, Action = action, IdempotencyKey = request.IdempotencyKey,
                 RequestDigest = digest, WorkloadJson = json, AuthorityJson = JsonSerializer.Serialize(authority, Json), CreatedAt = now, NextAttemptAt = now };
             if (needsRestoreApproval)

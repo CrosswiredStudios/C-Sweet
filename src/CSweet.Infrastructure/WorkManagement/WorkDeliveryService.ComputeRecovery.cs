@@ -18,6 +18,7 @@ public sealed partial class WorkDeliveryService
         System.Text.RegularExpressions.Regex.IsMatch(reason,
             @"\ACompute validation failed or its result is unknown: FAIL: could not read/parse node_modules/(?<package>(?:@[a-z0-9_.-]+/)?[a-z0-9_-][a-z0-9_.-]*)/package\.json: /app/node_modules/\k<package>/package\.json \(ENOENT: no such file or directory, open '/app/node_modules/\k<package>/package\.json'\)\z");
     internal const string UndispatchedManagedRestore = CSweet.Contracts.WorkManagement.DeliveryProcessingFailures.UndispatchedManagedRestore;
+    internal const string FailedManagedFetch = CSweet.Contracts.WorkManagement.DeliveryProcessingFailures.FailedManagedFetch;
     internal const string InterruptedManagedRestore = CSweet.Contracts.WorkManagement.DeliveryProcessingFailures.InterruptedManagedRestore;
     internal const string TruncatedComputeValidation = "Compute validation omitted exact-source and HTTP health evidence.";
     internal const string FailedProvisionCursor = "The test environment generation changed without a matching retained operation; inspect current operations before rerunning.";
@@ -185,12 +186,12 @@ public sealed partial class WorkDeliveryService
     {
         // Explicit owner recovery starts a new fenced operation; it never replays the uncertain one or approves readiness.
         if (execution.ScopeRevision != plan.ScopeRevision || execution.CurrentStageKey != "build-readiness" || execution.Status != "Blocked" ||
-            execution.BlockedReason != InterruptedManagedRestore || !IsComputeTest(plan, execution) ||
+            execution.BlockedReason is not (InterruptedManagedRestore or FailedManagedFetch) || !IsComputeTest(plan, execution) ||
             Candidate(execution) is not { Repositories.Count: 1 } candidate) return false;
         var findings = plan.Findings.Where(f => f.Status == "Open").ToArray();
         // A repeated identical processor rejection can reference an already superseded historical finding.
         // Its current authenticated rejected stage and exact uncertain operation still must match below.
-        if (findings.Any(f => f.ExecutionId != execution.Id || f.CandidateDigest != candidate.Digest || f.Summary != InterruptedManagedRestore)) return false;
+        if (findings.Any(f => f.ExecutionId != execution.Id || f.CandidateDigest != candidate.Digest || f.Summary != execution.BlockedReason)) return false;
         var current = CurrentDeliveryStage(execution);
         if (current.LastOutcomeCode != "changes_requested" || current.AgentInstallationId is not { } installation) return false;
         var prior = execution.Stages.Where(s => s.StageKey == "build-readiness" && s.Traversal < current.Traversal && s.AgentInstallationId == installation &&
@@ -202,7 +203,8 @@ public sealed partial class WorkDeliveryService
         var operation = await db.ComputeOperations.AsNoTracking().SingleOrDefaultAsync(o => o.Id == wait.OperationIds[0] &&
             o.OrganizationId == plan.OrganizationId && o.InstallationId == installation && o.Action == InfrastructureActions.Execute && o.Status == "Completed", ct);
         if (operation?.ResultJson is null || operation.WorkloadJson is null || operation.CompletedAt is null ||
-            Decode<ComputeWorkloadResult>(operation.ResultJson) is not { ErrorCode: "outcome-unknown", Command: null, Url: null } ||
+            Decode<ComputeWorkloadResult>(operation.ResultJson) is not { ErrorCode: var failure, Command: null, Url: null } ||
+            failure != (execution.BlockedReason == FailedManagedFetch ? "dependency-fetch-failed" : "outcome-unknown") ||
             Decode<ComputeWorkload>(operation.WorkloadJson) is not { Command: { } command, NodeDependencies: { } dependencies }) return false;
         var environment = await db.ComputeEnvironments.AsNoTracking().SingleOrDefaultAsync(e => e.Id == operation.EnvironmentId &&
             e.OrganizationId == plan.OrganizationId && e.WorkstreamId == plan.WorkstreamId && e.InstallationId == installation &&

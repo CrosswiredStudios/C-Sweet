@@ -151,7 +151,7 @@ public sealed partial class CurrentActivityService(CSweetDbContext db, IScopedAc
                 (x.Status == AgentWorkStatus.WaitingForBudget && x.MemoryErasedAt == null && x.CompletedAt == null) || resultWorkIds.Contains(x.Id)))
             .Select(x => new AgentWorkItem { Id = x.Id, AgentInstallationId = x.AgentInstallationId, Status = x.Status,
                 SourceType = x.SourceType, SourceId = x.SourceId, Name = x.Name, AttemptCount = x.AttemptCount,
-                CreatedAt = x.CreatedAt, AvailableAt = x.AvailableAt, CompletedAt = x.CompletedAt }).ToListAsync(token);
+                CreatedAt = x.CreatedAt, AvailableAt = x.AvailableAt, DeadlineAt = x.DeadlineAt, CompletedAt = x.CompletedAt }).ToListAsync(token);
         var workIds = works.Select(x => x.Id).ToArray();
         var sourceTickets = await ReadSourceTicketsAsync(organizationId, works, employees, token);
         var deliveries = await ReadDeliveriesAsync(organizationId, works.Where(x => x.SourceType == "WorkDeliveryStage").Select(x => x.Id).ToArray(), token);
@@ -185,7 +185,8 @@ public sealed partial class CurrentActivityService(CSweetDbContext db, IScopedAc
             Status: WorkStageExecutionStatus.Backoff or WorkStageExecutionStatus.Pending or WorkStageExecutionStatus.Dispatching,
             ItemExecution.Status: WorkItemExecutionStatus.Pending or WorkItemExecutionStatus.Running } &&
             x.Value.Traversal == x.Value.ItemExecution.Traversal).ToDictionary(x => x.Key, x => x.Value!);
-        var computeIds = computeStages.Keys.ToArray();
+        var activeRestores = await DeliveryRestoreActivity.ReadAsync(db, organizationId, null, token);
+        var computeIds = computeStages.Keys.Concat(activeRestores.Select(r => r.Ticket)).Distinct().ToArray();
         var focusedIds = contexts.Select(x => x.WorkItemId ?? x.RootWorkItemId).Where(x => x.HasValue).Select(x => x!.Value).ToArray();
         // The active hiring ticket can be ready before its personal-work wake reaches the inbox.
         var hiringTickets = await ChiefWorkCards.OpenHiringTickets(db, organizationId).ToDictionaryAsync(x => x.TicketId, token);
@@ -218,11 +219,16 @@ public sealed partial class CurrentActivityService(CSweetDbContext db, IScopedAc
         }
         var candidates = new List<Candidate>();
         var compute = new Dictionary<Guid, ComputeActivity>();
+        var restores = activeRestores.Where(r => tickets.Any(t => t.Id == r.Ticket && t.BoardId == r.Board &&
+            boardsAllowed.GetValueOrDefault(r.Board) && t.Status is not (WorkTaskStatus.Completed or WorkTaskStatus.Cancelled))).ToArray();
+        foreach (var restore in restores)
+            compute[restore.Ticket] = new("Executing", restore.Summary, restore.ObservedAt,
+                new("Dependency restore", "Transferring packages", 0, restore.ObservedAt, null, ""));
         foreach (var ticket in tickets.Where(x => computeStages.ContainsKey(x.Id) && boardsAllowed.GetValueOrDefault(x.BoardId!.Value) &&
             x.Status is not (WorkTaskStatus.Completed or WorkTaskStatus.Cancelled)))
         {
             var stage = computeStages[ticket.Id];
-            if (employees.Any(x => x.Id == stage.OrganizationUserId && x.AgentInstallationId == stage.AgentInstallationId))
+            if (!compute.ContainsKey(ticket.Id) && employees.Any(x => x.Id == stage.OrganizationUserId && x.AgentInstallationId == stage.AgentInstallationId))
                 compute[ticket.Id] = await ReadComputeAsync(organizationId, ticket, stage, now, token) ??
                     new("Waiting", stage.ItemExecution!.SprintExecution!.Status == WorkSprintExecutionStatus.Paused ?
                         "Workflow is paused; automatic agent continuation is paused" :
@@ -276,8 +282,9 @@ public sealed partial class CurrentActivityService(CSweetDbContext db, IScopedAc
         {
             if (!boardsAllowed.GetValueOrDefault(ticket.BoardId!.Value)) continue;
             stages.TryGetValue(ticket.Id, out var stage);
-            var employeeId = stage is null ? ticket.AssignedEmployeeId : stage.OrganizationUserId;
-            var installationId = stage is null ? ticket.AssignedAgentInstallationId : stage.AgentInstallationId;
+            var restore = restores.FirstOrDefault(r => r.Ticket == ticket.Id);
+            var employeeId = restore != null ? null : stage is null ? ticket.AssignedEmployeeId : stage.OrganizationUserId;
+            var installationId = restore?.Reviewer ?? (stage is null ? ticket.AssignedAgentInstallationId : stage.AgentInstallationId);
             var employee = employees.FirstOrDefault(x => employeeId.HasValue ? x.Id == employeeId : x.AgentInstallationId == installationId);
             if (employee is not null && !candidates.Any(x => x.Ticket?.Id == ticket.Id &&
                 (!compute.ContainsKey(ticket.Id) || x.Employee.Id == employee.Id))) candidates.Add(Create(ticket, employee, null, null));
@@ -311,10 +318,24 @@ public sealed partial class CurrentActivityService(CSweetDbContext db, IScopedAc
             ticket.AssignedAgentInstallationId == candidate.Employee.AgentInstallationId ? hiringTickets.GetValueOrDefault(ticket.Id)?.RoleId : null;
         var grouped = ordered.GroupBy(GroupKey).ToArray();
         var rows = new List<CurrentActivityItem>();
-        foreach (var group in grouped.Skip(Math.Max(0, offset)).Take(50))
+        var page = grouped.Skip(Math.Max(0, offset)).Take(50).ToArray();
+        var pending = page.Select(g => g.First()).Where(c => c.Work?.Status == AgentWorkStatus.Pending &&
+            EmployeeAuditAccess.CanRead(people, c.Employee.Id, actor.Id)).Select(c => c.Work!.AgentInstallationId).Distinct().ToArray();
+        var runtimeStates = await db.AgentRuntimeInstances.AsNoTracking()
+            .Where(r => pending.Contains(r.AgentInstallationId) && r.DeliveryBuildId == null &&
+                (r.Status == AgentRuntimeStatus.Queued || r.Status == AgentRuntimeStatus.Starting ||
+                 r.Status == AgentRuntimeStatus.WaitingForMcpSession || r.Status == AgentRuntimeStatus.Running ||
+                 r.Status == AgentRuntimeStatus.Stopping || r.Status == AgentRuntimeStatus.CompletionReported))
+            .Select(r => new { r.AgentInstallationId, r.Status, Capacity = r.Status == AgentRuntimeStatus.Queued &&
+                (r.StartedAt != null || r.Reason != null && r.Reason.StartsWith(AgentRuntimeManager.CapacityWaitPrefix)) })
+            .ToDictionaryAsync(x => x.AgentInstallationId, x => x.Capacity ? "Waiting for runtime capacity" :
+                x.Status is AgentRuntimeStatus.Starting or AgentRuntimeStatus.WaitingForMcpSession ? "Starting runtime" :
+                x.Status == AgentRuntimeStatus.Running ? "Waiting for an agent claim" : "Pending work", token);
+        foreach (var group in page)
         {
             var candidate = group.First();
-            var item = await MapAsync(candidate, actor, people, now, token, execution.GetValueOrDefault(candidate.Key));
+            var item = await MapAsync(candidate, actor, people, now, token, execution.GetValueOrDefault(candidate.Key),
+                runtimeStates.GetValueOrDefault(candidate.Employee.AgentInstallationId.GetValueOrDefault()));
             var hiringRole = HiringRole(candidate);
             if (hiringRole.HasValue && candidate.Work is null && candidate.StandaloneRun is null &&
                 group.FirstOrDefault(c => c.Ticket?.IsExecutable == false && HiringRole(c) == hiringRole)?.Ticket?.ResultSummary is { Length: > 0 } phase)
@@ -333,8 +354,9 @@ public sealed partial class CurrentActivityService(CSweetDbContext db, IScopedAc
                 ticket?.Board?.WorkstreamId is Guid project ? projects.GetValueOrDefault(project, "Project") : ticket?.Board?.Name ?? (category == "Chat" ? "Communications" : "Background work"),
                 ticket is not null && stages.TryGetValue(ticket.Id, out var stage) ? stage?.StageKey : null,
                 Compute: ticket is not null && compute.TryGetValue(ticket.Id, out var activity) &&
-                    stages[ticket.Id]?.AgentInstallationId == employee.AgentInstallationId &&
-                    work?.Status != AgentWorkStatus.Leased ? activity : null);
+                    (restores.Any(r => r.Ticket == ticket.Id && r.Reviewer == employee.AgentInstallationId) ||
+                     stages.GetValueOrDefault(ticket.Id)?.AgentInstallationId == employee.AgentInstallationId &&
+                     work?.Status != AgentWorkStatus.Leased) ? activity : null);
         }
     }
 
@@ -387,7 +409,7 @@ public sealed partial class CurrentActivityService(CSweetDbContext db, IScopedAc
     }
 
     private async Task<CurrentActivityItem> MapAsync(Candidate c, OrganizationUser actor, IReadOnlyList<OrganizationUser> people,
-        DateTimeOffset now, CancellationToken token, ExecutionSnapshot? snapshot = null)
+        DateTimeOffset now, CancellationToken token, ExecutionSnapshot? snapshot = null, string? runtimeAction = null)
     {
         var inspect = EmployeeAuditAccess.CanRead(people, c.Employee.Id, actor.Id);
         snapshot ??= await ReadExecutionAsync(c, actor, people, now, token);
@@ -429,6 +451,8 @@ public sealed partial class CurrentActivityService(CSweetDbContext db, IScopedAc
         {
             var busy = await db.AgentWorkItems.AsNoTracking().AnyAsync(x => x.OrganizationId == actor.OrganizationId.ToString() &&
                 x.AgentInstallationId == c.Employee.AgentInstallationId && x.Status == AgentWorkStatus.Leased && x.Id != c.Work.Id, token);
+            if (!busy && waitKind == ActivityWaitKind.AgentQueue && c.Work.AvailableAt <= now && c.Work.DeadlineAt > now)
+                action = runtimeAction ?? "Pending work";
             if (busy)
             {
                 action = "Queued while this employee handles another request";
