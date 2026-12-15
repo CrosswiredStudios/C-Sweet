@@ -29,12 +29,12 @@ async function saveForm(page,id,pdf=false) {
     return bytes.toString("utf8");
 }
 
-async function saveBundle(page,business) {
+async function saveBundle(page,business,additional=0) {
     const zip=await download(page,page.locator("#downloads button"),"2025-"+(business?"LLC":"personal")+"-review.zip");
     assert.equal(zip.readUInt32LE(0),0x04034b50);
     assert.equal(zip.readUInt32LE(zip.length-22),0x06054b50);
     const count = await page.locator("#documents details").count();
-    const attachments = business ? 4 : 0;
+    const attachments = business ? 4+additional : 0;
     assert.equal(zip.readUInt16LE(zip.length-12),count+attachments);
     if(business) for (const file of ["California/CA568-B21","Federal/ScheduleK-20c","Federal/StatementA-01","Federal/StatementA-02"])
         assert(zip.includes(file+"-review.pdf"));
@@ -556,6 +556,7 @@ async function verify(page, sample) {
     const error = page.locator("#error");
     if(["family25","ocr-family25"].includes(sample)) return verifyChildren(page);
     await answerChildren(page);
+    if(sample==="annual-household25") return verifyServices(page,false,true);
     if(sample==="service-household25") return verifyServices(page,false);
     if(sample==="withheld25" || sample==="surtaxes25") {
         const both=sample==="surtaxes25";
@@ -1266,7 +1267,7 @@ async function verifyRefund(page,identity) {
     assert.equal(await box.locator("details").count(),0);
 }
 
-async function verifyServices(page,business) {
+async function verifyServices(page,business,annual=false) {
     const activity=page.locator("#activity");
     const detail=await activity.innerText();
     if(business) {
@@ -1275,10 +1276,15 @@ async function verifyServices(page,business) {
     } else {
         assert(detail.includes("$3,000.00") && detail.includes("$2,000.00"));
     }
+    if(annual) {
+        assert(detail.includes(business?"California income $12,480.00":"California AGI $172,911.00"));
+        assert(detail.includes(business?"Line 18c nondeductible expense $480.00":"Form 540 line 16 · $960.00"));
+    }
     await activity.locator("select").selectOption(business?"yes":"none");
     for(const box of await page.locator("#checks input").all()) await box.check();
     const confirmation=page.locator("#checks label").filter({
-        hasText:business?"each service payment":"each final K-1 and recipient"
+        hasText:annual?(business?"annual LLC tax in federal":"each annual LLC tax addition"):
+            (business?"each service payment":"each final K-1 and recipient")
     }).locator("input");
     await confirmation.uncheck();
     await page.locator("#review").click();
@@ -1286,7 +1292,8 @@ async function verifyServices(page,business) {
     await confirmation.check();
     await page.locator("#review").click();
     assert.equal(await page.locator("#error").innerText(),"");
-    const zip=await saveBundle(page,business);
+    const zip=await saveBundle(page,business,annual?2:0);
+    if(annual) assert(zip.includes(business?"California/CAReceipts-01-review.pdf":"California/CAAdj-review.pdf"));
     for(const key of business?["1065","K1-01","K1-02"]:["E","SE-primary","SE-spouse","8995"])
         assert(zip.includes("Federal/"+key+"-review.pdf"));
     await savePrint(page,"US",undefined,business);
@@ -1317,7 +1324,7 @@ async function verifyOperatingCosts(page) {
 
 async function main() {
     const [, , file, sample] = process.argv;
-    assert(["service-north25","service-household25","surtaxes25","withheld25","operating25","payroll-credit25","payroll-extension25","payroll-household25","family25","ocr-family25","installments25","wages25","annual-due25","fee-due25","single25","care25","workpay25","bank25","ca-only25","both-itemized25","ocr-itemized25","estimates25", "books25", "election25", "improvements25", "prior25", "basis25"].includes(sample));
+    assert(["annual-north25","annual-household25","service-north25","service-household25","surtaxes25","withheld25","operating25","payroll-credit25","payroll-extension25","payroll-household25","family25","ocr-family25","installments25","wages25","annual-due25","fee-due25","single25","care25","workpay25","bank25","ca-only25","both-itemized25","ocr-itemized25","estimates25", "books25", "election25", "improvements25", "prior25", "basis25"].includes(sample));
     const browser = await chromium.launch({executablePath:process.env.CSWEET_TEST_CHROMIUM || undefined});
     try {
         const page = await browser.newPage({offline:true, serviceWorkers:"block"});
@@ -1328,7 +1335,8 @@ async function main() {
             if (!/^(file|blob):/.test(request.url())) errors.push("Unexpected network request");
         });
         await page.goto(pathToFileURL(file).href);
-        if(sample==="service-north25") await verifyServices(page,true);
+        if(sample==="annual-north25") await verifyServices(page,true,true);
+        else if(sample==="service-north25") await verifyServices(page,true);
         else if(sample==="operating25") await verifyOperatingCosts(page);
         else await verify(page, sample);
         assert.deepEqual(errors, []);

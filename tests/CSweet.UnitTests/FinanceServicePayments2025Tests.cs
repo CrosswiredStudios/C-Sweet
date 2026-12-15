@@ -81,7 +81,8 @@ public sealed partial class BankAccountsRenderingTests
         Amount("K1-01", "4a", payment);
         Amount("K1-01", "4c", payment);
         Amount("CAK1-01", "4ad", payment);
-        Amount("CAK1-01", "4ce", payment);
+        Amount("CAK1-01", "4cd", payment);
+        Assert.False(lines.GetProperty("CAK1-01").TryGetProperty("4ce", out _));
         Amount("K1-01", "L6", 15600);
         Amount("K1-01", "14a", 12000 + payment);
         Assert.Equal(12000, kit.GetProperty("statements")[0].GetProperty("Ordinary").GetInt32());

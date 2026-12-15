@@ -121,7 +121,12 @@ const checkArchives=async(data,docs,person)=>{
         assert.throws(()=>TaxPdf.bundle(data,{},[{...pages[0],id:"../secret"}]),/Unexpected/);
         assert.throws(()=>TaxPdf.bundle(data,{},[{...pages[0],details:["Bad\nName"]}]),/Unsupported/);
         assert.throws(()=>TaxPdf.bundle(data,{},[{...pages[0],details:["X".repeat(200)]}]),/too long/);
-        await save(".blank",TaxPdf.bundle(data,{},anonymous));
+        const blankDocs=data.lines.CA568.K1c ? reviewed(data,null) : {};
+        if(data.lines.CA568.K1c) {
+            assert.throws(()=>TaxPdf.bundle(data,{},anonymous));
+            assert.throws(()=>TaxPdf.bundle(data,blankDocs,anonymous.filter(item=>item.id!=="CAReceipts-01")));
+        }
+        await save(".blank",TaxPdf.bundle(data,blankDocs,anonymous));
     }
     if(PartnerNotice.marked(docs)) {
         await save(".notice",TaxPdf.noticePdf(PartnerNotice.page(data,person,0)));
@@ -858,7 +863,8 @@ def statement_text(archive, path, print_check):
 
 def verify_service_payments(sample, key, values):
     # Match the printed form identifiers independently of the edition mappings.
-    payment = 3000 if sample == "service-north25" else 2000
+    annual = sample.startswith("annual-")
+    payment = 3000 if sample.endswith("-north25") else 2000
     earned, total = 12000 + payment, 20000 + payment
     fields = {
         "1065": {"f1_30":payment, "f1_45":20000, "f5_06":payment, "f5_08":payment, "f5_29":total,
@@ -875,17 +881,34 @@ def verify_service_payments(sample, key, values):
     for name, amount in fields.get(key, {}).items():
         check([v for k,v in values.items() if k.endswith(f".{name}[0]")] == [str(amount)], f"{sample} {key} {name}")
     if key == "CA568":
-        for number, amount in {4032:payment, 4041:10000-payment, 4043:20000, 5016:payment, 5018:payment,
-                               5022:payment, 5024:payment, 5121:total, 5123:total, 5125:earned, 6067:payment,
-                               6081:total, 6085:20000, 6091:6000, 6092:26000}.items():
+        expected = {4032:payment, 4041:10000-payment, 4043:20000, 5016:payment, 5018:payment,
+                    5022:payment, 5024:payment, 5121:total, 5123:total, 5125:earned, 6067:payment,
+                    6081:total, 6085:20000, 6091:6000, 6092:26000}
+        if annual:
+            expected.update({4041:9200-payment, 4042:9200, 4043:20800, 5001:20000, 5002:800, 5003:20800,
+                             5105:800, 5106:800, 5122:800, 5123:total+800, 5125:earned+480, 5126:8320,
+                             6070:800, 6072:800, 6073:total+800, 6081:total+800})
+        for number, amount in expected.items():
             check(values[f"Form 568 - {number}"] == str(amount), f"{sample} CA568 {number}")
     if key.startswith("CAK1-"):
-        for number in (2024, 2026, 2027, 2032, 2034, 2035):
+        if annual:
+            share, profit = (480, 12000) if key.endswith("01") else (320, 8000)
+            for number, amount in {2012:profit, 2013:share, 2014:profit+share, 3072:share, 3073:share}.items():
+                check(values[f"Sch K-1 (568) Form - {number}"] == str(amount), f"{sample} {key} {number}")
+        for number in (2024, 2026, 2032, 2034):
             expected = str(payment) if key.endswith("01") else "0"
             check(values.get(f"Sch K-1 (568) Form - {number}", "0") == expected, f"{sample} {key} {number}")
     if key == "K1-02":
         check(not any(k.endswith((".f1_37[0]", ".f1_39[0]")) and v != "0" for k,v in values.items()),
               "service payment assigned to second member")
+
+
+    if annual and key == "CAAdj":
+        for number, amount in {1062:54000, 1064:960, 3009:960, 4032:171951, 4034:960}.items():
+            check(values[f"540ca_form - {number}"] == str(amount), f"{sample} {key} {number}")
+    if annual and key == "CA540":
+        for number, amount in {2019:171951, 2022:960, 2023:172911, 2025:161499, 2030:7897, 5006:4841}.items():
+            check(values[f"540_form_{number}"] == str(amount), f"{sample} {key} {number}")
 
 
 def check_archive(target, data, filled, print_check, notices):
@@ -895,6 +918,9 @@ def check_archive(target, data, filled, print_check, notices):
     other = data["lines"]["CA568"]["B21"]
     summary = "Federal/ScheduleK-20c-review.pdf"
     fed_cost = "Federal/1065-21-review.pdf"
+    annual = data["lines"]["CA568"].get("K1c")
+    if annual:
+        attachments.update(f"California/CAReceipts-{i+1:02}-review.pdf" for i in range(len(data["members"])))
     if data["lines"]["1065"].get("21"):
         attachments.add(fed_cost)
     if other:
@@ -922,7 +948,12 @@ def check_archive(target, data, filled, print_check, notices):
                 for label, amount in required + [("Total other deductions", total)]:
                     check(len(re.findall(re.escape(label) + r"\s*" + re.escape(f"{amount:,}") + r"(?![\d,])",
                                          text)) == 1, "expense row " + label)
+            elif path.startswith("California/CAReceipts-"):
+                amount = 480 if path.endswith("-01-review.pdf") else 320
+                check("Annual LLC tax" in text and "Line 18c" in text and f"{amount}.00" in text, "annual tax statement")
             elif path == ca:
+                if annual:
+                    check(re.search(r"Taxes and licenses\s*200(?![\d,])", text), "California deductible taxes")
                 check("Form 568" in text and "California SOS 202500001234" in text and
                       "Total other deductions" in text and f"{other:,}" in text and "Rent" in text, "state expenses")
             else:
@@ -934,13 +965,16 @@ def check_archive(target, data, filled, print_check, notices):
                     check(re.search(re.escape(label) + r"\s*" + re.escape(f"{value:,}") + r"(?![\d,])", text), key)
             for i in range(len(data["members"])):
                 ssn = str(123450001+i) if len(data["members"]) == 32 else ("234567890" if i else "123456789")
-                belongs = path == f"Federal/StatementA-{i+1:02}-review.pdf"
+                annual_page = path == f"California/CAReceipts-{i+1:02}-review.pdf"
+                belongs = annual_page or path == f"Federal/StatementA-{i+1:02}-review.pdf"
                 check((ssn in text) == belongs, "unexpected partner on attachment")
                 if belongs:
-                    check(f"Partner {i+1} " in text and "Statement A" in text, "statement attached to wrong name")
+                    check(f"Partner {i+1} " in text and ("Line 18c" if annual_page else "Statement A") in text, "statement attached to wrong name")
         for i in range(len(data["members"])):
             fed, state = f"K1-{i+1:02}", f"CAK1-{i+1:02}"
             paths = [f"Federal/{fed}-review.pdf", f"California/{state}-review.pdf"]
+            if annual:
+                paths.append(f"California/CAReceipts-{i+1:02}-review.pdf")
             if qbi:
                 paths.append(f"Federal/StatementA-{i+1:02}-review.pdf")
             with zipfile.ZipFile(str(target) + f".member-{i}") as private:
@@ -957,7 +991,7 @@ def check_archive(target, data, filled, print_check, notices):
                         check("Test LLC" not in blank and "Partner 1" not in blank and "____" in blank, "blank notice")
                 for path in paths:
                     copy, original = private.read(path), archive.read(path)
-                    if "StatementA" not in path:
+                    if "StatementA" not in path and "CAReceipts" not in path:
                         # Each incremental PDF save includes a new random second file identifier.
                         # Compare every other byte, including the original ID and the entire XFA packet.
                         trailer = rb"/ID \[<[0-9a-fA-F]+> <([0-9a-f]{32})>\] >>\nstartxref\n\d+\n%%EOF\n\Z"
@@ -967,7 +1001,9 @@ def check_archive(target, data, filled, print_check, notices):
                     check(copy == original, "different bound K-1 or statement")
     if attachments:
         with zipfile.ZipFile(str(target) + ".blank") as blank:
-            check(sorted(blank.namelist()) == sorted(attachments), "missing identity-free statements")
+            expected = attachments | ({("California/" if k.startswith("CA") else "Federal/") + k + "-review.pdf"
+                                       for k in filled} if annual else set())
+            check(sorted(blank.namelist()) == sorted(expected), "missing identity-free statements")
             for path in attachments:
                 text = statement_text(blank, path, False)
                 check("Incomplete review copy" in text and not re.search(r"\d{9}|12-3456780|Test LLC|Studio LLC", text),
@@ -1255,7 +1291,7 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
             if data["business"] and "J0" in data["lines"]["K1-01"]:
                 optional.add("B1")
             check(set(data["originals"]) == {k.split("-")[0] for k in transfers} | optional, "unused original")
-            if browser and sample in ("service-north25","service-household25","surtaxes25","withheld25","operating25","payroll-credit25","payroll-extension25","payroll-household25","family25", "ocr-family25", "installments25", "wages25", "annual-due25", "fee-due25", "single25", "care25", "workpay25", "bank25", "ca-only25", "both-itemized25", "ocr-itemized25", "election25", "estimates25", "books25", "improvements25", "prior25", "basis25"):
+            if browser and sample in ("annual-north25","annual-household25","service-north25","service-household25","surtaxes25","withheld25","operating25","payroll-credit25","payroll-extension25","payroll-household25","family25", "ocr-family25", "installments25", "wages25", "annual-due25", "fee-due25", "single25", "care25", "workpay25", "bank25", "ca-only25", "both-itemized25", "ocr-itemized25", "election25", "estimates25", "books25", "improvements25", "prior25", "basis25"):
                 guide = Path(root) / "Start.html"
                 guide.write_bytes(page.encode("utf-8"))
                 test = Path(__file__).with_name("verify-offline-guide.cjs")
@@ -1286,7 +1322,11 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
                         check('/'+value in field["/_States_"], name)
                 if '/MaxLen' in field:
                     check(len(value) <= field['/MaxLen'], name)
-            if sample in ("service-north25", "service-south25", "service-household25"):
+            if key.startswith("CAK1-"):
+                check(not any(f"Sch K-1 (568) Form - {n}" in values for n in (2015, 2027, 2035, 3074)),
+                      "known California resident received a column (e) amount")
+            if sample in ("annual-north25", "annual-south25", "annual-household25",
+                          "service-north25", "service-south25", "service-household25"):
                 verify_service_payments(sample, key, values)
                 if jar:
                     roundtrip(jar, binary, xml, values, key)
@@ -1709,7 +1749,7 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
                 amount = "12000" if (sample in ("negative-llc25","annual-due25","fee-due25","operating25","north25","members25","payroll25","statement25","books25")) == key.endswith("-01") else "8000"
                 if sample == "negative-llc25": amount = "-" + amount
                 if key.startswith("CA"):
-                    check(all(values["Sch K-1 (568) Form - "+n] == amount for n in ("2012","2014","2015")), "CA allocation")
+                    check(all(values["Sch K-1 (568) Form - "+n] == amount for n in ("2012","2014")), "CA allocation")
                 else:
                     check(any(n.endswith(".f1_34[0]") and v == amount for n,v in pairs), "member allocation")
             if key == "B2":
@@ -1834,5 +1874,5 @@ if __name__ == "__main__":
             logging.getLogger("pypdfium2._helpers.document").setLevel(logging.ERROR)
     if opts.pdfbox:
         check(hashlib.sha512(opts.pdfbox.read_bytes()).hexdigest() == PDFBOX_SHA512, "Unrecognized PDFBox binary")
-    for sample in ["service-north25","service-south25","service-household25","zero-investment25","interest-surtax25","phased-credit25","reduced-credit25","surtaxes25","withheld25","operating25","payroll-credit25","payroll-extension25","payroll-household25","installments25","annual-due25","fee-due25","care25","care-low25","workpay25","tips25","overtime25","bank-cents25","high-cents25","bank25", "bank-loss25", "bank-threshold25", "high-131499-25", "high-131500-25", "high-180000-25", "fees25", "ca-only25", "both-itemized25", "federal-only25", "neither25", "roster25","election25","extension25", "estimates25", "rounded-payments25", "wages25", "family25", "single25", "household25", "qbi25", "north25", "south25", "loss25", "prior25", "released25", "partner-prior25", "members25", "payroll25", "earnings25", "cap25", "improvements25", "statement25", "books25", "negative-llc25", "basis25", "basis-0-25", "basis-3000-25", "basis-5000-25"] + (["ocr-workpay25","ocr-bank25", "ocr-itemized25", "ocr-family25", "ocr-activity25", "ocr-earnings25", "ocr-improvements25", "ocr-prior25", "ocr-basis25", "ocr-estimates25"] if opts.windows_ocr else []):
+    for sample in ["annual-north25","annual-south25","annual-household25","service-north25","service-south25","service-household25","zero-investment25","interest-surtax25","phased-credit25","reduced-credit25","surtaxes25","withheld25","operating25","payroll-credit25","payroll-extension25","payroll-household25","installments25","annual-due25","fee-due25","care25","care-low25","workpay25","tips25","overtime25","bank-cents25","high-cents25","bank25", "bank-loss25", "bank-threshold25", "high-131499-25", "high-131500-25", "high-180000-25", "fees25", "ca-only25", "both-itemized25", "federal-only25", "neither25", "roster25","election25","extension25", "estimates25", "rounded-payments25", "wages25", "family25", "single25", "household25", "qbi25", "north25", "south25", "loss25", "prior25", "released25", "partner-prior25", "members25", "payroll25", "earnings25", "cap25", "improvements25", "statement25", "books25", "negative-llc25", "basis25", "basis-0-25", "basis-3000-25", "basis-5000-25"] + (["ocr-workpay25","ocr-bank25", "ocr-itemized25", "ocr-family25", "ocr-activity25", "ocr-earnings25", "ocr-improvements25", "ocr-prior25", "ocr-basis25", "ocr-estimates25"] if opts.windows_ocr else []):
         verify(opts.folder, opts.forms, sample, opts.pdfbox, opts.browser, opts.print_check)

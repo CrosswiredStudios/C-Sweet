@@ -298,7 +298,7 @@ def bindings(kind, raw, review):
             widget("L" + str(i+1), 2, 12 + i)
         for key, number in dict(member=1003, ssn=1004, address=1005, memberCity=1006, memberState=1007,
                                 memberZip=1008, ein=1009, sos=1010, name=1011, street=1012, city=1013,
-                                state=1014, zip=1015, **{"1d":2014,"1e":2015}).items():
+                                state=1014, zip=1015, **{"1d":2014}).items():
             register(key, f"Sch K-1 (568) Form - {number}")
     elif kind == "CA540":
         for key, number in dict(first=1003, middle=1004, last=1005, ssn=1007, spouseFirst=1008,
@@ -332,7 +332,7 @@ def bindings(kind, raw, review):
                 raise ValueError("Check provider type")
     for key, entry in PROFILE["DepositFields"].get(kind, {}).items():
         widget(key, *entry)
-    for section in ("DependentFields", "SocialSecurityFields", "MemberReceiptFields", "ServicePaymentFields"):
+    for section in ("DependentFields", "SocialSecurityFields", "MemberReceiptFields", "ServicePaymentFields", "AnnualTaxFields"):
         if kind not in PROFILE[section]:
             continue
         # Two adjacent boxes often share the exact type and export value.
@@ -342,7 +342,7 @@ def bindings(kind, raw, review):
         widgets = {(p, i): (key, doc.pages[p - 1]["/Annots"][i].get_object())
                    for key, (p, i) in addresses.items()}
         return_form_layout.verify_boxes(kind, addresses, widgets, expected)
-    for section in ("FilingFields", "DependentFields", "SocialSecurityFields", "MemberReceiptFields", "ServicePaymentFields"):
+    for section in ("FilingFields", "DependentFields", "SocialSecurityFields", "MemberReceiptFields", "ServicePaymentFields", "AnnualTaxFields"):
         for key, entry in PROFILE[section].get(kind, {}).items():
             widget(key, *entry)
             if any(label != key and name == result[key][0] for label, (name, _) in result.items()):

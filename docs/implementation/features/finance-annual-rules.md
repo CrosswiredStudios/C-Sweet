@@ -90,7 +90,7 @@ For 2026, `Test-TaxEdition.ps1` also verifies the separate wage draft. Review `W
 2. Run `python scripts/test-wage-profile.py` to check invalid years, overlapping positions, role of private fields and regenerated mappings. After source review run `python scripts/build-wage-draft.py artifacts/public-forms/2026/f1040.pdf artifacts/public-forms/2026/p1040.pdf` and review the diff. It regenerates the PDF, binary table and `WageLayout2026.g.cs` with hashes, UI labels and PDF field groups. Append `--check` to compare all three without writing. The tool currently accepts only the reviewed 2026 edition.
 3. Check the independent positions in `verify-wage-draft.py` against the original, including the total on 24c, estimates on 26 and amounts on 33–37. Seven synthetic PDFs exercise ordinary and payment cases. Recheck both the field values and the printed amounts after regenerating. Inspect the actual rendered pages with form annotations enabled. The 2026 scope excludes penalties, former spouse allocations, split bank deposits and extension payments.
 
-For two additional PDFs, run the following in PowerShell 7 on Windows with a local OCR language installed. Keep the matching TaxPrep checkout at version 0.33.0 or newer.
+For two additional PDFs, run the following in PowerShell 7 on Windows with a local OCR language installed. Keep the matching TaxPrep checkout at version 0.34.0 or newer.
 
 ```powershell
 ./scripts/Test-TaxEdition.ps1 -Year 2026 -TaxPrepRoot ../CSweet.Agent.Finance.TaxPrep -DownloadPublicForms -WindowsOcr
@@ -238,7 +238,7 @@ The [2025 household walkthrough](finance-filing.md#medicare-and-investment-incom
 
 ## Testing the 2025 transfer
 
-Use TaxPrep 0.33.0 with this client. `scripts/build-official-kit.py` consumes the same pinned 2025 files including Schedule EIC, Schedule 3 and Schedule B-2 and checks the agent table digests. After reviewing a new edition, regenerate the original form resource separately, inspect each widget and update `ReturnForms2026.OfficialPin` only after verification. Use `--check` for read-only comparison.
+Use TaxPrep 0.34.0 with this client. `scripts/build-official-kit.py` consumes the same pinned 2025 files including Schedule EIC, Schedule 3 and Schedule B-2 and checks the agent table digests. After reviewing a new edition, regenerate the original form resource separately, inspect each widget and update `ReturnForms2026.OfficialPin` only after verification. Use `--check` for read-only comparison.
 
 ```powershell
 python scripts/build-official-kit.py artifacts/public-forms/2025 ../CSweet.Agent.Finance.TaxPrep --check
@@ -263,9 +263,18 @@ For an actual import round trip, supply `-PdfBoxJar path/to/pdfbox-app-3.0.8.jar
 
 A passing run verifies the supported draft paths. Remaining work includes federal schedules for additional credits and business activity, state-specific adjustments and official returns, authorized versioned schemas, agency tests, signing, submission and acknowledgments. See [e-file application](finance-efile-application.md).
 
+### California annual tax checks
+
+For 2025, use the [LLC and member walkthrough](finance-filing.md#california-annual-llc-tax). Review the following before enabling another edition.
+
+1. Recheck the federal deduction, California annual amount, timing and disallowance against the [Form 1065 instructions](https://www.irs.gov/pub/irs-prior/i1065--2025.pdf) and [FTB 568 booklet](https://www.ftb.ca.gov/forms/2025/2025-568-booklet.html). Validate the edition’s California annual amount and the `annualTax` section of the print assembly. Keep payments, fees and the amount deducted separate.
+2. Review TaxPrep `RecordAnnualTax`, `WriteAnnualShares` and `MemberAdditionIssue`. Check the explicit zero answer, missing answers in older cases, amount limits, fixed interests, tie rounding and both spouses receiving shares of the same entity. Confirm changes invalidate prior reviews.
+3. Reconcile the line 14 deduction to Schedule B lines 21–23, Schedule K, each California K-1, M-1 and the unchanged M-2 ending capital. Check resident question H and the blank column (e). Verify the line 18c explanation appears with the correct member, including when combined with supplemental receipts. Verify federal AGI stays fixed and the confirmed additions reach Schedule CA line 5 and Form 540 line 16 exactly once.
+4. Run `CaliforniaAnnualTax2025TwoLlcAdjustmentsReachOnlyTheResidentReturn`, `Finance2025AnnualTaxRebuildsScheduleKAndMemberAmounts` and `Finance2025AnnualTaxAddsOnlyTheConfirmedCaliforniaK1Shares`. Keep the existing 2025 packets as regression cases. Inspect both LLCs, the household, anonymous copies, the individual member archives and the private viewer. Recheck the numeric projection separately using `CSweet.TaxFilingService/scripts/Test-Release.ps1` with both years’ packet directories.
+
 ### Annual service payment checks
 
-The 2025 baseline uses TaxPrep 0.33.0 and forms revision 19. See the [worked business and household example](finance-filing.md#guaranteed-payments-for-services). Keep these checks separate from the interview for the next year until the agency releases and all affected paths have been verified.
+The 2025 baseline uses TaxPrep 0.34.0 and forms revision 20. See the [worked business and household example](finance-filing.md#guaranteed-payments-for-services). Keep these checks separate from the interview for the next year until the agency releases and all affected paths have been verified.
 
 1. Check the year’s [Form 1065 instructions](https://www.irs.gov/pub/irs-prior/i1065--2025.pdf), [recipient instructions](https://www.irs.gov/pub/irs-prior/i1065sk1--2025.pdf), [Form 8995 instructions](https://www.irs.gov/pub/irs-prior/i8995--2025.pdf), [California Form 568](https://www.ftb.ca.gov/forms/2025/2025-568.pdf) and [California booklet](https://www.ftb.ca.gov/forms/2025/2025-568-booklet.html). Record the new sources, eligibility, self-employment worksheet and treatment of capital accounts. Recheck partial payments, passive activity, expense timing, distribution codes and exclusions.
 2. Review TaxPrep `ServicePaymentIssue`, `MemberNetMatches` and `ServiceCandidate`. Require the split, each member’s box 14 and explicit confirmation for the correct recipient. Use `GuaranteedServices2025AChangedSplitReopensInvestmentReviewEvenWhenTotalsMatch` to check that a correction reopens the Form 8995 and Form 8960 decisions even when total earnings do not change. Verify ordinary profit excludes payments already in expenses. Validate section 199A amounts separately.

@@ -194,12 +194,20 @@ def validate(profile, business=False):
                     "Check complete member forms")
             require(row.get("memberStatement") == {"K1": "StatementA", "CAK1": "CAReceipts"}.get(row["kind"]),
                     "Check member attachment")
+        require(rules["annualTax"] == {
+            "method":"fixed-profit-shares-v1", "federalTaxes":"14", "stateTaxes":"B21",
+            "stateAdjustment":"M1_4c", "memberAdjustment":"1c", "memberExpense":"18cd",
+            "knownResidentsOnly":True
+        } and {k: set(v) for k, v in profile["AnnualTaxFields"].items()} == {
+            "CA568":{"K1c","K18cc","K18cd","K21aDiff","M1_4c","M1_4e"},
+            "CAK1":{"1c","18cc","18cd"}, "CAAdj":{"I5C","I10C","I27C"}
+        }, "Check California annual tax adjustments")
         require(rules["servicePayments"] == {
             "method": "ordinary-services-v1", "capitalLabel": "Guaranteed payments",
             "federalDecrease": "M2_7", "stateExpense": "B14"
         } and {k: set(v) for k, v in profile["ServicePaymentFields"].items()} == {
             "1065": {"M1_3", "M2_7", "M2_7label"}, "CA568": {"4ad", "4cd", "M1_3"},
-            "CAK1": {"4ad", "4ae", "4cd", "4ce"}
+            "CAK1": {"4ad", "4cd"}
         }, "Check guaranteed services and tax capital reconciliation")
         receipts = rules["memberReceipts"]
         require(receipts["method"] == "year-end-interest-v1" and receipts["line"] == "20c" and

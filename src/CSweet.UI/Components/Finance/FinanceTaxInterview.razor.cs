@@ -27,6 +27,7 @@ public partial class FinanceTaxInterview
             "add rental" or "add k1" or "bankinterest" or "schedulea" or "qbi" or "qbi confirm" or "family" or "family confirm" or "eic" or "payments" or "niit" or "medicare" ||
             field.StartsWith("rental ") || field.StartsWith("k1 "))) return null;
         if ((personal || !title.StartsWith("business 2025", StringComparison.Ordinal)) && field is "partner terms" or "partner capital" or "partner se" or "partner statement" or "partner closing" or "balance") return null;
+        if (field == "state CA annualtax" && !title.StartsWith("business 2025", StringComparison.Ordinal)) return null;
         if (personal && field is "add partner" or "partner" or "members" or "entity" or "deductions") return null;
         if (field.StartsWith("passive ", StringComparison.Ordinal) && (title != "personal 2025" ||
             !Regex.IsMatch(field, @"\Apassive (manual|confirm [0-9a-f]{12})\z"))) return null;
@@ -90,12 +91,17 @@ public partial class FinanceTaxInterview
         _ => null
     };
 
-    private bool AmountField => Field is "wages" or "interest" or "other" or "profit" or "sswages" or "spousewages" or
+    private bool AmountField => AnnualTax || Field is "wages" or "interest" or "other" or "profit" or "sswages" or "spousewages" or
         "adjustments" or "itemized" or "extra" or "magiadds" or "tips" or "overtime" or "carinterest" or "cashgifts" or
         "credits" or "paid" or "family earned" or "family limit" or "receipts" or "returns" or "cogs" or "expenses" or
         "depreciation" or "guaranteed" or "additions" or "reductions" or "actual" or "miles1" or "miles2" ||
         Rental("(rent|interest|repairs|expenses|improvements|depreciation|allowed|receipts|returns|cogs|other)") ||
         Regex.IsMatch(Field, @"\Astate [A-Z]{2} (base|tax|paid|revenue|entire|prior|agi)\z");
+
+    private bool AnnualTax => !Personal && Year == 2025 && Field == "state CA annualtax";
+    private bool WholeAmount => Regex.IsMatch(_value, @"\A[0-9]{1,8}\z");
+    private string? MemberAnnual => Personal && Year == 2025 && (K1("confirm") || K1("confirm services"))
+        ? Field[..Field.IndexOf(" confirm", StringComparison.Ordinal)] + " caannual " + _value : null;
 
     private string? Confirmation => Field switch
     {
@@ -133,7 +139,7 @@ public partial class FinanceTaxInterview
         if (K1("losses") && Money(_value) && Money(_second)) return $"{Field} {_value} {_second}";
         if (Field == "family payroll" && Money(_value) && Money(_second) && Money(_third))
             return $"family payroll {_value} {_second} {_third}";
-        if (AmountField && Money(_value)) return $"{Field} {_value}";
+        if (AmountField && (AnnualTax ? WholeAmount : Money(_value))) return $"{Field} {_value}";
         return null;
     }
 

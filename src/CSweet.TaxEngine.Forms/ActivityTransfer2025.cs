@@ -17,12 +17,13 @@ public static partial class ReturnForms2026
     }
 
     private sealed record ActivityOrder(string[] Properties, string[] Owners, int Qualified, bool WithLosses,
-        string[] Buildings, string[] Earnings, ServiceShare?[] Services, int[] Prior, PartnerBasis?[] Basis)
+        string[] Buildings, string[] Earnings, ServiceShare?[] Services, int[] Annual, int[] Prior, PartnerBasis?[] Basis)
     {
         internal List<RentalAsset> Assets { get; } = [];
 
         internal static ActivityOrder Read(string line)
         {
+            var annual = ScheduleRows(ref line, "annual");
             var basis = ScheduleRows(ref line, "basis");
             var balances = ScheduleRows(ref line, "prior");
             var services = ScheduleRows(ref line, "services");
@@ -49,7 +50,8 @@ public static partial class ReturnForms2026
                 }
                 if (prior.All(n => n == 0)) throw Invalid();
             }
-            return new(properties, owners, count[0] - '0', losses, buildings, earnings, ServiceShare.Read(services, owners), prior, ReadBasis(basis, owners));
+            return new(properties, owners, count[0] - '0', losses, buildings, earnings, ServiceShare.Read(services, owners),
+                AnnualMemberShares(annual, owners, losses), prior, ReadBasis(basis, owners));
         }
     }
 
@@ -245,10 +247,10 @@ public static partial class ReturnForms2026
                 paidForServices != decimal.Truncate(paidForServices) || m.OrZero("4a") != paidForServices || m.OrZero("4b") != 0 ||
                 m.Values.Keys.Except(["1","4a","4b","4c","L1","L2","L3","L4","L5","L6"]).Any()) throw Invalid();
             var member = result[$"K1-{i+1:00}"] = new(m.Values);
-            var california = result[$"CAK1-{i+1:00}"] = new() { ["1b"] = share, ["1d"] = share, ["1e"] = share };
+            var california = result[$"CAK1-{i+1:00}"] = new() { ["1b"] = share, ["1d"] = share };
             if (paidForServices > 0)
-                california["4ab"] = california["4ad"] = california["4ae"] =
-                    california["4cb"] = california["4cd"] = california["4ce"] = paidForServices;
+                california["4ab"] = california["4ad"] =
+                    california["4cb"] = california["4cd"] = paidForServices;
             if (terms.Length > 0)
                 AddMemberDetails(member, california, terms[i], profit);
         }

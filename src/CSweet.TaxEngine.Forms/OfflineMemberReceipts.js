@@ -11,7 +11,7 @@ const MemberReceipts = (() => {
     // Schedule P uses the year-end profit or loss interest for an ongoing
     // entity. Neither family attribution nor box 14c changes that share.
     const result=ca.B23;
-    if(!Number.isSafeInteger(result) || us["23"]!==result) throw Error("Check the LLC profit or loss.");
+    if(!Number.isSafeInteger(result) || us["23"]+(ca.K1c||0)!==result) throw Error("Check the LLC profit or loss.");
     const basis=result>0?"profit":result<0?"loss":null;
     const exact=interests.map(row=>row && basis ? gross*row[result>0?0:1]/100 : null);
     return {total:gross*100,exact,basis,automatic:exact.every(Number.isSafeInteger)};
@@ -45,25 +45,35 @@ const MemberReceipts = (() => {
   }
   function page(data,person,i) {
     const rules=data.assembly.memberReceipts, member=person?.members[i], company=person?.company;
-    if(!Number.isSafeInteger(data.memberReceipts[i]) || (person && (!company || !member)))
+    const annual=data.lines[memberCopy("CAK1",i)][data.assembly.annualTax.memberExpense];
+    const receipts=data.memberReceipts;
+    if((!receipts && annual===undefined) || (receipts && !Number.isSafeInteger(receipts[i])) ||
+        (person && (!company || !member)))
       throw Error("Check the California member and receipt amount.");
     return {
       id:memberCopy("CAReceipts",i),year:data.assembly.year,memberIndex:i,memberId:member?.ssn,
-      identified:!!member,title:"Schedule K-1 (568) · Line "+rules.line,
-      subtitle:"Supplemental information · Columns (b) and (d)",
+      identified:!!member,title:"Schedule K-1 (568) · "+(annual===undefined?"Line "+rules.line:
+        receipts?"Lines 1, 18c and "+rules.line:"Lines 1 and 18c"),
+      subtitle:annual===undefined?"Supplemental information · Columns (b) and (d)":"Supplemental information for a California resident member",
       details:[
         company?"LLC · "+company.name+" · EIN "+displayEin(company.ein):
           "LLC ________________________________________   EIN __________________",
         member?"Member · "+member.name+" · ID "+member.ssn:
           "Member "+(i+1)+" ____________________________________   ID __________________",
-        "Member's proportionate interest after returns and allowances.",
+        ...(annual===undefined?[]:[
+          "Annual LLC tax deducted federally and disallowed by California.",
+          "Line 1 column (c) includes this addition. Line 18c reports the same expense.",
+          "Do not add the amount to income twice or treat it as a personal tax payment."
+        ]),
+        ...(receipts?["Member's proportionate interest after returns and allowances.",
         "For Schedule P (540), combine your shares from all owned trades or businesses.",
-        "Review the taxable income exclusion separately. These receipts are not net income."
+        "Review the taxable income exclusion separately. These receipts are not net income."]:[])
       ],
       cents:true,rows:[
-        ["Gross receipts less returns and allowances",data.memberReceipts[i]],
+        ...(annual===undefined?[]:[["Annual LLC tax · nondeductible expense",annual*100]]),
+        ...(receipts?[["Gross receipts less returns and allowances",receipts[i]],
         ["Business income apportioned to "+rules.zones.join(", "),0],
-        ["Business capital gain or loss included above",0]
+        ["Business capital gain or loss included above",0]]:[])
       ]
     };
   }
@@ -79,7 +89,16 @@ const MemberReceipts = (() => {
       const fields=key=>entries.filter(e=>e.key===key);
       if(!rules.columns.every(key=>fields(key).length===(values?1:0) && (!values || fields(key)[0].value===rules.marker)))
         throw Error("Check both columns of California Schedule K-1 line "+rules.line+".");
-      if(!values) continue;
+      const policy=data.assembly.annualTax, row=data.lines[memberCopy("CAK1",i)];
+      const share=row[policy.memberAdjustment];
+      if(share!==undefined) {
+        for(const key of [policy.memberAdjustment,"1d","18cc",policy.memberExpense])
+          if(fields(key).length!==1 || fields(key)[0].value!==String(row[key]))
+            throw Error("Check the California annual tax share for member "+(i+1)+".");
+        if(share!==row[policy.memberExpense] || row["1d"]!==row["1b"]+share)
+          throw Error("The member’s income and nondeductible expense disagree.");
+      }
+      if(!values && share===undefined) continue;
       const index=pending.findIndex(p=>p.id===memberCopy("CAReceipts",i));
       const item=pending[index], id=fields("ssn")[0]?.value;
       const person=id?{company:{name:fields("name")[0]?.value,ein:fields("ein")[0]?.value},

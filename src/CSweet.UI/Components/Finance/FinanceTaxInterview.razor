@@ -41,6 +41,17 @@
     }
     else if (Confirmation is { } confirmation)
     {
+        @if (MemberAnnual is { } memberAnnual)
+        {
+            <details>
+                <summary>California LLC annual tax adjustment</summary>
+                <small>Use the final Schedule K-1 (568) line 1 column (c) for this member. Verify the matching nondeductible annual tax on line 18c. Enter zero to remove an earlier addition. Confirm the K-1 again after saving.</small>
+                <label>Member’s share in whole dollars
+                    <input inputmode="numeric" maxlength="8" autocomplete="off" @bind="_value" @bind:event="oninput" />
+                </label>
+                <button disabled="@(!WholeAmount)" @onclick="() => Stage.InvokeAsync(memberAnnual)">Review California addition</button>
+            </details>
+        }
         @if (Field is "confirm w2" or "distinct w2")
         {
             <strong>Compare every proposed amount with your original.</strong>
@@ -51,7 +62,7 @@
         {
             <small>Check boxes 4a and 4c match, 4b is zero and all of boxes 1 and 4a belong in nonpassive income and box 14 code A. Keep service pay out of QBI.</small>
             <button @onclick="() => Stage.InvokeAsync(confirmation)">Review service payment confirmation</button>
-            <button @onclick="() => Stage.InvokeAsync(confirmation[..^9])">Review for draft only</button>
+            <button @onclick="() => Stage.InvokeAsync(confirmation[..confirmation.LastIndexOf(' ')])">Review for draft only</button>
         }
         else
         {
@@ -154,6 +165,10 @@
         }
         else if (AmountField)
         {
+            @if (AnnualTax)
+            {
+                <small>Check federal Form 1065 line 14. Enter the full annual LLC tax deducted there or zero if excluded. Keep the LLC fee and payment credit separate.</small>
+            }
             <label>@(Field is "miles1" or "miles2" ? "Business miles" : "Reviewed amount in USD")
                 <input inputmode="decimal" maxlength="11" placeholder="0.00" autocomplete="off" @bind="_value" @bind:event="oninput" />
             </label>

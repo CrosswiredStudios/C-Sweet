@@ -77,7 +77,8 @@ public sealed partial class BankAccountsRenderingTests
         var results = data.GetProperty("lines");
         Assert.Equal(-20000, results.GetProperty("1065").GetProperty("23").GetInt32());
         Assert.Equal(-20000, results.GetProperty("CA568").GetProperty("M2_3").GetInt32());
-        Assert.Equal(-12000, results.GetProperty("CAK1-01").GetProperty("1e").GetInt32());
+        Assert.Equal(-12000, results.GetProperty("CAK1-01").GetProperty("1d").GetInt32());
+        Assert.False(results.GetProperty("CAK1-01").TryGetProperty("1e", out _));
         Assert.Equal(-8000, results.GetProperty("K1-02").GetProperty("1").GetInt32());
         foreach (var bad in new[] {
             reply.Replace("50,60,60", "50,50,60").Replace("50,40,40", "50,50,40"),

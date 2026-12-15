@@ -7,13 +7,13 @@ public static partial class ReturnForms2026
 {
     // Optional tails are in roster order. Consume once, in reverse order, so
     // reordered, empty, duplicated or unknown sections cannot be ignored.
-    private static string[] ScheduleRows(ref string marker, string key)
+    private static string[] ScheduleRows(ref string marker, string key, bool explicitZero = false)
     {
         int split = marker.IndexOf("|" + key + "=", StringComparison.Ordinal);
         if (split < 0) return [];
         string[] rows = marker[(split + key.Length + 2)..].Split(',');
         marker = marker[..split];
-        if (rows.All(v => v == "0")) throw Invalid();
+        if (!(explicitZero && rows is ["0"]) && rows.All(v => v == "0")) throw Invalid();
         return rows;
     }
 

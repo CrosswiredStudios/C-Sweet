@@ -472,7 +472,7 @@ public sealed partial class BankAccountsRenderingTests
 
     private const string OperatingEvidence = "|other=advertising:100,bank:200,insurance:300,legal:400,office:500,professional:600,software:700,travel:800,utilities:900";
     private static string OperatingReply() => FormReply("operating-official25", OfficialReply("north")
-            .Replace("CA-LLC/1 alpha,beta", "CA-LLC/1 alpha,beta" + OperatingEvidence)
+            .Replace("CA-LLC/1 alpha,beta", "CA-LLC/1 alpha,beta" + OperatingEvidence + "|annual=0")
             .Replace("11=0 12=0 13=10000 14=0", "11=1000 12=0 13=2000 14=2500")
             .Replace("20=0 21=0", "20=0 21=4500"));
 

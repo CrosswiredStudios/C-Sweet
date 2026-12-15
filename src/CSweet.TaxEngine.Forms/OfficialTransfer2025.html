@@ -178,8 +178,14 @@ function otherDeductions(data,california=true) {
   if(Object.keys(costs).length!==federal.length || !federal.every(([,v])=>Number.isSafeInteger(v)) ||
      sum(federal)!==(b["21"]??0)) throw Error("Check the federal line 21 expense categories.");
   if(!california) return federal;
-  const state=[...rows(caOther,b),...federal];
-  if(sum(state)!==data.lines.CA568.B21)
+  const policy=data.assembly.annualTax, ca=data.lines.CA568;
+  const add=ca[policy.stateAdjustment]??0, taxes=b[policy.federalTaxes]??0;
+  if(!Number.isSafeInteger(add) || add<0 || add>taxes || (add && (add!==ca["3"] || ca.K1c!==add ||
+      ca.K18cd!==add || ca.B23!==b["23"]+add || ca.B22!==b["22"]-add ||
+      data.members.reduce((sum,_,i)=>sum+data.lines[memberCopy("CAK1",i)][policy.memberAdjustment],0)!==add)))
+    throw Error("Recheck the California annual tax adjustment and member allocations.");
+  const state=[...rows(caOther,{...b,[policy.federalTaxes]:taxes-add}),...federal];
+  if(sum(state)!==ca[policy.stateTaxes])
     throw Error("Reconcile California Schedule B line 21 before preparing this attachment.");
   return state;
 }
@@ -723,6 +729,16 @@ function businessSummary(data,el,put,money) {
         put(box,"p",label+" liabilities · "+money(member["D"+(j*2)])+" to "+money(member["D"+(j*2+1)])));
     }
   }
+  if(ca.K1c) {
+    put(box,"h3","California annual LLC tax");
+    put(box,"p","Remove "+money(ca.K1c)+" from the California deduction. The state ordinary income is "+money(ca.B23)+
+      ". Check Schedule M-1 line 4c and Schedule K lines 1 and 18c. The separate payment credit does not change.");
+    data.members.forEach((alias,i)=>{
+      const row=data.lines[memberCopy("CAK1",i)];
+      put(box,"p",alias+" · Schedule K-1 (568) line 1 addition "+money(row["1c"])+" · California income "+money(row["1d"])+
+        " · Line 18c nondeductible expense "+money(row["18cd"]));
+    });
+  }
   if(b["10"]) {
     put(box,"h3","Guaranteed payments for services");
     put(box,"p","Form 1065 line 10 "+money(b["10"])+" · California Schedule B line 14 "+money(ca[data.assembly.servicePayments.stateExpense])+
@@ -765,9 +781,11 @@ function businessSummary(data,el,put,money) {
     "I verified this calendar-year LLC is a partnership operating entirely in California, with no ownership changes, foreign or nonresident members, other entities, special allocations or unitary issues. All members are California resident individuals.",
     "This is a domestic LLC. All members are direct domestic individuals, full-year California residents, with no disregarded owners, dual member roles or contributions of property with built-in gain or loss. I verified item G independently of self-employment treatment.",
     "I checked Schedule B questions 2a and 2b for direct and indirect ownership and family attribution. I entered every qualifying family pair if I provided member terms. No other owners or indirect interests apply. I will complete missing ownership schedules separately.",
-    "The books support the receipts, returns, itemized expenses and allocations shown. I checked federal and California treatment including taxes and fees. I checked the agreement, unchanged percentages, liabilities, capital accounts and California conformity. No California adjustments, other income, inventory, unreported guaranteed payments, depreciation, additional taxes, elective tax, use tax or other payment types apply. I verified current payments on line 8 and any prior credit on line 10. No penalties or interest apply.",
+    "The books support the receipts, returns, itemized expenses and allocations shown. I checked federal and California treatment including taxes and fees. I checked the agreement, unchanged percentages, liabilities, capital accounts and California conformity. No unlisted California adjustments, other income, inventory, unreported guaranteed payments, depreciation, additional taxes, elective tax, use tax or other payment types apply. I verified current payments on line 8 and any prior credit on line 10. No penalties or interest apply.",
     b.assets===undefined ? "I will review distributions, balance sheets, member analysis and reconciliation schedules separately." :
       "I checked the cash-only books, prior closing balances, short and long recourse debt, item L, codes A, F and D, outside basis, cash contributions and LLC income classifications. No additional asset, debt, distribution, book-tax difference or Schedule M-3 applies. I verified that reported debt relief reflects actual transactions.",
+    ...(ca.K1c?["I verified the annual LLC tax in federal line 14, the California addback and each member’s share by fixed profit interest. I checked the nondeductible expense, book income and tax capital. No fee or penalty was added back here."]:
+      ["I checked that Form 1065 line 14 includes no California annual LLC tax. If deducted, I will correct the interview before continuing."]),
     ...(b["10"] ? ["I verified each service payment is currently deductible, paid without regard to income, included once in expenses and reported for the correct member. I checked the agreement, self-employment treatment and both capital reconciliations. No payments for capital, insurance, benefits or capitalized services apply."] : []),
     b.K14a===undefined ? "I will complete Schedule K line 14 and each K-1 box 14 separately." :
       "I checked each member’s classification and codes A and C against the partnership self-employment worksheet. No other box 14 adjustments apply.",
@@ -848,7 +866,7 @@ function attachmentPages(data,person) {
     pages.push(statementPage(data,person,null));
     data.members.forEach((_,i)=>pages.push(statementPage(data,person,i)));
   }
-  if(data.memberReceipts) data.members.forEach((_,i)=>pages.push(MemberReceipts.page(data,person,i)));
+  if(data.memberReceipts || data.lines.CA568.K1c) data.members.forEach((_,i)=>pages.push(MemberReceipts.page(data,person,i)));
   return pages;
 }
 
@@ -878,7 +896,7 @@ function memberBundle(data,docs,person,i) {
   } else if(docs[fed].some(e=>e.key==="codeZ" || e.key==="statement")) {
     throw Error("Check the missing Statement A.");
   }
-  if(data.memberReceipts) pages.push(MemberReceipts.page(data,person,i));
+  if(data.memberReceipts || data.lines.CA568.K1c) pages.push(MemberReceipts.page(data,person,i));
   if(PartnerNotice.marked(docs)) pages.push(PartnerNotice.page(data,person,i));
   return TaxPdf.bundle(data,{[fed]:docs[fed],[ca]:docs[ca]},pages);
 }
@@ -1057,16 +1075,23 @@ function start() {
     }
     if(!m || !n)
       checks.push("I checked every W-2 box 5 and 6 against the original, including any one employer over the withholding threshold. I verified whether Forms 8959 and 8960 are required. No additional form or payment is missing.");
+    if(ca["16"]) {
+      put(el("activity"),"h3","California Schedule CA · Annual LLC tax");
+      data.annualShares.forEach((amount,i)=>put(el("activity"),"p",data.owners[i].replace(":"," · ")+" · "+money(amount)));
+      put(el("activity"),"p","Schedule CA line 5 column C and Form 540 line 16 · "+money(ca["16"])+
+          " · California AGI "+money(ca["17"]));
+      checks.push("I matched each annual LLC tax addition against the final California K-1 line 1 column (c) and line 18c. I included each addition once. No other state differences or passive losses apply.");
+    }
     if(data.lines.A) {
       const section=el("activity"), a=data.lines.A;
       put(section,"h3","Schedule A · Personal deductions");
       put(section,"p","Federal · "+(data.stateOnlyScheduleA?"standard":"itemized")+" "+money(fed["12e"])+
-        " · California · "+(data.lines.CAAdj?"itemized":"standard")+" "+money(ca["18"]));
+        " · California · "+(data.lines.CAAdj?.["30"]?"itemized":"standard")+" "+money(ca["18"]));
       put(section,"p","Medical after threshold "+money(a["4"])+" · State and local taxes "+money(a["5d"])+
         " before limits, "+money(a["5e"])+" allowed federally · Home interest "+money(a["8a"])+" · Cash gifts "+money(a["11"]));
-      if(data.lines.CAAdj) put(section,"p","California Schedule CA · Subtract "+money(a["5a"])+
+      if(data.lines.CAAdj?.["30"]) put(section,"p","California Schedule CA · Subtract "+money(a["5a"])+
         " for income taxes and add back "+money(data.lines.CAAdj["5eC"])+" for the federal cap.");
-      if(data.lines.CAAdj) put(section,"p","Personal preparation fees "+money(data.lines.CAAdj["20"])+
+      if(data.lines.CAAdj?.["30"]) put(section,"p","Personal preparation fees "+money(data.lines.CAAdj["20"])+
         " · California threshold "+money(data.lines.CAAdj["24"])+" · Deductible "+money(data.lines.CAAdj["25"]));
       if(data.stateOnlyScheduleA) put(section,"strong","Schedule A belongs with California only. Verify the checkbox on Schedule CA side 5.");
     }
@@ -1544,7 +1569,7 @@ function start() {
           B1:"Schedule B-1",B2:"Schedule B-2","ScheduleK-20c":"Schedule K · line 20c",
           "1065-21":"Form 1065 · line 21","CA568-B21":"Form 568 · Schedule B · line 21"})[doc] ||
           (doc.startsWith("StatementA-")?"Statement A · member "+Number(doc.slice(-2)):
-            doc.startsWith("CAReceipts-")?"Line "+data.assembly.memberReceipts.line+" · member "+Number(doc.slice(-2)):
+            doc.startsWith("CAReceipts-")?"California supplement · member "+Number(doc.slice(-2)):
             doc.startsWith("CAK1-")?"Schedule K-1 (568) · member "+Number(doc.slice(-2)):
             doc.startsWith("K1-")?"Schedule K-1 (1065) · member "+Number(doc.slice(-2)):
             doc.startsWith("SE-")?"Schedule SE · "+doc.slice(3):
@@ -1688,7 +1713,7 @@ function start() {
         recipients.id="memberDownloads";
         put(recipients,"h3","Member review copies");
         put(recipients,"p",p?"Each unencrypted ZIP includes only the selected member’s federal and California K-1s"+
-          (data.statements.length?", Statement A":"")+(data.memberReceipts?", the California receipts statement":"")+(PartnerNotice.marked(docs)?", and a K-3 notice draft":"")+". It contains full IDs. Verify the member and every page privately. Do not distribute drafts.":
+          (data.statements.length?", Statement A":"")+(data.memberReceipts || data.lines.CA568.K1c?", the California member supplement":"")+(PartnerNotice.marked(docs)?", and a K-3 notice draft":"")+". It contains full IDs. Verify the member and every page privately. Do not distribute drafts.":
           "Include private identity details in step 3 to save individual member copies. Keep the full LLC archive private.");
         if(p) data.members.forEach((alias,i)=>{
           const button=put(recipients,"button","Save member "+(i+1)+" · "+alias+" (.zip)");

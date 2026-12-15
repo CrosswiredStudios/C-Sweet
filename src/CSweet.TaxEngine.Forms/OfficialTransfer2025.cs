@@ -9,7 +9,7 @@ namespace CSweet.TaxEngine.Forms;
 
 public static partial class ReturnForms2026
 {
-    private const string OfficialPin = "A93D1DD72217EE9A7A12AE365A31A4232380A091B838CA111647EBD6950D605B";
+    private const string OfficialPin = "498C4CCA13BB7EE69DFE10EBDEBDE05C1BE9DFF988B2F4B1DB3335D3CB807306";
     private const string Witness = "CA-W2/1 ", WagePayments = "CA-W2/2 ", SchedulePayments = "CA-E/2 ";
 
     private const string ScheduleWitness = "CA-E/1 ", Roster = "CA-ROWS/1 ", EntityWitness = "CA-LLC/1 ";
@@ -218,14 +218,15 @@ public static partial class ReturnForms2026
         decimal caWithheld = Round(evidence.StateWithholding, 0);
         decimal caEstimated = Round(payments.California, 0);
         decimal caPaid = caWithheld + caEstimated;
-        int basis = income - (int)standard;
+        int addition = ScheduleCaAdditions(order, wage, interest, schedule, half, extra);
+        int basis = income + addition - (int)standard;
         int regular = tables.California(basis, joint);
         int adults = joint ? 2 : 1;
         decimal credit = adults * Limits.CaPersonal + kids * Limits.CaDependent;
         decimal liability = Math.Max(0, regular - credit);
         Dictionary<string, decimal> checks = new()
         {
-            ["wages"] = wage, ["federal"] = income, ["agi"] = income, ["sub"] = 0, ["add"] = 0,
+            ["wages"] = wage, ["federal"] = income, ["agi"] = income + addition, ["sub"] = 0, ["add"] = addition,
             ["basis"] = basis, ["deduction"] = standard, ["taxpayers"] = adults, ["dependents"] = kids,
             ["credits"] = credit, ["regular"] = regular, ["tax"] = liability, ["health"] = 0, ["other"] = 0,
             ["withheld"] = caWithheld, ["paid"] = ca.Get("paid"), ["over"] = Math.Max(0, ca.Get("paid") - liability),
@@ -244,11 +245,12 @@ public static partial class ReturnForms2026
         {
             ["taxpayers"] = adults, ["personal"] = adults * Limits.CaPersonal,
             ["dependents"] = kids, ["dependentCredit"] = kids * Limits.CaDependent,
-            ["11"] = credit, ["12"] = wage, ["13"] = income, ["15"] = income, ["17"] = income, ["18"] = standard,
+            ["11"] = credit, ["12"] = wage, ["13"] = income, ["15"] = income, ["17"] = income + addition, ["18"] = standard,
             ["19"] = basis, ["31"] = regular, ["32"] = credit, ["33"] = liability, ["35"] = liability,
             ["47"] = 0, ["48"] = liability, ["64"] = liability, ["71"] = caWithheld, ["78"] = caPaid,
             ["91"] = 0, ["92"] = 0, ["93"] = caPaid, ["95"] = caPaid
         };
+        if (addition > 0) state["16"] = addition;
         if (payments.California > 0) state["72"] = caEstimated;
         if (caPaid >= liability) state["97"] = state["99"] = state["115"] = caPaid - liability;
         else state["100"] = state["111"] = state["114"] = liability - caPaid;
@@ -306,7 +308,7 @@ public static partial class ReturnForms2026
             .Any(k => l.StartsWith(k, StringComparison.Ordinal))).ToArray();
         if (markers.Length == 0) throw Invalid();
         ActivityOrder? order = null;
-        string[] members = [], memberAmounts = [], statementRows = [], closing = [], books = [], paymentRows = [], operatingRows = [];
+        string[] members = [], memberAmounts = [], statementRows = [], closing = [], books = [], paymentRows = [], operatingRows = [], annualRows = [];
         int[]? llcPayments = null;
         decimal[][] terms = [];
         WageEvidence? evidence = null;
@@ -314,6 +316,7 @@ public static partial class ReturnForms2026
         {
             if (markers.Length != 1 || !markers[0].StartsWith(EntityWitness, StringComparison.Ordinal)) throw Invalid();
             string row = markers[0][EntityWitness.Length..];
+            annualRows = ScheduleRows(ref row, "annual", explicitZero: true);
             operatingRows = ScheduleRows(ref row, "other");
             paymentRows = ScheduleRows(ref row, "ftb");
             books = ScheduleRows(ref row, "books");
@@ -349,6 +352,7 @@ public static partial class ReturnForms2026
         {
             PartnershipEarnings(memberAmounts, members.Length, lines);
             ReconcileBooks(books, closing, members.Length, terms, statements, lines);
+            ApplyAnnualTax(annualRows, terms, closing, lines);
             llcPayments = ReconcileLlcPayments(paymentRows, lines["CA568"]);
         }
         // Embed each verified template once. The offline page can then fill
@@ -414,7 +418,7 @@ public static partial class ReturnForms2026
                 scheduleA["17"] <= (sheets.First(x => x.Kind == "1040").Get("status") == 2 ? Limits.JointStandard : Limits.SingleStandard),
             prepayments = evidence?.Payments, llcPayments, originals, statements, operatingCosts, basis = order?.Basis ?? [], assets = order?.Assets ?? [],
             caseTitle = title, business, members, properties = order?.Properties ?? [], owners = order?.Owners ?? [],
-            serviceShares = order?.Services ?? [],
+            serviceShares = order?.Services ?? [], annualShares = order?.Annual ?? [],
             qualified = order?.Qualified ?? 0, joint = !business && sheets.Single(x => x.Kind == "1040").Get("status") == 2,
             interestPayers = bank?.Payers ?? [],
             kids = evidence?.Children ?? 0, jobs = evidence?.Jobs ?? [], lines,

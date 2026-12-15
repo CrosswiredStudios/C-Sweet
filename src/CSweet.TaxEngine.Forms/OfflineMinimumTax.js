@@ -49,7 +49,7 @@ const MinimumTax = (() => {
       "4":base,"5":exempt,"6":net,"7":tentative,"9":tentative,"10":f["16"],"11":positive(tentative-f["16"])};
   }
   function california(lines,status,rules,iso,excluded) {
-    const c=lines.CA540, a=lines.CAAdj;
+    const c=lines.CA540, a=lines.CAAdj?.["30"] ? lines.CAAdj : null;
     if(a && c["13"]>rules[status].itemizedLimit)
       throw Error("Review the California itemized deduction limitation separately.");
     const adjustments=a ? {"2":Math.min(lines.A["4"],portion(c["13"],rules.medicalBps)),

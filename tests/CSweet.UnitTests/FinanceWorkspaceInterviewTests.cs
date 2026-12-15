@@ -161,6 +161,9 @@ public sealed partial class BankAccountsRenderingTests
             await renderer.Click(worksheet, "Review worksheet");
             Assert.True(renderer.HasInput(chat.Id, "payments 6000 0 0 0 405"));
             var service = await Render(FormReply("service-step25", Step("k1 south spouse confirm services")));
+            await renderer.Select(service, 0, "480", "oninput");
+            await renderer.Click(service, "Review California addition");
+            Assert.True(renderer.HasInput(chat.Id, "k1 south spouse caannual 480"));
             await renderer.Click(service, "Review for draft only");
             Assert.True(renderer.HasInput(chat.Id, "k1 south spouse confirm"));
             await renderer.Click(service, "Review service payment confirmation");
@@ -225,6 +228,12 @@ public sealed partial class BankAccountsRenderingTests
             for (int i = 0; i < inputs.Length; i++) await renderer.Select(member, i, inputs[i], "oninput");
             await renderer.Click(member, "Review worksheet");
             Assert.True(renderer.HasInput(entity.Id, "partner beta terms 40 40 40 0 0 0 0 400 320"));
+            prompt = FormReply("annual-step25", Step("state CA annualtax").Replace("personal 2025", "business 2025 north"));
+            panel = await renderer.RenderTools(entity.Instance, prompt);
+            var taxField = renderer.Child<FinanceTaxInterview>(panel).Id;
+            await renderer.Select(taxField, 0, "800", "oninput");
+            await renderer.Click(taxField, "Review answer");
+            Assert.True(renderer.HasInput(entity.Id, "state CA annualtax 800"));
             prompt = Step("state CA paid").Replace("personal 2025", "business 2025 north");
             panel = await renderer.RenderTools(entity.Instance, prompt);
             member = renderer.Child<FinanceTaxOrganizer>(renderer.Child<FinanceTaxInterview>(panel).Id).Id;

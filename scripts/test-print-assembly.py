@@ -73,7 +73,10 @@ class AnnualPrintOrder(unittest.TestCase):
                 (child, "EIC", "birth00", "birth01"), (child, "CA540", "ssn0", "ssn1"),
                 ("ServicePaymentFields", "1065", "M2_7label", "M2_7"),
                 ("ServicePaymentFields", "CA568", "4ad", "4cd"),
-                ("ServicePaymentFields", "CAK1", "4ad", "4ae"),
+                ("ServicePaymentFields", "CAK1", "4ad", "4cd"),
+                ("AnnualTaxFields", "CA568", "K18cc", "K18cd"),
+                ("AnnualTaxFields", "CAK1", "18cc", "18cd"),
+                ("AnnualTaxFields", "CAAdj", "I5C", "I27C"),
                 ("MemberReceiptFields", "CAK1", "20cFed", "20cCA")]:
             centres = load(2025, section)
             fields = self.profile[section][form]
@@ -127,6 +130,11 @@ class AnnualPrintOrder(unittest.TestCase):
     def test_member_capital_adjustment_is_edition_specific(self):
         rules = self.profile["BusinessAssembly"]["servicePayments"]
         rules["federalDecrease"] = "M2_6a"
+        with self.assertRaises(ValueError):
+            validate(self.profile, True)
+
+    def test_resident_annual_adjustment_cannot_use_the_source_column(self):
+        self.profile["BusinessAssembly"]["annualTax"]["knownResidentsOnly"] = False
         with self.assertRaises(ValueError):
             validate(self.profile, True)
 
