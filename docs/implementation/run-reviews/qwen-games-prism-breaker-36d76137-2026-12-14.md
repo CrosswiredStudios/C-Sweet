@@ -194,10 +194,25 @@ ticket 19 blocked pending a decision. The retained candidate passed the worker's
 checks and the worker found no new change to publish. Ticket 18 remained blocked
 outside the sprint with the original dependency fetch failure.
 
-## Operator installation at 16:08 Pacific
+Marcus selected “Close as already satisfied” at 15:11:45. The decision was recorded
+at revision 2. The executable ticket still lacked an execution outcome and remained
+blocked. A second decision is unnecessary.
 
-At the owner's request, the operator installed the published Producer 6.28.1 through
-Installed Agents. The installation retained its identity and its permission set.
+## Operator installations
+
+The Installed Agents updates below were requested by the owner. Neither changed
+the worker's assignment, the decision, or the release status.
+
+| Pacific time | Published agent | Commit | Verification |
+|---|---|---|---|
+| 16:08 | Producer 6.28.1 | `71db01b` | Active and configuration applied |
+| 16:45 | Engineer 4.9.1 | `5a1a4d8` | Installed and ready, configuration pending next start |
+
+The Engineer patch updates the project pipeline test fixture. Its runtime behavior
+and permissions are unchanged. The preceding runtime started at 16:44:04 and was
+recorded as interrupted during shutdown. At 16:47 a fresh start had yet to occur.
+
+The Producer installation retained its identity and permission set.
 The active package matched merge commit `71db01b` and its applied configuration
 matched the desired revision. A new runtime started at 16:10:35. Neither the sprint
 start nor a successful recovery can be attributed to this update. Both tickets
