@@ -27,6 +27,9 @@ header{color:white;background:#103945}h1{font-size:clamp(24px,5vw,36px);line-hei
 #paperReview label:has(select){flex-wrap:wrap}
 #paperReview input{flex-shrink:0}
 #paperReview a{margin-top:.5rem}
+#cashMethod label{display:grid;gap:.3rem;margin:.8rem 0}
+#cashMethod select{width:100%;min-width:0}
+#cashMethod fieldset{min-width:0}
 #paperReview select,#payments select{max-width:100%}#payments [role=alert]{color:#7e3006;font-weight:600}
 @media print{#paperReview,#deposits,#payments,#renterRecord,#installments{display:none}#statement article{break-inside:avoid}}
 #statement{display:none}
@@ -53,7 +56,7 @@ header{color:white;background:#103945}h1{font-size:clamp(24px,5vw,36px);line-hei
 <p class="brief" id="balances"></p><div id="activity"></div></section>
 <section><h2>2 &nbsp; Confirm the filing assumptions</h2>
 <p>Stop if any statement is inaccurate or uncertain. Use the complete agency instructions or get help with exceptions.</p>
-<div id="minimumTax"></div><div id="dependents"></div><div id="socialSecurity"></div><div id="dependentCare"></div><div id="wageRecipients"></div><div id="rentCredit"></div><div id="installments"></div><div id="checks"></div><div id="lossExceptions"></div><div id="centerQuestion"></div><div id="federalQuestions"></div><div id="caReceipts"></div><div id="californiaQuestions"></div><div id="refundChoices"></div></section>
+<div id="minimumTax"></div><div id="dependents"></div><div id="socialSecurity"></div><div id="dependentCare"></div><div id="wageRecipients"></div><div id="rentCredit"></div><div id="installments"></div><div id="checks"></div><div id="lossExceptions"></div><div id="cashMethod"></div><div id="centerQuestion"></div><div id="federalQuestions"></div><div id="caReceipts"></div><div id="californiaQuestions"></div><div id="refundChoices"></div></section>
 <section id="profile"><h2>3 &nbsp; Choose how to add personal details</h2>
 <p>Keep identity, bank details and IP PINs out of chat. The default option leaves identity fields for you to enter directly in the PDFs. No information is sent by this page.</p>
 <label><input id="personal" type="checkbox">Also include identity in the unencrypted PDFs, ZIP and data downloads on this device. I am using a private computer and can keep those files secure.</label>
@@ -90,6 +93,7 @@ __OFFLINE_INSTALLMENTS__
 __OFFLINE_PAYMENTS__
 __OFFLINE_PAPER__
 __OFFLINE_SETTLEMENT__
+__OFFLINE_CASH__
 __OFFLINE_MEMBER_RECEIPTS__
 __OFFLINE_SOCIAL_SECURITY__
 __OFFLINE_MINIMUM_TAX__
@@ -645,6 +649,7 @@ function prepare(data, person, paymentReview, election, answers, state, family, 
   }
   if (data.business || data.properties.length) paymentEntries(data,paymentReview,add);
   if (data.business) {
+    CashMethod.verify(data,person);
     const policy=data.assembly.servicePayments;
     if(lines["1065"][policy.federalDecrease])
       add("1065",policy.federalDecrease+"label",policy.capitalLabel);
@@ -829,6 +834,7 @@ function businessSummary(data,el,put,money) {
   put(box,"p","California generally requires business returns prepared with software to be e-filed. Check any approved waiver. Also verify the IRS electronic filing rules, including the count of returns filed by the partnership. This kit cannot transmit.");
   return [
     "I verified this calendar-year LLC is a partnership operating entirely in California, with no ownership changes, foreign or nonresident members, other entities, special allocations or unitary issues. All members are California resident individuals.",
+    "I checked the accounting method, including section 448 eligibility for cash accounting. No registered offering, tax avoidance arrangement, other tax shelter or unreviewed accounting change applies.",
     "This is a domestic LLC. All members are direct domestic individuals, full-year California residents, with no disregarded owners, dual member roles or contributions of property with built-in gain or loss. I verified item G independently of self-employment treatment.",
     "I checked Schedule B questions 2a and 2b for direct and indirect ownership and family attribution. I entered every qualifying family pair if I provided member terms. No other owners or indirect interests apply. I will complete missing ownership schedules separately.",
     "The books support the receipts, returns, itemized expenses and allocations shown. I checked federal and California treatment including taxes and fees. I checked the agreement, unchanged percentages, liabilities, capital accounts and California conformity. No unlisted California adjustments, other income, inventory, unreported guaranteed payments, depreciation, additional taxes, elective tax, use tax or other payment types apply. I verified current payments on line 8 and any prior credit on line 10. No penalties or interest apply.",
@@ -976,6 +982,7 @@ function memberBundle(data,docs,person,i) {
   if(!data.business || !Number.isInteger(i) || i<0 || i>=data.members.length || !person ||
       person.members.length!==data.members.length) throw Error("Select a reviewed member with identity.");
   verifyNonfarmEarnings(data);
+  CashMethod.verify(data,person);
   const member=person.members[i], company=person.company;
   const fed=memberCopy("K1",i), ca=memberCopy("CAK1",i);
   function match(doc,key,value) {
@@ -1040,6 +1047,7 @@ function start() {
   let data=base, minimum, care, renter, payroll, payrollCheck, installments, installmentCheck;
   const put = (p,tag,text) => {const a=document.createElement(tag);a.textContent=text;p.append(a);return a;};
   const money = n => n.toLocaleString("en-US",{style:"currency",currency:"USD"});
+  const cashMethod=CashMethod.mount(el("cashMethod"),base,put);
   let checks, receiptReview, elections, careCheck, rentCheck, dependents, childCheck;
   if(data.business) {
     checks=businessSummary(data,el,put,money);
@@ -1827,6 +1835,7 @@ function start() {
     businessChecks?.reset();
     noticeReview?.reset();
     stateChecks?.reset();
+    cashMethod?.reset();
     receiptReview?.reset();
     if(receiptReview) data=base;
     if(centerChoice) centerChoice.value="";
@@ -1841,7 +1850,7 @@ function start() {
     hide();
     try {
       if(receiptReview) data=receiptReview.read();
-      if(data.business) data={...data,centerChoice:centerChoice.value};
+      if(data.business) data={...data,centerChoice:centerChoice.value,cashReview:cashMethod?.read()};
       if(minimum) {
         const current=minimum.read();
         const household=care ? care.read(current) : current.data;

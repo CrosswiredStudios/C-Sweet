@@ -4,6 +4,21 @@ The agent owns calculations and evidence. Finance owns the private preview, chec
 
 Use the [2026 rollout checklist](finance-2026-rollover.md) for the current edition. Run `scripts/tax-rollover.py` against both checkouts to compare logical sources, form configuration, rule sections and packaged resources. Use `--check` to detect a stale inventory and `--refresh` to update just that section. Review legal applicability and completion manually.
 
+## 2025 household and two LLCs
+
+The release case checks one California household and two California partnerships together. It covers a W-2, two qualifying children, two directly owned residential rentals and one K-1 for each spouse. Run the [2025 harness with the browser and print checks](#rebuilding-and-checking-a-release) on synthetic data. Keep all three official kits in the same run directory.
+
+| Step | Harness scenario | Cases | What to inspect |
+| --- | --- | ---: | --- |
+| Interview and records | `CaliforniaAnnualTax2025TwoLlcAdjustmentsReachOnlyTheResidentReturn` | 1 | The agent uses each business reply in the household. Editing one K-1 invalidates the old review. The photo response here is scripted. |
+| Entity transfers | `Finance2025AnnualTaxRebuildsScheduleKAndMemberAmounts` | 2 | `annual-north25` and `annual-south25` contain their own 1065, 568 and member schedules. |
+| Household transfer | `Finance2025AnnualTaxAddsOnlyTheConfirmedCaliforniaK1Shares` | 1 | `annual-household25` reconciles the 1040, Schedule E, both Schedule SEs, two depreciation schedules, Schedule CA and 540. |
+| Photo recognition | `WindowsOcrSyntheticPhotoToCaliforniaKit` | 1 | A separate synthetic W-2 with different dollar amounts goes through Windows OCR. The simulated owner confirms the proposed fields. |
+
+`checkLinkedReturns` in `scripts/verify-linked-returns.cjs` supplies matching fictional private identities and explicit decisions to the three offline kits. It checks ownership, distinct EINs, income, service payments, self-employment, QBI, California additions, rental depreciation and balances. `verify_linked_returns` in `scripts/verify-official-kit.py` reopens the additional LLC files, checks the visible fields against the originals, compares each recipient's combined supplement with its entity copy and inspects both print sets. This runs with `annual-household25` in the annual verifier. Previously the attachment limit rejected eight detail lines when an annual tax adjustment and member receipts appeared together. `statementInk` allows the combined layout with four amounts and checks the footer boundary. Regenerate older affected kits from reviewed records.
+
+This is a preparation regression. The production guide still requires private human entry and review for each return. The test supplies decisions programmatically. It cannot prove completeness for someone else's facts, establish a filing channel or substitute for an independently prepared comparison.
+
 ## Updating a year
 
 1. In TaxPrep, follow `docs/annual-rules.md`. Use `python scripts/tax-edition.py stage 2026 2027` for a separate candidate and checklist. Compare the edited candidate with `python scripts/tax-edition.py compare 2026 artifacts/rule-review/2027/2027.json`. Verify every continuing, expiring or new rule against official publications for the new year. Keep prior years reproducible.
@@ -373,7 +388,9 @@ For the next edition, check [R&TC section 17220](https://leginfo.legislature.ca.
 
 ### 2025 loss regression evidence
 
-TaxPrep 0.40.0, Calculations 0.5.0 and Finance form revision 28 were exercised together. The filtered `Category=AgentHarness` run passed 529 agent and 120 Finance cases. The table lists selected cases within those totals. The browser and print checks used synthetic data. The independent standalone Finance run passed 231 cases.
+TaxPrep 0.40.0, Calculations 0.5.0 and Finance form revision 29 were exercised together. The filtered `Category=AgentHarness` run passed 529 agent and 120 Finance cases. The table lists selected cases within those totals. The browser and print checks used synthetic data. The independent standalone Finance run passed 231 cases.
+
+`BusinessAssembly.cashLoss` holds the nonfarm loss test, item J fields and references. `OfflineCashMethod.js` checks fixed interests as hundredths of a percent, before rounding dollar amounts. The private guide requires the current-year basis and a classification for every member. Neither role nor passive activity determines classification. The browser exercises missing answers, an excessive share, a confirmed exception, changes and reset. The PDF verifier exercises both sides of the exact threshold, including shares that round to zero dollars.
 
 `BusinessAssembly.filingCenter` specifies the verified partnership filing options. `FilingFields.K1.center` binds item C. The selection stays in the private guide. `filingCenter` and `checkCenter` in `OfficialTransfer2025.html` apply it consistently across federal member forms, private archives and the partnership print review. The 2025 center is conditional on actual eligibility and location. `Finance2025AnnualLossChecksTaxReclassificationAndRejectsAlteredAmounts` checks the original field without preselecting a method. `verify-official-kit.py` checks all 32 recipients, mismatches and the manual option. `verifyServices` exercises edits and compares both XFDF and PDF output.
 

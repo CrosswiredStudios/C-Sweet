@@ -21,13 +21,14 @@ BLANKS = {"8959":"f8959", "8960":"f8960", "B":"f1040sb", "A":"f1040sa", "CAAdj":
           "CA568":"ca568", "CAK1":"ca568-k-1", "8582":"f8582", "CA3801":"ca3801"}
 NS = "{http://ns.adobe.com/xfdf/}"
 ARCHIVE_TEST = "".join(Path(__file__).with_name(file).read_text(encoding="utf-8")
-                       for file in ["verify-member-receipts.cjs", "verify-social-security.cjs", "verify-dependents.cjs", "verify-installments.cjs", "verify-residence.cjs", "verify-payments.cjs", "verify-refund.cjs", "verify-minimum-tax.cjs", "verify-care.cjs"]) + r"""
+                       for file in ["verify-linked-returns.cjs", "verify-member-receipts.cjs", "verify-social-security.cjs", "verify-dependents.cjs", "verify-installments.cjs", "verify-residence.cjs", "verify-payments.cjs", "verify-refund.cjs", "verify-minimum-tax.cjs", "verify-care.cjs"]) + r"""
 const checkArchives=async(data,docs,person)=>{
     const pages=attachmentPages(data,person);
     const fs=require("node:fs");
     async function save(suffix,file) {
         fs.writeFileSync(process.argv[2]+suffix,Buffer.from(await file.arrayBuffer()));
     }
+    await checkLinkedReturns(data,docs,person,save);
     checkDependents(data,person);
     await checkSocialSecurity(data,person,save);
     await checkMemberReceipts(data,person,save);
@@ -247,6 +248,26 @@ const person = data.business ? {
 if(data.kids) data.childReview=person.children.map((_,i)=>({
     residence:i?"overHalf":"12",student:i?"no":"yes",disabled:i?"yes":"no"
 }));
+if(data.business && data.lines["1065"]["23"]<0) {
+    const review={scope:"current",roles:["other","exception"]};
+    const check=(input,rv=review)=>CashMethod.verify({...input,cashReview:rv});
+    assert.throws(()=>prepare(data,null,{reporting:"none"}),/section 448/);
+    assert.throws(()=>check(data,{...review,scope:"prior"}),/section 448/);
+    assert.throws(()=>check(data,{...review,roles:["other"]}),/section 448/);
+    assert.throws(()=>check(data,{...review,roles:["passive","other"]}),/classification/);
+    const roles=["limited","other"];
+    assert.throws(()=>check(data,{...review,roles}),/60% of losses/);
+    const sample=(first,second=100-first)=>({...data,lines:{...data.lines,
+        "1065":{...data.lines["1065"],23:-1},
+        "K1-01":{...data.lines["K1-01"],1:0,J2:first,J3:first},
+        "K1-02":{...data.lines["K1-02"],1:-1,J2:second,J3:second}}});
+    assert.equal(check(sample(35),{...review,roles}),3500);
+    assert.equal(check(sample(34.99,65.01),{...review,roles}),3499);
+    assert.throws(()=>check(sample(35.01,64.99),{...review,roles}),/35.01%/);
+    assert.throws(()=>check(sample(35,64)),/Reconcile/);
+    assert.throws(()=>check(sample(35.001)),/percentages/);
+    data.cashReview=review;
+}
 if(process.argv[3]==="expense-llc25") data.centerChoice="electronic";
 if(process.argv[3]==="annual-north25") data.centerChoice="paper";
 const reporting=data.business ? (data.statements.length?"yes":data.lines.B1?"no":"none") :
@@ -1154,6 +1175,35 @@ def private_household(target, forms, sample, data, print_check):
     return filled
 
 
+def verify_linked_returns(target, forms, render):
+    """Reopen both matching LLC exports, including all four private supplements."""
+    for entity, alias in enumerate(("north", "south")):
+        data = json.loads(Path(str(target) + "." + alias).read_text(encoding="utf-8"))
+        packet = Path(str(target) + ".linked-" + alias)
+        transfers = json.loads(Path(str(packet) + ".json").read_text(encoding="utf-8"))
+        with zipfile.ZipFile(packet) as archive:
+            filled = {Path(p).name.removesuffix("-review.pdf"): archive.read(p) for p in archive.namelist()}
+            for key, xml in transfers.items():
+                form = key.split("-")[0]
+                original = (forms / (BLANKS[form] + ".pdf")).read_bytes()
+                expected = dict(unpack(et.fromstring(xml).find(NS + "fields")))
+                verify_filled(original, filled[key], expected, key, render)
+            ids = [("123456789", "234567890")[entity], "56789012" + str(entity)]
+            for i, (tax, receipts) in enumerate([("480.00", "18,000.00"), ("320.00", "12,000.00")]):
+                suffix = f"-{i+1:02}"
+                path = "California/CAReceipts" + suffix + "-review.pdf"
+                text = statement_text(archive, path, render)
+                for phrase in [tax, receipts, ids[i], "Line 18c", "20c", "Example LLC " + str(entity+1)]:
+                    check(phrase in text, "missing linked member information " + phrase)
+                check(ids[1-i] not in text, "another member in the linked supplement")
+                with zipfile.ZipFile(str(packet) + ".member-" + str(i)) as single:
+                    check(single.read(path) == archive.read(path), "wrong combined supplement")
+                    check(not any(f"-{2-i:02}-review.pdf" in name for name in single.namelist()),
+                          "another member in a private copy")
+        verify_print_sets(packet, "linked-" + alias, data, transfers, filled, render)
+    print("Two LLCs, four private member supplements and the joint return reconciled", flush=True)
+
+
 def verify_member_receipts(target, forms, sample, data, print_check):
     if sample != "books25":
         return
@@ -1351,6 +1401,7 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
         "__OFFLINE_DEPENDENTS__", SOURCE.with_name("OfflineDependents.js").read_text(encoding="utf-8")).replace(
         "__OFFLINE_RESIDENCE__", SOURCE.with_name("OfflineResidence.js").read_text(encoding="utf-8")).replace(
         "__OFFLINE_PARTNER_NOTICE__", SOURCE.with_name("OfflinePartnerNotice.js").read_text(encoding="utf-8")).replace(
+        "__OFFLINE_CASH__", SOURCE.with_name("OfflineCashMethod.js").read_text(encoding="utf-8")).replace(
         "__OFFLINE_MEMBER_RECEIPTS__", SOURCE.with_name("OfflineMemberReceipts.js").read_text(encoding="utf-8")).replace(
         "__OFFLINE_SOCIAL_SECURITY__", SOURCE.with_name("OfflineSocialSecurity.js").read_text(encoding="utf-8")).replace(
         "__OFFLINE_INSTALLMENTS__", SOURCE.with_name("OfflineInstallments.js").read_text(encoding="utf-8")).replace(
@@ -1389,9 +1440,11 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
             runner = Path(root) / "verify.cjs"
             runner.write_text(script.split("\nfunction start()")[0] + ARCHIVE_TEST + (ROSTER_TEST if roster else TEST), encoding="utf-8")
             target = Path(root) / "review.zip"
-            if sample == "books25":
-                for peer in ("household", "south"):
-                    with zipfile.ZipFile(folder / f"official-{peer}25.zip") as source:
+            peers = {"books25": ("household", "south"), "annual-household25": ("north", "south")}
+            if sample in peers:
+                prefix = "annual-" if sample == "annual-household25" else ""
+                for peer in peers[sample]:
+                    with zipfile.ZipFile(folder / f"official-{prefix}{peer}25.zip") as source:
                         page_text = source.read("Start.html").decode()
                         payload = re.search(r'<script type="application/json" id="source">([^<]+)</script>', page_text).group(1)
                         Path(str(target) + "." + peer).write_text(payload, encoding="utf-8")
@@ -1407,6 +1460,8 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
             statements = check_archive(target, data, filled, print_check, sample in ("books25","members25")) if data["business"] else {}
             verify_print_sets(target, sample, data, transfers, filled | statements, print_check)
             verify_payments(target, forms, sample, data, print_check)
+            if sample == "annual-household25":
+                verify_linked_returns(target, forms, print_check)
             verify_member_receipts(target, forms, sample, data, print_check)
             verify_payroll_forms(target, forms, sample, data, print_check)
             verify_care(target, forms, sample, data, print_check)

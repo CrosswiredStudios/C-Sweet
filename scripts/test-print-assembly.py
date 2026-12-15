@@ -169,6 +169,20 @@ class AnnualPrintOrder(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "outside basis"):
             validate(self.profile, False)
 
+    def test_cash_method_uses_loss_percentages_and_current_nonfarm_rule(self):
+        cash = self.profile["BusinessAssembly"]["cashLoss"]
+        self.assertEqual(cash["limitBasisPoints"], 3500)
+        for key, value in [("method", "prior"), ("lossPercent", ["J0", "J1"]), ("lossPercent", ["J2", "J5"]),
+                           ("limitBasisPoints", True), ("limitBasisPoints", 0), ("limitBasisPoints", 10000),
+                           ("instructions", "https://www.irs.gov/pub/irs-prior/i1065--2024.pdf#page=7"),
+                           ("regulation", ""), ("management", "")]:
+            with self.subTest(key=key, value=value):
+                original = cash[key]
+                cash[key] = value
+                with self.assertRaisesRegex(ValueError, "cash method"):
+                    validate(self.profile, True)
+                cash[key] = original
+
     def test_schedule_k1_item_c_is_distinct_from_company_and_member(self):
         rules = self.profile["BusinessAssembly"]["filingCenter"]
         self.assertEqual(rules["paper"], "Ogden, UT")

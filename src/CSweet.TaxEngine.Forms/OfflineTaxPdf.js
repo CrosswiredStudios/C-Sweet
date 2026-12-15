@@ -164,7 +164,12 @@ const TaxPdf = (() => {
 
   function statementInk(spec) {
     const {year,title,subtitle,details,rows,identified}=spec;
-    if(!Number.isInteger(year) || year<1900 || year>9999 || details.length>6 ||
+    // A combined California K-1 supplement has two identity lines and two
+    // three-line explanations. Reserve the entire footer before drawing it.
+    const combined=/^CAReceipts-\d{2}$/.test(spec.id) && spec.cents===true &&
+      !spec.guide && !spec.notice && details.length===8 && rows.length===4;
+    const lastRule=625-details.length*22-18-rows.length*31-10;
+    if(!Number.isInteger(year) || year<1900 || year>9999 || (details.length>6 && !combined) || lastRule<=85 ||
         (spec.guide ? rows.length!==0 || details.length!==0 || spec.notice ||
           !/^(CA)?K1Guide-\d{2}$/.test(spec.id) || !spec.guide.sections.length :
           spec.notice ? rows.length!==0 || !/^K3Notice-\d{2}$/.test(spec.id) : !rows.length) ||
@@ -266,6 +271,7 @@ const TaxPdf = (() => {
       {type:"application/zip"});
   }
   function bundle(data, docs, attachments=[]) {
+    CashMethod.verify(data);
     verifyDeductions(data,docs,attachments);
     MemberReceipts.verify(data,docs,attachments);
     return archive(data,append=>{
@@ -380,6 +386,7 @@ const TaxPdf = (() => {
   }
 
   function checkBusinessSet(data,docs,statements) {
+    CashMethod.verify(data);
     const count=data.members.length, hasQbi=data.statements.length>0;
     const entry=(doc,key)=>docs[doc]?.find(e=>e.key===key)?.value;
     if(count<2 || data.lines["1065"].members!==count || data.lines.CA568.members!==count ||

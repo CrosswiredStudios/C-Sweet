@@ -21,6 +21,7 @@ python scripts/tax-rollover.py 2025 2026 --tax-prep-root $agent --check
 
 Evidence for the checked items was collected December 14, 2026 using a freshly built Finance client and `-SkipClientBuild`. Repeat the command above with a full build for release. Keep `agent.trx`, `client.trx`, draft archives and `wage-drafts/` under the same `artifacts/tax-editions/2026/<run>/`.
 
+- [ ] Check the new [cash accounting loss test](finance-filing.md#cash-accounting-for-a-2025-llc-with-a-loss), member definitions, exceptions and election rules for 2026. Repeat the [linked six-return test](finance-annual-rules.md#2025-household-and-two-llcs) with the new forms, including the combined California supplement for each member.
 - [ ] Recheck annual tax on both fixed profit and fixed loss shares. Confirm the new year’s California treatment of a line 18c expense before enabling the [basis and passive sequence](finance-annual-rules.md#annual-tax-on-a-partnership-loss). Run the expense, excess, zero-basis and sign-change scenarios with the new forms.
 
 ## 2. Review changes before copying any 2025 behavior
@@ -108,7 +109,7 @@ The configuration table also compares individual workflows inside the two assemb
 | Inventory | 2025 | 2026 |
 | --- | --- | --- |
 | TaxPrep rule revision | 7 | 1 |
-| Forms revision | 28 | 3 |
+| Forms revision | 29 | 3 |
 | Pinned public sources | 37 | 13 |
 | Partnership interview | reviewed r5 | absent |
 | Official transfer bundle | present | absent |
@@ -122,6 +123,7 @@ The configuration table also compares individual workflows inside the two assemb
 | Configuration | 2025 | 2026 | Next review |
 | --- | --- | --- | --- |
 | Business · `annualTax` | `fixed-profit-or-loss-shares-v2` | absent | Review for 2026 |
+| Business · `cashLoss` | `current-nonfarm-fixed-v1` | absent | Review for 2026 |
 | Business · `federal` | 4 entries | absent | Review for 2026 |
 | Business · `federalStatements` | 2 entries | absent | Review for 2026 |
 | Business · `filingCenter` | `partnership-item-c-v1` | absent | Review for 2026 |

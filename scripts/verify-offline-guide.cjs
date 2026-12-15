@@ -1513,6 +1513,24 @@ async function verifyServices(page,business,annual=false,loss=false) {
     await page.locator("#review").click();
     assert.equal(await page.locator("#documents details").count(),0);
     await confirmation.check();
+    const cash=page.locator("#cashMethod select");
+    assert.equal(await cash.count(),loss?3:0);
+    if(loss) {
+        const rejected=async pattern=>{
+            await page.locator("#review").click();
+            assert.match(await page.locator("#error").innerText(),pattern);
+            assert(await page.locator("#result").isHidden());
+            assert.equal(await page.locator("#downloads button").count(),0);
+        };
+        await rejected(/section 448/);
+        await cash.nth(0).selectOption("current");
+        await cash.nth(1).selectOption("other");
+        await rejected(/member 2/);
+        await cash.nth(2).selectOption("limited");
+        await rejected(/40% of losses exceeds 35%/);
+        await cash.nth(2).selectOption("exception");
+        assert.match(await page.locator("#cashMethod [role=status]").innerText(),/0% counted/);
+    }
     await page.locator("#review").click();
     assert.equal(await page.locator("#error").innerText(),"");
     if(business) {
@@ -1542,6 +1560,12 @@ async function verifyServices(page,business,annual=false,loss=false) {
         assert(zip.includes("Federal/"+key+"-review.pdf"));
     await savePrint(page,"US",undefined,business);
     await savePrint(page,"CA",undefined,business);
+    if(loss) {
+        await cash.nth(1).selectOption("limited");
+        assert(await page.locator("#result").isHidden());
+        await page.locator("#clear").click();
+        for(const c of await cash.all()) assert.equal(await c.inputValue(),"");
+    }
     await confirmation.uncheck();
     assert(await page.locator("#result").isHidden());
 }

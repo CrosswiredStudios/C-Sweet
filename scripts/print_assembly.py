@@ -210,6 +210,13 @@ def validate(profile, business=False):
     names = [row["kind"] for row in us + state]
     require(len(names) == len(set(names)), "Ambiguous document order")
     if business:
+        cash = rules["cashLoss"]
+        require(cash["method"] == "current-nonfarm-fixed-v1" and cash["lossPercent"] == ["J2", "J3"] and
+                type(cash["limitBasisPoints"]) is int and 0 < cash["limitBasisPoints"] < 10000 and
+                cash["instructions"] == f"https://www.irs.gov/pub/irs-prior/i1065--{rules['year']}.pdf#page=7" and
+                cash["regulation"] == "https://www.law.cornell.edu/cfr/text/26/1.448-2" and
+                cash["management"] == "https://www.law.cornell.edu/uscode/text/26/1256",
+                "Check the cash method loss test")
         center = rules["filingCenter"]
         require(center["method"] == "partnership-item-c-v1" and center["field"] == "center" and
                 center["state"] == "CA" and center["electronic"] == "e-file" and

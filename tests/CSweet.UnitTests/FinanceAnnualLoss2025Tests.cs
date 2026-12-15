@@ -144,6 +144,14 @@ public sealed partial class BankAccountsRenderingTests
         }
         if (business)
         {
+            var cash = kit.GetProperty("assembly").GetProperty("cashLoss");
+            Assert.Equal(3500, cash.GetProperty("limitBasisPoints").GetInt32());
+            Assert.Equal("J2", cash.GetProperty("lossPercent")[0].GetString());
+            Assert.Equal("J3", cash.GetProperty("lossPercent")[1].GetString());
+            Assert.Equal(50, Number("K1-01", "J0"));
+            Assert.Equal(60, Number("K1-01", "J2"));
+            Assert.Equal(40, Number("K1-02", "J3"));
+            Assert.False(kit.TryGetProperty("cashReview", out _));
             var center = kit.GetProperty("assembly").GetProperty("filingCenter");
             Assert.Equal("e-file", center.GetProperty("electronic").GetString());
             Assert.Equal("Ogden, UT", center.GetProperty("paper").GetString());

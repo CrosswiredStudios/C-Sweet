@@ -247,6 +247,12 @@ For **Member review copies**, enter identity locally in step 3 and review each m
 
 The original kit keeps byte-identical blank agency PDFs. The separate review downloads append editable values and printable marks to those originals. Inspect the actual printed pages before use. A successful calculation or download does not establish filing eligibility. Review the [IRS instructions](https://www.irs.gov/pub/irs-prior/i1040gi--2025.pdf) and [California instructions](https://www.ftb.ca.gov/forms/2025/2025-540-instructions.html) before signing, attaching schedules and W-2 copies, paying or mailing. File only the verified, completed agency returns. Print substitutes and electronic submission require separate review under the [IRS specifications](https://www.irs.gov/forms-pubs/about-publication-1167) and [FTB substitute forms program](https://www.ftb.ca.gov/tax-pros/efile/substitute-forms.html).
 
+### Cash accounting for a 2025 LLC with a loss
+
+Select **Cash method · Section 448 loss test** in the updated LLC guide for a nonfarm cash business with reconciled books and fixed loss percentages. Check that the federal loss and item J loss shares match the test. Review the [2025 Form 1065 instructions, page 7](https://www.irs.gov/pub/irs-prior/i1065--2025.pdf#page=7), [Treasury regulation 1.448-2](https://www.law.cornell.edu/cfr/text/26/1.448-2) and [active management exceptions](https://www.law.cornell.edu/uscode/text/26/1256). Classify each interest independently. The guide stops above 35% allocated to limited partners and limited entrepreneurs after verified exceptions. Complete any prior-year election, uncertain classification, differing loss computation or accounting method change separately. Verify all other cash accounting requirements.
+
+For a member receiving both the California annual tax adjustment and a gross receipts statement, regenerate the kit with Finance forms revision 29 or later. Check both amounts on that member’s single California supplement. Replace outdated working downloads and keep the other members' copies private.
+
 ### Reviewing 2025 rental losses
 
 Enter the property worksheets and final K-1s first. In a personal 2025 interview, expand **2024 suspended losses** during a rental or K-1 question or the final records review. Use the amounts for one continuing activity and one recipient at a time. Check both 2024 returns. Never use a combined loss total for each row.
