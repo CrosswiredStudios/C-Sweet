@@ -1,5 +1,8 @@
 {
   "year": 2025,
+  "MemberReceiptFields": {
+    "CAK1": [{"page": 3, "columns": {"*Fed": 274, "*CA": 449}, "rows": {"20c": 681}}]
+  },
   "SocialSecurityFields": {
     "S3": [{"page": 1, "columns": {"*": 540}, "rows": {"11": 462}}]
   },

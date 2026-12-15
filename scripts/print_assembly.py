@@ -192,8 +192,15 @@ def validate(profile, business=False):
             require(row.get("perMember", False) is member and "instances" not in row and
                     (not member or not (row.get("keep") or row.get("populatedOnly"))),
                     "Check complete member forms")
-            require(row.get("memberStatement") == ("StatementA" if row["kind"] == "K1" else None),
+            require(row.get("memberStatement") == {"K1": "StatementA", "CAK1": "CAReceipts"}.get(row["kind"]),
                     "Check member attachment")
+        receipts = rules["memberReceipts"]
+        require(receipts["method"] == "year-end-interest-v1" and receipts["line"] == "20c" and
+                receipts["columns"] == ["20cFed", "20cCA"] and receipts["marker"] == "See attached" and
+                receipts["zones"] == ["EZ", "LAMBRA", "MEA", "TTA"] and
+                set(profile["MemberReceiptFields"]) == {"CAK1"} and
+                set(profile["MemberReceiptFields"]["CAK1"]) == set(receipts["columns"]),
+                "Check member receipts and supplemental columns")
         require(rules["federalStatements"] == ["ScheduleK-20c"] and
                 rules["stateStatements"] == ["CA568-B21"], "Check return statements")
     for kind, labels in rules.get("lineLabels", {}).items():

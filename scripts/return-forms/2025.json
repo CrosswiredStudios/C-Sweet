@@ -1,7 +1,7 @@
 {
   "Year": 2025,
   "Schema": 1,
-  "Revision": 15,
+  "Revision": 16,
   "PersonalAssembly": {
     "year": 2025, "revision": 8,
     "socialSecurity": {"method": "w2-excess-v1", "employeeBps": 620},
@@ -98,7 +98,14 @@
     "federalCopyExceptions":["A","B"]
   },
   "BusinessAssembly": {
-    "year": 2025, "revision": 1,
+    "year": 2025, "revision": 2,
+    "memberReceipts": {
+      "method": "year-end-interest-v1",
+      "line": "20c",
+      "marker": "See attached",
+      "columns": ["20cFed", "20cCA"],
+      "zones": ["EZ", "LAMBRA", "MEA", "TTA"]
+    },
     "federal": [
       {"kind":"1065", "pages":6},
       {"kind":"K1", "pages":1, "perMember":true, "memberStatement":"StatementA"},
@@ -107,7 +114,7 @@
     ],
     "state": [
       {"kind":"CA568", "pages":7},
-      {"kind":"CAK1", "pages":4, "perMember":true}
+      {"kind":"CAK1", "pages":4, "perMember":true, "memberStatement":"CAReceipts"}
     ],
     "federalStatements":["ScheduleK-20c"],
     "stateStatements":["CA568-B21"]
@@ -220,6 +227,7 @@
       "deposit2":[5,14], "route2":[5,15], "checking2":[5,16,"Yes"], "savings2":[5,17,"Yes"], "account2":[5,18]
     }
   },
+  "MemberReceiptFields": {"CAK1": {"20cFed":[3,91],"20cCA":[3,92]}},
   "SocialSecurityFields": {"S3": {"11":[1,27]}},
   "DependentFields": {
     "1040": {

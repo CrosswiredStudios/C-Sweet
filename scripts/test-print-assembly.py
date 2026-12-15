@@ -51,13 +51,16 @@ class AnnualPrintOrder(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate(self.profile)
 
-    def test_printed_child_columns_reject_same_type_swaps(self):
+    def test_printed_columns_reject_same_type_swaps(self):
         from return_form_layout import load, verify_boxes
-        centres = load(2025, "DependentFields")
-        self.assertEqual(42, sum(map(len, centres.values())))
-        for form, first, other in [("1040", "disabled0", "student0"), ("1040", "ctc0", "ctc1"),
-                                    ("EIC", "birth00", "birth01"), ("CA540", "ssn0", "ssn1")]:
-            fields = self.profile["DependentFields"][form]
+        child = "DependentFields"
+        self.assertEqual(42, sum(map(len, load(2025, child).values())))
+        for section, form, first, other in [
+                (child, "1040", "disabled0", "student0"), (child, "1040", "ctc0", "ctc1"),
+                (child, "EIC", "birth00", "birth01"), (child, "CA540", "ssn0", "ssn1"),
+                ("MemberReceiptFields", "CAK1", "20cFed", "20cCA")]:
+            centres = load(2025, section)
+            fields = self.profile[section][form]
             addresses = {key: tuple(entry[:2]) for key, entry in fields.items()}
             widgets = {addresses[key]: (key, {"/Rect": [x-1, 791-y, x+1, 793-y]})
                        for key, (_, x, y) in centres[form].items()}
@@ -125,6 +128,30 @@ class AnnualPrintOrder(unittest.TestCase):
         self.profile["BusinessAssembly"]["federal"][1]["memberStatement"] = "ScheduleK-20c"
         with self.assertRaisesRegex(ValueError, "member attachment"):
             PrintAssembly(self.profile)
+
+    def test_california_member_supplement(self):
+        rules = self.profile["BusinessAssembly"]
+        for key, bad in (("columns", ["20cCA"]), ("method", "net"), ("marker", "0"), ("zones", [])):
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "member receipts"):
+                profile = json.loads(json.dumps(self.profile))
+                profile["BusinessAssembly"]["memberReceipts"][key] = bad
+                validate(profile, business=True)
+        rules["state"][1].pop("memberStatement")
+        with self.assertRaisesRegex(ValueError, "member attachment"):
+            validate(self.profile, business=True)
+
+    def test_california_marker_rejects_changed_actions(self):
+        from types import SimpleNamespace
+        from official_pdf import member_marker
+        name = "Sch K-1 (568) Form - 3089"
+        fmt = {"/JS": 'AFNumber_Format(0, 0, 0, 0, "", true);', "/S": "/JavaScript"}
+        key = {"/JS": 'AFNumber_Keystroke(0, 0, 0, 0, "", true);', "/S": "/JavaScript"}
+        for actions in ({"/F": fmt}, {"/F": fmt, "/K": key, "/V": key},
+                        {"/F": key, "/K": fmt}, {"/F": fmt, "/K": {**key, "/JS": "changed"}}):
+            obj = {"/AA": actions, "/T": name, "/MaxLen": 12, "/FT": "/Tx"}
+            field = SimpleNamespace(indirect_reference=SimpleNamespace(get_object=lambda: obj))
+            with self.subTest(actions=actions), self.assertRaisesRegex(ValueError, "FTB supplemental"):
+                member_marker(field, {}, name)
 
     def test_wrong_statement_destination(self):
         rules = self.profile["BusinessAssembly"]

@@ -496,6 +496,16 @@ public sealed partial class BankAccountsRenderingTests
         Assert.Equal(7, assembly.GetProperty("state")[0].GetProperty("pages").GetInt32());
         Assert.True(assembly.GetProperty("state")[1].GetProperty("perMember").GetBoolean());
         Assert.Equal("CA568-B21", assembly.GetProperty("stateStatements")[0].GetString());
+        Assert.Equal("CAReceipts", assembly.GetProperty("state")[1].GetProperty("memberStatement").GetString());
+        var receiptRule = assembly.GetProperty("memberReceipts");
+        Assert.Equal("year-end-interest-v1", receiptRule.GetProperty("method").GetString());
+        Assert.Equal("See attached", receiptRule.GetProperty("marker").GetString());
+        var memberMap = data.RootElement.GetProperty("maps").GetProperty("CAK1");
+        Assert.Equal(new[] { "Sch K-1 (568) Form - 3089", "Sch K-1 (568) Form - 3090" },
+            receiptRule.GetProperty("columns").EnumerateArray().Select(k => memberMap.GetProperty(k.GetString()!)[0].GetString()));
+        Assert.False(data.RootElement.TryGetProperty("memberReceipts", out _));
+        Assert.Contains("MemberReceipts.mount", text);
+        Assert.DoesNotContain("__OFFLINE_MEMBER_RECEIPTS__", text);
         Assert.False(assembly.TryGetProperty("federalCopyExceptions", out _));
         Assert.Contains("TaxPdf.printSets(data,docs,retained,attachments)", text);
         foreach (var key in new[] { "\"M2_1\":10000", "\"M2_2a\":2000", "\"M2_6a\":6000", "\"M2_9\":26000",

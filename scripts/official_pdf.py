@@ -97,6 +97,18 @@ def dataset_plan(kind, packets, bindings, fields):
     return dict(id=stream.indirect_reference.idnum, raw=raw, slots=slots)
 
 
+def member_marker(field, plan, name):
+    # The FTB requires literal text in two numeric cells. Suppress exactly
+    # these two number actions only in the incremental review update.
+    obj = field.indirect_reference.get_object()
+    require(obj.get("/T") == name and obj.get("/MaxLen") == 12 and "/Kids" not in obj and
+            obj.get("/FT") == "/Tx" and set(obj["/AA"]) == {"/K", "/F"}, "Check FTB supplemental cell")
+    for key, fn in (("/K", "Keystroke"), ("/F", "Format")):
+        require(dict(obj["/AA"][key]) == {"/S": "/JavaScript",
+                "/JS": f'AFNumber_{fn}(0, 0, 0, 0, "", true);'}, "Check FTB supplemental formatting")
+    plan["widgets"][0]["prefix"] = dictionary(obj, {"/AP", "/AS", "/V", "/AA"})
+
+
 def compile_plan(kind, raw, bindings):
     reader = PdfReader(BytesIO(raw), strict=True)
     trailer = reader.trailer
@@ -107,6 +119,12 @@ def compile_plan(kind, raw, bindings):
     pages = {w.idnum for page in reader.pages for w in (page["/Annots"] if "/Annots" in page else [])}
     lookup = reader.get_fields()
     fields = {label: field_plan(lookup[name], value, pages) for label, (name, value) in bindings.items()}
+    if kind == "CAK1":
+        for key, number in (("20cFed", "3089"), ("20cCA", "3090")):
+            name = "Sch K-1 (568) Form - " + number
+            require(bindings[key] == [name, None],
+                    "Check FTB supplemental binding")
+            member_marker(lookup[name], fields[key], name)
     prev = int(re.search(rb"startxref\s+(\d+)\s+%%EOF\s*\Z", raw)[1])
     plan = dict(size=int(trailer["/Size"]), prev=prev, root=trailer.raw_get("/Root").idnum,
                 info=trailer.raw_get("/Info").idnum, fileId=trailer["/ID"][0].original_bytes.hex(),

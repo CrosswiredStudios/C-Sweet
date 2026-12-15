@@ -21,7 +21,7 @@ BLANKS = {"B":"f1040sb", "A":"f1040sa", "CAAdj":"ca540-ca", "B2":"f1065sb2", "B1
           "CA568":"ca568", "CAK1":"ca568-k-1", "8582":"f8582", "CA3801":"ca3801"}
 NS = "{http://ns.adobe.com/xfdf/}"
 ARCHIVE_TEST = "".join(Path(__file__).with_name(file).read_text(encoding="utf-8")
-                       for file in ["verify-social-security.cjs", "verify-dependents.cjs", "verify-installments.cjs", "verify-residence.cjs", "verify-payments.cjs", "verify-refund.cjs", "verify-minimum-tax.cjs", "verify-care.cjs"]) + r"""
+                       for file in ["verify-member-receipts.cjs", "verify-social-security.cjs", "verify-dependents.cjs", "verify-installments.cjs", "verify-residence.cjs", "verify-payments.cjs", "verify-refund.cjs", "verify-minimum-tax.cjs", "verify-care.cjs"]) + r"""
 const checkArchives=async(data,docs,person)=>{
     const pages=attachmentPages(data,person);
     const fs=require("node:fs");
@@ -30,6 +30,7 @@ const checkArchives=async(data,docs,person)=>{
     }
     checkDependents(data,person);
     await checkSocialSecurity(data,person,save);
+    await checkMemberReceipts(data,person,save);
     checkInstallments(data);
     await checkResidence(data,person,save);
     await checkCare(data,person,save);
@@ -621,6 +622,8 @@ def verify_print_sets(target, sample, data, transfers, filled, render):
             if data["statements"]:
                 federal.append(f"StatementA-{i:02}")
             california.append(f"CAK1-{i:02}")
+            if f"CAReceipts-{i:02}" in filled:
+                california.append(f"CAReceipts-{i:02}")
         federal.extend(k for k in ("B1", "B2") if k in filled)
         if data["statements"]:
             federal.append("ScheduleK-20c")
@@ -909,6 +912,43 @@ def private_household(target, forms, sample, data, print_check):
     return filled
 
 
+def verify_member_receipts(target, forms, sample, data, print_check):
+    if sample != "books25":
+        return
+    target = Path(str(target) + ".receipts")
+    transfers = json.loads(Path(str(target) + ".json").read_text(encoding="utf-8"))
+    original = (forms / "ca568-k-1.pdf").read_bytes()
+    original_fields = PdfReader(io.BytesIO(original), strict=True).get_fields()
+    with zipfile.ZipFile(target) as archive:
+        filled = {Path(p).name.removesuffix("-review.pdf"): archive.read(p) for p in archive.namelist()}
+        for i, (amount, identity) in enumerate([("18,000.00", "123456789"), ("12,000.00", "234567890")]):
+            suffix = f"-{i+1:02}"
+            doc = "CAK1" + suffix
+            values = dict(unpack(et.fromstring(transfers[doc]).find(NS+"fields")))
+            verify_filled(original, filled[doc], values, doc, print_check)
+            fields = PdfReader(io.BytesIO(filled[doc]), strict=True).get_fields()
+            markers = {"Sch K-1 (568) Form - " + str(n) for n in (3089, 3090)}
+            for name in markers:
+                check(values[name] == "See attached", "missing supplemental reference")
+            for name, field in original_fields.items():
+                before = field.indirect_reference.get_object()
+                after = fields[name].indirect_reference.get_object()
+                check(("/AA" in after) == ("/AA" in before and name not in markers), "unexpected action change " + name)
+            path = "California/CAReceipts" + suffix + "-review.pdf"
+            text = statement_text(archive, path, print_check)
+            for phrase in ("Line 20c", "Test LLC", f"Partner {i+1}", identity, amount, "EZ, LAMBRA, MEA, TTA"):
+                check(phrase in text, "missing supplemental detail " + phrase)
+            check(len(re.findall(r"(?<![\d,])0\.00\b", text)) == 2, "zone statement amounts")
+            with zipfile.ZipFile(str(target) + ".member-" + str(i)) as single:
+                check(set(single.namelist()) == {path, "California/" + doc + "-review.pdf",
+                      "Federal/K1" + suffix + "-review.pdf", "Federal/StatementA" + suffix + "-review.pdf"},
+                      "unexpected California member archive")
+                check(single.read(path) == archive.read(path), "incorrect member statement")
+                check(("123456789" if i else "234567890") not in text and
+                      ("18,000.00" if i else "12,000.00") not in text, "other member disclosure")
+    verify_print_sets(target, sample + "-receipts", data, transfers, filled, print_check)
+
+
 def verify_payroll_forms(target, forms, sample, data, print_check):
     if sample not in ("payroll-credit25", "payroll-extension25", "payroll-household25"):
         return
@@ -1068,6 +1108,7 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
         "__OFFLINE_DEPENDENTS__", SOURCE.with_name("OfflineDependents.js").read_text(encoding="utf-8")).replace(
         "__OFFLINE_RESIDENCE__", SOURCE.with_name("OfflineResidence.js").read_text(encoding="utf-8")).replace(
         "__OFFLINE_PARTNER_NOTICE__", SOURCE.with_name("OfflinePartnerNotice.js").read_text(encoding="utf-8")).replace(
+        "__OFFLINE_MEMBER_RECEIPTS__", SOURCE.with_name("OfflineMemberReceipts.js").read_text(encoding="utf-8")).replace(
         "__OFFLINE_SOCIAL_SECURITY__", SOURCE.with_name("OfflineSocialSecurity.js").read_text(encoding="utf-8")).replace(
         "__OFFLINE_INSTALLMENTS__", SOURCE.with_name("OfflineInstallments.js").read_text(encoding="utf-8")).replace(
         "__OFFLINE_RENTER__", SOURCE.with_name("OfflineRenterCredit.js").read_text(encoding="utf-8")).replace(
@@ -1104,6 +1145,12 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
             runner = Path(root) / "verify.cjs"
             runner.write_text(script.split("\nfunction start()")[0] + ARCHIVE_TEST + (ROSTER_TEST if roster else TEST), encoding="utf-8")
             target = Path(root) / "review.zip"
+            if sample == "books25":
+                for peer in ("household", "south"):
+                    with zipfile.ZipFile(folder / f"official-{peer}25.zip") as source:
+                        page_text = source.read("Start.html").decode()
+                        payload = re.search(r'<script type="application/json" id="source">([^<]+)</script>', page_text).group(1)
+                        Path(str(target) + "." + peer).write_text(payload, encoding="utf-8")
             result = subprocess.run(["node", str(runner), str(target), sample], input=raw, text=True, encoding="utf-8",
                                     capture_output=True, timeout=30)
             check(result.returncode == 0, f"{sample} offline checks: {result.stderr[-1200:]}")
@@ -1116,6 +1163,7 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
             statements = check_archive(target, data, filled, print_check, sample in ("books25","members25")) if data["business"] else {}
             verify_print_sets(target, sample, data, transfers, filled | statements, print_check)
             verify_payments(target, forms, sample, data, print_check)
+            verify_member_receipts(target, forms, sample, data, print_check)
             verify_payroll_forms(target, forms, sample, data, print_check)
             verify_care(target, forms, sample, data, print_check)
             verify_minimum_tax(target, forms, sample, data, print_check)

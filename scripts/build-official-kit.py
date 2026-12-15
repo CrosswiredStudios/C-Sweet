@@ -331,7 +331,7 @@ def bindings(kind, raw, review):
                 raise ValueError("Check provider type")
     for key, entry in PROFILE["DepositFields"].get(kind, {}).items():
         widget(key, *entry)
-    for section in ("DependentFields", "SocialSecurityFields"):
+    for section in ("DependentFields", "SocialSecurityFields", "MemberReceiptFields"):
         if kind not in PROFILE[section]:
             continue
         # Two adjacent boxes often share the exact type and export value.
@@ -341,7 +341,7 @@ def bindings(kind, raw, review):
         widgets = {(p, i): (key, doc.pages[p - 1]["/Annots"][i].get_object())
                    for key, (p, i) in addresses.items()}
         return_form_layout.verify_boxes(kind, addresses, widgets, expected)
-    for section in ("FilingFields", "DependentFields", "SocialSecurityFields"):
+    for section in ("FilingFields", "DependentFields", "SocialSecurityFields", "MemberReceiptFields"):
         for key, entry in PROFILE[section].get(kind, {}).items():
             widget(key, *entry)
             if any(label != key and name == result[key][0] for label, (name, _) in result.items()):

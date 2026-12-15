@@ -71,6 +71,9 @@ const TaxPdf = (() => {
   }
   function validateEntry(data,kind,plan,key,name,value) {
     const field=plan.fields[key], binding=data.maps[kind][key];
+    if(kind==="CAK1" && data.assembly.memberReceipts.columns.includes(key) &&
+        (!data.memberReceipts || value!==data.assembly.memberReceipts.marker))
+      throw Error("Check the California supplemental marker.");
     if(!field || !binding || name!==binding[0] || typeof value!=="string" || !value.length ||
        (field.state && value!==binding[1])) throw Error("Unexpected field or selection.");
     if(!field.state && (!/^[\x20-\x7e\u00c0-\u00ff\n]+$/.test(value) ||
@@ -172,7 +175,8 @@ const TaxPdf = (() => {
       if(!Number.isSafeInteger(amount)) throw Error("Recheck whole-dollar statement amounts.");
       const baseline=y-31-i*31;
       text(label,60,baseline,335,11);
-      text(amount.toLocaleString("en-US"),552,baseline,145,11,navy,true);
+      const display=spec.cents?(amount/100).toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2}):amount.toLocaleString("en-US");
+      text(display,552,baseline,145,11,navy,true);
       rule(baseline-10);
     });
     rule(85,0.7,accent);
@@ -230,6 +234,7 @@ const TaxPdf = (() => {
       {type:"application/zip"});
   }
   function bundle(data, docs, attachments=[]) {
+    MemberReceipts.verify(data,docs,attachments);
     return archive(data,append=>{
       for(const [doc,entries] of Object.entries(docs)) append(doc,fill(data,doc,entries));
       for(const page of attachments) append(page.id,statement(page));
@@ -259,6 +264,7 @@ const TaxPdf = (() => {
       if((data.caseTitle!==title && !data.caseTitle.startsWith(title+" ")) ||
           !docs["1065"] || !docs.CA568 || !rules.federalStatements || !rules.stateStatements)
         throw Error("Check the partnership forms and assembly edition.");
+      MemberReceipts.verify(data,docs,attachments);
       checkBusinessSet(data,docs,statements);
     } else if(data.caseTitle!=="personal "+rules.year || !docs["1040"] || !docs.CA540 ||
         Object.keys(docs).length!==Object.keys(data.lines).length || statements.size)

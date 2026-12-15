@@ -530,6 +530,27 @@ async function verify(page, sample) {
         await page.locator("#amtReceipts").fill("1000000");
         assert(await page.locator("#amtIncome").isHidden());
         assert.equal(await page.locator("#amtIncome").inputValue(),"");
+        if(sample==="basis25") {
+            const field=id=>page.locator("#"+id);
+            await field("amtItemize").check();
+            assert.equal(await field("amtReceipts").inputValue(),"");
+            assert(!(await field("amtReceipts").isEditable()));
+            const sources=page.locator("input[id^=amtSource]");
+            const count=await sources.count();
+            assert(count>=3);
+            for(let i=0;i<count-1;i++) await sources.nth(i).fill(i?"0":"18000");
+            assert(await field("amtIncome").isHidden());
+            await sources.last().fill("981999.99");
+            assert.equal(await field("amtReceipts").inputValue(),"999999.99");
+            await field("amtIncome").fill("8000");
+            assert.match(await field("minimumTax").innerText(),/exclusion \$8,000/);
+            await sources.last().fill("982000");
+            assert(await field("amtIncome").isHidden());
+            assert.equal(await field("amtIncome").inputValue(),"");
+            await field("amtItemize").uncheck();
+            assert.equal(await field("amtReceipts").inputValue(),"");
+            assert.equal(await sources.first().inputValue(),"");
+        }
         await page.locator("#amtTrade").selectOption("none");
     }
     const error = page.locator("#error");
@@ -897,6 +918,39 @@ async function verify(page, sample) {
             assert(!zip.includes(Buffer.from(i?"123456789":"234567890").toString("hex")));
             assert(!zip.includes("ScheduleK-20c") && !zip.includes("B2-review") && !zip.includes("Start.html"));
         }
+        if(!electing) {
+            const field=id=>page.locator("#"+id);
+            await field("receiptMode").selectOption("direct");
+            assert(await output.isHidden());
+            assert.equal(await field("receiptShare0").inputValue(),"18000.00");
+            assert.equal(await field("receiptShare1").inputValue(),"12000.00");
+            await review.click();
+            assert.match(await error.innerText(),/Confirm the California member receipts/);
+            await field("receiptVerified").check();
+            await review.click();
+            assert.equal(await error.innerText(),"");
+            assert.equal((await saveForm(page,"CAK1-01")).match(/See attached/g).length,2);
+            await savePrint(page,"CA",18,true);
+            const all=await download(page,page.locator("#downloads button"),"2025-LLC-review.zip");
+            const one=await download(page,copies.first(),"2025-member-01-review.zip");
+            for(const n of ["01","02"]) {
+                const name="California/CAReceipts-"+n+"-review.pdf";
+                assert(all.includes(name));
+                assert.equal(one.includes(name),n==="01");
+            }
+            assert(!one.includes(Buffer.from("234567890").toString("hex")));
+            await field("receiptMode").selectOption("entered");
+            assert(await output.isHidden());
+            assert(!(await field("receiptVerified").isChecked()));
+            await field("receiptShare0").fill("18000");
+            await field("receiptShare1").fill("12000");
+            await field("receiptVerified").check();
+            await field("receiptShare1").fill("12000.01");
+            assert(!(await field("receiptVerified").isChecked()));
+            assert(await field("receiptVerified").isDisabled());
+            await review.click();
+            assert(await output.isHidden());
+        }
         if(electing) {
             const b1=await saveForm(page,"B1");
             assert.match(b1,/Partner Two/);
@@ -975,6 +1029,8 @@ async function verify(page, sample) {
     assert.equal(await page.locator("#pdfError").textContent(), "");
     assert.equal(await choice.inputValue(), "");
     if (business) {
+        assert.equal(await page.locator("#receiptMode").inputValue(),"separate");
+        assert.equal(await page.locator("#receiptShare0").inputValue(),"");
         assert.equal(await page.locator("#scheduleBMode").inputValue(),"manual");
         assert(await page.locator("#scheduleBChecks").isHidden());
         assert.equal(await page.locator("#b33").inputValue(),"");
