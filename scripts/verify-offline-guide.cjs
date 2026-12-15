@@ -1405,6 +1405,7 @@ async function verifyServices(page,business,annual=false,loss=false) {
     const activity=page.locator("#activity");
     const detail=await activity.innerText();
     if(loss) {
+        assert(/box 14 · A net earnings or loss .*8,000.00/.test(detail));
         assert(detail.includes("Line 18c nondeductible expense $480.00"));
         assert(detail.includes("Line 18c nondeductible expense $320.00"));
     } else if(business) {

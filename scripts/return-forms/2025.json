@@ -1,7 +1,7 @@
 {
   "Year": 2025,
   "Schema": 1,
-  "Revision": 24,
+  "Revision": 25,
   "PersonalAssembly": {
     "year": 2025, "revision": 11,
     "partnershipLoss": {
@@ -105,7 +105,12 @@
     "federalCopyExceptions":["A","B"]
   },
   "BusinessAssembly": {
-    "year": 2025, "revision": 7,
+    "year": 2025, "revision": 8,
+    "nonfarmEarnings": {
+      "method": "ordinary-share-or-zero-v2",
+      "net": "14a", "gross": "14c", "totalNet": "K14a", "totalGross": "K14c",
+      "ordinary": "1", "services": "4c", "receipts": "1c"
+    },
     "memberInstructions": {
       "method": "member-instructions-v1",
       "federal": {

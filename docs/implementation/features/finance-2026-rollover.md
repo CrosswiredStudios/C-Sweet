@@ -62,6 +62,7 @@ For each row, confirm the agency sources, interview questions, calculation and l
 - [ ] **Partner outside basis** · Follow the [basis checks](finance-annual-rules.md#2025-partnership-losses). Compare both opening balances and every cash movement. Verify independent closing basis, basis suspensions and passive losses even when state and federal totals agree. Keep prior basis suspensions separate until the release calculation and reporting are supported.
 - [ ] **Allocation rows** · Follow the [annual allocation row checks](finance-annual-rules.md#annual-allocation-rows) for Form 8582 and FTB 3801. Verify the number and printed order of rows for each year. Include two rentals and two losing partnerships, different state activity counts and overflows.
 - [ ] **Separate passive balances** · Follow the [annual passive loss checks](finance-annual-rules.md#annual-passive-loss-checks). Reconcile both jurisdictions’ prior balances, service payments, K-1 offsets and the new ending balances by activity.
+- [ ] **K-1 box 14** · Review the [nonfarm self-employment worksheet](finance-annual-rules.md#nonfarm-self-employment-items) and the target year’s member classifications. Test net losses, zero earnings, gross income and mixed treatment on the same roster.
 - [ ] **Partner and member instructions** · Replace both sources and check every reported item against the new year’s instructions. Run the [private download checks](finance-annual-rules.md#recipient-instructions) before releasing any member copies.
 - [ ] **California LLC annual tax** · Follow the [annual tax checks](finance-annual-rules.md#california-annual-tax-checks). Reconcile the business, each resident member and the household. Retest corrections, statement privacy and the separate payment record.
 - [ ] **Guaranteed payments for services** · Follow the [annual service payment checks](finance-annual-rules.md#annual-service-payment-checks). Recheck 2026 boxes 4, 14 and 19, federal and California expense lines, both capital reconciliations and the section 199A exclusions. Verify two separate spouse transfers, one member without a payment and a correction. Keep unreviewed service or capital payments outside the official transfer.
@@ -104,7 +105,7 @@ The configuration table also compares individual workflows inside the two assemb
 | Inventory | 2025 | 2026 |
 | --- | --- | --- |
 | TaxPrep rule revision | 7 | 1 |
-| Forms revision | 24 | 3 |
+| Forms revision | 25 | 3 |
 | Pinned public sources | 37 | 13 |
 | Partnership interview | reviewed r5 | absent |
 | Official transfer bundle | present | absent |
@@ -122,6 +123,7 @@ The configuration table also compares individual workflows inside the two assemb
 | Business · `federalStatements` | 2 entries | absent | Review for 2026 |
 | Business · `memberInstructions` | `member-instructions-v1` | absent | Review for 2026 |
 | Business · `memberReceipts` | `year-end-interest-v1` | absent | Review for 2026 |
+| Business · `nonfarmEarnings` | `ordinary-share-or-zero-v2` | absent | Review for 2026 |
 | Business · `servicePayments` | `ordinary-services-v1` | absent | Review for 2026 |
 | Business · `state` | 2 entries | absent | Review for 2026 |
 | Business · `stateStatements` | 1 entry | absent | Review for 2026 |

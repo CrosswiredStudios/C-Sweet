@@ -219,7 +219,7 @@ public static partial class ReturnForms2026
         {
             if (row.Split(':') is not [var net, var gross]) throw Invalid();
             var member = result[$"K1-{i+1:00}"];
-            decimal earned = Whole(net), receipts = Whole(gross);
+            decimal earned = SignedWhole(net), receipts = Whole(gross);
             if (earned > receipts || (earned != 0 || member["4c"] != 0) && earned != member["1"] + member["4c"])
                 throw Invalid();
             a += member["14a"] = earned;

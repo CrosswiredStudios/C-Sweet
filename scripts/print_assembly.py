@@ -209,6 +209,10 @@ def validate(profile, business=False):
             "1065": {"M1_3", "M2_7", "M2_7label"}, "CA568": {"4ad", "4cd", "M1_3"},
             "CAK1": {"4ad", "4cd"}
         }, "Check guaranteed services and tax capital reconciliation")
+        require(rules["nonfarmEarnings"] == {
+            "method":"ordinary-share-or-zero-v2", "net":"14a", "gross":"14c",
+            "totalNet":"K14a", "totalGross":"K14c", "ordinary":"1", "services":"4c", "receipts":"1c"
+        }, "Check nonfarm earnings and gross income codes")
         validate_member_instructions(rules["memberInstructions"], profile["Year"])
         receipts = rules["memberReceipts"]
         require(receipts["method"] == "year-end-interest-v1" and receipts["line"] == "20c" and

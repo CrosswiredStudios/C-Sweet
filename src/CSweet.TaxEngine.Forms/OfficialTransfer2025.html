@@ -732,6 +732,7 @@ function xfdf(doc,entries) {
   return '<?xml version="1.0" encoding="UTF-8"?><xfdf xmlns="http://ns.adobe.com/xfdf/" xml:space="preserve"><f href="'+doc+'.pdf"/><fields>'+xml(root)+'</fields></xfdf>';
 }
 function businessSummary(data,el,put,money) {
+  verifyNonfarmEarnings(data);
   el("scope").textContent="C-SWEET  /  PARTNERSHIP  /  2025";
   el("summary").textContent=data.caseTitle+" · California LLC · Form 1065 and Form 568 · "+data.members.length+" members";
   el("jobsTitle").textContent="1   Reconcile this LLC";
@@ -744,7 +745,7 @@ function businessSummary(data,el,put,money) {
     const member=data.lines[memberCopy("K1",i)];
     put(box,"p","Member "+(i+1)+" · "+alias+" · Box 1 "+money(member["1"]));
     if(member["4a"]) put(box,"p","Boxes 4a and 4c · services "+money(member["4a"])+". Verify box 14 independently. Keep these payments separate from distributions and Statement A.");
-    if(member["14a"]!==undefined) put(box,"p","K-1 box 14 · A net earnings "+money(member["14a"])+" · C gross nonfarm income "+money(member["14c"]));
+    if(member["14a"]!==undefined) put(box,"p","K-1 box 14 · A net earnings or loss "+money(member["14a"])+" · C gross nonfarm income "+money(member["14c"]));
     if(data.statements.length) {
       const q=data.statements[i];
       put(box,"p","Box 20 · Z* STMT · Section 199A before partner adjustments · Ordinary income "+money(q.Ordinary)+" · W-2 wages "+money(q.Wages)+" · UBIA "+money(q.Ubia));
@@ -898,6 +899,28 @@ function attachmentPages(data,person) {
   return pages;
 }
 
+// Recheck the complete worksheet before generating member or LLC copies.
+// Keep the signed net amount separate from gross nonfarm income.
+function verifyNonfarmEarnings(data) {
+  const p=data.assembly.nonfarmEarnings, entity=data.lines["1065"];
+  if(p?.method!=="ordinary-share-or-zero-v2") throw Error("Check the nonfarm earnings method.");
+  const supplied=Object.hasOwn(entity,p.totalNet);
+  let net=0, gross=0;
+  for(const i of data.members.keys()) {
+    const row=data.lines[memberCopy("K1",i)];
+    const a=row[p.net], c=row[p.gross], services=row[p.services]||0;
+    if(!supplied && a===undefined && c===undefined && !services) continue;
+    if(!supplied || !Number.isSafeInteger(a) || !Number.isSafeInteger(c) || c<0 || a>c ||
+       ((a!==0 || services!==0) && a!==row[p.ordinary]+services))
+      throw Error("Check Schedule K-1 box 14 for member "+(i+1)+".");
+    net+=a;
+    gross+=c;
+  }
+  if(supplied!==Object.hasOwn(entity,p.totalGross) || supplied &&
+      (net!==entity[p.totalNet] || gross!==entity[p.totalGross] || gross!==entity[p.receipts]))
+    throw Error("Reconcile each box 14 amount with Schedule K.");
+}
+
 // Recipient pages use edition text and item presence only. Do not pass a
 // company, a person, a dollar amount or an identifier to the page renderer.
 function memberInstructions(data,i) {
@@ -931,6 +954,7 @@ function memberInstructions(data,i) {
 function memberBundle(data,docs,person,i) {
   if(!data.business || !Number.isInteger(i) || i<0 || i>=data.members.length || !person ||
       person.members.length!==data.members.length) throw Error("Select a reviewed member with identity.");
+  verifyNonfarmEarnings(data);
   const member=person.members[i], company=person.company;
   const fed=memberCopy("K1",i), ca=memberCopy("CAK1",i);
   function match(doc,key,value) {

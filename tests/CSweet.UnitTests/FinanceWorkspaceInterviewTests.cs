@@ -270,6 +270,12 @@ public sealed partial class BankAccountsRenderingTests
             await renderer.Select(member, 2, "12000", "oninput");
             await renderer.Click(member, "Review worksheet");
             Assert.True(renderer.HasInput(entity.Id, "partner beta se 8000 12000"));
+            await renderer.Select(member, 1, "-8000", "oninput");
+            await renderer.Select(member, 2, "-12000", "oninput");
+            Assert.True(renderer.Disabled(member, "Review worksheet"));
+            await renderer.Select(member, 2, "12000", "oninput");
+            await renderer.Click(member, "Review worksheet");
+            Assert.True(renderer.HasInput(entity.Id, "partner beta se -8000 12000"));
             prompt = FormReply("statement-question25", Step("partner statement").Replace("personal 2025", "business 2025 north"));
             panel = await renderer.RenderTools(entity.Instance, prompt);
             member = renderer.Child<FinanceTaxOrganizer>(renderer.Child<FinanceTaxInterview>(panel).Id).Id;

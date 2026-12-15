@@ -430,7 +430,7 @@
         "balance" => "Enter independent book balances. Use cash as the only asset and third-party recourse notes as the only liabilities. Book, federal and California income must agree. Check the prior closing balances, eligibility for M-1 and cash-only contributions.",
         "closing" => "Review capital and terms first. Verify code D from actual liability changes, including zero. Check outside basis and the federal analysis instructions separately. Only simple cash distributions and one-direction debt changes qualify. Exclude property, securities, fees and guaranteed payments.",
         "statement" => "For one qualified domestic trade only. All box 1 income or loss must qualify before partner adjustments. Exclude specified service trades, publicly traded partnerships, aggregation, lower tiers, REIT dividends and other QBI items. Verify each member’s allocated wages and unadjusted basis immediately after acquisition (UBIA).",
-        "payroll" => "Enter verified whole-dollar box 14 amounts for each existing member. Check the self-employment worksheet and member classification first. For a service recipient, code A must include the ordinary share plus all of 4a. Otherwise enter zero or the full ordinary share. Reconcile code C across members to net receipts. Exclude inventory.",
+        "payroll" => "Enter verified whole-dollar box 14 amounts for each existing member. Check the self-employment worksheet and member classification first. For a service recipient, code A must include the ordinary share plus all of 4a. Otherwise enter zero or the full ordinary share. Use a minus sign for a verified code A loss. Reconcile nonnegative code C across members to net receipts. Exclude inventory.",
         "terms" => "Use one worksheet per member for fixed percentages held all year. Enter percentages from 0 to 100 and whole-dollar liability shares, including zeros. Verify matching California amounts and add member capital separately.",
         "capital" => "Enter item L for an existing member. Check tax capital separately from outside basis. Beginning, net and other changes may be negative. Enter zeros where needed.",
         "split" => "Replace this member's allocation. Enter ordinary income or loss and both parts of guaranteed payments. Enter zeros where needed. For the 2025 California kit, use eligible service payments only. Include them once in total expenses and reconcile each member’s box 14.",
@@ -465,7 +465,7 @@
             ("longOpen", "Notes due in 1 year or more · opening"), ("longEnd", "Notes due in 1 year or more · closing")],
         "closing" => [("deemed", "D · Deemed distribution under section 752(b)")],
         "statement" => [("wages", "Section 199A W-2 wages"), ("ubia", "UBIA of qualified property")],
-        "payroll" => [("a", "A · Net earnings"), ("c", "C · Gross nonfarm income")],
+        "payroll" => [("a", "A · Net earnings or loss"), ("c", "C · Gross nonfarm income")],
         "terms" => [("profit", "Profit %"), ("loss", "Loss %"), ("share", "Capital %"),
             ("nr1", "Nonrecourse · beginning"), ("nr2", "Nonrecourse · ending"),
             ("qn1", "Qualified nonrecourse · beginning"), ("qn2", "Qualified nonrecourse · ending"),
@@ -499,9 +499,9 @@
                 if (_section == "schedulea" && !Regex.IsMatch(value, @"\A[0-9]{1,8}\z")) return null;
                 if (itemized && value.Length == 0) continue;
                 if (_section == "payments" && key == "extension" && value.Length == 0) continue;
-                if (Personal ? !Number(value, key is "4b" or "10") : !MemberNumber(value, key is "opening" or "net" or "other" or "ordinary" or "income")) return null;
+                if (Personal ? !Number(value, key is "4b" or "10") : !MemberNumber(value, key is "opening" or "net" or "other" or "ordinary" or "income" || _section == "payroll" && key == "a")) return null;
                 if (_section is "payroll" or "statement" or "closing" or "balance" or "llcPayments" && (Personal || Year != 2025 || !Regex.IsMatch(value,
-                    _section == "balance" && key == "income" ? @"\A-?[0-9]{1,8}\z" : @"\A[0-9]{1,8}\z"))) return null;
+                    (_section, key) is ("balance", "income") or ("payroll", "a") ? @"\A-?[0-9]{1,8}\z" : @"\A[0-9]{1,8}\z"))) return null;
                 if (_section == "terms" && (Personal || Year != 2025 || (values.Count < 3
                     ? !decimal.TryParse(value, System.Globalization.NumberStyles.AllowDecimalPoint, System.Globalization.CultureInfo.InvariantCulture, out var percent) || percent > 100
                     : !Regex.IsMatch(value, @"\A[0-9]{1,8}\z")))) return null;

@@ -108,6 +108,14 @@ const checkArchives=async(data,docs,person)=>{
     [wrong["CAK1-01"],wrong["CAK1-02"]]=[wrong["CAK1-02"],wrong["CAK1-01"]];
     assert.throws(()=>memberBundle(data,wrong,person,0),/identity/);
     assert.throws(()=>memberBundle(data,docs,null,0));
+    if(data.lines["1065"].K14a!==undefined) {
+        const wrongSign=structuredClone(data);
+        wrongSign.lines["K1-01"]["14a"]=wrongSign.lines["K1-01"]["1"]-1;
+        assert.throws(()=>memberBundle(wrongSign,docs,person,0),/box 14/);
+        const wrongGross=structuredClone(data);
+        wrongGross.lines["1065"].K14c++;
+        assert.throws(()=>memberBundle(wrongGross,docs,person,0),/Schedule K/);
+    }
     const wrongGuide=structuredClone(data);
     wrongGuide.lines["CAK1-01"]["19dCA"]=(wrongGuide.lines["CAK1-01"]["19dCA"]||0)+1;
     assert.throws(()=>memberBundle(wrongGuide,docs,person,0),/instructions/);
@@ -1560,17 +1568,27 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
                 for name, amount in expected.items():
                     check(any((n == name or n.endswith("." + name + "[0]")) and v == str(amount)
                               for n, v in pairs), f"{sample} {key} {name}")
-            if sample.startswith("expense-"):
+            if sample.startswith("expense-") or sample in ("loss-earned25", "loss-exempt25"):
                 if data["business"]:
+                    tax = 800 if sample == "expense-llc25" else 0
+                    amounts = {"expense-llc25":(0,-8000),"loss-earned25":(-12000,-8000),
+                               "loss-exempt25":(0,0)}[sample]
+                    total = -20000 + tax
                     expected = {
-                        "1065":{"f1_34":800, "f1_45":-20000},
+                        "1065":{"f1_34":tax, "f1_45":-20000, "f5_29":sum(amounts), "f5_31":30000},
                         "CA568":{"Form 568 - "+str(n):v for n,v in [
-                            (4041,49200),(4042,49200),(4043,-19200),(5003,-19200),(5106,800),(6081,-19200),(6085,-20000)]}
+                            (4041,50000-tax),(4042,50000-tax),(4043,total),(5003,total),(6081,total),(6085,-20000)]}
                     }
-                    for i, (ordinary, share) in enumerate([(-12000,480),(-8000,320)],1):
-                        expected[f"K1-{i:02}"] = {"f1_34":ordinary}
-                        expected[f"CAK1-{i:02}"] = {"Sch K-1 (568) Form - "+str(n):v for n,v in [
-                            (2012,ordinary),(2013,share),(2014,ordinary+share),(3072,share),(3073,share)]}
+                    if tax:
+                        expected["CA568"]["Form 568 - 5106"] = tax
+                    for i, (ordinary, gross) in enumerate([(-12000,18000),(-8000,12000)],1):
+                        share = (480 if i == 1 else 320) if tax else 0
+                        expected[f"K1-{i:02}"] = {"f1_34":ordinary, "Line14":"A", "f1_60":amounts[i-1],
+                                                  "f1_61":"C", "f1_62":gross}
+                        fields_to_check = [(2012,ordinary),(2014,ordinary+share)]
+                        if tax:
+                            fields_to_check.extend([(2013,share),(3072,share),(3073,share)])
+                        expected[f"CAK1-{i:02}"] = {"Sch K-1 (568) Form - "+str(n):v for n,v in fields_to_check}
                 else:
                     federal, change, schedule, released, passive = {
                         "expense-family25":(105000,0,-15000,4375,True),
@@ -2123,7 +2141,7 @@ if __name__ == "__main__":
             logging.getLogger("pypdfium2._helpers.document").setLevel(logging.ERROR)
     if opts.pdfbox:
         check(hashlib.sha512(opts.pdfbox.read_bytes()).hexdigest() == PDFBOX_SHA512, "Unrecognized PDFBox binary")
-    samples = ["expense-llc25","expense-family25","expense-full25","expense-excess25","expense-zero25","expense-turn25","expense-profit25","four-loss25","five-loss25","ca-five-loss25","covered-loss25","split-mixed25","split-state25","split-us25","split-higher25","split-closing25","state-prior25","federal-prior25","only-ca25","only-us25","combined25","mixed25","offset25","annual-north25","annual-south25","annual-household25","service-north25","service-south25","service-household25","zero-investment25","interest-surtax25","phased-credit25","reduced-credit25","surtaxes25","withheld25","operating25","payroll-credit25","payroll-extension25","payroll-household25","installments25","annual-due25","fee-due25","care25","care-low25","workpay25","tips25","overtime25","bank-cents25","high-cents25","bank25", "bank-loss25", "bank-threshold25", "high-131499-25", "high-131500-25", "high-180000-25", "fees25", "ca-only25", "both-itemized25", "federal-only25", "neither25", "roster25","election25","extension25", "estimates25", "rounded-payments25", "wages25", "family25", "single25", "household25", "qbi25", "north25", "south25", "loss25", "prior25", "released25", "partner-prior25", "members25", "payroll25", "earnings25", "cap25", "improvements25", "statement25", "books25", "negative-llc25", "basis25", "basis-0-25", "basis-3000-25", "basis-5000-25"] + (["ocr-workpay25","ocr-bank25", "ocr-itemized25", "ocr-family25", "ocr-activity25", "ocr-earnings25", "ocr-improvements25", "ocr-prior25", "ocr-basis25", "ocr-estimates25"] if opts.windows_ocr else [])
+    samples = ["loss-earned25","loss-exempt25","expense-llc25","expense-family25","expense-full25","expense-excess25","expense-zero25","expense-turn25","expense-profit25","four-loss25","five-loss25","ca-five-loss25","covered-loss25","split-mixed25","split-state25","split-us25","split-higher25","split-closing25","state-prior25","federal-prior25","only-ca25","only-us25","combined25","mixed25","offset25","annual-north25","annual-south25","annual-household25","service-north25","service-south25","service-household25","zero-investment25","interest-surtax25","phased-credit25","reduced-credit25","surtaxes25","withheld25","operating25","payroll-credit25","payroll-extension25","payroll-household25","installments25","annual-due25","fee-due25","care25","care-low25","workpay25","tips25","overtime25","bank-cents25","high-cents25","bank25", "bank-loss25", "bank-threshold25", "high-131499-25", "high-131500-25", "high-180000-25", "fees25", "ca-only25", "both-itemized25", "federal-only25", "neither25", "roster25","election25","extension25", "estimates25", "rounded-payments25", "wages25", "family25", "single25", "household25", "qbi25", "north25", "south25", "loss25", "prior25", "released25", "partner-prior25", "members25", "payroll25", "earnings25", "cap25", "improvements25", "statement25", "books25", "negative-llc25", "basis25", "basis-0-25", "basis-3000-25", "basis-5000-25"] + (["ocr-workpay25","ocr-bank25", "ocr-itemized25", "ocr-family25", "ocr-activity25", "ocr-earnings25", "ocr-improvements25", "ocr-prior25", "ocr-basis25", "ocr-estimates25"] if opts.windows_ocr else [])
     check(len(samples) == len(set(samples)), "duplicate verification case")
     cases = [(opts.folder, opts.forms, sample, opts.pdfbox, opts.browser, opts.print_check) for sample in samples]
     if opts.workers == 1:

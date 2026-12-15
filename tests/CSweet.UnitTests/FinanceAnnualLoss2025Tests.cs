@@ -70,7 +70,7 @@ public sealed partial class BankAccountsRenderingTests
             "expense-llc25" => """
                 # 2025 form drafts · business 2025 elm
                 Tax rules · 2025 revision 7 · 16AEDFE852D4298E8286B253EF3738E0B515DCEDDF8F72C7731D7D9CD5DCC31B
-                CA-LLC/1 alpha,beta|50,60,60,0,0,0,0,0,0|50,40,40,0,0,0,0,0,0|qbi=-12000:0:0,-8000:0:0|close=none:0:0:passive,none:0:0:active|books=25000:5000:-20000:0:0:0:0|annual=480,320
+                CA-LLC/1 alpha,beta|50,60,60,0,0,0,0,0,0|50,40,40,0,0,0,0,0,0|se=0:18000,-8000:12000|qbi=-12000:0:0,-8000:0:0|close=none:0:0:passive,none:0:0:active|books=25000:5000:-20000:0:0:0:0|annual=480,320
                 ```text
                 CSWEET-2025/1
                 1065 1a=30000 1b=0 1c=30000 2=0 3=30000 7=0 8=30000 10=0 16c=0 22=50000 23=-20000 K1=-20000 K4c=0 9=0 11=0 12=0 13=49200 14=800 15=0 17=0 18=0 19=0 20=0 21=0 K4a=0 K4b=0
@@ -145,6 +145,9 @@ public sealed partial class BankAccountsRenderingTests
         if (business)
         {
             Assert.Equal(-20000, Number("1065", "23"));
+            Assert.Equal(-8000, Number("1065", "K14a"));
+            Assert.Equal(0, Number("K1-01", "14a"));
+            Assert.Equal(-8000, Number("K1-02", "14a"));
             Assert.Equal(-20000, Number("CA568", "M2_3"));
             foreach (string key in new[] { "B23", "K1d", "K21aCA", "M1_9" })
                 Assert.Equal(stateIncome, Number("CA568", key));
@@ -176,5 +179,45 @@ public sealed partial class BankAccountsRenderingTests
         Reject("|annual=480,0", "");
         Reject($":480:{excess},0|annual", $":480:{excess+1},0|annual");
         Reject($":480:{excess},0|annual", ",0|annual");
+    }
+
+    [Theory]
+    [Trait("Category", "AgentHarness")]
+    [InlineData("loss-earned25", -12000, -8000)]
+    [InlineData("loss-exempt25", 0, 0)]
+    public void Finance2025SignedBox14RequiresACorrectNetShareAndGrossTotal(string sample, int first, int second)
+    {
+        const string title = "business 2025 cove";
+        const string draft = """
+            # 2025 form drafts · business 2025 cove
+            Tax rules · 2025 revision 7 · 16AEDFE852D4298E8286B253EF3738E0B515DCEDDF8F72C7731D7D9CD5DCC31B
+            CA-LLC/1 alpha,beta|50,60,60,0,0,0,0,0,0|50,40,40,0,0,0,0,0,0|se=-12000:18000,-8000:12000|qbi=-12000:0:0,-8000:0:0|close=none:0:0:passive,none:0:0:active|books=25000:5000:-20000:0:0:0:0
+            ```text
+            CSWEET-2025/1
+            1065 1a=30000 1b=0 1c=30000 2=0 3=30000 7=0 8=30000 10=0 16c=0 22=50000 23=-20000 K1=-20000 K4c=0 9=0 11=0 12=0 13=50000 14=0 15=0 17=0 18=0 19=0 20=0 21=0 K4a=0 K4b=0
+            K1 1=-12000 4c=0 4a=0 4b=0 L1=15000 L2=0 L3=-12000 L4=0 L5=0 L6=3000
+            K1 1=-8000 4c=0 4a=0 4b=0 L1=10000 L2=0 L3=-8000 L4=0 L5=0 L6=2000
+            END
+            ```
+            ## State worksheet · CA
+            CSWEET-STATE/1 CA nexus llc STATE revenue=30000 annual=800 fee=0 tax=800 paid=800 over=0 due=0
+            End of review · business 2025 cove · 1 state worksheets
+            """;
+        var expected = $"|se={first}:18000,{second}:12000";
+        var reply = FormReply(sample, draft.Replace("|se=-12000:18000,-8000:12000", expected));
+        var lines = CheckPartnerKit(sample, title, reply).GetProperty("lines");
+        int Number(string doc, string name) => lines.GetProperty(doc).GetProperty(name).GetInt32();
+        Assert.Equal(first + second, Number("1065","K14a"));
+        Assert.Equal(30000, Number("1065","K14c"));
+        Assert.Equal(first, Number("K1-01","14a"));
+        Assert.Equal(second, Number("K1-02","14a"));
+        Assert.Equal(18000, Number("K1-01","14c"));
+        Assert.Equal(12000, Number("K1-02","14c"));
+        foreach (var bad in new[] { "-12000:-18000,0:12000", "12000:18000,0:12000", "-11999:18000,0:12000",
+                     "-12000:18000,-8000:10000", "0:30000" })
+        {
+            Assert.Contains(expected, reply);
+            Assert.Throws<InvalidDataException>(() => ReturnForms2026.CreateOfficialTransfer(title, reply.Replace(expected, "|se=" + bad)));
+        }
     }
 }

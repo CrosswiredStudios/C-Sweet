@@ -184,6 +184,11 @@ class AnnualPrintOrder(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "plain text"):
             validate(self.profile, True)
 
+    def test_nonfarm_income_cannot_replace_net_earnings(self):
+        self.profile["BusinessAssembly"]["nonfarmEarnings"]["net"] = "14c"
+        with self.assertRaisesRegex(ValueError, "nonfarm earnings"):
+            validate(self.profile, True)
+
     def test_business_wrong_year(self):
         self.profile["BusinessAssembly"]["year"] += 1
         with self.assertRaisesRegex(ValueError, "edition"):
