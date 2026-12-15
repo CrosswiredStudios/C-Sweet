@@ -185,7 +185,11 @@ public sealed partial class BankAccountsRenderingTests
             foreach (int allowed in new[] { 0, 3000, 5000 })
             {
                 string sample = $"basis-{allowed}-25";
-                var data = CheckPartnerKit(sample, title, FormReply(sample, "")).GetProperty("lines");
+                var basisKit = CheckPartnerKit(sample, title, FormReply(sample, ""));
+                var data = basisKit.GetProperty("lines");
+                var register = basisKit.GetProperty("lossRecords").EnumerateArray().ToArray();
+                Assert.Equal(2, register.Length);
+                Assert.All(register, row => Assert.Equal(5000-allowed, row.GetProperty("BasisSuspended").GetInt32()));
                 Assert.Equal(allowed > 0, data.TryGetProperty("8582", out _));
                 Assert.Equal(8000 - allowed, data.GetProperty("E").GetProperty("41").GetInt32());
             }

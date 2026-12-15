@@ -109,6 +109,22 @@ public sealed partial class BankAccountsRenderingTests
         var basis = kit.GetProperty("basis")[mixed ? 1 : 0];
         Assert.Equal(loss-us, basis.GetProperty("Held").GetInt32());
         Assert.Equal(federal-us, basis.GetProperty("Closing").GetInt32());
+        var records = kit.GetProperty("lossRecords").EnumerateArray().ToArray();
+        Assert.Equal(mixed ? 4 : 2, records.Length);
+        foreach (var (region, admitted, opening) in new[] { ("US", us, federal), ("CA", ca, california) })
+        {
+            var result = records.Single(r => r.GetProperty("Activity").GetString() == "Partnership" &&
+                r.GetProperty("Jurisdiction").GetString() == region);
+            Assert.Equal(mixed ? "south" : "north", result.GetProperty("Alias").GetString());
+            Assert.Equal(mixed ? "spouse" : "primary", result.GetProperty("Recipient").GetString());
+            Assert.Equal(admitted, result.GetProperty("CurrentLoss").GetInt32());
+            Assert.Equal(opening-admitted, result.GetProperty("ClosingBasis").GetInt32());
+            Assert.Equal(loss-admitted, result.GetProperty("BasisSuspended").GetInt32());
+            Assert.Equal(mixed ? 1000 : 0, result.GetProperty("OpeningPassive").GetInt32());
+            int held = mixed ? (region == "CA" ? 750 : 3200) : 0;
+            Assert.Equal(held, result.GetProperty("PassiveSuspended").GetInt32());
+            Assert.Equal(admitted + (mixed ? 1000 : 0) - held, result.GetProperty("PassiveAllowed").GetInt32());
+        }
         var state = basis.GetProperty("California");
         Assert.Equal(loss-ca, state.GetProperty("Held").GetInt32());
         Assert.Equal(california-ca, state.GetProperty("Closing").GetInt32());

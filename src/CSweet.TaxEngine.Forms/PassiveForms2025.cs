@@ -42,7 +42,13 @@ public static partial class ReturnForms2026
         }
         bool federalLoss = rows.Any(x => x.Gross > 0);
         if (order.WithLosses != (federalLoss || order.StatePrior.Any(p => p > 0) || order.Basis.Any(b => b?.California.Admitted > 0))) throw Invalid();
-        if (!order.WithLosses) return;
+        if (!order.WithLosses)
+        {
+            // The entire current loss can be suspended by basis in both
+            // jurisdictions. Keep that record even without a passive worksheet.
+            RecordLosses(order, rows, rows, null, null);
+            return;
+        }
 
         decimal modified = wagesAndInterest + e.GetValueOrDefault("29ak");
         var rules = new RentalAllowance(Limits.PassiveCeiling, Limits.PassiveMaximum, Limits.PassiveRate);
@@ -94,6 +100,7 @@ public static partial class ReturnForms2026
         state["afterTe"] = state["afterTc"] - state["afterTd"];
         if (state["afterTd"] != e.GetValueOrDefault("26") + e.GetValueOrDefault("32") ||
             state["afterTe"] != order.Annual.Sum() - (ca.Allowed - us.Allowed)) throw Invalid();
+        RecordLosses(order, rows, adjusted, us, ca);
     }
 
     private static Dictionary<string, decimal> LossSchedule(List<PassiveActivity> rows, int count, decimal modified,

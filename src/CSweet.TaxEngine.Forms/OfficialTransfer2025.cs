@@ -420,6 +420,7 @@ public static partial class ReturnForms2026
             stateOnlyScheduleA = lines.TryGetValue("A", out var scheduleA) &&
                 scheduleA["17"] <= (sheets.First(x => x.Kind == "1040").Get("status") == 2 ? Limits.JointStandard : Limits.SingleStandard),
             prepayments = evidence?.Payments, llcPayments, originals, statements, operatingCosts, basis = order?.Basis ?? [], assets = order?.Assets ?? [],
+            lossRecords = order?.LossRecords ?? [],
             caseTitle = title, business, members, properties = order?.Properties ?? [], owners = order?.Owners ?? [],
             serviceShares = order?.Services ?? [], annualShares = order?.Annual ?? [],
             differingPrior = order != null && !order.Prior.SequenceEqual(order.StatePrior),

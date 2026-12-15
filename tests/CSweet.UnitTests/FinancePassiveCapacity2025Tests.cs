@@ -88,6 +88,15 @@ public sealed partial class BankAccountsRenderingTests
         Assert.False(kit.TryGetProperty("shortName", out _));
         Assert.Equal("birch", kit.GetProperty("properties")[0].GetString());
         Assert.Equal("ash:primary", kit.GetProperty("owners")[0].GetString());
+        var records = kit.GetProperty("lossRecords").EnumerateArray().ToArray();
+        Assert.Equal(2*(2+kit.GetProperty("owners").GetArrayLength()), records.Length);
+        foreach (var (region, target) in new[] { ("US", usHeld), ("CA", caHeld) })
+        {
+            var entries = records.Where(row => row.GetProperty("Jurisdiction").GetString() == region).ToArray();
+            Assert.Equal(target, entries.Sum(row => row.GetProperty("PassiveSuspended").GetInt32()));
+            Assert.Equal(2, entries.Count(row => row.GetProperty("Activity").GetString() == "Rental" &&
+                row.GetProperty("ClosingBasis").ValueKind == System.Text.Json.JsonValueKind.Null));
+        }
         var docs = kit.GetProperty("lines");
         bool covered = sample == "covered-loss25";
         int allowed = covered ? 14000 : 15000;

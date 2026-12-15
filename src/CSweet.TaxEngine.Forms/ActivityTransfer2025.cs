@@ -20,6 +20,7 @@ public static partial class ReturnForms2026
         string[] Buildings, string[] Earnings, ServiceShare?[] Services, int[] Annual, int[] Prior, int[] StatePrior, string[] StateAllocation, PartnerBasis?[] Basis)
     {
         internal List<RentalAsset> Assets { get; } = [];
+        internal List<LossRecord> LossRecords { get; } = [];
 
         internal static ActivityOrder Read(string line)
         {

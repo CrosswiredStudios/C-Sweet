@@ -564,6 +564,27 @@ async function verify(page, sample) {
         const activity=page.locator("#activity");
         const text=await activity.innerText();
         const prior=Object.hasOwn(priorCases,sample);
+        const lossFile=await download(page,activity.getByRole("button",{name:"Save loss records (.csv)"}),"2025-loss-records.csv");
+        const records=lossFile.toString("utf8").trim().split("\r\n");
+        assert.equal(records[0],"TaxYear,Activity,Alias,Recipient,Jurisdiction,OriginalBox1Loss,OpeningBasis,Contributed,Distributed,ClosingBasis,BasisSuspended,CurrentIncome,CurrentLoss,OpeningPassive,PassiveAllowed,PassiveSuspended");
+        assert(records.length>1 && records.length%2===1);
+        for(const [index,row] of records.slice(1).entries()) {
+            const values=row.split(",");
+            assert.equal(values.length,16);
+            assert.equal(values[0],"2025");
+            assert.equal(values[4],index%2?"CA":"US");
+            assert.equal(+values[12]+ +values[13],+values[14]+ +values[15]);
+            if(values[5]!=="") {
+                assert.equal(+values[5],+values[10]+ +values[12]);
+                assert.equal(+values[6]+ +values[7]-values[8]-values[12],+values[9]);
+            }
+        }
+        if(sample==="split-mixed25") {
+            assert.equal(records.length,5);
+            assert.equal(records[3],"2025,Partnership,south,spouse,US,12000,7000,0,0,0,5000,0,7000,1000,4800,3200");
+            assert.equal(records[4],"2025,Partnership,south,spouse,CA,12000,2000,0,0,0,10000,0,2000,1000,2250,750");
+        }
+        if(sample==="only-ca25") assert(records[2].endsWith(",12000,0,5000,5000,0"));
         const net=many?0:{...basisCases,...priorCases,combined25:960,mixed25:320,offset25:0}[sample];
         if(many) {
             assert(text.includes("K-1 · bay · spouse · prior $0.00 · current loss $6,000.00 · allowed $0.00 · suspended for 2026 $6,000.00"));
@@ -1114,6 +1135,10 @@ async function verify(page, sample) {
             const pdf=await saveForm(page,form,true);
             assert(pdf.includes("/V <"+Buffer.from("Private South").toString("hex")+">"));
         }
+        const lossSave=page.getByRole("button",{name:"Save loss records (.csv)"});
+        const privateRecords=await download(page,lossSave,"2025-loss-records.csv");
+        assert.doesNotMatch(privateRecords.toString("utf8"),/Other LLC|Private South|Test Street|Example LLC|12345678/);
+        assert.match(privateRecords.toString("utf8"),/Partnership,south,spouse,US,12000/);
         const fullSchedule=await saveForm(page,"E");
         assert.match(fullSchedule,/Other LLC/);
         assert.doesNotMatch(fullSchedule,/Private South/);
@@ -1135,6 +1160,7 @@ async function verify(page, sample) {
             assert.match(redacted,/Sch E 28B/);
             assert.doesNotMatch(redacted,/Private South|Private West|Test Street|Example LLC/);
         }
+        assert.deepEqual(await download(page,lossSave,"2025-loss-records.csv"),privateRecords);
         await page.locator("#personal").check();
         await fields[1].fill("Sample");
         assert(await output.isHidden());

@@ -1187,33 +1187,38 @@ function start() {
       if(data.assets.length || Object.keys(data.lines).some(doc=>doc.startsWith("4562-"))) checks.push("I checked the residential building, any separate structural improvements and prior depreciation records. Each asset was held through year-end. I checked first availability, rental days and depreciable basis excluding land. The 27.5-year mid-month straight-line method applies, with identical California treatment and no other assets or section 263A costs.");
       if(data.qualified) put(box,"p","Form 8995 deduction "+money(fed["13a"])+". Add each business in the same order as the verified line 1 amounts.");
       if(data.properties.length) checks.push("I verified ordinary residential rentals without real estate professional treatment, property types, ownership, expenses, prior depreciation and rental days. No personal use, substantial services, dispositions, unlisted new assets, changes in use or other unlisted schedules are required.");
+      if(data.lossRecords.length) {
+        put(box,"h3","Loss records for "+(data.assembly.year+1));
+        put(box,"p","Save both jurisdictions’ balances with your records. Match each alias to Schedule E. Keep basis suspensions separate from passive losses. Verify next year’s rules before carrying any amount forward. This worksheet is private and stays out of both returns.");
+        const exportLoss=put(box,"button","Save loss records (.csv)");
+        exportLoss.type="button";
+        exportLoss.onclick=()=>download(data.assembly.year+"-loss-records.csv",()=>{
+          const columns=["Activity","Alias","Recipient","Jurisdiction","OriginalBox1Loss","OpeningBasis","Contributed","Distributed",
+            "ClosingBasis","BasisSuspended","CurrentIncome","CurrentLoss","OpeningPassive","PassiveAllowed","PassiveSuspended"];
+          const output=[["TaxYear",...columns].join(",")];
+          for(const r of data.lossRecords) {
+            if(!/^[a-z][a-z-]{0,19}$/.test(r.Alias) || !["","primary","spouse"].includes(r.Recipient) ||
+                !["Rental","Partnership"].includes(r.Activity) || !["US","CA"].includes(r.Jurisdiction) ||
+                !columns.slice(4).every(k=>r[k]===null || Number.isSafeInteger(r[k]) && r[k]>=0))
+              throw Error("Check the loss records and generate a new kit.");
+            output.push([data.assembly.year,...columns.map(k=>r[k])].join(","));
+          }
+          return new Blob([output.join("\r\n")+"\r\n"],{type:"text/csv;charset=utf-8"});
+        });
+      }
       if(data.lines.CA3801) {
         const pal=data.lines["8582"]||{}, state=data.lines.CA3801;
         put(box,"h3","Passive losses · Form 8582 and California Form 3801");
-        const loss=(alias,key,currentLoss,allowed,index,currentIncome)=>{
-          const prior=pal[key+"c"]||0, statePrior=state[key+"c"]||0;
-          const stateLoss=state[key+"b"]||0;
-          if(!prior && !statePrior && !currentLoss && !stateLoss) return;
-          put(box,"p",alias+" · prior "+money(prior)+" · current loss "+money(currentLoss)+
-            " · allowed "+money(allowed)+" · suspended for 2026 "+money(prior+currentLoss-allowed));
-          if(data.annualShares.length || data.differingPrior || data.differingBasis) {
-            const stateAllowed=currentIncome-state["after"+index+"c"];
-            put(box,"p","California "+alias+" · prior "+money(statePrior)+" · allowed "+money(stateAllowed)+
-              " · suspended for 2026 "+money(statePrior+stateLoss-stateAllowed));
-          }
-        };
-        data.properties.forEach((alias,i)=>{
-          const col="ABC"[i];
-          loss("Rental "+col+" · "+alias,"IV"+i,Math.max(0,-e[col+"21"]),e[col+"22"]||0,i,Math.max(0,e[col+"21"]));
-        });
-        let row=0;
-        data.owners.forEach((alias,i)=>{
-          const col="P"+"ABCD"[i];
-          if(e[col+"k"]===0) {
-            loss("K-1 · "+alias.replace(":"," · "),"V"+row,pal["V"+row+"b"]||0,e[col+"g"],data.properties.length+i,data.lines.CA3801["V"+row+"a"]||0);
-            row++;
-          }
-        });
+        for(const record of data.lossRecords) {
+          const alias=record.Activity==="Rental"?"Rental "+"ABC"[data.properties.indexOf(record.Alias)]+" · "+record.Alias:
+            "K-1 · "+record.Alias+" · "+record.Recipient;
+          if(record.Jurisdiction==="US")
+            put(box,"p",alias+" · prior "+money(record.OpeningPassive)+" · current loss "+money(record.CurrentLoss)+
+              " · allowed "+money(record.PassiveAllowed)+" · suspended for "+(data.assembly.year+1)+" "+money(record.PassiveSuspended));
+          else if(data.annualShares.length || data.differingPrior || data.differingBasis)
+            put(box,"p","California "+alias+" · prior "+money(record.OpeningPassive)+" · allowed "+money(record.PassiveAllowed)+
+              " · suspended for "+(data.assembly.year+1)+" "+money(record.PassiveSuspended));
+        }
         put(box,"p","Special allowance "+money(pal["9"]||0)+" · California "+money(data.lines.CA3801["9"]||0)+". Retain these balances for next year's records. Check any qualified business loss tracking separately.");
         checks.push("I verified the listed prior balances against the 2024 federal and California returns. I confirmed each activity remained passive, rental active participation and at least 10% ownership in the loss years and 2025, the basis limits shown and full at-risk amounts, modified income and separate California amounts, including any released losses. No unlisted suspensions, passive credits, dispositions, grouped activities, publicly traded partnerships or other passive activities apply.");
       }

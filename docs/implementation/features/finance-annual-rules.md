@@ -342,6 +342,27 @@ The annual Finance profile owns the paper layout. `PassiveAllocationRows` is the
 
 The offline `passiveNames` and `passiveLabels` functions pair the local names with the Schedule E rows for each jurisdiction. For the next edition, review widths in the narrowest name field including Side 2 of FTB 3801. Use the browser `basis25` journey to check separate activity names, changes after export, redacted copies, errors for duplicates and tax IDs, and cleanup. The federal and state row tests must also pass for identified copies with different allocations.
 
+`RecordLosses` supplies the guide and the alias-only loss CSV from the same checked allocation results. Retain two rows per affected activity even when only one jurisdiction has a loss or the entire amount is held by basis. For `split-mixed25`, compare the separate basis suspensions of $5,000 and $10,000 to the passive balances of $3,200 and $750. The four amounts represent different limits and jurisdictions. `verify-offline-guide.cjs` checks the cash and passive reconciliations, and compares identified and redacted downloads byte for byte.
+
+### 2025 loss regression evidence
+
+TaxPrep 0.37.0, Calculations 0.4.0 and Finance form revision 22 were exercised together. The filtered `Category=AgentHarness` run passed 514 agent and 104 Finance cases. The table lists selected cases within those totals. The browser and print checks used synthetic data. The independent standalone Finance run passed 215 cases.
+
+| Harness scenario | Cases passed | Verified result |
+| --- | ---: | --- |
+| `WindowsOcrSyntheticPhotoToCaliforniaKit` | 1 | Windows OCR read a synthetic wage image. After scripted user confirmation, the harness transferred two generated LLC shares to a household with two children and two rentals. |
+| `CaliforniaAnnualTax2025TwoBusinessesWithServiceIncomeAndRentalLosses` | 1 | The service payments entered modified income and both member additions reached California. |
+| `CaliforniaPrior2025SeparateCarryoversRequireReviewAndReleaseOnce` | 4 | Different openings, including a zero on one side, invalidated previous approval after edits. |
+| `CaliforniaBasis2025SeparateOpeningLimitsAreReviewedBeforeEachPassiveRelease` | 4 | Independent opening limits produced separate closing balances before passive review. |
+| `Photo2025UsesActualLossK1FromLlcAndSeparatesBasisFromPassiveLimits` | 1 | A generated LLC loss passed through current basis and prior passive adjustments once. |
+| `Photo2025TwoRentalsWithSeveralLosingPartnershipsUseTheAvailableRows` | 4 | Four or five allocation rows, including the fully covered rental case, reached the receiving client. |
+| `Photo2025StopsBeforeAnAllocationWouldBeTruncatedInEitherJurisdiction` | 2 | The agent identified the overflowing form and withheld the transfer. |
+| `Finance2025CaliforniaBasisReconcilesTheCashLedgerBeforePassiveLosses` | 5 | The client rebuilt both limits, rejected altered data and retained the loss records. |
+| `Finance2025PassiveCapacityKeepsEachActivityInItsOwnJurisdictionRow` | 4 | Each jurisdiction kept its own row order and totals. An oversized transfer failed before export. |
+| `FinanceWorkspaceGuidedInterviewStagesOnlyReviewedAnswersForMatchingCase` | 1 | Edits disabled the prior review action. The new command was staged for the selected case only. |
+
+Model responses in deterministic scenarios are scripted. The OS OCR runs use local recognition. With no configured vision provider, `LiveSyntheticWageImageBecomesAProposalThenConfirmedIncome` and `Live2025WageImageToFederalAndCaliforniaForms` were skipped. These results cover preparation and review. Agency acceptance and transmission are separate checks in the [filing guide](finance-filing.md#direct-c-sweet-transmission).
+
 ### Annual passive loss checks
 
 1. Verify federal modified income and state conformity against the instructions below. Review the edition’s `Passive` values. `CSweet.TaxEngine.Calculations` 0.4.0 calculates whole-dollar allocations from the supplied limits. `PassiveLoss.Calculate` accepts only rows that have passed the caller’s basis, participation and at-risk checks.
@@ -351,7 +372,7 @@ The offline `passiveNames` and `passiveLabels` functions pair the local names wi
 
 ### 2025 Schedule E carryovers
 
-`ReturnFile.RecordPrior` retains both opening amounts for each alias and recipient. `PlanLosses` binds the 2025 confirmation to the sources and reviewed edition. The optional `|prior=` section requires `|pal`. It contains the ordered rentals and then the K-1 recipients, with both opening balances for each entry, including zeros. When the two balances differ, the agent must also send the ordered `|caLoss=` section immediately before `|prior=`. This carries each affected alias, California amount allowed and amount suspended. Old packets with unequal balances lack that review and must be regenerated. `ActivityOrder.Read` checks the names and ordering. `PassiveForms` checks the amounts independently against the rederived allocations. `PassiveForms` recomputes each amount from Schedule E before Finance permits a transfer. Earlier cases require a fresh review if their confirmation predates the changed inputs.
+`ReturnFile.RecordPrior` retains both opening amounts for each alias and recipient. `PlanLosses` binds the 2025 confirmation to the sources and reviewed edition. The optional `|prior=` section requires `|pal`. It contains the ordered rentals and then the K-1 recipients, with both opening balances for each entry, including zeros. When opening passive losses or outside bases differ, the agent also sends the ordered `|caLoss=` section before any `|prior=` and `|basis=` sections. This carries each affected alias, California amount allowed and amount suspended. Old packets with unequal balances lack that review and must be regenerated. `ActivityOrder.Read` checks the names and ordering. `PassiveForms` checks the amounts independently against the rederived allocations. `PassiveForms` recomputes each amount from Schedule E before Finance permits a transfer. Earlier cases require a fresh review if their confirmation predates the changed inputs.
 
 Recheck [2025 IRS instructions](https://www.irs.gov/pub/irs-prior/i8582--2025.pdf), [Schedule E](https://www.irs.gov/pub/irs-prior/i1040se--2025.pdf) and [California instructions](https://www.ftb.ca.gov/forms/2025/2025-3801-instructions.html) for each new edition. Parts IV and V keep current income and losses separate from prior suspensions. Cap Part II by the smaller of the overall rental and combined losses. Allocate the allowance to eligible rental rows in Part VI, then use remaining overall losses for Part VII. Part VIII uses the gross losses from columns (b) and (c) before subtracting the suspended amount. Preserve whole-dollar totals and the line 3 stop condition.
 
