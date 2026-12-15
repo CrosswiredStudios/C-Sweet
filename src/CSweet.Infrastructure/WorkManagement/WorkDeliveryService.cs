@@ -167,6 +167,15 @@ public sealed partial class WorkDeliveryService(CSweetDbContext db, IScopedActio
             throw new UnauthorizedAccessException("Only the release manager or an authorized owner may request review-processing recovery.");
         var replay = await ReplayAsync(org, actorId, request.IdempotencyKey, "recover", request, ct);
         if (replay is not null) return Response(replay);
+        if (plan.Status == "Paused" && member.Id == plan.ManagerOrganizationUserId &&
+            request.Resolutions is [{ Evidence: { } reference }] && reference.StartsWith("decision:", StringComparison.Ordinal))
+        {
+            await RetireUnchangedRestoreAsync(plan, execution, member, request, ct);
+            Receipt(plan, actorId, request.IdempotencyKey, "recover", request);
+            await SaveDeliveryAsync(ct);
+            if (tx is not null) await tx.CommitAsync(ct);
+            return Response(plan);
+        }
         var undispatchedRestore = member.PermissionLevel == OrganizationPermissionLevel.Owner && request.Resolutions.Count == 0
             ? await FindUndispatchedRestoreAsync(plan, execution, ct) : null;
         var legacyComputeCorrection = member.PermissionLevel == OrganizationPermissionLevel.Owner && request.Resolutions.Count == 0 &&
