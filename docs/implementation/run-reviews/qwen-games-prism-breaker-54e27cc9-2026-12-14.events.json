@@ -201,6 +201,106 @@
       "result": "Claim accepted after the broader planning task deferred",
       "nextOwner": "Gabriel",
       "source": "WorkItemActivities 30269289-15ed-41c2-b252-d66c8ff2e01a"
+    },
+    {
+      "id": "ready-first",
+      "observedAt": "2026-12-15T06:20:23.918285Z",
+      "from": "Marcus",
+      "to": "Gabriel",
+      "purpose": "Require a readiness check before implementation",
+      "result": "Adrian to report build and Chromium results before starting the scaffold",
+      "nextOwner": "Gabriel",
+      "source": "WorkstreamDecisions 6b1d771b-dceb-4104-80ae-db786a163bd6"
+    },
+    {
+      "id": "direction-notification",
+      "observedAt": "2026-12-15T06:20:24.377167Z",
+      "from": "Headquarters",
+      "to": "Gabriel",
+      "purpose": "Resume work on the decided direction",
+      "result": "Follow-up ran out of context and the deferral conflicted with an accepted revision",
+      "nextOwner": "Gabriel",
+      "source": "AgentWorkItems bb9c8e85-f1d0-44f9-9c91-00391b0ace48"
+    },
+    {
+      "id": "operator-6284",
+      "observedAt": "2026-12-15T15:30:07.325323Z",
+      "from": "Owner",
+      "to": "Headquarters",
+      "purpose": "Update Gabriel via Installed Agents",
+      "result": "Producer 6.28.4 installed on the existing installation",
+      "nextOwner": "Gabriel",
+      "source": "AgentInstallations f83b5601-40b4-4e66-aafc-dddc69af63b8"
+    },
+    {
+      "id": "review-6284",
+      "observedAt": "2026-12-15T15:36:23.419923Z",
+      "from": "Gabriel",
+      "to": "Headquarters",
+      "purpose": "Reconcile the existing sprint estimate",
+      "result": "Hold preserved with no separate readiness assignment",
+      "nextOwner": "Gabriel",
+      "source": "AgentWorkItems c2be2122-cf89-4351-8bee-99d76ee12d3a"
+    },
+    {
+      "id": "operator-6285",
+      "observedAt": "2026-12-15T15:48:24.041895Z",
+      "from": "Operator",
+      "to": "Headquarters",
+      "purpose": "Apply Producer 6.28.5 via Installed Agents",
+      "result": "Existing installation updated to merge 84c25d89 with configuration revision 4 pending next start",
+      "nextOwner": "Gabriel",
+      "source": "AgentInstallations f83b5601-40b4-4e66-aafc-dddc69af63b8"
+    },
+    {
+      "id": "config-4",
+      "observedAt": "2026-12-15T15:52:18.281839Z",
+      "from": "Headquarters",
+      "to": "Gabriel",
+      "purpose": "Apply revision 4 after a runtime slot opens",
+      "result": "Configuration current on 6.28.5",
+      "nextOwner": "Gabriel",
+      "source": "AgentWorkItems 71468e4d-bd59-4110-8a16-f0a50678f919"
+    },
+    {
+      "id": "check-created",
+      "observedAt": "2026-12-15T15:52:24.764797Z",
+      "from": "Gabriel",
+      "to": "Adrian",
+      "purpose": "Separate the prerequisite from the held scope",
+      "result": "One new task under the original Story for build and Chromium evidence",
+      "nextOwner": "Adrian",
+      "source": "CoreWorkTasks 3dcd00cf-d4c9-488e-adb6-e310777fece5"
+    },
+    {
+      "id": "check-estimate",
+      "observedAt": "2026-12-15T15:52:35.660788Z",
+      "from": "Adrian",
+      "to": "Gabriel",
+      "purpose": "Return the engineering estimate",
+      "result": "Turn claimed 321 ms after dispatch and completed in 10.3 seconds",
+      "nextOwner": "Gabriel",
+      "source": "AgentWorkItems 079be5fa-31f8-4473-a42f-19aca4d4836e"
+    },
+    {
+      "id": "readiness-sprint",
+      "observedAt": "2026-12-15T15:53:50.147238Z",
+      "from": "Gabriel",
+      "to": "Headquarters",
+      "purpose": "Activate the staffed prerequisite after preflight",
+      "result": "Only ticket 26 scheduled for two points",
+      "nextOwner": "Adrian",
+      "source": "WorkSprints 99e121a1-c832-4576-866e-b4ced1311b8f"
+    },
+    {
+      "id": "check-lease",
+      "observedAt": "2026-12-15T15:53:52.458215Z",
+      "from": "Headquarters",
+      "to": "Adrian",
+      "purpose": "Run the independent readiness check",
+      "result": "One worker claim 204 ms after dispatch",
+      "nextOwner": "Adrian",
+      "source": "WorkExecutionAttempts fb7a91f5-8a5a-4053-8a71-793a1caf54fd"
     }
   ]
 }
