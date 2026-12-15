@@ -6,6 +6,8 @@ using CSweet.Application.Compute;
 using CSweet.Compute.Contracts;
 using CSweet.Domain.Compute;
 using CSweet.Infrastructure.Compute;
+using CSweet.Infrastructure.WorkManagement;
+using DomainWork = CSweet.Domain.WorkManagement;
 using CSweet.UnitTests;
 using CSweet.WorkManagement.Contracts;
 using Microsoft.EntityFrameworkCore;
@@ -19,7 +21,9 @@ public sealed partial class AgentDeliveryJourneyTests
     [Theory, Trait("Category", "AgentHarness")]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Victor_retries_a_pinned_restore_with_the_owners_grant_on_an_indefinite_workspace(bool untilRestored)
+    [InlineData(true, true)]
+    [InlineData(true, true, true)]
+    public async Task Victor_retries_a_pinned_restore_with_the_owners_grant_on_an_indefinite_workspace(bool untilRestored, bool project = false, bool changeIntegrity = false)
     {
         await using var f = new ComputeDispatchTests.Fixture();
         await f.InitializeAsync();
@@ -121,7 +125,16 @@ public sealed partial class AgentDeliveryJourneyTests
                 Assert.Null(await f.Authorizer().ClaimAsync(held.Id, default));
                 Assert.Empty(f.Signing.Claims);
             }
-            await ComputeExplicitNetworkGrantTests.ApprovePendingRestoreAsync(f, approvalId!.Value);
+            // The actual callback above returned no operation IDs. An owner grant should wake
+            // that review before its retry deadline, even across a host restart.
+            var retained = new DomainWork.WorkDeliveryPlan { OrganizationId = store.Organization, WorkstreamId = store.Workstream };
+            var review = new DomainWork.WorkStageExecution { AgentInstallationId = store.Installation, CreatedAt = f.Time.Now.AddSeconds(-1) };
+            Task<bool> CanResume() => WorkDeliveryService.ComputeChangedSinceReviewAsync(db, retained, review, f.Time.Now, default);
+            Assert.False(await CanResume());
+            await ComputeExplicitNetworkGrantTests.ApprovePendingRestoreAsync(f, approvalId!.Value, project);
+            Assert.Equal(project, await db.ComputeProjectPackages.AnyAsync());
+            Assert.True(await CanResume());
+            Assert.Empty(f.Signing.Claims);
         }
 
         // Redeliver the actual callback on a fresh host over the saved operation receipt.
@@ -159,14 +172,19 @@ public sealed partial class AgentDeliveryJourneyTests
 
         f.Time.Now = f.Time.Now.AddMinutes(5);
         Assert.True((await access.ReportProgressAsync(Proof(18000, dispatch.DispatchId), default)).Allowed);
+        var firstProgress = restore.DependencyProgressAt;
+        Assert.Equal(f.Time.Now, firstProgress);
         var renewed = restore.DispatchLeaseExpiresAt;
         Assert.Equal(f.Time.Now.AddMinutes(8), renewed);
         f.Time.Now = f.Time.Now.AddMinutes(5);
         Assert.True((await access.ReportProgressAsync(Proof(18000, dispatch.DispatchId), default)).Allowed);
         Assert.Equal(renewed, restore.DispatchLeaseExpiresAt);
+        Assert.Equal(firstProgress, restore.DependencyProgressAt);
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => access.ReportProgressAsync(Proof(36000, Guid.NewGuid()), default));
         Assert.True((await access.ReportProgressAsync(Proof(36000, dispatch.DispatchId), default)).Allowed);
         Assert.Equal(f.Time.Now.AddMinutes(8), restore.DispatchLeaseExpiresAt);
+        Assert.Equal(60L, restore.DependencyBytesPerSecond);
+        Assert.Equal(f.Time.Now, restore.DependencyProgressAt);
         var outboundGrant = await db.ScopedActionGrants.SingleAsync(g => g.Action == InfrastructureActions.Outbound);
         Assert.Equal(outboundExpiry, outboundGrant.ExpiresAt);
         if (untilRestored)
@@ -191,6 +209,26 @@ public sealed partial class AgentDeliveryJourneyTests
                 new(environment.Id, restore.Generation - 1, pending.IdempotencyKey, packet.Workload), default);
             Assert.Equal(restore.Id, receipt.Id);
             Assert.Single(await db.ComputeOperations.Where(o => o.Action == InfrastructureActions.Execute).ToListAsync());
+            if (project)
+            {
+                var next = packet.Workload with { Command = packet.Workload.Command! with { RequestId = Guid.NewGuid() } };
+                if (changeIntegrity)
+                {
+                    var changed = next with { NodeDependencies = ComputeNodeDependencyTests.Dependencies([9, 8]) };
+                    await Assert.ThrowsAsync<UnauthorizedAccessException>(() => store.Broker.SubmitWorkloadAsync(store.Organization, store.Installation,
+                        new(environment.Id, restore.Generation, "changed-integrity", changed), default));
+                    var held = await db.ComputeOperations.SingleAsync(o => o.IdempotencyKey == "changed-integrity");
+                    Assert.True(ComputeBroker.WasDeniedBeforeDispatch(held));
+                    Assert.False(await db.ScopedActionGrants.AnyAsync(g => g.Id == held.Id));
+                    return;
+                }
+                var again = await store.Broker.SubmitWorkloadAsync(store.Organization, store.Installation,
+                    new(environment.Id, restore.Generation, "next-approved-restore", next), default);
+                Assert.NotEqual(restore.Id, again.Id);
+                var derived = await db.ScopedActionGrants.SingleAsync(g => g.Id == again.Id);
+                Assert.True(JsonSerializer.Deserialize<ComputeGrantConstraints>(derived.ConstraintsJson, ComputeProtocol.Json)!.FromProjectPackages);
+                Assert.NotNull(await f.Authorizer().ClaimAsync(again.Id, default));
+            }
             return;
         }
         outboundGrant.RevokedAt = f.Time.Now;

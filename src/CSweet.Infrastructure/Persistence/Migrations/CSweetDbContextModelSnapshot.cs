@@ -1607,6 +1607,18 @@ namespace CSweet.Infrastructure.Persistence.Migrations
                     b.ToTable("ComputeNodes", (string)null);
                 });
 
+            modelBuilder.Entity("CSweet.Domain.Compute.ComputeProjectPackages", b =>
+                {
+                    b.Property<Guid>("WorkstreamId").ValueGeneratedOnAdd().HasColumnType("uuid");
+                    b.Property<Guid>("OrganizationId").HasColumnType("uuid");
+                    b.Property<Guid>("ApprovedBy").HasColumnType("uuid");
+                    b.Property<DateTimeOffset>("UpdatedAt").HasColumnType("timestamp with time zone");
+                    b.Property<string>("PinsJson").IsRequired().HasColumnType("text");
+                    b.Property<long>("Revision").IsConcurrencyToken().HasColumnType("bigint");
+                    b.HasKey("WorkstreamId");
+                    b.ToTable("ComputeProjectPackages", (string)null);
+                });
+
             modelBuilder.Entity("CSweet.Domain.Compute.ComputeOperation", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1629,6 +1641,12 @@ namespace CSweet.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long?>("DependencyBytesPerSecond")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTimeOffset?>("DependencyProgressAt")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<int?>("DependencyVerifiedBytes")

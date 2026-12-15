@@ -408,6 +408,29 @@ public sealed class WorkBoardWorkspaceTests
     }
 
     [Fact]
+    public async Task Cross_sprint_compute_review_is_distinct_from_an_input_request()
+    {
+        var review = Item("Increment review") with
+        {
+            TypeKey = Wire.WorkItemTypeKeys.WorkflowTicketV1, ExecutionMode = Wire.WorkItemExecutionModes.Container,
+            Planning = new Wire.WorkItemPlanningSpecification([], []) { Workflow = new([]) },
+            Status = "WaitingForApproval", WaitingForCompute = true, InputWaitReason = "Waiting for the test workspace."
+        };
+        var (html, _) = await Render(Detail([review], []), []);
+        Assert.Contains("Delivery review outside sprints", html);
+        Assert.Contains("Waiting for compute (1)", html);
+        Assert.DoesNotContain("Waiting for input (1)", html);
+        Assert.Contains("Waiting for the test workspace.", html);
+        var transfer = review with { RestoringDependencies = true, InputWaitReason = "Restoring dependencies - 2048 bytes transferred, 2 KiB/s, last progress 15:00 UTC" };
+        var (active, _) = await Render(Detail([transfer], []), []);
+        Assert.Contains("Restoring dependencies (1)", active);
+        Assert.Contains("2048 bytes transferred, 2 KiB/s, last progress 15:00 UTC", active);
+        Assert.DoesNotContain("Review compute access", active);
+        Assert.DoesNotContain("Waiting for compute (1)", active);
+        Assert.Contains("/compute?tab=instances", html);
+    }
+
+    [Fact]
     public async Task WithoutSprintPermissionShowAllWorkWithoutSprintOrExecutionRequests()
     {
         var (html, requests) = await Render(Detail([Item("Visible all work")], []), []);

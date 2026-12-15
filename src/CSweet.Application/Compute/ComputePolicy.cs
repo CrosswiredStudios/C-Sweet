@@ -22,6 +22,15 @@ public sealed record ComputeGrantConstraints(
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? DependencyManifestDigest { get; init; }
 
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool FromProjectPackages { get; init; }
+
+    public static ComputeGrantConstraints ForRestore(ComputeSpecification spec, Guid environmentId, ComputeWorkload workload) =>
+        new ComputeGrantConstraints(2, spec.Resources, 1, spec.LifetimeSeconds, [spec.OperatingSystem],
+            [spec.Architecture], [spec.TemplateId], AllowOutbound: true, EnvironmentId: environmentId,
+            AllowedDependencyRegistries: [ComputeNodeDependencies.Registry])
+        { DependencyManifestDigest = RestoreDigest(workload.NodeDependencies!, workload.Command!) };
+
     public static string RestoreDigest(ComputeNodeDependencies dependencies, ComputeGuestCommand command)
     {
         var manifest = dependencies.Validate();

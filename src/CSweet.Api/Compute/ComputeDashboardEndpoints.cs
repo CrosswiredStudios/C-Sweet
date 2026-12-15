@@ -121,8 +121,18 @@ public static class ComputeDashboardEndpoints
         var projects = await db.Workstreams.AsNoTracking().Where(x => x.OrganizationId == organizationId && workstreams.Contains(x.Id))
             .ToDictionaryAsync(x => x.Id, x => x.Name, token);
         var environmentIds = environments.Take(100).Select(x => x.Id).ToArray();
-        var operations = details && environmentIds.Length > 0
-            ? await db.ComputeOperations.AsNoTracking().Where(x => x.OrganizationId == organizationId && environmentIds.Contains(x.EnvironmentId))
+        // Overview and its badge use the summary. Only owners need the current restore
+        // candidates there. Leave the rest of the compute history and Office details out.
+        var candidates = db.ComputeOperations.AsNoTracking().Where(x => x.OrganizationId == organizationId &&
+            environmentIds.Contains(x.EnvironmentId));
+        if (!details)
+            candidates = candidates.Where(o => o.Action == InfrastructureActions.Execute &&
+                (o.Status == "Blocked" || o.Status == "Completed" && o.ResultJson != null) &&
+                db.ComputeEnvironments.Any(e => e.Id == o.EnvironmentId && e.Generation == o.Generation &&
+                    e.InstallationId == o.InstallationId && e.DesiredState == ComputeDesiredState.Running &&
+                    e.TeardownConfirmedAt == null && e.LeaseExpiresAt > DateTimeOffset.UtcNow));
+        var operations = (details || canManage) && environmentIds.Length > 0
+            ? await candidates
                 .GroupBy(x => x.EnvironmentId).Select(group => group.OrderByDescending(x => x.Generation)
                     .ThenByDescending(x => x.CreatedAt).ThenByDescending(x => x.Id).First())
                 .ToDictionaryAsync(x => x.EnvironmentId, token)
@@ -132,12 +142,17 @@ public static class ComputeDashboardEndpoints
             x.GrantedAt <= DateTimeOffset.UtcNow && x.ExpiresAt > DateTimeOffset.UtcNow).ToListAsync(token);
         networkGrants.RemoveAll(x => ComputeLocalLinkGrants.IsHiringGrant(x) &&
             (!installedAgents.TryGetValue(x.SubjectId, out var installation) || !ComputeLocalLinkGrants.IsApproved(installation)));
-        var restoreGrants = canManage && details ? await db.ScopedActionGrants.AsNoTracking().Where(g =>
+        var restoreGrants = canManage && (details || operations.Count > 0) ? await db.ScopedActionGrants.AsNoTracking().Where(g =>
             g.OrganizationId == organizationId && g.Action == InfrastructureActions.Outbound && installations.Contains(g.SubjectId) &&
             g.ScopeId.HasValue && workstreams.Contains(g.ScopeId.Value) && g.RevokedAt == null && g.ExpiresAt > DateTimeOffset.UtcNow)
             .Select(g => new { g.Id, g.ConstraintsJson }).ToListAsync(token) : [];
         var restoreByWorkspace = restoreGrants.Select(g => (g.Id, Scope: JsonSerializer.Deserialize<CSweet.Application.Compute.ComputeGrantConstraints>(g.ConstraintsJson, CSweet.Compute.Contracts.ComputeProtocol.Json)))
             .Where(g => g.Scope is { IsRestoreScope: true }).ToLookup(g => g.Scope!.EnvironmentId, g => (Guid?)g.Id);
+        var approvals = details && canManage ? await db.ComputeProjectPackages.AsNoTracking()
+            .Where(p => p.OrganizationId == organizationId && p.PinsJson != "[]").OrderBy(p => p.WorkstreamId)
+            .ToListAsync(token) : [];
+        var approvedPins = approvals.ToDictionary(p => p.WorkstreamId, p =>
+            JsonSerializer.Deserialize<ComputeNodePackage[]>(p.PinsJson, ComputeProtocol.Json)!.ToHashSet());
         var resources = environments.Take(100).Select(x =>
         {
             ComputeSpecification? spec = null;
@@ -147,6 +162,9 @@ public static class ComputeDashboardEndpoints
             var installation = installedAgents.GetValueOrDefault(x.InstallationId);
             var approved = JsonSerializer.Deserialize<string[]>(installation?.Grant?.RequiredCapabilitiesJson ?? "[]") ?? [];
             var operation = operations.GetValueOrDefault(x.Id);
+            var fingerprint = canManage && operation?.Generation == x.Generation && x.DesiredState == ComputeDesiredState.Running
+                ? ComputeNetworkGrantEndpoints.RecoverableRestore(operation)?.NodeDependencies?.LockfileSha256 : null;
+            if (!details && fingerprint is null) operation = null;
             return new ComputeResourceStatus(x.Id, employee?.DisplayName ?? "Former agent",
                 projects.GetValueOrDefault(x.WorkstreamId, "Application testing"), x.State.ToString(), x.DesiredState.ToString(),
                 spec?.OperatingSystem ?? "Unknown", spec?.Resources?.CpuCount ?? 0, spec?.Resources?.MemoryMiB ?? 0,
@@ -155,8 +173,11 @@ public static class ComputeDashboardEndpoints
             {
                 Generation = x.Generation,
                 ActiveRestoreGrantId = restoreByWorkspace[x.Id].FirstOrDefault(),
-                RecoverableLockfileSha256 = canManage && operation?.Generation == x.Generation && x.DesiredState == ComputeDesiredState.Running
-                    ? ComputeNetworkGrantEndpoints.RecoverableRestore(operation)?.NodeDependencies?.LockfileSha256 : null,
+                RecoverableLockfileSha256 = fingerprint,
+                Packages = details && fingerprint != null
+                    ? ComputeNetworkGrantEndpoints.RecoverableRestore(operation!)!.NodeDependencies!.Packages
+                        .Select(p => new ApprovedPackage(p.Url, p.Integrity, approvedPins.GetValueOrDefault(x.WorkstreamId)?.Contains(p) == true))
+                        .OrderBy(p => p.PreviouslyApproved).ThenBy(p => p.Url).ToArray() : [],
                 CanPowerOn = x.State == ComputeLifecycleState.Stopped && x.DesiredState == ComputeDesiredState.Stopped &&
                     approved.Contains(InfrastructureActions.Start) && x.LeaseExpiresAt > DateTimeOffset.UtcNow,
                 CanPowerOff = x.State == ComputeLifecycleState.Ready && x.DesiredState == ComputeDesiredState.Running && approved.Contains(InfrastructureActions.Stop),
@@ -170,11 +191,15 @@ public static class ComputeDashboardEndpoints
             };
         }).ToArray();
         var now = DateTimeOffset.UtcNow;
+        IReadOnlyList<ProjectPackageApproval> packageApprovals = [];
         IReadOnlyList<ComputeRequestStatus> requests = [];
         if (details && canManage)
         {
             var names = await db.Workstreams.AsNoTracking().Where(x => x.OrganizationId == organizationId)
                 .ToDictionaryAsync(x => x.Id, x => x.Name, token);
+            packageApprovals = approvals.Select(p => new ProjectPackageApproval(p.WorkstreamId,
+                names.GetValueOrDefault(p.WorkstreamId, "Archived project"), p.Revision,
+                approvedPins[p.WorkstreamId].Select(pin => new ApprovedPackage(pin.Url, pin.Integrity)).ToArray())).ToArray();
             requests = await OverviewIssueReader.ReadComputeRequestsAsync(db, new(db, new ScopedActionAuthorizationService(db), TimeProvider.System),
                 organizationId, member.Id, names, legacyLocalSetupEnabled, now, token);
         }
@@ -182,14 +207,14 @@ public static class ComputeDashboardEndpoints
         {
             var capacity = await ReadOfficeCapacityAsync(db, organizationId, now, token);
             var offices = details ? await ReadOfficesAsync(db, organizationId, canManage ? userId : null, now, token) : [];
-            return new(now, capacity, resources, environments.Count > 100, canManage) { Offices = offices, Requests = requests };
+            return new(now, capacity, resources, environments.Count > 100, canManage) { Offices = offices, Requests = requests, PackageApprovals = packageApprovals };
         }
         var setup = await db.Set<ComputeLocalSetup>().AsNoTracking().SingleOrDefaultAsync(x => x.OrganizationId == organizationId, token);
         string? downloadFile = null;
         var progress = setup is null ? null : ReadProgress(setup, repositoryRoot, localData, file => downloadFile = file);
         if (setup is not null && progress is not null && downloads is not null)
             progress = await downloads.EnrichAsync(setup.Id, setup.UpdatedAt, downloadFile, progress, token);
-        return new(now, progress, resources, environments.Count > 100, canManage, LegacyLocalSetupEnabled: true) { Requests = requests };
+        return new(now, progress, resources, environments.Count > 100, canManage, LegacyLocalSetupEnabled: true) { Requests = requests, PackageApprovals = packageApprovals };
     }
 
     private static async Task<IReadOnlyList<ComputeOfficeStatus>> ReadOfficesAsync(CSweetDbContext db, Guid business,

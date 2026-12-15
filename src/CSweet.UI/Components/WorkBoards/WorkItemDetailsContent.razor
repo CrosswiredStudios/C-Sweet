@@ -19,7 +19,7 @@
                 @reason
                 @if (Item.WaitingForCompute)
                 {
-                    <a href="@($"/organizations/{Board.Board.OrganizationId:D}/compute?tab=instances")">Review compute access</a>
+                    <a href="@($"/organizations/{Board.Board.OrganizationId:D}/compute?tab=instances")">@(Item.RestoringDependencies ? "View compute" : "Review compute access")</a>
                 }
             </MudAlert>
         }

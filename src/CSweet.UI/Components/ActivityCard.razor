@@ -143,8 +143,11 @@
             {
                 <div class="activity-card-context activity-compute-progress" aria-label="@L["ActivityCard.ComputeProgress"]">
                     <div>@compute.Phase · @compute.Status</div>
+                    @if (compute.SourceCommitSha.Length > 0)
+                    {
                     <div>@L.Format("ActivityCard.Operations", new { count = compute.RecentCompletedOperations })</div>
                     <div>@L["ActivityCard.Commit"] <code>@compute.SourceCommitSha[..Math.Min(8, compute.SourceCommitSha.Length)]</code></div>
+                    }
                     <div>@L["ActivityCard.Confirmed"] <time datetime="@compute.ObservedAt.ToString("O")">@UserClock.Format(compute.ObservedAt, "g")</time></div>
                     @if (compute.ResumeAt is { } resume)
                     {

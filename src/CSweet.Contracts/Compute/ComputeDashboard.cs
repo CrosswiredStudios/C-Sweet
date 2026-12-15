@@ -1,9 +1,13 @@
 namespace CSweet.Contracts.Compute;
 
+public sealed record ApprovedPackage(string Url, string Integrity, bool PreviouslyApproved = false);
+public sealed record ProjectPackageApproval(Guid ProjectId, string Name, long Revision, IReadOnlyList<ApprovedPackage> Packages);
+
 public sealed record ComputeDashboard(DateTimeOffset CheckedAt, ComputeSetupStatus? Setup,
     IReadOnlyList<ComputeResourceStatus> Resources, bool HasMore, bool CanManageNetwork = false,
     bool LegacyLocalSetupEnabled = false)
 {
+    public IReadOnlyList<ProjectPackageApproval> PackageApprovals { get; init; } = [];
     public IReadOnlyList<ComputeOfficeStatus> Offices { get; init; } = [];
     public IReadOnlyList<ComputeRequestStatus> Requests { get; init; } = [];
 }
@@ -66,6 +70,7 @@ public sealed record ComputeResourceStatus(Guid Id, string Agent, string Project
     public bool LocalLinkRequested { get; init; }
     public string? Name { get; init; }
     public ComputeOperationStatus? LatestOperation { get; init; }
+    public IReadOnlyList<ApprovedPackage> Packages { get; init; } = [];
     public string? RecoverableLockfileSha256 { get; init; }
     public Guid? ActiveRestoreGrantId { get; init; }
 }

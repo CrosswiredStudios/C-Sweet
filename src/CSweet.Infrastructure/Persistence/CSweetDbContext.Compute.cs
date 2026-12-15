@@ -15,6 +15,7 @@ namespace CSweet.Infrastructure.Persistence;
 public sealed partial class CSweetDbContext
 {
     public DbSet<ComputeEnvironment> ComputeEnvironments => Set<ComputeEnvironment>();
+    public DbSet<ComputeProjectPackages> ComputeProjectPackages => Set<ComputeProjectPackages>();
     public DbSet<ComputeOperation> ComputeOperations => Set<ComputeOperation>();
     public DbSet<ComputeEvidencePart> ComputeEvidenceParts => Set<ComputeEvidencePart>();
     public DbSet<ComputeProviderWake> ComputeProviderWakes => Set<ComputeProviderWake>();
@@ -31,7 +32,12 @@ public sealed partial class CSweetDbContext
     private void CaptureComputeEvents()
     {
         ChangeTracker.DetectChanges();
-        var changedOrganizations = new HashSet<Guid>();
+        var changedOrganizations = ChangeTracker.Entries<ComputeProjectPackages>()
+            .Where(e => e.State is EntityState.Added or EntityState.Modified)
+            .Select(e => e.Entity.OrganizationId).ToHashSet();
+        foreach (var update in ChangeTracker.Entries<ComputeOperation>().Where(e =>
+            e.State == EntityState.Modified && e.Property(o => o.DependencyProgressAt).IsModified))
+            changedOrganizations.Add(update.Entity.OrganizationId);
         foreach (var entry in ChangeTracker.Entries<ComputeLocalSetup>().Where(x =>
             x.State is EntityState.Added or EntityState.Deleted ||
             x.State == EntityState.Modified && (x.Property(s => s.State).IsModified || x.Property(s => s.ErrorCode).IsModified)))
