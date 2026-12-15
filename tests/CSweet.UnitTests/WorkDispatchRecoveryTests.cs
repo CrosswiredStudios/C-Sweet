@@ -373,6 +373,13 @@ public sealed partial class WorkDispatchRecoveryTests
         public int Wakes { get; private set; }
         public async Task<bool> EnsureRuntimeQueuedAsync(Guid id, string reason, bool interactive = false, CancellationToken cancellationToken = default)
         {
+            if (reason == "QA build recovery")
+            {
+                Assert.Single(await db.AgentWorkItems.AsNoTracking().Where(w => w.AgentInstallationId == id &&
+                    w.SourceType == "PipelineRecovery" && w.Status == AgentWorkStatus.Pending).ToListAsync(cancellationToken));
+                Wakes++;
+                return true;
+            }
             Assert.Single(await db.WorkExecutionAttempts.AsNoTracking().Where(a => a.StageExecution!.AgentInstallationId == id &&
                 (a.Status == WorkExecutionAttemptStatus.Pending || a.Status == WorkExecutionAttemptStatus.Running)).ToListAsync(cancellationToken));
             Assert.NotEmpty(await db.ScopedActionGrants.AsNoTracking().ToListAsync(cancellationToken));

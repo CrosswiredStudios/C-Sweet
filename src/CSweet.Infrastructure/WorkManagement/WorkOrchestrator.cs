@@ -554,7 +554,8 @@ public sealed partial class WorkOrchestrator(
         if (managerOrganizationUserId is not { } managerId) return [];
         // Retry events are few (bounded by the attempt budget); order in memory for provider portability.
         var events = (await db.WorkOrchestrationEvents.AsNoTracking()
-                .Where(x => x.StageExecutionId == stageExecutionId && (x.EventType == "stage.retry.requested" || x.EventType == "item.defect.created"))
+                .Where(x => x.StageExecutionId == stageExecutionId && (x.EventType == "stage.retry.requested" ||
+                    x.EventType == "item.defect.created" || x.EventType == "stage.build.repair"))
                 .Select(x => new { x.OccurredAt, x.DataJson, x.OrganizationId }).ToListAsync(cancellationToken))
             .OrderByDescending(x => x.OccurredAt).ToList();
         var directions = new List<Shared.WorkExecutionEvidence>();
@@ -883,9 +884,20 @@ public sealed partial class WorkOrchestrator(
             if (reservation.Wait is { } reason)
             {
                 execution.Revision--;
-                await HoldPrerequisiteAsync(execution, stage, now, reason, cancellationToken);
+                // ReserveAsync loads the exact candidate only after QA grants and verification checks.
+                Guid? wake = null;
+                var reserved = db.Set<QualityReservation>().Local.SingleOrDefault(q => q.StageId == stage.Id &&
+                    q.Status == "Queued" && q.InstallationId == installationId && q.Digest == sha);
+                if (reserved != null && Shared.WorkItemVerifications.VerificationGap(planning) == null &&
+                    db.Set<PipelineRun>().Local.SingleOrDefault(r => r.Id == reserved.RunId &&
+                    r.Status == "Failed" && r.CommitSha == sha && r.RepositoryId == deliverySpecification.RepositoryId) is { } failed)
+                    (reason, wake) = await RecoverBuildAsync(execution, policy, board, stage, reserved, failed, reason, now, cancellationToken);
+                if (stage.Status != WorkStageExecutionStatus.Cancelled)
+                    await HoldPrerequisiteAsync(execution, stage, now, reason, cancellationToken);
                 await WorkOrchestrationBoardState.SaveBoardChangesAsync(db, execution, now, cancellationToken);
                 await transaction.CommitAsync(cancellationToken);
+                if (wake is { } responder)
+                    await runtimes.EnsureRuntimeQueuedAsync(responder, "QA build recovery", cancellationToken: cancellationToken);
                 return;
             }
             assignment = assignment with { QualityDeployment = reservation.Deployment };
@@ -1100,6 +1112,14 @@ public sealed partial class WorkOrchestrator(
         }
         stage.Status = WorkStageExecutionStatus.Completed; stage.CompletedAt = now;
         stage.LastOutcomeCode = outcomeCode; stage.LastSummary = summary; stage.UpdatedAt = now;
+        await StartTransitionAsync(execution, policy, stage, transition, nextTraversal, outputJson, now, cancellationToken);
+    }
+
+    private async Task StartTransitionAsync(WorkSprintExecution execution, WorkOrchestrationPolicyRevision policy,
+        WorkStageExecution stage, WorkOrchestrationTransition transition, int nextTraversal,
+        string outputJson, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var item = stage.ItemExecution!;
         item.Traversal = nextTraversal; item.UpdatedAt = now;
         if (transition.MaximumTraversals.HasValue && transition.ToStageKey is "development" or "specialist-execution" &&
             item.WorkItem!.DeliverySpecificationJson is { } deliveryJson &&
