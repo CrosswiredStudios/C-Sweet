@@ -14,6 +14,15 @@
         <strong>Use the attachment control below for one redacted W-2.</strong>
         <button @onclick='() => Stage.InvokeAsync("w2")'>Review image requirements</button>
     }
+    else if (Personal && Year == 2025 && Field == "workpay")
+    {
+        <strong>Review employee deductions</strong>
+        <small>Check both spouses’ payroll records. Count employers who paid qualifying tips. Use the IRS worksheets if several employers paid tips or overtime. Only include eligible overtime premiums.</small>
+        <button @onclick='() => Stage.InvokeAsync("workpay single")'>Confirm one tipped employer</button>
+        <button @onclick='() => Stage.InvokeAsync("workpay multiple")'>Confirm multiple tipped employers</button>
+        <button @onclick='() => Stage.InvokeAsync("workpay overtime")'>Confirm overtime only</button>
+        <button @onclick='() => Stage.InvokeAsync("workpay external")'>Review Schedule 1-A separately</button>
+    }
     else if (Personal && Year == 2025 && Field == "bankinterest")
     {
         <button @onclick='() => Stage.InvokeAsync("bankinterest confirm")'>Confirm domestic interest after review</button>

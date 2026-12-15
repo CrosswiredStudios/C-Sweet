@@ -30,7 +30,7 @@ public partial class FinanceTaxInterview
         if (personal && field is "add partner" or "partner" or "members" or "entity" or "deductions") return null;
         if (field.StartsWith("passive ", StringComparison.Ordinal) && (title != "personal 2025" ||
             !Regex.IsMatch(field, @"\Apassive (manual|confirm [0-9a-f]{12})\z"))) return null;
-        if (field is "bankinterest" or "schedulea" or "qbi" or "qbi confirm" or "prior review" && title != "personal 2025") return null;
+        if (field is "workpay" or "bankinterest" or "schedulea" or "qbi" or "qbi confirm" or "prior review" && title != "personal 2025") return null;
         return field;
     }
 

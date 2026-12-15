@@ -173,6 +173,14 @@ public sealed partial class BankAccountsRenderingTests
             Assert.True(renderer.HasInput(chat.Id, "bankinterest confirm"));
             await renderer.Click(bankProposal, "Clear interest worksheet");
             Assert.True(renderer.HasInput(chat.Id, "bankinterest clear"));
+            int work = await Render(FormReply("workpay-question25", Step("workpay")));
+            foreach (var (label, value) in new[] { ("Confirm one tipped employer","single"),
+                ("Confirm multiple tipped employers","multiple"), ("Confirm overtime only","overtime"),
+                ("Review Schedule 1-A separately","external") })
+            {
+                await renderer.Click(work, label);
+                Assert.True(renderer.HasInput(chat.Id, "workpay " + value));
+            }
             int deduction = renderer.Child<FinanceTaxOrganizer>(await Render(Step("itemized"))).Id;
             foreach (var (i, value) in new[] { "0", "0", "6300", "100", "8000", "1000" }.Index())
                 await renderer.Select(deduction, i, value, "oninput");

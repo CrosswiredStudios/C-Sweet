@@ -614,7 +614,7 @@ function prepare(data, person, paymentReview, election, answers, state, family) 
     }
   }
   if (docs.E) schedule(data,person,add,full(person.primary)+(data.joint ? " & "+full(person.spouse) : ""),dashed(person.primary.ssn));
-  for (const doc of ["A","B","CAAdj","8812","EIC","S1","S2","S3","E","8995","8582","CA3801","4562-A","4562-B","4562-C"]) if (docs[doc] && (doc!=="E" || data.properties.length)) {
+  for (const doc of ["A","B","CAAdj","8812","EIC","S1","S1A","S2","S3","E","8995","8582","CA3801","4562-A","4562-B","4562-C"]) if (docs[doc] && (doc!=="E" || data.properties.length)) {
     add(doc,"names",full(person.primary)+(data.joint ? " & "+full(person.spouse) : ""));
     add(doc,"ssn",dashed(person.primary.ssn));
   }
@@ -886,7 +886,7 @@ function start() {
       "I confirmed the filing status shown above. All filers are adult U.S. residents under 65, with valid SSNs, full-year principal homes in California, no blindness and no dependency claims against them. The current mailing address is the principal residence.",
       data.lines.A ? "I checked the deduction choices below. No rental or business costs were counted twice. Medical costs are eligible and unreimbursed, income taxes exclude duplicate withholding, home interest is fully deductible under both laws and the cash gifts have no special limits. I checked personal tax preparation fees and have no other California miscellaneous deductions. No other deductions, income adjustments, credits, other taxes, coverage gaps or special schedules apply."
            : hasE ? "I checked federal and California standard deductions and the separate QBI calculation, if applicable. There are no other deductions, state adjustments, state use tax, uninsured months, marketplace reconciliation, special filings or additional credits."
-           : "I checked federal and state deductions, including tips, overtime, vehicle interest and itemizing. Only the standard deductions shown apply. No state adjustments, use tax, additional taxes, uncovered months, marketplace reconciliation, special filings or additional credits including renter’s credit apply.",
+           : "I checked federal and state deductions, including tips, overtime, vehicle interest and itemizing. I verified the standard deductions and any additional deduction shown. No state adjustments, use tax, additional taxes, uncovered months, marketplace reconciliation, special filings or additional credits including renter’s credit apply.",
       "I reviewed the digital asset question and answer No. I decline the election fund, third-party designees, optional donations, voter and donor elections and California health information sharing.",
       "I checked the filing date, extensions, payments and penalty instructions. No additional return entries for penalties or interest apply.",
       "I verified EIC and child credit eligibility separately, including SSN rules and prior denials. No Form 8862 is required. I have no other dependents."
@@ -895,6 +895,16 @@ function start() {
     if (data.kids) checks.push(hasE
       ? "Each child qualifies for the child tax credit and California exemption, is under 17 at year-end, lived with us in the U.S. all year and has no competing claim. I will check any required student and disability boxes separately."
       : "Each child qualifies for both federal credits and the California exemption, is under 17 at year-end, lived with us in the U.S. all year and has no competing claim. I will check student and disability boxes separately.");
+    if(data.lines.S1A) {
+      const section=el("activity"), w=data.lines.S1A;
+      put(section,"h3","Schedule 1-A · Employee deductions");
+      if(w["4c"]) put(section,"p",(w["4a"] ? "One tipped employer" : "Multiple tipped employers")+
+          " · eligible tips "+money(w["4c"])+" · line 13 deduction "+money(w["15"]));
+      if(w["14a"]) put(section,"p","Eligible overtime premium "+money(w["14a"])+" · line 21 deduction "+money(w["27"]));
+      put(section,"p","Line 38 to Form 1040 line 13b · "+money(fed["13b"])+
+          ". Check payroll records and keep any IRS multiple-employer worksheets. Federal and California AGI are unchanged.");
+      checks.push("I verified W-2 wages, eligible occupations, voluntary tips, FLSA-required premiums, employment-valid SSNs and all applicable employer worksheets. No Form 4137, nonemployee amounts, excluded income or other Schedule 1-A items apply.");
+    }
     if(data.interestPayers.length) {
       const section=el("activity");
       put(section,"h3","Bank interest · Form 1099-INT");
@@ -1452,7 +1462,7 @@ function start() {
       if(docs.S3) el("attachments").textContent+=" Attach Schedule 3 and verify line 15 against Form 1040 line 31.";
       for (const [doc,entries] of Object.entries(docs)) {
         const row=put(el("documents"),"details","");
-        const title=({"B":"Schedule B · Interest","A":data.stateOnlyScheduleA?"Schedule A · California attachment only":"Schedule A · Itemized deductions","CAAdj":"Schedule CA (540) · California adjustments","1040":"Federal Form 1040","8812":"Schedule 8812","CA540":"California Form 540","EIC":"Schedule EIC","E":"Schedule E","S1":"Schedule 1","S2":"Schedule 2","S3":"Schedule 3","8995":"Form 8995","8582":"Federal Form 8582","CA3801":"California Form 3801","B2":"Schedule B-2 · audit election","B1":"Schedule B-1 · ownership","1065":"Form 1065","CA568":"California Form 568"})[doc] ||
+        const title=({"B":"Schedule B · Interest","A":data.stateOnlyScheduleA?"Schedule A · California attachment only":"Schedule A · Itemized deductions","CAAdj":"Schedule CA (540) · California adjustments","1040":"Federal Form 1040","8812":"Schedule 8812","CA540":"California Form 540","EIC":"Schedule EIC","E":"Schedule E","S1":"Schedule 1","S1A":"Schedule 1-A · Additional deductions","S2":"Schedule 2","S3":"Schedule 3","8995":"Form 8995","8582":"Federal Form 8582","CA3801":"California Form 3801","B2":"Schedule B-2 · audit election","B1":"Schedule B-1 · ownership","1065":"Form 1065","CA568":"California Form 568"})[doc] ||
           (doc.startsWith("SE-") ? "Schedule SE · "+doc.slice(3) : doc.startsWith("4562-") ? "Form 4562 · rental "+doc.slice(-1) :
           (doc.startsWith("CA")?"California":"Federal")+" K-1 · "+data.members[Number(doc.split("-")[1])-1]);
         put(row,"summary",title);

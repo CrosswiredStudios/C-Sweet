@@ -17,7 +17,7 @@ from pypdf import PdfReader
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "src/CSweet.UI/Components/Finance/OfficialTransfer2025.html"
 BLANKS = {"B":"f1040sb", "A":"f1040sa", "CAAdj":"ca540-ca", "B2":"f1065sb2", "B1":"f1065sb1", "4562":"f4562", "S2":"f1040s2", "S3":"f1040s3", "SE":"f1040sse", "1040":"f1040", "8812":"f1040s8", "CA540":"ca540", "EIC":"f1040sei",
-          "S1":"f1040s1", "E":"f1040se", "8995":"f8995", "1065":"f1065", "K1":"f1065sk1",
+          "S1":"f1040s1", "S1A":"f1040s1a", "E":"f1040se", "8995":"f8995", "1065":"f1065", "K1":"f1065sk1",
           "CA568":"ca568", "CAK1":"ca568-k-1", "8582":"f8582", "CA3801":"ca3801"}
 NS = "{http://ns.adobe.com/xfdf/}"
 ARCHIVE_TEST = r"""
@@ -581,7 +581,7 @@ def verify_filled(original, output, expected, doc, print_check=False):
             check(marked == 1, f"{doc} radio selection {name}")
         if datasets is not None:
             leaf = name.split(".")[-1].split("[")[0]
-            if ((doc in ("S1", "S2", "S3", "B") and leaf in ("f1_01", "f1_02")) or
+            if ((doc in ("S1", "S1A", "S2", "S3", "B") and leaf in ("f1_01", "f1_02")) or
                     (doc == "A" and leaf in ("f1_1", "f1_2"))):
                 continue  # Explicitly unbound in the IRS template.
             check([node.text for node in datasets.iter(leaf)] == [text], f"{doc} XFA {name}")
@@ -714,7 +714,7 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
             if data["business"] and "J0" in data["lines"]["K1-01"]:
                 optional.add("B1")
             check(set(data["originals"]) == {k.split("-")[0] for k in transfers} | optional, "unused original")
-            if browser and sample in ("bank25", "ca-only25", "both-itemized25", "ocr-itemized25", "election25", "estimates25", "books25", "improvements25", "prior25", "basis25"):
+            if browser and sample in ("workpay25", "bank25", "ca-only25", "both-itemized25", "ocr-itemized25", "election25", "estimates25", "books25", "improvements25", "prior25", "basis25"):
                 guide = Path(root) / "Start.html"
                 guide.write_bytes(page.encode("utf-8"))
                 test = Path(__file__).with_name("verify-offline-guide.cjs")
@@ -789,6 +789,38 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
                 for name, amount in expected.items():
                     check(any((n == name or n.endswith("." + name + "[0]")) and v == str(amount)
                               for n, v in pairs), f"{sample} {key} {name}")
+            if sample in ("workpay25", "ocr-workpay25", "tips25", "overtime25"):
+                agi, tips, premium, total, taxable = {
+                    "workpay25": (60000, 6000, 2000, 8000, 20500),
+                    "ocr-workpay25": (108000, 3500, 500, 4000, 68500),
+                    "tips25": (75001, 28000, 0, 25000, 34251),
+                    "overtime25": (151999, 0, 15000, 12400, 123849)
+                }[sample]
+                check("S1A" in filled, "missing Schedule 1-A")
+                if key == "1040":
+                    verify_fields({"f2_04":total, "f2_06":taxable})
+                    if sample == "workpay25":
+                        verify_fields({"f2_31":9275})
+                    if sample == "ocr-workpay25":
+                        verify_fields({"f2_03":4000,"f2_31":2654})
+                if key == "S1A":
+                    verify_fields({"f1_02":"123-45-6789", "f1_03":agi, "f1_08":0, "f1_09":agi, "f2_23":total})
+                    expected = {1, 2, 3, 8, 9}
+                    threshold = 150000 if sample in ("tips25", "overtime25") else 300000
+                    if tips:
+                        expected.update([*range(10,19),21])
+                        verify_fields({"f1_10":0 if sample == "tips25" else tips, "f1_11":0, "f1_12":tips,
+                                       "f1_13":0, "f1_14":tips, "f1_15":min(tips,25000), "f1_16":agi,
+                                       "f1_17":threshold, "f1_18":agi-threshold, "f1_21":min(tips,25000)})
+                    if premium:
+                        expected.update([*range(22,29),31])
+                        verify_fields({"f1_22":premium, "f1_23":0, "f1_24":premium, "f1_25":min(premium,12500),
+                                       "f1_26":agi, "f1_27":threshold, "f1_28":agi-threshold, "f1_31":total-tips})
+                        if sample == "overtime25":
+                            expected.update([29,30])
+                            verify_fields({"f1_29":1, "f1_30":100})
+                    check({n.split(".")[-1] for n, _ in pairs} ==
+                          {f"f1_{i:02d}[0]" for i in expected} | {"f2_23[0]"}, "Schedule 1-A skipped rows")
             if sample in ("bank-cents25", "bank25", "bank-threshold25", "bank-loss25", "ocr-bank25"):
                 amount, refund, state, rows = {
                     "bank-cents25": (2001,12253,-1478,[1500,500]),
@@ -1067,7 +1099,7 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
                 check(any(n.endswith(".f1_31[0]") and v == ("3717" if earnings else "3400" if sample == "ocr-prior25" else "4000") for n,v in pairs), "QBI deduction")
             if sample == "ocr-activity25" and key == "1040":
                 check(values["topmostSubform[0].Page2[0].f2_31[0]"] == "2174", "revised federal refund")
-            if sample == "ocr-activity25" and key == "CA540":
+            if sample in ("ocr-activity25","ocr-workpay25") and key == "CA540":
                 check(values["540_form_5007"] == "190" and values["540_form_2030"] == "2866", "revised state refund")
                 check("540_form_2026 CB" in values and "540_form_2027 CB" not in values, "CA table selection")
             if sample in ("household25","qbi25") and key == "CA540":
@@ -1169,7 +1201,7 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
                 for number,value in [(4041,"50000" if sample == "negative-llc25" else "10000"), (4043,ordinary), (2010,"2"), (5003,ordinary), (7001,"30000"), (7011,"30000"), (7025,"30000")]:
                     check(values["Form 568 - "+str(number)] == value, "California LLC line")
             if jar:
-                if sample in ("bank25", "ocr-bank25", "bank-loss25", "ca-only25", "both-itemized25", "ocr-itemized25", "ocr-basis25", "books25", "extension25", "estimates25", "ocr-estimates25"):
+                if sample in ("workpay25", "ocr-workpay25", "bank25", "ocr-bank25", "bank-loss25", "ca-only25", "both-itemized25", "ocr-itemized25", "ocr-basis25", "books25", "extension25", "estimates25", "ocr-estimates25"):
                     reexport(jar, filled[key], values, fields, key)
                 roundtrip(jar, binary, xml, values, key)
             print(label, key, len(pairs), "original and field data verified", "with PDFBox" if jar else "", flush=True)
@@ -1192,5 +1224,5 @@ if __name__ == "__main__":
             logging.getLogger("pypdfium2._helpers.document").setLevel(logging.ERROR)
     if opts.pdfbox:
         check(hashlib.sha512(opts.pdfbox.read_bytes()).hexdigest() == PDFBOX_SHA512, "Unrecognized PDFBox binary")
-    for sample in ["bank-cents25","high-cents25","bank25", "bank-loss25", "bank-threshold25", "high-131499-25", "high-131500-25", "high-180000-25", "fees25", "ca-only25", "both-itemized25", "federal-only25", "neither25", "roster25","election25","extension25", "estimates25", "rounded-payments25", "wages25", "family25", "single25", "household25", "qbi25", "north25", "south25", "loss25", "prior25", "released25", "partner-prior25", "members25", "payroll25", "earnings25", "cap25", "improvements25", "statement25", "books25", "negative-llc25", "basis25", "basis-0-25", "basis-3000-25", "basis-5000-25"] + (["ocr-bank25", "ocr-itemized25", "ocr-family25", "ocr-activity25", "ocr-earnings25", "ocr-improvements25", "ocr-prior25", "ocr-basis25", "ocr-estimates25"] if opts.windows_ocr else []):
+    for sample in ["workpay25","tips25","overtime25","bank-cents25","high-cents25","bank25", "bank-loss25", "bank-threshold25", "high-131499-25", "high-131500-25", "high-180000-25", "fees25", "ca-only25", "both-itemized25", "federal-only25", "neither25", "roster25","election25","extension25", "estimates25", "rounded-payments25", "wages25", "family25", "single25", "household25", "qbi25", "north25", "south25", "loss25", "prior25", "released25", "partner-prior25", "members25", "payroll25", "earnings25", "cap25", "improvements25", "statement25", "books25", "negative-llc25", "basis25", "basis-0-25", "basis-3000-25", "basis-5000-25"] + (["ocr-workpay25","ocr-bank25", "ocr-itemized25", "ocr-family25", "ocr-activity25", "ocr-earnings25", "ocr-improvements25", "ocr-prior25", "ocr-basis25", "ocr-estimates25"] if opts.windows_ocr else []):
         verify(opts.folder, opts.forms, sample, opts.pdfbox, opts.browser, opts.print_check)

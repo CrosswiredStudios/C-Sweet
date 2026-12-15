@@ -100,9 +100,17 @@ Revision 7 adds the `Bank` section to TaxPrep's 2025 edition. `CSweet.TaxEngine.
 
 Verify the cases at and above the Schedule B threshold, the two Worksheet A credit lookups, revisions to passive losses and a complete mixed-income handoff from synthetic Windows OCR. Confirm the $99,999 and $100,000 taxable income boundary and the two-employer cent cases. Form 1040 line 25d adds rounded lines 25a and 25b, so compare the final refund using the official return lines. `scripts/verify-official-kit.py` also checks the private payer fields and printed Part III answers.
 
+## Schedule 1-A employee deductions for 2025
+
+`ReturnFile.AnswerWorkPay` records the user's source decision separately from the confirmed W-2s. `CA-WORK/1` contains the tipped-employer choice and two whole-dollar amounts before limits. The agent clears the decision after a status, topic, wage, W-2, addition or payroll correction. External review keeps the draft available and prevents an official transfer.
+
+`ReturnForms2026.ReconcileAdditional` checks the active schedule arithmetic using the reviewed year’s deduction limits. `WorkEvidence.Reconcile` verifies the exact employee-only rows, W-2 bounds and federal AGI. In the annual forms manifest, `Fields.S1A` uses shared keys 8–15, 20–27 and 44 for printed [2025 Schedule 1-A](https://www.irs.gov/pub/irs-prior/f1040s1a--2025.pdf) lines 6–13, 14c–21 and 38. `EmployeeDeductions` adds the source and identity widgets. The transfer prints signed differences on lines 10 and 18 and leaves skipped rows empty. Check the [2025 instructions](https://www.irs.gov/pub/irs-prior/i1040gi--2025.pdf#page=103) again before reusing the mapping. The annual form manifest is revision 4. The calculation tables remain at revision 7.
+
+The annual agent harness passes the actual employee cases to `Finance2025ReconcilesEmployeeDeductions`. Verify the synthetic Windows OCR case with two rentals, both K-1s, the Form 8995 income limit and Schedule 8812. Test missing and altered evidence, the single overtime phaseout, multiple tipped employers, corrected payroll, identity fields and the offline ZIP.
+
 ## Testing the 2025 transfer
 
-Use TaxPrep 0.28.0 with this client. `scripts/build-official-kit.py` consumes the same pinned 2025 files including Schedule EIC, Schedule 3 and Schedule B-2 and checks the agent table digests. After reviewing a new edition, regenerate the original form resource separately, inspect each widget and update `ReturnForms2026.OfficialPin` only after verification. Use `--check` for read-only comparison.
+Use TaxPrep 0.29.0 with this client. `scripts/build-official-kit.py` consumes the same pinned 2025 files including Schedule EIC, Schedule 3 and Schedule B-2 and checks the agent table digests. After reviewing a new edition, regenerate the original form resource separately, inspect each widget and update `ReturnForms2026.OfficialPin` only after verification. Use `--check` for read-only comparison.
 
 ```powershell
 python scripts/build-official-kit.py artifacts/public-forms/2025 ../CSweet.Agent.Finance.TaxPrep --check

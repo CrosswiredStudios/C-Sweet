@@ -48,6 +48,22 @@ async function verify(page, sample) {
     const output = page.locator("#result");
     const review = page.locator("#review");
     const error = page.locator("#error");
+    if (sample === "workpay25") {
+        assert.match(await page.locator("#activity").innerText(),/One tipped employer/);
+        const payroll=page.locator("#checks label").filter({hasText:"FLSA"}).locator("input");
+        assert.equal(await payroll.count(),1);
+        for (const box of await page.locator("#checks input").all()) await box.check();
+        await payroll.uncheck();
+        await review.click();
+        assert.equal(await page.locator("#documents details").count(),0);
+        await payroll.check();
+        await review.click();
+        assert.equal(await error.innerText(),"");
+        assert.match(await saveForm(page,"S1A"),/8000/);
+        await saveForm(page,"S1A",true);
+        assert((await saveBundle(page,false)).includes("Federal/S1A-review.pdf"));
+        return;
+    }
     if (sample === "bank25") {
         for (const check of await page.locator("#checks input").all()) await check.check();
         await review.click();
@@ -378,7 +394,7 @@ async function verify(page, sample) {
 
 async function main() {
     const [, , file, sample] = process.argv;
-    assert(["bank25","ca-only25","both-itemized25","ocr-itemized25","estimates25", "books25", "election25", "improvements25", "prior25", "basis25"].includes(sample));
+    assert(["workpay25","bank25","ca-only25","both-itemized25","ocr-itemized25","estimates25", "books25", "election25", "improvements25", "prior25", "basis25"].includes(sample));
     const browser = await chromium.launch({executablePath:process.env.CSWEET_TEST_CHROMIUM || undefined});
     try {
         const page = await browser.newPage({offline:true, serviceWorkers:"block"});

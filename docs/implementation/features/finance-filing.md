@@ -19,7 +19,7 @@ Treasury [announced the suspension of IRS Direct File](https://home.treasury.gov
 
 `FilingSites.Individual` lists 23 jurisdiction programs that describe a no-fee individual option. Each listing links to the source for review. Examples include [California CalFile](https://www.ftb.ca.gov/file/ways-to-file/online/calfile/), [Pennsylvania myPATH](https://www.pa.gov/services/revenue/file-a-pennsylvania-income-tax-return) and [Direct File Oregon](https://www.oregon.gov/dor/programs/individuals/pages/direct_file_or.aspx). Government pages may use contractors. The directory records neither backend ownership nor eligibility. All other regional routes use the [IRS state directory](https://www.irs.gov/businesses/small-businesses-self-employed/state-government-websites) or a territory authority. Recheck links and costs before each filing season.
 
-TaxPrep 0.28.0 answers `filing options` or `filing options PA` using the selected case. Run `check return` to look for missing information. Retrieve official forms separately, reconcile every amount, review the final return in the chosen channel and keep its receipt. Never submit a C-Sweet JSON review file as a return. The [owner log](finance-books.md#filing-options-and-personal-records) records external events only. For a missing acknowledgement, check the original channel before sending again. Follow a rejection notice promptly.
+TaxPrep 0.29.0 answers `filing options` or `filing options PA` using the selected case. Run `check return` to look for missing information. Retrieve official forms separately, reconcile every amount, review the final return in the chosen channel and keep its receipt. Never submit a C-Sweet JSON review file as a return. The [owner log](finance-books.md#filing-options-and-personal-records) records external events only. For a missing acknowledgement, check the original channel before sending again. Follow a rejection notice promptly.
 
 ## Find earlier documents and filing events
 
@@ -31,7 +31,7 @@ The list comes from retained messages in your existing direct chat. It does not 
 
 ## Guided interview and worksheets
 
-In **Finance → Tax prep**, select the year and the personal case or a business alias, choose **Start or resume interview**, then send the prepared message. TaxPrep 0.28.0 supports this flow for 2025 and 2026. The agent asks for the next missing item. Finance offers a small form when it recognizes the question. Check the text in the chat composer and press **Send** to save the answer. Only sent answers are saved. Other questions stay in chat. Use **Review checklist** to see open items, including any checks reopened by a correction.
+In **Finance → Tax prep**, select the year and the personal case or a business alias, choose **Start or resume interview**, then send the prepared message. TaxPrep 0.29.0 supports this flow for 2025 and 2026. The agent asks for the next missing item. Finance offers a small form when it recognizes the question. Check the text in the chat composer and press **Send** to save the answer. Only sent answers are saved. Other questions stay in chat. Use **Review checklist** to see open items, including any checks reopened by a correction.
 
 Use **Switch to chat** to leave the guided view and keep the checklist. Enter `interview` to resume. Use the manual worksheets for corrections, or adjust the expected totals with `jobs` (W-2 images), `properties` (direct rentals), `k1s` (one per entity and recipient) and `members` (one per partnership member). Each needs a whole number. Lowering a count cannot erase a saved entry. Select each LLC separately and use the final K-1 for the owner in the personal case. Separate returns, passive losses and other special circumstances may need additional preparation.
 
@@ -39,7 +39,7 @@ Use **Switch to chat** to leave the guided view and keep the checklist. Enter `i
 
 ## 2025 photo and review drafts
 
-Use TaxPrep 0.28.0 with Finance for 2025. In a private `personal 2025` interview, ask for `w2`, redact identifiers on a copy and submit one image with `read w2`. The attachment is stored by the platform and sent to the configured vision provider. Check the year and every proposed box against the original before `confirm w2`. Use `questions` to complete the household, income, payment, rental, K-1 and state interviews. Use a separate business case per entity.
+Use TaxPrep 0.29.0 with Finance for 2025. In a private `personal 2025` interview, ask for `w2`, redact identifiers on a copy and submit one image with `read w2`. The attachment is stored by the platform and sent to the configured vision provider. Check the year and every proposed box against the original before `confirm w2`. Use `questions` to complete the household, income, payment, rental, K-1 and state interviews. Use a separate business case per entity.
 
 For a 2025 rental, trade or K-1, the guided interview asks about [Form 8995](https://www.irs.gov/pub/irs-prior/f8995--2025.pdf). Use reviewed Section 199A amounts in line 1 order. The simplified worksheet supports one to five signed business amounts and a prior business loss. It excludes cooperative patrons, aggregation, REIT and PTP items, qualified dividends and capital gains. Check [eligibility and line instructions](https://www.irs.gov/pub/irs-prior/i8995--2025.pdf) before confirming. Unsupported situations need separate calculation. The 2025 client verifies the calculation and Form 1040 line 13a before generating review PDFs. After a rules upgrade, recheck the case and request fresh forms.
 
@@ -56,6 +56,17 @@ Reconcile payments separately for the IRS and California using the original conf
 In the extracted **Start.html**, leave both 2026 election fields blank for a full refund. For a different choice, enter whole dollars up to the available overpayment in each jurisdiction. Confirm the amount and remaining refund. Compare Form 1040 lines 34–36 and Form 540 lines 97–99 and 115 with the saved copies. Changing either amount requires confirmation again. These choices stay in the offline page and downloaded copies. Re-enter them if you reopen the kit. The [federal election](https://www.irs.gov/pub/irs-prior/i1040gi--2025.pdf) and [California election](https://www.ftb.ca.gov/forms/2025/2025-540-instructions.html) are binding when filed. Downloading a copy makes no payment and submits no election.
 
 ### Completing agency forms offline
+
+### Employee tips and overtime
+
+Include `tips` or `overtime` with the other review topics, for example `review children tips overtime`. The agent asks for Schedule 1-A additions and qualified totals before caps. Never add these amounts to wages again or put them in `extra`. A photo of a W-2 does not establish eligibility. Use payroll records and the [2025 IRS instructions for Schedule 1-A](https://www.irs.gov/pub/irs-prior/i1040gi--2025.pdf#page=103). Verify the filing status and employment-valid SSNs privately for each person claiming a deduction.
+
+- Use `workpay single` for one tipped employer across both spouses. Check the occupation, voluntary tip records, W-2 box 7 and special rules for high wages or multiple occupations.
+- Use `workpay multiple` when there are several tipped employers. Complete and keep the IRS worksheet. Enter its total as `tips`. Finance places zero on lines 4a and 4b and the total on line 4c.
+- Use `workpay overtime` when only overtime applies. When both deductions apply, use the tipped-employer choice above. Verify the required FLSA premium included in box 1 against payroll records and complete the multiple-employer worksheet if applicable. Exclude regular pay, additional contractual pay and overtime due solely under state law.
+- Use `workpay external` to continue with separate review for other sources, Form 4137, deferred compensation outside box 1, MAGI additions or uncertain eligibility. The official kit requires verified W-2 amounts in positive whole dollars for each selected topic. Remove unused topics and recheck any corrected inputs.
+
+Check [Schedule 1-A](https://www.irs.gov/pub/irs-prior/f1040s1a--2025.pdf) line 38 against Form 1040 line 13b in the private guide. The deduction affects taxable income, the Form 8995 income limit and potentially the split between child credits. California starts from federal AGI, before this deduction. Check the [Form 540 instructions](https://www.ftb.ca.gov/forms/2025/2025-540-booklet.html) for any separate adjustments.
 
 ### Bank interest and federal withholding
 
@@ -144,7 +155,7 @@ Editing capital or terms reopens the affected member review. Refresh older cases
 Open **Finance → Personal → Tax prep**, choose **2026** and expand **2026 wage draft · Form 1040**. The manual path needs no agent, bank connection or filing provider.
 
 1. Select Single or Married filing jointly. Enter boxes 1 and 2 in dollars and cents for each distinct W-2. Include both spouses on a joint worksheet. Verify zero withholding explicitly.
-2. Alternatively, complete the private personal 2026 interview with TaxPrep 0.28.0, confirm each redacted W-2 and request `1040 worksheet`. Copy just the block starting with `W2-2026` and choose **Replace rows from worksheet**. Confirm the row count, status and amounts against the originals. The block is an editable snapshot. Request a fresh one after a correction.
+2. Alternatively, complete the private personal 2026 interview with TaxPrep 0.29.0, confirm each redacted W-2 and request `1040 worksheet`. Copy just the block starting with `W2-2026` and choose **Replace rows from worksheet**. Confirm the row count, status and amounts against the originals. The block is an editable snapshot. Request a fresh one after a correction.
 3. Check the scope and review each displayed line, including the deduction and tax. Verify duplicates before continuing. Changes invalidate the preview and approvals. Confirm the totals to download an editable, unencrypted review PDF. It leaves identity, other declarations, signatures, banking and refund elections blank. It cannot recalculate edits. **Never file the draft.**
 4. Clear the worksheet and any clipboard copy. Keep downloads private. Manual entry, calculations and PDF creation run on the client. Asking TaxPrep uses private chat history and any image analysis uses the configured model. Redact source images before sharing. Clearing the worksheet does not erase chat, case history, downloads or the clipboard.
 
@@ -160,7 +171,7 @@ This first worksheet supports 1–16 W-2s, at least $40,000 in rounded wages and
 
 ## Family and business filing review
 
-Open **Finance → Tax prep** and select 2026 with TaxPrep 0.28.0. Each worksheet prepares a message to review before sending. Use aliases, verified counts and redacted totals only. Chat history retains your entries.
+Open **Finance → Tax prep** and select 2026 with TaxPrep 0.29.0. Each worksheet prepares a message to review before sending. Use aliases, verified counts and redacted totals only. Chat history retains your entries.
 
 1. **Choose Business for each entity.** Select a separate alias per LLC and confirm the actual classification, states and applicable filing obligations. Reconcile [Form 1065](https://www.irs.gov/pub/irs-pdf/f1065.pdf) lines 10 and 23 to every partner's reviewed allocations. Include guaranteed payments in expenses once. Verify other schedules, capital, liabilities, basis, state returns and each [K-1](https://www.irs.gov/pub/irs-pdf/f1065sk1.pdf). For a California LLC check the [FTB requirements](https://www.ftb.ca.gov/file/business/types/limited-liability-company/index.html).
 2. **Choose Personal for the owner return.** Confirm filing status and all jurisdictions. Enter each spouse's W-2s and each final K-1 separately by entity and recipient. Verify adjusted box 14 code A contributions and each [Schedule SE](https://www.irs.gov/pub/irs-pdf/f1040sse.pdf) wage base. Keep rental amounts on a K-1 separate from directly held property. Use one rental worksheet per direct property. Verify [Schedule E](https://www.irs.gov/instructions/i1040se) ownership share, use, services, depreciation, capital work and loss limitations.

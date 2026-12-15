@@ -62,7 +62,7 @@ public static partial class ReturnForms2026
     private static (int Schedule, int Qualified) ActivityLines(ActivityOrder order, List<Sheet> sheets,
         Dictionary<string, Dictionary<string, decimal>> result, bool joint, PublishedTables tables)
     {
-        if (sheets.Any(s => s.Kind is not ("1040" or "8812" or "E" or "S1" or "8995" or "SE-primary" or "SE-spouse" or "S2" or "S3")) ||
+        if (sheets.Any(s => s.Kind is not ("1040" or "8812" or "E" or "S1" or "S1A" or "8995" or "SE-primary" or "SE-spouse" or "S2" or "S3")) ||
             sheets.Count(s => s.Kind == "E") != 1 || sheets.Count(s => s.Kind == "S1") != 1 ||
             sheets.Count(s => s.Kind == "8995") != (order.Qualified > 0 ? 1 : 0) ||
             !joint && order.Owners.Any(x => x.EndsWith(":spouse", StringComparison.Ordinal))) throw Invalid();

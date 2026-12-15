@@ -57,7 +57,14 @@ def bindings(kind, raw, review):
             name, = [n for n in names.values() if n.endswith(tags)]
             register(label, name)
 
-    if kind == "B":
+    if kind == "S1A":
+        # Fields.S1A maps the shared calculation keys. Only these extra
+        # source fields and the identity widgets are specific to the kit.
+        for key, index in PROFILE["EmployeeDeductions"].items():
+            widget(key, 1, index)
+        if len({name for name, _ in result.values()}) != len(result):
+            raise ValueError("Two Schedule 1-A entries use the same widget")
+    elif kind == "B":
         layout = PROFILE["InterestSchedule"]
         for key, index in layout["fields"].items():
             widget(key, 1, index)
@@ -331,7 +338,7 @@ def build(folder, agent):
     with zipfile.ZipFile(buf, 'w') as z:
         def add(name, data):
             z.writestr(zipfile.ZipInfo(name), data, compress_type=zipfile.ZIP_DEFLATED)
-        for kind in ("1040", "CA540", "8812", "S1", "E", "8995", "1065", "K1", "CA568", "CAK1", "SE", "S2", "S3", *PROFILE["Attachments"]):
+        for kind in ("1040", "CA540", "8812", "S1", "S1A", "E", "8995", "1065", "K1", "CA568", "CAK1", "SE", "S2", "S3", *PROFILE["Attachments"]):
             source, pin = registry[kind]
             raw = checked(folder / (source + ".pdf"), pin)
             maps[kind] = bindings(kind, raw, review)

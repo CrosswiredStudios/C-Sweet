@@ -9,7 +9,7 @@ namespace CSweet.UI.Components.Finance;
 
 public static partial class ReturnForms2026
 {
-    private const string OfficialPin = "DC183E39C9638D9D0119943BA971D4285E988238A7FF00204D18A91B4E354660";
+    private const string OfficialPin = "9C63918543EAC5B5921E9A44F78EA8530EDB02827C3514BB246E269F4BEFA814";
     private const string Witness = "CA-W2/1 ", WagePayments = "CA-W2/2 ", SchedulePayments = "CA-E/2 ";
 
     private const string ScheduleWitness = "CA-E/1 ", Roster = "CA-ROWS/1 ", EntityWitness = "CA-LLC/1 ";
@@ -131,7 +131,7 @@ public static partial class ReturnForms2026
     // Author all transfer values from the verified W-2 rows and published tables.
     // Neither chat text nor arbitrary fields from the agent become HTML or PDF input.
     private static Dictionary<string, Dictionary<string, decimal>> TransferLines(
-        WageEvidence evidence, List<Sheet> sheets, Sheet ca, PublishedTables tables, ActivityOrder? order, CSweet.TaxEngine.Calculations.ItemizedExpenses? costs, BankEvidence? bank)
+        WageEvidence evidence, List<Sheet> sheets, Sheet ca, PublishedTables tables, ActivityOrder? order, CSweet.TaxEngine.Calculations.ItemizedExpenses? costs, BankEvidence? bank, WorkEvidence? payroll)
     {
         var main = sheets.Single(x => x.Kind == "1040");
         int kids = evidence.Children;
@@ -140,7 +140,7 @@ public static partial class ReturnForms2026
         bool joint = main.Get("status") == 2;
         int wage = (int)Round(evidence.Wages, 0);
         var extra = new Dictionary<string, Dictionary<string, decimal>>();
-        if (order == null && sheets.Any(s => s.Kind is not ("1040" or "8812" or "S3"))) throw Invalid();
+        if (order == null && sheets.Any(s => s.Kind is not ("1040" or "8812" or "S3" or "S1A"))) throw Invalid();
         var (schedule, qbi) = order == null ? (0, 0) : ActivityLines(order, sheets, extra, joint, tables);
         if (evidence.Wages > (joint ? Limits.SeJointThreshold : Limits.SeThreshold)) throw Invalid();
         int interest = bank?.Totals.Line2b ?? 0;
@@ -157,7 +157,8 @@ public static partial class ReturnForms2026
         if (order != null && income < tables.HighestEarnedCutoff || income >= (joint ? Limits.SeJointThreshold : Limits.SeThreshold))
             throw Invalid();
         var (deduction, standard) = DeductionLines(costs, joint, wage, interest, evidence.StateWithholding, schedule, half, extra);
-        int taxable = Math.Max(0, income - deduction - qbi);
+        int work = WorkEvidence.Reconcile(payroll, evidence, sheets.SingleOrDefault(s => s.Kind == "S1A"), income, extra);
+        int taxable = Math.Max(0, income - deduction - qbi - work);
         decimal tax = tables.Federal(taxable, joint);
         decimal used = Math.Min(tax, kids * Limits.Child);
         decimal remaining = Math.Min(kids * Limits.Child - used, kids * Limits.Refundable);
@@ -176,7 +177,7 @@ public static partial class ReturnForms2026
         Dictionary<string, decimal> federal = new()
         {
             ["1a"] = wage, ["1z"] = wage, ["9"] = total, ["10"] = half, ["11a"] = income, ["11b"] = income,
-            ["12e"] = deduction, ["14"] = deduction + qbi, ["15"] = taxable, ["16"] = tax, ["18"] = tax,
+            ["12e"] = deduction, ["14"] = deduction + qbi + work, ["15"] = taxable, ["16"] = tax, ["18"] = tax,
             ["19"] = used, ["21"] = used, ["22"] = tax - used, ["24"] = net, ["25a"] = withheld, ["25d"] = withheld,
             ["27a"] = eic, ["28"] = additional, ["32"] = eic + additional + extension, ["33"] = paid
         };
@@ -194,6 +195,7 @@ public static partial class ReturnForms2026
         }
         if (se > 0) federal["23"] = se;
         if (order != null) federal["8"] = schedule;
+        if (payroll != null) federal["13b"] = work;
         if (order?.Qualified > 0) federal["13a"] = qbi;
         if (paid > net) federal["34"] = paid - net;
         if (paid < net) federal["37"] = net - paid;
@@ -286,6 +288,7 @@ public static partial class ReturnForms2026
         var ca = Parse(states[0][prefix.Length..].Split('\n', 2)[0]);
         var costs = ReadItemization(header, business);
         var bank = BankEvidence.Read(header, business);
+        var payroll = WorkEvidence.Read(header, business);
         var markers = header.Split('\n').Where(l => new[] { Witness, WagePayments, ScheduleWitness, SchedulePayments, Roster, EntityWitness }
             .Any(k => l.StartsWith(k, StringComparison.Ordinal))).ToArray();
         if (markers.Length == 0) throw Invalid();
@@ -324,7 +327,7 @@ public static partial class ReturnForms2026
             ? JsonSerializer.Deserialize<JsonElement>(ReadSource(source, "partnership.json")) : null;
         var lines = business ? PartnershipLines(members, sheets, ca, terms,
                 partnershipReview!.Value.GetProperty("limits").GetProperty("reportOwnershipAtPercent").GetInt32())
-            : TransferLines(evidence!, sheets, ca, new PublishedTables(source), order, costs, bank);
+            : TransferLines(evidence!, sheets, ca, new PublishedTables(source), order, costs, bank, payroll);
         var statements = PartnershipStatements(statementRows, members.Length, lines);
         if (business)
         {
