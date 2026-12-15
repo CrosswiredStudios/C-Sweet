@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using Layout = CSweet.TaxEngine.Forms.WageLayout2026;
 
 namespace CSweet.TaxEngine.Forms;
 
@@ -10,60 +11,95 @@ namespace CSweet.TaxEngine.Forms;
 public sealed class WageDraft2026
 {
     public sealed record Statement(decimal Wages, decimal Withheld);
-    private const int Limit = 20;
-    private static readonly Lazy<byte[]> Table = new(() => Read("TaxTable2026.bin",
-        "DAE37EB285B91A59775FC67A3A7CF63123D6A08FD49D537D7325751AAE4299A5"));
+    public const int Year = Layout.Year;
+    public const int MaximumStatements = Layout.MaximumStatements;
+    public const int MinimumWages = Layout.MinimumWages;
+    public const int TaxableLimit = Layout.TableLimit;
+    private static readonly Lazy<byte[]> Table = new(() => Read("TaxTable2026.bin", Layout.TableHash));
+    public readonly record struct Allocation(int Refund, int Applied);
     public string Filing { get; }
     public int Wages { get; }
     public int Withholding { get; }
     public int Standard { get; }
     public int Taxable => Wages - Standard;
     public int Tax { get; }
-    public int Difference => Withholding - Tax;
+    public int Estimates { get; }
+    public int TotalPayments => Withholding + Estimates;
+    public int Difference => TotalPayments - Tax;
+    public int Overpayment => Math.Max(0, Difference);
+    public int Due => Math.Max(0, -Difference);
 
-    private WageDraft2026(string filing, int wages, int withholding)
+    private WageDraft2026(string filing, int wages, int withholding, int estimates)
     {
         Filing = filing;
         Wages = wages;
         Withholding = withholding;
+        Estimates = estimates;
         Standard = filing == "single" ? TaxLimits2026.SingleStandard : TaxLimits2026.JointStandard;
-        if (wages < 40000 || Taxable >= 100000)
-            throw new ArgumentException("This draft covers rounded wages of at least $40,000 and taxable income below $100,000. Use the full review for other cases.");
+        if (wages < MinimumWages || Taxable < Layout.TableFirst || Taxable >= TaxableLimit)
+            throw new ArgumentException(FormattableString.Invariant($"This draft covers rounded wages of at least ${MinimumWages:N0} and taxable income below ${TaxableLimit:N0}. Use the full review for other cases."));
         // Publication 1040 (2026), pp. 3–13. The two unsigned 16-bit columns
         // in each $50 interval are single and married filing jointly.
-        int offset = (Taxable - 3000) / 50 * 4 + (filing == "single" ? 0 : 2);
+        int offset = (Taxable - Layout.TableFirst) / Layout.TableWidth * 4 + (filing == "single" ? 0 : 2);
         Tax = BinaryPrimitives.ReadUInt16LittleEndian(Table.Value.AsSpan(offset, 2));
     }
 
-    public static WageDraft2026 Calculate(string filing, IReadOnlyList<Statement> forms)
+    // Preserve the original W-2-only contract. Personal estimates and prior
+    // applications are explicit local inputs, never decoded from the chat block.
+    public static WageDraft2026 Calculate(string filing, IReadOnlyList<Statement> forms) =>
+        Calculate(filing, forms, 0, 0);
+
+    public static WageDraft2026 Calculate(string filing, IReadOnlyList<Statement> forms,
+        decimal estimatedPayments, decimal appliedFromPriorYear)
     {
+        static bool ValidPayment(decimal n) => n is >= 0 and < 1000000 && decimal.Round(n, 2) == n;
+        if (!ValidPayment(estimatedPayments) || !ValidPayment(appliedFromPriorYear))
+            throw new ArgumentException("Verify federal payments. Enter each amount below $1 million with at most two decimal places.");
         if (filing is not ("single" or "joint"))
             throw new ArgumentException("Select single or married filing jointly.");
-        if (forms.Count is < 1 or > Limit)
-            throw new ArgumentException("Provide 1 to 20 separate W-2s.");
+        if (forms.Count is < 1 or > MaximumStatements)
+            throw new ArgumentException($"Provide 1 to {MaximumStatements} separate W-2s.");
         foreach (var form in forms)
         {
-            if (form.Wages is <= 0 or > 132200 || form.Withheld < 0 || form.Withheld > form.Wages ||
+            if (form.Wages <= 0 || form.Wages >= TaxableLimit + Math.Max(TaxLimits2026.SingleStandard, TaxLimits2026.JointStandard) || form.Withheld < 0 || form.Withheld > form.Wages ||
                 decimal.Round(form.Wages, 2) != form.Wages || decimal.Round(form.Withheld, 2) != form.Withheld)
                 throw new ArgumentException("Check each W-2. Use positive wages and nonnegative withholding up to wages, with at most two decimal places.");
         }
         static int Whole(decimal amount) => (int)decimal.Round(amount, 0, MidpointRounding.AwayFromZero);
-        return new(filing, Whole(forms.Sum(x => x.Wages)), Whole(forms.Sum(x => x.Withheld)));
+        return new(filing, Whole(forms.Sum(x => x.Wages)), Whole(forms.Sum(x => x.Withheld)),
+            Whole(estimatedPayments + appliedFromPriorYear));
     }
 
     // Accept an amount pair only. No free text or user-controlled PDF strings.
-    public static Statement Parse(string wages, string withheld)
+    public static Statement Parse(string wages, string withheld) =>
+        new(Amount(wages, "W-2 box"), Amount(withheld, "W-2 box"));
+
+    public static decimal ParsePayment(string input) => string.IsNullOrWhiteSpace(input) ? 0 : Amount(input, "payment");
+
+    private static decimal Amount(string input, string label)
     {
-        static decimal Value(string input)
-        {
-            var parts = input.Trim().Split('.');
-            if (parts.Length is < 1 or > 2 || parts[0].Length is < 1 or > 6 ||
-                (parts.Length == 2 && parts[1].Length is not (1 or 2)) ||
-                parts.Any(part => !part.All(char.IsAsciiDigit)))
-                throw new ArgumentException("Enter both boxes in dollars, such as 1234.56. Use 0 for verified zero withholding.");
-            return decimal.Parse(input.Trim(), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture);
-        }
-        return new(Value(wages), Value(withheld));
+        var parts = input.Trim().Split('.');
+        if (parts.Length is < 1 or > 2 || parts[0].Length is < 1 or > 6 ||
+            (parts.Length == 2 && parts[1].Length is not (1 or 2)) ||
+            parts.Any(part => !part.All(char.IsAsciiDigit)))
+            throw new ArgumentException($"Check each {label} amount. Enter dollars such as 1234.56. Use 0 for verified zero withholding.");
+        return decimal.Parse(input.Trim(), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture);
+    }
+
+    // null leaves both choices blank. Explicit zero requests the entire overpayment.
+    public Allocation? Allocate(string applied)
+    {
+        if (string.IsNullOrWhiteSpace(applied)) return null;
+        if (!int.TryParse(applied.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var amount))
+            throw new ArgumentException("Enter whole dollars to apply, or leave the choice blank.");
+        return Allocate(amount);
+    }
+
+    private Allocation Allocate(int amount)
+    {
+        if (Overpayment == 0 || amount < 0 || amount > Overpayment)
+            throw new ArgumentException("Choose an amount from zero through the available overpayment.");
+        return new(Overpayment - amount, amount);
     }
 
     public static (string Filing, Statement[] Rows) Import(string text)
@@ -71,7 +107,7 @@ public sealed class WageDraft2026
         const string error = "Copy only the complete 2026 worksheet block. Check the year, status and number of W-2s.";
         if (text.Length > 640) throw new ArgumentException(error);
         var lines = text.Trim().ReplaceLineEndings("\n").Split('\n');
-        if (lines.Length is < 2 or > Limit + 1 ||
+        if (lines.Length is < 2 or > MaximumStatements + 1 ||
             lines[0].Split('|') is not ["W2-2026", var filing, var count] ||
             count != (lines.Length - 1).ToString(CultureInfo.InvariantCulture))
             throw new ArgumentException(error);
@@ -91,9 +127,12 @@ public sealed class WageDraft2026
         return bytes;
     }
 
-    public byte[] CreatePdf()
+    public byte[] CreatePdf() => CreatePdf(null);
+
+    public byte[] CreatePdf(int? applied)
     {
-        var pdf = Read("WageForm2026.bin", "980AE289FA7AD1BB449CAC7ADB30D1FDF5D26DDEE6AB7D7DC7AC22FEDB26A2E3");
+        Allocation? allocation = applied.HasValue ? Allocate(applied.Value) : null;
+        var pdf = Read("WageForm2026.bin", Layout.FormHash);
         // The pinned review template has equal-width slots. Pad outside /V to
         // store the exact value and inside the monospaced appearance to align
         // it. No stream length or cross-reference offset may change.
@@ -107,7 +146,7 @@ public sealed class WageDraft2026
             Encoding.ASCII.GetBytes(replacement.AsSpan(), pdf.AsSpan(offset, pattern.Length));
         }
 
-        void Fill(int? value, params string[] fields)
+        void Fill(int? value, IReadOnlyList<string> fields)
         {
             string number = value?.ToString(CultureInfo.InvariantCulture) ?? "";
             foreach (string line in fields)
@@ -123,13 +162,17 @@ public sealed class WageDraft2026
             Replace(attribute + "DraftSingle", attribute + (Filing == "single" ? "1" : "Off").PadRight(11));
             Replace(attribute + "DraftJoint", attribute + (Filing == "joint" ? "2" : "Off").PadRight(10));
         }
-        Fill(Wages, "1a", "1z", "9", "11a", "11b");
-        Fill(Standard, "12e", "14");
-        Fill(Taxable, "15");
-        Fill(Tax, "16", "18", "22", "24a", "24c");
-        Fill(Withholding, "25a", "25d", "33");
-        Fill(Difference > 0 ? Difference : null, "34");
-        Fill(Difference < 0 ? -Difference : null, "37");
+        Fill(Wages, Layout.Wages);
+        Fill(Standard, Layout.Deduction);
+        Fill(Taxable, Layout.Taxable);
+        Fill(Tax, Layout.Tax);
+        Fill(Withholding, Layout.Withholding);
+        Fill(Estimates > 0 ? Estimates : null, Layout.Estimates);
+        Fill(TotalPayments, Layout.Payments);
+        Fill(Overpayment > 0 ? Overpayment : null, Layout.Overpayment);
+        Fill(allocation?.Refund, Layout.Refund);
+        Fill(allocation is { Applied: > 0 } choice ? choice.Applied : null, Layout.Applied);
+        Fill(Due > 0 ? Due : null, Layout.Due);
         return pdf;
     }
 }

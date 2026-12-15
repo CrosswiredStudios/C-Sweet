@@ -76,7 +76,7 @@ public sealed partial class BankAccountsRenderingTests
             Assert.Contains("(" + copy.Wages.ToString().PadLeft(8) + ") Tj", body);
             Assert.Contains("/V (" + copy.Tax + ")", body);
             Assert.Contains("(" + copy.Tax.ToString().PadLeft(8) + ") Tj", body);
-            Assert.Equal(copy.Difference == 0 ? 2 : 1, body.Split("/V ()").Length - 1);
+            Assert.Equal(copy.Difference == 0 ? 5 : 4, body.Split("/V ()").Length - 1);
             Assert.Equal(bytes, copy.CreatePdf());
             // Optional artifact for offline AcroForm and rendering verification. Only synthetic amounts.
             var directory = Environment.GetEnvironmentVariable("CSWEET_TEST_WAGE_PDF_DIR");
@@ -100,6 +100,106 @@ public sealed partial class BankAccountsRenderingTests
         var pdf = draft.CreatePdf();
         Assert.Contains("/V (1422)", Encoding.ASCII.GetString(pdf));
         if (!string.IsNullOrEmpty(folder)) File.WriteAllBytes(Path.Combine(folder, "synthetic.pdf"), pdf);
+    }
+
+    [Fact]
+    public void FinanceWorkspaceWageDraftSettlesOnlyReconciledPersonalEstimates()
+    {
+        var forms = new WageDraft2026.Statement[] { new(90000.50m, 1234.49m) };
+        var due = WageDraft2026.Calculate("joint", forms, 208.49m, 0m);
+        Assert.Equal((208, 1442, 5001, 0), (due.Estimates, due.TotalPayments, due.Due, due.Overpayment));
+        Assert.Throws<ArgumentException>(() => due.CreatePdf(0));
+        var equal = WageDraft2026.Calculate("joint", forms, 5000m, 209m);
+        Assert.Equal((0, 0), (equal.Due, equal.Overpayment));
+        Assert.Throws<ArgumentException>(() => equal.CreatePdf(1));
+        var over = WageDraft2026.Calculate("joint", forms, 5209.25m, 249.25m);
+        Assert.Equal((5459, 6693, 0, 250), (over.Estimates, over.TotalPayments, over.Due, over.Overpayment));
+        Assert.Null(over.Allocate(""));
+        Assert.Equal(new WageDraft2026.Allocation(250, 0), over.Allocate("0"));
+        Assert.Equal(new WageDraft2026.Allocation(0, 250), over.Allocate("250"));
+        Assert.Equal(new WageDraft2026.Allocation(1, 249), over.Allocate("249"));
+        foreach (var value in new[] { "251", "-1", "1.0", "2e0", "1,000", "123-45-6789", "2147483648" })
+        {
+            var error = Assert.Throws<ArgumentException>(() => over.Allocate(value));
+            Assert.DoesNotContain(value, error.Message);
+        }
+        Assert.Throws<ArgumentException>(() => over.CreatePdf(251));
+        Assert.Throws<ArgumentException>(() => over.CreatePdf(-1));
+        Assert.Throws<ArgumentException>(() => WageDraft2026.Calculate("joint", forms, -1, 0));
+        Assert.Throws<ArgumentException>(() => WageDraft2026.Calculate("joint", forms, 0, 0.001m));
+        Assert.Throws<ArgumentException>(() => WageDraft2026.Calculate("joint", forms, 1000000, 0));
+        Assert.Throws<ArgumentException>(() => WageDraft2026.ParsePayment("250,000"));
+        Assert.Throws<ArgumentException>(() => WageDraft2026.Import(Wages + "|250"));
+        Assert.Equal(0m, WageDraft2026.ParsePayment(""));
+        Assert.Equal(12.34m, WageDraft2026.ParsePayment("12.34"));
+        var folder = Environment.GetEnvironmentVariable("CSWEET_TEST_WAGE_PDF_DIR");
+        if (!string.IsNullOrEmpty(folder))
+        {
+            File.WriteAllBytes(Path.Combine(folder, "estimates-due.pdf"), due.CreatePdf());
+            File.WriteAllBytes(Path.Combine(folder, "estimates-equal.pdf"), equal.CreatePdf());
+            File.WriteAllBytes(Path.Combine(folder, "apply-all.pdf"), over.CreatePdf(250));
+            File.WriteAllBytes(Path.Combine(folder, "refund-all.pdf"), over.CreatePdf(0));
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "AgentHarness")]
+    public async Task FinanceWorkspace2026PhotoWorksheetKeepsEstimatesAndRefundChoicePrivate()
+    {
+        const string fixture = "W2-2026|single|1\n62348.27|6721.49";
+        var folder = Environment.GetEnvironmentVariable("CSWEET_TEST_WAGE_HANDOFF_DIR");
+        string reply = string.IsNullOrEmpty(folder) ? fixture :
+            File.ReadAllText(Path.Combine(folder, "synthetic-worksheet.txt")).ReplaceLineEndings("\n");
+        Assert.Equal(fixture, reply);
+        var js = new DraftDownload();
+        await using var services = new ServiceCollection().AddLogging().AddSingleton<IJSRuntime>(js).BuildServiceProvider();
+        await using var renderer = new ChatEvents(services, services.GetRequiredService<ILoggerFactory>());
+        await renderer.Dispatcher.InvokeAsync(async () =>
+        {
+            int id = await renderer.OpenWageDraft();
+            async Task Import()
+            {
+                await renderer.Select(id, 0, reply, "oninput");
+                await renderer.Click(id, "Replace rows from worksheet");
+            }
+            async Task Review()
+            {
+                await renderer.Select(id, 1, true);
+                await renderer.Select(id, 2, true);
+                await renderer.Click(id, "Review federal lines");
+            }
+            await Import();
+            await renderer.Select(id, 3, "995.25", "oninput");
+            await renderer.Select(id, 4, "100.25", "oninput");
+            await Review();
+            Assert.True(renderer.Shows(id, "$2,518"));
+            await renderer.Select(id, 5, "2519", "oninput");
+            Assert.True(renderer.Shows(id, "available overpayment"));
+            Assert.True(renderer.Disabled(id, "Download review PDF"));
+            await renderer.Select(id, 5, "901", "oninput");
+            await renderer.Select(id, 3, true);
+            await renderer.Select(id, 5, "900", "oninput");
+            Assert.True(renderer.Shows(id, "$1,618"));
+            Assert.True(renderer.Disabled(id, "Download review PDF"));
+            Assert.Empty(js.Downloads);
+            await renderer.Select(id, 3, true);
+            await renderer.Click(id, "Download review PDF");
+            var bytes = Assert.Single(js.Downloads);
+            var body = Encoding.ASCII.GetString(bytes);
+            foreach (var n in new[] { 1096, 7817, 2518, 1618, 900 }) Assert.Contains($"/V ({n})", body);
+            Assert.DoesNotContain("995.25", body);
+            if (!string.IsNullOrEmpty(folder)) File.WriteAllBytes(Path.Combine(folder, "synthetic-split.pdf"), bytes);
+            await renderer.Select(id, 4, "102", "oninput");
+            Assert.False(renderer.Shows(id, "$1,618"));
+            await Review();
+            Assert.False(renderer.HasInput(id, "900"));
+            await Import();
+            Assert.False(renderer.HasInput(id, "995.25"));
+            Assert.False(renderer.HasInput(id, "102"));
+            await Review();
+            Assert.True(renderer.Shows(id, "$1,422"));
+            Assert.Single(js.Downloads);
+        });
     }
 
     private sealed class DraftDownload : IJSRuntime, IJSObjectReference

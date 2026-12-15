@@ -16,6 +16,7 @@ python scripts/tax-rollover.py 2025 2026 --tax-prep-root $agent --check
 - [x] Verify the pinned forms, California table, federal wage table and standalone Form 1040 template. The annual check rebuilds both wage resources in memory.
 - [x] Pass synthetic TaxPrep replies to Finance and inspect the draft PDFs, including household, partnership, state worksheet and activity cases. Reopen the standalone single, joint and zero-balance wage PDFs and verify every widget.
 - [x] On Windows, repeat the 2026 command with `-WindowsOcr`. Check that the confirmed synthetic photo produces `wage-drafts/synthetic-worksheet.txt` in a fresh run, Finance consumes it, and `synthetic.pdf` passes both pages and all 207 field checks. Confirm that adding two properties and two K-1s closes the wages-only path. See [how to reproduce the handoff](finance-annual-rules.md#rebuilding-and-checking-a-release).
+- [x] Verify the federal wage draft’s payment section. With the synthetic photo, check $6,721 of withholding, $1,096 of estimates and prior payments, $5,299 in tax, a $1,618 refund and $900 applied to 2027. Verify an undecided allocation, full refund, full application, exact payment, amount owed and rejection of excessive allocations. These checks cover only the restricted wage draft.
 - [ ] Verify the 2026 photo handoff with a synthetic image through the selected vision provider. The deterministic annual check disables live inference. See [live handoff](finance-filing.md#reproducing-the-review).
 
 Evidence for the checked items was collected December 14, 2026 using a freshly built Finance client and `-SkipClientBuild`. Repeat the command above with a full build for release. Keep `agent.trx`, `client.trx`, draft archives and `wage-drafts/` under the same `artifacts/tax-editions/2026/<run>/`.
@@ -43,7 +44,7 @@ For each row, confirm the agency sources, interview questions, calculation and l
 - [ ] **California** · Review [FTB forms by year](https://www.ftb.ca.gov/forms/). Complete Form 540, California adjustments, Form 568, member schedules, fee and annual tax. Verify e-file obligations, any waiver and paper attachment rules.
 - [ ] **Home and renter’s credit** · Follow the [annual residence review](finance-annual-rules.md#annual-residence-and-credit-review). Verify when to ask about the 2025 resident return, physical address, suffixes and prior names. Recheck 2026 AGI cutoffs, rent period, homeowner exemptions, Schedule P ordering and tax after care credits. Test blank and changed addresses, the separate private record and federal copy privacy.
 - [ ] **Other jurisdictions** · Track individual and business coverage separately for every applicable state, DC, territory and locality. Record residency, sourcing, reciprocal credits, official forms, no-return exceptions and remaining gaps. Rate comparisons alone cannot establish filing readiness.
-- [ ] **Settlement** · Test refunds, allocation to 2027, direct deposit, $0, outstanding balances, late charges and payments already made. Recheck voucher eligibility, government destinations and e-pay requirements for 2026 before enabling them.
+- [ ] **Settlement** · Extend the federal wage checks to the full household and state returns. Test refunds, allocation to 2027, direct deposit, $0, outstanding balances, late charges and payments already made. Recheck voucher eligibility, government destinations and e-pay requirements for 2026 before enabling them.
 
 ## 4. Package the private companion
 
@@ -72,7 +73,7 @@ The comparison uses source IDs, so a renamed file for the same table is counted 
 | Inventory | 2025 | 2026 |
 | --- | --- | --- |
 | TaxPrep rule revision | 7 | 1 |
-| Forms revision | 11 | 2 |
+| Forms revision | 11 | 3 |
 | Pinned public sources | 37 | 13 |
 | Partnership interview | reviewed r3 | absent |
 | Official transfer bundle | present | absent |
@@ -80,5 +81,6 @@ The comparison uses source IDs, so a renamed file for the same table is counted 
 - **Source IDs** · 2025 only (24) · `1040V`, `2441`, `4562`, `6251`, `8582`, `8888`, `8995`, `A`, `B`, `B1`, `B2`, `CA3506`, `CA3522`, `CA3582`, `CA3588`, `CA3801`, `CA540`, `CA568`, `CAAdj`, `CAK1`, `CAP`, `EIC`, `S3`, `table.Residential`
 - **Form mappings** · 2025 only (5) · `8995`, `CA540`, `CA568`, `CAK1`, `S3`
 - **Forms configuration** · 2025 only (13) · `BusinessAssembly`, `CareFields`, `CareOrganizations`, `DepositFields`, `EmployeeDeductions`, `FilingFields`, `InterestSchedule`, `MinimumTaxFields`, `PartnershipReview`, `Payments`, `PersonalAssembly`, `PersonalDeductions`, `VoucherFields`
+- **Forms configuration** · 2026 only (1) · `WageDraft`
 - **TaxPrep rule sections** · 2025 only (8) · `Bank`, `EarnedCredit`, `FederalTableSha256`, `Itemization`, `Passive`, `Qbi`, `ResidentDefaults`, `Residential`
 <!-- tax-rollover:end -->

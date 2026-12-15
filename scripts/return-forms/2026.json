@@ -1,7 +1,29 @@
 {
   "Year": 2026,
   "Schema": 1,
-  "Revision": 2,
+  "Revision": 3,
+  "WageDraft": {
+    "Method": "wages-only-v1",
+    "Year": 2026,
+    "MaximumStatements": 20,
+    "MinimumWages": 40000,
+    "Table": { "First": 3000, "Limit": 100000, "Width": 50, "Pages": [3, 13] },
+    "Status": { "Single": "c1_8[0]", "Joint": "c1_8[1]" },
+    "PrivateFields": { "35a": [2, 36], "36": [2, 39] },
+    "Amounts": {
+      "Wages": ["1a", "1z", "9", "11a", "11b"],
+      "Deduction": ["12e", "14"],
+      "Taxable": ["15"],
+      "Tax": ["16", "18", "22", "24a", "24c"],
+      "Withholding": ["25a", "25d"],
+      "Estimates": ["26"],
+      "Payments": ["33"],
+      "Overpayment": ["34"],
+      "Refund": ["35a"],
+      "Applied": ["36"],
+      "Due": ["37"]
+    }
+  },
   "Tables": {
     "US": ["p1040", "C2D2DDD8A3F7A6B4CF7D77B468FF69931E3EF134D855335580E61095B78FE0E9"],
     "CA": [

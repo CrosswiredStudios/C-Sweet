@@ -85,6 +85,8 @@ try {
         & $Python scripts/build-official-kit.py $forms $source --check
         if ($LASTEXITCODE) { throw '2025 original forms, fields or reference tables changed' }
     } elseif ($Year -eq 2026) {
+        & $Python scripts/test-wage-profile.py
+        if ($LASTEXITCODE) { throw 'Annual wage profile checks failed.' }
         & $Python scripts/build-wage-draft.py (Join-Path $forms 'f1040.pdf') (Join-Path $forms 'p1040.pdf') --check
         if ($LASTEXITCODE) { throw '2026 wage form or tax table mismatch' }
         $wages = Join-Path $run 'wage-drafts'

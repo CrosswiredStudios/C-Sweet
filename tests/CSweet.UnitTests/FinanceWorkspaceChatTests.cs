@@ -457,7 +457,7 @@ public sealed partial class BankAccountsRenderingTests
             return frames.Array.Take(frames.Count).Any(f => f.FrameType == RenderTreeFrameType.Component &&
                 f.Component is CSweet.UI.Components.ChatMarkdown { Content: "Review the receipt" });
         }
-        public async Task Click(int id, string label)
+        private RenderTreeFrame[] Button(int id, string label)
         {
             var frames = GetCurrentRenderTreeFrames(id);
             for (var i = 0; i < frames.Count; i++)
@@ -467,12 +467,19 @@ public sealed partial class BankAccountsRenderingTests
                 var children = frames.Array.Skip(i + 1).Take(frame.ElementSubtreeLength - 1).ToArray();
                 if (!children.Any(f => (f.FrameType == RenderTreeFrameType.Text && f.TextContent.Trim() == label) ||
                     (f.FrameType == RenderTreeFrameType.Markup && f.MarkupContent.Contains(">" + label + "<")))) continue;
-                Assert.DoesNotContain(children, f => f.FrameType == RenderTreeFrameType.Attribute && f.AttributeName == "disabled" && f.AttributeValue is true);
-                var click = children.Single(f => f.FrameType == RenderTreeFrameType.Attribute && f.AttributeName == "onclick");
-                await DispatchEventAsync(click.AttributeEventHandlerId, null!, new MouseEventArgs());
-                return;
+                return children;
             }
-            Assert.Fail("Unable to find " + label);
+            throw new InvalidOperationException("Unable to find " + label);
+        }
+
+        public bool Disabled(int id, string label) => Button(id, label).Any(f =>
+            f.FrameType == RenderTreeFrameType.Attribute && f.AttributeName == "disabled" && f.AttributeValue is true);
+
+        public async Task Click(int id, string label)
+        {
+            Assert.False(Disabled(id, label), "Disabled button " + label);
+            var click = Button(id, label).Single(f => f.FrameType == RenderTreeFrameType.Attribute && f.AttributeName == "onclick");
+            await DispatchEventAsync(click.AttributeEventHandlerId, null!, new MouseEventArgs());
         }
     }
 #pragma warning restore BL0006
