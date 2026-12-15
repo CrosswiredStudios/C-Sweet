@@ -18,6 +18,7 @@ public sealed partial class WorkDispatchRecoveryTests
     [InlineData("retry")]
     [InlineData("reserved")]
     [InlineData("revoked")]
+    [InlineData("removed")]
     [InlineData("disagree")]
     [InlineData("package")]
     public Task FailedBuildRequiresBothCurrentAssignments(string scenario) =>
@@ -106,7 +107,8 @@ public sealed partial class WorkDispatchRecoveryTests
         var authority = new WorkstreamAuthorityEnvelopeRecord { Id = Guid.NewGuid(), OrganizationId = org, WorkstreamId = project,
             AgentAuthorizedActionKeysJson = """["build","validation","work-planning"]""",
             HumanRequiredActionKeysJson = scenario == "reserved" ? """["build"]""" : "[]", ExpiresAt = now.AddDays(1) };
-        db.AddRange(plan, pipeline, build, run, authority,
+        var membership = new TeamMembership { Id = Guid.NewGuid(), OrganizationId = org, OrganizationUserId = builder.Id, TeamId = team };
+        db.AddRange(plan, pipeline, build, run, authority, membership,
             new WorkSprint { Id = state.Execution.SprintId, OrganizationId = org, BoardId = board.Id, Status = WorkSprintStatus.Active },
             new ProjectEnvironments { WorkstreamId = project, OrganizationId = org },
             new Workstream { Id = project, OrganizationId = org, AccountableManagerOrganizationUserId = manager.Id, Status = WorkstreamStatus.Active },
@@ -114,14 +116,18 @@ public sealed partial class WorkDispatchRecoveryTests
             new WorkstreamTeamAssignmentRecord { Id = Guid.NewGuid(), OrganizationId = org, WorkstreamId = project, TeamId = team });
         await db.SaveChangesAsync();
 
-        async Task<ClaimedAgentWork> Claim(OrganizationUser actor, string name)
+        async Task<McpAgentSession> Session(OrganizationUser actor)
         {
             var runtime = new AgentRuntimeInstance { Id = Guid.NewGuid(), AgentInstallationId = actor.AgentInstallationId!.Value,
                 TickId = Guid.NewGuid(), QueuedAt = now, RuntimeDeadlineAt = now.AddMinutes(10) };
             db.Add(runtime);
             await db.SaveChangesAsync();
-            var session = new McpAgentSession { Id = Guid.NewGuid(), AgentInstallationId = runtime.AgentInstallationId,
+            return new McpAgentSession { Id = Guid.NewGuid(), AgentInstallationId = runtime.AgentInstallationId,
                 RuntimeInstanceId = runtime.Id, TickId = runtime.TickId, OrganizationId = org.ToString() };
+        }
+        async Task<ClaimedAgentWork> Claim(OrganizationUser actor, string name)
+        {
+            var session = await Session(actor);
             var claim = await inbox.ClaimAsync(session, default);
             Assert.NotNull(claim);
             Assert.Equal(name, claim.Name);
@@ -143,6 +149,15 @@ public sealed partial class WorkDispatchRecoveryTests
             return;
         }
         Assert.Single(await db.AgentWorkItems.ToListAsync());
+        if (scenario == "removed")
+        {
+            membership.EndedAt = now;
+            await db.SaveChangesAsync();
+            Assert.Null(await inbox.ClaimAsync(await Session(builder), default));
+            Assert.Equal(AgentWorkStatus.DeadLetter, (await db.AgentWorkItems.AsNoTracking().SingleAsync()).Status);
+            Assert.Equal("Failed", run.Status);
+            return;
+        }
         await Claim(builder, Shared.ProjectPipelineCapabilities.Diagnose);
         await Dispatch(Restart(), state);
         await Dispatch(Restart(), state);
