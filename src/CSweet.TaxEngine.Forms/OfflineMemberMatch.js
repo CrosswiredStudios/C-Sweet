@@ -1,0 +1,177 @@
+// A local comparison of two outputs from the same edition. Do not open, render,
+// decompress or follow any links in the selected files. Accept only the exact
+// stored archive layout and incremental saves our own writers can reproduce.
+const MemberMatch=(()=>{
+  class MemberError extends Error {}
+  const limit=2*1024*1024;
+  const requireFormat=ok=>{if(!ok) throw new MemberError("Choose the original filled ZIP for one member from this year's LLC guide.");};
+  function binary(bytes) {
+    let value="";
+    for(let i=0;i<bytes.length;i+=8192) value+=String.fromCharCode(...bytes.subarray(i,i+8192));
+    return value;
+  }
+  async function archive(file) {
+    requireFormat(file && file.size>0 && file.size<=limit);
+    const bytes=new Uint8Array(await file.arrayBuffer()), view=new DataView(bytes.buffer);
+    const files=new Map();
+    let pos=0;
+    while(pos+30<=bytes.length && view.getUint32(pos,true)===0x04034b50) {
+      const length=view.getUint32(pos+18,true), size=view.getUint16(pos+26,true);
+      const start=pos+30+size;
+      requireFormat(files.size<32 && size<=96 && length>0 && start+length<=bytes.length);
+      const name=binary(bytes.subarray(pos+30,start));
+      requireFormat(!files.has(name));
+      files.set(name,bytes.subarray(start,start+length));
+      pos=start+length;
+    }
+    // Rebuilding includes the central directory, paths, flags, sizes and CRCs.
+    const copy=TaxPdf.zip(append=>{for(const [name,content] of files) append(name,content);});
+    const check=new Uint8Array(await copy.arrayBuffer());
+    requireFormat(check.length===bytes.length && check.every((b,i)=>b===bytes[i]));
+    const keys=[...files.keys()];
+    const ref=/^Federal\/001-K1-(\d{2})\.pdf$/.exec(keys[0]);
+    requireFormat(ref && keys.at(-1)==="START.txt" &&
+      keys.filter(k=>/-(CA)?K1-\d+\.pdf$/.test(k)).length===2);
+    const state=files.get("California/001-CAK1-"+ref[1]+".pdf");
+    requireFormat(state);
+    return [files.get(keys[0]),state];
+  }
+  function entries(home,kind,bytes) {
+    const {originals,memberReceipts}=home.memberTemplates;
+    const asset=originals[kind], original=atob(asset.bytes);
+    const suffix=binary(bytes.subarray(asset.length));
+    requireFormat(bytes.length>asset.length && suffix.length<=256*1024 &&
+      binary(bytes.subarray(0,asset.length))===original);
+    const objects=new Map();
+    for(const part of suffix.split("\nendobj\n").slice(0,-1)) {
+      const match=/^\n?(\d{1,6}) 0 obj\n/.exec(part);
+      requireFormat(match && objects.size<512 && !objects.has(+match[1]));
+      objects.set(+match[1],part.slice(match[0].length));
+    }
+    // Recover only known fields. Appearance numbers give the original write
+    // order, including multi-widget parents. No general PDF syntax is accepted.
+    const rows=[];
+    for(const [key,field] of Object.entries(JSON.parse(atob(asset.plan)).fields)) {
+      if(!objects.has(field.id)) continue;
+      const [name,selected]=home.maps[kind][key], widget=field.widgets[0];
+      const appearance=/ \/AP << \/N (?:<< \/\S+ )?(\d+) 0 R/.exec(objects.get(widget.id));
+      requireFormat(appearance);
+      let value=selected;
+      if(!field.state) {
+        const token=/ \/V <([a-f0-9]{2,1024})> /.exec(objects.get(field.id));
+        requireFormat(token);
+        const hex=token[1], wide=hex.startsWith("feff"), step=wide?4:2;
+        value="";
+        for(let i=wide?4:0;i<hex.length;i+=step) value+=String.fromCharCode(parseInt(hex.slice(i,i+step),16));
+      }
+      rows.push({key,name,value,order:+appearance[1]});
+    }
+    const data={originals,maps:home.maps,assembly:{memberReceipts},memberReceipts:true};
+    const replay=TaxPdf.fill(data,kind,rows.sort((a,b)=>a.order-b.order));
+    // The 16-byte revision ID is random. Compare all other bytes, including
+    // every appearance, position, original form, dataset, and trailer offset.
+    const stable=text=>text.replace(/<[a-f0-9]{32}>(?=\] >>\nstartxref\n\d+\n%%EOF\n$)/,"");
+    requireFormat(stable(binary(replay.subarray(asset.length)))===stable(suffix));
+    return Object.fromEntries(rows.map(row=>[row.key,row.value]));
+  }
+  function eligible(data,i) {
+    const rules=data.assembly.memberMatch, share=data.serviceShares[i];
+    return rules?.method==="positive-service-member-v1" && !!data.memberTemplates &&
+      share?.Ordinary>0 && share.Payment>0 && data.memberEarnings[i]>0;
+  }
+  async function compare(data,i,ssn,file) {
+    const rules=data.assembly.memberMatch;
+    requireFormat(eligible(data,i));
+    const [federal,state]=await archive(file);
+    const us=entries(data,rules.federal,federal), ca=entries(data,rules.california,state);
+    if(!/^\d{9}$/.test(ssn) || ssn!==us.ssn || ssn!==ca.ssn)
+      throw new MemberError("Check the selected filer and the recipient on both K-1s.");
+    if(!ca.name || us.company?.split("\n")[0]!==ca.name || us.ein!==displayEin(ca.ein) ||
+        us.member?.split("\n")[0]!==ca.member)
+      throw new MemberError("Check the LLC and member identities on the two K-1s.");
+    const {Ordinary,Payment}=data.serviceShares[i], total=Ordinary+Payment;
+    const addition=data.annualShares[i]??0, gross=data.memberGross[i];
+    const matches=(row,key,n)=>row[key]===String(n) || (n===0 && row[key]===undefined);
+    if(!matches(us,rules.ordinary,Ordinary) || !matches(us,rules.services,Payment) ||
+       !matches(us,"4b",0) || !matches(us,rules.total,Payment) || !matches(us,rules.earnings,data.memberEarnings[i]) ||
+       us.codeA!=="A" || (gross!==undefined && (us.codeC!=="C" || !matches(us,rules.gross,gross))) ||
+       !matches(ca,"1b",Ordinary) || !matches(ca,rules.adjustment,addition) ||
+       !matches(ca,rules.stateIncome,Ordinary+addition) || !matches(ca,"18cc",addition) ||
+       !matches(ca,rules.stateExpense,addition) || !["4ab","4ad","4cb","4cd"].every(k=>matches(ca,k,Payment)) ||
+       data.lines.E["P"+"ABCD"[i]+rules.scheduleE]!==total ||
+       ((data.rentalQbi.length || data.memberGross.length) && (us.codeZ!=="Z*" || us.statement!=="STMT")))
+      throw new MemberError("The K-1 entries differ. Recheck the final LLC records, repeat the member import and download a new household kit.");
+    return {name:ca.name,ein:ca.ein};
+  }
+  function mount(box,data,filers,shares,put,hide,money) {
+    const rows=[];
+    if(!shares.some((_,i)=>eligible(data,i))) return null;
+    put(box,"h3","Match LLC member copies");
+    put(box,"p","Optional. Enter the filer's SSN above, then choose the filled ZIP for that member from each LLC. Leave the partnership name and EIN blank to fill them here. Files stay on this device.");
+    put(box,"p","Compare the latest K-1s and statements yourself. This checks selected fields only and cannot tell if the LLC issued a correction. It never changes the amounts from TaxPrep.");
+    shares.forEach(({inputs},i)=>{
+      if(!eligible(data,i)) return;
+      const [alias,filer]=data.owners[i].split(":"), id=filers[filer].inputs.ssn;
+      const title=alias+" · "+filer;
+      const group=put(box,"fieldset","");
+      put(inputs.name.closest("fieldset"),"small","Or use Match LLC member copies below.").style.gridColumn="1 / -1";
+      put(group,"legend",title);
+      const file=put(put(group,"label","Filled member ZIP"),"input","");
+      file.type="file"; file.accept=".zip";
+      const status=put(group,"p","");
+      status.setAttribute("role","status");
+      const label=put(group,"label","I checked the LLC name, EIN, recipient, amounts and statements against the latest copies.");
+      const accept=put(label,"input","");accept.type="checkbox";
+      const manual=put(group,"button","Clear match and enter manually");manual.type="button";
+      let revision=0, match, required=false;
+      function clear() {
+        revision++;
+        if(match) {
+          inputs.name.value=inputs.ein.value="";
+          inputs.name.readOnly=inputs.ein.readOnly=false;
+        }
+        required=false;match=null;file.value="";status.textContent="";
+        accept.checked=false;label.hidden=manual.hidden=true;
+      }
+      clear();
+      manual.onclick=()=>{hide();clear();};
+      id.addEventListener("input",()=>{
+        if(!required) return;
+        clear();
+        status.textContent="Recipient changed. Choose the member ZIP again or enter the partnership manually.";
+      });
+      file.onchange=async()=>{
+        const selected=file.files[0];
+        if(!selected) return;
+        hide();clear();
+        const version=revision, ssn=id.value;
+        required=true;manual.hidden=false;
+        status.textContent="Checking both K-1s…";
+        try {
+          if(!/^\d{9}$/.test(ssn)) throw new MemberError("Enter the selected filer's SSN first, then choose the ZIP again.");
+          const result=await compare(data,i,ssn,selected);
+          if(version!==revision) return;
+          if(ssn!==id.value || ["name","ein"].some(k=>inputs[k].value && inputs[k].value.trim()!==result[k]))
+            throw new MemberError("The identity fields differ. Check the recipient and partnership before replacing any entries.");
+          match={...result,ssn};
+          for(const k of ["name","ein"]) {inputs[k].value=result[k];inputs[k].readOnly=true;}
+          status.textContent=result.name+" · EIN ending "+result.ein.slice(-4)+" · Schedule E "+
+            money(data.lines.E["P"+"ABCD"[i]+data.assembly.memberMatch.scheduleE])+
+            " · California addition "+money(data.annualShares[i]??0)+". Check both K-1s before continuing.";
+          label.hidden=false;
+        } catch(error) {
+          if(version!==revision) return;
+          status.textContent=error instanceof MemberError
+            ?error.message:"Cannot match this file. Choose an unchanged filled ZIP for one member from the LLC guide.";
+        }
+      };
+      rows.push({clear,verify(){
+        if(required && (!match || !accept.checked || match.ssn!==id.value ||
+           match.name!==inputs.name.value || match.ein!==inputs.ein.value))
+          throw new MemberError("Finish the K-1 check for "+title+" or clear the match to enter manually.");
+      }});
+    });
+    return {clear:()=>rows.forEach(r=>r.clear()),verify:()=>rows.forEach(r=>r.verify())};
+  }
+  return {compare,mount};
+})();

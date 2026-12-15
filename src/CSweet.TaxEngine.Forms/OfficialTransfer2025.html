@@ -17,6 +17,11 @@ header{color:white;background:#103945}h1{font-size:clamp(24px,5vw,36px);line-hei
 #deposits label:has(select){flex-wrap:wrap;align-items:center}
 #payments details{border:1px solid #aaccc5;border-radius:10px;padding:1rem}
 #payments label:has(select),#payments label:has(input[type=tel]){flex-wrap:wrap;align-items:center}
+#matchMembers fieldset{grid-template-columns:1fr;gap:.5rem;background:#f5f9f9}
+#matchMembers input[type=file]{max-width:100%;background:white}
+#matchMembers label:has(input[type=checkbox]){display:flex;flex-direction:row-reverse;align-items:center;justify-content:flex-end;gap:.6rem}
+#matchMembers [role=status]{margin:.1rem 0;font-weight:600;overflow-wrap:anywhere}
+#matchMembers button{justify-self:start;margin:0;background:#e5edee;color:#123846}
 #installments fieldset{display:block}#installments label:has(select){display:grid;gap:.35rem}
 #installments [role=status]{overflow-x:auto}#installments label input[type=text]{width:100%}
 #installments .prior,#installments .periods{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,175px),1fr));gap:.6rem;align-items:end}
@@ -76,7 +81,7 @@ header{color:white;background:#103945}h1{font-size:clamp(24px,5vw,36px);line-hei
 <section id="profile"><h2>3 &nbsp; Choose how to add personal details</h2>
 <p>Keep identity, bank details and IP PINs out of chat. The default option leaves identity fields for you to enter directly in the PDFs. No information is sent by this page.</p>
 <label><input id="personal" type="checkbox">Also include identity in the unencrypted PDFs, ZIP and data downloads on this device. I am using a private computer and can keep those files secure.</label>
-<div id="identity" hidden></div><div id="signer" hidden></div><div id="residence" hidden></div>
+<div id="identity" hidden></div><div id="matchMembers" hidden></div><div id="signer" hidden></div><div id="residence" hidden></div>
 <p>Enter any required IP PINs and signatures only on the official forms. For a personal refund, enter bank instructions on the forms or use the separate private print option in step 4. This page has no autosave. Clearing fields does not erase downloaded files. Keep the ZIP and downloads out of shared or synced folders.</p>
 <button type="button" id="review">Show form entries</button><button class="clear" id="clear" type="button">Clear private fields</button>
 <p id="error" role="alert"></p></section>
@@ -102,6 +107,7 @@ header{color:white;background:#103945}h1{font-size:clamp(24px,5vw,36px);line-hei
 "use strict";
 __OFFLINE_PDF__
 __OFFLINE_ORIGINALS__
+__MEMBER_MATCH__
 __OFFLINE_REFUND__
 __OFFLINE_RESIDENCE__
 __OFFLINE_PARTNER_NOTICE__
@@ -1529,6 +1535,7 @@ function start() {
     c.type="checkbox";c.autocomplete="off";l.prepend(c);
   }
   const resetActivities=[];
+  let memberCheck;
   function group(title,fields,parent=el("identity")) {
     const box=put(parent,"fieldset","");
     put(box,"legend",title);
@@ -1559,12 +1566,13 @@ function start() {
       if (key==="dob") {input.min="1900-01-01";input.max="2025-12-31";}
       inputs[key]=input;
     }
-    return () => Object.fromEntries(Object.entries(inputs).map(([key,input])=>{
+    const read = () => Object.fromEntries(Object.entries(inputs).map(([key,input])=>{
       if (!input.checkValidity() || (input.required && !input.value.trim())) {
         input.focus();throw Error("Check the highlighted field in "+title+".");
       }
       return [key,input.value.trim()];
     }));
+    return Object.assign(read,{inputs});
   }
   function personalIdentity() {
   const basic={first:"First name",last:"Last name",ssn:"SSN · 9 digits",dob:"Birth date"};
@@ -1576,6 +1584,7 @@ function start() {
   if(data.lines.CA3801) put(el("identity"),"p","The loss forms use the rental street before the first comma and the partnership name. If either is long or repeats, enter a distinct short name for each affected row. Match your prior-year records. Keep full addresses and legal names on Schedule E.");
   const rentals=data.properties.map((alias,i)=>group("Rental "+"ABC"[i]+" · "+alias,{address:"Street, city, state and ZIP",kind:"Type · 1 single-family or 2 multi-family",...activityName}));
   const shares=data.owners.map((alias,i)=>group("Partnership "+"ABCD"[i]+" · "+alias.replace(":"," · "),{name:"Partnership name",ein:"EIN · 9 digits",...activityName}));
+  memberCheck=MemberMatch.mount(el("matchMembers"),data,{primary,spouse},shares,put,hide,money);
   const payers=data.lines.B ? data.interestPayers.map((p,i)=>group("Schedule B · Payer "+(i+1)+" · "+money(p.Taxable),{name:"Interest payer name only"})) : [];
   const selected=data.properties.filter((_,i)=>data.rentalQbi?.[i]);
   const activities=Array.from({length:selected.length || (data.memberGross?.length ? 0 : data.qualified)},(_,i)=>{
@@ -1961,6 +1970,8 @@ function start() {
   }
   function clear() {
     hide();
+    memberCheck?.clear();
+    el("matchMembers").hidden=true;
     residence?.clear();
     for (const field of document.querySelectorAll("#identity input,#identity select,#signer input")) field.value="";
     el("signer").hidden=true;
@@ -1970,6 +1981,7 @@ function start() {
   el("personal").onchange=()=>{
     clear();
     el("identity").hidden=!el("personal").checked;
+    el("matchMembers").hidden=!memberCheck || el("identity").hidden;
     el("signer").hidden=!data.business || el("identity").hidden;
     el("residence").hidden=!residence || el("identity").hidden;
   };
@@ -2013,6 +2025,7 @@ function start() {
         installments.read(data);
       }
       if (el("checks").querySelector("input:not(:checked)")) throw Error("Review each assumption first. Stop if any do not apply.");
+      if(el("personal").checked) memberCheck?.verify();
       const privateDetails=el("personal").checked?identity():null;
       const p=privateDetails && residence?residence.read(privateDetails):privateDetails;
       if(p && data.care) p.providers=care.providers();

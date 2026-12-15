@@ -228,8 +228,40 @@ async function checkLinkedReturns(home,docs,person,save) {
     assert.throws(()=>pack("K1-01",incorrect));
     assert.throws(()=>pack("LLC",anonymous,attachmentPages(data,null)));
     assert.throws(()=>pack("LLC",forms,pages.slice(1)));
-    for(const destination of ["LLC","K1-01","K1-02"])
-      await save(suffix+".filled-"+destination,pack(destination));
+    const packet=pack("K1-01"), second=pack("K1-02"), company=pack("LLC");
+    for(const [key,file] of [["LLC",company],["K1-01",packet],["K1-02",second]])
+      await save(suffix+".filled-"+key,file);
+    // Pass the actual member-only download to the household, including the case
+    // where two different K-1s refer to the same adult and use one Schedule SE.
+    const read=(file,adult=owner.ssn,kit=home)=>MemberMatch.compare(kit,index,adult,file);
+    assert.deepEqual(await read(packet),{name:identity.company.name,ein:identity.company.ein});
+    await assert.rejects(read(second),/recipient/);
+    await assert.rejects(read(company),/one member/);
+    await assert.rejects(read(packet,"345678901"),/recipient/);
+    for(const key of ["annualShares","memberEarnings",...(allocated?["memberGross"]:[])]) {
+      const entries=[...home[key]];
+      entries[index]++;
+      await assert.rejects(read(packet,owner.ssn,{...home,[key]:entries}),/entries differ/);
+    }
+    const staleShares=structuredClone(home.serviceShares);
+    staleShares[index].Ordinary++;
+    staleShares[index].Payment--;
+    await assert.rejects(read(packet,owner.ssn,{...home,serviceShares:staleShares}),/entries differ/);
+    const damaged=new Uint8Array(await packet.arrayBuffer());
+    damaged[64]^=1;
+    await assert.rejects(read(new Blob([damaged])),/one member/);
+    // A valid ZIP and a real text field do not suffice if the displayed PDF
+    // ink has changed since the original was prepared.
+    const pdf=TaxPdf.fill(data,member,forms[member]);
+    const offset=Buffer.from(pdf).indexOf(" Tj",data.originals.K1.length);
+    assert(offset>0);
+    pdf[offset+2]=0x4a;
+    const edited=TaxPdf.zip(add=>{
+      add("Federal/001-K1-01.pdf",pdf);
+      add("California/001-CAK1-01.pdf",TaxPdf.fill(data,state,forms[state]));
+      add("START.txt",new Uint8Array([1]));
+    });
+    await assert.rejects(read(edited),/one member/);
     // A member packet must match the reviewed K-3 instructions. A proposed
     // Schedule B-2 decision cannot assert a filed election.
     const memberRequest={...release,destination:"K1-01"};

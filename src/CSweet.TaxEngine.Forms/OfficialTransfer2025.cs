@@ -9,7 +9,7 @@ namespace CSweet.TaxEngine.Forms;
 
 public static partial class ReturnForms2026
 {
-    private const string OfficialPin = "0465593331476A70839A3854E5AD4C137ADA6D1B432C2BC831870EE63E877740";
+    private const string OfficialPin = "A0156F285660EB06715F86EAC0D8C958DAA22ECF712A15D1F02672EEBAA601B6";
     private const string Witness = "CA-W2/1 ", WagePayments = "CA-W2/2 ", SchedulePayments = "CA-E/2 ";
 
     private const string ScheduleWitness = "CA-E/1 ", Roster = "CA-ROWS/1 ", EntityWitness = "CA-LLC/1 ";
@@ -384,8 +384,18 @@ public static partial class ReturnForms2026
             .Concat(childLimits == null ? [] : new[] { "2441", "CA3506" })
             .Concat(childLimits != null || multipleJobs ? new[] { "S3" } : [])
             .Where(kind => !originals.ContainsKey(kind)).ToDictionary(kind => kind, Original);
-        var assembly = JsonSerializer.Deserialize<JsonElement>(ReadSource(source, "assembly.json"))
-            .GetProperty(business ? "business" : "personal");
+        var assemblies = JsonSerializer.Deserialize<JsonElement>(ReadSource(source, "assembly.json"));
+        var assembly = assemblies.GetProperty(business ? "business" : "personal");
+        // The household can check a private member set against the same pinned
+        // originals. These blank forms never enter the household print order.
+        var memberTemplates = order?.Services.Any(share => share is { Ordinary: > 0, Payment: > 0 }) == true
+            ? new
+            {
+                originals = new[] { "federal", "california" }.Select(scope =>
+                    assembly.GetProperty("memberMatch").GetProperty(scope).GetString() ?? throw Invalid())
+                    .ToDictionary(kind => kind, Original),
+                memberReceipts = assemblies.GetProperty("business").GetProperty("memberReceipts")
+            } : null;
         // Include page artwork only for a possible split. Bank details never
         // enter the interview packet or the editable form collection.
         byte[]? splitPlan = null;
@@ -426,6 +436,7 @@ public static partial class ReturnForms2026
             differingPrior = order != null && !order.Prior.SequenceEqual(order.StatePrior),
             differingBasis = order != null && order.Basis.Any(b => b != null && b.Opening != b.StateOpening),
             rentalQbi = order?.RentalQbi ?? [],
+            memberTemplates, memberEarnings = order?.Earnings.Select(SignedWhole).ToArray() ?? [],
             memberGross = order?.QbiGross.Select(row => Whole(row.Split(':')[2])).ToArray() ?? [],
             qualified = order?.Qualified ?? 0, joint = !business && sheets.Single(x => x.Kind == "1040").Get("status") == 2,
             interestPayers = bank?.Payers ?? [],
@@ -461,9 +472,11 @@ public static partial class ReturnForms2026
             using var paperGuide = new StreamReader(TransferResource("paper.js"));
             using var paymentGuide = new StreamReader(TransferResource("payments.js"));
             using var obligations = new StreamReader(TransferResource("obligations.js"));
+            using var memberMatch = new StreamReader(TransferResource("member-match.js"));
             using var originalsGuide = new StreamReader(TransferResource("originals.js"));
             var html = template.ReadToEnd().Replace("__OFFLINE_PDF__", writer.ReadToEnd(), StringComparison.Ordinal)
                 .Replace("__OFFLINE_OBLIGATIONS__", obligations.ReadToEnd(), StringComparison.Ordinal)
+                .Replace("__MEMBER_MATCH__", memberMatch.ReadToEnd(), StringComparison.Ordinal)
                 .Replace("__OFFLINE_ORIGINALS__", originalsGuide.ReadToEnd(), StringComparison.Ordinal)
                 .Replace("__OFFLINE_SETTLEMENT__", settlement.ReadToEnd(), StringComparison.Ordinal)
                 .Replace("__OFFLINE_CARE__", care.ReadToEnd(), StringComparison.Ordinal)

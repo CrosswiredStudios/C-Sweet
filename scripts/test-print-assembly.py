@@ -314,6 +314,19 @@ class AnnualPrintOrder(unittest.TestCase):
                     validate(self.profile, False)
                 rules[key] = original
 
+    def test_member_match_cannot_swap_earnings_or_the_california_adjustment(self):
+        for key, wrong in (("method", "unknown"), ("earnings", "14c"), ("adjustment", "1d"), ("scheduleE", "h")):
+            draft = json.loads(json.dumps(self.profile))
+            draft["PersonalAssembly"]["memberMatch"][key] = wrong
+            with self.assertRaisesRegex(ValueError, "member match"):
+                validate(draft, False)
+
+    def test_household_must_use_the_same_box_as_the_llc(self):
+        draft = json.loads(json.dumps(self.profile))
+        draft["BusinessAssembly"]["annualTax"]["memberExpense"] = "18cc"
+        with self.assertRaisesRegex(ValueError, "member match"):
+            validate(draft, False)
+
     def test_filled_packages_select_a_signature_page_on_the_right_main_form(self):
         for group in ("BusinessAssembly", "PersonalAssembly"):
             for scope in ("federal", "california"):

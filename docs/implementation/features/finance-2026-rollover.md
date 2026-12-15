@@ -94,6 +94,7 @@ For each row, confirm the agency sources, interview questions, calculation and l
 - [ ] Review changed branches and source hashes. Promote the reviewed flow to `scripts/return-forms/flows/2026.json` and register it in the forms manifest.
 - [ ] Review the inventory below. Resolve each difference by adding the 2026 source and mapping, documenting its replacement, or explicitly narrowing coverage. Confirm field names, geometry, radio exports, print order and which pages stay with the user.
 - [ ] Review `memberDelivery` and `memberInstructions` against the current federal and California K-1 codes and notice rules. Check initial and prior K-3 notice delivery separately from a filed Schedule B-2 election. Verify each recipient’s actual PDFs with `verify_delivery`.
+- [ ] Recheck `memberMatch` against both final K-1s, Schedule E and the applicable QBI and Schedule SE rules. Pass each actual member ZIP to the household guide in both ownership cases. Reject prior-year templates, the wrong spouse, stale amounts and changed PDFs. Follow the [offline comparison checks](finance-annual-rules.md#verify-the-household-against-the-actual-member-downloads).
 - [ ] Set `prepared` in both assemblies using the new main form IDs and signature pages. Check the household, LLC and separate member ZIPs with `verify_prepared` and `verifyPrepared`. Reopen the filled forms and verify the required federal copy, notices, statements and state filing rules against final instructions.
 - [ ] Configure each assembly's `originals` policy with the final federal and California instruction URLs. Check `verify_originals` against every public template, including each rental and K-1 copy. Recheck recipient topics such as box 20 code AJ, confirm the final California attachment rules, and import and re-export all six returns with `-PdfBoxJar`. Reconcile both the original labels and numeric states for radio buttons.
 - [ ] Extend the year-specific companion compiler, checks and embedded resources. Select them by the validated return year. Reject mismatched years and stale fingerprints. Keep prior return history readable.
@@ -122,7 +123,7 @@ The configuration table also compares individual workflows inside the two assemb
 | Inventory | 2025 | 2026 |
 | --- | --- | --- |
 | TaxPrep rule revision | 7 | 1 |
-| Forms revision | 39 | 3 |
+| Forms revision | 40 | 3 |
 | Pinned public sources | 37 | 13 |
 | Partnership interview | reviewed r5 | absent |
 | Official transfer bundle | present | absent |
@@ -162,6 +163,7 @@ The configuration table also compares individual workflows inside the two assemb
 | Household · `deposit` | present | absent | Review for 2026 |
 | Household · `federal` | 19 entries | absent | Review for 2026 |
 | Household · `installments` | `regular-calendar-v1` | absent | Review for 2026 |
+| Household · `memberMatch` | `positive-service-member-v1` | absent | Review for 2026 |
 | Household · `minimumTax` | `ordinary-income-v1` | absent | Review for 2026 |
 | Household · `originals` | `paired-xfdf-v1` | absent | Review for 2026 |
 | Household · `partnershipLoss` | `cash-outside-basis-v3` | absent | Review for 2026 |

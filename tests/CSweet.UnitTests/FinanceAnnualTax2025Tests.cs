@@ -224,6 +224,10 @@ public sealed partial class BankAccountsRenderingTests
         var reply = FormReply(sample, fallback);
         var kit = ServiceKit("personal 2025", sample, reply);
         CheckFilledSet(kit, "1040", 2, "CA540", 6);
+        Assert.Equal(new[] { 15000, 14000 }, kit.GetProperty("memberEarnings").EnumerateArray().Select(v => v.GetInt32()));
+        Assert.Equal(new[] { "K1", "CAK1" }, kit.GetProperty("memberTemplates").GetProperty("originals").EnumerateObject().Select(v => v.Name));
+        Assert.False(kit.GetProperty("originals").TryGetProperty("K1", out _));
+        Assert.Equal("positive-service-member-v1", kit.GetProperty("assembly").GetProperty("memberMatch").GetProperty("method").GetString());
         Assert.Equal(new[] { !allocated, true }, kit.GetProperty("rentalQbi").EnumerateArray().Select(x => x.GetBoolean()));
         var lines = kit.GetProperty("lines");
         Assert.Equal(12500, lines.GetProperty("8995").GetProperty("B3").GetInt32());

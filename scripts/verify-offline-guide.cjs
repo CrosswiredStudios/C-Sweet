@@ -6,8 +6,17 @@ const {readFile} = require("node:fs/promises");
 const {pathToFileURL} = require("node:url");
 const {chromium} = require(process.env.CSWEET_TEST_PLAYWRIGHT || "playwright");
 
+// The synthetic LLC walkthrough clicks dozens of download buttons in rapid
+// succession. Space out bursts so Chromium can accept each download. Never
+// retry a missed click or skip an expected document.
+const downloads=[];
 async function download(page, button, filename) {
+    if(downloads.length===8) {
+        const delay=1100-(performance.now()-downloads.shift());
+        if(delay>0) await new Promise(resolve=>setTimeout(resolve,delay));
+    }
     const [download] = await Promise.all([page.waitForEvent("download"), button.click()]);
+    downloads.push(performance.now());
     assert.equal(download.suggestedFilename(), filename);
     try {
         return await readFile(await download.path());
@@ -1865,18 +1874,53 @@ async function verifyRentalQbi(page,sample) {
         await page.locator("#residenceMode").selectOption("same");
         await page.locator("#filingCounty").fill("Sacramento");
         const fields=await identity.locator("input").all();
-        const values=["Test","Example","123456789","1985-03-16","A","Writer",
+        const values=["Test","O'Neil","123456789","1985-03-16","A","Writer",
             "Other","Example","234567890","1986-08-23","","Clerk",
             "77 Example","","Sacramento","95814","Test","Child","345678901","2012-01-07","Child",
             "Other","Child","456789012","2013-01-07","Child",
             "1 Test St, Fresno, CA 93701","1","2 Test St, Fresno, CA 93701","2",
-            "Example LLC 1","123456780","Example LLC 2","123456781",
+            "","","","",
             "Birch Rentals","primary","Loft Rentals","spouse"];
         assert.equal(fields.length,values.length);
         for(const [i,input] of fields.entries()) await input.fill(values[i]);
+        const rows=page.locator("#matchMembers fieldset");
+        assert.equal(await rows.count(),2);
+        const packet=(alias,num="01")=>require("node:path").join(require("node:path").dirname(process.argv[2]),
+            "review.zip.linked-"+alias+".filled-K1-"+num);
+        async function upload(i,alias,pattern,num) {
+            const row=rows.nth(i);
+            await row.locator("input[type=file]").setInputFiles(packet(alias,num));
+            await row.getByRole("status").filter({hasText:pattern}).waitFor();
+            assert.equal(await row.locator("input[type=file]").inputValue(),"");
+        }
+        await upload(0,"south",/recipient/);
+        await page.locator("#review").click();
+        assert.match(await page.locator("#error").innerText(),/north/);
+        for(const [i,alias] of ["north","south"].entries()) {
+            await upload(i,alias,/EIN ending/);
+            assert.equal(await fields[30+i*2].inputValue(),"Example LLC "+(i+1));
+            assert.equal(await fields[31+i*2].inputValue(),"12345678"+i);
+            await page.locator("#review").click();
+            assert.match(await page.locator("#error").innerText(),new RegExp(alias));
+            await rows.nth(i).getByRole("checkbox").check();
+        }
         await page.locator("#review").click();
         assert.equal(await page.locator("#error").innerText(),"");
         await verifyPrepared(page,false);
+        await upload(1,"south",/recipient/,"02");
+        assert(await page.locator("#result").isHidden());
+        assert.equal(await fields[32].inputValue(),"");
+        assert.equal(await fields[33].inputValue(),"");
+        await rows.nth(1).getByRole("button",{name:"Clear match and enter manually"}).click();
+        await fields[32].fill("Example LLC 2");
+        await fields[33].fill("123456781");
+        await page.locator("#review").click();
+        assert.equal(await page.locator("#error").innerText(),"");
+        await fields[2].fill("123456788");
+        assert(await page.locator("#result").isHidden());
+        assert.equal(await fields[30].inputValue(),"");
+        assert.equal(await fields[31].inputValue(),"");
+        assert(!await rows.first().locator("input[type=checkbox]").isChecked());
     }
     await decision.uncheck();
     assert.equal(await page.locator("#preparedReturns").count(),0);

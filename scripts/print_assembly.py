@@ -240,6 +240,18 @@ def validate(profile, business=False):
         "CA": f"https://www.ftb.ca.gov/forms/{year}/{year}-{state_book}-booklet.html"
     }, "Check original form instructions and edition")
     require(us and state and (us[0]["kind"], state[0]["kind"]) == main, "Wrong main returns")
+    if not business:
+        # Keep the household reader consistent with the entity writer for this
+        # edition. A renumbered box must be reviewed on both sides of the transfer.
+        entity = profile["BusinessAssembly"]
+        earnings, annual = entity["nonfarmEarnings"], entity["annualTax"]
+        require(rules.get("memberMatch") == {
+            "method": "positive-service-member-v1", "federal": "K1", "california": "CAK1",
+            "ordinary": earnings["ordinary"], "services": "4a", "total": earnings["services"],
+            "earnings": earnings["net"], "gross": earnings["gross"],
+            "adjustment": annual["memberAdjustment"], "stateIncome": "1d",
+            "stateExpense": annual["memberExpense"], "scheduleE": "k"
+        }, "Check the member match against Schedule E and both K-1s")
     prepared = rules.get("prepared", {})
     require(prepared.get("method") == "filled-agency-v1", "Unknown filled form workflow")
     for scope, rows in (("federal", us), ("california", state)):
