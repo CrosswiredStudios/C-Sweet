@@ -210,7 +210,8 @@ public sealed partial class OverviewIssueReader(CSweetDbContext db, IPersonalTod
                 CSweet.Agent.SDK.ManagerWorkRecovery.IsCommitment(task) &&
                 task.WorkContext?.WorkItemId is Guid source && affected.Contains(source));
         }
-        return OverviewIssueDirectory.Consolidate(groups.Values.Select(g => g.Build()).Concat(computeBlockers).ToArray());
+        var pipelines = await PipelineAttentionAsync(db, org, actor.OrganizationUserId, ct);
+        return OverviewIssueDirectory.Consolidate(groups.Values.Select(g => g.Build()).Concat(computeBlockers).Concat(pipelines).ToArray());
     }
 
     private sealed record FailedCollaboration(AgentCoordinationSession Session, bool IsPlanningAdvice);

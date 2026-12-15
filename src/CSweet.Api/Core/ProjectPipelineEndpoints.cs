@@ -58,6 +58,7 @@ internal static class ProjectPipelineEndpoints
             env.AssessmentId = null;
             env.AssessmentWorkId = null;
             env.Revision++;
+            await PipelineAssessment.NotifyManagerAsync(db, env, DateTimeOffset.UtcNow, ct);
             try { await db.SaveChangesAsync(ct); }
             catch (DbUpdateConcurrencyException) { return Results.Conflict(); }
             return Results.NoContent();
@@ -72,8 +73,6 @@ internal static class ProjectPipelineEndpoints
                 return Results.Conflict("Check repository access and pause the active pipeline first.");
             p.Status = "Active";
             p.ApprovedBy = owner.Id;
-            if (!await db.Set<ProjectEnvironments>().AnyAsync(x => x.WorkstreamId == workstreamId, ct))
-                db.Add(new ProjectEnvironments { WorkstreamId = workstreamId, OrganizationId = organizationId });
         }
         else if (action == "pause" && p.Status == "Active")
         {
@@ -98,6 +97,24 @@ internal static class ProjectPipelineEndpoints
             }
         }
         else return Results.Conflict();
+        if (action == "retry")
+            await PipelineAssessment.InvalidateAsync(db, organizationId, workstreamId, null,
+                new { projectId = workstreamId, change = "pipeline.run" }, DateTimeOffset.UtcNow, ct);
+        if (action is "activate" or "pause")
+        {
+            var env = await db.Set<ProjectEnvironments>().AsTracking().SingleOrDefaultAsync(e =>
+                e.WorkstreamId == workstreamId && e.OrganizationId == organizationId, ct);
+            if (env == null)
+            {
+                env = new() { WorkstreamId = workstreamId, OrganizationId = organizationId };
+                db.Add(env);
+            }
+            env.ReadinessStatus = p.Status;
+            env.ReadinessAction = $"Owner set the pipeline to {p.Status}.";
+            env.ResolverId = owner.Id;
+            env.Revision++;
+            await PipelineAssessment.NotifyManagerAsync(db, env, DateTimeOffset.UtcNow, ct);
+        }
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateConcurrencyException) { return Results.Conflict(); }
         return Results.NoContent();

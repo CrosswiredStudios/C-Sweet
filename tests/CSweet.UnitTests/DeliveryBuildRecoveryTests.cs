@@ -75,8 +75,9 @@ public sealed class DeliveryBuildRecoveryTests
         var assignment = Assert.Single(await db.ExecutionWorkloadAssignments.ToListAsync());
         Assert.Equal(saved.Id, assignment.DeliveryBuildId);
         Assert.Equal(saved.Id, (await db.AgentRuntimeInstances.SingleAsync()).DeliveryBuildId);
-        var workload = JsonSerializer.Deserialize<ToolchainBuildWorkloadSpecification>(assignment.SpecificationJson,
-            new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+        Assert.Equal(assignment.AgentRuntimeInstanceId, CSweet.ExecutionGateway.OfficeGatewayService
+            .ResolveAuthorizedWorkloadId(assignment.WorkloadKind, assignment.SpecificationJson));
+        var workload = JsonSerializer.Deserialize<ToolchainBuildWorkloadSpecification>(assignment.SpecificationJson)!;
         Assert.Equal(saved.Id, workload.DeliveryBuildId);
         Assert.Contains(request.SourceRevision, assignment.SpecificationJson);
         await handler.RequestBuildAsync(org, caller, actor, request, default);

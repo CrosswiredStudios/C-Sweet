@@ -336,9 +336,21 @@ public sealed partial class WorkDeliveryService(CSweetDbContext db, IScopedActio
         var modes = catalog.RootElement.TryGetProperty("previewModes", out var previews) && previews.ValueKind == JsonValueKind.Array
             ? previews.EnumerateArray().Select(x => x.GetString()).ToArray() : [];
         var webRoot = modes.Contains("web-static") ? "." : modes.Contains("live-web") && spec.TargetKey == "web" ? "dist" : null;
-        db.Add(new ProjectPipeline { Id = Guid.NewGuid(), WorkstreamId = plan.WorkstreamId, OrganizationId = plan.OrganizationId,
+        var pipeline = new ProjectPipeline { Id = Guid.NewGuid(), WorkstreamId = plan.WorkstreamId, OrganizationId = plan.OrganizationId,
             RepositoryId = branches[0].RepositoryId, InstallationId = installation, ActorId = actor, Revision = 1,
-            Specification = Encode(spec), WebRoot = webRoot, CreatedAt = now });
+            Specification = Encode(spec), WebRoot = webRoot, CreatedAt = now };
+        var env = await db.Set<ProjectEnvironments>().AsTracking().SingleOrDefaultAsync(e =>
+            e.OrganizationId == plan.OrganizationId && e.WorkstreamId == plan.WorkstreamId, ct);
+        if (env == null)
+        {
+            env = new() { WorkstreamId = plan.WorkstreamId, OrganizationId = plan.OrganizationId };
+            db.Add(env);
+        }
+        env.AssessmentPlanId = plan.Id;
+        env.AssessmentRepositoryId = pipeline.RepositoryId;
+        env.AssessmentInstallationId = installation;
+        await PipelineAuthority.EvaluateAsync(db, pipeline, env, plan, now, ct);
+        db.Add(pipeline);
     }
 
     internal static IReadOnlyList<WorkDeliveryBranchBinding> Branches(WorkDeliveryPlan plan) => Decode<WorkDeliveryBranchBinding[]>(plan.BranchesJson);

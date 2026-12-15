@@ -676,6 +676,7 @@ public sealed partial class WorkOrchestrationService(
                      (!statuses.TryGetValue(x.DependsOnWorkItemId, out var status) || status != WorkTaskStatus.Completed)))
             errors.Add(new("item.dependency", "A dependency must be completed or included in the sprint.", dependency.WorkItemId));
         errors.AddRange(await BrowserObservationPreflight.ValidateAsync(db, board, items, dependencies, cancellationToken));
+        var pipelineGaps = new Dictionary<Guid, string?>();
         foreach (var item in items)
         {
             Shared.WorkItemDeliverySpecification? delivery = null;
@@ -688,6 +689,20 @@ public sealed partial class WorkOrchestrationService(
                     JsonSerializer.Deserialize<Shared.WorkItemDeliverySpecification>(item.DeliverySpecificationJson, JsonOptions);
                 var planning = string.IsNullOrWhiteSpace(item.PlanningSpecificationJson) ? null :
                     JsonSerializer.Deserialize<Shared.WorkItemPlanningSpecification>(item.PlanningSpecificationJson, JsonOptions);
+                if (board.WorkstreamId is Guid workstream && delivery is { DeliveryKind: "Code", DeliveryPlanId: not null } &&
+                    ProjectPipelines.BrowserReview(planning) && !ProjectPipelines.SourceReview(planning) &&
+                    ReachableStageKeys(policy, delivery.DeliveryKind).Contains("quality"))
+                {
+                    if (!pipelineGaps.TryGetValue(delivery.RepositoryId, out var gap))
+                        pipelineGaps[delivery.RepositoryId] = gap = await PipelineAuthority.SprintGapAsync(
+                            db, organizationId, workstream, delivery.RepositoryId, timeProvider.GetUtcNow(), cancellationToken);
+                    if (gap != null) errors.Add(new("item.pipeline_readiness", gap, item.Id));
+                    else if (item.StageAssignments.FirstOrDefault(a => a.StageKey == "quality")?.AgentInstallationId is Guid qa &&
+                        !await ProjectPipelines.GrantedAsync(db, qa, organizationId, Shared.ProjectPipelineCapabilities.QaArtifact, cancellationToken) &&
+                        await db.Set<ProjectPipeline>().AnyAsync(p => p.OrganizationId == organizationId && p.WorkstreamId == workstream &&
+                            p.RepositoryId == delivery.RepositoryId && p.Status == "Active", cancellationToken))
+                        errors.Add(new("assignment.pipeline_access", "Assign a reviewer with QA artifact access.", item.Id, "quality"));
+                }
                 var declared = (planning?.DependencyItemIds ?? []).Concat(delivery?.DependencyItemIds ?? []).Distinct();
                 if (declared.Except(dependencies.Where(d => d.WorkItemId == item.Id).Select(d => d.DependsOnWorkItemId)).Any() ||
                     planning is { DependencyItemIds: null } || delivery is { DependencyItemIds: null })

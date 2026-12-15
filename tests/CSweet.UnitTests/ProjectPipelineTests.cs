@@ -28,7 +28,12 @@ public sealed class ProjectPipelineTests
     [Theory, Trait("Category", "AgentHarness")]
     [InlineData("Draft")]
     [InlineData("Active")]
-    public async Task ComputePlanAdoptsOnceWithoutReplayingCompletedWork(string status)
+    [InlineData("Active", "delegated")]
+    [InlineData("Active", "reserved")]
+    [InlineData("Active", "expired")]
+    [InlineData("Active", "other-provider")]
+    [InlineData("Active", "unapproved-project")]
+    public async Task ComputePlanAdoptsOnceWithoutReplayingCompletedWork(string status, string policy = "none")
     {
         var options = new DbContextOptionsBuilder<CSweetDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString())
             .ConfigureWarnings(w => w.Ignore(InMemoryEventId.TransactionIgnoredWarning)).Options;
@@ -37,6 +42,8 @@ public sealed class ProjectPipelineTests
         var actor = Guid.NewGuid(); var builder = Guid.NewGuid(); var team = Guid.NewGuid();
         var provider = Guid.NewGuid(); var definition = Guid.NewGuid(); var planId = Guid.NewGuid();
         var protection = new EphemeralDataProtectionProvider();
+        var ownerId = Guid.NewGuid();
+        var waitId = Guid.NewGuid();
         var scope = JsonSerializer.Deserialize<WorkDeliveryScopeSnapshot>("{}")! with
             { Scope = "Release", ChildIds = [], Planning = JsonSerializer.Deserialize<WorkItemPlanningSpecification>("{}")!
                 with { AcceptanceCriteria = ["Vite package opens"] } };
@@ -57,19 +64,38 @@ public sealed class ProjectPipelineTests
                         RequiredCapabilitiesJson = JsonSerializer.Serialize(new[] { ProjectPipelineCapabilities.Propose,
                             ProjectPipelineCapabilities.Read, DeliveryEvidenceCapabilityNames.ToolchainCatalogReadV2,
                             DeliveryEvidenceCapabilityNames.BuildRequestV2 }) } },
-                new AgentInstallation { Id = provider, BusinessId = org.ToString(), IsEnabled = true, SetupState = PluginSetupState.Ready },
+                new AgentInstallation { Id = provider, BusinessId = org.ToString(), IsEnabled = true, SetupState = PluginSetupState.Ready,
+                    PackageVersion = new AgentPackageVersion { Id = Guid.NewGuid(), AgentId = "test.adapter", Version = "1.0.0",
+                        ArtifactSignature = "test", PackageDigest = new string('a', 64), ProjectPath = "Toolchain.csproj" } },
+                new SourceControlRepository { Id = repo, OrganizationId = org, Status = SourceControlRepositoryStatus.Ready,
+                    Connection = new SourceControlConnection { Id = Guid.NewGuid(), OrganizationId = org, Status = SourceControlConnectionStatus.Connected } },
+                new OrganizationUser { Id = ownerId, OrganizationId = org, ApplicationUserId = Guid.NewGuid(),
+                    IsActive = true, PermissionLevel = OrganizationPermissionLevel.Owner },
                 new TeamRepositoryPolicy { Id = Guid.NewGuid(), OrganizationId = org, TeamId = team, RepositoryId = repo },
                 new WorkstreamTeamAssignmentRecord { Id = Guid.NewGuid(), OrganizationId = org, TeamId = team, WorkstreamId = project });
+            if (policy != "none")
+            {
+                db.Add(new WorkstreamAuthorityEnvelopeRecord { Id = Guid.NewGuid(), OrganizationId = org, WorkstreamId = project,
+                    AgentAuthorizedActionKeysJson = policy == "unapproved-project" ? "[]" :
+                        """["build","validation","preview","routine-certified-toolchain-selection"]""",
+                    HumanRequiredActionKeysJson = policy == "reserved" ? """["build"]""" : "[]",
+                    ExpiresAt = policy == "expired" ? now.AddDays(-1) : now.AddDays(1) });
+                db.Add(new WorkstreamDecisionRecord { Id = Guid.NewGuid(), OrganizationId = org, WorkstreamId = project,
+                    AuthorityRuleKey = "routine-certified-toolchain-selection", Status = "Decided", DecidedByOrganizationUserId = actor,
+                    SelectedOptionId = (policy == "other-provider" ? Guid.NewGuid() : provider).ToString("N") });
+            }
             if (status == "Draft") await PipelineAssessment.PlanAsync(db, plan, default);
             await db.SaveChangesAsync();
             await PipelineAssessment.ReconcileAsync(db, new(db, protection, TimeProvider.System), planId, now, default);
             var gap = (await ProjectPipelines.ReadAsync(db, org, project, default)).Readiness!;
             Assert.Equal("NeedsOwner", gap.Status);
+            Assert.True(Assert.Single(await OverviewIssueReader.PipelineAttentionAsync(db, org, ownerId, default)).RequiresUserAction);
             Assert.Equal(actor, gap.ResolverId);
             Assert.Empty(db.AgentWorkItems);
             db.AddRange(new ExecutionNodeProvider { Id = Guid.NewGuid(), IsAvailable = true, SupportsToolchainBuildWorkloads = true,
                     ExecutionNode = new ExecutionNode { Id = Guid.NewGuid(), LastHeartbeatAt = now, Status = ExecutionNodeStatus.Ready } },
-                new ToolchainAdapterDefinitionRecord { Id = definition, DefinitionJson = """
+                new ToolchainAdapterDefinitionRecord { Id = definition, ProviderPackageId = "test.adapter",
+                    ProviderPackageVersion = "1.0.0", DefinitionJson = """
                     {"recipes":[{"key":"vite.static.v1","operations":["build"],"targetKeys":["web"],
                       "configurationSchema":{"type":"object","additionalProperties":false,"properties":{}},
                       "requiredEnvironmentProfileKeys":[],"certificationFixtures":[]}],"requiredExecutableVersions":{},
@@ -101,6 +127,14 @@ public sealed class ProjectPipelineTests
         }
         await using var restarted = new CSweetDbContext(options);
         var inbox = new AgentWorkInbox(restarted, protection, TimeProvider.System);
+        Assert.Empty(await OverviewIssueReader.PipelineAttentionAsync(restarted, org, ownerId, default));
+        var board = Guid.NewGuid();
+        restarted.Add(new WorkBoard { Id = board, OrganizationId = org, Name = "Personal" });
+        restarted.Add(new CSweet.Domain.WorkManagement.WorkBoardColumn { Id = Guid.NewGuid(), BoardId = board, Name = "Ready", Category = WorkBoardColumnCategory.ToDo });
+        restarted.Add(new WorkTask { Id = waitId, BoardId = board, OrganizationId = org, AssignedEmployeeId = actor,
+            AssignedAgentInstallationId = builder, Status = WorkTaskStatus.Running, NextReviewAt = now.AddMinutes(15),
+            PersonalWorkContextJson = JsonSerializer.Serialize(new PersonalTodoWorkContext(WorkstreamId: project), JsonSerializerOptions.Web),
+            WaitingDependencyJson = JsonSerializer.Serialize(new PersonalTodoDependency(ProjectPipelineCapabilities.Changed, project, "missing"), JsonSerializerOptions.Web) });
         var runtime = new AgentRuntimeInstance { Id = Guid.NewGuid(), AgentInstallationId = builder, TickId = Guid.NewGuid() };
         restarted.Add(runtime);
         await restarted.SaveChangesAsync();
@@ -147,7 +181,37 @@ public sealed class ProjectPipelineTests
         }
         var final = await ProjectPipelines.ReadAsync(restarted, org, project, default);
         var proposed = Assert.Single(final.Definitions);
-        Assert.Equal("Proposed", proposed.Status);
+        Assert.Equal(policy == "delegated" ? "Active" : "Proposed", proposed.Status);
+        var persisted = await restarted.Set<ProjectPipeline>().AsNoTracking().SingleAsync();
+        Assert.Empty(await OverviewIssueReader.PipelineAttentionAsync(restarted, org, actor, default));
+        var cards = await OverviewIssueReader.PipelineAttentionAsync(restarted, org, ownerId, default);
+        if (policy == "delegated") Assert.Empty(cards);
+        else
+        {
+            var approval = Assert.Single(cards);
+            Assert.True(approval.RequiresUserAction);
+            Assert.Equal($"/organizations/{org:D}/projects/{project:D}?tab=delivery", Assert.Single(approval.Actions).ActionUri);
+            var manual = await restarted.Set<ProjectPipeline>().AsTracking().SingleAsync();
+            manual.Status = "Active"; manual.ApprovedBy = ownerId;
+            await restarted.SaveChangesAsync();
+            Assert.Empty(await OverviewIssueReader.PipelineAttentionAsync(restarted, org, ownerId, default));
+            manual.Status = "Proposed"; manual.ApprovedBy = null;
+            await restarted.SaveChangesAsync();
+        }
+        Assert.Equal(WorkTaskStatus.Ready, (await restarted.CoreWorkTasks.AsNoTracking().SingleAsync(t => t.Id == waitId)).Status);
+        Assert.Single(await restarted.AgentPlatformEventOutbox.Where(e => e.EventType == PersonalTodoEvents.Available).ToListAsync());
+        Assert.Equal(policy == "delegated" ? actor : (Guid?)null, persisted.ApprovedBy);
+        Assert.Equal(policy == "delegated" ? 0 : 1, await restarted.UserNotifications.CountAsync(n =>
+            n.Category == "PipelineReview" && n.DeduplicationKey!.Contains("proposal:")));
+        var wait = await PipelineAuthority.SprintGapAsync(restarted, org, project, repo, now, default);
+        Assert.Equal(policy == "delegated", wait == null);
+        if (policy == "delegated")
+        {
+            var envelope = await restarted.WorkstreamAuthorityEnvelopes.AsTracking().SingleAsync();
+            envelope.HumanRequiredActionKeysJson = """["preview"]""";
+            await restarted.SaveChangesAsync();
+            Assert.NotNull(await PipelineAuthority.ActiveGapAsync(restarted, persisted, now, default));
+        }
         Assert.Equal(repo, proposed.RepositoryId);
         Assert.Equal("vite.static.v1", proposed.Build.RecipeKey);
         Assert.Empty(final.Runs);
@@ -252,6 +316,69 @@ public sealed class ProjectPipelineTests
         Assert.Equal(1, snapshot.Development.Generation);
         Assert.Equal(3, await db.DeliveryBuilds.CountAsync());
         Assert.Equal(3, await db.AgentPlatformEventOutbox.CountAsync());
+    }
+
+    [Theory]
+    [InlineData("legacy", true)]
+    [InlineData("task", true)]
+    [InlineData("canonical", false)]
+    [InlineData("other-build", false)]
+    [InlineData("other-error", false)]
+    [InlineData("already-retried", false)]
+    public async Task OnlyLegacyGatewayRejectionRequeuesTheOriginalReservationOnce(string scenario, bool recover)
+    {
+        var options = new DbContextOptionsBuilder<CSweetDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
+        var org = Guid.NewGuid(); var project = Guid.NewGuid(); var repo = Guid.NewGuid();
+        var reviewer = Guid.NewGuid(); var stage = new WorkStageExecution { Id = Guid.NewGuid() };
+        var sha = new string('a', 40); var now = DateTimeOffset.UtcNow;
+        var build = Guid.NewGuid(); var runtime = Guid.NewGuid();
+        var failure = scenario == "other-error" ? "build-failed" : "invalid-workload-authorization";
+        var retry = scenario == "already-retried" ? 1 : 0;
+        var owner = Guid.NewGuid();
+        Guid runId;
+        await using (var db = new CSweetDbContext(options))
+        {
+            db.Add(new Workstream { Id = project, OrganizationId = org, Status = WorkstreamStatus.Active });
+            db.Add(new OrganizationUser { Id = owner, OrganizationId = org, ApplicationUserId = Guid.NewGuid(),
+                IsActive = true, PermissionLevel = OrganizationPermissionLevel.Owner });
+            db.Add(new AgentInstallation { Id = reviewer, BusinessId = org.ToString(), IsEnabled = true, SetupState = PluginSetupState.Ready,
+                Grant = new AgentInstallationGrant { Id = Guid.NewGuid(), AgentInstallationId = reviewer,
+                    RequiredCapabilitiesJson = JsonSerializer.Serialize(new[] { ProjectPipelineCapabilities.QaArtifact }) } });
+            db.Add(new ProjectPipeline { Id = Guid.NewGuid(), OrganizationId = org, WorkstreamId = project, RepositoryId = repo,
+                WebRoot = "dist", Status = "Active", Revision = 1 });
+            db.Add(new ProjectEnvironments { WorkstreamId = project, OrganizationId = org });
+            await db.SaveChangesAsync();
+            await ProjectPipelines.ReserveAsync(db, org, project, repo, sha, sha, stage, reviewer, now, default);
+            await db.SaveChangesAsync();
+            var run = await db.Set<PipelineRun>().AsTracking().SingleAsync();
+            runId = run.Id;
+            if (scenario == "task") run.Trigger = "Task";
+            run.BuildId = build; run.Status = "Failed"; run.Retry = retry;
+            db.Add(new DeliveryBuildRecord { Id = build, OrganizationId = org, WorkstreamId = project,
+                RepositoryId = repo, SourceRevision = sha, Status = "Exhausted", FailureCode = failure });
+            db.Add(new ExecutionWorkloadAssignment { Id = Guid.NewGuid(), AgentRuntimeInstanceId = runtime,
+                DeliveryBuildId = build, WorkloadKind = ExecutionWorkloadKind.ToolchainBuild, FailureCode = failure,
+                SpecificationJson = JsonSerializer.Serialize(new { WorkloadId = runtime,
+                    DeliveryBuildId = scenario == "other-build" ? Guid.NewGuid() : build },
+                    scenario == "canonical" ? JsonSerializerOptions.Default : JsonSerializerOptions.Web) });
+            await db.SaveChangesAsync();
+            var failed = Assert.Single(await OverviewIssueReader.PipelineAttentionAsync(db, org, owner, default));
+            Assert.Equal("Review builds", Assert.Single(failed.Actions).Label);
+        }
+        for (var i = 0; i < 2; i++)
+        {
+            await using var db = new CSweetDbContext(options);
+            Assert.NotNull((await ProjectPipelines.ReserveAsync(db, org, project, repo, sha, sha, stage, reviewer, now, default)).Wait);
+            await db.SaveChangesAsync();
+            var run = await db.Set<PipelineRun>().SingleAsync();
+            Assert.Equal(runId, run.Id);
+            Assert.Equal(runId, (await db.Set<QualityReservation>().SingleAsync()).RunId);
+            Assert.Equal(recover ? "Queued" : "Failed", run.Status);
+            Assert.Equal(recover ? 0 : 1, (await OverviewIssueReader.PipelineAttentionAsync(db, org, owner, default)).Count);
+            Assert.Equal(recover ? 1 : retry, run.Retry);
+            Assert.Equal(recover ? (Guid?)null : build, run.BuildId);
+            Assert.Equal("Exhausted", (await db.DeliveryBuilds.SingleAsync()).Status);
+        }
     }
 
     [Fact]

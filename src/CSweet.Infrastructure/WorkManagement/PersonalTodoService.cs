@@ -999,7 +999,8 @@ public sealed partial class WorkItemMutationEngine(CSweetDbContext db, TimeProvi
             throw new ArgumentException("The next personal-work review must be within the next 30 days.");
         var reason = CSweet.Application.Common.AuthoredText.Required(request.Reason, "Waiting reason");
         var fulfillmentWait = request.Dependency?.Kind == CSweet.Agent.SDK.ResourceCapabilities.Changed;
-        var scopedWait = request.Dependency?.Kind is CSweet.Agent.SDK.WorkforceEvents.Changed or Wire.WorkstreamEventNames.DecisionDecidedV1;
+        var scopedWait = request.Dependency?.Kind is CSweet.Agent.SDK.WorkforceEvents.Changed or Wire.WorkstreamEventNames.DecisionDecidedV1
+            or Wire.ProjectPipelineCapabilities.Changed;
         await using var transaction = (fulfillmentWait || scopedWait) && db.Database.IsRelational() && db.Database.CurrentTransaction is null
             ? await db.Database.BeginTransactionAsync(cancellationToken) : null;
         if (fulfillmentWait)
