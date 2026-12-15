@@ -79,6 +79,16 @@ public sealed partial class BankAccountsRenderingTests
         Assert.Contains("TaxPdf.bundle(data,docs,attachments)", page);
         const string json = "<script type=\"application/json\" id=\"source\">";
         using var data = System.Text.Json.JsonDocument.Parse(page.Split(json)[1].Split("</script>")[0]);
+        Assert.Contains("TaxPdf.printCopy(data,group)", page);
+        var assembly = data.RootElement.GetProperty("assembly");
+        Assert.Equal(2025, assembly.GetProperty("year").GetInt32());
+        Assert.Equal(new[] { "A", "B" }, assembly.GetProperty("federalCopyExceptions").EnumerateArray()
+            .Select(e => e.GetString()));
+        var us = assembly.GetProperty("federal").EnumerateArray().ToArray();
+        Assert.Equal("1040", us.First().GetProperty("kind").GetString());
+        Assert.Equal(new[] { "01","1A","02","03","07","08","13","17","43","47","55","179","858" },
+            us.Skip(1).Select(row => row.GetProperty("sequence").GetString()));
+        Assert.Equal(6, assembly.GetProperty("state")[0].GetProperty("pages").GetInt32());
         var originals = data.RootElement.GetProperty("originals");
         Assert.Equal(count - 1, originals.EnumerateObject().Count());
         foreach (var form in originals.EnumerateObject())
@@ -88,7 +98,16 @@ public sealed partial class BankAccountsRenderingTests
             file.CopyTo(copy);
             Assert.Equal(copy.ToArray(), form.Value.GetProperty("bytes").GetBytesFromBase64());
             using var plan = System.Text.Json.JsonDocument.Parse(form.Value.GetProperty("plan").GetBytesFromBase64());
-            Assert.NotEmpty(plan.RootElement.GetProperty("fields").EnumerateObject());
+            var print = plan.RootElement.GetProperty("print");
+            Assert.NotEmpty(print.GetProperty("objects").EnumerateArray());
+            var pages = print.GetProperty("pages");
+            Assert.Equal(form.Name == "CA540" ? 6 : 2, pages.GetArrayLength());
+            if (form.Name == "EIC") Assert.Equal(System.Text.Json.JsonValueKind.Null, pages[1].ValueKind);
+            var fields = plan.RootElement.GetProperty("fields").EnumerateObject();
+            Assert.NotEmpty(fields);
+            foreach (var field in fields)
+                foreach (var widget in field.Value.GetProperty("widgets").EnumerateArray())
+                    Assert.InRange(widget.GetProperty("position")[0].GetInt32(), 1, pages.GetArrayLength());
         }
         Assert.DoesNotContain("localStorage", page);
         Assert.DoesNotContain("fetch(", page);

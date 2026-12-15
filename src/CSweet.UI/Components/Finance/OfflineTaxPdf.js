@@ -64,6 +64,16 @@ const TaxPdf = (() => {
     }
     return stream("",out+packet.raw.slice(pos));
   }
+  function validateEntry(data,kind,plan,key,name,value) {
+    const field=plan.fields[key], binding=data.maps[kind][key];
+    if(!field || !binding || name!==binding[0] || typeof value!=="string" || !value.length ||
+       (field.state && value!==binding[1])) throw Error("Unexpected field or selection.");
+    if(!field.state && (!/^[\x20-\x7e\u00c0-\u00ff\n]+$/.test(value) ||
+       (!field.multiline && value.includes("\n")) || (field.limit && value.length>field.limit)))
+      throw Error("Unsupported character, line break or field length.");
+    return field;
+  }
+  const paint=(widget,field,value)=>field.state ? tick(widget) : lettering(widget,field,value);
   function fill(data, doc, entries) {
     const kind=template(doc), asset=data.originals[kind], plan=JSON.parse(atob(asset.plan));
     const original=atob(asset.bytes);
@@ -78,12 +88,7 @@ const TaxPdf = (() => {
     }
     for(const {key,name,value} of entries) {
       try {
-        const field=plan.fields[key], binding=data.maps[kind][key];
-        if(!field || !binding || name!==binding[0] || typeof value!=="string" || !value.length ||
-           (field.state && value!==binding[1])) throw Error("Unexpected field or selection.");
-        if(!field.state && (!/^[\x20-\x7e\u00c0-\u00ff\n]+$/.test(value) ||
-           (!field.multiline && value.includes("\n")) || (field.limit && value.length>field.limit)))
-          throw Error("Unsupported character, line break or field length.");
+        const field=validateEntry(data,kind,plan,key,name,value);
         const token=field.state || textValue(value);
         if(field.leaf) {
           if(values.has(field.leaf)) throw Error("Conflicting entries.");
@@ -94,10 +99,10 @@ const TaxPdf = (() => {
           let body=atob(widget.prefix);
           if(!field.parent) body+=" /V "+token;
           if(field.state) {
-            const on=write(size++,tick(widget)), off=write(size++,appearance(widget,"q Q"));
+            const on=write(size++,paint(widget,field,value)), off=write(size++,appearance(widget,"q Q"));
             body+=" /AS "+token+" /AP << /N << "+token+" "+on+" /Off "+off+" >> >>";
           } else {
-            body+=" /AP << /N "+write(size++,lettering(widget,field,value))+" >>";
+            body+=" /AP << /N "+write(size++,paint(widget,field,value))+" >>";
           }
           write(widget.id,body+" >>");
         }
@@ -208,5 +213,127 @@ const TaxPdf = (() => {
     return new Blob([...files,...directory,new Uint8Array([80,75,5,6,0,0,0,0,...count,...count,...long(length),...long(offset),0,0])],
       {type:"application/zip"});
   }
-  return {fill,bundle};
+  // Compile the selected return from reviewed page art and the exact same
+  // appearance streams as the editable originals. No form names can collide,
+  // and the output does not retain scripts, XFA, annotations or unused forms.
+  function printSets(data, docs, retain={}) {
+    const rules=data.assembly;
+    if(data.business || !rules || data.caseTitle!=="personal "+rules.year || !docs["1040"] || !docs.CA540 ||
+        Object.keys(docs).length!==Object.keys(data.lines).length ||
+        Object.keys(data.lines).some(k=>!Object.hasOwn(docs,k)))
+      throw Error("Check the personal forms and assembly edition.");
+    const eligible=optionalLossForms(data);
+    for(const [key,skip] of Object.entries(retain))
+      if(!eligible.includes(key) || typeof skip!=="boolean") throw Error("Check the loss form filing exception.");
+    const plans=new Map(), seen=new Set(), renamed=rules.stateOnlyItemization;
+    function collect(rows) {
+      const group=[];
+      for(const rule of rows) {
+        const kind=rule.kind;
+        for(const doc of rule.instances?.map(i=>kind+"-"+i) || [kind]) {
+          if(!Object.hasOwn(docs,doc)) continue;
+          if(seen.has(doc)) throw Error("Duplicate attachment.");
+          seen.add(doc);
+          if(retain[doc]) continue;
+          if(!plans.has(kind)) plans.set(kind,JSON.parse(atob(data.originals[kind].plan)));
+          const plan=plans.get(kind), art=plan.print;
+          if(!art || art.pages.length!==rule.pages) throw Error("Check the print layout for "+doc+".");
+          const entries=docs[doc], used=new Set();
+          for(const item of entries) {
+            const field=plan.fields[item.key];
+            if(!field) throw Error("Unknown field on "+doc+".");
+            for(const w of field.widgets) used.add(w.position[0]);
+          }
+          const pages=[];
+          art.pages.forEach((page,i)=>{
+            if((page===null)!==Boolean(rule.keep?.includes(i+1))) throw Error("Check retained pages for "+doc+".");
+            if(page && (!rule.populatedOnly || used.has(i+1))) pages.push(i+1);
+          });
+          if(!pages.length) throw Error("Missing return pages on "+doc+".");
+          group.push({doc,kind,pages,entries,plan});
+        }
+      }
+      return group;
+    }
+    const federal=collect(rules.federal), state=collect(rules.state);
+    if(seen.size!==Object.keys(docs).length) throw Error("An attachment has no reviewed print order.");
+    if(data.stateOnlyScheduleA) {
+      const index=federal.findIndex(f=>f.kind===renamed);
+      if(index<0 || !docs.CAAdj) throw Error("Check state itemization.");
+      state.push(...federal.splice(index,1));
+    }
+    const copy=federal.slice(1).some(f=>!rules.federalCopyExceptions.includes(f.kind));
+    return {federal,california:copy?state.concat(federal):state,copy,stateCount:state.length};
+  }
+
+  function optionalLossForms(data) {
+    const pal=data.lines["8582"];
+    if(!pal || !data.properties.length || Object.hasOwn(pal,"VTa") ||
+        !(pal["1d"]<0 && pal["9"]===-pal["1d"])) return [];
+    // Rental-only loss fully covered by the allowance. The federal
+    // exception also requires no carry-in and MAGI before the phaseout.
+    const choices=["CA3801"];
+    if(pal["1c"]===0 && pal["6"]<=data.rentalAllowanceStart) choices.push("8582");
+    return choices;
+  }
+
+  function printCopy(data, group) {
+    if(!group.length || data.business) throw Error("Missing personal return.");
+    const resources=new Map(), objects=new Map();
+    const ref=id=>id+" 0 R";
+    function write(id,body) {
+      if(!Number.isSafeInteger(id) || id<1 || objects.has(id)) throw Error("Duplicate print resource.");
+      objects.set(id,body);
+      return ref(id);
+    }
+    for(const {kind,plan} of group) {
+      if(resources.has(kind)) continue;
+      const art=plan.print;
+      art.objects.forEach((body,i)=>write(art.first+i,atob(body)));
+      resources.set(kind,art);
+    }
+    let next=Math.max(...objects.keys())+1;
+    const kids=[];
+    for(const {doc,kind,pages,entries,plan} of group) {
+      const placements=pages.map(()=>[]);
+      const registered=new Set();
+      for(const {key,name,value} of entries) {
+        const field=validateEntry(data,kind,plan,key,name,value);
+        for(const widget of field.widgets) {
+          if(registered.has(widget.id)) throw Error("Duplicate print field on "+doc+".");
+          registered.add(widget.id);
+          const [number,x,y]=widget.position;
+          const index=pages.indexOf(number);
+          if(index<0) {
+            if(plan.print.pages[number-1]!==null) throw Error("Missing page for "+doc+".");
+            continue; // A worksheet retained in the editable originals.
+          }
+          placements[index].push({x,y,appearance:write(next++,paint(widget,field,value))});
+        }
+      }
+      pages.forEach((number,index)=>{
+        const [art,w,h]=plan.print.pages[number-1];
+        if(!objects.has(art)) throw Error("Missing page artwork on "+doc+".");
+        let names="/Base "+ref(art), content="q /Base Do Q\n";
+        placements[index].forEach(({x,y,appearance},i)=>{
+          names+=" /Entry"+i+" "+appearance;
+          content+="q 1 0 0 1 "+num(x)+" "+num(y)+" cm /Entry"+i+" Do Q\n";
+        });
+        const ink=write(next++,stream("",content));
+        kids.push(write(next++,"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 "+w+" "+h+
+          "] /Resources << /XObject << "+names+" >> >> /Contents "+ink+" >>"));
+      });
+    }
+    write(1,"<< /Type /Catalog /Pages 2 0 R /ViewerPreferences << /PrintScaling /None >> >>");
+    write(2,"<< /Type /Pages /Count "+kids.length+" /Kids ["+kids.join(" ")+"] >>");
+    // The compiled artwork ID ranges can have gaps. Emit only in-use
+    // subsections, preserving the original references within each template.
+    let body="%PDF-1.7\n%\xE2\xE3\xCF\xD3\n", xref="xref\n0 1\n0000000000 65535 f \n";
+    for(const id of [...objects.keys()].sort((a,b)=>a-b)) {
+      xref+=id+" 1\n"+String(body.length).padStart(10,"0")+" 00000 n \n";
+      body+=id+" 0 obj\n"+objects.get(id)+"\nendobj\n";
+    }
+    return binary(body+xref+"trailer\n<< /Size "+next+" /Root 1 0 R >>\nstartxref\n"+body.length+"\n%%EOF\n");
+  }
+  return {fill,bundle,printSets,printCopy,optionalLossForms};
 })();

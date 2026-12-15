@@ -1,0 +1,121 @@
+"""Compile the reviewed personal print order and original PDF page artwork.
+
+Only run on the digest-checked agency PDFs. The offline writer reuses the
+printed artwork and widget positions without PDF parsing or active forms.
+"""
+from base64 import b64encode
+from io import BytesIO
+import re
+
+from pypdf import PdfReader, PdfWriter
+from pypdf.generic import ArrayObject, DecodedStreamObject, DictionaryObject, IndirectObject, NameObject as N
+from official_pdf import pdf_token, require
+
+
+def validate(profile):
+    rules = profile["PersonalAssembly"]
+    us, state = rules["federal"], rules["state"]
+    require(rules["year"] == profile["Year"] and rules["revision"] > 0, "Wrong assembly edition")
+    require(us and state and us[0]["kind"] == "1040" and state[0]["kind"] == "CA540", "Wrong main returns")
+    names = [row["kind"] for row in us + state]
+    require(len(names) == len(set(names)), "Ambiguous document order")
+    for kind, labels in rules["lineLabels"].items():
+        require(kind in names and set(labels) <= set(profile["Fields"][kind]) and
+                all(re.fullmatch(r"[0-9]+[a-z]?", line) for line in labels.values()) and
+                len(labels) == len(set(labels.values())), "Check printed line labels")
+    previous = (0, "")
+    for row in us[1:]:
+        match = re.fullmatch(r"(\d+)([A-Z]?)", row["sequence"])
+        require(match is not None, "Invalid attachment sequence")
+        position = (int(match[1]), match[2])
+        require(position > previous, "Check federal attachment order")
+        previous = position
+    for row in us + state:
+        count, keep = row["pages"], row.get("keep", [])
+        require(type(count) is int and 0 < count < 100 and len(set(keep)) == len(keep) < count and
+                all(type(i) is int and 0 < i <= count for i in keep), "Invalid retained pages")
+        require(type(row.get("populatedOnly", False)) is bool, "Invalid page selection")
+        if row["kind"] in (us[0]["kind"], state[0]["kind"]):
+            require(not keep and not row.get("populatedOnly") and "instances" not in row,
+                    "Every main return page is required")
+        if "instances" in row:
+            ids = row["instances"]
+            require(ids and len(ids) == len(set(ids)) and all(re.fullmatch("[A-Za-z0-9]+", v) for v in ids),
+                    "Duplicate or invalid instance")
+    exempt = rules["federalCopyExceptions"]
+    require(len(set(exempt)) == len(exempt) and set(exempt) <= {r["kind"] for r in us[1:]}
+            and rules["stateOnlyItemization"] in exempt, "Invalid state attachment rule")
+    return rules
+
+
+def check_resource(item, first, last):
+    if isinstance(item, IndirectObject):
+        require(first <= item.idnum <= last and item.generation == 0, "Cross-document resource")
+    elif isinstance(item, DictionaryObject):
+        require(not {"/Annots", "/AA", "/OpenAction", "/JS", "/JavaScript", "/AcroForm", "/Launch",
+                     "/EmbeddedFiles", "/XFA"}.intersection(item), "Active content in print resources")
+        for value in item.values():
+            check_resource(value, first, last)
+    elif isinstance(item, ArrayObject):
+        for value in item:
+            check_resource(value, first, last)
+
+
+class PrintAssembly:
+    def __init__(self, profile):
+        self.rules = validate(profile)
+        self.specs = {row["kind"]: row for row in self.rules["federal"] + self.rules["state"]}
+        # One writer assigns stable, distinct IDs across all templates. Each
+        # template's dependency closure stays independent for selective export.
+        self.writer = PdfWriter()
+        self.compiled = set()
+
+    def add(self, kind, raw, plan):
+        if kind not in self.specs:
+            return
+        spec = self.specs[kind]
+        reader = PdfReader(BytesIO(raw), strict=True)
+        require(kind not in self.compiled and len(reader.pages) == spec["pages"], "Review pages for " + kind)
+        if "sequence" in spec:
+            text = " ".join(reader.pages[0].extract_text().split())
+            match = re.search(r"Sequence No\.\s*(\d+[A-Z]?)\b", text)
+            require(match and match[1] == spec["sequence"], "Review attachment sequence for " + kind)
+        first = len(self.writer._objects) + 1
+        artwork, positions = [], {}
+        for number, page in enumerate(reader.pages, 1):
+            box = list(map(float, page.mediabox))
+            require(page.rotation == 0 and page.cropbox == page.mediabox and page.user_unit == 1
+                    and box[:2] == [0, 0] and abs(box[2]-612) < 0.1 and abs(box[3]-792) < 0.1,
+                    "Unreviewed paper geometry")
+            for ref in page.get("/Annots", []):
+                field = ref.get_object()
+                require(field["/Subtype"] == "/Widget" and ref.idnum not in positions, "Unexpected annotation")
+                positions[ref.idnum] = [number, *map(float, field["/Rect"][:2])]
+            if number in spec.get("keep", []):
+                artwork.append(None)
+                continue
+            stream = DecodedStreamObject()
+            stream.set_data(page.get_contents().get_data())
+            obj = stream.flate_encode()
+            obj[N("/Type")] = N("/XObject")
+            obj[N("/Subtype")] = N("/Form")
+            obj[N("/BBox")] = ArrayObject(page.mediabox)
+            for key in ("/Resources", "/Group"):
+                if key in page:
+                    obj[N(key)] = page.raw_get(key).clone(self.writer)
+            ref = self.writer._add_object(obj)
+            artwork.append([ref.idnum, box[2], box[3]])
+        for field in plan["fields"].values():
+            for widget in field["widgets"]:
+                widget["position"] = positions[widget["id"]]
+        last = len(self.writer._objects)
+        objects = self.writer._objects[first-1:last]
+        for obj in objects:
+            check_resource(obj, first, last)
+        plan["print"] = dict(first=first, pages=artwork,
+                             objects=[b64encode(pdf_token(obj)).decode("ascii") for obj in objects])
+        self.compiled.add(kind)
+
+    def finish(self):
+        require(self.compiled == set(self.specs), "Missing print templates")
+        return self.rules

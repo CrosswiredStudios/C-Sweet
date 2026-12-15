@@ -30,6 +30,33 @@ const checkArchives=async(data,docs,person)=>{
     await save("",TaxPdf.bundle(data,docs,pages));
     if(!data.business) {
         assert.equal(pages.length,0);
+        const sets=TaxPdf.printSets(data,docs);
+        for(const [suffix,group] of [["US",sets.federal],["CA",sets.california]]) {
+            fs.writeFileSync(process.argv[2]+"."+suffix+".pdf",TaxPdf.printCopy(data,group));
+        }
+        assert.throws(()=>TaxPdf.printSets(data,{...docs,CA540:null}));
+        assert.throws(()=>TaxPdf.printSets(data,{...docs,extra:[]}));
+        assert.throws(()=>TaxPdf.printSets(data,docs,{"1040":true}));
+        assert.throws(()=>TaxPdf.printSets({...data,assembly:{...data.assembly,federal:data.assembly.federal.slice(1)}},docs));
+        const main=sets.federal[0], item=main.entries[0];
+        for(const bad of [[...main.entries,item],[{...item,name:"Unknown"}],[{...item,value:"\0"}]])
+            assert.throws(()=>TaxPdf.printCopy(data,[{...main,entries:bad}]));
+        if(docs["8582"]) {
+            // Verify the exceptions independently of the full packet. Both
+            // forms must stay in the editable originals after an election.
+            const example={...data,properties:["birch"],lines:{...data.lines,
+                "8582":{"1c":0,"1d":-5500,"9":5500,"6":100000}}};
+            const omit={"8582":true,CA3801:true};
+            assert(!TaxPdf.printSets(example,docs,omit).california.some(i=>omit[i.doc]));
+            example.lines["8582"]["6"]++;
+            assert.deepEqual(TaxPdf.optionalLossForms(example),["CA3801"]);
+            example.lines["8582"]["6"]--;
+            example.lines["8582"]["1c"]=10;
+            assert.throws(()=>TaxPdf.printSets(example,docs,omit));
+            example.lines["8582"].VTa=10;
+            assert.deepEqual(TaxPdf.optionalLossForms(example),[]);
+            assert(docs["8582"] && docs.CA3801);
+        }
         return;
     }
     const anonymous=attachmentPages(data,null);
@@ -511,6 +538,98 @@ def reexport(jar, binary, values, fields, doc):
             check(restored.get(key) == expected, f"{doc} PDFBox re-export {key}")
 
 
+def verify_print_sets(target, sample, data, transfers, filled, render):
+    """Check complete paper order against independent expected sequences.
+    Compare artwork and every painted value to the original editable forms.
+    """
+    from collections import Counter
+    federal = [k for k in ("1040", "S1", "S1A", "S2", "S3", "A", "B", "E", "SE-primary", "SE-spouse",
+               "EIC", "8812", "8995", "4562-A", "4562-B", "4562-C", "8582") if k in filled]
+    california = [k for k in ("CA540", "CAAdj", "CA3801") if k in filled]
+    if data["stateOnlyScheduleA"]:
+        federal.remove("A")
+        california.append("A")
+    check(set(federal + california) == set(filled), "unclassified return attachment")
+    if set(federal) - {"1040", "A", "B"}:
+        california.extend(federal)
+    originals = {k: PdfReader(io.BytesIO(v), strict=True) for k, v in filled.items()}
+    active = {}
+    for doc, reader in originals.items():
+        values = dict(unpack(et.fromstring(transfers[doc]).find(NS+"fields")))
+        fields = reader.get_fields()
+        for key in values:
+            field = fields[key]
+            for ref in field.get("/Kids", [field.indirect_reference]):
+                widget = ref.get_object()
+                view = widget["/AP"]["/N"]
+                if field["/FT"] == "/Btn":
+                    if widget["/AS"] == "/Off":
+                        continue
+                    view = view[widget["/AS"]]
+                pos = tuple(round(float(v), 3) for v in widget["/Rect"][:2])
+                active[doc, ref.idnum] = (*pos, view.get_data())
+
+    def pages(order):
+        for key in order:
+            for i, page in enumerate(originals[key].pages):
+                if (key == "EIC" and i > 0) or (key == "CA3801" and i > 1):
+                    continue
+                if key == "E" and not (data["owners"] if i else data["properties"]):
+                    continue
+                yield key, i, page
+
+    for region, order in [("US", federal), ("CA", california)]:
+        raw = Path(str(target)+"."+region+".pdf").read_bytes()
+        reader = PdfReader(io.BytesIO(raw), strict=True)
+        check(set(reader.root_object) == {"/Type", "/Pages", "/ViewerPreferences"} and not reader.is_encrypted,
+              "unexpected form, action or attachment in print set")
+        expected = list(pages(order))
+        check(len(reader.pages) == len(expected), f"{sample} {region} page count")
+        for out, (key, i, before) in zip(reader.pages, expected):
+            reason = f"{sample} {region} {key} page {i+1}"
+            check("/Annots" not in out and before.mediabox == out.mediabox, reason+" size or annotations")
+            items = out["/Resources"]["/XObject"]
+            check(items["/Base"].get_data() == before.get_contents().get_data(), reason+" original artwork")
+            content = out.get_contents().get_data()
+            check(content.startswith(b"q /Base Do Q\n"), reason+" background")
+            actual = Counter()
+            for x, y, name in re.findall(rb"q 1 0 0 1 ([-.0-9]+) ([-.0-9]+) cm (/Entry\d+) Do Q", content):
+                actual[float(x), float(y), items[name.decode()].get_data()] += 1
+            wanted = Counter(active[key, ref.idnum] for ref in before.get("/Annots", []) if (key, ref.idnum) in active)
+            check(actual == wanted and len(items) == sum(wanted.values())+1, reason+" printed fields")
+        if render:
+            verify_print_artwork(raw, expected, filled, sample+" "+region)
+        print(sample, region, len(expected), "assembled pages verified", flush=True)
+
+
+def verify_print_artwork(raw, expected, filled, label):
+    """Exercise the actual static print path as well as the AcroForm renderer."""
+    from contextlib import ExitStack, closing
+    import pypdfium2 as pdfium
+    from PIL import ImageChops
+    with ExitStack() as stack:
+        packet = stack.enter_context(pdfium.PdfDocument(raw))
+        sources = {}
+        for n, (key, i, _) in enumerate(expected):
+            if key not in sources:
+                sources[key] = stack.enter_context(pdfium.PdfDocument(filled[key]))
+                sources[key].init_forms()
+            with closing(packet[n]) as combined, closing(sources[key][i]) as single:
+                options = dict(scale=1.5, grayscale=True, optimize_mode="print")
+                left = combined.render(**options)
+                right = single.render(**options)
+                try:
+                    diff = ImageChops.difference(left.to_pil(), right.to_pil())
+                    # PDFium snaps widget rectangles to device pixels. Form
+                    # XObjects use fractional positions. Appearance bytes and
+                    # page coordinates must still match exactly above.
+                    dark = sum(diff.histogram()[80:])
+                    check(dark < left.width*left.height*0.012, f"{label} {key} page {i+1} render drift {dark}")
+                finally:
+                    left.close()
+                    right.close()
+
+
 def verify_printed(original, output, pages, widgets, doc):
     """Check for new ink at every expected field in PDFium's print renderer."""
     import pypdfium2 as pdfium
@@ -709,6 +828,8 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
                                           k + "-review.pdf") for k in transfers}
             if data["business"]:
                 check_archive(target, data, filled, print_check)
+            else:
+                verify_print_sets(target, sample, data, transfers, filled, print_check)
             check(("B2" in transfers) == electing, "B-2 must follow the explicit decision")
             optional = {"B2"} if data["business"] else set()
             if data["business"] and "J0" in data["lines"]["K1-01"]:

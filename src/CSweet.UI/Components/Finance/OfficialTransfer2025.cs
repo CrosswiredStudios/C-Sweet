@@ -9,7 +9,7 @@ namespace CSweet.UI.Components.Finance;
 
 public static partial class ReturnForms2026
 {
-    private const string OfficialPin = "9C63918543EAC5B5921E9A44F78EA8530EDB02827C3514BB246E269F4BEFA814";
+    private const string OfficialPin = "4ED0187C73E088ACE5F09C87543E424FDE564CAD7194FA1DF5589AB6FDA611F5";
     private const string Witness = "CA-W2/1 ", WagePayments = "CA-W2/2 ", SchedulePayments = "CA-E/2 ";
 
     private const string ScheduleWitness = "CA-E/1 ", Roster = "CA-ROWS/1 ", EntityWitness = "CA-LLC/1 ";
@@ -357,6 +357,8 @@ public static partial class ReturnForms2026
         var data = JsonSerializer.Serialize(new
         {
             partnershipReview,
+            assembly = business ? (JsonElement?)null : JsonSerializer.Deserialize<JsonElement>(ReadSource(source, "assembly.json")),
+            rentalAllowanceStart = Limits.PassiveCeiling - Limits.PassiveMaximum / Limits.PassiveRate,
             stateOnlyScheduleA = lines.TryGetValue("A", out var scheduleA) &&
                 scheduleA["17"] <= (sheets.First(x => x.Kind == "1040").Get("status") == 2 ? Limits.JointStandard : Limits.SingleStandard),
             prepayments = evidence?.Payments, llcPayments, originals, statements, basis = order?.Basis ?? [], assets = order?.Assets ?? [],

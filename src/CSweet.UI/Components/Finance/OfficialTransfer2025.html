@@ -9,6 +9,9 @@
 *{box-sizing:border-box}body{margin:0;background:#f5f7f8;color:#162e39;font:16px/1.5 system-ui,sans-serif}main{max-width:880px;margin:2rem auto;padding:0 1rem}header,section{margin:1rem 0;padding:clamp(16px,4vw,32px);border-radius:14px;background:white;border:1px solid #d1dedf}
 header{color:white;background:#103945}h1{font-size:clamp(24px,5vw,36px);line-height:1.2;margin:.4rem 0}h2{font-size:21px;margin:0 0 .5rem}p{margin:.6rem 0}[hidden]{display:none!important}label{display:flex;align-items:flex-start;gap:.65rem;margin:.8rem 0}input[type=checkbox]{accent-color:#00695e;flex-shrink:0;width:19px;height:19px}fieldset{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,215px),1fr));gap:.7rem;padding:.9rem;border:1px solid #bed0d3;border-radius:9px;margin:1rem 0;min-width:0}fieldset label{display:grid;gap:.2rem;margin:0;font-size:.9rem;font-weight:550}legend,summary{font-weight:650}input,select,button{min-width:0;font:inherit;padding:.55rem;border-radius:6px;border:1px solid #859ba1}button{background:#04685e;color:white;cursor:pointer;border:0;font-weight:650;padding:.8rem 1.1rem;margin:.5rem .5rem .5rem 0}.clear{color:#123846;background:#e5edee}table{width:100%;font-size:.95rem;border-collapse:collapse;font-variant-numeric:tabular-nums}td,th{padding:.42rem;text-align:right;border-bottom:1px solid #dfebed}td:first-child,th:first-child{text-align:left}details{margin:1.2rem 0}summary{cursor:pointer}a{color:#065f56}#error{color:#8b2506;font-weight:bold}.brief{background:#f1f7f6;border-radius:6px;padding:12px}.scroll{overflow:auto}small{letter-spacing:.07rem}
 @media print{button,input,fieldset,#profile{display:none}body:before{content:"Private transfer guide only • Do not file";font-weight:bold}}
+.print-columns{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,295px),1fr));gap:1rem}
+.print-columns>div{display:flex;flex-direction:column;background:#f1f7f6;border:1px solid #c3dcd6;border-radius:10px;padding:1rem}
+.print-columns>div>button{margin:auto 0 0}.print-columns details{margin:.5rem 0 1rem}.print-columns ol{padding-left:1.25rem;font-size:.92rem}
 #statement{display:none}
 @media print {
   body.print-statement{background:white;color:black}
@@ -33,7 +36,7 @@ header{color:white;background:#103945}h1{font-size:clamp(24px,5vw,36px);line-hei
 <p class="brief" id="balances"></p><div id="activity"></div></section>
 <section><h2>2 &nbsp; Confirm the filing assumptions</h2>
 <p>Stop if any statement is inaccurate or uncertain. Use the complete agency instructions or get help with exceptions.</p>
-<div id="checks"></div><div id="federalQuestions"></div><div id="californiaQuestions"></div><div id="refundChoices"></div></section>
+<div id="checks"></div><div id="lossExceptions"></div><div id="federalQuestions"></div><div id="californiaQuestions"></div><div id="refundChoices"></div></section>
 <section id="profile"><h2>3 &nbsp; Choose how to add personal details</h2>
 <p>Keep identity, bank details and IP PINs out of chat. The default option leaves identity fields for you to enter directly in the PDFs. No information is sent by this page.</p>
 <label><input id="personal" type="checkbox">Also include identity in the unencrypted PDFs, ZIP and data downloads on this device. I am using a private computer and can keep those files secure.</label>
@@ -43,7 +46,7 @@ header{color:white;background:#103945}h1{font-size:clamp(24px,5vw,36px);line-hei
 <p id="error" role="alert"></p></section>
 <section id="result" hidden><h2>4 &nbsp; Download and verify</h2>
 <p>Save the editable review PDFs together or open a form below to save one copy. The ZIP separates federal and California forms. The LLC archive includes the supported statements shown below. Use step 3 for identified copies. Review copies are incomplete and unencrypted. Do not file them or share the full ZIP with a member.</p>
-<div id="downloads"></div>
+<div id="downloads"></div><div id="printSets"></div>
 <p id="pdfError" role="alert" style="color:#8b2506;font-weight:bold"></p>
 <details><summary>Other ways to fill the originals</summary>
 <p>Open each original PDF. Enter the listed values by hand for free, or use Import Data in a compatible desktop PDF editor with the matching XFDF file. Some viewers lack import support or ignore fields. Compare every page after saving and again in print preview. Some viewers leave checked boxes looking empty. Check the filing status, all selections and repeated names on the actual printed copy. If anything is missing, complete a fresh original manually.</p>
@@ -1027,6 +1030,20 @@ function start() {
       checks.push("I checked the shared line 19 description and amounts against receipts and all other expense lines.");
     }
   }
+  const lossChoices={};
+  for(const kind of data.business?[]:TaxPdf.optionalLossForms(data)) {
+    const section=el("lossExceptions");
+    if(!section.childElementCount) {
+      put(section,"h3","Optional rental loss attachments");
+      put(section,"p","The print copies include both loss forms by default. Keep a form for your records only after verifying its exception. Check the federal and state instructions separately.");
+    }
+    const label=put(section,"label",kind==="8582"?
+      "Keep Form 8582 out of the print sets. I verified the active rental exception, income and loss limits, direct ownership, no other passive activity and no unallowed losses carried in or passive credits.":
+      "Keep FTB 3801 out of the California print set. I verified that the entire rental loss is deductible under the special allowance and there are no other passive activities.");
+    const choice=document.createElement("input");
+    choice.type="checkbox";choice.autocomplete="off";label.prepend(choice);
+    lossChoices[kind]=choice;
+  }
   for (const text of checks) {
     const l=put(el("checks"),"label",text), c=document.createElement("input");
     c.type="checkbox";c.autocomplete="off";l.prepend(c);
@@ -1352,9 +1369,57 @@ function start() {
       el("pdfError").scrollIntoView({block:"center"});
     }
   }
+  function showPrintSets(docs,identified) {
+    const retained=Object.fromEntries(Object.entries(lossChoices).map(([kind,choice])=>[kind,choice.checked]));
+    const sets=TaxPdf.printSets(data,docs,retained);
+    const box=el("printSets");
+    put(box,"h3","Review in print order");
+    put(box,"p","Each PDF is a fixed print copy. Check every page at actual size before use. "+
+      (identified?"Includes private identity details.":"Identity is blank. Add it in step 3 to regenerate these copies.")+
+      " For corrections, update the inputs and download both sets again. Later edits to an individual PDF will not appear here.");
+    const columns=put(box,"div","");
+    columns.className="print-columns";
+    const booklet=(id,label,group,detail)=>{
+      const card=put(columns,"div","");
+      const count=group.reduce((sum,row)=>sum+row.pages.length,0);
+      put(card,"strong",label+" · "+count+" pages");
+      put(card,"p",detail);
+      const order=put(card,"details","");
+      put(order,"summary","Check page order");
+      const list=put(order,"ol","");
+      let first=1;
+      group.forEach(({doc,pages},i)=>{
+        const last=first+pages.length-1;
+        const range=first===last?"Page "+first:"Pages "+first+"–"+last;
+        const title=({"1040":"Form 1040",CA540:"Form 540",CAAdj:"Schedule CA",CA3801:"FTB 3801",EIC:"Schedule EIC",
+          S1:"Schedule 1",S1A:"Schedule 1-A",S2:"Schedule 2",S3:"Schedule 3","8812":"Schedule 8812",
+          A:"Schedule A",B:"Schedule B",E:"Schedule E"})[doc] || (doc.startsWith("SE-")?"Schedule SE · "+doc.slice(3):
+            doc.startsWith("4562-")?"Form 4562 · rental "+doc.slice(-1):"Form "+doc);
+        put(list,"li",range+" · "+title+(id==="CA" && i>=sets.stateCount?" (copy)":""));
+        first=last+1;
+      });
+      const downloadPrint=put(card,"button","Save "+label+" print review");
+      downloadPrint.onclick=()=>download(data.assembly.year+"-"+id+"-print-review.pdf",
+        ()=>new Blob([TaxPdf.printCopy(data,group)],{type:"application/pdf"}));
+    };
+    booklet("US","Federal",sets.federal,"Attach your federal W-2 copies to Form 1040."+
+      (docs.EIC?" Schedule EIC instructions stay in the editable set.":""));
+    booklet("CA","California",sets.california,"Keep all six sides of Form 540."+
+      (data.stateOnlyScheduleA?" Includes Schedule A for California only.":"")+
+      (sets.copy?" Includes the federal copy at the back.":" No federal return copy is needed for the schedules shown.")+
+      (docs.CA3801 && !retained.CA3801?" Includes FTB 3801 sides 1 and 2. Retain sides 3 and 4.":""));
+    const kept=Object.keys(retained).filter(k=>retained[k]);
+    if(kept.length) put(box,"p","Kept only in the editable ZIP under the selected filing exceptions · "+kept.join(", "));
+    const n=data.jobs.length;
+    el("attachments").textContent="Check "+n+" original W-2"+(n===1?"":"s")+" against the wage table. "+
+      "Supply separate federal and state wage copies, including any corrections. Attach the California copies to the lower front of Form 540. "+
+      (sets.copy?"If you change the federal return, replace its copy behind the California forms. ":"")+
+      "Check any required information returns and supporting statements separately. The W-2 photos and signatures are never included.";
+  }
   function hide() {
     for(const url of pending.keys()) release(url);
     el("downloads").replaceChildren();
+    el("printSets").replaceChildren();
     el("pdfError").textContent="";
     el("result").hidden=true;el("documents").replaceChildren();el("error").textContent="";
   }
@@ -1447,19 +1512,11 @@ function start() {
       } else {
       el("missing").textContent=(p?"Verify every personal field on the saved PDF. ":"Enter names, SSNs, birth dates, occupation, county, address and all dependent details directly on the original forms. ")+
         "Check the saved file and print preview, including names, numbers and all checkmarks. Check main home, status, digital assets, use tax, full-year coverage and designee choices. Fill in all other required declarations.";
-      el("attachments").textContent="Federal · Attach the correct W-2 copies"+(docs["8812"]?", Schedule 8812":"")+(docs.EIC?" and Schedule EIC":"")+
-        ". California · Include the state copies of each W-2"+(docs["8812"]?" and the required federal return and schedules.":" and check the Form 540 attachment instructions.");
-      if(docs.E) {
-        el("attachments").textContent="Attach W-2s, Schedule 1 and Schedule E, plus any Schedule 8812, Form 8995, Schedule 2, individual Schedules SE and applicable Forms 4562. Verify required statements and include a copy of the completed federal return with all supporting schedules for California.";
-        if(docs["8582"]) el("attachments").textContent+=" Check the filing exceptions for Form 8582 and California Form 3801 separately. Include each required form, including California side 2 when filing 3801. Verify activity descriptions and the carryover for each property and K-1 recipient.";
-        el("missing").textContent+=" Inspect the printed checkboxes for Schedule E questions A and 27 when applicable. Viewers can hide a stored checkmark. Verify addresses, property types, partnership names, EINs and Form 8995 rows. Complete any omissions manually.";
+      showPrintSets(docs,!!p);
+      if(docs.E) el("missing").textContent+=" Inspect the printed checkboxes for Schedule E questions A and 27 when applicable. Verify addresses, property types, partnership names, EINs and Form 8995 rows. Check loss forms, property descriptions and carryovers.";
+      if(docs.B) el("missing").textContent+=" Verify each Schedule B payer name.";
+      if(docs.S3) el("missing").textContent+=" Verify Schedule 3 line 15 against Form 1040 line 31.";
       }
-      }
-      if(docs.B) el("attachments").textContent+=" Include Schedule B with Form 1040 and check every payer name.";
-      if(docs.A) el("attachments").textContent+=data.stateOnlyScheduleA?
-        " Include Schedule A with the California return only.":" Attach Schedule A to the federal return.";
-      if(docs.CAAdj) el("attachments").textContent+=" Include Schedule CA after Form 540 side 6.";
-      if(docs.S3) el("attachments").textContent+=" Attach Schedule 3 and verify line 15 against Form 1040 line 31.";
       for (const [doc,entries] of Object.entries(docs)) {
         const row=put(el("documents"),"details","");
         const title=({"B":"Schedule B · Interest","A":data.stateOnlyScheduleA?"Schedule A · California attachment only":"Schedule A · Itemized deductions","CAAdj":"Schedule CA (540) · California adjustments","1040":"Federal Form 1040","8812":"Schedule 8812","CA540":"California Form 540","EIC":"Schedule EIC","E":"Schedule E","S1":"Schedule 1","S1A":"Schedule 1-A · Additional deductions","S2":"Schedule 2","S3":"Schedule 3","8995":"Form 8995","8582":"Federal Form 8582","CA3801":"California Form 3801","B2":"Schedule B-2 · audit election","B1":"Schedule B-1 · ownership","1065":"Form 1065","CA568":"California Form 568"})[doc] ||
@@ -1475,10 +1532,11 @@ function start() {
         button.className="clear";
         button.onclick=()=>download(doc+".xfdf",()=>new Blob([xfdf(doc,entries)],{type:"application/vnd.adobe.xfdf"}));
         const table=put(row,"table","");
-        const order = k => /^(\d+)/.test(k) ? parseInt(k,10) : 0;
+        const line = k => data.assembly?.lineLabels[doc]?.[k] || k;
+        const order = k => /^(\d+)/.test(line(k)) ? parseInt(line(k),10) : 0;
         for (const {key,value} of entries.slice().sort((a,b)=>order(a.key)-order(b.key))) {
           const tr=put(table,"tr","");
-          const label=({manager:"G · LLC member-manager",otherMember:"G · Other LLC member",domesticLLC:"Schedule B · 1c",noEntities:"Schedule B · 2a No",hasOwners:"Schedule B · 2b Yes",noOwners:"Schedule B · 2b No",noBuiltIn:"Built-in gain or loss contribution · No",resident:"California resident · Yes",domestic:"Domestic member",taxpayers:"7 · Personal count",personal:"7 · Exemptions",dependents:"10 · Dependent count",dependentCredit:"10 · Credit",count:"16b · Children",home:"U.S. main home",noDigital:"Digital assets · No",noDesignee:"Designee · No",same:"Same residence",table:"31 · Tax table",rate:"31 · Tax rate schedule","1099yes":first+" · Yes","1099no":first+" · No","file1099yes":followup+" · Yes","file1099no":followup+" · No","otherLabel":"19 · Description","27no":"27 · No",coverage:"92 · Full year",noSharing:"Health information · No",noUseTax:"91 · None owed","19yes":"19 · Yes","12yes":"12 · Yes","16bNo":"16b below $5,100 · No"})[key] || key;
+          const label=({manager:"G · LLC member-manager",otherMember:"G · Other LLC member",domesticLLC:"Schedule B · 1c",noEntities:"Schedule B · 2a No",hasOwners:"Schedule B · 2b Yes",noOwners:"Schedule B · 2b No",noBuiltIn:"Built-in gain or loss contribution · No",resident:"California resident · Yes",domestic:"Domestic member",taxpayers:"7 · Personal count",personal:"7 · Exemptions",dependents:"10 · Dependent count",dependentCredit:"10 · Credit",count:"16b · Children",home:"U.S. main home",noDigital:"Digital assets · No",noDesignee:"Designee · No",same:"Same residence",table:"31 · Tax table",rate:"31 · Tax rate schedule","1099yes":first+" · Yes","1099no":first+" · No","file1099yes":followup+" · Yes","file1099no":followup+" · No","otherLabel":"19 · Description","27no":"27 · No",coverage:"92 · Full year",noSharing:"Health information · No",noUseTax:"91 · None owed","19yes":"19 · Yes","12yes":"12 · Yes","16bNo":"16b below $5,100 · No"})[key] || line(key);
           const dependent = /^(first|last|ssn|relation|resident|us|ctc|name|months)([01])$/.exec(key);
           const birth = /^birth([01])([0-3])$/.exec(key);
           const words = {first:"First name",last:"Last name",ssn:"SSN",relation:"Relationship",resident:"Lived together",us:"In U.S.",ctc:"Child tax credit",name:"Name",months:"Months"};

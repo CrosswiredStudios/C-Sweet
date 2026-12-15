@@ -71,6 +71,8 @@ try {
         if ($LASTEXITCODE) { throw 'Residential Table A-6 mismatch' }
         & $Python scripts/test-partnership-review.py
         if ($LASTEXITCODE) { throw 'Partnership review edition tests failed.' }
+        & $Python scripts/test-print-assembly.py
+        if ($LASTEXITCODE) { throw 'Annual personal return assembly checks failed.' }
         & $Python scripts/build-official-kit.py $forms $source --check
         if ($LASTEXITCODE) { throw '2025 original forms, fields or reference tables changed' }
     }

@@ -1,7 +1,39 @@
 {
   "Year": 2025,
   "Schema": 1,
-  "Revision": 4,
+  "Revision": 5,
+  "PersonalAssembly": {
+    "year": 2025, "revision": 1,
+    "federal": [
+      {"kind":"1040", "pages":2},
+      {"kind":"S1", "sequence":"01", "pages":2},
+      {"kind":"S1A", "sequence":"1A", "pages":2},
+      {"kind":"S2", "sequence":"02", "pages":2},
+      {"kind":"S3", "sequence":"03", "pages":1},
+      {"kind":"A", "sequence":"07", "pages":1},
+      {"kind":"B", "sequence":"08", "pages":1},
+      {"kind":"E", "sequence":"13", "pages":2, "populatedOnly":true},
+      {"kind":"SE", "sequence":"17", "pages":2, "instances":["primary","spouse"]},
+      {"kind":"EIC", "sequence":"43", "pages":2, "keep":[2]},
+      {"kind":"8812", "sequence":"47", "pages":2},
+      {"kind":"8995", "sequence":"55", "pages":1},
+      {"kind":"4562", "sequence":"179", "pages":3, "instances":["A","B","C"]},
+      {"kind":"8582", "sequence":"858", "pages":3}
+    ],
+    "state": [
+      {"kind":"CA540", "pages":6},
+      {"kind":"CAAdj", "pages":6},
+      {"kind":"CA3801", "pages":4, "keep":[3,4]}
+    ],
+    "lineLabels": {
+      "S1A": {
+        "8":"6", "9":"7", "10":"8", "11":"9", "12":"10", "13":"11", "14":"12", "15":"13",
+        "20":"14c", "21":"15", "22":"16", "23":"17", "24":"18", "25":"19", "26":"20", "27":"21", "44":"38"
+      }
+    },
+    "stateOnlyItemization":"A",
+    "federalCopyExceptions":["A","B"]
+  },
   "PartnershipReview": {
     "revision": 3,
     "scheduleB": "3a 3b 4 5 6 7 8 9 10a 10b 10c 10d 11 12 13a 14 15 17 18 19 20 21 22 23 24 25 26 27 28 29a 29b 30 32 33",

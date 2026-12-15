@@ -8,6 +8,7 @@ from pathlib import Path
 import zipfile
 from pypdf import PdfReader
 from official_pdf import compile_plan
+from print_assembly import PrintAssembly
 from partnership_review import load_review, rows
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -335,6 +336,7 @@ def build(folder, agent):
     buf = io.BytesIO()
     maps = {}
     review, compiled = load_review(PROFILE)
+    assembly = PrintAssembly(PROFILE)
     with zipfile.ZipFile(buf, 'w') as z:
         def add(name, data):
             z.writestr(zipfile.ZipInfo(name), data, compress_type=zipfile.ZIP_DEFLATED)
@@ -343,8 +345,10 @@ def build(folder, agent):
             raw = checked(folder / (source + ".pdf"), pin)
             maps[kind] = bindings(kind, raw, review)
             plan = compile_plan(kind, raw, maps[kind])
+            assembly.add(kind, raw, plan)
             add(kind + ".plan.json", json.dumps(plan, sort_keys=True, separators=(',', ':')).encode())
             add(kind + ".pdf", raw)
+        add("assembly.json", json.dumps(assembly.finish(), sort_keys=True, separators=(',', ':')).encode())
         add("partnership.json", json.dumps(compiled, sort_keys=True, separators=(',', ':')).encode())
         add("fields.json", json.dumps(maps, sort_keys=True, separators=(',', ':')).encode())
         for name, pin in [('FederalTable', rules['FederalTableSha256']),

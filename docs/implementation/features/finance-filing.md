@@ -45,6 +45,16 @@ For a 2025 rental, trade or K-1, the guided interview asks about [Form 8995](htt
 
 Review the agent's `docs/coverage-2025.md` for eligibility and exclusions. After `records checked`, request `form drafts` and download the ZIP from the same year and case. The supported paths include federal and selected California review forms. Other jurisdictions need separate state preparation. Downloaded copies are unencrypted and incomplete. Do not file them. [Annual forms and tables](finance-annual-rules.md) explains the packaged data and verification commands.
 
+### Review the personal return in print order
+
+In the **2025** personal case, request `official forms`. Extract the original ZIP and open **Start.html** on a private computer. Check every assumption and choose whether to add identity details locally. Use **Show form entries** to unlock the editable ZIP and two fixed print reviews. Open **Check page order** to see the page ranges for the selected schedules.
+
+- **Federal** starts with Form 1040 and orders schedules by the attachment numbers on the [2025 forms](https://www.irs.gov/pub/irs-prior/i1040gi--2025.pdf#page=67). Check each rental, K-1 recipient, separate Schedule SE and depreciation form against the records. Schedule EIC instructions stay in the editable ZIP.
+- **California** begins with all six sides of Form 540. It includes applicable state schedules and the California-only Schedule A when applicable. The guide adds the full federal copy when there is a federal attachment other than Schedule A or B. See [FTB 2025 Form 540, Assembling Your Tax Return](https://www.ftb.ca.gov/forms/2025/2025-540-instructions.html).
+- **Rental losses** can require different attachments in each return. Review the [Form 8582 exception](https://www.irs.gov/pub/irs-prior/i8582--2025.pdf) and [FTB 3801 filing rules](https://www.ftb.ca.gov/forms/2025/2025-3801-instructions.html) independently. If offered, choose to keep a loss form out of the print copy only after verifying all conditions. The editable ZIP retains the whole form. The California print copy includes only sides 1 and 2 of FTB 3801 when included. Retain its supporting worksheets.
+
+These are unencrypted review copies. Editing an individual PDF does not update either combined copy. After a correction, regenerate both sets and check every page at actual size, including the copy behind Form 540. Supply the required W-2 copies, corrections, missing fields, supporting statements, signatures and any IP PINs separately. Verify deadlines, payments, the accepted filing channel and current mailing instructions before using the results. Each LLC still needs its own separate return. No submission is sent.
+
 ### Personal payments and refunds
 
 Reconcile payments separately for the IRS and California using the original confirmations and account records. If filing jointly, check both spouses’ records. Exclude processing fees, LLC payments and amounts already included elsewhere. Use zero for an absent payment. Each worksheet replaces the previous breakdown.

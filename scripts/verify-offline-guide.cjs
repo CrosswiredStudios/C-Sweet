@@ -44,6 +44,19 @@ async function saveBundle(page,business) {
     return zip;
 }
 
+async function savePrint(page,region,count) {
+    const label=region==="CA"?"California":"Federal";
+    const button=page.locator("#printSets").getByRole("button",{name:"Save "+label+" print review",exact:true});
+    const bytes=await download(page,button,"2025-"+region+"-print-review.pdf");
+    assert(bytes.subarray(0,8).toString()==="%PDF-1.7");
+    const text=bytes.toString("latin1");
+    const pages=Number(text.match(/\/Type \/Pages \/Count (\d+)/)[1]);
+    if(count!==undefined) assert.equal(pages,count);
+    assert.match(await page.locator("#printSets").innerText(),new RegExp(label+" · "+pages+" pages"));
+    assert(!/\/AcroForm|\/JavaScript|\/Annots|\/XFA/.test(text));
+    return bytes;
+}
+
 async function verify(page, sample) {
     const output = page.locator("#result");
     const review = page.locator("#review");
@@ -59,6 +72,15 @@ async function verify(page, sample) {
         await payroll.check();
         await review.click();
         assert.equal(await error.innerText(),"");
+        const lines=page.locator("#documents details").filter({hasText:"Schedule 1-A"}).locator("tr");
+        const amounts=await lines.evaluateAll(rows=>Object.fromEntries(rows.map(row=>Array.from(row.cells,c=>c.textContent))));
+        assert.equal(amounts["38"],"8000");
+        assert.equal(amounts["13"],"6000");
+        assert.equal(amounts["21"],"2000");
+        assert.equal(amounts["44"],undefined);
+        const packet=await savePrint(page,"US",7);
+        assert(packet.includes("<"+Buffer.from("8000").toString("hex")+">"));
+        await savePrint(page,"CA",13);
         assert.match(await saveForm(page,"S1A"),/8000/);
         await saveForm(page,"S1A",true);
         assert((await saveBundle(page,false)).includes("Federal/S1A-review.pdf"));
@@ -68,6 +90,8 @@ async function verify(page, sample) {
         for (const check of await page.locator("#checks input").all()) await check.check();
         await review.click();
         assert.equal(await error.innerText(), "");
+        const privateName=Buffer.from("Example Bank One").toString("hex");
+        assert(!(await savePrint(page,"US",6)).includes(privateName));
         const blank = await saveForm(page,"B");
         assert.match(blank,/2000/);
         assert(!blank.includes("Example Bank"));
@@ -86,7 +110,9 @@ async function verify(page, sample) {
         for(const name of values.slice(-2)) assert((await saveForm(page,"B")).includes(name));
         const copy=await saveForm(page,"B",true);
         assert(copy.includes("/V <"+Buffer.from("Example Bank One").toString("hex")+">"));
+        assert((await savePrint(page,"CA",12)).includes(privateName));
         await fields.at(-1).fill("");
+        assert.equal(await page.locator("#printSets button").count(),0);
         assert(await output.isHidden());
         await page.locator("#clear").click();
         for(const field of fields) assert.equal(await field.inputValue(),"");
@@ -103,7 +129,11 @@ async function verify(page, sample) {
         assert(zip.includes("California/CAAdj-review.pdf"));
         assert.equal(zip.includes("California/A-review.pdf"),stateOnly);
         assert.equal(zip.includes("Federal/A-review.pdf"),!stateOnly);
-        assert.match(await page.locator("#attachments").innerText(),stateOnly ? /California return only/ : /federal return/);
+        const order=page.locator("#printSets");
+        if(stateOnly) assert.match(await order.innerText(),/Schedule A for California only/);
+        assert.match(await order.innerText(),rentals ? /Includes the federal copy/ : /No federal return copy/);
+        await savePrint(page,"US",rentals?10:stateOnly?2:3);
+        await savePrint(page,"CA",rentals?22:stateOnly?13:12);
         assert((await saveForm(page,"A")).includes(stateOnly ? "17200" : rentals ? "43900" : "49500"));
         assert((await saveForm(page,"CAAdj")).includes(stateOnly ? "15400" : rentals ? "30100" : "32500"));
         await page.locator("#clear").click();
@@ -128,6 +158,10 @@ async function verify(page, sample) {
         assert.match(await error.innerText(),/Confirm how much/);
         await confirm.check();
         await review.click();
+        const combined=await savePrint(page,"CA",6);
+        assert((await savePrint(page,"US",2)).includes("<"+Buffer.from("2555").toString("hex")+">"));
+        assert(!combined.includes("<"+Buffer.from("2555").toString("hex")+">"));
+        assert(combined.includes("<"+Buffer.from("1656").toString("hex")+">"));
         const bundle=await saveBundle(page,false);
         for(const n of ["2555","1656"]) assert(bundle.includes("/V <"+Buffer.from(n).toString("hex")+">"));
         assert.match(await saveForm(page,"CA540"),/1656/);
@@ -172,6 +206,15 @@ async function verify(page, sample) {
     assert.equal(await error.innerText(), "");
     assert(await output.isVisible());
     const redactedZip=await saveBundle(page,business);
+    if(business) assert.equal(await page.locator("#printSets button").count(),0);
+    else {
+        await savePrint(page,"US",sample==="improvements25"?21:undefined);
+        await savePrint(page,"CA",sample==="improvements25"?27:undefined);
+        if(sample==="prior25") {
+            assert.match(await page.locator("#printSets").innerText(),/3801 sides 1 and 2/);
+            assert.equal(await page.locator("#lossExceptions input").count(),0);
+        }
+    }
     const sampleId=Buffer.from("123456789").toString("hex");
     assert(!redactedZip.includes("/V <"+sampleId+">"));
     const copy=await saveForm(page,business?"1065":"1040",true);
@@ -373,6 +416,7 @@ async function verify(page, sample) {
     }
     await page.locator("#clear").click();
     assert(await output.isHidden());
+    assert.equal(await page.locator("#printSets").textContent(), "");
     assert.equal(await page.locator("#documents").textContent(), "");
     assert.equal(await page.locator("#downloads").textContent(), "");
     assert.equal(await page.locator("#pdfError").textContent(), "");
