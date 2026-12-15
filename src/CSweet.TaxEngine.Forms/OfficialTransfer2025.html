@@ -436,7 +436,7 @@ function passiveLabels(data, add, person) {
     const rentals=lossRows.length;
     let other=0;
     data.owners.forEach((_,i)=>{
-      const col="ABCD"[i], line="Sch E 28"+col, label=names?.shares[i]??line, passive=e["P"+col+"k"]===0;
+      const col="ABCD"[i], line="Sch E 28"+col, label=names?.shares[i]??line, passive=e["P"+col+"k"]===0 && e["P"+col+"i"]===0;
       if(passive) {
         const row="V"+other++;
         add(doc,row+"n",label);
@@ -1163,7 +1163,7 @@ function start() {
       data.annualShares.forEach((amount,i)=>put(el("activity"),"p",data.owners[i].replace(":"," · ")+" · "+money(amount)));
       if(data.lines.CA3801) {
         const total=data.annualShares.reduce((sum,value)=>sum+value,0);
-        const increase=data.annualShares.reduce((sum,value,i)=>sum+(data.basis[i]?.Adjustment.Income??value),0);
+        const increase=data.annualShares.reduce((sum,value,i)=>sum+(data.basis[i]?.Nonpassive?value:data.basis[i]?.Adjustment.Income??value),0);
         const diff=increase-data.lines.CA3801.afterTe;
         if(increase!==total) put(el("activity"),"p","Increase in positive income after adjusting loss shares "+money(increase));
         put(el("activity"),"p","Form 3801 · K-1 additions "+money(total)+
@@ -1211,17 +1211,21 @@ function start() {
       data.properties.forEach((alias,i)=>put(box,"p","Property "+"ABC"[i]+" · "+alias+" · net "+money(e["ABC"[i]+"21"])));
       data.owners.forEach((alias,i)=>{
         const col="P"+"ABCD"[i], b=data.basis[i];
-        put(box,"p","Line 28 row "+"ABCD"[i]+" · "+alias.replace(":"," · ")+" · net "+money(e[col+"h"]+e[col+"k"]-e[col+"g"]));
+        put(box,"p","Line 28 row "+"ABCD"[i]+" · "+alias.replace(":"," · ")+" · net "+money(e[col+"h"]+e[col+"k"]-e[col+"g"]-e[col+"i"]));
         const split=data.serviceShares[i];
         if(split) put(box,"p","Ordinary income "+money(split.Ordinary)+" plus service payment "+money(split.Payment)+
           " · Schedule E column (k) "+money(e[col+"k"])+". Box 14 is used for self-employment, never added again as income.");
         if(!b) return;
         put(box,"p",(b.Separate?"Federal · ":"")+"Box 1 loss "+money(b.Loss)+" · opening outside basis "+money(b.Opening)+
           " · cash in "+money(b.Added)+" · cash out "+money(b.Withdrawn)+" · closing outside basis "+money(b.Closing));
-        put(box,"p","Loss entering passive review "+money(b.Admitted)+" · suspended by basis for 2026 "+money(b.Held));
+        const activeRule=data.assembly.partnershipLoss.nonpassive;
+        if(b.Nonpassive && (activeRule.method!=="fully-covered-v1" || b.Loss!==e[col+activeRule.scheduleELoss] ||
+           b.Held!==0 || b.California.Held!==0 || b.StateOpening+b.Added-b.Withdrawn<b.Loss))
+          throw Error("Recheck participation, outside basis and Schedule E column (i).");
+        put(box,"p",(b.Nonpassive?"Nonpassive deduction ":"Loss entering passive review ")+money(b.Admitted)+" · suspended by basis for 2026 "+money(b.Held));
         if(b.Annual) {
           const policy=data.assembly.partnershipLoss, adj=b.Adjustment;
-          if(policy.method!=="cash-outside-basis-v2" || data.annualShares[i]!==b.Annual ||
+          if(policy.method!=="cash-outside-basis-v3" || data.annualShares[i]!==b.Annual ||
             adj.ExpenseApplied+adj.ExpenseExcess!==b.Annual ||
             adj.Income!==Math.max(0,b.Annual-b.Loss) ||
             b.California.Admitted+b.California.Held!==Math.max(0,b.Loss-b.Annual) ||
@@ -1232,11 +1236,12 @@ function start() {
         }
         if(b.Separate) {
           put(box,"p","California · opening outside basis "+money(b.StateOpening)+" · closing outside basis "+money(b.California.Closing));
-          put(box,"p","California loss entering passive review "+money(b.California.Admitted)+
+          put(box,"p",(b.Nonpassive?"California nonpassive deduction ":"California loss entering passive review ")+money(b.California.Admitted)+
             " · suspended by basis for 2026 "+money(b.California.Held));
         }
       });
       if(data.serviceShares.some(Boolean)) checks.push("I verified each final K-1 and recipient. All service amounts are in boxes 4a and 4c with zero in 4b. The ordinary share and service pay are nonpassive and included once in self-employment earnings. I excluded guaranteed payments from QBI and checked attributable adjustments.");
+      if(data.basis.some(b=>b?.Nonpassive)) checks.push("I verified material participation, no prior suspended losses and full basis and at-risk coverage for both returns. I checked each recipient’s box 14 code A independently, including any zero amount.");
       if(data.basis.some(Boolean)) checks.push("I verified each loss against the original box 1 and both outside basis records. Only cash contributions before withdrawals apply. All investment was at risk. No debt, other adjustments, prior basis or at-risk carryovers, or changes in ownership apply. I kept basis and passive suspensions separate.");
       for (const [doc,lines] of Object.entries(data.lines)) {
         if(doc.startsWith("4562-")) {
@@ -1247,9 +1252,14 @@ function start() {
             put(box,"p","Line 19i · "+label+" · "+lines[row+"Date"]+"/2025 · basis "+money(lines[row+"Basis"])+" · depreciation "+money(lines[row]));
           }
         }
-        if(doc.startsWith("SE-")) put(box,"p","Schedule SE · "+doc.slice(3)+" · net earnings before adjustment "+money(lines["2"])+" · Social Security wages and tips "+money(lines["8a"])+" · tax "+money(lines["12"])+" · deduction "+money(lines["13"]));
+        if(doc.startsWith("SE-") && lines["6"]===undefined) {
+          const stop=data.assembly.partnershipLoss.nonpassive.seStop;
+          if(!Number.isFinite(lines[stop])) throw Error("Review the signed amount on Schedule SE.");
+          put(box,"p","Schedule SE · "+doc.slice(3)+" · net earnings before adjustment "+money(lines["2"])+
+            " · stop at line "+stop+" · "+money(lines[stop])+" · no self-employment tax");
+        } else if(doc.startsWith("SE-")) put(box,"p","Schedule SE · "+doc.slice(3)+" · net earnings before adjustment "+money(lines["2"])+" · Social Security wages and tips "+money(lines["8a"])+" · tax "+money(lines["12"])+" · deduction "+money(lines["13"]));
       }
-      if(data.lines.S2?.["4"]) checks.push("I checked each recipient’s final K-1 box 14 code A, W-2 boxes 3 and 7, actual Medicare wages and withholding, child credit earned income and QBI adjustments. No other self-employment income, optional method, railroad pay, unreported tips, Form 8919 or unaccounted payroll tax applies.");
+      if(Object.keys(data.lines).some(doc=>doc.startsWith("SE-"))) checks.push("I checked each recipient’s final K-1 box 14 code A, W-2 boxes 3 and 7, actual Medicare wages and withholding, child credit earned income and QBI adjustments. No other self-employment income, optional method, railroad pay, unreported tips, Form 8919 or unaccounted payroll tax applies.");
       if(data.assets.length || Object.keys(data.lines).some(doc=>doc.startsWith("4562-"))) checks.push("I checked the residential building, any separate structural improvements and prior depreciation records. Each asset was held through year-end. I checked first availability, rental days and depreciable basis excluding land. The 27.5-year mid-month straight-line method applies, with identical California treatment and no other assets or section 263A costs.");
       if(data.qualified) put(box,"p","Form 8995 deduction "+money(fed["13a"])+". Add each business in the same order as the verified line 1 amounts.");
       if(data.properties.length) checks.push("I verified ordinary residential rentals without real estate professional treatment, property types, ownership, expenses, prior depreciation and rental days. No personal use, substantial services, dispositions, unlisted new assets, changes in use or other unlisted schedules are required.");
@@ -1262,6 +1272,7 @@ function start() {
           const columns=["Activity","Alias","Recipient","Jurisdiction","OriginalBox1Loss","OpeningBasis","Contributed","Distributed",
             "ClosingBasis","BasisSuspended","CurrentIncome","CurrentLoss","OpeningPassive","PassiveAllowed","PassiveSuspended"];
           if(data.lossRecords.some(r=>r.AnnualTax)) columns.push("AnnualTax","ExpenseExcess");
+          if(data.lossRecords.some(r=>r.NonpassiveAllowed!=null)) columns.push("NonpassiveAllowed");
           const output=[["TaxYear",...columns].join(",")];
           for(const r of data.lossRecords) {
             if(!/^[a-z][a-z-]{0,19}$/.test(r.Alias) || !["","primary","spouse"].includes(r.Recipient) ||
@@ -1277,6 +1288,7 @@ function start() {
         const pal=data.lines["8582"]||{}, state=data.lines.CA3801;
         put(box,"h3","Passive losses · Form 8582 and California Form 3801");
         for(const record of data.lossRecords) {
+          if(record.NonpassiveAllowed!=null) continue;
           const alias=record.Activity==="Rental"?"Rental "+"ABC"[data.properties.indexOf(record.Alias)]+" · "+record.Alias:
             "K-1 · "+record.Alias+" · "+record.Recipient;
           if(record.Jurisdiction==="US")
@@ -1287,7 +1299,7 @@ function start() {
               " · suspended for "+(data.assembly.year+1)+" "+money(record.PassiveSuspended));
         }
         put(box,"p","Special allowance "+money(pal["9"]||0)+" · California "+money(data.lines.CA3801["9"]||0)+". Retain these balances for next year's records. Check any qualified business loss tracking separately.");
-        checks.push("I verified the listed prior balances against the 2024 federal and California returns. I confirmed each activity remained passive, rental active participation and at least 10% ownership in the loss years and 2025, the basis limits shown and full at-risk amounts, modified income and separate California amounts, including any released losses. No unlisted suspensions, passive credits, dispositions, grouped activities, publicly traded partnerships or other passive activities apply.");
+        checks.push("I verified the listed prior balances against the 2024 federal and California returns. I confirmed each activity listed on the passive worksheets remained passive, rental active participation and at least 10% ownership in the loss years and 2025, the basis limits shown and full at-risk amounts, modified income and separate California amounts, including any released losses. No unlisted suspensions, passive credits, dispositions, grouped activities, publicly traded partnerships or other passive activities apply.");
       }
       if(data.owners.length) checks.push("I verified each partnership share and its activity classification. There are no foreign partnerships, basis or at-risk attachments, separately reportable items, unreimbursed expenses, unlisted self-employment income, unlisted prior losses or special line 27 items.");
       checks.push("I verified the qualified business income decision and any carryover, all required statements, Medicare wages, investment income tax, capital gains and other filing obligations. No additional taxes or schedules are missing.");

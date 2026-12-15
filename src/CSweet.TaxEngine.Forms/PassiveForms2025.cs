@@ -31,7 +31,7 @@ public static partial class ReturnForms2026
         for (int i = 0; i < order.Owners.Length; i++)
         {
             string prefix = "P" + "ABCD"[i];
-            if (e[prefix + "k"] == 0)
+            if (e[prefix + "k"] == 0 && e[prefix + "i"] == 0)
             {
                 var basis = order.Basis[i];
                 decimal current = e[prefix + "h"] - (basis?.Admitted ?? 0);
@@ -41,7 +41,7 @@ public static partial class ReturnForms2026
             }
         }
         bool federalLoss = rows.Any(x => x.Gross > 0);
-        if (order.WithLosses != (federalLoss || order.StatePrior.Any(p => p > 0) || order.Basis.Any(b => b?.California.Admitted > 0))) throw Invalid();
+        if (order.WithLosses != (federalLoss || order.StatePrior.Any(p => p > 0) || order.Basis.Any(b => b is { Nonpassive: false, California.Admitted: > 0 }))) throw Invalid();
         var adjusted = rows.Select(r => r with
         {
             Current = r.Current + r.Adjustment, Prior = order.StatePrior[r.ScheduleIndex]
@@ -54,7 +54,7 @@ public static partial class ReturnForms2026
             return;
         }
 
-        decimal modified = wagesAndInterest + e.GetValueOrDefault("29ak");
+        decimal modified = wagesAndInterest + e.GetValueOrDefault("29ak") - e.GetValueOrDefault("29bi");
         var rules = new RentalAllowance(Limits.PassiveCeiling, Limits.PassiveMaximum, Limits.PassiveRate);
         PassiveResult Calculate(List<PassiveActivity> activities) => PassiveLoss.Calculate(rules, modified,
             activities.Select(x => new PassiveAmount(x.Rental, x.Current, x.Prior)).ToArray());
@@ -89,7 +89,8 @@ public static partial class ReturnForms2026
         // Step 4 also includes nonpassive activities reported on Schedule E.
         for (int i = 0; i < order.Owners.Length; i++)
         {
-            decimal active = e["P" + "ABCD"[i] + "k"];
+            string column = "P" + "ABCD"[i];
+            decimal active = e[column + "k"] - e[column + "i"];
             if (active == 0) continue;
             state[$"after{count+i}d"] = active;
             state[$"after{count+i}c"] = active + order.Annual.ElementAtOrDefault(i);

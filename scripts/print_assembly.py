@@ -225,7 +225,8 @@ def validate(profile, business=False):
                 rules["stateStatements"] == ["CA568-B21"], "Check return statements")
     else:
         require(rules["partnershipLoss"] == {
-            "method":"cash-outside-basis-v2", "stateExpense":"18c",
+            "method":"cash-outside-basis-v3", "stateExpense":"18c",
+            "nonpassive":{"method":"fully-covered-v1", "scheduleELoss":"i", "seStop":"4c"},
             "steps":["income","cash","nondeductible","ordinaryLoss","passive"]
         }, "Check outside basis and passive loss ordering")
         rows = profile["PassiveAllocationRows"]

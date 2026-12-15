@@ -21,7 +21,7 @@ public static partial class ReturnForms2026
     {
         internal List<RentalAsset> Assets { get; } = [];
         internal List<LossRecord> LossRecords { get; } = [];
-        internal int AnnualIncomeChange => Annual.Index().Sum(p => Basis[p.Index] is { } b
+        internal int AnnualIncomeChange => Annual.Index().Sum(p => Basis[p.Index] is { Nonpassive: false } b
             ? (int)b.Adjustment.Income : p.Item);
 
         internal static ActivityOrder Read(string line)
@@ -31,7 +31,9 @@ public static partial class ReturnForms2026
             var balances = ScheduleRows(ref line, "prior");
             var allocation = ScheduleRows(ref line, "caLoss");
             var services = ScheduleRows(ref line, "services");
-            var earnings = ScheduleRows(ref line, "earn");
+            // A reviewed exempt member can have a nonpassive loss and zero SE earnings.
+            var earnings = ScheduleRows(ref line, "earn",
+                zeroCount: basis.Any(b => b.EndsWith(":active", StringComparison.Ordinal)) ? basis.Length : 0);
             var buildings = ScheduleRows(ref line, "build");
             bool losses = line.EndsWith("|pal", StringComparison.Ordinal);
             if (losses) line = line[..^4];
@@ -114,7 +116,7 @@ public static partial class ReturnForms2026
             values["25"] = "ABC".Sum(c => values.GetValueOrDefault(c + "22"));
             values["26"] = values["24"] - values["25"];
         }
-        decimal passive = 0, active = 0, released = 0;
+        decimal passive = 0, active = 0, released = 0, activeLoss = 0;
         foreach (char col in "ABCD".Take(order.Owners.Length))
         {
             string row = "P" + col;
@@ -122,23 +124,28 @@ public static partial class ReturnForms2026
             var basis = order.Basis[col - 'A'];
             if (basis != null ? h != 0 || k != 0 : (h == 0) == (k == 0)) throw Invalid();
             int prior = order.Prior[order.Properties.Length + col - 'A'];
-            decimal grossLoss = prior + (basis?.Admitted ?? 0);
+            bool nonpassive = basis?.Nonpassive == true;
+            decimal direct = Take(row + "i");
+            if (direct != (nonpassive ? basis!.Loss : 0) ||
+                nonpassive && (prior != 0 || order.StatePrior[order.Properties.Length + col - 'A'] != 0)) throw Invalid();
+            decimal grossLoss = prior + (nonpassive ? 0 : basis?.Admitted ?? 0);
             decimal allowed = Take(row + "g");
             if (grossLoss > 99999999 || allowed > grossLoss || (prior > 0 || order.StatePrior[order.Properties.Length + col - 'A'] > 0) && k > 0) throw Invalid();
             released += allowed;
-            values[row + "i"] = 0;
+            activeLoss += direct;
             passive += h;
             active += k;
         }
-        decimal income = values.GetValueOrDefault("26") + passive + active - released;
+        decimal income = values.GetValueOrDefault("26") + passive + active - released - activeLoss;
         if (order.Owners.Length > 0)
         {
             values["29ah"] = passive;
             values["29ak"] = active;
-            values["29bg"] = values["31"] = released;
-            values["29bi"] = 0;
+            values["29bg"] = released;
+            values["29bi"] = activeLoss;
+            values["31"] = released + activeLoss;
             values["30"] = passive + active;
-            values["32"] = passive + active - released;
+            values["32"] = passive + active - released - activeLoss;
             values["41"] = income;
         }
         Exact(e, values);

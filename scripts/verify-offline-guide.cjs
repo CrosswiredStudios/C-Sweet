@@ -556,6 +556,44 @@ async function verify(page, sample) {
     const error = page.locator("#error");
     if(["family25","ocr-family25"].includes(sample)) return verifyChildren(page);
     await answerChildren(page);
+    if(sample.startsWith("direct-")) {
+        const activity=page.locator("#activity");
+        const text=await activity.innerText();
+        const family=sample==="direct-loss25", split=sample==="direct-split25";
+        assert(text.includes("Nonpassive deduction $8,000.00"));
+        assert(text.includes("stop at line 4c"));
+        assert(!/undefined|NaN|K-1 · cove · spouse · prior/.test(text));
+        const csv=(await download(page,activity.getByRole("button",{name:"Save loss records (.csv)"}),"2025-loss-records.csv")).toString("utf8").trim().split("\r\n");
+        assert(csv[0].endsWith(",NonpassiveAllowed"));
+        const members=csv.filter(line=>line.includes(",Partnership,cove,"));
+        assert.equal(members.length,2);
+        assert(members[0].endsWith(family?",8000,0,0,0,,,8000":",8000,0,0,0,8000"));
+        if(family) {
+            assert(text.includes("California nonpassive deduction $7,680.00"));
+            assert(text.includes("Special allowance $13,000.00"));
+            assert(text.includes("net adjustment $320.00"));
+            assert(members[1].endsWith(",7680,0,0,0,320,0,7680"));
+            await activity.locator("select").selectOption("none");
+        }
+        for(const box of await page.locator("#checks input").all()) await box.check();
+        const confirm=page.locator("#checks label").filter({hasText:"verified material participation"}).locator("input");
+        await confirm.uncheck();
+        await page.locator("#review").click();
+        assert.equal(await page.locator("#documents details").count(),0);
+        await confirm.check();
+        await page.locator("#review").click();
+        assert.equal(await error.innerText(),"");
+        const bundle=await saveBundle(page,false);
+        assert.equal(bundle.includes("Federal/SE-spouse-review.pdf"),family || split);
+        assert.equal(bundle.includes("Federal/SE-primary-review.pdf"),!family);
+        assert.equal(bundle.includes("Federal/S2-review.pdf"),split);
+        assert.equal(bundle.includes("California/CA3801-review.pdf"),family);
+        assert(!bundle.includes("loss-records.csv"));
+        for(const region of ["US","CA"]) await savePrint(page,region);
+        await confirm.uncheck();
+        assert(await page.locator("#result").isHidden());
+        return;
+    }
     const priorCases={"state-prior25":-3000,"federal-prior25":3000,"only-ca25":-5000,"only-us25":5000};
     const expenseCases={"expense-family25":0,"expense-full25":480,"expense-excess25":200,"expense-zero25":0,"expense-turn25":480,"expense-profit25":180};
     const expense=Object.hasOwn(expenseCases,sample);
@@ -1462,7 +1500,7 @@ async function verifyOperatingCosts(page) {
 
 async function main() {
     const [, , file, sample] = process.argv;
-    assert(["expense-llc25","expense-family25","expense-full25","expense-excess25","expense-zero25","expense-turn25","expense-profit25","four-loss25","five-loss25","ca-five-loss25","covered-loss25","split-mixed25","split-state25","split-us25","split-higher25","split-closing25","state-prior25","federal-prior25","only-ca25","only-us25","combined25","mixed25","offset25","annual-north25","annual-household25","service-north25","service-household25","surtaxes25","withheld25","operating25","payroll-credit25","payroll-extension25","payroll-household25","family25","ocr-family25","installments25","wages25","annual-due25","fee-due25","single25","care25","workpay25","bank25","ca-only25","both-itemized25","ocr-itemized25","estimates25", "books25", "election25", "improvements25", "prior25", "basis25"].includes(sample));
+    assert(["direct-loss25","direct-split25","direct-cancel25","expense-llc25","expense-family25","expense-full25","expense-excess25","expense-zero25","expense-turn25","expense-profit25","four-loss25","five-loss25","ca-five-loss25","covered-loss25","split-mixed25","split-state25","split-us25","split-higher25","split-closing25","state-prior25","federal-prior25","only-ca25","only-us25","combined25","mixed25","offset25","annual-north25","annual-household25","service-north25","service-household25","surtaxes25","withheld25","operating25","payroll-credit25","payroll-extension25","payroll-household25","family25","ocr-family25","installments25","wages25","annual-due25","fee-due25","single25","care25","workpay25","bank25","ca-only25","both-itemized25","ocr-itemized25","estimates25", "books25", "election25", "improvements25", "prior25", "basis25"].includes(sample));
     const browser = await chromium.launch({executablePath:process.env.CSWEET_TEST_CHROMIUM || undefined});
     try {
         const page = await browser.newPage({offline:true, serviceWorkers:"block"});

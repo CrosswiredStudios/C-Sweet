@@ -169,6 +169,16 @@ class AnnualPrintOrder(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "outside basis"):
             validate(self.profile, False)
 
+    def test_active_loss_placement_and_schedule_se_stop_are_reviewed_together(self):
+        rules = self.profile["PersonalAssembly"]["partnershipLoss"]["nonpassive"]
+        for key, value in (("method","partial"), ("scheduleELoss","g"), ("seStop","12")):
+            with self.subTest(key=key):
+                original = rules[key]
+                rules[key] = value
+                with self.assertRaisesRegex(ValueError, "outside basis"):
+                    validate(self.profile, False)
+                rules[key] = original
+
     def test_member_guide_source_is_tied_to_the_edition(self):
         self.profile["BusinessAssembly"]["memberInstructions"]["california"]["source"] = "https://example.org"
         with self.assertRaisesRegex(ValueError, "instructions source"):

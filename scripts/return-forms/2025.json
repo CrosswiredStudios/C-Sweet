@@ -1,11 +1,12 @@
 {
   "Year": 2025,
   "Schema": 1,
-  "Revision": 25,
+  "Revision": 26,
   "PersonalAssembly": {
-    "year": 2025, "revision": 11,
+    "year": 2025, "revision": 12,
     "partnershipLoss": {
-      "method": "cash-outside-basis-v2", "stateExpense": "18c",
+      "method": "cash-outside-basis-v3", "stateExpense": "18c",
+      "nonpassive": {"method": "fully-covered-v1", "scheduleELoss": "i", "seStop": "4c"},
       "steps": ["income", "cash", "nondeductible", "ordinaryLoss", "passive"]
     },
     "surtaxes": {"medicare": "8959", "investment": "8960", "additionalLines": ["11","12"], "withholding": "25c"},

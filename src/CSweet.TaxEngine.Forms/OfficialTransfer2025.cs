@@ -9,7 +9,7 @@ namespace CSweet.TaxEngine.Forms;
 
 public static partial class ReturnForms2026
 {
-    private const string OfficialPin = "CE1E4D3BCF71D915EBE4BA779474276ACD7DA3E50167EBB79D5791255E9EAD0B";
+    private const string OfficialPin = "E9344E1D701E4BDF76EDD61673BD13E3050702872D5EF9F0B5123268C198F034";
     private const string Witness = "CA-W2/1 ", WagePayments = "CA-W2/2 ", SchedulePayments = "CA-E/2 ";
 
     private const string ScheduleWitness = "CA-E/1 ", Roster = "CA-ROWS/1 ", EntityWitness = "CA-LLC/1 ";
@@ -147,15 +147,15 @@ public static partial class ReturnForms2026
         bank?.AddSchedule(extra);
         if (order != null) PassiveForms(wage + interest, order, extra["E"], extra);
         var jobs = extra.Where(p => p.Key is "SE-primary" or "SE-spouse").Select(p => p.Value).ToArray();
-        decimal se = jobs.Sum(j => j["12"]);
-        int half = (int)jobs.Sum(j => j["13"]);
+        decimal se = jobs.Sum(j => j.GetValueOrDefault("12"));
+        int half = (int)jobs.Sum(j => j.GetValueOrDefault("13"));
         decimal earnedIncome = wage + jobs.Sum(j => j["2"]) - half;
         int total = checked(wage + interest + schedule);
         int income = total - half;
         if (order != null && income < tables.HighestEarnedCutoff || income > (joint ? Limits.CaJointLimit : Limits.CaSingleLimit))
             throw Invalid();
         var (deduction, standard) = DeductionLines(costs, joint, wage, interest, evidence.StateWithholding, schedule, half, extra);
-        var surtaxes = AdditionalForms(evidence, sheets, extra, joint, income, deduction, jobs.Sum(j => j["6"]), se);
+        var surtaxes = AdditionalForms(evidence, sheets, extra, joint, income, deduction, jobs.Sum(j => j.GetValueOrDefault("6")), se);
         int work = WorkEvidence.Reconcile(payroll, evidence, sheets.SingleOrDefault(s => s.Kind == "S1A"), income, extra);
         int taxable = Math.Max(0, income - deduction - qbi - work);
         decimal tax = tables.Federal(taxable, joint);
@@ -319,7 +319,7 @@ public static partial class ReturnForms2026
         {
             if (markers.Length != 1 || !markers[0].StartsWith(EntityWitness, StringComparison.Ordinal)) throw Invalid();
             string row = markers[0][EntityWitness.Length..];
-            annualRows = ScheduleRows(ref row, "annual", explicitZero: true);
+            annualRows = ScheduleRows(ref row, "annual", zeroCount: 1);
             operatingRows = ScheduleRows(ref row, "other");
             paymentRows = ScheduleRows(ref row, "ftb");
             books = ScheduleRows(ref row, "books");

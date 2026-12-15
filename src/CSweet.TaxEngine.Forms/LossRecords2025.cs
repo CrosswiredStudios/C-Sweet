@@ -9,11 +9,27 @@ public static partial class ReturnForms2026
     private sealed record LossRecord(string Activity, string Alias, string Recipient, string Jurisdiction,
         decimal? OriginalBox1Loss, decimal? OpeningBasis, decimal? Contributed, decimal? Distributed,
         decimal? ClosingBasis, decimal? BasisSuspended, decimal CurrentIncome, decimal CurrentLoss,
-        decimal OpeningPassive, decimal PassiveAllowed, decimal PassiveSuspended, decimal? AnnualTax, decimal? ExpenseExcess);
+        decimal OpeningPassive, decimal PassiveAllowed, decimal PassiveSuspended, decimal? AnnualTax, decimal? ExpenseExcess, decimal? NonpassiveAllowed = null);
 
     private static void RecordLosses(ActivityOrder order, List<PassiveActivity> federal,
         List<PassiveActivity> california, PassiveResult? us, PassiveResult? ca)
     {
+        foreach (var (index, basis) in order.Basis.Index())
+        {
+            if (basis is not { Nonpassive: true }) continue;
+            var owner = order.Owners[index].Split(':');
+            AddDirect("US", basis.Opening, basis.Federal, 0, null);
+            AddDirect("CA", basis.StateOpening, basis.California, basis.Adjustment.Income,
+                basis.Annual > 0 ? basis.Annual : null);
+
+            void AddDirect(string jurisdiction, int opening, PartnerLossLimit limit, decimal income, decimal? expense)
+            {
+                if (limit.Held != 0 || income - limit.Admitted != (expense ?? 0) - basis.Loss) throw Invalid();
+                order.LossRecords.Add(new("Partnership", owner[0], owner[1], jurisdiction, basis.Loss,
+                    opening, basis.Added, basis.Withdrawn, limit.Closing, 0, income, limit.Admitted,
+                    0, 0, 0, expense, expense == null ? null : basis.Adjustment.ExpenseExcess, limit.Admitted));
+            }
+        }
         foreach (var (i, row) in federal.Index())
         {
             var state = california[i];
