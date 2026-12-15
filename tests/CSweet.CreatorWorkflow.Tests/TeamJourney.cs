@@ -1,4 +1,4 @@
-using CSweet.Agent.GenerativeArtist;
+using CSweet.Agent.GenerativeArtist.ComfyUI;
 using CSweet.Agent.Testing;
 using Microsoft.Extensions.AI;
 using System.Text;

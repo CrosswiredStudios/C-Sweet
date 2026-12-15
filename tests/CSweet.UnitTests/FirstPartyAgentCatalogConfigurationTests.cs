@@ -371,7 +371,7 @@ public sealed class FirstPartyAgentCatalogConfigurationTests
     [InlineData("com.csweet.video-game-artist", "https://github.com/CrosswiredStudios/CSweet.Agent.Artist.VideoGame")]
     [InlineData("com.csweet.series-producer", "https://github.com/CrosswiredStudios/CSweet.Agent.Content.SeriesProducer")]
     [InlineData("com.csweet.editorial-reviewer", "https://github.com/CrosswiredStudios/CSweet.Agent.Content.EditorialReviewer")]
-    [InlineData("com.csweet.generative-artist", "https://github.com/CrosswiredStudios/CSweet.Agent.GenerativeArtist")]
+    [InlineData("com.csweet.generative-artist", "https://github.com/CrosswiredStudios/CSweet.Agent.GenerativeArtist.ComfyUI")]
     [InlineData("com.csweet.video-game-audio-designer", "https://github.com/CrosswiredStudios/CSweet.Agent.AudioDesigner.VideoGame")]
     [InlineData("com.csweet.video-game-build-release-engineer", "https://github.com/CrosswiredStudios/CSweet.Agent.BuildReleaseEngineer.VideoGame")]
     [InlineData("com.csweet.video-game-engineer", "https://github.com/CrosswiredStudios/CSweet.Agent.Engineer.VideoGame")]
@@ -409,6 +409,7 @@ public sealed class FirstPartyAgentCatalogConfigurationTests
     [InlineData("Video Game Artist", true)]
     [InlineData("artist", false)]
     [InlineData("Generative Artist", false)]
+    [InlineData("Generative Artist — ComfyUI Specialist", false)]
     public async Task ArtistFamily_GameArtistAndGenerativeArtistFillEachOthersSeats(string role, bool gameArtistFirst)
     {
         var configuration = new ConfigurationBuilder()
@@ -437,10 +438,10 @@ public sealed class FirstPartyAgentCatalogConfigurationTests
         Assert.Equal("Kai Nakoa", artist.GetProperty("Name").GetString());
         Assert.Equal("artist", artist.GetProperty("RoleKey").GetString());
         Assert.Equal("_content/CSweet.UI/images/agents/generative-artist-v1.jpg", artist.GetProperty("ImageUrl").GetString());
-        Assert.Equal("Generative Artist", artist.GetProperty("RoleName").GetString());
+        Assert.Equal("Generative Artist — ComfyUI Specialist", artist.GetProperty("RoleName").GetString());
         Assert.Equal("Available", artist.GetProperty("Availability").GetString());
         Assert.True(RoleTaxonomy.SatisfiesRole(["artist"], "game-artist"));
-        Assert.Equal(["generative-media", "image-generation", "video-generation"],
+        Assert.Equal(["generative-media", "image-generation", "video-generation", "comfyui"],
             artist.GetProperty("SpecializationKeys").EnumerateArray().Select(x => x.GetString()!).ToArray());
     }
 

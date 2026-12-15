@@ -1,6 +1,6 @@
 # Creator Studio proposal · A daily STEM show
 
-**Implemented pilot** · Series Producer 0.3.2, Editorial Reviewer 0.1.3 and Generative Artist 1.2.0 have separate repositories. The producer owns the episode and its decisions. A public research grant, a tracked review and the `generative-art.storyboard.v1` capability let the team prepare a plan from an approved pitch. The optional Creator Studio document plug-in adds calendar, shot list and release checklist views. Media Production supplies timed captions. TikTok Handoff prepares an adult-facing checklist.
+**Implemented pilot** · Series Producer 0.3.2, Editorial Reviewer 0.1.3 and Generative Artist 1.3.0 have separate repositories. The producer owns the episode and its decisions. A public research grant, a tracked review and the `generative-art.storyboard.v1` capability let the team prepare a plan from an approved pitch. The optional Creator Studio document plug-in adds calendar, shot list and release checklist views. Media Production supplies timed captions. TikTok Handoff prepares an adult-facing checklist.
 
 The [live harness](../../../tests/CSweet.CreatorWorkflow.Tests/README.md) uses the public agent callbacks. The owner selects a topic and separately approves the reviewed plan. Local H3 production can then request audio, continuity and callouts. The producer evaluates sampled frames and can use one corrective render. Two local edits of the same approved master return to the private owner conversation. The platform limits unattached input reuse to a local edit from that installation, organization and original request. Agent upgrades require release and installation with the necessary grants. Publication, account verification and moderation remain manual. The Shows screen, automated staffing and scheduled delivery below remain proposals.
 
@@ -22,7 +22,7 @@ To reproduce the local catalogue in a fresh checkout, run these commands from th
 $agents = 'src/CSweet.Api/Plugins/Agents'
 git clone --branch v0.3.2 https://github.com/CrosswiredStudios/CSweet.Agent.Content.SeriesProducer.git "$agents/CSweet.Agent.Content.SeriesProducer"
 git clone --branch v0.1.3 https://github.com/CrosswiredStudios/CSweet.Agent.Content.EditorialReviewer.git "$agents/CSweet.Agent.Content.EditorialReviewer"
-git clone --branch v1.2.0 https://github.com/CrosswiredStudios/CSweet.Agent.GenerativeArtist.git "$agents/CSweet.Agent.GenerativeArtist"
+git clone --branch v1.2.0 https://github.com/CrosswiredStudios/CSweet.Agent.GenerativeArtist.ComfyUI.git "$agents/CSweet.Agent.GenerativeArtist.ComfyUI"
 $env:CSWEET_TEST_CREATOR_CATALOG = (Resolve-Path src/CSweet.Api).Path
 dotnet test tests/CSweet.UnitTests -c Release --filter FullyQualifiedName~LocalDirectory_archives_creator_sources
 ```
@@ -106,7 +106,7 @@ Start with a private test or a YouTube Studio handoff. Later, support scheduled 
 | --- | --- |
 | [Business creation](personal-assistant-repository-onboarding.md), [hiring](hiring-suggestion-lifecycle.md), [project work](work-management/README.md) and [document revisions](collaborative-documents.md) | Route the show brief into proposed hires and durable, assigned episode work. Selecting a marketing lead currently only records attribution. |
 | [Marketing Studio](marketing-studio.md), `BrandKit`, `CampaignPost`, `CampaignStudioService` and `PublicationQueue` | Reuse review, pause, reminders and receipts. The current scheduler rejects generated media for automatic delivery. `PublicationWork` carries a caption and media URL, insufficient for channel-specific controls. Keep that safeguard. |
-| [Generative Artist](generative-artist-agent.md), local `CSweet.Agent.GenerativeArtist` 0.9.0, `MediaProduction`, `GenAiJobWorker` and `MediaFinisher` | Kai supports storyboards, two to six shots, timed captions and profile guidance on compatible configurations. Verify delivered speech against the script, mix and caption timing. Visual sampling alone cannot certify a lesson. |
+| [Generative Artist](generative-artist-agent.md), local `CSweet.Agent.GenerativeArtist.ComfyUI` 1.3.0, `MediaProduction`, `GenAiJobWorker` and `MediaFinisher` | Kai supports storyboards, two to twelve shots within the operation budget, timed captions and profile guidance on compatible configurations. Verify delivered speech against the script, mix and caption timing. Visual sampling alone cannot certify a lesson. |
 | Local `CSweet.Agent.Platform.YouTube` 0.5.3, `YouTubeManagerAgent`, `YouTubeUploadReconciler` and [managed execution](../managed-provider-execution.md) | The separate preview path handles exact immediate uploads from authorized attachments. Bridge the selected cut into an approved connector plan. Verify real provider behavior and add deadline-safe scheduling. |
 | `CSweet.Agent.Marketing.SocialMediaManager`, `SocialManager` and `DirectPublisher` | Maya can prepare copy and reply drafts. TikTok needs a new authorized integration. Current Marketing Studio automatic reply import covers Mastodon. |
 
