@@ -86,21 +86,32 @@
     else
     {
         var supported = true;
-        @if (Field == "qbi")
+        @if (Field is "qbi" or "qbi linked")
         {
             <label>Qualified business income
                 <select @bind="_value">
                     <option value="">Choose after review…</option>
+                    @if (Field == "qbi linked" && Personal && Year == 2025)
+                    {
+                        <option value="linked">Preview from imported Statements A</option>
+                    }
                     <option value="simplified">Calculate on Form 8995</option>
                     <option value="external">Already calculated separately and included in extra</option>
                     <option value="none">No qualifying income, loss or carryover</option>
                 </select>
             </label>
-            @if (_value == "simplified")
+            @if (_value is "simplified" or "linked")
             {
                 <label>Prior business loss · positive amount or zero
                     <input inputmode="decimal" maxlength="11" autocomplete="off" @bind="_loss" @bind:event="oninput" />
                 </label>
+            }
+            @if (_value == "linked")
+            {
+                <small>Preview only. Use whole dollars for the prior loss. Check that each filer’s entire Schedule SE line 13 belongs to that filer’s business. If rentals or other adjustments affect QBI, enter all activities manually instead.</small>
+            }
+            else if (_value == "simplified")
+            {
                 <small>Enter one signed amount for each eligible business in line 1 order. Use a minus sign for losses. Leave unused rows blank.</small>
                 @for (int i = 0; i < _businesses.Length; i++)
                 {

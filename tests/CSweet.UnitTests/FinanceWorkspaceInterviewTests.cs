@@ -204,6 +204,15 @@ public sealed partial class BankAccountsRenderingTests
             await renderer.Click(basis, "Review clearing basis");
             Assert.True(renderer.HasInput(chat.Id, "k1 south spouse basis clear"));
 
+            bool linkedWages = Environment.GetEnvironmentVariable("CSWEET_TAX_LINKED_OCR_2025") is { Length: > 0 };
+            int proposalQbi = await Render(linkedWages ? FormReply("member-qbi25", "") : Step("qbi linked"));
+            await renderer.Select(proposalQbi, 0, "linked");
+            await renderer.Select(proposalQbi, 0, "0", "oninput");
+            await renderer.Click(proposalQbi, "Review answer");
+            Assert.True(renderer.HasInput(chat.Id, "qbi linked 0"));
+            int reviewQbi = await Render(linkedWages ? FormReply("member-review25", "") : Step("qbi confirm"));
+            await renderer.Click(reviewQbi, "Review confirmation");
+            Assert.True(renderer.HasInput(chat.Id, "qbi confirm"));
             int qbi = await Render(FormReply("qbi-question25", Step("qbi")));
             await renderer.Select(qbi, 0, "simplified");
             await renderer.Select(qbi, 0, "0", "oninput");
