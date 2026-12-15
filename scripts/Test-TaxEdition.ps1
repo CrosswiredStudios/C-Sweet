@@ -12,6 +12,7 @@ param(
     [int]$Year = 2026,
     [string]$Python = 'python',
     [string]$PdfBoxJar,
+    [string]$OpenTaxSolverArchive,
     [switch]$WindowsOcr,
     [switch]$Browser,
     [switch]$PrintCheck,
@@ -26,6 +27,10 @@ foreach ($file in 'CSweet.TaxEngine.Calculations.csproj', 'Itemization.cs', 'Ban
     $clientCode = [IO.File]::ReadAllText((Join-Path $root $relative)).ReplaceLineEndings()
     $agentCode = [IO.File]::ReadAllText((Join-Path $source $relative)).ReplaceLineEndings()
     if ($clientCode -cne $agentCode) { throw "Different calculation sources in $relative. Run TaxEngine scripts/sync-calculations.py." }
+}
+if ($OpenTaxSolverArchive) {
+    if ($Year -ne 2025) { throw 'The household comparison covers the 2025 edition only.' }
+    $OpenTaxSolverArchive = (Resolve-Path -LiteralPath $OpenTaxSolverArchive -ErrorAction Stop).Path
 }
 $prior = $env:CSWEET_TEST_PACKET_DIR
 $oldOcr = $env:CSWEET_TAX_FIXTURE_OCR
@@ -135,6 +140,7 @@ try {
         if ($Browser) { $options += '--browser' }
         if ($PrintCheck) { $options += '--print-check' }
         if ($PdfBoxJar) { $options += @('--pdfbox', $PdfBoxJar) }
+        if ($OpenTaxSolverArchive) { $options += @('--open-tax-solver-archive', $OpenTaxSolverArchive) }
         & $Python scripts/verify-official-kit.py $run $forms --workers $KitWorkers @options
         if ($LASTEXITCODE) { throw 'Original forms transfer verification failed' }
     } elseif ($Year -eq 2026) {

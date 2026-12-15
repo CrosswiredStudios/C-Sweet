@@ -44,13 +44,27 @@ const BusinessActivity=(()=>{
     if(income!==gross || deductions!==costs)
       throw Error("The code AJ totals must match Form 1065 lines 8 and 22.");
   }
+  // These gross amounts answer different questions. Require evidence for
+  // a difference without deciding how to allocate it from an ownership rate.
+  function nonfarm(data) {
+    const rule=data.assembly.nonfarmAllocation;
+    if(rule?.method!=="review-gross-shares-v1") throw Error("Check the nonfarm allocation edition.");
+    return verifyNonfarmEarnings(data);
+  }
+  function reviewGross(data,amounts,confirmed) {
+    const gross=nonfarm(data);
+    if(!gross || gross.every((value,i)=>value===amounts[i])) return null;
+    if(!confirmed) throw Error("Check why box 14C differs from code AJ for each affected member.");
+    return gross.map((value,i)=>[value,amounts[i]]);
+  }
   function project(data,choice) {
     if(!choice || choice.mode==="separate") return data;
     if(choice.verified!==true || !["direct","entered"].includes(choice.mode))
       throw Error("Verify the code AJ allocations against the agreement and books.");
     const amounts=choice.mode==="direct"?proposal(data):choice.values;
     reconcile(data,amounts);
-    return {...data,activityShares:amounts.slice()};
+    const reviewedGross=reviewGross(data,amounts,choice.grossVerified===true);
+    return {...data,activityShares:amounts.slice(),reviewedGross};
   }
   function codes(data,i) {
     const rule=data.assembly.businessActivity, entries={};
@@ -103,7 +117,12 @@ const BusinessActivity=(()=>{
     }
     const rule=data.assembly.businessActivity, pending=pages.filter(p=>p.id===rule.entity || p.id.startsWith(rule.member+"-"));
     const live=!!data.activityShares;
-    if(live) reconcile(data,data.activityShares);
+    if(live) {
+      reconcile(data,data.activityShares);
+      const expected=reviewGross(data,data.activityShares,true);
+      if(JSON.stringify(data.reviewedGross)!==JSON.stringify(expected))
+        throw Error("Recheck the box 14C and code AJ comparison.");
+    }
     PartnerObligations.verify(data,docs,pages);
     function check(entries,i) {
       const field=key=>entries.find(e=>e.key===key)?.value;
@@ -115,6 +134,10 @@ const BusinessActivity=(()=>{
       }
       if(!live) return;
       const us=data.lines[entity?"1065":memberCopy("K1",i)];
+      const earnings=data.assembly.nonfarmEarnings;
+      const key=entity?earnings.totalGross:earnings.gross;
+      if(field(key)!==(us[key]===undefined?undefined:String(us[key])))
+        throw Error("Check the box 14C amounts against the reviewed K-1s.");
       for(const key of entity?[rule.income,rule.deductions,rule.ordinary,"10"]:[rule.memberOrdinary,"4c"])
         if(us[key]!==undefined && field(key)!==String(us[key])) throw Error("Check the amounts on the code AJ statement.");
       const ein=field("ein")?.replace("-","");
@@ -150,13 +173,26 @@ const BusinessActivity=(()=>{
     const group=put(box,"fieldset","");
     put(group,"legend","Partner allocations");
     const inputs=data.members.map((alias,i)=>{
-      const label=put(group,"label","Member "+(i+1)+" · "+alias+" · Gross income ");
+      const row=put(group,"div","");
+      row.className="allocation";
+      const label=put(row,"label","Member "+(i+1)+" · "+alias+" · Code AJ gross income ");
       const input=put(label,"input","");
       input.id="activityGross"+i;
       input.inputMode="numeric"; input.autocomplete="off";
-      const result=put(group,"p","");
+      const result=put(row,"p","");
+      result.id="activitySummary"+i;
+      input.setAttribute("aria-describedby",result.id);
       return {input,result};
     });
+    const nonfarmAmounts=nonfarm(data);
+    const warning=put(group,"div","");
+    warning.id="grossComparison";
+    put(warning,"strong","Review the differences before continuing");
+    put(warning,"p","Check the nonfarm self-employment worksheet, guaranteed payments, books and allocation agreement. If box 14C is wrong, correct the member in TaxPrep and regenerate the LLC and any affected personal return.");
+    const link=put(warning,"a","Form 1065 instructions · Line 14c");
+    link.href=data.assembly.nonfarmAllocation.source;link.target="_blank";link.rel="noopener noreferrer";
+    const separate=put(put(warning,"label","I checked each difference and the records support both amounts."),"input","");
+    separate.type="checkbox";separate.id="grossVerified";
     const total=put(group,"p","");
     total.setAttribute("role","status");
     const verified=put(put(group,"label","I verified the gross income and deductions for every member of this single ordinary trade. No other business income, gains or separately stated deductions need to be included. "),"input","");
@@ -173,11 +209,18 @@ const BusinessActivity=(()=>{
         if(reset) input.value=input.readOnly?String(direct[i]):"";
       });
       const values=amounts();
-      inputs.forEach(({result},i)=>result.textContent="Box 1 "+money(rows[i])+" · Deductions "+
-        (Number.isSafeInteger(values[i]) && values[i]>=rows[i]?money(values[i]-rows[i]):"Check gross income"));
+      separate.checked=false;
+      warning.hidden=true;
+      inputs.forEach(({result},i)=>{
+        const valid=Number.isSafeInteger(values[i]) && values[i]>=rows[i];
+        result.textContent="Box 1 "+money(rows[i])+" · Deductions "+(valid?money(values[i]-rows[i]):"Check gross income");
+        if(valid && nonfarmAmounts && nonfarmAmounts[i]!==values[i])
+          put(result,"strong","Box 14C "+money(nonfarmAmounts[i])+" differs from code AJ gross "+money(values[i]));
+      });
       try {
         reconcile(data,values);
-        total.textContent="All allocations match Form 1065 lines 8, 22 and 23.";
+        warning.hidden=!nonfarmAmounts || nonfarmAmounts.every((n,i)=>values[i]===n);
+        total.textContent="The code AJ totals match Form 1065 lines 8, 22 and 23.";
         verified.disabled=false;
       } catch(error) {
         total.textContent=error.message;
@@ -186,8 +229,8 @@ const BusinessActivity=(()=>{
     }
     mode.onchange=()=>update(true);
     inputs.forEach(({input})=>input.oninput=()=>update(false));
-    return {read:base=>project(base,{mode:mode.value,values:amounts(),verified:verified.checked}),
+    return {read:base=>project(base,{mode:mode.value,values:amounts(),verified:verified.checked,grossVerified:separate.checked}),
       reset(){mode.value="separate";update(true);}};
   }
-  return {mount,project,page,codes,verify};
+  return {mount,project,page,codes,verify,nonfarm};
 })();

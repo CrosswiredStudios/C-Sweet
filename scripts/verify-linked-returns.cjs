@@ -28,7 +28,10 @@ async function checkLinkedReturns(home,docs,person,save) {
     assert.equal(raw.caseTitle,"business 2025 "+alias);
     assert(checkedBooks(raw));
     const reviewed=MemberReceipts.project({...raw,centerChoice:"electronic",zero704:true},{mode:"direct",verified:true});
-    const trade=BusinessActivity.project(reviewed,{mode:"direct",verified:true});
+    const differs=allocated && alias==="south";
+    if(differs) assert.throws(()=>BusinessActivity.project(reviewed,{mode:"direct",verified:true}),/box 14C/);
+    const trade=BusinessActivity.project(reviewed,{mode:"direct",verified:true,grossVerified:differs});
+    assert.deepEqual(trade.reviewedGross,differs?[[21000,18000],[9000,12000]]:null);
     // Independent synthetic guarantee agreements. The second partner has only
     // related-person guarantees. Item D asks about that member personally.
     const note=(party,ref,amount)=>({party,ref,amount,type:"guarantee"});
@@ -50,7 +53,7 @@ async function checkLinkedReturns(home,docs,person,save) {
     // Code 14C is deliberately different for the second single-earner K-1.
     assert.deepEqual(data.activityShares,[18000,12000]);
     assert.throws(()=>BusinessActivity.project(reviewed,{mode:"direct"}),/Verify/);
-    const manual=values=>BusinessActivity.project(reviewed,{mode:"entered",verified:true,values});
+    const manual=values=>BusinessActivity.project(reviewed,{mode:"entered",verified:true,values,grossVerified:differs});
     for(const bad of [[18000],[18000,11999],[11000,19000],[18000.01,11999.99],[NaN,12000]])
       assert.throws(()=>manual(bad));
     assert.deepEqual(manual([18000,12000]).activityShares,[18000,12000]);
@@ -75,6 +78,18 @@ async function checkLinkedReturns(home,docs,person,save) {
     assert.equal(field(forms,"CA568","phone"),identity.signer.phone);
     assert.equal(field(forms,"CA568","email"),identity.signer.email);
     assert.equal(field(forms,"1065","pr_phone"),"5595550100");
+    const changedGross=structuredClone(forms);
+    changedGross["K1-01"].find(e=>e.key==="14c").value="17000";
+    assert.throws(()=>memberBundle(data,changedGross,identity,0),/14C/);
+    if(differs) {
+      assert.throws(()=>memberBundle({...data,reviewedGross:null},forms,identity,0),/14C/);
+      const stale=structuredClone(data);
+      stale.lines["K1-01"]["14c"]--;
+      stale.lines["K1-02"]["14c"]++;
+      assert.throws(()=>memberBundle(stale,forms,identity,0),/14C/);
+      stale.lines["K1-02"]["14c"]++;
+      assert.throws(()=>BusinessActivity.nonfarm(stale),/box 14/);
+    }
     const remaining=PartnershipFiling.openItems(data,forms,true);
     assert.deepEqual(remaining,{"1065":[],CA568:[]});
     const incomplete=structuredClone(forms);

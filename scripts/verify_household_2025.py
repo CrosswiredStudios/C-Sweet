@@ -272,7 +272,7 @@ def filing_entries(result, allocated):
                 ck.update({"1045B CB": "/Yes", 2024: service, 2026: service, 2032: service})
 
 
-def check_fields(fields, expected, label):
+def check_fields(fields, expected, label, reference=None):
     # Detect unexpected answers as well as missing ones. An unchanged blank
     # or an Off button is not an answer. Never put identity data in failures.
     actual = {}
@@ -285,6 +285,10 @@ def check_fields(fields, expected, label):
         if short in actual:
             raise ValueError(f"{label} ambiguous populated field {short}")
         actual[short] = str(value)
+    if reference is not None:
+        different = [str(k) for k, value in reference.items() if actual.get(str(k)) != str(value)]
+        if different:
+            raise ValueError(f"{label} OpenTaxSolver comparison failed on fields {sorted(different)}")
     wanted = {str(k): str(v) for k, v in expected.items() if v is not None}
     unexpected = actual.keys() - wanted.keys()
     missing = wanted.keys() - actual.keys()
@@ -294,10 +298,11 @@ def check_fields(fields, expected, label):
     return len(actual)
 
 
-def verify(target, allocated=False):
+def verify(target, allocated=False, reference=None):
     expected = expectation(allocated)
     filing_entries(expected, allocated)
     count = 0
+    checked = 0
     for who, forms in expected.items():
         path = target if who == "home" else str(target) + ".linked-" + who
         with zipfile.ZipFile(path) as pdfs:
@@ -306,5 +311,14 @@ def verify(target, allocated=False):
             for name, fields in forms.items():
                 folder = "California" if name.startswith("CA") else "Federal"
                 raw = pdfs.read(f"{folder}/{name}-review.pdf")
-                count += check_fields(PdfReader(io.BytesIO(raw), strict=True).get_fields(), fields, f"{who} {name}")
+                external = reference.get(name) if reference is not None and who == "home" else None
+                count += check_fields(PdfReader(io.BytesIO(raw), strict=True).get_fields(), fields, f"{who} {name}", external)
+                checked += len(external or {})
+    if reference is not None:
+        if checked != (94 if allocated else 106) or checked != sum(map(len, reference.values())):
+            raise ValueError("Incomplete 2025 household comparison")
+        if not allocated:
+            print("Schedule SE primary line 12 · OTS cents 2119.43, whole-dollar lines 1718 + 402 = 2120. "
+                  "Both joint totals agree.", flush=True)
+        print(f"OpenTaxSolver 23.07 · {checked} household PDF entries reconciled", flush=True)
     print(f"2025 independent comparison passed for {count} PDF entries across all six returns", flush=True)

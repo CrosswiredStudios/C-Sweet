@@ -15,6 +15,30 @@ class HouseholdComparison(unittest.TestCase):
                        "Form.c1_10[0]": {"/FT": "/Btn", "/V": "/1"},
                        "Form.c1_4[1]": {"/FT": "/Btn", "/V": "/Off"}}
 
+    def test_external_reference_can_reject_a_shared_expectation(self):
+        self.assertEqual(3, self.check(self.fields, self.expected, "sample", {"f1_61": 5500}))
+        for changed in [{"f1_61": 5501}, {"missing": 0}]:
+            with self.subTest(changed=changed), self.assertRaisesRegex(ValueError, "OpenTaxSolver"):
+                self.check(self.fields, self.expected, "sample", changed)
+
+    def test_reference_rejects_unpinned_input_before_compilation(self):
+        from household_reference_2025 import prepare
+        with self.assertRaisesRegex(ValueError, "pinned"):
+            prepare(Path(__file__))
+
+    def test_schedule_se_requires_exact_cents_and_joint_totals(self):
+        from decimal import Decimal as D
+        from household_reference_2025 import schedule_se
+        first = dict(L10=D("1717.71"), L11=D("401.72"), L12=D("2119.43"), L13=D("1059.72"))
+        other = dict(L10=D("1603.20"), L11=D("374.94"), L12=D("1978.14"), L13=D("989.07"))
+        self.assertEqual(([2120, 1978], [1060, 989]), schedule_se([first, other], False))
+        for a, b in [({**first, "L10": D("1717.72")}, other),
+                     (first, {**other, "L12": D("1978.01")}),
+                     (first, {**other, "L13": D("988.60")}),
+                     (first, {**other, "L11": D("375.51")})]:
+            with self.subTest(a=a, b=b), self.assertRaises(ValueError):
+                schedule_se([a, b], False)
+
     def test_blank_or_off_is_not_an_answer(self):
         self.fields["Form.extra[0]"] = {"/V": ""}
         self.assertEqual(3, self.check(self.fields, self.expected, "sample"))
@@ -351,6 +375,8 @@ class AnnualPrintOrder(unittest.TestCase):
         for section, key, bad in (("businessActivity", "income", "14c"),
                                   ("businessActivity", "marker", "AG*"),
                                   ("businessActivity", "member", "StatementA"),
+                                  ("nonfarmAllocation", "source", "unreviewed"),
+                                  ("nonfarmAllocation", "method", "assume-equal"),
                                   ("unrecognizedBalances", "method", "assumed-zero"),
                                   ("unrecognizedBalances", "K1", ["net704End","net704Begin"])):
             with self.subTest(section=section, key=key):

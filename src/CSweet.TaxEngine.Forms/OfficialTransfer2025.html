@@ -31,6 +31,15 @@ header{color:white;background:#103945}h1{font-size:clamp(24px,5vw,36px);line-hei
 #cashMethod select{width:100%;min-width:0}
 #cashMethod fieldset{min-width:0}
 #paperReview select,#payments select{max-width:100%}#payments [role=alert]{color:#7e3006;font-weight:600}
+#businessActivity>label{flex-wrap:wrap;align-items:center}
+#businessActivity select{max-width:100%}
+#businessActivity fieldset{display:block}
+#businessActivity fieldset label:has(input[type=checkbox]){display:flex;gap:.65rem;margin-top:.8rem}
+#businessActivity .allocation{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));align-items:center;gap:.65rem 1.25rem;border-bottom:1px solid #d4e1e2;padding:.8rem 0}
+#businessActivity .allocation p{font-variant-numeric:tabular-nums;font-size:.94rem;margin:0}
+#businessActivity .allocation strong{display:block;color:#804000}
+#grossComparison{background:#fff7e0;border-left:4px solid #c78022;margin:1rem 0;padding:.9rem}
+#grossComparison p{margin:0 0 .4rem}
 #obligations fieldset{display:block}
 #obligations label{align-items:center;flex-wrap:wrap;margin:.55rem 0}
 #obligations label:has(input:not([type=checkbox])),#obligations label:has(select){display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,225px),1fr))}
@@ -1012,7 +1021,7 @@ function attachmentPages(data,person) {
 function verifyNonfarmEarnings(data) {
   const p=data.assembly.nonfarmEarnings, entity=data.lines["1065"];
   if(p?.method!=="ordinary-share-or-zero-v2") throw Error("Check the nonfarm earnings method.");
-  const supplied=Object.hasOwn(entity,p.totalNet);
+  const supplied=Object.hasOwn(entity,p.totalNet), shares=[];
   let net=0, gross=0;
   for(const i of data.members.keys()) {
     const row=data.lines[memberCopy("K1",i)];
@@ -1023,10 +1032,12 @@ function verifyNonfarmEarnings(data) {
       throw Error("Check Schedule K-1 box 14 for member "+(i+1)+".");
     net+=a;
     gross+=c;
+    shares.push(c);
   }
   if(supplied!==Object.hasOwn(entity,p.totalGross) || supplied &&
       (net!==entity[p.totalNet] || gross!==entity[p.totalGross] || gross!==entity[p.receipts]))
     throw Error("Reconcile each box 14 amount with Schedule K.");
+  return supplied?shares:null;
 }
 
 // Recipient pages use edition text and item presence only. Do not pass a

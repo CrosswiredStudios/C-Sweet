@@ -1,7 +1,7 @@
 {
   "Year": 2025,
   "Schema": 1,
-  "Revision": 34,
+  "Revision": 35,
   "PersonalAssembly": {
     "year": 2025, "revision": 14,
     "originals": {
@@ -163,7 +163,7 @@
     "federalCopyExceptions":["A","B"]
   },
   "BusinessAssembly": {
-    "year": 2025, "revision": 15,
+    "year": 2025, "revision": 16,
     "originals": {
       "method": "paired-xfdf-v1",
       "US": "https://www.irs.gov/pub/irs-prior/i1065--2025.pdf",
@@ -266,6 +266,10 @@
     "signer": {
       "method":"member-contact-v1", "phoneDigits":10, "emailMax":55,
       "source":"https://www.ftb.ca.gov/forms/2025/2025-568-booklet.html"
+    },
+    "nonfarmAllocation": {
+      "method":"review-gross-shares-v1",
+      "source":"https://www.irs.gov/pub/irs-prior/i1065--2025.pdf#page=44"
     },
     "businessActivity": {
       "method":"single-ordinary-trade-v1",

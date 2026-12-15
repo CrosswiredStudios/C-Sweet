@@ -1279,6 +1279,7 @@ async function verify(page, sample) {
             assert(await output.isHidden());
             await field("activityMode").selectOption("direct");
             assert(await output.isHidden());
+            assert(await field("grossComparison").isHidden());
             assert.equal(await field("activityGross0").inputValue(),"18000");
             assert.equal(await field("activityGross1").inputValue(),"12000");
             await review.click();
@@ -1708,6 +1709,45 @@ async function verifyRefund(page,identity) {
     assert.equal(await box.locator("details").count(),0);
 }
 
+async function verifyGrossComparison(page) {
+    const field=id=>page.locator("#"+id);
+    for(const box of await page.locator("#checks input").all()) await box.check();
+    await page.locator("#activity select").selectOption("yes");
+    await field("activityMode").selectOption("direct");
+    assert(await field("grossComparison").isVisible());
+    for(const [i,detail] of ["Box 14C $21,000.00 differs from code AJ gross $18,000.00",
+                           "Box 14C $9,000.00 differs from code AJ gross $12,000.00"].entries()) {
+        const row=page.locator("#businessActivity .allocation").nth(i);
+        assert.equal(await row.locator("input").getAttribute("aria-describedby"),"activitySummary"+i);
+        assert.equal(await row.locator("strong").innerText(),detail);
+    }
+    const desktop=page.viewportSize();
+    await page.setViewportSize({width:390,height:844});
+    assert(await field("businessActivity").evaluate(el=>el.scrollWidth<=el.clientWidth));
+    await page.setViewportSize(desktop);
+    await field("activityVerified").check();
+    await field("review").click();
+    assert.match(await field("error").innerText(),/box 14C/);
+    assert(await field("result").isHidden());
+    await field("grossVerified").check();
+    await field("review").click();
+    assert.equal(await field("error").innerText(),"");
+    const k1=await saveForm(page,"K1-01");
+    assert(k1.includes(">21000<") && k1.includes(">AJ*<"));
+    await field("activityMode").selectOption("entered");
+    assert(await field("result").isHidden());
+    assert(!(await field("grossVerified").isChecked()));
+    await field("activityGross0").fill("18000");
+    await field("activityGross1").fill("12000");
+    await field("grossVerified").check();
+    await field("activityGross0").fill("17999");
+    assert(!(await field("grossVerified").isChecked()));
+    assert(await field("activityVerified").isDisabled());
+    await field("clear").click();
+    assert(await field("grossComparison").isHidden());
+    assert.equal(await page.locator("#downloads button").count(),0);
+}
+
 async function verifyServices(page,business,annual=false,loss=false,allocated=false) {
     const activity=page.locator("#activity");
     const detail=await activity.innerText();
@@ -1823,7 +1863,7 @@ async function verifyOperatingCosts(page) {
 
 async function main() {
     const [, , file, sample] = process.argv;
-    assert(["allocate25","direct-loss25","direct-split25","direct-cancel25","expense-llc25","expense-family25","expense-full25","expense-excess25","expense-zero25","expense-turn25","expense-profit25","four-loss25","five-loss25","ca-five-loss25","covered-loss25","split-mixed25","split-state25","split-us25","split-higher25","split-closing25","state-prior25","federal-prior25","only-ca25","only-us25","combined25","mixed25","offset25","annual-north25","annual-household25","service-north25","service-household25","surtaxes25","withheld25","operating25","payroll-credit25","payroll-extension25","payroll-household25","family25","ocr-family25","installments25","wages25","annual-due25","fee-due25","single25","care25","workpay25","bank25","ca-only25","both-itemized25","ocr-itemized25","estimates25", "books25", "election25", "improvements25", "prior25", "basis25"].includes(sample));
+    assert(["allocate25","allocate-south25","direct-loss25","direct-split25","direct-cancel25","expense-llc25","expense-family25","expense-full25","expense-excess25","expense-zero25","expense-turn25","expense-profit25","four-loss25","five-loss25","ca-five-loss25","covered-loss25","split-mixed25","split-state25","split-us25","split-higher25","split-closing25","state-prior25","federal-prior25","only-ca25","only-us25","combined25","mixed25","offset25","annual-north25","annual-household25","service-north25","service-household25","surtaxes25","withheld25","operating25","payroll-credit25","payroll-extension25","payroll-household25","family25","ocr-family25","installments25","wages25","annual-due25","fee-due25","single25","care25","workpay25","bank25","ca-only25","both-itemized25","ocr-itemized25","estimates25", "books25", "election25", "improvements25", "prior25", "basis25"].includes(sample));
     const browser = await chromium.launch({executablePath:process.env.CSWEET_TEST_CHROMIUM || undefined});
     try {
         const page = await browser.newPage({offline:true, serviceWorkers:"block"});
@@ -1834,7 +1874,8 @@ async function main() {
             if (!/^(file|blob):/.test(request.url())) errors.push("Unexpected network request");
         });
         await page.goto(pathToFileURL(file).href);
-        if(sample==="expense-llc25") await verifyServices(page,true,true,true);
+        if(sample==="allocate-south25") await verifyGrossComparison(page);
+        else if(sample==="expense-llc25") await verifyServices(page,true,true,true);
         else if(sample==="annual-north25") await verifyServices(page,true,true);
         else if(sample==="service-north25") await verifyServices(page,true);
         else if(sample==="operating25") await verifyOperatingCosts(page);

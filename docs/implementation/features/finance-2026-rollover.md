@@ -62,6 +62,7 @@ For each row, confirm the agency sources, interview questions, calculation and l
 - [ ] **Rentals** · Two properties, depreciation by asset and date, improvements, prior deductions, basis, passive loss limits and separate California carryovers. Check both Schedule E pages and all applicable statements.
 - [ ] **Partnerships** · Two separate LLC cases with reconciled books, ownership, disclosures, elections, distributions, capital accounts and one K-1 per member. Feed each actual K-1 to its correct household recipient. Verify self-employment and qualified business income treatment.
 - [ ] **Prior-year loss records** · Compare the alias, recipient, jurisdiction and source year separately. Use only verified `PassiveSuspended` for opening passive balances. Keep `BasisSuspended` distinct from both closing basis and passive losses. Reconcile edited and replaced records before any future import.
+- [ ] **Independent comparison** · Recheck each [household calculation](finance-annual-rules.md#compare-the-household-with-opentaxsolver) against a verified reference for the new year. Review lines 14a and 14c, the gross allocation confirmation, code AJ and the self-employment rounding independently. Never reuse the 2025 calculator, results or known rounding difference for another edition.
 - [ ] **Member obligations and signer details** · Review the [annual disclosure tests](finance-annual-rules.md#check-the-partnership-disclosures). Recheck the K-1 questions for each agency, box 20 code order and statement content, the 568 signature section and the recipient instructions. Confirm that a related person and a member can give different answers. Rebuild the six-return benchmark against the correct edition before accepting its field inventory.
 - [ ] **Partner outside basis** · Follow the [basis checks](finance-annual-rules.md#2025-partnership-losses). Compare both opening balances and every cash movement. Verify independent closing basis, basis suspensions and passive losses even when state and federal totals agree. Keep prior basis suspensions separate until the release calculation and reporting are supported.
 - [ ] **Allocation rows** · Follow the [annual allocation row checks](finance-annual-rules.md#annual-allocation-rows) for Form 8582 and FTB 3801. Verify the number and printed order of rows for each year. Include two rentals and two losing partnerships, different state activity counts and overflows.
@@ -117,7 +118,7 @@ The configuration table also compares individual workflows inside the two assemb
 | Inventory | 2025 | 2026 |
 | --- | --- | --- |
 | TaxPrep rule revision | 7 | 1 |
-| Forms revision | 34 | 3 |
+| Forms revision | 35 | 3 |
 | Pinned public sources | 37 | 13 |
 | Partnership interview | reviewed r5 | absent |
 | Official transfer bundle | present | absent |
@@ -139,6 +140,7 @@ The configuration table also compares individual workflows inside the two assemb
 | Business · `filingCenter` | `partnership-item-c-v1` | absent | Review for 2026 |
 | Business · `memberInstructions` | `member-instructions-v1` | absent | Review for 2026 |
 | Business · `memberReceipts` | `year-end-interest-v1` | absent | Review for 2026 |
+| Business · `nonfarmAllocation` | `review-gross-shares-v1` | absent | Review for 2026 |
 | Business · `nonfarmEarnings` | `ordinary-share-or-zero-v2` | absent | Review for 2026 |
 | Business · `obligations` | `recognized-payments-v1` | absent | Review for 2026 |
 | Business · `originals` | `paired-xfdf-v1` | absent | Review for 2026 |

@@ -56,6 +56,15 @@ public sealed partial class BankAccountsRenderingTests
             End of review · business 2025 south · 1 state worksheets
             """);
         var kit = ServiceKit(title, sample, reply);
+        var comparison = kit.GetProperty("assembly").GetProperty("nonfarmAllocation");
+        Assert.Equal("review-gross-shares-v1", comparison.GetProperty("method").GetString());
+        Assert.EndsWith("i1065--2025.pdf#page=44", comparison.GetProperty("source").GetString());
+        var earnings = kit.GetProperty("assembly").GetProperty("nonfarmEarnings");
+        Assert.Equal(30000m, kit.GetProperty("lines").GetProperty("1065")
+            .GetProperty(earnings.GetProperty("totalGross").GetString()!).GetDecimal());
+        Assert.Equal(18000m, kit.GetProperty("lines").GetProperty("K1-01")
+            .GetProperty(earnings.GetProperty("gross").GetString()!).GetDecimal());
+        Assert.False(kit.TryGetProperty("reviewedGross", out _));
         var policy = kit.GetProperty("assembly").GetProperty("businessActivity");
         Assert.Equal("single-ordinary-trade-v1", policy.GetProperty("method").GetString());
         Assert.Equal("AJ*", policy.GetProperty("marker").GetString());

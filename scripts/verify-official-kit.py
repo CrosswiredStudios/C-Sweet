@@ -1487,7 +1487,7 @@ def verify_payments(target, forms, sample, data, print_check):
         print(sample, kind, "separate payment voucher verified")
 
 
-def verify(folder, forms, sample, jar, browser=False, print_check=False):
+def verify(folder, forms, sample, jar, browser=False, print_check=False, reference=None):
     # Only execute the repository's own pure functions. Never run code from an archive.
     template = SOURCE.read_text(encoding="utf-8").replace(
         "__OFFLINE_OBLIGATIONS__", SOURCE.with_name("OfflinePartnerObligations.js").read_text(encoding="utf-8")).replace(
@@ -1566,7 +1566,7 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
                 allocated = sample == "allocate25"
                 verify_linked_returns(target, forms, print_check, allocated, jar)
                 import verify_household_2025
-                verify_household_2025.verify(target, allocated)
+                verify_household_2025.verify(target, allocated, reference)
             verify_member_receipts(target, forms, sample, data, print_check)
             verify_payroll_forms(target, forms, sample, data, print_check)
             verify_care(target, forms, sample, data, print_check)
@@ -1578,7 +1578,7 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
             if data["business"] and "J0" in data["lines"]["K1-01"]:
                 optional.add("B1")
             check(set(data["originals"]) == {k.split("-")[0] for k in transfers} | optional, "unused original")
-            if browser and sample in ("allocate25","direct-loss25","direct-split25","direct-cancel25","expense-llc25","expense-family25","expense-full25","expense-excess25","expense-zero25","expense-turn25","expense-profit25","four-loss25","five-loss25","ca-five-loss25","covered-loss25","split-mixed25","split-state25","split-us25","split-higher25","split-closing25","state-prior25","federal-prior25","only-ca25","only-us25","combined25","mixed25","offset25","annual-north25","annual-household25","service-north25","service-household25","surtaxes25","withheld25","operating25","payroll-credit25","payroll-extension25","payroll-household25","family25", "ocr-family25", "installments25", "wages25", "annual-due25", "fee-due25", "single25", "care25", "workpay25", "bank25", "ca-only25", "both-itemized25", "ocr-itemized25", "election25", "estimates25", "books25", "improvements25", "prior25", "basis25"):
+            if browser and sample in ("allocate25","allocate-south25","direct-loss25","direct-split25","direct-cancel25","expense-llc25","expense-family25","expense-full25","expense-excess25","expense-zero25","expense-turn25","expense-profit25","four-loss25","five-loss25","ca-five-loss25","covered-loss25","split-mixed25","split-state25","split-us25","split-higher25","split-closing25","state-prior25","federal-prior25","only-ca25","only-us25","combined25","mixed25","offset25","annual-north25","annual-household25","service-north25","service-household25","surtaxes25","withheld25","operating25","payroll-credit25","payroll-extension25","payroll-household25","family25", "ocr-family25", "installments25", "wages25", "annual-due25", "fee-due25", "single25", "care25", "workpay25", "bank25", "ca-only25", "both-itemized25", "ocr-itemized25", "election25", "estimates25", "books25", "improvements25", "prior25", "basis25"):
                 guide = Path(root) / "Start.html"
                 guide.write_bytes(page.encode("utf-8"))
                 test = Path(__file__).with_name("verify-offline-guide.cjs")
@@ -2376,6 +2376,8 @@ if __name__ == "__main__":
     cli.add_argument("--print-check", action="store_true", help="Compare printed widgets with originals using pypdfium2 and Pillow")
     cli.add_argument("--browser", action="store_true", help="Test offline guide interactions and downloads in Playwright Chromium")
     cli.add_argument("--pdfbox", type=Path, help="Optional Apache PDFBox 3.0.8 application JAR")
+    cli.add_argument("--open-tax-solver-archive", type=Path,
+                     help="Build the pinned 2025 OpenTaxSolver sources and compare synthetic household PDFs")
     opts = cli.parse_args()
     if opts.print_check:
         import pypdfium2 as pdfium
@@ -2392,7 +2394,14 @@ if __name__ == "__main__":
             check(scanned and scanned == (opts.folder / ("forms-" + base)).read_bytes(),
                   "Linked Windows OCR and deterministic run differ for " + key)
     check(len(samples) == len(set(samples)), "duplicate verification case")
-    cases = [(opts.folder, opts.forms, sample, opts.pdfbox, opts.browser, opts.print_check) for sample in samples]
+    references = {}
+    if opts.open_tax_solver_archive:
+        import household_reference_2025
+        references = household_reference_2025.prepare(opts.open_tax_solver_archive)
+        check(set(references) == {"annual-household25", "allocate25"} and
+              set(references).issubset(samples), "Expected both household reference cases")
+    cases = [(opts.folder, opts.forms, sample, opts.pdfbox, opts.browser, opts.print_check, references.get(sample))
+             for sample in samples]
     if opts.workers == 1:
         for case in cases:
             verify_case(case)

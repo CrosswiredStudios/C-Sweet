@@ -40,6 +40,8 @@ const PartnershipFiling=(()=>{
       us.push("Review payment obligations for each member in item K3 and box 20 code X.");
       ca.push("Review the member payment obligation checkbox in item D on each California K-1.");
     }
+    if(!BusinessActivity.nonfarm(data))
+      us.push("Check Schedule K lines 14a and 14c and each member’s box 14 against the nonfarm worksheet. Complete any required entries separately.");
     if(!data.activityShares) us.push("Complete Schedule K line 20c and box 20 code AJ for each member.");
     if(!data.memberReceipts) ca.push("Complete line 20c and any receipts supplement for every California member.");
     return {"1065":us,CA568:ca};

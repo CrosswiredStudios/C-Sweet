@@ -315,6 +315,10 @@ def validate(profile, business=False):
                 contact["source"] == f"https://www.ftb.ca.gov/forms/{year}/{year}-568-booklet.html" and
                 fields["CA568"]["phone"] == [3,38] and fields["CA568"]["email"] == [3,37],
                 "Check Form 568 authorized signer contact fields")
+        require(rules["nonfarmAllocation"] == {
+            "method":"review-gross-shares-v1",
+            "source":f"https://www.irs.gov/pub/irs-prior/i1065--{year}.pdf#page=44"
+        }, "Check nonfarm gross allocation comparison on the business activity review")
         require(rules["businessActivity"] == {
             "method":"single-ordinary-trade-v1",
             "source":f"https://www.irs.gov/pub/irs-prior/i1065--{profile['Year']}.pdf#page=60",
