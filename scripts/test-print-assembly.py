@@ -68,6 +68,20 @@ class AnnualPrintOrder(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate(self.profile)
 
+    def test_care_bands_and_form_capacity(self):
+        for key, bad in (("providerLimit", 3), ("fundRows", 7), ("method", "future"),
+                         ("creditPercent", [[60000, 12], [40000, 20], [None, 20]]),
+                         ("californiaPercent", [[None, 43]]), ("benefitLimit", 0)):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                copy = json.loads(json.dumps(self.profile))
+                copy["PersonalAssembly"]["dependentCare"][key] = bad
+                validate(copy)
+
+    def test_care_requires_schedule_p_limit(self):
+        del self.profile["CareFields"]["CAP"]["III5b"]
+        with self.assertRaises(ValueError):
+            validate(self.profile)
+
     def test_missing_deposit_account(self):
         self.rules["deposit"]["california"]["count"] += 1
         with self.assertRaisesRegex(ValueError, "direct deposit fields"):

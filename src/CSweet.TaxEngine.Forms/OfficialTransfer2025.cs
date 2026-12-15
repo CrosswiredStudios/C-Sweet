@@ -9,7 +9,7 @@ namespace CSweet.TaxEngine.Forms;
 
 public static partial class ReturnForms2026
 {
-    private const string OfficialPin = "0C1A52C7A09D2ADF83321F74EFE487CAA386EAAFAD6E1785E9AF8096B207836B";
+    private const string OfficialPin = "B64EA8219F28D1D8CBE9CD0154D1715EA53D12C0689FFA02B639D7F4FAEBA56F";
     private const string Witness = "CA-W2/1 ", WagePayments = "CA-W2/2 ", SchedulePayments = "CA-E/2 ";
 
     private const string ScheduleWitness = "CA-E/1 ", Roster = "CA-ROWS/1 ", EntityWitness = "CA-LLC/1 ";
@@ -353,8 +353,13 @@ public static partial class ReturnForms2026
             return new(copy.ToArray(), copy.Length, Encoding.UTF8.GetBytes(ReadSource(source, kind + ".plan.json")));
         }
         var originals = templates.Select(form => form.Split('-')[0]).Distinct().ToDictionary(kind => kind, Original);
-        // These optional forms are activated only by the private minimum tax review.
+        // These optional forms are activated only by the private tax and credit reviews.
+        var childLimits = evidence?.Children > 0 ? new
+        {
+            refundable = Limits.Refundable, floor = Limits.EarnedFloor, rateBps = Limits.EarnedRate * 10000
+        } : null;
         var supplemental = business ? null : new[] { "6251", "CAP", "S2" }
+            .Concat(childLimits == null ? [] : new[] { "2441", "CA3506", "S3" })
             .Where(kind => !originals.ContainsKey(kind)).ToDictionary(kind => kind, Original);
         var assembly = JsonSerializer.Deserialize<JsonElement>(ReadSource(source, "assembly.json"))
             .GetProperty(business ? "business" : "personal");
@@ -365,12 +370,13 @@ public static partial class ReturnForms2026
         {
             var deposit = assembly.GetProperty("deposit");
             var us = deposit.GetProperty("federal");
-            if (lines["1040"].GetValueOrDefault("35a") >= 2 * deposit.GetProperty("minimum").GetInt32())
+            // A private care credit can turn an original balance into a refund.
+            if (childLimits != null || lines["1040"].GetValueOrDefault("35a") >= 2 * deposit.GetProperty("minimum").GetInt32())
                 splitPlan = Encoding.UTF8.GetBytes(ReadSource(source, us.GetProperty("split").GetString() + ".plan.json"));
         }
         var data = JsonSerializer.Serialize(new
         {
-            partnershipReview, assembly, splitPlan, supplemental,
+            partnershipReview, assembly, splitPlan, supplemental, childLimits,
             rentalAllowanceStart = Limits.PassiveCeiling - Limits.PassiveMaximum / Limits.PassiveRate,
             stateOnlyScheduleA = lines.TryGetValue("A", out var scheduleA) &&
                 scheduleA["17"] <= (sheets.First(x => x.Kind == "1040").Get("status") == 2 ? Limits.JointStandard : Limits.SingleStandard),
@@ -393,9 +399,13 @@ public static partial class ReturnForms2026
             using var template = new StreamReader(TransferResource("html"));
             using var start = new StreamWriter(archive.CreateEntry("Start.html").Open(), new UTF8Encoding(false));
             using var writer = new StreamReader(TransferResource("js"));
+            using var settlement = new StreamReader(TransferResource("settlement.js"));
+            using var care = new StreamReader(TransferResource("care.js"));
             using var minimum = new StreamReader(TransferResource("minimum.js"));
             using var refund = new StreamReader(TransferResource("refund.js"));
             var html = template.ReadToEnd().Replace("__OFFLINE_PDF__", writer.ReadToEnd(), StringComparison.Ordinal)
+                .Replace("__OFFLINE_SETTLEMENT__", settlement.ReadToEnd(), StringComparison.Ordinal)
+                .Replace("__OFFLINE_CARE__", care.ReadToEnd(), StringComparison.Ordinal)
                 .Replace("__OFFLINE_MINIMUM_TAX__", minimum.ReadToEnd(), StringComparison.Ordinal)
                 .Replace("__OFFLINE_REFUND__", refund.ReadToEnd(), StringComparison.Ordinal)
                 .ReplaceLineEndings("\n");

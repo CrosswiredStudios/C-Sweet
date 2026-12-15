@@ -21,13 +21,14 @@ BLANKS = {"B":"f1040sb", "A":"f1040sa", "CAAdj":"ca540-ca", "B2":"f1065sb2", "B1
           "CA568":"ca568", "CAK1":"ca568-k-1", "8582":"f8582", "CA3801":"ca3801"}
 NS = "{http://ns.adobe.com/xfdf/}"
 ARCHIVE_TEST = "".join(Path(__file__).with_name(file).read_text(encoding="utf-8")
-                       for file in ["verify-refund.cjs", "verify-minimum-tax.cjs"]) + r"""
+                       for file in ["verify-refund.cjs", "verify-minimum-tax.cjs", "verify-care.cjs"]) + r"""
 const checkArchives=async(data,docs,person)=>{
     const pages=attachmentPages(data,person);
     const fs=require("node:fs");
     async function save(suffix,file) {
         fs.writeFileSync(process.argv[2]+suffix,Buffer.from(await file.arrayBuffer()));
     }
+    await checkCare(data,person,save);
     await checkMinimumTax(data,person,save);
     await checkRefund(data,docs,save);
     await save("",TaxPdf.bundle(data,docs,pages));
@@ -586,9 +587,9 @@ def verify_print_sets(target, sample, data, transfers, filled, render):
         if data["lines"]["CA568"]["B21"]:
             california.append("CA568-B21")
     else:
-        federal = [k for k in ("1040", "S1", "S1A", "S2", "S3", "A", "B", "E", "SE-primary", "SE-spouse", "6251",
+        federal = [k for k in ("1040", "S1", "S1A", "S2", "S3", "A", "B", "E", "SE-primary", "SE-spouse", "2441", "6251",
                    "EIC", "8812", "8995", "4562-A", "4562-B", "4562-C", "8582") if k in filled]
-        california = [k for k in ("CA540", "CAAdj", "CAP", "CA3801") if k in filled]
+        california = [k for k in ("CA540", "CAAdj", "CAP", "CA3506", "CA3801") if k in filled]
         if data["stateOnlyScheduleA"]:
             federal.remove("A")
             california.append("A")
@@ -841,6 +842,41 @@ def check_archive(target, data, filled, print_check):
         return {Path(p).name.removesuffix("-review.pdf"): archive.read(p) for p in attachments}
 
 
+def verify_care(target, forms, sample, data, print_check):
+    if sample not in ("care25", "care-low25", "improvements25", "ocr-improvements25"):
+        return
+    target = Path(str(target) + ".care")
+    transfers = json.loads(Path(str(target) + ".json").read_text(encoding="utf-8"))
+    filled = {}
+    sources = {**BLANKS, "2441": "f2441", "CA3506": "ca3506", "CAP": "ca540-p"}
+    with zipfile.ZipFile(target) as archive:
+        check(len(archive.namelist()) == len(transfers), "Unexpected care attachment")
+        for key, xml in transfers.items():
+            folder = "California" if key.startswith("CA") else "Federal"
+            filled[key] = archive.read(folder + "/" + key + "-review.pdf")
+            if key in {"2441", "CA3506", "CAP", "1040", "CA540", "8812", "S3"}:
+                original = (forms / (sources[key] + ".pdf")).read_bytes()
+                values = dict(unpack(et.fromstring(xml).find(NS+"fields")))
+                verify_filled(original, filled[key], values, key, print_check)
+    if sample == "care25":
+        for key, expected in {
+            "2441": {"f1_5[0]": "12-3456781", "f1_18[0]": 6000, "f1_27[0]": 5000, "f1_32[0]": 20,
+                     "f1_37[0]": 1000, "f2_14[0]": 1000, "f2_20[0]": 5000},
+            "S3": {"f1_04[0]": 1000, "f1_25[0]": 1000},
+            "1040": {"f2_12[0]": 1000, "f2_31[0]": 4854},
+            "CA3506": {"3506 - 1001": "123456789", "3506 - 1018": "123456781", "3506 - 1034": 6000,
+                       "3506 - 1053": 20, "3506 - 1055": 34, "3506 - 1058": 340, "3506 - 2021": 5000},
+            "CAP": {"540P-2012": 616, "540P-2016": 340, "540P-2017": 340, "540P-2018": 276},
+            "CA540": {"540_form_2037": 340, "540_form_5007": 1524},
+        }.items():
+            pdf = PdfReader(io.BytesIO(filled[key]), strict=True)
+            fields = {k.split(".")[-1]: v.get("/V", "") for k, v in pdf.get_fields().items()}
+            for name, value in expected.items():
+                check(fields[name] == str(value), f"Dependent care transfer {key} {name}")
+    verify_print_sets(target, sample + "-care", data, transfers, filled, print_check)
+    print(sample, "private care credit and settlement verified")
+
+
 def verify_minimum_tax(target, forms, sample, data, print_check):
     if sample not in ("single25", "family25", "bank25", "improvements25"):
         return
@@ -884,6 +920,8 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
     # Only execute the repository's own pure functions. Never run code from an archive.
     template = SOURCE.read_text(encoding="utf-8").replace(
         "__OFFLINE_PDF__", SOURCE.with_name("OfflineTaxPdf.js").read_text(encoding="utf-8")).replace(
+        "__OFFLINE_SETTLEMENT__", SOURCE.with_name("OfflineSettlement.js").read_text(encoding="utf-8")).replace(
+        "__OFFLINE_CARE__", SOURCE.with_name("OfflineDependentCare.js").read_text(encoding="utf-8")).replace(
         "__OFFLINE_MINIMUM_TAX__", SOURCE.with_name("OfflineMinimumTax.js").read_text(encoding="utf-8")).replace(
         "__OFFLINE_REFUND__", SOURCE.with_name("OfflineRefund.js").read_text(encoding="utf-8"))
     script = template.split("<script>")[1].split("</script>")[0]
@@ -922,6 +960,7 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
                                           k + "-review.pdf") for k in transfers}
             statements = check_archive(target, data, filled, print_check) if data["business"] else {}
             verify_print_sets(target, sample, data, transfers, filled | statements, print_check)
+            verify_care(target, forms, sample, data, print_check)
             verify_minimum_tax(target, forms, sample, data, print_check)
             import verify_deposit
             verify_deposit.verify(target, forms, sample, data, print_check)
@@ -930,7 +969,7 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
             if data["business"] and "J0" in data["lines"]["K1-01"]:
                 optional.add("B1")
             check(set(data["originals"]) == {k.split("-")[0] for k in transfers} | optional, "unused original")
-            if browser and sample in ("workpay25", "bank25", "ca-only25", "both-itemized25", "ocr-itemized25", "election25", "estimates25", "books25", "improvements25", "prior25", "basis25"):
+            if browser and sample in ("care25", "workpay25", "bank25", "ca-only25", "both-itemized25", "ocr-itemized25", "election25", "estimates25", "books25", "improvements25", "prior25", "basis25"):
                 guide = Path(root) / "Start.html"
                 guide.write_bytes(page.encode("utf-8"))
                 test = Path(__file__).with_name("verify-offline-guide.cjs")
@@ -1440,5 +1479,5 @@ if __name__ == "__main__":
             logging.getLogger("pypdfium2._helpers.document").setLevel(logging.ERROR)
     if opts.pdfbox:
         check(hashlib.sha512(opts.pdfbox.read_bytes()).hexdigest() == PDFBOX_SHA512, "Unrecognized PDFBox binary")
-    for sample in ["workpay25","tips25","overtime25","bank-cents25","high-cents25","bank25", "bank-loss25", "bank-threshold25", "high-131499-25", "high-131500-25", "high-180000-25", "fees25", "ca-only25", "both-itemized25", "federal-only25", "neither25", "roster25","election25","extension25", "estimates25", "rounded-payments25", "wages25", "family25", "single25", "household25", "qbi25", "north25", "south25", "loss25", "prior25", "released25", "partner-prior25", "members25", "payroll25", "earnings25", "cap25", "improvements25", "statement25", "books25", "negative-llc25", "basis25", "basis-0-25", "basis-3000-25", "basis-5000-25"] + (["ocr-workpay25","ocr-bank25", "ocr-itemized25", "ocr-family25", "ocr-activity25", "ocr-earnings25", "ocr-improvements25", "ocr-prior25", "ocr-basis25", "ocr-estimates25"] if opts.windows_ocr else []):
+    for sample in ["care25","care-low25","workpay25","tips25","overtime25","bank-cents25","high-cents25","bank25", "bank-loss25", "bank-threshold25", "high-131499-25", "high-131500-25", "high-180000-25", "fees25", "ca-only25", "both-itemized25", "federal-only25", "neither25", "roster25","election25","extension25", "estimates25", "rounded-payments25", "wages25", "family25", "single25", "household25", "qbi25", "north25", "south25", "loss25", "prior25", "released25", "partner-prior25", "members25", "payroll25", "earnings25", "cap25", "improvements25", "statement25", "books25", "negative-llc25", "basis25", "basis-0-25", "basis-3000-25", "basis-5000-25"] + (["ocr-workpay25","ocr-bank25", "ocr-itemized25", "ocr-family25", "ocr-activity25", "ocr-earnings25", "ocr-improvements25", "ocr-prior25", "ocr-basis25", "ocr-estimates25"] if opts.windows_ocr else []):
         verify(opts.folder, opts.forms, sample, opts.pdfbox, opts.browser, opts.print_check)

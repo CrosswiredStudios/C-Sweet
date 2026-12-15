@@ -328,6 +328,15 @@ def bindings(kind, raw, review):
         widget(key, *entry)
         if any(label != key and name == result[key][0] for label, (name, _) in result.items()):
             raise ValueError("Minimum tax field overlaps another line on " + kind)
+    for key, entry in PROFILE["CareFields"].get(kind, {}).items():
+        widget(key, *entry)
+        if any(label != key and name == result[key][0] for label, (name, _) in result.items()):
+            raise ValueError("Care field overlaps another line on " + kind)
+    if kind == "CA3506":
+        for i, (name, state) in enumerate(PROFILE["CareOrganizations"]):
+            register("organization" + str(i), name, state)
+            if not result["organization" + str(i)][1].startswith("Organization"):
+                raise ValueError("Check provider type")
     for key, entry in PROFILE["DepositFields"].get(kind, {}).items():
         widget(key, *entry)
     return result

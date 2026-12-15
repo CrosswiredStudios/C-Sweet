@@ -72,6 +72,7 @@ async function verify(page, sample) {
         await page.locator("#amtTrade").selectOption("none");
     }
     const error = page.locator("#error");
+    if(sample==="care25") return verifyCare(page);
     if (sample === "workpay25") {
         assert.match(await page.locator("#activity").innerText(),/One tipped employer/);
         const payroll=page.locator("#checks label").filter({hasText:"FLSA"}).locator("input");
@@ -468,6 +469,83 @@ async function verify(page, sample) {
     assert.equal(await page.locator("input:checked").count(), 0);
 }
 
+async function verifyCare(page) {
+    const review=page.locator("#review"), output=page.locator("#result");
+    for(const item of await page.locator("#checks input").all()) await item.check();
+    await page.locator("#applyFederal").fill("3600");
+    await page.locator("#confirmApplied").check();
+    await page.locator("#careUse").check();
+    await review.click();
+    assert.match(await page.locator("#error").innerText(),/recipient/);
+    await page.locator("#careOwner0").selectOption("primary");
+    await page.locator("#careOwner1").selectOption("spouse");
+    await page.locator("#careBenefits").fill("1000");
+    await page.locator("#carePlan").fill("5000");
+    for(const i of [0,1]) {
+        await page.locator("#careChild"+i).check();
+        await page.locator("#carePaid"+i).fill(i?"2000":"7000");
+        await page.locator("#careCovered"+i).fill(i?"0":"1000");
+        await page.locator("#careProvider"+i).fill(i?"3501":"5500");
+    }
+    await review.click();
+    assert.match(await page.locator("#error").innerText(),/Provider payments/);
+    await page.locator("#careProvider1").fill("3500");
+    assert.match(await page.locator("#balances").innerText(),/4,854.*1,524/);
+    assert.equal(await page.locator("#applyFederal").inputValue(),"");
+    assert(!(await page.locator("#acceptCare").isChecked()));
+    await page.locator("#acceptCare").check();
+    await review.click();
+    assert.equal(await page.locator("#error").innerText(),"");
+    assert(!(await saveForm(page,"2441")).includes("Example Center"));
+    await page.locator("#personal").check();
+    const fields=await page.locator("#identity input").all();
+    const values=["Test","Gray","123456789","1980-03-10","A","Writing",
+        "Demo","Sample","234567890","1985-04-07","","Sales",
+        "77 Example Street","","Sacramento","95814","Sacramento",
+        "First","Child","345678901","2015-01-07","Child","Second","Child","456789012","2016-01-07","Child",
+        "Example Center 1","123456781","1 Cedar St","Fresno","93701","5595550123",
+        "Example Center 2","234567892","2 Cedar St","Fresno","93701","5595550124"];
+    assert.equal(fields.length,values.length);
+    for(const [i,field] of fields.entries()) await field.fill(values[i]);
+    await review.click();
+    assert.equal(await page.locator("#error").innerText(),"");
+    assert.match(await saveForm(page,"2441"),/12-3456781/);
+    assert.match(await saveForm(page,"CA3506"),/234567892/);
+    await saveForm(page,"2441",true);
+    await saveForm(page,"CA3506",true);
+    await savePrint(page,"US",7);
+    await savePrint(page,"CA",19);
+    assert((await saveBundle(page,false)).includes("California/CA3506-review.pdf"));
+    const provider=await page.locator("#careIdentity input[type=password]").first().elementHandle();
+    await page.locator("#careBenefits").fill("5001");
+    assert(await output.isHidden());
+    assert.equal(await provider.evaluate(e=>e.value),"");
+    await review.click();
+    assert.match(await page.locator("#error").innerText(),/taxable/);
+    // Correct the benefits, then reduce the California credit with an ISO.
+    // Check the revised documents, not only the standalone worksheets.
+    await page.locator("#personal").uncheck();
+    await page.locator("#careBenefits").fill("1000");
+    await page.locator("#amtOptions").check();
+    await page.locator("#amtPrice1").fill("10");
+    await page.locator("#amtValue1").fill("49");
+    await page.locator("#amtShares1").fill("1000");
+    assert.match(await page.locator("#balances").innerText(),/4,854.*1,427/);
+    assert.match(await page.locator("#dependentCare").innerText(),/California .*243/);
+    await page.locator("#acceptMinimum").check();
+    await page.locator("#acceptCare").check();
+    await review.click();
+    assert.equal(await page.locator("#error").innerText(),"");
+    assert.match(await saveForm(page,"CAP"),/243/);
+    assert.match(await saveForm(page,"CA540"),/1427/);
+    await savePrint(page,"CA",19);
+    await page.locator("#clear").click();
+    assert.equal(await page.locator("#careIdentity input").count(),0);
+    assert.equal(await page.locator("#careBenefits").count(),0);
+    assert.match(await page.locator("#balances").innerText(),/3,854.*1,184/);
+    assert.equal(await page.locator("#downloads button").count(),0);
+}
+
 async function verifyMinimumTax(page) {
     const review=page.locator("#review"), consent=page.locator("#acceptMinimum");
     await page.locator("#applyFederal").fill("7000");
@@ -484,6 +562,9 @@ async function verifyMinimumTax(page) {
     assert.equal(await page.locator("#applyCalifornia").count(),0);
     assert(!(await consent.isChecked()));
     await consent.check();
+    // Schedule P also limits the care credit. An AMT edit requires both reviews.
+    assert(!(await page.locator("#acceptCare").isChecked()));
+    await page.locator("#acceptCare").check();
     await review.click();
     assert.equal(await page.locator("#error").innerText(),"");
     assert.match(await page.locator("#balances").innerText(),/4,607.*balance .*93/);
@@ -501,6 +582,9 @@ async function verifyMinimumTax(page) {
     await page.locator("#amtOptions").uncheck();
     assert.equal(await page.locator("#amtPrice1").count(),0);
     await consent.check();
+    // Schedule P also limits the care credit. An AMT edit requires both reviews.
+    assert(!(await page.locator("#acceptCare").isChecked()));
+    await page.locator("#acceptCare").check();
     await review.click();
     assert.equal(await page.locator("#error").innerText(),"");
     assert.equal(await page.locator("#documents details").filter({hasText:"Form 6251"}).count(),0);
@@ -569,7 +653,7 @@ async function verifyRefund(page,identity) {
 
 async function main() {
     const [, , file, sample] = process.argv;
-    assert(["workpay25","bank25","ca-only25","both-itemized25","ocr-itemized25","estimates25", "books25", "election25", "improvements25", "prior25", "basis25"].includes(sample));
+    assert(["care25","workpay25","bank25","ca-only25","both-itemized25","ocr-itemized25","estimates25", "books25", "election25", "improvements25", "prior25", "basis25"].includes(sample));
     const browser = await chromium.launch({executablePath:process.env.CSWEET_TEST_CHROMIUM || undefined});
     try {
         const page = await browser.newPage({offline:true, serviceWorkers:"block"});

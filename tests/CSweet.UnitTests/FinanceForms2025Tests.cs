@@ -58,6 +58,31 @@ public sealed partial class BankAccountsRenderingTests
 
     [Theory]
     [Trait("Category", "AgentHarness")]
+    [InlineData("care25", 90000)]
+    [InlineData("care-low25", 60000)]
+    public void Finance2025TwoWagePhotosOpenPrivateCareReview(string sample, int wages)
+    {
+        string packet = Reply2025(sample);
+        var folder = Environment.GetEnvironmentVariable("CSWEET_TEST_PACKET_DIR");
+        var output = ReturnForms2026.CreateOfficialTransfer("personal 2025", packet);
+        using var zip = new ZipArchive(new MemoryStream(output));
+        using var reader = new StreamReader(zip.GetEntry("Start.html")!.Open());
+        string html = reader.ReadToEnd();
+        using var data = System.Text.Json.JsonDocument.Parse(html.Split("<script type=\"application/json\" id=\"source\">")[1].Split("</script>")[0]);
+        var root = data.RootElement;
+        Assert.Equal(wages, root.GetProperty("lines").GetProperty("1040").GetProperty("1z").GetInt32());
+        Assert.Equal(2, root.GetProperty("kids").GetInt32());
+        Assert.Equal("work-related-care-v1", root.GetProperty("assembly").GetProperty("dependentCare").GetProperty("method").GetString());
+        Assert.Equal(1700, root.GetProperty("childLimits").GetProperty("refundable").GetDecimal());
+        foreach (var key in new[] { "2441", "CA3506", "S3" })
+            Assert.False(root.GetProperty("lines").TryGetProperty(key, out _));
+        Assert.Equal(2, root.GetProperty("jobs").GetArrayLength());
+        Assert.Contains("Form 2441 and California FTB 3506", packet);
+        if (folder is { Length: > 0 }) File.WriteAllBytes(Path.Combine(folder, $"official-{sample}.zip"), output);
+    }
+
+    [Theory]
+    [Trait("Category", "AgentHarness")]
     [InlineData("single25", 3)]
     [InlineData("wages25", 3)]
     [InlineData("family25", 5)]
@@ -78,6 +103,9 @@ public sealed partial class BankAccountsRenderingTests
         Assert.DoesNotContain("__OFFLINE_PDF__", page);
         Assert.DoesNotContain("__OFFLINE_REFUND__", page);
         Assert.DoesNotContain("__OFFLINE_MINIMUM_TAX__", page);
+        Assert.DoesNotContain("__OFFLINE_CARE__", page);
+        Assert.DoesNotContain("__OFFLINE_SETTLEMENT__", page);
+        Assert.Contains("DependentCare.mount(", page);
         Assert.Contains("MinimumTax.mount(", page);
         Assert.Contains("TaxRefund.mount(", page);
         Assert.Contains("TaxPdf.bundle(data,docs,attachments)", page);
@@ -97,13 +125,14 @@ public sealed partial class BankAccountsRenderingTests
             .Select(e => e.GetString()));
         var us = assembly.GetProperty("federal").EnumerateArray().ToArray();
         Assert.Equal("1040", us.First().GetProperty("kind").GetString());
-        Assert.Equal(new[] { "01","1A","02","03","07","08","13","17","32","43","47","55","56","179","858" },
+        Assert.Equal(new[] { "01","1A","02","03","07","08","13","17","21","32","43","47","55","56","179","858" },
             us.Skip(1).Select(row => row.GetProperty("sequence").GetString()));
         Assert.Equal(6, assembly.GetProperty("state")[0].GetProperty("pages").GetInt32());
         var minimum = assembly.GetProperty("minimumTax");
         Assert.Equal("ordinary-income-v1", minimum.GetProperty("method").GetString());
         var extra = data.RootElement.GetProperty("supplemental");
-        Assert.Equal(new[] { "6251", "CAP", "S2" }, extra.EnumerateObject().Select(p => p.Name));
+        Assert.Equal(count == 5 ? new[] { "6251", "CAP", "S2", "2441", "CA3506", "S3" }
+            : new[] { "6251", "CAP", "S2" }, extra.EnumerateObject().Select(p => p.Name));
         foreach (var (key, pages) in new[] { ("6251", 2), ("CAP", 4), ("S2", 2) })
         {
             var form = extra.GetProperty(key);
@@ -204,6 +233,85 @@ public sealed partial class BankAccountsRenderingTests
     // fixtures keep the same cases executable in a standalone client checkout.
     private static string Reply2025(string name) => FormReply(name, name switch
     {
+        "care25" => """
+        # 2025 form drafts · personal 2025
+        Incomplete review copy only. Do not file, sign or issue. This snapshot stays in chat. Regenerate after edits.
+        Check the current instructions, missing lines, attachments, names, identifiers and elections offline. Blank fields are unresolved or outside this calculation.
+        Tax rules · 2025 revision 7 · 16AEDFE852D4298E8286B253EF3738E0B515DCEDDF8F72C7731D7D9CD5DCC31B
+        Check all identifying fields, dependent details, elections, digital assets, qualified business income, EITC, credits, estimated penalties, refund instructions and signatures separately. California or other state returns may require further schedules.
+        Form 1040 · joint. Check age, blindness, dependents, income classifications, deduction eligibility, credit limits, AMT, NIIT and Additional Medicare Tax.
+        Reconcile 6,000.00 USD of payments before the additional child credit.
+        Federal payments · 25a 6,000.00 USD · 25b 0.00 USD · 25c 0.00 USD · 25d 6,000.00 USD · 26 0.00 USD.
+        Extract the official forms kit from Finance. Open Start.html offline, verify the assumptions and save editable review PDFs in the updated guide. Enter identity details only on your private device. Never send names, tax IDs or bank numbers here.
+        Check Form 1040 and California Form 540 against the original W-2 records (2 expected). Review the attachment instructions and compare every printed checkbox and repeated field.
+        Check each W-2 box 10 and work-related care receipts. Use the private child care review in the current Start.html for Form 2441 and California FTB 3506. Keep provider names, addresses and tax IDs offline. This estimate precedes care credits and minimum tax. If the review is missing, stop and check the agency instructions.
+        Finish any missing fields and attachments, review signatures and check the required filing channel. This download does not file a return.
+        CA-W2/1 2 50000.00,3000.00,50000.00,900.00 40000.00,3000.00,40000.00,900.00
+        Download in Finance. The private ZIP contains federal PDF drafts and separate state worksheets.
+        ```text
+        CSWEET-2025/1
+        8812 1=90000 2d=0 3=90000 4=2 5=4400 6=0 7=0 8=4400 9=400000 10=0 11=0 12=4400 13=6546 14=4400 16a=0
+        1040 status=2 1a=90000 1z=90000 2b=0 8=0 9=90000 10=0 11a=90000 11b=90000 12e=31500 13b=0 14=31500 15=58500 16=6546 18=6546 19=4400 21=4400 22=2146 23=0 24=2146 25a=6000 25b=0 25c=0 25d=6000 26=0 28=0 27a=0 32=0 33=6000 34=3854
+        END
+        ```
+        ## State worksheet · CA
+        CSWEET-STATE/1 CA resident california STATE federal=90000 sub=0 add=0 agi=90000 deduction=11412 basis=78588 regular=1872 credits=1256 health=0 other=0 tax=616 paid=1800 over=1184 due=0 wages=90000 withheld=1800 dependents=2 taxpayers=2
+        2025 · 1040 · joint · Review only. Verify state adjustments, taxes and payments separately.
+
+        ### [CA authority](https://www.ftb.ca.gov/forms/) · 2025 · resident
+        Resident reconciliation · joint. Federal AGI 90,000.00 USD less 0.00 USD plus 0.00 USD gives state AGI 90,000.00 USD.
+        Deduction 11,412.00 USD · taxable 78,588.00 USD · credits 1,256.00 USD · other tax 0.00 USD.
+        Form 540 · line 19 78,588.00 USD · line 31 1,872.00 USD · behavioral health tax 0.00 USD. Verify Schedule CA, standard or itemized deduction, exemption phaseout, coverage and other taxes.
+        Reconcile resident and source income, part-year dates, additions, subtractions, credits and local tax.
+        - base · 78,588.00 USD
+        - credits · 1,256.00 USD
+        - additional · 0.00 USD
+        - tax · 616.00 USD
+        - paid · 1,800.00 USD
+        Using your reviewed state liability and payments
+        Potential overpayment 1,184.00 USD before offsets and elections
+        End of review · personal 2025 · 1 state worksheets
+        """,
+        "care-low25" => """
+        # 2025 form drafts · personal 2025
+        Incomplete review copy only. Do not file, sign or issue. This snapshot stays in chat. Regenerate after edits.
+        Check the current instructions, missing lines, attachments, names, identifiers and elections offline. Blank fields are unresolved or outside this calculation.
+        Tax rules · 2025 revision 7 · 16AEDFE852D4298E8286B253EF3738E0B515DCEDDF8F72C7731D7D9CD5DCC31B
+        Check all identifying fields, dependent details, elections, digital assets, qualified business income, EITC, credits, estimated penalties, refund instructions and signatures separately. California or other state returns may require further schedules.
+        Complete Schedule EIC for the verified qualifying children before filing. Check any Form 8862 requirement.
+        Form 1040 · joint. Check age, blindness, dependents, income classifications, deduction eligibility, credit limits, AMT, NIIT and Additional Medicare Tax.
+        Reconcile 6,000.00 USD of payments before the additional child credit.
+        Federal payments · 25a 6,000.00 USD · 25b 0.00 USD · 25c 0.00 USD · 25d 6,000.00 USD · 26 0.00 USD.
+        Extract the official forms kit from Finance. Open Start.html offline, verify the assumptions and save editable review PDFs in the updated guide. Enter identity details only on your private device. Never send names, tax IDs or bank numbers here.
+        Check Form 1040 and California Form 540 against the original W-2 records (2 expected). Review the attachment instructions and compare every printed checkbox and repeated field.
+        Check each W-2 box 10 and work-related care receipts. Use the private child care review in the current Start.html for Form 2441 and California FTB 3506. Keep provider names, addresses and tax IDs offline. This estimate precedes care credits and minimum tax. If the review is missing, stop and check the agency instructions.
+        Finish any missing fields and attachments, review signatures and check the required filing channel. This download does not file a return.
+        CA-W2/1 2 35000.00,3000.00,35000.00,900.00 25000.00,3000.00,25000.00,900.00
+        Download in Finance. The private ZIP contains federal PDF drafts and separate state worksheets.
+        ```text
+        CSWEET-2025/1
+        8812 1=60000 2d=0 3=60000 4=2 5=4400 6=0 7=0 8=4400 9=400000 10=0 11=0 12=4400 13=2946 14=2946 16a=1454 count=2 16b=3400 17=1454 18a=60000 19=57500 20=8625 27=1454
+        1040 status=2 1a=60000 1z=60000 2b=0 8=0 9=60000 10=0 11a=60000 11b=60000 12e=31500 13b=0 14=31500 15=28500 16=2946 18=2946 19=2946 21=2946 22=0 23=0 24=0 25a=6000 25b=0 25c=0 25d=6000 26=0 28=1454 27a=928 32=2382 33=8382 34=8382
+        END
+        ```
+        ## State worksheet · CA
+        CSWEET-STATE/1 CA resident california STATE federal=60000 sub=0 add=0 agi=60000 deduction=11412 basis=48588 regular=750 credits=1256 health=0 other=0 tax=0 paid=1800 over=1800 due=0 wages=60000 withheld=1800 dependents=2 taxpayers=2
+        2025 · 1040 · joint · Review only. Verify state adjustments, taxes and payments separately.
+
+        ### [CA authority](https://www.ftb.ca.gov/forms/) · 2025 · resident
+        Resident reconciliation · joint. Federal AGI 60,000.00 USD less 0.00 USD plus 0.00 USD gives state AGI 60,000.00 USD.
+        Deduction 11,412.00 USD · taxable 48,588.00 USD · credits 1,256.00 USD · other tax 0.00 USD.
+        Form 540 · line 19 48,588.00 USD · line 31 750.00 USD · behavioral health tax 0.00 USD. Verify Schedule CA, standard or itemized deduction, exemption phaseout, coverage and other taxes.
+        Reconcile resident and source income, part-year dates, additions, subtractions, credits and local tax.
+        - base · 48,588.00 USD
+        - credits · 1,256.00 USD
+        - additional · 0.00 USD
+        - tax · 0.00 USD
+        - paid · 1,800.00 USD
+        Using your reviewed state liability and payments
+        Potential overpayment 1,800.00 USD before offsets and elections
+        End of review · personal 2025 · 1 state worksheets
+        """,
         "single25" => """
         # 2025 form drafts · personal 2025
         Incomplete review copy only. Do not file, sign or issue. This snapshot stays in chat. Regenerate after edits.

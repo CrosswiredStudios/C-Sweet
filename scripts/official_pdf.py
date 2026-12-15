@@ -113,6 +113,10 @@ def compile_plan(kind, raw, bindings):
                 fields=fields)
     for key, field in fields.items():
         if field.get("comb"):
+            if kind == "CA3506" and key in ("7", "9"):
+                require(field["limit"] == 2 and all(31 <= w["w"] <= 33 for w in field["widgets"]),
+                        "Care percentage cells")
+                continue
             if kind in ("1040", "8888") and re.fullmatch(r"(route|account)[123]", key):
                 cells = 9 if key.startswith("route") else 17
                 require(field["limit"] == cells and

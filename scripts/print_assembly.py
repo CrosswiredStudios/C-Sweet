@@ -68,6 +68,32 @@ def validate_minimum_tax(profile, rules):
         require(any(row["kind"] == doc and not row.get("keep") for row in rows), "Missing minimum tax form")
 
 
+def validate_care(profile, rules):
+    policy = rules["dependentCare"]
+    require(policy["method"] == "work-related-care-v1", "Unreviewed care method")
+    require(all(type(policy[k]) is int and 0 < policy[k] <= 1000000
+                for k in ("ageLimit", "one", "multiple", "benefitLimit", "providerLimit", "fundRows"))
+            and policy["ageLimit"] <= 18 and policy["one"] <= policy["multiple"], "Invalid care limits")
+    for key in ("creditPercent", "californiaPercent"):
+        table = policy[key]
+        require(table and (table[-1][0] is None) == (key == "creditPercent"), "Check care credit ceiling")
+        previous = 0
+        for i, (ceiling, percent) in enumerate(table):
+            require(type(percent) is int and 10 <= percent <= 99 and
+                    ((ceiling is None and i == len(table)-1) or type(ceiling) is int and ceiling > previous),
+                    "Check care credit bands")
+            previous = ceiling
+    fields = profile["CareFields"]
+    require(len(profile["CareOrganizations"]) == policy["providerLimit"] and
+            all("paid"+str(i) in fields[doc] for doc in ("2441", "CA3506") for i in range(policy["providerLimit"]))
+            and all("funds"+str(i) in fields["CA3506"] for i in range(policy["fundRows"])), "Invalid care row count")
+    for doc, keys in (("2441", "3 6 8 9c 10 11 22no 25 26 31"), ("CA3506", "3 7 9 12 26 32 33"),
+                      ("S3", "2 8"), ("1040", "20"), ("CAP", "III1 III2 III3 III5a III5b III5c"), ("CA540", "40")):
+        require(set(keys.split()) <= set(fields[doc]), "Missing care credit transfer")
+        rows = rules["state" if doc.startswith("CA") else "federal"]
+        require(any(row["kind"] == doc and not row.get("keep") for row in rows), "Missing care form")
+
+
 def validate(profile, business=False):
     rules = profile["BusinessAssembly" if business else "PersonalAssembly"]
     us, state = rules["federal"], rules["state"]
@@ -115,6 +141,7 @@ def validate(profile, business=False):
         return rules
     validate_deposit(profile, rules)
     validate_minimum_tax(profile, rules)
+    validate_care(profile, rules)
     exempt = rules["federalCopyExceptions"]
     require(len(set(exempt)) == len(exempt) and set(exempt) <= {r["kind"] for r in us[1:]}
             and rules["stateOnlyItemization"] in exempt, "Invalid state attachment rule")

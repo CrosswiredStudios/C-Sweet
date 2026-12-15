@@ -63,48 +63,6 @@ const MinimumTax = (() => {
     return {...adjustments,"14":sum,"15":taxable,"17":excluded,"19":base,"21":base,
       "22":exempt,"23":net,"24":tentative,"25":c["31"],"26":positive(tentative-c["31"])};
   }
-  function settleFederal(lines,form) {
-    const tax=form["11"];
-    if(!tax) return;
-    lines["6251"]=form;
-    lines.S2={...lines.S2,"2":tax,"3":tax};
-    const f=lines["1040"]={...lines["1040"],"17":tax};
-    f["18"]=f["16"]+tax;
-    // Schedule 8812 credit limit worksheet A. The permitted Schedule 3
-    // extension payment is outside the worksheet's credit offsets.
-    if(lines["8812"]) {
-      const child=lines["8812"]={...lines["8812"],"13":f["18"]};
-      f["19"]=f["21"]=child["14"]=Math.min(child["12"],child["13"]);
-      const unused=child["12"]-child["14"];
-      if(unused) {
-        child["16a"]=unused;
-        child["17"]=Math.min(unused,child["16b"]);
-        child["27"]=Math.min(child["17"],child["20"]);
-      } else {
-        for(const key of ["16a","count","16b","17","18a","19","20","27"]) delete child[key];
-      }
-      f["28"]=child["27"]||0;
-    }
-    f["22"]=positive(f["18"]-f["21"]);
-    f["24"]=f["22"]+(f["23"]||0);
-    f["32"]=f["27a"]+f["28"]+(f["31"]||0);
-    f["33"]=f["25d"]+(f["26"]||0)+f["32"];
-    for(const key of ["34","35a","37"]) delete f[key];
-    if(f["33"]>f["24"]) f["34"]=f["35a"]=f["33"]-f["24"];
-    if(f["33"]<f["24"]) f["37"]=f["24"]-f["33"];
-  }
-  function settleCalifornia(lines,form) {
-    const tax=form["26"];
-    // A line 10 adjustment above the exemption requires the schedule
-    // even when the tentative tax does not exceed the regular tax.
-    if(!tax && !(form["10"] && form["21"]>form["22"])) return;
-    lines.CAP=form;
-    const c=lines.CA540={...lines.CA540,"61":tax};
-    c["64"]=c["48"]+tax;
-    for(const key of ["97","99","100","111","114","115"]) delete c[key];
-    if(c["95"]>=c["64"]) c["97"]=c["99"]=c["115"]=c["95"]-c["64"];
-    else c["100"]=c["111"]=c["114"]=c["64"]-c["95"];
-  }
   function calculate(base,exercises,trade) {
     const rules=base.assembly.minimumTax;
     if(base.business || rules?.method!=="ordinary-income-v1" || base.lines["6251"] || base.lines.CAP ||
@@ -116,14 +74,7 @@ const MinimumTax = (() => {
     const ca=california(lines,status,rules.california,iso,excluded);
     if(![...Object.values(us),...Object.values(ca)].every(Number.isSafeInteger))
       throw Error("Check the minimum tax inputs and return edition.");
-    settleFederal(lines,us);
-    settleCalifornia(lines,ca);
-    const originals={...base.originals};
-    for(const doc of ["S2","6251","CAP"]) if(lines[doc] && !originals[doc]) {
-      if(!base.supplemental[doc]) throw Error("Missing minimum tax form. Get a new kit.");
-      originals[doc]=base.supplemental[doc];
-    }
-    return {data:{...base,lines,originals},us,ca,iso};
+    return {data:HouseholdTax.project(base,us,ca,null),us,ca,iso};
   }
   function mount(box,base,put,money,changed) {
     const rules=base.assembly.minimumTax.california;
@@ -210,8 +161,7 @@ const MinimumTax = (() => {
         put(result,"p","Minimum tax income "+money(baseAmount)+" · Exemption "+money(exempt)+
           " · Tentative tax "+money(tentative)+" · Regular tax "+money(regular)+" · Added tax "+money(tax));
       }
-      if(us["11"] && data.kids) put(result,"p","Revised child credit "+money(data.lines["1040"]["19"])+" · Refundable portion "+money(data.lines["1040"]["28"]));
-      changed(data);
+      changed(projection);
     }
     box.addEventListener("input",update);
     // Adding or removing a row must also invalidate an existing print set.

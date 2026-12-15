@@ -24,6 +24,14 @@ async function checkMinimumTax(base,person,save) {
     assert.equal(project(0,{kind:"owned",receipts:"1000000",income:"5000"}).ca["17"],0);
     assert.equal(project(0,{kind:"owned",receipts:"999999.99",income:"5000"}).ca["17"],5000);
   }
+  if(["basis25","prior25","loss25"].includes(sample)) {
+    const adjusted=project(300000).data.lines;
+    for(const key of ["8582","CA3801"]) {
+      assert(Object.values(original[key]).some(x=>!Number.isInteger(x)));
+      assert.deepEqual(adjusted[key],original[key]);
+    }
+    assert(adjusted["6251"]["11"]>0);
+  }
   if(sample==="ca-only25") {
     assert.equal(regular.us["2a"],31500);
     assert.equal(regular.ca["3"],6400);

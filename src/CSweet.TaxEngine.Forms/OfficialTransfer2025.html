@@ -40,7 +40,7 @@ header{color:white;background:#103945}h1{font-size:clamp(24px,5vw,36px);line-hei
 <p class="brief" id="balances"></p><div id="activity"></div></section>
 <section><h2>2 &nbsp; Confirm the filing assumptions</h2>
 <p>Stop if any statement is inaccurate or uncertain. Use the complete agency instructions or get help with exceptions.</p>
-<div id="minimumTax"></div><div id="checks"></div><div id="lossExceptions"></div><div id="federalQuestions"></div><div id="californiaQuestions"></div><div id="refundChoices"></div></section>
+<div id="minimumTax"></div><div id="dependentCare"></div><div id="checks"></div><div id="lossExceptions"></div><div id="federalQuestions"></div><div id="californiaQuestions"></div><div id="refundChoices"></div></section>
 <section id="profile"><h2>3 &nbsp; Choose how to add personal details</h2>
 <p>Keep identity, bank details and IP PINs out of chat. The default option leaves identity fields for you to enter directly in the PDFs. No information is sent by this page.</p>
 <label><input id="personal" type="checkbox">Also include identity in the unencrypted PDFs, ZIP and data downloads on this device. I am using a private computer and can keep those files secure.</label>
@@ -70,7 +70,9 @@ header{color:white;background:#103945}h1{font-size:clamp(24px,5vw,36px);line-hei
 "use strict";
 __OFFLINE_PDF__
 __OFFLINE_REFUND__
+__OFFLINE_SETTLEMENT__
 __OFFLINE_MINIMUM_TAX__
+__OFFLINE_CARE__
 function template(doc) {return doc.split("-")[0];}
 function memberCopy(kind,index) {return kind+"-"+String(index+1).padStart(2,"0");}
 function displayEin(value) {
@@ -574,6 +576,7 @@ function prepare(data, person, paymentReview, election, answers, state, family) 
     if (data.owners.length) flag("E","27no");
     data.owners.forEach((_,i)=>add("E","P"+"ABCD"[i]+"kind","P"));
   }
+  DependentCare.entries(data,person,add);
   if (!person) return docs;
   const used = new Set();
   function validate(p,child) {
@@ -644,7 +647,7 @@ function prepare(data, person, paymentReview, election, answers, state, family) 
   return docs;
 }
 function xfdf(doc,entries) {
-  const escape = v => v.replaceAll("&","&amp;").replaceAll('"',"&quot;").replaceAll("<","&lt;").replaceAll(">","&gt;");
+  const escape = v => v.replaceAll("&","&amp;").replaceAll('"',"&quot;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll("\r","&#13;");
   const root = new Map();
   for (const {name,value} of entries) {
     let node = root;
@@ -859,10 +862,10 @@ function printAttachment(render) {
 function start() {
   const el = id => document.getElementById(id);
   const base = JSON.parse(el("source").textContent);
-  let data=base, minimum;
+  let data=base, minimum, care;
   const put = (p,tag,text) => {const a=document.createElement(tag);a.textContent=text;p.append(a);return a;};
   const money = n => n.toLocaleString("en-US",{style:"currency",currency:"USD"});
-  let checks, elections;
+  let checks, elections, careCheck;
   if(data.business) {
     checks=businessSummary(data,el,put,money);
     el("finish").replaceChildren();
@@ -878,14 +881,23 @@ function start() {
     }
     const fed=data.lines["1040"], ca=data.lines.CA540;
     const balance=(refund,due) => due ? "balance "+money(due) : "overpayment "+money(refund || 0);
-    minimum=MinimumTax.mount(el("minimumTax"),base,put,money,next=>{
+    let projection;
+    function refresh() {
+      const next=care ? care.display(projection) : projection?.data;
       data=next||base;
       el("refundChoices").replaceChildren();
       elections=next ? refundChoices(data,el("refundChoices"),put,money) : null;
       const us=data.lines["1040"], state=data.lines.CA540;
       el("balances").textContent=next ? "Federal "+balance(us["35a"],us["37"])+" · California "+balance(state["115"],state["114"])+" · Before any penalties or interest" :
-        "Complete the minimum tax review in step 2 to see your balances.";
+        "Complete the minimum tax and credit reviews in step 2 to see your balances.";
+      elections?.reset();
+      if(el("acceptCare")) el("acceptCare").checked=false;
+    }
+    if(base.kids) care=DependentCare.mount(el("dependentCare"),base,put,money,group,refresh);
+    minimum=MinimumTax.mount(el("minimumTax"),base,put,money,next=>{
+      projection=next;
       if(el("acceptMinimum")) el("acceptMinimum").checked=false;
+      refresh();
     });
     const payments=data.prepayments;
     if(payments.Federal || payments.FederalExtension || payments.Estimates || payments.Applied || payments.Extension) {
@@ -898,19 +910,23 @@ function start() {
     }
     const hasE=!!data.lines.E;
     checks=[
-      "I reviewed both minimum tax worksheets and all option exercises. No special exemption for a child under 24, mortgage adjustment, other preference, related adjustment, foreign or prior minimum tax credit, or other credit limitation applies."+
+      "I reviewed both minimum tax worksheets and all option exercises. No special exemption for a child under 24, mortgage adjustment, other preference, related adjustment, foreign or prior minimum tax credit, or unlisted credit limitation applies."+
         (hasE?" I verified the California business exclusion, K-1 box 17, depreciation, QBI, passive losses and prior suspensions. No other AMT differences apply.":""),
       hasE ? "I verified every W-2, bank interest entry, directly held rental and final partnership K-1 shown. Only these income sources apply. I checked federal and California basis, sourcing, full-year residence, prior losses, passive limits and state differences. There are no other adjustments."
            : "I verified all 2025 W-2s and any bank interest shown. I verified every box and payment, including corrections. There is no other income, rental activity, business or K-1.",
       "I verified W-2 withholding and the personal payments shown, including 2024 amounts applied to 2025. I excluded LLC payments and processing fees. No other payments, former-spouse allocations or extra payment statements are needed on this return.",
       "I confirmed the filing status shown above. All filers are adult U.S. residents under 65, with valid SSNs, full-year principal homes in California, no blindness and no dependency claims against them. The current mailing address is the principal residence.",
-      data.lines.A ? "I checked the deduction choices below. No rental or business costs were counted twice. Medical costs are eligible and unreimbursed, income taxes exclude duplicate withholding, home interest is fully deductible under both laws and the cash gifts have no special limits. I checked personal tax preparation fees and have no other California miscellaneous deductions. No other deductions, income adjustments, credits, other taxes, coverage gaps or special schedules apply."
-           : hasE ? "I checked federal and California standard deductions and the separate QBI calculation, if applicable. There are no other deductions, state adjustments, state use tax, uninsured months, marketplace reconciliation, special filings or additional credits."
-           : "I checked federal and state deductions, including tips, overtime, vehicle interest and itemizing. I verified the standard deductions and any additional deduction shown. No state adjustments, use tax, additional taxes, uncovered months, marketplace reconciliation, special filings or additional credits including renter’s credit apply.",
+      data.lines.A ? "I checked the deduction choices below. No rental or business costs were counted twice. Medical costs are eligible and unreimbursed, income taxes exclude duplicate withholding, home interest is fully deductible under both laws and the cash gifts have no special limits. I checked personal tax preparation fees and have no other California miscellaneous deductions. No other deductions, income adjustments, unlisted credits, other taxes, coverage gaps or special schedules apply."
+           : hasE ? "I checked federal and California standard deductions and the separate QBI calculation, if applicable. There are no other deductions, state adjustments, state use tax, uninsured months, marketplace reconciliation, special filings or unlisted credits."
+           : "I checked federal and state deductions, including tips, overtime, vehicle interest and itemizing. I verified the standard deductions and any additional deduction shown. No state adjustments, use tax, additional taxes, uncovered months, marketplace reconciliation, special filings or unlisted credits including renter’s credit apply.",
       "I reviewed the digital asset question and answer No. I decline the election fund, third-party designees, optional donations, voter and donor elections and California health information sharing.",
       "I checked the filing date, extensions, payments and penalty instructions. No additional return entries for penalties or interest apply.",
       "I verified EIC and child credit eligibility separately, including SSN rules and prior denials. No Form 8862 is required. I have no other dependents."
     ];
+    if(care) {
+      careCheck="I checked W-2 box 10 and all work-related care. Any care shown was paid and incurred this year for qualifying children before age "+base.assembly.dependentCare.ageLimit+" at licensed California organizations with an EIN and the same business and care address. I checked both spouses’ earned income where applicable and all other household funds. No shared custody, household employees, taxable benefits, partner plans, carryovers, forfeitures, special income rules or other care expenses apply.";
+      checks.push(careCheck);
+    }
     if (fed["27a"]===0) checks.push("I checked the 2025 earned income credit instructions and verified that no EIC is due.");
     if (data.kids) checks.push(hasE
       ? "Each child qualifies for the child tax credit and California exemption, is under 17 at year-end, lived with us in the U.S. all year and has no competing claim. I will check any required student and disability boxes separately."
@@ -1064,6 +1080,7 @@ function start() {
   for (const text of checks) {
     const l=put(el("checks"),"label",text), c=document.createElement("input");
     if(minimum && text===checks[0]) c.id="acceptMinimum";
+    if(care && text===careCheck) c.id="acceptCare";
     c.type="checkbox";c.autocomplete="off";l.prepend(c);
   }
   function group(title,fields,parent=el("identity")) {
@@ -1411,7 +1428,7 @@ function start() {
       group.forEach(({doc,pages},i)=>{
         const last=first+pages.length-1;
         const range=first===last?"Page "+first:"Pages "+first+"–"+last;
-        const title=({"1040":"Form 1040",CA540:"Form 540",CAAdj:"Schedule CA",CAP:"Schedule P (540)","6251":"Form 6251",CA3801:"FTB 3801",EIC:"Schedule EIC",
+        const title=({"1040":"Form 1040",CA540:"Form 540",CAAdj:"Schedule CA",CAP:"Schedule P (540)",CA3506:"FTB 3506","2441":"Form 2441","6251":"Form 6251",CA3801:"FTB 3801",EIC:"Schedule EIC",
           S1:"Schedule 1",S1A:"Schedule 1-A",S2:"Schedule 2",S3:"Schedule 3","8812":"Schedule 8812",
           A:"Schedule A",B:"Schedule B",E:"Schedule E","1065":"Form 1065",CA568:"Form 568",
           B1:"Schedule B-1",B2:"Schedule B-2","ScheduleK-20c":"Schedule K · line 20c",
@@ -1474,6 +1491,7 @@ function start() {
   el("personal").onchange=()=>{clear();el("identity").hidden=!el("personal").checked;};
   function reset() {
     clear();
+    care?.reset();
     minimum?.reset();
     elections?.reset();
     relatives?.reset();
@@ -1489,9 +1507,13 @@ function start() {
   el("review").onclick=()=>{
     hide();
     try {
-      if(minimum) data=minimum.read().data;
+      if(minimum) {
+        const current=minimum.read();
+        data=care ? care.read(current) : current.data;
+      }
       if (el("checks").querySelector("input:not(:checked)")) throw Error("Review each assumption first. Stop if any do not apply.");
       const p=el("personal").checked?identity():null;
+      if(p && data.care) p.providers=care.providers();
       if(p && businessChecks) p.representative=businessChecks.representative();
       const state=stateChecks?.read(p);
       const docs=prepare(data,p,{reporting:paymentReporting?.value,other:otherLabel?.value},elections?.choice(),businessChecks?.answers(),state,relatives?.read(p));
@@ -1560,11 +1582,13 @@ function start() {
         "Check the saved file and print preview, including names, numbers and all checkmarks. Check main home, status, digital assets, use tax, full-year coverage and designee choices. Fill in all other required declarations.";
       if(docs.E) el("missing").textContent+=" Inspect the printed checkboxes for Schedule E questions A and 27 when applicable. Verify addresses, property types, partnership names, EINs and Form 8995 rows. Check loss forms, property descriptions and carryovers.";
       if(docs.B) el("missing").textContent+=" Verify each Schedule B payer name.";
-      if(docs.S3) el("missing").textContent+=" Verify Schedule 3 line 15 against Form 1040 line 31.";
+      if(data.lines.S3?.["15"]) el("missing").textContent+=" Verify Schedule 3 line 15 against Form 1040 line 31.";
+      if(docs["2441"]) el("missing").textContent+=" Verify all care provider names, addresses, IDs and qualifying children. Check benefits and Schedule 3 line 2 if applicable.";
+      if(docs.CA3506) el("missing").textContent+=" Verify FTB 3506 Part I and Schedule P Part III line 5 column b against Form 540 line 40.";
       }
       for (const [doc,entries] of Object.entries(docs)) {
         const row=put(el("documents"),"details","");
-        const title=({"6251":"Form 6251 · Alternative minimum tax","CAP":"California Schedule P (540) · Minimum tax","B":"Schedule B · Interest","A":data.stateOnlyScheduleA?"Schedule A · California attachment only":"Schedule A · Itemized deductions","CAAdj":"Schedule CA (540) · California adjustments","1040":"Federal Form 1040","8812":"Schedule 8812","CA540":"California Form 540","EIC":"Schedule EIC","E":"Schedule E","S1":"Schedule 1","S1A":"Schedule 1-A · Additional deductions","S2":"Schedule 2","S3":"Schedule 3","8995":"Form 8995","8582":"Federal Form 8582","CA3801":"California Form 3801","B2":"Schedule B-2 · audit election","B1":"Schedule B-1 · ownership","1065":"Form 1065","CA568":"California Form 568"})[doc] ||
+        const title=({"2441":"Form 2441 · Child and dependent care","CA3506":"FTB 3506 · Child and dependent care","6251":"Form 6251 · Alternative minimum tax","CAP":"California Schedule P (540) · Minimum tax","B":"Schedule B · Interest","A":data.stateOnlyScheduleA?"Schedule A · California attachment only":"Schedule A · Itemized deductions","CAAdj":"Schedule CA (540) · California adjustments","1040":"Federal Form 1040","8812":"Schedule 8812","CA540":"California Form 540","EIC":"Schedule EIC","E":"Schedule E","S1":"Schedule 1","S1A":"Schedule 1-A · Additional deductions","S2":"Schedule 2","S3":"Schedule 3","8995":"Form 8995","8582":"Federal Form 8582","CA3801":"California Form 3801","B2":"Schedule B-2 · audit election","B1":"Schedule B-1 · ownership","1065":"Form 1065","CA568":"California Form 568"})[doc] ||
           (doc.startsWith("SE-") ? "Schedule SE · "+doc.slice(3) : doc.startsWith("4562-") ? "Form 4562 · rental "+doc.slice(-1) :
           (doc.startsWith("CA")?"California":"Federal")+" K-1 · "+data.members[Number(doc.split("-")[1])-1]);
         put(row,"summary",title);
