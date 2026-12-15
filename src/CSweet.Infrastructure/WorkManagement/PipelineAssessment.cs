@@ -65,22 +65,10 @@ public static class PipelineAssessment
                     n.GuestImageDigest == e.EnvironmentImageDigest && n.ExecutionNode != null &&
                     n.ExecutionNode.Status == ExecutionNodeStatus.Ready && n.ExecutionNode.LastHeartbeatAt >= now.AddMinutes(-2)) })
             .ToArrayAsync(ct);
-        // Match only catalog terms against the plan. The builder does not receive private ticket text.
-        var definitions = catalog.Select(x => x.ToolchainDefinitionId).Distinct().ToArray();
-        var resources = await db.ToolchainAdapterDefinitions.Where(d => definitions.Contains(d.Id))
-            .Select(d => d.DefinitionJson).ToArrayAsync(ct);
-        var terms = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var resource in resources)
-        {
-            using var adapter = JsonDocument.Parse(resource);
-            if (adapter.RootElement.TryGetProperty("recipes", out var recipes))
-                foreach (var recipe in recipes.EnumerateArray())
-                    if (recipe.TryGetProperty("key", out var key) && key.GetString() is string name)
-                        terms.Add(name.Split('.')[0]);
-        }
-        var matches = await MatchTermsAsync(db, plan, terms, ct);
+        var decisions = await CurrentDecisionsAsync(db, org, project, ct);
+        var selection = decisions.Length == 1 ? SelectedPipeline(decisions[0]) : null;
         var fingerprint = WorkDeliveryService.Digest(new { plan.Id, plan.ScopeRevision, repo, allowed,
-            builder.Actor, builder.Installation, builder.Package, catalog, matches });
+            builder.Actor, builder.Installation, builder.Package, catalog, selection, decisions = decisions.Select(d => new { d.Id, d.Revision }) });
         if (env.AssessmentFingerprint != fingerprint)
         {
             env.Revision++;
@@ -100,7 +88,7 @@ public static class PipelineAssessment
                 env.ReadinessStatus = "Assessing";
                 env.ResolverId = builder.Actor;
                 env.ReadinessAction = "Assigned builder is checking certified recipes against project policy.";
-                var request = new AssessProjectPipeline(project, repo, env.AssessmentId.Value) { BuildTerms = matches };
+                var request = new AssessProjectPipeline(project, repo, env.AssessmentId.Value) { Selection = selection };
                 // Project policy verifies the durable assessment on both enqueue and lease.
                 // The outer transaction commits the environment and the work together.
                 await db.SaveChangesAsync(ct);
@@ -136,19 +124,34 @@ public static class PipelineAssessment
         if (tx != null) await tx.CommitAsync(ct);
     }
 
-    internal static async Task<string[]> MatchTermsAsync(CSweetDbContext db, WorkDeliveryPlan plan,
-        IEnumerable<string> terms, CancellationToken ct)
+    internal static Task<WorkstreamDecisionRecord[]> CurrentDecisionsAsync(CSweetDbContext db, Guid org,
+        Guid project, CancellationToken ct) =>
+        db.WorkstreamDecisions.AsNoTracking().Where(d => d.OrganizationId == org && d.WorkstreamId == project &&
+            d.AuthorityRuleKey == PipelineAuthority.Selection && d.SupersededByDecisionId == null)
+            .OrderBy(d => d.Id).ToArrayAsync(ct);
+
+    // Only the selected option can supply the build. Never infer a recipe from prose or a provider alone.
+    internal static PipelineSelection? SelectedPipeline(WorkstreamDecisionRecord d)
     {
-        var ids = WorkDeliveryService.Scopes(plan).SelectMany(s => s.ChildIds).Distinct().ToArray();
-        var requirements = await db.CoreWorkTasks.Where(t => t.OrganizationId == plan.OrganizationId && ids.Contains(t.Id) &&
-            t.Board != null && t.Board.WorkstreamId == plan.WorkstreamId && t.PlanningSpecificationJson != null)
-            .Select(t => t.PlanningSpecificationJson!).ToListAsync(ct);
-        requirements.Add(plan.ScopesJson);
-        return terms.Where(term => term.Length >= 3 && requirements.Any(text =>
-            System.Text.RegularExpressions.Regex.IsMatch(text, @"\b" + System.Text.RegularExpressions.Regex.Escape(term) + @"\b",
-                System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant)))
-            .Order().Take(32).ToArray();
+        if (d.Status != "Decided" || d.DecidedByOrganizationUserId == null || d.TypeDataJson == null ||
+            !Guid.TryParse(d.SelectedOptionId, out var provider)) return null;
+        try
+        {
+            var data = JsonSerializer.Deserialize<PipelineSelectionOptions>(d.TypeDataJson, JsonSerializerOptions.Web);
+            if (data?.PipelineChoices == null || !data.PipelineChoices.TryGetValue(d.SelectedOptionId!, out var choice) ||
+                choice?.Build is not { } build || build.ProviderInstallationId != provider ||
+                build.ToolchainDefinitionId == Guid.Empty || string.IsNullOrWhiteSpace(build.RecipeKey) ||
+                string.IsNullOrWhiteSpace(build.TargetKey) || build.Configuration.ValueKind != JsonValueKind.Object ||
+                (choice.WebRoot is not (null or ".") && !WebPreviewBundle.ValidPath(choice.WebRoot)))
+                return null;
+            return choice;
+        }
+        catch (JsonException) { return null; }
     }
+
+    internal static bool SameBuild(WorkDeliveryBuildSpecification a, WorkDeliveryBuildSpecification b) =>
+        a.ToolchainDefinitionId == b.ToolchainDefinitionId && a.ProviderInstallationId == b.ProviderInstallationId &&
+        a.RecipeKey == b.RecipeKey && a.TargetKey == b.TargetKey && JsonElement.DeepEquals(a.Configuration, b.Configuration);
 
     public static async Task NotifyManagerAsync(CSweetDbContext db, ProjectEnvironments env, DateTimeOffset now, CancellationToken ct)
     {
