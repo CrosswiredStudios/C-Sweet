@@ -252,6 +252,37 @@ internal sealed class FreshTeamSprintPlatform(bool useSoftwareDeveloper = false,
         return new(director.Id, director.AgentInstallationId.Value, director.DisplayName, "video-game-director");
     }
 
+    // Browser delivery journeys start with a previously approved project pipeline.
+    // Keep proposal and authorization coverage separate from the sprint fixture.
+    public async Task SeedReviewedWebPipelineAsync()
+    {
+        var owner = Guid.NewGuid();
+        var provider = Guid.NewGuid();
+        var definition = Guid.NewGuid();
+        Db.AddRange(
+            new OrganizationUser { Id = owner, OrganizationId = Organization, EmployeeType = EmployeeType.Human,
+                PermissionLevel = OrganizationPermissionLevel.Owner, ApplicationUserId = Guid.NewGuid(), IsActive = true },
+            new AgentInstallation { Id = provider, BusinessId = Organization.ToString(), InstallationKey = Guid.NewGuid(),
+                PackageVersion = new AgentPackageVersion { Id = Guid.NewGuid(), AgentId = "test.web", Version = "1.0.0",
+                    ArtifactSignature = "test", PackageDigest = new string('a', 64), ProjectPath = "Web.csproj" } },
+            new ExecutionNodeProvider { Id = Guid.NewGuid(), IsAvailable = true, SupportsToolchainBuildWorkloads = true,
+                ExecutionNode = new ExecutionNode { Id = Guid.NewGuid(), LastHeartbeatAt = DateTimeOffset.UtcNow, Status = ExecutionNodeStatus.Ready } },
+            new ToolchainAdapterDefinitionRecord { Id = definition, ProviderPackageId = "test.web", ProviderPackageVersion = "1.0.0",
+                DefinitionJson = """{"recipes":[{"key":"vite.static.v1","operations":["build"],"targetKeys":["web"]}],"previewModes":["live-web"]}""" },
+            new ToolchainInstallationEligibilityRecord { Id = Guid.NewGuid(), OrganizationId = Organization,
+                ProviderInstallationId = provider, ToolchainDefinitionId = definition, ExpiresAt = DateTimeOffset.UtcNow.AddDays(1) },
+            new ProjectPipeline { Id = Guid.NewGuid(), WorkstreamId = Project, OrganizationId = Organization,
+                Status = "Active", Revision = 1, ApprovedBy = owner, RepositoryId = Repository, WebRoot = "dist",
+                InstallationId = Victor.AgentInstallationId, ActorId = Victor.OrganizationUserId,
+                Specification = JsonSerializer.Serialize(new W.WorkDeliveryBuildSpecification(definition, provider,
+                    "vite.static.v1", "web", JsonSerializer.SerializeToElement(new { })), JsonSerializerOptions.Web) });
+        var env = await Db.Set<ProjectEnvironments>().AsTracking().SingleOrDefaultAsync(e => e.WorkstreamId == Project);
+        if (env == null) Db.Add(new ProjectEnvironments { OrganizationId = Organization, WorkstreamId = Project, ReadinessStatus = "Active" });
+        else env.ReadinessStatus = "Active";
+        await Db.SaveChangesAsync();
+        Assert.Null(await PipelineAuthority.SprintGapAsync(Db, Organization, Project, Repository, DateTimeOffset.UtcNow, default));
+    }
+
     public void Connect(AgentTestRuntime runtime, AgentCoordinationParticipant actor)
     {
         foreach (var action in new[] { PlatformCapabilities.ArtifactRead, PlatformCapabilities.ArtifactPackageRead })
@@ -262,6 +293,8 @@ internal sealed class FreshTeamSprintPlatform(bool useSoftwareDeveloper = false,
             (r, ct) => studio.Service.ReadAsync(Organization, actor.OrganizationUserId, r, ct));
         if (actor == Gabriel)
         {
+            runtime.RegisterCapability<W.ReadProjectPipeline, W.ProjectPipelineSnapshot>(W.ProjectPipelineCapabilities.Read,
+                (r, ct) => ProjectPipelines.ReadAsync(Db, Organization, r.WorkstreamId, ct));
             runtime.RegisterCapability<JsonElement, JsonElement>(PlatformCapabilities.ArtifactCreate, (input, _) => InvokeAsync(actor, PlatformCapabilities.ArtifactCreate, input));
             var issues = new WorkIssueService(Db, new ScopedActionAuthorizationService(Db), clock);
             runtime.RegisterCapability<W.ReadWorkIssuesRequest, W.WorkIssueDirectory>(W.WorkIssueCapabilities.Read,

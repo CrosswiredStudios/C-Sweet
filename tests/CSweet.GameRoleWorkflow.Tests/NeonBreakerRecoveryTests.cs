@@ -66,6 +66,7 @@ public sealed partial class FreshTeamSprintJourneyTests
             Stack = new(synthetic ? "DOM" : "Canvas 2D", "TypeScript", ["Vite","Vitest","Playwright"], "The setup must run in Chromium.", "Restore the committed lockfile with npm ci and serve the built page.", "package-lock.json") };
         await using var platform = new FreshTeamSprintPlatform();
         await platform.OpenAsync(model.Pitch);
+        await platform.SeedReviewedWebPipelineAsync();
         var team = new PlanningTeam(platform, model);
         async Task<CheckpointModelEndpoint?> Endpoint(AgentCoordinationParticipant actor) => live
             ? await CheckpointModelEndpoint.OpenAsync(platform.Db,actor,platform.Organization,team.ProviderId,"CSWEET_NEON_BREAKER") : null;

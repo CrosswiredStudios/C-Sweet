@@ -154,6 +154,7 @@ public sealed partial class FreshTeamSprintJourneyTests
             SetModel(platform.Gabriel, endpoint?.Model ?? "recorded-producer", async (request, ct) => {
                 var messages = request.GetProperty("messages");
                 var instructions = messages[0].GetProperty("text").GetString()!;
+                if (instructions.Contains("separate, bounded evidence check")) return new { text = """{"ticketIndex":null,"title":null,"verification":null,"evidence":null}""" };
                 if (instructions.Contains("preventsScheduling")) return new { text = """{"preventsScheduling":false}""" };
                 if (!instructions.Contains("holdScheduling"))
                     return new { text = JsonSerializer.Serialize(model.Answer(platform.Gabriel, request), JsonSerializerOptions.Web) };

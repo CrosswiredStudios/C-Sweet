@@ -32,9 +32,11 @@ public sealed partial class FreshTeamSprintJourneyTests
         };
         await using var platform = new FreshTeamSprintPlatform();
         await platform.OpenAsync(model.Pitch);
+        if (scenario != "publication") await platform.SeedReviewedWebPipelineAsync();
         var team = new PlanningTeam(platform, model);
         await team.StartHostsAsync();
-        await team.PlanAsync();
+        if (scenario == "publication") await team.PlanAcrossPipelineActivationAsync();
+        else await team.PlanAsync();
         var lease = Assert.IsType<CSweet.Infrastructure.Setup.ClaimedAgentWork>(await platform.ClaimAsync());
         var execution = lease.Payload.Deserialize<WorkExecutionAssignment>(JsonSerializerOptions.Web)!;
         var board = await team.ReadPublishedBoardAsync();
@@ -148,6 +150,30 @@ public sealed partial class FreshTeamSprintJourneyTests
 
     internal sealed partial class PlanningTeam
     {
+        public async Task PlanAcrossPipelineActivationAsync()
+        {
+            PersonalTodoItem? waiting = null;
+            queue.OnDefer = (request, card) =>
+            {
+                if (request.Dependency?.Kind == ProjectPipelineCapabilities.Changed) waiting = card;
+                return Task.FromResult(card);
+            };
+            await PlanAsync(reachedWait: () => waiting != null);
+            Assert.NotNull(waiting);
+            Assert.Equal(new PersonalTodoDependency(ProjectPipelineCapabilities.Changed, platform.Project, "missing"),
+                waiting.Wait!.Dependency);
+            Assert.Empty(platform.Db.WorkSprintExecutions);
+            var first = Assert.Single(platform.SprintCommands).Result.Deserialize<WorkSprintPreflightResult>(JsonSerializerOptions.Web)!;
+            Assert.Contains(first.Errors, e => e.Code == "item.pipeline_readiness");
+            await platform.SeedReviewedWebPipelineAsync();
+            // The personal board clock is simulated here. ProjectPipelineTests covers the transactional wake.
+            queue.Track(waiting with { Wait = null, Status = PersonalTodoStatuses.Ready, Revision = waiting.Revision + 1 });
+            queue.OnDefer = null;
+            await StartHostsAsync();
+            await PlanAsync();
+            Assert.Single(platform.Db.WorkSprintExecutions);
+        }
+
         public Task<WorkBoardDetail> ReadPublishedBoardAsync() =>
             platforms[platform.Gabriel.OrganizationUserId].CreateContext().Platform.Work.ReadBoardAsync(platform.Board);
 
