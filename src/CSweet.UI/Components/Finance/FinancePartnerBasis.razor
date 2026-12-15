@@ -7,19 +7,30 @@
     {
         <label>@label<input autocomplete="off" inputmode="numeric" maxlength="8" @bind="_values[index]" @bind:event="oninput" @bind:after="Reset" /></label>
     }
-    @if (Complete && _values[0] != _values[1])
+    @if (Separate)
     {
-        <p>Different opening amounts will pause the combined calculation for separate review.</p>
+        <p>Check the opening balances against both sets of records. The agent applies each limit before calculating passive losses. Keep the two carryovers separate.</p>
+    }
+    @if (Excess)
+    {
+        <p role="alert">Cash distributed exceeds available basis on at least one return. Review the gain separately.</p>
     }
     <label>Eligibility
         <select @bind="_choice">
             <option value="">Check the conditions</option>
-            <option value="passive">Passive, cash only and fully at risk</option>
+            @if (Separate)
+            {
+                <option value="separate">Both balances verified · full-year California only, passive, cash only and fully at risk</option>
+            }
+            else
+            {
+                <option value="passive">Passive, cash only and fully at risk</option>
+            }
         </select>
     </label>
-    <small>Confirm no liabilities, prior basis or at-risk suspensions, other adjustments or state differences.
+    <small>Confirm no liabilities, prior basis or at-risk suspensions, other adjustments or state differences beyond the opening balances.
         Use the separate 2024 worksheet for prior passive losses. Enter whole dollars, including zeros.</small>
-    <button disabled="@(!Complete || _choice != "passive")" @onclick="Review">Review outside basis</button>
+    <button disabled="@(!Eligible)" @onclick="Review">Review outside basis</button>
     <button @onclick='() => Stage.InvokeAsync($"{Source} basis clear")'>Review clearing basis</button>
 </details>
 
@@ -29,9 +40,12 @@
     private static readonly string[] Labels = ["Opening federal basis", "Opening California basis", "Cash contributed", "Cash distributed"];
     private readonly string[] _values = ["", "", "", ""];
     private bool Complete => _values.All(x => Regex.IsMatch(x, @"\A(0|[1-9][0-9]{0,7})\z"));
+    private bool Separate => Complete && _values[0] != _values[1];
+    private bool Excess => Complete && Math.Min(int.Parse(_values[0]), int.Parse(_values[1])) + int.Parse(_values[2]) < int.Parse(_values[3]);
+    private bool Eligible => Complete && !Excess && _choice == (Separate ? "separate" : "passive");
     private string _choice = "";
     private void Reset() => _choice = "";
-    private Task Review() => Complete && _choice == "passive"
-        ? Stage.InvokeAsync($"{Source} basis {string.Join(' ', _values)} passive")
+    private Task Review() => Eligible
+        ? Stage.InvokeAsync($"{Source} basis {string.Join(' ', _values)} passive" + (Separate ? " separate" : ""))
         : Task.CompletedTask;
 }

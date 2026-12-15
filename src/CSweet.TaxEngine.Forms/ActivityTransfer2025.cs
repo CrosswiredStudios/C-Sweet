@@ -52,9 +52,11 @@ public static partial class ReturnForms2026
                 }
                 if (prior.All(n => n == 0) && statePrior.All(n => n == 0)) throw Invalid();
             }
-            if (prior.SequenceEqual(statePrior) != (allocation.Length == 0)) throw Invalid();
+            var limits = ReadBasis(basis, owners);
+            bool separate = !prior.SequenceEqual(statePrior) || limits.Any(b => b is { Separate: true });
+            if (separate != (allocation.Length > 0) || separate && !losses) throw Invalid();
             return new(properties, owners, count[0] - '0', losses, buildings, earnings, ServiceShare.Read(services, owners),
-                AnnualMemberShares(annual, owners), prior, statePrior, allocation, ReadBasis(basis, owners));
+                AnnualMemberShares(annual, owners), prior, statePrior, allocation, limits);
         }
     }
 

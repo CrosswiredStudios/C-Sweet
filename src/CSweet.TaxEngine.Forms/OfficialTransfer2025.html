@@ -1081,8 +1081,9 @@ function start() {
     }
     if(!m || !n)
       checks.push("I checked every W-2 box 5 and 6 against the original, including any one employer over the withholding threshold. I verified whether Forms 8959 and 8960 are required. No additional form or payment is missing.");
-    if(data.annualShares.length || data.differingPrior) {
-      put(el("activity"),"h3",data.differingPrior ? "California Schedule CA · Different prior losses" :
+    if(data.annualShares.length || data.differingPrior || data.differingBasis) {
+      put(el("activity"),"h3",data.differingBasis ? "California Schedule CA · Different outside basis" :
+        data.differingPrior ? "California Schedule CA · Different prior losses" :
         "California Schedule CA · Annual LLC tax");
       data.annualShares.forEach((amount,i)=>put(el("activity"),"p",data.owners[i].replace(":"," · ")+" · "+money(amount)));
       if(data.lines.CA3801) {
@@ -1095,6 +1096,7 @@ function start() {
       const stateLine=ca["14"]?"Schedule CA line 5 column B and Form 540 line 14 · "+money(ca["14"]):
         "Schedule CA line 5 column C and Form 540 line 16 · "+money(ca["16"]||0);
       put(el("activity"),"p",stateLine+" · California AGI "+money(ca["17"]));
+      if(data.differingBasis) checks.push("I checked each different opening outside basis against the separate federal and California records. I verified the same box 1 loss and cash changes, each closing balance, and separate basis and passive carryovers.");
       if(data.differingPrior) checks.push("I checked each different prior loss against both 2024 returns and verified that the activities continued with the same passive treatment. The state and federal suspensions are recorded separately.");
       if(data.annualShares.length) checks.push("I matched each annual LLC tax addition against the final California K-1 line 1 column (c) and line 18c. I included each addition once. I checked any offset on Form 3801. No other state differences apply.");
     }
@@ -1137,9 +1139,14 @@ function start() {
         if(split) put(box,"p","Ordinary income "+money(split.Ordinary)+" plus service payment "+money(split.Payment)+
           " · Schedule E column (k) "+money(e[col+"k"])+". Box 14 is used for self-employment, never added again as income.");
         if(!b) return;
-        put(box,"p","Box 1 loss "+money(b.Loss)+" · opening outside basis "+money(b.Opening)+
+        put(box,"p",(b.Separate?"Federal · ":"")+"Box 1 loss "+money(b.Loss)+" · opening outside basis "+money(b.Opening)+
           " · cash in "+money(b.Added)+" · cash out "+money(b.Withdrawn)+" · closing outside basis "+money(b.Closing));
         put(box,"p","Loss entering passive review "+money(b.Admitted)+" · suspended by basis for 2026 "+money(b.Held));
+        if(b.Separate) {
+          put(box,"p","California · opening outside basis "+money(b.StateOpening)+" · closing outside basis "+money(b.California.Closing));
+          put(box,"p","California loss entering passive review "+money(b.California.Admitted)+
+            " · suspended by basis for 2026 "+money(b.California.Held));
+        }
       });
       if(data.serviceShares.some(Boolean)) checks.push("I verified each final K-1 and recipient. All service amounts are in boxes 4a and 4c with zero in 4b. The ordinary share and service pay are nonpassive and included once in self-employment earnings. I excluded guaranteed payments from QBI and checked attributable adjustments.");
       if(data.basis.some(Boolean)) checks.push("I verified each loss against the original box 1 and both outside basis records. Only cash contributions before withdrawals apply. All investment was at risk. No debt, other adjustments, prior basis or at-risk carryovers, or changes in ownership apply. I kept basis and passive suspensions separate.");
@@ -1163,13 +1170,14 @@ function start() {
         put(box,"h3","Passive losses · Form 8582 and California Form 3801");
         const loss=(alias,key,currentLoss,allowed,index,currentIncome)=>{
           const prior=pal[key+"c"]||0, statePrior=state[key+"c"]||0;
-          if(!prior && !statePrior && !currentLoss) return;
+          const stateLoss=state[key+"b"]||0;
+          if(!prior && !statePrior && !currentLoss && !stateLoss) return;
           put(box,"p",alias+" · prior "+money(prior)+" · current loss "+money(currentLoss)+
             " · allowed "+money(allowed)+" · suspended for 2026 "+money(prior+currentLoss-allowed));
-          if(data.annualShares.length || data.differingPrior) {
+          if(data.annualShares.length || data.differingPrior || data.differingBasis) {
             const stateAllowed=currentIncome-state["after"+index+"c"];
             put(box,"p","California "+alias+" · prior "+money(statePrior)+" · allowed "+money(stateAllowed)+
-              " · suspended for 2026 "+money(statePrior+currentLoss-stateAllowed));
+              " · suspended for 2026 "+money(statePrior+stateLoss-stateAllowed));
           }
         };
         data.properties.forEach((alias,i)=>{

@@ -33,12 +33,15 @@ public static partial class ReturnForms2026
             string prefix = "P" + "ABCD"[i];
             if (e[prefix + "k"] == 0)
             {
-                decimal current = e[prefix + "h"] - (order.Basis[i]?.Admitted ?? 0);
-                rows.Add(new("V" + (rows.Count - count), current, order.Prior[count + i], e[prefix + "g"], count + i, order.Annual.ElementAtOrDefault(i)));
+                var basis = order.Basis[i];
+                decimal current = e[prefix + "h"] - (basis?.Admitted ?? 0);
+                decimal adjustment = basis == null ? order.Annual.ElementAtOrDefault(i)
+                    : basis.Admitted - basis.California.Admitted;
+                rows.Add(new("V" + (rows.Count - count), current, order.Prior[count + i], e[prefix + "g"], count + i, adjustment));
             }
         }
         bool federalLoss = rows.Any(x => x.Gross > 0);
-        if (order.WithLosses != (federalLoss || order.StatePrior.Any(p => p > 0))) throw Invalid();
+        if (order.WithLosses != (federalLoss || order.StatePrior.Any(p => p > 0) || order.Basis.Any(b => b?.California.Admitted > 0))) throw Invalid();
         if (!order.WithLosses) return;
 
         decimal modified = wagesAndInterest + e.GetValueOrDefault("29ak");
@@ -51,7 +54,7 @@ public static partial class ReturnForms2026
         if (federalLoss) result["8582"] = LossSchedule(rows, count, modified, us);
 
         // FTB 3801 uses federal modified income. Step 1 excludes passive K-1s.
-        // Their California column (d) enters Part V directly, before allocation.
+        // Apply each California basis limit to current losses before Part V.
         var adjusted = rows.Select(r => r with
         {
             Current = r.Current + r.Adjustment, Prior = order.StatePrior[r.ScheduleIndex]

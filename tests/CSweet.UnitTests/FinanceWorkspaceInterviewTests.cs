@@ -147,6 +147,16 @@ public sealed partial class BankAccountsRenderingTests
             await renderer.Select(basis, 0, "passive");
             await renderer.Click(basis, "Review outside basis");
             Assert.True(renderer.HasInput(chat.Id, "k1 south spouse basis 7000 7000 0 0 passive"));
+            await renderer.Select(basis, 1, "2000", "oninput");
+            Assert.True(renderer.Disabled(basis, "Review outside basis"));
+            Assert.True(renderer.HasInput(chat.Id, "k1 south spouse basis 7000 7000 0 0 passive"));
+            await renderer.Select(basis, 0, "separate");
+            await renderer.Click(basis, "Review outside basis");
+            Assert.True(renderer.HasInput(chat.Id, "k1 south spouse basis 7000 2000 0 0 passive separate"));
+            await renderer.Select(basis, 3, "2001", "oninput");
+            await renderer.Select(basis, 0, "separate");
+            Assert.True(renderer.Disabled(basis, "Review outside basis"));
+            Assert.True(renderer.HasInput(chat.Id, "k1 south spouse basis 7000 2000 0 0 passive separate"));
             await renderer.Click(basis, "Review clearing basis");
             Assert.True(renderer.HasInput(chat.Id, "k1 south spouse basis clear"));
 

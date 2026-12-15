@@ -370,7 +370,7 @@ const TaxPdf = (() => {
 
   function optionalLossForms(data) {
     const pal=data.lines["8582"];
-    if(!pal || !data.properties.length || data.annualShares.length || data.differingPrior || Object.hasOwn(pal,"VTa") ||
+    if(!pal || !data.properties.length || data.annualShares.length || data.differingPrior || data.differingBasis || Object.hasOwn(pal,"VTa") ||
         !(pal["1d"]<0 && pal["9"]===-pal["1d"])) return [];
     // Rental-only loss fully covered by the allowance. The federal
     // exception also requires no carry-in and MAGI before the phaseout.
