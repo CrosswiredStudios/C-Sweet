@@ -20,6 +20,7 @@ public sealed partial class OverviewIssueReader
         var projects = db.Workstreams.AsNoTracking().Where(w => w.OrganizationId == org &&
             (w.Status == WorkstreamStatus.Active || w.Status == WorkstreamStatus.Approved));
         var definitions = db.Set<ProjectPipeline>().AsNoTracking().Where(p => p.OrganizationId == org);
+        var packages = PipelinePackageReview.Missing(db, org);
         var rows = await (from w in projects
             where definitions.Any(p => p.WorkstreamId == w.Id && p.Status == "Proposed") ||
                 db.Set<ProjectEnvironments>().Any(e => e.WorkstreamId == w.Id && e.OrganizationId == org &&
@@ -36,7 +37,10 @@ public sealed partial class OverviewIssueReader
                 Reason = db.Set<ProjectEnvironments>().Where(e => e.OrganizationId == org && e.WorkstreamId == w.Id &&
                     (e.ReadinessStatus == "Proposed" || e.ReadinessStatus == "NeedsOwner"))
                     .Select(e => e.ReadinessAction).FirstOrDefault(),
-                HasActive = definitions.Any(p => p.WorkstreamId == w.Id && p.Status == "Active")
+                HasActive = definitions.Any(p => p.WorkstreamId == w.Id && p.Status == "Active"),
+                NeedsPackages = packages.Any(b => b.WorkstreamId == w.Id && db.Set<PipelineRun>().Any(r =>
+                    r.BuildId == b.Id && r.Status == "Failed" && definitions.Any(p => p.Id == r.PipelineId && p.Status == "Active") &&
+                    db.Set<QualityReservation>().Any(q => q.RunId == r.Id && q.Status == "Queued")))
             }).ToListAsync(ct);
 
         return rows.Select(row =>
@@ -44,6 +48,9 @@ public sealed partial class OverviewIssueReader
             var (title, reason, action, label) = row.Proposal is long revision
                 ? ($"Approve build pipeline revision {revision}", row.Reason ?? "This build pipeline needs your approval.",
                     "Review the recipe and repository before enabling builds.", "Review pipeline")
+                : row.NeedsPackages
+                    ? ("Review build dependencies", "The offline build needs packages from the project's npm lockfile.",
+                        "Review the exact packages and provider to resume the original QA builds.", "Review packages")
                 : row.HasActive
                     ? ("QA is waiting for a failed build", "A reserved QA build failed or was blocked.",
                         "Check the diagnostics and retry after resolving the failure.", "Review builds")

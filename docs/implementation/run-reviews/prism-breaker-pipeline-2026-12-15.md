@@ -35,3 +35,17 @@ At 11:24:19 Victor approved ticket 13 against the current story. The integration
 By 11:31 all six original reservations were attached to exhausted workloads. The exact 502 diagnostic, started guest, zero provider claims, absent output digest and matching private descriptor were verified on all six. The corrected launcher can recover that combination once per pipeline and commit. A different error, claimed build, returned artifact, mismatched repository or repeat failure must remain visible for review.
 
 At 11:34:15 Victor claimed the new review. He approved revision `8f8fc23` and the integration step recorded one completed receipt for `123bda00` at 11:35:09. Rohan's QA stage then waited for a site from this new commit. This seventh reservation encountered the same gateway failure on its first submission. Coverage includes fresh submissions and cohorts with earlier descriptor failures.
+
+## Gateway recovery and remaining dependency issue
+
+The owner restarted the full Visual Studio Debug AppHost at 11:56. Execution Gateway started at 11:57:14. All seven reservations recovered automatically, with one build per retained merge commit. Each provider claimed its build once. Eight sprint tasks had eight completed integration receipts. No one edited a task, changed the approved pipeline or replayed a merge to produce this result.
+
+At 12:00 all seven builds for tickets 12 through 18 had reported `node-toolchain-failed`. The Node provider's offline restore returned `ENOTCACHED` on `vite-8.4.4.tgz`. No site or QA lease followed. The only certified adapter was `node-typescript.v1` 1.1.0. Office image preparation uses Vite 7.3.6 in the fixture locks. The project had no approved Compute package list and this build path does not consume Compute restore grants.
+
+Readiness ticket 26 recorded the product build as non-executable on an empty repository. It passed review for documenting the evidence. Provider certification and that report did not establish a successful build with the project's eventual lockfile. A future check should verify offline restore against the first real lockfile and after dependency or image changes. Preserve the source revisions and require an approved dependency supply path before retrying. No dependency versions, grants or network settings were changed.
+
+## Package recovery intervention
+
+Node TypeScript 1.2.0 was published with a bounded offline retry. `PipelinePackageReview.ReviewAsync` groups the waiting commits and computes the missing project grants from trusted snapshots. The owner can review those exact tarballs, hashes and any provider change from Project Delivery. `BuildPackageRestore` checks the current build lease and project permissions even on shared cache hits. The approval transaction schedules recovery on the retained revisions.
+
+Verification after installation requires an eligible provider, an owner decision on any new pins, a successful site build on each affected commit and a QA claim. Count build attempts separately from integration receipts. Publishing a provider or passing a fixture alone does not demonstrate live recovery.

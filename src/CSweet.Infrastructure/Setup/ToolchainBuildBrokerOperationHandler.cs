@@ -17,7 +17,8 @@ internal sealed class ToolchainBuildBrokerOperationHandler(
     BuilderArtifactBrokerStreamHandler artifact,
     Func<CancellationToken, Task> artifactCompleted,
     Func<CancellationToken, Task<ToolchainSourceArchive?>>? prepareTrustedSource,
-    ILogger logger) : IAgentBrokerOperationHandler
+    ILogger logger,
+    BuildPackageRestore? packages = null) : IAgentBrokerOperationHandler
 {
     private const int MaximumFetchBytes = 768 * 1024;
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
@@ -38,6 +39,18 @@ internal sealed class ToolchainBuildBrokerOperationHandler(
     {
         var fetch = JsonSerializer.Deserialize<FetchRequest>(context.Body.Span, JsonOptions)
             ?? throw new InvalidDataException("The source fetch request is empty.");
+        if (fetch.Url?.StartsWith("csweet-npm://", StringComparison.Ordinal) == true)
+        {
+            if (packages == null || trustedSource == null || fetch.Offset < 0 ||
+                fetch.MaximumBytes is < 1 or > MaximumFetchBytes ||
+                !workload.AllowedDependencyRegistryHosts.Contains("registry.npmjs.org", StringComparer.Ordinal))
+                throw new UnauthorizedAccessException("This workload cannot restore packages.");
+            var bytes = await packages.GetAsync(fetch.Url, trustedSource.Archive, cancellationToken);
+            if (bytes == null) return Result(403, ReadOnlyMemory<byte>.Empty, true, null);
+            if (fetch.Offset >= bytes.Length) throw new InvalidDataException("Invalid npm transfer offset.");
+            var size = Math.Min(bytes.Length - (int)fetch.Offset, fetch.MaximumBytes);
+            return Result(200, bytes.AsMemory((int)fetch.Offset, size), fetch.Offset + size == bytes.Length, "application/octet-stream");
+        }
         if (!Uri.TryCreate(fetch.Url, UriKind.Absolute, out var uri) ||
             fetch.Offset < 0 || fetch.MaximumBytes is < 1 or > MaximumFetchBytes || !IsAllowedSource(uri))
             throw new UnauthorizedAccessException("The source fetch request is outside the exact repository revision.");
@@ -162,6 +175,24 @@ internal sealed class ToolchainBuildBrokerOperationHandler(
         try { await socket.ConnectAsync(new IPEndPoint(address, context.DnsEndPoint.Port), token); return new NetworkStream(socket, true); }
         catch { socket.Dispose(); throw; }
     }
+
+    internal static async Task<byte[]> DownloadPackageAsync(Uri uri, CancellationToken ct)
+    {
+        const int maximum = CSweet.Compute.Contracts.ComputeNodeDependencies.MaximumPackageBytes;
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(60));
+        using var response = await PackageClient.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+        if (response.StatusCode != HttpStatusCode.OK || response.Content.Headers.ContentLength > maximum)
+            throw new InvalidDataException("Registry did not supply a bounded package.");
+        await response.Content.LoadIntoBufferAsync(maximum, timeout.Token);
+        return await response.Content.ReadAsByteArrayAsync(timeout.Token);
+    }
+
+    private static readonly HttpClient PackageClient = new(new SocketsHttpHandler
+    {
+        UseProxy = false, UseCookies = false, AllowAutoRedirect = false, ConnectCallback = ConnectPublicAsync,
+        AutomaticDecompression = DecompressionMethods.None
+    });
 
     private static HttpClient CreateDownloadClient() => new(new SocketsHttpHandler
     {

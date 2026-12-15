@@ -1,4 +1,5 @@
 using CSweet.Api.Auth;
+using CSweet.Application.SourceControl;
 using CSweet.Domain.Core;
 using CSweet.Domain.WorkManagement;
 using CSweet.Infrastructure.Persistence;
@@ -12,7 +13,32 @@ internal static class ProjectPipelineEndpoints
     internal static void Map(RouteGroupBuilder group)
     {
         group.MapGet("/{workstreamId:guid}/pipeline", ReadAsync);
+        group.MapGet("/{workstreamId:guid}/pipeline/packages", PackagesAsync);
+        group.MapPost("/{workstreamId:guid}/pipeline/packages", PackagesAsync);
         group.MapPost("/{workstreamId:guid}/pipeline/{revision:long}/{action}", ControlAsync);
+    }
+
+    private static async Task<IResult> PackagesAsync(Guid organizationId, Guid workstreamId,
+        HttpContext http, CSweetDbContext db, ITrustedSourceControlHostClient host, CancellationToken ct)
+    {
+        if (http.User.GetApplicationUserId() is not { } user) return Results.Forbid();
+        http.Response.Headers.CacheControl = "private, no-store";
+        var post = HttpMethods.IsPost(http.Request.Method);
+        var digest = post ? http.Request.Query["digest"].ToString() : null;
+        if (post && digest?.Length != 64) return Results.BadRequest();
+        try
+        {
+            await using var tx = post && db.Database.IsRelational()
+                ? await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, ct) : null;
+            var review = await PipelinePackageReview.ReviewAsync(db, host, organizationId, workstreamId, user, digest, ct);
+            if (review == null) return post ? Results.Conflict() : Results.NoContent();
+            if (tx != null) await tx.CommitAsync(ct);
+            return post ? Results.NoContent() : Results.Ok(review);
+        }
+        catch (UnauthorizedAccessException) { return Results.Forbid(); }
+        catch (Exception error) when (error is InvalidOperationException or ArgumentException or InvalidDataException or
+            System.Text.Json.JsonException or KeyNotFoundException or DbUpdateException or HttpRequestException or System.Data.Common.DbException)
+        { return Results.Conflict("Refresh the pending builds and verify that the lockfile uses supported integrity-pinned packages."); }
     }
 
     private static async Task<IResult> ReadAsync(Guid organizationId, Guid workstreamId,

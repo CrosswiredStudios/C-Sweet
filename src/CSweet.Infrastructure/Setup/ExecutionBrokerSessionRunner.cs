@@ -441,7 +441,12 @@ public sealed class ExecutionBrokerSessionRunner(
                 sourceRepository?.IsPrivate == true
                     ? token => PrepareTrustedSourceAsync(sourceRepository, deliveryBuild, workload, token)
                     : null,
-                logger);
+                logger, sourceRepository?.IsPrivate == true && !certification
+                    ? new BuildPackageRestore(deliveryBuild.Id,
+                        (pin, ct) => BuildPackageRestore.AuthorizedAsync(dbContext, deliveryBuild, runtime.Id,
+                            workload.GuestImage.Digest, pin, ct),
+                        ToolchainBuildBrokerOperationHandler.DownloadPackageAsync, BuildPackageRestore.Verified)
+                    : null);
             var grant = new AgentBrokerGrant(
                 workload.WorkloadId,
                 workload.BrokerLease.ChannelId,
