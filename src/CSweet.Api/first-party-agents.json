@@ -876,7 +876,7 @@
           "CompanyLogoUrl": "_content/CSweet.UI/images/csweet-icon.svg",
           "AccentColor": "#7C8B2F",
           "Name": "Kai Nakoa",
-          "Summary": "Creates and edits ComfyUI images and videos with pose, depth and composition guides, character replacement and reusable visual profiles.",
+          "Summary": "Creates and edits ComfyUI images and videos with motion presets, pose and object contact, depth and composition guides, character replacement and reusable visual profiles.",
           "Category": "Creative",
           "RoleKey": "artist",
           "RoleName": "Generative Artist — ComfyUI Specialist",
