@@ -109,11 +109,13 @@
     private bool _busy;
     private string Api => $"api/core/organizations/{OrganizationId}/workstreams/{ProjectId}/pipeline";
     private string DevelopmentUrl => $"/organizations/{OrganizationId}/projects/{ProjectId}/development";
-    private string? _loaded;
+    private (string Api, bool Owner)? _loaded;
+    private long _request;
     protected override async Task OnParametersSetAsync()
     {
-        if (_loaded == Api) return;
-        _loaded = Api;
+        // ProjectReleases resolves ownership after the first render.
+        if (_loaded == (Api, Owner)) return;
+        _loaded = (Api, Owner);
         _snapshot = null;
         _packages = null;
         await LoadAsync();
@@ -124,6 +126,7 @@
     private async Task RefreshAsync(string? action)
     {
         var api = Api;
+        var request = ++_request;
         _busy = true;
         _problem = null;
         try
@@ -134,7 +137,9 @@
                 result.EnsureSuccessStatusCode();
             }
             var data = await Http.GetFromJsonAsync<ProjectPipelineSnapshot>(api);
-            if (api == Api) { _snapshot = data; _packages = null; }
+            if (request != _request) return;
+            _snapshot = data;
+            _packages = null;
             if (Owner && data?.Runs.Any(r => r.Status == "Failed") == true)
             {
                 using var response = await Http.GetAsync($"{api}/packages");
@@ -142,12 +147,12 @@
                 if (response.StatusCode != System.Net.HttpStatusCode.NoContent)
                 {
                     var review = await response.Content.ReadFromJsonAsync<PackageReview>();
-                    if (api == Api) _packages = review;
+                    if (request == _request) _packages = review;
                 }
             }
         }
         catch (Exception e) when (e is HttpRequestException or System.Text.Json.JsonException or TaskCanceledException)
-        { _problem = "Pipeline request failed. Refresh and check project access or the active review."; }
-        finally { _busy = false; }
+        { if (request == _request) _problem = "Pipeline request failed. Refresh and check project access or the active review."; }
+        finally { if (request == _request) _busy = false; }
     }
 }
