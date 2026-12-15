@@ -19,6 +19,26 @@ class AnnualPrintOrder(unittest.TestCase):
         self.assertEqual({row["kind"]: row["keep"] for row in rules["federal"]+rules["state"] if "keep" in row},
                          {"CA3801": [3, 4], "EIC": [2], "8888": [2, 3]})
 
+    def test_installments_require_current_dates_and_complete_shares(self):
+        import copy
+        rules = self.rules["installments"]
+        self.assertEqual([25, 25, 25, 25], rules["federal"]["shares"])
+        self.assertEqual([30, 40, 0, 30], rules["california"]["shares"])
+        self.assertEqual("2025-06-16", rules["due"][1])
+        for section, key, value in [
+                ("", "method", "next"), ("", "priorYear", 2023), ("", "due", ["2025-04-15"]*4),
+                ("", "due", [*rules["due"][:3], "2025-12-31"]),
+                ("", "due", ["2025-02-30", *rules["due"][1:]]),
+                ("federal", "minimum", False), ("federal", "highPercent", 99),
+                ("federal", "shares", [25, 25, 25, 24]), ("federal", "penaltyLine", "balance"),
+                ("california", "currentPercent", 101), ("california", "currentOnlyAgi", 100),
+                ("california", "shares", [30, 40, -1, 31])]:
+            candidate = copy.deepcopy(self.profile)
+            policy = candidate["PersonalAssembly"]["installments"]
+            (policy[section] if section else policy)[key] = value
+            with self.subTest(section=section, key=key), self.assertRaises(ValueError):
+                validate(candidate)
+
     def test_residence_and_credit_edition(self):
         import copy
         for change in ({"priorYear": 2025}, {"method": "untested"}, {"state": "MA"}):

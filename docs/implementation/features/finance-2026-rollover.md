@@ -23,7 +23,7 @@ Evidence for the checked items was collected December 14, 2026 using a freshly b
 
 ## 2. Review changes before copying any 2025 behavior
 
-- [x] Generate the draft field comparison from the pinned public PDFs. With forms revisions 12 and 3, 15 field numbers on Form 1040 and 66 on Schedule E are assigned to a different line than in the prior edition. Compare page and field number together. Identical positions can have different meanings.
+- [x] Generate the draft field comparison from the pinned public PDFs. With forms revisions 13 and 3, 15 field numbers on Form 1040 and 66 on Schedule E are assigned to a different line than in the prior edition. Compare page and field number together. Identical positions can have different meanings.
 - [x] Check placement of the mapped numeric amounts on Form 1040, Schedule E, Form 1065 and Schedule K-1 in both years’ generated drafts. The [printed box checks](finance-annual-rules.md#comparing-two-draft-form-editions) verified 162 positions in 2025 and 163 in 2026. In the 2026 draft, verify the two interest rows for each property, the rental totals on page 2 and the combined total on page 3. Repeat after any template update.
 - [ ] Review the changed lines against the printed forms and instructions. Start with Schedule E properties and partnership allocations, then check the Form 1040 totals that depend on them. Record tests for each change. Review the five missing draft maps separately. A passing placement check says nothing about the legal effect of an entry.
 
@@ -56,6 +56,7 @@ For each row, confirm the agency sources, interview questions, calculation and l
 - [ ] **California** · Review [FTB forms by year](https://www.ftb.ca.gov/forms/). Complete Form 540, California adjustments, Form 568, member schedules, fee and annual tax. Verify e-file obligations, any waiver and paper attachment rules.
 - [ ] **Home and renter’s credit** · Follow the [annual residence review](finance-annual-rules.md#annual-residence-and-credit-review). Verify when to ask about the 2025 resident return, physical address, suffixes and prior names. Recheck 2026 AGI cutoffs, rent period, homeowner exemptions, Schedule P ordering and tax after care credits. Test blank and changed addresses, the separate private record and federal copy privacy.
 - [ ] **Other jurisdictions** · Track individual and business coverage separately for every applicable state, DC, territory and locality. Record residency, sourcing, reciprocal credits, official forms, no-return exceptions and remaining gaps. Rate comparisons alone cannot establish filing readiness.
+- [ ] **Estimated tax** · Review [the installment policy](finance-annual-rules.md#annual-estimated-tax-review) against the 2026 Form 2210 and FTB 5805 editions. Confirm regular effective dates including weekends, exception thresholds, 2025 tax and withholding definitions, new refundable credits, current-year-only limits, installment percentages and mandatory attachments. Check federal line 24c and any special treatment of installment tax separately. Repeat the refund with late payments and the same amounts paid early.
 - [ ] **Settlement** · Extend the federal wage checks to the full household and state returns. Test refunds, allocation to 2027, direct deposit, $0, outstanding balances, late charges and payments already made. Recheck voucher eligibility, government destinations and e-pay requirements for 2026 before enabling them.
 
 ## 4. Package the private companion
@@ -87,7 +88,7 @@ The comparison uses source IDs, so a renamed file for the same table is counted 
 | Inventory | 2025 | 2026 |
 | --- | --- | --- |
 | TaxPrep rule revision | 7 | 1 |
-| Forms revision | 12 | 3 |
+| Forms revision | 13 | 3 |
 | Pinned public sources | 37 | 13 |
 | Partnership interview | reviewed r4 | absent |
 | Official transfer bundle | present | absent |

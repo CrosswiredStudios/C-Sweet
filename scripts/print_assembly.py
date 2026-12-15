@@ -4,12 +4,41 @@ Only run on the digest-checked agency PDFs. The offline writer reuses the
 printed artwork and widget positions without PDF parsing or active forms.
 """
 from base64 import b64encode
+from datetime import date
 from io import BytesIO
 import re
 
 from pypdf import PdfReader, PdfWriter
 from pypdf.generic import ArrayObject, DecodedStreamObject, DictionaryObject, IndirectObject, NameObject as N
 from official_pdf import pdf_token, require
+
+
+def validate_installments(rules):
+    policy = rules["installments"]
+    year = rules["year"]
+    require(policy["method"] == "regular-calendar-v1" and policy["priorYear"] == year-1 and
+            set(policy) == {"method", "priorYear", "due", "federal", "california"},
+            "Check installment method and prior year")
+    dates = policy["due"]
+    require(isinstance(dates, list) and len(dates) == 4 and
+            all(isinstance(d, str) and date.fromisoformat(d).isoformat() == d and
+                date.fromisoformat(d).year == year + (i == 3) for i, d in enumerate(dates)) and
+            dates == sorted(set(dates)), "Check calendar-year installment due dates")
+    for region in ("federal", "california"):
+        rule = policy[region]
+        keys = {"minimum", "currentPercent", "highAgi", "highPercent"}
+        if region == "california":
+            keys.add("currentOnlyAgi")
+        require(set(rule) == keys | {"shares", "penaltyLine"} and
+                all(type(rule[k]) is int and 0 < rule[k] <= 10000000 for k in keys) and
+                rule["currentPercent"] <= 100 and 100 <= rule["highPercent"] <= 200 and
+                (region == "federal" or rule["currentOnlyAgi"] > rule["highAgi"]) and
+                isinstance(rule["penaltyLine"], str) and re.fullmatch(r"[1-9][0-9]{0,2}", rule["penaltyLine"]),
+                "Check installment limits for " + region)
+        shares = rule["shares"]
+        require(isinstance(shares, list) and len(shares) == len(dates) and
+                all(type(v) is int and 0 <= v <= 100 for v in shares) and sum(shares) == 100,
+                "Check installment shares for " + region)
 
 
 def validate_residence(profile, rules):
@@ -167,6 +196,7 @@ def validate(profile, business=False):
     if business:
         return rules
     validate_residence(profile, rules)
+    validate_installments(rules)
     validate_deposit(profile, rules)
     validate_minimum_tax(profile, rules)
     validate_care(profile, rules)

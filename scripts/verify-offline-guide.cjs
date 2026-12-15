@@ -207,7 +207,98 @@ async function verifyResidence(page) {
     assert.equal(await field("rent-paid").inputValue(),"");
 }
 
+async function verifyInstallments(page) {
+    const input=id=>page.locator("#"+id);
+    const mode=input("installmentMode"), review=input("review"), box=input("installments");
+    assert.equal(await mode.inputValue(),"manual");
+    assert.match(await box.innerText(),/Check the prior-year exceptions/);
+    await mode.selectOption("regular");
+    await review.click();
+    assert.match(await input("error").innerText(),/prior-year figure/);
+    for(const [id,value] of Object.entries({usAgi:"150001",usTax:"5000",caAgi:"150000",caTax:"2000",caWithheld:"1200"}))
+        await input(id).fill(value);
+    await review.click();
+    assert.match(await input("error").innerText(),/regular installment conditions/);
+    assert.match(await box.innerText(),/target \$5,500\.00/);
+    assert.match(await box.innerText(),/2025-06-16/);
+    assert.match(await box.innerText(),/\$1,124\.75/);
+    assert.match(await box.innerText(),/\$509\.70/);
+    await input("installmentScope").check();
+    for(const item of await page.locator("#checks input").all()) await item.check();
+    await review.click();
+    assert.equal(await input("error").innerText(),"");
+    assert.match(await box.innerText(),/Form 1040 line 38 blank/);
+    assert.match(await box.innerText(),/Form 540 line 113 blank/);
+    assert.match(await box.innerText(),/FTB can calculate and bill/);
+    const federal=await saveForm(page,"1040");
+    assert.doesNotMatch(federal,/150001|5000/);
+    await input("usTax").fill("0");
+    assert(await input("result").isHidden());
+    assert.equal(await input("installmentScope").isChecked(),false);
+    assert.equal(await input("acceptInstallments").isChecked(),false);
+    assert.match(await box.innerText(),/prior-year exception applies/);
+    await mode.selectOption("manual");
+    assert.equal(await input("usAgi").inputValue(),"");
+    assert.equal(await input("caWithheld").inputValue(),"");
+    await mode.selectOption("regular");
+    await input("caTax").fill("4001");
+    await input("clear").click();
+    assert.equal(await mode.inputValue(),"manual");
+    assert.equal(await input("caTax").inputValue(),"");
+}
+
+async function verifyTiming(page) {
+    const field=id=>page.locator("#"+id), box=field("installments");
+    const review=field("review"), error=field("error");
+    assert.match(await field("balances").innerText(),/overpayment \$1,854\.00.*overpayment \$1,121\.00/);
+    await field("installmentMode").selectOption("regular");
+    for(const [id,value] of Object.entries({usAgi:"120000",usTax:"10000",caAgi:"120000",caTax:"4000",caWithheld:"1000"}))
+        await field(id).fill(value);
+    assert.match(await box.innerText(),/prior overpayment of \$100\.00/);
+    await field("usPeriod3").fill("11000");
+    await field("caPeriod3").fill("2600");
+    await review.click();
+    assert.match(await error.innerText(),/Allocate exactly/);
+    await field("usPeriod3").fill("10000");
+    await review.click();
+    assert.match(await error.innerText(),/Allocate exactly/);
+    await field("caPeriod3").fill("2200");
+    assert.match(await box.innerText(),/\$2,032\.85/);
+    assert.match(await box.innerText(),/\$245\.33/);
+    await field("installmentScope").check();
+    for(const item of await page.locator("#checks input").all()) await item.check();
+    await review.click();
+    assert.equal(await error.innerText(),"");
+    assert.equal((await box.innerText()).match(/Possible underpayment/g).length,2);
+    assert.match(await saveForm(page,"1040"),/1854/);
+    assert.match(await saveForm(page,"CA540"),/1121/);
+    const draft=await saveForm(page,"1040");
+    await page.evaluate(()=>{window.print=()=>{window.reviewText=document.querySelector("#statement").innerText;};});
+    await field("printInstallments").click();
+    const evidence=await page.evaluate(()=>window.reviewText);
+    for(const phrase of ["$2,032.85","$245.33","Do not attach","Form 2210","FTB 5805"])
+        assert(evidence.includes(phrase));
+    assert.equal(await field("statement").textContent(),"");
+    for(const [key,value] of [["us","10000"],["ca","2200"]]) {
+        await field(key+"Period3").fill("");
+        assert(await field("printInstallments").isHidden());
+        assert(await field("result").isHidden());
+        await field(key+"Period0").fill(value);
+    }
+    assert.equal((await box.innerText()).match(/cover each regular/g).length,2);
+    await field("installmentScope").check();
+    await field("acceptInstallments").check();
+    await review.click();
+    assert.equal(await error.innerText(),"");
+    assert.equal(await saveForm(page,"1040"),draft);
+    await field("clear").click();
+    assert.equal(await field("caPeriod0").inputValue(),"");
+    assert.equal(await field("usPeriod0").inputValue(),"");
+    assert.equal(await field("installmentMode").inputValue(),"manual");
+}
+
 async function verifyPayments(page) {
+    await verifyInstallments(page);
     const box=page.locator("#payments");
     const federal=box.locator('[data-form="1040"]');
     const state=box.locator('[data-form="CA540"]');
@@ -285,6 +376,7 @@ async function verify(page, sample) {
     if(["annual-due25","fee-due25"].includes(sample)) return verifyLlcPayment(page,sample);
     if(sample==="wages25") return verifyResidence(page);
     if(sample==="single25") return verifyPayments(page);
+    if(sample==="installments25") return verifyTiming(page);
     if(sample==="care25") return verifyCare(page);
     if (sample === "workpay25") {
         assert.match(await page.locator("#activity").innerText(),/One tipped employer/);
@@ -923,7 +1015,7 @@ async function verifyRefund(page,identity) {
 
 async function main() {
     const [, , file, sample] = process.argv;
-    assert(["wages25","annual-due25","fee-due25","single25","care25","workpay25","bank25","ca-only25","both-itemized25","ocr-itemized25","estimates25", "books25", "election25", "improvements25", "prior25", "basis25"].includes(sample));
+    assert(["installments25","wages25","annual-due25","fee-due25","single25","care25","workpay25","bank25","ca-only25","both-itemized25","ocr-itemized25","estimates25", "books25", "election25", "improvements25", "prior25", "basis25"].includes(sample));
     const browser = await chromium.launch({executablePath:process.env.CSWEET_TEST_CHROMIUM || undefined});
     try {
         const page = await browser.newPage({offline:true, serviceWorkers:"block"});

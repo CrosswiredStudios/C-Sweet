@@ -111,6 +111,8 @@ public sealed partial class BankAccountsRenderingTests
         Assert.Contains("TaxPayments.mount(", page);
         Assert.Contains("TaxResidence.mount(", page);
         Assert.Contains("RenterCredit.mount(", page);
+        Assert.Contains("Installments.mount(", page);
+        Assert.DoesNotContain("__OFFLINE_INSTALLMENTS__", page);
         Assert.DoesNotContain("__OFFLINE_RESIDENCE__", page);
         Assert.DoesNotContain("__OFFLINE_RENTER__", page);
         Assert.DoesNotContain("__OFFLINE_PAYMENTS__", page);

@@ -9,7 +9,7 @@ namespace CSweet.TaxEngine.Forms;
 
 public static partial class ReturnForms2026
 {
-    private const string OfficialPin = "4BE63DD53D39CA8F710C5C3A9A9F637E69C77381996B76904B84139DE629357E";
+    private const string OfficialPin = "58FF911FFC2D124EABA89697488C5D153C0860624E6C09D1E68961D07960ABD5";
     private const string Witness = "CA-W2/1 ", WagePayments = "CA-W2/2 ", SchedulePayments = "CA-E/2 ";
 
     private const string ScheduleWitness = "CA-E/1 ", Roster = "CA-ROWS/1 ", EntityWitness = "CA-LLC/1 ";
@@ -420,6 +420,7 @@ public static partial class ReturnForms2026
             using var refund = new StreamReader(TransferResource("refund.js"));
             using var residence = new StreamReader(TransferResource("residence.js"));
             using var partnerNotice = new StreamReader(TransferResource("partner-notice.js"));
+            using var installments = new StreamReader(TransferResource("installments.js"));
             using var renter = new StreamReader(TransferResource("renter.js"));
             using var paymentGuide = new StreamReader(TransferResource("payments.js"));
             var html = template.ReadToEnd().Replace("__OFFLINE_PDF__", writer.ReadToEnd(), StringComparison.Ordinal)
@@ -428,6 +429,7 @@ public static partial class ReturnForms2026
                 .Replace("__OFFLINE_MINIMUM_TAX__", minimum.ReadToEnd(), StringComparison.Ordinal)
                 .Replace("__OFFLINE_RESIDENCE__", residence.ReadToEnd(), StringComparison.Ordinal)
                 .Replace("__OFFLINE_PARTNER_NOTICE__", partnerNotice.ReadToEnd(), StringComparison.Ordinal)
+                .Replace("__OFFLINE_INSTALLMENTS__", installments.ReadToEnd(), StringComparison.Ordinal)
                 .Replace("__OFFLINE_RENTER__", renter.ReadToEnd(), StringComparison.Ordinal)
                 .Replace("__OFFLINE_PAYMENTS__", paymentGuide.ReadToEnd(), StringComparison.Ordinal)
                 .Replace("__OFFLINE_REFUND__", refund.ReadToEnd(), StringComparison.Ordinal)

@@ -1,9 +1,22 @@
 {
   "Year": 2025,
   "Schema": 1,
-  "Revision": 12,
+  "Revision": 13,
   "PersonalAssembly": {
-    "year": 2025, "revision": 5,
+    "year": 2025, "revision": 6,
+    "installments": {
+      "method": "regular-calendar-v1",
+      "priorYear": 2024,
+      "due": ["2025-04-15", "2025-06-16", "2025-09-15", "2026-01-15"],
+      "federal": {
+        "minimum": 1000, "currentPercent": 90, "highAgi": 150000, "highPercent": 110,
+        "shares": [25, 25, 25, 25], "penaltyLine": "38"
+      },
+      "california": {
+        "minimum": 500, "currentPercent": 90, "highAgi": 150000, "highPercent": 110,
+        "currentOnlyAgi": 1000000, "shares": [30, 40, 0, 30], "penaltyLine": "113"
+      }
+    },
     "residence": {
       "method": "ca-resident-v1", "priorYear": 2024, "state": "CA", "minimumAge": 18,
       "suffixes": ["JR","SR","II","III","IV","V","VI","VII","VIII","IX","X"],
