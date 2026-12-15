@@ -418,7 +418,8 @@ public sealed partial class DeliveryEvidenceCapabilityHandler : IPlatformCapabil
             resourceLimits.VirtualCpuCount,
             resourceLimits.MemoryMegabytes,
             resourceLimits.WritableDiskMegabytes,
-            JsonSerializer.Serialize(workload, JsonOptions),
+            // The signed Office specification uses the same case-sensitive contract as certification.
+            JsonSerializer.Serialize(workload),
             DeliveryBuildId: build.Id), token);
     }
 

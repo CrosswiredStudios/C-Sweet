@@ -3,7 +3,8 @@
 ## Set up a project
 
 Use the project's Delivery view and expand **Pipelines and environments**. Check the repository, certified provider,
-recipe, configuration, target, and site directory. Only an organization owner can activate, pause, or retry a pipeline.
+recipe, configuration, target, and site directory. The assigned builder can activate a first certified pipeline under
+existing project authority. Owners retain activation, pause, retry and independent source review controls.
 Activation applies to future managed integrations. It does not replay old merges, provision machines, or publish releases.
 
 - An installation authorized for build requests and pipeline proposals can call
@@ -31,10 +32,28 @@ completed work and replaying integrations are unnecessary.
 `PipelineAssessment.ReconcileAsync` checks project membership, grants, repository access, certified
 providers and planning terms matching catalog recipe names. It sends the selected employee one durable
 `work.pipeline.assess.v1` assignment for the current inputs. The SDK reads current status and eligible
-providers again. It can propose one supported web recipe for explicit owner activation. When selection
+providers again. It proposes a single matching web recipe. When selection
 is ambiguous, the project manager receives a readiness notification. The project's pipeline panel shows
 the next action. Review the provider, repository, lockfile, build script and output root before approval.
 Only use a framework-specific recipe if the project meets its lint, test and capture prerequisites.
+
+`PipelineAuthority` requires an approved or active project, current build, validation and preview delegation,
+a connected authorized repository, a qualified assigned builder, signed certified provider and existing Office capacity.
+An assessed web proposal also requires delegated certified selection, a matching provider decision and a recipe
+matching the plan, with the standard web target, empty configuration and `dist` output. A plan with a pinned build
+must match its specification. Explicit human reservations, expired policy, discretionary proposals and replacements
+stay with the owner. Delegated authority is checked again before dispatch.
+
+`OverviewIssueReader.PipelineAttentionAsync` groups exceptions by project for active human owners. An existing
+proposal also appears. Review the proposed revision on the Delivery tab. The card clears when the underlying
+decision is resolved. A failed build holding a QA reservation also offers a link to diagnostics.
+
+`WorkOrchestrationService.PreflightCoreAsync` checks managed browser QA before starting a sprint. Source review
+and work without a pipeline dependency can proceed independently. Producer 6.28.6 records a project wait when
+preflight reports `item.pipeline_readiness`. A pipeline change and the manager wake commit together. Delivery
+or reconnect triggers a fresh preflight. No extra SDK grants are required.
+
+See the [Prism Breaker run review](run-reviews/prism-breaker-pipeline-2026-12-15.md) for recovery of rejected QA builds.
 
 - Review missing access or provider capacity in **Pipelines and environments**. A change of builder,
   certification, capacity or plan scope triggers reassessment. Owners can also request reassessment.

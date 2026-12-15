@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using System.Text.Json;
+using CSweet.Domain.Setup;
 using CSweet.Domain.WorkManagement;
 using CSweet.Infrastructure.Persistence;
 using CSweet.WorkManagement.Contracts;
@@ -140,13 +141,31 @@ public static class ProjectPipelines
             q.Transferred = 0;
             return (null, "Requeued the resumed review.");
         }
-        var candidate = await db.Set<PipelineRun>().AsNoTracking().SingleAsync(r => r.Id == q.RunId && r.CommitSha == sha, ct);
+        var candidate = await db.Set<PipelineRun>().AsTracking().SingleAsync(r => r.Id == q.RunId && r.CommitSha == sha, ct);
         if (candidate.PipelineId != pipeline.Id)
         {
             q.RunId = await db.Set<PipelineRun>().Where(r => r.PipelineId == pipeline.Id && r.CommitSha == sha)
                 .OrderByDescending(r => r.CreatedAt).Select(r => (Guid?)r.Id).FirstOrDefaultAsync(ct)
                 ?? Enqueue(db, pipeline, sha, stage.Id, "Candidate", false, now).Id;
             return (null, "Waiting for a build under the newly approved configuration.");
+        }
+        if (q.Status == "Queued" && candidate.Status == "Failed" && candidate.Retry == 0 &&
+            (candidate.Trigger == "Candidate" || candidate.Trigger == "Task") &&
+            candidate.WorkstreamId == project && candidate.RepositoryId == repo &&
+            candidate.BuildId is Guid build && await LegacyUnsignedBuildAsync(db, pipeline, build, sha, ct))
+        {
+            // Keep the original reservation and failed build for audit. The retry has a fresh
+            // submission key and still goes through all ordinary dispatch and signature checks.
+            candidate.Retry++;
+            candidate.Revision++;
+            candidate.BuildId = null;
+            candidate.Failures = 0;
+            candidate.Status = "Queued";
+            candidate.Diagnostic = null;
+            candidate.DueAt = now;
+            await PipelineAssessment.InvalidateAsync(db, org, project, null,
+                new { projectId = project, change = "pipeline.run" }, now, ct);
+            return (null, "Requeued the exact QA build after the Office workload serialization fix.");
         }
         if (candidate.Status != "Succeeded") return (null, candidate.Diagnostic ?? "Waiting for the exact QA build.");
         if (env.ReservationId != q.Id)
@@ -165,6 +184,29 @@ public static class ProjectPipelines
             ?? throw new InvalidOperationException("QA deployment lost its verified package.");
         var size = await db.Set<PipelineSite>().Where(s => s.BuildId == deployment.BuildId).Select(s => s.Content.Length).SingleAsync(ct);
         return (new(q.Id, stage.Id, digest, deployment, size), null);
+    }
+
+    private static async Task<bool> LegacyUnsignedBuildAsync(CSweetDbContext db, ProjectPipeline pipeline,
+        Guid build, string sha, CancellationToken ct)
+    {
+        const string failure = "invalid-workload-authorization";
+        var rows = await (from b in db.DeliveryBuilds
+            join a in db.ExecutionWorkloadAssignments on b.Id equals a.DeliveryBuildId
+            where b.Id == build && b.OrganizationId == pipeline.OrganizationId && b.WorkstreamId == pipeline.WorkstreamId &&
+                b.RepositoryId == pipeline.RepositoryId && b.SourceRevision == sha && b.Status == "Exhausted" &&
+                b.FailureCode == failure && a.FailureCode == failure && a.WorkloadKind == ExecutionWorkloadKind.ToolchainBuild
+            select new { a.AgentRuntimeInstanceId, a.SpecificationJson }).ToListAsync(ct);
+        foreach (var row in rows)
+        {
+            using var document = JsonDocument.Parse(row.SpecificationJson);
+            var root = document.RootElement;
+            if (root.ValueKind == JsonValueKind.Object && !root.TryGetProperty("WorkloadId", out _) &&
+                root.TryGetProperty("workloadId", out var id) && id.ValueKind == JsonValueKind.String &&
+                id.TryGetGuid(out var runtime) && runtime != Guid.Empty && runtime == row.AgentRuntimeInstanceId &&
+                root.TryGetProperty("deliveryBuildId", out var key) && key.ValueKind == JsonValueKind.String &&
+                key.TryGetGuid(out var retained) && retained == build) return true;
+        }
+        return false;
     }
 
     public static async Task<bool> ValidReceiptAsync(CSweetDbContext db, Guid stage, Guid attempt, string digest, CancellationToken ct)

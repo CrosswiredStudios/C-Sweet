@@ -23,11 +23,28 @@ public sealed partial class WorkItemMutationEngine
                 dependency.ResourceId, context?.WorkstreamId, token);
         var readCapability = dependency.Kind switch {
             WorkforceEvents.Changed => PlatformCapabilities.TeamRosterReadV2,
+            Wire.ProjectPipelineCapabilities.Changed => Wire.ProjectPipelineCapabilities.Read,
             Wire.WorkstreamEventNames.DecisionDecidedV1 => PlatformCapabilities.DecisionRead,
             _ => null
         };
         if (readCapability is not null && !await db.HasRequiredCapabilityAsync(item.OrganizationId, item.AssignedAgentInstallationId, readCapability, token))
             throw new UnauthorizedAccessException("The waiting installation needs read access to its dependency.");
+        if (dependency.Kind == Wire.ProjectPipelineCapabilities.Changed)
+        {
+            var projectId = dependency.ResourceId;
+            if (context?.WorkstreamId != projectId || !await db.WorkDeliveryPlans.AnyAsync(p =>
+                p.OrganizationId == item.OrganizationId && p.WorkstreamId == projectId &&
+                p.ManagerOrganizationUserId == item.AssignedEmployeeId && (p.Status == "Draft" || p.Status == "Active"), token))
+                throw new UnauthorizedAccessException("The waiting employee must manage this project's delivery plan.");
+            var latest = await db.Set<CSweet.Domain.WorkManagement.ProjectPipeline>().AsNoTracking()
+                .Where(p => p.OrganizationId == item.OrganizationId && p.WorkstreamId == projectId &&
+                    (p.Status == "Active" || p.Status == "Proposed" || p.Status == "Paused"))
+                .OrderByDescending(p => p.Revision).FirstOrDefaultAsync(token);
+            if (latest != null) return $"{latest.Revision}:{latest.Status}";
+            return await db.Set<CSweet.Domain.WorkManagement.ProjectEnvironments>().AnyAsync(e =>
+                e.OrganizationId == item.OrganizationId && e.WorkstreamId == projectId &&
+                e.ReadinessStatus == "SourceOnly", token) ? "SourceOnly" : "missing";
+        }
         if (dependency.Kind == WorkforceEvents.Changed)
         {
             if (context?.TeamId != dependency.ResourceId || context.WorkstreamId is not Guid project)

@@ -51,20 +51,22 @@ public sealed partial class DeliveryEvidenceCapabilityHandler
             !await db.WorkDeliveryPlans.AnyAsync(p => p.Id == env.AssessmentPlanId &&
                 (p.Status == "Active" || p.Status == "Draft"), ct)))
             throw new InvalidOperationException("This pipeline assessment is no longer current.");
-        if (env != null)
-        {
-            env.ReadinessStatus = "Proposed";
-            env.ReadinessAction = "Owner review is required before any automatic builds.";
-            env.Revision++;
-            await PipelineAssessment.NotifyManagerAsync(db, env, clock.GetUtcNow(), ct);
-        }
         if ((latest?.Revision ?? 0) != request.ExpectedRevision) throw new InvalidOperationException("Refresh the pipeline revision.");
         if (latest?.Status == "Proposed") { latest.Status = "Superseded"; db.Update(latest); }
         var p = new ProjectPipeline { Id = Guid.NewGuid(), OrganizationId = org, WorkstreamId = project.Id,
             RepositoryId = request.RepositoryId, InstallationId = installation, ActorId = actor, WebRoot = request.WebRoot,
             Specification = specification, Revision = request.ExpectedRevision + 1, CreatedAt = clock.GetUtcNow() };
+        if (env == null)
+        {
+            env = new ProjectEnvironments { OrganizationId = org, WorkstreamId = project.Id };
+            db.Add(env);
+        }
+        var plan = request.AssessmentId != null ? await db.WorkDeliveryPlans.AsNoTracking()
+            .SingleOrDefaultAsync(d => d.Id == env.AssessmentPlanId && d.OrganizationId == org && d.WorkstreamId == project.Id, ct) : null;
+        await PipelineAuthority.EvaluateAsync(db, p, env, plan, p.CreatedAt, ct);
         db.Add(p);
-        AddEvent(W.ProjectPipelineCapabilities.Changed, project, p.Id, p.Revision, "pipeline", "proposed", new { p.Id }, installation);
+        AddEvent(W.ProjectPipelineCapabilities.Changed, project, p.Id, p.Revision, "pipeline",
+            p.Status == "Active" ? "active" : "proposed", new { p.Id }, installation);
         await db.SaveChangesAsync(ct);
         return ProjectPipelines.Definition(p);
     }
@@ -126,6 +128,8 @@ public sealed partial class DeliveryEvidenceCapabilityHandler
                 !await ProjectPipelines.RepositoryAllowedAsync(db, p.OrganizationId, p.WorkstreamId, p.RepositoryId, ct) ||
                 !await db.CoreOrganizationUsers.AnyAsync(x => x.Id == p.ActorId && x.AgentInstallationId == p.InstallationId && x.IsActive && x.OrganizationId == p.OrganizationId, ct))
                 throw new UnauthorizedAccessException("Pipeline authority changed. Review the project, repository and installation grants.");
+            if (await PipelineAuthority.ActiveGapAsync(db, p, now, ct) is { } gap)
+                throw new UnauthorizedAccessException(gap);
             var spec = ProjectPipelines.Definition(p).Build;
             await RequireWorkstreamAsync(p.OrganizationId, p.ActorId, p.WorkstreamId, ct);
             // A previous release review can already have produced this exact certified candidate.
@@ -189,7 +193,11 @@ public sealed partial class DeliveryEvidenceCapabilityHandler
         }
         run.Revision++;
         if (run.Status != "Building")
+        {
             AddEvent(W.ProjectPipelineCapabilities.Changed, project, run.Id, run.Revision, "pipeline", run.Status, new { run.Id, run.BuildId }, p.InstallationId);
+            await PipelineAssessment.InvalidateAsync(db, p.OrganizationId, p.WorkstreamId, null,
+                new { projectId = p.WorkstreamId, change = "pipeline.run" }, now, ct);
+        }
         await db.SaveChangesAsync(ct);
     }
 }

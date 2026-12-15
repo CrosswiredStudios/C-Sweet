@@ -28,11 +28,11 @@
         }
         else if (data.Definitions.Count == 0)
         {
-            <p>No pipeline configured. An authorized build engineer can propose a certified recipe for owner review.</p>
+            <p>No pipeline configured. The assigned builder can activate a certified pipeline within project policy.</p>
         }
         @foreach (var definition in data.Definitions)
         {
-            <details>
+            <details open="@(Owner && definition.Status == "Proposed")">
                 <summary>@definition.Build.RecipeKey · @definition.Build.TargetKey · revision @definition.Revision · @definition.Status</summary>
                 <p>Repository @definition.RepositoryId · site directory @(definition.WebRoot ?? "package only")</p>
                 <p>Toolchain @definition.Build.ToolchainDefinitionId · provider @definition.Build.ProviderInstallationId</p>

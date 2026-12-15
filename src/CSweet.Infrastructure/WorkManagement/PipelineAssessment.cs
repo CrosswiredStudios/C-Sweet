@@ -78,15 +78,7 @@ public static class PipelineAssessment
                     if (recipe.TryGetProperty("key", out var key) && key.GetString() is string name)
                         terms.Add(name.Split('.')[0]);
         }
-        var ids = WorkDeliveryService.Scopes(plan).SelectMany(s => s.ChildIds).Distinct().ToArray();
-        var requirements = await db.CoreWorkTasks.Where(t => t.OrganizationId == org && ids.Contains(t.Id) &&
-            t.Board != null && t.Board.WorkstreamId == project && t.PlanningSpecificationJson != null)
-            .Select(t => t.PlanningSpecificationJson!).ToListAsync(ct);
-        requirements.Add(plan.ScopesJson);
-        var matches = terms.Where(term => term.Length >= 3 && requirements.Any(text =>
-            System.Text.RegularExpressions.Regex.IsMatch(text, @"\b" + System.Text.RegularExpressions.Regex.Escape(term) + @"\b",
-                System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant)))
-            .Order().Take(32).ToArray();
+        var matches = await MatchTermsAsync(db, plan, terms, ct);
         var fingerprint = WorkDeliveryService.Digest(new { plan.Id, plan.ScopeRevision, repo, allowed,
             builder.Actor, builder.Installation, builder.Package, catalog, matches });
         if (env.AssessmentFingerprint != fingerprint)
@@ -107,7 +99,7 @@ public static class PipelineAssessment
             {
                 env.ReadinessStatus = "Assessing";
                 env.ResolverId = builder.Actor;
-                env.ReadinessAction = "Assigned builder is checking certified recipes for owner review.";
+                env.ReadinessAction = "Assigned builder is checking certified recipes against project policy.";
                 var request = new AssessProjectPipeline(project, repo, env.AssessmentId.Value) { BuildTerms = matches };
                 // Project policy verifies the durable assessment on both enqueue and lease.
                 // The outer transaction commits the environment and the work together.
@@ -135,9 +127,27 @@ public static class PipelineAssessment
         }
         else return;
         if (env.ReadinessStatus == "NeedsOwner")
+        {
+            await PipelineAuthority.NotifyOwnersAsync(db, org, project, $"assessment:{env.Revision}",
+                env.ReadinessAction!, now, ct);
             await NotifyManagerAsync(db, env, now, ct);
+        }
         await db.SaveChangesAsync(ct);
         if (tx != null) await tx.CommitAsync(ct);
+    }
+
+    internal static async Task<string[]> MatchTermsAsync(CSweetDbContext db, WorkDeliveryPlan plan,
+        IEnumerable<string> terms, CancellationToken ct)
+    {
+        var ids = WorkDeliveryService.Scopes(plan).SelectMany(s => s.ChildIds).Distinct().ToArray();
+        var requirements = await db.CoreWorkTasks.Where(t => t.OrganizationId == plan.OrganizationId && ids.Contains(t.Id) &&
+            t.Board != null && t.Board.WorkstreamId == plan.WorkstreamId && t.PlanningSpecificationJson != null)
+            .Select(t => t.PlanningSpecificationJson!).ToListAsync(ct);
+        requirements.Add(plan.ScopesJson);
+        return terms.Where(term => term.Length >= 3 && requirements.Any(text =>
+            System.Text.RegularExpressions.Regex.IsMatch(text, @"\b" + System.Text.RegularExpressions.Regex.Escape(term) + @"\b",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant)))
+            .Order().Take(32).ToArray();
     }
 
     public static async Task NotifyManagerAsync(CSweetDbContext db, ProjectEnvironments env, DateTimeOffset now, CancellationToken ct)
@@ -148,10 +158,9 @@ public static class PipelineAssessment
                 plan.OrganizationId == env.OrganizationId && manager.OrganizationId == env.OrganizationId &&
                 manager.IsActive && manager.ArchivedAt == null
             select new { manager.Id, manager.AgentInstallationId }).SingleOrDefaultAsync(ct);
-        if (recipient == null) return;
         var info = new { projectId = env.WorkstreamId, planId = env.AssessmentPlanId, change = "pipeline.readiness",
             status = env.ReadinessStatus, revision = env.Revision };
-        if (recipient.AgentInstallationId is Guid installation)
+        if (recipient?.AgentInstallationId is Guid installation)
         {
             var wake = new GenericResourceEvent(Guid.NewGuid(), now, new(env.OrganizationId, env.WorkstreamId,
                 null, null, null, null, null, env.WorkstreamId, null, null),
@@ -162,12 +171,22 @@ public static class PipelineAssessment
                 DataJson = WorkDeliveryService.Encode(wake), IdempotencyKey = $"pipeline-readiness:{env.WorkstreamId:N}:{env.Revision}",
                 OccurredAt = now, NextAttemptAt = now });
         }
+        await InvalidateAsync(db, env.OrganizationId, env.WorkstreamId, recipient?.Id, info, now, ct);
+    }
+
+    public static async Task InvalidateAsync(CSweetDbContext db, Guid org, Guid project, Guid? manager,
+        object info, DateTimeOffset now, CancellationToken ct)
+    {
+        var recipients = await db.CoreOrganizationUsers.Where(u => u.OrganizationId == org && u.IsActive &&
+            u.ArchivedAt == null && (u.Id == manager || u.PermissionLevel == OrganizationPermissionLevel.Owner &&
+                u.EmployeeType == EmployeeType.Human && u.ApplicationUserId != null)).Select(u => u.Id).ToListAsync(ct);
+        if (recipients.Count == 0) return;
         db.ApplicationRealtimeOutbox.Add(new()
         {
-            Id = Guid.NewGuid(), OrganizationId = env.OrganizationId,
-            RecipientOrganizationUserIdsJson = WorkDeliveryService.Encode(new[] { recipient.Id }),
+            Id = Guid.NewGuid(), OrganizationId = org,
+            RecipientOrganizationUserIdsJson = WorkDeliveryService.Encode(recipients),
             EventType = CSweet.Contracts.Realtime.AppRealtimeEvents.WorkDeliveryChanged,
-            Subject = $"organizations/{env.OrganizationId:D}/projects/{env.WorkstreamId:D}/delivery",
+            Subject = $"organizations/{org:D}/projects/{project:D}/delivery",
             DataJson = WorkDeliveryService.Encode(info),
             Status = CSweet.Domain.Notifications.ApplicationRealtimeOutboxStatus.Pending, OccurredAt = now, NextAttemptAt = now
         });

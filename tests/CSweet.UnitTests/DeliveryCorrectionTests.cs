@@ -166,6 +166,8 @@ public sealed class DeliveryCorrectionTests
             Kind=source.Kind,TypeKey=source.TypeKey,Title="Correct the sample",IsExecutable=true,PlanningRevision=1,CreatedAt=DateTimeOffset.UtcNow,
             PlanningSpecificationJson=source.PlanningSpecificationJson};
         f.Db.CoreWorkTasks.Add(fix);
+        // Mirror the published dependency declared on the corrective delivery below.
+        f.Db.WorkItemDependencies.Add(new() { WorkItemId = fix.Id, DependsOnWorkItemId = source.Id });
         var assignments=await f.Db.WorkItemStageAssignments.Where(a=>a.WorkItemId==source.Id).ToArrayAsync();
         var selected=assignments.Select(a=>new WorkStageAssignment(a.StageKey,a.PrincipalKind.ToString(),a.OrganizationUserId,a.AgentInstallationId,a.PlatformAction)).ToArray();
         foreach(var a in assignments)f.Db.WorkItemStageAssignments.Add(new() {Id=Guid.NewGuid(),OrganizationId=f.Org,BoardId=f.Board.Id,WorkItemId=fix.Id,

@@ -76,7 +76,10 @@ public sealed partial class WorkManagementCapabilityHandlerTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Queue_initial_stage_does_not_hide_missing_or_self_review_staffing_in_preflight(bool selfReview)
+    [InlineData(false, "browser")]
+    [InlineData(false, "source")]
+    [InlineData(false, "unmanaged")]
+    public async Task Queue_initial_stage_does_not_hide_missing_or_self_review_staffing_in_preflight(bool selfReview, string? review = null)
     {
         await using var db = CreateDb();
         var setup = SeedInstallation(db);
@@ -97,6 +100,14 @@ public sealed partial class WorkManagementCapabilityHandlerTests
         db.WorkSprints.Add(sprint);
         var item = new WorkTask { Id = Guid.NewGuid(), BoardId = board.Id, SprintId = sprint.Id, OrganizationId = setup.OrganizationId,
             AccountableOrganizationUserId = owner, Status = WorkTaskStatus.Ready, DeliverySpecificationJson = "{}" };
+        if (review != null)
+        {
+            board.WorkstreamId = Guid.NewGuid();
+            item.DeliverySpecificationJson = JsonSerializer.Serialize(new Wire.WorkItemDeliverySpecification(Guid.NewGuid(), [], [])
+                { DeliveryPlanId = review == "unmanaged" ? null : Guid.NewGuid() }, JsonSerializerOptions.Web);
+            item.PlanningSpecificationJson = JsonSerializer.Serialize(new Wire.WorkItemPlanningSpecification([], [])
+                { Verifications = [new("Manual") { RequiredSurfaces = review == "source" ? ["source"] : ["packaged-site"] }] }, JsonSerializerOptions.Web);
+        }
         if (selfReview)
             foreach (var key in new[] { "development", "quality" })
                 item.StageAssignments.Add(new() { Id = Guid.NewGuid(), WorkItemId = item.Id, BoardId = board.Id,
@@ -108,6 +119,7 @@ public sealed partial class WorkManagementCapabilityHandlerTests
             .PreflightAsync(setup.OrganizationId, board.Id, sprint.Id, setup.InstallationId);
         Assert.False(result.IsValid);
         var code = selfReview ? "assignment.self_review" : "item.assignment_missing";
+        Assert.Equal(review == "browser", result.Errors.Any(e => e.Code == "item.pipeline_readiness" && e.ItemId == item.Id));
         Assert.Equal(selfReview ? new[] { "quality" } : ["development", "quality"], result.Errors.Where(e => e.Code == code).Select(e => e.StageKey).Order());
         Assert.All(result.Errors.Where(e => e.Code == code), e => Assert.Equal(item.Id, e.ItemId));
         Assert.Empty(await db.WorkSprintExecutions.ToListAsync());
