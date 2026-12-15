@@ -10,7 +10,7 @@ Use .NET 10, FFmpeg with libx264 and drawtext, and ffprobe. Put these six checko
 | --- | --- |
 | CSweet.Agent.Content.SeriesProducer | Series Producer 0.3.2 owns the episode, research, review requests, approval and delivery. |
 | CSweet.Agent.Content.EditorialReviewer | Editorial Reviewer 0.1.3 checks the script and graphics against the supplied evidence. |
-| CSweet.Agent.GenerativeArtist | Kai 1.2.0 supplies a storyboard with sound cues. |
+| CSweet.Agent.GenerativeArtist.ComfyUI | Kai 1.3.0 supplies a storyboard with sound cues. |
 | CSweet.Plugins.CreatorStudio | CreatorStudio.csdt 1.0.0 provides three optional document views. |
 | CSweet.Plugins.Toolchain.MediaProduction | Media Production 0.1.0 provides creator.media.captions.v1. |
 | CSweet.Plugins.Platform.TikTok | TikTok Handoff 0.1.0 provides creator.tiktok.prepare.v1 for adult-facing manual releases. |

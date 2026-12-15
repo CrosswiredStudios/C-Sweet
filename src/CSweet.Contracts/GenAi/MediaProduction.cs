@@ -25,6 +25,7 @@ public sealed record MediaProduction(IReadOnlyList<MediaExport> Exports, bool Lo
     IReadOnlyList<string>? Shots = null, int ShotSeconds = 5,
     IReadOnlyList<MediaCaption>? Captions = null, bool FirstLast = false, bool GenerateAudio = false)
 {
+    public bool ReferenceVideo { get; init; }
     public bool ContinuousShots { get; init; }
 }
 

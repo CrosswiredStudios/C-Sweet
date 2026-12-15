@@ -16,12 +16,20 @@ public static class MediaFinisher
     private static string N(double value) => value.ToString("0.######", CultureInfo.InvariantCulture);
     private sealed record Probe(int Width, int Height, double Seconds, bool Audio);
     private static bool Color(string? value) => value != null && Regex.IsMatch(value, @"\A[0-9a-fA-F]{6}\z");
-    public static void Validate(MediaProduction plan, int sources)
+    public static void Validate(MediaProduction plan, int sources) => Validate(plan,sources,false);
+
+    private static void Validate(MediaProduction plan, int sources, bool rendered)
     {
         if (plan.Exports is not { Count: >= 1 and <= 4 } || plan.Variants is < 1 or > 4 ||
             plan.Exports.Count * plan.Variants > 4 || plan.Quality is not ("draft" or "standard" or "production") ||
             sources is < 0 or > 8 || plan.Style?.Length > 500 || plan.DelayMinutes is < 0 or > 1440)
             throw new ArgumentException("Choose a quality mode and one to four total outputs.");
+        if (plan.ReferenceVideo && (plan.Local || !plan.LocalOnly || plan.Combine!="single" || plan.Variants!=1 ||
+            plan.FirstLast || plan.GenerateAudio || plan.Shots!=null || plan.ImageTool!=null || (!rendered && sources is <1 or >4) ||
+            plan.Exports.Any(e=>e==null || e.Frame!=null || e.Format is not (null or "mp4" or "webm"))))
+            throw new ArgumentException("Use one to four still references for a single local video without endpoint or audio controls.");
+        if (plan.ImageTool=="character-swap" && (!rendered && sources!=2 || plan.Variants!=1))
+            throw new ArgumentException("Use a scene followed by the replacement character.");
         if ((plan.FirstLast || plan.GenerateAudio) && (plan.Local || !plan.LocalOnly || plan.ImageTool!=null ||
             plan.Combine!="single" || plan.FirstLast && plan.Shots!=null ||
             plan.Exports.Any(e=>e==null || e.Frame!=null || e.Format is not (null or "mp4" or "webm") || e.Mute && plan.GenerateAudio)))
@@ -41,7 +49,7 @@ public static class MediaFinisher
             captions.Zip(captions.Skip(1)).Any(pair=>pair.First.End>pair.Second.Start) ||
             plan.Exports.Any(e=>e==null || e.Frame!=null || captions[^1].End>e.Seconds || e.Format is not (null or "mp4" or "webm"))))
             throw new ArgumentException("Use ordered, non-overlapping captions inside the clip.");
-        if (plan.ImageTool != null && (plan.ImageTool is not ("cutout" or "upscale2x" or "upscale4x" or "reference" or "inpaint" or "outpaint" or "replace-background") ||
+        if (plan.ImageTool != null && (plan.ImageTool is not ("cutout" or "upscale2x" or "upscale4x" or "reference" or "character-swap" or "inpaint" or "outpaint" or "replace-background") ||
             !plan.LocalOnly || plan.Local || plan.Combine != "single" || plan.Exports.Any(e => e == null ||
                 e.Format is not (null or "png" or "webp") || e.KeyColor != null || e.Frame != null || e.Seconds != null)))
             throw new ArgumentException("Use local AI image tools with PNG or WebP and no color key.");
@@ -103,11 +111,18 @@ public static class MediaFinisher
         return ProcessCoreAsync(plan with { Local=true, Combine="join" }, [original,continuation], true, ct);
     }
 
+    internal static void ValidateResults(MediaProduction plan, int count)
+    {
+        // Provider results are finished once per variation, independent of the input reference count.
+        Validate(plan, count, rendered: !plan.Local);
+        if (!plan.Local && count != (plan.Shots?.Count ?? plan.Variants))
+            throw Error("The workflow returned an unexpected number of variations.");
+    }
+
     private static async Task<List<GenAiAdapterOutput>> ProcessCoreAsync(MediaProduction plan,
         IReadOnlyList<GenAiAdapterOutput> inputs, bool append, CancellationToken ct)
     {
-        Validate(plan, inputs.Count);
-        if (!plan.Local && inputs.Count != (plan.Shots?.Count ?? plan.Variants)) throw Error("The workflow returned an unexpected number of variations.");
+        ValidateResults(plan, inputs.Count);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(90));
         var token = timeout.Token;

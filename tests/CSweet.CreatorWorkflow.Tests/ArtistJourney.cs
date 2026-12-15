@@ -1,6 +1,6 @@
 using System.Text.Json;
 using Microsoft.Extensions.AI;
-using CSweet.Agent.GenerativeArtist;
+using CSweet.Agent.GenerativeArtist.ComfyUI;
 using CSweet.Agent.SDK;
 using CSweet.Agent.Testing;
 using CSweet.WorkManagement.Contracts;

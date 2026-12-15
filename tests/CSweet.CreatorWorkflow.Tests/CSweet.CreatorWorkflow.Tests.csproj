@@ -19,8 +19,8 @@
     <ProjectReference Include="$(CSweetCreatorRepositoriesRoot)/CSweet.Agent.Content.EditorialReviewer/src/CSweet.Agent.Content.EditorialReviewer/CSweet.Agent.Content.EditorialReviewer.csproj" />
     <ProjectReference Include="$(CSweetCreatorRepositoriesRoot)/CSweet.Plugins.Toolchain.MediaProduction/src/CSweet.Plugins.Toolchain.MediaProduction/CSweet.Plugins.Toolchain.MediaProduction.csproj" />
     <ProjectReference Include="$(CSweetCreatorRepositoriesRoot)/CSweet.Plugins.Platform.TikTok/src/CSweet.Plugins.Platform.TikTok/CSweet.Plugins.Platform.TikTok.csproj" />
-    <ProjectReference Include="$(CSweetCreatorRepositoriesRoot)/CSweet.Agent.GenerativeArtist/src/CSweet.Agent.GenerativeArtist/CSweet.Agent.GenerativeArtist.csproj" Condition="'$(ArtistAssembly)' == ''" />
-    <Reference Include="CSweet.Agent.GenerativeArtist" HintPath="$(ArtistAssembly)" Condition="'$(ArtistAssembly)' != ''" />
+    <ProjectReference Include="$(CSweetCreatorRepositoriesRoot)/CSweet.Agent.GenerativeArtist.ComfyUI/src/CSweet.Agent.GenerativeArtist.ComfyUI/CSweet.Agent.GenerativeArtist.ComfyUI.csproj" Condition="'$(ArtistAssembly)' == ''" />
+    <Reference Include="CSweet.Agent.GenerativeArtist.ComfyUI" HintPath="$(ArtistAssembly)" Condition="'$(ArtistAssembly)' != ''" />
     <Compile Remove="MissingRepositories.cs" />
   </ItemGroup>
   <ItemGroup Condition="'$(CreatorSourcesPresent)' != 'true'">

@@ -10,7 +10,7 @@ $root = (Resolve-Path -LiteralPath $RepositoriesRoot).Path
 $repo = Split-Path -Parent $PSScriptRoot
 $project = Join-Path $repo 'tests/CSweet.CreatorWorkflow.Tests/CSweet.CreatorWorkflow.Tests.csproj'
 foreach ($name in @('CSweet.Agent.Content.SeriesProducer', 'CSweet.Agent.Content.EditorialReviewer',
-        'CSweet.Agent.GenerativeArtist', 'CSweet.Plugins.Toolchain.MediaProduction', 'CSweet.Plugins.Platform.TikTok')) {
+        'CSweet.Agent.GenerativeArtist.ComfyUI', 'CSweet.Plugins.Toolchain.MediaProduction', 'CSweet.Plugins.Platform.TikTok')) {
     if (!(Test-Path -LiteralPath (Join-Path $root "$name/csweet-plugin.json"))) { throw "Missing $name in $root" }
 }
 if (!(Test-Path -LiteralPath (Join-Path $root 'CSweet.Plugins.CreatorStudio/CreatorStudio.csdt'))) {
