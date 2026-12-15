@@ -556,6 +556,39 @@ async function verify(page, sample) {
     const error = page.locator("#error");
     if(["family25","ocr-family25"].includes(sample)) return verifyChildren(page);
     await answerChildren(page);
+    const priorCases={"state-prior25":-3000,"federal-prior25":3000,"only-ca25":-5000,"only-us25":5000};
+    if(Object.hasOwn(priorCases,sample) || ["combined25","mixed25","offset25"].includes(sample)) {
+        const activity=page.locator("#activity");
+        const text=await activity.innerText();
+        const prior=Object.hasOwn(priorCases,sample);
+        const net={...priorCases,combined25:960,mixed25:320,offset25:0}[sample];
+        if(prior) {
+            assert(text.includes("Different prior losses"));
+            assert(text.includes(net<0?"column B and Form 540 line 14":"column C and Form 540 line 16"));
+            assert(text.includes("California Rental A"));
+        } else {
+            assert(text.includes("net adjustment $"+net+".00"));
+            assert(text.includes(sample==="combined25"?"suspended for 2026 $6,500.00":"suspended for 2026 $13,216.00"));
+            if(sample!=="combined25") assert(text.includes("additional allowed losses $480.00"));
+        }
+        await activity.locator("select").selectOption("none");
+        for(const input of await page.locator("#checks input").all()) await input.check();
+        const confirmation=page.locator("#checks label").filter({hasText:prior?"each different prior loss":"each annual LLC tax addition"}).locator("input");
+        await confirmation.uncheck();
+        await page.locator("#review").click();
+        assert.equal(await page.locator("#documents details").count(),0);
+        await confirmation.check();
+        await page.locator("#review").click();
+        assert.equal(await error.innerText(),"");
+        const zip=await saveBundle(page,false);
+        assert(zip.includes("California/CA3801-review.pdf"));
+        assert.equal(zip.includes("Federal/8582-review.pdf"),sample!=="only-ca25");
+        assert.equal(zip.includes("California/CAAdj-review.pdf"),net!==0);
+        for(const region of ["US","CA"]) await savePrint(page,region);
+        await confirmation.uncheck();
+        assert(await page.locator("#result").isHidden());
+        return;
+    }
     if(sample==="annual-household25") return verifyServices(page,false,true);
     if(sample==="service-household25") return verifyServices(page,false);
     if(sample==="withheld25" || sample==="surtaxes25") {
@@ -1324,7 +1357,7 @@ async function verifyOperatingCosts(page) {
 
 async function main() {
     const [, , file, sample] = process.argv;
-    assert(["annual-north25","annual-household25","service-north25","service-household25","surtaxes25","withheld25","operating25","payroll-credit25","payroll-extension25","payroll-household25","family25","ocr-family25","installments25","wages25","annual-due25","fee-due25","single25","care25","workpay25","bank25","ca-only25","both-itemized25","ocr-itemized25","estimates25", "books25", "election25", "improvements25", "prior25", "basis25"].includes(sample));
+    assert(["state-prior25","federal-prior25","only-ca25","only-us25","combined25","mixed25","offset25","annual-north25","annual-household25","service-north25","service-household25","surtaxes25","withheld25","operating25","payroll-credit25","payroll-extension25","payroll-household25","family25","ocr-family25","installments25","wages25","annual-due25","fee-due25","single25","care25","workpay25","bank25","ca-only25","both-itemized25","ocr-itemized25","estimates25", "books25", "election25", "improvements25", "prior25", "basis25"].includes(sample));
     const browser = await chromium.launch({executablePath:process.env.CSWEET_TEST_CHROMIUM || undefined});
     try {
         const page = await browser.newPage({offline:true, serviceWorkers:"block"});

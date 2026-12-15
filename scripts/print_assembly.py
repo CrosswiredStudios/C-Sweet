@@ -200,7 +200,7 @@ def validate(profile, business=False):
             "knownResidentsOnly":True
         } and {k: set(v) for k, v in profile["AnnualTaxFields"].items()} == {
             "CA568":{"K1c","K18cc","K18cd","K21aDiff","M1_4c","M1_4e"},
-            "CAK1":{"1c","18cc","18cd"}, "CAAdj":{"I5C","I10C","I27C"}
+            "CAK1":{"1c","18cc","18cd"}
         }, "Check California annual tax adjustments")
         require(rules["servicePayments"] == {
             "method": "ordinary-services-v1", "capitalLabel": "Guaranteed payments",
@@ -218,6 +218,10 @@ def validate(profile, business=False):
                 "Check member receipts and supplemental columns")
         require(rules["federalStatements"] == ["1065-21", "ScheduleK-20c"] and
                 rules["stateStatements"] == ["CA568-B21"], "Check return statements")
+    else:
+        require({k: set(v) for k, v in profile["PassiveAdjustmentFields"].items()} == {
+            "CAAdj": {line + column for line in ("I5", "I10", "I27") for column in "BC"}
+        }, "Check California Schedule E adjustments")
     for kind, labels in rules.get("lineLabels", {}).items():
         require(kind in names and set(labels) <= set(profile["Fields"][kind]) and
                 all(re.fullmatch(r"[0-9]+[a-z]?", line) for line in labels.values()) and

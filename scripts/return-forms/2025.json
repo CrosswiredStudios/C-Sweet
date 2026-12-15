@@ -1,9 +1,9 @@
 {
   "Year": 2025,
   "Schema": 1,
-  "Revision": 20,
+  "Revision": 21,
   "PersonalAssembly": {
-    "year": 2025, "revision": 9,
+    "year": 2025, "revision": 10,
     "surtaxes": {"medicare": "8959", "investment": "8960", "additionalLines": ["11","12"], "withholding": "25c"},
     "socialSecurity": {"method": "w2-excess-v1", "employeeBps": 620},
     "dependents": {
@@ -243,8 +243,10 @@
   },
   "AnnualTaxFields": {
     "CA568": {"K1c":[5,1], "K18cc":[5,107], "K18cd":[5,108], "K21aDiff":[5,124], "M1_4c":[6,69], "M1_4e":[6,71]},
-    "CAK1": {"1c":[2,19], "18cc":[3,74], "18cd":[3,75]},
-    "CAAdj": {"I5C":[1,66], "I10C":[3,8], "I27C":[4,33]}
+    "CAK1": {"1c":[2,19], "18cc":[3,74], "18cd":[3,75]}
+  },
+  "PassiveAdjustmentFields": {
+    "CAAdj": {"I5B":[1,65], "I5C":[1,66], "I10B":[3,7], "I10C":[3,8], "I27B":[4,32], "I27C":[4,33]}
   },
   "ServicePaymentFields": {
     "1065": {"M1_3":[6,128], "M2_7label":[6,151], "M2_7":[6,152]},

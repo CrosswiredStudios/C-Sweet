@@ -17,7 +17,7 @@ public static partial class ReturnForms2026
     }
 
     private sealed record ActivityOrder(string[] Properties, string[] Owners, int Qualified, bool WithLosses,
-        string[] Buildings, string[] Earnings, ServiceShare?[] Services, int[] Annual, int[] Prior, PartnerBasis?[] Basis)
+        string[] Buildings, string[] Earnings, ServiceShare?[] Services, int[] Annual, int[] Prior, int[] StatePrior, string[] StateAllocation, PartnerBasis?[] Basis)
     {
         internal List<RentalAsset> Assets { get; } = [];
 
@@ -26,6 +26,7 @@ public static partial class ReturnForms2026
             var annual = ScheduleRows(ref line, "annual");
             var basis = ScheduleRows(ref line, "basis");
             var balances = ScheduleRows(ref line, "prior");
+            var allocation = ScheduleRows(ref line, "caLoss");
             var services = ScheduleRows(ref line, "services");
             var earnings = ScheduleRows(ref line, "earn");
             var buildings = ScheduleRows(ref line, "build");
@@ -37,6 +38,7 @@ public static partial class ReturnForms2026
             var owners = Aliases(shares, 4, true);
             var names = properties.Concat(owners).ToArray();
             var prior = new int[names.Length];
+            var statePrior = new int[names.Length];
             if (balances.Length != 0)
             {
                 if (!losses || balances.Length != names.Length) throw Invalid();
@@ -44,14 +46,15 @@ public static partial class ReturnForms2026
                 {
                     string prefix = names[i] + ":";
                     if (!row.StartsWith(prefix, StringComparison.Ordinal) ||
-                        row[prefix.Length..].Split(':') is not [var federal, var california] ||
-                        federal != california) throw Invalid();
+                        row[prefix.Length..].Split(':') is not [var federal, var california]) throw Invalid();
                     prior[i] = Whole(federal);
+                    statePrior[i] = Whole(california);
                 }
-                if (prior.All(n => n == 0)) throw Invalid();
+                if (prior.All(n => n == 0) && statePrior.All(n => n == 0)) throw Invalid();
             }
+            if (prior.SequenceEqual(statePrior) != (allocation.Length == 0)) throw Invalid();
             return new(properties, owners, count[0] - '0', losses, buildings, earnings, ServiceShare.Read(services, owners),
-                AnnualMemberShares(annual, owners, losses), prior, ReadBasis(basis, owners));
+                AnnualMemberShares(annual, owners), prior, statePrior, allocation, ReadBasis(basis, owners));
         }
     }
 
@@ -115,7 +118,7 @@ public static partial class ReturnForms2026
             int prior = order.Prior[order.Properties.Length + col - 'A'];
             decimal grossLoss = prior + (basis?.Admitted ?? 0);
             decimal allowed = Take(row + "g");
-            if (grossLoss > 99999999 || allowed > grossLoss || prior > 0 && k > 0) throw Invalid();
+            if (grossLoss > 99999999 || allowed > grossLoss || (prior > 0 || order.StatePrior[order.Properties.Length + col - 'A'] > 0) && k > 0) throw Invalid();
             released += allowed;
             values[row + "i"] = 0;
             passive += h;

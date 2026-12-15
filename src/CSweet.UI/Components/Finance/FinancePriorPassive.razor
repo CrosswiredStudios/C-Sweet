@@ -21,9 +21,9 @@
     </label>
     @if (Command != null && _federal != _california)
     {
-        <p>Different amounts require separate state preparation. Saving these amounts will pause the combined worksheet.</p>
+        <p>Keep the amounts from each return. For a full-year California resident, review both loss allocations and the net Schedule CA adjustment. Check other residency situations separately.</p>
     }
-    <small>Use positive amounts. Two zeros remove this prior balance. Recheck the loss allocation after any change.</small>
+    <small>Enter zero if one return has no balance. Two zeros remove this prior balance. Recheck the loss allocation after any change.</small>
     <button disabled="@(Command == null)" @onclick="Review">Review prior loss</button>
 </details>
 

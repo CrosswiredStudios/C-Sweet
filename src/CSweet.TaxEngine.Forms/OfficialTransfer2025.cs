@@ -9,7 +9,7 @@ namespace CSweet.TaxEngine.Forms;
 
 public static partial class ReturnForms2026
 {
-    private const string OfficialPin = "498C4CCA13BB7EE69DFE10EBDEBDE05C1BE9DFF988B2F4B1DB3335D3CB807306";
+    private const string OfficialPin = "138A20B7264049AC02FB6818AFF9D8CE5B9022A9AB174B90F42E7D316E040E0F";
     private const string Witness = "CA-W2/1 ", WagePayments = "CA-W2/2 ", SchedulePayments = "CA-E/2 ";
 
     private const string ScheduleWitness = "CA-E/1 ", Roster = "CA-ROWS/1 ", EntityWitness = "CA-LLC/1 ";
@@ -218,15 +218,17 @@ public static partial class ReturnForms2026
         decimal caWithheld = Round(evidence.StateWithholding, 0);
         decimal caEstimated = Round(payments.California, 0);
         decimal caPaid = caWithheld + caEstimated;
-        int addition = ScheduleCaAdditions(order, wage, interest, schedule, half, extra);
-        int basis = income + addition - (int)standard;
+        int adjustment = ScheduleCaAdjustment(order, wage, interest, schedule, half, extra);
+        int addition = Math.Max(0, adjustment), subtraction = Math.Max(0, -adjustment);
+        if (subtraction > income) throw Invalid();
+        int basis = Math.Max(0, income + adjustment - (int)standard);
         int regular = tables.California(basis, joint);
         int adults = joint ? 2 : 1;
         decimal credit = adults * Limits.CaPersonal + kids * Limits.CaDependent;
         decimal liability = Math.Max(0, regular - credit);
         Dictionary<string, decimal> checks = new()
         {
-            ["wages"] = wage, ["federal"] = income, ["agi"] = income + addition, ["sub"] = 0, ["add"] = addition,
+            ["wages"] = wage, ["federal"] = income, ["agi"] = income + adjustment, ["sub"] = subtraction, ["add"] = addition,
             ["basis"] = basis, ["deduction"] = standard, ["taxpayers"] = adults, ["dependents"] = kids,
             ["credits"] = credit, ["regular"] = regular, ["tax"] = liability, ["health"] = 0, ["other"] = 0,
             ["withheld"] = caWithheld, ["paid"] = ca.Get("paid"), ["over"] = Math.Max(0, ca.Get("paid") - liability),
@@ -245,11 +247,12 @@ public static partial class ReturnForms2026
         {
             ["taxpayers"] = adults, ["personal"] = adults * Limits.CaPersonal,
             ["dependents"] = kids, ["dependentCredit"] = kids * Limits.CaDependent,
-            ["11"] = credit, ["12"] = wage, ["13"] = income, ["15"] = income, ["17"] = income + addition, ["18"] = standard,
+            ["11"] = credit, ["12"] = wage, ["13"] = income, ["15"] = income - subtraction, ["17"] = income + adjustment, ["18"] = standard,
             ["19"] = basis, ["31"] = regular, ["32"] = credit, ["33"] = liability, ["35"] = liability,
             ["47"] = 0, ["48"] = liability, ["64"] = liability, ["71"] = caWithheld, ["78"] = caPaid,
             ["91"] = 0, ["92"] = 0, ["93"] = caPaid, ["95"] = caPaid
         };
+        if (subtraction > 0) state["14"] = subtraction;
         if (addition > 0) state["16"] = addition;
         if (payments.California > 0) state["72"] = caEstimated;
         if (caPaid >= liability) state["97"] = state["99"] = state["115"] = caPaid - liability;
@@ -419,6 +422,7 @@ public static partial class ReturnForms2026
             prepayments = evidence?.Payments, llcPayments, originals, statements, operatingCosts, basis = order?.Basis ?? [], assets = order?.Assets ?? [],
             caseTitle = title, business, members, properties = order?.Properties ?? [], owners = order?.Owners ?? [],
             serviceShares = order?.Services ?? [], annualShares = order?.Annual ?? [],
+            differingPrior = order?.StateAllocation.Length > 0,
             qualified = order?.Qualified ?? 0, joint = !business && sheets.Single(x => x.Kind == "1040").Get("status") == 2,
             interestPayers = bank?.Payers ?? [],
             kids = evidence?.Children ?? 0, jobs = evidence?.Jobs ?? [], lines,

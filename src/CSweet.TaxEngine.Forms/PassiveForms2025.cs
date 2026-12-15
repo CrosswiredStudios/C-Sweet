@@ -1,3 +1,4 @@
+using CSweet.TaxEngine.Calculations;
 using Limits = CSweet.TaxEngine.Forms.TaxLimits2025;
 
 namespace CSweet.TaxEngine.Forms;
@@ -6,7 +7,7 @@ public static partial class ReturnForms2026
 {
     // Part IV and V keep current income, current loss and prior loss separate.
     // Parts VI and VII use overall losses. Part VIII goes back to gross losses.
-    private sealed record PassiveActivity(string Row, decimal Current, decimal Prior, decimal Claimed)
+    private sealed record PassiveActivity(string Row, decimal Current, decimal Prior, decimal Claimed, int ScheduleIndex, decimal Adjustment = 0)
     {
         internal bool Rental => Row.StartsWith("IV", StringComparison.Ordinal);
         internal decimal Profit => Math.Max(0, Current);
@@ -23,9 +24,9 @@ public static partial class ReturnForms2026
         for (int i = 0; i < count; i++)
         {
             char col = "ABC"[i];
-            if (order.Prior[i] > 0 && order.Buildings.Length > 0 && order.Buildings[i] != "0" && !order.Buildings[i].StartsWith('h') &&
+            if ((order.Prior[i] > 0 || order.StatePrior[i] > 0) && order.Buildings.Length > 0 && order.Buildings[i] != "0" && !order.Buildings[i].StartsWith('h') &&
                 order.Buildings[i].Split(':').Length is 2 or 4) throw Invalid();
-            rows.Add(new("IV" + i, e[col + "21"], order.Prior[i], e.GetValueOrDefault(col + "22")));
+            rows.Add(new("IV" + i, e[col + "21"], order.Prior[i], e.GetValueOrDefault(col + "22"), i));
         }
         for (int i = 0; i < order.Owners.Length; i++)
         {
@@ -33,12 +34,68 @@ public static partial class ReturnForms2026
             if (e[prefix + "k"] == 0)
             {
                 decimal current = e[prefix + "h"] - (order.Basis[i]?.Admitted ?? 0);
-                rows.Add(new("V" + (rows.Count - count), current, order.Prior[count + i], e[prefix + "g"]));
+                rows.Add(new("V" + (rows.Count - count), current, order.Prior[count + i], e[prefix + "g"], count + i, order.Annual.ElementAtOrDefault(i)));
             }
         }
-        if (order.WithLosses != rows.Any(x => x.Gross > 0)) throw Invalid();
+        bool federalLoss = rows.Any(x => x.Gross > 0);
+        if (order.WithLosses != (federalLoss || order.StatePrior.Any(p => p > 0))) throw Invalid();
         if (!order.WithLosses) return;
 
+        decimal modified = wagesAndInterest + e.GetValueOrDefault("29ak");
+        var rules = new RentalAllowance(Limits.PassiveCeiling, Limits.PassiveMaximum, Limits.PassiveRate);
+        PassiveResult Calculate(List<PassiveActivity> activities) => PassiveLoss.Calculate(rules, modified,
+            activities.Select(x => new PassiveAmount(x.Rental, x.Current, x.Prior)).ToArray());
+
+        var us = Calculate(rows);
+        if (rows.Where((r, i) => us.Allocations[i].Allowed != r.Claimed).Any()) throw Invalid();
+        if (federalLoss) result["8582"] = LossSchedule(rows, count, modified, us);
+
+        // FTB 3801 uses federal modified income. Step 1 excludes passive K-1s.
+        // Their California column (d) enters Part V directly, before allocation.
+        var adjusted = rows.Select(r => r with
+        {
+            Current = r.Current + r.Adjustment, Prior = order.StatePrior[r.ScheduleIndex]
+        }).ToList();
+        if (adjusted.Any(r => r.Gross > 99999999)) throw Invalid();
+        var ca = Calculate(adjusted);
+        if (order.StateAllocation.Length > 0)
+        {
+            var names = order.Properties.Concat(order.Owners).ToArray();
+            var expected = rows.Index().Where(p => p.Item.Gross > 0 || adjusted[p.Index].Gross > 0)
+                .Select(p => FormattableString.Invariant(
+                    $"{names[p.Item.ScheduleIndex]}:{ca.Allocations[p.Index].Allowed:0}:{ca.Allocations[p.Index].Suspended:0}"));
+            if (!expected.SequenceEqual(order.StateAllocation, StringComparer.Ordinal)) throw Invalid();
+        }
+        var state = result["CA3801"] = LossSchedule(adjusted, count, modified, ca);
+        for (int i = 0; i < count; i++)
+        {
+            state[$"before{i}d"] = state[$"before{i}f"] = rows[i].Current;
+            state[$"before{i}e"] = 0;
+        }
+        foreach (var (i, row) in rows.Index())
+        {
+            state[$"after{row.ScheduleIndex}d"] = row.Profit - row.Claimed;
+            state[$"after{row.ScheduleIndex}c"] = adjusted[i].Profit - ca.Allocations[i].Allowed;
+        }
+        // Step 4 also includes nonpassive activities reported on Schedule E.
+        for (int i = 0; i < order.Owners.Length; i++)
+        {
+            decimal active = e["P" + "ABCD"[i] + "k"];
+            if (active == 0) continue;
+            state[$"after{count+i}d"] = active;
+            state[$"after{count+i}c"] = active + order.Annual.ElementAtOrDefault(i);
+        }
+        var indices = Enumerable.Range(0, count + order.Owners.Length);
+        state["afterTc"] = indices.Sum(i => state[$"after{i}c"]);
+        state["afterTd"] = indices.Sum(i => state[$"after{i}d"]);
+        state["afterTe"] = state["afterTc"] - state["afterTd"];
+        if (state["afterTd"] != e.GetValueOrDefault("26") + e.GetValueOrDefault("32") ||
+            state["afterTe"] != order.Annual.Sum() - (ca.Allowed - us.Allowed)) throw Invalid();
+    }
+
+    private static Dictionary<string, decimal> LossSchedule(List<PassiveActivity> rows, int count, decimal modified,
+        PassiveResult calculation)
+    {
         var f = new Dictionary<string, decimal>();
         foreach (var row in rows)
         {
@@ -67,11 +124,11 @@ public static partial class ReturnForms2026
             {
                 f["4"] = Math.Min(-net, -f["1d"]);
                 f["5"] = Limits.PassiveCeiling;
-                f["6"] = wagesAndInterest + e.GetValueOrDefault("29ak");
+                f["6"] = modified;
                 if (f["5"] > f["6"])
                 {
                     f["7"] = f["5"] - f["6"];
-                    f["8"] = Math.Min(Limits.PassiveMaximum, Round(f["7"] * Limits.PassiveRate, 0));
+                    f["8"] = calculation.Limit;
                 }
                 special = f["9"] = Math.Min(f["4"], f.GetValueOrDefault("8"));
             }
@@ -79,19 +136,16 @@ public static partial class ReturnForms2026
             f["11"] = f["10"] + special;
         }
 
-        decimal held = Math.Max(0, -net - special);
-        var losses = rows.Where(x => x.Overall > 0).ToArray();
-        if (losses.Length > 3) throw Invalid();
+        decimal held = calculation.Suspended;
+        if (special != calculation.Special || held != Math.Max(0, -net - special)) throw Invalid();
+        var entries = rows.Select((row, i) => (row, allocation: calculation.Allocations[i]))
+            .Where(x => x.row.Overall > 0).ToArray();
+        if (entries.Length > 3) throw Invalid();
+        var losses = entries.Select(x => x.row).ToArray();
         var rentals = losses.Where(x => x.Rental).Select(x => x.Overall).ToArray();
-        var allocations = Apportion(rentals, special);
-        var residual = losses.Select((x, i) => x.Overall - allocations.ElementAtOrDefault(i)).ToArray();
-        var suspended = Apportion(residual, held);
-        foreach (var row in rows)
-        {
-            int index = Array.IndexOf(losses, row);
-            decimal disallowed = index < 0 ? 0 : suspended[index];
-            if (row.Gross - disallowed != row.Claimed) throw Invalid();
-        }
+        var allocations = entries.Where(x => x.row.Rental).Select(x => x.allocation.Special).ToArray();
+        var residual = entries.Select(x => x.row.Overall - x.allocation.Special).ToArray();
+        var suspended = entries.Select(x => x.allocation.Suspended).ToArray();
         if (special > 0)
         {
             var ratios = Apportion(rentals, 1000000);
@@ -121,30 +175,14 @@ public static partial class ReturnForms2026
                 row = "VIII" + (i - start);
                 f[row + "a"] = losses[i].Gross;
                 f[row + "b"] = suspended[i];
-                f[row + "c"] = losses[i].Claimed;
+                f[row + "c"] = entries[i].allocation.Allowed;
             }
             f["VIITa"] = residual.Sum();
             f["VIITc"] = f["VIIITb"] = held;
             f["VIIITa"] = losses.Skip(start).Sum(x => x.Gross);
             f["VIIITc"] = f["VIIITa"] - held;
         }
-        result["8582"] = f;
-
-        var state = new Dictionary<string, decimal>(f);
-        for (int i = 0; i < count; i++)
-        {
-            state[$"before{i}d"] = state[$"before{i}f"] = rows[i].Current;
-            state[$"before{i}e"] = 0;
-            state[$"after{i}c"] = state[$"after{i}d"] = rows[i].Profit - rows[i].Claimed;
-        }
-        for (int i = 0; i < order.Owners.Length; i++)
-        {
-            string col = "P" + "ABCD"[i];
-            state[$"after{count+i}c"] = state[$"after{count+i}d"] = e[col+"h"] + e[col+"k"] - e[col+"g"];
-        }
-        state["afterTc"] = state["afterTd"] = e.GetValueOrDefault("26") + e.GetValueOrDefault("32");
-        state["afterTe"] = 0;
-        result["CA3801"] = state;
+        return f;
     }
 
     private static decimal[] Apportion(decimal[] weights, decimal amount)

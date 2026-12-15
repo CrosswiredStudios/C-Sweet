@@ -76,7 +76,10 @@ class AnnualPrintOrder(unittest.TestCase):
                 ("ServicePaymentFields", "CAK1", "4ad", "4cd"),
                 ("AnnualTaxFields", "CA568", "K18cc", "K18cd"),
                 ("AnnualTaxFields", "CAK1", "18cc", "18cd"),
-                ("AnnualTaxFields", "CAAdj", "I5C", "I27C"),
+                ("PassiveAdjustmentFields", "CAAdj", "I5C", "I27C"),
+                ("PassiveAdjustmentFields", "CAAdj", "I5B", "I5C"),
+                ("PassiveAdjustmentFields", "CAAdj", "I10B", "I10C"),
+                ("PassiveAdjustmentFields", "CAAdj", "I27B", "I27C"),
                 ("MemberReceiptFields", "CAK1", "20cFed", "20cCA")]:
             centres = load(2025, section)
             fields = self.profile[section][form]

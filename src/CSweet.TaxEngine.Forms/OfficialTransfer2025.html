@@ -390,39 +390,45 @@ function schedule(data,person,add,names,ssn) {
 
 // Keep labels aligned with Schedule E when addresses and names are omitted.
 function passiveLabels(data, add) {
-  const e=data.lines.E, pal=data.lines["8582"];
-  const both=(key,value)=>{add("8582",key,value);add("CA3801",key,value);};
-  const adjustment=(i,label,treatment)=>{
-    add("CA3801","after"+i+"a",label);
-    add("CA3801","after"+i+"b",treatment);
-  };
-  const lossRows=[];
-  let other=0;
-  data.properties.forEach((_,i)=>{
-    const col="ABC"[i], label="Rental "+col;
-    both("IV"+i+"n",label);
-    add("CA3801","before"+i+"a",label);
-    add("CA3801","before"+i+"b","Schedule E");
-    adjustment(i,label,"Passive");
-    if(pal["IV"+i+"e"]>0) lossRows.push([label,"Sch E 22"+col]);
-  });
-  const rentals=lossRows.length;
-  data.owners.forEach((_,i)=>{
-    const col="ABCD"[i], label="Sch E 28"+col, passive=e["P"+col+"k"]===0;
-    if(passive) {
-      const row="V"+other++;
-      both(row+"n",label);
-      if(pal[row+"e"]>0) lossRows.push(["Partner "+col,label]);
-    }
-    adjustment(data.properties.length+i,label,passive?"Passive":"Nonpassive");
-  });
-  // A full rental allowance can leave only K-1 rows for Parts VII and VIII.
-  for(const part of ["VI","VII","VIII"]) {
-    const offset=part!=="VI" && pal.VITa>0 && pal.VITa===pal.VITc ? rentals : 0;
-    for(let i=0;pal[part+i+"a"]!==undefined;i++) {
-      const [label,line]=lossRows[offset+i];
-      both(part+i+"n",label);
-      both(part+i+"s",line);
+  const e=data.lines.E;
+  // A California K-1 adjustment can turn an overall loss into income.
+  // Derive allocation labels and offsets separately for each jurisdiction.
+  for (const doc of ["8582","CA3801"]) {
+    if(!data.lines[doc]) continue;
+    const pal=data.lines[doc], lossRows=[];
+    const adjustment=(i,label,treatment)=>{
+      if(doc!=="CA3801") return;
+      add(doc,"after"+i+"a",label);
+      add(doc,"after"+i+"b",treatment);
+    };
+    data.properties.forEach((_,i)=>{
+      const col="ABC"[i], label="Rental "+col;
+      add(doc,"IV"+i+"n",label);
+      if(doc==="CA3801") {
+        add(doc,"before"+i+"a",label);
+        add(doc,"before"+i+"b","Schedule E");
+      }
+      adjustment(i,label,"Passive");
+      if(pal["IV"+i+"e"]>0) lossRows.push([label,"Sch E 22"+col]);
+    });
+    const rentals=lossRows.length;
+    let other=0;
+    data.owners.forEach((_,i)=>{
+      const col="ABCD"[i], label="Sch E 28"+col, passive=e["P"+col+"k"]===0;
+      if(passive) {
+        const row="V"+other++;
+        add(doc,row+"n",label);
+        if(pal[row+"e"]>0) lossRows.push(["Partner "+col,label]);
+      }
+      adjustment(data.properties.length+i,label,passive?"Passive":"Nonpassive");
+    });
+    for(const part of ["VI","VII","VIII"]) {
+      const offset=part!=="VI" && pal.VITa>0 && pal.VITa===pal.VITc ? rentals : 0;
+      for(let i=0;pal[part+i+"a"]!==undefined;i++) {
+        const [label,line]=lossRows[offset+i];
+        add(doc,part+i+"n",label);
+        add(doc,part+i+"s",line);
+      }
     }
   }
 }
@@ -616,7 +622,7 @@ function prepare(data, person, paymentReview, election, answers, state, family, 
     if (data.lines["8812"]["17"] > 0) flag("8812","19yes","16bNo");
   }
   DependentReview.entries(data,person,add);
-  if (docs["8582"]) passiveLabels(data,add);
+  if (docs.CA3801) passiveLabels(data,add);
   if (docs.E) {
     if (data.owners.length) flag("E","27no");
     data.owners.forEach((_,i)=>add("E","P"+"ABCD"[i]+"kind","P"));
@@ -1075,12 +1081,22 @@ function start() {
     }
     if(!m || !n)
       checks.push("I checked every W-2 box 5 and 6 against the original, including any one employer over the withholding threshold. I verified whether Forms 8959 and 8960 are required. No additional form or payment is missing.");
-    if(ca["16"]) {
-      put(el("activity"),"h3","California Schedule CA · Annual LLC tax");
+    if(data.annualShares.length || data.differingPrior) {
+      put(el("activity"),"h3",data.differingPrior ? "California Schedule CA · Different prior losses" :
+        "California Schedule CA · Annual LLC tax");
       data.annualShares.forEach((amount,i)=>put(el("activity"),"p",data.owners[i].replace(":"," · ")+" · "+money(amount)));
-      put(el("activity"),"p","Schedule CA line 5 column C and Form 540 line 16 · "+money(ca["16"])+
-          " · California AGI "+money(ca["17"]));
-      checks.push("I matched each annual LLC tax addition against the final California K-1 line 1 column (c) and line 18c. I included each addition once. No other state differences or passive losses apply.");
+      if(data.lines.CA3801) {
+        const total=data.annualShares.reduce((sum,value)=>sum+value,0);
+        const diff=total-data.lines.CA3801.afterTe;
+        put(el("activity"),"p","Form 3801 · K-1 additions "+money(total)+
+          (diff<0?" · fewer allowed losses ":" · additional allowed losses ")+
+          money(Math.abs(diff))+" · net adjustment "+money(data.lines.CA3801.afterTe));
+      }
+      const stateLine=ca["14"]?"Schedule CA line 5 column B and Form 540 line 14 · "+money(ca["14"]):
+        "Schedule CA line 5 column C and Form 540 line 16 · "+money(ca["16"]||0);
+      put(el("activity"),"p",stateLine+" · California AGI "+money(ca["17"]));
+      if(data.differingPrior) checks.push("I checked each different prior loss against both 2024 returns and verified that the activities continued with the same passive treatment. The state and federal suspensions are recorded separately.");
+      if(data.annualShares.length) checks.push("I matched each annual LLC tax addition against the final California K-1 line 1 column (c) and line 18c. I included each addition once. I checked any offset on Form 3801. No other state differences apply.");
     }
     if(data.lines.A) {
       const section=el("activity"), a=data.lines.A;
@@ -1142,28 +1158,34 @@ function start() {
       if(data.assets.length || Object.keys(data.lines).some(doc=>doc.startsWith("4562-"))) checks.push("I checked the residential building, any separate structural improvements and prior depreciation records. Each asset was held through year-end. I checked first availability, rental days and depreciable basis excluding land. The 27.5-year mid-month straight-line method applies, with identical California treatment and no other assets or section 263A costs.");
       if(data.qualified) put(box,"p","Form 8995 deduction "+money(fed["13a"])+". Add each business in the same order as the verified line 1 amounts.");
       if(data.properties.length) checks.push("I verified ordinary residential rentals without real estate professional treatment, property types, ownership, expenses, prior depreciation and rental days. No personal use, substantial services, dispositions, unlisted new assets, changes in use or other unlisted schedules are required.");
-      if(data.lines["8582"]) {
-        const pal=data.lines["8582"];
+      if(data.lines.CA3801) {
+        const pal=data.lines["8582"]||{}, state=data.lines.CA3801;
         put(box,"h3","Passive losses · Form 8582 and California Form 3801");
-        const loss=(alias,prior,currentLoss,allowed)=>{
-          if(!prior && !currentLoss) return;
+        const loss=(alias,key,currentLoss,allowed,index,currentIncome)=>{
+          const prior=pal[key+"c"]||0, statePrior=state[key+"c"]||0;
+          if(!prior && !statePrior && !currentLoss) return;
           put(box,"p",alias+" · prior "+money(prior)+" · current loss "+money(currentLoss)+
             " · allowed "+money(allowed)+" · suspended for 2026 "+money(prior+currentLoss-allowed));
+          if(data.annualShares.length || data.differingPrior) {
+            const stateAllowed=currentIncome-state["after"+index+"c"];
+            put(box,"p","California "+alias+" · prior "+money(statePrior)+" · allowed "+money(stateAllowed)+
+              " · suspended for 2026 "+money(statePrior+currentLoss-stateAllowed));
+          }
         };
         data.properties.forEach((alias,i)=>{
           const col="ABC"[i];
-          loss("Rental "+col+" · "+alias,pal["IV"+i+"c"]||0,Math.max(0,-e[col+"21"]),e[col+"22"]||0);
+          loss("Rental "+col+" · "+alias,"IV"+i,Math.max(0,-e[col+"21"]),e[col+"22"]||0,i,Math.max(0,e[col+"21"]));
         });
         let row=0;
         data.owners.forEach((alias,i)=>{
           const col="P"+"ABCD"[i];
           if(e[col+"k"]===0) {
-            loss("K-1 · "+alias.replace(":"," · "),pal["V"+row+"c"]||0,pal["V"+row+"b"]||0,e[col+"g"]);
+            loss("K-1 · "+alias.replace(":"," · "),"V"+row,pal["V"+row+"b"]||0,e[col+"g"],data.properties.length+i,data.lines.CA3801["V"+row+"a"]||0);
             row++;
           }
         });
-        put(box,"p","Special allowance "+money(pal["9"]||0)+". Retain these balances for next year's records. Check any qualified business loss tracking separately.");
-        checks.push("I verified the listed prior balances against the 2024 federal and California returns. I confirmed each activity remained passive, rental active participation and at least 10% ownership in the loss years and 2025, the basis limits shown and full at-risk amounts, modified income and identical California treatment. No unlisted suspensions, passive credits, dispositions, grouped activities, publicly traded partnerships or other passive activities apply.");
+        put(box,"p","Special allowance "+money(pal["9"]||0)+" · California "+money(data.lines.CA3801["9"]||0)+". Retain these balances for next year's records. Check any qualified business loss tracking separately.");
+        checks.push("I verified the listed prior balances against the 2024 federal and California returns. I confirmed each activity remained passive, rental active participation and at least 10% ownership in the loss years and 2025, the basis limits shown and full at-risk amounts, modified income and separate California amounts, including any released losses. No unlisted suspensions, passive credits, dispositions, grouped activities, publicly traded partnerships or other passive activities apply.");
       }
       if(data.owners.length) checks.push("I verified each partnership share and its activity classification. There are no foreign partnerships, basis or at-risk attachments, separately reportable items, unreimbursed expenses, unlisted self-employment income, unlisted prior losses or special line 27 items.");
       checks.push("I verified the qualified business income decision and any carryover, all required statements, Medicare wages, investment income tax, capital gains and other filing obligations. No additional taxes or schedules are missing.");

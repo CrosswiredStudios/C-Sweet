@@ -60,7 +60,11 @@ const checkArchives=async(data,docs,person)=>{
         if(docs["8582"]) {
             // Verify the exceptions independently of the full packet. Both
             // forms must stay in the editable originals after an election.
-            const example={...data,properties:["birch"],lines:{...data.lines,
+            if(data.annualShares.length || data.differingPrior) {
+                assert.deepEqual(TaxPdf.optionalLossForms(data),[]);
+                assert.throws(()=>TaxPdf.printSets(data,docs,{CA3801:true}));
+            }
+            const example={...data,annualShares:[],differingPrior:false,properties:["birch"],lines:{...data.lines,
                 "8582":{"1c":0,"1d":-5500,"9":5500,"6":100000}}};
             const omit={"8582":true,CA3801:true};
             assert(!TaxPdf.printSets(example,docs,omit).california.some(i=>omit[i.doc]));
@@ -1291,7 +1295,7 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
             if data["business"] and "J0" in data["lines"]["K1-01"]:
                 optional.add("B1")
             check(set(data["originals"]) == {k.split("-")[0] for k in transfers} | optional, "unused original")
-            if browser and sample in ("annual-north25","annual-household25","service-north25","service-household25","surtaxes25","withheld25","operating25","payroll-credit25","payroll-extension25","payroll-household25","family25", "ocr-family25", "installments25", "wages25", "annual-due25", "fee-due25", "single25", "care25", "workpay25", "bank25", "ca-only25", "both-itemized25", "ocr-itemized25", "election25", "estimates25", "books25", "improvements25", "prior25", "basis25"):
+            if browser and sample in ("state-prior25","federal-prior25","only-ca25","only-us25","combined25","mixed25","offset25","annual-north25","annual-household25","service-north25","service-household25","surtaxes25","withheld25","operating25","payroll-credit25","payroll-extension25","payroll-household25","family25", "ocr-family25", "installments25", "wages25", "annual-due25", "fee-due25", "single25", "care25", "workpay25", "bank25", "ca-only25", "both-itemized25", "ocr-itemized25", "election25", "estimates25", "books25", "improvements25", "prior25", "basis25"):
                 guide = Path(root) / "Start.html"
                 guide.write_bytes(page.encode("utf-8"))
                 test = Path(__file__).with_name("verify-offline-guide.cjs")
@@ -1325,6 +1329,59 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
             if key.startswith("CAK1-"):
                 check(not any(f"Sch K-1 (568) Form - {n}" in values for n in (2015, 2027, 2035, 3074)),
                       "known California resident received a column (e) amount")
+            if sample in ("state-prior25", "federal-prior25", "only-ca25", "only-us25"):
+                us, ca = {"state-prior25":(2000,5000), "federal-prior25":(5000,2000),
+                          "only-ca25":(0,5000), "only-us25":(5000,0)}[sample]
+                check(("8582" in filled) == bool(us), "federal passive form inclusion")
+                check("CA3801" in filled and "CAAdj" in filled, "California adjustment absent")
+                expected = {
+                    "CA3801": {"3801_2076":12000-ca,"3801_2077":12000-us,"3801_2104":us-ca},
+                    "CA540": {"540_form_2019":112000-us,"540_form_2021":112000-max(ca,us),"540_form_2023":112000-ca}
+                }
+                if key == "CAAdj":
+                    for b in [1063,3008,4033]:
+                        check(values.get(f"540ca_form - {b}") == (str(ca-us) if ca>us else None), "Schedule CA B")
+                        check(values.get(f"540ca_form - {b+1}") == (str(us-ca) if us>ca else None), "Schedule CA C")
+                if key == "CA540":
+                    check(values.get("540_form_2020") == (str(ca-us) if ca>us else None), "540 line 14")
+                    check(values.get("540_form_2022") == (str(us-ca) if us>ca else None), "540 line 16")
+                for field, amount in expected.get(key, {}).items():
+                    check(values.get(field) == str(amount), f"{sample} {key} {field} expected {amount}")
+                if jar:
+                    roundtrip(jar, binary, xml, values, key)
+                print(label, key, len(pairs), "original and field data verified", flush=True)
+                continue
+            if sample in ("combined25", "mixed25", "offset25"):
+                services = sample == "combined25"
+                addition = {"combined25":960, "mixed25":320, "offset25":0}[sample]
+                federal = 146451 if services else 117000
+                income = 28500 if services else -3000
+                expected = {
+                    "8582": {"f1_14":149000, "f1_17":500, "f2_124":6500} if services else
+                        {"f1_07":12000, "f1_14":128000, "f1_17":11000, "f1_19":23000, "f2_124":17000},
+                    "E": {"f1_71":-19500 if services else -32000, "f1_74":13000 if services else 18400,
+                          "f2_78":income},
+                    "CA3801": {"3801_1014":149000 if services else 128000,
+                            "3801_2076":-13000 if services else -18784, "3801_2077":-13000 if services else -18400,
+                            "3801_2084":15480 if services else 12480, "3801_2085":15000 if services else 12000,
+                            "3801_2088":14480 if services else 8000+addition,
+                            "3801_2102":income+addition, "3801_2103":income, "3801_2104":addition,
+                            "3801_3160":6500 if services else 16520},
+                    "CA540": {"540_form_2019":federal, "540_form_2023":federal+addition},
+                    "CAAdj": {"540ca_form - 1062":income, "540ca_form - 1064":addition, "540ca_form - 4034":addition},
+                }
+                if not services:
+                    expected["CA3801"].update({"3801_3035":12480,"3801_3105":13216,"3801_3110":3304})
+                check(("CAAdj" in filled) == bool(addition), "unexpected Schedule CA")
+                if key == "CA540":
+                    check(values.get("540_form_2022") == (str(addition) if addition else None), "net state addition")
+                for field, amount in expected.get(key, {}).items():
+                    matches = [v for k,v in pairs if k == field or k.endswith("." + field + "[0]")]
+                    check(matches == [str(amount)], f"{sample} {key} {field} {matches} expected {amount}")
+                if jar:
+                    roundtrip(jar, binary, xml, values, key)
+                print(label, key, len(pairs), "original and field data verified", flush=True)
+                continue
             if sample in ("annual-north25", "annual-south25", "annual-household25",
                           "service-north25", "service-south25", "service-household25"):
                 verify_service_payments(sample, key, values)
@@ -1874,5 +1931,5 @@ if __name__ == "__main__":
             logging.getLogger("pypdfium2._helpers.document").setLevel(logging.ERROR)
     if opts.pdfbox:
         check(hashlib.sha512(opts.pdfbox.read_bytes()).hexdigest() == PDFBOX_SHA512, "Unrecognized PDFBox binary")
-    for sample in ["annual-north25","annual-south25","annual-household25","service-north25","service-south25","service-household25","zero-investment25","interest-surtax25","phased-credit25","reduced-credit25","surtaxes25","withheld25","operating25","payroll-credit25","payroll-extension25","payroll-household25","installments25","annual-due25","fee-due25","care25","care-low25","workpay25","tips25","overtime25","bank-cents25","high-cents25","bank25", "bank-loss25", "bank-threshold25", "high-131499-25", "high-131500-25", "high-180000-25", "fees25", "ca-only25", "both-itemized25", "federal-only25", "neither25", "roster25","election25","extension25", "estimates25", "rounded-payments25", "wages25", "family25", "single25", "household25", "qbi25", "north25", "south25", "loss25", "prior25", "released25", "partner-prior25", "members25", "payroll25", "earnings25", "cap25", "improvements25", "statement25", "books25", "negative-llc25", "basis25", "basis-0-25", "basis-3000-25", "basis-5000-25"] + (["ocr-workpay25","ocr-bank25", "ocr-itemized25", "ocr-family25", "ocr-activity25", "ocr-earnings25", "ocr-improvements25", "ocr-prior25", "ocr-basis25", "ocr-estimates25"] if opts.windows_ocr else []):
+    for sample in ["state-prior25","federal-prior25","only-ca25","only-us25","combined25","mixed25","offset25","annual-north25","annual-south25","annual-household25","service-north25","service-south25","service-household25","zero-investment25","interest-surtax25","phased-credit25","reduced-credit25","surtaxes25","withheld25","operating25","payroll-credit25","payroll-extension25","payroll-household25","installments25","annual-due25","fee-due25","care25","care-low25","workpay25","tips25","overtime25","bank-cents25","high-cents25","bank25", "bank-loss25", "bank-threshold25", "high-131499-25", "high-131500-25", "high-180000-25", "fees25", "ca-only25", "both-itemized25", "federal-only25", "neither25", "roster25","election25","extension25", "estimates25", "rounded-payments25", "wages25", "family25", "single25", "household25", "qbi25", "north25", "south25", "loss25", "prior25", "released25", "partner-prior25", "members25", "payroll25", "earnings25", "cap25", "improvements25", "statement25", "books25", "negative-llc25", "basis25", "basis-0-25", "basis-3000-25", "basis-5000-25"] + (["ocr-workpay25","ocr-bank25", "ocr-itemized25", "ocr-family25", "ocr-activity25", "ocr-earnings25", "ocr-improvements25", "ocr-prior25", "ocr-basis25", "ocr-estimates25"] if opts.windows_ocr else []):
         verify(opts.folder, opts.forms, sample, opts.pdfbox, opts.browser, opts.print_check)

@@ -10,11 +10,13 @@
     "CAK1": [
       {"page":2, "columns":{"*":365}, "rows":{"1c":362}},
       {"page":3, "columns":{"*c":360,"*d":449}, "rows":{"18c":586}}
-    ],
+    ]
+  },
+  "PassiveAdjustmentFields": {
     "CAAdj": [
-      {"page":1, "columns":{"*":525}, "rows":{"I5C":666}},
-      {"page":3, "columns":{"*":526}, "rows":{"I10C":247}},
-      {"page":4, "columns":{"*":526}, "rows":{"I27C":498}}
+      {"page":1, "columns":{"*B":410,"*C":525}, "rows":{"I5":666}},
+      {"page":3, "columns":{"*B":410,"*C":526}, "rows":{"I10":247}},
+      {"page":4, "columns":{"*B":417,"*C":526}, "rows":{"I27":498}}
     ]
   },
   "ServicePaymentFields": {

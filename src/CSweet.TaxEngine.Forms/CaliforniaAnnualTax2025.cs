@@ -4,10 +4,10 @@ namespace CSweet.TaxEngine.Forms;
 
 public static partial class ReturnForms2026
 {
-    private static int[] AnnualMemberShares(string[] amounts, string[] owners, bool losses)
+    private static int[] AnnualMemberShares(string[] amounts, string[] owners)
     {
         if (amounts.Length == 0) return [];
-        if (losses || amounts.Length != owners.Length) throw Invalid();
+        if (amounts.Length != owners.Length) throw Invalid();
         var shares = amounts.Select(Whole).ToArray();
         if (shares.Any(v => v > Limits.AnnualTax) ||
             owners.Index().GroupBy(p => p.Item.Split(':')[0]).Any(group => group.Sum(p => shares[p.Index]) > Limits.AnnualTax))
@@ -15,19 +15,25 @@ public static partial class ReturnForms2026
         return shares;
     }
 
-    private static int ScheduleCaAdditions(ActivityOrder? order, int wages, int interest, int schedule, int half,
+    private static int ScheduleCaAdjustment(ActivityOrder? order, int wages, int interest, int schedule, int half,
         Dictionary<string, Dictionary<string, decimal>> forms)
     {
-        if (order == null || order.Annual.Length == 0) return 0;
-        if (forms.ContainsKey("8582") || forms.ContainsKey("CA3801") || order.Basis.Any(b => b != null)) throw Invalid();
+        if (order == null || order.Annual.Length == 0 && order.StateAllocation.Length == 0) return 0;
         var e = forms["E"];
-        foreach (var (i, _) in order.Annual.Index())
+        foreach (var (i, amount) in order.Annual.Index())
         {
+            if (amount == 0) continue;
             var key = "P" + "ABCD"[i];
-            if (e[key+"g"] != 0 || e[key+"i"] != 0 || e[key+"k"] + e[key+"h"] <= 0) throw Invalid();
+            if (order.Basis[i] != null || e[key+"i"] != 0 || e[key+"k"] + e[key+"h"] <= 0) throw Invalid();
         }
-        foreach (var (i, _) in order.Properties.Index())
-            if (e["ABC"[i] + "21"] < 0) throw Invalid();
+        int addition = order.Annual.Sum();
+        if (order.WithLosses)
+        {
+            if (!forms.TryGetValue("CA3801", out var pal) || pal["afterTd"] != schedule ||
+                Math.Abs(pal["afterTe"]) > 99999999) throw Invalid();
+            addition = (int)pal["afterTe"];
+            if (addition == 0) return 0;
+        }
 
         if (!forms.TryGetValue("CAAdj", out var ca))
         {
@@ -40,8 +46,8 @@ public static partial class ReturnForms2026
             if (interest > 0) ca["I2b"] = interest;
             if (half > 0) ca["I15"] = half;
         }
-        var addition = order.Annual.Sum();
-        ca["I5C"] = ca["I10C"] = ca["I27C"] = addition;
+        var column = addition > 0 ? "C" : "B";
+        ca["I5" + column] = ca["I10" + column] = ca["I27" + column] = Math.Abs(addition);
         return addition;
     }
 
