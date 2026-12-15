@@ -11,7 +11,19 @@ public partial class FinanceTaxInterview
     [Parameter] public int Year { get; set; }
     [Parameter] public EventCallback<string> Stage { get; set; }
 
-    private const string GrossConfirmation = @"\Aqbi confirm gross [0-9a-f]{12}\z";
+    [Parameter] public string[] RentalAliases { get; set; } = [];
+    private readonly string[] _rentalDecisions = ["", "", ""];
+    private const string QbiConfirmation = @"\Aqbi confirm (gross|rentals) [0-9a-f]{12}\z";
+
+    internal static string[] RentalOptions(string answer)
+    {
+        const string label = "Rental choices · ";
+        var lines = answer.ReplaceLineEndings("\n").Split('\n').Where(l => l.StartsWith(label, StringComparison.Ordinal)).ToArray();
+        if (lines.Length != 1) return [];
+        var names = lines[0][label.Length..].Split(' ');
+        return names.Length is >= 1 and <= 3 && names.All(n => Regex.IsMatch(n, @"\A[a-z][a-z-]{0,19}\z")) &&
+            names.SequenceEqual(names.Distinct().Order(StringComparer.Ordinal)) ? names : [];
+    }
     private const string MemberPrefix = @"\Ak1 (?<company>[a-z][a-z-]{0,19}) (?<owner>primary|spouse) ";
     private const string MemberAlias = @"(?<member>[a-z][a-z-]{0,19})";
     private const string ImportPattern = MemberPrefix + "import " + MemberAlias + @" [a-p]{16}\z";
@@ -51,7 +63,7 @@ public partial class FinanceTaxInterview
         if (field == "state CA annualtax" && !title.StartsWith("business 2025", StringComparison.Ordinal)) return null;
         if (personal && field is "add partner" or "partner" or "members" or "entity" or "deductions") return null;
         if (field.StartsWith("qbi confirm ", StringComparison.Ordinal) &&
-            (title != "personal 2025" || !Regex.IsMatch(field, GrossConfirmation) ||
+            (title != "personal 2025" || !Regex.IsMatch(field, QbiConfirmation) ||
                 !lines.Any(line => line.StartsWith("Form 8995 · ", StringComparison.Ordinal) &&
                     line.EndsWith($"before “{field}”.", StringComparison.Ordinal)))) return null;
         if (field.StartsWith("passive ", StringComparison.Ordinal) && (title != "personal 2025" ||
@@ -133,7 +145,7 @@ public partial class FinanceTaxInterview
         "records" => "records checked",
         "distinct w2" => "confirm distinct w2",
         "confirm w2" or "family confirm" or "qbi confirm" => Field,
-        _ when Personal && Year == 2025 && Regex.IsMatch(Field, GrossConfirmation) => Field,
+        _ when Personal && Year == 2025 && Regex.IsMatch(Field, QbiConfirmation) => Field,
         _ when Year == 2025 && Personal && Regex.IsMatch(Field, @"\Apassive (manual|confirm [0-9a-f]{12})\z") => Field,
         _ when Year == 2025 && Personal && K1("confirm( services)? linked") => Field[..^" linked".Length],
         _ when Year == 2025 && Personal && K1("confirm services") => Field,
@@ -147,6 +159,13 @@ public partial class FinanceTaxInterview
         if (Field is "qbi" or "qbi linked" or "qbi allocate")
         {
             if (_value is "none" or "external") return "qbi " + _value;
+            if (_value == "rentals" && Personal && Year == 2025 && RentalAliases.Length is >= 1 and <= 3)
+            {
+                var choices = _rentalDecisions.Take(RentalAliases.Length).ToArray();
+                if (!Regex.IsMatch(_loss, @"\A[0-9]{1,8}\z") || !choices.Contains("162") ||
+                    choices.Any(c => c is not ("162" or "no"))) return null;
+                return $"qbi rentals {_loss} " + string.Join(' ', RentalAliases.Select((name, i) => name + ":" + choices[i]));
+            }
             if (_value == "linked" && Field is "qbi linked" or "qbi allocate" && Personal && Year == 2025)
                 return Regex.IsMatch(_loss, @"\A[0-9]{1,8}\z") ? Field + " " + _loss : null;
             if (_value != "simplified" || !Money(_loss)) return null;

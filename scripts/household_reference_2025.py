@@ -107,7 +107,7 @@ def schedule_se(returns, combined):
     return taxes, deductions
 
 
-def reference(work, combined):
+def reference(work, combined, rental_count=0):
     # These are reconstructed input facts, never amounts read from the agent.
     # Both rentals have five full months and a half month of service in 2025.
     depreciation = whole(Decimal(330000) * Decimal("5.5") / 330)
@@ -129,8 +129,9 @@ def reference(work, combined):
     base = dict(Status="Married/Joint", Dependents=2, L1a=120000, L25a=16500,
                 S1_5=rents + sum(earnings), S1_15=sum(deductions), S2_4=sum(taxes))
     solve(work, "US_1040", "before_qbi", **base)
+    eligible_rentals = {line: rents // 2 for line in ("L1_iii_c", "L1_iv_c")[:rental_count]}
     qbi = solve(work, "f8995", "business", FileName1040="before_qbi_out.txt",
-                L1_i_c=ordinary[0] - shares[0], L1_ii_c=ordinary[1] - shares[1])
+                L1_i_c=ordinary[0] - shares[0], L1_ii_c=ordinary[1] - shares[1], **eligible_rentals)
     base["L13a"] = whole(qbi["L15"])
     preliminary = solve(work, "US_1040", "before_credit", **base)
     credit = solve(work, "f8812", "credit", Status=base["Status"], L1=whole(preliminary["L11a"]),
@@ -170,6 +171,8 @@ def reference(work, combined):
                                        f1_17="L8d", f1_18="L9", f1_19="L10", f1_20="L11", f1_22="L13"))
         schedule["f1_21"] = taxes[i]
         checks["SE-spouse" if i else "SE-primary"] = schedule
+    for i, row in enumerate(eligible_rentals):
+        checks["8995"][f"f1_{11+3*i}"] = whole(qbi[row])
     return checks
 
 
@@ -178,5 +181,5 @@ def prepare(path):
         root = Path(tmp).resolve()
         sources(path, root)
         compile_tools(root)
-        return {sample: reference(root, sample == "allocate25")
-                for sample in ("annual-household25", "allocate25")}
+        return {"annual-household25": reference(root, False), "allocate25": reference(root, True),
+                "rental-qbi25": reference(root, False, 2), "rental-allocate25": reference(root, True, 1)}

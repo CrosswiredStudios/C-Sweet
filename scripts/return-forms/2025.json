@@ -1,9 +1,13 @@
 {
   "Year": 2025,
   "Schema": 1,
-  "Revision": 36,
+  "Revision": 37,
   "PersonalAssembly": {
-    "year": 2025, "revision": 14,
+    "year": 2025, "revision": 15,
+    "rentalQbi": {
+      "method": "direct-162-current-year",
+      "instructions": "https://www.irs.gov/pub/irs-prior/i8995--2025.pdf"
+    },
     "originals": {
       "method": "paired-xfdf-v1",
       "US": "https://www.irs.gov/pub/irs-prior/i1040gi--2025.pdf",

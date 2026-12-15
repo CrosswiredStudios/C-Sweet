@@ -242,6 +242,11 @@ def validate(profile, business=False):
     require(us and state and (us[0]["kind"], state[0]["kind"]) == main, "Wrong main returns")
     names = [row["kind"] for row in us + state]
     require(len(names) == len(set(names)), "Ambiguous document order")
+    if not business:
+        require(rules.get("rentalQbi") == {
+            "method":"direct-162-current-year",
+            "instructions":f"https://www.irs.gov/pub/irs-prior/i8995--{year}.pdf"
+        }, "Check rental QBI method and instructions")
     if business:
         cash = rules["cashLoss"]
         require(cash["method"] == "current-nonfarm-fixed-v1" and cash["lossPercent"] == ["J2", "J3"] and

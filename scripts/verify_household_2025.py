@@ -17,7 +17,7 @@ def dollars(amount):
     return int(D(amount).quantize(D(1), rounding=ROUND_HALF_UP))
 
 
-def expectation(allocated=False):
+def expectation(allocated=False, rental_count=0):
     # North and South are two independent cash businesses. No inventory.
     # In the allocated case the first member is the same adult in both LLCs.
     result = {}
@@ -101,6 +101,11 @@ def expectation(allocated=False):
             qbi.extend([carry[0][0]-first, carry[1][0]-(half-first)])
         else:
             qbi.append(income-half)
+    # These scenarios differ only in the reviewed eligibility choices. The two
+    # rental figures already enter Schedule E and must not enter AGI again.
+    if rental_count:
+        for i in range(2-rental_count, 2):
+            qbi.append(schedule[f"f1_{71+i}"])
     extra = properties + businesses
     schedule.update(f1_84=properties, f2_47=businesses, f2_78=extra)
     home["S1"] = dict(f1_09=extra, f1_38=extra, f2_05=deductions, f2_30=deductions)
@@ -109,6 +114,8 @@ def expectation(allocated=False):
     standard = 31500
     benefit = dollars(min(sum(qbi), agi-standard)*D(".20"))
     home["8995"] = dict(f1_05=qbi[0], f1_08=qbi[1], f1_18=sum(qbi), f1_27=agi-standard, f1_31=benefit)
+    for i in range(rental_count):
+        home["8995"][f"f1_{11+3*i}"] = qbi[i+2]
     taxable = agi - standard - benefit
     ca_agi = agi + adjustments
     ca_taxable = ca_agi - 11412
@@ -298,9 +305,12 @@ def check_fields(fields, expected, label, reference=None):
     return len(actual)
 
 
-def verify(target, allocated=False, reference=None):
-    expected = expectation(allocated)
+def verify(target, allocated=False, reference=None, rental_count=0):
+    expected = expectation(allocated, rental_count)
     filing_entries(expected, allocated)
+    for i in range(rental_count):
+        name, owner = [("Birch Rentals", "123-45-6789"), ("Loft Rentals", "234-56-7890")][2-rental_count+i]
+        expected["home"]["8995"].update({f"f1_{9+3*i:02}": name, f"f1_{10+3*i}": owner})
     count = 0
     checked = 0
     for who, forms in expected.items():
@@ -315,7 +325,7 @@ def verify(target, allocated=False, reference=None):
                 count += check_fields(PdfReader(io.BytesIO(raw), strict=True).get_fields(), fields, f"{who} {name}", external)
                 checked += len(external or {})
     if reference is not None:
-        if checked != (94 if allocated else 106) or checked != sum(map(len, reference.values())):
+        if checked != (94 if allocated else 106) + rental_count or checked != sum(map(len, reference.values())):
             raise ValueError("Incomplete 2025 household comparison")
         if not allocated:
             print("Schedule SE primary line 12 · OTS cents 2119.43, whole-dollar lines 1718 + 402 = 2120. "

@@ -226,6 +226,27 @@ public sealed partial class BankAccountsRenderingTests
             await renderer.Click(splitReview, "Review allocation confirmation");
             Assert.True(renderer.HasInput(chat.Id, split.Split("Next field · ")[^1].Trim()));
 
+            var rentalQuestion = FormReply("rental-qbi-question25",
+                Step("qbi linked").Replace("Question", "Rental choices · birch loft"));
+            int rentals = await Render(rentalQuestion);
+            await renderer.Select(rentals, 0, "rentals");
+            await renderer.Select(rentals, 0, "0", "oninput");
+            await renderer.Select(rentals, 1, "162");
+            await renderer.Select(rentals, 2, "162");
+            await renderer.Click(rentals, "Review answer");
+            Assert.True(renderer.HasInput(chat.Id, "qbi rentals 0 birch:162 loft:162"));
+            const string confirmRentals = "qbi confirm rentals 123456abcdef";
+            var rentalPreview = FormReply("rental-qbi-review25", Step(confirmRentals)
+                .Replace("Question", $"Form 8995 · Verify before “{confirmRentals}”."));
+            int rentalReview = await Render(rentalPreview);
+            await renderer.Click(rentalReview, "Review rental confirmation");
+            Assert.True(renderer.HasInput(chat.Id, rentalPreview.Split("Next field · ")[^1].Trim()));
+            foreach (var choice in new[] { "birch birch", "birch\nRental choices · loft", "loft birch" })
+            {
+                int fragment = await renderer.RenderTools(chat.Instance, Step("qbi").Replace("Question", "Rental choices · " + choice));
+                Assert.Empty(renderer.Child<FinanceTaxInterview>(fragment).Instance.RentalAliases);
+            }
+
             int qbi = await Render(FormReply("qbi-question25", Step("qbi")));
             await renderer.Select(qbi, 0, "simplified");
             await renderer.Select(qbi, 0, "0", "oninput");

@@ -714,6 +714,7 @@ async function verify(page, sample) {
     const error = page.locator("#error");
     if(["family25","ocr-family25"].includes(sample)) return verifyChildren(page);
     await answerChildren(page);
+    if(sample.startsWith("rental-")) return verifyRentalQbi(page,sample);
     if(sample.startsWith("direct-")) {
         const activity=page.locator("#activity");
         const text=await activity.innerText();
@@ -1772,6 +1773,38 @@ async function verifyGrossComparison(page) {
     assert.equal(await page.locator("#downloads button").count(),0);
 }
 
+async function verifyRentalQbi(page,sample) {
+    const allocated=sample==="rental-allocate25", loss=sample==="rental-qbi-loss25";
+    const text=await page.locator("#activity").innerText();
+    assert(text.includes(allocated?"Rental A · birch · Excluded from QBI":
+        loss?"Rental A · birch · Row 1 · Section 162":"Rental A · birch · Row 3 · Section 162"));
+    if(!loss) assert(text.includes("Rental B · loft · Row "+(allocated?3:4)+" · Section 162"));
+    const identity=page.locator("#identity");
+    assert.equal(await identity.getByText(/Form 8995 · row/).count(),loss || allocated?1:2);
+    assert.equal(await identity.getByText(/Form 8995 · row .*Rental birch/).count(),allocated?0:1);
+    await page.locator("#activity select").first().selectOption("none");
+    const checks=page.locator("#checks");
+    for(const item of await checks.locator("input").all()) await item.check();
+    const decision=checks.locator("label").filter({hasText:"section 162 business"}).locator("input");
+    await decision.uncheck();
+    await page.locator("#review").click();
+    assert(await page.locator("#result").isHidden());
+    await decision.check();
+    await page.locator("#review").click();
+    assert.equal(await page.locator("#error").innerText(),"");
+    const form=await saveForm(page,"8995");
+    assert(form.includes(">"+(loss?"-15000":allocated?"6890":"9390")+"<"));
+    const bundle=await saveBundle(page,false);
+    assert(bundle.includes("Federal/8995-review.pdf"));
+    assert.equal(bundle.includes("Federal/8582-review.pdf"),loss);
+    await savePrint(page,"US");
+    await savePrint(page,"CA");
+    await decision.uncheck();
+    assert(await page.locator("#result").isHidden());
+    await page.locator("#clear").click();
+    assert(!(await decision.isChecked()));
+}
+
 async function verifyServices(page,business,annual=false,loss=false,allocated=false) {
     const activity=page.locator("#activity");
     const detail=await activity.innerText();
@@ -1887,7 +1920,7 @@ async function verifyOperatingCosts(page) {
 
 async function main() {
     const [, , file, sample] = process.argv;
-    assert(["allocate25","allocate-south25","direct-loss25","direct-split25","direct-cancel25","expense-llc25","expense-family25","expense-full25","expense-excess25","expense-zero25","expense-turn25","expense-profit25","four-loss25","five-loss25","ca-five-loss25","covered-loss25","split-mixed25","split-state25","split-us25","split-higher25","split-closing25","state-prior25","federal-prior25","only-ca25","only-us25","combined25","mixed25","offset25","annual-north25","annual-household25","service-north25","service-household25","surtaxes25","withheld25","operating25","payroll-credit25","payroll-extension25","payroll-household25","family25","ocr-family25","installments25","wages25","annual-due25","fee-due25","single25","care25","workpay25","bank25","ca-only25","both-itemized25","ocr-itemized25","estimates25", "books25", "election25", "improvements25", "prior25", "basis25"].includes(sample));
+    assert(["rental-qbi25","rental-allocate25","rental-qbi-loss25","allocate25","allocate-south25","direct-loss25","direct-split25","direct-cancel25","expense-llc25","expense-family25","expense-full25","expense-excess25","expense-zero25","expense-turn25","expense-profit25","four-loss25","five-loss25","ca-five-loss25","covered-loss25","split-mixed25","split-state25","split-us25","split-higher25","split-closing25","state-prior25","federal-prior25","only-ca25","only-us25","combined25","mixed25","offset25","annual-north25","annual-household25","service-north25","service-household25","surtaxes25","withheld25","operating25","payroll-credit25","payroll-extension25","payroll-household25","family25","ocr-family25","installments25","wages25","annual-due25","fee-due25","single25","care25","workpay25","bank25","ca-only25","both-itemized25","ocr-itemized25","estimates25", "books25", "election25", "improvements25", "prior25", "basis25"].includes(sample));
     const browser = await chromium.launch({executablePath:process.env.CSWEET_TEST_CHROMIUM || undefined});
     try {
         const page = await browser.newPage({offline:true, serviceWorkers:"block"});

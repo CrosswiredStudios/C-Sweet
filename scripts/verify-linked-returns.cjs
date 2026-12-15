@@ -1,8 +1,9 @@
 // Three independent, synthetic agent exports. Use consistent private identities
 // across all six returns and compare the printed values to the editable PDFs.
 async function checkLinkedReturns(home,docs,person,save) {
-  const allocated=process.argv[3]==="allocate25";
-  if(!allocated && process.argv[3]!=="annual-household25") return;
+  const sample=process.argv[3];
+  const allocated=["allocate25","rental-allocate25"].includes(sample);
+  if(!allocated && !["annual-household25","rental-qbi25"].includes(sample)) return;
   const fs=require("node:fs");
   assert.deepEqual(home.owners,["north:primary",allocated?"south:primary":"south:spouse"]);
   if(allocated) {
@@ -247,5 +248,11 @@ async function checkLinkedReturns(home,docs,person,save) {
   assert.equal(partnerships + +entry("E","26"),+entry("1040","8"));
   assert.equal(caAddition,+entry("CAAdj","I5C"));
   assert.equal(+entry("1040","11b")+caAddition,+entry("CA540","17"));
-  assert.deepEqual([+entry("1040","37"),+entry("CA540","114")],[2959,4841]);
+  assert.deepEqual([+entry("1040","37"),+entry("CA540","114")],[sample==="rental-qbi25"?1859:sample==="rental-allocate25"?2409:2959,4841]);
+  if(sample.startsWith("rental-")) {
+    assert.deepEqual(home.rentalQbi,[!allocated,true]);
+    assert.equal(+entry("1040","13a"),allocated?6890:9390);
+    assert.equal(+entry("8995","B3"),+entry("E",allocated?"B21":"A21"));
+    if(!allocated) assert.equal(+entry("8995","B4"),+entry("E","B21"));
+  }
 }

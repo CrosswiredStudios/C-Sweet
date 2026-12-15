@@ -75,9 +75,12 @@ def member_workflows(path, year, revision):
     row = matches[0]
     if len(matches) != 1 or row["RulesRevision"] != revision:
         raise ValueError(f"Check the member workflow for {year} against rule revision {revision}")
-    return {f"TaxPrep · `{label}`": {"method": row[key]}
+    summary = {f"TaxPrep · `{label}`": {"method": row[key]}
             for key, label in [("Projection", "K-1 import"), ("Qbi", "Form 8995 from Statements A")]
             if row[key] is not None}
+    if rental := row.get("RentalQbi"):
+        summary["TaxPrep · `Schedule E to Form 8995`"] = {"method": rental["Method"]}
+    return summary
 
 
 def edition(root, agent, year):

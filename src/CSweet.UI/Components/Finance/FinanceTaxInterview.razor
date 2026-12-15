@@ -72,6 +72,11 @@
             <button @onclick="() => Stage.InvokeAsync(confirmation)">@(Field == "distinct w2" ? "Review as a separate W-2" : "Review W-2 confirmation")</button>
             <button @onclick='() => Stage.InvokeAsync("discard w2")'>Review rejection</button>
         }
+        else if (Field.StartsWith("qbi confirm rentals ", StringComparison.Ordinal))
+        {
+            <strong>Check every rental decision and any partnership deductions against your records.</strong>
+            <button @onclick="() => Stage.InvokeAsync(confirmation)">Review rental confirmation</button>
+        }
         else if (Field.StartsWith("qbi confirm gross ", StringComparison.Ordinal))
         {
             <strong>Review each business’s share of self-employment tax</strong>
@@ -105,24 +110,44 @@
                     {
                         <option value="linked">Preview from imported Statements A</option>
                     }
+                    @if (Personal && Year == 2025 && RentalAliases.Length > 0)
+                    {
+                        <option value="rentals">Review rentals with any imported Statements A</option>
+                    }
                     <option value="simplified">Calculate on Form 8995</option>
                     <option value="external">Already calculated separately and included in extra</option>
                     <option value="none">No qualifying income, loss or carryover</option>
                 </select>
             </label>
-            @if (_value is "simplified" or "linked")
+            @if (_value is "simplified" or "linked" or "rentals")
             {
                 <label>Prior business loss · positive amount or zero
                     <input inputmode="decimal" maxlength="11" autocomplete="off" @bind="_loss" @bind:event="oninput" />
                 </label>
             }
-            @if (_value == "linked" && Field == "qbi allocate")
+            @if (_value == "rentals")
             {
-                <small>Use a whole-dollar prior loss. Compare each K-1’s box 14 code C with the gross income attributable to that filer’s deduction. If they differ or rentals also qualify, enter all reviewed business amounts manually.</small>
+                <small>Choose separately for each property. Include only independently verified section 162 businesses. Use the full worksheet for aggregation, a rental safe harbor or other adjustments. Use whole dollars for the prior loss.</small>
+                @for (int i = 0; i < RentalAliases.Length; i++)
+                {
+                    int row = i;
+                    <label>Rental · @RentalAliases[row]
+                        <select @bind="_rentalDecisions[row]">
+                            <option value="">Review eligibility…</option>
+                            <option value="162">Include as a separate section 162 business</option>
+                            <option value="no">I verified this rental is outside QBI</option>
+                        </select>
+                    </label>
+                }
+                <small>Include at least one rental here. If none qualify, choose another option above.</small>
+            }
+            else if (_value == "linked" && Field == "qbi allocate")
+            {
+                <small>Use a whole-dollar prior loss. Compare each K-1’s box 14 code C with the gross income attributable to that filer’s deduction. Use the rental review if eligible rentals also qualify. Use the full worksheet if gross amounts differ.</small>
             }
             else if (_value == "linked")
             {
-                <small>Preview only. Use whole dollars for the prior loss. Check that each filer’s entire Schedule SE line 13 belongs to that filer’s business. If rentals or other adjustments affect QBI, enter all activities manually instead.</small>
+                <small>Preview only. Use whole dollars for the prior loss. Check that each filer’s entire Schedule SE line 13 belongs to that filer’s business. Use the rental review for qualifying properties or the full worksheet for other adjustments.</small>
             }
             else if (_value == "simplified")
             {

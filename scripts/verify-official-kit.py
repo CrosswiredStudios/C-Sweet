@@ -243,7 +243,9 @@ const person = data.business ? {
     payers:data.interestPayers.map((p,i)=>({name:"Example Bank "+(i+1)})),
     rentals:data.properties.map((alias,i)=>({address:(i+1)+" Test St, Fresno, CA 93701",kind:String(i+1)})),
     shares:data.owners.map((alias,i)=>({name:"Example LLC "+(i+1),ein:"12345678"+i})),
-    activities:Array.from({length:data.memberGross?.length ? 0 : data.qualified},(_,i)=>({name:"Example LLC "+(i+1),taxId:"12345678"+i})),
+    activities:data.rentalQbi?.length ? data.properties.flatMap((alias,i)=>data.rentalQbi[i]?
+      [{name:i?"Loft Rentals":"Birch Rentals",taxId:i?"spouse":"primary"}]:[]) :
+      Array.from({length:data.memberGross?.length ? 0 : data.qualified},(_,i)=>({name:"Example LLC "+(i+1),taxId:"12345678"+i})),
     primary:{first:"Test",middle:"A",last:"O'Neil",occupation:"Writing & Editing",ssn:"123456789",dob:"1985-03-16"},
     spouse:data.joint ? {first:"Other",middle:"",last:"Example",occupation:"Clerk",ssn:"234567890",dob:"1986-08-23"} : null,
     children:["345678901","456789012"].slice(0,data.kids).map((ssn,i)=>({first:"Test",last:"Child",ssn,dob:"201"+(i+2)+"-01-07",relation:"Child"})),
@@ -1573,11 +1575,12 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False, referen
             runner = Path(root) / "verify.cjs"
             runner.write_text(script.split("\nfunction start()")[0] + ARCHIVE_TEST + (ROSTER_TEST if roster else TEST), encoding="utf-8")
             target = Path(root) / "review.zip"
-            peers = {"books25": ("household", "south"), "annual-household25": ("north", "south"), "allocate25": ("north", "south")}
+            peers = {"books25": ("household", "south"),
+                     **dict.fromkeys(("annual-household25", "allocate25", "rental-qbi25", "rental-allocate25"), ("north", "south"))}
             if sample in peers:
                 for peer in peers[sample]:
                     prefix = "annual-" if sample != "books25" else ""
-                    if sample == "allocate25" and peer == "south":
+                    if sample in ("allocate25", "rental-allocate25") and peer == "south":
                         prefix = "allocate-"
                     with zipfile.ZipFile(folder / f"official-{prefix}{peer}25.zip") as source:
                         page_text = source.read("Start.html").decode()
@@ -1595,11 +1598,12 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False, referen
             statements = check_archive(target, data, filled, print_check, sample in ("books25","members25")) if data["business"] else {}
             verify_print_sets(target, sample, data, transfers, filled | statements, print_check, forms)
             verify_payments(target, forms, sample, data, print_check)
-            if sample in ("annual-household25", "allocate25"):
-                allocated = sample == "allocate25"
+            if sample in ("annual-household25", "allocate25", "rental-qbi25", "rental-allocate25"):
+                allocated = sample in ("allocate25", "rental-allocate25")
                 verify_linked_returns(target, forms, print_check, allocated, jar)
                 import verify_household_2025
-                verify_household_2025.verify(target, allocated, reference)
+                rentals = {"rental-qbi25": 2, "rental-allocate25": 1}.get(sample, 0)
+                verify_household_2025.verify(target, allocated, reference, rentals)
             verify_member_receipts(target, forms, sample, data, print_check)
             verify_payroll_forms(target, forms, sample, data, print_check)
             verify_care(target, forms, sample, data, print_check)
@@ -1611,7 +1615,7 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False, referen
             if data["business"] and "J0" in data["lines"]["K1-01"]:
                 optional.add("B1")
             check(set(data["originals"]) == {k.split("-")[0] for k in transfers} | optional, "unused original")
-            if browser and sample in ("allocate25","allocate-south25","direct-loss25","direct-split25","direct-cancel25","expense-llc25","expense-family25","expense-full25","expense-excess25","expense-zero25","expense-turn25","expense-profit25","four-loss25","five-loss25","ca-five-loss25","covered-loss25","split-mixed25","split-state25","split-us25","split-higher25","split-closing25","state-prior25","federal-prior25","only-ca25","only-us25","combined25","mixed25","offset25","annual-north25","annual-household25","service-north25","service-household25","surtaxes25","withheld25","operating25","payroll-credit25","payroll-extension25","payroll-household25","family25", "ocr-family25", "installments25", "wages25", "annual-due25", "fee-due25", "single25", "care25", "workpay25", "bank25", "ca-only25", "both-itemized25", "ocr-itemized25", "election25", "estimates25", "books25", "improvements25", "prior25", "basis25"):
+            if browser and sample in ("rental-allocate25","rental-qbi25","rental-qbi-loss25","allocate25","allocate-south25","direct-loss25","direct-split25","direct-cancel25","expense-llc25","expense-family25","expense-full25","expense-excess25","expense-zero25","expense-turn25","expense-profit25","four-loss25","five-loss25","ca-five-loss25","covered-loss25","split-mixed25","split-state25","split-us25","split-higher25","split-closing25","state-prior25","federal-prior25","only-ca25","only-us25","combined25","mixed25","offset25","annual-north25","annual-household25","service-north25","service-household25","surtaxes25","withheld25","operating25","payroll-credit25","payroll-extension25","payroll-household25","family25", "ocr-family25", "installments25", "wages25", "annual-due25", "fee-due25", "single25", "care25", "workpay25", "bank25", "ca-only25", "both-itemized25", "ocr-itemized25", "election25", "estimates25", "books25", "improvements25", "prior25", "basis25"):
                 guide = Path(root) / "Start.html"
                 guide.write_bytes(page.encode("utf-8"))
                 test = Path(__file__).with_name("verify-offline-guide.cjs")
@@ -1703,6 +1707,18 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False, referen
                     check(matches == [str(amount)], f"{sample} {key} {field} {matches} expected {amount}")
                 if jar:
                     roundtrip(jar, binary, xml, values, key)
+                print(label, key, len(pairs), "original and field data verified", flush=True)
+                continue
+            if sample in ("rental-qbi25", "rental-allocate25", "rental-qbi-loss25"):
+                if sample == "rental-qbi-loss25":
+                    expected = {"8995": {"f1_05":-15000, "f1_18":-15000, "f1_31":0, "f1_32":15000},
+                                "1040": {"f2_03":0, "f2_31":3654}, "E": {"f1_71":-32000, "f1_74":15000}}
+                    for field, amount in expected.get(key, {}).items():
+                        check([v for k,v in pairs if k.endswith("." + field + "[0]")] == [str(amount)],
+                              f"{sample} {key} {field}")
+                if jar:
+                    imported = roundtrip(jar, binary, xml, values, key)
+                    reexport(jar, imported, values, fields, key)
                 print(label, key, len(pairs), "original and field data verified", flush=True)
                 continue
             if sample in ("annual-north25", "annual-south25", "annual-household25", "allocate-south25", "allocate25",
@@ -2419,7 +2435,7 @@ if __name__ == "__main__":
             logging.getLogger("pypdfium2._helpers.document").setLevel(logging.ERROR)
     if opts.pdfbox:
         check(hashlib.sha512(opts.pdfbox.read_bytes()).hexdigest() == PDFBOX_SHA512, "Unrecognized PDFBox binary")
-    samples = ["allocate25","allocate-south25","direct-loss25","direct-same25","direct-split25","direct-cancel25","direct-small25","direct-zero25","direct-exempt25","loss-earned25","loss-exempt25","expense-llc25","expense-family25","expense-full25","expense-excess25","expense-zero25","expense-turn25","expense-profit25","four-loss25","five-loss25","ca-five-loss25","covered-loss25","split-mixed25","split-state25","split-us25","split-higher25","split-closing25","state-prior25","federal-prior25","only-ca25","only-us25","combined25","mixed25","offset25","annual-north25","annual-south25","annual-household25","service-north25","service-south25","service-household25","zero-investment25","interest-surtax25","phased-credit25","reduced-credit25","surtaxes25","withheld25","operating25","payroll-credit25","payroll-extension25","payroll-household25","installments25","annual-due25","fee-due25","care25","care-low25","workpay25","tips25","overtime25","bank-cents25","high-cents25","bank25", "bank-loss25", "bank-threshold25", "high-131499-25", "high-131500-25", "high-180000-25", "fees25", "ca-only25", "both-itemized25", "federal-only25", "neither25", "roster25","election25","extension25", "estimates25", "rounded-payments25", "wages25", "family25", "single25", "household25", "qbi25", "north25", "south25", "loss25", "prior25", "released25", "partner-prior25", "members25", "payroll25", "earnings25", "cap25", "improvements25", "statement25", "books25", "negative-llc25", "basis25", "basis-0-25", "basis-3000-25", "basis-5000-25"] + (["ocr-workpay25","ocr-bank25", "ocr-itemized25", "ocr-family25", "ocr-activity25", "ocr-earnings25", "ocr-improvements25", "ocr-prior25", "ocr-basis25", "ocr-estimates25"] if opts.windows_ocr else [])
+    samples = ["rental-qbi25","rental-allocate25","rental-qbi-loss25","allocate25","allocate-south25","direct-loss25","direct-same25","direct-split25","direct-cancel25","direct-small25","direct-zero25","direct-exempt25","loss-earned25","loss-exempt25","expense-llc25","expense-family25","expense-full25","expense-excess25","expense-zero25","expense-turn25","expense-profit25","four-loss25","five-loss25","ca-five-loss25","covered-loss25","split-mixed25","split-state25","split-us25","split-higher25","split-closing25","state-prior25","federal-prior25","only-ca25","only-us25","combined25","mixed25","offset25","annual-north25","annual-south25","annual-household25","service-north25","service-south25","service-household25","zero-investment25","interest-surtax25","phased-credit25","reduced-credit25","surtaxes25","withheld25","operating25","payroll-credit25","payroll-extension25","payroll-household25","installments25","annual-due25","fee-due25","care25","care-low25","workpay25","tips25","overtime25","bank-cents25","high-cents25","bank25", "bank-loss25", "bank-threshold25", "high-131499-25", "high-131500-25", "high-180000-25", "fees25", "ca-only25", "both-itemized25", "federal-only25", "neither25", "roster25","election25","extension25", "estimates25", "rounded-payments25", "wages25", "family25", "single25", "household25", "qbi25", "north25", "south25", "loss25", "prior25", "released25", "partner-prior25", "members25", "payroll25", "earnings25", "cap25", "improvements25", "statement25", "books25", "negative-llc25", "basis25", "basis-0-25", "basis-3000-25", "basis-5000-25"] + (["ocr-workpay25","ocr-bank25", "ocr-itemized25", "ocr-family25", "ocr-activity25", "ocr-earnings25", "ocr-improvements25", "ocr-prior25", "ocr-basis25", "ocr-estimates25"] if opts.windows_ocr else [])
     if opts.windows_ocr:
         for key in ("north", "south", "household"):
             base = f"annual-{key}25.txt"
@@ -2431,8 +2447,8 @@ if __name__ == "__main__":
     if opts.open_tax_solver_archive:
         import household_reference_2025
         references = household_reference_2025.prepare(opts.open_tax_solver_archive)
-        check(set(references) == {"annual-household25", "allocate25"} and
-              set(references).issubset(samples), "Expected both household reference cases")
+        check(set(references) == {"annual-household25", "allocate25", "rental-qbi25", "rental-allocate25"} and
+              set(references).issubset(samples), "Expected all four household reference cases")
     cases = [(opts.folder, opts.forms, sample, opts.pdfbox, opts.browser, opts.print_check, references.get(sample))
              for sample in samples]
     if opts.workers == 1:
