@@ -9,7 +9,7 @@ namespace CSweet.TaxEngine.Forms;
 
 public static partial class ReturnForms2026
 {
-    private const string OfficialPin = "266FA1666CE2DF29204F68D78DC68334534E232C1A1DC23F4FF5B3D9C7ED94D1";
+    private const string OfficialPin = "8B17E9934BC13AED6AC6ABD5F2AE80DCC08070EF7AF28B5BBC10EFDC28AE1DDE";
     private const string Witness = "CA-W2/1 ", WagePayments = "CA-W2/2 ", SchedulePayments = "CA-E/2 ";
 
     private const string ScheduleWitness = "CA-E/1 ", Roster = "CA-ROWS/1 ", EntityWitness = "CA-LLC/1 ";
@@ -394,7 +394,9 @@ public static partial class ReturnForms2026
                 originals = new[] { "federal", "california" }.Select(scope =>
                     assembly.GetProperty("memberMatch").GetProperty(scope).GetString() ?? throw Invalid())
                     .ToDictionary(kind => kind, Original),
-                memberReceipts = assemblies.GetProperty("business").GetProperty("memberReceipts")
+                memberReceipts = assemblies.GetProperty("business").GetProperty("memberReceipts"),
+                qbiRows = JsonSerializer.Deserialize<JsonElement>(ReadSource(source, "partnership.json"))
+                    .GetProperty("attachmentRows").GetProperty("qbi")
             } : null;
         // Embed the blank split form separately from the ordinary originals.
         // Deposit instructions are entered only in the user's offline guide.

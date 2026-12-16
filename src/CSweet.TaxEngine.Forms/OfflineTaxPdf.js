@@ -726,5 +726,5 @@ const TaxPdf = (() => {
     const page=PartnerNotice.election(data,docs,i,request);
     return new Blob([statement(page,"member")],{type:"application/pdf"});
   }
-  return {fill,zip,bundle,originals,prepared,electionNotice,supporting,privateBundle,printSets,printCopy,optionalLossForms,noticePdf};
+  return {fill,zip,statement,bundle,originals,prepared,electionNotice,supporting,privateBundle,printSets,printCopy,optionalLossForms,noticePdf};
 })();

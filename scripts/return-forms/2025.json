@@ -1,12 +1,13 @@
 {
   "Year": 2025,
   "Schema": 1,
-  "Revision": 41,
+  "Revision": 42,
   "PersonalAssembly": {
-    "year": 2025, "revision": 18,
+    "year": 2025, "revision": 19,
     "memberMatch": {
-      "method": "positive-service-member-v1",
+      "method": "positive-service-statements-v2",
       "federal": "K1", "california": "CAK1",
+      "statement": "StatementA", "receipts": "CAReceipts",
       "ordinary": "1", "services": "4a", "total": "4c", "earnings": "14a", "gross": "14c",
       "adjustment": "1c", "stateIncome": "1d", "stateExpense": "18cd", "scheduleE": "k"
     },

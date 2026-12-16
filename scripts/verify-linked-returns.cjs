@@ -234,7 +234,25 @@ async function checkLinkedReturns(home,docs,person,save) {
     // Pass the actual member-only download to the household, including the case
     // where two different K-1s refer to the same adult and use one Schedule SE.
     const read=(file,adult=owner.ssn,kit=home)=>MemberMatch.compare(kit,index,adult,file);
-    assert.deepEqual(await read(packet),{name:identity.company.name,ein:identity.company.ein});
+    assert.deepEqual(await read(packet),{name:identity.company.name,ein:identity.company.ein,receipts:1800000});
+    // Rebuild the archive with intact K-1s and valid CRCs. The printed
+    // statements themselves must belong to this recipient and these amounts.
+    const alter=(kind,change)=>TaxPdf.zip(add=>{
+      add("Federal/001-K1-01.pdf",TaxPdf.fill(data,member,forms[member]));
+      add("California/001-CAK1-01.pdf",TaxPdf.fill(data,state,forms[state]));
+      for(const [type,folder,form] of [["StatementA","Federal","1065"],["CAReceipts","California","568"]]) {
+        const page=structuredClone(pages.find(p=>p.id===type+"-01"));
+        if(type===kind && !change) continue;
+        if(type===kind) change(page);
+        add(folder+"/002-"+page.id+".pdf",TaxPdf.statement(page,form));
+      }
+      add("START.txt",new Uint8Array([1]));
+    });
+    for(const type of ["StatementA","CAReceipts"]) {
+      await assert.rejects(read(alter(type,null)),/statement/);
+      await assert.rejects(read(alter(type,p=>p.rows[0][1]++)),/statement/);
+      await assert.rejects(read(alter(type,p=>p.details[1]+=" Other")),/statement/);
+    }
     await assert.rejects(read(second),/recipient/);
     await assert.rejects(read(company),/one member/);
     await assert.rejects(read(packet,"345678901"),/recipient/);

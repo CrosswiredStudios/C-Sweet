@@ -92,23 +92,48 @@ const MinimumTax = (() => {
     put(group,"p","Use the matching California K-1 (568) line 20c statement for each interest. Enter only the share for that owner. Include each receipt once. For each rental, enter your share only if it qualifies as a trade or business. Enter 0 for excluded activities or no other receipts.");
     const names=[...base.owners.map(alias=>"K-1 · "+alias),...base.properties.map(alias=>"Rental · "+alias),"All other qualifying receipts"];
     const fields=names.map((name,i)=>input(group,"amtSource"+i,name));
-    function total() {return combinedReceipts(fields.map(field=>field.value));}
+    const linked=new Map();
+    function sync() {
+      for(const [i,value] of linked) {
+        const field=fields[i];
+        if(!field.value) field.value=(value/100).toFixed(2);
+        field.readOnly=field.value===(value/100).toFixed(2);
+      }
+    }
+    function total() {
+      for(const [i,value] of linked)
+        if(cents(fields[i].value,"K-1 receipts")!==value)
+          throw Error("The amount for "+names[i]+" differs from the matched member statement. Check the entry or clear the K-1 match.");
+      return combinedReceipts(fields.map(field=>field.value));
+    }
     let active=false;
     function update(owned) {
       label.hidden=!owned;
       if(!owned) itemize.checked=false;
       group.hidden=!itemize.checked;
       if(active!==itemize.checked || !owned) {
-        for(const field of fields) field.value="";
+        for(const field of fields) {field.value="";field.readOnly=false;}
         receipts.value="";
         active=itemize.checked;
       }
       receipts.readOnly=active;
       if(active) {
+        sync();
         try {receipts.value=total();} catch {receipts.value="";}
       }
     }
-    return {update,read:()=>active?total():receipts.value};
+    function link(i,value) {
+      if(value===null) {
+        if(!linked.delete(i)) return false;
+        if(fields[i].readOnly) fields[i].value="";
+        fields[i].readOnly=false;
+      } else {
+        if(!Number.isSafeInteger(value) || value<0 || i>=base.owners.length) throw Error("Check the member receipts.");
+        linked.set(i,value);
+      }
+      return active;
+    }
+    return {update,link,read:()=>active?total():receipts.value};
   }
   function mount(box,base,put,money,changed) {
     const rules=base.assembly.minimumTax.california;
@@ -208,7 +233,9 @@ const MinimumTax = (() => {
       minus.hidden=entries.length===1;
       box.dispatchEvent(new Event("input",{bubbles:true}));
     };
-    return {read, reset() {
+    return {read, memberReceipt(i,value) {
+      if(sources?.link(i,value)) update();
+    }, reset() {
       options.checked=false;
       if(trade) trade.value="";
       update();

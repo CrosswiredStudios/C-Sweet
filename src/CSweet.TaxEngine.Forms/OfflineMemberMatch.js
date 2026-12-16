@@ -34,7 +34,7 @@ const MemberMatch=(()=>{
       keys.filter(k=>/-(CA)?K1-\d+\.pdf$/.test(k)).length===2);
     const state=files.get("California/001-CAK1-"+ref[1]+".pdf");
     requireFormat(state);
-    return [files.get(keys[0]),state];
+    return {federal:files.get(keys[0]),state,files,number:ref[1]};
   }
   function entries(home,kind,bytes) {
     const {originals,memberReceipts}=home.memberTemplates;
@@ -74,15 +74,69 @@ const MemberMatch=(()=>{
     requireFormat(stable(binary(replay.subarray(asset.length)))===stable(suffix));
     return Object.fromEntries(rows.map(row=>[row.key,row.value]));
   }
+  // Read only bounded text operands from our one-page statement format. Values
+  // are provisional until the same writer can reproduce every byte of the page.
+  function supplement(packet,folder,kind,needed) {
+    const paths=[...packet.files.keys()].filter(path=>path.includes("-"+kind+"-"));
+    if(!needed && !paths.length) return null;
+    const path=folder+"/002-"+kind+"-"+packet.number+".pdf";
+    const bytes=packet.files.get(path);
+    if(!needed || paths.length!==1 || !bytes || bytes.length>32768)
+      throw new MemberError("Check the "+kind+" statement in this member’s filled ZIP.");
+    const tokens=[];
+    for(const [,hex] of binary(bytes).matchAll(/ Tm <([0-9a-f]{2,1024})> Tj ET\n/g)) {
+      requireFormat(hex.length%2===0 && tokens.length<64);
+      let text="";
+      for(let j=0;j<hex.length;j+=2) text+=String.fromCharCode(parseInt(hex.slice(j,j+2),16));
+      tokens.push(text);
+    }
+    function amount(label,cents=false) {
+      const i=tokens.indexOf(label);
+      const value=tokens[i+1]?.replaceAll(",","");
+      requireFormat(i>=0 && (cents?/^\d{1,11}\.\d{2}$/:/^\d{1,11}$/).test(value));
+      return Number(value.replace(".",""));
+    }
+    function verify(spec,form) {
+      const expected=TaxPdf.statement(spec,form);
+      if(expected.length!==bytes.length || expected.some((b,i)=>bytes[i]!==b))
+        throw new MemberError("The "+kind+" statement differs. Check the member, LLC and amounts and regenerate both sets.");
+    }
+    return {amount,verify,tokens};
+  }
+  function statements(data,packet,us,ca,ordinary,addition) {
+    const {memberReceipts,qbiRows}=data.memberTemplates, {year,memberMatch:rule}=data.assembly;
+    const company={name:ca.name,ein:ca.ein}, member={name:ca.member,ssn:ca.ssn};
+    const i=Number(packet.number)-1;
+    requireFormat(i>=0 && i<99);
+    const qbi=supplement(packet,"Federal",rule.statement,us.codeZ==="Z*");
+    if(qbi) {
+      const trade=qbi.tokens.find(t=>t.startsWith("Trade or business · "))?.split(" · ");
+      requireFormat(us.statement==="STMT" && trade?.length===3 && trade[1] && trade[2]);
+      const amount=key=>qbi.amount(qbiRows.find(([id])=>id===key)[1]);
+      const item={Ordinary:ordinary,Wages:amount("Wages"),Ubia:amount("Ubia")};
+      qbi.verify(qbiStatement(year,qbiRows,{...company,activity:trade[1],product:trade[2]},member,item,i),"1065");
+    }
+    const markers=memberReceipts.columns.map(key=>ca[key]);
+    const present=markers.every(value=>value===memberReceipts.marker);
+    requireFormat(present || markers.every(value=>value===undefined));
+    const details=supplement(packet,"California",rule.receipts,present || addition>0);
+    if(!details) return null;
+    const cents=present?details.amount("Gross receipts less returns and allowances",true):null;
+    const assembly={year,memberReceipts,annualTax:{memberExpense:rule.stateExpense}};
+    const lines={[memberCopy(rule.california,i)]:addition?{[rule.stateExpense]:addition}:{}};
+    const record={assembly,lines,memberReceipts:present?{[i]:cents}:null};
+    details.verify(MemberReceipts.page(record,{company,members:{[i]:member}},i),"568");
+    return cents;
+  }
   function eligible(data,i) {
     const rules=data.assembly.memberMatch, share=data.serviceShares[i];
-    return rules?.method==="positive-service-member-v1" && !!data.memberTemplates &&
+    return rules?.method==="positive-service-statements-v2" && !!data.memberTemplates &&
       share?.Ordinary>0 && share.Payment>0 && data.memberEarnings[i]>0;
   }
   async function compare(data,i,ssn,file) {
     const rules=data.assembly.memberMatch;
     requireFormat(eligible(data,i));
-    const [federal,state]=await archive(file);
+    const packet=await archive(file), {federal,state}=packet;
     const us=entries(data,rules.federal,federal), ca=entries(data,rules.california,state);
     if(!/^\d{9}$/.test(ssn) || ssn!==us.ssn || ssn!==ca.ssn)
       throw new MemberError("Check the selected filer and the recipient on both K-1s.");
@@ -101,9 +155,9 @@ const MemberMatch=(()=>{
        data.lines.E["P"+"ABCD"[i]+rules.scheduleE]!==total ||
        ((data.rentalQbi.length || data.memberGross.length) && (us.codeZ!=="Z*" || us.statement!=="STMT")))
       throw new MemberError("The K-1 entries differ. Recheck the final LLC records, repeat the member import and download a new household kit.");
-    return {name:ca.name,ein:ca.ein};
+    return {name:ca.name,ein:ca.ein,receipts:statements(data,packet,us,ca,Ordinary,addition)};
   }
-  function mount(box,data,filers,shares,put,hide,money) {
+  function mount(box,data,filers,shares,put,hide,money,minimum) {
     const rows=[];
     if(!shares.some((_,i)=>eligible(data,i))) return null;
     put(box,"h3","Match LLC member copies");
@@ -127,6 +181,7 @@ const MemberMatch=(()=>{
       function clear() {
         revision++;
         if(match) {
+          minimum?.memberReceipt(i,null);
           inputs.name.value=inputs.ein.value="";
           inputs.name.readOnly=inputs.ein.readOnly=false;
         }
@@ -134,6 +189,7 @@ const MemberMatch=(()=>{
         accept.checked=false;label.hidden=manual.hidden=true;
       }
       clear();
+      accept.oninput=()=>minimum?.memberReceipt(i,accept.checked?match?.receipts:null);
       manual.onclick=()=>{hide();clear();};
       id.addEventListener("input",()=>{
         if(!required) return;
@@ -157,7 +213,10 @@ const MemberMatch=(()=>{
           for(const k of ["name","ein"]) {inputs[k].value=result[k];inputs[k].readOnly=true;}
           status.textContent=result.name+" · EIN ending "+result.ein.slice(-4)+" · Schedule E "+
             money(data.lines.E["P"+"ABCD"[i]+data.assembly.memberMatch.scheduleE])+
-            " · California addition "+money(data.annualShares[i]??0)+". Check both K-1s before continuing.";
+            " · California addition "+money(data.annualShares[i]??0)+
+            (result.receipts===null?"":" · California gross receipts "+money(result.receipts/100)+
+              ". Confirm to use this amount when adding up individual receipts in the minimum tax review")+
+            ". Check both K-1s before continuing.";
           label.hidden=false;
         } catch(error) {
           if(version!==revision) return;

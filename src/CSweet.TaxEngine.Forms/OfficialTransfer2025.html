@@ -986,6 +986,11 @@ function statementPage(data,person,i) {
   const totals=statementTotals(data);
   const member=summary?null:person?.members[i], item=summary?totals:data.statements[i];
   if(!item || (person && !summary && !member)) throw Error("Check the member and statement order.");
+  return qbiStatement(year,attachmentRows.qbi,company,member,item,i);
+}
+
+function qbiStatement(year,labels,company,member,item,i) {
+  const summary=i===null;
   const details=[
     company ? "Partnership · "+company.name+" · EIN "+displayEin(company.ein) :
       "Partnership _____________________________________   EIN __________________"
@@ -1005,7 +1010,7 @@ function statementPage(data,person,i) {
     memberIndex:i,memberId:member?.ssn,
     title:summary?year+" Form 1065 · Schedule K, line 20c":"Statement A · QBI Pass-Through Entity Reporting",
     subtitle:summary?"Other items and amounts · Section 199A":year+" Schedule K-1 (Form 1065) · Box 20 · Code Z",
-    details,rows:attachmentRows.qbi.map(([key,label])=>[label,amounts[key]])
+    details,rows:labels.map(([key,label])=>[label,amounts[key]])
   };
 }
 
@@ -1584,7 +1589,7 @@ function start() {
   if(data.lines.CA3801) put(el("identity"),"p","The loss forms use the rental street before the first comma and the partnership name. If either is long or repeats, enter a distinct short name for each affected row. Match your prior-year records. Keep full addresses and legal names on Schedule E.");
   const rentals=data.properties.map((alias,i)=>group("Rental "+"ABC"[i]+" · "+alias,{address:"Street, city, state and ZIP",kind:"Type · 1 single-family or 2 multi-family",...activityName}));
   const shares=data.owners.map((alias,i)=>group("Partnership "+"ABCD"[i]+" · "+alias.replace(":"," · "),{name:"Partnership name",ein:"EIN · 9 digits",...activityName}));
-  memberCheck=MemberMatch.mount(el("matchMembers"),data,{primary,spouse},shares,put,hide,money);
+  memberCheck=MemberMatch.mount(el("matchMembers"),data,{primary,spouse},shares,put,hide,money,minimum);
   const payers=data.lines.B ? data.interestPayers.map((p,i)=>group("Schedule B · Payer "+(i+1)+" · "+money(p.Taxable),{name:"Interest payer name only"})) : [];
   const selected=data.properties.filter((_,i)=>data.rentalQbi?.[i]);
   const activities=Array.from({length:selected.length || (data.memberGross?.length ? 0 : data.qualified)},(_,i)=>{

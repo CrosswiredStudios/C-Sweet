@@ -251,12 +251,14 @@ def validate(profile, business=False):
         entity = profile["BusinessAssembly"]
         earnings, annual = entity["nonfarmEarnings"], entity["annualTax"]
         require(rules.get("memberMatch") == {
-            "method": "positive-service-member-v1", "federal": "K1", "california": "CAK1",
+            "method": "positive-service-statements-v2", "federal": "K1", "california": "CAK1",
+            "statement": next((row.get("memberStatement") for row in entity["federal"] if row["kind"] == "K1"), None),
+            "receipts": next((row.get("memberStatement") for row in entity["state"] if row["kind"] == "CAK1"), None),
             "ordinary": earnings["ordinary"], "services": "4a", "total": earnings["services"],
             "earnings": earnings["net"], "gross": earnings["gross"],
             "adjustment": annual["memberAdjustment"], "stateIncome": "1d",
             "stateExpense": annual["memberExpense"], "scheduleE": "k"
-        }, "Check the member match against Schedule E and both K-1s")
+        }, "Check the member match against Schedule E, both K-1s and each member attachment")
     prepared = rules.get("prepared", {})
     require(prepared.get("method") == "filled-agency-v1", "Unknown filled form workflow")
     for scope, rows in (("federal", us), ("california", state)):

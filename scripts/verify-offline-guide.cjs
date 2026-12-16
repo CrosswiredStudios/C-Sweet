@@ -1939,6 +1939,7 @@ async function verifyRentalQbi(page,sample) {
         assert.match(await page.locator("#error").innerText(),/north/);
         for(const [i,alias] of ["north","south"].entries()) {
             await upload(i,alias,/EIN ending/);
+            assert.match(await rows.nth(i).getByRole("status").innerText(),/California gross receipts \$18,000/);
             assert.equal(await fields[30+i*2].inputValue(),"Example LLC "+(i+1));
             assert.equal(await fields[31+i*2].inputValue(),"12345678"+i);
             await page.locator("#review").click();
@@ -1948,7 +1949,35 @@ async function verifyRentalQbi(page,sample) {
         await page.locator("#review").click();
         assert.equal(await page.locator("#error").innerText(),"");
         await verifyPrepared(page,false);
+        // Use each recipient's line 20c amount once, including after switching
+        // from a combined amount to the private itemized receipts review.
+        const field=id=>page.locator("#"+id);
+        await field("amtTrade").selectOption("owned");
+        await field("amtItemize").check();
+        for(const i of [0,1]) {
+            assert.equal(await field("amtSource"+i).inputValue(),"18000.00");
+            assert(!await field("amtSource"+i).isEditable());
+        }
+        for(const i of [2,3,4]) await field("amtSource"+i).fill(i===4?"0":"24000");
+        assert.equal(await field("amtReceipts").inputValue(),"84000.00");
+        await rows.nth(1).getByRole("checkbox").uncheck();
+        assert.equal(await field("amtSource1").inputValue(),"");
+        assert.equal(await field("amtReceipts").inputValue(),"");
+        await field("amtSource1").fill("17999");
+        await rows.nth(1).getByRole("checkbox").check();
+        assert.equal(await field("amtSource1").inputValue(),"17999");
+        assert.match(await field("minimumTax").innerText(),/differs from the matched member statement/);
+        await field("amtSource1").fill("");
+        assert.equal(await field("amtReceipts").inputValue(),"84000.00");
         await upload(1,"south",/recipient/,"02");
+        assert.equal(await field("amtSource1").inputValue(),"");
+        assert.equal(await field("amtReceipts").inputValue(),"");
+        assert.equal(await field("amtSource0").inputValue(),"18000.00");
+        await field("amtTrade").selectOption("none");
+        for(const id of ["acceptMinimum","acceptCare"]) {
+            assert(!await field(id).isChecked());
+            await field(id).check();
+        }
         assert(await page.locator("#result").isHidden());
         assert.equal(await fields[32].inputValue(),"");
         assert.equal(await fields[33].inputValue(),"");
