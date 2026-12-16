@@ -18,6 +18,9 @@ header{color:white;background:#103945}h1{font-size:clamp(24px,5vw,36px);line-hei
 #payments details{border:1px solid #aaccc5;border-radius:10px;padding:1rem}
 #payments label:has(select),#payments label:has(input[type=tel]){flex-wrap:wrap;align-items:center}
 #matchMembers fieldset{grid-template-columns:1fr;gap:.5rem;background:#f5f9f9}
+#matchMembers .openingBasis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(13rem,100%),1fr));gap:.75rem}
+#matchMembers select{max-width:100%;width:100%}
+#matchMembers h4{margin:.5rem 0}
 #matchMembers input[type=file]{max-width:100%;background:white}
 #matchMembers label:has(input[type=checkbox]){display:flex;flex-direction:row-reverse;align-items:center;justify-content:flex-end;gap:.6rem}
 #matchMembers [role=status]{margin:.1rem 0;font-weight:600;overflow-wrap:anywhere}
@@ -107,6 +110,7 @@ header{color:white;background:#103945}h1{font-size:clamp(24px,5vw,36px);line-hei
 "use strict";
 __OFFLINE_PDF__
 __OFFLINE_ORIGINALS__
+__MEMBER_BASIS__
 __MEMBER_MATCH__
 __OFFLINE_REFUND__
 __OFFLINE_RESIDENCE__
@@ -1390,6 +1394,7 @@ function start() {
             " · suspended by basis for 2026 "+money(b.California.Held));
         }
       });
+      if(data.memberEarnings?.some(n=>n>0)) checks.push("For any K-1 entered without a matched member ZIP, I checked federal and California outside basis immediately before each cash distribution or debt reduction. No gain or additional form is required.");
       if(data.serviceShares.some(Boolean)) checks.push("I verified each final K-1 and recipient. All service amounts are in boxes 4a and 4c with zero in 4b. The ordinary share and service pay are nonpassive and included once in self-employment earnings. I excluded guaranteed payments from QBI and checked attributable adjustments.");
       if(data.basis.some(b=>b?.Nonpassive)) checks.push("I verified material participation, no prior suspended losses and full basis and at-risk coverage for both returns. I checked each recipient’s box 14 code A independently, including any zero amount.");
       if(data.basis.some(Boolean)) checks.push("I verified each loss against the original box 1 and both outside basis records. Only cash contributions before withdrawals apply. All investment was at risk. No debt, other adjustments, prior basis or at-risk carryovers, or changes in ownership apply. I kept basis and passive suspensions separate.");

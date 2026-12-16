@@ -1944,7 +1944,21 @@ async function verifyRentalQbi(page,sample) {
             assert.equal(await fields[31+i*2].inputValue(),"12345678"+i);
             await page.locator("#review").click();
             assert.match(await page.locator("#error").innerText(),new RegExp(alias));
-            await rows.nth(i).getByRole("checkbox").check();
+            const row=rows.nth(i),accept=row.getByRole("checkbox"),timing=row.locator("select");
+            assert(await accept.isDisabled());
+            assert.match(await row.innerText(),/debt reduction D \$120.00 · total \$3,720.00/);
+            await timing.selectOption("stop");
+            assert(await accept.isDisabled());
+            await timing.selectOption("closing");
+            const us=row.getByLabel("Federal opening basis"),ca=row.getByLabel("California opening basis");
+            assert.equal(await us.inputValue(),"");
+            await us.fill(i?"6700":"6600");
+            await ca.fill("-1");
+            assert(await accept.isDisabled());
+            await ca.fill(i?"6400":"6500");
+            assert.match(await row.innerText(),i?/Federal closing basis \$16,180/:/Federal closing basis \$16,080/);
+            assert.match(await row.innerText(),i?/California closing basis \$15,880/:/California closing basis \$15,980/);
+            await accept.check();
         }
         await page.locator("#review").click();
         assert.equal(await page.locator("#error").innerText(),"");
@@ -1960,7 +1974,10 @@ async function verifyRentalQbi(page,sample) {
         }
         for(const i of [2,3,4]) await field("amtSource"+i).fill(i===4?"0":"24000");
         assert.equal(await field("amtReceipts").inputValue(),"84000.00");
-        await rows.nth(1).getByRole("checkbox").uncheck();
+        await rows.nth(1).getByLabel("Federal opening basis").fill("6750");
+        assert(!await rows.nth(1).getByRole("checkbox").isChecked());
+        assert(await rows.nth(0).getByRole("checkbox").isChecked());
+        assert.match(await rows.nth(1).innerText(),/Federal closing basis \$16,230/);
         assert.equal(await field("amtSource1").inputValue(),"");
         assert.equal(await field("amtReceipts").inputValue(),"");
         await field("amtSource1").fill("17999");
@@ -1970,6 +1987,7 @@ async function verifyRentalQbi(page,sample) {
         await field("amtSource1").fill("");
         assert.equal(await field("amtReceipts").inputValue(),"84000.00");
         await upload(1,"south",/recipient/,"02");
+        assert.equal(await rows.nth(1).getByLabel("Federal opening basis").count(),0);
         assert.equal(await field("amtSource1").inputValue(),"");
         assert.equal(await field("amtReceipts").inputValue(),"");
         assert.equal(await field("amtSource0").inputValue(),"18000.00");

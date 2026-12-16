@@ -330,6 +330,15 @@ class AnnualPrintOrder(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "member match"):
                 validate(draft, False)
 
+    def test_member_cash_review_requires_separate_debt_capital_and_distribution_fields(self):
+        for key, value in (("method", "unknown"), ("debtCode", "F"), ("cashCodes", ["D"]),
+                           ("contributed", "L1"), ("withdrawn", "L6"), ("stateTotals", ["19dCA"]),
+                           ("slots", [["code19", "amount19"]]), ("recourse", ["D5", "D4"])):
+            draft = json.loads(json.dumps(self.profile))
+            draft["PersonalAssembly"]["memberMatch"]["distributions"][key] = value
+            with self.assertRaisesRegex(ValueError, "member match"):
+                validate(draft, False)
+
     def test_household_must_use_the_same_box_as_the_llc(self):
         draft = json.loads(json.dumps(self.profile))
         draft["BusinessAssembly"]["annualTax"]["memberExpense"] = "18cc"

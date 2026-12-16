@@ -241,12 +241,46 @@ async function checkLinkedReturns(home,docs,person,save) {
     // Pass the actual member-only download to the household, including the case
     // where two different K-1s refer to the same adult and use one Schedule SE.
     const read=(file,adult=owner.ssn,kit=home)=>MemberMatch.compare(kit,index,adult,file);
-    assert.deepEqual(await read(packet),{name:identity.company.name,ein:identity.company.ein,receipts:1800000});
+    const distribution={ordinary:12000,addition:480,contributed:1200,increase:0,cash:3600,code:ordinary?"A":"F",deemed:120};
+    assert.deepEqual(await read(packet),{name:identity.company.name,ein:identity.company.ein,receipts:1800000,distribution});
+    const {federal:usBasis,california:caBasis}=MemberBasis.calculate(distribution,"6600","6500");
+    assert.deepEqual(usBasis,{opening:6600,contributed:1200,increase:0,income:12000,before:19800,cash:3600,
+      deemed:120,expense:0,excess:0,closing:16080,covered:true});
+    assert.deepEqual(caBasis,{...usBasis,opening:6500,income:12480,before:20180,expense:480,closing:15980});
+    const large={...distribution,cash:14000};
+    const limit=MemberBasis.calculate(large,"920","920");
+    assert.equal(limit.federal.closing,0);
+    assert(limit.federal.covered && limit.california.covered);
+    const short=MemberBasis.calculate(large,"919","0");
+    assert.equal(short.federal.excess,1);
+    assert.equal(short.california.excess,440);
+    assert(!short.federal.covered && !short.california.covered);
+    assert(!MemberBasis.calculate(large,"920","919").california.covered);
+    for(const invalid of ["","-1","01","1.1"," 2","3e2","100000000"]) {
+      assert.equal(MemberBasis.calculate(distribution,invalid,"0"),null);
+      assert.equal(MemberBasis.calculate(distribution,"0",invalid),null);
+    }
+    const usFields=Object.fromEntries(forms[member].map(e=>[e.key,e.value]));
+    const caFields=Object.fromEntries(forms[state].map(e=>[e.key,e.value]));
+    const parse=(us,ca)=>MemberBasis.read(home.assembly.memberMatch.distributions,us,ca,12000,480);
+    const increasing=structuredClone(usFields);
+    delete increasing.amount19Second; delete increasing.code19Second;
+    increasing.D5="750";
+    assert.deepEqual(parse(increasing,{...caFields,D5:"750","19bFed":"3600","19dCA":"3600"}),
+      {...distribution,increase:150,deemed:0});
+    const debtOnly={...increasing,L5:"0",D5:"480",code19:"D",amount19:"120"};
+    assert.deepEqual(parse(debtOnly,{...caFields,L5:"0","19bFed":"120","19dCA":"120"}),
+      {...distribution,cash:0,code:""});
+    for(const bad of [{code19:"B"},{code19Second:"A"},{amount19:"3601"},{amount19Second:undefined},
+      {amount19Second:"121"},{D4:"0"},{L5:"0"},{L2:"1300"},{D0:"100"}])
+      assert.throws(()=>parse({...usFields,...bad},caFields),/distribution/);
+    for(const bad of [{"19dCA":"3600"},{"19bFed":"3840"},{D5:"0"},{L2:undefined},{L4:"2"}])
+      assert.throws(()=>parse(usFields,{...caFields,...bad}),/distribution/);
     // Rebuild the archive with intact K-1s and valid CRCs. The printed
     // statements themselves must belong to this recipient and these amounts.
-    const alter=(kind,change)=>TaxPdf.zip(add=>{
-      add("Federal/001-K1-01.pdf",TaxPdf.fill(data,member,forms[member]));
-      add("California/001-CAK1-01.pdf",TaxPdf.fill(data,state,forms[state]));
+    const alter=(kind,change,copies=forms)=>TaxPdf.zip(add=>{
+      add("Federal/001-K1-01.pdf",TaxPdf.fill(data,member,copies[member]));
+      add("California/001-CAK1-01.pdf",TaxPdf.fill(data,state,copies[state]));
       for(const [type,folder,form] of [["StatementA","Federal","1065"],["CAReceipts","California","568"]]) {
         const page=structuredClone(pages.find(p=>p.id===type+"-01"));
         if(type===kind && !change) continue;
@@ -255,6 +289,13 @@ async function checkLinkedReturns(home,docs,person,save) {
       }
       add("START.txt",new Uint8Array([1]));
     });
+    // The PDFs themselves must match even if all the unrelated entries and
+    // statements still agree. Issue a fresh archive with valid CRCs.
+    for(const [kind,key] of [[member,"amount19Second"],[state,"19dCA"]]) {
+      const tampered=structuredClone(forms);
+      tampered[kind].find(e=>e.key===key).value="121";
+      await assert.rejects(read(alter(null,null,tampered)),/box 19/);
+    }
     for(const type of ["StatementA","CAReceipts"]) {
       await assert.rejects(read(alter(type,null)),/statement/);
       await assert.rejects(read(alter(type,p=>p.rows[0][1]++)),/statement/);

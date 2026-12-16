@@ -1621,6 +1621,7 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False, referen
     template = SOURCE.read_text(encoding="utf-8").replace(
         "__OFFLINE_OBLIGATIONS__", SOURCE.with_name("OfflinePartnerObligations.js").read_text(encoding="utf-8")).replace(
         "__OFFLINE_ORIGINALS__", SOURCE.with_name("OfflineOriginals.js").read_text(encoding="utf-8")).replace(
+        "__MEMBER_BASIS__", SOURCE.with_name("OfflineMemberBasis.js").read_text(encoding="utf-8")).replace(
         "__MEMBER_MATCH__", SOURCE.with_name("OfflineMemberMatch.js").read_text(encoding="utf-8")).replace(
         "__OFFLINE_PDF__", SOURCE.with_name("OfflineTaxPdf.js").read_text(encoding="utf-8")).replace(
         "__OFFLINE_SETTLEMENT__", SOURCE.with_name("OfflineSettlement.js").read_text(encoding="utf-8")).replace(

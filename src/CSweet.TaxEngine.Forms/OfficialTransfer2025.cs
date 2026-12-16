@@ -9,7 +9,7 @@ namespace CSweet.TaxEngine.Forms;
 
 public static partial class ReturnForms2026
 {
-    private const string OfficialPin = "1904BEA9A24B709946C4DAA9E96BC96CFB0B92CCEC32F371CD841C655FDD0EE1";
+    private const string OfficialPin = "CA1FD312B9504283BAD4748086C9933088BC84304497E0C853DCD4290CE91CB2";
     private const string Witness = "CA-W2/1 ", WagePayments = "CA-W2/2 ", SchedulePayments = "CA-E/2 ";
 
     private const string ScheduleWitness = "CA-E/1 ", Roster = "CA-ROWS/1 ", EntityWitness = "CA-LLC/1 ";
@@ -475,10 +475,12 @@ public static partial class ReturnForms2026
             using var paperGuide = new StreamReader(TransferResource("paper.js"));
             using var paymentGuide = new StreamReader(TransferResource("payments.js"));
             using var obligations = new StreamReader(TransferResource("obligations.js"));
+            using var memberBasis = new StreamReader(TransferResource("member-basis.js"));
             using var memberMatch = new StreamReader(TransferResource("member-match.js"));
             using var originalsGuide = new StreamReader(TransferResource("originals.js"));
             var html = template.ReadToEnd().Replace("__OFFLINE_PDF__", writer.ReadToEnd(), StringComparison.Ordinal)
                 .Replace("__OFFLINE_OBLIGATIONS__", obligations.ReadToEnd(), StringComparison.Ordinal)
+                .Replace("__MEMBER_BASIS__", memberBasis.ReadToEnd(), StringComparison.Ordinal)
                 .Replace("__MEMBER_MATCH__", memberMatch.ReadToEnd(), StringComparison.Ordinal)
                 .Replace("__OFFLINE_ORIGINALS__", originalsGuide.ReadToEnd(), StringComparison.Ordinal)
                 .Replace("__OFFLINE_SETTLEMENT__", settlement.ReadToEnd(), StringComparison.Ordinal)

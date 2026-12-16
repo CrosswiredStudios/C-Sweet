@@ -1,15 +1,23 @@
 {
   "Year": 2025,
   "Schema": 1,
-  "Revision": 43,
+  "Revision": 44,
   "PersonalAssembly": {
-    "year": 2025, "revision": 20,
+    "year": 2025, "revision": 21,
     "memberMatch": {
-      "method": "positive-ordinary-statements-v3",
+      "method": "positive-ordinary-statements-v4",
       "federal": "K1", "california": "CAK1",
       "statement": "StatementA", "receipts": "CAReceipts",
       "ordinary": "1", "services": "4a", "capital": "4b", "total": "4c", "earnings": "14a", "gross": "14c",
-      "adjustment": "1c", "stateIncome": "1d", "stateExpense": "18cd", "scheduleE": "k"
+      "adjustment": "1c", "stateIncome": "1d", "stateExpense": "18cd", "scheduleE": "k",
+      "distributions": {
+        "method": "year-end-cash-v1", "cashCodes": ["A", "F"], "debtCode": "D",
+        "slots": [["code19", "amount19"], ["code19Second", "amount19Second"]],
+        "stateTotals": ["19bFed", "19dCA"], "contributed": "L2", "other": "L4", "withdrawn": "L5",
+        "recourse": ["D4", "D5"], "excluded": ["D0", "D1", "D2", "D3"],
+        "federal": "https://www.irs.gov/pub/irs-prior/i1065sk1--2025.pdf#page=6",
+        "california": "https://www.ftb.ca.gov/forms/2025/2025-568-k-1-instructions.html"
+      }
     },
     "prepared": {
       "method":"filled-agency-v1",

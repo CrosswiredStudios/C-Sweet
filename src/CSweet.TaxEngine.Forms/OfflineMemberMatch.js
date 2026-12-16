@@ -130,7 +130,7 @@ const MemberMatch=(()=>{
   }
   function eligible(data,i) {
     const rules=data.assembly.memberMatch;
-    return rules?.method==="positive-ordinary-statements-v3" && !!data.memberTemplates &&
+    return rules?.method==="positive-ordinary-statements-v4" && !!data.memberTemplates &&
       data.memberEarnings[i]>0 && data.lines.E["P"+"ABCD"[i]+rules.scheduleE]>0;
   }
   async function compare(data,i,ssn,file) {
@@ -159,7 +159,14 @@ const MemberMatch=(()=>{
        scheduled!==total || total!==data.memberEarnings[i] ||
        ((data.rentalQbi.length || data.memberGross.length) && (us.codeZ!=="Z*" || us.statement!=="STMT")))
       throw new MemberError("The K-1 entries differ. Recheck the final LLC records, repeat the member import and download a new household kit.");
-    return {name:ca.name,ein:ca.ein,receipts:statements(data,packet,us,ca,Ordinary,addition)};
+    let distribution;
+    try {
+      distribution=MemberBasis.read(rules.distributions,us,ca,Ordinary,addition);
+      if(distribution?.code==="A" && Payment) throw Error();
+    } catch {
+      throw new MemberError("Check box 19, cash contributions, withdrawals and debt changes on both K-1s. Regenerate inconsistent copies.");
+    }
+    return {name:ca.name,ein:ca.ein,distribution,receipts:statements(data,packet,us,ca,Ordinary,addition)};
   }
   function mount(box,data,filers,shares,put,hide,money,minimum) {
     const rows=[];
@@ -178,10 +185,11 @@ const MemberMatch=(()=>{
       file.type="file"; file.accept=".zip";
       const status=put(group,"p","");
       status.setAttribute("role","status");
+      const basis=put(group,"div","");
       const label=put(group,"label","I checked the LLC name, EIN, recipient, amounts and statements against the latest copies.");
       const accept=put(label,"input","");accept.type="checkbox";
       const manual=put(group,"button","Clear match and enter manually");manual.type="button";
-      let revision=0, match, required=false;
+      let revision=0, match, required=false, covered;
       function clear() {
         revision++;
         if(match) {
@@ -190,10 +198,11 @@ const MemberMatch=(()=>{
           inputs.name.readOnly=inputs.ein.readOnly=false;
         }
         required=false;match=null;file.value="";status.textContent="";
-        accept.checked=false;label.hidden=manual.hidden=true;
+        covered=null;basis.replaceChildren();basis.hidden=true;
+        accept.disabled=accept.checked=false;label.hidden=manual.hidden=true;
       }
       clear();
-      accept.oninput=()=>minimum?.memberReceipt(i,accept.checked?match?.receipts:null);
+      accept.oninput=()=>minimum?.memberReceipt(i,accept.checked && (!covered || covered())?match?.receipts:null);
       manual.onclick=()=>{hide();clear();};
       id.addEventListener("input",()=>{
         if(!required) return;
@@ -221,6 +230,14 @@ const MemberMatch=(()=>{
             (result.receipts===null?"":" · California gross receipts "+money(result.receipts/100)+
               ". Confirm to use this amount when adding up individual receipts in the minimum tax review")+
             ". Check both K-1s before continuing.";
+          if(result.distribution) {
+            basis.hidden=false;
+            covered=MemberBasis.mount(basis,data.assembly.memberMatch.distributions,result.distribution,put,money,blocked=>{
+              accept.checked=false;
+              accept.disabled=blocked;
+              minimum?.memberReceipt(i,null);
+            });
+          }
           label.hidden=false;
         } catch(error) {
           if(version!==revision) return;
@@ -229,6 +246,7 @@ const MemberMatch=(()=>{
         }
       };
       rows.push({clear,verify(){
+        if(covered && !covered()) throw new MemberError("Finish the distribution and outside basis review for "+title+".");
         if(required && (!match || !accept.checked || match.ssn!==id.value ||
            match.name!==inputs.name.value || match.ein!==inputs.ein.value))
           throw new MemberError("Finish the K-1 check for "+title+" or clear the match to enter manually.");

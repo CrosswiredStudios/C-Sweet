@@ -251,13 +251,21 @@ def validate(profile, business=False):
         entity = profile["BusinessAssembly"]
         earnings, annual = entity["nonfarmEarnings"], entity["annualTax"]
         require(rules.get("memberMatch") == {
-            "method": "positive-ordinary-statements-v3", "federal": "K1", "california": "CAK1",
+            "method": "positive-ordinary-statements-v4", "federal": "K1", "california": "CAK1",
             "statement": next((row.get("memberStatement") for row in entity["federal"] if row["kind"] == "K1"), None),
             "receipts": next((row.get("memberStatement") for row in entity["state"] if row["kind"] == "CAK1"), None),
             "ordinary": earnings["ordinary"], "services": "4a", "capital": "4b", "total": earnings["services"],
             "earnings": earnings["net"], "gross": earnings["gross"],
             "adjustment": annual["memberAdjustment"], "stateIncome": "1d",
-            "stateExpense": annual["memberExpense"], "scheduleE": "k"
+            "stateExpense": annual["memberExpense"], "scheduleE": "k",
+            "distributions": {
+              "method": "year-end-cash-v1", "cashCodes": ["A", "F"], "debtCode": "D",
+              "slots": [["code19", "amount19"], ["code19Second", "amount19Second"]],
+              "stateTotals": ["19bFed", "19dCA"], "contributed": "L2", "other": "L4", "withdrawn": "L5",
+              "recourse": ["D4", "D5"], "excluded": ["D0", "D1", "D2", "D3"],
+              "federal": "https://www.irs.gov/pub/irs-prior/i1065sk1--2025.pdf#page=6",
+              "california": "https://www.ftb.ca.gov/forms/2025/2025-568-k-1-instructions.html"
+            }
         }, "Check the member match against Schedule E, both K-1s and each member attachment")
     prepared = rules.get("prepared", {})
     require(prepared.get("method") == "filled-agency-v1", "Unknown filled form workflow")

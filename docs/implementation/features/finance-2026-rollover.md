@@ -19,7 +19,7 @@ python scripts/tax-rollover.py 2025 2026 --tax-prep-root $agent --check
 - [x] Verify the federal wage draft’s payment section. With the synthetic photo, check $6,721 of withholding, $1,096 of estimates and prior payments, $5,299 in tax, a $1,618 refund and $900 applied to 2027. Verify an undecided allocation, full refund, full application, exact payment, amount owed and rejection of excessive allocations. These checks cover only the restricted wage draft.
 - [ ] Verify the 2026 photo handoff with a synthetic image through the selected vision provider. The deterministic annual check disables live inference. See [live handoff](finance-filing.md#reproducing-the-review).
 
-The checked items were reverified December 15, 2026 with TaxPrep 0.46.0 using a freshly built Finance client and `-SkipClientBuild`. Repeat the command above with a full build for release. Keep `agent.trx`, `client.trx`, draft archives and `wage-drafts/` under the same `artifacts/tax-editions/2026/<run>/`.
+The checked items were reverified December 15, 2026 with TaxPrep 0.47.0 using a freshly built Finance client and `-SkipClientBuild`. Repeat the command above with a full build for release. Keep `agent.trx`, `client.trx`, draft archives and `wage-drafts/` under the same `artifacts/tax-editions/2026/<run>/`.
 
 - [ ] For the 2026 official forms, repeat [the W-2 recovery and corrected household comparison](finance-annual-rules.md#verify-w-2-recovery). The 2026 test currently checks two manually confirmed jobs through the federal wage worksheet.
 - [ ] Check the new [cash accounting loss test](finance-filing.md#cash-accounting-for-a-2025-llc-with-a-loss), member definitions, exceptions and election rules for 2026. Repeat the [linked six-return test](finance-annual-rules.md#2025-household-and-two-llcs) with the new forms, including the combined California supplement for each member. Repeat `ordinary25` without guaranteed payments and check boxes 1, 4a–4c and 14A separately against both filers’ Schedules E and SE.
@@ -41,6 +41,7 @@ python scripts/compare-return-forms.py 2025 2026 --output artifacts/rule-review/
 
 The first two commands reuse verified files and fetch missing blanks. Add `--offline` to each to require the cache. The last command refuses to overwrite notes. Choose a new file for another revision or omit `--output` to print a fresh comparison.
 
+- [ ] Recheck federal box 19 codes and ordering, California member line 19 totals, debt and contribution fields and the annual tax adjustment. Validate `memberMatch.distributions` against the new K-1s, including one cash-only and one service-payment example. Do not infer opening basis from capital or reuse a prior household's amounts.
 - [ ] Compare the two rule files. Review each retained, expired or new rule against the final instructions. Record publication, tax year, revision, URL, checksum and affected tests. Keep the existing 2026 edition. Staging a new rule file over it would discard reviewed work.
 - [ ] Check the [2026 Form 1040](https://www.irs.gov/pub/irs-pdf/f1040.pdf) line by line. In particular, review 24a–24c including Form 1062, 32b and Schedule 3-A. Reconcile payments against 24c. Explicitly stop unsupported cases. Recheck against [IRS instructions](https://www.irs.gov/instructions/i1040gi) when the page covers 2026.
 - [ ] Review the [federal tables](https://www.irs.gov/pub/irs-pdf/p1040.pdf), credits, deductions, payroll, residency, California conformity and carryovers. Test below, at and above each boundary. The wage table covers a limited range and two filing statuses.
@@ -125,7 +126,7 @@ The configuration table also compares individual workflows inside the two assemb
 | Inventory | 2025 | 2026 |
 | --- | --- | --- |
 | TaxPrep rule revision | 7 | 1 |
-| Forms revision | 43 | 3 |
+| Forms revision | 44 | 3 |
 | Pinned public sources | 37 | 13 |
 | Partnership interview | reviewed r5 | absent |
 | Official transfer bundle | present | absent |
@@ -165,7 +166,7 @@ The configuration table also compares individual workflows inside the two assemb
 | Household · `deposit` | present | absent | Review for 2026 |
 | Household · `federal` | 19 entries | absent | Review for 2026 |
 | Household · `installments` | `regular-calendar-v1` | absent | Review for 2026 |
-| Household · `memberMatch` | `positive-ordinary-statements-v3` | absent | Review for 2026 |
+| Household · `memberMatch` | `positive-ordinary-statements-v4` | absent | Review for 2026 |
 | Household · `minimumTax` | `ordinary-income-v1` | absent | Review for 2026 |
 | Household · `originals` | `paired-xfdf-v1` | absent | Review for 2026 |
 | Household · `partnershipLoss` | `cash-outside-basis-v3` | absent | Review for 2026 |
