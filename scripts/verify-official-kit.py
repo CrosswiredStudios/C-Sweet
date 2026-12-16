@@ -1660,7 +1660,7 @@ def verify_payments(target, forms, sample, data, print_check):
         print(sample, kind, "separate payment voucher verified")
 
 
-def verify(folder, forms, sample, jar, browser=False, print_check=False, reference=None, linked_w2=None):
+def verify(folder, forms, sample, jar, browser=False, print_check=False, reference=None, linked_w2=None, live_vision=False):
     # Only execute the repository's own pure functions. Never run code from an archive.
     template = SOURCE.read_text(encoding="utf-8").replace(
         "__OFFLINE_OBLIGATIONS__", SOURCE.with_name("OfflinePartnerObligations.js").read_text(encoding="utf-8")).replace(
@@ -1746,7 +1746,7 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False, referen
                 filled = {k: archive.read(("California" if k.startswith("CA") or (k == "A" and data["stateOnlyScheduleA"]) else "Federal") + "/" +
                                           k + "-review.pdf") for k in transfers}
             statements = check_archive(target, data, filled, print_check, sample in ("books25","members25")) if data["business"] else {}
-            saved_jar = jar if label == "ordinary25" else None
+            saved_jar = jar if label in ("annual-household25", "ordinary25") else None
             verify_print_sets(target, sample, data, transfers, filled | statements, print_check, forms, saved_jar)
             verify_payments(target, forms, sample, data, print_check)
             if sample in ("annual-household25", "allocate25", "rental-qbi25", "rental-allocate25", "ordinary25"):
@@ -1796,7 +1796,7 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False, referen
                 example = verify_household_2025.example(target, guides)
             if linked_w2 is not None:
                 check(label == "annual-household25" and browser and print_check, "Wrong linked photo case")
-                photo = verify_household_2025.photo_example(target, folder, linked_w2)
+                photo = verify_household_2025.photo_example(target, folder, linked_w2, live_vision=live_vision)
         check(sorted(z.namelist()) == sorted(["Start.html"] + [key + ".pdf" for key in set(transfers)|optional]), "extra files")
         if optional:
             check(z.read("B2.pdf") == (forms/"f1065sb2.pdf").read_bytes(), "B-2 original")
@@ -2603,6 +2603,7 @@ if __name__ == "__main__":
     cli.add_argument("folder", type=Path)
     cli.add_argument("forms", type=Path)
     cli.add_argument("--windows-ocr", action="store_true")
+    cli.add_argument("--live-vision", action="store_true", help="Require actual live image replies for both 2025 households")
     cli.add_argument("--linked-w2", type=Path, help="Include the pinned 2025 synthetic W-2 and six review PDFs")
     cli.add_argument("--workers", type=int, choices=range(1, 5), default=1,
                      help="Isolate up to four synthetic kits in separate verification processes")
@@ -2612,8 +2613,8 @@ if __name__ == "__main__":
     cli.add_argument("--open-tax-solver-archive", type=Path,
                      help="Build the pinned 2025 OpenTaxSolver sources and compare synthetic household PDFs")
     opts = cli.parse_args()
-    if opts.linked_w2 and not (opts.windows_ocr and opts.print_check and opts.browser):
-        cli.error("--linked-w2 requires --windows-ocr, --browser and --print-check")
+    if opts.linked_w2 and not ((opts.windows_ocr or opts.live_vision) and opts.print_check and opts.browser):
+        cli.error("--linked-w2 requires an image source, --browser and --print-check")
     if opts.print_check:
         import pypdfium2 as pdfium
         if "XFA" not in pdfium.PDFIUM_INFO.flags:
@@ -2622,12 +2623,12 @@ if __name__ == "__main__":
     if opts.pdfbox:
         check(hashlib.sha512(opts.pdfbox.read_bytes()).hexdigest() == PDFBOX_SHA512, "Unrecognized PDFBox binary")
     samples = ["ordinary25","ordinary-corrected25","rental-qbi25","rental-allocate25","rental-qbi-loss25","allocate25","allocate-south25","direct-loss25","direct-same25","direct-split25","direct-cancel25","direct-small25","direct-zero25","direct-exempt25","loss-earned25","loss-exempt25","expense-llc25","expense-family25","expense-full25","expense-excess25","expense-zero25","expense-turn25","expense-profit25","four-loss25","five-loss25","ca-five-loss25","covered-loss25","split-mixed25","split-state25","split-us25","split-higher25","split-closing25","state-prior25","federal-prior25","only-ca25","only-us25","combined25","mixed25","offset25","annual-north25","annual-south25","annual-household25","service-north25","service-south25","service-household25","zero-investment25","interest-surtax25","phased-credit25","reduced-credit25","surtaxes25","withheld25","operating25","payroll-credit25","payroll-extension25","payroll-household25","installments25","annual-due25","fee-due25","care25","care-low25","workpay25","tips25","overtime25","bank-cents25","high-cents25","bank25", "bank-loss25", "bank-threshold25", "high-131499-25", "high-131500-25", "high-180000-25", "fees25", "ca-only25", "both-itemized25", "federal-only25", "neither25", "roster25","election25","extension25", "estimates25", "rounded-payments25", "wages25", "family25", "single25", "household25", "qbi25", "north25", "south25", "loss25", "prior25", "released25", "partner-prior25", "members25", "payroll25", "earnings25", "cap25", "improvements25", "statement25", "books25", "negative-llc25", "basis25", "basis-0-25", "basis-3000-25", "basis-5000-25"] + (["ocr-workpay25","ocr-bank25", "ocr-itemized25", "ocr-family25", "ocr-activity25", "ocr-earnings25", "ocr-improvements25", "ocr-prior25", "ocr-basis25", "ocr-estimates25"] if opts.windows_ocr else [])
-    if opts.windows_ocr:
-        for key in ("north", "south", "household"):
-            base = f"annual-{key}25.txt"
-            scanned = (opts.folder / ("forms-ocr-" + base)).read_bytes()
-            check(scanned and scanned == (opts.folder / ("forms-" + base)).read_bytes(),
-                  "Linked Windows OCR and deterministic run differ for " + key)
+    for enabled, prefix in [(opts.windows_ocr, "ocr"), (opts.live_vision, "live")]:
+        if enabled:
+            for key in ("annual-north25", "annual-south25", "annual-household25", "family25"):
+                scanned = (opts.folder / f"forms-{prefix}-{key}.txt").read_text(encoding="utf-8")
+                check(scanned and scanned == (opts.folder / f"forms-{key}.txt").read_text(encoding="utf-8"),
+                      f"Linked {prefix} and deterministic run differ for {key}")
     check(len(samples) == len(set(samples)), "duplicate verification case")
     references = {}
     if opts.open_tax_solver_archive:
@@ -2636,7 +2637,7 @@ if __name__ == "__main__":
         check(set(references) == {"annual-household25", "allocate25", "rental-qbi25", "rental-allocate25", "ordinary25"} and
               set(references).issubset(samples), "Expected all five household reference cases")
     cases = [(opts.folder, opts.forms, sample, opts.pdfbox, opts.browser, opts.print_check, references.get(sample),
-              opts.linked_w2 if sample == "annual-household25" else None) for sample in samples]
+              opts.linked_w2 if sample == "annual-household25" else None, opts.live_vision) for sample in samples]
     if opts.workers == 1:
         for case in cases:
             verify_case(case)

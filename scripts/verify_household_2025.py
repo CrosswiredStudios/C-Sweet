@@ -338,7 +338,7 @@ def delivery_files(who, allocated, names):
     return result
 
 
-def photo_example(target, folder, fixture):
+def photo_example(target, folder, fixture, *, live_vision=False):
     """Export only the known synthetic wage image and its verified six-return case."""
     image = fixture.read_bytes()
     digest = hashlib.sha256(image).hexdigest().upper()
@@ -349,11 +349,12 @@ def photo_example(target, folder, fixture):
     wages = us["f1_47"]
     proposal = {"form": "W-2", "taxYear": 2025, "wages": wages, "withheld": us["f2_17"],
                 "states": [{"code": "CA", "wages": wages, "withheld": ca[3011]}], "unclear": False}
-    if json.loads((folder / "linked-ocr.json").read_text(encoding="utf-8")) != {"digest": digest, "proposal": proposal}:
+    if not live_vision and json.loads((folder / "linked-ocr.json").read_text(encoding="utf-8")) != {"digest": digest, "proposal": proposal}:
         raise ValueError("OCR results do not match the verified household")
     for case in ("household", "north", "south"):
         name = f"annual-{case}25.txt"
-        reply = (folder / ("forms-ocr-" + name)).read_bytes()
+        prefix = "live" if live_vision else "ocr"
+        reply = (folder / (f"forms-{prefix}-" + name)).read_bytes()
         if not reply or reply != (folder / ("forms-" + name)).read_bytes():
             raise ValueError(f"Wrong agent reply for linked {case}")
 
@@ -363,7 +364,10 @@ def photo_example(target, folder, fixture):
                   agi=us["f1_75"], addition=ca[2022], california=ca[2023], us_tax=us["f2_16"],
                   ca_tax=ca[3010], us_due=us["f2_35"], ca_due=ca[5006])
     template = Path(__file__).parent / "return-forms/examples/2025-w2.html"
-    index = Template(template.read_text(encoding="utf-8")).substitute({k: f"${v:,}" for k, v in values.items()})
+    method = ("A local vision model read this image using the TaxPrep prompt and extraction schema."
+              if live_vision else "Windows OCR read five fields at fixed positions on this test image.")
+    index = Template(template.read_text(encoding="utf-8")).substitute(
+        method=method, **{k: f"${v:,}" for k, v in values.items()})
     output = io.BytesIO()
     with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         archive.writestr("index.html", index)

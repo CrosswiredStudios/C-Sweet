@@ -11,6 +11,27 @@ public partial class FinanceTaxInterview
     [Parameter] public int Year { get; set; }
     [Parameter] public EventCallback<string> Stage { get; set; }
 
+    [Parameter] public decimal? Withholding { get; set; }
+
+    internal static decimal? ReadWithholding(string field, string answer)
+    {
+        var jurisdiction = field switch { "payments" => "federal", "state CA paid" => "ca", _ => null };
+        if (jurisdiction == null || ReadField("personal 2025", answer) != field) return null;
+        const string marker = "W-2 payments only · ";
+        var lines = answer.TrimEnd('\r', '\n').ReplaceLineEndings("\n").Split('\n');
+        if (lines[^2] != "" || lines.Count(line => line.StartsWith(marker, StringComparison.Ordinal)) != 1)
+            return null;
+        var prefix = $"{marker}payments only 2025 {jurisdiction} ";
+        if (!lines[^3].StartsWith(prefix, StringComparison.Ordinal)) return null;
+        var value = lines[^3][prefix.Length..];
+        return Regex.IsMatch(value, @"\A(?:0|[1-9][0-9]{0,7})\.[0-9]{2}\z") &&
+            decimal.TryParse(value, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var amount)
+            ? amount : null;
+    }
+
+    private string WithholdingAnswer(decimal total) =>
+        FormattableString.Invariant($"payments only {Year} {(Field == "payments" ? "federal" : "ca")} {total:0.00}");
+
     [Parameter] public int AgreementRows { get; set; }
     private const string SplitAction = @"\Aallocation confirm [a-p]{16}\z";
 

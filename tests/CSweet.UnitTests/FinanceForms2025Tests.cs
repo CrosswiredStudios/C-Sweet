@@ -174,6 +174,7 @@ public sealed partial class BankAccountsRenderingTests
     public void Finance2025OfficialKitUsesOriginalFormsAndOfflineInputs(string sample, int count)
     {
         var reply = Reply2025(sample);
+        if (sample == "family25") reply = LiveWageReply(sample, reply);
         // The corrected entry journey and two-photo journey must reach the identical forms payload.
         if (sample == "single25" && Environment.GetEnvironmentVariable("CSWEET_TEST_PACKET_DIR") is { Length: > 0 })
             Assert.Equal(reply, FormReply("entry-final25", ""));

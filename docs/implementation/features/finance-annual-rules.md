@@ -10,7 +10,7 @@ Use the [2026 rollout checklist](finance-2026-rollover.md) for the current editi
 
 | Outcome | Evidence so far | What would close the gap |
 | --- | --- | --- |
-| W-2 photo to confirmed wages | The harness reads fixed synthetic images through Windows OCR and scripts confirmation. | Exercise the production vision prompt with a configured provider on varied synthetic captures. Verify corrections, low confidence and rejection. |
+| W-2 photo to confirmed wages | The [local model check](#run-the-production-image-prompt-locally) reads three synthetic images. Windows OCR provides a separate fixed-position check. | Repeat on varied phone captures with the provider selected for release. Check low confidence and correction on those images. |
 | Two 1065s and two 568s | Both sets of books and each member’s schedules reach the original PDF fields and separate statements. | Independently prepare each LLC from the same books. Reconcile every answer, required attachment and recipient copy. |
 | Joint 1040 and 540 | Both cases reconcile internally. [A second calculator](#compare-the-household-with-opentaxsolver) checks household income, deductions, credits and balances given the rental and partnership inputs. | Compare to a separate preparation using those verified K-1s. Resolve differences and check every attachment, blank and signature location. |
 | Submission | [Originals and transfer data](finance-filing.md#complete-the-original-2025-pdfs) are available. The timely set selects electronic filing for both 1065s. The late set selects federal paper for North and electronic for South. Both LLCs use electronic filing for California. | Confirm a permitted channel for each return. Verify the [operator approvals and tests](finance-efile-application.md) before enabling direct submission. Test acceptance, rejection and correction in agency test environments. |
@@ -37,7 +37,7 @@ The release case checks one California household and two California partnerships
 
 `checkLinkedReturns` in `scripts/verify-linked-returns.cjs` supplies matching fictional private identities and explicit decisions to the three offline kits. It checks ownership, distinct EINs, income, service payments, self-employment, QBI, California additions, rental depreciation and balances. `verify_linked_returns` in `scripts/verify-official-kit.py` reopens the additional LLC files, checks the visible fields against the originals, compares each recipient's combined supplement with its entity copy and inspects both print sets. The annual verifier runs both `annual-household25` and `allocate25`. Previously the attachment limit rejected eight detail lines when an annual tax adjustment and member receipts appeared together. `statementInk` allows the combined layout with four amounts and checks the footer boundary. Regenerate older affected kits from reviewed records.
 
-Run the full photo case on Windows with PowerShell 7, the prerequisites below and TaxPrep 0.48.0.
+Run the full photo case on Windows with PowerShell 7, the prerequisites below and TaxPrep 0.49.0.
 
 ```powershell
 ./scripts/Test-TaxEdition.ps1 -Year 2025 -TaxPrepRoot ../CSweet.Agent.Finance.TaxPrep -DownloadPublicForms -WindowsOcr -Browser -PrintCheck
@@ -45,15 +45,32 @@ Run the full photo case on Windows with PowerShell 7, the prerequisites below an
 
 TaxPrep’s `scripts/build-linked-specimen.py` builds the fictional input on [IRS Form W-2, Copy C](https://www.irs.gov/pub/irs-prior/fw2--2025.pdf). The Windows test adapter uses the exact image digest for the edition because the printed year is stylized. It reads the state and boxes 1, 2, 16 and 17 at fixed positions. The test scripts the owner and host services. The production callback loads the checked LLC, previews the selected allocation and saves the approved amounts. The manual control separately enters those amounts. This does not exercise a live vision model or prove recognition on arbitrary phone photos. With `-WindowsOcr`, `AnnualHouseholdReply` requires all three fresh `forms-ocr-annual-*.txt` replies and compares them with the scripted outputs before building the kits.
 
+### Run the production image prompt locally
+
+For the live check, start an OpenAI-compatible vision endpoint on loopback with structured JSON and image support. Set `CSWEET_TAX_VISION_URL` to the full chat completions URL and `CSWEET_TAX_VISION_MODEL` to the served model name. Add `-LiveVision` to the annual command. The default run disables live inference. The repository includes fictional images. Model weights stay outside the repositories.
+
+The agent harness sends only the pinned images, the production prompt and schema to the local model. Owner decisions and the other platform services remain scripted. A model reply is a proposal. The wrong-year test requires a legible 2026 extraction in a 2025 case, an empty wage record and successful manual recovery. With both image options enabled, Finance compares each live agent reply with the scripted and Windows OCR variants before using the live version.
+
+TaxPrep 0.49.0 passed all four live cases with [Qwen3-VL-4B-Instruct Q4_K_M and its F16 projector](https://huggingface.co/Qwen/Qwen3-VL-4B-Instruct-GGUF/tree/1cd86afb9a95c410a6038ab3b40d8b578c892266) on a local llama.cpp server. The original prompt produced the right numbers with `unclear=true`. The revised prompt scopes the assessment to the requested fields and ignores redacted identifiers. The validator still rejects the original reply. Real phone captures, end-user model configurations and agency submission are outside this exercise.
+
+| Agent harness case | Observed outcome |
+| --- | --- |
+| `Live2025JointReturnUsesTwoRentalsAndBothLlcReplies` | One confirmed wage record after replay, two LLC handoffs and a household reply matching the scripted and OCR runs |
+| `Live2025WageImageToFederalAndCaliforniaForms` | Separate reviews for federal and California withholding in the family case |
+| `Live2025DeclinesAnotherYearsWageImage` | No wage or pending proposal from a 2026 image, then a single approved manual entry |
+| `LiveSyntheticWageImageBecomesAProposalThenConfirmedIncome` | A 2026 worksheet, followed by withdrawal of the wage-only option when more activities were added |
+
+In the combined test with both editions' OCR fixtures and live vision, all 567 agent tests and 236 Finance tests passed. The individual annual runs enable only their own OCR fixtures. `WithholdingReviewCombinesBothJobsAndRejectsStaleApprovals` and `WithholdingReviewRequiresFreshAmountsAfterCorrectingAPhoto` check stale answers, duplicate delivery, cents and previously recorded payments. `FinanceWorkspaceGuidedInterviewStagesOnlyReviewedAnswersForMatchingCase` consumes the actual questions and checks that clicking stages a command for review.
+
 ### Trace one W-2 through the six returns
 
-Run the Windows command above with `-WindowsOcr -Browser -PrintCheck`. In the successful run directory, extract `2025-w2-to-returns.zip` and open `index.html`. The image links to the fixed synthetic W-2. The six links open the assembled review copies. These examples are unsigned. Keep them out of real filing and payment systems.
+Run the command above with `-Browser -PrintCheck` and at least one of `-WindowsOcr` or `-LiveVision`. In the successful run directory, extract `2025-w2-to-returns.zip` and open `index.html`. The image links to the fixed synthetic W-2. The six links open the assembled review copies. These examples are unsigned. Keep them out of real filing and payment systems.
 
-1. Compare boxes 1, 2 and 15–17 against the wage and withholding figures. Windows OCR reads those five positions on this image. The scripted interview supplies family details, rental records, books and confirmations.
+1. Compare boxes 1, 2 and 15–17 against the wage and withholding figures. The live model reads the entire pinned image. The Windows adapter reads those five positions. The scripted interview supplies family details, rental records, books and confirmations.
 2. Follow $25,000 from the rentals and $29,000 from both approved K-1s, including guaranteed payments, to Schedule E and the household. Check $171,951 of federal adjusted gross income and the $960 added for California.
 3. Compare the whole-dollar balances of $2,959 federal and $4,841 California against the main forms. The case assumes timely filing. The [reference comparison](#compare-the-household-with-opentaxsolver) documents the Schedule SE rounding difference.
 
-`WindowsOcr2025JointReturnUsesTwoRentalsAndBothLlcReplies` checks a single confirmed wage record after replay. `AnnualHouseholdReply` uses all three agent replies. `verify_household_2025.photo_example` checks the image digest, OCR proposal and replies, then keeps the matched image, index and six PDFs only. This scenario checked 1,166 entries across the six returns and 106 household entries against OpenTaxSolver. Replace the pinned image and reviewed expectations together for any new edition.
+`WindowsOcr2025JointReturnUsesTwoRentalsAndBothLlcReplies` checks a single confirmed wage record after replay. `AnnualHouseholdReply` uses all three agent replies. `verify_household_2025.photo_example` checks the image digest, the selected replies against the scripted controls and the OCR proposal on the OCR-only path, then keeps the matched image, index and six PDFs only. This scenario checked 1,166 entries across the six returns and 106 household entries against OpenTaxSolver. Replace the pinned image and reviewed expectations together for any new edition.
 
 ### Inspect the six saved returns
 
@@ -179,6 +196,8 @@ In `ordinary25` the two businesses each incur $9,000 of rent and pay no guarante
 * Each rental nets $12,500 after $5,500 of first-year depreciation. The businesses contribute $15,000 and $14,000 including service payments. In the baseline only the operating businesses qualify for the deduction. The rental scenarios above make additional explicit eligibility assumptions. See [Publication 946](https://www.irs.gov/pub/irs-prior/p946--2025.pdf), [Schedule SE](https://www.irs.gov/pub/irs-prior/i1040se--2025.pdf) and [Form 8995](https://www.irs.gov/pub/irs-prior/i8995--2025.pdf).
 * Reconcile federal AGI of $171,951 and California AGI of $172,911. After withholding, the example shows $2,959 federal and $4,841 California due before any penalties or interest. Check [the federal computation worksheet, section B](https://www.irs.gov/pub/irs-prior/i1040gi--2025.pdf#page=80), [540 instructions](https://www.ftb.ca.gov/forms/2025/2025-540-instructions.html) and [rate schedule Y](https://www.ftb.ca.gov/forms/2025/2025-540-tax-rate-schedules.pdf).
 
+The TaxPrep 0.49.0 release check with Finance forms revision 48, live vision and Windows OCR verified 114 synthetic kits. OpenTaxSolver matched 106 household entries in the linked example using the supplied rental and partnership figures. In a separate run with `-PdfBoxJar`, PDFBox 3.0.8 recovered all 1,166 populated entries from the 26 saved agency originals in `annual-household25`. These checks test the handoff and file contents. They cannot identify a schedule missing from both the example and its expected results.
+
 The TaxPrep 0.48.0 run with Finance forms revision 48 verified 114 synthetic kits and 62 browser journeys. With both years’ fixed Windows OCR fixtures active together, 560 agent tests and 236 Finance tests passed. The two live vision tests require a configured model and were skipped. Six comparisons cover all six returns in each household. The original and corrected two-earner examples each checked 1,148 populated PDF entries. Five scenarios also checked household amounts against OpenTaxSolver, including 108 entries in `ordinary25`. The corrected scenario uses separate expected withholding amounts in `verify_household_2025.expectation`. The late first-filing variant checked 1,153 entries across the six returns and all three separate California payment voucher amounts. Apache PDFBox 3.0.8 independently read 26 agency originals in each version of `ordinary25`, recovering all 1,148 regular and 1,153 late entries. This confirms that a second PDF reader can retrieve the expected entries. Independent preparation of the underlying returns remains open. The earlier 0.45.1 run also checked PDFBox import and re-export for the original household and both businesses.
 
 Before treating any 2025 example as fileable, compare all six returns with an independently prepared set based on the same inputs. Check every required answer, election, attachment and signature location, including any unfilled boxes, against the edition instructions. Retain differences and explain any intentional omissions. Verify the filing route separately for each form and jurisdiction using the [household](finance-filing.md#paper-filing-checklist-for-a-california-household) and [partnership](finance-filing.md#finish-this-llcs-returns) instructions. Track [transmission approvals](finance-efile-application.md) separately.
@@ -187,7 +206,7 @@ This is a preparation regression. The production guide still requires private hu
 
 ### Verify W-2 recovery
 
-With TaxPrep 0.48.0, `WageEntryRecoversFailedPhotoCorrectsTwoJobsAndProducesCaliforniaForms` supplies the real interview replies to `FinanceWorkspaceGuidedInterviewStagesOnlyReviewedAnswersForMatchingCase`. The latter uses the Finance chat renderer. The annual run compares the corrected `entry-final25` draft byte for byte with the two-photo `single25` draft before building its kit.
+With TaxPrep 0.49.0, `WageEntryRecoversFailedPhotoCorrectsTwoJobsAndProducesCaliforniaForms` supplies the real interview replies to `FinanceWorkspaceGuidedInterviewStagesOnlyReviewedAnswersForMatchingCase`. The latter uses the Finance chat renderer. The annual run compares the corrected `entry-final25` draft byte for byte with the two-photo `single25` draft before building its kit.
 
 `MemberImport2025OrdinarySharesReachBothSpousesWithoutGuaranteedPayments` also corrects the completed household. Reducing withholding by $100 federal and $50 California should change the respective balances from $113 to $213 and $4,409 to $4,459. Recheck Schedule E and member earnings for exact equality after generating the new kit. Keep `ordinary25` unchanged as the original for the independent comparison.
 
@@ -450,7 +469,7 @@ The [2025 household walkthrough](finance-filing.md#medicare-and-investment-incom
 
 ## Testing the 2025 transfer
 
-Use TaxPrep 0.48.0 with this client. `scripts/build-official-kit.py` consumes the same pinned 2025 files including Schedule EIC, Schedule 3 and Schedule B-2 and checks the agent table digests. After reviewing a new edition, regenerate the original form resource separately, inspect each widget and update `ReturnForms2026.OfficialPin` only after verification. Use `--check` for read-only comparison.
+Use TaxPrep 0.49.0 with this client. `scripts/build-official-kit.py` consumes the same pinned 2025 files including Schedule EIC, Schedule 3 and Schedule B-2 and checks the agent table digests. After reviewing a new edition, regenerate the original form resource separately, inspect each widget and update `ReturnForms2026.OfficialPin` only after verification. Use `--check` for read-only comparison.
 
 ```powershell
 python scripts/build-official-kit.py artifacts/public-forms/2025 ../CSweet.Agent.Finance.TaxPrep --check
@@ -631,7 +650,7 @@ TaxPrep 0.45.0, Calculations 0.6.0 and Finance form revision 37 were exercised t
 | `Finance2025PassiveCapacityKeepsEachActivityInItsOwnJurisdictionRow` | 4 | Each jurisdiction kept its own row order and totals. An oversized transfer failed before export. |
 | `FinanceWorkspaceGuidedInterviewStagesOnlyReviewedAnswersForMatchingCase` | 1 | Edits disabled the prior review action. The new command was staged for the selected case only. |
 
-Model responses in deterministic scenarios are scripted. The OS OCR runs use local recognition. With no configured vision provider, `LiveSyntheticWageImageBecomesAProposalThenConfirmedIncome` and `Live2025WageImageToFederalAndCaliforniaForms` were skipped. These results cover preparation and review. Agency acceptance and transmission are separate checks in the [filing guide](finance-filing.md#direct-c-sweet-transmission).
+Model responses in deterministic scenarios are scripted. The OS OCR runs use local recognition. For the separate live results, see [the local vision check](#run-the-production-image-prompt-locally). These results cover preparation and review. Agency acceptance and transmission are separate checks in the [filing guide](finance-filing.md#direct-c-sweet-transmission).
 
 ### Annual passive loss checks
 

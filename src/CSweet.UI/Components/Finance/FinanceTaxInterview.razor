@@ -1,4 +1,11 @@
 <section class="interview" aria-label="Guided tax interview">
+    @if (Personal && Year == 2025 && (Field is "payments" or "state CA paid") && Withholding is decimal total)
+    {
+        <strong>@(Field == "payments" ? "Federal withholding · Box 2" : "California withholding · Box 17") · $@total.ToString("N2", System.Globalization.CultureInfo.InvariantCulture)</strong>
+        <small>Use this total only if you had no other withholding, estimated payments, prior refund applied or extension payment for this return.</small>
+        <button @onclick="() => Stage.InvokeAsync(WithholdingAnswer(total))">Review W-2 withholding only</button>
+        <small>For other payments, complete the worksheet below.</small>
+    }
     @if (Field == "complete")
     {
         <strong>Review your return</strong>

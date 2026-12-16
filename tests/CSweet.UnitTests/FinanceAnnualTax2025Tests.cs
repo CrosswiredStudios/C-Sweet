@@ -17,18 +17,31 @@ public sealed partial class BankAccountsRenderingTests
         }
     }
 
-    // -WindowsOcr must consume the three actual agent replies from the
-    // photo journey. A missing file cannot fall back to the scripted case.
+    // The opt-in live and OCR journeys must independently match the control.
+    // Build from the actual captured replies, preferring live when both ran.
+    private static string LiveWageReply(string sample, string control)
+    {
+        if (Environment.GetEnvironmentVariable("CSWEET_TAX_LIVE_HANDOFF_2025") != "1")
+            return control;
+        Assert.False(string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("CSWEET_TEST_PACKET_DIR")));
+        var live = FormReply("live-" + sample, "");
+        Assert.NotEmpty(live);
+        Assert.Equal(control.ReplaceLineEndings(), live.ReplaceLineEndings());
+        return live;
+    }
+
     private static string AnnualHouseholdReply(string sample, string fallback)
     {
-        var scripted = FormReply(sample, fallback);
-        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("CSWEET_TAX_LINKED_OCR_2025")))
-            return scripted;
-        Assert.False(string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("CSWEET_TEST_PACKET_DIR")));
-        var scanned = FormReply("ocr-" + sample, "");
-        Assert.NotEmpty(scanned);
-        Assert.Equal(scripted, scanned);
-        return scanned;
+        var reply = FormReply(sample, fallback);
+        if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("CSWEET_TAX_LINKED_OCR_2025")))
+        {
+            Assert.False(string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("CSWEET_TEST_PACKET_DIR")));
+            var scanned = FormReply("ocr-" + sample, "");
+            Assert.NotEmpty(scanned);
+            Assert.Equal(reply, scanned);
+            reply = scanned;
+        }
+        return LiveWageReply(sample, reply);
     }
 
     [Theory]

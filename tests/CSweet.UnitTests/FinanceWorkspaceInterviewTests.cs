@@ -47,6 +47,26 @@ public sealed partial class BankAccountsRenderingTests
                 return renderer.Child<FinanceTaxInterview>(fragment).Id;
             }
 
+            var federalOnly = FormReply("two-job-federal25", Step("payments")
+                .Replace("Question", "W-2 payments only · payments only 2025 federal 1200.50"));
+            var caOnly = FormReply("two-job-ca25", Step("state CA paid")
+                .Replace("Question", "W-2 payments only · payments only 2025 ca 350.60"));
+            foreach (var (question, withholdingAction) in new[] { (federalOnly, "payments only 2025 federal 1200.50"),
+                                                       (caOnly, "payments only 2025 ca 350.60") })
+            {
+                var withholding = await Render(question);
+                Assert.False(renderer.HasInput(chat.Id, withholdingAction));
+                await renderer.Click(withholding, "Review W-2 withholding only");
+                Assert.True(renderer.HasInput(chat.Id, withholdingAction));
+            }
+            foreach (var invalid in new[] { federalOnly.Replace("federal 1200.50", "ca 1200.50"),
+                    federalOnly.Replace("1200.50", "1200.50 extra"),
+                    federalOnly.Replace("W-2 payments only · ", "W-2 payments only · 1\nW-2 payments only · ") })
+            {
+                int frame = await renderer.RenderTools(chat.Instance, invalid);
+                Assert.Null(renderer.Child<FinanceTaxInterview>(frame).Instance.Withholding);
+            }
+
             string first = FormReply("guide25", Step("jobs"));
             int jobs = await Render(first);
             await renderer.Select(jobs, 0, "1", "oninput");
