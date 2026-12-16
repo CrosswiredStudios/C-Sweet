@@ -277,7 +277,7 @@ def validate(profile, business=False):
         entity = profile["BusinessAssembly"]
         earnings, annual = entity["nonfarmEarnings"], entity["annualTax"]
         require(rules.get("memberMatch") == {
-            "method": "positive-ordinary-statements-v4", "federal": "K1", "california": "CAK1",
+            "method": "positive-ordinary-statements-v5", "federal": "K1", "california": "CAK1",
             "statement": next((row.get("memberStatement") for row in entity["federal"] if row["kind"] == "K1"), None),
             "receipts": next((row.get("memberStatement") for row in entity["state"] if row["kind"] == "CAK1"), None),
             "ordinary": earnings["ordinary"], "services": "4a", "capital": "4b", "total": earnings["services"],

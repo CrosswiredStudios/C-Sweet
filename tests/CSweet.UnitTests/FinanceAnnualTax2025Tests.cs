@@ -249,13 +249,16 @@ public sealed partial class BankAccountsRenderingTests
         Assert.Equal(new[] { "K1", "CAK1" }, kit.GetProperty("memberTemplates").GetProperty("originals").EnumerateObject().Select(v => v.Name));
         Assert.False(kit.GetProperty("originals").TryGetProperty("K1", out _));
         var match = kit.GetProperty("assembly").GetProperty("memberMatch");
-        Assert.Equal("positive-ordinary-statements-v4", match.GetProperty("method").GetString());
+        Assert.Equal("positive-ordinary-statements-v5", match.GetProperty("method").GetString());
         var distributions = match.GetProperty("distributions");
         Assert.Equal("year-end-cash-v1", distributions.GetProperty("method").GetString());
         Assert.Equal("D", distributions.GetProperty("debtCode").GetString());
         Assert.Equal("StatementA", match.GetProperty("statement").GetString());
         Assert.Equal("CAReceipts", match.GetProperty("receipts").GetString());
-        Assert.Equal(10, kit.GetProperty("memberTemplates").GetProperty("qbiRows").GetArrayLength());
+        var templates = kit.GetProperty("memberTemplates");
+        Assert.Equal(10, templates.GetProperty("qbiRows").GetArrayLength());
+        Assert.Equal("ActivityAJ", templates.GetProperty("businessActivity").GetProperty("member").GetString());
+        Assert.Equal("ObligationX", templates.GetProperty("obligations").GetProperty("member").GetString());
         Assert.Equal(new[] { !allocated, true }, kit.GetProperty("rentalQbi").EnumerateArray().Select(x => x.GetBoolean()));
         var lines = kit.GetProperty("lines");
         Assert.Equal(12500, lines.GetProperty("8995").GetProperty("B3").GetInt32());

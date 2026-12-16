@@ -76,10 +76,10 @@ const MemberMatch=(()=>{
   }
   // Read only bounded text operands from our one-page statement format. Values
   // are provisional until the same writer can reproduce every byte of the page.
-  function supplement(packet,folder,kind,needed) {
+  function supplement(packet,folder,kind,needed,position=2) {
     const paths=[...packet.files.keys()].filter(path=>path.includes("-"+kind+"-"));
     if(!needed && !paths.length) return null;
-    const path=folder+"/002-"+kind+"-"+packet.number+".pdf";
+    const path=folder+"/"+String(position).padStart(3,"0")+"-"+kind+"-"+packet.number+".pdf";
     const bytes=packet.files.get(path);
     if(!needed || paths.length!==1 || !bytes || bytes.length>32768)
       throw new MemberError("Check the "+kind+" statement in this member’s filled ZIP.");
@@ -103,12 +103,52 @@ const MemberMatch=(()=>{
     }
     return {amount,verify,tokens};
   }
-  function statements(data,packet,us,ca,ordinary,addition) {
+  // Read the actual slots, not just their field names. When Statement A is
+  // absent, AJ or X moves up. Only accept an ordered, gap-free set of codes.
+  function box20(data,packet,us,person,i,ordinary,payment) {
+    const {businessActivity:aj,obligations:x}=data.memberTemplates, {year,memberMatch}=data.assembly;
+    const slots=[aj.first,aj.second,x.third];
+    const markers=slots.map(([key])=>us[key]);
+    const expected=[["Z*","STMT"],[aj.marker,aj.reference],[x.marker,x.reference]]
+      .filter(([code])=>markers.includes(code));
+    // PartnershipFiling.openItems requires AJ and the California receipts
+    // statement for every completed member download in this workflow.
+    if(!markers.includes(aj.marker) || slots.some(([key,ref],j)=>us[key]!==expected[j]?.[0] || us[ref]!==expected[j]?.[1]) ||
+       markers.includes(x.marker)!==!!us.obligation)
+      throw new MemberError("Check the box 20 statement codes and item K3 on this member’s K-1.");
+    const get=(kind,marker)=>supplement(packet,"Federal",kind,markers.includes(marker),2+markers.indexOf(marker));
+    const qbi=get(memberMatch.statement,"Z*"), activity=get(aj.member,aj.marker), obligation=get(x.member,x.marker);
+    const gross=activity.amount("Aggregate business gross income or gain");
+    if(gross<ordinary) throw new MemberError("Check the code AJ statement against K-1 box 1.");
+    activity.verify(BusinessActivity.statement(year,aj,person,i,gross,ordinary,payment),"1065");
+    let obligations=null;
+    if(obligation) {
+      const {tokens,amount}=obligation;
+      const start=tokens.indexOf("Amount (USD)")+1, end=tokens.indexOf("Aggregate ending balance");
+      const fail=()=>{throw new MemberError("Check each obligation on this member’s code X statement.");};
+      if(!start || end<=start || (end-start)%2 || end-start>x.maxItems*2) fail();
+      const items=[];
+      for(let k=start;k<end;k+=2) {
+        const [who,label,ref]=tokens[k].split(" · ");
+        const type=Object.keys(x.types).find(key=>x.types[key]===label);
+        const party=who==="Member"?"member":who==="Related person"?"related":null;
+        items.push({party,type,ref,amount:amount(tokens[k])});
+      }
+      try { PartnerObligations.checkItems(x,items,memberCopy(memberMatch.federal,i)); }
+      catch { fail(); }
+      // Do not equate the recognized guarantees with the partner’s liability
+      // share, or add either amount a second time to the outside basis.
+      obligation.verify(PartnerObligations.statement(year,x,person,i,items),"1065");
+      obligations=items.reduce((total,item)=>total+item.amount,0);
+    }
+    return {qbi,gross,obligations};
+  }
+  function statements(data,packet,us,ca,ordinary,addition,payment) {
     const {memberReceipts,qbiRows}=data.memberTemplates, {year,memberMatch:rule}=data.assembly;
     const company={name:ca.name,ein:ca.ein}, member={name:ca.member,ssn:ca.ssn};
     const i=Number(packet.number)-1;
     requireFormat(i>=0 && i<99);
-    const qbi=supplement(packet,"Federal",rule.statement,us.codeZ==="Z*");
+    const {qbi,gross,obligations}=box20(data,packet,us,{company,members:{[i]:member}},i,ordinary,payment);
     if(qbi) {
       const trade=qbi.tokens.find(t=>t.startsWith("Trade or business · "))?.split(" · ");
       requireFormat(us.statement==="STMT" && trade?.length===3 && trade[1] && trade[2]);
@@ -117,20 +157,19 @@ const MemberMatch=(()=>{
       qbi.verify(qbiStatement(year,qbiRows,{...company,activity:trade[1],product:trade[2]},member,item,i),"1065");
     }
     const markers=memberReceipts.columns.map(key=>ca[key]);
-    const present=markers.every(value=>value===memberReceipts.marker);
-    requireFormat(present || markers.every(value=>value===undefined));
-    const details=supplement(packet,"California",rule.receipts,present || addition>0);
-    if(!details) return null;
-    const cents=present?details.amount("Gross receipts less returns and allowances",true):null;
+    if(!markers.every(value=>value===memberReceipts.marker))
+      throw new MemberError("Check the line 20c statement references on the California K-1.");
+    const details=supplement(packet,"California",rule.receipts,true);
+    const cents=details.amount("Gross receipts less returns and allowances",true);
     const assembly={year,memberReceipts,annualTax:{memberExpense:rule.stateExpense}};
     const lines={[memberCopy(rule.california,i)]:addition?{[rule.stateExpense]:addition}:{}};
-    const record={assembly,lines,memberReceipts:present?{[i]:cents}:null};
+    const record={assembly,lines,memberReceipts:{[i]:cents}};
     details.verify(MemberReceipts.page(record,{company,members:{[i]:member}},i),"568");
-    return cents;
+    return {receipts:cents,gross,obligations};
   }
   function eligible(data,i) {
     const rules=data.assembly.memberMatch;
-    return rules?.method==="positive-ordinary-statements-v4" && !!data.memberTemplates &&
+    return rules?.method==="positive-ordinary-statements-v5" && !!data.memberTemplates &&
       data.memberEarnings[i]>0 && data.lines.E["P"+"ABCD"[i]+rules.scheduleE]>0;
   }
   async function compare(data,i,ssn,file) {
@@ -166,7 +205,7 @@ const MemberMatch=(()=>{
     } catch {
       throw new MemberError("Check box 19, cash contributions, withdrawals and debt changes on both K-1s. Regenerate inconsistent copies.");
     }
-    return {name:ca.name,ein:ca.ein,distribution,receipts:statements(data,packet,us,ca,Ordinary,addition)};
+    return {name:ca.name,ein:ca.ein,distribution,...statements(data,packet,us,ca,Ordinary,addition,Payment)};
   }
   function mount(box,data,filers,shares,put,hide,money,minimum) {
     const rows=[];
@@ -227,9 +266,12 @@ const MemberMatch=(()=>{
           status.textContent=result.name+" · EIN ending "+result.ein.slice(-4)+" · Schedule E "+
             money(data.lines.E["P"+"ABCD"[i]+data.assembly.memberMatch.scheduleE])+
             " · California addition "+money(data.annualShares[i]??0)+
-            (result.receipts===null?"":" · California gross receipts "+money(result.receipts/100)+
-              ". Confirm to use this amount when adding up individual receipts in the minimum tax review")+
-            ". Check both K-1s before continuing.";
+            " · Code AJ gross income "+money(result.gross)+
+            (result.obligations===null?"":" · Code X ending obligations "+money(result.obligations))+
+            " · California gross receipts "+money(result.receipts/100)+
+            ". Confirm to use the California receipts for the minimum tax review."+
+            " Check both K-1s and compare code AJ with the business records separately from box 14C."+
+            (result.obligations===null?"":" Check code X against the agreements. Do not add it to debt again.");
           if(result.distribution) {
             basis.hidden=false;
             covered=MemberBasis.mount(basis,data.assembly.memberMatch.distributions,result.distribution,put,money,blocked=>{

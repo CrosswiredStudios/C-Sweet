@@ -13,18 +13,22 @@ const PartnerObligations=(()=>{
     for(const [i,row] of rows.entries()) {
       const id=memberCopy("K1",i);
       if(!row || row.id!==id || typeof row.state!=="boolean" || !Array.isArray(row.items) ||
-          row.items.length>rule.maxItems || !Number.isSafeInteger(data.lines[id].D5))
+          !Number.isSafeInteger(data.lines[id].D5))
         throw Error("Check the member, liability shares and California item D for "+id+".");
-      const seen=new Set();
-      for(const item of row.items) {
-        const {party,type,ref,amount}=item;
-        if(!["member","related"].includes(party) || !Object.hasOwn(rule.types,type) ||
-            typeof ref!=="string" || !/^[A-Za-z0-9][A-Za-z0-9 ./-]{0,21}$/.test(ref) || ref.trim()!==ref ||
-            /\d{6}/.test(ref) || seen.has(ref.toUpperCase()) ||
-            !Number.isSafeInteger(amount) || amount<0 || amount>99999999999)
-          throw Error("Check each obligation, distinct short reference and whole-dollar ending balance for "+id+".");
-        seen.add(ref.toUpperCase());
-      }
+      checkItems(rule,row.items,id);
+    }
+  }
+  function checkItems(rule,items,id) {
+    if(items.length>rule.maxItems) throw Error("Check the obligation count.");
+    const seen=new Set();
+    for(const item of items) {
+      const {party,type,ref,amount}=item;
+      if(!["member","related"].includes(party) || !Object.hasOwn(rule.types,type) ||
+          typeof ref!=="string" || !/^[A-Za-z0-9][A-Za-z0-9 ./-]{0,21}$/.test(ref) || ref.trim()!==ref ||
+          /\d{6}/.test(ref) || seen.has(ref.toUpperCase()) ||
+          !Number.isSafeInteger(amount) || amount<0 || amount>99999999999)
+        throw Error("Check each obligation, distinct short reference and whole-dollar ending balance for "+id+".");
+      seen.add(ref.toUpperCase());
     }
   }
   function project(data,answers) {
@@ -34,15 +38,17 @@ const PartnerObligations=(()=>{
     return {...data,obligations:structuredClone(answers.rows)};
   }
   function page(data,person,i) {
-    const rule=policy(data), company=person?.company, member=person?.members[i];
-    const record=data.obligations?.[i];
-    if(!record?.items.length) return null;
-    const rows=record.items.map(({type,ref,party,amount})=>[
+    return statement(data.assembly.year,policy(data),person,i,data.obligations?.[i]?.items);
+  }
+  function statement(year,rule,person,i,items) {
+    if(!items?.length) return null;
+    const company=person?.company, member=person?.members[i];
+    const rows=items.map(({type,ref,party,amount})=>[
       (party==="member"?"Member":"Related person")+" · "+rule.types[type]+" · "+ref,amount]);
-    rows.push(["Aggregate ending balance",record.items.reduce((n,r)=>n+r.amount,0)]);
-    return {id:memberCopy(rule.member,i),year:data.assembly.year,identified:!!company,
+    rows.push(["Aggregate ending balance",items.reduce((n,r)=>n+r.amount,0)]);
+    return {id:memberCopy(rule.member,i),year,identified:!!company,
       memberIndex:i,memberId:member?.ssn,title:"Payment obligations · Item K3",
-      subtitle:data.assembly.year+" Schedule K-1 (Form 1065) · Box 20 · Code X",
+      subtitle:year+" Schedule K-1 (Form 1065) · Box 20 · Code X",
       details:[company?"Partnership · "+company.name+" · EIN "+displayEin(company.ein):
           "Partnership _____________________________________   EIN __________________",
         member?"Partner · "+member.name+" · ID "+member.ssn:
@@ -150,5 +156,5 @@ const PartnerObligations=(()=>{
     return {read:d=>enabled.checked?project(d,{verified:verified.checked,rows:readers.map(r=>r.read())}):d,
       reset(){enabled.checked=false;change();}};
   }
-  return {project,verify,page,mount};
+  return {project,verify,page,mount,checkItems,statement};
 })();

@@ -15,6 +15,8 @@ import shutil
 import subprocess
 import tarfile
 
+from partnership_reference_2025 import ledgers, portion
+
 
 SHA256 = "69b9f6a4ff55f60a70b76233f00459c602ae7abc22854277a344159a2a8eaeea"
 ROOT = "OpenTaxSolver2025_23.07_linux64/"
@@ -112,11 +114,10 @@ def reference(work, combined, rental_count=0, *, ordinary_only=False):
     # Both rentals have five full months and a half month of service in 2025.
     depreciation = whole(Decimal(330000) * Decimal("5.5") / 330)
     rents = 2 * (24000 - 600 - 3000 - 1000 - 1200 - 200 - depreciation)
-    services = (0, 0) if ordinary_only else (3000, 2000)
-    office_rents = (9000, 9000) if ordinary_only else (6000, 7000)
-    ordinary = [whole((30000 - rent - fee - 200 - 800) * Decimal(".60"))
-                for rent, fee in zip(office_rents, services)]
-    earnings = [share + fee for share, fee in zip(ordinary, services)]
+    books = list(ledgers(ordinary_only).values())
+    ordinary = [portion(company.earnings, 60) for company in books]
+    earnings = [share + company.manager_payment for share, company in zip(ordinary, books)]
+    state_additions = sum(portion(company.annual_tax, 60) for company in books)
     incomes = [sum(earnings)] if combined else earnings
     se = [solve(work, "US_1040_Sched_SE", f"earner{i}", L2=amt, L8a=120000 if i == 0 else 0)
           for i, amt in enumerate(incomes)]
@@ -149,7 +150,7 @@ def reference(work, combined, rental_count=0, *, ordinary_only=False):
                    L4=2, L13=whole(preliminary["L18"]), L18a=120000 + sum(earnings) - sum(deductions))
     fed = solve(work, "US_1040", "joint", **base, L19=whole(credit["L14"]))
     ca = solve(work, "CA_540", "state", FileName="joint_out.txt", L10=2, L12=120000,
-               CA540_Addit_B5=2 * 800 * 60 // 100, L71=1800, CkFYHealthCoverage="Y", CkPayedUseTaxCDTFA="N")
+               CA540_Addit_B5=state_additions, L71=1800, CkFYHealthCoverage="Y", CkPayedUseTaxCDTFA="N")
 
     def fields(result, mapping):
         return {key: whole(result[line]) for key, line in mapping.items()}

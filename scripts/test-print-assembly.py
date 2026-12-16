@@ -6,6 +6,35 @@ import unittest
 from print_assembly import PrintAssembly, validate
 
 
+class PartnershipComparison(unittest.TestCase):
+    def test_book_income_reconciles_to_both_cash_and_financing(self):
+        from dataclasses import replace
+        from partnership_reference_2025 import ledgers
+        for company in ledgers(False).values():
+            self.assertEqual(20000, company.earnings)
+            for changed in (replace(company, closing_cash=26700), replace(company, closing_notes=(400, 500)),
+                            replace(company, manager_payment=company.manager_payment+1)):
+                with self.assertRaisesRegex(ValueError, "Reconcile"):
+                    changed.reconcile()
+
+    def test_wrong_labels_totals_and_recipients_cannot_pass_on_matching_numbers(self):
+        from partnership_reference_2025 import check_table, tables
+        for ordinary in (True, False):
+            specs = list(tables("north", False, ordinary))
+            self.assertEqual(len(specs), 11)
+            self.assertEqual(sum(len(rows) for _, _, rows in specs), 56 if ordinary else 58)
+        page = ["Firm", "Recipient", "Item Amount (USD)", "Gross 18,000", "Deductions 6,000",
+                "Supporting statement · Form 1065 · 2025 1 of 1"]
+        def verify(lines):
+            check_table(lines, "ActivityAJ-01", ["Firm", "Recipient"], [("Gross", 18000), ("Deductions", 6000)])
+        verify(page)
+        for bad in ([*page[:3], "Gross 6,000", "Deductions 18,000", page[-1]],
+                    [*page[:-1], page[4], page[-1]], ["Firm", "Different person", *page[2:]],
+                    [*page[:3], "Gross 18,001", *page[4:]]):
+            with self.assertRaisesRegex(ValueError, "ActivityAJ"):
+                verify(bad)
+
+
 class HouseholdComparison(unittest.TestCase):
     def setUp(self):
         from verify_household_2025 import check_fields

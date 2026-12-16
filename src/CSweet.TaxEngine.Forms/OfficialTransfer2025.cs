@@ -9,7 +9,7 @@ namespace CSweet.TaxEngine.Forms;
 
 public static partial class ReturnForms2026
 {
-    private const string OfficialPin = "52DB3786DA5D99ADE4546A91109B172347E32EA9057F6D56E7A1877BE2E38826";
+    private const string OfficialPin = "7D8D94D8911BD87518B83331285A064883CD7EA2B22114E37F3056E84417C290";
     private const string Witness = "CA-W2/1 ", WagePayments = "CA-W2/2 ", SchedulePayments = "CA-E/2 ";
 
     private const string ScheduleWitness = "CA-E/1 ", Roster = "CA-ROWS/1 ", EntityWitness = "CA-LLC/1 ";
@@ -400,6 +400,8 @@ public static partial class ReturnForms2026
                     assembly.GetProperty("memberMatch").GetProperty(scope).GetString() ?? throw Invalid())
                     .ToDictionary(kind => kind, Original),
                 memberReceipts = assemblies.GetProperty("business").GetProperty("memberReceipts"),
+                businessActivity = assemblies.GetProperty("business").GetProperty("businessActivity"),
+                obligations = assemblies.GetProperty("business").GetProperty("obligations"),
                 qbiRows = JsonSerializer.Deserialize<JsonElement>(ReadSource(source, "partnership.json"))
                     .GetProperty("attachmentRows").GetProperty("qbi")
             } : null;

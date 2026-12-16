@@ -2085,12 +2085,25 @@ async function verifyRentalQbi(page,sample) {
             await row.getByRole("status").filter({hasText:pattern}).waitFor();
             assert.equal(await row.locator("input[type=file]").inputValue(),"");
         }
+        if(sample==="rental-qbi25") {
+            const row=rows.first();
+            const incomplete=packet("north").replace(/\.filled-K1-01$/,".missing-activity");
+            await row.locator("input[type=file]").setInputFiles(incomplete);
+            await row.getByRole("status").filter({hasText:/ActivityAJ statement/}).waitFor();
+            assert.equal(await fields[30].inputValue(),"");
+            assert.equal(await fields[31].inputValue(),"");
+            await page.locator("#review").click();
+            assert.match(await page.locator("#error").innerText(),/north/);
+        }
         await upload(0,"south",/recipient/);
         await page.locator("#review").click();
         assert.match(await page.locator("#error").innerText(),/north/);
         for(const [i,alias] of ["north","south"].entries()) {
             await upload(i,alias,/EIN ending/);
-            assert.match(await rows.nth(i).getByRole("status").innerText(),/California gross receipts \$18,000/);
+            const status=await rows.nth(i).getByRole("status").innerText();
+            assert.match(status,/California gross receipts \$18,000/);
+            assert.match(status,/Code AJ gross income \$18,000/);
+            assert.match(status,/Code X ending obligations \$480/);
             assert.equal(await fields[30+i*2].inputValue(),"Example LLC "+(i+1));
             assert.equal(await fields[31+i*2].inputValue(),"12345678"+i);
             await page.locator("#review").click();

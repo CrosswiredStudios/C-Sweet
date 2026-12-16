@@ -330,7 +330,7 @@ async function checkLinkedReturns(home,docs,person,save) {
     // where two different K-1s refer to the same adult and use one Schedule SE.
     const read=(file,adult=owner.ssn,kit=home)=>MemberMatch.compare(kit,index,adult,file);
     const distribution={ordinary:12000,addition:480,contributed:1200,increase:0,cash:3600,code:ordinary?"A":"F",deemed:120};
-    assert.deepEqual(await read(packet),{name:identity.company.name,ein:identity.company.ein,receipts:1800000,distribution});
+    assert.deepEqual(await read(packet),{name:identity.company.name,ein:identity.company.ein,receipts:1800000,gross:18000,obligations:480,distribution});
     const {federal:usBasis,california:caBasis}=MemberBasis.calculate(distribution,"6600","6500");
     assert.deepEqual(usBasis,{opening:6600,contributed:1200,increase:0,income:12000,before:19800,cash:3600,
       deemed:120,expense:0,excess:0,closing:16080,covered:true});
@@ -369,11 +369,13 @@ async function checkLinkedReturns(home,docs,person,save) {
     const alter=(kind,change,copies=forms)=>TaxPdf.zip(add=>{
       add("Federal/001-K1-01.pdf",TaxPdf.fill(data,member,copies[member]));
       add("California/001-CAK1-01.pdf",TaxPdf.fill(data,state,copies[state]));
-      for(const [type,folder,form] of [["StatementA","Federal","1065"],["CAReceipts","California","568"]]) {
+      for(const [type,folder,form,n] of [["StatementA","Federal","1065",2],["ActivityAJ","Federal","1065",3],
+        ["ObligationX","Federal","1065",4],["CAReceipts","California","568",2]]) {
+        if(type==="ObligationX" && !copies[member].some(e=>e.key==="obligation")) continue;
         const page=structuredClone(pages.find(p=>p.id===type+"-01"));
         if(type===kind && !change) continue;
         if(type===kind) change(page);
-        add(folder+"/002-"+page.id+".pdf",TaxPdf.statement(page,form));
+        add(folder+"/00"+n+"-"+page.id+".pdf",TaxPdf.statement(page,form));
       }
       add("START.txt",new Uint8Array([1]));
     });
@@ -384,10 +386,45 @@ async function checkLinkedReturns(home,docs,person,save) {
       tampered[kind].find(e=>e.key===key).value="121";
       await assert.rejects(read(alter(null,null,tampered)),/box 19/);
     }
-    for(const type of ["StatementA","CAReceipts"]) {
+    await read(alter(null,null));
+    // A fully reviewed member export always has AJ and California receipts.
+    // Dropping a required statement together with its markers must fail.
+    const noActivity=structuredClone(none);
+    noActivity[member]=noActivity[member].filter(e=>!["codeAJ","statementAJ"].includes(e.key));
+    await assert.rejects(read(alter("ActivityAJ",null,noActivity)),/statement/);
+    const noReceipts=structuredClone(forms);
+    noReceipts[state]=noReceipts[state].filter(e=>!["20cFed","20cCA"].includes(e.key));
+    await assert.rejects(read(alter("CAReceipts",null,noReceipts)),/statement/);
+    // A member without a payment obligation has no code X statement.
+    const clean=TaxPdf.prepared(clearObligations,none,{},attachmentPages(clearObligations,identity),
+      {...release,destination:member},notice);
+    assert.equal((await read(clean)).obligations,null);
+    if(!allocated && !home.rentalQbi.length) {
+      // A member without a QBI statement has AJ first, X second.
+      const shifted=TaxPdf.prepared(singleCode,plain,{},attachmentPages(singleCode,identity),
+        {...release,destination:member},notice);
+      const result=await read(shifted);
+      assert.equal(result.gross,18000);
+      assert.equal(result.obligations,480);
+    }
+    if(!index && sample==="rental-qbi25") await save(suffix+".missing-activity",alter("ActivityAJ",null));
+    for(const type of ["ActivityAJ","ObligationX","StatementA","CAReceipts"]) {
       await assert.rejects(read(alter(type,null)),/statement/);
       await assert.rejects(read(alter(type,p=>p.rows[0][1]++)),/statement/);
       await assert.rejects(read(alter(type,p=>p.details[1]+=" Other")),/statement/);
+    }
+    // Totals alone cannot establish that all recognized obligations were
+    // listed once, or that an activity statement reports the right boxes.
+    await assert.rejects(read(alter("ObligationX",p=>p.rows[1][0]=p.rows[0][0])),/statement/);
+    await assert.rejects(read(alter("ObligationX",p=>p.rows.at(-1)[1]++)),/statement/);
+    await assert.rejects(read(alter("ActivityAJ",p=>p.rows[1][1]++)),/statement/);
+    await assert.rejects(read(alter("ActivityAJ",p=>p.rows[2][1]++)),/statement/);
+    if(!ordinary) await assert.rejects(read(alter("ActivityAJ",p=>p.rows.pop())),/statement/);
+    for(const [key,value] of [["codeAJ","Z*"],["statementX","OTHER"],["obligation",null]]) {
+      const copies=structuredClone(forms);
+      if(value===null) copies[member]=copies[member].filter(r=>r.key!==key);
+      else copies[member].find(r=>r.key===key).value=value;
+      await assert.rejects(read(alter(null,null,copies)),/statement/);
     }
     await assert.rejects(read(second),/recipient/);
     await assert.rejects(read(company),/one member/);

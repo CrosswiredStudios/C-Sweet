@@ -80,10 +80,13 @@ const BusinessActivity=(()=>{
   }
   function page(data,person,i) {
     const {year,businessActivity:rule}=data.assembly, summary=i===null;
-    const company=person?.company, partner=summary?null:person?.members[i];
     const gross=summary?data.lines["1065"][rule.income]:data.activityShares[i];
     const net=summary?data.lines["1065"][rule.ordinary]:data.lines[memberCopy("K1",i)][rule.memberOrdinary];
     const pay=summary?data.lines["1065"]["10"]:data.lines[memberCopy("K1",i)]["4c"];
+    return statement(year,rule,person,i,gross,net,pay);
+  }
+  function statement(year,rule,person,i,gross,net,pay) {
+    const summary=i===null, company=person?.company, partner=summary?null:person?.members[i];
     const details=[company?"Partnership · "+company.name+" · EIN "+displayEin(company.ein):
       "Partnership _____________________________________   EIN __________________"];
     if(!summary) details.push(partner?"Partner · "+partner.name+" · ID "+partner.ssn:
@@ -232,5 +235,5 @@ const BusinessActivity=(()=>{
     return {read:base=>project(base,{mode:mode.value,values:amounts(),verified:verified.checked,grossVerified:separate.checked}),
       reset(){mode.value="separate";update(true);}};
   }
-  return {mount,project,page,codes,verify,nonfarm};
+  return {mount,project,page,codes,verify,nonfarm,statement};
 })();

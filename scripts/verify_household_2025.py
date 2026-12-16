@@ -16,6 +16,8 @@ import zipfile
 
 from pypdf import PdfReader
 
+from partnership_reference_2025 import check_statements
+
 
 def dollars(amount):
     return int(D(amount).quantize(D(1), rounding=ROUND_HALF_UP))
@@ -469,6 +471,7 @@ def verify_late_household(target, second_reader=None):
     voucher = PdfReader(str(target) + ".late-payment", strict=True)
     if str(voucher.pages[0]["/Annots"][-1].get_object().get("/V")) != str(ca[5006]):
         raise ValueError("Wrong Form 540 remittance")
+    statement_rows = 0
     for who, charge in (("north", 33), ("south", 57)):
         forms = expected[who]
         del forms["1065"]["c2_6"]
@@ -485,6 +488,7 @@ def verify_late_household(target, second_reader=None):
             if ("10-point Helvetica Light Standard" in notes) != (who == "north"):
                 raise ValueError(f"Wrong federal paper print guidance for {who}")
             files = delivery_files(who, False, pdfs.namelist())
+            statement_rows += check_statements(pdfs, files, who, False, True)
             for doc, fields in forms.items():
                 count += check_record(pdfs.read(files[doc]), fields, f"late {who} {doc}")
         # 3588 is delivered separately from each company's prepared originals.
@@ -492,7 +496,7 @@ def verify_late_household(target, second_reader=None):
         slots = reader.pages[0]["/Annots"]
         if len(slots) != 12 or str(slots[-1].get_object().get("/V")) != str(charge):
             raise ValueError(f"Wrong {who} Form 568 remittance")
-    print(f"Late calendar-year filing · {count} entries across all six returns and three separate vouchers verified", flush=True)
+    print(f"Late calendar-year filing · {count} entries, {statement_rows} statement rows and three separate vouchers verified", flush=True)
 
 
 def verify(target, allocated=False, reference=None, rental_count=0, *, ordinary=False, withholding=(16500, 1800)):
@@ -502,13 +506,15 @@ def verify(target, allocated=False, reference=None, rental_count=0, *, ordinary=
         name, owner = [("Birch Rentals", "123-45-6789"), ("Loft Rentals", "234-56-7890")][2-rental_count+i]
         expected["home"]["8995"].update({f"f1_{9+3*i:02}": name, f"f1_{10+3*i}": owner})
     count = 0
-    checked = 0
+    checked = statement_rows = 0
     for who, forms in expected.items():
         path = target if who == "home" else str(target) + ".linked-" + who
         # Compare the actual downloads a filer keeps, including every numbered
         # agency PDF. Print and working copies are checked in verify_print_sets.
         with zipfile.ZipFile(str(path) + (".filled-personal" if who == "home" else ".filled-LLC")) as pdfs:
             files = delivery_files(who, allocated, pdfs.namelist())
+            if who != "home":
+                statement_rows += check_statements(pdfs, files, who, allocated, ordinary)
             for name, fields in forms.items():
                 raw = pdfs.read(files[name])
                 external = reference.get(name) if reference is not None and who == "home" else None
@@ -521,4 +527,4 @@ def verify(target, allocated=False, reference=None, rental_count=0, *, ordinary=
             print("Schedule SE primary line 12 · OTS cents 2119.43, whole-dollar lines 1718 + 402 = 2120. "
                   "Both joint totals agree.", flush=True)
         print(f"OpenTaxSolver 23.07 · {checked} household PDF entries reconciled", flush=True)
-    print(f"2025 independent comparison passed for {count} PDF entries across all six returns", flush=True)
+    print(f"2025 independent comparison passed for {count} PDF entries and {statement_rows} statement rows across all six returns", flush=True)
