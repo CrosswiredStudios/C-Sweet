@@ -635,6 +635,21 @@ function californiaEntries(data,state,person,add) {
     add("CA568","remitCents",amount[2]);
   }
 }
+// When a prior worksheet reports only a combined line 8, a penalty-only
+// voucher still needs explicit confirmation of where that payment went.
+function singleAnnualPayment(data) {
+  const ca=data.lines.CA568;
+  return !data.llcPayments && ca["3"]>0 && !ca["2"] && ca["7"]===ca["3"] &&
+    ca["8"]===ca["3"] && ca["14"]===ca["3"] && !ca["10"];
+}
+function californiaPaymentReview(data,state,timing) {
+  const lines=californiaSettlement(data,state);
+  const checkLlcCharges=state.charges===undefined && timing.date>data.assembly.partnershipFiling.calendar.regular;
+  const result={...data,lines,checkLlcCharges};
+  if(state.annualVerified===true && state.charges && singleAnnualPayment(data))
+    result.llcPayments=[lines.CA568["3"],0,0,0];
+  return result;
+}
 function californiaSettlement(data,state) {
   const forms=data.lines;
   if(!data.business || !state) return forms;
@@ -642,10 +657,24 @@ function californiaSettlement(data,state) {
   if(!Number.isSafeInteger(credit) || credit<0 || credit>over || (credit>0 && state.confirmed!==true) ||
      ca["7"]-ca["14"]!==ca["16"]-over || (ca["19"]||0)!==over || (ca["21"]||0)!==ca["16"])
     throw Error("Verify the Form 568 overpayment and confirm the whole dollars to apply to 2026.");
-  if(!credit) return forms;
-  const adjusted={...ca,"18":credit};
-  if(credit===over) delete adjusted["19"];
-  else adjusted["19"]=over-credit;
+  const charges=state.charges;
+  if(charges!==undefined && (!Number.isSafeInteger(charges) || charges<0 || charges>99999999 ||
+      state.chargesVerified!==true)) throw Error("Verify the whole-dollar penalties and interest on Form 568 line 20.");
+  if(ca["15"] || ca["20"] || ca["18"]) throw Error("Reconcile existing California adjustments before updating Form 568.");
+  if(!credit && !charges) return forms;
+  const adjusted={...ca};
+  if(credit) {
+    adjusted["18"]=credit;
+    if(credit===over) delete adjusted["19"];
+    else adjusted["19"]=over-credit;
+  }
+  if(charges) {
+    if(credit!==over) throw Error("Review the Form 568 refund and penalties together with the FTB. Complete lines 18–21 separately.");
+    const due=ca["16"]+credit+charges-over;
+    if(!Number.isSafeInteger(due) || due>99999999) throw Error("Check Form 568 line 21 before making a payment.");
+    adjusted["20"]=charges;
+    adjusted["21"]=due;
+  }
   return {...forms,CA568:adjusted};
 }
 function applyToNextYear(data, choice) {
@@ -755,6 +784,7 @@ function prepare(data, person, paymentReview, election, answers, state, family, 
     if(lines["1065"][policy.federalDecrease])
       add("1065",policy.federalDecrease+"label",policy.capitalLabel);
     partnership(data,person,add,owners);
+    PartnershipTiming.verify(data,answers,notice);
     scheduleB(data,answers,person,docs,add);
     PartnerNotice.apply(data,docs,notice,add);
     californiaEntries(data,state,person,add);
@@ -1708,6 +1738,13 @@ function start() {
       for(const [value,text] of choices) put(input,"option",text).value=value;
       return input;
     }
+    const timing=PartnershipTiming.mount(section,data,put,()=>{
+      if(answers["4"]) answers["4"].value="";
+      answers["33"].value="";
+      resetDetails();
+      noticeReview?.reset();
+      stateChecks?.resetCharges();
+    });
     const mode=select(section,"Remaining Schedule B entries",[
       ["manual","Complete separately on the official form"],["include","Review here"]]);
     mode.id="scheduleBMode";
@@ -1770,8 +1807,9 @@ function start() {
     mode.onchange=changeMode;
     answers["33"].onchange=resetDetails;
     return {
-      reset(){mode.value="manual";changeMode();},
-      answers:()=>active()?Object.fromEntries(Object.entries(answers).map(([k,v])=>[k,v.value])):undefined,
+      timing:timing.read,
+      reset(){mode.value="manual";changeMode();timing.reset();},
+      answers:()=>active()?{...Object.fromEntries(Object.entries(answers).map(([k,v])=>[k,v.value])),timing:timing.read()}:undefined,
       representative:()=>privateBox.hidden?undefined:read()
     };
   }
@@ -1786,6 +1824,26 @@ function start() {
       put(section,"p","FTB 3522 "+money(annual)+" · FTB 3536 "+money(fee)+" · FTB 3537 "+money(extension)+
         " · Line 8 "+money(ca["8"])+" · Prior credit on line 10 "+money(credit)+".");
     } else put(section,"p","Verify all "+money(ca["8"])+" belongs on line 8. If a prior credit applies, return to the LLC payment worksheet before continuing.");
+    const chargeBox=put(section,"fieldset","");
+    put(chargeBox,"legend","Line 20 · California penalties and interest");
+    put(chargeBox,"p","Check the FTB amount for this LLC and the intended payment date. Exclude IRS charges. Enter 0 only if verified. Leave blank to review separately. No penalties or interest are estimated here.");
+    const link=put(chargeBox,"a","Form 568 booklet · Section G ↗");
+    link.href=data.payments.find(row=>row.form==="CA568").instructions;link.target="_blank";link.rel="noopener noreferrer";
+    const charges=put(put(chargeBox,"label","Verified amount in whole dollars"),"input","");
+    charges.id="llcCharges";charges.inputMode="numeric";charges.autocomplete="off";
+    const verified=put(put(chargeBox,"label","I verified line 20 for this LLC and payment date."),"input","");
+    verified.type="checkbox";verified.id="llcChargesVerified";verified.autocomplete="off";
+    let annual;
+    if(singleAnnualPayment(data)) {
+      annual=put(put(chargeBox,"label","I verified that all "+money(ca["8"])+" on line 8 paid this LLC’s annual tax. No fee, extension payment or prior credit is included."),"input","");
+      annual.type="checkbox";annual.id="llcAnnualVerified";annual.autocomplete="off";
+    }
+    charges.oninput=()=>{
+      verified.checked=false;verified.disabled=charges.value==="";
+      if(annual) {annual.checked=false;annual.parentElement.hidden=!(Number(charges.value)>0);}
+    };
+    function resetCharges() {charges.value="";charges.oninput();}
+    resetCharges();
     let applied, confirm;
     if(ca["17"]>0) {
       const input=applied=put(put(section,"label","Line 18 · Apply to 2026, up to "+money(ca["17"])+". Leave blank to refund the full amount."),"input","");
@@ -1854,14 +1912,18 @@ function start() {
       };
     }
     return {
+      resetCharges,
       reset(){
+        resetCharges();
         if(mode) {mode.value="manual";mode.onchange();}
         if(applied) {applied.value="";applied.oninput();}
       },
       read(p){
         if(applied && !/^(0|[1-9]\d{0,7})?$/.test(applied.value)) throw Error("Use whole dollars on Form 568 line 18.");
         if(p && dba && !dba.hidden) p.dba=el("llcDba").value.trim();
+        if(!/^(0|[1-9]\d{0,7})?$/.test(charges.value)) throw Error("Use whole dollars on Form 568 line 20.");
         return {applied:Number(applied?.value||0),confirmed:!!confirm?.checked,
+          charges:charges.value===""?undefined:Number(charges.value),chargesVerified:verified.checked,annualVerified:annual?.checked,
           answers:mode?.value==="review"?Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,v.value])):null};
       }
     };
@@ -1888,7 +1950,7 @@ function start() {
       el("pdfError").scrollIntoView({block:"center"});
     }
   }
-  function showPrintSets(docs,identified,attachments,notice) {
+  function showPrintSets(data,docs,identified,attachments,notice) {
     const retained=Object.fromEntries(Object.entries(lossChoices).map(([kind,choice])=>[kind,choice.checked]));
     const sets=TaxPdf.printSets(data,docs,retained,attachments);
     OriginalForms.mount(el("originals"),data,docs,retained,attachments,identified,sets,put,download,notice);
@@ -2041,10 +2103,15 @@ function start() {
       if(p && data.care) p.providers=care.providers();
       if(p && businessChecks) p.representative=businessChecks.representative();
       const state=stateChecks?.read(p);
+      const timing=businessChecks?.timing();
       const notice=noticeReview?.read();
       const source=dependents ? {...data,childReview:dependents.read()} : data;
       const docs=prepare(source,p,{reporting:paymentReporting?.value,other:otherLabel?.value},elections?.choice(),businessChecks?.answers(),state,relatives?.read(p),notice);
+      // The voucher and mailing decisions must use the very same settlement as the PDF.
+      const settlement=state?californiaPaymentReview(data,state,timing):data;
       if(state) {
+        if(state.charges!==undefined) put(el("downloads"),"strong","California LLC · Penalties and interest "+money(state.charges)+
+          " · Line 21 due "+money(settlement.lines.CA568["21"]||0));
         if(state.applied) put(el("downloads"),"strong","California LLC · Applied to 2026 "+money(state.applied)+" · Refund "+money(data.lines.CA568["17"]-state.applied));
         if(state.answers) put(el("documents"),"p","Check Form 568 sides 1–3 including property, member and reporting answers."+
           (state.answers.EE==="yes" && !p?" Enter the DBA on side 3.":""));
@@ -2062,9 +2129,9 @@ function start() {
         put(el("downloads"),"strong",el("refundChoices").querySelector("p").textContent);
       put(el("downloads"),"p",p?"Includes the private identity details you entered.":"Identity omitted. Complete all required identity fields before signing.");
       const attachments=attachmentPages(data,p);
-      const printGroups=showPrintSets(docs,!!p,attachments,notice);
-      TaxPayments.mount(el("payments"),data,docs,put,money,download);
-      if(data.business) PartnershipFiling.mount(el("paperReview"),data,docs,!!p,el("payments"),put,printAttachment);
+      const printGroups=showPrintSets(settlement,docs,!!p,attachments,notice);
+      TaxPayments.mount(el("payments"),settlement,docs,put,money,download);
+      if(data.business) PartnershipFiling.mount(el("paperReview"),settlement,docs,!!p,el("payments"),put,printAttachment);
       else PaperReview.mount(el("paperReview"),data,docs,printGroups,!!p,el("payments"),put,printAttachment);
       clearRental=RenterCredit.record(el("renterRecord"),data,put,money,printAttachment);
       const bundle=put(el("downloads"),"button","Save all "+(files+attachments.length)+" review PDFs (.zip)");

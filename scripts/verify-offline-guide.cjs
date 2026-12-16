@@ -269,6 +269,42 @@ async function verifyLlcPayment(page,sample) {
     assert.doesNotMatch(await us.innerText(),/84201-/);
     assert.equal(await us.locator('option[value="below"]').count(),0);
     assert.doesNotMatch(await filing.innerText(),/123456780|Partner Two|5595550123/);
+    const date=page.locator("#llcFilingDate"), charge=page.locator("#llcCharges");
+    const verified=page.locator("#llcChargesVerified"), review=page.locator("#review");
+    await date.fill("2026-12-15");
+    assert.equal(await card.count(),0);
+    assert.match(await page.locator("#llcDeadlines").innerText(),/Past the California/);
+    await review.click();
+    assert.match(await ca.innerText(),/line 20/);
+    await card.locator("summary").click();
+    assert.equal(await card.locator("select").count(),0);
+    await charge.fill("25.50");
+    await review.click();
+    assert.match(await page.locator("#error").innerText(),/whole dollars/);
+    await charge.fill("25");
+    await verified.check();
+    await charge.fill("33");
+    assert(!(await verified.isChecked()));
+    await review.click();
+    assert.match(await page.locator("#error").innerText(),/line 20/);
+    await verified.check();
+    await review.click();
+    assert.equal(await page.locator("#error").innerText(),"");
+    assert.match(await page.locator("#payments").innerText(),/includes the \$33\.00/);
+    const due=(annual?800:700)+33;
+    assert((await card.locator("summary").innerText()).includes("$"+due+".00"));
+    const result=await saveForm(page,"CA568");
+    assert(result.includes("Form 568 - 2005") && result.includes("Form 568 - 2006"));
+    await card.locator("summary").click();
+    await card.locator("select").selectOption(annual?"check":"efile");
+    await phone.fill("5595550123");
+    await confirmed.check();
+    const adjusted=await download(page,button,"2025-"+kind+"-review.pdf");
+    assert(adjusted.includes("/V <"+Buffer.from(annual?"800":"733").toString("hex")+">"));
+    await date.fill("2026-12-16");
+    assert.equal(await charge.inputValue(),"");
+    assert(!(await verified.isChecked()));
+    assert.equal(await card.count(),0);
     await page.locator("#clear").click();
     assert.equal(await card.count(),0);
     assert.equal(await ca.count(),0);
@@ -1521,6 +1557,23 @@ async function verify(page, sample) {
             assert(!(await page.locator("#llcConfirmed").isChecked()));
             assert(await output.isHidden());
         }
+        if(electing) {
+            await page.locator("#llcApplied").fill("");
+            const date=page.locator("#llcFilingDate");
+            await date.fill("2026-09-15");
+            assert.equal(await page.locator("#b4").inputValue(),"");
+            assert.equal(await page.locator("#b33").inputValue(),"");
+            assert.match(await page.locator("#llcDeadlines").innerText(),/Do not elect/);
+            await page.locator("#llcExtended").check();
+            assert.match(await page.locator("#llcDeadlines").innerText(),/delivery by 2026-09-15/);
+            await date.fill("2026-09-16");
+            await page.locator("#b4").selectOption("no");
+            await page.locator("#b33").selectOption("yes");
+            for(const field of await page.locator("#electOut select").all()) await field.selectOption("verified");
+            await review.click();
+            assert.match(await error.innerText(),/Schedule B-2 needs a timely return/);
+            assert(await output.isHidden());
+        }
         await page.locator("#b33").selectOption(electing?"no":"yes");
         assert(await page.locator("#representative input").evaluateAll(list=>list.every(x=>!x.value)));
         assert(await page.locator("#electOut select").evaluateAll(list=>list.every(x=>!x.value)));
@@ -2127,6 +2180,32 @@ async function verifyServices(page,business,annual=false,loss=false,allocated=fa
     if(allocated) await verifyOriginals(page,false,false);
     await savePrint(page,"US",undefined,business);
     await savePrint(page,"CA",undefined,business);
+    if(annual && business && !loss) {
+        // Older combined payments need explicit allocation before offering a penalty-only payment.
+        const date=page.locator("#llcFilingDate"), charges=page.locator("#llcCharges");
+        const card=page.locator('#payments [data-form="CA568"]');
+        const reviewed=page.locator("#llcChargesVerified"), paid=page.locator("#llcAnnualVerified");
+        await date.fill("2026-12-15");
+        await charges.fill("33");
+        await reviewed.check();
+        await page.locator("#review").click();
+        await card.locator("summary").click();
+        assert.match(await card.innerText(),/allocation/);
+        assert.equal(await card.locator("select").count(),0);
+        await paid.check();
+        assert(await page.locator("#result").isHidden());
+        await page.locator("#review").click();
+        await card.locator("summary").click();
+        assert.match(await card.innerText(),/Line 21 · \$33\.00 due/);
+        assert.equal(await card.locator("select").count(),1);
+        await charges.fill("0");
+        assert(!(await paid.isChecked()) && !(await reviewed.isChecked()));
+        await reviewed.check();
+        await page.locator("#review").click();
+        assert.equal(await page.locator("#error").innerText(),"");
+        assert.equal(await card.count(),0);
+        assert.doesNotMatch(await page.locator("#paperReview").innerText(),/line 20 penalties/);
+    }
     if(loss) {
         await cash.nth(1).selectOption("limited");
         assert(await page.locator("#result").isHidden());
@@ -2169,6 +2248,9 @@ async function main() {
         page.on("request", request => {
             if (!/^(file|blob):/.test(request.url())) errors.push("Unexpected network request");
         });
+        // Timely controls, independent of the machine clock. Exercise later dates below.
+        if(["books25","election25","annual-due25","fee-due25","annual-north25","service-north25","expense-llc25"].includes(sample))
+            await page.clock.setFixedTime(new Date("2026-03-15T12:00:00Z"));
         await page.goto(pathToFileURL(file).href);
         if(sample==="allocate-south25") await verifyGrossComparison(page);
         else if(sample==="expense-llc25") await verifyServices(page,true,true,true);

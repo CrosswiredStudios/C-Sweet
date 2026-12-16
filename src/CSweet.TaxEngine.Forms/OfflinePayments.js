@@ -19,7 +19,9 @@ const TaxPayments = (() => {
         return +value;
       };
       const tax=line(rule.tax), paid=line(rule.paid), due=line(rule.due,true), over=line(rule.over,true);
-      if(tax-paid!==due-over || (over && due)) throw Error("Reconcile the balance on "+rule.label+".");
+      const charges=rule.charges?line(rule.charges,true):0;
+      const credit=charges?line("18",true):0;
+      if(tax-paid+charges!==due-over || (over && due && (!charges || credit!==over))) throw Error("Reconcile the balance on "+rule.label+".");
       if(!due) continue;
       const entry={rule,tax,due,amount:due,kind:rule.voucher};
       if(rule.annual) {
@@ -37,6 +39,8 @@ const TaxPayments = (() => {
           entry.amount=annual;
         }
       }
+      if(rule.charges && data.checkLlcCharges)
+        entry.blocked="Verify Form 568 line 20 for this filing date before preparing a payment.";
       result.push(entry);
     }
     return result;
@@ -81,7 +85,9 @@ const TaxPayments = (() => {
     if(!balancesDue.length) return;
     const year=data.assembly.year;
     put(box,"h3","Review payments separately");
-    put(box,"p","These figures exclude penalties and interest. Verify late charges, prior payments and scheduled withdrawals with the agency. If your balance changed, use the agency’s current instructions. This page never files, pays or checks payment status.");
+    put(box,"p",(data.business && data.lines.CA568["20"]?
+      "Line 21 includes the "+money(data.lines.CA568["20"])+" you entered for penalties and interest.":
+      "These figures exclude penalties and interest.")+" Verify late charges, prior payments and scheduled withdrawals with the agency. If your balance changed, use the agency’s current instructions. This page never files, pays or checks payment status.");
     if(data.business) put(box,"p","Verify California’s business e-file requirement and any waiver separately. Keep payments for each LLC separate from your household and other businesses.");
     for(const entry of balancesDue) {
       const {rule,kind,amount,due,blocked}=entry, annual=kind===rule.annual?.voucher;
@@ -96,7 +102,7 @@ const TaxPayments = (() => {
       if(blocked) {put(card,"p",blocked);continue;}
       if(annual) {
         put(card,"p","Annual LLC tax · "+money(amount)+" on line "+rule.annual.line+". Pay it separately. "+
-          (due>amount?"The remaining "+money(due-amount)+" is a fee. Check the estimated fee and any penalties. Reconcile the annual payment before preparing another voucher.":""));
+          (due>amount?"The remaining "+money(due-amount)+" is separate. Check the remaining fee, penalties and interest. Reconcile the annual payment before preparing another voucher.":""));
         if(rule.annual.notice) put(card,"p",rule.annual.notice).className="brief";
         reference("Annual tax instructions",rule.annual.instructions);
       }

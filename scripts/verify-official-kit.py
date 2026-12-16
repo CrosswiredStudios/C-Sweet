@@ -214,7 +214,7 @@ const profile={
            activity:"Consulting",product:"Design",code:"541600",caCode:"541600",started:"2021-04-07",caStarted:"2022-06-08"},
   members:data.members.map((alias,i)=>({...contact,name:"Member "+alias,role:i?"otherMember":"manager",ssn:String(123450001+i)}))
 };
-const answers={33:"yes",eligible:"verified",timely:"verified",elect:"verified",notice:"verified"};
+const answers={timing:{date:"2026-03-16",extended:false},33:"yes",eligible:"verified",timely:"verified",elect:"verified",notice:"verified"};
 const generate=(source,person,decision)=>prepare(source,person,{reporting:"none"},undefined,decision);
 assert(!generate(data,profile,undefined).B2);
 assert.throws(()=>generate(data,profile,{...answers,timely:""}),/Schedule B-2/);
@@ -543,6 +543,7 @@ if(data.business) {
 if(checkedBooks(data)) {
     const answers=Object.fromEntries(data.partnershipReview.scheduleB.map(({id})=>[id,"no"]));
     answers["4"]="yes";
+    answers.timing={date:"2026-03-16",extended:false};
     answers.authority="verified";
     answers.scope="verified";
     const representative={first:"Sam",last:"Lake",street:"123 Demo",city:"Fresno",zip:"93701",phone:"5595550100"};
@@ -582,12 +583,22 @@ if(checkedBooks(data)) {
     assert(review({99:"no"},revised)["1065"].some(f=>f.key==="scheduleB4Yes"));
     plan.year++;
     assert.throws(()=>review({},revised),/Regenerate/);
-    const optOut={...answers,33:"yes",authority:"",timely:"verified",eligible:"verified",elect:"verified",notice:"verified"};
+    const optOut={...answers,timing:{date:"2026-03-16",extended:false},33:"yes",authority:"",timely:"verified",eligible:"verified",elect:"verified",notice:"verified"};
     const opts=(federal=optOut,identity=person,ca=undefined)=>prepare(data,identity,{reporting},undefined,federal,ca);
     for(const key of ["timely","eligible","elect","notice"])
         assert.throws(()=>opts({...optOut,[key]:""}),/Schedule B-2/);
     assert.throws(()=>opts(optOut,profile),/Schedule B-2/);
     assert.throws(()=>opts({...answers,elect:"verified"},profile),/audit decision/);
+    const dated=(date,extended)=>opts({...optOut,timing:{date,extended}},null);
+    assert.throws(()=>opts({...optOut,timing:undefined},null),/filing date/);
+    for(const day of ["2025-12-31","2026-02-29","2026-03-16T00:00:00Z",""])
+        assert.throws(()=>dated(day,false),/filing date/);
+    assert.throws(()=>dated("2026-03-17","true"),/filing date/);
+    assert.throws(()=>dated("2026-03-17",false),/Schedule B-2/);
+    assert(dated("2026-09-15",true).B2);
+    assert.throws(()=>dated("2026-09-16",true),/Schedule B-2/);
+    assert(!PartnershipTiming.assess(data,{date:"2026-10-15",extended:true}).afterCalifornia);
+    assert(PartnershipTiming.assess(data,{date:"2026-10-16",extended:true}).afterCalifornia);
     const anonymous=opts(optOut,null);
     assert.equal(anonymous.B2.length,5);
     assert(!JSON.stringify(anonymous).includes("123456789"));
@@ -611,6 +622,11 @@ if(checkedBooks(data)) {
     const over=data.lines.CA568["17"];
     for(const n of [over+1,-1,.1,"0"]) assert.throws(()=>caCase({},n,true),/overpayment/);
     if(data.llcPayments) {
+        const adjust=changes=>californiaSettlement(data,{applied:0,charges:50,chargesVerified:true,...changes}).CA568;
+        assert.throws(()=>adjust({}),/refund and penalties/);
+        const credited=adjust({applied:250,confirmed:true});
+        assert.equal(credited[21],50);
+        assert.equal(credited[19],undefined);
         assert.equal(over,250);
         assert.throws(()=>caCase({},100,false),/confirm/);
         assert(!caCase({},250,true).CA568.some(f=>f.key==="19"));
@@ -1718,6 +1734,8 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False, referen
                 rentals = {"ordinary25": 2, "rental-qbi25": 2, "rental-allocate25": 1}.get(sample, 0)
                 verify_household_2025.verify(target, allocated, reference, rentals, ordinary=sample=="ordinary25",
                                              withholding=(16400, 1750) if corrected else (16500, 1800))
+                if sample == "ordinary25" and not corrected:
+                    verify_household_2025.verify_late_partnerships(target)
             verify_member_receipts(target, forms, sample, data, print_check)
             verify_payroll_forms(target, forms, sample, data, print_check)
             verify_care(target, forms, sample, data, print_check)

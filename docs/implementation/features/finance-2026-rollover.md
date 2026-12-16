@@ -23,6 +23,7 @@ The checked items were reverified December 15, 2026 with TaxPrep 0.47.0 using a 
 
 - [ ] For the 2026 official forms, repeat [the W-2 recovery and corrected household comparison](finance-annual-rules.md#verify-w-2-recovery). The 2026 test currently checks two manually confirmed jobs through the federal wage worksheet.
 - [ ] Check the new [cash accounting loss test](finance-filing.md#cash-accounting-for-a-2025-llc-with-a-loss), member definitions, exceptions and election rules for 2026. Repeat the [linked six-return test](finance-annual-rules.md#2025-household-and-two-llcs) with the new forms, including the combined California supplement for each member. Repeat `ordinary25` without guaranteed payments and check boxes 1, 4a–4c and 14A separately against both filers’ Schedules E and SE.
+- [ ] Check `BusinessAssembly.partnershipFiling.calendar` against the 2027 filing calendar for tax year 2026. Confirm the ordinary and extended deadlines separately, the [election and first K-1 delivery review](finance-filing.md#filing-a-prior-year-llc-return-now), the Form 568 penalty and balance lines and the two California payment vouchers. Run timely and late first filings for both LLCs.
 - [ ] Recheck annual tax on both fixed profit and fixed loss shares. Confirm the new year’s California treatment of a line 18c expense before enabling the [basis and passive sequence](finance-annual-rules.md#annual-tax-on-a-partnership-loss). Run the expense, excess, zero-basis and sign-change scenarios with the new forms.
 
 ## 2. Review changes before copying any 2025 behavior
@@ -127,7 +128,7 @@ The configuration table also compares individual workflows inside the two assemb
 | Inventory | 2025 | 2026 |
 | --- | --- | --- |
 | TaxPrep rule revision | 7 | 1 |
-| Forms revision | 45 | 3 |
+| Forms revision | 46 | 3 |
 | Pinned public sources | 37 | 13 |
 | Partnership interview | reviewed r5 | absent |
 | Official transfer bundle | present | absent |

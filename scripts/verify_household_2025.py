@@ -347,6 +347,7 @@ def example(target, guides):
             archive.write(prefix + (".filled-personal" if key == "home" else ".filled-LLC"), key + "-filled.zip")
             if key != "home":
                 archive.write(prefix + ".filled-K1-01", key + "-member.zip")
+                archive.write(prefix + ".late-LLC", key + "-late.zip")
             for scope, region in (("US", "Federal"), ("CA", "California")):
                 archive.write(prefix + "." + scope + ".pdf", "review/" + key + "-" + region + ".pdf")
     with zipfile.ZipFile(output) as saved:
@@ -354,6 +355,30 @@ def example(target, guides):
         if set(saved.namelist()) != links | {"index.html"} or saved.testzip() is not None:
             raise ValueError("Wrong synthetic example contents")
     return output.getvalue()
+
+
+def verify_late_partnerships(target):
+    """Independently check every populated agency field after first K-1 delivery was delayed."""
+    expected = expectation(False, 2, True, withholding=(16500, 1800))
+    filing_entries(expected, False)
+    count = 0
+    for who, charge in (("north", 33), ("south", 57)):
+        forms = expected[who]
+        del forms["1065"]["c2_6"]
+        forms["1065"]["c2_6[1]"] = "/2"
+        forms["CA568"].update({2005: charge, 2006: charge})
+        prefix = str(target) + ".linked-" + who
+        with zipfile.ZipFile(prefix + ".late-LLC") as pdfs:
+            files = delivery_files(who, False, pdfs.namelist())
+            for doc, fields in forms.items():
+                reader = PdfReader(io.BytesIO(pdfs.read(files[doc])), strict=True)
+                count += check_fields(reader.get_fields(), fields, f"late {who} {doc}")
+        # 3588 is delivered separately from each company's prepared originals.
+        reader = PdfReader(prefix + ".late-payment", strict=True)
+        slots = reader.pages[0]["/Annots"]
+        if len(slots) != 12 or str(slots[-1].get_object().get("/V")) != str(charge):
+            raise ValueError(f"Wrong {who} Form 568 remittance")
+    print(f"Late calendar-year filing · {count} LLC entries and both separate vouchers verified", flush=True)
 
 
 def verify(target, allocated=False, reference=None, rental_count=0, *, ordinary=False, withholding=(16500, 1800)):

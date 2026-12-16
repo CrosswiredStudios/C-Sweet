@@ -270,7 +270,7 @@ def bindings(kind, raw, review):
             for answer in (["No"] if question["action"] == "noOnly" else ["Yes", "No"]):
                 selected = str(options.index(answer)) if options else answer
                 register("ca" + key + answer, name, selected)
-        for key, number in {"10":1035, "18":2003, "19":2004, "21":2006, "dba":3009, "lastReport":3018,
+        for key, number in {"10":1035, "18":2003, "19":2004, "20":2005, "21":2006, "dba":3009, "lastReport":3018,
                             "remitDollars":3019, "remitCents":3020}.items():
             register(key, f"Form 568 - {number}")
         for line, number in [("1",6001), ("14",6045), ("16",6049), ("19b",6057), ("21",6061), ("22",6063)]:
@@ -383,7 +383,7 @@ def payments(profile, maps):
                     raise ValueError("Review annual tax voucher")
                 kinds.append(annual["voucher"])
                 links.append(annual["instructions"])
-                lines.extend([annual["line"], annual["fee"]])
+                lines.extend([annual["line"], annual["fee"], row["charges"]])
             if form == "CA540":
                 epay = row["ePay"]
                 if not 0 < epay["payment"] < epay["liability"]:

@@ -218,6 +218,24 @@ class AnnualPrintOrder(unittest.TestCase):
         self.assertEqual(delivery["withPayment"][-1], "Sacramento, CA 94257-0501")
         self.assertEqual(delivery["withoutPayment"][-1], "Sacramento, CA 94257-0500")
 
+    def test_original_partnership_calendar_and_charge_line(self):
+        from copy import deepcopy
+        calendar = self.profile["BusinessAssembly"]["partnershipFiling"]["calendar"]
+        self.assertEqual([calendar[k] for k in ("regular", "federalExtended", "californiaExtended")],
+                         ["2026-03-16", "2026-09-15", "2026-10-15"])
+        for key, bad in (("method", "guess"), ("regular", "2025-03-16"),
+                         ("federalExtended", "2026-03-16"), ("californiaExtended", "2026-09-31"),
+                         ("federal", "https://www.irs.gov/pub/irs-prior/i1065--2024.pdf#page=30"),
+                         ("california", "https://www.ftb.ca.gov.example.com")):
+            with self.subTest(key=key):
+                draft = deepcopy(self.profile)
+                draft["BusinessAssembly"]["partnershipFiling"]["calendar"][key] = bad
+                with self.assertRaises(ValueError):
+                    validate(draft, True)
+        self.profile["Payments"]["business"][0]["charges"] = "21"
+        with self.assertRaises(ValueError):
+            validate(self.profile, True)
+
     def test_partnership_delivery_binds_edition_and_payment_methods(self):
         from copy import deepcopy
         for key, bad in (("instructions", "https://www.irs.gov/pub/irs-prior/i1065--2024.pdf#page=5"),

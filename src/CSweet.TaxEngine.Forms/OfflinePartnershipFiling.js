@@ -1,3 +1,77 @@
+// Calendar days, independent of UTC and the time of day. An extension is
+// an explicit statement about this partnership, never inferred from a date.
+const PartnershipTiming=(()=>{
+  function today() {
+    const d=new Date();
+    return [d.getFullYear(),d.getMonth()+1,d.getDate()].map(n=>String(n).padStart(2,"0")).join("-");
+  }
+  function assess(data,timing) {
+    const {year,partnershipFiling:{calendar:c}}=data.assembly;
+    const day=timing?.date;
+    if(c?.method!=="domestic-original-v1" || typeof timing?.extended!=="boolean" ||
+       typeof day!=="string" || !/^\d{4}-\d\d-\d\d$/.test(day) || day<=year+"-12-31" ||
+       !Number.isFinite(Date.parse(day)) || new Date(day).toISOString().slice(0,10)!==day)
+      throw Error("Check the intended filing date for the original calendar-year partnership return.");
+    const due=timing.extended?c.federalExtended:c.regular;
+    return {due,late:day>due,afterCalifornia:day>c.californiaExtended};
+  }
+  function verify(data,answers,notice) {
+    if(!answers) return;
+    if(!answers.timing && answers["33"]!=="yes") return;
+    const {late,due}=assess(data,answers.timing);
+    if(!late) return;
+    if(answers["33"]==="yes")
+      throw Error("Schedule B-2 needs a timely return. The filing date is after "+due+". Review question 33 and designate a representative if applicable. Handle special deadline relief separately.");
+    if(answers["4"]==="yes" && (answers.timing.delivered!==true ||
+       notice?.partners?.some(row=>row?.delivery==="attach")))
+      throw Error("Check question 4. Confirm timely delivery to every partner by "+due+". If issuing an initial K-1 late, answer No and review the K-2 and K-3 rules.");
+  }
+  function mount(section,data,put,changed) {
+    const c=data.assembly.partnershipFiling.calendar;
+    const panel=put(section,"fieldset","");
+    put(panel,"legend","Original calendar-year returns");
+    put(panel,"p","Regular deadline "+c.regular+". Federal with a valid extension "+c.federalExtended+
+      ". California with an eligible extension "+c.californiaExtended+". Filing extensions do not extend payment deadlines. Check special relief separately.");
+    const date=put(put(panel,"label","Planned filing date"),"input","");
+    date.type="date";date.id="llcFilingDate";date.autocomplete="off";
+    function check(id,text) {
+      const control=put(put(panel,"label",text),"input","");
+      control.type="checkbox";control.id=id;control.autocomplete="off";
+      return control;
+    }
+    const extended=check("llcExtended","I verified a timely, valid Form 7004 extension for this LLC.");
+    const guidance=put(panel,"p","");
+    guidance.id="llcDeadlines";guidance.setAttribute("aria-live","polite");
+    const delivered=check("llcDelivered","For question 4, I verified every partner already received their K-1 by the federal deadline.");
+    for(const [label,link] of [["IRS election rules",c.federal],["IRS calendar",c.extension],["FTB deadlines",c.california]]) {
+      const a=put(panel,"a",label+" ↗ ");
+      a.href=link;a.target="_blank";a.rel="noopener noreferrer";
+    }
+    function read() {
+      const value={date:date.value,extended:extended.checked,delivered:delivered.checked};
+      const result=assess(data,value);
+      if(value.date<today()) throw Error("Update the planned filing date. Do not use a past date to prepare a new filing.");
+      return {...value,...result};
+    }
+    function refresh() {
+      delivered.checked=false;delivered.parentElement.hidden=true;
+      try {
+        const {late,due,afterCalifornia}=read();
+        delivered.parentElement.hidden=!late || !checkedBooks(data);
+        guidance.textContent=(late?
+          "After "+due+". Do not elect out on Schedule B-2. Review question 33 and the representative. If first furnishing K-1s late, answer No to question 4 and check the domestic K-2/K-3 exception separately. Check for IRS penalties.":
+          "Verify federal submission and K-1 delivery by "+due+".")+
+          (afterCalifornia?" Past the California extended date. Verify penalties and interest on Form 568 line 20 below.":date.value>c.regular?" Check California extension eligibility and unpaid amounts.":"");
+      } catch(e) {guidance.textContent=e.message;}
+    }
+    date.oninput=extended.onchange=()=>{refresh();changed();};
+    function reset() {date.min=date.value=today();extended.checked=false;refresh();}
+    reset();
+    return {read,reset};
+  }
+  return {assess,verify,mount};
+})();
+
 // Plan delivery against the current company copies. This module never accepts
 // personal identifiers, persists acknowledgments or initiates a filing.
 const PartnershipFiling=(()=>{
@@ -9,6 +83,7 @@ const PartnershipFiling=(()=>{
        data.members.length!==data.lines["1065"].members || data.members.length!==data.lines.CA568.members)
       throw Error("Check the LLC, member roster and filing edition.");
     const us=[], ca=[];
+    if(data.checkLlcCharges) ca.push("Verify Form 568 line 20 penalties and interest. Enter a confirmed amount, including zero if appropriate, before relying on line 21.");
     const has=(form,key)=>docs[form].some(row=>row.key===key);
     const answered=(form,key)=>has(form,key+"Yes")!==has(form,key+"No");
     for(const i of data.members.keys()) {
@@ -68,6 +143,7 @@ const PartnershipFiling=(()=>{
       return {address:policy.federal,route:"Original by mail",steps};
     }
     if(plan!=="waiver") return {stop:"Use an authorized electronic filing channel unless an applicable California waiver is confirmed."};
+    if(data.checkLlcCharges) return {stop:"Verify Form 568 line 20 before choosing a payment address."};
     const balance=TaxPayments.balances(data,docs).find(item=>item.rule.form==="CA568");
     if(balance) {
       if(balance.blocked) return {stop:balance.blocked};

@@ -74,7 +74,7 @@ async function checkLinkedReturns(home,docs,person,save) {
                {...address,name:"Other Partner",ssn:"56789012"+index,country:"United States",role:"otherMember"}]
     };
     const no=rows=>Object.fromEntries(rows.map(({id})=>[id,"no"]));
-    const federal={...no(data.partnershipReview.scheduleB),4:"yes",scope:"verified",authority:"verified"};
+    const federal={...no(data.partnershipReview.scheduleB),timing:{date:"2026-03-16",extended:false},4:"yes",scope:"verified",authority:"verified"};
     const ca={...no(data.partnershipReview.form568),scope:"verified",N:"yes",distribution:"verified"};
     const notice={route:"small",scope:true,cutoff:true,
       partners:data.members.map((member,i)=>({member,request:"none",delivery:i?"sent":"attach"}))};
@@ -213,6 +213,48 @@ async function checkLinkedReturns(home,docs,person,save) {
     const sets=TaxPdf.printSets(data,forms,{},pages);
     const suffix=".linked-"+alias;
     const release={compared:true,authorized:true,destination:"1065"};
+    if(sample==="ordinary25") {
+      // First K-1 delivery in December, no applicable deadline relief. Both members
+      // receive notices with this first delivery. Charges are synthetic user inputs.
+      const timing={date:"2026-12-15",extended:true};
+      const late={...federal,timing,4:"no"};
+      const domestic={...notice,route:"domestic",partners:notice.partners.map(r=>({...r,delivery:"attach"}))};
+      const state={answers:ca,applied:0,charges:[33,57][index],chargesVerified:true};
+      const generate=(answers=late,decision=domestic,adjustment=state)=>
+        prepare(data,identity,{reporting:"yes"},undefined,answers,adjustment,undefined,decision);
+      assert.throws(()=>generate({...late,33:"yes",timely:"verified"}),/Schedule B-2/);
+      assert.throws(()=>generate({...late,4:"yes"}),/question 4/);
+      assert.throws(()=>generate({...late,4:"yes",timing:{...timing,delivered:true}}),/question 4/);
+      const earlier={...domestic,partners:domestic.partners.map(r=>({...r,delivery:"sent"}))};
+      assert(generate({...late,4:"yes",timing:{...timing,delivered:true}},earlier)["1065"].some(e=>e.key==="scheduleB4Yes"));
+      assert.throws(()=>generate(late,notice),/question 4/);
+      for(const delta of [{charges:-1},{charges:1.1},{charges:"33"},{charges:100000000},{chargesVerified:false}])
+        assert.throws(()=>generate(late,domestic,{...state,...delta}),/line 20/);
+      const zero=generate(late,domestic,{...state,charges:0});
+      assert(!zero.CA568.some(r=>["20","21"].includes(r.key)));
+      const rows=generate(), settled=californiaPaymentReview(data,{...state,annualVerified:true},timing);
+      assert.match(TaxPayments.balances(californiaPaymentReview(data,state,timing),rows)[0].blocked,/allocation/);
+      for(const key of ["20","21"]) assert.equal(+field(rows,"CA568",key),state.charges);
+      assert.equal(rows.B2,undefined);
+      for(const key of ["K16b","scheduleB4No","scheduleB33No","pr_phone"])
+        assert(rows["1065"].some(r=>r.key===key));
+      assert.deepEqual(PartnershipFiling.openItems(settled,rows,true),{"1065":[],CA568:[]});
+      assert.match(PartnershipFiling.openItems({...data,checkLlcCharges:true},forms,true).CA568.join(),/line 20/);
+      const mail=payment=>PartnershipFiling.route(settled,rows,"CA568","waiver",payment);
+      assert.equal(mail("paper").address.at(-1),"Sacramento, CA 94257-0501");
+      assert.equal(mail("online").address.at(-1),"Sacramento, CA 94257-0500");
+      assert.equal(mail("efile").address,undefined);
+      const payment={method:"efile",phone:identity.signer.phone,confirmed:true,amount:state.charges};
+      const voucher=(input,docs=rows)=>TaxPayments.voucher(input,docs,"CA3588",payment);
+      assert.throws(()=>voucher(data),/latest calculation/);
+      assert.throws(()=>voucher(settled,zero),/latest calculation/);
+      assert.throws(()=>voucher({...settled,checkLlcCharges:true}),/unpaid balance/);
+      await save(suffix+".late-payment",voucher(settled));
+      await save(suffix+".late-LLC",TaxPdf.prepared(settled,rows,{},pages,{...release,destination:"LLC"},domestic));
+      // Charges belong only to the filing LLC. K-1 income, basis and household amounts cannot change.
+      for(const code of ["K1-01","K1-02","CAK1-01","CAK1-02"]) assert.deepEqual(rows[code],forms[code]);
+      assert(!data.lines.CA568["20"] && !data.lines.CA568["21"]);
+    }
     const attachments=(request,items=pages,docs=forms)=>TaxPdf.supporting(data,docs,items,request);
     for(const refusal of [null,{}, {...release,compared:false},{...release,authorized:false},
         {...release,destination:"K1-00"},{...release,destination:"CAK1-01"},{...release,destination:"1065/.."}])

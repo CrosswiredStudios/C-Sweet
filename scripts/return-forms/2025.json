@@ -1,7 +1,7 @@
 {
   "Year": 2025,
   "Schema": 1,
-  "Revision": 45,
+  "Revision": 46,
   "PersonalAssembly": {
     "year": 2025, "revision": 22,
     "memberMatch": {
@@ -187,7 +187,7 @@
     "federalCopyExceptions":["A","B"]
   },
   "BusinessAssembly": {
-    "year": 2025, "revision": 20,
+    "year": 2025, "revision": 21,
     "prepared": {
       "method":"filled-agency-v1", "savedCheck":"stored-zip-v1",
       "federal":{"form":"1065","signaturePage":1},
@@ -214,6 +214,13 @@
     },
     "partnershipFiling": {
       "method": "original-ca-partnership-usps-v1",
+      "calendar": {
+        "method": "domestic-original-v1",
+        "regular": "2026-03-16", "federalExtended": "2026-09-15", "californiaExtended": "2026-10-15",
+        "federal": "https://www.irs.gov/pub/irs-prior/i1065--2025.pdf#page=30",
+        "extension": "https://www.irs.gov/businesses/small-businesses-self-employed/third-quarter-tax-calendar",
+        "california": "https://www.ftb.ca.gov/file/when-to-file/due-dates-business.html"
+      },
       "requiredReturns": 10, "maxPaperPartners": 100,
       "instructions": "https://www.irs.gov/pub/irs-prior/i1065--2025.pdf#page=5",
       "waiver": "https://www.ftb.ca.gov/tax-pros/efile/business-eFile-waiver-request.asp",
@@ -547,7 +554,7 @@
     ],
     "business": [
       {
-        "form": "CA568", "label": "California LLC · Form 568", "due": "21", "tax": "7", "paid": "14", "over": "17",
+        "form": "CA568", "label": "California LLC · Form 568", "due": "21", "charges": "20", "tax": "7", "paid": "14", "over": "17",
         "online": "https://www.ftb.ca.gov/pay/bank-account/",
         "instructions": "https://www.ftb.ca.gov/forms/2025/2025-568-booklet.html",
         "voucher": "CA3588", "mail": "efile",

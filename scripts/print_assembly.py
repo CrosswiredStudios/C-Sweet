@@ -46,9 +46,19 @@ def validate_partnership_filing(profile, rules):
             and policy["waiver"] == "https://www.ftb.ca.gov/tax-pros/efile/business-eFile-waiver-request.asp"
             and all(type(policy[k]) is int and policy[k] > 0 for k in ("requiredReturns", "maxPaperPartners")),
             "Check the partnership filing edition")
+    calendar = policy["calendar"]
+    dates = [calendar[k] for k in ("regular", "federalExtended", "californiaExtended")]
+    require(calendar["method"] == "domestic-original-v1" and
+            all(isinstance(d, str) and date.fromisoformat(d).isoformat() == d and
+                date.fromisoformat(d).year == year+1 for d in dates) and
+            all(d > dates[0] for d in dates[1:]) and
+            calendar["federal"] == f"https://www.irs.gov/pub/irs-prior/i1065--{year}.pdf#page=30" and
+            calendar["extension"].startswith("https://www.irs.gov/") and
+            calendar["california"].startswith("https://www.ftb.ca.gov/"),
+            "Check calendar-year partnership deadlines and election authority")
     require(len(payments["business"]) == 1, "Check business payment coverage")
     ca = payments["business"][0]
-    require(ca["form"] == "CA568" and ca["mail"] == "efile" and ca["due"] == "21"
+    require(ca["form"] == "CA568" and ca["mail"] == "efile" and ca["due"] == "21" and ca["charges"] == "20"
             and ca["annual"]["voucher"] == "CA3522" and ca["voucher"] == "CA3588"
             and ca["instructions"] == rules["activityCodes"]["ftb"], "Check Form 568 payment methods")
     federal = policy["federal"]
