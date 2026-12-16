@@ -691,7 +691,74 @@ const TaxPdf = (() => {
     return choices;
   }
 
-  function printCopy(data, group) {
+  // Keep private entries local. Freeze the printed glyphs at 576 dpi so a
+  // second computer or PDF reader cannot replace the selected typeface.
+  function fixedEntry(family,points,widget,field,value,doc,key) {
+    if(field.state) return tick(widget);
+    const scale=8, canvas=document.createElement("canvas");
+    const w=canvas.width=Math.floor(widget.w*scale), h=canvas.height=Math.floor(widget.h*scale);
+    const ctx=canvas.getContext("2d"), rows=value.split("\n");
+    const fail=()=>{throw Error(doc+" field "+key+" cannot print at the required size. Check the entry or use the original form.");};
+    if(!ctx || field.comb || !w || !h) fail();
+    const type=points*scale+'px "'+family+'", ';
+    for(const [i,line] of rows.entries()) {
+      ctx.font=type+"monospace";
+      const a=ctx.measureText(line);
+      ctx.font=type+"serif";
+      const b=ctx.measureText(line);
+      const gap=w-a.width, x=widget.align===2?gap-scale:widget.align===1?gap/2:scale;
+      const y=h/2+((i-(rows.length-1)/2)*1.08+.29)*points*scale;
+      if(a.width!==b.width || gap<scale || x-a.actualBoundingBoxLeft<1 ||
+         x+a.actualBoundingBoxRight>w-1 || y-a.actualBoundingBoxAscent<1 ||
+         y+a.actualBoundingBoxDescent>h-1) fail();
+      ctx.fillText(line,x,y);
+    }
+    // One opaque bit per printed dot, padded to a byte boundary per row.
+    // Transparent background preserves the lines on the official page.
+    const pixels=ctx.getImageData(0,0,w,h).data, stride=Math.ceil(w/8);
+    const mask=new Uint8Array(stride*h);
+    for(let y=0;y<h;y++) for(let x=0;x<w;x++)
+      if(pixels[4*(y*w+x)+3]>=128) mask[y*stride+(x>>3)]|=128>>(x&7);
+    if(!mask.some(Boolean)) fail();
+    const bits=Array.from(mask,v=>v.toString(16).padStart(2,"0")).join("");
+    return appearance(widget,"q 0 g "+num(w/scale)+" 0 0 "+num(h/scale)+" 0 0 cm\n"+
+      "BI /W "+w+" /H "+h+" /IM true /BPC 1 /D [1 0] /F /AHx ID\n"+bits+">\nEI Q");
+  }
+
+  async function paperK1(data,docs,attachments,request) {
+    const {paperEntry:rule}=data.assembly.partnershipFiling;
+    if(request?.destination!=="1065" || data.centerChoice!=="paper" ||
+       request.plan!==PartnershipPaper.check(data).plan)
+      throw Error("Recheck the Form 1065 paper filing plan.");
+    verifyBusiness(data,docs,attachments,request,false);
+    verifyNonfarmEarnings(data);
+    const group=printSets(data,docs,{},attachments).federal.filter(item=>item.kind==="K1");
+    if(group.length!==data.members.length || group.some((row,i)=>row.doc!==memberCopy("K1",i) ||
+        row.pages.length!==1 || row.pages[0]!==1))
+      throw Error("Recheck the federal K-1 roster.");
+    if(rule?.method!=="local-k1-v1" || rule.postscript!=="HelveticaLTStd-Light" || rule.points!==10)
+      throw Error("Check this edition’s K-1 typography.");
+    const family="K1"+crypto.getRandomValues(new Uint32Array(2)).join("");
+    let face;
+    try {
+      face=new FontFace(family,'local("'+rule.postscript+'")');
+      await face.load();
+      if(face.status!=="loaded") throw Error();
+      document.fonts.add(face);
+    } catch {
+      throw Error("Helvetica Light Standard is unavailable or browser access is blocked. No print PDF was created. Use the blank IRS form or prepare the K-1s separately.");
+    }
+    try {
+      return printCopy(data,group,fixedEntry.bind(null,family,rule.points));
+    } finally {document.fonts.delete(face);}
+  }
+
+  function blankK1(data) {
+    const asset=data.originals.K1;
+    return binary(blank(asset,JSON.parse(atob(asset.plan))));
+  }
+
+  function printCopy(data, group, entryPaint=paint) {
     if(!group.length || !group[0].plan) throw Error("Missing main return.");
     const resources=new Map(), objects=new Map();
     const ref=id=>id+" 0 R";
@@ -730,7 +797,7 @@ const TaxPdf = (() => {
             if(plan.print.pages[number-1]!==null) throw Error("Missing page for "+doc+".");
             continue; // A worksheet retained in the editable originals.
           }
-          placements[index].push({x,y,appearance:write(next++,paint(widget,field,value))});
+          placements[index].push({x,y,appearance:write(next++,entryPaint(widget,field,value,doc,key))});
         }
       }
       pages.forEach((number,index)=>{
@@ -762,5 +829,5 @@ const TaxPdf = (() => {
     const page=PartnerNotice.election(data,docs,i,request);
     return new Blob([statement(page,"member")],{type:"application/pdf"});
   }
-  return {fill,zip,statement,bundle,originals,prepared,comparePrepared,electionNotice,supporting,privateBundle,printSets,printCopy,optionalLossForms,noticePdf};
+  return {fill,zip,statement,bundle,originals,prepared,comparePrepared,electionNotice,supporting,privateBundle,printSets,printCopy,paperK1,blankK1,optionalLossForms,noticePdf};
 })();

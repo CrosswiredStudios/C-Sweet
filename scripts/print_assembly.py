@@ -54,7 +54,9 @@ def validate_partnership_filing(profile, rules):
     require(policy["method"] == "original-ca-partnership-usps-v1" and payments["year"] == year
             and policy["instructions"] == f"https://www.irs.gov/pub/irs-prior/i1065--{year}.pdf#page=5"
             and policy["waiver"] == "https://www.ftb.ca.gov/tax-pros/efile/business-eFile-waiver-request.asp"
-            and isinstance(policy.get("k1Print"), str) and policy["k1Print"].strip()
+            and policy.get("k1Print") == "10-point Helvetica Light Standard"
+            and policy.get("paperEntry") == {"method": "local-k1-v1",
+                                             "postscript": "HelveticaLTStd-Light", "points": 10}
             and all(type(policy[k]) is int and policy[k] > 0 for k in ("requiredReturns", "maxPaperPartners")),
             "Check the partnership filing edition")
     count = policy.get("count")

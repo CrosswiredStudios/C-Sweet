@@ -2162,7 +2162,7 @@ function start() {
       const attachments=attachmentPages(data,p);
       const printGroups=showPrintSets(settlement,docs,!!p,attachments,notice);
       TaxPayments.mount(el("payments"),settlement,docs,put,money,download);
-      if(data.business) PartnershipFiling.mount(el("paperReview"),settlement,docs,!!p,el("payments"),put,printAttachment);
+      if(data.business) PartnershipFiling.mount(el("paperReview"),settlement,docs,!!p,el("payments"),put,printAttachment,attachments,download);
       else PaperReview.mount(el("paperReview"),settlement,docs,printGroups,!!p,el("payments"),put,printAttachment);
       clearRental=RenterCredit.record(el("renterRecord"),data,put,money,printAttachment);
       const bundle=put(el("downloads"),"button","Save all "+(files+attachments.length)+" review PDFs (.zip)");

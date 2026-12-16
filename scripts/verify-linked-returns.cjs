@@ -262,6 +262,14 @@ async function checkLinkedReturns(home,docs,person,save) {
         finalData=californiaPaymentReview(candidate,{...state,annualVerified:true},timing);
         assert.deepEqual(PartnershipFiling.openItems(finalData,finalRows,true),{"1065":[],CA568:[]});
         assert.equal(PartnershipFiling.route(finalData,finalRows,"1065","below","").address.at(-1),"Ogden, UT 84201-0011");
+        const printRequest={...release,destination:"1065",plan:"below"};
+        const print=(d,r,overrides)=>TaxPdf.paperK1(d,r,pages,{...printRequest,...overrides});
+        await assert.rejects(print(settled,rows),/paper filing plan/);
+        await assert.rejects(print(finalData,finalRows,{authorized:false}),/Confirm/);
+        await assert.rejects(print(finalData,finalRows,{plan:"waiver"}),/paper filing plan/);
+        await assert.rejects(print(finalData,rows),/item C/);
+        await assert.rejects(print({...finalData,obligations:null},finalRows),/outstanding/);
+        assert.deepEqual(Buffer.from(TaxPdf.blankK1(finalData)),Buffer.from(finalData.originals.K1.bytes,"base64"));
         assert.equal(PartnershipFiling.route(finalData,finalRows,"CA568","below","").address,undefined);
         for(const code of ["K1-01","K1-02"]) {
           assert.equal(field(finalRows,code,"center"),"Ogden, UT");

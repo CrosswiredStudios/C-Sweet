@@ -109,7 +109,7 @@ const PartnershipPaper=(()=>{
 
   function printNotice(policy) {
     return "Before mailing, use "+policy.k1Print+" for computer entries on each federal K-1. "+
-      "This download uses standard Helvetica and may reduce the size to fit. Prepare compliant K-1s before mailing and match them to the member copies.";
+      "The ordinary review and editable copies use standard Helvetica and may shrink text. Use the separate K-1 paper options in Finish this LLC’s returns. Check all final copies before mailing.";
   }
   function mount(panel,data,choice,put) {
     const {year,partnershipFiling:policy}=data.assembly;
@@ -253,7 +253,7 @@ const PartnershipFiling=(()=>{
       if(plan!==basis.plan) return {stop:"The filing method changed. Review the paper basis again in step 2."};
       steps.push(plan==="below"?"I confirmed the required return count, the California principal office and eligibility to file by mail.":
         "I verified the IRS waiver for this partnership and period and confirmed the California principal office and mailing instructions.");
-      steps.push("I checked that all computer entries on the final federal K-1s use "+policy.k1Print+".");
+      steps.push("I compared each final federal K-1 with its member copy and verified that any computer entries use "+policy.k1Print+".");
       steps.push("I checked all "+data.members.length+" K-1s and the supporting statements against the originals."+
         (docs.B1?" I included Schedule B-1.":"")+
         (docs.B2?" I verified the timely election, attached Schedule B-2 and scheduled partner notices.":""));
@@ -278,7 +278,57 @@ const PartnershipFiling=(()=>{
     return {address:enclosed?policy.withPayment:policy.withoutPayment,route:enclosed?"Payment enclosed":"No payment enclosed",steps};
   }
 
-  function mount(box,data,docs,identified,payments,put,print) {
+  function paperOptions(parent,data,docs,attachments,plan,put,download) {
+    const box=put(parent,"fieldset","");
+    box.id="paperK1";
+    const {year,partnershipFiling:policy}=data.assembly;
+    put(box,"legend","Federal K-1s for paper filing");
+    put(box,"p","Use one final K-1 per partner in place of the review pages. Keep all supporting statements. Do not send the combined file to any member.");
+    put(box,"p","If completing by hand is appropriate, print "+data.members.length+" copies of the blank IRS form. Copy each numbered K-1 separately, including checkboxes and statement references. Compare every entry.");
+    const save=(suffix,get)=>download(year+"-K1-"+suffix+".pdf",()=>new Blob([get()],{type:"application/pdf"}));
+    const blank=put(box,"button","Save blank IRS Schedule K-1");
+    blank.onclick=()=>save("blank",()=>TaxPdf.blankK1(data));
+    put(box,"p","For computer entries, use a licensed local installation of "+policy.k1Print+". This creates only the K-1 pages. Print at actual size and check every page.");
+    const check=label=>{
+      const input=put(put(box,"label",label),"input","");
+      input.type="checkbox";input.autocomplete="off";
+      return input;
+    };
+    const compared=check("I compared the entries with the books and statements.");
+    const authorized=check("I can save private copies for all partners on this device.");
+    const button=put(box,"button","Save all federal K-1 print pages");
+    const status=put(box,"p","");
+    status.setAttribute("role","status");
+    let busy=false, revision=0;
+    function refresh() {
+      revision++;
+      status.textContent="";
+      button.disabled=busy || !compared.checked || !authorized.checked;
+    }
+    compared.onchange=authorized.onchange=refresh;
+    refresh();
+    button.onclick=async()=>{
+      const current=revision;
+      if(button.disabled) return;
+      busy=button.disabled=true;
+      status.textContent="Checking the local font and each entry…";
+      try {
+        const bytes=await TaxPdf.paperK1(data,docs,attachments,{
+          destination:"1065",plan,compared:compared.checked,authorized:authorized.checked});
+        if(box.isConnected && current===revision) {
+          status.textContent="";
+          save("private-print",()=>bytes);
+        }
+      } catch(e) {
+        if(box.isConnected && current===revision) status.textContent=e.message;
+      } finally {
+        busy=false;
+        button.disabled=!compared.checked || !authorized.checked;
+      }
+    };
+  }
+
+  function mount(box,data,docs,identified,payments,put,print,attachments,download) {
     const outstanding=openItems(data,docs,identified);
     const {filingCenter:center,partnershipFiling:policy,year}=data.assembly;
     const title="Finish this LLC’s returns";
@@ -325,7 +375,11 @@ const PartnershipFiling=(()=>{
         if(!select.value) return;
         const info=route(data,docs,form,select.value,method?.value);
         if(info.stop) put(output,"p",info.stop);
-        else PaperReview.confirm(output,data,item,info,title,put,print);
+        else {
+          if(federal && info.address && !outstanding[form].length)
+            paperOptions(output,data,docs,attachments,select.value,put,download);
+          PaperReview.confirm(output,data,item,info,title,put,print);
+        }
       }
       select.onchange=update;
       method?.addEventListener("change",update);

@@ -1,7 +1,7 @@
 {
   "Year": 2025,
   "Schema": 1,
-  "Revision": 49,
+  "Revision": 50,
   "PersonalAssembly": {
     "year": 2025, "revision": 24,
     "memberMatch": {
@@ -187,7 +187,7 @@
     "federalCopyExceptions":["A","B"]
   },
   "BusinessAssembly": {
-    "year": 2025, "revision": 22,
+    "year": 2025, "revision": 23,
     "prepared": {
       "method":"filled-agency-v1", "savedCheck":"stored-zip-v1",
       "federal":{"form":"1065","signaturePage":1},
@@ -223,6 +223,7 @@
       },
       "requiredReturns": 10, "maxPaperPartners": 100,
       "k1Print": "10-point Helvetica Light Standard",
+      "paperEntry": {"method":"local-k1-v1","postscript":"HelveticaLTStd-Light","points":10},
       "count": {
         "method": "federal-required-calendar-v1",
         "regulation": "https://www.govinfo.gov/content/pkg/CFR-2025-title26-vol20/pdf/CFR-2025-title26-vol20-sec301-6011-3.pdf",

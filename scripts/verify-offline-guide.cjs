@@ -2,7 +2,7 @@
 // Playwright and Chromium are optional developer dependencies.
 "use strict";
 const assert = require("node:assert/strict");
-const {readFile} = require("node:fs/promises");
+const {readFile,writeFile} = require("node:fs/promises");
 const {pathToFileURL} = require("node:url");
 const {chromium} = require(process.env.CSWEET_TEST_PLAYWRIGHT || "playwright");
 
@@ -191,6 +191,80 @@ async function federalPaperCounts(page,information) {
     for(const [key,count] of Object.entries({income:1,information,employment:0,excise:0,other:0}))
         await page.locator("#required-"+key).fill(String(count));
 }
+async function verifyPaperK1(page) {
+    const center=page.locator("#centerQuestion select"), review=page.locator("#review");
+    const panel=page.locator("#paperK1");
+    const plan=page.locator('#paperReview [data-form="1065"] select');
+    assert.equal(await panel.count(),0);
+    await center.selectOption("paper");
+    await federalPaperCounts(page,8);
+    await page.locator("#paperVerified").check();
+    await review.click();
+    assert.equal(await page.locator("#error").innerText(),"");
+    await plan.selectOption("required");
+    assert.equal(await panel.count(),0);
+    await plan.selectOption("below");
+    const dir=require("node:path").dirname(process.argv[2]);
+    const blank=await download(page,panel.locator("button").first(),"2025-K1-blank.pdf");
+    await writeFile(dir+"/paper-blank.pdf",blank);
+    const check=panel.locator("input"), button=panel.locator("button").last();
+    await check.first().check();
+    assert(await button.isDisabled());
+    await check.last().check();
+
+    // Never depend on a developer owning the licensed font. Only this synthetic
+    // page supplies a test face via the native browser font API.
+    await page.evaluate(()=>{
+        const native=window.FontFace;
+        window.restoreFace=()=>window.FontFace=native;
+        window.FontFace=function(family,source) {
+            window.requestedFace=source;
+            if(!window.testMode) throw Error();
+            const face=new native(family,'local("Arial")');
+            if(window.testMode==="hold") {
+                const load=face.load.bind(face);
+                face.load=()=>new Promise(resolve=>{window.finishLoad=()=>resolve(load());});
+            }
+            return face;
+        };
+    });
+    const unexpected=[];
+    const capture=file=>unexpected.push(file.suggestedFilename());
+    page.on("download",capture);
+    await button.click();
+    assert.match(await panel.getByRole("status").innerText(),/unavailable/);
+    assert.equal(await page.evaluate(()=>window.requestedFace),'local("HelveticaLTStd-Light")');
+    await page.evaluate(()=>window.testMode="hold");
+    await button.click();
+    await plan.selectOption("sent");
+    assert.equal(await panel.count(),0);
+    await page.evaluate(async()=>{window.finishLoad();await document.fonts.ready;});
+    await plan.selectOption("below");
+    assert(!await check.first().isChecked() && !await check.last().isChecked());
+    await check.first().check();
+    await check.last().check();
+    await page.evaluate(()=>{
+        window.testMode="test";
+        const proto=CanvasRenderingContext2D.prototype, measure=proto.measureText;
+        proto.measureText=function(value){return measure.call(this,value.repeat(100));};
+        window.restoreMetrics=()=>proto.measureText=measure;
+    });
+    await button.click();
+    await panel.getByRole("status").filter({hasText:"cannot print at the required size"}).waitFor();
+    await page.evaluate(()=>window.restoreMetrics());
+    page.off("download",capture);
+    assert.deepEqual(unexpected,[]);
+    const printed=await download(page,button,"2025-K1-private-print.pdf");
+    await writeFile(dir+"/paper-print.pdf",printed);
+    assert.equal(await page.evaluate(()=>{window.restoreFace();return document.fonts.size;}),0);
+    assert(!printed.includes(Buffer.from("123456789").toString("hex")));
+    for(const n of ["01","02"]) await writeFile(dir+"/paper-"+n+".xfdf",await saveForm(page,"K1-"+n));
+    await center.selectOption("electronic");
+    assert.equal(await panel.count(),0);
+    await review.click();
+    assert.equal(await page.locator("#error").innerText(),"");
+}
+
 async function verifyLlcPayment(page,sample) {
     const annual=sample==="annual-due25", kind=annual?"CA3522":"CA3588";
     const card=page.locator('#payments [data-form="CA568"]');
@@ -1569,6 +1643,7 @@ async function verify(page, sample) {
             assert(item.includes("Federal/ObligationX-01-review.pdf"));
             assert(!item.includes(Buffer.from("north@example.org").toString("hex")));
             assert(!item.includes("ObligationX-02"));
+            await verifyPaperK1(page);
             await verifyPrepared(page,true);
             await sheets.locator("summary").click();
             const target=sheets.locator("select"), approve=sheets.locator("input"), final=sheets.locator("button");

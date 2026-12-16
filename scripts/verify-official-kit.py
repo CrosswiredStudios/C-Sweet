@@ -1057,6 +1057,43 @@ def verify_print_artwork(raw, expected, filled, label):
                             right.close()
 
 
+def verify_paper_k1(root, forms, data, render):
+    """Check the actual browser downloads against both federal member transfers."""
+    public = (forms / "f1065sk1.pdf").read_bytes()
+    check((root / "paper-blank.pdf").read_bytes() == public, "Modified federal K-1 blank")
+    raw = (root / "paper-print.pdf").read_bytes()
+    reader = PdfReader(io.BytesIO(raw))
+    check(len(reader.pages) == len(data["members"]) == 2 and not reader.get_fields(),
+          "Expected two fixed K-1 pages")
+    plan = json.loads(base64.b64decode(data["originals"]["K1"]["plan"]))
+    keys = {binding[0]: key for key, binding in data["maps"]["K1"].items()}
+    for i, page in enumerate(reader.pages, 1):
+        values = dict(unpack(et.parse(root / f"paper-{i:02}.xfdf").find(NS+"fields")))
+        check(values[data["maps"]["K1"]["center"][0]] == "Ogden, UT", "K-1 paper center")
+        entries = [plan["fields"][keys[key]] for key in values]
+        widgets = [w for field in entries for w in field["widgets"]]
+        objects = page["/Resources"]["/XObject"]
+        check(len(objects) == 1 + len(widgets), "Missing K-1 print entries")
+        masks = sum(b"/IM true" in obj.get_object().get_data() for name, obj in objects.items() if name != "/Base")
+        check(masks == sum(len(f["widgets"]) for f in entries if not f.get("state")), "K-1 font substitution")
+        if not render:
+            continue
+        import pypdfium2 as pdfium
+        from PIL import ImageChops
+        from contextlib import closing
+        with pdfium.PdfDocument(public) as blank, pdfium.PdfDocument(raw) as printed:
+            with closing(blank[0]) as before, closing(printed[i-1]) as after:
+                opts = dict(scale=3, grayscale=True, optimize_mode="print")
+                with closing(before.render(**opts)) as original, closing(after.render(**opts)) as result:
+                    ink = ImageChops.subtract(original.to_pil(), result.to_pil())
+                    transform = result.get_posconv(after)
+                    for widget in widgets:
+                        _, x, y = widget["position"]
+                        area = transform.to_bitmap(x, y+widget["h"]) + transform.to_bitmap(x+widget["w"], y)
+                        check(ink.crop(area).getextrema()[1] >= 96, "Empty K-1 print area")
+        print("K-1 test face", i, len(widgets), "visible fields", flush=True)
+
+
 def verify_printed(original, output, pages, widgets, doc):
     """Check for new ink at every expected field in PDFium's print renderer."""
     import pypdfium2 as pdfium
@@ -1792,6 +1829,8 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False, referen
                 guide.write_bytes(page.encode("utf-8"))
                 test = Path(__file__).with_name("verify-offline-guide.cjs")
                 subprocess.run(["node", str(test), str(guide), sample], check=True, timeout=60)
+                if sample == "books25":
+                    verify_paper_k1(Path(root), forms, data, print_check)
             if keep_example:
                 example = verify_household_2025.example(target, guides)
             if linked_w2 is not None:

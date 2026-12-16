@@ -282,7 +282,11 @@ class AnnualPrintOrder(unittest.TestCase):
         from copy import deepcopy
         for key, bad in (("instructions", "https://www.irs.gov/pub/irs-prior/i1065--2024.pdf#page=5"),
                          ("waiver", "https://example.com"), ("maxPaperPartners", 0), ("requiredReturns", True),
-                         ("k1Print", " "),
+                         ("k1Print", " "), ("paperEntry", None),
+                         ("paperEntry", dict(self.profile["BusinessAssembly"]["partnershipFiling"]["paperEntry"],
+                                             postscript="Helvetica")),
+                         ("paperEntry", dict(self.profile["BusinessAssembly"]["partnershipFiling"]["paperEntry"],
+                                             points=9)),
                          ("withPayment", self.profile["BusinessAssembly"]["partnershipFiling"]["withoutPayment"])):
             with self.subTest(key=key):
                 draft = deepcopy(self.profile)
