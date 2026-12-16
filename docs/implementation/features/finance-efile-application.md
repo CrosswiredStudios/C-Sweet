@@ -88,6 +88,14 @@ Optional `Checks` apply only to cases expected to pass schema validation. `Progr
 
 Use paths relative to the root, in the profile namespace, up to 16 levels deep. Every path must resolve to one explicit amount with at most two decimal places. Duplicate references within one comparison, missing values, repeated amounts at the same path and malformed numbers invalidate the run. Each case supports 64 comparisons with at most 32 terms each. Use separate fixtures for structures with repeating paths. The output reports counts and failing indices only.
 
+## Rehearse the 2025 household and LLCs locally
+
+Use `CSweet.TaxFilingService` 0.3.0 and TaxPrep 0.45.0 with synthetic files only. Run `scripts/Test-Release.ps1` in the service repository with the 2025 [annual run](finance-annual-rules.md) directory as `-PacketDirectory2025`. Include the linked Windows OCR cases. Use `-PacketDirectory` for the separate 2026 draft checks. The service README has the commands to review all six simulations manually.
+
+* `LinkedJourney.PhotoToLinkedLlcAndHouseholdReceipts` starts at the preparer's chat callback with scripted image recognition. It confirms the W-2, imports two members through their preview replies, reviews two rentals and checks the resulting numeric and member records against the supplied annual run. The service gets only the projected amounts and opaque IDs. Check three pairs of federal and California receipts, including both household approvals after restart.
+* `LinkedJourney.CorrectedMemberCannotReuseLinkedSnapshotOrStageHouseholdAfterRejection` checks changed member allocations, an incorrect recipient and a rejected LLC. Dependent cases must stay on hold. The simulator cannot detect a correction outside the selected files.
+* For a new year, verify the local member mapping, amount reconciliation, rejected cases and restart tests before enabling the edition in `LinkedPlan`. The year-specific comparison is separate from staging and consent. A simulation does not exercise the actual agency schemas, signature process or communications tests.
+
 ## Production boundary
 
 Before accepting a real return, complete protected identity intake, final form generation, full rule execution and signature collection outside chat. Bind review and authorization to the exact return bytes and responsible signer. Invalidate approval on edits. Require a separate decision for payments. Store submission intent, stable identifier and dispatch record atomically. Test interrupted requests, unknown status, duplicate acknowledgements, rejections, corrected returns and restart recovery. Resolve uncertain status with the agency before retrying. Keep separate acknowledgements for every entity, individual, federal and state submission. Never infer acceptance from a local check or a portal visit.
