@@ -59,6 +59,50 @@ public sealed partial class BankAccountsRenderingTests
                 await renderer.Click(proposal, "Review W-2 confirmation");
                 Assert.True(renderer.HasInput(chat.Id, "confirm w2"));
             }
+            async Task<int> WageForm(string answer) =>
+                renderer.Child<FinanceWageEntry>(await Render(answer)).Id;
+
+            const string review = "Review W-2 boxes";
+            int entry = await WageForm(FormReply("entry-upload25", Step("upload")));
+            await renderer.Select(entry, 0, "41000.36", "oninput");
+            await renderer.Select(entry, 1, "500.29", "oninput");
+            Assert.True(renderer.Disabled(entry, review));
+            await renderer.Select(entry, 0, "CA");
+            await renderer.Select(entry, 2, "41000.36", "oninput");
+            await renderer.Select(entry, 3, "150.251", "oninput");
+            Assert.True(renderer.Disabled(entry, review));
+            await renderer.Select(entry, 3, "150.25", "oninput");
+            await renderer.Click(entry, review);
+            Assert.True(renderer.HasInput(chat.Id, "w2 enter 2025 41000.36 500.29 CA 41000.36 150.25"));
+
+            const string example = "confirm w2 abcdefghijklmnop";
+            string pending = FormReply("entry-approval25", Step(example).Replace("Question",
+                $"Proposal only. 2025 W-2 · box 1 41,000.36 USD · box 2 500.29 USD\nUse “{example}” to accept."));
+            string action = pending.Split("Next field · ")[^1].Trim();
+            int consent = await Render(pending);
+            await renderer.Click(consent, "Review W-2 confirmation");
+            Assert.True(renderer.HasInput(chat.Id, action));
+            Assert.False(renderer.HasChild<FinanceTaxInterview>(await renderer.RenderTools(chat.Instance, pending.Replace("Next field · " + action, "Next field · confirm w2 abcdefghabcdefgh"))));
+            Assert.False(renderer.HasChild<FinanceTaxInterview>(await renderer.RenderTools(chat.Instance, pending.Replace(action, action + " discard"))));
+            Assert.False(renderer.HasChild<FinanceTaxInterview>(await renderer.RenderTools(chat.Instance, pending.Replace("personal 2025", "personal 2026"))));
+            Assert.False(renderer.HasChild<FinanceTaxInterview>(await renderer.RenderTools(chat.Instance, pending.Replace("personal 2025", "business 2025"))));
+            int correction = renderer.Child<FinanceWageEntry>(consent).Id;
+            await renderer.Select(correction, 0, "41000", "oninput");
+            await renderer.Select(correction, 1, "500", "oninput");
+            await renderer.Select(correction, 0, "none");
+            await renderer.Click(correction, review);
+            Assert.True(renderer.HasInput(chat.Id, "w2 correct 2025 41000 500 none"));
+
+            string numbered = FormReply("entry-replace25", Step("w2 replace").Replace("W-2s 0/?",
+                "### Confirmed wage statements\nW-2 1 · 2025 W-2\nW-2 2 · 2025 W-2\nW-2s 2/2"));
+            int replace = await WageForm(numbered);
+            await renderer.Select(replace, 0, "CA");
+            string[] boxes = ["2", "34000.36", "500.29", "34000.36", "150.25"];
+            for (int i = 0; i < boxes.Length; i++) await renderer.Select(replace, i, boxes[i], "oninput");
+            await renderer.Click(replace, review);
+            Assert.True(renderer.HasInput(chat.Id, "w2 replace 2 2025 34000.36 500.29 CA 34000.36 150.25"));
+            Assert.False(renderer.HasChild<FinanceTaxInterview>(await renderer.RenderTools(chat.Instance, Step("w2 replace"))));
+
             int rental = await Render(FormReply("rental25", Step("add rental")));
             await renderer.Select(rental, 0, "Loft", "oninput");
             await renderer.Click(rental, "Review answer");

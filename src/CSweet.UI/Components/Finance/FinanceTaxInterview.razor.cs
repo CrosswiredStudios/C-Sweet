@@ -13,6 +13,8 @@ public partial class FinanceTaxInterview
 
     [Parameter] public string[] RentalAliases { get; set; } = [];
     private readonly string[] _rentalDecisions = ["", "", ""];
+    private const string WagePattern = @"\Aconfirm (?:distinct )?w2 [a-p]{16}\z";
+    private bool EditedWage => Personal && Year is 2025 or 2026 && Regex.IsMatch(Field, WagePattern);
     private const string QbiConfirmation = @"\Aqbi confirm (gross|rentals) [0-9a-f]{12}\z";
 
     internal static string[] RentalOptions(string answer)
@@ -42,6 +44,17 @@ public partial class FinanceTaxInterview
             lines.Count(l => l.StartsWith(marker, StringComparison.Ordinal)) != 1) return null;
         var field = lines[^1][marker.Length..];
         if (field.Length > 80) return null;
+        if (field.StartsWith("confirm w2 ", StringComparison.Ordinal) || field.StartsWith("confirm distinct w2 ", StringComparison.Ordinal))
+        {
+            if (title is not ("personal 2025" or "personal 2026") || !Regex.IsMatch(field, WagePattern)) return null;
+            string year = title[^4..];
+            return lines.Count(l => l.StartsWith("Proposal only. ", StringComparison.Ordinal)) == 1 &&
+                lines.Any(l => l.Contains($"{year} W-2 · box 1 ", StringComparison.Ordinal)) &&
+                lines.Count(l => l.Contains($"Use “{field}” to accept.", StringComparison.Ordinal)) == 1 ? field : null;
+        }
+        if (field == "w2 replace")
+            return title is "personal 2025" or "personal 2026" && lines[2] == "### Confirmed wage statements" &&
+                lines[3].StartsWith("W-2 1 · ", StringComparison.Ordinal) ? field : null;
         if (field.StartsWith("k1 ", StringComparison.Ordinal) && field.Split(' ').ElementAtOrDefault(3) is "preview" or "import")
         {
             if (title != "personal 2025") return null;
@@ -119,7 +132,7 @@ public partial class FinanceTaxInterview
 
     private (string Label, int Lower, int Upper)? Count => Field switch
     {
-        "jobs" => ("W-2 images", 0, 16),
+        "jobs" => ("W-2 statements", 0, 16),
         "properties" => ("Direct rentals", 0, 8),
         "k1s" => ("K-1 forms received", 0, 24),
         "members" => ("Members receiving K-1s", 2, 32),
@@ -144,6 +157,7 @@ public partial class FinanceTaxInterview
     {
         "records" => "records checked",
         "distinct w2" => "confirm distinct w2",
+        _ when EditedWage => Field,
         "confirm w2" or "family confirm" or "qbi confirm" => Field,
         _ when Personal && Year == 2025 && Regex.IsMatch(Field, QbiConfirmation) => Field,
         _ when Year == 2025 && Personal && Regex.IsMatch(Field, @"\Apassive (manual|confirm [0-9a-f]{12})\z") => Field,

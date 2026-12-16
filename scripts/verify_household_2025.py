@@ -17,7 +17,7 @@ def dollars(amount):
     return int(D(amount).quantize(D(1), rounding=ROUND_HALF_UP))
 
 
-def expectation(allocated=False, rental_count=0, ordinary=False):
+def expectation(allocated=False, rental_count=0, ordinary=False, *, withholding=(16500, 1800)):
     # North and South are two independent cash businesses. No inventory.
     # In the allocated case the first member is the same adult in both LLCs.
     result = {}
@@ -67,7 +67,8 @@ def expectation(allocated=False, rental_count=0, ordinary=False):
                 carry.append((income, net, addition))
 
     result["home"] = home = {}
-    wages, withheld, ca_withheld = 120000, 16500, 1800
+    wages = 120000
+    withheld, ca_withheld = withholding
     properties, deductions, se_tax, adjustments, businesses, qbi = 0, 0, 0, 0, 0, []
     schedule = home["E"] = {}
     for i, (letter, adult, ss_wages) in enumerate([("A", "primary", wages), ("B", "spouse", 0)]):
@@ -309,8 +310,8 @@ def check_fields(fields, expected, label, reference=None):
     return len(actual)
 
 
-def verify(target, allocated=False, reference=None, rental_count=0, *, ordinary=False):
-    expected = expectation(allocated, rental_count, ordinary)
+def verify(target, allocated=False, reference=None, rental_count=0, *, ordinary=False, withholding=(16500, 1800)):
+    expected = expectation(allocated, rental_count, ordinary, withholding=withholding)
     filing_entries(expected, allocated)
     for i in range(rental_count):
         name, owner = [("Birch Rentals", "123-45-6789"), ("Loft Rentals", "234-56-7890")][2-rental_count+i]

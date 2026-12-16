@@ -1660,6 +1660,10 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False, referen
             import verify_installments
             verify_installments.verify_2025(data["assembly"]["installments"])
         label = sample
+        # Same two LLCs and household. Only the confirmed W-2 withholding changed.
+        corrected = sample == "ordinary-corrected25"
+        if corrected:
+            sample = "ordinary25"
         roster = sample == "roster25"
         electing = sample == "election25" or roster
         check(("B2" in data["originals"]) == data["business"], "B-2 template scope")
@@ -1681,7 +1685,7 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False, referen
                         page_text = source.read("Start.html").decode()
                         payload = re.search(r'<script type="application/json" id="source">([^<]+)</script>', page_text).group(1)
                         Path(str(target) + "." + peer).write_text(payload, encoding="utf-8")
-            result = subprocess.run(["node", str(runner), str(target), sample], input=raw, text=True, encoding="utf-8",
+            result = subprocess.run(["node", str(runner), str(target), label], input=raw, text=True, encoding="utf-8",
                                     capture_output=True, timeout=30)
             check(result.returncode == 0, f"{sample} offline checks: {result.stderr[-1200:]}")
             transfers = json.loads(result.stdout)
@@ -1698,7 +1702,8 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False, referen
                 verify_linked_returns(target, forms, print_check, allocated, jar)
                 import verify_household_2025
                 rentals = {"ordinary25": 2, "rental-qbi25": 2, "rental-allocate25": 1}.get(sample, 0)
-                verify_household_2025.verify(target, allocated, reference, rentals, ordinary=sample=="ordinary25")
+                verify_household_2025.verify(target, allocated, reference, rentals, ordinary=sample=="ordinary25",
+                                             withholding=(16400, 1750) if corrected else (16500, 1800))
             verify_member_receipts(target, forms, sample, data, print_check)
             verify_payroll_forms(target, forms, sample, data, print_check)
             verify_care(target, forms, sample, data, print_check)
@@ -2530,7 +2535,7 @@ if __name__ == "__main__":
             logging.getLogger("pypdfium2._helpers.document").setLevel(logging.ERROR)
     if opts.pdfbox:
         check(hashlib.sha512(opts.pdfbox.read_bytes()).hexdigest() == PDFBOX_SHA512, "Unrecognized PDFBox binary")
-    samples = ["ordinary25","rental-qbi25","rental-allocate25","rental-qbi-loss25","allocate25","allocate-south25","direct-loss25","direct-same25","direct-split25","direct-cancel25","direct-small25","direct-zero25","direct-exempt25","loss-earned25","loss-exempt25","expense-llc25","expense-family25","expense-full25","expense-excess25","expense-zero25","expense-turn25","expense-profit25","four-loss25","five-loss25","ca-five-loss25","covered-loss25","split-mixed25","split-state25","split-us25","split-higher25","split-closing25","state-prior25","federal-prior25","only-ca25","only-us25","combined25","mixed25","offset25","annual-north25","annual-south25","annual-household25","service-north25","service-south25","service-household25","zero-investment25","interest-surtax25","phased-credit25","reduced-credit25","surtaxes25","withheld25","operating25","payroll-credit25","payroll-extension25","payroll-household25","installments25","annual-due25","fee-due25","care25","care-low25","workpay25","tips25","overtime25","bank-cents25","high-cents25","bank25", "bank-loss25", "bank-threshold25", "high-131499-25", "high-131500-25", "high-180000-25", "fees25", "ca-only25", "both-itemized25", "federal-only25", "neither25", "roster25","election25","extension25", "estimates25", "rounded-payments25", "wages25", "family25", "single25", "household25", "qbi25", "north25", "south25", "loss25", "prior25", "released25", "partner-prior25", "members25", "payroll25", "earnings25", "cap25", "improvements25", "statement25", "books25", "negative-llc25", "basis25", "basis-0-25", "basis-3000-25", "basis-5000-25"] + (["ocr-workpay25","ocr-bank25", "ocr-itemized25", "ocr-family25", "ocr-activity25", "ocr-earnings25", "ocr-improvements25", "ocr-prior25", "ocr-basis25", "ocr-estimates25"] if opts.windows_ocr else [])
+    samples = ["ordinary25","ordinary-corrected25","rental-qbi25","rental-allocate25","rental-qbi-loss25","allocate25","allocate-south25","direct-loss25","direct-same25","direct-split25","direct-cancel25","direct-small25","direct-zero25","direct-exempt25","loss-earned25","loss-exempt25","expense-llc25","expense-family25","expense-full25","expense-excess25","expense-zero25","expense-turn25","expense-profit25","four-loss25","five-loss25","ca-five-loss25","covered-loss25","split-mixed25","split-state25","split-us25","split-higher25","split-closing25","state-prior25","federal-prior25","only-ca25","only-us25","combined25","mixed25","offset25","annual-north25","annual-south25","annual-household25","service-north25","service-south25","service-household25","zero-investment25","interest-surtax25","phased-credit25","reduced-credit25","surtaxes25","withheld25","operating25","payroll-credit25","payroll-extension25","payroll-household25","installments25","annual-due25","fee-due25","care25","care-low25","workpay25","tips25","overtime25","bank-cents25","high-cents25","bank25", "bank-loss25", "bank-threshold25", "high-131499-25", "high-131500-25", "high-180000-25", "fees25", "ca-only25", "both-itemized25", "federal-only25", "neither25", "roster25","election25","extension25", "estimates25", "rounded-payments25", "wages25", "family25", "single25", "household25", "qbi25", "north25", "south25", "loss25", "prior25", "released25", "partner-prior25", "members25", "payroll25", "earnings25", "cap25", "improvements25", "statement25", "books25", "negative-llc25", "basis25", "basis-0-25", "basis-3000-25", "basis-5000-25"] + (["ocr-workpay25","ocr-bank25", "ocr-itemized25", "ocr-family25", "ocr-activity25", "ocr-earnings25", "ocr-improvements25", "ocr-prior25", "ocr-basis25", "ocr-estimates25"] if opts.windows_ocr else [])
     if opts.windows_ocr:
         for key in ("north", "south", "household"):
             base = f"annual-{key}25.txt"

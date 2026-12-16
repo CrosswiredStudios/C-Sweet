@@ -3,7 +3,8 @@
 async function checkLinkedReturns(home,docs,person,save) {
   const sample=process.argv[3];
   const allocated=["allocate25","rental-allocate25"].includes(sample);
-  const ordinary=sample==="ordinary25";
+  const corrected=sample==="ordinary-corrected25";
+  const ordinary=sample==="ordinary25" || corrected;
   if(!ordinary && !allocated && !["annual-household25","rental-qbi25"].includes(sample)) return;
   const fs=require("node:fs");
   assert.deepEqual(home.owners,["north:primary",allocated?"south:primary":"south:spouse"]);
@@ -334,7 +335,7 @@ async function checkLinkedReturns(home,docs,person,save) {
   assert.equal(partnerships + +entry("E","26"),+entry("1040","8"));
   assert.equal(caAddition,+entry("CAAdj","I5C"));
   assert.equal(+entry("1040","11b")+caAddition,+entry("CA540","17"));
-  assert.deepEqual([+entry("1040","37"),+entry("CA540","114")],ordinary?[113,4409]:[sample==="rental-qbi25"?1859:sample==="rental-allocate25"?2409:2959,4841]);
+  assert.deepEqual([+entry("1040","37"),+entry("CA540","114")],corrected?[213,4459]:ordinary?[113,4409]:[sample==="rental-qbi25"?1859:sample==="rental-allocate25"?2409:2959,4841]);
   if(ordinary || sample.startsWith("rental-")) {
     assert.deepEqual(home.rentalQbi,[!allocated,true]);
     assert.equal(+entry("1040","13a"),ordinary?9461:allocated?6890:9390);

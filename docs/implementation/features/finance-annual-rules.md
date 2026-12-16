@@ -34,7 +34,7 @@ The release case checks one California household and two California partnerships
 
 `checkLinkedReturns` in `scripts/verify-linked-returns.cjs` supplies matching fictional private identities and explicit decisions to the three offline kits. It checks ownership, distinct EINs, income, service payments, self-employment, QBI, California additions, rental depreciation and balances. `verify_linked_returns` in `scripts/verify-official-kit.py` reopens the additional LLC files, checks the visible fields against the originals, compares each recipient's combined supplement with its entity copy and inspects both print sets. The annual verifier runs both `annual-household25` and `allocate25`. Previously the attachment limit rejected eight detail lines when an annual tax adjustment and member receipts appeared together. `statementInk` allows the combined layout with four amounts and checks the footer boundary. Regenerate older affected kits from reviewed records.
 
-Run the full photo case on Windows with PowerShell 7, the prerequisites below and TaxPrep 0.45.1.
+Run the full photo case on Windows with PowerShell 7, the prerequisites below and TaxPrep 0.46.0.
 
 ```powershell
 ./scripts/Test-TaxEdition.ps1 -Year 2025 -TaxPrepRoot ../CSweet.Agent.Finance.TaxPrep -DownloadPublicForms -WindowsOcr -Browser -PrintCheck
@@ -138,11 +138,19 @@ In `ordinary25` the two businesses each incur $9,000 of rent and pay no guarante
 * Each rental nets $12,500 after $5,500 of first-year depreciation. The businesses contribute $15,000 and $14,000 including service payments. In the baseline only the operating businesses qualify for the deduction. The rental scenarios above make additional explicit eligibility assumptions. See [Publication 946](https://www.irs.gov/pub/irs-prior/p946--2025.pdf), [Schedule SE](https://www.irs.gov/pub/irs-prior/i1040se--2025.pdf) and [Form 8995](https://www.irs.gov/pub/irs-prior/i8995--2025.pdf).
 * Reconcile federal AGI of $171,951 and California AGI of $172,911. After withholding, the example shows $2,959 federal and $4,841 California due before any penalties or interest. Check [the federal computation worksheet, section B](https://www.irs.gov/pub/irs-prior/i1040gi--2025.pdf#page=80), [540 instructions](https://www.ftb.ca.gov/forms/2025/2025-540-instructions.html) and [rate schedule Y](https://www.ftb.ca.gov/forms/2025/2025-540-tax-rate-schedules.pdf).
 
-The 2025 release run with TaxPrep 0.45.1 and Finance forms revision 43 verified 113 synthetic kits and 61 browser journeys. The agent suite passed 551 cases and the Finance suite passed 236. The five six-return comparisons include `ordinary25`, which checked 1,148 populated entries, including 108 household entries against the independent calculator under the rounding convention above. The separate PDFBox import and re-export passed for this household and both businesses. Two live vision cases and the 2026 photo scenario were skipped in the 2025 run. The separate 2026 run exercised the 2026 photo scenario. The two live cases require a configured provider.
+The TaxPrep 0.46.0 run with Finance forms revision 43 verified 114 synthetic kits and 62 browser journeys. With both years’ fixed Windows OCR fixtures active together, 555 agent tests and 236 Finance tests passed. The two live vision tests require a configured model and were skipped. Six comparisons cover all six returns in each household. The original and corrected two-earner examples each checked 1,148 populated PDF entries. Five scenarios also checked household amounts against OpenTaxSolver, including 108 entries in `ordinary25`. The corrected scenario uses separate expected withholding amounts in `verify_household_2025.expectation`. The earlier 0.45.1 run also checked PDFBox import and re-export for the original household and both businesses.
 
 Before treating any 2025 example as fileable, compare all six returns with an independently prepared set based on the same inputs. Check every required answer, election, attachment and signature location, including any unfilled boxes, against the edition instructions. Retain differences and explain any intentional omissions. Verify the filing route separately for each form and jurisdiction using the [household](finance-filing.md#paper-filing-checklist-for-a-california-household) and [partnership](finance-filing.md#finish-this-llcs-returns) instructions. Track [transmission approvals](finance-efile-application.md) separately.
 
 This is a preparation regression. The production guide still requires private human entry and review for each return. The test supplies decisions programmatically. It cannot prove completeness for someone else's facts, establish a filing channel or substitute for an independently prepared comparison.
+
+### Verify W-2 recovery
+
+With TaxPrep 0.46.0, `WageEntryRecoversFailedPhotoCorrectsTwoJobsAndProducesCaliforniaForms` supplies the real interview replies to `FinanceWorkspaceGuidedInterviewStagesOnlyReviewedAnswersForMatchingCase`. The latter uses the Finance chat renderer. The annual run compares the corrected `entry-final25` draft byte for byte with the two-photo `single25` draft before building its kit.
+
+`MemberImport2025OrdinarySharesReachBothSpousesWithoutGuaranteedPayments` also corrects the completed household. Reducing withholding by $100 federal and $50 California should change the respective balances from $113 to $213 and $4,409 to $4,459. Recheck Schedule E and member earnings for exact equality after generating the new kit. Keep `ordinary25` unchanged as the original for the independent comparison.
+
+During rollover, check the year’s W-2 box meanings and state rows, then exercise `ReturnFile.EnterWage`, `FinanceWageEntry` and `FinanceTaxInterview.ReadField` for the enabled edition. Retain the prior edition and test stale approvals across versions. The typed path uses the same confirmed statements, rules and form checks as the photo path.
 
 ## Updating a year
 
@@ -399,7 +407,7 @@ The [2025 household walkthrough](finance-filing.md#medicare-and-investment-incom
 
 ## Testing the 2025 transfer
 
-Use TaxPrep 0.45.1 with this client. `scripts/build-official-kit.py` consumes the same pinned 2025 files including Schedule EIC, Schedule 3 and Schedule B-2 and checks the agent table digests. After reviewing a new edition, regenerate the original form resource separately, inspect each widget and update `ReturnForms2026.OfficialPin` only after verification. Use `--check` for read-only comparison.
+Use TaxPrep 0.46.0 with this client. `scripts/build-official-kit.py` consumes the same pinned 2025 files including Schedule EIC, Schedule 3 and Schedule B-2 and checks the agent table digests. After reviewing a new edition, regenerate the original form resource separately, inspect each widget and update `ReturnForms2026.OfficialPin` only after verification. Use `--check` for read-only comparison.
 
 ```powershell
 python scripts/build-official-kit.py artifacts/public-forms/2025 ../CSweet.Agent.Finance.TaxPrep --check

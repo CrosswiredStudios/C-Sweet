@@ -174,6 +174,9 @@ public sealed partial class BankAccountsRenderingTests
     public void Finance2025OfficialKitUsesOriginalFormsAndOfflineInputs(string sample, int count)
     {
         var reply = Reply2025(sample);
+        // The corrected entry journey and two-photo journey must reach the identical forms payload.
+        if (sample == "single25" && Environment.GetEnvironmentVariable("CSWEET_TEST_PACKET_DIR") is { Length: > 0 })
+            Assert.Equal(reply, FormReply("entry-final25", ""));
         var bytes = ReturnForms2026.CreateOfficialTransfer("personal 2025", reply);
         using var zip = new ZipArchive(new MemoryStream(bytes));
         Assert.Equal(count, zip.Entries.Count);

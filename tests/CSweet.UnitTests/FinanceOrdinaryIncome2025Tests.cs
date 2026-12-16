@@ -66,5 +66,16 @@ public sealed partial class BankAccountsRenderingTests
         Assert.Equal(9461, forms.GetProperty("1040").GetProperty("13a").GetInt32());
         Assert.Equal(113, forms.GetProperty("1040").GetProperty("37").GetInt32());
         Assert.Equal(4409, forms.GetProperty("CA540").GetProperty("114").GetInt32());
+
+        if (Environment.GetEnvironmentVariable("CSWEET_TEST_PACKET_DIR") is { Length: > 0 })
+        {
+            var revised = ServiceKit("personal 2025", "ordinary-corrected25", FormReply("ordinary-corrected25", ""));
+            CheckFilledSet(revised, "1040", 2, "CA540", 6);
+            var updated = revised.GetProperty("lines");
+            Assert.Equal(213, updated.GetProperty("1040").GetProperty("37").GetInt32());
+            Assert.Equal(4459, updated.GetProperty("CA540").GetProperty("114").GetInt32());
+            Assert.True(JsonElement.DeepEquals(forms.GetProperty("E"), updated.GetProperty("E")));
+            Assert.True(JsonElement.DeepEquals(household.GetProperty("memberEarnings"), revised.GetProperty("memberEarnings")));
+        }
     }
 }
