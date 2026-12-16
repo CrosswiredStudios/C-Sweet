@@ -28,14 +28,14 @@ const checkArchives=async(data,docs,person)=>{
     async function save(suffix,file) {
         fs.writeFileSync(process.argv[2]+suffix,Buffer.from(await file.arrayBuffer()));
     }
-    await checkLinkedReturns(data,docs,person,save);
+    const linkedActivities=await checkLinkedReturns(data,docs,person,save);
     checkDependents(data,person);
     await checkSocialSecurity(data,person,save);
     await checkMemberReceipts(data,person,save);
     checkInstallments(data);
     await checkResidence(data,person,save);
     await checkCare(data,person,save);
-    await checkMinimumTax(data,person,save);
+    await checkMinimumTax(data,person,save,linkedActivities);
     await checkRefund(data,docs,save);
     await checkPayments(data,docs,person,save);
     await save("",TaxPdf.bundle(data,docs,pages));
@@ -1617,7 +1617,7 @@ def verify_care(target, forms, sample, data, print_check):
 
 
 def verify_minimum_tax(target, forms, sample, data, print_check):
-    if sample not in ("single25", "family25", "bank25", "improvements25"):
+    if sample not in ("single25", "family25", "bank25", "improvements25", "annual-household25"):
         return
     target = Path(str(target) + ".amt")
     transfers = json.loads(Path(str(target) + ".json").read_text(encoding="utf-8"))
@@ -1651,6 +1651,17 @@ def verify_minimum_tax(target, forms, sample, data, print_check):
             fields = {k.split(".")[-1]: v.get("/V", "") for k, v in pdf.get_fields().items()}
             for name, value in expected.items():
                 check(fields[name] == str(value), f"Minimum tax transfer {key} {name}")
+    if sample == "annual-household25":
+        # Additional exercise only for this variant. Verify the actual saved
+        # values using agency names independent of the profile and JS writer.
+        for key, expected in {
+            "CAP": {"540P-1012": 120000, "540P-1031": 52911, "540P-2004": 240000,
+                    "540P-2005": 123667, "540P-2007": 8143, "540P-2008": 7897, "540P-2009": 246},
+            "CA540": {"540_form_3007": 246, "540_form_3010": 6887, "540_form_5006": 5087},
+        }.items():
+            fields = PdfReader(io.BytesIO(filled[key]), strict=True).get_fields()
+            for name, value in expected.items():
+                check(str(fields[name]["/V"]) == str(value), f"Linked minimum tax transfer {key} {name}")
     verify_print_sets(target, sample + "-amt", data, transfers, filled, print_check)
     print(sample, "minimum tax settlement and attachments verified")
 

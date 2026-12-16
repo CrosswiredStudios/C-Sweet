@@ -1,6 +1,6 @@
 // Exercise the private step against the actual client packet. All stock
 // option amounts and business figures below are synthetic test inputs.
-async function checkMinimumTax(base,person,save) {
+async function checkMinimumTax(base,person,save,linkedActivities) {
   if(base.business) {
     assert.equal(base.supplemental,null);
     assert.throws(()=>MinimumTax.calculate(base,[]));
@@ -15,7 +15,7 @@ async function checkMinimumTax(base,person,save) {
   assert.deepEqual(Object.keys(regular.data.originals),Object.keys(base.originals));
   assert(!base.supplemental.S2===!!base.lines.S2);
   const scenarios={
-    single25:700000, family25:90000, bank25:100000, improvements25:150000
+    single25:700000, family25:90000, bank25:100000, improvements25:150000, "annual-household25":120000
   };
   if(base.lines.E) {
     assert.throws(()=>MinimumTax.calculate(base,[]),/business income/);
@@ -50,12 +50,17 @@ async function checkMinimumTax(base,person,save) {
   }
   if(sample==="workpay25") assert.equal(regular.us["4"],52000);
   if(!Object.hasOwn(scenarios,sample)) return;
-  const trade=sample==="improvements25"?{kind:"owned",receipts:"75000",income:"10000"}:none;
+  const trade=linkedActivities??(sample==="improvements25"?{kind:"owned",receipts:"75000",income:"10000"}:none);
   const {data,ca,us}=project(scenarios[sample],trade);
   const f=data.lines["1040"], c=data.lines.CA540, s=data.lines.S2;
   assert.throws(()=>MinimumTax.calculate(data,[],trade),/original/);
   assert.deepEqual([f["17"],s["2"],s["3"]],[us["11"],us["11"],us["11"]]);
   assert.equal(c["61"],ca["26"]);
+  if(sample==="annual-household25") {
+    assert.equal(trade.kind,"activities");
+    assert.deepEqual([ca["17"],ca["21"],ca["26"],c["64"],c["114"]],[52911,240000,246,6887,5087]);
+    assert.equal(us["11"],19385);
+  }
   if(sample==="single25") {
     assert.deepEqual([us["4"],us["5"],us["7"],us["11"]],[775001,50937,197956,190001]);
     assert.deepEqual([ca["22"],ca["24"],ca["26"]],[0,54250,51322]);

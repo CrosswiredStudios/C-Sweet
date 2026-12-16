@@ -218,6 +218,10 @@ def validate_minimum_tax(profile, rules):
                 require(type(value) is int and 0 < value <= 10000, "Check rate in basis points")
         require(rule["phaseoutBps"] > 0, "Missing phaseout")
     us, ca = policy["federal"], policy["california"]
+    require(ca["businessExclusion"] == {
+        "method": "positive-schedule-e-v1", "rent": "3", "net": "21", "partnership": "32",
+        "annualAdjustment": "I5C", "seDeduction": "15", "businessLine": "17"
+    }, "Check the reviewed Schedule P business exclusion lines")
     require(type(us["firstBand"]) is int and 0 < us["firstBand"] <= 10000000 and
             us["lowBps"] <= us["highBps"] and ca["rateBps"] and ca["medicalBps"] and
             type(ca["receiptsBelow"]) is int and 0 < ca["receiptsBelow"] <= 10000000 and

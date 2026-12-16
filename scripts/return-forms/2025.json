@@ -1,9 +1,9 @@
 {
   "Year": 2025,
   "Schema": 1,
-  "Revision": 51,
+  "Revision": 52,
   "PersonalAssembly": {
-    "year": 2025, "revision": 25,
+    "year": 2025, "revision": 26,
     "memberMatch": {
       "method": "positive-ordinary-statements-v5",
       "federal": "K1", "california": "CAK1",
@@ -140,6 +140,11 @@
         "source":"https://www.ftb.ca.gov/forms/2025/2025-540-p-instructions.html",
         "single":{"exemption":92749,"phaseout":347808,"itemizedLimit":252203},
         "joint":{"exemption":123667,"phaseout":463745,"itemizedLimit":504411},
+        "businessExclusion": {
+          "method":"positive-schedule-e-v1",
+          "rent":"3", "net":"21", "partnership":"32", "annualAdjustment":"I5C",
+          "seDeduction":"15", "businessLine":"17"
+        },
         "phaseoutBps":2500, "rateBps":700, "medicalBps":250, "receiptsBelow":1000000
       }
     },

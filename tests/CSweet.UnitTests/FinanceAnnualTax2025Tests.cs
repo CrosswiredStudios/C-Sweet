@@ -381,6 +381,16 @@ public sealed partial class BankAccountsRenderingTests
         Assert.False(lines.TryGetProperty("A", out _));
         Amount("1040", "11b", 171951);
         Amount("1040", "37", 2959);
+        // California business exclusion starts from the two actual Schedule E
+        // activities and the household deduction, never the QBI total.
+        var policy = kit.GetProperty("assembly").GetProperty("minimumTax").GetProperty("california");
+        Assert.Equal("positive-schedule-e-v1", policy.GetProperty("businessExclusion").GetProperty("method").GetString());
+        Amount("E", "A3", 24000);
+        Amount("E", "B3", 24000);
+        Amount("E", "A21", 12500);
+        Amount("E", "B21", 12500);
+        Amount("E", "32", 29000);
+        Amount("S1", "15", 2049);
         Amount("CAAdj", "I5", 54000);
         Amount("CAAdj", "I5C", 960);
         Amount("CAAdj", "I10C", 960);

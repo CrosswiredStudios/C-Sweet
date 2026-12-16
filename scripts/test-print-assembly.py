@@ -609,6 +609,14 @@ class AnnualPrintOrder(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate(self.profile)
 
+    def test_schedule_p_activity_lines(self):
+        links = self.rules["minimumTax"]["california"]["businessExclusion"]
+        for key in links:
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "Schedule P business"):
+                profile = json.loads(json.dumps(self.profile))
+                profile["PersonalAssembly"]["minimumTax"]["california"]["businessExclusion"][key] = "future"
+                validate(profile)
+
     def test_minimum_tax_destination(self):
         self.profile["MinimumTaxFields"]["CAP"]["26"] = [2, 7]
         with self.assertRaises(ValueError):

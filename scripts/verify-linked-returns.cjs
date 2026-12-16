@@ -35,6 +35,7 @@ async function checkLinkedReturns(home,docs,person,save) {
   const seen=new Set();
   let lastCompany, lastMember;
   let caAddition=0,partnerships=0;
+  const receipts=new Map();
   for(const [index,pair] of home.owners.entries()) {
     const [alias,recipient]=pair.split(":");
     const raw=JSON.parse(fs.readFileSync(process.argv[2]+"."+alias,"utf8"));
@@ -347,7 +348,9 @@ async function checkLinkedReturns(home,docs,person,save) {
     // where two different K-1s refer to the same adult and use one Schedule SE.
     const read=(file,adult=owner.ssn,kit=home)=>MemberMatch.compare(kit,index,adult,file);
     const distribution={ordinary:12000,addition:480,contributed:1200,increase:0,cash:3600,code:ordinary?"A":"F",deemed:120};
-    assert.deepEqual(await read(packet),{name:identity.company.name,ein:identity.company.ein,receipts:1800000,gross:18000,obligations:480,distribution});
+    const compared=await read(packet);
+    receipts.set(index,compared.receipts);
+    assert.deepEqual(compared,{name:identity.company.name,ein:identity.company.ein,receipts:1800000,gross:18000,obligations:480,distribution});
     const {federal:usBasis,california:caBasis}=MemberBasis.calculate(distribution,"6600","6500");
     assert.deepEqual(usBasis,{opening:6600,contributed:1200,increase:0,income:12000,before:19800,cash:3600,
       deemed:120,expense:0,excess:0,closing:16080,covered:true});
@@ -521,6 +524,26 @@ async function checkLinkedReturns(home,docs,person,save) {
   assert.equal(partnerships,+entry("E","32"));
   assert.equal(partnerships + +entry("E","26"),+entry("1040","8"));
   assert.equal(caAddition,+entry("CAAdj","I5C"));
+  // Use the two real, independently matched member packets. The California
+  // business decision for each rental is separate from federal section 199A.
+  const trade={kind:"activities",receipts,include:["yes","yes"]};
+  const project=(review,base=home)=>MinimumTax.calculate(base,[],review).ca;
+  const excluded=ordinary?48264:52911;
+  assert.equal(project(trade)["17"],excluded);
+  assert.equal(project({...trade,include:["yes","no"]})["17"],excluded-12500);
+  assert.equal(project({...trade,include:["no","no"]})["17"],excluded-25000);
+  for(const include of [[],["yes"],["yes",""],["no","maybe"]])
+    assert.throws(()=>project({...trade,include}),/each rental/);
+  assert.throws(()=>project({...trade,receipts:new Map([[0,1800000]])}),/confirm each/);
+  for(const [extra,expected] of [[0,0],[-1,excluded]]) {
+    const exact=new Map([[0,1800000],[1,93400000+extra]]);
+    assert.equal(project({...trade,receipts:exact})["17"],expected);
+  }
+  for(const [form,key] of [["CAAdj","I5C"],["E","32"],["S1","15"],["E","A21"]]) {
+    const stale=structuredClone(home);
+    stale.lines[form][key]++;
+    assert.throws(()=>project(trade,stale),/confirm each/);
+  }
   assert.equal(+entry("1040","11b")+caAddition,+entry("CA540","17"));
   assert.deepEqual([+entry("1040","37"),+entry("CA540","114")],corrected?[213,4459]:ordinary?[113,4409]:[sample==="rental-qbi25"?1859:sample==="rental-allocate25"?2409:2959,4841]);
   if(ordinary || sample.startsWith("rental-")) {
@@ -529,4 +552,5 @@ async function checkLinkedReturns(home,docs,person,save) {
     assert.equal(+entry("8995","B3"),+entry("E",allocated?"B21":"A21"));
     if(!allocated) assert.equal(+entry("8995","B4"),+entry("E","B21"));
   }
+  return trade;
 }

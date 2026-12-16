@@ -2217,14 +2217,45 @@ async function verifyMatchedBusinesses(page,sample) {
         assert.match(await row.innerText(),i?/California closing basis \$15,880/:/California closing basis \$15,980/);
         await accept.check();
     }
+    const field=id=>page.locator("#"+id);
+    await field("amtTrade").selectOption("activities");
+    const viewport=page.viewportSize();
+    await page.setViewportSize({width:390,height:925});
+    for(const key of ["amtRental0","amtRental1"]) {
+        const rect=await field(key).boundingBox();
+        assert(rect && rect.width>=220 && rect.x>=0 && rect.x+rect.width<=390);
+    }
+    await page.setViewportSize(viewport);
+    assert(await field("amtVerified").isDisabled());
+    await field("amtRental0").selectOption("yes");
+    assert(await field("amtVerified").isDisabled());
+    await field("amtRental1").selectOption("no");
+    const mixed=sample==="ordinary25"?"$35,764.00":"$40,411.00";
+    const both=sample==="ordinary25"?"$48,264.00":"$52,911.00";
+    assert((await field("minimumTax").innerText()).includes("Household receipts $60,000.00 · Taxable business income "+mixed));
+    await field("amtVerified").check();
+    await field("acceptMinimum").check();
+    await field("amtRental1").selectOption("yes");
+    assert(!await field("acceptMinimum").isChecked());
+    assert(!await field("amtVerified").isChecked());
+    assert((await field("minimumTax").innerText()).includes("Household receipts $84,000.00 · Taxable business income "+both));
+    await field("amtVerified").check();
+    assert((await field("minimumTax").innerText()).includes("California business exclusion "+both));
+    await rows.nth(1).getByRole("checkbox").uncheck();
+    assert(await field("amtVerified").isDisabled());
+    assert(!await field("amtVerified").isChecked());
+    await rows.nth(1).getByRole("checkbox").check();
+    await field("amtVerified").check();
+    for(const id of ["acceptMinimum","acceptCare"]) await field(id).check();
     await page.locator("#review").click();
     assert.equal(await page.locator("#error").innerText(),"");
     const reference=require("node:path").join(require("node:path").dirname(process.argv[2]),"review.zip.filled-personal");
     await verifyPrepared(page,false,require("node:fs").readFileSync(reference));
     // Use each recipient's line 20c amount once, including after switching
     // from a combined amount to the private itemized receipts review.
-    const field=id=>page.locator("#"+id);
     await field("amtTrade").selectOption("owned");
+    assert(!await field("amtVerified").isChecked());
+    assert.equal(await field("amtRental0").inputValue(),"");
     await field("amtItemize").check();
     for(const i of [0,1]) {
         assert.equal(await field("amtSource"+i).inputValue(),"18000.00");

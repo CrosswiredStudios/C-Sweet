@@ -88,6 +88,7 @@ For each row, confirm the agency sources, interview questions, calculation and l
 - [ ] **Guaranteed payments for services** · Follow the [annual service payment checks](finance-annual-rules.md#annual-service-payment-checks). Recheck 2026 boxes 4, 14 and 19, federal and California expense lines, both capital reconciliations and the section 199A exclusions. Verify two separate spouse transfers, one member without a payment and a correction. Keep unreviewed service or capital payments outside the official transfer.
 - [ ] **LLC and recipient copies** · Recheck `BusinessAssembly.supportingSheets` with the 2026 instructions and [separate statement tests](finance-annual-rules.md#separate-llc-and-recipient-copies). Compare both LLC packets and every member copy. Reject stale facts, incorrect recipients, missing confirmations and outstanding items.
 - [ ] **Operating expenses** · Follow the [annual attachment checks](finance-annual-rules.md#annual-attachment-checks). Verify both years’ federal and state source lines and any different treatment. Test a full category list, an expense replacement, a missing statement, and a zero total. Confirm the two statements print with the correct entities and stay out of member downloads.
+- [ ] **Schedule P business income** · Review `minimumTax.california.businessExclusion` against the [annual minimum tax checks](finance-annual-rules.md#minimum-tax-for-2025-california-residents). Reconcile income and adjustments across Schedule E, Schedule 1, Schedule SE, Schedule CA and the two California K-1s. Verify the receipts limit, independent rental decisions, attributable deductions, worksheet-only case and saved Schedule P with tax due. Clear approval after a member or rental change.
 - [ ] **Member receipts** · Follow the [annual California member receipts review](finance-annual-rules.md#annual-california-member-receipts-review). Check both K-1 columns, field formatting, interest rules, zone disclosures and each recipient’s statement. Carry one share per owner to the household with two rentals. Test a joint return one cent below, at and above the 2026 Schedule P threshold. Keep the new workflow off until the year’s forms and instructions are verified.
 - [ ] **California** · Review [FTB forms by year](https://www.ftb.ca.gov/forms/). Complete Form 540, California adjustments, Form 568, member schedules, fee and annual tax. Verify e-file obligations, any waiver and paper attachment rules.
 - [ ] **Home and renter’s credit** · Follow the [annual residence review](finance-annual-rules.md#annual-residence-and-credit-review). Verify when to ask about the 2025 resident return, physical address, suffixes and prior names. Recheck 2026 AGI cutoffs, rent period, homeowner exemptions, Schedule P ordering and tax after care credits. Test blank and changed addresses, the separate private record and federal copy privacy.
@@ -134,7 +135,7 @@ The configuration table also compares individual workflows inside the two assemb
 | Inventory | 2025 | 2026 |
 | --- | --- | --- |
 | TaxPrep rule revision | 7 | 1 |
-| Forms revision | 51 | 3 |
+| Forms revision | 52 | 3 |
 | Pinned public sources | 37 | 13 |
 | Partnership interview | reviewed r5 | absent |
 | Official transfer bundle | present | absent |
