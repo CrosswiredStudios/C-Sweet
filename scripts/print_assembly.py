@@ -27,6 +27,16 @@ def validate_postal(profile, rules):
         require(len(match) == 1 and rule["form"] == form and rule["route"] == route and
                 rule["line"] == match[0]["due"] and rule["withCheck"] == check and
                 rule["voucher"] == match[0]["voucher"] == voucher, "Check postal balance routing")
+        if form == "CA540":
+            late = match[0]["late"]
+            dates = [late[k] for k in ("paymentDate", "extended")]
+            require(late["method"] == "resident-interest-v1" and
+                    [late[k] for k in ("line", "credit", "remaining", "before", "refund")] ==
+                    ["112", "98", "99", "111", "115"] and
+                    all(isinstance(d, str) and date.fromisoformat(d).isoformat() == d and
+                        date.fromisoformat(d).year == year+1 for d in dates) and dates[0] < dates[1] and
+                    match[0]["instructions"] == f"https://www.ftb.ca.gov/forms/{year}/{year}-540-instructions.html",
+                    "Check Form 540 interest, deadlines and final balance")
         require(all(rule[k].startswith("https://" + host + "/") and "?" not in rule[k]
                     for k in ("instructions", "source")) and str(year) in rule["instructions"],
                 "Check postal instructions and year")

@@ -325,6 +325,19 @@ class AnnualPrintOrder(unittest.TestCase):
             plan = self.profile[group]["prepared"]
             self.assertEqual(tuple(plan[region]["signaturePage"] for region in ("federal", "california")), expected)
 
+    def test_resident_interest_and_payment_edition(self):
+        from copy import deepcopy
+        late = self.profile["Payments"]["personal"][1]["late"]
+        self.assertEqual((late["paymentDate"], late["extended"]), ("2026-04-15", "2026-10-15"))
+        for key, bad in (("line", "113"), ("credit", "99"), ("refund", "114"),
+                         ("paymentDate", "2025-04-15"), ("extended", "2026-04-15"),
+                         ("paymentDate", "2026-04-31"), ("method", "other")):
+            with self.subTest(key=key):
+                draft = deepcopy(self.profile)
+                draft["Payments"]["personal"][1]["late"][key] = bad
+                with self.assertRaises(ValueError):
+                    validate(draft, False)
+
     def test_rejects_unsupported_postal_terms(self):
         rule = self.profile["PersonalAssembly"]["postal"]["forms"][1]
         for key, value in [("route","enclosure"), ("line","37"), ("withCheck","efile"),

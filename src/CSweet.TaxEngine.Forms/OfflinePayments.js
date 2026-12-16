@@ -19,9 +19,21 @@ const TaxPayments = (() => {
         return +value;
       };
       const tax=line(rule.tax), paid=line(rule.paid), due=line(rule.due,true), over=line(rule.over,true);
-      const charges=rule.charges?line(rule.charges,true):0;
-      const credit=charges?line("18",true):0;
-      if(tax-paid+charges!==due-over || (over && due && (!charges || credit!==over))) throw Error("Reconcile the balance on "+rule.label+".");
+      // A verified Form 540 charge changes the final payment or deposit,
+      // never the original overpayment or the amount applied to next year.
+      if(rule.late && (line(rule.late.line,true)>0 || field(rows,"113")!==undefined)) {
+        const p=rule.late;
+        const prior=line(p.before,true), credit=line(p.credit,true), remaining=line(p.remaining,true);
+        const refund=line(p.refund,true), interest=line(p.line);
+        if(p.method!=="resident-interest-v1" || field(rows,"113")!==undefined ||
+           tax-paid!==prior-over || (prior && over) || over!==credit+remaining ||
+           due-refund!==prior+interest-remaining || (due && refund))
+          throw Error("Reconcile Form 540 lines 98, 99 and 111–115 before choosing a payment or refund.");
+      } else {
+        const charges=rule.charges?line(rule.charges,true):0;
+        const credit=charges?line("18",true):0;
+        if(tax-paid+charges!==due-over || (over && due && (!charges || credit!==over))) throw Error("Reconcile the balance on "+rule.label+".");
+      }
       if(!due) continue;
       const entry={rule,tax,due,amount:due,kind:rule.voucher};
       if(rule.annual) {
@@ -87,6 +99,8 @@ const TaxPayments = (() => {
     put(box,"h3","Review payments separately");
     put(box,"p",(data.business && data.lines.CA568["20"]?
       "Line 21 includes the "+money(data.lines.CA568["20"])+" you entered for penalties and interest.":
+      data.lines.CA540?.["112"]?
+      "California includes the "+money(data.lines.CA540["112"])+" in charges entered on Form 540 line 112. Federal figures exclude late charges.":
       "These figures exclude penalties and interest.")+" Verify late charges, prior payments and scheduled withdrawals with the agency. If your balance changed, use the agency’s current instructions. This page never files, pays or checks payment status.");
     if(data.business) put(box,"p","Verify California’s business e-file requirement and any waiver separately. Keep payments for each LLC separate from your household and other businesses.");
     for(const entry of balancesDue) {

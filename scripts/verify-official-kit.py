@@ -1735,7 +1735,25 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False, referen
                 verify_household_2025.verify(target, allocated, reference, rentals, ordinary=sample=="ordinary25",
                                              withholding=(16400, 1750) if corrected else (16500, 1800))
                 if sample == "ordinary25" and not corrected:
-                    verify_household_2025.verify_late_partnerships(target)
+                    def confirm_fields(binary, fields, doc, count):
+                        # The independent household benchmark has already compared all
+                        # filled fields. PDFBox reads the same saved bytes via XFDF.
+                        values = {}
+                        for name, field in fields.items():
+                            value = field.get("/V")
+                            if value is None or str(value) == "":
+                                continue
+                            if field.get("/FT") == "/Btn":
+                                if str(value) == "/Off":
+                                    continue
+                                value = str(value).removeprefix("/")
+                                if "/Opt" in field:
+                                    value = field["/Opt"][int(value)]
+                            values[name] = str(value)
+                        check(len(values) == count, "Incomplete second reader comparison")
+                        reexport(saved_jar, binary, values, fields, doc)
+                        print("PDFBox verified late original", doc, count, flush=True)
+                    verify_household_2025.verify_late_household(target, confirm_fields if saved_jar else None)
             verify_member_receipts(target, forms, sample, data, print_check)
             verify_payroll_forms(target, forms, sample, data, print_check)
             verify_care(target, forms, sample, data, print_check)

@@ -313,7 +313,7 @@ def bindings(kind, raw, review):
                                 unit=1016, city=1018, state=1019, zip=1020, dob=1024, spouseDob=1025,
                                 repeatName=2001, repeatSsn=2002).items():
             register(key, f"540_form_{number}")
-        for key, number in {47:3005, 91:3019, 92:3022, 93:3023, 95:3025, 98:4003, 99:4004, 111:5002,
+        for key, number in {47:3005, 91:3019, 92:3022, 93:3023, 95:3025, 98:4003, 99:4004, 111:5002, 112:5003,
                             114:5006, 115:5007}.items():
             register(str(key), f"540_form_{number}")
         for key, number in dict(table=2026, rate=2027, coverage=3021).items():
@@ -385,6 +385,7 @@ def payments(profile, maps):
                 links.append(annual["instructions"])
                 lines.extend([annual["line"], annual["fee"], row["charges"]])
             if form == "CA540":
+                lines.extend(row["late"][k] for k in ("line", "credit", "remaining", "before", "refund"))
                 epay = row["ePay"]
                 if not 0 < epay["payment"] < epay["liability"]:
                     raise ValueError("Review electronic payment thresholds")

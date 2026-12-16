@@ -1,9 +1,9 @@
 {
   "Year": 2025,
   "Schema": 1,
-  "Revision": 46,
+  "Revision": 47,
   "PersonalAssembly": {
-    "year": 2025, "revision": 22,
+    "year": 2025, "revision": 23,
     "memberMatch": {
       "method": "positive-ordinary-statements-v4",
       "federal": "K1", "california": "CAK1",
@@ -547,6 +547,10 @@
         "online": "https://www.ftb.ca.gov/pay/bank-account/",
         "instructions": "https://www.ftb.ca.gov/forms/2025/2025-540-instructions.html",
         "voucher": "CA3582", "mail": "efile",
+        "late": {
+          "method": "resident-interest-v1", "line": "112", "credit": "98", "remaining": "99",
+          "before": "111", "refund": "115", "paymentDate": "2026-04-15", "extended": "2026-10-15"
+        },
         "ePay": {"payment": 20000, "liability": 80000, "instructions": "https://www.ftb.ca.gov/pay/mandatory-e-pay.html"},
         "memo": "Pay Franchise Tax Board. Write your SSN or ITIN and “2025 FTB 3582”. Detach the voucher and enclose the check without staples. Use the address on the voucher.",
         "paper": "For paper Form 540, omit FTB 3582. Pay Franchise Tax Board. Include your SSN or ITIN and “2025 Form 540”. Enclose payment with your return without staples. Use the with-payment address in the Form 540 instructions."

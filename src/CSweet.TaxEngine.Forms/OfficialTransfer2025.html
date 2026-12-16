@@ -699,8 +699,10 @@ function applyToNextYear(data, choice) {
 
 function refundChoices(data, box, put, money) {
   const fed=data.lines["1040"]["34"]||0, ca=data.lines.CA540["97"]||0;
-  if(!fed && !ca) return null;
+  const rule=data.payments.find(row=>row.form==="CA540"), policy=rule?.late;
+  if(policy?.method!=="resident-interest-v1") throw Error("Check Form 540 payment instructions.");
   const group=put(box,"fieldset","");
+  group.hidden=!fed && !ca;
   put(group,"legend","Apply part of the overpayment to 2026");
   const summary=put(box,"p","");
   summary.setAttribute("aria-live","polite");
@@ -722,21 +724,44 @@ function refundChoices(data, box, put, money) {
   }
   const federal=amount("Federal line 36",fed,"applyFederal");
   const california=amount("California line 98",ca,"applyCalifornia");
+  const panel=put(box,"fieldset","");
+  put(panel,"legend","California · Form 540 line "+policy.line);
+  put(panel,"p","Check late payment and filing charges for this household. The usual payment deadline was "+
+    policy.paymentDate+" and the extended filing deadline was "+policy.extended+". Check any special relief.");
+  put(panel,"p","Include only verified California interest, late filing and late payment penalties for the planned payment date. Exclude IRS and LLC charges. Review estimated tax separately on line 113. If you must attach Form 5805 or 5805F, complete that step and update the totals before paying.");
+  const instructions=put(panel,"a","Check the FTB instructions for lines 112–115 ↗");
+  instructions.href=rule.instructions;instructions.target="_blank";instructions.rel="noopener noreferrer";
+  const charge=put(put(panel,"label","Line 112 in whole dollars · Leave blank if completing separately"),"input","");
+  charge.id="caInterest";charge.autocomplete="off";charge.inputMode="numeric";
+  const verified=put(put(panel,"label","I verified these charges for the payment date."),"input","");
+  verified.id="caInterestVerified";verified.type="checkbox";verified.autocomplete="off";
+  charge.addEventListener("input",update);
   function read(input) {
     if(!input || input.value==="") return 0;
     if(!/^(0|[1-9][0-9]{0,7})$/.test(input.value)) throw Error("Use whole dollars only. Leave blank to request the full refund.");
     return Number(input.value);
   }
-  const choice=()=>({federal:read(federal),california:read(california),confirmed:confirm.checked});
+  const choice=()=>{
+    if(!/^(0|[1-9]\d{0,7})?$/.test(charge.value)) throw Error("Use whole dollars on Form 540 line 112.");
+    return {federal:read(federal),california:read(california),confirmed:confirm.checked,
+      charges:charge.value===""?undefined:Number(charge.value),chargesVerified:verified.checked};
+  };
   function update() {
+    verified.checked=false;
+    verified.parentElement.hidden=charge.value==="";
     confirm.checked=false;
     confirmLabel.hidden=true;
     try {
       const next=choice();
-      const lines=applyToNextYear(data,{...next,confirmed:true});
+      const lines=HouseholdTax.finalBalances(data,{...next,confirmed:true,chargesVerified:true});
       const items=[];
       if(fed) items.push("Federal "+money(next.federal)+" applied · "+money(lines["1040"]["35a"])+" refund");
-      if(ca) items.push("California "+money(next.california)+" applied · "+money(lines.CA540["115"])+" refund");
+      if(ca || next.charges!==undefined) {
+        const final=lines.CA540;
+        const result=final[rule.due]?money(final[rule.due])+" due":money(final[policy.refund]||0)+" refund";
+        items.push("California "+(ca?money(next.california)+" applied · ":"")+
+          (next.charges!==undefined?money(next.charges)+" charges · ":"")+result);
+      }
       summary.textContent=items.join(" / ");
       confirmLabel.hidden=!next.federal && !next.california;
     } catch(error) {summary.textContent=error.message;}
@@ -744,6 +769,7 @@ function refundChoices(data, box, put, money) {
   return {choice,reset() {
     if(federal) federal.value="";
     if(california) california.value="";
+    charge.value="";
     update();
   }};
 }
@@ -757,7 +783,8 @@ function prepare(data, person, paymentReview, election, answers, state, family, 
     docs[doc].push({key, name:field[0], value:value === true ? field[1] : String(value)});
   };
   const owners=data.business ? ownershipReview(data,family,state) : [];
-  let lines=data.business && state ? californiaSettlement(data,state) : applyToNextYear(data,election);
+  let lines=data.business ? (state?californiaSettlement(data,state):applyToNextYear(data,election))
+    : HouseholdTax.finalBalances(data,election);
   if(owners.length) lines={...lines,B1:Object.fromEntries(owners.map(({pct},i)=>["percent"+i,pct]))};
   for (const [doc, entries] of Object.entries(lines)) {
     docs[doc] = [];
@@ -2105,10 +2132,11 @@ function start() {
       const state=stateChecks?.read(p);
       const timing=businessChecks?.timing();
       const notice=noticeReview?.read();
-      const source=dependents ? {...data,childReview:dependents.read()} : data;
-      const docs=prepare(source,p,{reporting:paymentReporting?.value,other:otherLabel?.value},elections?.choice(),businessChecks?.answers(),state,relatives?.read(p),notice);
-      // The voucher and mailing decisions must use the very same settlement as the PDF.
-      const settlement=state?californiaPaymentReview(data,state,timing):data;
+      const choice=elections?.choice();
+      // Use one household projection for the PDFs, payment, deposit and mailing decisions.
+      const settlement=state?californiaPaymentReview(data,state,timing):{...data,lines:HouseholdTax.finalBalances(data,choice)};
+      const source=data.business?data:(dependents?{...settlement,childReview:dependents.read()}:settlement);
+      const docs=prepare(source,p,{reporting:paymentReporting?.value,other:otherLabel?.value},undefined,businessChecks?.answers(),state,relatives?.read(p),notice);
       if(state) {
         if(state.charges!==undefined) put(el("downloads"),"strong","California LLC · Penalties and interest "+money(state.charges)+
           " · Line 21 due "+money(settlement.lines.CA568["21"]||0));
@@ -2125,14 +2153,14 @@ function start() {
           "Question 33 · No. "+(p?"Check the representative’s details on page 4.":"Complete the designation on page 4."))+
           " Verify all six pages. Keep the complete roster private.");
       }
-      if(elections && (elections.choice().federal || elections.choice().california))
+      if(choice && (choice.federal || choice.california || choice.charges!==undefined))
         put(el("downloads"),"strong",el("refundChoices").querySelector("p").textContent);
       put(el("downloads"),"p",p?"Includes the private identity details you entered.":"Identity omitted. Complete all required identity fields before signing.");
       const attachments=attachmentPages(data,p);
       const printGroups=showPrintSets(settlement,docs,!!p,attachments,notice);
       TaxPayments.mount(el("payments"),settlement,docs,put,money,download);
       if(data.business) PartnershipFiling.mount(el("paperReview"),settlement,docs,!!p,el("payments"),put,printAttachment);
-      else PaperReview.mount(el("paperReview"),data,docs,printGroups,!!p,el("payments"),put,printAttachment);
+      else PaperReview.mount(el("paperReview"),settlement,docs,printGroups,!!p,el("payments"),put,printAttachment);
       clearRental=RenterCredit.record(el("renterRecord"),data,put,money,printAttachment);
       const bundle=put(el("downloads"),"button","Save all "+(files+attachments.length)+" review PDFs (.zip)");
       bundle.dataset.attachments=String(attachments.length);

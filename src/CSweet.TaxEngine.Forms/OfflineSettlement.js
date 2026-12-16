@@ -95,5 +95,33 @@ const HouseholdTax=(()=>{
     }
     return {...base,lines,originals,care};
   }
-  return {project,settleFederal,settleCalifornia};
+  // The FTB applies a prior-year credit election first. Charges can use up
+  // the remaining refund. Keep the original tax, payments and line 111 intact.
+  function finalBalances(data,choice) {
+    if(data.business) throw Error("Use a personal return for Form 540.");
+    const lines=applyToNextYear(data,choice);
+    if(choice?.charges===undefined) return lines;
+    const amount=choice.charges;
+    if(!Number.isSafeInteger(amount) || amount<0 || amount>99999999 || choice.chargesVerified!==true)
+      throw Error("Verify the whole-dollar interest and penalties on Form 540 line 112.");
+    const rule=data.payments.find(p=>p.form==="CA540"), policy=rule?.late;
+    const ca=lines.CA540;
+    if(policy?.method!=="resident-interest-v1" || ca[policy.line]!==undefined || ca["110"] || ca["113"] ||
+       (ca["100"]||0)!==(ca[policy.before]||0) || (ca[rule.due]||0)!==(ca[policy.before]||0) ||
+       (ca[policy.remaining]||0)!==(ca[policy.refund]||0) ||
+       (ca[rule.over]||0)!==(ca[policy.credit]||0)+(ca[policy.remaining]||0) ||
+       ca[rule.tax]-ca[rule.paid]!== (ca[policy.before]||0)-(ca[rule.over]||0))
+      throw Error("Reconcile the original Form 540 before adding charges.");
+    if(!amount) return lines;
+    const net=(ca[policy.before]||0)+amount-(ca[policy.remaining]||0);
+    if(!Number.isSafeInteger(net) || Math.abs(net)>99999999)
+      throw Error("Check the final Form 540 balance.");
+    const result={...ca,[policy.line]:amount};
+    delete result[rule.due];
+    delete result[policy.refund];
+    if(net>0) result[rule.due]=net;
+    else result[policy.refund]=-net;
+    return {...lines,CA540:result};
+  }
+  return {project,settleFederal,settleCalifornia,finalBalances};
 })();

@@ -18,7 +18,13 @@ const TaxRefund = (() => {
     if(!value(rows,"ssn") || !value(rows,"first") || !value(rows,"last") ||
         (data.joint && (!value(rows,"spouseSsn") || !value(rows,"spouseFirst") || !value(rows,"spouseLast"))))
       throw Error("Complete each filer’s identity before requesting direct deposit.");
-    if(money(rule.over)!==available || (lines[rule.refund]||0)!==available ||
+    if(rule.main==="CA540" && (lines["112"] || value(rows,"112")!==undefined)) {
+      TaxPayments.balances(data,docs);
+      if(refund!==(lines[rule.refund]||0)) throw Error("Verify the refund after Form 540 charges.");
+      return refund;
+    }
+    if(money(rule.over)!==available || (lines[rule.refund]||0)+(lines[rule.credit]||0)!==available ||
+        (lines[rule.credit]!==undefined && lines[rule.credit]!==money(rule.credit)) ||
         refund+money(rule.credit)!==available)
       throw Error("Verify the refund after amounts applied to next year.");
     return refund;

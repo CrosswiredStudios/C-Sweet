@@ -16,6 +16,70 @@ async function checkPayments(data,docs,person,save) {
         assert.equal(copy.type,"application/pdf");
         await save("."+kind+".pdf",copy);
     };
+    if(sample==="ordinary25" || sample==="estimates25") {
+        const refund=sample==="estimates25";
+        const request={federal:refund?1000:0,california:refund?500:0,confirmed:true,
+            charges:127,chargesVerified:true};
+        const settle=overrides=>({...data,lines:HouseholdTax.finalBalances(data,{...request,...overrides})});
+        const record=next=>reviewed(next,person);
+        const get=(records,key)=>records.CA540.find(row=>row.key===key)?.value;
+        const payment=rows=>rows.find(e=>e.rule.form==="CA540");
+        const method={...choice,amount:refund?44:4536};
+        for(const patch of [{charges:-1},{charges:"20"},{charges:127.5},{charges:1e8},{chargesVerified:false}])
+            assert.throws(()=>settle(patch),/line 112/);
+        const untouched=JSON.stringify(data.lines);
+        const zero=settle({charges:0});
+        assert.deepEqual(record(zero),docs);
+        const late=settle({}), rows=record(late);
+        assert.deepEqual(rows["1040"],docs["1040"]);
+        assert.deepEqual(rows,prepare(data,person,{reporting,other:"Association dues"},request));
+        assert.equal(get(rows,"112"),"127");
+        assert.equal(get(rows,"113"),undefined);
+        assert.equal(get(rows,"111"),get(docs,"111"));
+        assert.equal(get(rows,"100"),get(docs,"100"));
+        assert.throws(()=>balances(data,rows),/latest calculation/);
+        assert.throws(()=>balances(late,docs),/latest calculation/);
+        assert.throws(()=>HouseholdTax.finalBalances(late,{...request,federal:0,california:0}),/Reconcile/);
+        let payable=late, filed=rows;
+        if(refund) {
+            assert.equal(get(rows,"98"),"500");
+            assert.equal(get(rows,"99"),"1656");
+            assert.equal(get(rows,"115"),"1529");
+            assert.equal(get(rows,"114"),undefined);
+            assert(!payment(balances(late,rows)));
+            const deposit=(input,values,amount)=>TaxRefund.assemble(input,values,{},{
+                confirmed:true,copyConfirmed:true,federal:[],california:[{amount,type:"checking",
+                route:"010000003",repeatRoute:"010000003",number:"XL-009",repeatNumber:"XL-009"}]});
+            const direct=deposit(late,rows,1529);
+            assert.equal(direct.california[0].entries.find(d=>d.key==="deposit1").value,"1529");
+            assert.throws(()=>deposit(late,rows,1656),/remaining refund/);
+            assert.throws(()=>deposit(late,docs,1656),/latest calculation/);
+            const exact=settle({charges:1656}), cleared=record(exact);
+            assert.equal(get(cleared,"115"),"0");
+            assert(!payment(balances(exact,cleared)));
+            assert.throws(()=>deposit(exact,cleared,1),/available refund/);
+            payable=settle({charges:1700});
+            filed=record(payable);
+            assert.equal(get(filed,"115"),undefined);
+            assert.throws(()=>deposit(payable,filed,1),/available refund/);
+        } else {
+            assert.equal(get(rows,"111"),"4409");
+            const approved={destination:"personal",compared:true,authorized:true};
+            const pack=TaxPdf.prepared(late,rows,{},attachmentPages(late,person),approved);
+            await save(".late-personal",pack);
+            await save(".late-payment",voucher(late,rows,"CA3582",method));
+        }
+        assert.equal(payment(balances(payable,filed)).amount,method.amount);
+        const mailing=PaperReview.details(payable,filed,TaxPdf.printSets(payable,filed,{},[]),"CA540","paper");
+        assert.equal(mailing.amount,method.amount);
+        assert.equal(mailing.address.at(-1),"Sacramento, CA 94267-0001");
+        assert.throws(()=>voucher(payable,filed,"CA3582",{...method,amount:4409}),/balance/);
+        assert.throws(()=>voucher(payable,filed,"CA3582",{...method,paperAllowed:false}),/method/);
+        const changed=structuredClone(filed);
+        changed.CA540.find(e=>e.key==="112").value="9";
+        assert.throws(()=>balances(payable,changed),/latest calculation/);
+        assert.equal(JSON.stringify(data.lines),untouched);
+    }
     const current=balances(data,docs);
     if(data.business) {
         if(sample==="annual-due25") {

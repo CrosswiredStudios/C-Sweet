@@ -345,7 +345,9 @@ def example(target, guides):
             prefix = str(target) + ("" if key == "home" else ".linked-" + key)
             archive.writestr(key + "-guide.html", guides[key])
             archive.write(prefix + (".filled-personal" if key == "home" else ".filled-LLC"), key + "-filled.zip")
-            if key != "home":
+            if key == "home":
+                archive.write(prefix + ".late-personal", "home-late.zip")
+            else:
                 archive.write(prefix + ".filled-K1-01", key + "-member.zip")
                 archive.write(prefix + ".late-LLC", key + "-late.zip")
             for scope, region in (("US", "Federal"), ("CA", "California")):
@@ -357,11 +359,34 @@ def example(target, guides):
     return output.getvalue()
 
 
-def verify_late_partnerships(target):
-    """Independently check every populated agency field after first K-1 delivery was delayed."""
+def verify_late_household(target, second_reader=None):
+    """Compare all saved agency entries and the three separate remittances for the same household."""
+    def check_record(raw, fields, label):
+        record = PdfReader(io.BytesIO(raw), strict=True).get_fields()
+        total = check_fields(record, fields, label)
+        if second_reader:
+            second_reader(raw, record, label, total)
+        return total
+
     expected = expectation(False, 2, True, withholding=(16500, 1800))
     filing_entries(expected, False)
     count = 0
+    home = expected["home"]
+    for i, (name, owner) in enumerate((("Birch Rentals", "123-45-6789"), ("Loft Rentals", "234-56-7890"))):
+        home["8995"].update({f"f1_{9+3*i:02}": name, f"f1_{10+3*i}": owner})
+    ca = home["CA540"]
+    ca[5003] = 127
+    ca[5006] = ca[5002] + ca[5003]
+    with zipfile.ZipFile(str(target) + ".late-personal") as pdfs:
+        files = delivery_files("home", False, pdfs.namelist())
+        for doc, fields in home.items():
+            raw = pdfs.read(files[doc])
+            if files[doc].startswith("Federal/") and pdfs.read(files[doc].replace("Federal/", "Federal-Copy/")) != raw:
+                raise ValueError(f"Stale late federal copy of {doc}")
+            count += check_record(raw, fields, f"late household {doc}")
+    voucher = PdfReader(str(target) + ".late-payment", strict=True)
+    if str(voucher.pages[0]["/Annots"][-1].get_object().get("/V")) != str(ca[5006]):
+        raise ValueError("Wrong Form 540 remittance")
     for who, charge in (("north", 33), ("south", 57)):
         forms = expected[who]
         del forms["1065"]["c2_6"]
@@ -371,14 +396,13 @@ def verify_late_partnerships(target):
         with zipfile.ZipFile(prefix + ".late-LLC") as pdfs:
             files = delivery_files(who, False, pdfs.namelist())
             for doc, fields in forms.items():
-                reader = PdfReader(io.BytesIO(pdfs.read(files[doc])), strict=True)
-                count += check_fields(reader.get_fields(), fields, f"late {who} {doc}")
+                count += check_record(pdfs.read(files[doc]), fields, f"late {who} {doc}")
         # 3588 is delivered separately from each company's prepared originals.
         reader = PdfReader(prefix + ".late-payment", strict=True)
         slots = reader.pages[0]["/Annots"]
         if len(slots) != 12 or str(slots[-1].get_object().get("/V")) != str(charge):
             raise ValueError(f"Wrong {who} Form 568 remittance")
-    print(f"Late calendar-year filing · {count} LLC entries and both separate vouchers verified", flush=True)
+    print(f"Late calendar-year filing · {count} entries across all six returns and three separate vouchers verified", flush=True)
 
 
 def verify(target, allocated=False, reference=None, rental_count=0, *, ordinary=False, withholding=(16500, 1800)):

@@ -87,6 +87,7 @@ For each row, confirm the agency sources, interview questions, calculation and l
 - [ ] **California** · Review [FTB forms by year](https://www.ftb.ca.gov/forms/). Complete Form 540, California adjustments, Form 568, member schedules, fee and annual tax. Verify e-file obligations, any waiver and paper attachment rules.
 - [ ] **Home and renter’s credit** · Follow the [annual residence review](finance-annual-rules.md#annual-residence-and-credit-review). Verify when to ask about the 2025 resident return, physical address, suffixes and prior names. Recheck 2026 AGI cutoffs, rent period, homeowner exemptions, Schedule P ordering and tax after care credits. Test blank and changed addresses, the separate private record and federal copy privacy.
 - [ ] **Other jurisdictions** · Track individual and business coverage separately for every applicable state, DC, territory and locality. Record residency, sourcing, reciprocal credits, official forms, no-return exceptions and remaining gaps. Rate comparisons alone cannot establish filing readiness.
+- [ ] Review the [final Form 540 balance](finance-filing.md#check-the-final-california-household-balance) against the new instructions. Update `Payments.personal`, both dates, the charge field and the line 98 election. Confirm `test_resident_interest_and_payment_edition` and the refund, offset and payment cases using the new forms.
 - [ ] **Estimated tax** · Review [the installment policy](finance-annual-rules.md#annual-estimated-tax-review) against the 2026 Form 2210 and FTB 5805 editions. Confirm regular effective dates including weekends, exception thresholds, 2025 tax and withholding definitions, new refundable credits, current-year-only limits, installment percentages and mandatory attachments. Check federal line 24c and any special treatment of installment tax separately. Repeat the refund with late payments and the same amounts paid early.
 - [ ] **Settlement** · Extend the federal wage checks to the full household and state returns. Test refunds, allocation to 2027, direct deposit, $0, outstanding balances, late charges and payments already made. Recheck voucher eligibility, government destinations and e-pay requirements for 2026 before enabling them.
 
@@ -128,7 +129,7 @@ The configuration table also compares individual workflows inside the two assemb
 | Inventory | 2025 | 2026 |
 | --- | --- | --- |
 | TaxPrep rule revision | 7 | 1 |
-| Forms revision | 46 | 3 |
+| Forms revision | 47 | 3 |
 | Pinned public sources | 37 | 13 |
 | Partnership interview | reviewed r5 | absent |
 | Official transfer bundle | present | absent |
