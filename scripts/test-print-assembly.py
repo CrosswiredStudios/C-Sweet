@@ -423,6 +423,13 @@ class AnnualPrintOrder(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "member match"):
                 validate(draft, False)
 
+    def test_member_filing_requires_current_sources_and_household_destination(self):
+        for key, value in (("method", ""), ("statement", "CA568"), ("california", "2024"), ("federal", "2024")):
+            draft = json.loads(json.dumps(self.profile))
+            draft["PersonalAssembly"]["memberFiling"][key] = value
+            with self.assertRaisesRegex(ValueError, "member filing"):
+                validate(draft, False)
+
     def test_member_cash_review_requires_separate_debt_capital_and_distribution_fields(self):
         for key, value in (("method", "unknown"), ("debtCode", "F"), ("cashCodes", ["D"]),
                            ("contributed", "L1"), ("withdrawn", "L6"), ("stateTotals", ["19dCA"]),

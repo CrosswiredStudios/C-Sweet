@@ -1759,6 +1759,9 @@ async function verify(page, sample) {
             "Example LLC","123456780","","Other LLC","123456781","Private South"];
         assert.equal(fields.length,identity.length);
         for (const [i,input] of fields.entries()) await input.fill(identity[i]);
+        const filings=page.locator("#memberFiling select");
+        assert.equal(await filings.count(),2);
+        for(const choice of await filings.all()) await choice.selectOption("filed");
         const names=page.getByLabel("Short activity name if needed");
         assert.equal(await names.count(),4);
         await names.last().fill("123-45-6789");
@@ -1806,6 +1809,7 @@ async function verify(page, sample) {
         }
         assert.deepEqual(await download(page,lossSave,"2025-loss-records.csv"),privateRecords);
         await page.locator("#personal").check();
+        assert(await filings.evaluateAll(items=>items.every(x=>!x.value)));
         await fields[1].fill("Sample");
         assert(await output.isHidden());
         assert.equal(await page.locator("#downloads button").count(),0);
@@ -2247,8 +2251,30 @@ async function verifyMatchedBusinesses(page,sample) {
     await rows.nth(1).getByRole("checkbox").check();
     await field("amtVerified").check();
     for(const id of ["acceptMinimum","acceptCare"]) await field(id).check();
+    const filing=page.locator("#memberFiling select");
+    assert.equal(await filing.count(),2);
+    for(const i of [0,1]) assert.equal(await filing.nth(i).inputValue(),"");
+    await filing.first().selectOption("filed");
+    if(sample==="annual-household25") {
+        for(const [status,expected] of [["",/south.*Confirm/],["federal",/south.*8082/],["different",/south.*missing/i]]) {
+            await filing.last().selectOption(status);
+            await page.locator("#review").click();
+            assert.match(await field("error").innerText(),expected);
+            assert(await field("result").isHidden());
+        }
+        await filing.last().selectOption("pending568");
+        await page.locator("#review").click();
+        assert.equal(await field("error").innerText(),"");
+        assert.equal(await page.locator("#printSets li").filter({hasText:"CA540-568-02"}).count(),1);
+        const unfiled=require("node:path").join(require("node:path").dirname(process.argv[2]),"review.zip.unfiled");
+        await verifyPrepared(page,false,require("node:fs").readFileSync(unfiled));
+    }
+    await filing.last().selectOption("filed");
+    assert(await field("result").isHidden());
+    assert.equal(await page.locator("#preparedReturns").count(),0);
     await page.locator("#review").click();
     assert.equal(await page.locator("#error").innerText(),"");
+    assert.equal(await page.locator("#printSets li").filter({hasText:"CA540-568"}).count(),0);
     const reference=require("node:path").join(require("node:path").dirname(process.argv[2]),"review.zip.filled-personal");
     await verifyPrepared(page,false,require("node:fs").readFileSync(reference));
     // Use each recipient's line 20c amount once, including after switching
@@ -2291,13 +2317,19 @@ async function verifyMatchedBusinesses(page,sample) {
     await rows.nth(1).getByRole("button",{name:"Clear match and enter manually"}).click();
     await fields[32].fill("Example LLC 2");
     await fields[33].fill("123456780");
+    assert.equal(await filing.last().inputValue(),"");
+    assert.equal(await filing.first().inputValue(),"filed");
+    await filing.last().selectOption("filed");
     await page.locator("#review").click();
     assert.match(await page.locator("#error").innerText(),/distinct partnership/);
     assert(await page.locator("#result").isHidden());
     await fields[33].fill("123456781");
+    assert.equal(await filing.last().inputValue(),"");
+    await filing.last().selectOption("filed");
     await page.locator("#review").click();
     assert.equal(await page.locator("#error").innerText(),"");
     await fields[2].fill("123456788");
+    assert.equal(await filing.first().inputValue(),"");
     assert(await page.locator("#result").isHidden());
     assert.equal(await fields[30].inputValue(),"");
     assert.equal(await fields[31].inputValue(),"");

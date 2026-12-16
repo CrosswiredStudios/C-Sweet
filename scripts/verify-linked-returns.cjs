@@ -32,6 +32,36 @@ async function checkLinkedReturns(home,docs,person,save) {
     return matches[0].value;
   };
   const entry=(doc,key)=>field(docs,doc,key);
+  if(sample==="annual-household25") {
+    const [north,south]=home.entityFilings, request={destination:"personal",authorized:true,compared:true};
+    const pending={...south,status:"pending568"};
+    const release=entityFilings=>TaxPdf.prepared({...home,entityFilings},docs,{},[],request);
+    for(const bad of [undefined,[north],[north,north],[south,north],[north,{...south,status:"different"}],
+        [north,{...south,status:"federal"}],[north,{...south,status:""}]])
+      assert.throws(()=>release(bad),/partnership|south|north/);
+    const filing={...home,entityFilings:[north,pending]};
+    const set=release(filing.entityFilings);
+    assert((await TaxPdf.comparePrepared(set,filing,docs,{},[],request)).matches);
+    assert(!(await TaxPdf.comparePrepared(set,home,docs,{},[],request)).matches);
+    const sets=TaxPdf.printSets(filing,docs);
+    assert(!sets.federal.some(r=>r.spec));
+    assert.equal(sets.california[sets.stateCount-1].doc,"CA540-568-02");
+    assert.equal(sets.california[sets.stateCount].doc,"1040");
+    const due=TaxPayments.balances(filing,docs).some(p=>p.rule.form==="CA540");
+    assert(PaperReview.details(filing,docs,sets,"CA540",due?"paper":"").steps.some(s=>s.includes("1 unfiled LLC")));
+    assert.equal(MemberFiling.pages({...home,entityFilings:[{...north,status:"pending568"},pending]},docs).length,2);
+    const joint={...sameCompany,entityFilings:[{...north,status:"pending568"}]};
+    assert.throws(()=>MemberFiling.pages(joint,docs),/Schedule E/);
+    const same=structuredClone(docs);
+    for(const k of ["name","ein"]) same.E.find(v=>v.key==="PB"+k).value=entry("E","PA"+k);
+    const both=MemberFiling.pages(joint,same);
+    assert.equal(both.length,1);
+    assert.equal(both[0].details.filter(v=>v.startsWith("Member ")).length,2);
+    TaxPdf.statement(both[0],"CA540");
+    await save(".unfiled",set);
+    await save(".unfiled-originals",TaxPdf.originals(filing,docs,{},[],"CA",true));
+    fs.writeFileSync(process.argv[2]+".unfiled.pdf",TaxPdf.printCopy(filing,sets.california));
+  }
   const seen=new Set();
   let lastCompany, lastMember;
   let caAddition=0,partnerships=0;

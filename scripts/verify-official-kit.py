@@ -243,6 +243,9 @@ checkArchives(data,docs,profile).then(()=>{
 TEST = r"""
 const assert = require("node:assert/strict");
 const data = JSON.parse(require('node:fs').readFileSync(0, "utf8"));
+// The standard synthetic case has checked filing separately for each LLC.
+if(!data.business && data.owners.length)
+    data.entityFilings=Array.from(new Set(data.owners.map(v=>v.split(":")[0])),alias=>({alias,status:"filed"}));
 const company={activity:"Consulting",product:"Design",code:"541600",caCode:"541600",method:"cash",
     started:"2021-04-07",caStarted:"2022-06-08",assets:"25000",name:"Test LLC",ein:"123456780",sos:"202500001234",street:"123 Demo",city:"Fresno",zip:"93701"};
 if(data.statements.length) Object.assign(company,{activity:"Retail",product:"Household goods",code:"455210",caCode:"455210"});
@@ -1453,6 +1456,44 @@ def verify_delivery(packet, data, render, entity, allocated):
                 check(not any("K3Notice" in name for name in member.namelist()), "duplicate notice")
 
 
+def verify_member_filing(target, render):
+    """Read the actual numbered PDFs, including the copy assembled behind Form 540."""
+    with zipfile.ZipFile(str(target)+".unfiled") as archive, zipfile.ZipFile(str(target)+".filled-personal") as standard:
+        added = set(archive.namelist()) - set(standard.namelist())
+        check(len(added) == 1 and set(standard.namelist()).issubset(archive.namelist()), "one extra statement")
+        statement = added.pop()
+        check(re.fullmatch(r"California/\d{3}-CA540-568-02.pdf", statement), "wrong statement destination")
+        order = archive.namelist()
+        check(order[order.index(statement)+1] == "Federal-Copy/001-1040.pdf", "statement assembly")
+        instructions = archive.read("START.txt").decode("utf8")
+        check(statement.split("/")[1] in instructions and "Attach each unfiled LLC statement" in instructions,
+              "missing member instructions")
+        text = read_statement(archive.read(statement), render)
+        for expected in ("INDIVIDUAL", "Form 540", "Unfiled LLC return", "123-45-6789", "Test A O'Neil",
+                         "Other Example", "Example LLC 2", "12-3456781", "has not filed its 2025 California Form 568."):
+            check(expected in text, "missing statement field " + expected)
+        for private in ("Example LLC 1", "12-3456780", "234-56-7890", "345-67-8901", "Private review"):
+            check(private not in text, "unrelated data on statement")
+        for name in order:
+            if name.startswith("Federal/"):
+                check(archive.read(name) == archive.read(name.replace("Federal/", "Federal-Copy/")), "federal copy changed")
+    def book(suffix):
+        return PdfReader(str(target)+suffix, strict=True).pages
+
+    standard_ca, federal, with_statement = book(".CA.pdf"), book(".US.pdf"), book(".unfiled.pdf")
+    insert = len(standard_ca) - len(federal)
+    check(insert > 0 and len(with_statement) == len(standard_ca) + 1, "statement page count")
+    for i, page in enumerate(with_statement):
+        if i == insert:
+            check("Example LLC 2" in page.extract_text() and "Private review" in page.extract_text(),
+                  "statement missing from print review")
+        else:
+            original = standard_ca[i if i < insert else i - 1]
+            check(page.get_contents().get_data() == original.get_contents().get_data(), "other print page changed")
+    with zipfile.ZipFile(str(target)+".unfiled-originals") as archive:
+        check(sum(name.endswith("/CA540-568-02.pdf") for name in archive.namelist()) == 1, "missing paired attachment")
+
+
 def verify_linked_returns(target, forms, render, allocated=False, jar=None, saved_jar=None):
     """Reopen both matching LLC exports, including all four private supplements."""
     for entity, alias in enumerate(("north", "south")):
@@ -1800,6 +1841,8 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False, referen
             if sample in ("annual-household25", "allocate25", "rental-qbi25", "rental-allocate25", "ordinary25"):
                 allocated = sample in ("allocate25", "rental-allocate25")
                 verify_linked_returns(target, forms, print_check, allocated, jar, saved_jar)
+                if sample == "annual-household25":
+                    verify_member_filing(target, print_check)
                 import verify_household_2025
                 rentals = {"ordinary25": 2, "rental-qbi25": 2, "rental-allocate25": 1}.get(sample, 0)
                 verify_household_2025.verify(target, allocated, reference, rentals, ordinary=sample=="ordinary25",

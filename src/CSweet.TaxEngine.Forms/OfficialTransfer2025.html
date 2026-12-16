@@ -19,7 +19,9 @@ header{color:white;background:#103945}h1{font-size:clamp(24px,5vw,36px);line-hei
 #payments label:has(select),#payments label:has(input[type=tel]){flex-wrap:wrap;align-items:center}
 #matchMembers fieldset{grid-template-columns:1fr;gap:.5rem;background:#f5f9f9}
 #matchMembers .openingBasis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(13rem,100%),1fr));gap:.75rem}
-#matchMembers select{max-width:100%;width:100%}
+#memberFiling label{display:grid;gap:.45rem;margin-top:.8rem;font-weight:600}
+#memberFiling a{display:inline-block;margin-right:1rem}
+#memberFiling select,#matchMembers select{min-width:0;max-width:100%;width:100%}
 #matchMembers h4{margin:.5rem 0}
 #matchMembers input[type=file]{max-width:100%;background:white}
 #matchMembers label:has(input[type=checkbox]){display:flex;flex-direction:row-reverse;align-items:center;justify-content:flex-end;gap:.6rem}
@@ -84,7 +86,7 @@ header{color:white;background:#103945}h1{font-size:clamp(24px,5vw,36px);line-hei
 <section id="profile"><h2>3 &nbsp; Choose how to add personal details</h2>
 <p>Keep identity, bank details and IP PINs out of chat. The default option leaves identity fields for you to enter directly in the PDFs. No information is sent by this page.</p>
 <label><input id="personal" type="checkbox">Also include identity in the unencrypted PDFs, ZIP and data downloads on this device. I am using a private computer and can keep those files secure.</label>
-<div id="identity" hidden></div><div id="matchMembers" hidden></div><div id="signer" hidden></div><div id="residence" hidden></div>
+<div id="identity" hidden></div><div id="matchMembers" hidden></div><div id="memberFiling" class="brief" hidden></div><div id="signer" hidden></div><div id="residence" hidden></div>
 <p>Enter any required IP PINs and signatures only on the official forms. For a personal refund, enter bank instructions on the forms or use the separate private print option in step 4. This page has no autosave. Clearing fields does not erase downloaded files. Keep the ZIP and downloads out of shared or synced folders.</p>
 <button type="button" id="review">Show form entries</button><button class="clear" id="clear" type="button">Clear private fields</button>
 <p id="error" role="alert"></p></section>
@@ -1607,7 +1609,7 @@ function start() {
     c.type="checkbox";c.autocomplete="off";l.prepend(c);
   }
   const resetActivities=[];
-  let memberCheck;
+  let memberCheck,memberFiling;
   function group(title,fields,parent=el("identity")) {
     const box=put(parent,"fieldset","");
     put(box,"legend",title);
@@ -1656,7 +1658,8 @@ function start() {
   if(data.lines.CA3801) put(el("identity"),"p","The loss forms use the rental street before the first comma and the partnership name. If either is long or repeats, enter a distinct short name for each affected row. Match your prior-year records. Keep full addresses and legal names on Schedule E.");
   const rentals=data.properties.map((alias,i)=>group("Rental "+"ABC"[i]+" · "+alias,{address:"Street, city, state and ZIP",kind:"Type · 1 single-family or 2 multi-family",...activityName}));
   const shares=data.owners.map((alias,i)=>group("Partnership "+"ABCD"[i]+" · "+alias.replace(":"," · "),{name:"Partnership name",ein:"EIN · 9 digits",...activityName}));
-  memberCheck=MemberMatch.mount(el("matchMembers"),data,{primary,spouse},shares,put,hide,money,minimum);
+  memberFiling=MemberFiling.mount(el("memberFiling"),data,{primary,spouse},shares,put);
+  memberCheck=MemberMatch.mount(el("matchMembers"),data,{primary,spouse},shares,put,hide,money,minimum,memberFiling);
   const payers=data.lines.B ? data.interestPayers.map((p,i)=>group("Schedule B · Payer "+(i+1)+" · "+money(p.Taxable),{name:"Interest payer name only"})) : [];
   const selected=data.properties.filter((_,i)=>data.rentalQbi?.[i]);
   const activities=Array.from({length:data.linkedQbi ? selected.length : data.qualified},(_,i)=>{
@@ -1992,6 +1995,9 @@ function start() {
       (identified?"Includes private identity details.":"Identity is blank. Add it in step 3 to regenerate these copies.")+
       " For corrections, update the inputs and download both sets again. Later edits to an individual PDF will not appear here.");
     if(data.business) put(box,"strong","For the LLC only. Both sets include every member. Keep these files private. Use the separate member downloads for individual review.");
+    if(!data.business && data.owners.length)
+      put(box,"strong",identified?"Recheck partnership filing status before signing. If it changes, update step 3 and regenerate both sets.":
+        "Complete step 3 to check partnership filings. These copies omit any required unfiled LLC statements.");
     const columns=put(box,"div","");
     columns.className="print-columns";
     const booklet=(id,label,group,detail)=>{
@@ -2003,10 +2009,10 @@ function start() {
       put(order,"summary","Check page order");
       const list=put(order,"ol","");
       let first=1;
-      group.forEach(({doc,pages},i)=>{
+      group.forEach(({doc,pages,spec},i)=>{
         const last=first+pages.length-1;
         const range=first===last?"Page "+first:"Pages "+first+"–"+last;
-        const title=({"1040":"Form 1040",CA540:"Form 540",CAAdj:"Schedule CA",CAP:"Schedule P (540)",CA3506:"FTB 3506","2441":"Form 2441","6251":"Form 6251",CA3801:"FTB 3801",EIC:"Schedule EIC",
+        const title=spec?.memberFiling?spec.title+" · "+doc:({"1040":"Form 1040",CA540:"Form 540",CAAdj:"Schedule CA",CAP:"Schedule P (540)",CA3506:"FTB 3506","2441":"Form 2441","6251":"Form 6251",CA3801:"FTB 3801",EIC:"Schedule EIC",
           S1:"Schedule 1",S1A:"Schedule 1-A",S2:"Schedule 2",S3:"Schedule 3","8812":"Schedule 8812",
           A:"Schedule A",B:"Schedule B",E:"Schedule E","1065":"Form 1065",CA568:"Form 568",
           B1:"Schedule B-1",B2:"Schedule B-2","ScheduleK-20c":"Schedule K · line 20c","ScheduleK-AJ":"Schedule K · code AJ totals",
@@ -2075,6 +2081,8 @@ function start() {
   function clear() {
     hide();
     memberCheck?.clear();
+    memberFiling?.clear();
+    el("memberFiling").hidden=true;
     el("matchMembers").hidden=true;
     residence?.clear();
     for (const field of document.querySelectorAll("#identity input,#identity select,#signer input")) field.value="";
@@ -2085,6 +2093,7 @@ function start() {
   el("personal").onchange=()=>{
     clear();
     el("identity").hidden=!el("personal").checked;
+    el("memberFiling").hidden=!memberFiling || el("identity").hidden;
     el("matchMembers").hidden=!memberCheck || el("identity").hidden;
     el("signer").hidden=!data.business || el("identity").hidden;
     el("residence").hidden=!residence || el("identity").hidden;
@@ -2141,6 +2150,7 @@ function start() {
       const choice=elections?.choice();
       // Use one household projection for the PDFs, payment, deposit and mailing decisions.
       const settlement=state?californiaPaymentReview(data,state,timing):{...data,lines:HouseholdTax.finalBalances(data,choice)};
+      if(p && memberFiling) settlement.entityFilings=memberFiling.read();
       const source=data.business?data:(dependents?{...settlement,childReview:dependents.read()}:settlement);
       const docs=prepare(source,p,{reporting:paymentReporting?.value,other:otherLabel?.value},undefined,businessChecks?.answers(),state,relatives?.read(p),notice);
       if(state) {
@@ -2170,7 +2180,7 @@ function start() {
       clearRental=RenterCredit.record(el("renterRecord"),data,put,money,printAttachment);
       const bundle=put(el("downloads"),"button","Save all "+(files+attachments.length)+" review PDFs (.zip)");
       bundle.dataset.attachments=String(attachments.length);
-      bundle.onclick=()=>download("2025-"+(data.business?"LLC":"personal")+"-review.zip",()=>TaxPdf.bundle(data,docs,attachments));
+      bundle.onclick=()=>download("2025-"+(data.business?"LLC":"personal")+"-review.zip",()=>TaxPdf.bundle(settlement,docs,attachments));
       if(data.business) {
         if(attachments.length) put(el("downloads"),"p","Includes "+attachments.length+" supporting statement"+(attachments.length===1?"":"s")+
           (p?". Check each statement against the related form.":". Identity lines are blank. Add private details in step 3 to regenerate them."));

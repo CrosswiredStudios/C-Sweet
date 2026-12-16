@@ -208,7 +208,8 @@ public sealed partial class BankAccountsRenderingTests
         Assert.DoesNotContain("__OFFLINE_RESIDENCE__", page);
         Assert.DoesNotContain("__OFFLINE_RENTER__", page);
         Assert.DoesNotContain("__OFFLINE_PAYMENTS__", page);
-        Assert.Contains("TaxPdf.bundle(data,docs,attachments)", page);
+        Assert.Contains("settlement.entityFilings=memberFiling.read()", page);
+        Assert.Contains("TaxPdf.bundle(settlement,docs,attachments)", page);
         const string json = "<script type=\"application/json\" id=\"source\">";
         using var data = System.Text.Json.JsonDocument.Parse(page.Split(json)[1].Split("</script>")[0]);
         Assert.Equal(new[] { "1040V", "CA3582" }, data.RootElement.GetProperty("vouchers").EnumerateObject().Select(p => p.Name));

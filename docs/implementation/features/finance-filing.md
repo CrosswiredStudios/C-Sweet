@@ -157,6 +157,16 @@ The guide checks selected entries on the federal and California K-1s. It cannot 
 
 Clearing a match removes the copied receipts from the itemized worksheet. Clearing the guide removes all matches. Files already saved remain on the device.
 
+#### Confirm each partnership’s filing status
+
+Before saving identified household forms, ask each partnership whether it filed its federal and California returns for the year. Check the latest K-1s, attached schedules and corrections. In step 3, under **Has each partnership filed?**, give one answer per partnership, including when both spouses are members. A generated ZIP cannot establish filing or acceptance.
+
+- Choose **Filed both** only after confirming both filings and consistent treatment of each item.
+- Choose **Filed 1065 only** when the LLC has filed federally, its California Form 568 remains unfiled and the household has both current, consistent K-1s. Check the [California member instructions under Inconsistent Treatment of Items](https://www.ftb.ca.gov/forms/2025/2025-568-k-1-instructions.html). Check each generated member statement in the California folder of the filled ZIP, after the state forms and before the federal copy. Recheck immediately before signing. If a status changed, regenerate the packet and replace earlier copies.
+- Stop if you cannot confirm a filing, the federal return is unfiled, a K-1 is missing or treatments differ. Check the [federal partner instructions](https://www.irs.gov/pub/irs-prior/i1065sk1--2025.pdf#page=1), the [Form 8082 instructions](https://www.irs.gov/instructions/i8082) and California disclosure rules. This workflow does not prepare Form 8082 or explain inconsistent amounts.
+
+Changing a member identity, clearing a match or choosing another ZIP clears that partnership’s answer. A blank-identity review omits the statements. Filing status answers stay in the open guide and are separate from the filing history in Finance.
+
 #### Check distributions for each member
 
 1. Check the latest member ZIP against the TaxPrep preview. Compare box 19 cash (A or F) and any reduction in the partner's debt share (D) with the final K-1s. If either amount changes, repeat the check with updated documents.

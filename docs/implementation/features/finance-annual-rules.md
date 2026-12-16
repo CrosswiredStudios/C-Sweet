@@ -135,6 +135,12 @@ In revision 37, the `rental-qbi25` household and both LLCs matched 1,172 entries
 
 For the revision 36 `allocate25` rehearsal, PDFBox 3.0.8 imported and re-exported 1,152 entries on 25 original form instances. The browser checker matched those exports. This counts each rental and recipient separately and excludes the duplicate federal reference set. The revision 36 release run covered 109 kits and 57 browser journeys. PDFium checked AcroForm rendering. The separate XFA data checks do not establish XFA rendering in other viewers. These checks establish transfer fidelity only. The independent return comparison below remains necessary.
 
+### Verify filing separately from a K-1 match
+
+`PersonalAssembly.memberFiling` selects the checked workflow and year-specific [member instructions](finance-filing.md#confirm-each-partnerships-filing-status). `MemberFiling.mount` asks once per Schedule E entity and clears the answer when its identity or source changes. `MemberFiling.pages` reads the current member and LLC identities from the prepared forms. The `consistent-llc-k1-v1` path adds one statement per unfiled Form 568 to the household California set when Form 1065 has been filed and the K-1s agree. No filing status comes from a member download or an agent reply.
+
+`checkLinkedReturns` tests both filers in one entity, two entities, missing or inconsistent answers and a stale filled ZIP. `verify_member_filing` opens the numbered attachment, checks its destination and reconciles both copies of every federal file. `verifyMatchedBusinesses` uses the saved member ZIPs in the browser and repeats the review after the filing status changes.
+
 ### Reuse a reviewed K-1
 
 `ReturnFile.ProjectMember` uses the reviewed edition, `OrderedRoster` and `AnnualTaxShares` used for the LLC forms. The pending offer stores the recipient, member, review reference and digest. `TransferMember` re-reads the allocation and checks the digest before saving personal amounts. The owner has to confirm treatment and basis separately. `RecheckMemberLinks` marks affected entries stale in the same revision as an LLC change. `Missing` withholds forms for pending and stale entries. Removing the LLC leaves the personal figures available for review. Use the [recovery steps](finance-filing.md#import-a-members-2025-k-1-from-a-california-llc) before regenerating the affected forms.

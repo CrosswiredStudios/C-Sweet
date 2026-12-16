@@ -30,6 +30,8 @@ The checked items were reverified December 15, 2026 with TaxPrep 0.51.0 using a 
 
 ## 2. Review changes before copying any 2025 behavior
 
+- [ ] Recheck federal K-1 and Form 8082 instructions alongside the California Schedule K-1 (568) member disclosure instructions. Review `PersonalAssembly.memberFiling`, the [statement placement](finance-annual-rules.md#verify-filing-separately-from-a-k-1-match) and identity fields. Test both filed and only federal filed, including a changed status, two members in the same LLC and a household with two LLCs.
+
 - [ ] [Stage both principal activity lists](finance-annual-rules.md#updating-principal-activity-codes) from the final 2026 instructions. Review removed, renamed and agency-specific codes. Pin the reviewed edition and verify offline corrections.
 
 - [x] Generate the draft field comparison from the pinned public PDFs. With forms revisions 21 and 3, 15 field numbers on Form 1040 and 66 on Schedule E are assigned to a different line than in the prior edition. Compare page and field number together. Identical positions can have different meanings.
@@ -135,7 +137,7 @@ The configuration table also compares individual workflows inside the two assemb
 | Inventory | 2025 | 2026 |
 | --- | --- | --- |
 | TaxPrep rule revision | 7 | 1 |
-| Forms revision | 52 | 3 |
+| Forms revision | 53 | 3 |
 | Pinned public sources | 37 | 13 |
 | Partnership interview | reviewed r5 | absent |
 | Official transfer bundle | present | absent |
@@ -175,6 +177,7 @@ The configuration table also compares individual workflows inside the two assemb
 | Household · `deposit` | present | absent | Review for 2026 |
 | Household · `federal` | 19 entries | absent | Review for 2026 |
 | Household · `installments` | `regular-calendar-v1` | absent | Review for 2026 |
+| Household · `memberFiling` | `consistent-llc-k1-v1` | absent | Review for 2026 |
 | Household · `memberMatch` | `positive-ordinary-statements-v5` | absent | Review for 2026 |
 | Household · `minimumTax` | `ordinary-income-v1` | absent | Review for 2026 |
 | Household · `originals` | `paired-xfdf-v1` | absent | Review for 2026 |

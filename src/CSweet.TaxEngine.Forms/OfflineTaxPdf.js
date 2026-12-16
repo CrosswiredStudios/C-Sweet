@@ -175,7 +175,9 @@ const TaxPdf = (() => {
       !spec.guide && !spec.notice && details.length===8 && rows.length===4;
     const lastRule=625-details.length*22-18-rows.length*31-10;
     if(!Number.isInteger(year) || year<1900 || year>9999 || (details.length>6 && !combined) || lastRule<=85 ||
-        (spec.guide ? rows.length!==0 || details.length!==0 || spec.notice ||
+        (spec.memberFiling ? !identified || rows.length!==0 || !/^CA540-568-\d{2}$/.test(spec.id) ||
+          ![5,6].includes(details.length) || spec.notice || spec.guide || form && form!=="CA540" :
+          spec.guide ? rows.length!==0 || details.length!==0 || spec.notice ||
           !/^(CA)?K1Guide-\d{2}$/.test(spec.id) || !spec.guide.sections.length :
           spec.notice ? rows.length!==0 || !/^(K3|B2)Notice-\d{2}$/.test(spec.id) : !rows.length) ||
         rows.length>(spec.id==="CA568-B21" && details.length===3?13:10)) throw Error("Check the attachment layout and year.");
@@ -193,7 +195,7 @@ const TaxPdf = (() => {
       ink+=colour+" RG "+weight+" w 48 "+y+" m 564 "+y+" l S\n";
     }
     text("TAX YEAR "+year,48,741,210,10,accent);
-    text(spec.id.startsWith("CA")?"CALIFORNIA   /   LLC":"FEDERAL   /   PARTNERSHIP",564,741,260,10,accent,true);
+    text(spec.memberFiling?"CALIFORNIA   /   INDIVIDUAL":spec.id.startsWith("CA")?"CALIFORNIA   /   LLC":"FEDERAL   /   PARTNERSHIP",564,741,260,10,accent,true);
     rule(728,1.4,accent);
     text(title,48,690,516,22);
     text(subtitle,48,666,516,13,mute);
@@ -202,6 +204,12 @@ const TaxPdf = (() => {
       return ink;
     }
     details.forEach((detail,i)=>text(detail,48,625-i*22,516,11));
+    if(spec.memberFiling) {
+      rule(85,0.7,accent);
+      text(form?"Supporting statement · Form 540 · "+year:"Private review copy · Check filing status before use.",48,64,428,10,mute);
+      text("1 of 1",564,64,60,10,mute,true);
+      return ink;
+    }
     if(spec.notice) {
       rule(85,0.7,accent);
       if(form==="member" && !identified) throw Error("Complete the notice identities first.");
@@ -397,6 +405,11 @@ const TaxPdf = (() => {
       "Use the chosen filing channel’s signature process. Paper signature pages below apply only if eligible.",
       privateRefund?"Contains bank details in editable PDFs. Keep these files private and verify every digit. No PINs or payment vouchers. Never submit this ZIP.":
         "Bank details, PINs, payment vouchers and separate notices are excluded. Never submit this ZIP.");
+    if(!business && data.owners.length) {
+      notes.push("Reconfirm each partnership’s filing status and both K-1s before signing. Regenerate after changes.");
+      if(sets.california.some(item=>item.spec?.memberFiling))
+        notes.push("Attach each unfiled LLC statement to Form 540 before the federal copy. Remove it if the LLC has since filed and regenerate the return.");
+    }
     if(!business) notes.push("Attach the correct W-2 copies to the two originals. Complete any applicable IP PINs by hand.");
     return zip(append=>{
       const copies=[];
@@ -509,6 +522,11 @@ const TaxPdf = (() => {
           lines.push("","Federal copy required. Use a copy of the completed federal return including later changes.",
             "The following pairs are for reference only. Do not complete the federal return twice.");
         if(spec) {
+          if(spec.memberFiling) {
+            lines.push(folder+" · Confirm the LLC still has not filed. Include the current statement with Form 540.");
+            append(folder+"/"+doc+".pdf",statement(spec,"CA540"));
+            continue;
+          }
           lines.push(folder+" · Supporting statement for review. Use Prepare supporting statements in the guide or complete separately.");
           append(folder+"/"+doc+"-review.pdf",statement(spec));
           continue;
@@ -546,6 +564,7 @@ const TaxPdf = (() => {
     return archive(data,append=>{
       for(const [doc,entries] of Object.entries(docs)) append(doc,fill(data,doc,entries));
       for(const page of attachments) append(page.id,statement(page));
+      for(const page of MemberFiling.pages(data,docs)) append(page.id,statement(page));
     });
   }
   function privateBundle(data,sets) {
@@ -634,6 +653,7 @@ const TaxPdf = (() => {
       if(index<0 || !docs.CAAdj) throw Error("Check state itemization.");
       state.push(...federal.splice(index,1));
     }
+    for(const spec of MemberFiling.pages(data,docs)) state.push({doc:spec.id,pages:[1],spec});
     const copy=federal.slice(1).some(f=>!rules.federalCopyExceptions.includes(f.kind));
     return {federal,california:copy?state.concat(federal):state,copy,stateCount:state.length};
   }

@@ -207,7 +207,7 @@ const MemberMatch=(()=>{
     }
     return {name:ca.name,ein:ca.ein,distribution,...statements(data,packet,us,ca,Ordinary,addition,Payment)};
   }
-  function mount(box,data,filers,shares,put,hide,money,minimum) {
+  function mount(box,data,filers,shares,put,hide,money,minimum,filing) {
     const rows=[];
     if(!shares.some((_,i)=>eligible(data,i))) return null;
     put(box,"h3","Match LLC member copies");
@@ -230,6 +230,7 @@ const MemberMatch=(()=>{
       const manual=put(group,"button","Clear match and enter manually");manual.type="button";
       let revision=0, match, required=false, covered;
       function clear() {
+        filing?.clear(alias);
         revision++;
         if(match) {
           minimum?.memberReceipt(i,null);
@@ -297,4 +298,114 @@ const MemberMatch=(()=>{
     return {clear:()=>rows.forEach(r=>r.clear()),verify:()=>rows.forEach(r=>r.verify())};
   }
   return {compare,mount};
+})();
+
+// Receiving a member ZIP does not establish that either agency received a
+// return. Ask once per entity, even when both filers received a K-1.
+const MemberFiling=(()=>{
+  function groups(data) {
+    const result=new Map();
+    data.owners.forEach((owner,i)=>{
+      const [alias,filer]=owner.split(":");
+      if(!alias || !["primary","spouse"].includes(filer) || filer==="spouse" && !data.joint)
+        throw Error("Check the partner on Schedule E.");
+      if(!result.has(alias)) result.set(alias,[]);
+      result.get(alias).push({filer,row:"P"+"ABCD"[i]});
+    });
+    return [...result];
+  }
+  function validate(data,answers) {
+    const policy=data.assembly.memberFiling, entities=groups(data);
+    if(policy?.method!=="consistent-llc-k1-v1" || policy.statement!=="CA540-568" ||
+       !Array.isArray(answers) || answers.length!==entities.length)
+      throw Error("Check each partnership’s filing status in step 3.");
+    return entities.map(([alias,rows],i)=>{
+      const answer=answers[i];
+      if(answer?.alias!==alias || !["filed","pending568"].includes(answer.status))
+        throw Error(alias+" · "+message(answer?.status));
+      return {rows,pending:answer.status==="pending568"};
+    });
+  }
+  function message(status) {
+    if(status==="pending568") return "Include the generated Form 568 statement with Form 540. Recheck before signing.";
+    if(status==="filed") return "No unfiled LLC statement will be included.";
+    if(status==="federal") return "Stop and check federal Form 8082 and the California member instructions before proceeding.";
+    if(status==="different") return "Stop. Resolve missing or different K-1 items first. Check Form 8082 and California disclosure requirements.";
+    return "Confirm both filing statuses and the latest K-1s with the partnership.";
+  }
+  function mount(box,data,filers,shares,put) {
+    if(!shares.length) return;
+    const policy=data.assembly.memberFiling;
+    put(box,"h3","Has each partnership filed?");
+    put(box,"p","Ask each partnership before filing your return. A K-1 or a downloaded ZIP alone cannot confirm filing. Choose a filed option only if you have both current K-1s and your return treats every item consistently, including attachments.");
+    const fields=new Map();
+    for(const [alias,rows] of groups(data)) {
+      const label=put(box,"label",alias+" · "+rows.map(r=>r.filer).join(" and "));
+      const field=put(label,"select","");
+      field.autocomplete="off";
+      for(const [key,title] of [["","Choose…"],["filed","Filed both · K-1s agree"],
+        ["pending568","Filed 1065 only · 568 unfiled · K-1s agree"],
+        ["federal","1065 unfiled"],["different","Missing, inconsistent or uncertain"]])
+        put(field,"option",title).value=key;
+      const note=put(box,"p","");
+      note.setAttribute("role","status");
+      field.oninput=()=>note.textContent=message(field.value);
+      const clear=()=>{field.value="";note.textContent="";};
+      fields.set(alias,{field,clear});
+    }
+    shares.forEach(({inputs},i)=>{
+      const [alias,filer]=data.owners[i].split(":");
+      const adult=filers[filer].inputs;
+      for(const input of [inputs.name,inputs.ein,adult.ssn,adult.first,adult.middle,adult.last])
+        input.addEventListener("input",fields.get(alias).clear);
+    });
+    for(const [text,url] of [["Federal partner instructions",policy.federal],["California member instructions",policy.california]]) {
+      const link=put(box,"a",text+" ↗");
+      link.href=url;link.rel="noreferrer noopener";link.target="_blank";
+    }
+    return {
+      clear(alias){for(const [key,item] of fields) if(!alias || alias===key) item.clear();},
+      read(){
+        const answers=Array.from(fields,([alias,{field}])=>({alias,status:field.value}));
+        validate(data,answers);
+        return answers;
+      }
+    };
+  }
+  function pages(data,docs) {
+    if(data.business || !data.owners.length || !docs.CA540.some(v=>v.key==="ssn")) return [];
+    const entities=validate(data,data.entityFilings);
+    if(!entities.some(e=>e.pending)) return [];
+    const read=(form,key)=>{
+      const entries=docs[form].filter(r=>r.key===key);
+      if(entries.length!==1 || !entries[0].value.trim()) throw Error("Check the member statement identity.");
+      return entries[0].value;
+    };
+    const year=data.assembly.year, primary=read("CA540","repeatName"), id=read("CA540","ssn");
+    if(id!==read("CA540","repeatSsn") || id!==dashed(read("1040","ssn")))
+      throw Error("Check household IDs for the member statement.");
+    const member=filer=>filer==="primary"?primary:
+      read("1040","spouseFirst")+" "+read("1040","spouseLast");
+    const seen=new Set(), pages=[];
+    for(const [i,{rows,pending}] of entities.entries()) {
+      const entity=row=>[read("E",row+"name"),read("E",row+"ein")];
+      const [name,ein]=entity(rows[0].row);
+      if(seen.has(ein) || !/^\d{2}-\d{7}$/.test(ein) || rows.some(({row})=>{
+        const [n,e]=entity(row);
+        return n!==name || e!==ein;
+      })) throw Error("Check the Schedule E partnerships for the member statement.");
+      seen.add(ein);
+      if(!pending) continue;
+      pages.push({id:data.assembly.memberFiling.statement+"-"+String(i+1).padStart(2,"0"),year,
+        title:"Unfiled LLC return",subtitle:"Form 540 · Schedule K-1 (568) · Member statement",
+        memberFiling:true,identified:true,rows:[],details:[
+          "Taxpayer   "+primary+"   ·   "+id,
+          ...rows.map(({filer})=>"Member   "+member(filer)),
+          "LLC   "+name,"FEIN   "+ein,
+          "As of the filing of this return, the LLC has not filed its "+year+" California Form 568."
+        ]});
+    }
+    return pages;
+  }
+  return {mount,pages};
 })();

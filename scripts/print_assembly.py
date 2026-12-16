@@ -282,6 +282,11 @@ def validate(profile, business=False):
         # edition. A renumbered box must be reviewed on both sides of the transfer.
         entity = profile["BusinessAssembly"]
         earnings, annual = entity["nonfarmEarnings"], entity["annualTax"]
+        require(rules.get("memberFiling") == {
+            "method": "consistent-llc-k1-v1", "statement": main[1] + "-" + entity["state"][0]["kind"].removeprefix("CA"),
+            "federal": f"https://www.irs.gov/pub/irs-prior/i1065sk1--{year}.pdf#page=1",
+            "california": f"https://www.ftb.ca.gov/forms/{year}/{year}-568-k-1-instructions.html"
+        }, "Check member filing instructions and the receiving return")
         require(rules.get("memberMatch") == {
             "method": "positive-ordinary-statements-v5", "federal": "K1", "california": "CAK1",
             "statement": next((row.get("memberStatement") for row in entity["federal"] if row["kind"] == "K1"), None),
@@ -295,8 +300,8 @@ def validate(profile, business=False):
               "slots": [["code19", "amount19"], ["code19Second", "amount19Second"]],
               "stateTotals": ["19bFed", "19dCA"], "contributed": "L2", "other": "L4", "withdrawn": "L5",
               "recourse": ["D4", "D5"], "excluded": ["D0", "D1", "D2", "D3"],
-              "federal": "https://www.irs.gov/pub/irs-prior/i1065sk1--2025.pdf#page=6",
-              "california": "https://www.ftb.ca.gov/forms/2025/2025-568-k-1-instructions.html"
+              "federal": f"https://www.irs.gov/pub/irs-prior/i1065sk1--{year}.pdf#page=6",
+              "california": rules["memberFiling"]["california"]
             }
         }, "Check the member match against Schedule E, both K-1s and each member attachment")
     prepared = rules.get("prepared", {})

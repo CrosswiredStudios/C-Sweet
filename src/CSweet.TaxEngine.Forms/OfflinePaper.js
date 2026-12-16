@@ -27,6 +27,8 @@ const PaperReview = (() => {
     card.steps.push("Check "+total+" pages in the "+rule.agency+" print review against the completed originals. Recount after changes. Use only the latest set.",
       "Compare "+data.jobs.length+" W-2"+(data.jobs.length===1?"":"s")+" with your records. "+rule.attachments);
     if(!federal) {
+      const statements=region.filter(r=>r.spec?.memberFiling);
+      if(statements.length) card.steps.push("Confirm each LLC still has not filed. Include "+statements.length+" unfiled LLC statement(s) behind Form 540 before the federal copy. Regenerate after any changes.");
       if(sets.copy) card.steps.push("Include the updated federal return and all supporting schedules behind the California forms.");
       else card.steps.push("No federal copy is indicated for the schedules in the base set. If you add a federal form, including Form 8888 for a split refund, recheck the federal copy requirement.");
       if(data.stateOnlyScheduleA) card.steps.push("Include the state-only Schedule A with California.");

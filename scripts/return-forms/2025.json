@@ -1,9 +1,15 @@
 {
   "Year": 2025,
   "Schema": 1,
-  "Revision": 52,
+  "Revision": 53,
   "PersonalAssembly": {
-    "year": 2025, "revision": 26,
+    "year": 2025, "revision": 27,
+    "memberFiling": {
+      "method": "consistent-llc-k1-v1",
+      "statement": "CA540-568",
+      "federal": "https://www.irs.gov/pub/irs-prior/i1065sk1--2025.pdf#page=1",
+      "california": "https://www.ftb.ca.gov/forms/2025/2025-568-k-1-instructions.html"
+    },
     "memberMatch": {
       "method": "positive-ordinary-statements-v5",
       "federal": "K1", "california": "CAK1",
