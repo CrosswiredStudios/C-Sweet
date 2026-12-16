@@ -259,38 +259,53 @@
                 </label>
                 <label>Final Schedule K-1
                     <select @bind="_form" @bind:after="ResetAmounts">
+                        @if (Personal && Year == 2025)
+                        {
+                            <option value="linked">Preview from my California LLC</option>
+                        }
                         <option value="1065">Partnership · 1065</option>
                         <option value="1120s">S corporation · 1120-S</option>
                     </select>
                 </label>
             </div>
-            <small>One entry per entity and recipient. Repeat to correct it. Verify zeros and use a minus sign for losses. Keep these amounts out of other income and directly owned properties.</small>
-            <div class="pair">
-                <label>Box 1 · Ordinary income<input autocomplete="off" maxlength="12" @bind="_a" @bind:event="oninput" /></label>
-                <label>Box 2 · Rental real estate<input autocomplete="off" maxlength="12" @bind="_b" @bind:event="oninput" /></label>
-                @if (_form == "1065")
-                {
-                    <label>Box 4c · Guaranteed payments<input autocomplete="off" maxlength="11" @bind="_c" @bind:event="oninput" /></label>
-                    <label>Schedule SE line 2 share<input autocomplete="off" maxlength="12" @bind="_d" @bind:event="oninput" /></label>
-                }
-            </div>
-            <small>For partnerships check box 14 code A after adjustments. Verify other boxes, basis, at-risk and passive loss limits and state differences separately.</small>
-            <button disabled="@(!ValidShare)" @onclick="ReviewShare">Review K-1 entry</button>
-            <small>After saving the entry, check passive activity rules for each box. This step assumes guaranteed payments belong in column k. Verify losses first. Empty boxes have no effect.</small>
-            <div class="pair">
-                <label>Box 1 treatment
-                    <select @bind="_ordinary"><option value="">Choose…</option><option value="nonpassive">Nonpassive</option><option value="passive">Passive</option></select>
-                </label>
-                <label>Box 2 treatment
-                    <select @bind="_rent"><option value="">Choose…</option><option value="nonpassive">Nonpassive</option><option value="passive">Passive</option></select>
-                </label>
-            </div>
-            <button disabled="@(!ValidName || _ordinary.Length == 0 || _rent.Length == 0)" @onclick='() => Stage.InvokeAsync($"k1 {Alias} {_person} treatment {_ordinary} {_rent}")'>Review Schedule E columns</button>
-            <button disabled="@(!ValidName)" @onclick='() => Stage.InvokeAsync($"k1 {Alias} {_person} confirm")'>Review K-1 confirmation</button>
-            @if (Year == 2025 && _form == "1065")
+            @if (Personal && Year == 2025 && _form == "linked")
             {
-                <small>Only for service payments with 4a equal to 4c, 4b zero, nonpassive income and all of boxes 1 and 4a in box 14 code A. Verify the final K-1 first.</small>
-                <button disabled="@(!ValidName)" @onclick='() => Stage.InvokeAsync($"k1 {Alias} {_person} confirm services")'>Review service payment confirmation</button>
+                <small>Use the company alias above and the member alias from the reviewed LLC return in this private chat. Check the recipient and both final K-1s before importing. The preview stays in chat history.</small>
+                <label>Member alias
+                    <input autocomplete="off" maxlength="20" @bind="_member" @bind:event="oninput" />
+                </label>
+                <button disabled="@(MemberPreview == null)" @onclick="PreviewMember">Review K-1 preview request</button>
+            }
+            else
+            {
+                <small>One entry per entity and recipient. Repeat to correct it. Verify zeros and use a minus sign for losses. Keep these amounts out of other income and directly owned properties.</small>
+                <div class="pair">
+                    <label>Box 1 · Ordinary income<input autocomplete="off" maxlength="12" @bind="_a" @bind:event="oninput" /></label>
+                    <label>Box 2 · Rental real estate<input autocomplete="off" maxlength="12" @bind="_b" @bind:event="oninput" /></label>
+                    @if (_form == "1065")
+                    {
+                        <label>Box 4c · Guaranteed payments<input autocomplete="off" maxlength="11" @bind="_c" @bind:event="oninput" /></label>
+                        <label>Schedule SE line 2 share<input autocomplete="off" maxlength="12" @bind="_d" @bind:event="oninput" /></label>
+                    }
+                </div>
+                <small>For partnerships check box 14 code A after adjustments. Verify other boxes, basis, at-risk and passive loss limits and state differences separately.</small>
+                <button disabled="@(!ValidShare)" @onclick="ReviewShare">Review K-1 entry</button>
+                <small>After saving the entry, check passive activity rules for each box. This step assumes guaranteed payments belong in column k. Verify losses first. Empty boxes have no effect.</small>
+                <div class="pair">
+                    <label>Box 1 treatment
+                        <select @bind="_ordinary"><option value="">Choose…</option><option value="nonpassive">Nonpassive</option><option value="passive">Passive</option></select>
+                    </label>
+                    <label>Box 2 treatment
+                        <select @bind="_rent"><option value="">Choose…</option><option value="nonpassive">Nonpassive</option><option value="passive">Passive</option></select>
+                    </label>
+                </div>
+                <button disabled="@(!ValidName || _ordinary.Length == 0 || _rent.Length == 0)" @onclick='() => Stage.InvokeAsync($"k1 {Alias} {_person} treatment {_ordinary} {_rent}")'>Review Schedule E columns</button>
+                <button disabled="@(!ValidName)" @onclick='() => Stage.InvokeAsync($"k1 {Alias} {_person} confirm")'>Review K-1 confirmation</button>
+                @if (Year == 2025 && _form == "1065")
+                {
+                    <small>Only for service payments with 4a equal to 4c, 4b zero, nonpassive income and all of boxes 1 and 4a in box 14 code A. Verify the final K-1 first.</small>
+                    <button disabled="@(!ValidName)" @onclick='() => Stage.InvokeAsync($"k1 {Alias} {_person} confirm services")'>Review service payment confirmation</button>
+                }
             }
         }
         else
@@ -325,6 +340,12 @@
     };
     private string _section = "", _line = "rent", _person = "primary", _form = "1065";
     private string _name = "", _a = "", _b = "", _c = "", _d = "";
+    private string _member = "";
+    private string MemberAlias => _member.Trim().ToLowerInvariant();
+    private string? MemberPreview => Personal && Year == 2025 && _form == "linked" &&
+        _person is "primary" or "spouse" && ValidName && Regex.IsMatch(MemberAlias, @"\A[a-z][a-z-]{0,19}\z")
+        ? $"k1 {Alias} {_person} preview {MemberAlias}" : null;
+    private Task PreviewMember() => MemberPreview is { } request ? Stage.InvokeAsync(request) : Task.CompletedTask;
     private string Alias => _name.Trim().ToLowerInvariant();
     private bool ValidName => Regex.IsMatch(Alias, @"^[a-z][a-z-]{0,19}$");
     private bool ValidLine => _line is "personal" or "rented" ? Regex.IsMatch(_a, "^[0-9]{1,3}$") && int.Parse(_a) <= 365 : Number(_a);
@@ -408,7 +429,7 @@
         return "bankinterest " + string.Join(' ', entries);
     }
 
-    private void ResetAmounts() { _payers.Clear(); _payers.Add(new()); _earlier.Clear(); _method = _opening = _distribution = _analysis = _ordinary = _rent = _a = _b = _c = _d = ""; Array.Fill(_bases, ""); Array.Fill(_months, ""); _inputs.Clear(); }
+    private void ResetAmounts() { _member = ""; _payers.Clear(); _payers.Add(new()); _earlier.Clear(); _method = _opening = _distribution = _analysis = _ordinary = _rent = _a = _b = _c = _d = ""; Array.Fill(_bases, ""); Array.Fill(_months, ""); _inputs.Clear(); }
     private string _state = "";
     private void Reset() { _state = _name = ""; ResetAmounts(); }
     private Task ReviewShare() => Stage.InvokeAsync($"k1 {Alias} {_person} {_form} {_a} {_b} " +
@@ -430,7 +451,7 @@
         "balance" => "Enter independent book balances. Use cash as the only asset and third-party recourse notes as the only liabilities. Book, federal and California income must agree. Check the prior closing balances, eligibility for M-1 and cash-only contributions.",
         "closing" => "Review capital and terms first. Verify code D from actual liability changes, including zero. Check outside basis and the federal analysis instructions separately. Only simple cash distributions and one-direction debt changes qualify. Exclude property, securities, fees and guaranteed payments.",
         "statement" => "For one qualified domestic trade only. All box 1 income or loss must qualify before partner adjustments. Exclude specified service trades, publicly traded partnerships, aggregation, lower tiers, REIT dividends and other QBI items. Verify each member’s allocated wages and unadjusted basis immediately after acquisition (UBIA).",
-        "payroll" => "Enter verified whole-dollar box 14 amounts for each existing member. Check the self-employment worksheet and member classification first. For a service recipient, code A must include the ordinary share plus all of 4a. Otherwise enter zero or the full ordinary share. Reconcile code C across members to net receipts. Exclude inventory.",
+        "payroll" => "Enter verified whole-dollar box 14 amounts for each existing member. Check the self-employment worksheet and member classification first. For a service recipient, code A must include the ordinary share plus all of 4a. Otherwise enter zero or the full ordinary share. Use a minus sign for a verified code A loss. Reconcile nonnegative code C across members to net receipts. Exclude inventory.",
         "terms" => "Use one worksheet per member for fixed percentages held all year. Enter percentages from 0 to 100 and whole-dollar liability shares, including zeros. Verify matching California amounts and add member capital separately.",
         "capital" => "Enter item L for an existing member. Check tax capital separately from outside basis. Beginning, net and other changes may be negative. Enter zeros where needed.",
         "split" => "Replace this member's allocation. Enter ordinary income or loss and both parts of guaranteed payments. Enter zeros where needed. For the 2025 California kit, use eligible service payments only. Include them once in total expenses and reconcile each member’s box 14.",
@@ -465,7 +486,7 @@
             ("longOpen", "Notes due in 1 year or more · opening"), ("longEnd", "Notes due in 1 year or more · closing")],
         "closing" => [("deemed", "D · Deemed distribution under section 752(b)")],
         "statement" => [("wages", "Section 199A W-2 wages"), ("ubia", "UBIA of qualified property")],
-        "payroll" => [("a", "A · Net earnings"), ("c", "C · Gross nonfarm income")],
+        "payroll" => [("a", "A · Net earnings or loss"), ("c", "C · Gross nonfarm income")],
         "terms" => [("profit", "Profit %"), ("loss", "Loss %"), ("share", "Capital %"),
             ("nr1", "Nonrecourse · beginning"), ("nr2", "Nonrecourse · ending"),
             ("qn1", "Qualified nonrecourse · beginning"), ("qn2", "Qualified nonrecourse · ending"),
@@ -499,9 +520,9 @@
                 if (_section == "schedulea" && !Regex.IsMatch(value, @"\A[0-9]{1,8}\z")) return null;
                 if (itemized && value.Length == 0) continue;
                 if (_section == "payments" && key == "extension" && value.Length == 0) continue;
-                if (Personal ? !Number(value, key is "4b" or "10") : !MemberNumber(value, key is "opening" or "net" or "other" or "ordinary" or "income")) return null;
+                if (Personal ? !Number(value, key is "4b" or "10") : !MemberNumber(value, key is "opening" or "net" or "other" or "ordinary" or "income" || _section == "payroll" && key == "a")) return null;
                 if (_section is "payroll" or "statement" or "closing" or "balance" or "llcPayments" && (Personal || Year != 2025 || !Regex.IsMatch(value,
-                    _section == "balance" && key == "income" ? @"\A-?[0-9]{1,8}\z" : @"\A[0-9]{1,8}\z"))) return null;
+                    (_section, key) is ("balance", "income") or ("payroll", "a") ? @"\A-?[0-9]{1,8}\z" : @"\A[0-9]{1,8}\z"))) return null;
                 if (_section == "terms" && (Personal || Year != 2025 || (values.Count < 3
                     ? !decimal.TryParse(value, System.Globalization.NumberStyles.AllowDecimalPoint, System.Globalization.CultureInfo.InvariantCulture, out var percent) || percent > 100
                     : !Regex.IsMatch(value, @"\A[0-9]{1,8}\z")))) return null;

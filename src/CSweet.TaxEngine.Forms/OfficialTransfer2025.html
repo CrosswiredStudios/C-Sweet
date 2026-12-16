@@ -17,14 +17,47 @@ header{color:white;background:#103945}h1{font-size:clamp(24px,5vw,36px);line-hei
 #deposits label:has(select){flex-wrap:wrap;align-items:center}
 #payments details{border:1px solid #aaccc5;border-radius:10px;padding:1rem}
 #payments label:has(select),#payments label:has(input[type=tel]){flex-wrap:wrap;align-items:center}
+#matchMembers fieldset{grid-template-columns:1fr;gap:.5rem;background:#f5f9f9}
+#matchMembers .openingBasis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(13rem,100%),1fr));gap:.75rem}
+#memberFiling label{display:grid;gap:.45rem;margin-top:.8rem;font-weight:600}
+#memberFiling a{display:inline-block;margin-right:1rem}
+#memberFiling select,#matchMembers select{min-width:0;max-width:100%;width:100%}
+#matchMembers h4{margin:.5rem 0}
+#matchMembers input[type=file]{max-width:100%;background:white}
+#matchMembers label:has(input[type=checkbox]){display:flex;flex-direction:row-reverse;align-items:center;justify-content:flex-end;gap:.6rem}
+#matchMembers [role=status]{margin:.1rem 0;font-weight:600;overflow-wrap:anywhere}
+#matchMembers button{justify-self:start;margin:0;background:#e5edee;color:#123846}
 #installments fieldset{display:block}#installments label:has(select){display:grid;gap:.35rem}
 #installments [role=status]{overflow-x:auto}#installments label input[type=text]{width:100%}
 #installments .prior,#installments .periods{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,175px),1fr));gap:.6rem;align-items:end}
 #installments .prior p,#installments .periods{grid-column:1/-1}
 #rentCredit label:has(select){display:grid;grid-template-columns:1fr auto;align-items:center}
 #residence select{width:100%}#residence label:has(input[type=checkbox]){display:flex;align-items:center}
-#payments select{max-width:100%}#payments [role=alert]{color:#7e3006;font-weight:600}
-@media print{#deposits,#payments,#renterRecord,#installments{display:none}#statement article{break-inside:avoid}}
+#paperReview label{display:flex;gap:.55rem;align-items:baseline;margin:.85rem 0}
+#paperReview label:has(select){flex-wrap:wrap}
+#paperReview input{flex-shrink:0}
+#paperReview a{margin-top:.5rem}
+#cashMethod label{display:grid;gap:.3rem;margin:.8rem 0}
+#cashMethod select{width:100%;min-width:0}
+#cashMethod fieldset{min-width:0}
+#paperReview select,#payments select{max-width:100%}#payments [role=alert]{color:#7e3006;font-weight:600}
+#businessActivity>label{flex-wrap:wrap;align-items:center}
+#businessActivity select{max-width:100%}
+#businessActivity fieldset{display:block}
+#businessActivity fieldset label:has(input[type=checkbox]){display:flex;gap:.65rem;margin-top:.8rem}
+#businessActivity .allocation{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));align-items:center;gap:.65rem 1.25rem;border-bottom:1px solid #d4e1e2;padding:.8rem 0}
+#businessActivity .allocation p{font-variant-numeric:tabular-nums;font-size:.94rem;margin:0}
+#businessActivity .allocation strong{display:block;color:#804000}
+#grossComparison{background:#fff7e0;border-left:4px solid #c78022;margin:1rem 0;padding:.9rem}
+#grossComparison p{margin:0 0 .4rem}
+#obligations fieldset{display:block}
+#obligations label{align-items:center;flex-wrap:wrap;margin:.55rem 0}
+#obligations label:has(input:not([type=checkbox])),#obligations label:has(select){display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,225px),1fr))}
+#supportingSheets{border:1px solid #aaccc5;padding:1rem;border-radius:10px}
+#supportingSheets label:has(select){display:grid}#supportingSheets select{max-width:100%}
+#supportingSheets button:disabled{opacity:.55;cursor:default}
+#originals h3{margin-top:0}#originals strong{display:block}#originals input{max-width:100%}
+@media print{#originals,#paperReview,#deposits,#payments,#renterRecord,#installments{display:none}#statement article{break-inside:avoid}}
 #statement{display:none}
 @media print {
   body.print-statement{background:white;color:black}
@@ -49,17 +82,17 @@ header{color:white;background:#103945}h1{font-size:clamp(24px,5vw,36px);line-hei
 <p class="brief" id="balances"></p><div id="activity"></div></section>
 <section><h2>2 &nbsp; Confirm the filing assumptions</h2>
 <p>Stop if any statement is inaccurate or uncertain. Use the complete agency instructions or get help with exceptions.</p>
-<div id="minimumTax"></div><div id="dependents"></div><div id="socialSecurity"></div><div id="dependentCare"></div><div id="wageRecipients"></div><div id="rentCredit"></div><div id="installments"></div><div id="checks"></div><div id="lossExceptions"></div><div id="federalQuestions"></div><div id="caReceipts"></div><div id="californiaQuestions"></div><div id="refundChoices"></div></section>
+<div id="minimumTax"></div><div id="dependents"></div><div id="socialSecurity"></div><div id="dependentCare"></div><div id="wageRecipients"></div><div id="rentCredit"></div><div id="installments"></div><div id="checks"></div><div id="lossExceptions"></div><div id="cashMethod"></div><div id="centerQuestion"></div><div id="federalQuestions"></div><div id="businessActivity"></div><div id="obligations"></div><div id="caReceipts"></div><div id="californiaQuestions"></div><div id="refundChoices"></div></section>
 <section id="profile"><h2>3 &nbsp; Choose how to add personal details</h2>
 <p>Keep identity, bank details and IP PINs out of chat. The default option leaves identity fields for you to enter directly in the PDFs. No information is sent by this page.</p>
 <label><input id="personal" type="checkbox">Also include identity in the unencrypted PDFs, ZIP and data downloads on this device. I am using a private computer and can keep those files secure.</label>
-<div id="identity" hidden></div><div id="residence" hidden></div>
+<div id="identity" hidden></div><div id="matchMembers" hidden></div><div id="memberFiling" class="brief" hidden></div><div id="signer" hidden></div><div id="residence" hidden></div>
 <p>Enter any required IP PINs and signatures only on the official forms. For a personal refund, enter bank instructions on the forms or use the separate private print option in step 4. This page has no autosave. Clearing fields does not erase downloaded files. Keep the ZIP and downloads out of shared or synced folders.</p>
 <button type="button" id="review">Show form entries</button><button class="clear" id="clear" type="button">Clear private fields</button>
 <p id="error" role="alert"></p></section>
 <section id="result" hidden><h2>4 &nbsp; Download and verify</h2>
-<p>Save the editable review PDFs together or open a form below to save one copy. The ZIP separates federal and California forms. The LLC archive includes the supported statements shown below. Use step 3 for identified copies. Review copies are incomplete and unencrypted. Do not file them or share the full ZIP with a member.</p>
-<div id="downloads"></div><div id="printSets"></div><div id="deposits"></div><div id="payments"></div><div id="renterRecord"></div>
+<p>Use step 3 to include private details. Save one set for this household or LLC. Downloads are unencrypted, unsigned and unfiled. Never send the full LLC set to a member. Keep files marked for review out of the returns.</p>
+<div id="originals" class="brief"></div><div id="downloads"></div><div id="printSets"></div><div id="deposits"></div><div id="payments"></div><div id="paperReview"></div><div id="renterRecord"></div>
 <p id="pdfError" role="alert" style="color:#8b2506;font-weight:bold"></p>
 <details><summary>Other ways to fill the originals</summary>
 <p>Open each original PDF. Enter the listed values by hand for free, or use Import Data in a compatible desktop PDF editor with the matching XFDF file. Some viewers lack import support or ignore fields. Compare every page after saving and again in print preview. Some viewers leave checked boxes looking empty. Check the filing status, all selections and repeated names on the actual printed copy. If anything is missing, complete a fresh original manually.</p>
@@ -78,13 +111,21 @@ header{color:white;background:#103945}h1{font-size:clamp(24px,5vw,36px);line-hei
 <script>
 "use strict";
 __OFFLINE_PDF__
+__OFFLINE_ORIGINALS__
+__MEMBER_BASIS__
+__MEMBER_MATCH__
 __OFFLINE_REFUND__
 __OFFLINE_RESIDENCE__
 __OFFLINE_PARTNER_NOTICE__
 __OFFLINE_RENTER__
 __OFFLINE_INSTALLMENTS__
 __OFFLINE_PAYMENTS__
+__OFFLINE_PAPER__
+__OFFLINE_PARTNERSHIP_FILING__
 __OFFLINE_SETTLEMENT__
+__OFFLINE_CASH__
+__OFFLINE_OBLIGATIONS__
+__OFFLINE_BUSINESS_ACTIVITY__
 __OFFLINE_MEMBER_RECEIPTS__
 __OFFLINE_SOCIAL_SECURITY__
 __OFFLINE_MINIMUM_TAX__
@@ -96,6 +137,7 @@ function displayEin(value) {
   if(!/^[0-9]{9}$/.test(value) || value.startsWith("00")) throw Error("Check the nine-digit EIN against the statement.");
   return value.slice(0,2)+"-"+value.slice(2);
 }
+function dashed(n) {return n.slice(0,3)+"-"+n.slice(3,5)+"-"+n.slice(5);}
 function validateSSN(value,used) {
   if(!/^\d{9}$/.test(value) || /^(000|666|9)|^...00|0000$/.test(value) || used.has(value))
     throw Error("Check the format and uniqueness of every SSN.");
@@ -180,7 +222,7 @@ function otherDeductions(data,california=true) {
   if(!california) return federal;
   const policy=data.assembly.annualTax, ca=data.lines.CA568;
   const add=ca[policy.stateAdjustment]??0, taxes=b[policy.federalTaxes]??0;
-  if(!Number.isSafeInteger(add) || add<0 || add>taxes || (add && (add!==ca["3"] || ca.K1c!==add ||
+  if(policy.method!=="fixed-profit-or-loss-shares-v2" || !Number.isSafeInteger(add) || add<0 || add>taxes || (add && (add!==ca["3"] || ca.K1c!==add ||
       ca.K18cd!==add || ca.B23!==b["23"]+add || ca.B22!==b["22"]-add ||
       data.members.reduce((sum,_,i)=>sum+data.lines[memberCopy("CAK1",i)][policy.memberAdjustment],0)!==add)))
     throw Error("Recheck the California annual tax adjustment and member allocations.");
@@ -275,6 +317,63 @@ function auditRegime(data,answers,person,docs,add) {
   for(const key of ["first","last","street","city","zip","phone"]) add("1065","pr_"+key,pr[key]);
   add("1065","pr_state","CA");
 }
+// Item C is an explicit return-level choice. Never infer it from an
+// address, the account location or the existence of an e-file connector.
+function filingCenter(data) {
+  const rules=data.assembly.filingCenter;
+  if(rules.method!=="partnership-item-c-v1" || rules.state!=="CA") throw Error("Check the filing center edition.");
+  if(data.centerChoice===undefined || data.centerChoice==="") return "";
+  if(!["electronic","paper"].includes(data.centerChoice)) throw Error("Check the Form 1065 filing method.");
+  if(data.centerChoice==="paper") PartnershipPaper.check(data);
+  return rules[data.centerChoice];
+}
+function checkCenter(data,rows) {
+  const expected=filingCenter(data), field=data.assembly.filingCenter.field;
+  const entries=rows?.filter(e=>e.key===field)??[];
+  if(entries.length!==(expected?1:0) || expected && (entries[0].value!==expected || entries[0].name!==data.maps.K1[field][0]))
+    throw Error("Verify Schedule K-1 item C on each member copy.");
+}
+function activityList(data,key) {
+  const rules=data.assembly.activityCodes;
+  const region=key==="code"?"federal":"california";
+  if(rules?.method!=="partnership-activity-v1" || data.assembly.year!==data.partnershipReview.year)
+    throw Error("Regenerate this year's activity lists.");
+  const list={...rules.labels.common,...rules.labels[region]};
+  if(Object.keys(list).length!==rules[region]) throw Error("Check the business activity lists.");
+  return list;
+}
+function checkActivity(data,company) {
+  for(const key of ["code","caCode"]) {
+    const code=company[key];
+    if(typeof code!=="string" || !/^[0-9]{6}$/.test(code) || !Object.hasOwn(activityList(data,key),code))
+      throw Error("Choose a listed "+(key==="code"?"Form 1065":"Form 568")+" activity code for "+data.assembly.year+".");
+  }
+}
+function activityField(data,key,input,box,put) {
+  const list=activityList(data,key), name=key==="code"?"Form 1065":"Form 568";
+  const choices=put(box,"datalist","");
+  choices.id=key+"Activities";
+  for(const [code,title] of Object.entries(list)) {
+    const option=put(choices,"option",title);
+    option.value=code;
+  }
+  input.setAttribute("list",choices.id);
+  input.pattern="[0-9]{6}";
+  input.placeholder="Find a code or activity";
+  input.maxLength=180;
+  const hint=put(box,"small","");
+  hint.id=key+"Hint";
+  hint.setAttribute("role","status");
+  input.setAttribute("aria-describedby",hint.id);
+  const update=()=>{
+    const value=input.value;
+    const valid=/^[0-9]{6}$/.test(value) && Object.hasOwn(list,value);
+    hint.textContent=valid?name+" · "+list[value]:value?"Choose a listed six-digit "+name+" code.":"";
+    input.setAttribute("aria-invalid",String(!!value && !valid));
+  };
+  input.addEventListener("input",update);
+  return update;
+}
 function partnership(data,person,add,owners) {
   add("1065","domesticLLC",true);
   if(data.lines["K1-01"].J0!==undefined) {
@@ -283,14 +382,23 @@ function partnership(data,person,add,owners) {
   }
   for(const [i] of data.members.entries()) {
     const fed=memberCopy("K1",i), ca=memberCopy("CAK1",i);
+    add(fed,data.assembly.filingCenter.field,filingCenter(data));
     if(data.statements.length) {
       const item=data.statements[i];
       if(data.statements.length!==data.members.length || item.Ordinary!==data.lines[fed]["1"] ||
          (data.lines["1065"].assets!==undefined && item.Ubia!==0) ||
          ![item.Wages,item.Ubia].every(v=>Number.isInteger(v) && v>=0 && v<=99999999))
         throw Error("Recheck each Statement A against the K-1 and books.");
-      add(fed,"codeZ","Z*");
-      add(fed,"statement","STMT");
+    }
+    const obligations=data.obligations?.[i];
+    if(obligations?.items.length) add(fed,"obligation",true);
+    if(obligations?.state) add(ca,"memberObligation",true);
+    for(const [key,value] of Object.entries(BusinessActivity.codes(data,i))) add(fed,key,value);
+    if(data.zero704===true) {
+      const plan=data.assembly.unrecognizedBalances;
+      if(plan?.method!=="verified-zero-704c-v1") throw Error("Check the section 704(c) edition.");
+      for(const key of plan.K1) add(fed,key,0);
+      for(const key of plan.CAK1) add(ca,key,0);
     }
     add(fed,"individual","INDIVIDUAL");
     add(ca,"individual",true);
@@ -304,10 +412,23 @@ function partnership(data,person,add,owners) {
   }
   if (!person) return;
   const c=person.company;
+  const signer=person.signer, policy=data.assembly.signer;
+  if(signer?.phone || signer?.email) {
+    if(policy?.method!=="member-contact-v1" || signer.phone?.length!==policy.phoneDigits ||
+       !/^[2-9]\d{2}[2-9]\d{6}$/.test(signer.phone))
+      throw Error("Check the 10-digit US telephone of the authorized California signer.");
+    add("CA568","phone",signer.phone);
+    if(signer.email) {
+      if(signer.email.length>policy.emailMax || !/^[\w.+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/.test(signer.email))
+        throw Error("Check the optional California signer email or enter it on Form 568.");
+      add("CA568","email",signer.email);
+    }
+  }
   if (!/^\d{12}$/.test(c.sos) || person.members.length!==data.members.length)
     throw Error("Verify the California file number and member count.");
   const ein=displayEin(c.ein);
-  if(!["cash","accrual"].includes(c.method) || !/^\d{6}$/.test(c.code) || !/^\d{6}$/.test(c.caCode) ||
+  checkActivity(data,c);
+  if(!["cash","accrual"].includes(c.method) ||
      !c.activity?.trim() || !c.product?.trim() || c.caStarted<c.started ||
      (c.assets && !/^(0|[1-9]\d{0,10})$/.test(c.assets))) throw Error("Check business details and verified codes.");
   for(const doc of ["1065","CA568"]) {
@@ -361,8 +482,11 @@ function partnership(data,person,add,owners) {
   });
 }
 function schedule(data,person,add,names,ssn) {
+  const linked=data.linkedQbi;
   if (person.rentals.length!==data.properties.length || person.shares.length!==data.owners.length ||
-      person.activities.length!==data.qualified) throw Error("Check the activity counts.");
+      (linked?person.shares.length:0)+person.activities.length!==data.qualified ||
+      (data.rentalQbi?.length && person.activities.length!==data.rentalQbi.filter(Boolean).length))
+    throw Error("Check the activity counts.");
   person.rentals.forEach((r,i)=>{
     if(!/^[12]$/.test(r.kind) || !r.address.trim()) throw Error("Check the rental address and type.");
     add("E","ABC"[i]+"address",r.address);
@@ -372,57 +496,93 @@ function schedule(data,person,add,names,ssn) {
     add("E","names2",names);
     add("E","ssn2",ssn);
   }
-  const entities=new Map();
+  const entities=new Map(), identifiers=new Map();
   person.shares.forEach((k,i)=>{
     const row="P"+"ABCD"[i],id=data.owners[i].split(":")[0];
-    if(entities.has(id) && entities.get(id)!==k.ein) throw Error("Check the EIN for both recipients of "+id+".");
-    entities.set(id,k.ein);
+    if(entities.has(id) && (entities.get(id).ein!==k.ein || entities.get(id).name!==k.name))
+      throw Error("Check the EIN and name for both recipients of "+id+".");
+    if(identifiers.has(k.ein) && identifiers.get(k.ein)!==id)
+      throw Error("Check the EIN for each distinct partnership on Schedule E. A duplicate can count the same K-1 twice.");
+    entities.set(id,k);
+    identifiers.set(k.ein,id);
     add("E",row+"name",k.name);
     add("E",row+"ein",displayEin(k.ein));
   });
-  person.activities.forEach((a,i)=>{
+  const partnerships=linked?person.shares.map(s=>({name:s.name,taxId:s.ein})):[];
+  const qualified=partnerships.concat(person.activities);
+  if(person.activities.some(r=>partnerships.some(p=>p.taxId===r.taxId)))
+    throw Error("Check the EIN for each distinct partnership on Form 8995.");
+  qualified.forEach((a,i)=>{
     add("8995","name"+i,a.name);
     const id = a.taxId;
     if (id==="spouse" && !person.spouse) throw Error("Check the owner of the business.");
-    add("8995","ein"+i, id==="primary" ? person.primary.ssn : id==="spouse" ? person.spouse.ssn : displayEin(id));
+    add("8995","ein"+i, id==="primary" ? dashed(person.primary.ssn) : id==="spouse" ? dashed(person.spouse.ssn) : displayEin(id));
   });
 }
 
-// Keep labels aligned with Schedule E when addresses and names are omitted.
-function passiveLabels(data, add) {
-  const e=data.lines.E, pal=data.lines["8582"];
-  const both=(key,value)=>{add("8582",key,value);add("CA3801",key,value);};
-  const adjustment=(i,label,treatment)=>{
-    add("CA3801","after"+i+"a",label);
-    add("CA3801","after"+i+"b",treatment);
+// A local, identified copy uses the same activity name on every loss row.
+// Keep the Schedule E reference even when allocation rows differ by state.
+function passiveNames(data, person) {
+  if(!person) return null;
+  if(person.rentals?.length!==data.properties.length || person.shares?.length!==data.owners.length)
+    throw Error("Check the activity counts.");
+  const used=new Set();
+  const name=(item,original,row)=>{
+    const value=(item.shortName||original||"").trim();
+    if(!/^[A-Za-z0-9 .,&'()#/-]{1,15}$/.test(value) || !/[A-Za-z]/.test(value) ||
+        value.replace(/[^0-9]/g,"").length>=9)
+      throw Error("Enter a short activity name for "+row+" in step 3. Use up to 15 letters, numbers and common punctuation. Leave out tax IDs.");
+    const normalized=value.replace(/[^a-z0-9]/gi,"").toLowerCase();
+    if(used.has(normalized)) throw Error("Choose distinct short activity names for each Schedule E row. Check "+row+" in step 3.");
+    used.add(normalized);
+    return value;
   };
-  const lossRows=[];
-  let other=0;
-  data.properties.forEach((_,i)=>{
-    const col="ABC"[i], label="Rental "+col;
-    both("IV"+i+"n",label);
-    add("CA3801","before"+i+"a",label);
-    add("CA3801","before"+i+"b","Schedule E");
-    adjustment(i,label,"Passive");
-    if(pal["IV"+i+"e"]>0) lossRows.push([label,"Sch E 22"+col]);
-  });
-  const rentals=lossRows.length;
-  data.owners.forEach((_,i)=>{
-    const col="ABCD"[i], label="Sch E 28"+col, passive=e["P"+col+"k"]===0;
-    if(passive) {
-      const row="V"+other++;
-      both(row+"n",label);
-      if(pal[row+"e"]>0) lossRows.push(["Partner "+col,label]);
-    }
-    adjustment(data.properties.length+i,label,passive?"Passive":"Nonpassive");
-  });
-  // A full rental allowance can leave only K-1 rows for Parts VII and VIII.
-  for(const part of ["VI","VII","VIII"]) {
-    const offset=part!=="VI" && pal.VITa>0 && pal.VITa===pal.VITc ? rentals : 0;
-    for(let i=0;pal[part+i+"a"]!==undefined;i++) {
-      const [label,line]=lossRows[offset+i];
-      both(part+i+"n",label);
-      both(part+i+"s",line);
+  return {
+    rentals:person.rentals.map((r,i)=>name(r,r.address?.split(",")[0],"rental "+"ABC"[i])),
+    shares:person.shares.map((k,i)=>name(k,k.name,"partnership "+"ABCD"[i]))
+  };
+}
+function passiveLabels(data, add, person) {
+  const names=passiveNames(data,person);
+  const e=data.lines.E;
+  // A California K-1 adjustment can turn an overall loss into income.
+  // Derive allocation labels and offsets separately for each jurisdiction.
+  for (const doc of ["8582","CA3801"]) {
+    if(!data.lines[doc]) continue;
+    const pal=data.lines[doc], lossRows=[];
+    const adjustment=(i,label,treatment)=>{
+      if(doc!=="CA3801") return;
+      add(doc,"after"+i+"a",label);
+      add(doc,"after"+i+"b",treatment);
+    };
+    data.properties.forEach((_,i)=>{
+      const col="ABC"[i], label=names?.rentals[i]??"Rental "+col;
+      add(doc,"IV"+i+"n",label);
+      if(doc==="CA3801") {
+        add(doc,"before"+i+"a",label);
+        add(doc,"before"+i+"b","Schedule E");
+      }
+      adjustment(i,label,"Passive");
+      if(pal["IV"+i+"e"]>0) lossRows.push([label,"Sch E 22"+col]);
+    });
+    const rentals=lossRows.length;
+    let other=0;
+    data.owners.forEach((_,i)=>{
+      const col="ABCD"[i], line="Sch E 28"+col, label=names?.shares[i]??line, passive=e["P"+col+"k"]===0 && e["P"+col+"i"]===0;
+      if(passive) {
+        const row="V"+other++;
+        add(doc,row+"n",label);
+        if(pal[row+"e"]>0) lossRows.push([names?.shares[i]??"Partner "+col,line]);
+      }
+      adjustment(data.properties.length+i,label,passive?"Passive":"Nonpassive");
+    });
+    for(const part of ["VI","VII","VIII"]) {
+      const offset=part!=="VI" && pal.VITa>0 && pal.VITa===pal.VITc ? rentals : 0;
+      for(let i=0;pal[part+i+"a"]!==undefined;i++) {
+        const [label,line]=lossRows[offset+i];
+        add(doc,part+i+"n",label);
+        add(doc,part+i+"s",line);
+      }
     }
   }
 }
@@ -481,6 +641,21 @@ function californiaEntries(data,state,person,add) {
     add("CA568","remitCents",amount[2]);
   }
 }
+// When a prior worksheet reports only a combined line 8, a penalty-only
+// voucher still needs explicit confirmation of where that payment went.
+function singleAnnualPayment(data) {
+  const ca=data.lines.CA568;
+  return !data.llcPayments && ca["3"]>0 && !ca["2"] && ca["7"]===ca["3"] &&
+    ca["8"]===ca["3"] && ca["14"]===ca["3"] && !ca["10"];
+}
+function californiaPaymentReview(data,state,timing) {
+  const lines=californiaSettlement(data,state);
+  const checkLlcCharges=state.charges===undefined && timing.date>data.assembly.partnershipFiling.calendar.regular;
+  const result={...data,lines,checkLlcCharges};
+  if(state.annualVerified===true && state.charges && singleAnnualPayment(data))
+    result.llcPayments=[lines.CA568["3"],0,0,0];
+  return result;
+}
 function californiaSettlement(data,state) {
   const forms=data.lines;
   if(!data.business || !state) return forms;
@@ -488,10 +663,24 @@ function californiaSettlement(data,state) {
   if(!Number.isSafeInteger(credit) || credit<0 || credit>over || (credit>0 && state.confirmed!==true) ||
      ca["7"]-ca["14"]!==ca["16"]-over || (ca["19"]||0)!==over || (ca["21"]||0)!==ca["16"])
     throw Error("Verify the Form 568 overpayment and confirm the whole dollars to apply to 2026.");
-  if(!credit) return forms;
-  const adjusted={...ca,"18":credit};
-  if(credit===over) delete adjusted["19"];
-  else adjusted["19"]=over-credit;
+  const charges=state.charges;
+  if(charges!==undefined && (!Number.isSafeInteger(charges) || charges<0 || charges>99999999 ||
+      state.chargesVerified!==true)) throw Error("Verify the whole-dollar penalties and interest on Form 568 line 20.");
+  if(ca["15"] || ca["20"] || ca["18"]) throw Error("Reconcile existing California adjustments before updating Form 568.");
+  if(!credit && !charges) return forms;
+  const adjusted={...ca};
+  if(credit) {
+    adjusted["18"]=credit;
+    if(credit===over) delete adjusted["19"];
+    else adjusted["19"]=over-credit;
+  }
+  if(charges) {
+    if(credit!==over) throw Error("Review the Form 568 refund and penalties together with the FTB. Complete lines 18–21 separately.");
+    const due=ca["16"]+credit+charges-over;
+    if(!Number.isSafeInteger(due) || due>99999999) throw Error("Check Form 568 line 21 before making a payment.");
+    adjusted["20"]=charges;
+    adjusted["21"]=due;
+  }
   return {...forms,CA568:adjusted};
 }
 function applyToNextYear(data, choice) {
@@ -516,8 +705,10 @@ function applyToNextYear(data, choice) {
 
 function refundChoices(data, box, put, money) {
   const fed=data.lines["1040"]["34"]||0, ca=data.lines.CA540["97"]||0;
-  if(!fed && !ca) return null;
+  const rule=data.payments.find(row=>row.form==="CA540"), policy=rule?.late;
+  if(policy?.method!=="resident-interest-v1") throw Error("Check Form 540 payment instructions.");
   const group=put(box,"fieldset","");
+  group.hidden=!fed && !ca;
   put(group,"legend","Apply part of the overpayment to 2026");
   const summary=put(box,"p","");
   summary.setAttribute("aria-live","polite");
@@ -539,21 +730,44 @@ function refundChoices(data, box, put, money) {
   }
   const federal=amount("Federal line 36",fed,"applyFederal");
   const california=amount("California line 98",ca,"applyCalifornia");
+  const panel=put(box,"fieldset","");
+  put(panel,"legend","California · Form 540 line "+policy.line);
+  put(panel,"p","Check late payment and filing charges for this household. The usual payment deadline was "+
+    policy.paymentDate+" and the extended filing deadline was "+policy.extended+". Check any special relief.");
+  put(panel,"p","Include only verified California interest, late filing and late payment penalties for the planned payment date. Exclude IRS and LLC charges. Review estimated tax separately on line 113. If you must attach Form 5805 or 5805F, complete that step and update the totals before paying.");
+  const instructions=put(panel,"a","Check the FTB instructions for lines 112–115 ↗");
+  instructions.href=rule.instructions;instructions.target="_blank";instructions.rel="noopener noreferrer";
+  const charge=put(put(panel,"label","Line 112 in whole dollars · Leave blank if completing separately"),"input","");
+  charge.id="caInterest";charge.autocomplete="off";charge.inputMode="numeric";
+  const verified=put(put(panel,"label","I verified these charges for the payment date."),"input","");
+  verified.id="caInterestVerified";verified.type="checkbox";verified.autocomplete="off";
+  charge.addEventListener("input",update);
   function read(input) {
     if(!input || input.value==="") return 0;
     if(!/^(0|[1-9][0-9]{0,7})$/.test(input.value)) throw Error("Use whole dollars only. Leave blank to request the full refund.");
     return Number(input.value);
   }
-  const choice=()=>({federal:read(federal),california:read(california),confirmed:confirm.checked});
+  const choice=()=>{
+    if(!/^(0|[1-9]\d{0,7})?$/.test(charge.value)) throw Error("Use whole dollars on Form 540 line 112.");
+    return {federal:read(federal),california:read(california),confirmed:confirm.checked,
+      charges:charge.value===""?undefined:Number(charge.value),chargesVerified:verified.checked};
+  };
   function update() {
+    verified.checked=false;
+    verified.parentElement.hidden=charge.value==="";
     confirm.checked=false;
     confirmLabel.hidden=true;
     try {
       const next=choice();
-      const lines=applyToNextYear(data,{...next,confirmed:true});
+      const lines=HouseholdTax.finalBalances(data,{...next,confirmed:true,chargesVerified:true});
       const items=[];
       if(fed) items.push("Federal "+money(next.federal)+" applied · "+money(lines["1040"]["35a"])+" refund");
-      if(ca) items.push("California "+money(next.california)+" applied · "+money(lines.CA540["115"])+" refund");
+      if(ca || next.charges!==undefined) {
+        const final=lines.CA540;
+        const result=final[rule.due]?money(final[rule.due])+" due":money(final[policy.refund]||0)+" refund";
+        items.push("California "+(ca?money(next.california)+" applied · ":"")+
+          (next.charges!==undefined?money(next.charges)+" charges · ":"")+result);
+      }
       summary.textContent=items.join(" / ");
       confirmLabel.hidden=!next.federal && !next.california;
     } catch(error) {summary.textContent=error.message;}
@@ -561,6 +775,7 @@ function refundChoices(data, box, put, money) {
   return {choice,reset() {
     if(federal) federal.value="";
     if(california) california.value="";
+    charge.value="";
     update();
   }};
 }
@@ -574,7 +789,8 @@ function prepare(data, person, paymentReview, election, answers, state, family, 
     docs[doc].push({key, name:field[0], value:value === true ? field[1] : String(value)});
   };
   const owners=data.business ? ownershipReview(data,family,state) : [];
-  let lines=data.business && state ? californiaSettlement(data,state) : applyToNextYear(data,election);
+  let lines=data.business ? (state?californiaSettlement(data,state):applyToNextYear(data,election))
+    : HouseholdTax.finalBalances(data,election);
   if(owners.length) lines={...lines,B1:Object.fromEntries(owners.map(({pct},i)=>["percent"+i,pct]))};
   for (const [doc, entries] of Object.entries(lines)) {
     docs[doc] = [];
@@ -596,10 +812,12 @@ function prepare(data, person, paymentReview, election, answers, state, family, 
   }
   if (data.business || data.properties.length) paymentEntries(data,paymentReview,add);
   if (data.business) {
+    CashMethod.verify(data,person);
     const policy=data.assembly.servicePayments;
     if(lines["1065"][policy.federalDecrease])
       add("1065",policy.federalDecrease+"label",policy.capitalLabel);
     partnership(data,person,add,owners);
+    PartnershipTiming.verify(data,answers,notice);
     scheduleB(data,answers,person,docs,add);
     PartnerNotice.apply(data,docs,notice,add);
     californiaEntries(data,state,person,add);
@@ -616,7 +834,7 @@ function prepare(data, person, paymentReview, election, answers, state, family, 
     if (data.lines["8812"]["17"] > 0) flag("8812","19yes","16bNo");
   }
   DependentReview.entries(data,person,add);
-  if (docs["8582"]) passiveLabels(data,add);
+  if (docs.CA3801) passiveLabels(data,add,person);
   if (docs.E) {
     if (data.owners.length) flag("E","27no");
     data.owners.forEach((_,i)=>add("E","P"+"ABCD"[i]+"kind","P"));
@@ -626,7 +844,6 @@ function prepare(data, person, paymentReview, election, answers, state, family, 
   const used = new Set();
   const first = p => [p.first,p.middle].filter(Boolean).join(" ");
   const full = p => first(p)+" "+TaxResidence.last(p);
-  const dashed = n => n.slice(0,3)+"-"+n.slice(3,5)+"-"+n.slice(5);
   const date = n => n.slice(5,7)+"/"+n.slice(8)+"/"+n.slice(0,4);
   for (const [a,prefix] of [[person.primary,""],[person.spouse,"spouse"]]) {
     if (!a) continue;
@@ -704,6 +921,7 @@ function xfdf(doc,entries) {
   return '<?xml version="1.0" encoding="UTF-8"?><xfdf xmlns="http://ns.adobe.com/xfdf/" xml:space="preserve"><f href="'+doc+'.pdf"/><fields>'+xml(root)+'</fields></xfdf>';
 }
 function businessSummary(data,el,put,money) {
+  verifyNonfarmEarnings(data);
   el("scope").textContent="C-SWEET  /  PARTNERSHIP  /  2025";
   el("summary").textContent=data.caseTitle+" · California LLC · Form 1065 and Form 568 · "+data.members.length+" members";
   el("jobsTitle").textContent="1   Reconcile this LLC";
@@ -716,7 +934,7 @@ function businessSummary(data,el,put,money) {
     const member=data.lines[memberCopy("K1",i)];
     put(box,"p","Member "+(i+1)+" · "+alias+" · Box 1 "+money(member["1"]));
     if(member["4a"]) put(box,"p","Boxes 4a and 4c · services "+money(member["4a"])+". Verify box 14 independently. Keep these payments separate from distributions and Statement A.");
-    if(member["14a"]!==undefined) put(box,"p","K-1 box 14 · A net earnings "+money(member["14a"])+" · C gross nonfarm income "+money(member["14c"]));
+    if(member["14a"]!==undefined) put(box,"p","K-1 box 14 · A net earnings or loss "+money(member["14a"])+" · C gross nonfarm income "+money(member["14c"]));
     if(data.statements.length) {
       const q=data.statements[i];
       put(box,"p","Box 20 · Z* STMT · Section 199A before partner adjustments · Ordinary income "+money(q.Ordinary)+" · W-2 wages "+money(q.Wages)+" · UBIA "+money(q.Ubia));
@@ -779,12 +997,13 @@ function businessSummary(data,el,put,money) {
   put(box,"p","California generally requires business returns prepared with software to be e-filed. Check any approved waiver. Also verify the IRS electronic filing rules, including the count of returns filed by the partnership. This kit cannot transmit.");
   return [
     "I verified this calendar-year LLC is a partnership operating entirely in California, with no ownership changes, foreign or nonresident members, other entities, special allocations or unitary issues. All members are California resident individuals.",
+    "I checked the accounting method, including section 448 eligibility for cash accounting. No registered offering, tax avoidance arrangement, other tax shelter or unreviewed accounting change applies.",
     "This is a domestic LLC. All members are direct domestic individuals, full-year California residents, with no disregarded owners, dual member roles or contributions of property with built-in gain or loss. I verified item G independently of self-employment treatment.",
     "I checked Schedule B questions 2a and 2b for direct and indirect ownership and family attribution. I entered every qualifying family pair if I provided member terms. No other owners or indirect interests apply. I will complete missing ownership schedules separately.",
     "The books support the receipts, returns, itemized expenses and allocations shown. I checked federal and California treatment including taxes and fees. I checked the agreement, unchanged percentages, liabilities, capital accounts and California conformity. No unlisted California adjustments, other income, inventory, unreported guaranteed payments, depreciation, additional taxes, elective tax, use tax or other payment types apply. I verified current payments on line 8 and any prior credit on line 10. No penalties or interest apply.",
     b.assets===undefined ? "I will review distributions, balance sheets, member analysis and reconciliation schedules separately." :
       "I checked the cash-only books, prior closing balances, short and long recourse debt, item L, codes A, F and D, outside basis, cash contributions and LLC income classifications. No additional asset, debt, distribution, book-tax difference or Schedule M-3 applies. I verified that reported debt relief reflects actual transactions.",
-    ...(ca.K1c?["I verified the annual LLC tax in federal line 14, the California addback and each member’s share by fixed profit interest. I checked the nondeductible expense, book income and tax capital. No fee or penalty was added back here."]:
+    ...(ca.K1c?["I verified the annual LLC tax in federal line 14, the California addback and each member’s share by the fixed profit or loss interest for the federal result. I checked the nondeductible expense, book income and tax capital. No fee or penalty was added back here."]:
       ["I checked that Form 1065 line 14 includes no California annual LLC tax. If deducted, I will correct the interview before continuing."]),
     ...(b["10"] ? ["I verified each service payment is currently deductible, paid without regard to income, included once in expenses and reported for the correct member. I checked the agreement, self-employment treatment and both capital reconciliations. No payments for capital, insurance, benefits or capitalized services apply."] : []),
     b.K14a===undefined ? "I will complete Schedule K line 14 and each K-1 box 14 separately." :
@@ -834,6 +1053,11 @@ function statementPage(data,person,i) {
   const totals=statementTotals(data);
   const member=summary?null:person?.members[i], item=summary?totals:data.statements[i];
   if(!item || (person && !summary && !member)) throw Error("Check the member and statement order.");
+  return qbiStatement(year,attachmentRows.qbi,company,member,item,i);
+}
+
+function qbiStatement(year,labels,company,member,item,i) {
+  const summary=i===null;
   const details=[
     company ? "Partnership · "+company.name+" · EIN "+displayEin(company.ein) :
       "Partnership _____________________________________   EIN __________________"
@@ -853,7 +1077,7 @@ function statementPage(data,person,i) {
     memberIndex:i,memberId:member?.ssn,
     title:summary?year+" Form 1065 · Schedule K, line 20c":"Statement A · QBI Pass-Through Entity Reporting",
     subtitle:summary?"Other items and amounts · Section 199A":year+" Schedule K-1 (Form 1065) · Box 20 · Code Z",
-    details,rows:attachmentRows.qbi.map(([key,label])=>[label,amounts[key]])
+    details,rows:labels.map(([key,label])=>[label,amounts[key]])
   };
 }
 
@@ -866,8 +1090,69 @@ function attachmentPages(data,person) {
     pages.push(statementPage(data,person,null));
     data.members.forEach((_,i)=>pages.push(statementPage(data,person,i)));
   }
+  if(data.activityShares) {
+    pages.push(BusinessActivity.page(data,person,null));
+    data.members.forEach((_,i)=>pages.push(BusinessActivity.page(data,person,i)));
+  }
+  if(data.obligations) data.members.forEach((_,i)=>{
+    const page=PartnerObligations.page(data,person,i);
+    if(page) pages.push(page);
+  });
   if(data.memberReceipts || data.lines.CA568.K1c) data.members.forEach((_,i)=>pages.push(MemberReceipts.page(data,person,i)));
   return pages;
+}
+
+// Recheck the complete worksheet before generating member or LLC copies.
+// Keep the signed net amount separate from gross nonfarm income.
+function verifyNonfarmEarnings(data) {
+  const p=data.assembly.nonfarmEarnings, entity=data.lines["1065"];
+  if(p?.method!=="ordinary-share-or-zero-v2") throw Error("Check the nonfarm earnings method.");
+  const supplied=Object.hasOwn(entity,p.totalNet), shares=[];
+  let net=0, gross=0;
+  for(const i of data.members.keys()) {
+    const row=data.lines[memberCopy("K1",i)];
+    const a=row[p.net], c=row[p.gross], services=row[p.services]||0;
+    if(!supplied && a===undefined && c===undefined && !services) continue;
+    if(!supplied || !Number.isSafeInteger(a) || !Number.isSafeInteger(c) || c<0 || a>c ||
+       ((a!==0 || services!==0) && a!==row[p.ordinary]+services))
+      throw Error("Check Schedule K-1 box 14 for member "+(i+1)+".");
+    net+=a;
+    gross+=c;
+    shares.push(c);
+  }
+  if(supplied!==Object.hasOwn(entity,p.totalGross) || supplied &&
+      (net!==entity[p.totalNet] || gross!==entity[p.totalGross] || gross!==entity[p.receipts]))
+    throw Error("Reconcile each box 14 amount with Schedule K.");
+  return supplied?shares:null;
+}
+
+// Recipient pages use edition text and item presence only. Do not pass a
+// company, a person, a dollar amount or an identifier to the page renderer.
+function memberInstructions(data,i) {
+  const plan=data.assembly.memberInstructions, us=data.lines[memberCopy("K1",i)];
+  const ca=data.lines[memberCopy("CAK1",i)];
+  if(plan?.method!=="member-instructions-v1" || !us || !ca ||
+      (us["4c"]||0)!==(ca["4cd"]||0) ||
+      (us["19A"]||0)+(us["19D"]||0)+(us["19F"]||0)!==(ca["19dCA"]||0) ||
+      (ca["1c"]||0)!==(ca["18cd"]||0))
+    throw Error("Recheck the member instructions and the two K-1s.");
+  const include={
+    always:true, services:us["4c"]>0, earnings:Object.hasOwn(us,"14a"),
+    cash:us["19A"]>0, serviceCash:us["19F"]>0, debt:us["19D"]>0,
+    qualified:data.statements.length>0, activity:!!data.activityShares, annual:Object.hasOwn(ca,"18cd"),
+    obligation:!!data.obligations?.[i].items.length, memberObligation:!!data.obligations?.[i].state,
+    distribution:ca["19dCA"]>0, receipts:!!data.memberReceipts
+  };
+  return [plan.federal,plan.california].map(spec=>{
+    const sections=[];
+    for(const [topic,heading,body] of spec.sections) {
+      if(!Object.hasOwn(include,topic)) throw Error("Unknown K-1 instruction topic.");
+      if(include[topic]) sections.push([heading,body]);
+    }
+    return {id:memberCopy(spec.id,i),year:data.assembly.year,title:spec.title,
+      subtitle:"For the recipient's records · Review with the final K-1 and its supplements",
+      guide:{source:spec.source,sections},details:[],rows:[]};
+  });
 }
 
 // Select from scratch. No entity forms, rosters, partner lists, sibling
@@ -875,6 +1160,8 @@ function attachmentPages(data,person) {
 function memberBundle(data,docs,person,i) {
   if(!data.business || !Number.isInteger(i) || i<0 || i>=data.members.length || !person ||
       person.members.length!==data.members.length) throw Error("Select a reviewed member with identity.");
+  verifyNonfarmEarnings(data);
+  CashMethod.verify(data,person);
   const member=person.members[i], company=person.company;
   const fed=memberCopy("K1",i), ca=memberCopy("CAK1",i);
   function match(doc,key,value) {
@@ -882,6 +1169,7 @@ function memberBundle(data,docs,person,i) {
     if(rows?.length!==1 || rows[0].value!==String(value)) throw Error("Check this member's K-1, identity and allocation.");
   }
   for(const doc of [fed,ca]) match(doc,"ssn",member.ssn);
+  checkCenter(data,docs[fed]);
   match(fed,"member",member.name+"\n"+member.street+", "+member.city+", CA "+member.zip);
   match(ca,"member",member.name);
   match(fed,"ein",displayEin(company.ein));
@@ -893,11 +1181,13 @@ function memberBundle(data,docs,person,i) {
     match(fed,"codeZ","Z*");
     match(fed,"statement","STMT");
     pages.push(statementPage(data,person,i));
-  } else if(docs[fed].some(e=>e.key==="codeZ" || e.key==="statement")) {
-    throw Error("Check the missing Statement A.");
   }
+  if(data.activityShares) pages.push(BusinessActivity.page(data,person,i));
+  const obligation=PartnerObligations.page(data,person,i);
+  if(obligation) pages.push(obligation);
   if(data.memberReceipts || data.lines.CA568.K1c) pages.push(MemberReceipts.page(data,person,i));
   if(PartnerNotice.marked(docs)) pages.push(PartnerNotice.page(data,person,i));
+  pages.push(...memberInstructions(data,i));
   return TaxPdf.bundle(data,{[fed]:docs[fed],[ca]:docs[ca]},pages);
 }
 
@@ -937,9 +1227,17 @@ function start() {
   let data=base, minimum, care, renter, payroll, payrollCheck, installments, installmentCheck;
   const put = (p,tag,text) => {const a=document.createElement(tag);a.textContent=text;p.append(a);return a;};
   const money = n => n.toLocaleString("en-US",{style:"currency",currency:"USD"});
-  let checks, receiptReview, elections, careCheck, rentCheck, dependents, childCheck;
+  const cashMethod=CashMethod.mount(el("cashMethod"),base,put);
+  let checks, receiptReview, activityReview, obligationReview, elections, careCheck, rentCheck, dependents, childCheck;
   if(data.business) {
     checks=businessSummary(data,el,put,money);
+    const reviewBox=el("businessActivity");
+    put(reviewBox,"h3","Section 704(c) · Opening and closing balances");
+    put(reviewBox,"p","Check prior K-1s and any revaluations, including property contributed in earlier years. Leave this unchecked to complete federal item N and California item J separately. Check whether box 20 code AA or other reporting is required.");
+    const zero=put(put(reviewBox,"label","I verified zero net unrecognized gains and losses for every partner at both dates under federal and California law. There were no section 704(c) allocations this year. "),"input","");
+    zero.id="zero704"; zero.type="checkbox";
+    obligationReview=PartnerObligations.mount(el("obligations"),base,put,money);
+    activityReview=BusinessActivity.mount(reviewBox,base,put,money);
     receiptReview=MemberReceipts.mount(el("caReceipts"),base,put,money);
     el("finish").replaceChildren();
     for(const text of [
@@ -1075,12 +1373,26 @@ function start() {
     }
     if(!m || !n)
       checks.push("I checked every W-2 box 5 and 6 against the original, including any one employer over the withholding threshold. I verified whether Forms 8959 and 8960 are required. No additional form or payment is missing.");
-    if(ca["16"]) {
-      put(el("activity"),"h3","California Schedule CA · Annual LLC tax");
+    if(data.annualShares.length || data.differingPrior || data.differingBasis) {
+      put(el("activity"),"h3",data.differingBasis ? "California Schedule CA · Different outside basis" :
+        data.differingPrior ? "California Schedule CA · Different prior losses" :
+        "California Schedule CA · Annual LLC tax");
       data.annualShares.forEach((amount,i)=>put(el("activity"),"p",data.owners[i].replace(":"," · ")+" · "+money(amount)));
-      put(el("activity"),"p","Schedule CA line 5 column C and Form 540 line 16 · "+money(ca["16"])+
-          " · California AGI "+money(ca["17"]));
-      checks.push("I matched each annual LLC tax addition against the final California K-1 line 1 column (c) and line 18c. I included each addition once. No other state differences or passive losses apply.");
+      if(data.lines.CA3801) {
+        const total=data.annualShares.reduce((sum,value)=>sum+value,0);
+        const increase=data.annualShares.reduce((sum,value,i)=>sum+(data.basis[i]?.Nonpassive?value:data.basis[i]?.Adjustment.Income??value),0);
+        const diff=increase-data.lines.CA3801.afterTe;
+        if(increase!==total) put(el("activity"),"p","Increase in positive income after adjusting loss shares "+money(increase));
+        put(el("activity"),"p","Form 3801 · K-1 additions "+money(total)+
+          (diff<0?" · fewer allowed losses ":" · additional allowed losses ")+
+          money(Math.abs(diff))+" · net adjustment "+money(data.lines.CA3801.afterTe));
+      }
+      const stateLine=ca["14"]?"Schedule CA line 5 column B and Form 540 line 14 · "+money(ca["14"]):
+        "Schedule CA line 5 column C and Form 540 line 16 · "+money(ca["16"]||0);
+      put(el("activity"),"p",stateLine+" · California AGI "+money(ca["17"]));
+      if(data.differingBasis) checks.push("I checked each different opening outside basis against the separate federal and California records. I verified the same box 1 loss and cash changes, each closing balance, and separate basis and passive carryovers.");
+      if(data.differingPrior) checks.push("I checked each different prior loss against both 2024 returns and verified that the activities continued with the same passive treatment. The state and federal suspensions are recorded separately.");
+      if(data.annualShares.length) checks.push("I matched each annual LLC tax addition against the final California K-1 line 1 column (c) and line 18c. I included each addition once. I checked any offset on Form 3801. No other state differences apply.");
     }
     if(data.lines.A) {
       const section=el("activity"), a=data.lines.A;
@@ -1116,16 +1428,38 @@ function start() {
       data.properties.forEach((alias,i)=>put(box,"p","Property "+"ABC"[i]+" · "+alias+" · net "+money(e["ABC"[i]+"21"])));
       data.owners.forEach((alias,i)=>{
         const col="P"+"ABCD"[i], b=data.basis[i];
-        put(box,"p","Line 28 row "+"ABCD"[i]+" · "+alias.replace(":"," · ")+" · net "+money(e[col+"h"]+e[col+"k"]-e[col+"g"]));
+        put(box,"p","Line 28 row "+"ABCD"[i]+" · "+alias.replace(":"," · ")+" · net "+money(e[col+"h"]+e[col+"k"]-e[col+"g"]-e[col+"i"]));
         const split=data.serviceShares[i];
         if(split) put(box,"p","Ordinary income "+money(split.Ordinary)+" plus service payment "+money(split.Payment)+
           " · Schedule E column (k) "+money(e[col+"k"])+". Box 14 is used for self-employment, never added again as income.");
         if(!b) return;
-        put(box,"p","Box 1 loss "+money(b.Loss)+" · opening outside basis "+money(b.Opening)+
+        put(box,"p",(b.Separate?"Federal · ":"")+"Box 1 loss "+money(b.Loss)+" · opening outside basis "+money(b.Opening)+
           " · cash in "+money(b.Added)+" · cash out "+money(b.Withdrawn)+" · closing outside basis "+money(b.Closing));
-        put(box,"p","Loss entering passive review "+money(b.Admitted)+" · suspended by basis for 2026 "+money(b.Held));
+        const activeRule=data.assembly.partnershipLoss.nonpassive;
+        if(b.Nonpassive && (activeRule.method!=="fully-covered-v1" || b.Loss!==e[col+activeRule.scheduleELoss] ||
+           b.Held!==0 || b.California.Held!==0 || b.StateOpening+b.Added-b.Withdrawn<b.Loss))
+          throw Error("Recheck participation, outside basis and Schedule E column (i).");
+        put(box,"p",(b.Nonpassive?"Nonpassive deduction ":"Loss entering passive review ")+money(b.Admitted)+" · suspended by basis for 2026 "+money(b.Held));
+        if(b.Annual) {
+          const policy=data.assembly.partnershipLoss, adj=b.Adjustment;
+          if(policy.method!=="cash-outside-basis-v3" || data.annualShares[i]!==b.Annual ||
+            adj.ExpenseApplied+adj.ExpenseExcess!==b.Annual ||
+            adj.Income!==Math.max(0,b.Annual-b.Loss) ||
+            b.California.Admitted+b.California.Held!==Math.max(0,b.Loss-b.Annual) ||
+            b.StateOpening+b.Added-b.Withdrawn+adj.Income-adj.ExpenseApplied-b.California.Admitted!==b.California.Closing)
+            throw Error("Recheck the California annual expense and outside basis.");
+          put(box,"p","California line 1 "+money(b.Annual-b.Loss)+" · line "+policy.stateExpense+" annual tax "+money(b.Annual)+
+            " · basis used by expense "+money(adj.ExpenseApplied)+" · excess nondeductible expense "+money(adj.ExpenseExcess));
+        }
+        if(b.Separate) {
+          put(box,"p","California · opening outside basis "+money(b.StateOpening)+" · closing outside basis "+money(b.California.Closing));
+          put(box,"p",(b.Nonpassive?"California nonpassive deduction ":"California loss entering passive review ")+money(b.California.Admitted)+
+            " · suspended by basis for 2026 "+money(b.California.Held));
+        }
       });
+      if(data.memberEarnings?.some(n=>n>0)) checks.push("For any K-1 entered without a matched member ZIP, I checked federal and California outside basis immediately before each cash distribution or debt reduction. No gain or additional form is required.");
       if(data.serviceShares.some(Boolean)) checks.push("I verified each final K-1 and recipient. All service amounts are in boxes 4a and 4c with zero in 4b. The ordinary share and service pay are nonpassive and included once in self-employment earnings. I excluded guaranteed payments from QBI and checked attributable adjustments.");
+      if(data.basis.some(b=>b?.Nonpassive)) checks.push("I verified material participation, no prior suspended losses and full basis and at-risk coverage for both returns. I checked each recipient’s box 14 code A independently, including any zero amount.");
       if(data.basis.some(Boolean)) checks.push("I verified each loss against the original box 1 and both outside basis records. Only cash contributions before withdrawals apply. All investment was at risk. No debt, other adjustments, prior basis or at-risk carryovers, or changes in ownership apply. I kept basis and passive suspensions separate.");
       for (const [doc,lines] of Object.entries(data.lines)) {
         if(doc.startsWith("4562-")) {
@@ -1136,40 +1470,98 @@ function start() {
             put(box,"p","Line 19i · "+label+" · "+lines[row+"Date"]+"/2025 · basis "+money(lines[row+"Basis"])+" · depreciation "+money(lines[row]));
           }
         }
-        if(doc.startsWith("SE-")) put(box,"p","Schedule SE · "+doc.slice(3)+" · net earnings before adjustment "+money(lines["2"])+" · Social Security wages and tips "+money(lines["8a"])+" · tax "+money(lines["12"])+" · deduction "+money(lines["13"]));
+        if(doc.startsWith("SE-") && lines["6"]===undefined) {
+          const stop=data.assembly.partnershipLoss.nonpassive.seStop;
+          if(!Number.isFinite(lines[stop])) throw Error("Review the signed amount on Schedule SE.");
+          put(box,"p","Schedule SE · "+doc.slice(3)+" · net earnings before adjustment "+money(lines["2"])+
+            " · stop at line "+stop+" · "+money(lines[stop])+" · no self-employment tax");
+        } else if(doc.startsWith("SE-")) put(box,"p","Schedule SE · "+doc.slice(3)+" · net earnings before adjustment "+money(lines["2"])+" · Social Security wages and tips "+money(lines["8a"])+" · tax "+money(lines["12"])+" · deduction "+money(lines["13"]));
       }
-      if(data.lines.S2?.["4"]) checks.push("I checked each recipient’s final K-1 box 14 code A, W-2 boxes 3 and 7, actual Medicare wages and withholding, child credit earned income and QBI adjustments. No other self-employment income, optional method, railroad pay, unreported tips, Form 8919 or unaccounted payroll tax applies.");
+      if(Object.keys(data.lines).some(doc=>doc.startsWith("SE-"))) checks.push("I checked each recipient’s final K-1 box 14 code A, W-2 boxes 3 and 7, actual Medicare wages and withholding, child credit earned income and QBI adjustments. No other self-employment income, optional method, railroad pay, unreported tips, Form 8919 or unaccounted payroll tax applies.");
       if(data.assets.length || Object.keys(data.lines).some(doc=>doc.startsWith("4562-"))) checks.push("I checked the residential building, any separate structural improvements and prior depreciation records. Each asset was held through year-end. I checked first availability, rental days and depreciable basis excluding land. The 27.5-year mid-month straight-line method applies, with identical California treatment and no other assets or section 263A costs.");
-      if(data.qualified) put(box,"p","Form 8995 deduction "+money(fed["13a"])+". Add each business in the same order as the verified line 1 amounts.");
-      if(data.properties.length) checks.push("I verified ordinary residential rentals without real estate professional treatment, property types, ownership, expenses, prior depreciation and rental days. No personal use, substantial services, dispositions, unlisted new assets, changes in use or other unlisted schedules are required.");
-      if(data.lines["8582"]) {
-        const pal=data.lines["8582"];
-        put(box,"h3","Passive losses · Form 8582 and California Form 3801");
-        const loss=(alias,prior,currentLoss,allowed)=>{
-          if(!prior && !currentLoss) return;
-          put(box,"p",alias+" · prior "+money(prior)+" · current loss "+money(currentLoss)+
-            " · allowed "+money(allowed)+" · suspended for 2026 "+money(prior+currentLoss-allowed));
-        };
+      if(data.memberGross?.length) {
+        put(box,"p","Form 8995 deduction "+money(fed["13a"])+". Review each Statement A amount and the gross income used to split Schedule SE line 13. The partnership name and EIN carry over from Schedule E.");
+        data.owners.forEach((owner,i)=>put(box,"p","Row "+(i+1)+" · "+owner.replace(":"," · ")+" · Gross "+money(data.memberGross[i])+" · Qualified income "+money(data.lines["8995"]["B"+(i+1)])));
+      }
+      else if(data.linkedQbi) {
+        put(box,"p","Form 8995 deduction "+money(fed["13a"])+". Any partnership names and EINs carry over from Schedule E.");
+        data.owners.forEach((owner,i)=>put(box,"p","Row "+(i+1)+" · "+owner.replace(":"," · ")+" · Qualified income "+money(data.lines["8995"]["B"+(i+1)])));
+      }
+      if(data.rentalQbi?.length) {
+        if(data.assembly.rentalQbi?.method!=="direct-162-current-year" || data.rentalQbi.length!==data.properties.length)
+          throw Error("Check the rental choices and edition.");
+        let row=data.owners.length;
         data.properties.forEach((alias,i)=>{
-          const col="ABC"[i];
-          loss("Rental "+col+" · "+alias,pal["IV"+i+"c"]||0,Math.max(0,-e[col+"21"]),e[col+"22"]||0);
+          const col="ABC"[i],e=data.lines.E;
+          const amount=Math.max(0,e[col+"21"])-(e[col+"22"]||0);
+          if(data.rentalQbi[i] && data.lines["8995"]["B"+(++row)]!==amount) throw Error("Check the rental net amount.");
+          put(box,"p","Rental "+col+" · "+alias+" · "+(data.rentalQbi[i]?"Row "+row+" · Section 162 · "+money(amount):"Excluded from QBI"));
         });
-        let row=0;
-        data.owners.forEach((alias,i)=>{
-          const col="P"+"ABCD"[i];
-          if(e[col+"k"]===0) {
-            loss("K-1 · "+alias.replace(":"," · "),pal["V"+row+"c"]||0,pal["V"+row+"b"]||0,e[col+"g"]);
-            row++;
+        if(row!==data.qualified) throw Error("Check the Form 8995 property order.");
+        checks.push("I checked each inclusion and exclusion. Each included rental independently qualifies as a section 162 business. No aggregation, safe harbor, common-control treatment, prior suspended loss or further adjustment applies. I verified each net amount and owner.");
+      }
+      else if(!data.linkedQbi && data.qualified) put(box,"p","Form 8995 deduction "+money(fed["13a"])+". Add each business in the same order as the verified line 1 amounts.");
+      if(data.properties.length) checks.push("I verified ordinary residential rentals without real estate professional treatment, property types, ownership, expenses, prior depreciation and rental days. No personal use, substantial services, dispositions, unlisted new assets, changes in use or other unlisted schedules are required.");
+      if(data.lossRecords.length) {
+        put(box,"h3","Loss records for "+(data.assembly.year+1));
+        put(box,"p","Save both jurisdictions’ balances with your records. Match each alias to Schedule E. Keep excess nondeductible expenses, basis suspensions and passive losses separate. Verify next year’s rules before carrying any amount forward. This worksheet is private and stays out of both returns.");
+        const exportLoss=put(box,"button","Save loss records (.csv)");
+        exportLoss.type="button";
+        exportLoss.onclick=()=>download(data.assembly.year+"-loss-records.csv",()=>{
+          const columns=["Activity","Alias","Recipient","Jurisdiction","OriginalBox1Loss","OpeningBasis","Contributed","Distributed",
+            "ClosingBasis","BasisSuspended","CurrentIncome","CurrentLoss","OpeningPassive","PassiveAllowed","PassiveSuspended"];
+          if(data.lossRecords.some(r=>r.AnnualTax)) columns.push("AnnualTax","ExpenseExcess");
+          if(data.lossRecords.some(r=>r.NonpassiveAllowed!=null)) columns.push("NonpassiveAllowed");
+          const output=[["TaxYear",...columns].join(",")];
+          for(const r of data.lossRecords) {
+            if(!/^[a-z][a-z-]{0,19}$/.test(r.Alias) || !["","primary","spouse"].includes(r.Recipient) ||
+                !["Rental","Partnership"].includes(r.Activity) || !["US","CA"].includes(r.Jurisdiction) ||
+                !columns.slice(4).every(k=>r[k]===null || Number.isSafeInteger(r[k]) && r[k]>=0))
+              throw Error("Check the loss records and generate a new kit.");
+            output.push([data.assembly.year,...columns.map(k=>r[k])].join(","));
           }
+          return new Blob([output.join("\r\n")+"\r\n"],{type:"text/csv;charset=utf-8"});
         });
-        put(box,"p","Special allowance "+money(pal["9"]||0)+". Retain these balances for next year's records. Check any qualified business loss tracking separately.");
-        checks.push("I verified the listed prior balances against the 2024 federal and California returns. I confirmed each activity remained passive, rental active participation and at least 10% ownership in the loss years and 2025, the basis limits shown and full at-risk amounts, modified income and identical California treatment. No unlisted suspensions, passive credits, dispositions, grouped activities, publicly traded partnerships or other passive activities apply.");
+      }
+      if(data.lines.CA3801) {
+        const pal=data.lines["8582"]||{}, state=data.lines.CA3801;
+        put(box,"h3","Passive losses · Form 8582 and California Form 3801");
+        for(const record of data.lossRecords) {
+          if(record.NonpassiveAllowed!=null) continue;
+          const alias=record.Activity==="Rental"?"Rental "+"ABC"[data.properties.indexOf(record.Alias)]+" · "+record.Alias:
+            "K-1 · "+record.Alias+" · "+record.Recipient;
+          if(record.Jurisdiction==="US")
+            put(box,"p",alias+" · prior "+money(record.OpeningPassive)+" · current loss "+money(record.CurrentLoss)+
+              " · allowed "+money(record.PassiveAllowed)+" · suspended for "+(data.assembly.year+1)+" "+money(record.PassiveSuspended));
+          else if(data.annualShares.length || data.differingPrior || data.differingBasis)
+            put(box,"p","California "+alias+" · prior "+money(record.OpeningPassive)+" · allowed "+money(record.PassiveAllowed)+
+              " · suspended for "+(data.assembly.year+1)+" "+money(record.PassiveSuspended));
+        }
+        put(box,"p","Special allowance "+money(pal["9"]||0)+" · California "+money(data.lines.CA3801["9"]||0)+". Retain these balances for next year's records. Check any qualified business loss tracking separately.");
+        checks.push("I verified the listed prior balances against the 2024 federal and California returns. I confirmed each activity listed on the passive worksheets remained passive, rental active participation and at least 10% ownership in the loss years and 2025, the basis limits shown and full at-risk amounts, modified income and separate California amounts, including any released losses. No unlisted suspensions, passive credits, dispositions, grouped activities, publicly traded partnerships or other passive activities apply.");
       }
       if(data.owners.length) checks.push("I verified each partnership share and its activity classification. There are no foreign partnerships, basis or at-risk attachments, separately reportable items, unreimbursed expenses, unlisted self-employment income, unlisted prior losses or special line 27 items.");
       checks.push("I verified the qualified business income decision and any carryover, all required statements, Medicare wages, investment income tax, capital gains and other filing obligations. No additional taxes or schedules are missing.");
     }
   }
-  let paymentReporting, otherLabel;
+  let paymentReporting, otherLabel, centerChoice, paperReview;
+  if(data.business) {
+    const rules=data.assembly.filingCenter;
+    const panel=put(el("centerQuestion"),"fieldset","");
+    put(panel,"legend","Federal Schedule K-1 · Item C");
+    put(panel,"p","Check the partnership’s actual filing plan for Form 1065. This fills item C on each federal K-1 only. It does not submit a return or confirm acceptance.");
+    centerChoice=put(put(panel,"label","How will the partnership file?"),"select","");
+    centerChoice.autocomplete="off";
+    for(const [key,label] of [["","Leave blank for manual completion"],["electronic","Electronically · "+rules.electronic],
+        ["paper","Paper · "+rules.paper+" · check federal eligibility"]])
+      put(centerChoice,"option",label).value=key;
+    paperReview=PartnershipPaper.mount(panel,data,centerChoice,put);
+    put(panel,"p","Check federal electronic filing requirements and any waiver first. If the filing destination differs, leave item C blank here and finish each original separately. California filing requirements are separate.");
+    for(const [title,url] of [["IRS instructions for item C",rules.instructions],["IRS filing locations",rules.directory]]) {
+      const link=put(put(panel,"div",""),"a",title+" ↗");
+      link.href=url;link.rel="noreferrer noopener";link.target="_blank";
+    }
+  }
   const first=data.business?"16a":"A", followup=data.business?"16b":"B";
   if(data.business || data.properties.length) {
     const section=put(el("activity"),"section","");
@@ -1216,6 +1608,8 @@ function start() {
     if(renter && text===rentCheck) c.id="acceptRent";
     c.type="checkbox";c.autocomplete="off";l.prepend(c);
   }
+  const resetActivities=[];
+  let memberCheck,memberFiling;
   function group(title,fields,parent=el("identity")) {
     const box=put(parent,"fieldset","");
     put(box,"legend",title);
@@ -1231,13 +1625,13 @@ function start() {
         continue;
       }
       const input=put(put(box,"label",label),"input","");
-      input.autocomplete="off";input.spellcheck=false;input.required=!["middle","unit","assets"].includes(key);
+      input.autocomplete="off";input.spellcheck=false;input.required=!["middle","unit","assets","shortName"].includes(key);
       input.type=["dob","started","caStarted"].includes(key)?"date":["ssn","ein","sos","taxId"].includes(key)?"password":"text";
-      input.maxLength=({middle:1,zip:5,ssn:9,sos:12,ein:9,taxId:9,kind:1,address:65,first:16,last:20,relation:12,occupation:20,unit:8})[key]||32;
+      input.maxLength=({shortName:15,middle:1,zip:5,ssn:9,sos:12,ein:9,taxId:9,kind:1,address:65,first:16,last:20,relation:12,occupation:20,unit:8})[key]||32;
       if (title.startsWith("Schedule B · Payer ")) input.maxLength=40;
       if (key==="zip") input.pattern="9[0-6][0-9]{3}";
       if(key==="started" || key==="caStarted") {input.min="1800-01-01";input.max="2025-12-31";}
-      if(key==="code" || key==="caCode") {input.pattern="[0-9]{6}";input.maxLength=6;}
+      if(key==="code" || key==="caCode") resetActivities.push(activityField(base,key,input,box,put));
       if(key==="assets") {input.pattern="0|[1-9][0-9]{0,10}";input.maxLength=11;}
       if(key==="phone") {input.pattern="[2-9][0-9]{2}[2-9][0-9]{6}";input.maxLength=10;input.inputMode="numeric";}
       if(key==="sos") input.pattern="[0-9]{12}";
@@ -1246,12 +1640,13 @@ function start() {
       if (key==="dob") {input.min="1900-01-01";input.max="2025-12-31";}
       inputs[key]=input;
     }
-    return () => Object.fromEntries(Object.entries(inputs).map(([key,input])=>{
+    const read = () => Object.fromEntries(Object.entries(inputs).map(([key,input])=>{
       if (!input.checkValidity() || (input.required && !input.value.trim())) {
         input.focus();throw Error("Check the highlighted field in "+title+".");
       }
       return [key,input.value.trim()];
     }));
+    return Object.assign(read,{inputs});
   }
   function personalIdentity() {
   const basic={first:"First name",last:"Last name",ssn:"SSN · 9 digits",dob:"Birth date"};
@@ -1259,13 +1654,23 @@ function start() {
   const primary=group("You",adult), spouse=data.joint?group("Spouse",adult):null;
   const address=group("California mailing address",{street:"Number and street",unit:"Unit if any",city:"City",zip:"California ZIP"});
   const children=Array.from({length:data.kids},(_,i)=>group("Child "+(i+1),{...basic,relation:"Relationship"}));
-  const rentals=data.properties.map((alias,i)=>group("Rental "+"ABC"[i]+" · "+alias,{address:"Street, city, state and ZIP",kind:"Type · 1 single-family or 2 multi-family"}));
-  const shares=data.owners.map((alias,i)=>group("Partnership "+"ABCD"[i]+" · "+alias.replace(":"," · "),{name:"Partnership name",ein:"EIN · 9 digits"}));
+  const activityName=data.lines.CA3801 ? {shortName:"Short activity name if needed · up to 15 characters"} : {};
+  if(data.lines.CA3801) put(el("identity"),"p","The loss forms use the rental street before the first comma and the partnership name. If either is long or repeats, enter a distinct short name for each affected row. Match your prior-year records. Keep full addresses and legal names on Schedule E.");
+  const rentals=data.properties.map((alias,i)=>group("Rental "+"ABC"[i]+" · "+alias,{address:"Street, city, state and ZIP",kind:"Type · 1 single-family or 2 multi-family",...activityName}));
+  const shares=data.owners.map((alias,i)=>group("Partnership "+"ABCD"[i]+" · "+alias.replace(":"," · "),{name:"Partnership name",ein:"EIN · 9 digits",...activityName}));
+  memberFiling=MemberFiling.mount(el("memberFiling"),data,{primary,spouse},shares,put);
+  memberCheck=MemberMatch.mount(el("matchMembers"),data,{primary,spouse},shares,put,hide,money,minimum,memberFiling);
   const payers=data.lines.B ? data.interestPayers.map((p,i)=>group("Schedule B · Payer "+(i+1)+" · "+money(p.Taxable),{name:"Interest payer name only"})) : [];
-  const activities=Array.from({length:data.qualified},(_,i)=>group("Form 8995 · row "+(i+1)+" · "+money(data.lines["8995"]["B"+(i+1)]),{name:"Business name",taxId:"Nine-digit EIN, or enter primary or spouse for that owner’s SSN"}));
+  const selected=data.properties.filter((_,i)=>data.rentalQbi?.[i]);
+  const activities=Array.from({length:data.linkedQbi ? selected.length : data.qualified},(_,i)=>{
+    const row=(selected.length ? data.owners.length : 0)+i+1;
+    return group("Form 8995 · row "+row+" · "+(selected.length?"Rental "+selected[i]+" · ":"")+money(data.lines["8995"]["B"+row]),
+      {name:"Business name",taxId:"Nine-digit EIN, or enter primary or spouse for that owner’s SSN"});
+  });
   return ()=>({primary:primary(),spouse:spouse?.(),address:address(),payers:payers.map(f=>f()),children:children.map(f=>f()),rentals:rentals.map(f=>f()),shares:shares.map(f=>f()),activities:activities.map(f=>f())});
   }
   function businessIdentity() {
+    put(el("identity"),"p","Choose the principal activity from each agency’s "+base.assembly.year+" list. Type a word or six digits and check the description. Codes may differ. Verify the business and its tax treatment separately.");
     const contact={name:"Legal name",street:"Street and unit",city:"City in California",zip:"California ZIP"};
     const company=group("LLC", {...contact,ein:"EIN · 9 digits",sos:"California SOS number · 12 digits",
       activity:"Principal business activity",product:"Principal product or service",code:"Federal activity code · 6 digits",
@@ -1274,7 +1679,15 @@ function start() {
     const owners=reportableOwners(data);
     const members=data.members.map((alias,i)=>group("Member "+(i+1)+" · "+alias,{...contact,ssn:"SSN · 9 digits",
       role:"Federal K-1 item G",...(owners.some(o=>o.i===i)?{country:"Country of citizenship · Schedule B-1"}:{})}));
-    return ()=>({company:company(),members:members.map(f=>f())});
+    const box=put(el("signer"),"fieldset","");
+    put(box,"legend","Form 568 · Authorized member or manager");
+    const phone=put(put(box,"label","Signer’s US telephone · 10 digits"),"input","");
+    const email=put(put(box,"label","Signer’s email · optional"),"input","");
+    phone.type="tel";phone.inputMode="numeric";phone.maxLength=data.assembly.signer.phoneDigits;
+    email.type="email";email.maxLength=data.assembly.signer.emailMax;
+    phone.autocomplete=email.autocomplete="off";
+    put(el("signer"),"p","For California side 3 only. Leave both blank to complete separately. Sign and date the final return yourself.");
+    return ()=>({company:company(),members:members.map(f=>f()),signer:{phone:phone.value.trim(),email:email.value.trim()}});
   }
   const identity=data.business ? businessIdentity() : personalIdentity();
   const residence=data.business?null:TaxResidence.mount(el("residence"),base,put);
@@ -1360,6 +1773,13 @@ function start() {
       for(const [value,text] of choices) put(input,"option",text).value=value;
       return input;
     }
+    const timing=PartnershipTiming.mount(section,data,put,()=>{
+      if(answers["4"]) answers["4"].value="";
+      answers["33"].value="";
+      resetDetails();
+      noticeReview?.reset();
+      stateChecks?.resetCharges();
+    });
     const mode=select(section,"Remaining Schedule B entries",[
       ["manual","Complete separately on the official form"],["include","Review here"]]);
     mode.id="scheduleBMode";
@@ -1390,7 +1810,7 @@ function start() {
     for (const [key,label] of [
       ["timely","I checked the actual filing deadline including any valid extension or relief. This election is on a timely filed return."],
       ["eligible","The roster includes every required K-1. All partners held their interests directly as eligible individuals throughout the year. There are no nominees, disregarded entities, trusts or other partners."],
-      ["notice","I will notify every partner within 30 days of the election and keep proof."],
+      ["notice","I will notify every partner within "+data.assembly.memberDelivery.notifyDays+" days of the election and keep proof."],
       ["elect","The partnership authorizes electing out for 2025. I verified that no representative should be designated on this return."]
     ]) {
       const control=answers[key]=select(election,label,[["","Choose…"],["verified","Confirmed"]]);
@@ -1422,8 +1842,9 @@ function start() {
     mode.onchange=changeMode;
     answers["33"].onchange=resetDetails;
     return {
-      reset(){mode.value="manual";changeMode();},
-      answers:()=>active()?Object.fromEntries(Object.entries(answers).map(([k,v])=>[k,v.value])):undefined,
+      timing:timing.read,
+      reset(){mode.value="manual";changeMode();timing.reset();},
+      answers:()=>active()?{...Object.fromEntries(Object.entries(answers).map(([k,v])=>[k,v.value])),timing:timing.read()}:undefined,
       representative:()=>privateBox.hidden?undefined:read()
     };
   }
@@ -1438,6 +1859,26 @@ function start() {
       put(section,"p","FTB 3522 "+money(annual)+" · FTB 3536 "+money(fee)+" · FTB 3537 "+money(extension)+
         " · Line 8 "+money(ca["8"])+" · Prior credit on line 10 "+money(credit)+".");
     } else put(section,"p","Verify all "+money(ca["8"])+" belongs on line 8. If a prior credit applies, return to the LLC payment worksheet before continuing.");
+    const chargeBox=put(section,"fieldset","");
+    put(chargeBox,"legend","Line 20 · California penalties and interest");
+    put(chargeBox,"p","Check the FTB amount for this LLC and the intended payment date. Exclude IRS charges. Enter 0 only if verified. Leave blank to review separately. No penalties or interest are estimated here.");
+    const link=put(chargeBox,"a","Form 568 booklet · Section G ↗");
+    link.href=data.payments.find(row=>row.form==="CA568").instructions;link.target="_blank";link.rel="noopener noreferrer";
+    const charges=put(put(chargeBox,"label","Verified amount in whole dollars"),"input","");
+    charges.id="llcCharges";charges.inputMode="numeric";charges.autocomplete="off";
+    const verified=put(put(chargeBox,"label","I verified line 20 for this LLC and payment date."),"input","");
+    verified.type="checkbox";verified.id="llcChargesVerified";verified.autocomplete="off";
+    let annual;
+    if(singleAnnualPayment(data)) {
+      annual=put(put(chargeBox,"label","I verified that all "+money(ca["8"])+" on line 8 paid this LLC’s annual tax. No fee, extension payment or prior credit is included."),"input","");
+      annual.type="checkbox";annual.id="llcAnnualVerified";annual.autocomplete="off";
+    }
+    charges.oninput=()=>{
+      verified.checked=false;verified.disabled=charges.value==="";
+      if(annual) {annual.checked=false;annual.parentElement.hidden=!(Number(charges.value)>0);}
+    };
+    function resetCharges() {charges.value="";charges.oninput();}
+    resetCharges();
     let applied, confirm;
     if(ca["17"]>0) {
       const input=applied=put(put(section,"label","Line 18 · Apply to 2026, up to "+money(ca["17"])+". Leave blank to refund the full amount."),"input","");
@@ -1506,14 +1947,18 @@ function start() {
       };
     }
     return {
+      resetCharges,
       reset(){
+        resetCharges();
         if(mode) {mode.value="manual";mode.onchange();}
         if(applied) {applied.value="";applied.oninput();}
       },
       read(p){
         if(applied && !/^(0|[1-9]\d{0,7})?$/.test(applied.value)) throw Error("Use whole dollars on Form 568 line 18.");
         if(p && dba && !dba.hidden) p.dba=el("llcDba").value.trim();
+        if(!/^(0|[1-9]\d{0,7})?$/.test(charges.value)) throw Error("Use whole dollars on Form 568 line 20.");
         return {applied:Number(applied?.value||0),confirmed:!!confirm?.checked,
+          charges:charges.value===""?undefined:Number(charges.value),chargesVerified:verified.checked,annualVerified:annual?.checked,
           answers:mode?.value==="review"?Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,v.value])):null};
       }
     };
@@ -1540,15 +1985,19 @@ function start() {
       el("pdfError").scrollIntoView({block:"center"});
     }
   }
-  function showPrintSets(docs,identified,attachments) {
+  function showPrintSets(data,docs,identified,attachments,notice) {
     const retained=Object.fromEntries(Object.entries(lossChoices).map(([kind,choice])=>[kind,choice.checked]));
     const sets=TaxPdf.printSets(data,docs,retained,attachments);
+    OriginalForms.mount(el("originals"),data,docs,retained,attachments,identified,sets,put,download,notice);
     const box=el("printSets");
     put(box,"h3","Review in print order");
     put(box,"p","Each PDF is a fixed print copy. Check every page at actual size before use. "+
       (identified?"Includes private identity details.":"Identity is blank. Add it in step 3 to regenerate these copies.")+
       " For corrections, update the inputs and download both sets again. Later edits to an individual PDF will not appear here.");
     if(data.business) put(box,"strong","For the LLC only. Both sets include every member. Keep these files private. Use the separate member downloads for individual review.");
+    if(!data.business && data.owners.length)
+      put(box,"strong",identified?"Recheck partnership filing status before signing. If it changes, update step 3 and regenerate both sets.":
+        "Complete step 3 to check partnership filings. These copies omit any required unfiled LLC statements.");
     const columns=put(box,"div","");
     columns.className="print-columns";
     const booklet=(id,label,group,detail)=>{
@@ -1560,15 +2009,17 @@ function start() {
       put(order,"summary","Check page order");
       const list=put(order,"ol","");
       let first=1;
-      group.forEach(({doc,pages},i)=>{
+      group.forEach(({doc,pages,spec},i)=>{
         const last=first+pages.length-1;
         const range=first===last?"Page "+first:"Pages "+first+"–"+last;
-        const title=({"1040":"Form 1040",CA540:"Form 540",CAAdj:"Schedule CA",CAP:"Schedule P (540)",CA3506:"FTB 3506","2441":"Form 2441","6251":"Form 6251",CA3801:"FTB 3801",EIC:"Schedule EIC",
+        const title=spec?.memberFiling?spec.title+" · "+doc:({"1040":"Form 1040",CA540:"Form 540",CAAdj:"Schedule CA",CAP:"Schedule P (540)",CA3506:"FTB 3506","2441":"Form 2441","6251":"Form 6251",CA3801:"FTB 3801",EIC:"Schedule EIC",
           S1:"Schedule 1",S1A:"Schedule 1-A",S2:"Schedule 2",S3:"Schedule 3","8812":"Schedule 8812",
           A:"Schedule A",B:"Schedule B",E:"Schedule E","1065":"Form 1065",CA568:"Form 568",
-          B1:"Schedule B-1",B2:"Schedule B-2","ScheduleK-20c":"Schedule K · line 20c",
+          B1:"Schedule B-1",B2:"Schedule B-2","ScheduleK-20c":"Schedule K · line 20c","ScheduleK-AJ":"Schedule K · code AJ totals",
           "1065-21":"Form 1065 · line 21","CA568-B21":"Form 568 · Schedule B · line 21"})[doc] ||
           (doc.startsWith("StatementA-")?"Statement A · member "+Number(doc.slice(-2)):
+            doc.startsWith("ObligationX-")?"Code X · member "+Number(doc.slice(-2)):
+            doc.startsWith("ActivityAJ-")?"Code AJ · member "+Number(doc.slice(-2)):
             doc.startsWith("CAReceipts-")?"California supplement · member "+Number(doc.slice(-2)):
             doc.startsWith("CAK1-")?"Schedule K-1 (568) · member "+Number(doc.slice(-2)):
             doc.startsWith("K1-")?"Schedule K-1 (1065) · member "+Number(doc.slice(-2)):
@@ -1609,6 +2060,7 @@ function start() {
       "Attach the original W-2s and any W-2c corrections to Form 1040. Supply separate state wage copies. Attach the California copies to the lower front of Form 540. "+
       (sets.copy?"If you change the federal return, replace its copy behind the California forms. ":"")+
       "Check any required information returns and supporting statements separately. The W-2 photos and signatures are never included.";
+    return sets;
   }
   function hide() {
     for(const url of pending.keys()) release(url);
@@ -1617,22 +2069,33 @@ function start() {
     clearDeposits=undefined;
     el("deposits").replaceChildren();
     el("payments").replaceChildren();
+    el("paperReview").replaceChildren();
     clearRental?.();
     clearRental=undefined;
     el("renterRecord").replaceChildren();
+    el("originals").replaceChildren();
     el("printSets").replaceChildren();
     el("pdfError").textContent="";
     el("result").hidden=true;el("documents").replaceChildren();el("error").textContent="";
   }
   function clear() {
     hide();
+    memberCheck?.clear();
+    memberFiling?.clear();
+    el("memberFiling").hidden=true;
+    el("matchMembers").hidden=true;
     residence?.clear();
-    for (const field of el("identity").querySelectorAll("input,select")) field.value="";
+    for (const field of document.querySelectorAll("#identity input,#identity select,#signer input")) field.value="";
+    el("signer").hidden=true;
+    for(const resetField of resetActivities) resetField();
   }
-  document.addEventListener("input",e=>{if(!el("deposits").contains(e.target) && !el("payments").contains(e.target) && !el("renterRecord").contains(e.target)) hide();});
+  document.addEventListener("input",e=>{if(!el("originals").contains(e.target) && !el("paperReview").contains(e.target) && !el("deposits").contains(e.target) && !el("payments").contains(e.target) && !el("renterRecord").contains(e.target)) hide();});
   el("personal").onchange=()=>{
     clear();
     el("identity").hidden=!el("personal").checked;
+    el("memberFiling").hidden=!memberFiling || el("identity").hidden;
+    el("matchMembers").hidden=!memberCheck || el("identity").hidden;
+    el("signer").hidden=!data.business || el("identity").hidden;
     el("residence").hidden=!residence || el("identity").hidden;
   };
   function reset() {
@@ -1649,8 +2112,13 @@ function start() {
     businessChecks?.reset();
     noticeReview?.reset();
     stateChecks?.reset();
+    cashMethod?.reset();
+    obligationReview?.reset();
+    activityReview?.reset();
     receiptReview?.reset();
     if(receiptReview) data=base;
+    if(centerChoice) centerChoice.value="";
+    paperReview?.reset();
     if(paymentReporting) paymentReporting.value="";
     if(otherLabel) otherLabel.value="";el("identity").hidden=true;
     for (const c of document.querySelectorAll("input[type=checkbox]")) c.checked=false;
@@ -1661,7 +2129,8 @@ function start() {
   el("review").onclick=()=>{
     hide();
     try {
-      if(receiptReview) data=receiptReview.read();
+      if(receiptReview) data=obligationReview.read(activityReview.read(receiptReview.read()));
+      if(data.business) data={...data,zero704:el("zero704").checked,centerChoice:centerChoice.value,paperBasis:paperReview.read(),cashReview:cashMethod?.read()};
       if(minimum) {
         const current=minimum.read();
         const household=care ? care.read(current) : current.data;
@@ -1670,15 +2139,23 @@ function start() {
         installments.read(data);
       }
       if (el("checks").querySelector("input:not(:checked)")) throw Error("Review each assumption first. Stop if any do not apply.");
+      if(el("personal").checked) memberCheck?.verify();
       const privateDetails=el("personal").checked?identity():null;
       const p=privateDetails && residence?residence.read(privateDetails):privateDetails;
       if(p && data.care) p.providers=care.providers();
       if(p && businessChecks) p.representative=businessChecks.representative();
       const state=stateChecks?.read(p);
+      const timing=businessChecks?.timing();
       const notice=noticeReview?.read();
-      const source=dependents ? {...data,childReview:dependents.read()} : data;
-      const docs=prepare(source,p,{reporting:paymentReporting?.value,other:otherLabel?.value},elections?.choice(),businessChecks?.answers(),state,relatives?.read(p),notice);
+      const choice=elections?.choice();
+      // Use one household projection for the PDFs, payment, deposit and mailing decisions.
+      const settlement=state?californiaPaymentReview(data,state,timing):{...data,lines:HouseholdTax.finalBalances(data,choice)};
+      if(p && memberFiling) settlement.entityFilings=memberFiling.read();
+      const source=data.business?data:(dependents?{...settlement,childReview:dependents.read()}:settlement);
+      const docs=prepare(source,p,{reporting:paymentReporting?.value,other:otherLabel?.value},undefined,businessChecks?.answers(),state,relatives?.read(p),notice);
       if(state) {
+        if(state.charges!==undefined) put(el("downloads"),"strong","California LLC · Penalties and interest "+money(state.charges)+
+          " · Line 21 due "+money(settlement.lines.CA568["21"]||0));
         if(state.applied) put(el("downloads"),"strong","California LLC · Applied to 2026 "+money(state.applied)+" · Refund "+money(data.lines.CA568["17"]-state.applied));
         if(state.answers) put(el("documents"),"p","Check Form 568 sides 1–3 including property, member and reporting answers."+
           (state.answers.EE==="yes" && !p?" Enter the DBA on side 3.":""));
@@ -1688,23 +2165,31 @@ function start() {
         const small=docs["1065"].some(f=>f.key==="scheduleB4Yes");
         const q4=checkedBooks(data)?"Question 4 · "+(small?"Yes. ":"No. "):"Review questions 1–32 separately. ";
         put(el("documents"),"p","Schedule B · "+q4+(docs.B2?
-          "Question 33 · Yes. Attach Schedule B-2 to the timely filed Form 1065. Notify every partner within 30 days of making the election. Keep proof. "+(p?"Verify all names and TINs.":"Complete all names and TINs on Schedule B-2."):
+          "Question 33 · Yes. Attach Schedule B-2 to the timely filed Form 1065. Notify every partner within "+data.assembly.memberDelivery.notifyDays+" days of making the election. Keep proof. "+(p?"Verify all names and TINs.":"Complete all names and TINs on Schedule B-2."):
           "Question 33 · No. "+(p?"Check the representative’s details on page 4.":"Complete the designation on page 4."))+
           " Verify all six pages. Keep the complete roster private.");
       }
-      if(elections && (elections.choice().federal || elections.choice().california))
+      if(choice && (choice.federal || choice.california || choice.charges!==undefined))
         put(el("downloads"),"strong",el("refundChoices").querySelector("p").textContent);
       put(el("downloads"),"p",p?"Includes the private identity details you entered.":"Identity omitted. Complete all required identity fields before signing.");
       const attachments=attachmentPages(data,p);
-      showPrintSets(docs,!!p,attachments);
-      TaxPayments.mount(el("payments"),data,docs,put,money,download);
+      const printGroups=showPrintSets(settlement,docs,!!p,attachments,notice);
+      TaxPayments.mount(el("payments"),settlement,docs,put,money,download);
+      if(data.business) PartnershipFiling.mount(el("paperReview"),settlement,docs,!!p,el("payments"),put,printAttachment,attachments,download);
+      else PaperReview.mount(el("paperReview"),settlement,docs,printGroups,!!p,el("payments"),put,printAttachment);
       clearRental=RenterCredit.record(el("renterRecord"),data,put,money,printAttachment);
       const bundle=put(el("downloads"),"button","Save all "+(files+attachments.length)+" review PDFs (.zip)");
       bundle.dataset.attachments=String(attachments.length);
-      bundle.onclick=()=>download("2025-"+(data.business?"LLC":"personal")+"-review.zip",()=>TaxPdf.bundle(data,docs,attachments));
+      bundle.onclick=()=>download("2025-"+(data.business?"LLC":"personal")+"-review.zip",()=>TaxPdf.bundle(settlement,docs,attachments));
       if(data.business) {
         if(attachments.length) put(el("downloads"),"p","Includes "+attachments.length+" supporting statement"+(attachments.length===1?"":"s")+
           (p?". Check each statement against the related form.":". Identity lines are blank. Add private details in step 3 to regenerate them."));
+        put(el("documents"),"p",data.zero704?
+          "Check both zero balances in item N and California item J for each member.":
+          "Still required · Complete both section 704(c) balances for each K-1 separately.");
+        put(el("documents"),"p",data.activityShares?
+          "Check the Schedule K line 20c totals and the code AJ statement following each K-1. Use the amounts to review Form 461. Do not add them to box 1.":
+          "Still required · Complete the Schedule K line 20c business activity statement and each K-1 box 20 code AJ statement separately.");
         put(el("documents"),"p",data.memberReceipts?
           "Check both line 20c columns and the following statement for each California member. An XFDF import may erase the text in these numeric fields. Check the print review and any changes in your PDF viewer.":
           "Complete California Schedule K-1 line 20c and supplemental statements separately for each member.");
@@ -1712,8 +2197,8 @@ function start() {
         const recipients=put(el("documents"),"div","");
         recipients.id="memberDownloads";
         put(recipients,"h3","Member review copies");
-        put(recipients,"p",p?"Each unencrypted ZIP includes only the selected member’s federal and California K-1s"+
-          (data.statements.length?", Statement A":"")+(data.memberReceipts || data.lines.CA568.K1c?", the California member supplement":"")+(PartnerNotice.marked(docs)?", and a K-3 notice draft":"")+". It contains full IDs. Verify the member and every page privately. Do not distribute drafts.":
+        put(recipients,"p",p?"Each unencrypted ZIP includes only the selected member’s federal and California K-1s, two item-specific instruction sheets"+
+          (data.statements.length?", Statement A":"")+(data.activityShares?", code AJ":"")+(data.obligations?.some(row=>row.items.length)?", code X where applicable":"")+(data.memberReceipts || data.lines.CA568.K1c?", the California member supplement":"")+(PartnerNotice.marked(docs)?", and a K-3 notice draft":"")+". It contains full IDs. Verify the member and every page privately. Do not distribute drafts.":
           "Include private identity details in step 3 to save individual member copies. Keep the full LLC archive private.");
         if(p) data.members.forEach((alias,i)=>{
           const button=put(recipients,"button","Save member "+(i+1)+" · "+alias+" (.zip)");
@@ -1747,9 +2232,10 @@ function start() {
         put(el("documents"),"small","Check the private printer destination and turn off browser headers and footers. Verify only the statement appears.");
       }
       if(data.business) {
-        el("missing").textContent="Check both sets of K-1s against the listed member order. Inspect the printed names and addresses for clipping and correct them on the originals. Complete all omitted fields on the official forms, including any state adjustments and required schedules.";
+        const center=filingCenter(data);
+        el("missing").textContent=(center?"Verify item C on every federal K-1 · "+center+". ":"Complete item C manually on each federal K-1. ")+"Check both sets of K-1s against the listed member order. Inspect the printed names and addresses for clipping and correct them on the originals. Complete all omitted fields on the official forms, including any state adjustments and required schedules.";
       } else {
-      el("missing").textContent=(p?"Verify every personal field on the saved PDF. ":"Complete all identity and dependent fields directly on the originals. Include prior last names if changed. Leave the county and principal residence blank unless you filed a California resident return for the prior year. ")+
+      el("missing").textContent=(p?"Verify every personal field on the saved PDF. ":"Complete all identity and dependent fields directly on the originals. Replace generic activity labels with the matching names on the loss forms. Include prior last names if changed. Leave the county and principal residence blank unless you filed a California resident return for the prior year. ")+
         "Check the saved file and print preview, including names, numbers and all checkmarks. Check main home, status, digital assets, use tax, full-year coverage and designee choices. Fill in all other required declarations.";
       if(data.renter) el("missing").textContent+=" Retain the renter’s qualification record separately, including dates, addresses and landlord information.";
       if(docs.E) el("missing").textContent+=" Inspect the printed checkboxes for Schedule E questions A and 27 when applicable. Verify addresses, property types, partnership names, EINs and Form 8995 rows. Check loss forms, property descriptions and carryovers.";

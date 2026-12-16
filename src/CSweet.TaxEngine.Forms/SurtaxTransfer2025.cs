@@ -55,7 +55,8 @@ public static partial class ReturnForms2026
         {
             // Only passive rent, passive K-1 shares, bank interest and the
             // reviewed exclusion of all qualifying nonpassive shares.
-            decimal excluded = forms.GetValueOrDefault("E")?.GetValueOrDefault("29ak") ?? 0;
+            decimal excluded = forms.TryGetValue("E", out var activity)
+                ? activity.GetValueOrDefault("29ak") - activity.GetValueOrDefault("29bi") : 0;
             decimal localTaxes = deduction > (joint ? Limits.JointStandard : Limits.SingleStandard)
                 ? forms["A"]["5e"] : 0;
             if (investment.Values.Count != 22 || investment.Get("4b") != -excluded ||

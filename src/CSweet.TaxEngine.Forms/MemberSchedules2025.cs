@@ -7,13 +7,13 @@ public static partial class ReturnForms2026
 {
     // Optional tails are in roster order. Consume once, in reverse order, so
     // reordered, empty, duplicated or unknown sections cannot be ignored.
-    private static string[] ScheduleRows(ref string marker, string key, bool explicitZero = false)
+    private static string[] ScheduleRows(ref string marker, string key, int zeroCount = 0)
     {
         int split = marker.IndexOf("|" + key + "=", StringComparison.Ordinal);
         if (split < 0) return [];
         string[] rows = marker[(split + key.Length + 2)..].Split(',');
         marker = marker[..split];
-        if (!(explicitZero && rows is ["0"]) && rows.All(v => v == "0")) throw Invalid();
+        if (rows.Length != zeroCount && rows.All(v => v == "0")) throw Invalid();
         return rows;
     }
 
@@ -157,30 +157,53 @@ public static partial class ReturnForms2026
         }
     }
 
+    // With the regular nonfarm method, a negative line 3 goes to line 4a
+    // unchanged. For the Schedule 8812 worksheet, preserve through line 4c.
+    private static decimal AdjustedEarnings(decimal profit) =>
+        profit > 0 ? Round(profit * Limits.SeEarningsFactor, 0) : profit;
+
+    private static Dictionary<string, decimal> ShortSchedule(decimal profit)
+    {
+        decimal adjusted = AdjustedEarnings(profit);
+        if (adjusted >= Limits.SeMinimum) throw Invalid();
+        return new() { ["2"] = profit, ["3"] = profit, ["4a"] = adjusted, ["4c"] = adjusted };
+    }
+
     private static decimal MemberForms(ActivityOrder order, List<Sheet> sheets, Dictionary<string, decimal> e,
         Dictionary<string, Dictionary<string, decimal>> result)
     {
-        if ((order.Earnings.Length != 0 || order.Services.Length != 0) &&
+        if ((order.Earnings.Length != 0 || order.Services.Length != 0 || order.Basis.Any(b => b?.Nonpassive == true)) &&
             order.Earnings.Length != order.Owners.Length) throw Invalid();
         decimal deduction = 0;
         foreach (string owner in new[] { "primary", "spouse" })
         {
             decimal profit = 0;
+            bool signedLoss = false;
             foreach (var (i, row) in order.Earnings.Index())
             {
                 if (!order.Owners[i].EndsWith(":" + owner, StringComparison.Ordinal)) continue;
-                int net = Whole(row);
+                int net = SignedWhole(row);
                 if (order.Services.ElementAtOrDefault(i) is { } split && net != split.Ordinary + split.Payment)
                     throw Invalid();
-                if (net != 0 && net != e["P" + "ABCD"[i] + "k"]) throw Invalid();
+                var column = "P" + "ABCD"[i];
+                if (net != 0 && net != e[column + "k"] - e[column + "i"]) throw Invalid();
+                signedLoss |= net < 0;
                 profit += net;
             }
             string key = "SE-" + owner;
             var matches = sheets.Where(s => s.Kind == key).ToArray();
-            if (matches.Length != (profit == 0 ? 0 : 1)) throw Invalid();
-            if (profit == 0) continue;
+            bool needed = profit != 0 || signedLoss;
+            if (matches.Length != (needed ? 1 : 0)) throw Invalid();
+            if (!needed) continue;
+            decimal adjusted = AdjustedEarnings(profit);
+            if (signedLoss && adjusted < Limits.SeMinimum)
+            {
+                var initial = ShortSchedule(profit);
+                Exact(matches[0], initial);
+                result[key] = initial;
+                continue;
+            }
             decimal wages = matches[0].Cost("8d");
-            decimal adjusted = Round(profit * Limits.SeEarningsFactor, 0);
             if (wages != decimal.Truncate(wages) || wages > 99999999 || adjusted < Limits.SeMinimum) throw Invalid();
             decimal room = Math.Max(0, Limits.SeWageCap - wages);
             decimal social = Round(Math.Min(adjusted, room) * Limits.SeSocial, 0);
@@ -219,7 +242,7 @@ public static partial class ReturnForms2026
         {
             if (row.Split(':') is not [var net, var gross]) throw Invalid();
             var member = result[$"K1-{i+1:00}"];
-            decimal earned = Whole(net), receipts = Whole(gross);
+            decimal earned = SignedWhole(net), receipts = Whole(gross);
             if (earned > receipts || (earned != 0 || member["4c"] != 0) && earned != member["1"] + member["4c"])
                 throw Invalid();
             a += member["14a"] = earned;

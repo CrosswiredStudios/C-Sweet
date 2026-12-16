@@ -21,24 +21,60 @@ BLANKS = {"8959":"f8959", "8960":"f8960", "B":"f1040sb", "A":"f1040sa", "CAAdj":
           "CA568":"ca568", "CAK1":"ca568-k-1", "8582":"f8582", "CA3801":"ca3801"}
 NS = "{http://ns.adobe.com/xfdf/}"
 ARCHIVE_TEST = "".join(Path(__file__).with_name(file).read_text(encoding="utf-8")
-                       for file in ["verify-member-receipts.cjs", "verify-social-security.cjs", "verify-dependents.cjs", "verify-installments.cjs", "verify-residence.cjs", "verify-payments.cjs", "verify-refund.cjs", "verify-minimum-tax.cjs", "verify-care.cjs"]) + r"""
+                       for file in ["verify-linked-returns.cjs", "verify-member-receipts.cjs", "verify-social-security.cjs", "verify-dependents.cjs", "verify-installments.cjs", "verify-residence.cjs", "verify-payments.cjs", "verify-refund.cjs", "verify-minimum-tax.cjs", "verify-care.cjs"]) + r"""
 const checkArchives=async(data,docs,person)=>{
     const pages=attachmentPages(data,person);
     const fs=require("node:fs");
     async function save(suffix,file) {
         fs.writeFileSync(process.argv[2]+suffix,Buffer.from(await file.arrayBuffer()));
     }
+    const linkedActivities=await checkLinkedReturns(data,docs,person,save);
     checkDependents(data,person);
     await checkSocialSecurity(data,person,save);
     await checkMemberReceipts(data,person,save);
     checkInstallments(data);
     await checkResidence(data,person,save);
     await checkCare(data,person,save);
-    await checkMinimumTax(data,person,save);
+    await checkMinimumTax(data,person,save,linkedActivities);
     await checkRefund(data,docs,save);
     await checkPayments(data,docs,person,save);
     await save("",TaxPdf.bundle(data,docs,pages));
     const sets=TaxPdf.printSets(data,docs,{},pages);
+    for(const code of ["US","CA"])
+        await save("."+code+".zip",TaxPdf.originals(data,docs,{},pages,code,!!person));
+    assert.throws(()=>TaxPdf.originals(data,docs,{},pages,"other",!!person));
+    if(!data.business) {
+        const request={destination:"personal",compared:true,authorized:true};
+        const pack=(values=docs,options=request)=>TaxPdf.prepared(data,values,{},pages,options);
+        for(const refusal of [{...request,compared:false},{...request,authorized:false},{...request,destination:"LLC"}])
+          assert.throws(()=>pack(docs,refusal));
+        const wrong=structuredClone(docs);
+        wrong.CA540.find(e=>e.key==="ssn").value="111-22-3333";
+        assert.throws(()=>pack(wrong),/household IDs/);
+        assert.throws(()=>pack({...docs,"1040":docs["1040"].filter(e=>e.key!=="ssn")}));
+        await save(".filled-personal",pack());
+        const mail=(form,method)=>PaperReview.details(data,docs,sets,form,method);
+        const due=TaxPayments.balances(data,docs);
+        assert.throws(()=>mail("CA568","paper"));
+        for(const form of ["1040","CA540"]) {
+            const federal=form==="1040";
+            const owing=due.some(e=>e.rule.form===form);
+            const route=mail(form,owing?(federal?"check":"paper"):"");
+            assert.equal(route.address.at(-1),federal?
+                (owing?"Louisville, KY 40293-1000":"Ogden, UT 84201-0002"):
+                (owing?"Sacramento, CA 94267-0001":"Sacramento, CA 94240-0001"));
+            assert.equal(route.steps.some(s=>s.includes("Both spouses")),data.joint);
+            if(!federal) assert.equal(route.steps.some(s=>s.includes("Include the updated federal")),sets.copy);
+            if(owing) {
+                for(const invalid of ["","efile","other"]) assert(!mail(form,invalid).address);
+                for(const pay of ["paid","online"]) {
+                    const review=mail(form,pay);
+                    if(federal) assert.equal(review.address.at(-1),"Ogden, UT 84201-0002");
+                    else assert(review.stop.includes("Confirm the destination"));
+                }
+            } else assert.throws(()=>mail(form,"paper"));
+        }
+    } else assert.throws(()=>PaperReview.details(data,docs,sets,"CA540","paper"));
     for(const [suffix,group] of [["US",sets.federal],["CA",sets.california]]) {
         fs.writeFileSync(process.argv[2]+"."+suffix+".pdf",TaxPdf.printCopy(data,group));
     }
@@ -60,10 +96,16 @@ const checkArchives=async(data,docs,person)=>{
         if(docs["8582"]) {
             // Verify the exceptions independently of the full packet. Both
             // forms must stay in the editable originals after an election.
-            const example={...data,properties:["birch"],lines:{...data.lines,
+            if(data.annualShares.length || data.differingPrior || data.differingBasis) {
+                assert.deepEqual(TaxPdf.optionalLossForms(data),[]);
+                assert.throws(()=>TaxPdf.printSets(data,docs,{CA3801:true}));
+            }
+            const example={...data,annualShares:[],differingPrior:false,differingBasis:false,properties:["birch"],lines:{...data.lines,
                 "8582":{"1c":0,"1d":-5500,"9":5500,"6":100000}}};
             const omit={"8582":true,CA3801:true};
             assert(!TaxPdf.printSets(example,docs,omit).california.some(i=>omit[i.doc]));
+            const reduced=Buffer.from(await TaxPdf.originals(example,docs,omit,[],"CA",true).arrayBuffer());
+            for(const id of Object.keys(omit)) assert(!reduced.includes("/"+id+".xfdf"));
             example.lines["8582"]["6"]++;
             assert.deepEqual(TaxPdf.optionalLossForms(example),["CA3801"]);
             example.lines["8582"]["6"]--;
@@ -104,6 +146,31 @@ const checkArchives=async(data,docs,person)=>{
     [wrong["CAK1-01"],wrong["CAK1-02"]]=[wrong["CAK1-02"],wrong["CAK1-01"]];
     assert.throws(()=>memberBundle(data,wrong,person,0),/identity/);
     assert.throws(()=>memberBundle(data,docs,null,0));
+    const expected=data.centerChoice==="electronic"?"e-file":data.centerChoice==="paper"?"Ogden, UT":undefined;
+    for(const i of data.members.keys()) {
+        const fed=docs[memberCopy("K1",i)], ca=docs[memberCopy("CAK1",i)];
+        assert.equal(fed.find(row=>row.key==="center")?.value,expected);
+        assert(!ca.some(row=>row.key==="center"));
+    }
+    assert.throws(()=>filingCenter({...data,centerChoice:"accepted"}),/filing method/);
+    const alteredCenter=structuredClone(docs["K1-01"]);
+    alteredCenter.push({key:"center",name:data.maps.K1.center[0],value:"filed"});
+    assert.throws(()=>attempt({"K1-01":alteredCenter}),/item C/);
+    assert.throws(()=>memberBundle(data,{...docs,"K1-01":alteredCenter},person,0),/item C/);
+    if(data.lines["1065"].K14a!==undefined) {
+        const wrongSign=structuredClone(data);
+        wrongSign.lines["K1-01"]["14a"]=wrongSign.lines["K1-01"]["1"]-1;
+        assert.throws(()=>memberBundle(wrongSign,docs,person,0),/box 14/);
+        const wrongGross=structuredClone(data);
+        wrongGross.lines["1065"].K14c++;
+        assert.throws(()=>memberBundle(wrongGross,docs,person,0),/Schedule K/);
+    }
+    const wrongGuide=structuredClone(data);
+    wrongGuide.lines["CAK1-01"]["19dCA"]=(wrongGuide.lines["CAK1-01"]["19dCA"]||0)+1;
+    assert.throws(()=>memberBundle(wrongGuide,docs,person,0),/instructions/);
+    const altered=structuredClone(data);
+    altered.assembly.memberInstructions.federal.sections[0][0]="unrecognized";
+    assert.throws(()=>memberBundle(altered,docs,person,0),/instruction topic/);
     assert.throws(()=>memberBundle(data,docs,person,-1));
     assert.throws(()=>memberBundle(data,docs,person,person.members.length));
     if(data.statements.length) {
@@ -111,7 +178,7 @@ const checkArchives=async(data,docs,person)=>{
         incomplete.statements.pop();
         assert.throws(()=>memberBundle(incomplete,docs,person,0));
         incomplete.statements=[];
-        assert.throws(()=>memberBundle(incomplete,docs,person,0),/missing Statement A/);
+        assert.throws(()=>memberBundle(incomplete,docs,person,0),/Check each box 20 code and statement reference/);
         const missing=structuredClone(docs);
         missing["K1-01"]=missing["K1-01"].filter(e=>e.key!=="statement");
         assert.throws(()=>memberBundle(data,missing,person,0));
@@ -139,14 +206,15 @@ const checkArchives=async(data,docs,person)=>{
 ROSTER_TEST = r"""
 const assert=require("node:assert/strict");
 const data=JSON.parse(require("node:fs").readFileSync(0,"utf8"));
+data.centerChoice="electronic";
 assert.equal(data.members.length,32);
 const contact={street:"123 Demo",city:"Fresno",zip:"93701"};
 const profile={
   company:{...contact,name:"Studio LLC",ein:"123456780",sos:"202500001234",method:"cash",assets:"42000",
-           activity:"Consulting",product:"Design",code:"541611",caCode:"541611",started:"2021-04-07",caStarted:"2022-06-08"},
+           activity:"Consulting",product:"Design",code:"541600",caCode:"541600",started:"2021-04-07",caStarted:"2022-06-08"},
   members:data.members.map((alias,i)=>({...contact,name:"Member "+alias,role:i?"otherMember":"manager",ssn:String(123450001+i)}))
 };
-const answers={33:"yes",eligible:"verified",timely:"verified",elect:"verified",notice:"verified"};
+const answers={timing:{date:"2026-03-16",extended:false},33:"yes",eligible:"verified",timely:"verified",elect:"verified",notice:"verified"};
 const generate=(source,person,decision)=>prepare(source,person,{reporting:"none"},undefined,decision);
 assert(!generate(data,profile,undefined).B2);
 assert.throws(()=>generate(data,profile,{...answers,timely:""}),/Schedule B-2/);
@@ -175,16 +243,21 @@ checkArchives(data,docs,profile).then(()=>{
 TEST = r"""
 const assert = require("node:assert/strict");
 const data = JSON.parse(require('node:fs').readFileSync(0, "utf8"));
-const company={activity:"Consulting",product:"Design",code:"541611",caCode:"541611",method:"cash",
+// The standard synthetic case has checked filing separately for each LLC.
+if(!data.business && data.owners.length)
+    data.entityFilings=Array.from(new Set(data.owners.map(v=>v.split(":")[0])),alias=>({alias,status:"filed"}));
+const company={activity:"Consulting",product:"Design",code:"541600",caCode:"541600",method:"cash",
     started:"2021-04-07",caStarted:"2022-06-08",assets:"25000",name:"Test LLC",ein:"123456780",sos:"202500001234",street:"123 Demo",city:"Fresno",zip:"93701"};
-if(data.statements.length) Object.assign(company,{activity:"Retail",product:"Household goods",code:"455219",caCode:"455219"});
+if(data.statements.length) Object.assign(company,{activity:"Retail",product:"Household goods",code:"455210",caCode:"455210"});
 const person = data.business ? {
   company, members:data.members.map((alias,i)=>({name:"Partner "+(i+1),role:i?"otherMember":"manager",country:"United States",ssn:i?"234567890":"123456789",street:"1 Test",city:"Fresno",zip:"93701"}))
 } : {
     payers:data.interestPayers.map((p,i)=>({name:"Example Bank "+(i+1)})),
     rentals:data.properties.map((alias,i)=>({address:(i+1)+" Test St, Fresno, CA 93701",kind:String(i+1)})),
     shares:data.owners.map((alias,i)=>({name:"Example LLC "+(i+1),ein:"12345678"+i})),
-    activities:Array.from({length:data.qualified},(_,i)=>({name:"Example LLC "+(i+1),taxId:"12345678"+i})),
+    activities:data.rentalQbi?.length ? data.properties.flatMap((alias,i)=>data.rentalQbi[i]?
+      [{name:i?"Loft Rentals":"Birch Rentals",taxId:i?"spouse":"primary"}]:[]) :
+      Array.from({length:data.linkedQbi ? 0 : data.qualified},(_,i)=>({name:"Example LLC "+(i+1),taxId:"12345678"+i})),
     primary:{first:"Test",middle:"A",last:"O'Neil",occupation:"Writing & Editing",ssn:"123456789",dob:"1985-03-16"},
     spouse:data.joint ? {first:"Other",middle:"",last:"Example",occupation:"Clerk",ssn:"234567890",dob:"1986-08-23"} : null,
     children:["345678901","456789012"].slice(0,data.kids).map((ssn,i)=>({first:"Test",last:"Child",ssn,dob:"201"+(i+2)+"-01-07",relation:"Child"})),
@@ -194,6 +267,50 @@ const person = data.business ? {
 if(data.kids) data.childReview=person.children.map((_,i)=>({
     residence:i?"overHalf":"12",student:i?"no":"yes",disabled:i?"yes":"no"
 }));
+if(data.business && data.lines["1065"]["23"]<0) {
+    const review={scope:"current",roles:["other","exception"]};
+    const check=(input,rv=review)=>CashMethod.verify({...input,cashReview:rv});
+    assert.throws(()=>prepare(data,null,{reporting:"none"}),/section 448/);
+    assert.throws(()=>check(data,{...review,scope:"prior"}),/section 448/);
+    assert.throws(()=>check(data,{...review,roles:["other"]}),/section 448/);
+    assert.throws(()=>check(data,{...review,roles:["passive","other"]}),/classification/);
+    const roles=["limited","other"];
+    assert.throws(()=>check(data,{...review,roles}),/60% of losses/);
+    const sample=(first,second=100-first)=>({...data,lines:{...data.lines,
+        "1065":{...data.lines["1065"],23:-1},
+        "K1-01":{...data.lines["K1-01"],1:0,J2:first,J3:first},
+        "K1-02":{...data.lines["K1-02"],1:-1,J2:second,J3:second}}});
+    assert.equal(check(sample(35),{...review,roles}),3500);
+    assert.equal(check(sample(34.99,65.01),{...review,roles}),3499);
+    assert.throws(()=>check(sample(35.01,64.99),{...review,roles}),/35.01%/);
+    assert.throws(()=>check(sample(35,64)),/Reconcile/);
+    assert.throws(()=>check(sample(35.001)),/percentages/);
+    data.cashReview=review;
+}
+if(process.argv[3]==="expense-llc25") data.centerChoice="electronic";
+if(process.argv[3]==="annual-north25") {
+    const policy=data.assembly.partnershipFiling;
+    const counts={income:1,information:8,employment:0,excise:0,other:0};
+    const assess=(members,changes={})=>PartnershipPaper.assess(policy,members,{...counts,...changes});
+    // 26 CFR 301.6011-3(e), examples 3 and 4. Schedules are not separate returns.
+    assert.deepEqual(assess(100),{total:9,required:false});
+    assert.deepEqual(assess(100,{information:9}),{total:10,required:true});
+    assert(assess(101).required);
+    assert(assess(2,{employment:1}).required);
+    assert(assess(2,{excise:1}).required);
+    assert(assess(2,{other:1}).required);
+    assert(!PartnershipPaper.assess({...policy,requiredReturns:11},2,{...counts,information:9}).required);
+    for(const bad of [{income:-1},{income:0.5},{income:null},{income:"1"},{k1s:2}])
+        assert.throws(()=>assess(2,bad),/counts/);
+    data.centerChoice="paper";
+    assert.throws(()=>filingCenter(data),/office/);
+    const evidence={kind:"below",counts,year:2025,members:2,verified:true};
+    for(const bad of [{year:2024},{members:3},{verified:false},{kind:"waiver"},{counts:{...counts,information:9}}])
+        assert.throws(()=>filingCenter({...data,paperBasis:{...evidence,...bad}}));
+    data.paperBasis=evidence;
+    assert.equal(filingCenter(data),"Ogden, UT");
+    assert.equal(PartnershipFiling.route(data,{},"1065","waiver","").address,undefined);
+}
 const reporting=data.business ? (data.statements.length?"yes":data.lines.B1?"no":"none") :
     needsDescription(data) ? (data.jobs[0][0]===60000?"no":"yes") : "none";
 const reviewed=(input,profile)=>prepare(input,profile,{reporting,other:"Association dues"});
@@ -246,6 +363,9 @@ if (data.business) {
         ["started","2021-02-29"],["caStarted","2020-10-14"],["caStarted","2026-02-23"]]) {
         assert.throws(()=>reviewed(data,{...person,company:{...company,[key]:value}}));
     }
+    for(const [key,value] of [["code","541611"],["caCode","455219"],["code","445130"],["caCode","456130"]])
+        assert.throws(()=>reviewed(data,{...person,company:{...company,[key]:value}}),/activity code/);
+    checkActivity(data,{code:"456130",caCode:"445130"});
     const wrongMember=structuredClone(person);
     wrongMember.members[0].role="";
     assert.throws(()=>reviewed(data,wrongMember));
@@ -345,6 +465,27 @@ if (data.business) {
     }
     const duplicate = structuredClone(person);
     duplicate.members[1].ssn = person.members[0].ssn;
+    if(["negative-llc25","north25"].includes(process.argv[3])) {
+        // A different profit/loss split or absent terms require the actual allocation.
+        assert.throws(()=>BusinessActivity.project(data,{mode:"direct",verified:true}));
+        const projected=BusinessActivity.project(data,{mode:"entered",values:[18000,12000],verified:true});
+        const loss=process.argv[3]==="negative-llc25";
+        for(const identity of [person,null]) {
+            const forms=reviewed(projected,identity), pages=attachmentPages(projected,identity);
+            const first=pages.find(p=>p.id==="ActivityAJ-01");
+            assert.deepEqual(first.rows.map(r=>r[1]),loss?[18000,30000,-12000]:[18000,6000,12000]);
+            assert.equal(first.identified,!!identity);
+            const matches=forms["K1-01"].filter(e=>e.value==="AJ*");
+            assert.equal(matches.length,1);
+            assert.equal(matches[0].key,loss?"codeAJ":"codeZ");
+            assert(!forms["K1-01"].some(e=>e.key==="net704Begin"));
+            assert(!forms["CAK1-01"].some(e=>e.key==="net704End"));
+            const sets=TaxPdf.printSets(projected,forms,{},pages);
+            TaxPdf.printCopy(projected,sets.federal);
+            TaxPdf.bundle(projected,forms,pages);
+            if(identity) memberBundle(projected,forms,identity,0);
+        }
+    }
     assert.throws(()=>reviewed(data,duplicate));
 }
 if (data.properties.length) {
@@ -363,6 +504,46 @@ if (data.kids) {
     assert.throws(()=>reviewed(data,adult));
 }
 let completed=reviewed(data,person);
+if(data.lines.CA3801) {
+    // The same fit and naming checks apply on state-only activity packets.
+    const original=JSON.stringify(data);
+    const trial=structuredClone(person);
+    const all=[...trial.rentals,...trial.shares];
+    for(const bad of ["123456789","12-3456789", "123-45-6789", "Too many letters here", "<script>"]) {
+        all[0].shortName=bad;
+        assert.throws(()=>reviewed(data,trial),/short activity name/);
+    }
+    if(all.length>1) {
+        all[0].shortName="Demo B";
+        all[1].shortName="DEMO-B";
+        assert.throws(()=>reviewed(data,trial),/distinct short/);
+    }
+    all.forEach((x,i)=>x.shortName="Site "+(i+1));
+    const withNames=reviewed(data,trial);
+    const read=(doc,key)=>withNames[doc].find(x=>x.key===key)?.value;
+    for(const [i,item] of all.entries()) assert.equal(read("CA3801","after"+i+"a"),item.shortName);
+    for(const form of ["8582","CA3801"]) {
+        if(!withNames[form]) continue;
+        for(const [i,r] of trial.rentals.entries()) assert.equal(read(form,"IV"+i+"n"),r.shortName);
+        let j=0;
+        for(const [i,r] of trial.shares.entries()) {
+            if(!data.lines.E["P"+"ABCD"[i]+"k"] && !data.lines.E["P"+"ABCD"[i]+"i"]) assert.equal(read(form,"V"+(j++)+"n"),r.shortName);
+        }
+        for(const part of ["VI","VII","VIII"]) {
+            for(let i=0;read(form,part+i+"a")!==undefined;i++) {
+                const name=read(form,part+i+"n"), line=read(form,part+i+"s");
+                const index="ABCD".indexOf(line.at(-1));
+                const row=line.startsWith("Sch E 22")?trial.rentals[index]:trial.shares[index];
+                assert.equal(name,row.shortName);
+            }
+        }
+    }
+    const again=reviewed(data,null);
+    assert.deepEqual(again,redacted);
+    assert.equal(JSON.stringify(data),original);
+    assert(!JSON.stringify(again).includes("Site "));
+    assert(!JSON.stringify(again).includes("Test St"));
+}
 const allocation={federal:1000,california:500,confirmed:true};
 if(data.business) {
     assert.throws(()=>applyToNextYear(data,allocation));
@@ -387,6 +568,7 @@ if(data.business) {
 if(checkedBooks(data)) {
     const answers=Object.fromEntries(data.partnershipReview.scheduleB.map(({id})=>[id,"no"]));
     answers["4"]="yes";
+    answers.timing={date:"2026-03-16",extended:false};
     answers.authority="verified";
     answers.scope="verified";
     const representative={first:"Sam",last:"Lake",street:"123 Demo",city:"Fresno",zip:"93701",phone:"5595550100"};
@@ -426,12 +608,22 @@ if(checkedBooks(data)) {
     assert(review({99:"no"},revised)["1065"].some(f=>f.key==="scheduleB4Yes"));
     plan.year++;
     assert.throws(()=>review({},revised),/Regenerate/);
-    const optOut={...answers,33:"yes",authority:"",timely:"verified",eligible:"verified",elect:"verified",notice:"verified"};
+    const optOut={...answers,timing:{date:"2026-03-16",extended:false},33:"yes",authority:"",timely:"verified",eligible:"verified",elect:"verified",notice:"verified"};
     const opts=(federal=optOut,identity=person,ca=undefined)=>prepare(data,identity,{reporting},undefined,federal,ca);
     for(const key of ["timely","eligible","elect","notice"])
         assert.throws(()=>opts({...optOut,[key]:""}),/Schedule B-2/);
     assert.throws(()=>opts(optOut,profile),/Schedule B-2/);
     assert.throws(()=>opts({...answers,elect:"verified"},profile),/audit decision/);
+    const dated=(date,extended)=>opts({...optOut,timing:{date,extended}},null);
+    assert.throws(()=>opts({...optOut,timing:undefined},null),/filing date/);
+    for(const day of ["2025-12-31","2026-02-29","2026-03-16T00:00:00Z",""])
+        assert.throws(()=>dated(day,false),/filing date/);
+    assert.throws(()=>dated("2026-03-17","true"),/filing date/);
+    assert.throws(()=>dated("2026-03-17",false),/Schedule B-2/);
+    assert(dated("2026-09-15",true).B2);
+    assert.throws(()=>dated("2026-09-16",true),/Schedule B-2/);
+    assert(!PartnershipTiming.assess(data,{date:"2026-10-15",extended:true}).afterCalifornia);
+    assert(PartnershipTiming.assess(data,{date:"2026-10-16",extended:true}).afterCalifornia);
     const anonymous=opts(optOut,null);
     assert.equal(anonymous.B2.length,5);
     assert(!JSON.stringify(anonymous).includes("123456789"));
@@ -455,6 +647,11 @@ if(checkedBooks(data)) {
     const over=data.lines.CA568["17"];
     for(const n of [over+1,-1,.1,"0"]) assert.throws(()=>caCase({},n,true),/overpayment/);
     if(data.llcPayments) {
+        const adjust=changes=>californiaSettlement(data,{applied:0,charges:50,chargesVerified:true,...changes}).CA568;
+        assert.throws(()=>adjust({}),/refund and penalties/);
+        const credited=adjust({applied:250,confirmed:true});
+        assert.equal(credited[21],50);
+        assert.equal(credited[19],undefined);
         assert.equal(over,250);
         assert.throws(()=>caCase({},100,false),/confirm/);
         assert(!caCase({},250,true).CA568.some(f=>f.key==="19"));
@@ -579,6 +776,7 @@ def roundtrip(jar, original, xml, values, form):
                 appearance = widget.get("/AP", {}).get("/N")
                 check(appearance and appearance.get_object().get_data(), "text appearance " + key)
             check(str(f.get("/V")) == value, "import " + key)
+        return target.read_bytes()
 
 
 def verify_books(key, pairs, distributed):
@@ -644,7 +842,95 @@ def reexport(jar, binary, values, fields, doc):
             check(restored.get(key) == expected, f"{doc} PDFBox re-export {key}")
 
 
-def verify_print_sets(target, sample, data, transfers, filled, render):
+def verify_originals(packet, forms, order, pages, transfers, filled, instructions, federal_copy):
+    """Compare actual download pairs to public PDFs and independently validated form entries."""
+    expected = []
+    with zipfile.ZipFile(packet) as z:
+        lines = z.read("START.txt").decode("utf-8").splitlines()
+        check(instructions in lines, "wrong official instructions")
+        check(any(s.startswith("Federal copy required.") for s in lines) == federal_copy, "federal copy routing")
+        for index, key in enumerate(order, 1):
+            folder = f"{index:03}-{key}"
+            stem = folder + "/" + key
+            if key not in transfers:
+                path = stem + "-review.pdf"
+                expected.append(path)
+                check(z.read(path) == filled[key], "supporting statement differs " + key)
+                check(any(s.startswith(folder + " · Supporting statement") for s in lines), "statement omitted")
+                continue
+            pdf, xfdf = stem + ".pdf", stem + ".xfdf"
+            expected.extend([pdf, xfdf])
+            public = forms / (BLANKS[key.split("-")[0]] + ".pdf")
+            check(z.read(pdf) == public.read_bytes(), "modified original " + key)
+            payload = z.read(xfdf).decode("utf-8")
+            check(payload == transfers[key], "wrong transfer " + key)
+            root = et.fromstring(payload)
+            check(root.find(NS+"f").get("href") == key+".pdf", "cross-folder reference")
+            count = len(dict(unpack(root.find(NS+"fields"))))
+            used = ", ".join(str(i+1) for k, i, _ in pages if k == key)
+            check(f"{folder} · PDF pages {used} · {count} fields" in lines, "transfer index " + key)
+        check(z.namelist() == expected + ["START.txt"], "wrong order, duplicate or unexpected data")
+
+
+def verify_prepared(target, data, federal, california, transfers, filled, pages, jar):
+    """The only allowed agency-PDF difference from the inspected fill is its fresh revision ID."""
+    destinations = ["LLC", "K1-01", "K1-02"] if data["business"] else ["personal"]
+    trailer = rb"/ID \[<[0-9a-fA-F]+> <([0-9a-f]{32})>\] >>\nstartxref\n\d+\n%%EOF\n\Z"
+    state = [key for key in california if key not in federal]
+    signatures = {"1040": 2, "CA540": 6, "1065": 1, "CA568": 3}
+    for dest in destinations:
+        single = dest.startswith("K1-")
+        expected = []
+        with zipfile.ZipFile(str(target) + ".filled-" + dest) as z:
+            notes = z.read("START.txt").decode("utf-8")
+            check(("Federal copy required." in notes) == ("1040" in california), "wrong federal copy instruction")
+            check(("Both spouses" in notes) == bool(data.get("joint")), "wrong signer count")
+            check(("applicable waiver" in notes) == (dest == "LLC"), "wrong California route")
+            for folder, keys in [("Federal", federal), ("California", state)]:
+                if single:
+                    keys = [k for k in keys if k.endswith(dest[-3:]) and k.split("-")[0] in
+                            {"K1", "CAK1", "StatementA", "ActivityAJ", "ObligationX", "CAReceipts"}]
+                    check(keys[0] == (dest if folder == "Federal" else "CA"+dest), "wrong member")
+                else:
+                    check(f"{keys[0]} on PDF page {signatures[keys[0]]}" in notes, "wrong signature page")
+                for index, doc in enumerate(keys, 1):
+                    name = f"{index:03}-{doc}.pdf"
+                    path = folder + "/" + name
+                    expected.append(path)
+                    allowed = ", ".join(str(i+1) for _, i, _ in pages([doc]))
+                    check(f"{name} · PDF pages {allowed}" in notes.splitlines(), "wrong page selection " + doc)
+                    raw = z.read(path)
+                    if doc in transfers:
+                        original = filled[doc]
+                        one, two = re.search(trailer, original), re.search(trailer, raw)
+                        check(one and two and one[1] != two[1], "missing incremental PDF " + doc)
+                        check(raw[:two.start(1)] + one[1] + raw[two.end(1):] == original, "changed filled PDF " + doc)
+                        if jar and not single:
+                            # Read the final agency files themselves. The separate
+                            # XFDF round trip exercises the blank-form fallback.
+                            expected_fields = dict(unpack(et.fromstring(transfers[doc]).find(NS+"fields")))
+                            reexport(jar, raw, expected_fields, PdfReader(io.BytesIO(raw), strict=True).get_fields(), doc)
+                            print("PDFBox verified saved original", doc, len(expected_fields), flush=True)
+                    else:
+                        with zipfile.ZipFile(str(target) + ".sheets-" + (dest if single else keys[0])) as sheets:
+                            check(sheets.read(folder + "/" + doc + ".pdf") == raw, "wrong identified statement " + doc)
+            if "1040" in california:
+                for source in [p for p in expected if p.startswith("Federal/")]:
+                    copy = source.replace("Federal/", "Federal-Copy/")
+                    expected.append(copy)
+                    check(z.read(copy) == z.read(source), "wrong federal attachment " + source)
+                check("Put Federal-Copy behind California" in notes, "missing assembly instructions")
+            if single:
+                suffix = dest[-3:]
+                expected.extend(f"Member/{doc}{suffix}.pdf" for doc in ("K1Guide", "CAK1Guide"))
+                if dest == "K1-01":
+                    expected.append("Member/K3Notice-01.pdf")
+                check(("Deliver the enclosed" in notes) == (dest == "K1-01"), "wrong K-3 instructions")
+            check(z.namelist() == expected + ["START.txt"], "wrong files, order or recipient " + dest)
+    print("Checked filled PDFs, page selection and recipients for", ", ".join(destinations), flush=True)
+
+
+def verify_print_sets(target, sample, data, transfers, filled, render, forms=None, saved_jar=None):
     """Check complete paper order against independent expected sequences.
     Compare artwork and every painted value to the original editable forms.
     """
@@ -655,6 +941,10 @@ def verify_print_sets(target, sample, data, transfers, filled, render):
             federal.append(f"K1-{i:02}")
             if data["statements"]:
                 federal.append(f"StatementA-{i:02}")
+            if f"ActivityAJ-{i:02}" in filled:
+                federal.append(f"ActivityAJ-{i:02}")
+            if f"ObligationX-{i:02}" in filled:
+                federal.append(f"ObligationX-{i:02}")
             california.append(f"CAK1-{i:02}")
             if f"CAReceipts-{i:02}" in filled:
                 california.append(f"CAReceipts-{i:02}")
@@ -663,6 +953,8 @@ def verify_print_sets(target, sample, data, transfers, filled, render):
             federal.append("1065-21")
         if data["statements"]:
             federal.append("ScheduleK-20c")
+        if "ScheduleK-AJ" in filled:
+            federal.append("ScheduleK-AJ")
         if data["lines"]["CA568"]["B21"]:
             california.append("CA568-B21")
     else:
@@ -705,12 +997,18 @@ def verify_print_sets(target, sample, data, transfers, filled, render):
                     continue
                 yield key, i, page
 
+    if forms is not None and (not data["business"] or sample.startswith("linked-")):
+        verify_prepared(target, data, federal, california, transfers, filled, pages, saved_jar)
+
     for region, order in [("US", federal), ("CA", california)]:
         raw = Path(str(target)+"."+region+".pdf").read_bytes()
         reader = PdfReader(io.BytesIO(raw), strict=True)
         check(set(reader.root_object) == {"/Type", "/Pages", "/ViewerPreferences"} and not reader.is_encrypted,
               "unexpected form, action or attachment in print set")
         expected = list(pages(order))
+        if forms is not None:
+            verify_originals(str(target)+"."+region+".zip", forms, order, expected, transfers, filled,
+                             data["assembly"]["originals"][region], region=="CA" and "1040" in order)
         check(len(reader.pages) == len(expected), f"{sample} {region} page count")
         for out, (key, i, before) in zip(reader.pages, expected):
             reason = f"{sample} {region} {key} page {i+1}"
@@ -735,30 +1033,68 @@ def verify_print_sets(target, sample, data, transfers, filled, render):
 
 def verify_print_artwork(raw, expected, filled, label):
     """Exercise the actual static print path as well as the AcroForm renderer."""
-    from contextlib import ExitStack, closing
+    from contextlib import closing
+    from itertools import groupby
     import pypdfium2 as pdfium
     from PIL import ImageChops
-    with ExitStack() as stack:
-        packet = stack.enter_context(pdfium.PdfDocument(raw))
-        sources = {}
-        for n, (key, i, _) in enumerate(expected):
-            if key not in sources:
-                sources[key] = stack.enter_context(pdfium.PdfDocument(filled[key]))
-                sources[key].init_forms()
-            with closing(packet[n]) as combined, closing(sources[key][i]) as single:
-                options = dict(scale=1.5, grayscale=True, optimize_mode="print")
-                left = combined.render(**options)
-                right = single.render(**options)
-                try:
-                    diff = ImageChops.difference(left.to_pil(), right.to_pil())
-                    # PDFium snaps widget rectangles to device pixels. Form
-                    # XObjects use fractional positions. Appearance bytes and
-                    # page coordinates must still match exactly above.
-                    dark = sum(diff.histogram()[80:])
-                    check(dark < left.width*left.height*0.012, f"{label} {key} page {i+1} render drift {dark}")
-                finally:
-                    left.close()
-                    right.close()
+    # The same K-1 template can be filled dozens of times. Keep only the
+    # current source open while comparing its contiguous pages to the packet.
+    with pdfium.PdfDocument(raw) as packet:
+        for key, group in groupby(enumerate(expected), key=lambda pair: pair[1][0]):
+            with pdfium.PdfDocument(filled[key]) as source:
+                source.init_forms()
+                for n, (_, i, _) in group:
+                    with closing(packet[n]) as combined, closing(source[i]) as single:
+                        options = dict(scale=1.5, grayscale=True, optimize_mode="print")
+                        left = combined.render(**options)
+                        right = single.render(**options)
+                        try:
+                            diff = ImageChops.difference(left.to_pil(), right.to_pil())
+                            # PDFium snaps widget rectangles to device pixels. Form
+                            # XObjects use fractional positions. Appearance bytes and
+                            # page coordinates must still match exactly above.
+                            dark = sum(diff.histogram()[80:])
+                            check(dark < left.width*left.height*0.012, f"{label} {key} page {i+1} render drift {dark}")
+                        finally:
+                            left.close()
+                            right.close()
+
+
+def verify_paper_k1(root, forms, data, render):
+    """Check the actual browser downloads against both federal member transfers."""
+    public = (forms / "f1065sk1.pdf").read_bytes()
+    check((root / "paper-blank.pdf").read_bytes() == public, "Modified federal K-1 blank")
+    raw = (root / "paper-print.pdf").read_bytes()
+    reader = PdfReader(io.BytesIO(raw))
+    check(len(reader.pages) == len(data["members"]) == 2 and not reader.get_fields(),
+          "Expected two fixed K-1 pages")
+    plan = json.loads(base64.b64decode(data["originals"]["K1"]["plan"]))
+    keys = {binding[0]: key for key, binding in data["maps"]["K1"].items()}
+    for i, page in enumerate(reader.pages, 1):
+        values = dict(unpack(et.parse(root / f"paper-{i:02}.xfdf").find(NS+"fields")))
+        check(values[data["maps"]["K1"]["center"][0]] == "Ogden, UT", "K-1 paper center")
+        entries = [plan["fields"][keys[key]] for key in values]
+        widgets = [w for field in entries for w in field["widgets"]]
+        objects = page["/Resources"]["/XObject"]
+        check(len(objects) == 1 + len(widgets), "Missing K-1 print entries")
+        masks = sum(b"/IM true" in obj.get_object().get_data() for name, obj in objects.items() if name != "/Base")
+        check(masks == sum(len(f["widgets"]) for f in entries if not f.get("state")), "K-1 font substitution")
+        if not render:
+            continue
+        import pypdfium2 as pdfium
+        from PIL import ImageChops
+        from contextlib import closing
+        with pdfium.PdfDocument(public) as blank, pdfium.PdfDocument(raw) as printed:
+            with closing(blank[0]) as before, closing(printed[i-1]) as after:
+                opts = dict(scale=3, grayscale=True, optimize_mode="print")
+                with closing(before.render(**opts)) as original, closing(after.render(**opts)) as result:
+                    ink = ImageChops.subtract(original.to_pil(), result.to_pil())
+                    transform = result.get_posconv(after)
+                    for widget in widgets:
+                        _, x, y = widget["position"]
+                        area = transform.to_bitmap(x, y+widget["h"]) + transform.to_bitmap(x+widget["w"], y)
+                        check(ink.crop(area).getextrema()[1] >= 96, "Empty K-1 print area")
+        print("K-1 test face", i, len(widgets), "visible fields", flush=True)
 
 
 def verify_printed(original, output, pages, widgets, doc):
@@ -840,7 +1176,10 @@ def verify_filled(original, output, expected, doc, print_check=False):
 
 
 def statement_text(archive, path, print_check):
-    raw = archive.read(path)
+    return read_statement(archive.read(path), print_check)
+
+
+def read_statement(raw, print_check):
     pdf = PdfReader(io.BytesIO(raw), strict=True)
     check(len(pdf.pages) == 1 and not pdf.is_encrypted and not pdf.get_fields(), "unexpected statement structure")
     check(list(pdf.pages[0].mediabox) == [0, 0, 612, 792], "expected letter paper")
@@ -863,7 +1202,7 @@ def statement_text(archive, path, print_check):
 
 def verify_service_payments(sample, key, values):
     # Match the printed form identifiers independently of the edition mappings.
-    annual = sample.startswith("annual-")
+    annual = sample.startswith(("annual-", "allocate"))
     payment = 3000 if sample.endswith("-north25") else 2000
     earned, total = 12000 + payment, 20000 + payment
     fields = {
@@ -873,7 +1212,7 @@ def verify_service_payments(sample, key, values):
         "K1-01": {"f1_37":payment, "f1_39":payment, "f1_60":earned},
         "K1-02": {"f1_60":8000},
         "E": {"f2_19":15000, "f2_24":14000},
-        "SE-primary": {"f1_5":15000},
+        "SE-primary": {"f1_5":29000 if sample == "allocate25" else 15000},
         "SE-spouse": {"f1_5":14000},
         "8995": {"f1_31":4390},
         "1040": {"f2_03":4390, "f2_35":2959}
@@ -909,6 +1248,32 @@ def verify_service_payments(sample, key, values):
     if annual and key == "CA540":
         for number, amount in {2019:171951, 2022:960, 2023:172911, 2025:161499, 2030:7897, 5006:4841}.items():
             check(values[f"540_form_{number}"] == str(amount), f"{sample} {key} {number}")
+
+
+def check_member_guides(archive, i, data, print_check, receipts=False, activity=False, obligation=False, member_obligation=False, prepared=False):
+    suffix = f"-{i+1:02}"
+    fed, ca = (data["lines"][doc + suffix] for doc in ("K1", "CAK1"))
+    paths = ([f"Member/K1Guide{suffix}.pdf", f"Member/CAK1Guide{suffix}.pdf"] if prepared else
+             [f"Federal/K1Guide{suffix}-review.pdf", f"California/CAK1Guide{suffix}-review.pdf"])
+    for path, source, topics in (
+        (paths[0], "https://www.irs.gov/pub/irs-prior/i1065sk1--2025.pdf", {
+            "Box 1 ": True, "Schedule E, Part II": True, "Boxes 4a": bool(fed.get("4a")),
+            "Box 14 ": "14c" in fed, "Code A": "19A" in fed, "Code F": "19F" in fed,
+            "Code D": "19D" in fed, "Code Z": bool(data["statements"]), "Box 20 · Code AJ": activity, "Form 461": activity,
+            "Item K3 and box 20": obligation}),
+        (paths[1], "https://www.ftb.ca.gov/forms/2025/2025-568-k-1-instructions.html", {
+            "Full-year California": True, "FTB 3801": True, "Lines 4a": bool(ca.get("4ad")),
+            "Line 18c": "1c" in ca, "Line 19a": bool(ca.get("19dCA")), "Line 20c": receipts, "Item D · Payment obligations": member_obligation})
+    ):
+        text = " ".join(statement_text(archive, path, print_check).split())
+        check(source in text and "Keep this guide out of the returns." in text, "member instructions source")
+        check(("Private review copy." in text) != prepared, "wrong member guide status")
+        check("Test LLC" not in text and not re.search(r"Partner \d|\d{5}|\d{2}-\d{7}", text),
+              "unexpected private information on member instructions")
+        for name, required in topics.items():
+            check(((name if not name.startswith("Code ") else ("20 · " if name=="Code Z" else "19 · ")+name) in text) == required,
+                  f"{path} wrong topic {name}")
+    return paths
 
 
 def check_archive(target, data, filled, print_check, notices):
@@ -953,7 +1318,12 @@ def check_archive(target, data, filled, print_check, notices):
                 check("Annual LLC tax" in text and "Line 18c" in text and f"{amount}.00" in text, "annual tax statement")
             elif path == ca:
                 if annual:
-                    check(re.search(r"Taxes and licenses\s*200(?![\d,])", text), "California deductible taxes")
+                    remaining = data["lines"]["1065"]["14"] - annual
+                    if remaining:
+                        check(re.search(r"Taxes and licenses\s*" + f"{remaining:,}" + r"(?![\d,])", text),
+                              "California deductible taxes")
+                    else:
+                        check("Taxes and licenses" not in text, "the annual tax cannot remain in state deductions")
                 check("Form 568" in text and "California SOS 202500001234" in text and
                       "Total other deductions" in text and f"{other:,}" in text and "Rent" in text, "state expenses")
             else:
@@ -979,7 +1349,8 @@ def check_archive(target, data, filled, print_check, notices):
                 paths.append(f"Federal/StatementA-{i+1:02}-review.pdf")
             with zipfile.ZipFile(str(target) + f".member-{i}") as private:
                 notice = f"Federal/K3Notice-{i+1:02}-review.pdf"
-                check(sorted(private.namelist()) == sorted(paths + ([notice] if notices else [])), "unexpected member file")
+                guides = check_member_guides(private, i, data, print_check)
+                check(sorted(private.namelist()) == sorted(paths + guides + ([notice] if notices else [])), "unexpected member file")
                 if notices:
                     text = statement_text(private, notice, print_check)
                     check("Test LLC" in text and f"Partner {i+1}" in text and f"Partner {2-i}" not in text and
@@ -1029,6 +1400,157 @@ def private_household(target, forms, sample, data, print_check):
     return filled
 
 
+def verify_supporting_sheets(packet, archive, ids, render):
+    """Verify the separate entity and recipient copies against the reviewed PDFs."""
+    federal = ["Federal/ScheduleK-20c.pdf", "Federal/ScheduleK-AJ.pdf"]
+    california = ["California/CA568-B21.pdf"]
+    recipients = {}
+    for suffix in ("01", "02"):
+        us = [f"Federal/{kind}-{suffix}.pdf" for kind in ("StatementA", "ActivityAJ", "ObligationX")]
+        ca = [f"California/CAReceipts-{suffix}.pdf"]
+        federal.extend(us)
+        california.extend(ca)
+        recipients["K1-" + suffix] = us + ca
+    originals = {}
+    for destination, paths in {"1065": federal, "CA568": california, **recipients}.items():
+        with zipfile.ZipFile(str(packet) + ".sheets-" + destination) as sheets:
+            check(sorted(sheets.namelist()) == sorted(paths), "unexpected supporting sheets for " + destination)
+            for path in paths:
+                page = " ".join(statement_text(sheets, path, render).split())
+                form = "1065" if path.startswith("Federal/") else "568"
+                footer = f"Supporting statement · Form {form} · 2025"
+                check(footer in page and "Private review copy" not in page, "incorrect supporting footer")
+                if destination in recipients:
+                    member = int(destination[-1]) - 1
+                    check(ids[member] in page and ids[1-member] not in page, "wrong supporting recipient")
+                    check(sheets.read(path) == originals[path], "member statements differ from LLC statements")
+                else:
+                    originals[path] = sheets.read(path)
+                    review = statement_text(archive, path[:-4] + "-review.pdf", False)
+                    before, label, _ = " ".join(review.split()).partition("Private review copy.")
+                    check(label and before.strip() == page.partition(footer)[0].strip(), "changed statement " + path)
+    print("19 supporting sheets matched across two returns and two private member packets", flush=True)
+
+
+def verify_delivery(packet, data, render, entity, allocated):
+    names = ["Test A O'Neil" if entity == 0 or allocated else "Other Example", "Other Partner"]
+    company = "Example LLC " + str(entity+1)
+
+    def check_recipient(text, i):
+        check(names[i] in text and names[1-i] not in text and company in text, "notice for wrong member")
+        check("Partner notice." in text and "review copy" not in text.lower(), "wrong notice status")
+        check(not re.search(r"\d{5}|\d{3}-\d{2}-\d{4}|@|Fresno|Sacramento", text), "private notice details")
+
+    for i in (0, 1):
+        election = read_statement(Path(str(packet)+f".election-{i}").read_bytes(), render)
+        check_recipient(election, i)
+        check("elected out" in election and "6221(b)" in election, "missing election wording")
+        with zipfile.ZipFile(str(packet)+f".filled-K1-{i+1:02}") as member:
+            check_member_guides(member, i, data, render, receipts=True, activity=True,
+                                obligation=True, member_obligation=i == 0, prepared=True)
+            if i == 0:
+                notice = statement_text(member, "Member/K3Notice-01.pdf", render)
+                check_recipient(notice, i)
+                check("2025 Schedule K-3" in notice and "only if you request" in notice, "notice content")
+            else:
+                check(not any("K3Notice" in name for name in member.namelist()), "duplicate notice")
+
+
+def verify_member_filing(target, render):
+    """Read the actual numbered PDFs, including the copy assembled behind Form 540."""
+    with zipfile.ZipFile(str(target)+".unfiled") as archive, zipfile.ZipFile(str(target)+".filled-personal") as standard:
+        added = set(archive.namelist()) - set(standard.namelist())
+        check(len(added) == 1 and set(standard.namelist()).issubset(archive.namelist()), "one extra statement")
+        statement = added.pop()
+        check(re.fullmatch(r"California/\d{3}-CA540-568-02.pdf", statement), "wrong statement destination")
+        order = archive.namelist()
+        check(order[order.index(statement)+1] == "Federal-Copy/001-1040.pdf", "statement assembly")
+        instructions = archive.read("START.txt").decode("utf8")
+        check(statement.split("/")[1] in instructions and "Attach each unfiled LLC statement" in instructions,
+              "missing member instructions")
+        text = read_statement(archive.read(statement), render)
+        for expected in ("INDIVIDUAL", "Form 540", "Unfiled LLC return", "123-45-6789", "Test A O'Neil",
+                         "Other Example", "Example LLC 2", "12-3456781", "has not filed its 2025 California Form 568."):
+            check(expected in text, "missing statement field " + expected)
+        for private in ("Example LLC 1", "12-3456780", "234-56-7890", "345-67-8901", "Private review"):
+            check(private not in text, "unrelated data on statement")
+        for name in order:
+            if name.startswith("Federal/"):
+                check(archive.read(name) == archive.read(name.replace("Federal/", "Federal-Copy/")), "federal copy changed")
+    def book(suffix):
+        return PdfReader(str(target)+suffix, strict=True).pages
+
+    standard_ca, federal, with_statement = book(".CA.pdf"), book(".US.pdf"), book(".unfiled.pdf")
+    insert = len(standard_ca) - len(federal)
+    check(insert > 0 and len(with_statement) == len(standard_ca) + 1, "statement page count")
+    for i, page in enumerate(with_statement):
+        if i == insert:
+            check("Example LLC 2" in page.extract_text() and "Private review" in page.extract_text(),
+                  "statement missing from print review")
+        else:
+            original = standard_ca[i if i < insert else i - 1]
+            check(page.get_contents().get_data() == original.get_contents().get_data(), "other print page changed")
+    with zipfile.ZipFile(str(target)+".unfiled-originals") as archive:
+        check(sum(name.endswith("/CA540-568-02.pdf") for name in archive.namelist()) == 1, "missing paired attachment")
+
+
+def verify_linked_returns(target, forms, render, allocated=False, jar=None, saved_jar=None):
+    """Reopen both matching LLC exports, including all four private supplements."""
+    for entity, alias in enumerate(("north", "south")):
+        data = json.loads(Path(str(target) + "." + alias).read_text(encoding="utf-8"))
+        packet = Path(str(target) + ".linked-" + alias)
+        transfers = json.loads(Path(str(packet) + ".json").read_text(encoding="utf-8"))
+        with zipfile.ZipFile(packet) as archive:
+            filled = {Path(p).name.removesuffix("-review.pdf"): archive.read(p) for p in archive.namelist()}
+            for key, xml in transfers.items():
+                form = key.split("-")[0]
+                original = (forms / (BLANKS[form] + ".pdf")).read_bytes()
+                expected = dict(unpack(et.fromstring(xml).find(NS + "fields")))
+                verify_filled(original, filled[key], expected, key, render)
+                if jar:
+                    imported = roundtrip(jar, original, xml, expected, key)
+                    reexport(jar, imported, expected, PdfReader(io.BytesIO(original)).get_fields(), key)
+            summary = statement_text(archive, "Federal/ScheduleK-AJ-review.pdf", render)
+            for phrase in ("Code AJ", "Schedule K, line 20c", "30,000", "10,000", "20,000"):
+                check(phrase in summary, "business activity totals " + phrase)
+            ids = [("123456789", "234567890")[0 if allocated else entity], "56789012" + str(entity)]
+            verify_supporting_sheets(packet, archive, ids, render)
+            verify_delivery(packet, data, render, entity, allocated)
+            for i, (tax, receipts) in enumerate([("480.00", "18,000.00"), ("320.00", "12,000.00")]):
+                suffix = f"-{i+1:02}"
+                path = "California/CAReceipts" + suffix + "-review.pdf"
+                text = statement_text(archive, path, render)
+                for phrase in [tax, receipts, ids[i], "Line 18c", "20c", "Example LLC " + str(entity+1)]:
+                    check(phrase in text, "missing linked member information " + phrase)
+                check(ids[1-i] not in text, "another member in the linked supplement")
+                activity = "Federal/ActivityAJ" + suffix + "-review.pdf"
+                text = statement_text(archive, activity, render)
+                for phrase in ("Code AJ", ids[i], "Example LLC " + str(entity + 1),
+                               ("18,000", "12,000")[i], ("6,000", "4,000")[i], ("12,000", "8,000")[i]):
+                    check(phrase in text, "missing AJ amount or identity " + phrase)
+                check(ids[1-i] not in text, "another member in AJ statement")
+                with zipfile.ZipFile(str(packet) + ".member-" + str(i)) as single:
+                    check(single.read(path) == archive.read(path), "wrong combined supplement")
+                    check(single.read(activity) == archive.read(activity), "wrong AJ statement")
+                    obligation = "Federal/ObligationX" + suffix + "-review.pdf"
+                    payment = statement_text(single, obligation, render)
+                    for phrase in ("Code X", "Item K3", ids[i], "Note A", "Note B",
+                                   "Related person" if i else "Member", "320" if i else "480"):
+                        check(phrase in payment, "payment obligation " + phrase)
+                    check(ids[1-i] not in payment and archive.read(obligation) == single.read(obligation),
+                          "wrong obligation disclosure")
+                    for private in (alias+"@example.org", "559555010"+str(entity+1)):
+                        check(all(private.encode().hex().encode() not in single.read(k) and
+                                  private.encode() not in single.read(k) for k in single.namelist()), "private signer in K-1")
+                    check_member_guides(single, i, data, render, receipts=True, activity=True,
+                                        obligation=True, member_obligation=i==0)
+                    check("Federal/ScheduleK-AJ-review.pdf" not in single.namelist(), "entity totals in member ZIP")
+                    check(not any(f"-{2-i:02}-review.pdf" in name for name in single.namelist()),
+                          "another member in a private copy")
+        verify_print_sets(packet, "linked-" + alias, data, transfers, filled, render, forms, saved_jar)
+    print("Two LLCs, four private member supplements and the joint return reconciled", flush=True)
+
+
 def verify_member_receipts(target, forms, sample, data, print_check):
     if sample != "books25":
         return
@@ -1057,7 +1579,8 @@ def verify_member_receipts(target, forms, sample, data, print_check):
                 check(phrase in text, "missing supplemental detail " + phrase)
             check(len(re.findall(r"(?<![\d,])0\.00\b", text)) == 2, "zone statement amounts")
             with zipfile.ZipFile(str(target) + ".member-" + str(i)) as single:
-                check(set(single.namelist()) == {path, "California/" + doc + "-review.pdf",
+                guides = check_member_guides(single, i, data, print_check, receipts=True)
+                check(set(single.namelist()) == {*guides, path, "California/" + doc + "-review.pdf",
                       "Federal/K1" + suffix + "-review.pdf", "Federal/StatementA" + suffix + "-review.pdf"},
                       "unexpected California member archive")
                 check(single.read(path) == archive.read(path), "incorrect member statement")
@@ -1135,7 +1658,7 @@ def verify_care(target, forms, sample, data, print_check):
 
 
 def verify_minimum_tax(target, forms, sample, data, print_check):
-    if sample not in ("single25", "family25", "bank25", "improvements25"):
+    if sample not in ("single25", "family25", "bank25", "improvements25", "annual-household25"):
         return
     target = Path(str(target) + ".amt")
     transfers = json.loads(Path(str(target) + ".json").read_text(encoding="utf-8"))
@@ -1169,6 +1692,17 @@ def verify_minimum_tax(target, forms, sample, data, print_check):
             fields = {k.split(".")[-1]: v.get("/V", "") for k, v in pdf.get_fields().items()}
             for name, value in expected.items():
                 check(fields[name] == str(value), f"Minimum tax transfer {key} {name}")
+    if sample == "annual-household25":
+        # Additional exercise only for this variant. Verify the actual saved
+        # values using agency names independent of the profile and JS writer.
+        for key, expected in {
+            "CAP": {"540P-1012": 120000, "540P-1031": 52911, "540P-2004": 240000,
+                    "540P-2005": 123667, "540P-2007": 8143, "540P-2008": 7897, "540P-2009": 246},
+            "CA540": {"540_form_3007": 246, "540_form_3010": 6887, "540_form_5006": 5087},
+        }.items():
+            fields = PdfReader(io.BytesIO(filled[key]), strict=True).get_fields()
+            for name, value in expected.items():
+                check(str(fields[name]["/V"]) == str(value), f"Linked minimum tax transfer {key} {name}")
     verify_print_sets(target, sample + "-amt", data, transfers, filled, print_check)
     print(sample, "minimum tax settlement and attachments verified")
 
@@ -1215,9 +1749,13 @@ def verify_payments(target, forms, sample, data, print_check):
         print(sample, kind, "separate payment voucher verified")
 
 
-def verify(folder, forms, sample, jar, browser=False, print_check=False):
+def verify(folder, forms, sample, jar, browser=False, print_check=False, reference=None, linked_w2=None, live_vision=False):
     # Only execute the repository's own pure functions. Never run code from an archive.
     template = SOURCE.read_text(encoding="utf-8").replace(
+        "__OFFLINE_OBLIGATIONS__", SOURCE.with_name("OfflinePartnerObligations.js").read_text(encoding="utf-8")).replace(
+        "__OFFLINE_ORIGINALS__", SOURCE.with_name("OfflineOriginals.js").read_text(encoding="utf-8")).replace(
+        "__MEMBER_BASIS__", SOURCE.with_name("OfflineMemberBasis.js").read_text(encoding="utf-8")).replace(
+        "__MEMBER_MATCH__", SOURCE.with_name("OfflineMemberMatch.js").read_text(encoding="utf-8")).replace(
         "__OFFLINE_PDF__", SOURCE.with_name("OfflineTaxPdf.js").read_text(encoding="utf-8")).replace(
         "__OFFLINE_SETTLEMENT__", SOURCE.with_name("OfflineSettlement.js").read_text(encoding="utf-8")).replace(
         "__OFFLINE_CARE__", SOURCE.with_name("OfflineDependentCare.js").read_text(encoding="utf-8")).replace(
@@ -1225,10 +1763,14 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
         "__OFFLINE_DEPENDENTS__", SOURCE.with_name("OfflineDependents.js").read_text(encoding="utf-8")).replace(
         "__OFFLINE_RESIDENCE__", SOURCE.with_name("OfflineResidence.js").read_text(encoding="utf-8")).replace(
         "__OFFLINE_PARTNER_NOTICE__", SOURCE.with_name("OfflinePartnerNotice.js").read_text(encoding="utf-8")).replace(
+        "__OFFLINE_CASH__", SOURCE.with_name("OfflineCashMethod.js").read_text(encoding="utf-8")).replace(
+        "__OFFLINE_BUSINESS_ACTIVITY__", SOURCE.with_name("OfflineBusinessActivity.js").read_text(encoding="utf-8")).replace(
         "__OFFLINE_MEMBER_RECEIPTS__", SOURCE.with_name("OfflineMemberReceipts.js").read_text(encoding="utf-8")).replace(
         "__OFFLINE_SOCIAL_SECURITY__", SOURCE.with_name("OfflineSocialSecurity.js").read_text(encoding="utf-8")).replace(
         "__OFFLINE_INSTALLMENTS__", SOURCE.with_name("OfflineInstallments.js").read_text(encoding="utf-8")).replace(
         "__OFFLINE_RENTER__", SOURCE.with_name("OfflineRenterCredit.js").read_text(encoding="utf-8")).replace(
+        "__OFFLINE_PARTNERSHIP_FILING__", SOURCE.with_name("OfflinePartnershipFiling.js").read_text(encoding="utf-8")).replace(
+        "__OFFLINE_PAPER__", SOURCE.with_name("OfflinePaper.js").read_text(encoding="utf-8")).replace(
         "__OFFLINE_PAYMENTS__", SOURCE.with_name("OfflinePayments.js").read_text(encoding="utf-8")).replace(
         "__OFFLINE_REFUND__", SOURCE.with_name("OfflineRefund.js").read_text(encoding="utf-8"))
     script = template.split("<script>")[1].split("</script>")[0]
@@ -1252,6 +1794,12 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
             import verify_installments
             verify_installments.verify_2025(data["assembly"]["installments"])
         label = sample
+        keep_example = sample == "ordinary25" and browser and print_check
+        guides = {"home": page} if keep_example else None
+        # Same two LLCs and household. Only the confirmed W-2 withholding changed.
+        corrected = sample == "ordinary-corrected25"
+        if corrected:
+            sample = "ordinary25"
         roster = sample == "roster25"
         electing = sample == "election25" or roster
         check(("B2" in data["originals"]) == data["business"], "B-2 template scope")
@@ -1262,13 +1810,22 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
             runner = Path(root) / "verify.cjs"
             runner.write_text(script.split("\nfunction start()")[0] + ARCHIVE_TEST + (ROSTER_TEST if roster else TEST), encoding="utf-8")
             target = Path(root) / "review.zip"
-            if sample == "books25":
-                for peer in ("household", "south"):
-                    with zipfile.ZipFile(folder / f"official-{peer}25.zip") as source:
+            peers = {"books25": ("household", "south"),
+                     **dict.fromkeys(("annual-household25", "allocate25", "rental-qbi25", "rental-allocate25", "ordinary25"), ("north", "south"))}
+            if sample in peers:
+                for peer in peers[sample]:
+                    prefix = {"ordinary25": "ordinary-", "books25": ""}.get(sample, "annual-")
+                    if sample in ("allocate25", "rental-allocate25") and peer == "south":
+                        prefix = "allocate-"
+                    with zipfile.ZipFile(folder / f"official-{prefix}{peer}25.zip") as source:
                         page_text = source.read("Start.html").decode()
                         payload = re.search(r'<script type="application/json" id="source">([^<]+)</script>', page_text).group(1)
+                        if keep_example:
+                            check(page_text == template.replace("__SCRIPT_HASH__", sha).replace("__TRANSFER__", payload),
+                                  "example LLC guide or CSP differs")
+                            guides[peer] = page_text
                         Path(str(target) + "." + peer).write_text(payload, encoding="utf-8")
-            result = subprocess.run(["node", str(runner), str(target), sample], input=raw, text=True, encoding="utf-8",
+            result = subprocess.run(["node", str(runner), str(target), label], input=raw, text=True, encoding="utf-8",
                                     capture_output=True, timeout=30)
             check(result.returncode == 0, f"{sample} offline checks: {result.stderr[-1200:]}")
             transfers = json.loads(result.stdout)
@@ -1278,30 +1835,74 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
                 filled = {k: archive.read(("California" if k.startswith("CA") or (k == "A" and data["stateOnlyScheduleA"]) else "Federal") + "/" +
                                           k + "-review.pdf") for k in transfers}
             statements = check_archive(target, data, filled, print_check, sample in ("books25","members25")) if data["business"] else {}
-            verify_print_sets(target, sample, data, transfers, filled | statements, print_check)
+            saved_jar = jar if label in ("annual-household25", "ordinary25") else None
+            verify_print_sets(target, sample, data, transfers, filled | statements, print_check, forms, saved_jar)
             verify_payments(target, forms, sample, data, print_check)
+            if sample in ("annual-household25", "allocate25", "rental-qbi25", "rental-allocate25", "ordinary25"):
+                allocated = sample in ("allocate25", "rental-allocate25")
+                verify_linked_returns(target, forms, print_check, allocated, jar, saved_jar)
+                if sample == "annual-household25":
+                    verify_member_filing(target, print_check)
+                import verify_household_2025
+                rentals = {"ordinary25": 2, "rental-qbi25": 2, "rental-allocate25": 1}.get(sample, 0)
+                verify_household_2025.verify(target, allocated, reference, rentals, ordinary=sample=="ordinary25",
+                                             withholding=(16400, 1750) if corrected else (16500, 1800))
+                if sample == "ordinary25" and not corrected:
+                    def confirm_fields(binary, fields, doc, count):
+                        # The independent household benchmark has already compared all
+                        # filled fields. PDFBox reads the same saved bytes via XFDF.
+                        values = {}
+                        for name, field in fields.items():
+                            value = field.get("/V")
+                            if value is None or str(value) == "":
+                                continue
+                            if field.get("/FT") == "/Btn":
+                                if str(value) == "/Off":
+                                    continue
+                                value = str(value).removeprefix("/")
+                                if "/Opt" in field:
+                                    value = field["/Opt"][int(value)]
+                            values[name] = str(value)
+                        check(len(values) == count, "Incomplete second reader comparison")
+                        reexport(saved_jar, binary, values, fields, doc)
+                        print("PDFBox verified late original", doc, count, flush=True)
+                    verify_household_2025.verify_late_household(target, confirm_fields if saved_jar else None)
             verify_member_receipts(target, forms, sample, data, print_check)
             verify_payroll_forms(target, forms, sample, data, print_check)
             verify_care(target, forms, sample, data, print_check)
             verify_minimum_tax(target, forms, sample, data, print_check)
             import verify_deposit
-            verify_deposit.verify(target, forms, sample, data, print_check)
+            verify_deposit.verify(target, forms, sample, data, print_check, verify_filled)
             check(("B2" in transfers) == electing, "B-2 must follow the explicit decision")
             optional = {"B2"} if data["business"] else set()
             if data["business"] and "J0" in data["lines"]["K1-01"]:
                 optional.add("B1")
             check(set(data["originals"]) == {k.split("-")[0] for k in transfers} | optional, "unused original")
-            if browser and sample in ("annual-north25","annual-household25","service-north25","service-household25","surtaxes25","withheld25","operating25","payroll-credit25","payroll-extension25","payroll-household25","family25", "ocr-family25", "installments25", "wages25", "annual-due25", "fee-due25", "single25", "care25", "workpay25", "bank25", "ca-only25", "both-itemized25", "ocr-itemized25", "election25", "estimates25", "books25", "improvements25", "prior25", "basis25"):
+            if browser and sample in ("ordinary25","rental-allocate25","rental-qbi25","rental-qbi-loss25","allocate25","allocate-south25","direct-loss25","direct-split25","direct-cancel25","expense-llc25","expense-family25","expense-full25","expense-excess25","expense-zero25","expense-turn25","expense-profit25","four-loss25","five-loss25","ca-five-loss25","covered-loss25","split-mixed25","split-state25","split-us25","split-higher25","split-closing25","state-prior25","federal-prior25","only-ca25","only-us25","combined25","mixed25","offset25","annual-north25","annual-household25","service-north25","service-household25","surtaxes25","withheld25","operating25","payroll-credit25","payroll-extension25","payroll-household25","family25", "ocr-family25", "installments25", "wages25", "annual-due25", "fee-due25", "single25", "care25", "workpay25", "bank25", "ca-only25", "both-itemized25", "ocr-itemized25", "election25", "estimates25", "books25", "improvements25", "prior25", "basis25"):
                 guide = Path(root) / "Start.html"
                 guide.write_bytes(page.encode("utf-8"))
                 test = Path(__file__).with_name("verify-offline-guide.cjs")
                 subprocess.run(["node", str(test), str(guide), sample], check=True, timeout=60)
+                if sample == "books25":
+                    verify_paper_k1(Path(root), forms, data, print_check)
+            if keep_example:
+                example = verify_household_2025.example(target, guides)
+            if linked_w2 is not None:
+                check(label == "annual-household25" and browser and print_check, "Wrong linked photo case")
+                photo = verify_household_2025.photo_example(target, folder, linked_w2, live_vision=live_vision)
         check(sorted(z.namelist()) == sorted(["Start.html"] + [key + ".pdf" for key in set(transfers)|optional]), "extra files")
         if optional:
             check(z.read("B2.pdf") == (forms/"f1065sb2.pdf").read_bytes(), "B-2 original")
         if electing and not roster:
             sample = "books25"  # same operating and member inputs, different private decisions and LLC payments
-        for key, xml in transfers.items():
+        import gc
+        if roster:
+            # PdfReader and the pages from the print comparisons reference
+            # each other. Release them before rendering the individual copies.
+            gc.collect()
+        for position, (key, xml) in enumerate(transfers.items()):
+            if roster and position and position % 4 == 0:
+                gc.collect()
             binary = z.read(key + ".pdf")
             check(binary == (forms / (BLANKS[key.split("-")[0]] + ".pdf")).read_bytes(), key + " original changed")
             pdf = PdfReader(io.BytesIO(binary), strict=True)
@@ -1325,7 +1926,72 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
             if key.startswith("CAK1-"):
                 check(not any(f"Sch K-1 (568) Form - {n}" in values for n in (2015, 2027, 2035, 3074)),
                       "known California resident received a column (e) amount")
-            if sample in ("annual-north25", "annual-south25", "annual-household25",
+            if sample in ("state-prior25", "federal-prior25", "only-ca25", "only-us25"):
+                us, ca = {"state-prior25":(2000,5000), "federal-prior25":(5000,2000),
+                          "only-ca25":(0,5000), "only-us25":(5000,0)}[sample]
+                check(("8582" in filled) == bool(us), "federal passive form inclusion")
+                check("CA3801" in filled and "CAAdj" in filled, "California adjustment absent")
+                expected = {
+                    "CA3801": {"3801_2076":12000-ca,"3801_2077":12000-us,"3801_2104":us-ca},
+                    "CA540": {"540_form_2019":112000-us,"540_form_2021":112000-max(ca,us),"540_form_2023":112000-ca}
+                }
+                if key == "CAAdj":
+                    for b in [1063,3008,4033]:
+                        check(values.get(f"540ca_form - {b}") == (str(ca-us) if ca>us else None), "Schedule CA B")
+                        check(values.get(f"540ca_form - {b+1}") == (str(us-ca) if us>ca else None), "Schedule CA C")
+                if key == "CA540":
+                    check(values.get("540_form_2020") == (str(ca-us) if ca>us else None), "540 line 14")
+                    check(values.get("540_form_2022") == (str(us-ca) if us>ca else None), "540 line 16")
+                for field, amount in expected.get(key, {}).items():
+                    check(values.get(field) == str(amount), f"{sample} {key} {field} expected {amount}")
+                if jar:
+                    roundtrip(jar, binary, xml, values, key)
+                print(label, key, len(pairs), "original and field data verified", flush=True)
+                continue
+            if sample in ("combined25", "mixed25", "offset25"):
+                services = sample == "combined25"
+                addition = {"combined25":960, "mixed25":320, "offset25":0}[sample]
+                federal = 146451 if services else 117000
+                income = 28500 if services else -3000
+                expected = {
+                    "8582": {"f1_14":149000, "f1_17":500, "f2_124":6500} if services else
+                        {"f1_07":12000, "f1_14":128000, "f1_17":11000, "f1_19":23000, "f2_124":17000},
+                    "E": {"f1_71":-19500 if services else -32000, "f1_74":13000 if services else 18400,
+                          "f2_78":income},
+                    "CA3801": {"3801_1014":149000 if services else 128000,
+                            "3801_2076":-13000 if services else -18784, "3801_2077":-13000 if services else -18400,
+                            "3801_2084":15480 if services else 12480, "3801_2085":15000 if services else 12000,
+                            "3801_2088":14480 if services else 8000+addition,
+                            "3801_2102":income+addition, "3801_2103":income, "3801_2104":addition,
+                            "3801_3160":6500 if services else 16520},
+                    "CA540": {"540_form_2019":federal, "540_form_2023":federal+addition},
+                    "CAAdj": {"540ca_form - 1062":income, "540ca_form - 1064":addition, "540ca_form - 4034":addition},
+                }
+                if not services:
+                    expected["CA3801"].update({"3801_3035":12480,"3801_3105":13216,"3801_3110":3304})
+                check(("CAAdj" in filled) == bool(addition), "unexpected Schedule CA")
+                if key == "CA540":
+                    check(values.get("540_form_2022") == (str(addition) if addition else None), "net state addition")
+                for field, amount in expected.get(key, {}).items():
+                    matches = [v for k,v in pairs if k == field or k.endswith("." + field + "[0]")]
+                    check(matches == [str(amount)], f"{sample} {key} {field} {matches} expected {amount}")
+                if jar:
+                    roundtrip(jar, binary, xml, values, key)
+                print(label, key, len(pairs), "original and field data verified", flush=True)
+                continue
+            if sample in ("ordinary25", "rental-qbi25", "rental-allocate25", "rental-qbi-loss25"):
+                if sample == "rental-qbi-loss25":
+                    expected = {"8995": {"f1_05":-15000, "f1_18":-15000, "f1_31":0, "f1_32":15000},
+                                "1040": {"f2_03":0, "f2_31":3654}, "E": {"f1_71":-32000, "f1_74":15000}}
+                    for field, amount in expected.get(key, {}).items():
+                        check([v for k,v in pairs if k.endswith("." + field + "[0]")] == [str(amount)],
+                              f"{sample} {key} {field}")
+                if jar:
+                    imported = roundtrip(jar, binary, xml, values, key)
+                    reexport(jar, imported, values, fields, key)
+                print(label, key, len(pairs), "original and field data verified", flush=True)
+                continue
+            if sample in ("annual-north25", "annual-south25", "annual-household25", "allocate-south25", "allocate25",
                           "service-north25", "service-south25", "service-household25"):
                 verify_service_payments(sample, key, values)
                 if jar:
@@ -1419,6 +2085,150 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
                 for name, amount in expected.items():
                     check(any((n == name or n.endswith("." + name + "[0]")) and v == str(amount)
                               for n, v in pairs), f"{sample} {key} {name}")
+            if key.startswith("K1-"):
+                center = "e-file" if roster or sample == "expense-llc25" else "Ogden, UT" if sample == "annual-north25" else None
+                check([v for n,v in pairs if n.endswith(".f1_8[0]")] == ([center] if center else []),
+                      "Partnership filing center must follow the reviewed method")
+            if sample.startswith("direct-"):
+                # Compare independent expectations with the agency fields in the completed documents.
+                income, transfer, primary, spouse, tax = {
+                    "direct-loss25": (111000, -9000, None, -8000, 0),
+                    "direct-same25": (123717, 4000, 4000, None, 565),
+                    "direct-split25": (123152, 4000, 12000, -8000, 1695),
+                    "direct-cancel25": (120000, 0, 0, None, 0),
+                    "direct-small25": (120300, 300, 300, None, 0),
+                    "direct-zero25": (123152, 4000, 12000, None, 1695),
+                    "direct-exempt25": (112000, -8000, None, None, 0)
+                }[sample]
+                family = sample == "direct-loss25"
+                ca = income + (320 if family else 0)
+                for doc in ("CAAdj","CA3801","8582","8995","8812"):
+                    check((doc in filled) == family, "unexpected household forms")
+                check(("S2" in filled) == bool(tax), "unexpected SE tax schedule")
+                expected = {
+                    "1040":{"f1_75":income,"f2_01":income}, "S1":{"f1_09":transfer},
+                    "E":{"f2_17":8000,"f2_42":8000,"f2_46":8000,"f2_78":transfer,"f2_15":0},
+                    "CA540":{"540_form_2019":income,"540_form_2023":ca},
+                    "S2":{"f1_15":tax}, "8812":{"f1_19":4400}, "8995":{"f1_31":800},
+                    "8582":{"f1_14":124000,"f1_17":13000},
+                    "CAAdj":{"540ca_form - 1064":320,"540ca_form - 4034":320},
+                    "CA3801":{"3801_2084":-7680,"3801_2085":-8000,"3801_2104":320}
+                }
+                for doc, net in (("SE-primary",primary),("SE-spouse",spouse)):
+                    check((doc in filled) == (net is not None), "unexpected recipient schedule")
+                    if net is None: continue
+                    adjusted = {-8000:-8000,0:0,300:277,4000:3694,12000:11082}[net]
+                    expected[doc] = {"f1_5":net,"f1_6":net,"f1_7":adjusted,"f1_9":adjusted}
+                    if adjusted >= 400:
+                        expected[doc].update({"f1_21":tax,"f1_22":(tax+1)//2})
+                    elif key == doc:
+                        check(not any(n.endswith((".f1_21[0]",".f1_22[0]")) for n in values), "Schedule SE must stop")
+                verify_fields(expected.get(key, {}))
+                if jar:
+                    roundtrip(jar, binary, xml, values, key)
+                print(label, key, len(pairs), "original and field data verified", flush=True)
+                continue
+            if sample.startswith("expense-") or sample in ("loss-earned25", "loss-exempt25"):
+                if data["business"]:
+                    tax = 800 if sample == "expense-llc25" else 0
+                    amounts = {"expense-llc25":(0,-8000),"loss-earned25":(-12000,-8000),
+                               "loss-exempt25":(0,0)}[sample]
+                    total = -20000 + tax
+                    expected = {
+                        "1065":{"f1_34":tax, "f1_45":-20000, "f5_29":sum(amounts), "f5_31":30000},
+                        "CA568":{"Form 568 - "+str(n):v for n,v in [
+                            (4041,50000-tax),(4042,50000-tax),(4043,total),(5003,total),(6081,total),(6085,-20000)]}
+                    }
+                    if tax:
+                        expected["CA568"]["Form 568 - 5106"] = tax
+                    for i, (ordinary, gross) in enumerate([(-12000,18000),(-8000,12000)],1):
+                        share = (480 if i == 1 else 320) if tax else 0
+                        expected[f"K1-{i:02}"] = {"f1_34":ordinary, "Line14":"A", "f1_60":amounts[i-1],
+                                                  "f1_61":"C", "f1_62":gross}
+                        fields_to_check = [(2012,ordinary),(2014,ordinary+share)]
+                        if tax:
+                            fields_to_check.extend([(2013,share),(3072,share),(3073,share)])
+                        expected[f"CAK1-{i:02}"] = {"Sch K-1 (568) Form - "+str(n):v for n,v in fields_to_check}
+                else:
+                    federal, change, schedule, released, passive = {
+                        "expense-family25":(105000,0,-15000,4375,True),
+                        "expense-full25":(103000,480,3000,5000,True),
+                        "expense-excess25":(107800,200,7800,200,True),
+                        "expense-zero25":(108000,0,8000,0,False),
+                        "expense-turn25":(107700,480,7700,300,True),
+                        "expense-profit25":(108000,180,8000,0,False)
+                    }[sample]
+                    check(("CAAdj" in filled) == bool(change), "Schedule CA income difference")
+                    for doc in ("8582","CA3801"):
+                        check((doc in filled) == passive, "unexpected loss schedule set")
+                    expected = {
+                        "1040":{"f1_75":federal,"f2_01":federal}, "S1":{"f1_09":schedule},
+                        "E":{"f2_78":schedule, "f2_15":released}, "8812":{"f1_19":4400},
+                        "CA540":{"540_form_2019":federal, "540_form_2023":federal+change},
+                        "CAAdj":{"540ca_form - 1064":change,"540ca_form - 4034":change},
+                        "CA3801":{"3801_2102":schedule+change,"3801_2103":schedule,"3801_2104":change}
+                    }
+                    if sample == "expense-family25":
+                        expected["CA3801"].update({"3801_2084":-1231, "3801_2085":-4375})
+                verify_fields(expected.get(key, {}))
+                if jar:
+                    roundtrip(jar, binary, xml, values, key)
+                print(label, key, len(pairs), "original and field data verified", flush=True)
+                continue
+            if sample in ("four-loss25","five-loss25","ca-five-loss25","covered-loss25"):
+                covered = sample == "covered-loss25"
+                check("CAAdj" not in filled and "8582" in filled and "CA3801" in filled, "wrong schedule set")
+                allowed = 14000 if covered else 15000
+                verify_fields({"E":{"f2_78":-allowed}, "S1":{"f1_09":-allowed},
+                               "1040":{"f1_73":120000-allowed}, "CA540":{"540_form_2023":120000-allowed}}.get(key, {}))
+                if key in ("8582", "CA3801"):
+                    state = key == "CA3801"
+                    rows = {"four-loss25":"AB","five-loss25":"BC" if state else "ABC",
+                            "ca-five-loss25":"ABC" if state else "BC","covered-loss25":"ABCD"}[sample]
+                    def field(n):
+                        return f"3801_{3000+n}" if state else f"f2_{n:02d}"
+                    for i, letter in enumerate(rows, start=0 if covered else 2):
+                        amount = 5000 + 1000*"ABCD".index(letter)
+                        for top, offset in [(101 if state else 70, 4), (134 if state else 98, 3)]:
+                            row = top + 5*i
+                            verify_fields({field(row):"Example LLC "+str("ABCD".index(letter)+1), field(row+1):"Sch E 28"+letter,
+                                           field(row+2):amount, field(row+offset):amount})
+                    held = (0 if covered else 25000) + sum(5000 + 1000*"ABCD".index(x) for x in rows)
+                    verify_fields({field(133 if state else 97):held,field(160 if state else 124):held})
+                if jar:
+                    roundtrip(jar, binary, xml, values, key)
+                print(label, key, len(pairs), "original and field data verified", flush=True)
+                continue
+            if sample.startswith("split-"):
+                if sample == "split-mixed25":
+                    check("CAAdj" not in filled, "fully offset change belongs only on loss schedules")
+                    verify_fields({
+                        "8582":{"f2_09":7000, "f2_10":1000, "f2_79":3200, "f2_107":4800},
+                        "CA3801":{"3801_3042":2000, "3801_3043":1000, "3801_3110":750,
+                                  "3801_3143":2250, "3801_2089":-4800, "3801_2088":-2250,
+                                  "3801_2076":-27750, "3801_2077":-25200},
+                        "E":{"f1_74":25200, "f2_20":4800, "f2_78":-15000},
+                        "1040":{"f1_73":105000}, "CA540":{"540_form_2023":105000}
+                    }.get(key, {}))
+                else:
+                    us, ca = {"split-state25":(0,2000), "split-us25":(3000,0),
+                              "split-higher25":(2000,5000), "split-closing25":(5000,5000)}[sample]
+                    check(("8582" in filled) == bool(us), "US only includes its own losses")
+                    check(("CAAdj" in filled) == (us != ca), "Schedule CA must reflect the change")
+                    verify_fields({
+                        "E":{"f2_15":us, "f2_78":8000-us}, "S1":{"f1_09":8000-us},
+                        "1040":{"f1_73":108000-us}, "8582":{"f1_08":us},
+                        "CA3801":{"3801_1008":ca, "3801_2076":-ca, "3801_2077":-us, "3801_2104":us-ca},
+                        "CA540":{"540_form_2019":108000-us, "540_form_2023":108000-ca}
+                    }.get(key, {}))
+                    if key == "CAAdj":
+                        for b in [1063,3008,4033]:
+                            check(values.get(f"540ca_form - {b}") == (str(ca-us) if ca>us else None), "Schedule CA B")
+                            check(values.get(f"540ca_form - {b+1}") == (str(us-ca) if us>ca else None), "Schedule CA C")
+                if jar:
+                    roundtrip(jar, binary, xml, values, key)
+                print(label, key, len(pairs), "original and field data verified", flush=True)
+                continue
             if sample in ("workpay25", "ocr-workpay25", "tips25", "overtime25"):
                 agi, tips, premium, total, taxable = {
                     "workpay25": (60000, 6000, 2000, 8000, 20500),
@@ -1564,7 +2374,7 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
                     }.get(key, {}))
                 elif sample == "basis25":
                     verify_fields({
-                        "8582": {"f1_08":7000, "f1_09":1000, "f1_17":15000, "f2_07":"Sch E 28B",
+                        "8582": {"f1_08":7000, "f1_09":1000, "f1_17":15000, "f2_07":"Example LLC 2",
                                  "f2_09":7000, "f2_10":1000, "f2_79":3200, "f2_107":4800},
                         "CA3801": {"3801_3042":7000, "3801_3043":1000, "3801_3110":3200,
                                    "3801_3143":4800, "3801_2089":-4800},
@@ -1594,7 +2404,7 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
                 if sample == "ocr-prior25":
                     if key == "8582":
                         verify_fields({"f1_05":6000, "f1_09":3000, "f1_11":39000,
-                                       "f2_07":"Sch E 28B", "f2_10":3000, "f2_11":5000})
+                                       "f2_07":"Example LLC 2", "f2_10":3000, "f2_11":5000})
                     if key == "CA3801":
                         verify_fields({"3801_1005":6000, "3801_1009":3000, "3801_2088":5000, "3801_2103":39000})
                     if key == "E":
@@ -1609,13 +2419,13 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
                         verify_fields({"f1_05":14000,"f1_09":18000,"f1_11":-50000,"f1_12":44000,
                             "f1_14":128000,"f1_17":11000,"f1_19":25000,"f1_23":1000,"f1_29":13000,
                             "f1_31":11000,"f2_04":18000,"f2_06":6000,"f2_40":8250,"f2_46":2750,
-                            "f2_74":24750,"f2_79":8250,"f2_84":6000,"f2_108":"Partner A","f2_109":"Sch E 28A",
+                            "f2_74":24750,"f2_79":8250,"f2_84":6000,"f2_108":"Example LLC 1","f2_109":"Sch E 28A",
                             "f2_110":18000,"f2_111":6000,"f2_112":12000,"f2_123":64000,"f2_124":39000,"f2_125":25000})
                     if key == "CA3801":
                         verify_fields({"3801_"+str(n):v for n,v in {1005:14000,1009:18000,1011:-50000,
                             1012:44000,1017:11000,1019:25000,2010:2000,2076:-8250,2080:-2750,2084:0,
                             2088:8000,2102:-3000,2103:-3000,2104:0,3004:1000,3010:13000,3037:18000,
-                            3115:6000,3144:"Partner A",3145:"Sch E 28A",3148:12000,3160:39000}.items()})
+                            3115:6000,3144:"Example LLC 1",3145:"Sch E 28A",3148:12000,3160:39000}.items()})
                     if key == "E":
                         verify_fields({"f1_71":-32000,"f1_72":2000,"f1_74":8250,"f1_75":4750,"f1_82":2000,
                             "f1_83":13000,"f1_84":-11000,"f2_15":12000,"f2_16":12000,"f2_40":12000,
@@ -1647,7 +2457,7 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
                                            "f2_40":8800, "f2_101":13600, "f2_102":18400,
                                            "f2_124":17000, "f2_125":23000}.items():
                         check(field(name) == str(expected), "Form 8582 " + name)
-                    check(field("f2_01") == "Sch E 28A", "passive K-1 classification")
+                    check(field("f2_01") == "Example LLC 1", "passive K-1 classification")
                 if key == "CA3801":
                     for number, expected in {1014:128000, 1017:11000, 1019:23000, 2004:-32000, 2006:-32000,
                                              2076:-18400, 2080:-4600, 2083:"Passive", 2087:"Nonpassive",
@@ -1811,7 +2621,7 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
                 check(any(n.endswith(".c2_3[0]") and v == "1" for n,v in pairs) == (sample in ("members25", "books25", "negative-llc25")), "question 2b")
             if key == "CA568":
                 check(values["Form 568 - 1018"] == "06/08/2022" and
-                      values["Form 568 - 2007"] == ("455219" if sample in ("statement25", "books25", "negative-llc25") else "541611"), "California details")
+                      values["Form 568 - 2007"] == ("455210" if sample in ("statement25", "books25", "negative-llc25") else "541600"), "California details")
                 check(values["Form 568 - 1015 RB"] == "(1) Cash", "LLC accounting method")
             if key == "B1":
                 check(sample in ("members25", "books25", "negative-llc25"), "unexpected disclosure")
@@ -1853,8 +2663,31 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False):
             if jar:
                 if sample in ("workpay25", "ocr-workpay25", "bank25", "ocr-bank25", "bank-loss25", "ca-only25", "both-itemized25", "ocr-itemized25", "ocr-basis25", "books25", "extension25", "installments25", "estimates25", "ocr-estimates25"):
                     reexport(jar, filled[key], values, fields, key)
-                roundtrip(jar, binary, xml, values, key)
+                imported = roundtrip(jar, binary, xml, values, key)
+                if sample in ("annual-household25", "allocate25"):
+                    reexport(jar, imported, values, fields, key)
             print(label, key, len(pairs), "original and field data verified", "with PDFBox" if jar else "", flush=True)
+        if linked_w2 is not None:
+            (folder / "2025-w2-to-returns.zip").write_bytes(photo)
+            print("Saved verified photo journey in 2025-w2-to-returns.zip", flush=True)
+        if keep_example:
+            (folder / "2025-six-returns.zip").write_bytes(example)
+            print("Saved synthetic walkthrough in 2025-six-returns.zip", flush=True)
+
+
+def verify_case(args):
+    # PDFium state is process-local. Each case creates its own private temporary
+    # directory and browser. Never share a PDFium handle across threads.
+    logging.getLogger("pypdf").setLevel(logging.ERROR)
+    logging.getLogger("pypdfium2._helpers.document").setLevel(logging.ERROR)
+    try:
+        verify(*args)
+    except Exception as error:
+        raise RuntimeError(f"Verification failed for {args[2]}") from error
+    finally:
+        # A worker can validate the entire edition in one process.
+        import gc
+        gc.collect()
 
 
 if __name__ == "__main__":
@@ -1863,10 +2696,18 @@ if __name__ == "__main__":
     cli.add_argument("folder", type=Path)
     cli.add_argument("forms", type=Path)
     cli.add_argument("--windows-ocr", action="store_true")
+    cli.add_argument("--live-vision", action="store_true", help="Require actual live image replies for both 2025 households")
+    cli.add_argument("--linked-w2", type=Path, help="Include the pinned 2025 synthetic W-2 and six review PDFs")
+    cli.add_argument("--workers", type=int, choices=range(1, 5), default=1,
+                     help="Isolate up to four synthetic kits in separate verification processes")
     cli.add_argument("--print-check", action="store_true", help="Compare printed widgets with originals using pypdfium2 and Pillow")
     cli.add_argument("--browser", action="store_true", help="Test offline guide interactions and downloads in Playwright Chromium")
     cli.add_argument("--pdfbox", type=Path, help="Optional Apache PDFBox 3.0.8 application JAR")
+    cli.add_argument("--open-tax-solver-archive", type=Path,
+                     help="Build the pinned 2025 OpenTaxSolver sources and compare synthetic household PDFs")
     opts = cli.parse_args()
+    if opts.linked_w2 and not ((opts.windows_ocr or opts.live_vision) and opts.print_check and opts.browser):
+        cli.error("--linked-w2 requires an image source, --browser and --print-check")
     if opts.print_check:
         import pypdfium2 as pdfium
         if "XFA" not in pdfium.PDFIUM_INFO.flags:
@@ -1874,5 +2715,29 @@ if __name__ == "__main__":
             logging.getLogger("pypdfium2._helpers.document").setLevel(logging.ERROR)
     if opts.pdfbox:
         check(hashlib.sha512(opts.pdfbox.read_bytes()).hexdigest() == PDFBOX_SHA512, "Unrecognized PDFBox binary")
-    for sample in ["annual-north25","annual-south25","annual-household25","service-north25","service-south25","service-household25","zero-investment25","interest-surtax25","phased-credit25","reduced-credit25","surtaxes25","withheld25","operating25","payroll-credit25","payroll-extension25","payroll-household25","installments25","annual-due25","fee-due25","care25","care-low25","workpay25","tips25","overtime25","bank-cents25","high-cents25","bank25", "bank-loss25", "bank-threshold25", "high-131499-25", "high-131500-25", "high-180000-25", "fees25", "ca-only25", "both-itemized25", "federal-only25", "neither25", "roster25","election25","extension25", "estimates25", "rounded-payments25", "wages25", "family25", "single25", "household25", "qbi25", "north25", "south25", "loss25", "prior25", "released25", "partner-prior25", "members25", "payroll25", "earnings25", "cap25", "improvements25", "statement25", "books25", "negative-llc25", "basis25", "basis-0-25", "basis-3000-25", "basis-5000-25"] + (["ocr-workpay25","ocr-bank25", "ocr-itemized25", "ocr-family25", "ocr-activity25", "ocr-earnings25", "ocr-improvements25", "ocr-prior25", "ocr-basis25", "ocr-estimates25"] if opts.windows_ocr else []):
-        verify(opts.folder, opts.forms, sample, opts.pdfbox, opts.browser, opts.print_check)
+    samples = ["ordinary25","ordinary-corrected25","rental-qbi25","rental-allocate25","rental-qbi-loss25","allocate25","allocate-south25","direct-loss25","direct-same25","direct-split25","direct-cancel25","direct-small25","direct-zero25","direct-exempt25","loss-earned25","loss-exempt25","expense-llc25","expense-family25","expense-full25","expense-excess25","expense-zero25","expense-turn25","expense-profit25","four-loss25","five-loss25","ca-five-loss25","covered-loss25","split-mixed25","split-state25","split-us25","split-higher25","split-closing25","state-prior25","federal-prior25","only-ca25","only-us25","combined25","mixed25","offset25","annual-north25","annual-south25","annual-household25","service-north25","service-south25","service-household25","zero-investment25","interest-surtax25","phased-credit25","reduced-credit25","surtaxes25","withheld25","operating25","payroll-credit25","payroll-extension25","payroll-household25","installments25","annual-due25","fee-due25","care25","care-low25","workpay25","tips25","overtime25","bank-cents25","high-cents25","bank25", "bank-loss25", "bank-threshold25", "high-131499-25", "high-131500-25", "high-180000-25", "fees25", "ca-only25", "both-itemized25", "federal-only25", "neither25", "roster25","election25","extension25", "estimates25", "rounded-payments25", "wages25", "family25", "single25", "household25", "qbi25", "north25", "south25", "loss25", "prior25", "released25", "partner-prior25", "members25", "payroll25", "earnings25", "cap25", "improvements25", "statement25", "books25", "negative-llc25", "basis25", "basis-0-25", "basis-3000-25", "basis-5000-25"] + (["ocr-workpay25","ocr-bank25", "ocr-itemized25", "ocr-family25", "ocr-activity25", "ocr-earnings25", "ocr-improvements25", "ocr-prior25", "ocr-basis25", "ocr-estimates25"] if opts.windows_ocr else [])
+    for enabled, prefix in [(opts.windows_ocr, "ocr"), (opts.live_vision, "live")]:
+        if enabled:
+            for key in ("annual-north25", "annual-south25", "annual-household25", "family25"):
+                scanned = (opts.folder / f"forms-{prefix}-{key}.txt").read_text(encoding="utf-8")
+                check(scanned and scanned == (opts.folder / f"forms-{key}.txt").read_text(encoding="utf-8"),
+                      f"Linked {prefix} and deterministic run differ for {key}")
+    check(len(samples) == len(set(samples)), "duplicate verification case")
+    references = {}
+    if opts.open_tax_solver_archive:
+        import household_reference_2025
+        references = household_reference_2025.prepare(opts.open_tax_solver_archive)
+        check(set(references) == {"annual-household25", "allocate25", "rental-qbi25", "rental-allocate25", "ordinary25"} and
+              set(references).issubset(samples), "Expected all five household reference cases")
+    cases = [(opts.folder, opts.forms, sample, opts.pdfbox, opts.browser, opts.print_check, references.get(sample),
+              opts.linked_w2 if sample == "annual-household25" else None, opts.live_vision) for sample in samples]
+    if opts.workers == 1:
+        for case in cases:
+            verify_case(case)
+    else:
+        from concurrent.futures import ProcessPoolExecutor
+        import multiprocessing
+        with ProcessPoolExecutor(opts.workers, mp_context=multiprocessing.get_context("spawn")) as pool:
+            for _ in pool.map(verify_case, cases):
+                pass
+    print(f"Verified {len(cases)} synthetic kits")

@@ -18,7 +18,13 @@ const TaxRefund = (() => {
     if(!value(rows,"ssn") || !value(rows,"first") || !value(rows,"last") ||
         (data.joint && (!value(rows,"spouseSsn") || !value(rows,"spouseFirst") || !value(rows,"spouseLast"))))
       throw Error("Complete each filer’s identity before requesting direct deposit.");
-    if(money(rule.over)!==available || (lines[rule.refund]||0)!==available ||
+    if(rule.main==="CA540" && (lines["112"] || value(rows,"112")!==undefined)) {
+      TaxPayments.balances(data,docs);
+      if(refund!==(lines[rule.refund]||0)) throw Error("Verify the refund after Form 540 charges.");
+      return refund;
+    }
+    if(money(rule.over)!==available || (lines[rule.refund]||0)+(lines[rule.credit]||0)!==available ||
+        (lines[rule.credit]!==undefined && lines[rule.credit]!==money(rule.credit)) ||
         refund+money(rule.credit)!==available)
       throw Error("Verify the refund after amounts applied to next year.");
     return refund;
@@ -43,7 +49,7 @@ const TaxRefund = (() => {
     seen.add(key);
   }
 
-  function assemble(data,docs,retain,request) {
+  function project(data,docs,retain,request) {
     const policy=data.assembly?.deposit;
     if(!policy || data.business || request.confirmed!==true)
       throw Error("Confirm the deposit instructions for this personal return.");
@@ -69,14 +75,14 @@ const TaxRefund = (() => {
       }
       forms[rule.main]=[...docs[rule.main]];
       if(target!==rule.main) {
-        if(!data.splitPlan || forms[target]) throw Error("Get a fresh return with the split deposit form.");
+        if(!data.splitOriginal?.bytes || forms[target]) throw Error("Get a fresh return with the split deposit form.");
         const main=docs[rule.main];
         const name=prefix=>value(main,prefix?"spouseFirst":"first")+" "+value(main,prefix?"spouseLast":"last");
         const ssn=value(main,"ssn");
         if(!/^[0-9]{9}$/.test(ssn)) throw Error("Check the filer identity.");
         forms[target]=[];
         lines[target]={total:refund};
-        originals[target]={plan:data.splitPlan};
+        originals[target]=data.splitOriginal;
         add(rule.main,"split");
         add(target,"year",String(data.assembly.year).slice(-2));
         add(target,"names",name(false)+(data.joint?" & "+name(true):""));
@@ -92,12 +98,29 @@ const TaxRefund = (() => {
       });
     }
     if(!active) throw Error("Select at least one refund for direct deposit.");
-    const result=TaxPdf.printSets({...data,lines,originals},forms,retain);
+    const source={...data,lines,originals};
+    const result=TaxPdf.printSets(source,forms,retain);
     if(request.federal.length && result.copy && request.copyConfirmed!==true)
       throw Error("Confirm the federal bank details in the California attachment.");
     if(result.copy!==(sets.copy || request.federal.length>1))
       throw Error("Check the federal attachment decision before printing.");
-    return result;
+    return {source,forms,sets:result};
+  }
+
+  function assemble(data,docs,retain,request) {
+    return project(data,docs,retain,request).sets;
+  }
+
+  // Keep the bank entries inside this call. Never pass them back into the
+  // shared review, XFDF, payment slips or the standard prepared download.
+  function originals(data,docs,retain,request) {
+    if(request.editable!==true || data.assembly.deposit?.editable!=="private-originals-v1")
+      throw Error("Confirm saving bank details in editable agency PDFs.");
+    const built=project(data,docs,retain,request);
+    return TaxPdf.prepared(built.source,built.forms,retain,[],{
+      destination:"private-refund",compared:request.confirmed,authorized:request.editable,
+      copyConfirmed:request.copyConfirmed
+    });
   }
 
   function mount(box,data,docs,retain,sets,put,money,download) {
@@ -110,9 +133,9 @@ const TaxRefund = (() => {
       return;
     }
     const section=put(box,"details","");
-    put(section,"summary","Optional direct deposit · private print copies");
+    put(section,"summary","Optional direct deposit · private downloads");
     put(section,"p","Use your own U.S. checking or savings accounts. Confirm ACH details and joint refund acceptance with your bank. Enter no bank passwords or PINs. Leave an option blank to handle that refund separately.");
-    put(section,"p","Only this separate, unencrypted ZIP includes these details. Review every digit privately after saving. The other review downloads stay unchanged. No deposit, payment or return is sent.");
+    put(section,"p","These separate, unencrypted downloads include bank details. Use the print copies for review, or save both filled returns with the deposit entries on the original forms. Check every digit privately. Neither option sends a return or requests a payment.");
     function field(parent,label,tag="input") {
       const holder=put(parent,"label",label);
       const control=put(holder,tag,"");
@@ -200,9 +223,13 @@ const TaxRefund = (() => {
     const message=put(section,"p","");
     message.setAttribute("role","alert");
     const save=put(section,"button","Save private print copies (.zip)");
+    const editable=field(section,"I reviewed the returns and authorize including bank details in the editable federal and California forms where applicable. I will keep this ZIP private.");
+    editable.type="checkbox";
+    const filled=put(section,"button","Save both filled returns with direct deposit (.zip)");
     const clear=put(section,"button","Clear deposit details");
     clear.className="clear";
     function invalidate() {
+      editable.checked=false;
       confirm.checked=false;
       copy.checked=false;
       const federal=Number(panels.federal?.count.value||0);
@@ -216,27 +243,33 @@ const TaxRefund = (() => {
       invalidate();
     }
     section.addEventListener("input",e=>{
-      if(e.target!==confirm && e.target!==copy) invalidate();
+      if(e.target!==confirm && e.target!==copy && e.target!==editable) invalidate();
+      else if(e.target!==editable) {editable.checked=false;message.textContent="";}
       else message.textContent="";
     });
     section.addEventListener("toggle",()=>{if(!section.open) reset();});
     clear.onclick=reset;
-    save.onclick=()=>{
+    function exportRefund(withOriginals) {
+      if(!box.contains(section) || !section.open) return;
       try {
-        const result=assemble(data,docs,retain,{
+        const request={
           federal:panels.federal?.read()||[],california:panels.california?.read()||[],
-          confirmed:confirm.checked,copyConfirmed:copy.checked
-        });
-        const file=TaxPdf.privateBundle(data,result);
-        download(data.assembly.year+"-private-print.zip",()=>file);
+          confirmed:confirm.checked,copyConfirmed:copy.checked,editable:editable.checked
+        };
+        const file=withOriginals ? originals(data,docs,retain,request) :
+          TaxPdf.privateBundle(data,assemble(data,docs,retain,request));
+        const name=withOriginals?"-private-filled.zip":"-private-print.zip";
+        download(data.assembly.year+name,()=>file);
         reset();
         message.textContent="Deposit fields cleared. Check the private download and every account entry before use.";
       } catch(error) {
         message.textContent=error.message;
       }
-    };
+    }
+    save.onclick=()=>exportRefund(false);
+    filled.onclick=()=>exportRefund(true);
     invalidate();
     return reset;
   }
-  return {assemble,mount};
+  return {assemble,originals,mount};
 })();

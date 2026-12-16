@@ -1,5 +1,5 @@
 // The owner decides whether to use an exception. Only the Schedule K checkbox
-// enters the entity return. Each draft notice stays with its own recipient.
+// enters the entity return. Each notice stays with its own recipient.
 const PartnerNotice=(()=>{
   function rules(data) {
     const review=partnershipReview(data), policy=review.partnerNotice;
@@ -10,8 +10,13 @@ const PartnerNotice=(()=>{
   const marked=docs=>docs["1065"]?.some(e=>e.key==="K16b");
   function apply(data,docs,answers,add) {
     if(answers===undefined) return;
+    if(marked(docs)) throw Error("Check the Schedule K-2 exception choice.");
+    validate(data,docs,answers);
+    add("1065","K16b",true);
+  }
+  function validate(data,docs,answers) {
     rules(data);
-    if(!answers || !["small","domestic"].includes(answers.route) || marked(docs))
+    if(!answers || !["small","domestic"].includes(answers.route))
       throw Error("Check the Schedule K-2 exception choice.");
     if(answers.route==="small" && (!checkedBooks(data) ||
        !docs["1065"].some(e=>e.key==="scheduleB4Yes") || docs["1065"].some(e=>e.key==="scheduleB4No")))
@@ -33,17 +38,102 @@ const PartnerNotice=(()=>{
       if(row.request!=="none" || !["sent","attach"].includes(row.delivery))
         throw Error("Review the Schedule K-3 request and timely notice for "+alias+".");
     }
-    add("1065","K16b",true);
   }
   function page(data,person,i) {
-    const policy=rules(data), year=data.partnershipReview.year;
     if(!Number.isInteger(i) || !data.members[i] || (person && (!person.company?.name || !person.members[i]?.name)))
       throw Error("Choose a member for the Schedule K-3 notice.");
+    return noticePage(data,person?.company.name,person?.members[i].name,i);
+  }
+  function noticePage(data,company,name,i) {
+    const policy=rules(data), year=data.partnershipReview.year;
     const blank="____________________________________";
-    return {id:memberCopy("K3Notice",i),year,identified:!!person,memberIndex:i,notice:true,
+    return {id:memberCopy("K3Notice",i),year,identified:!!company && !!name,memberIndex:i,notice:true,
       title:"Schedule K-3 notice",subtitle:year+" Schedule K-1 (Form 1065) · Partner copy",
-      details:["Partnership · "+(person?.company.name||blank),"Partner · "+(person?.members[i].name||blank),
+      details:["Partnership · "+(company||blank),"Partner · "+(name||blank),
         ...policy.notice],rows:[]};
+  }
+  function delivery(data) {
+    const plan=data.assembly.memberDelivery;
+    if(plan?.method!=="individual-k1-delivery-v1" || data.assembly.year!==data.partnershipReview.year)
+      throw Error("Check the partner delivery edition.");
+    return plan;
+  }
+  // Only copy the names from this partner's reconciled K-1. The roster,
+  // the tax IDs and the contact details never go to the notice renderer.
+  function recipient(data,docs,i) {
+    if(!Number.isInteger(i) || i<0 || i>=data.members.length) throw Error("Choose a member from the roster.");
+    const read=(id,key)=>{
+      const rows=docs[id]?.filter(row=>row.key===key);
+      if(rows?.length!==1 || !rows[0].value?.trim()) throw Error("Complete the LLC and partner identities first.");
+      return rows[0].value;
+    };
+    const k1=memberCopy("K1",i), company=read("1065","name"), name=read(k1,"member").split("\n")[0];
+    const ssn=read(k1,"ssn"), ein=displayEin(read("1065","ein").replace("-",""));
+    validateSSN(ssn,new Set());
+    if(!name.trim() || read(k1,"company").split("\n")[0]!==company || read(k1,"ein")!==ein)
+      throw Error("Match the company on the partner copy to Form 1065.");
+    return {read,company,name,ssn,ein};
+  }
+  function enclosures(data,docs,answers,i) {
+    delivery(data);
+    if(!marked(docs)) throw Error("Confirm Schedule K line 16b first.");
+    validate(data,docs,answers);
+    const {company,name}=recipient(data,docs,i);
+    const pages=memberInstructions(data,i);
+    if(answers.partners[i].delivery==="attach") pages.push(noticePage(data,company,name,i));
+    return pages;
+  }
+  // A planned election never produces a notice asserting it was made.
+  function election(data,docs,i,request) {
+    const plan=delivery(data), year=data.assembly.year;
+    if(request?.filed!==true || request?.authorized!==true || !docs.B2 ||
+        !docs["1065"].some(row=>row.key==="scheduleB33Yes") ||
+        docs["1065"].some(row=>row.key==="scheduleB33No"))
+      throw Error("Confirm the filed election and recipient before saving a notice.");
+    const {read,company,name,ssn,ein}=recipient(data,docs,i);
+    if(read("B2","name")!==company || read("B2","ein")!==ein ||
+       read("B2","total3")!==String(data.members.length) || read("B2","partner"+i)!==name ||
+       read("B2","ssn"+i)!==dashed(ssn) || read("B2","type"+i)!=="I")
+      throw Error("Match this member to the filed Schedule B-2.");
+    return {id:memberCopy("B2Notice",i),year,identified:true,notice:true,memberIndex:i,
+      title:"Partnership audit election notice",subtitle:year+" Form 1065 · Schedule B-2 · Partner copy",
+      details:["Partnership · "+company,"Partner · "+name,...plan.electionText],rows:[]};
+  }
+
+  function electionPanel(box,data,docs,put,download) {
+    const plan=delivery(data);
+    const panel=put(box,"details","");
+    panel.id="electionNotices";
+    put(panel,"summary","After filing · Notify partners of the election");
+    put(panel,"p","Only use this after the LLC has made the election on its timely filed Form 1065 with Schedule B-2. Notify every partner within "+
+      plan.notifyDays+" days of the election. Check earlier deliveries and keep proof. Saving a notice does not send it.");
+    const source=put(panel,"a","Partner notification rule");
+    source.href=plan.electionRule;
+    source.target="_blank";source.rel="noreferrer noopener";
+    const choice=put(put(panel,"label","Recipient"),"select","");
+    choice.autocomplete="off";
+    put(choice,"option","Choose a member").value="";
+    data.members.forEach((alias,i)=>put(choice,"option","Member "+(i+1)+" · "+alias).value=String(i));
+    function checkbox(label) {
+      const field=put(put(panel,"label",label),"input","");
+      field.type="checkbox";field.autocomplete="off";
+      return field;
+    }
+    const filed=checkbox("I checked the filed election, year, LLC and roster against these forms.");
+    const authorized=checkbox("I verified this recipient still needs notice and I can prepare this private copy.");
+    const save=put(panel,"button","Save election notice");
+    const refresh=()=>save.disabled=!choice.value || !filed.checked || !authorized.checked;
+    const reset=()=>{filed.checked=authorized.checked=false;refresh();};
+    choice.onchange=reset;
+    filed.onchange=authorized.onchange=refresh;
+    reset();
+    save.onclick=()=>{
+      if(!box.contains(panel) || save.disabled) return;
+      const i=Number(choice.value), request={filed:filed.checked,authorized:authorized.checked};
+      download(data.assembly.year+"-"+memberCopy("B2Notice",i)+".pdf",()=>TaxPdf.electionNotice(data,docs,i,request));
+      choice.value="";
+      reset();
+    };
   }
   function mount(data,section,put) {
     if(!data.business) return null;
@@ -117,5 +207,5 @@ const PartnerNotice=(()=>{
   function yearName(data,i) {
     return data.partnershipReview.year+"-"+memberCopy("K3Notice",i)+"-review.pdf";
   }
-  return {apply,mount,marked,page,result};
+  return {apply,mount,marked,page,result,enclosures,election,electionPanel};
 })();

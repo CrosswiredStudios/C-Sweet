@@ -1,25 +1,41 @@
 @using System.Text.RegularExpressions
 <details>
-    <summary>2025 passive partnership loss · outside basis</summary>
+    <summary>2025 partnership loss · outside basis</summary>
     <p>Use this worksheet for @Source only if box 1 is the only income or loss item and you held the interest all year.
-        Use the partner's basis records, not the K-1 capital account. Verify that all contributions came before withdrawals.</p>
+        Use the partner's outside basis records. Verify that contributions came before withdrawals. Enter any California annual tax from line 18c at the K-1 confirmation step. Leave opening balances unchanged for that expense.</p>
     @foreach (var (label, index) in Labels.Select((label, i) => (label, i)))
     {
         <label>@label<input autocomplete="off" inputmode="numeric" maxlength="8" @bind="_values[index]" @bind:event="oninput" @bind:after="Reset" /></label>
     }
-    @if (Complete && _values[0] != _values[1])
+    @if (Separate)
     {
-        <p>Different opening amounts will pause the combined calculation for separate review.</p>
+        <p>Check the opening balances against both sets of records. The agent applies each limit before calculating passive losses. Keep the two carryovers separate.</p>
+    }
+    @if (Excess)
+    {
+        <p role="alert">Cash distributed exceeds available basis on at least one return. Review the gain separately.</p>
     }
     <label>Eligibility
         <select @bind="_choice">
             <option value="">Check the conditions</option>
-            <option value="passive">Passive, cash only and fully at risk</option>
+            @if (Separate)
+            {
+                <option value="separate">Both balances verified · full-year California only, passive, cash only and fully at risk</option>
+            }
+            else
+            {
+                <option value="passive">Passive, cash only and fully at risk</option>
+            }
+            <option value="nonpassive">Nonpassive · material participation, cash only, fully covered and at risk</option>
         </select>
     </label>
-    <small>Confirm no liabilities, prior basis or at-risk suspensions, other adjustments or state differences.
+    @if (_choice == "nonpassive")
+    {
+        <p>Check that both balances cover the full box 1 loss after cash movements. Verify no prior suspensions and a reviewed self-employment share of zero or the full loss. Different opening balances require full-year California residency.</p>
+    }
+    <small>Confirm no liabilities, prior basis or at-risk suspensions, other adjustments or state differences beyond the opening balances.
         Use the separate 2024 worksheet for prior passive losses. Enter whole dollars, including zeros.</small>
-    <button disabled="@(!Complete || _choice != "passive")" @onclick="Review">Review outside basis</button>
+    <button disabled="@(!Eligible)" @onclick="Review">Review outside basis</button>
     <button @onclick='() => Stage.InvokeAsync($"{Source} basis clear")'>Review clearing basis</button>
 </details>
 
@@ -29,9 +45,12 @@
     private static readonly string[] Labels = ["Opening federal basis", "Opening California basis", "Cash contributed", "Cash distributed"];
     private readonly string[] _values = ["", "", "", ""];
     private bool Complete => _values.All(x => Regex.IsMatch(x, @"\A(0|[1-9][0-9]{0,7})\z"));
+    private bool Separate => Complete && _values[0] != _values[1];
+    private bool Excess => Complete && Math.Min(int.Parse(_values[0]), int.Parse(_values[1])) + int.Parse(_values[2]) < int.Parse(_values[3]);
+    private bool Eligible => Complete && !Excess && (_choice == "nonpassive" || _choice == (Separate ? "separate" : "passive"));
     private string _choice = "";
     private void Reset() => _choice = "";
-    private Task Review() => Complete && _choice == "passive"
-        ? Stage.InvokeAsync($"{Source} basis {string.Join(' ', _values)} passive")
+    private Task Review() => Eligible
+        ? Stage.InvokeAsync($"{Source} basis {string.Join(' ', _values)} {(_choice == "nonpassive" ? "nonpassive" : "passive")}" + (Separate ? " separate" : ""))
         : Task.CompletedTask;
 }

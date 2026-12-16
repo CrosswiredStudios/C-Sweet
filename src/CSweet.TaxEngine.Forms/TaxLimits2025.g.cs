@@ -102,4 +102,5 @@ internal static class TaxLimits2025
         >= 250000m => 900m,
         _ => 0
     };
+    internal const int PassiveAllocationRows = 5;
 }

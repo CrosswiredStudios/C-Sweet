@@ -12,28 +12,45 @@ param(
     [int]$Year = 2026,
     [string]$Python = 'python',
     [string]$PdfBoxJar,
+    [string]$OpenTaxSolverArchive,
     [switch]$WindowsOcr,
+    [switch]$LiveVision,
     [switch]$Browser,
     [switch]$PrintCheck,
+    [ValidateRange(1, 4)][int]$KitWorkers = 1,
     [switch]$SkipClientBuild
 )
 $ErrorActionPreference = 'Stop'
 $source = (Resolve-Path -LiteralPath $TaxPrepRoot).Path
 $root = Split-Path $PSScriptRoot -Parent
-foreach ($file in 'CSweet.TaxEngine.Calculations.csproj', 'Itemization.cs', 'BankInterest.cs') {
+foreach ($file in 'CSweet.TaxEngine.Calculations.csproj', 'Itemization.cs', 'BankInterest.cs', 'PassiveLoss.cs', 'PartnerLossLimit.cs', 'MemberDeduction.cs') {
     $relative = "src/CSweet.TaxEngine.Calculations/$file"
     $clientCode = [IO.File]::ReadAllText((Join-Path $root $relative)).ReplaceLineEndings()
     $agentCode = [IO.File]::ReadAllText((Join-Path $source $relative)).ReplaceLineEndings()
     if ($clientCode -cne $agentCode) { throw "Different calculation sources in $relative. Run TaxEngine scripts/sync-calculations.py." }
 }
+if ($OpenTaxSolverArchive) {
+    if ($Year -ne 2025) { throw 'The household comparison covers the 2025 edition only.' }
+    $OpenTaxSolverArchive = (Resolve-Path -LiteralPath $OpenTaxSolverArchive -ErrorAction Stop).Path
+}
 $prior = $env:CSWEET_TEST_PACKET_DIR
 $oldOcr = $env:CSWEET_TAX_FIXTURE_OCR
+$oldLinkedOcr = $env:CSWEET_TAX_LINKED_OCR_2025
 $oldOcr2026 = $env:CSWEET_TAX_FIXTURE_OCR_2026
 $oldWageDirectory = $env:CSWEET_TEST_WAGE_PDF_DIR
 $oldWageHandoff = $env:CSWEET_TEST_WAGE_HANDOFF_DIR
 if ($WindowsOcr -and !$IsWindows) { throw 'The OCR fixtures require Windows.' }
 $network = $env:CSWEET_TAX_DEMO
 $live = $env:CSWEET_TAX_VISION_URL
+$oldLiveHandoff = $env:CSWEET_TAX_LIVE_HANDOFF_2025
+if ($LiveVision) {
+    $endpoint = $null
+    if (![Uri]::TryCreate($live, [UriKind]::Absolute, [ref]$endpoint) -or !$endpoint.IsLoopback -or
+        $endpoint.Scheme -notin 'http','https' -or $endpoint.UserInfo -or
+        [string]::IsNullOrWhiteSpace($env:CSWEET_TAX_VISION_MODEL)) {
+        throw 'Set CSWEET_TAX_VISION_URL to a loopback chat completions URL and CSWEET_TAX_VISION_MODEL to a local vision model.'
+    }
+}
 # Only editions with a reviewed form implementation may run this release check.
 if ($Year -notin 2025, 2026) { throw 'Missing reviewed return generator for the selected edition.' }
 if ($Year -ne 2025 -and ($Browser -or $PrintCheck)) { throw 'Browser and print checks require the 2025 official forms guide.' }
@@ -54,7 +71,8 @@ $run = Join-Path $root "artifacts/tax-editions/$Year/$([guid]::NewGuid().ToStrin
 [void][IO.Directory]::CreateDirectory($run)
 $env:CSWEET_TEST_PACKET_DIR = $run
 $env:CSWEET_TAX_DEMO = $null
-$env:CSWEET_TAX_VISION_URL = $null
+if (!$LiveVision) { $env:CSWEET_TAX_VISION_URL = $null }
+$env:CSWEET_TAX_LIVE_HANDOFF_2025 = $null
 $flags = @('--no-restore', '-c', 'Release', '-p:UseSharedCompilation=false', '-m:3')
 # Never switch to a stale default Release binary when reusing the last edition build.
 $flags += '-p:BaseOutputPath=bin/TaxEdition/'
@@ -62,6 +80,7 @@ if ($SkipClientBuild) { $flags += '--no-build' }
 Push-Location $root
 try {
     $env:CSWEET_TAX_FIXTURE_OCR = $null
+    $env:CSWEET_TAX_LINKED_OCR_2025 = $null
     $env:CSWEET_TAX_FIXTURE_OCR_2026 = $null
     $env:CSWEET_TEST_WAGE_PDF_DIR = $null
     $env:CSWEET_TEST_WAGE_HANDOFF_DIR = $null
@@ -71,7 +90,15 @@ try {
         if (($scan | ConvertFrom-Json).proposal.taxYear -ne $Year) { throw 'Wrong OCR fixture year' }
         $ocrFile = Join-Path $run 'ocr.json'
         $scan | Set-Content $ocrFile -Encoding utf8NoBOM
-        if ($Year -eq 2025) { $env:CSWEET_TAX_FIXTURE_OCR = $ocrFile }
+        if ($Year -eq 2025) {
+            $env:CSWEET_TAX_FIXTURE_OCR = $ocrFile
+            $linked = & powershell.exe -NoProfile -NonInteractive -File (Join-Path $source 'scripts/Read-SyntheticW2.ps1') -Year $Year -LinkedHousehold
+            if ($LASTEXITCODE -or ($linked | ConvertFrom-Json).proposal.taxYear -ne $Year) {
+                throw 'Linked household OCR fixture failed'
+            }
+            $env:CSWEET_TAX_LINKED_OCR_2025 = Join-Path $run 'linked-ocr.json'
+            $linked | Set-Content $env:CSWEET_TAX_LINKED_OCR_2025 -Encoding utf8NoBOM
+        }
         else { $env:CSWEET_TAX_FIXTURE_OCR_2026 = $ocrFile }
     }
     & $Python scripts/sync-return-checks.py $edition --year $Year
@@ -108,7 +135,8 @@ try {
     if ($LASTEXITCODE) { throw 'Agent test failure' }
     $expected = if ($Year -eq 2025) { "forms-household25.txt" } else { "forms-household.txt" }
     if (!(Test-Path "$run/$expected")) { throw 'No cross-repository draft produced' }
-    if ($Year -eq 2026 -and $WindowsOcr) {
+    if ($Year -eq 2025 -and $LiveVision) { $env:CSWEET_TAX_LIVE_HANDOFF_2025 = '1' }
+    if ($Year -eq 2026 -and ($WindowsOcr -or $LiveVision)) {
         if (!(Test-Path -LiteralPath (Join-Path $wages 'synthetic-worksheet.txt') -PathType Leaf)) {
             throw 'No confirmed 2026 worksheet was produced from the synthetic photo.'
         }
@@ -121,14 +149,20 @@ try {
     if ($Year -eq 2025) {
         $options = @()
         if ($WindowsOcr) { $options += '--windows-ocr' }
+        if ($LiveVision) { $options += '--live-vision' }
+        if (($WindowsOcr -or $LiveVision) -and $Browser -and $PrintCheck) {
+            $fixture = Join-Path $source 'tests/CSweet.Agent.Finance.TaxPrep.Tests/synthetic-wages-linked-2025.png'
+            $options += @('--linked-w2', $fixture)
+        }
         if ($Browser) { $options += '--browser' }
         if ($PrintCheck) { $options += '--print-check' }
         if ($PdfBoxJar) { $options += @('--pdfbox', $PdfBoxJar) }
-        & $Python scripts/verify-official-kit.py $run $forms @options
+        if ($OpenTaxSolverArchive) { $options += @('--open-tax-solver-archive', $OpenTaxSolverArchive) }
+        & $Python scripts/verify-official-kit.py $run $forms --workers $KitWorkers @options
         if ($LASTEXITCODE) { throw 'Original forms transfer verification failed' }
     } elseif ($Year -eq 2026) {
         $options = @()
-        if ($WindowsOcr) { $options += '--handoff' }
+        if ($WindowsOcr -or $LiveVision) { $options += '--handoff' }
         & $Python scripts/verify-wage-draft.py $wages @options
         if ($LASTEXITCODE) { throw '2026 synthetic wage draft verification failed' }
     }
@@ -136,10 +170,12 @@ try {
 } finally {
     Pop-Location
     $env:CSWEET_TAX_FIXTURE_OCR = $oldOcr
+    $env:CSWEET_TAX_LINKED_OCR_2025 = $oldLinkedOcr
     $env:CSWEET_TAX_FIXTURE_OCR_2026 = $oldOcr2026
     $env:CSWEET_TEST_WAGE_PDF_DIR = $oldWageDirectory
     $env:CSWEET_TEST_WAGE_HANDOFF_DIR = $oldWageHandoff
     $env:CSWEET_TEST_PACKET_DIR = $prior
     $env:CSWEET_TAX_DEMO = $network
     $env:CSWEET_TAX_VISION_URL = $live
+    $env:CSWEET_TAX_LIVE_HANDOFF_2025 = $oldLiveHandoff
 }

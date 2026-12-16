@@ -1,0 +1,72 @@
+@using System.Text.RegularExpressions
+
+<details open="@Replace">
+    <summary>@(Replace ? "Correct a confirmed W-2" : Correct ? "Correct the proposed boxes" : "Enter W-2 boxes without an upload")</summary>
+    <div class="entry">
+        <small>Use one original @Year W-2 with at most one state row. Check W-2c forms separately. Chat retains these amounts. Leave out names and IDs.</small>
+        @if (Replace)
+        {
+            <label>W-2 number from the list above
+                <input inputmode="numeric" autocomplete="off" maxlength="2" @bind="_number" @bind:event="oninput" />
+            </label>
+        }
+        <div class="pair">
+            <label>1 · Wages
+                <input inputmode="decimal" autocomplete="off" maxlength="11" @bind="_wages" @bind:event="oninput" />
+            </label>
+            <label>2 · Federal tax withheld
+                <input inputmode="decimal" autocomplete="off" maxlength="11" @bind="_federal" @bind:event="oninput" />
+            </label>
+        </div>
+        <label>15 · State only
+            <select @bind="_state">
+                <option value="">Choose a state</option>
+                <option value="none">No state row</option>
+                @foreach (var code in States)
+                {
+                    <option value="@(code)">@(code) · @FilingSites.Names[code]</option>
+                }
+            </select>
+        </label>
+        @if (States.Contains(_state))
+        {
+            <div class="pair">
+                <label>16 · State wages
+                    <input inputmode="decimal" autocomplete="off" maxlength="11" @bind="_stateWages" @bind:event="oninput" />
+                </label>
+                <label>17 · State tax withheld
+                    <input inputmode="decimal" autocomplete="off" maxlength="11" @bind="_withheld" @bind:event="oninput" />
+                </label>
+            </div>
+        }
+        <small>Enter dollars and cents without commas. Use 0 only for a verified zero. Review the amounts in chat before confirming.</small>
+        <button type="button" disabled="@(Command == null)" @onclick="Review">Review W-2 boxes</button>
+    </div>
+</details>
+
+@code {
+    [Parameter] public int Year { get; set; }
+    [Parameter] public bool Correct { get; set; }
+    [Parameter] public bool Replace { get; set; }
+    [Parameter] public EventCallback<string> Stage { get; set; }
+
+    private static readonly string[] States = FilingSites.Names.Keys.Where(c => c != "US").Order(StringComparer.Ordinal).ToArray();
+    private string _number = "", _wages = "", _federal = "", _state = "", _stateWages = "", _withheld = "";
+
+    private static bool Amount(string value) => Regex.IsMatch(value, @"\A(?:0|[1-9][0-9]{0,7})(?:\.[0-9]{1,2})?\z");
+    private string? Command
+    {
+        get
+        {
+            if (Year is not (2025 or 2026) || !Amount(_wages) || !Amount(_federal) ||
+                Replace && !Regex.IsMatch(_number, @"\A(?:[1-9]|1[0-6])\z")) return null;
+            string action = Replace ? $"replace {_number}" : Correct ? "correct" : "enter";
+            string prefix = $"w2 {action} {Year} {_wages} {_federal}";
+            if (_state == "none") return prefix + " none";
+            return States.Contains(_state) && Amount(_stateWages) && Amount(_withheld)
+                ? $"{prefix} {_state} {_stateWages} {_withheld}" : null;
+        }
+    }
+
+    private Task Review() => Command is string command ? Stage.InvokeAsync(command) : Task.CompletedTask;
+}

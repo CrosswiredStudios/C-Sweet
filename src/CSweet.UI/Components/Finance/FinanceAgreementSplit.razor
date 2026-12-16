@@ -1,0 +1,81 @@
+@using System.Globalization
+@using System.Text.RegularExpressions
+
+<section class="agreement" aria-label="Calculate fixed member shares">
+    <strong>Calculate K-1s from your agreement</strong>
+    <small>Use the operating totals already entered. Enter whole dollars, including zeros. Use aliases only. Keep names, addresses and tax IDs offline.</small>
+    <details>
+        <summary>Check or itemize expenses before allocating</summary>
+        <FinanceTaxOrganizer Year="2025" Personal="false" Stage="Stage" Focus="deductions" />
+    </details>
+    @for (var i = 0; i < _rows.Length; i++)
+    {
+        var row = _rows[i];
+        <fieldset>
+            <legend>Member @(i + 1)</legend>
+            <div class="entries">
+                @for (var j = 0; j < Labels.Length; j++)
+                {
+                    int index = j;
+                    <label>@Labels[j]
+                        <input autocomplete="off" maxlength="@(index == 0 ? 20 : 8)"
+                               inputmode="@(index == 0 ? "text" : index == 1 ? "decimal" : "numeric")"
+                               @bind="row[index]" @bind:event="oninput" @bind:after="ClearChecks" />
+                    </label>
+                }
+            </div>
+        </fieldset>
+    }
+    <label class="condition"><input type="checkbox" @bind="_fixed" />The same percentage applies all year to gross income, profit, loss and capital. There are no special allocations.</label>
+    <label class="condition"><input type="checkbox" @bind="_cash" />Cash is the only asset. Debt consists solely of these third-party recourse notes or there is no debt. There are no other capital changes.</label>
+    <label class="condition"><input type="checkbox" @bind="_earnings" />I verified that every member includes their full ordinary share and guaranteed services in nonfarm self-employment earnings. All guaranteed payments are for services.</label>
+    <label class="condition"><input type="checkbox" @bind="_qualified" />One eligible domestic business has only box 1 income or loss for Statement A, with no W-2 wages or qualified property.</label>
+    <small role="status">@Validation</small>
+    <button disabled="@(Validation != null)" @onclick="Preview">Review share calculation request</button>
+</section>
+
+@code {
+    [Parameter] public int Members { get; set; }
+    [Parameter] public EventCallback<string> Stage { get; set; }
+    private static readonly string[] Labels = ["Member alias", "Agreement %", "Guaranteed services", "Opening tax capital",
+        "Cash contributed", "Cash withdrawn", "Opening debt share", "Closing debt share"];
+    private string[][] _rows = [];
+    private bool _fixed, _cash, _earnings, _qualified;
+
+    protected override void OnParametersSet()
+    {
+        if (_rows.Length == Members) return;
+        _rows = Enumerable.Range(0, Members).Select(_ => Enumerable.Repeat("", Labels.Length).ToArray()).ToArray();
+        ClearChecks();
+    }
+    private void ClearChecks() => _fixed = _cash = _earnings = _qualified = false;
+    private string Request => "allocation preview fullse qualified " +
+        string.Join(" ", _rows.Select(r => string.Join(":", r.Select(v => v.Trim().ToLowerInvariant()))));
+
+    private string? Validation
+    {
+        get
+        {
+            var aliases = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            decimal total = 0;
+            foreach (var r in _rows)
+            {
+                if (!Regex.IsMatch(r[0].Trim(), @"\A[a-zA-Z][a-zA-Z-]{0,19}\z") || !aliases.Add(r[0].Trim()))
+                    return "Use a different alias for each member, with letters and optional hyphens.";
+                if (!Regex.IsMatch(r[1].Trim(), @"\A[0-9]{1,2}(?:\.[0-9]{1,2})?\z") ||
+                    !decimal.TryParse(r[1], NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var rate) || rate <= 0)
+                    return "Use a positive percentage with up to two decimal places.";
+                total += rate;
+                if (r.Skip(2).Any(v => !Regex.IsMatch(v.Trim(), @"\A[0-9]{1,8}\z")))
+                    return "Enter every dollar amount without commas or currency symbols.";
+                if (int.Parse(r[3].Trim(), CultureInfo.InvariantCulture) == 0)
+                    return "Use individual entry for a member without opening capital.";
+            }
+            if (total != 100) return $"These percentages total {total:0.##}%. Check the agreement for the full 100%.";
+            if (Request.Length > 950) return "Enter this longer roster one member at a time.";
+            return _fixed && _cash && _earnings && _qualified ? null : "Review all four conditions or enter allocations individually.";
+        }
+    }
+
+    private Task Preview() => Validation == null ? Stage.InvokeAsync(Request) : Task.CompletedTask;
+}

@@ -1,4 +1,48 @@
 <section class="interview" aria-label="Guided tax interview">
+    @if (Personal && Year == 2025 && (Field is "payments" or "state CA paid") && Withholding is decimal total)
+    {
+        <strong>@(Field == "payments" ? "Federal withholding · Box 2" : "California withholding · Box 17") · $@total.ToString("N2", System.Globalization.CultureInfo.InvariantCulture)</strong>
+        <small>Use this total only if you had no other withholding, estimated payments, prior refund applied or extension payment for this return.</small>
+        <button @onclick="() => Stage.InvokeAsync(WithholdingAnswer(total))">Review W-2 withholding only</button>
+        <small>For other payments, complete the worksheet below.</small>
+    }
+    @if (Personal && Year == 2025 && (Field is "sswages" or "spousewages") && SocialJobs is { } review)
+    {
+        <strong>Check Social Security wages for Schedule SE</strong>
+        <small>Compare boxes 3 and 7 with each original. Use this option only if these W-2s cover all Social Security wages and tips.</small>
+        @for (int i = 0; i < review.Jobs.Count; i++)
+        {
+            int index = i;
+            var job = review.Jobs[i];
+            <fieldset>
+                <legend>W-2 @(index + 1) · Box 1 @Pay(job.Box1)</legend>
+                <span>Box 3 @Pay(job.Box3)</span>
+                <span>Box 7 @Pay(job.Box7)</span>
+                @if (review.Joint)
+                {
+                    <label>Recipient
+                        <select @bind="_owners[index]">
+                            <option value="">Choose…</option>
+                            <option value="p">You</option>
+                            <option value="s">Spouse</option>
+                        </select>
+                    </label>
+                }
+            </fieldset>
+        }
+        @if (WageAssignment(review) is { } owners)
+        {
+            <div aria-live="polite">
+                <div>Your covered pay · @AssignedTotal(review, owners, 'p')</div>
+                @if (review.Joint)
+                {
+                    <div>Spouse’s covered pay · @AssignedTotal(review, owners, 's')</div>
+                }
+            </div>
+        }
+        <button disabled="@(WageAssignment(review) is null)" @onclick="StageWages">Review Schedule SE wages</button>
+        <small>To correct a reading, enter a separate reviewed total below instead.</small>
+    }
     @if (Field == "complete")
     {
         <strong>Review your return</strong>
@@ -13,6 +57,15 @@
     {
         <strong>Use the attachment control below for one redacted W-2.</strong>
         <button @onclick='() => Stage.InvokeAsync("w2")'>Review image requirements</button>
+        @if (Personal && Year is 2025 or 2026)
+        {
+            <FinanceWageEntry Year="Year" Stage="Stage" />
+        }
+    }
+    else if (Personal && Year is 2025 or 2026 && Field == "w2 replace")
+    {
+        <FinanceWageEntry Year="Year" Stage="Stage" Replace />
+        <button @onclick='() => Stage.InvokeAsync("interview")'>Resume interview</button>
     }
     else if (Personal && Year == 2025 && Field == "workpay")
     {
@@ -35,6 +88,37 @@
         <button @onclick='() => Stage.InvokeAsync("schedulea clear")'>Clear Schedule A worksheet</button>
         <FinanceTaxOrganizer Year="Year" Personal="true" Stage="Stage" Focus="schedulea" />
     }
+    else if (ImportMember)
+    {
+        var entry = Field.Split(' ');
+        <strong>Check member @entry[4] of @entry[1] for the @entry[2] filer</strong>
+        <small>Compare the preview with both final K-1s. If box 14A needs adjustment, discard this preview and enter the amounts manually. Imported entries still need your review.</small>
+        <button @onclick="() => Stage.InvokeAsync(Field)">Review K-1 import</button>
+        <button @onclick='() => Stage.InvokeAsync("k1 cancel")'>Discard preview</button>
+    }
+    else if (PreviewMember)
+    {
+        <small>Recheck the LLC records before requesting a fresh preview. Your earlier amounts stay in place until you approve the replacement.</small>
+        <button @onclick="() => Stage.InvokeAsync(Field)">Review updated K-1</button>
+        <button @onclick='() => Stage.InvokeAsync("k1 cancel")'>Discard any pending preview</button>
+    }
+    else if (!Personal && Year == 2025 && (Field == "allocation cancel" || System.Text.RegularExpressions.Regex.IsMatch(Field, SplitAction)))
+    {
+        @if (Field != "allocation cancel")
+        {
+            <strong>Check each share against the agreement and each capital account against the books.</strong>
+            <button @onclick="() => Stage.InvokeAsync(Field)">Accept reviewed member shares</button>
+        }
+        <button @onclick='() => Stage.InvokeAsync("allocation cancel")'>Discard allocation preview</button>
+    }
+    else if (!Personal && Year == 2025 && Field == "add partner" && AgreementRows > 1)
+    {
+        <FinanceAgreementSplit Members="AgreementRows" Stage="Stage" />
+        <details>
+            <summary>Enter previously calculated allocations individually</summary>
+            <FinanceTaxOrganizer Year="Year" Personal="false" Stage="Stage" Focus="partner" />
+        </details>
+    }
     else if (Worksheet is { } sheet)
     {
         <FinanceTaxOrganizer Year="Year" Personal="Personal" Stage="Stage" Focus="@sheet" />
@@ -45,20 +129,35 @@
         {
             <details>
                 <summary>California LLC annual tax adjustment</summary>
-                <small>Use the final Schedule K-1 (568) line 1 column (c) for this member. Verify the matching nondeductible annual tax on line 18c. Enter zero to remove an earlier addition. Confirm the K-1 again after saving.</small>
+                <small>Use the final Schedule K-1 (568) line 1 column (c) for this member. Verify the matching nondeductible annual tax on line 18c. For a loss, check how much California basis remains for the loss after this expense. Enter zero to remove an earlier addition. Confirm the K-1 again after saving.</small>
                 <label>Member’s share in whole dollars
                     <input inputmode="numeric" maxlength="8" autocomplete="off" @bind="_value" @bind:event="oninput" />
                 </label>
                 <button disabled="@(!WholeAmount)" @onclick="() => Stage.InvokeAsync(memberAnnual)">Review California addition</button>
             </details>
         }
-        @if (Field is "confirm w2" or "distinct w2")
+        @if (Field is "confirm w2" or "distinct w2" || EditedWage)
         {
             <strong>Compare every proposed amount with your original.</strong>
-            <button @onclick="() => Stage.InvokeAsync(confirmation)">@(Field == "distinct w2" ? "Review as a separate W-2" : "Review W-2 confirmation")</button>
+            <button @onclick="() => Stage.InvokeAsync(confirmation)">@(Field.Contains("distinct w2", StringComparison.Ordinal) ? "Review as a separate W-2" : "Review W-2 confirmation")</button>
             <button @onclick='() => Stage.InvokeAsync("discard w2")'>Review rejection</button>
+            @if (Personal && Year is 2025 or 2026)
+            {
+                <FinanceWageEntry Year="Year" Stage="Stage" Correct />
+            }
         }
-        else if (K1("confirm services"))
+        else if (Field.StartsWith("qbi confirm rentals ", StringComparison.Ordinal))
+        {
+            <strong>Check every rental decision and any partnership deductions against your records.</strong>
+            <button @onclick="() => Stage.InvokeAsync(confirmation)">Review rental confirmation</button>
+        }
+        else if (Field.StartsWith("qbi confirm gross ", StringComparison.Ordinal))
+        {
+            <strong>Review each business’s share of self-employment tax</strong>
+            <small>Verify the gross income used for each business and each filer’s line 13 total. Confirm only if the imported amounts match your records and cover all eligible activities.</small>
+            <button @onclick="() => Stage.InvokeAsync(confirmation)">Review allocation confirmation</button>
+        }
+        else if (K1("confirm services( linked)?"))
         {
             <small>Check boxes 4a and 4c match, 4b is zero and all of boxes 1 and 4a belong in nonpassive income and box 14 code A. Keep service pay out of QBI.</small>
             <button @onclick="() => Stage.InvokeAsync(confirmation)">Review service payment confirmation</button>
@@ -72,21 +171,60 @@
     else
     {
         var supported = true;
-        @if (Field == "qbi")
+        @if (Field is "qbi" or "qbi linked" or "qbi allocate")
         {
             <label>Qualified business income
                 <select @bind="_value">
                     <option value="">Choose after review…</option>
+                    @if (Field == "qbi allocate" && Personal && Year == 2025)
+                    {
+                        <option value="linked">Preview the Schedule SE split by business</option>
+                    }
+                    else if (Field == "qbi linked" && Personal && Year == 2025)
+                    {
+                        <option value="linked">Preview from imported Statements A</option>
+                    }
+                    @if (Personal && Year == 2025 && RentalAliases.Length > 0)
+                    {
+                        <option value="rentals">Review rentals with any imported Statements A</option>
+                    }
                     <option value="simplified">Calculate on Form 8995</option>
                     <option value="external">Already calculated separately and included in extra</option>
                     <option value="none">No qualifying income, loss or carryover</option>
                 </select>
             </label>
-            @if (_value == "simplified")
+            @if (_value is "simplified" or "linked" or "rentals")
             {
                 <label>Prior business loss · positive amount or zero
                     <input inputmode="decimal" maxlength="11" autocomplete="off" @bind="_loss" @bind:event="oninput" />
                 </label>
+            }
+            @if (_value == "rentals")
+            {
+                <small>Choose separately for each property. Include only independently verified section 162 businesses. Use the full worksheet for aggregation, a rental safe harbor or other adjustments. Use whole dollars for the prior loss.</small>
+                @for (int i = 0; i < RentalAliases.Length; i++)
+                {
+                    int row = i;
+                    <label>Rental · @RentalAliases[row]
+                        <select @bind="_rentalDecisions[row]">
+                            <option value="">Review eligibility…</option>
+                            <option value="162">Include as a separate section 162 business</option>
+                            <option value="no">I verified this rental is outside QBI</option>
+                        </select>
+                    </label>
+                }
+                <small>Include at least one rental here. If none qualify, choose another option above.</small>
+            }
+            else if (_value == "linked" && Field == "qbi allocate")
+            {
+                <small>Use a whole-dollar prior loss. Compare each K-1’s box 14 code C with the gross income attributable to that filer’s deduction. Use the rental review if eligible rentals also qualify. Use the full worksheet if gross amounts differ.</small>
+            }
+            else if (_value == "linked")
+            {
+                <small>Preview only. Use whole dollars for the prior loss. Check that each filer’s entire Schedule SE line 13 belongs to that filer’s business. Use the rental review for qualifying properties or the full worksheet for other adjustments.</small>
+            }
+            else if (_value == "simplified")
+            {
                 <small>Enter one signed amount for each eligible business in line 1 order. Use a minus sign for losses. Leave unused rows blank.</small>
                 @for (int i = 0; i < _businesses.Length; i++)
                 {
@@ -167,7 +305,7 @@
         {
             @if (AnnualTax)
             {
-                <small>Check federal Form 1065 line 14. Enter the full annual LLC tax deducted there or zero if excluded. Keep the LLC fee and payment credit separate.</small>
+                <small>Check federal Form 1065 line 14. Enter the full annual LLC tax deducted there or zero if excluded. Check the allocation against the fixed profit or loss percentages. Keep the LLC fee and payment credit separate.</small>
             }
             <label>@(Field is "miles1" or "miles2" ? "Business miles" : "Reviewed amount in USD")
                 <input inputmode="decimal" maxlength="11" placeholder="0.00" autocomplete="off" @bind="_value" @bind:event="oninput" />
@@ -227,12 +365,13 @@
             </details>
         }
     }
-    @if (Personal && Year == 2025 && (Field is "prior review" or "records" or "complete" ||
+    @if (Personal && Year == 2025 && !ImportMember && !PreviewMember && (Field is "prior review" or "records" or "complete" ||
         Field.StartsWith("passive ") || Field.StartsWith("rental ") || Field.StartsWith("k1 ")))
     {
-        @if (K1("losses") || K1("confirm") || K1("treatment"))
+        @if (K1("losses") || K1("confirm( linked)?") || K1("treatment"))
         {
-            <FinancePartnerBasis @key="Field" Source="@(Field[..Field.LastIndexOf(' ')])" Stage="Stage" />
+            var basisStep = Confirmation ?? Field;
+            <FinancePartnerBasis @key="Field" Source="@(basisStep[..basisStep.LastIndexOf(' ')])" Stage="Stage" />
         }
         <FinancePriorPassive @key="(Field, Year)" Stage="Stage" />
     }

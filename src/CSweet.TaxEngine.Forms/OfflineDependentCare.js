@@ -18,7 +18,7 @@ const DependentCare=(()=>{
     });
     function earned(key) {
       const se=base.lines["SE-"+key];
-      return Math.round(cents[key]/100)+(se?se["3"]-se["13"]:0);
+      return Math.round(cents[key]/100)+(se?se["3"]-(se["13"]??0):0);
     }
     const primary=earned("primary"), spouse=base.joint?earned("spouse"):primary;
     if(!Number.isSafeInteger(primary) || !Number.isSafeInteger(spouse) || Math.min(primary,spouse)<=0)

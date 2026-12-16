@@ -47,6 +47,13 @@ def bindings(kind, raw, review):
         obj = ref.get_object()
         if obj['/Subtype'] != '/Widget':
             raise ValueError(label)
+        # A single-widget field can store its name on the parent (568 signer email).
+        if ref.idnum not in names and "/Parent" in obj:
+            parent = obj["/Parent"]
+            children = parent.get("/Kids", [])
+            if len(children) != 1 or children[0].idnum != ref.idnum:
+                raise ValueError("Ambiguous field parent for " + label)
+            ref = parent.indirect_reference
         register(label, names[ref.idnum], value)
 
     # Reuse the agency line mappings used to generate the review copy.
@@ -104,24 +111,24 @@ def bindings(kind, raw, review):
         for part, page, first, columns, count, totals in [
                 ("IV", 1, 19, "nabcde", 3, [49, 50, 51]),
                 ("V", 2, 0, "nabcde", 4, [30, 31, 32]),
-                ("VI", 2, 35, "nsabcd", 3, [65, None, 67, 68]),
-                ("VII", 2, 69, "nsabc", 3, [94, None, 96]),
-                ("VIII", 2, 97, "nsabc", 3, [122, 123, 124])]:
+                ("VI", 2, 35, "nsabcd", 3, [65, None, 67, 68])]:
             if ca:
                 first, totals = {"IV": (0, [30, 31, 32]), "V": (33, [63, 64, 65]),
-                                 "VI": (66, [96, None, 98, 99]), "VII": (100, [130, None, 132]),
-                                 "VIII": (133, [158, 159, 160])}[part]
+                                 "VI": (66, [96, None, 98, 99])}[part]
                 page = 3
             for row in range(count):
                 for col, tag in enumerate(columns):
                     index = first + row * len(columns) + col
-                    # California's third name widget is followed by the fourth name.
-                    if ca and part == "VIII" and row == 2 and col > 0:
-                        index += 1
                     widget(f"{part}{row}{tag}", page, index)
             for col, index in enumerate(totals):
                 if index is not None:
                     widget(f"{part}T{'abcd'[col]}", page, index)
+        # Variable-length Parts VII and VIII use annual profile rows, including
+        # the out-of-order third and fourth name widgets on California Side 3.
+        for part, start in [("VII", 130 if ca else 94), ("VIII", 158 if ca else 122)]:
+            for col, name in enumerate("abc"):
+                if part == "VIII" or name != "b":
+                    widget(part + "T" + name, 3 if ca else 2, start + col)
         if ca:
             for i in range(3):
                 for j, col in enumerate("abcdef"):
@@ -263,7 +270,7 @@ def bindings(kind, raw, review):
             for answer in (["No"] if question["action"] == "noOnly" else ["Yes", "No"]):
                 selected = str(options.index(answer)) if options else answer
                 register("ca" + key + answer, name, selected)
-        for key, number in {"10":1035, "18":2003, "19":2004, "21":2006, "dba":3009, "lastReport":3018,
+        for key, number in {"10":1035, "18":2003, "19":2004, "20":2005, "21":2006, "dba":3009, "lastReport":3018,
                             "remitDollars":3019, "remitCents":3020}.items():
             register(key, f"Form 568 - {number}")
         for line, number in [("1",6001), ("14",6045), ("16",6049), ("19b",6057), ("21",6061), ("22",6063)]:
@@ -306,7 +313,7 @@ def bindings(kind, raw, review):
                                 unit=1016, city=1018, state=1019, zip=1020, dob=1024, spouseDob=1025,
                                 repeatName=2001, repeatSsn=2002).items():
             register(key, f"540_form_{number}")
-        for key, number in {47:3005, 91:3019, 92:3022, 93:3023, 95:3025, 98:4003, 99:4004, 111:5002,
+        for key, number in {47:3005, 91:3019, 92:3022, 93:3023, 95:3025, 98:4003, 99:4004, 111:5002, 112:5003,
                             114:5006, 115:5007}.items():
             register(str(key), f"540_form_{number}")
         for key, number in dict(table=2026, rate=2027, coverage=3021).items():
@@ -332,7 +339,7 @@ def bindings(kind, raw, review):
                 raise ValueError("Check provider type")
     for key, entry in PROFILE["DepositFields"].get(kind, {}).items():
         widget(key, *entry)
-    for section in ("DependentFields", "SocialSecurityFields", "MemberReceiptFields", "ServicePaymentFields", "AnnualTaxFields"):
+    for section in ("DependentFields", "SocialSecurityFields", "MemberReceiptFields", "ServicePaymentFields", "AnnualTaxFields", "PassiveAdjustmentFields", "PassiveAllocationFields"):
         if kind not in PROFILE[section]:
             continue
         # Two adjacent boxes often share the exact type and export value.
@@ -342,7 +349,7 @@ def bindings(kind, raw, review):
         widgets = {(p, i): (key, doc.pages[p - 1]["/Annots"][i].get_object())
                    for key, (p, i) in addresses.items()}
         return_form_layout.verify_boxes(kind, addresses, widgets, expected)
-    for section in ("FilingFields", "DependentFields", "SocialSecurityFields", "MemberReceiptFields", "ServicePaymentFields", "AnnualTaxFields"):
+    for section in ("FilingFields", "DependentFields", "SocialSecurityFields", "MemberReceiptFields", "ServicePaymentFields", "AnnualTaxFields", "PassiveAdjustmentFields", "PassiveAllocationFields"):
         for key, entry in PROFILE[section].get(kind, {}).items():
             widget(key, *entry)
             if any(label != key and name == result[key][0] for label, (name, _) in result.items()):
@@ -376,8 +383,9 @@ def payments(profile, maps):
                     raise ValueError("Review annual tax voucher")
                 kinds.append(annual["voucher"])
                 links.append(annual["instructions"])
-                lines.extend([annual["line"], annual["fee"]])
+                lines.extend([annual["line"], annual["fee"], row["charges"]])
             if form == "CA540":
+                lines.extend(row["late"][k] for k in ("line", "credit", "remaining", "before", "refund"))
                 epay = row["ePay"]
                 if not 0 < epay["payment"] < epay["liability"]:
                     raise ValueError("Review electronic payment thresholds")

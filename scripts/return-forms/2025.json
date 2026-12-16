@@ -1,9 +1,100 @@
 {
   "Year": 2025,
   "Schema": 1,
-  "Revision": 20,
+  "Revision": 54,
   "PersonalAssembly": {
-    "year": 2025, "revision": 9,
+    "year": 2025, "revision": 27,
+    "memberFiling": {
+      "method": "consistent-llc-k1-v1",
+      "statement": "CA540-568",
+      "federal": "https://www.irs.gov/pub/irs-prior/i1065sk1--2025.pdf#page=1",
+      "california": "https://www.ftb.ca.gov/forms/2025/2025-568-k-1-instructions.html"
+    },
+    "memberMatch": {
+      "method": "positive-ordinary-statements-v5",
+      "federal": "K1", "california": "CAK1",
+      "statement": "StatementA", "receipts": "CAReceipts",
+      "ordinary": "1", "services": "4a", "capital": "4b", "total": "4c", "earnings": "14a", "gross": "14c",
+      "adjustment": "1c", "stateIncome": "1d", "stateExpense": "18cd", "scheduleE": "k",
+      "distributions": {
+        "method": "year-end-cash-v1", "cashCodes": ["A", "F"], "debtCode": "D",
+        "slots": [["code19", "amount19"], ["code19Second", "amount19Second"]],
+        "stateTotals": ["19bFed", "19dCA"], "contributed": "L2", "other": "L4", "withdrawn": "L5",
+        "recourse": ["D4", "D5"], "excluded": ["D0", "D1", "D2", "D3"],
+        "federal": "https://www.irs.gov/pub/irs-prior/i1065sk1--2025.pdf#page=6",
+        "california": "https://www.ftb.ca.gov/forms/2025/2025-568-k-1-instructions.html"
+      }
+    },
+    "prepared": {
+      "method":"filled-agency-v1", "savedCheck":"stored-zip-v1",
+      "federalCopyFolder":"Federal-Copy",
+      "federal":{"form":"1040","signaturePage":2},
+      "california":{"form":"CA540","signaturePage":6}
+    },
+    "rentalQbi": {
+      "method": "direct-162-current-year",
+      "instructions": "https://www.irs.gov/pub/irs-prior/i8995--2025.pdf"
+    },
+    "originals": {
+      "method": "paired-xfdf-v1",
+      "US": "https://www.irs.gov/pub/irs-prior/i1040gi--2025.pdf",
+      "CA": "https://www.ftb.ca.gov/forms/2025/2025-540-booklet.html"
+    },
+    "postal": {
+      "method": "original-resident-usps-v1",
+      "state": "CA",
+      "forms": [
+        {
+          "form": "1040",
+          "agency": "Federal",
+          "title": "Form 1040",
+          "line": "37",
+          "withCheck": "check",
+          "voucher": "1040V",
+          "route": "enclosure",
+          "source": "https://www.irs.gov/filing/where-to-file-addresses-for-taxpayers-and-tax-professionals-filing-form-1040",
+          "instructions": "https://www.irs.gov/pub/irs-prior/i1040gi--2025.pdf#page=67",
+          "withPayment": [
+            "Internal Revenue Service",
+            "P.O. Box 931000",
+            "Louisville, KY 40293-1000"
+          ],
+          "withoutPayment": [
+            "Department of the Treasury",
+            "Internal Revenue Service",
+            "Ogden, UT 84201-0002"
+          ],
+          "attachments": "Attach the federal W-2 copies and any W-2c corrections to the main return. Include any other required withholding statements. Enter a current filing-year IP PIN by hand for each filer who has one. Never enter a PIN here."
+        },
+        {
+          "form": "CA540",
+          "agency": "California",
+          "title": "Form 540",
+          "line": "114",
+          "withCheck": "paper",
+          "voucher": "CA3582",
+          "route": "balance-and-enclosure",
+          "source": "https://www.ftb.ca.gov/help/contact/mailing-addresses.html",
+          "instructions": "https://www.ftb.ca.gov/forms/2025/2025-540-instructions.html",
+          "withPayment": [
+            "Franchise Tax Board",
+            "PO Box 942867",
+            "Sacramento, CA 94267-0001"
+          ],
+          "withoutPayment": [
+            "Franchise Tax Board",
+            "PO Box 942840",
+            "Sacramento, CA 94240-0001"
+          ],
+          "attachments": "Include all six sides. Attach state W-2 copies and any W-2G copies to the lower front. Include Forms 1099, 592-B and 593 with California withholding. Confirm the addresses for the standard Form 540."
+        }
+      ]
+    },
+    "partnershipLoss": {
+      "method": "cash-outside-basis-v3", "stateExpense": "18c",
+      "nonpassive": {"method": "fully-covered-v1", "scheduleELoss": "i", "seStop": "4c"},
+      "steps": ["income", "cash", "nondeductible", "ordinaryLoss", "passive"]
+    },
     "surtaxes": {"medicare": "8959", "investment": "8960", "additionalLines": ["11","12"], "withholding": "25c"},
     "socialSecurity": {"method": "w2-excess-v1", "employeeBps": 620},
     "dependents": {
@@ -55,10 +146,16 @@
         "source":"https://www.ftb.ca.gov/forms/2025/2025-540-p-instructions.html",
         "single":{"exemption":92749,"phaseout":347808,"itemizedLimit":252203},
         "joint":{"exemption":123667,"phaseout":463745,"itemizedLimit":504411},
+        "businessExclusion": {
+          "method":"positive-schedule-e-v1",
+          "rent":"3", "net":"21", "partnership":"32", "annualAdjustment":"I5C",
+          "seDeduction":"15", "businessLine":"17"
+        },
         "phaseoutBps":2500, "rateBps":700, "medicalBps":250, "receiptsBelow":1000000
       }
     },
     "deposit": {
+      "editable":"private-originals-v1",
       "minimum":1, "routingRanges":[[1,12],[21,32]], "accountLength":17,
       "federal":{"main":"1040","refund":"35a","over":"34","credit":"36","count":3,"split":"8888"},
       "california":{"main":"CA540","refund":"115","over":"97","credit":"98","count":2}
@@ -101,9 +198,115 @@
     "federalCopyExceptions":["A","B"]
   },
   "BusinessAssembly": {
-    "year": 2025, "revision": 5,
+    "year": 2025, "revision": 24,
+    "prepared": {
+      "method":"filled-agency-v1", "savedCheck":"stored-zip-v1",
+      "federal":{"form":"1065","signaturePage":1},
+      "california":{"form":"CA568","signaturePage":3}
+    },
+    "originals": {
+      "method": "paired-xfdf-v1",
+      "US": "https://www.irs.gov/pub/irs-prior/i1065--2025.pdf",
+      "CA": "https://www.ftb.ca.gov/forms/2025/2025-568-booklet.html"
+    },
+    "activityCodes": {
+      "method": "partnership-activity-v1", "federal": 405, "california": 399,
+      "irs": "https://www.irs.gov/pub/irs-prior/i1065--2025.pdf",
+      "ftb": "https://www.ftb.ca.gov/forms/2025/2025-568-booklet.html",
+      "sha256": "0785f6e7a5cc04a045718916497f889b265a7d5de388a1cf2b0becbe939181db"
+    },
+    "cashLoss": {
+      "method": "current-nonfarm-fixed-v1",
+      "limitBasisPoints": 3500,
+      "lossPercent": ["J2", "J3"],
+      "instructions": "https://www.irs.gov/pub/irs-prior/i1065--2025.pdf#page=7",
+      "regulation": "https://www.law.cornell.edu/cfr/text/26/1.448-2",
+      "management": "https://www.law.cornell.edu/uscode/text/26/1256"
+    },
+    "partnershipFiling": {
+      "method": "original-ca-partnership-usps-v1",
+      "calendar": {
+        "method": "domestic-original-v1",
+        "regular": "2026-03-16", "federalExtended": "2026-09-15", "californiaExtended": "2026-10-15",
+        "federal": "https://www.irs.gov/pub/irs-prior/i1065--2025.pdf#page=30",
+        "extension": "https://www.irs.gov/businesses/small-businesses-self-employed/third-quarter-tax-calendar",
+        "california": "https://www.ftb.ca.gov/file/when-to-file/due-dates-business.html"
+      },
+      "requiredReturns": 10, "maxPaperPartners": 100,
+      "k1Print": "10-point Helvetica Light Standard",
+      "paperEntry": {"method":"local-k1-v1","postscript":"HelveticaLTStd-Light","points":10},
+      "count": {
+        "method": "federal-required-calendar-v1",
+        "regulation": "https://www.govinfo.gov/content/pkg/CFR-2025-title26-vol20/pdf/CFR-2025-title26-vol20-sec301-6011-3.pdf",
+        "categories": ["income", "information", "employment", "excise", "other"]
+      },
+      "instructions": "https://www.irs.gov/pub/irs-prior/i1065--2025.pdf#page=5",
+      "waiver": "https://www.ftb.ca.gov/tax-pros/efile/business-eFile-waiver-request.asp",
+      "federal": ["Department of the Treasury", "Internal Revenue Service", "Ogden, UT 84201-0011"],
+      "withPayment": ["Franchise Tax Board", "PO Box 942857", "Sacramento, CA 94257-0501"],
+      "withoutPayment": ["Franchise Tax Board", "PO Box 942857", "Sacramento, CA 94257-0500"]
+    },
+    "filingCenter": {
+      "method": "partnership-item-c-v1", "field": "center", "state": "CA",
+      "electronic": "e-file", "paper": "Ogden, UT",
+      "instructions": "https://www.irs.gov/pub/irs-prior/i1065--2025.pdf#page=32",
+      "directory": "https://www.irs.gov/filing/where-to-file-your-taxes-for-form-1065"
+    },
+    "nonfarmEarnings": {
+      "method": "ordinary-share-or-zero-v2",
+      "net": "14a", "gross": "14c", "totalNet": "K14a", "totalGross": "K14c",
+      "ordinary": "1", "services": "4c", "receipts": "1c"
+    },
+    "memberDelivery": {
+      "method": "individual-k1-delivery-v1",
+      "federal": "https://www.irs.gov/pub/irs-prior/i1065--2025.pdf#page=31",
+      "california": "https://www.ftb.ca.gov/forms/2025/2025-568-booklet.html",
+      "exception": "https://www.irs.gov/pub/irs-prior/i1065s23--2025.pdf#page=2",
+      "electionRule": "https://www.law.cornell.edu/cfr/text/26/301.6221(b)-1#c_3",
+      "notifyDays": 30,
+      "electionText": [
+        "The partnership elected out of the centralized partnership audit regime",
+        "under section 6221(b) for the tax year shown above.",
+        "Keep this notice with your Schedule K-1 and contact the partnership with any questions."
+      ]
+    },
+    "memberInstructions": {
+      "method": "member-instructions-v1",
+      "federal": {
+        "id": "K1Guide",
+        "title": "Partner instructions · Schedule K-1 (1065)",
+        "source": "https://www.irs.gov/pub/irs-prior/i1065sk1--2025.pdf",
+        "sections": [
+          ["always", "Your partnership interest", "Check your name, ID, partner type, ownership percentages and liabilities. Ask for a corrected K-1 if needed. Track outside basis separately from item L capital. Keep this copy with your records."],
+          ["always", "Box 1 · Ordinary business income or loss", "Use Schedule E, Part II, line 28. For an individual, report passive income in (h) or nonpassive income in (k). Test losses for basis, at-risk and passive limits in order. Check Forms 6198 and 8582. Report allowed passive losses in (g) and nonpassive losses in (i)."],
+          ["services", "Boxes 4a to 4c · Guaranteed payments", "Report the service payment in Schedule E line 28, column (k). Box 4c totals the payments. Do not add box 4a a second time. Exclude guaranteed payments from qualified business income."],
+          ["earnings", "Box 14 · Self-employment", "Check code A against the Schedule SE line 2 instructions for this partner. Adjust for eligible deductions first. Code C is gross nonfarm income for the optional method. Neither amount is a second receipt."],
+          ["cash", "Box 19 · Code A", "Include cash in the distribution test against outside basis immediately before distribution. Reduce basis by the covered amount. Excess cash generally creates taxable gain. Check Form 8949 and Schedule D."],
+          ["serviceCash", "Box 19 · Code F", "You performed services and received a cash distribution. Check outside basis for any gain. Keep the distribution separate from guaranteed payments, even when box 4a is zero."],
+          ["debt", "Box 19 · Code D", "A fall in your share of liabilities counts as a money distribution. Include it in the basis and gain test only once. Do not record another cash withdrawal."],
+          ["qualified", "Box 20 · Code Z", "Use Statement A to evaluate each trade for the section 199A deduction on Form 8995 or 8995-A. Check carryovers, loss limits and partner expenses before using the amounts."],
+          ["activity", "Box 20 · Code AJ", "Use your statement of business income and deductions with your other activities to check the excess business loss limit on Form 461. Do not add these amounts to box 1."],
+          ["obligation", "Item K3 and box 20 · Code X", "Check each ending balance and the total for you and related persons against the agreements. Do not add these balances to your liability share in item K1."]
+        ]
+      },
+      "california": {
+        "id": "CAK1Guide",
+        "title": "Member instructions · Schedule K-1 (568)",
+        "source": "https://www.ftb.ca.gov/forms/2025/2025-568-k-1-instructions.html",
+        "sections": [
+          ["always", "Full-year California resident", "Check the member information, ownership and liability shares. Reconcile California outside basis using your own records. Item K tracks capital. Retain this copy and ask the LLC to correct any discrepancies."],
+          ["always", "Line 1 · California ordinary income or loss", "Column (b) starts with your federal share. Column (c) adjusts it to the California amount in (d). Apply California basis and at-risk limits before passive limits. Review FTB 3801 and its adjustments worksheet for passive activities."],
+          ["always", "Reporting a difference", "Compare the amounts reportable after limits with federal Schedule E. Use Schedule CA (540), Part I, Section B, line 5 for the net difference. Use column B for a decrease or C for an increase."],
+          ["services", "Lines 4a and 4c · Service payments", "Verify that line 4a is included in total payments on line 4c. For these matching amounts no California adjustment applies. Check Schedule CA line 8z if the final K-1 shows a difference in 4c column (c)."],
+          ["annual", "Line 18c · Nondeductible expense", "Match the annual LLC tax on the supplement to the line 1 adjustment. Reduce California basis for the expense before applying ordinary loss limits. Keep any excess separate. Do not claim a second adjustment or personal payment."],
+          ["distribution", "Line 19a · Distributions", "Combine cash and deemed money distributions. Compare the total with your available California basis at distribution. Reduce basis and review any excess for gain. Reconcile any difference from federal gain."],
+          ["memberObligation", "Item D · Payment obligations", "Check the member guarantee or other payment obligation against the agreements. Reconcile the liability shares separately."],
+          ["receipts", "Line 20c · Member information", "Use the attached gross receipts information when testing the Schedule P (540) small business exclusion. Include other business interests in that review. This amount is not another item of income."]
+        ]
+      }
+    },
     "annualTax": {
-      "method": "fixed-profit-shares-v1",
+      "method": "fixed-profit-or-loss-shares-v2",
       "federalTaxes": "14", "stateTaxes": "B21", "stateAdjustment": "M1_4c",
       "memberAdjustment": "1c", "memberExpense": "18cd", "knownResidentsOnly": true
     },
@@ -112,6 +315,40 @@
       "capitalLabel": "Guaranteed payments",
       "federalDecrease": "M2_7",
       "stateExpense": "B14"
+    },
+    "unrecognizedBalances": {
+      "method":"verified-zero-704c-v1",
+      "K1":["net704Begin","net704End"], "CAK1":["net704Begin","net704End"],
+      "federal":"https://www.irs.gov/pub/irs-prior/i1065--2025.pdf#page=35",
+      "state":"https://www.ftb.ca.gov/forms/2025/2025-568-booklet.html"
+    },
+    "obligations": {
+      "method":"recognized-payments-v1", "maxItems":9,
+      "federal":"https://www.irs.gov/pub/irs-prior/i1065--2025.pdf#page=53",
+      "state":"https://www.ftb.ca.gov/forms/2025/2025-568-k-1.pdf#page=1",
+      "marker":"X*", "reference":"STMT", "member":"ObligationX",
+      "third":["codeX","statementX"],
+      "types":{"guarantee":"Guarantee","restoration":"Deficit restoration","other":"Other payment obligation"}
+    },
+    "signer": {
+      "method":"member-contact-v1", "phoneDigits":10, "emailMax":55,
+      "source":"https://www.ftb.ca.gov/forms/2025/2025-568-booklet.html"
+    },
+    "supportingSheets": {
+      "method":"identified-llc-statements-v1", "returns":["1065","CA568"],
+      "federal":"https://www.irs.gov/pub/irs-prior/i1065--2025.pdf#page=10",
+      "california":"https://www.ftb.ca.gov/forms/2025/2025-568-booklet.html"
+    },
+    "nonfarmAllocation": {
+      "method":"review-gross-shares-v1",
+      "source":"https://www.irs.gov/pub/irs-prior/i1065--2025.pdf#page=44"
+    },
+    "businessActivity": {
+      "method":"single-ordinary-trade-v1",
+      "source":"https://www.irs.gov/pub/irs-prior/i1065--2025.pdf#page=60",
+      "income":"8", "deductions":"22", "ordinary":"23", "memberOrdinary":"1",
+      "marker":"AJ*", "reference":"STMT", "first":["codeZ","statement"], "second":["codeAJ","statementAJ"],
+      "entity":"ScheduleK-AJ", "member":"ActivityAJ"
     },
     "memberReceipts": {
       "method": "year-end-interest-v1",
@@ -130,7 +367,7 @@
       {"kind":"CA568", "pages":7},
       {"kind":"CAK1", "pages":4, "perMember":true, "memberStatement":"CAReceipts"}
     ],
-    "federalStatements":["1065-21","ScheduleK-20c"],
+    "federalStatements":["1065-21","ScheduleK-20c","ScheduleK-AJ"],
     "stateStatements":["CA568-B21"]
   },
   "PartnershipReview": {
@@ -243,8 +480,37 @@
   },
   "AnnualTaxFields": {
     "CA568": {"K1c":[5,1], "K18cc":[5,107], "K18cd":[5,108], "K21aDiff":[5,124], "M1_4c":[6,69], "M1_4e":[6,71]},
-    "CAK1": {"1c":[2,19], "18cc":[3,74], "18cd":[3,75]},
-    "CAAdj": {"I5C":[1,66], "I10C":[3,8], "I27C":[4,33]}
+    "CAK1": {"1c":[2,19], "18cc":[3,74], "18cd":[3,75]}
+  },
+  "PassiveAllocationRows": 5,
+  "PassiveAllocationFields": {
+    "8582": {
+      "VII0n":[2,69], "VII0s":[2,70], "VII0a":[2,71], "VII0b":[2,72], "VII0c":[2,73],
+      "VII1n":[2,74], "VII1s":[2,75], "VII1a":[2,76], "VII1b":[2,77], "VII1c":[2,78],
+      "VII2n":[2,79], "VII2s":[2,80], "VII2a":[2,81], "VII2b":[2,82], "VII2c":[2,83],
+      "VII3n":[2,84], "VII3s":[2,85], "VII3a":[2,86], "VII3b":[2,87], "VII3c":[2,88],
+      "VII4n":[2,89], "VII4s":[2,90], "VII4a":[2,91], "VII4b":[2,92], "VII4c":[2,93],
+      "VIII0n":[2,97], "VIII0s":[2,98], "VIII0a":[2,99], "VIII0b":[2,100], "VIII0c":[2,101],
+      "VIII1n":[2,102], "VIII1s":[2,103], "VIII1a":[2,104], "VIII1b":[2,105], "VIII1c":[2,106],
+      "VIII2n":[2,107], "VIII2s":[2,108], "VIII2a":[2,109], "VIII2b":[2,110], "VIII2c":[2,111],
+      "VIII3n":[2,112], "VIII3s":[2,113], "VIII3a":[2,114], "VIII3b":[2,115], "VIII3c":[2,116],
+      "VIII4n":[2,117], "VIII4s":[2,118], "VIII4a":[2,119], "VIII4b":[2,120], "VIII4c":[2,121]
+    },
+    "CA3801": {
+      "VII0n":[3,100], "VII0s":[3,101], "VII0a":[3,102], "VII0b":[3,103], "VII0c":[3,104],
+      "VII1n":[3,105], "VII1s":[3,106], "VII1a":[3,107], "VII1b":[3,108], "VII1c":[3,109],
+      "VII2n":[3,110], "VII2s":[3,111], "VII2a":[3,112], "VII2b":[3,113], "VII2c":[3,114],
+      "VII3n":[3,115], "VII3s":[3,116], "VII3a":[3,117], "VII3b":[3,118], "VII3c":[3,119],
+      "VII4n":[3,120], "VII4s":[3,121], "VII4a":[3,122], "VII4b":[3,123], "VII4c":[3,124],
+      "VIII0n":[3,133], "VIII0s":[3,134], "VIII0a":[3,135], "VIII0b":[3,136], "VIII0c":[3,137],
+      "VIII1n":[3,138], "VIII1s":[3,139], "VIII1a":[3,140], "VIII1b":[3,141], "VIII1c":[3,142],
+      "VIII2n":[3,143], "VIII2s":[3,145], "VIII2a":[3,146], "VIII2b":[3,147], "VIII2c":[3,148],
+      "VIII3n":[3,144], "VIII3s":[3,149], "VIII3a":[3,150], "VIII3b":[3,151], "VIII3c":[3,152],
+      "VIII4n":[3,153], "VIII4s":[3,154], "VIII4a":[3,155], "VIII4b":[3,156], "VIII4c":[3,157]
+    }
+  },
+  "PassiveAdjustmentFields": {
+    "CAAdj": {"I5B":[1,65], "I5C":[1,66], "I10B":[3,7], "I10C":[3,8], "I27B":[4,32], "I27C":[4,33]}
   },
   "ServicePaymentFields": {
     "1065": {"M1_3":[6,128], "M2_7label":[6,151], "M2_7":[6,152]},
@@ -272,6 +538,9 @@
     }
   },
   "FilingFields": {
+    "CA568": {"phone":[3,38], "email":[3,37]},
+    "K1": {"center":[1,9],"obligation":[1,37,"1"],"codeX":[1,104],"statementX":[1,105],"codeAJ":[1,102],"statementAJ":[1,103],"net704Begin":[1,46],"net704End":[1,47]},
+    "CAK1": {"memberObligation":[1,51,"Yes"],"net704Begin":[2,10],"net704End":[2,11]},
     "1040": {"phone":[2,62], "email":[2,63], "fund":[1,32,"1"], "spouseFund":[1,33,"1"]},
     "CA540": {
       "suffix":[1,5], "spouseSuffix":[1,10], "priorLast":[1,25], "spousePriorLast":[1,26],
@@ -296,6 +565,10 @@
         "online": "https://www.ftb.ca.gov/pay/bank-account/",
         "instructions": "https://www.ftb.ca.gov/forms/2025/2025-540-instructions.html",
         "voucher": "CA3582", "mail": "efile",
+        "late": {
+          "method": "resident-interest-v1", "line": "112", "credit": "98", "remaining": "99",
+          "before": "111", "refund": "115", "paymentDate": "2026-04-15", "extended": "2026-10-15"
+        },
         "ePay": {"payment": 20000, "liability": 80000, "instructions": "https://www.ftb.ca.gov/pay/mandatory-e-pay.html"},
         "memo": "Pay Franchise Tax Board. Write your SSN or ITIN and “2025 FTB 3582”. Detach the voucher and enclose the check without staples. Use the address on the voucher.",
         "paper": "For paper Form 540, omit FTB 3582. Pay Franchise Tax Board. Include your SSN or ITIN and “2025 Form 540”. Enclose payment with your return without staples. Use the with-payment address in the Form 540 instructions."
@@ -303,7 +576,7 @@
     ],
     "business": [
       {
-        "form": "CA568", "label": "California LLC · Form 568", "due": "21", "tax": "7", "paid": "14", "over": "17",
+        "form": "CA568", "label": "California LLC · Form 568", "due": "21", "charges": "20", "tax": "7", "paid": "14", "over": "17",
         "online": "https://www.ftb.ca.gov/pay/bank-account/",
         "instructions": "https://www.ftb.ca.gov/forms/2025/2025-568-booklet.html",
         "voucher": "CA3588", "mail": "efile",

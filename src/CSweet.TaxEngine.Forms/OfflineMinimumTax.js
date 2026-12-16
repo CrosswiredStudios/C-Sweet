@@ -27,7 +27,124 @@ const MinimumTax = (() => {
     }
     return Math.round(total/100);
   }
-  function exclusion(input,limit) {
+  // One California resident household. Require the regular return to tie to
+  // the actual activity rows before offering an alternative to manual entry.
+  function activities(base) {
+    const {E:e,S1:s,CAAdj:a,CA540:c}=base.lines;
+    const rule=base.assembly.minimumTax.california.businessExclusion;
+    if(rule?.method!=="positive-schedule-e-v1" || !e || !s || base.differingBasis ||
+       base.differingPrior || base.lines["8582"] || base.lines.CA3801 || base.owners.length>4 ||
+       base.properties.length>3 || !(base.owners.length || base.properties.length)) return null;
+    const valid=n=>Number.isSafeInteger(n) && n>=0;
+    const sum=(items,key)=>items.reduce((n,row)=>n+row[key],0);
+    const members=base.owners.map((alias,i)=>{
+      const income=e["P"+"ABCD"[i]+base.assembly.memberMatch.scheduleE];
+      const addition=base.annualShares[i]??0;
+      return {alias,income,addition,net:income+addition};
+    });
+    const rentals=base.properties.map((alias,i)=>{
+      const key="ABC"[i];
+      return {alias,rent:e[key+rule.rent],net:e[key+rule.net],expenses:e[key+"20"]};
+    });
+    const deduction=s[rule.seDeduction]??0, addition=sum(members,"addition");
+    const se=["SE-primary","SE-spouse"].reduce((n,doc)=>n+(base.lines[doc]?.["13"]??0),0);
+    if(members.some(({income,addition},i)=>!valid(income) || !income ||
+         income!==base.memberEarnings[i] || !valid(addition)) ||
+       rentals.some(({rent,expenses,net})=>![rent,expenses,net].every(valid) || rent-expenses!==net) ||
+       sum(members,"income")!==(e[rule.partnership]??0) || sum(rentals,"net")!==(e["26"]??0) ||
+       sum(members,"income")+sum(rentals,"net")!==e["41"] || s["5"]!==e["41"] ||
+       addition!==(a?.[rule.annualAdjustment]??0) || addition!==(c["16"]??0) || c["14"] ||
+       !valid(deduction) || deduction!==se || deduction!==(s["26"]??0)) return null;
+    return {members,rentals,deduction,line:rule.businessLine};
+  }
+  function activityTotals(plan,receipts,include,limit) {
+    if(!plan || receipts.size!==plan.members.length)
+      throw Error("Match and confirm each LLC member ZIP below, or use the separate totals option.");
+    let gross=0, income=-plan.deduction;
+    for(const [i,row] of plan.members.entries()) {
+      const value=receipts.get(i);
+      if(!Number.isSafeInteger(value) || value<0) throw Error("Check the California K-1 receipts.");
+      gross+=value;
+      income+=row.net;
+    }
+    if(include.length!==plan.rentals.length || plan.rentals.some((_,i)=>!["yes","no"].includes(include[i])))
+      throw Error("Choose whether each rental qualifies as a trade or business for California.");
+    for(const [i,row] of plan.rentals.entries()) if(include[i]==="yes") {
+      gross+=row.rent*100;
+      income+=row.net;
+    }
+    if(![gross,income].every(Number.isSafeInteger)) throw Error("Check the combined activity totals.");
+    return {gross,income,excluded:gross<limit*100?positive(income):0};
+  }
+  function reviewedActivities(box,base,put,money,trade,limit) {
+    const plan=activities(base);
+    if(!plan) return null;
+    put(trade,"option","Calculate from reviewed activities").value="activities";
+    const receipts=new Map(), section=put(box,"div","");
+    section.hidden=true;
+    put(section,"h4","California Schedule P · Line "+plan.line);
+    if(plan.members.length) {
+      const help=put(section,"p","Income includes service payments once and any California annual tax adjustment. To use receipts from line 20c, ");
+      put(help,"a","confirm each member ZIP in step 3.").href="#profile";
+    }
+    const rows=plan.members.map(()=>put(section,"p",""));
+    const properties=put(section,"fieldset","");
+    properties.hidden=!plan.rentals.length;
+    put(properties,"legend","Which rentals qualify as California trades or businesses?");
+    const choices=plan.rentals.map(({alias,rent,net},i)=>{
+      const input=put(put(properties,"label",alias+" · Rent "+money(rent)+" · Net "+money(net)),"select","");
+      input.id="amtRental"+i;
+      for(const [value,label] of [["","Choose after review"],["yes","Yes, include this rental"],["no","No, exclude this rental"]])
+        put(input,"option",label).value=value;
+      return input;
+    });
+    if(plan.deduction) put(section,"p","Subtract deductible self-employment tax once · "+money(plan.deduction));
+    const result=put(section,"p","");
+    result.setAttribute("role","status");
+    const label=put(section,"label","I verified these business classifications, income and receipts. No other business receipts or adjustments apply."+
+      (plan.deduction?" The full deduction shown belongs to these businesses.":"")+
+      (choices.length?" The included rentals have the same taxable income in California and the displayed rents match my exact receipts.":""));
+    const confirm=put(label,"input","");
+    confirm.type="checkbox";confirm.id="amtVerified";label.prepend(confirm);
+    put(section,"p","If these assumptions do not fit, calculate separately and enter your verified totals.");
+    function totals() {
+      return activityTotals(plan,receipts,choices.map(input=>input.value),limit);
+    }
+    function update() {
+      section.hidden=trade.value!=="activities";
+      if(section.hidden) {
+        for(const choice of choices) choice.value="";
+        confirm.checked=false;
+        return;
+      }
+      plan.members.forEach(({alias,net},i)=>{
+        rows[i].textContent=alias.replace(":"," · ")+" · Income "+money(net)+" · "+(receipts.has(i)?
+          "Receipts "+money(receipts.get(i)/100):"Waiting for a confirmed member ZIP");
+      });
+      try {
+        const {gross,income,excluded}=totals();
+        result.textContent="Household receipts "+money(gross/100)+" · Taxable business income "+money(income)+
+          " · Exclusion "+money(excluded)+(gross>=limit*100?" · Receipts reached the limit.":"");
+        confirm.disabled=false;
+      } catch(error) {
+        result.textContent=error.message;
+        confirm.disabled=true;confirm.checked=false;
+      }
+    }
+    for(const input of choices) input.oninput=()=>{confirm.checked=false;};
+    return {update,read(){
+      if(!confirm.checked) throw Error("Verify the California business amounts for Schedule P.");
+      return {kind:"activities",receipts,include:choices.map(input=>input.value)};
+    },link(i,value){
+      if(value===null) receipts.delete(i);
+      else receipts.set(i,value);
+      confirm.checked=false;
+      return trade.value==="activities";
+    }};
+  }
+  function exclusion(base,input,limit) {
+    if(input?.kind==="activities")
+      return activityTotals(activities(base),input.receipts,input.include,limit).excluded;
     if(input?.kind==="none") return 0;
     if(input?.kind!=="owned") throw Error("Check your California trade or business income before continuing.");
     const receipts=cents(input.receipts,"combined business receipts");
@@ -69,7 +186,7 @@ const MinimumTax = (() => {
         base.lines["1040"]["17"] || base.lines.CA540["61"] || base.lines.S2?.["3"])
       throw Error("Start with the original personal return and a reviewed minimum tax edition.");
     const iso=spread(exercises), lines={...base.lines}, status=base.joint?"joint":"single";
-    const excluded=lines.E ? exclusion(trade,rules.california.receiptsBelow) : 0;
+    const excluded=lines.E ? exclusion(base,trade,rules.california.receiptsBelow) : 0;
     const us=federal(lines,base.stateOnlyScheduleA,status,rules.federal,iso);
     const ca=california(lines,status,rules.california,iso,excluded);
     if(![...Object.values(us),...Object.values(ca)].every(Number.isSafeInteger))
@@ -92,23 +209,48 @@ const MinimumTax = (() => {
     put(group,"p","Use the matching California K-1 (568) line 20c statement for each interest. Enter only the share for that owner. Include each receipt once. For each rental, enter your share only if it qualifies as a trade or business. Enter 0 for excluded activities or no other receipts.");
     const names=[...base.owners.map(alias=>"K-1 · "+alias),...base.properties.map(alias=>"Rental · "+alias),"All other qualifying receipts"];
     const fields=names.map((name,i)=>input(group,"amtSource"+i,name));
-    function total() {return combinedReceipts(fields.map(field=>field.value));}
+    const linked=new Map();
+    function sync() {
+      for(const [i,value] of linked) {
+        const field=fields[i];
+        if(!field.value) field.value=(value/100).toFixed(2);
+        field.readOnly=field.value===(value/100).toFixed(2);
+      }
+    }
+    function total() {
+      for(const [i,value] of linked)
+        if(cents(fields[i].value,"K-1 receipts")!==value)
+          throw Error("The amount for "+names[i]+" differs from the matched member statement. Check the entry or clear the K-1 match.");
+      return combinedReceipts(fields.map(field=>field.value));
+    }
     let active=false;
     function update(owned) {
       label.hidden=!owned;
       if(!owned) itemize.checked=false;
       group.hidden=!itemize.checked;
       if(active!==itemize.checked || !owned) {
-        for(const field of fields) field.value="";
+        for(const field of fields) {field.value="";field.readOnly=false;}
         receipts.value="";
         active=itemize.checked;
       }
       receipts.readOnly=active;
       if(active) {
+        sync();
         try {receipts.value=total();} catch {receipts.value="";}
       }
     }
-    return {update,read:()=>active?total():receipts.value};
+    function link(i,value) {
+      if(value===null) {
+        if(!linked.delete(i)) return false;
+        if(fields[i].readOnly) fields[i].value="";
+        fields[i].readOnly=false;
+      } else {
+        if(!Number.isSafeInteger(value) || value<0 || i>=base.owners.length) throw Error("Check the member receipts.");
+        linked.set(i,value);
+      }
+      return active;
+    }
+    return {update,link,read:()=>active?total():receipts.value};
   }
   function mount(box,base,put,money,changed) {
     const rules=base.assembly.minimumTax.california;
@@ -122,19 +264,20 @@ const MinimumTax = (() => {
       field.maxLength=mode==="numeric"?8:11;
       return field;
     }
-    let trade, receipts, sources, income;
+    let trade, receipts, sources, income, guided;
     if(base.lines.E) {
-      put(box,"p","For California Schedule P line 17, review all owned trades or businesses, including qualifying rentals and both spouses’ shares. Combine gross receipts after returns and allowances. Include only your proportional share of each entity’s receipts. Check the taxable amount separately from Schedule E net income and federal QBI.");
+      put(box,"p","Review all trades or businesses, including qualifying rentals and both spouses’ interests. Use your share of receipts after returns and allowances. Verify taxable income separately from federal QBI.");
       const group=put(box,"fieldset","");
       put(group,"legend","California business exclusion");
       trade=put(put(group,"label","Taxable business income"),"select","");
       trade.id="amtTrade";
-      for(const [value,label] of [["","Choose after review"],["none","None or zero after losses"],["owned","Positive income"]])
+      for(const [value,label] of [["","Choose after review"],["none","None or zero after losses"],["owned","Enter verified totals"]])
         put(trade,"option",label).value=value;
       receipts=input(group,"amtReceipts","Combined gross receipts");
       sources=receiptRows(box,base,put,input,receipts);
+      guided=reviewedActivities(box,base,put,money,trade,rules.receiptsBelow);
       income=input(group,"amtIncome","Taxable business income · whole dollars","numeric");
-      put(box,"p","Enter the income only if receipts are below "+money(rules.receiptsBelow)+". Stop if the classification, exclusion or adjustments are uncertain.");
+      put(box,"p","The exclusion applies only below "+money(rules.receiptsBelow)+" in household receipts. Stop if the classification or adjustments are uncertain.");
     }
     const label=put(box,"label","I exercised incentive stock options in "+base.assembly.year+" and held the shares at year-end.");
     const options=put(label,"input","");
@@ -162,6 +305,7 @@ const MinimumTax = (() => {
       const exercises=options.checked ? entries.map(({price,value,shares})=>({
         price:price.value,value:value.value,shares:shares.value})) : [];
       if(options.checked && !exercises.length) throw Error("Enter each option exercise.");
+      if(trade?.value==="activities") return calculate(base,exercises,guided.read());
       return calculate(base,exercises,trade && {kind:trade.value,receipts:sources.read(),income:income.value});
     }
     function update() {
@@ -173,6 +317,7 @@ const MinimumTax = (() => {
       if(trade) {
         receipts.parentElement.hidden=trade.value!=="owned";
         sources.update(trade.value==="owned");
+        guided?.update();
         let eligible=false;
         try {eligible=cents(receipts.value,"receipts")<rules.receiptsBelow*100;} catch {}
         income.parentElement.hidden=!eligible;
@@ -208,7 +353,10 @@ const MinimumTax = (() => {
       minus.hidden=entries.length===1;
       box.dispatchEvent(new Event("input",{bubbles:true}));
     };
-    return {read, reset() {
+    return {read, memberReceipt(i,value) {
+      const active=sources?.link(i,value);
+      if(guided?.link(i,value) || active) update();
+    }, reset() {
       options.checked=false;
       if(trade) trade.value="";
       update();

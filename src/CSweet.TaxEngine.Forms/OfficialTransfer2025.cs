@@ -9,7 +9,7 @@ namespace CSweet.TaxEngine.Forms;
 
 public static partial class ReturnForms2026
 {
-    private const string OfficialPin = "498C4CCA13BB7EE69DFE10EBDEBDE05C1BE9DFF988B2F4B1DB3335D3CB807306";
+    private const string OfficialPin = "8F4B825B7B9ABD7315C3BACB84C359F96618787F3279499F084E5B0157CC6635";
     private const string Witness = "CA-W2/1 ", WagePayments = "CA-W2/2 ", SchedulePayments = "CA-E/2 ";
 
     private const string ScheduleWitness = "CA-E/1 ", Roster = "CA-ROWS/1 ", EntityWitness = "CA-LLC/1 ";
@@ -147,15 +147,19 @@ public static partial class ReturnForms2026
         bank?.AddSchedule(extra);
         if (order != null) PassiveForms(wage + interest, order, extra["E"], extra);
         var jobs = extra.Where(p => p.Key is "SE-primary" or "SE-spouse").Select(p => p.Value).ToArray();
-        decimal se = jobs.Sum(j => j["12"]);
-        int half = (int)jobs.Sum(j => j["13"]);
+        // The supported SE transfer has no railroad compensation or wages from
+        // Forms 4137/8919. Each W-2 belongs to one filer and has its own ceiling.
+        decimal minStatements = jobs.Sum(j => decimal.Ceiling(j.GetValueOrDefault("8a") / Limits.SeWageCap));
+        if (minStatements > evidence.Jobs.Length) throw Invalid();
+        decimal se = jobs.Sum(j => j.GetValueOrDefault("12"));
+        int half = (int)jobs.Sum(j => j.GetValueOrDefault("13"));
         decimal earnedIncome = wage + jobs.Sum(j => j["2"]) - half;
         int total = checked(wage + interest + schedule);
         int income = total - half;
         if (order != null && income < tables.HighestEarnedCutoff || income > (joint ? Limits.CaJointLimit : Limits.CaSingleLimit))
             throw Invalid();
         var (deduction, standard) = DeductionLines(costs, joint, wage, interest, evidence.StateWithholding, schedule, half, extra);
-        var surtaxes = AdditionalForms(evidence, sheets, extra, joint, income, deduction, jobs.Sum(j => j["6"]), se);
+        var surtaxes = AdditionalForms(evidence, sheets, extra, joint, income, deduction, jobs.Sum(j => j.GetValueOrDefault("6")), se);
         int work = WorkEvidence.Reconcile(payroll, evidence, sheets.SingleOrDefault(s => s.Kind == "S1A"), income, extra);
         int taxable = Math.Max(0, income - deduction - qbi - work);
         decimal tax = tables.Federal(taxable, joint);
@@ -218,15 +222,17 @@ public static partial class ReturnForms2026
         decimal caWithheld = Round(evidence.StateWithholding, 0);
         decimal caEstimated = Round(payments.California, 0);
         decimal caPaid = caWithheld + caEstimated;
-        int addition = ScheduleCaAdditions(order, wage, interest, schedule, half, extra);
-        int basis = income + addition - (int)standard;
+        int adjustment = ScheduleCaAdjustment(order, wage, interest, schedule, half, extra);
+        int addition = Math.Max(0, adjustment), subtraction = Math.Max(0, -adjustment);
+        if (subtraction > income) throw Invalid();
+        int basis = Math.Max(0, income + adjustment - (int)standard);
         int regular = tables.California(basis, joint);
         int adults = joint ? 2 : 1;
         decimal credit = adults * Limits.CaPersonal + kids * Limits.CaDependent;
         decimal liability = Math.Max(0, regular - credit);
         Dictionary<string, decimal> checks = new()
         {
-            ["wages"] = wage, ["federal"] = income, ["agi"] = income + addition, ["sub"] = 0, ["add"] = addition,
+            ["wages"] = wage, ["federal"] = income, ["agi"] = income + adjustment, ["sub"] = subtraction, ["add"] = addition,
             ["basis"] = basis, ["deduction"] = standard, ["taxpayers"] = adults, ["dependents"] = kids,
             ["credits"] = credit, ["regular"] = regular, ["tax"] = liability, ["health"] = 0, ["other"] = 0,
             ["withheld"] = caWithheld, ["paid"] = ca.Get("paid"), ["over"] = Math.Max(0, ca.Get("paid") - liability),
@@ -245,11 +251,12 @@ public static partial class ReturnForms2026
         {
             ["taxpayers"] = adults, ["personal"] = adults * Limits.CaPersonal,
             ["dependents"] = kids, ["dependentCredit"] = kids * Limits.CaDependent,
-            ["11"] = credit, ["12"] = wage, ["13"] = income, ["15"] = income, ["17"] = income + addition, ["18"] = standard,
+            ["11"] = credit, ["12"] = wage, ["13"] = income, ["15"] = income - subtraction, ["17"] = income + adjustment, ["18"] = standard,
             ["19"] = basis, ["31"] = regular, ["32"] = credit, ["33"] = liability, ["35"] = liability,
             ["47"] = 0, ["48"] = liability, ["64"] = liability, ["71"] = caWithheld, ["78"] = caPaid,
             ["91"] = 0, ["92"] = 0, ["93"] = caPaid, ["95"] = caPaid
         };
+        if (subtraction > 0) state["14"] = subtraction;
         if (addition > 0) state["16"] = addition;
         if (payments.California > 0) state["72"] = caEstimated;
         if (caPaid >= liability) state["97"] = state["99"] = state["115"] = caPaid - liability;
@@ -316,7 +323,7 @@ public static partial class ReturnForms2026
         {
             if (markers.Length != 1 || !markers[0].StartsWith(EntityWitness, StringComparison.Ordinal)) throw Invalid();
             string row = markers[0][EntityWitness.Length..];
-            annualRows = ScheduleRows(ref row, "annual", explicitZero: true);
+            annualRows = ScheduleRows(ref row, "annual", zeroCount: 1);
             operatingRows = ScheduleRows(ref row, "other");
             paymentRows = ScheduleRows(ref row, "ftb");
             books = ScheduleRows(ref row, "books");
@@ -381,18 +388,33 @@ public static partial class ReturnForms2026
             .Concat(childLimits == null ? [] : new[] { "2441", "CA3506" })
             .Concat(childLimits != null || multipleJobs ? new[] { "S3" } : [])
             .Where(kind => !originals.ContainsKey(kind)).ToDictionary(kind => kind, Original);
-        var assembly = JsonSerializer.Deserialize<JsonElement>(ReadSource(source, "assembly.json"))
-            .GetProperty(business ? "business" : "personal");
-        // Include page artwork only for a possible split. Bank details never
-        // enter the interview packet or the editable form collection.
-        byte[]? splitPlan = null;
+        var assemblies = JsonSerializer.Deserialize<JsonElement>(ReadSource(source, "assembly.json"));
+        var assembly = assemblies.GetProperty(business ? "business" : "personal");
+        // The household can check a private member set against the same pinned
+        // originals. These blank forms never enter the household print order.
+        var memberEarnings = order?.Earnings.Select(SignedWhole).ToArray() ?? [];
+        var memberTemplates = memberEarnings.Any(net => net > 0)
+            ? new
+            {
+                originals = new[] { "federal", "california" }.Select(scope =>
+                    assembly.GetProperty("memberMatch").GetProperty(scope).GetString() ?? throw Invalid())
+                    .ToDictionary(kind => kind, Original),
+                memberReceipts = assemblies.GetProperty("business").GetProperty("memberReceipts"),
+                businessActivity = assemblies.GetProperty("business").GetProperty("businessActivity"),
+                obligations = assemblies.GetProperty("business").GetProperty("obligations"),
+                qbiRows = JsonSerializer.Deserialize<JsonElement>(ReadSource(source, "partnership.json"))
+                    .GetProperty("attachmentRows").GetProperty("qbi")
+            } : null;
+        // Embed the blank split form separately from the ordinary originals.
+        // Deposit instructions are entered only in the user's offline guide.
+        OriginalForm? splitOriginal = null;
         if (!business)
         {
             var deposit = assembly.GetProperty("deposit");
             var us = deposit.GetProperty("federal");
             // A care credit or excess withholding can turn an original balance into a refund.
             if (multipleJobs || childLimits != null || lines["1040"].GetValueOrDefault("35a") >= 2 * deposit.GetProperty("minimum").GetInt32())
-                splitPlan = Encoding.UTF8.GetBytes(ReadSource(source, us.GetProperty("split").GetString() + ".plan.json"));
+                splitOriginal = Original(us.GetProperty("split").GetString() ?? throw Invalid());
         }
         // Vouchers are never part of a return or a member copy. The private review can
         // change the final balance, so supply the applicable templates independently.
@@ -411,14 +433,21 @@ public static partial class ReturnForms2026
         }
         var data = JsonSerializer.Serialize(new
         {
-            payments, vouchers, partnershipReview, assembly, splitPlan, supplemental, childLimits,
+            payments, vouchers, partnershipReview, assembly, splitOriginal, supplemental, childLimits,
             socialWageCap = Limits.SeWageCap,
             rentalAllowanceStart = Limits.PassiveCeiling - Limits.PassiveMaximum / Limits.PassiveRate,
             stateOnlyScheduleA = lines.TryGetValue("A", out var scheduleA) &&
                 scheduleA["17"] <= (sheets.First(x => x.Kind == "1040").Get("status") == 2 ? Limits.JointStandard : Limits.SingleStandard),
             prepayments = evidence?.Payments, llcPayments, originals, statements, operatingCosts, basis = order?.Basis ?? [], assets = order?.Assets ?? [],
+            lossRecords = order?.LossRecords ?? [],
             caseTitle = title, business, members, properties = order?.Properties ?? [], owners = order?.Owners ?? [],
             serviceShares = order?.Services ?? [], annualShares = order?.Annual ?? [],
+            differingPrior = order != null && !order.Prior.SequenceEqual(order.StatePrior),
+            differingBasis = order != null && order.Basis.Any(b => b != null && b.Opening != b.StateOpening),
+            linkedQbi = order?.LinkedQbi == true,
+            rentalQbi = order?.RentalQbi ?? [],
+            memberTemplates, memberEarnings,
+            memberGross = order?.QbiGross.Select(row => Whole(row.Split(':')[2])).ToArray() ?? [],
             qualified = order?.Qualified ?? 0, joint = !business && sheets.Single(x => x.Kind == "1040").Get("status") == 2,
             interestPayers = bank?.Payers ?? [],
             kids = evidence?.Children ?? 0, jobs = evidence?.Jobs ?? [], lines,
@@ -443,22 +472,38 @@ public static partial class ReturnForms2026
             using var dependents = new StreamReader(TransferResource("dependents.js"));
             using var residence = new StreamReader(TransferResource("residence.js"));
             using var partnerNotice = new StreamReader(TransferResource("partner-notice.js"));
+            using var cashMethod = new StreamReader(TransferResource("cash.js"));
+            using var activity = new StreamReader(TransferResource("activity.js"));
             using var receipts = new StreamReader(TransferResource("receipts.js"));
             using var social = new StreamReader(TransferResource("social.js"));
             using var installments = new StreamReader(TransferResource("installments.js"));
             using var renter = new StreamReader(TransferResource("renter.js"));
+            using var businessFiling = new StreamReader(TransferResource("partnership-filing.js"));
+            using var paperGuide = new StreamReader(TransferResource("paper.js"));
             using var paymentGuide = new StreamReader(TransferResource("payments.js"));
+            using var obligations = new StreamReader(TransferResource("obligations.js"));
+            using var memberBasis = new StreamReader(TransferResource("member-basis.js"));
+            using var memberMatch = new StreamReader(TransferResource("member-match.js"));
+            using var originalsGuide = new StreamReader(TransferResource("originals.js"));
             var html = template.ReadToEnd().Replace("__OFFLINE_PDF__", writer.ReadToEnd(), StringComparison.Ordinal)
+                .Replace("__OFFLINE_OBLIGATIONS__", obligations.ReadToEnd(), StringComparison.Ordinal)
+                .Replace("__MEMBER_BASIS__", memberBasis.ReadToEnd(), StringComparison.Ordinal)
+                .Replace("__MEMBER_MATCH__", memberMatch.ReadToEnd(), StringComparison.Ordinal)
+                .Replace("__OFFLINE_ORIGINALS__", originalsGuide.ReadToEnd(), StringComparison.Ordinal)
                 .Replace("__OFFLINE_SETTLEMENT__", settlement.ReadToEnd(), StringComparison.Ordinal)
                 .Replace("__OFFLINE_CARE__", care.ReadToEnd(), StringComparison.Ordinal)
                 .Replace("__OFFLINE_MINIMUM_TAX__", minimum.ReadToEnd(), StringComparison.Ordinal)
                 .Replace("__OFFLINE_DEPENDENTS__", dependents.ReadToEnd(), StringComparison.Ordinal)
                 .Replace("__OFFLINE_RESIDENCE__", residence.ReadToEnd(), StringComparison.Ordinal)
                 .Replace("__OFFLINE_PARTNER_NOTICE__", partnerNotice.ReadToEnd(), StringComparison.Ordinal)
+                .Replace("__OFFLINE_CASH__", cashMethod.ReadToEnd(), StringComparison.Ordinal)
+                .Replace("__OFFLINE_BUSINESS_ACTIVITY__", activity.ReadToEnd(), StringComparison.Ordinal)
                 .Replace("__OFFLINE_MEMBER_RECEIPTS__", receipts.ReadToEnd(), StringComparison.Ordinal)
                 .Replace("__OFFLINE_SOCIAL_SECURITY__", social.ReadToEnd(), StringComparison.Ordinal)
                 .Replace("__OFFLINE_INSTALLMENTS__", installments.ReadToEnd(), StringComparison.Ordinal)
                 .Replace("__OFFLINE_RENTER__", renter.ReadToEnd(), StringComparison.Ordinal)
+                .Replace("__OFFLINE_PARTNERSHIP_FILING__", businessFiling.ReadToEnd(), StringComparison.Ordinal)
+                .Replace("__OFFLINE_PAPER__", paperGuide.ReadToEnd(), StringComparison.Ordinal)
                 .Replace("__OFFLINE_PAYMENTS__", paymentGuide.ReadToEnd(), StringComparison.Ordinal)
                 .Replace("__OFFLINE_REFUND__", refund.ReadToEnd(), StringComparison.Ordinal)
                 .ReplaceLineEndings("\n");

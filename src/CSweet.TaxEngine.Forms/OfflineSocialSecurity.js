@@ -77,7 +77,7 @@ const SocialSecurity=(()=>{
         withheld+=group.withheld;
       }
       const se=data.lines["SE-"+owner];
-      if(se && se["8a"]!==dollars(wages))
+      if(se && se["6"]!==undefined && se["8a"]!==dollars(wages))
         throw Error("Schedule SE for "+(owner==="primary"?"you":"your spouse")+" disagrees with boxes 3 and 7. Correct the W-2 recipients or the wage total in TaxPrep and regenerate the kit.");
       if(withheld>cap && wages<=base)
         throw Error("Review payroll rounding separately. Covered wages do not exceed the wage base.");

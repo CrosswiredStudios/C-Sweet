@@ -58,6 +58,19 @@ class Rollover(unittest.TestCase):
         self.assertIn("1 entry | 1 entry | Verify unchanged inputs", result)
         self.assertIn("absent | `wage-v2` | Check new flow", result)
 
+    def test_member_import_and_qbi_workflows_are_separate_and_bound_to_rules(self):
+        path = self.rules.parent / "MemberWorkflows.json"
+        row = dict(Year=2025, RulesRevision=2, Projection="ca-ordinary-1065", Qbi="single-business-per-filer")
+        path.write_text(json.dumps([dict(row, CashDistributions={"Method": "partner-services-v1"}), dict(row, Year=2026, Qbi=None)]))
+        report = self.report()
+        self.assertIn("`ca-ordinary-1065` | `ca-ordinary-1065` | Verify unchanged inputs", report)
+        self.assertIn("`single-business-per-filer` | absent | Review for 2026", report)
+        self.assertIn("`partner-services-v1` | absent | Review for 2026", report)
+        for records in ([row, row], [dict(row, RulesRevision=1)]):
+            path.write_text(json.dumps(records))
+            with self.assertRaises(ValueError):
+                self.report()
+
     def test_wrong_year_in_companion_or_standalone_draft(self):
         path = self.forms / "2026.json"
         data = json.loads(path.read_text())

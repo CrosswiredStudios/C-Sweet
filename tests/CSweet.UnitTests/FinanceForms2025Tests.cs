@@ -109,7 +109,7 @@ public sealed partial class BankAccountsRenderingTests
             Assert.False(schedule.TryGetProperty("11", out _));
         }
         Assert.Equal(extension == 0, root.GetProperty("supplemental").TryGetProperty("S3", out _));
-        Assert.NotEmpty(root.GetProperty("splitPlan").GetBytesFromBase64());
+        Assert.NotEmpty(root.GetProperty("splitOriginal").GetProperty("plan").GetBytesFromBase64());
         if (Environment.GetEnvironmentVariable("CSWEET_TEST_PACKET_DIR") is { Length: > 0 } folder)
             File.WriteAllBytes(Path.Combine(folder, $"official-{sample}.zip"), output);
     }
@@ -174,6 +174,10 @@ public sealed partial class BankAccountsRenderingTests
     public void Finance2025OfficialKitUsesOriginalFormsAndOfflineInputs(string sample, int count)
     {
         var reply = Reply2025(sample);
+        if (sample == "family25") reply = LiveWageReply(sample, reply);
+        // The corrected entry journey and two-photo journey must reach the identical forms payload.
+        if (sample == "single25" && Environment.GetEnvironmentVariable("CSWEET_TEST_PACKET_DIR") is { Length: > 0 })
+            Assert.Equal(reply, FormReply("entry-final25", ""));
         var bytes = ReturnForms2026.CreateOfficialTransfer("personal 2025", reply);
         using var zip = new ZipArchive(new MemoryStream(bytes));
         Assert.Equal(count, zip.Entries.Count);
@@ -194,6 +198,9 @@ public sealed partial class BankAccountsRenderingTests
         Assert.Contains("MinimumTax.mount(", page);
         Assert.Contains("TaxRefund.mount(", page);
         Assert.Contains("TaxPayments.mount(", page);
+        Assert.Contains("PaperReview.mount(", page);
+        Assert.DoesNotContain("__OFFLINE_PAPER__", page);
+        Assert.Contains("Print private checklist", page);
         Assert.Contains("TaxResidence.mount(", page);
         Assert.Contains("RenterCredit.mount(", page);
         Assert.Contains("Installments.mount(", page);
@@ -201,7 +208,8 @@ public sealed partial class BankAccountsRenderingTests
         Assert.DoesNotContain("__OFFLINE_RESIDENCE__", page);
         Assert.DoesNotContain("__OFFLINE_RENTER__", page);
         Assert.DoesNotContain("__OFFLINE_PAYMENTS__", page);
-        Assert.Contains("TaxPdf.bundle(data,docs,attachments)", page);
+        Assert.Contains("settlement.entityFilings=memberFiling.read()", page);
+        Assert.Contains("TaxPdf.bundle(settlement,docs,attachments)", page);
         const string json = "<script type=\"application/json\" id=\"source\">";
         using var data = System.Text.Json.JsonDocument.Parse(page.Split(json)[1].Split("</script>")[0]);
         Assert.Equal(new[] { "1040V", "CA3582" }, data.RootElement.GetProperty("vouchers").EnumerateObject().Select(p => p.Name));
@@ -217,6 +225,13 @@ public sealed partial class BankAccountsRenderingTests
         Assert.Contains("TaxPdf.printCopy(data,group)", page);
         var assembly = data.RootElement.GetProperty("assembly");
         Assert.Equal(2025, assembly.GetProperty("year").GetInt32());
+        var postal = assembly.GetProperty("postal");
+        Assert.Equal("original-resident-usps-v1", postal.GetProperty("method").GetString());
+        Assert.Equal("CA", postal.GetProperty("state").GetString());
+        Assert.Equal(new[] { "1040", "CA540" },
+            postal.GetProperty("forms").EnumerateArray().Select(r => r.GetProperty("form").GetString()));
+        Assert.Equal(new[] { "37", "114" },
+            postal.GetProperty("forms").EnumerateArray().Select(r => r.GetProperty("line").GetString()));
         var residence = assembly.GetProperty("residence");
         Assert.Equal(2024, residence.GetProperty("priorYear").GetInt32());
         var rent = residence.GetProperty("renter");
@@ -251,8 +266,15 @@ public sealed partial class BankAccountsRenderingTests
         var deposit = assembly.GetProperty("deposit");
         Assert.Equal(3, deposit.GetProperty("federal").GetProperty("count").GetInt32());
         Assert.Equal(2, deposit.GetProperty("california").GetProperty("count").GetInt32());
-        var split = data.RootElement.GetProperty("splitPlan");
-        using (var form = System.Text.Json.JsonDocument.Parse(split.GetBytesFromBase64()))
+        Assert.Equal("private-originals-v1", deposit.GetProperty("editable").GetString());
+        Assert.Equal("Federal-Copy", assembly.GetProperty("prepared").GetProperty("federalCopyFolder").GetString());
+        var split = data.RootElement.GetProperty("splitOriginal");
+        var bytes8888 = split.GetProperty("bytes").GetBytesFromBase64();
+        Assert.Equal(split.GetProperty("length").GetInt32(), bytes8888.Length);
+        Assert.True(bytes8888.AsSpan().StartsWith("%PDF-"u8));
+        Assert.Null(zip.GetEntry("8888.pdf"));
+        Assert.False(data.RootElement.GetProperty("originals").TryGetProperty("8888", out _));
+        using (var form = System.Text.Json.JsonDocument.Parse(split.GetProperty("plan").GetBytesFromBase64()))
         {
             var pages8888 = form.RootElement.GetProperty("print").GetProperty("pages");
             Assert.Equal(3, pages8888.GetArrayLength());

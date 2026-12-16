@@ -1,3 +1,4 @@
+using CSweet.TaxEngine.Calculations;
 using System.Text.RegularExpressions;
 using Limits = CSweet.TaxEngine.Forms.TaxLimits2025;
 
@@ -17,17 +18,26 @@ public static partial class ReturnForms2026
     }
 
     private sealed record ActivityOrder(string[] Properties, string[] Owners, int Qualified, bool WithLosses,
-        string[] Buildings, string[] Earnings, ServiceShare?[] Services, int[] Annual, int[] Prior, PartnerBasis?[] Basis)
+        string[] Buildings, string[] Earnings, ServiceShare?[] Services, int[] Annual, int[] Prior, int[] StatePrior, string[] StateAllocation, PartnerBasis?[] Basis, string[] QbiGross, bool[] RentalQbi, bool LinkedQbi)
     {
         internal List<RentalAsset> Assets { get; } = [];
+        internal List<LossRecord> LossRecords { get; } = [];
+        internal int AnnualIncomeChange => Annual.Index().Sum(p => Basis[p.Index] is { Nonpassive: false } b
+            ? (int)b.Adjustment.Income : p.Item);
 
         internal static ActivityOrder Read(string line)
         {
+            var direct = ScheduleRows(ref line, "qbiMembers");
+            var decisions = ScheduleRows(ref line, "qbiRent");
+            var gross = ScheduleRows(ref line, "qbiGross");
             var annual = ScheduleRows(ref line, "annual");
             var basis = ScheduleRows(ref line, "basis");
             var balances = ScheduleRows(ref line, "prior");
+            var allocation = ScheduleRows(ref line, "caLoss");
             var services = ScheduleRows(ref line, "services");
-            var earnings = ScheduleRows(ref line, "earn");
+            // A reviewed exempt member can have a nonpassive loss and zero SE earnings.
+            var earnings = ScheduleRows(ref line, "earn",
+                zeroCount: basis.Any(b => b.EndsWith(":active", StringComparison.Ordinal)) ? basis.Length : 0);
             var buildings = ScheduleRows(ref line, "build");
             bool losses = line.EndsWith("|pal", StringComparison.Ordinal);
             if (losses) line = line[..^4];
@@ -35,8 +45,26 @@ public static partial class ReturnForms2026
                 count[0] is < '0' or > '5' || (rentals.Length == 0 && shares.Length == 0)) throw Invalid();
             var properties = Aliases(rentals, 3);
             var owners = Aliases(shares, 4, true);
+            bool[] qualifiedRentals = [];
+            if (decisions.Length != 0)
+            {
+                if (decisions.Length != properties.Length || balances.Length != 0 || basis.Length != 0) throw Invalid();
+                qualifiedRentals = decisions.Select((row, i) => row == properties[i] + ":162" ? true :
+                    row == properties[i] + ":no" ? false : throw Invalid()).ToArray();
+                if (!qualifiedRentals.Contains(true)) throw Invalid();
+            }
+            // The direct marker is emitted only for a confirmed Statement A
+            // review. Do not infer a link from the number or sum of rows.
+            if (direct.Length != 0 && (!direct.SequenceEqual(owners) || decisions.Length != 0 ||
+                gross.Length != 0 || basis.Length != 0 || balances.Length != 0)) throw Invalid();
+            bool linkedQbi = gross.Length != 0 || decisions.Length != 0 || direct.Length != 0;
+            if (gross.Length != 0 && gross.Length != owners.Length ||
+                linkedQbi &&
+                (owners.Length + qualifiedRentals.Count(v => v) != count[0] - '0' ||
+                 owners.Select(x => x.Split(':')[0]).Distinct().Count() != owners.Length)) throw Invalid();
             var names = properties.Concat(owners).ToArray();
             var prior = new int[names.Length];
+            var statePrior = new int[names.Length];
             if (balances.Length != 0)
             {
                 if (!losses || balances.Length != names.Length) throw Invalid();
@@ -44,14 +72,18 @@ public static partial class ReturnForms2026
                 {
                     string prefix = names[i] + ":";
                     if (!row.StartsWith(prefix, StringComparison.Ordinal) ||
-                        row[prefix.Length..].Split(':') is not [var federal, var california] ||
-                        federal != california) throw Invalid();
+                        row[prefix.Length..].Split(':') is not [var federal, var california]) throw Invalid();
                     prior[i] = Whole(federal);
+                    statePrior[i] = Whole(california);
                 }
-                if (prior.All(n => n == 0)) throw Invalid();
+                if (prior.All(n => n == 0) && statePrior.All(n => n == 0)) throw Invalid();
             }
+            var sharesByMember = AnnualMemberShares(annual, owners);
+            var limits = ReadBasis(basis, owners, sharesByMember);
+            bool separate = !prior.SequenceEqual(statePrior) || limits.Any(b => b is { Separate: true });
+            if ((separate && losses) != (allocation.Length > 0)) throw Invalid();
             return new(properties, owners, count[0] - '0', losses, buildings, earnings, ServiceShare.Read(services, owners),
-                AnnualMemberShares(annual, owners, losses), prior, ReadBasis(basis, owners));
+                sharesByMember, prior, statePrior, allocation, limits, gross, qualifiedRentals, linkedQbi);
         }
     }
 
@@ -105,7 +137,7 @@ public static partial class ReturnForms2026
             values["25"] = "ABC".Sum(c => values.GetValueOrDefault(c + "22"));
             values["26"] = values["24"] - values["25"];
         }
-        decimal passive = 0, active = 0, released = 0;
+        decimal passive = 0, active = 0, released = 0, activeLoss = 0;
         foreach (char col in "ABCD".Take(order.Owners.Length))
         {
             string row = "P" + col;
@@ -113,23 +145,28 @@ public static partial class ReturnForms2026
             var basis = order.Basis[col - 'A'];
             if (basis != null ? h != 0 || k != 0 : (h == 0) == (k == 0)) throw Invalid();
             int prior = order.Prior[order.Properties.Length + col - 'A'];
-            decimal grossLoss = prior + (basis?.Admitted ?? 0);
+            bool nonpassive = basis?.Nonpassive == true;
+            decimal direct = Take(row + "i");
+            if (direct != (nonpassive ? basis!.Loss : 0) ||
+                nonpassive && (prior != 0 || order.StatePrior[order.Properties.Length + col - 'A'] != 0)) throw Invalid();
+            decimal grossLoss = prior + (nonpassive ? 0 : basis?.Admitted ?? 0);
             decimal allowed = Take(row + "g");
-            if (grossLoss > 99999999 || allowed > grossLoss || prior > 0 && k > 0) throw Invalid();
+            if (grossLoss > 99999999 || allowed > grossLoss || (prior > 0 || order.StatePrior[order.Properties.Length + col - 'A'] > 0) && k > 0) throw Invalid();
             released += allowed;
-            values[row + "i"] = 0;
+            activeLoss += direct;
             passive += h;
             active += k;
         }
-        decimal income = values.GetValueOrDefault("26") + passive + active - released;
+        decimal income = values.GetValueOrDefault("26") + passive + active - released - activeLoss;
         if (order.Owners.Length > 0)
         {
             values["29ah"] = passive;
             values["29ak"] = active;
-            values["29bg"] = values["31"] = released;
-            values["29bi"] = 0;
+            values["29bg"] = released;
+            values["29bi"] = activeLoss;
+            values["31"] = released + activeLoss;
             values["30"] = passive + active;
-            values["32"] = passive + active - released;
+            values["32"] = passive + active - released - activeLoss;
             values["41"] = income;
         }
         Exact(e, values);
@@ -148,11 +185,75 @@ public static partial class ReturnForms2026
             if (q.Values.Count != order.Qualified + 16 || !q.HasAny("B" + order.Qualified) ||
                 q.Values.Keys.Any(k => !Regex.IsMatch(k, @"\A(B[1-5]|[2-9]|1[0-7])\z")) ||
                 q.Values.Any(p => p.Value != decimal.Truncate(p.Value))) throw Invalid();
+            if (order.QbiGross.Length != 0) VerifyQbiAllocation(order, q, result);
+            if (order.LinkedQbi) VerifyLinkedQbi(order, q, values, result);
             deduction = q.Cost("15");
             result["8995"] = q.Values;
         }
         if (income > 1000000 || deduction > 1000000) throw Invalid();
         return ((int)income, (int)deduction);
+    }
+
+    // Imported trades precede the chosen properties in Form 8995 line 1 order.
+    // With no prior suspensions the only current rental loss that may enter QBI
+    // is the amount Schedule E actually allows this year.
+    private static void VerifyLinkedQbi(ActivityOrder order, Sheet q, Dictionary<string, decimal> e,
+        Dictionary<string, Dictionary<string, decimal>> forms)
+    {
+        var filers = new HashSet<string>();
+        foreach (var (i, owner) in order.Owners.Index())
+        {
+            string col = "P" + "ABCD"[i];
+            if (e[col + "k"] <= 0 || e[col + "h"] != 0) throw Invalid();
+            if (order.QbiGross.Length > 0) continue; // Checked by VerifyQbiAllocation.
+            string filer = owner.Split(':')[1];
+            if (!filers.Add(filer)) throw Invalid();
+            var ordinary = e[col + "k"] - (order.Services.ElementAtOrDefault(i)?.Payment ?? 0);
+            decimal adjustment = forms.TryGetValue("SE-" + filer, out var schedule) ? schedule["13"] : 0;
+            if (q.Get("B" + (i + 1)) != ordinary - adjustment) throw Invalid();
+        }
+        int row = order.Owners.Length;
+        foreach (var (i, include) in order.RentalQbi.Index())
+        {
+            if (!include) continue;
+            char col = "ABC"[i];
+            decimal amount = Math.Max(0, e[col + "21"]) - e.GetValueOrDefault(col + "22");
+            if (q.Get("B" + ++row) != amount) throw Invalid();
+        }
+    }
+
+    // The signed-off allocation is one-to-one with the Schedule E businesses.
+    // Rebuild every line 1 amount even if a swap would leave the household total unchanged.
+    private static void VerifyQbiAllocation(ActivityOrder order, Sheet q,
+        Dictionary<string, Dictionary<string, decimal>> forms)
+    {
+        if (order.Earnings.Length != order.Owners.Length) throw Invalid();
+        var groups = order.Owners.Index().GroupBy(x => x.Item.Split(':')[1]).ToArray();
+        if (groups.Length >= order.Owners.Length) throw Invalid();
+        foreach (var group in groups)
+        {
+            var members = group.ToArray();
+            var weights = new int[members.Length];
+            for (int j = 0; j < members.Length; j++)
+            {
+                var (i, owner) = members[j];
+                var prefix = owner + ":";
+                var row = order.QbiGross[i];
+                if (!row.StartsWith(prefix, StringComparison.Ordinal)) throw Invalid();
+                weights[j] = Whole(row[prefix.Length..]);
+                int net = Whole(order.Earnings[i]);
+                if (net <= 0 || net > weights[j]) throw Invalid();
+            }
+            if (!forms.TryGetValue("SE-" + group.Key, out var schedule) ||
+                !schedule.TryGetValue("13", out var deduction)) throw Invalid();
+            var shares = MemberDeduction.Allocate((int)deduction, weights) ?? throw Invalid();
+            for (int j = 0; j < members.Length; j++)
+            {
+                int i = members[j].Index;
+                int ordinary = order.Services.ElementAtOrDefault(i)?.Ordinary ?? Whole(order.Earnings[i]);
+                if (q.Get("B" + (i + 1)) != ordinary - shares[j]) throw Invalid();
+            }
+        }
     }
 
     private static decimal[][] MemberTerms(string[] raw, int count)

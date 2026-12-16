@@ -64,10 +64,32 @@ def workflow_rows(base, target):
         yield f"| {name} | {label(before, name)} | {label(after, name)} | {review} |"
 
 
+def member_workflows(path, year, revision):
+    """Show agent-side K-1 and Form 8995 options beside the offline flows."""
+    if not path.is_file():
+        return {}
+    rows = json.loads(path.read_text(encoding="utf-8"))
+    matches = [row for row in rows if row["Year"] == year]
+    if not matches:
+        return {}
+    row = matches[0]
+    if len(matches) != 1 or row["RulesRevision"] != revision:
+        raise ValueError(f"Check the member workflow for {year} against rule revision {revision}")
+    summary = {f"TaxPrep · `{label}`": {"method": row[key]}
+            for key, label in [("Projection", "K-1 import"), ("Qbi", "Form 8995 from Statements A")]
+            if row[key] is not None}
+    if cash := row.get("CashDistributions"):
+        summary["TaxPrep · `K-1 box 19 cash`"] = {"method": cash["Method"]}
+    if rental := row.get("RentalQbi"):
+        summary["TaxPrep · `Schedule E to Form 8995`"] = {"method": rental["Method"]}
+    return summary
+
+
 def edition(root, agent, year):
     forms = root / "scripts/return-forms"
     profile = read(forms / f"{year}.json", year)
-    rules = read(agent / f"src/CSweet.Agent.Finance.TaxPrep/Rules/{year}.json", year)
+    source = agent / "src/CSweet.Agent.Finance.TaxPrep"
+    rules = read(source / f"Rules/{year}.json", year)
     if rules["Stage"] != "review":
         raise ValueError("Compare candidates with TaxPrep's tax-edition.py first")
     # Compare logical roles. The same state table can use a new filename.
@@ -88,7 +110,8 @@ def edition(root, agent, year):
     return {
         "year": year, "forms": profile["Revision"], "rules": rules["Revision"],
         "flow": state, "kit": (resources / f"OfficialTransfer{year}.bin").is_file(),
-        "workflows": workflows(profile, year),
+        "workflows": workflows(profile, year) | member_workflows(
+            source / "MemberWorkflows.json", year, rules["Revision"]),
         "Source IDs": set(docs),
         "Form mappings": set(profile["Fields"]),
         "Forms configuration": set(profile) - {"Year", "Schema", "Revision", "Tables", "Sources", "Attachments", "Fields"},

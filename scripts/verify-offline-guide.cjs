@@ -2,12 +2,21 @@
 // Playwright and Chromium are optional developer dependencies.
 "use strict";
 const assert = require("node:assert/strict");
-const {readFile} = require("node:fs/promises");
+const {readFile,writeFile} = require("node:fs/promises");
 const {pathToFileURL} = require("node:url");
 const {chromium} = require(process.env.CSWEET_TEST_PLAYWRIGHT || "playwright");
 
+// The synthetic LLC walkthrough clicks dozens of download buttons in rapid
+// succession. Space out bursts so Chromium can accept each download. Never
+// retry a missed click or skip an expected document.
+const downloads=[];
 async function download(page, button, filename) {
+    if(downloads.length===8) {
+        const delay=1100-(performance.now()-downloads.shift());
+        if(delay>0) await new Promise(resolve=>setTimeout(resolve,delay));
+    }
     const [download] = await Promise.all([page.waitForEvent("download"), button.click()]);
+    downloads.push(performance.now());
     assert.equal(download.suggestedFilename(), filename);
     try {
         return await readFile(await download.path());
@@ -27,6 +36,127 @@ async function saveForm(page,id,pdf=false) {
         return bytes;
     }
     return bytes.toString("utf8");
+}
+
+async function verifyPrepared(page,business,reference=null) {
+    const box=page.locator("#preparedReturns"), approve=box.locator("input[type=checkbox]"), save=box.locator("button");
+    const confirm=async dest=>{
+        assert(await save.isDisabled());
+        await approve.first().check();
+        assert(await save.isDisabled());
+        await approve.last().check();
+        const file=await download(page,save,"2025-"+dest+"-filled.zip");
+        assert(file.includes("START.txt") && !file.includes("-review.pdf") && !file.includes(".xfdf"));
+        assert(await save.isDisabled() && !(await approve.first().isChecked()));
+        return file;
+    };
+    const check=box.locator("#compareFilled"), input=check.locator("input"), status=check.locator("[aria-live]");
+    async function compare(buffer,pattern) {
+        assert(await input.isDisabled());
+        await approve.first().check();
+        assert(await input.isDisabled());
+        await approve.last().check();
+        await input.setInputFiles({name:"PRIVATE.zip",mimeType:"application/zip",buffer});
+        await status.filter({hasText:pattern}).waitFor();
+        assert(!/PRIVATE|123456789|123-45-6789/.test(await status.innerText()));
+        assert.equal(await input.inputValue(),"");
+        assert(await save.isDisabled() && await input.isDisabled());
+        assert(!(await approve.first().isChecked()) && !(await approve.last().isChecked()));
+    }
+    const file=await confirm(business?"LLC":"personal");
+    await check.locator("summary").click();
+    const damaged=Buffer.from(file);
+    damaged[damaged.indexOf("START.txt")+10]^=1;
+    await compare(damaged,/Saved set differs/);
+    await compare(file,/Saved set matches this review/);
+    // Reconcile the scripted browser interview with the numbered PDFs
+    // independently checked by verify_household_2025, not just its own save.
+    if(reference) await compare(reference,/Saved set matches this review/);
+    assert(file.includes(business?"Federal/001-1065.pdf":"Federal/001-1040.pdf"));
+    assert(file.includes(business?"California/001-CA568.pdf":"California/001-CA540.pdf"));
+    if(!business) {
+        for(const key of ["4562-A","4562-B","E","8995","SE-primary","SE-spouse"]) assert(file.includes("-"+key+".pdf"));
+        assert(file.includes("Federal copy required."));
+        for(const key of ["1040","4562-A","4562-B","E","8995","SE-primary","SE-spouse"]) {
+            assert(new RegExp("Federal-Copy/[0-9]{3}-"+key+"[.]pdf").test(file.toString("latin1")));
+        }
+        return;
+    }
+    assert(file.includes("applicable waiver") && file.includes("-StatementA-02.pdf"));
+    assert(!file.includes("Member/") && !file.includes("K3Notice"));
+    await approve.first().check();
+    await approve.last().check();
+    await box.locator("select").selectOption("K1-01");
+    assert(!(await approve.first().isChecked()));
+    const member=await confirm("K1-01");
+    await compare(file,/Saved set differs/);
+    await compare(member,/Saved set matches/);
+    for(const key of ["K1-01","CAK1-01","StatementA-01","ObligationX-01","CAReceipts-01"]) assert(member.includes("-"+key+".pdf"));
+    for(const key of ["-02.pdf","-1065.pdf","-CA568.pdf","ScheduleK-","north@example.org"]) assert(!member.includes(key));
+    for(const key of ["K1Guide","CAK1Guide","K3Notice"]) assert(member.includes("Member/"+key+"-01.pdf"));
+    assert(member.includes("Deliver the enclosed Schedule K-3 notice"));
+    await box.locator("select").selectOption("K1-02");
+    assert.equal(await status.innerText(),"");
+    await compare(member,/Saved set differs/);
+    const second=await confirm("K1-02");
+    await compare(second,/Saved set matches/);
+    for(const key of ["K1Guide","CAK1Guide"]) assert(second.includes("Member/"+key+"-02.pdf"));
+    assert(!second.includes("-01.pdf") && !second.includes("K3Notice"));
+    assert(second.includes("Schedule K-3 notice previously received"));
+}
+
+async function verifyOriginals(page,business,identified) {
+    const panel=page.locator("#originals");
+    for(const code of ["US","CA"]) {
+        const packet=await download(page,panel.locator('[data-region="'+code+'"]'),
+            "2025-"+(business?"LLC":"personal")+"-"+code+"-originals.zip");
+        assert.equal(packet.readUInt32LE(0),0x04034b50);
+        assert(packet.includes("START.txt"));
+        assert(packet.includes(identified?"Includes private details":"Identity omitted"));
+        const first=business?(code==="US"?"1065":"CA568"):(code==="US"?"1040":"CA540");
+        for(const ext of ["pdf","xfdf"]) assert(packet.includes("001-"+first+"/"+first+"."+ext));
+        if(business) assert(!packet.includes(code==="US"?"/CAK1-01.":"/K1-01."));
+        else for(const copy of ["4562-A","4562-B"]) assert(packet.includes("/"+copy+".xfdf"));
+    }
+    const doc=business?"K1-01":"4562-A";
+    const data=await saveForm(page,doc);
+    await panel.locator("#compareSaved summary").click();
+    const select=panel.locator("#compareSaved select"), file=panel.locator("#compareSaved input[type=file]");
+    await select.selectOption(doc);
+    const status=panel.getByRole("status");
+    async function compare(xml,pattern) {
+        await file.setInputFiles({name:"export.xfdf",mimeType:"application/vnd.adobe.xfdf",buffer:Buffer.from(xml)});
+        await page.waitForFunction(re=>new RegExp(re).test(document.querySelector("#originals [role=status]").textContent),
+            pattern.source);
+        assert.equal(await file.inputValue(),"");
+        assert(!/PRIVATE|123456789|123-45-6789/.test(await status.innerText()));
+    }
+    await compare(data,/identical to the original/);
+    await compare(data.replace("<fields>",'<fields>\n'),/expected values match/);
+    assert(!/Missing|Different|additional/.test(await status.innerText()));
+    await compare(data.replace(/<value>[^<]*<\/value>/,"<value>PRIVATE</value>"),/Different/);
+    await compare(data.replace(/<value>[^<]*<\/value>/,"<value/>"),/Missing or blank/);
+    await compare(data.replace("</fields>",'<field name="PRIVATE"><value>PRIVATE</value></field></fields>'),/1 additional/);
+    await compare(data.replace("</fields>","<field name='blank'></field></fields>"),/expected values match/);
+    assert(!/Missing|Different|additional/.test(await status.innerText()));
+    const fields=data.split("<fields>")[1].split("</fields>")[0];
+    await compare(data.replace("</fields>",fields+"</fields>"),/unmodified UTF-8/);
+    await compare('<!DOCTYPE xfdf SYSTEM "https://invalid.example/test">'+data,/unmodified UTF-8/);
+    await compare("x".repeat(1048577),/up to 1 MiB/);
+    await select.selectOption(business?"K1-02":"4562-B");
+    assert.equal(await status.innerText(),"");
+    await compare(data,/Different|Missing/);
+    if(!business) {
+        // PDFBox exports the numeric /Opt state, including "0" for a checked choice.
+        await select.selectOption("CA540");
+        const state=await saveForm(page,"CA540");
+        const label="<value>No use tax is owed.</value>";
+        assert(state.includes(label));
+        await compare(state.replace(label,"<value>0</value>"),/expected values match/);
+        assert(!/Missing|Different|additional/.test(await status.innerText()));
+        await compare(state.replace(label,"<value>1</value>"),/Different · noUseTax/);
+    }
+    await panel.locator("#compareSaved summary").click();
 }
 
 async function saveBundle(page,business,additional=0) {
@@ -57,6 +187,84 @@ async function savePrint(page,region,count,business=false) {
     return bytes;
 }
 
+async function federalPaperCounts(page,information) {
+    for(const [key,count] of Object.entries({income:1,information,employment:0,excise:0,other:0}))
+        await page.locator("#required-"+key).fill(String(count));
+}
+async function verifyPaperK1(page) {
+    const center=page.locator("#centerQuestion select"), review=page.locator("#review");
+    const panel=page.locator("#paperK1");
+    const plan=page.locator('#paperReview [data-form="1065"] select');
+    assert.equal(await panel.count(),0);
+    await center.selectOption("paper");
+    await federalPaperCounts(page,8);
+    await page.locator("#paperVerified").check();
+    await review.click();
+    assert.equal(await page.locator("#error").innerText(),"");
+    await plan.selectOption("required");
+    assert.equal(await panel.count(),0);
+    await plan.selectOption("below");
+    const dir=require("node:path").dirname(process.argv[2]);
+    const blank=await download(page,panel.locator("button").first(),"2025-K1-blank.pdf");
+    await writeFile(dir+"/paper-blank.pdf",blank);
+    const check=panel.locator("input"), button=panel.locator("button").last();
+    await check.first().check();
+    assert(await button.isDisabled());
+    await check.last().check();
+
+    // Never depend on a developer owning the licensed font. Only this synthetic
+    // page supplies a test face via the native browser font API.
+    await page.evaluate(()=>{
+        const native=window.FontFace;
+        window.restoreFace=()=>window.FontFace=native;
+        window.FontFace=function(family,source) {
+            window.requestedFace=source;
+            if(!window.testMode) throw Error();
+            const face=new native(family,'local("Arial")');
+            if(window.testMode==="hold") {
+                const load=face.load.bind(face);
+                face.load=()=>new Promise(resolve=>{window.finishLoad=()=>resolve(load());});
+            }
+            return face;
+        };
+    });
+    const unexpected=[];
+    const capture=file=>unexpected.push(file.suggestedFilename());
+    page.on("download",capture);
+    await button.click();
+    assert.match(await panel.getByRole("status").innerText(),/unavailable/);
+    assert.equal(await page.evaluate(()=>window.requestedFace),'local("HelveticaLTStd-Light")');
+    await page.evaluate(()=>window.testMode="hold");
+    await button.click();
+    await plan.selectOption("sent");
+    assert.equal(await panel.count(),0);
+    await page.evaluate(async()=>{window.finishLoad();await document.fonts.ready;});
+    await plan.selectOption("below");
+    assert(!await check.first().isChecked() && !await check.last().isChecked());
+    await check.first().check();
+    await check.last().check();
+    await page.evaluate(()=>{
+        window.testMode="test";
+        const proto=CanvasRenderingContext2D.prototype, measure=proto.measureText;
+        proto.measureText=function(value){return measure.call(this,value.repeat(100));};
+        window.restoreMetrics=()=>proto.measureText=measure;
+    });
+    await button.click();
+    await panel.getByRole("status").filter({hasText:"cannot print at the required size"}).waitFor();
+    await page.evaluate(()=>window.restoreMetrics());
+    page.off("download",capture);
+    assert.deepEqual(unexpected,[]);
+    const printed=await download(page,button,"2025-K1-private-print.pdf");
+    await writeFile(dir+"/paper-print.pdf",printed);
+    assert.equal(await page.evaluate(()=>{window.restoreFace();return document.fonts.size;}),0);
+    assert(!printed.includes(Buffer.from("123456789").toString("hex")));
+    for(const n of ["01","02"]) await writeFile(dir+"/paper-"+n+".xfdf",await saveForm(page,"K1-"+n));
+    await center.selectOption("electronic");
+    assert.equal(await panel.count(),0);
+    await review.click();
+    assert.equal(await page.locator("#error").innerText(),"");
+}
+
 async function verifyLlcPayment(page,sample) {
     const annual=sample==="annual-due25", kind=annual?"CA3522":"CA3588";
     const card=page.locator('#payments [data-form="CA568"]');
@@ -65,7 +273,7 @@ async function verifyLlcPayment(page,sample) {
     await page.locator("#personal").check();
     const fields=await page.locator("#identity input:visible, #identity select:visible").all();
     const values=["Test LLC","123 Demo","Fresno","93701","123456780","202500001234","Consulting","Design",
-        "541611","541611","2021-04-07","2022-06-08","cash","25000",
+        "541600","541600","2021-04-07","2022-06-08","cash","25000",
         "Partner One","1 Demo","Fresno","93701","123456789","manager",
         "Partner Two","2 Demo","Fresno","93701","234567890","otherMember"];
     assert.equal(fields.length,values.length);
@@ -75,14 +283,34 @@ async function verifyLlcPayment(page,sample) {
     }
     await page.locator("#review").click();
     assert.equal(await page.locator("#error").innerText(),"");
+    const filing=page.locator("#paperReview");
+    const ca=filing.locator('[data-form="CA568"]'), us=filing.locator('[data-form="1065"]');
+    assert.match(await us.innerText(),/item C/);
+    assert.match(await ca.innerText(),/questions I/);
+    assert.equal(await us.locator("select").count(),0);
+    const statePlan=ca.locator("select");
+    await statePlan.selectOption("waiver");
+    assert.doesNotMatch(await ca.innerText(),/94257-/);
+    if(annual) assert.match(await ca.innerText(),/separate annual tax/);
+    else assert.match(await ca.innerText(),/payment method/);
     await card.locator("summary").click();
     if(annual) assert.match(await card.innerText(),/2024 in the footer/);
     else {
         await card.locator("select").selectOption("paper");
         assert.match(await card.innerText(),/waiver/);
         assert.equal(await card.locator("button").count(),0);
+        await verifyMailChecks(ca,"94257-0501");
+        await card.locator("select").selectOption("paid");
+        assert.doesNotMatch(await ca.innerText(),/94257-/);
+        await verifyMailChecks(ca,"94257-0500");
+        await statePlan.selectOption("sent");
+        assert.match(await ca.innerText(),/Do not file again/);
+        assert.doesNotMatch(await ca.innerText(),/94257-/);
+        await statePlan.selectOption("waiver");
     }
     await card.locator("select").selectOption(annual?"check":"efile");
+    assert.doesNotMatch(await ca.innerText(),/94257-/);
+    if(!annual) assert.match(await ca.innerText(),/e-filed return/);
     const button=card.locator("button"), confirmed=card.locator("input[type=checkbox]");
     await confirmed.check();
     await button.click();
@@ -98,8 +326,112 @@ async function verifyLlcPayment(page,sample) {
     await card.locator("select").selectOption("online");
     assert.equal(await phone.count(),0);
     assert.equal(await card.locator("button").count(),0);
+    const center=page.locator("#centerQuestion select");
+    await center.selectOption("paper");
+    assert.equal(await us.count(),0);
+    assert.match(await page.locator("#federalPaperBasis").innerText(),/10-point Helvetica Light Standard/);
+    const status=page.locator("#federalPaperBasis [role=status]");
+    const verifiedOffice=page.locator("#paperVerified"), waiver=page.locator("#irsWaiver");
+    assert(await verifiedOffice.isDisabled());
+    await federalPaperCounts(page,9);
+    assert.match(await status.innerText(),/10 required returns during 2025 .*E-filing required/);
+    assert(await verifiedOffice.isDisabled());
+    await page.locator("#review").click();
+    assert(await page.locator("#result").isHidden());
+    assert.equal(await us.count(),0);
+    await page.locator("#required-information").fill("8");
+    assert.match(await status.innerText(),/9 required returns during 2025 .*Below both/);
+    await verifiedOffice.check();
+    await page.locator("#review").click();
+    assert.equal(await page.locator("#error").innerText(),"");
+    const federal=us.locator("select");
+    assert.equal(await statePlan.inputValue(),"");
+    await federal.selectOption("required");
+    assert.doesNotMatch(await us.innerText(),/84201-/);
+    await federal.selectOption("below");
+    assert.match(await us.innerText(),/10-point Helvetica Light Standard/);
+    await verifyMailChecks(us,"84201-0011");
+    assert.equal(await federal.locator('option[value="waiver"]').count(),0);
+    await page.locator("#required-employment").fill("1");
+    assert(await page.locator("#result").isHidden());
+    assert(!await verifiedOffice.isChecked());
+    assert(await verifiedOffice.isDisabled());
+    assert.equal(await us.count(),0);
+    await waiver.check();
+    assert(!await verifiedOffice.isChecked());
+    await verifiedOffice.check();
+    await page.locator("#review").click();
+    assert.equal(await page.locator("#error").innerText(),"");
+    assert.equal(await federal.locator('option[value="below"]').count(),0);
+    await federal.selectOption("waiver");
+    assert.doesNotMatch(await us.innerText(),/84201-/);
+    assert.match(await us.innerText(),/10-point Helvetica Light Standard/);
+    await verifyMailChecks(us,"84201-0011");
+    await center.selectOption("electronic");
+    assert(!await waiver.isChecked());
+    assert(!await verifiedOffice.isChecked());
+    assert.equal(await page.locator("#required-income").inputValue(),"");
+    assert.equal(await us.count(),0);
+    await page.locator("#review").click();
+    await federal.selectOption("electronic");
+    assert.match(await us.innerText(),/authorized electronic/);
+    assert.doesNotMatch(await us.innerText(),/84201-/);
+    assert.equal(await us.locator('option[value="below"]').count(),0);
+    assert.doesNotMatch(await filing.innerText(),/123456780|Partner Two|5595550123/);
+    const date=page.locator("#llcFilingDate"), charge=page.locator("#llcCharges");
+    const verified=page.locator("#llcChargesVerified"), review=page.locator("#review");
+    await date.fill("2026-12-15");
+    assert.equal(await card.count(),0);
+    assert.match(await page.locator("#llcDeadlines").innerText(),/Past the California/);
+    await review.click();
+    assert.match(await ca.innerText(),/line 20/);
+    await card.locator("summary").click();
+    assert.equal(await card.locator("select").count(),0);
+    await charge.fill("25.50");
+    await review.click();
+    assert.match(await page.locator("#error").innerText(),/whole dollars/);
+    await charge.fill("25");
+    await verified.check();
+    await charge.fill("33");
+    assert(!(await verified.isChecked()));
+    await review.click();
+    assert.match(await page.locator("#error").innerText(),/line 20/);
+    await verified.check();
+    await review.click();
+    assert.equal(await page.locator("#error").innerText(),"");
+    assert.match(await page.locator("#payments").innerText(),/includes the \$33\.00/);
+    const due=(annual?800:700)+33;
+    assert((await card.locator("summary").innerText()).includes("$"+due+".00"));
+    const result=await saveForm(page,"CA568");
+    assert(result.includes("Form 568 - 2005") && result.includes("Form 568 - 2006"));
+    await card.locator("summary").click();
+    await card.locator("select").selectOption(annual?"check":"efile");
+    await phone.fill("5595550123");
+    await confirmed.check();
+    const adjusted=await download(page,button,"2025-"+kind+"-review.pdf");
+    assert(adjusted.includes("/V <"+Buffer.from(annual?"800":"733").toString("hex")+">"));
+    await date.fill("2026-12-16");
+    assert.equal(await charge.inputValue(),"");
+    assert(!(await verified.isChecked()));
+    assert.equal(await card.count(),0);
     await page.locator("#clear").click();
     assert.equal(await card.count(),0);
+    assert.equal(await ca.count(),0);
+}
+
+async function verifyMailChecks(card,address) {
+    const checks=await card.locator('input[type="checkbox"]').all();
+    assert(checks.length>=3);
+    for(const box of checks) {
+        assert.equal(await card.locator("button").count(),0);
+        assert(!(await card.innerText()).includes(address));
+        await box.check();
+    }
+    assert((await card.innerText()).includes(address));
+    assert.equal(await card.locator("button").count(),1);
+    await checks[0].uncheck();
+    assert(!(await card.innerText()).includes(address));
+    await checks[0].check();
 }
 
 async function verifyResidence(page) {
@@ -305,6 +637,9 @@ async function verifyPayments(page) {
     for(const input of await page.locator("#checks input").all()) await input.check();
     await page.locator("#review").click();
     assert.equal(await page.locator("#error").innerText(),"");
+    const paper=page.locator("#paperReview");
+    assert.match(await paper.innerText(),/Complete the identity step/);
+    assert.equal(await paper.locator("select").count(),0);
     assert.match(await federal.innerText(),/\$6,954\.00/);
     assert.match(await state.innerText(),/\$2,474\.00/);
     await federal.locator("summary").click();
@@ -352,7 +687,51 @@ async function verifyPayments(page) {
         await select.selectOption(method);
         assert.equal(await card.locator("input:checked").count(),0);
     }
+    const post=async (card,form,withCheck,expected)=>{
+        const panel=paper.locator('[data-form="'+form+'"]');
+        const period=panel.locator("select"), method=card.locator("select");
+        const checkAll=async()=>{
+            for(const input of await panel.locator("input").all()) await input.check();
+        };
+        const link=panel.getByRole("link",{name:"Current mailing addresses"});
+        assert.equal(await link.getAttribute("rel"),"noreferrer noopener");
+        assert.equal(new URL(await link.getAttribute("href")).hostname,form==="1040"?"www.irs.gov":"www.ftb.ca.gov");
+        await method.selectOption("");
+        await period.selectOption("paper");
+        assert.match(await panel.innerText(),/Choose the payment/);
+        await method.selectOption(withCheck);
+        assert(!(await panel.innerText()).includes(expected));
+        await checkAll();
+        assert((await panel.innerText()).includes(expected));
+        await page.evaluate(()=>{window.print=()=>{window.postText=document.querySelector("#statement").innerText;};});
+        await panel.getByRole("button",{name:"Print private checklist"}).click();
+        const output=await page.evaluate(()=>window.postText);
+        assert(output.includes(expected));
+        assert.doesNotMatch(output,/123456789|123-45-6789|Test Gray|Example Street|6954|2474|5595550123/);
+        assert.equal(await page.locator("#statement").textContent(),"");
+        await panel.locator("input").first().uncheck();
+        assert(!(await panel.innerText()).includes(expected));
+        await checkAll();
+        await method.selectOption("online");
+        assert.equal(await panel.locator("input:checked").count(),0);
+        assert(!(await panel.innerText()).includes(expected));
+        if(form==="1040") {
+            await checkAll();
+            assert.match(await panel.innerText(),/84201-0002/);
+        } else {
+            assert.match(await panel.innerText(),/Confirm the destination/);
+            await method.selectOption("efile");
+            assert.match(await panel.innerText(),/Do not mail another/);
+            assert.equal(await panel.locator("input").count(),0);
+        }
+        await period.selectOption("other");
+        assert.match(await panel.innerText(),/Do not mail a duplicate/);
+        assert.doesNotMatch(await panel.innerText(),/84201-0002|94267-0001|40293-1000/);
+    };
+    await post(federal,"1040","check","40293-1000");
+    await post(state,"CA540","paper","94267-0001");
     await fields[1].fill("Revised");
+    assert.equal(await paper.textContent(),"");
     assert.equal(await box.textContent(),"");
     await page.locator("#clear").click();
     assert.equal(await fields[2].inputValue(),"");
@@ -556,7 +935,138 @@ async function verify(page, sample) {
     const error = page.locator("#error");
     if(["family25","ocr-family25"].includes(sample)) return verifyChildren(page);
     await answerChildren(page);
-    if(sample==="annual-household25") return verifyServices(page,false,true);
+    if(sample==="ordinary25" || sample.startsWith("rental-")) return verifyRentalQbi(page,sample);
+    if(sample.startsWith("direct-")) {
+        const activity=page.locator("#activity");
+        const text=await activity.innerText();
+        const family=sample==="direct-loss25", split=sample==="direct-split25";
+        assert(text.includes("Nonpassive deduction $8,000.00"));
+        assert(text.includes("stop at line 4c"));
+        assert(!/undefined|NaN|K-1 · cove · spouse · prior/.test(text));
+        const csv=(await download(page,activity.getByRole("button",{name:"Save loss records (.csv)"}),"2025-loss-records.csv")).toString("utf8").trim().split("\r\n");
+        assert(csv[0].endsWith(",NonpassiveAllowed"));
+        const members=csv.filter(line=>line.includes(",Partnership,cove,"));
+        assert.equal(members.length,2);
+        assert(members[0].endsWith(family?",8000,0,0,0,,,8000":",8000,0,0,0,8000"));
+        if(family) {
+            assert(text.includes("California nonpassive deduction $7,680.00"));
+            assert(text.includes("Special allowance $13,000.00"));
+            assert(text.includes("net adjustment $320.00"));
+            assert(members[1].endsWith(",7680,0,0,0,320,0,7680"));
+            await activity.locator("select").selectOption("none");
+        }
+        for(const box of await page.locator("#checks input").all()) await box.check();
+        const confirm=page.locator("#checks label").filter({hasText:"verified material participation"}).locator("input");
+        await confirm.uncheck();
+        await page.locator("#review").click();
+        assert.equal(await page.locator("#documents details").count(),0);
+        await confirm.check();
+        await page.locator("#review").click();
+        assert.equal(await error.innerText(),"");
+        const bundle=await saveBundle(page,false);
+        assert.equal(bundle.includes("Federal/SE-spouse-review.pdf"),family || split);
+        assert.equal(bundle.includes("Federal/SE-primary-review.pdf"),!family);
+        assert.equal(bundle.includes("Federal/S2-review.pdf"),split);
+        assert.equal(bundle.includes("California/CA3801-review.pdf"),family);
+        assert(!bundle.includes("loss-records.csv"));
+        for(const region of ["US","CA"]) await savePrint(page,region);
+        await confirm.uncheck();
+        assert(await page.locator("#result").isHidden());
+        return;
+    }
+    const priorCases={"state-prior25":-3000,"federal-prior25":3000,"only-ca25":-5000,"only-us25":5000};
+    const expenseCases={"expense-family25":0,"expense-full25":480,"expense-excess25":200,"expense-zero25":0,"expense-turn25":480,"expense-profit25":180};
+    const expense=Object.hasOwn(expenseCases,sample);
+    const basisCases={"split-mixed25":0,"split-state25":-2000,"split-us25":3000,"split-higher25":-3000,"split-closing25":0};
+    const separate=Object.hasOwn(basisCases,sample);
+    const many=["four-loss25","five-loss25","ca-five-loss25","covered-loss25"].includes(sample);
+    if(expense || many || separate || Object.hasOwn(priorCases,sample) || ["combined25","mixed25","offset25"].includes(sample)) {
+        const activity=page.locator("#activity");
+        const text=await activity.innerText();
+        const prior=Object.hasOwn(priorCases,sample);
+        const lossFile=await download(page,activity.getByRole("button",{name:"Save loss records (.csv)"}),"2025-loss-records.csv");
+        const records=lossFile.toString("utf8").trim().split("\r\n");
+        assert.equal(records[0],"TaxYear,Activity,Alias,Recipient,Jurisdiction,OriginalBox1Loss,OpeningBasis,Contributed,Distributed,ClosingBasis,BasisSuspended,CurrentIncome,CurrentLoss,OpeningPassive,PassiveAllowed,PassiveSuspended"+(expense?",AnnualTax,ExpenseExcess":""));
+        assert(records.length>1 && records.length%2===1);
+        for(const [index,row] of records.slice(1).entries()) {
+            const values=row.split(",");
+            assert.equal(values.length,expense?18:16);
+            assert.equal(values[0],"2025");
+            assert.equal(values[4],index%2?"CA":"US");
+            assert.equal(+values[12]+ +values[13],+values[14]+ +values[15]);
+            if(values[5]!=="") {
+                const tax=Number(values[16]||0), excess=Number(values[17]||0);
+                assert.equal(+values[5]+ +values[11],+values[10]+ +values[12]+tax);
+                assert.equal(+values[6]+ +values[7]-values[8]+ +values[11]-tax+excess-values[12],+values[9]);
+                if(expense && values[4]==="CA") {
+                    assert.equal(tax,480);
+                    assert.equal(excess,{"expense-profit25":300,"expense-excess25":280,"expense-zero25":480}[sample]??0);
+                } else assert.equal(tax,0);
+            }
+        }
+        if(sample==="split-mixed25") {
+            assert.equal(records.length,5);
+            assert.equal(records[3],"2025,Partnership,south,spouse,US,12000,7000,0,0,0,5000,0,7000,1000,4800,3200");
+            assert.equal(records[4],"2025,Partnership,south,spouse,CA,12000,2000,0,0,0,10000,0,2000,1000,2250,750");
+        }
+        if(sample==="only-ca25") assert(records[2].endsWith(",12000,0,5000,5000,0"));
+        const net=many?0:{...expenseCases,...basisCases,...priorCases,combined25:960,mixed25:320,offset25:0}[sample];
+        if(expense) {
+            assert(text.includes("line 18c annual tax $480.00"));
+            assert(text.includes("excess nondeductible expense"));
+            if(sample==="expense-family25") {
+                assert(records.includes("2025,Partnership,elm,spouse,CA,12000,2000,0,0,0,10000,0,1520,0,1231,289,480,0"));
+                assert(text.includes("net adjustment $0.00"));
+            }
+        } else if(many) {
+            assert(text.includes("K-1 · bay · spouse · prior $0.00 · current loss $6,000.00 · allowed $0.00 · suspended for 2026 $6,000.00"));
+            if(sample==="covered-loss25") assert(text.includes("Special allowance $14,000.00"));
+            if(sample.includes("five-loss")) {
+                assert(text.includes("Different outside basis"));
+                assert(text.includes("California K-1 · ash · primary · prior $0.00 · allowed $0.00 · suspended for 2026 "+
+                    (sample==="five-loss25"?"$0.00":"$5,000.00")));
+            }
+        } else if(separate) {
+            assert(text.includes("Different outside basis"));
+            assert(text.includes("California loss entering passive review"));
+            if(net) assert(text.includes(net<0?"column B and Form 540 line 14":"column C and Form 540 line 16"));
+            if(sample==="split-mixed25") {
+                assert(text.includes("California K-1 · south · spouse · prior $1,000.00 · allowed $2,250.00 · suspended for 2026 $750.00"));
+                assert(text.includes("suspended by basis for 2026 $10,000.00"));
+            } else {
+                assert(text.includes("California K-1 · north · primary · prior $0.00 · allowed"));
+                assert(!text.includes("suspended for 2026 -"));
+                if(sample==="split-closing25") assert(text.includes("California · opening outside basis $7,000.00 · closing outside basis $2,000.00"));
+            }
+        } else if(prior) {
+            assert(text.includes("Different prior losses"));
+            assert(text.includes(net<0?"column B and Form 540 line 14":"column C and Form 540 line 16"));
+            assert(text.includes("California Rental A"));
+        } else {
+            assert(text.includes("net adjustment $"+net+".00"));
+            assert(text.includes(sample==="combined25"?"suspended for 2026 $6,500.00":"suspended for 2026 $13,216.00"));
+            if(sample!=="combined25") assert(text.includes("additional allowed losses $480.00"));
+        }
+        if(expense ? sample==="expense-family25" : !separate || sample==="split-mixed25") await activity.locator("select").selectOption("none");
+        for(const input of await page.locator("#checks input").all()) await input.check();
+        const confirmation=page.locator("#checks label").filter({hasText:many?"verified the listed prior balances":separate?"each different opening outside basis":prior?"each different prior loss":"each annual LLC tax addition"}).locator("input");
+        await confirmation.uncheck();
+        await page.locator("#review").click();
+        assert.equal(await page.locator("#documents details").count(),0);
+        await confirmation.check();
+        await page.locator("#review").click();
+        assert.equal(await error.innerText(),"");
+        const zip=await saveBundle(page,false);
+        const passive=!["expense-zero25","expense-profit25"].includes(sample);
+        assert.equal(zip.includes("California/CA3801-review.pdf"),passive);
+        assert.equal(zip.includes("Federal/8582-review.pdf"),passive && sample!=="only-ca25" && sample!=="split-state25");
+        assert.equal(zip.includes("California/CAAdj-review.pdf"),net!==0);
+        for(const region of ["US","CA"]) await savePrint(page,region);
+        await confirmation.uncheck();
+        assert(await page.locator("#result").isHidden());
+        return;
+    }
+    if(sample==="annual-household25" || sample==="allocate25") return verifyServices(page,false,true,false,sample==="allocate25");
     if(sample==="service-household25") return verifyServices(page,false);
     if(sample==="withheld25" || sample==="surtaxes25") {
         const both=sample==="surtaxes25";
@@ -699,12 +1209,49 @@ async function verify(page, sample) {
         const bundle=await saveBundle(page,false);
         for(const n of ["2555","1656"]) assert(bundle.includes("/V <"+Buffer.from(n).toString("hex")+">"));
         assert.match(await saveForm(page,"CA540"),/1656/);
+        const interest=page.locator("#caInterest"), verified=page.locator("#caInterestVerified");
+        for(const invalid of ["-1","5.01","100000000","1e3"]) {
+            await interest.fill(invalid);
+            await review.click();
+            assert.match(await error.innerText(),/whole dollars.*line 112/);
+            assert(await output.isHidden());
+        }
+        await interest.fill("127");
+        assert(!(await confirm.isChecked()));
+        await confirm.check();
+        await review.click();
+        assert.match(await error.innerText(),/Verify.*line 112/);
+        await verified.check();
+        await review.click();
+        assert.equal(await error.innerText(),"");
+        assert.match(await page.locator("#downloads").innerText(),/\$127\.00 charges · \$1,529\.00 refund/);
+        assert.match(await saveForm(page,"CA540"),/1529/);
+        assert.match(await saveForm(page,"1040"),/2555/);
+        const card=page.locator('#payments [data-form="CA540"]');
+        assert.equal(await card.count(),0);
+        await interest.fill("1700");
+        assert(!(await verified.isChecked()));
+        assert(!(await confirm.isChecked()));
+        assert(await output.isHidden());
+        await verified.check();
+        await confirm.check();
+        await review.click();
+        assert.equal(await error.innerText(),"");
+        assert.match(await card.locator("summary").innerText(),/Line 114 · \$44\.00 due/);
+        assert.match(await page.locator("#payments").innerText(),/includes the \$1,700\.00/);
+        assert.match(await page.locator("#downloads").innerText(),/\$44\.00 due/);
+        const paid=await saveForm(page,"CA540");
+        assert(paid.includes("540_form_5003") && paid.includes("540_form_5006") && !paid.includes("540_form_5007"));
         await california.fill("2156");
+        assert(!(await verified.isChecked()));
+        assert.equal(await card.count(),0);
         assert(!(await confirm.isChecked()));
         assert(await output.isHidden());
         await page.locator("#clear").click();
         assert.equal(await federal.inputValue(),"");
         assert.equal(await california.inputValue(),"");
+        assert.equal(await interest.inputValue(),"");
+        assert(!(await verified.isChecked()));
         assert.equal(await page.locator("#downloads button").count(),0);
         return;
     }
@@ -879,7 +1426,7 @@ async function verify(page, sample) {
         const inputs = await page.locator("#identity input:visible, #identity select:visible").all();
         const values = [
             "Test LLC","123 Demo","Fresno","93701","123456780","202500001234","Retail","Household goods",
-            "455219","455219","2021-04-07","2022-06-08","cash",
+            "455210","455210","2021-04-07","2022-06-08","cash",
             "Partner One","1 Demo","Fresno","93701","123456789","manager","USA",
             "Partner Two","2 Demo","Fresno","93701","234567890","otherMember",
             ...(electing ? ["USA"] : ["Sam","Lake","123 Demo","Fresno","93701","5595550100"]), "Example Consulting"
@@ -889,12 +1436,42 @@ async function verify(page, sample) {
             if (await input.evaluate(e => e.tagName === "SELECT")) await input.selectOption(values[i]);
             else await input.fill(values[i]);
         }
+        assert.equal(await page.locator("#codeActivities option").count(),405);
+        assert.equal(await page.locator("#caCodeActivities option").count(),399);
+        const code=page.locator('[list="codeActivities"]'), ca=page.locator('[list="caCodeActivities"]');
+        await code.fill("541611");
+        await review.click();
+        assert.match(await error.innerText(),/1065 activity code/);
+        assert(await output.isHidden());
+        await code.fill("455210");
+        await ca.fill("456130");
+        await review.click();
+        assert.match(await error.innerText(),/568 activity code/);
+        assert(await output.isHidden());
+        await ca.fill("455210");
+        assert.match(await page.locator("#caCodeHint").innerText(),/Warehouse Clubs/);
         await review.click();
         assert.equal(await error.innerText(), "");
+        const signerPhone=page.locator("#signer input[type=tel]");
+        const signerMail=page.locator("#signer input[type=email]");
+        await signerPhone.fill("111");
+        await review.click();
+        assert.match(await error.innerText(),/authorized California signer/);
+        await signerPhone.fill("5595550101");
+        await signerMail.fill("bad-email");
+        await review.click();
+        assert.match(await error.innerText(),/signer email/);
+        await signerMail.fill("north@example.org");
+        await review.click();
+        assert.equal(await error.innerText(),"");
+        assert(!((await page.locator("#documents").innerText()).includes("north@example.org")));
         const identified = await saveForm(page, "1065");
+        assert.doesNotMatch(identified,/5595550101|north@example.org/);
         assert.match(identified, /Test LLC/);
         const state=await saveForm(page,"CA568");
         assert.match(state,/Example Consulting/);
+        assert.match(state,/north@example.org/);
+        assert.match(state,/5595550101/);
         assert.match(state,/06\/01\/2024/);
         if(electing) {
             assert.doesNotMatch(identified,/5595550100|f4_10/);
@@ -903,6 +1480,23 @@ async function verify(page, sample) {
             assert.match(roster,/123-45-6789/);
             assert.match(roster,/234-56-7890/);
             assert.match(roster,/Partner Two/);
+            const notices=page.locator("#electionNotices");
+            await notices.locator("summary").click();
+            const action=notices.locator("button"), boxes=notices.locator("input"), choose=notices.locator("select");
+            assert(await action.isDisabled());
+            await choose.selectOption("0");
+            await boxes.first().check();
+            assert(await action.isDisabled());
+            await boxes.last().check();
+            await choose.selectOption("1");
+            assert(await action.isDisabled() && !(await boxes.first().isChecked()));
+            await boxes.first().check();
+            await boxes.last().check();
+            const note=await download(page,action,"2025-B2Notice-02.pdf");
+            for(const word of ["Partner Two","elected out","6221(b)"]) assert(note.includes(Buffer.from(word).toString("hex")));
+            for(const word of ["Partner One","234567890","123-45-6789","north@example.org"])
+                assert(!note.includes(Buffer.from(word).toString("hex")));
+            assert(await action.isDisabled() && await choose.inputValue()==="");
         } else {
             assert.match(identified, /5595550100/);
             assert.match(identified, /Sam/);
@@ -912,7 +1506,9 @@ async function verify(page, sample) {
         const member=await saveForm(page,"K1-01",true);
         assert(member.includes("/V <"+sampleId+">"));
         assert(!member.includes("/V <"+Buffer.from("234567890").toString("hex")+">"));
+        assert.equal(await page.locator("#electionNotices").count(),electing?1:0);
         const identifiedZip=await saveBundle(page,true);
+        if(sample==="books25") await verifyOriginals(page,true,true);
         assert(identifiedZip.includes("/V <"+sampleId+">"));
         assert.equal(identifiedZip.includes("B2-review.pdf"),electing);
         const order=page.locator("#printSets");
@@ -932,7 +1528,11 @@ async function verify(page, sample) {
         for (const [i,ssn] of ["123456789","234567890"].entries()) {
             const n="0"+(i+1), id=Buffer.from(ssn).toString("hex");
             const zip=await download(page,copies.nth(i),"2025-member-"+n+"-review.zip");
-            assert.equal(zip.readUInt16LE(zip.length-12),electing?3:4);
+            assert.equal(zip.readUInt16LE(zip.length-12),electing?5:6);
+            for(const heading of ["Federal/K1Guide-","California/CAK1Guide-"]) {
+                assert(zip.includes(heading+n+"-review.pdf"));
+                assert(!zip.includes(heading+(i?"01":"02")+"-review.pdf"));
+            }
             assert.equal(zip.includes("Federal/K3Notice-"+n+"-review.pdf"),!electing);
             if(!electing) {
                 const button=page.getByRole("button",{name:"Save K-3 notice draft · "+(i?"beta":"alpha")});
@@ -950,6 +1550,45 @@ async function verify(page, sample) {
         }
         if(!electing) {
             const field=id=>page.locator("#"+id);
+            assert.match(await field("paperReview").innerText(),/item N/);
+            assert.match(await field("paperReview").innerText(),/item J/);
+            await field("zero704").check();
+            assert(await output.isHidden());
+            await field("activityMode").selectOption("direct");
+            assert(await output.isHidden());
+            assert(await field("grossComparison").isHidden());
+            assert.equal(await field("activityGross0").inputValue(),"18000");
+            assert.equal(await field("activityGross1").inputValue(),"12000");
+            await review.click();
+            assert.match(await error.innerText(),/Verify the code AJ/);
+            await field("activityVerified").check();
+            await review.click();
+            assert.equal(await error.innerText(),"");
+            assert.doesNotMatch(await field("paperReview").innerText(),/item N|item J/);
+            const names=await order.locator("li").allTextContents();
+            assert.equal(names[3],"Page 9 · Code AJ · member 1");
+            assert.equal(names[6],"Page 12 · Code AJ · member 2");
+            assert(names.includes("Page 15 · Schedule K · code AJ totals"));
+            await savePrint(page,"US",15,true);
+            const activityZip=await download(page,copies.first(),"2025-member-01-review.zip");
+            assert(activityZip.includes("Federal/ActivityAJ-01-review.pdf"));
+            assert(!activityZip.includes("ActivityAJ-02") && !activityZip.includes("ScheduleK-AJ"));
+            await field("activityMode").selectOption("entered");
+            assert(!(await field("activityVerified").isChecked()));
+            await field("activityGross0").fill("17000");
+            await field("activityGross1").fill("13000");
+            assert(await field("activityVerified").isDisabled());
+            await field("activityGross0").fill("18000");
+            await field("activityGross1").fill("12000");
+            await field("activityVerified").check();
+            await review.click();
+            assert.equal(await error.innerText(),"");
+            await field("activityGross1").fill("12001");
+            assert(await output.isHidden());
+            assert(await field("activityVerified").isDisabled());
+            assert(!(await field("activityVerified").isChecked()));
+            await field("activityMode").selectOption("direct");
+            await field("activityVerified").check();
             await field("receiptMode").selectOption("direct");
             assert(await output.isHidden());
             assert.equal(await field("receiptShare0").inputValue(),"18000.00");
@@ -969,6 +1608,71 @@ async function verify(page, sample) {
                 assert.equal(one.includes(name),n==="01");
             }
             assert(!one.includes(Buffer.from("234567890").toString("hex")));
+            assert.match(await field("paperReview").innerText(),/item K3/);
+            const sheets=field("supportingSheets");
+            assert(await field("preparedReturns").locator("button").isDisabled());
+            assert.match(await field("preparedReturns").innerText(),/outstanding/);
+            await sheets.locator("summary").click();
+            await sheets.locator("select").selectOption("1065");
+            assert(await sheets.locator("button").isDisabled());
+            assert.match(await sheets.innerText(),/outstanding/);
+            await page.locator("#centerQuestion select").selectOption("electronic");
+            await field("reviewObligations").check();
+            const partners=page.locator("#obligations > div > fieldset");
+            const partner=partners.first();
+            await partner.locator("select").first().selectOption("yes");
+            await partner.locator("select").nth(1).selectOption("yes");
+            await partners.nth(1).locator("select").first().selectOption("no");
+            await partners.nth(1).locator("select").nth(1).selectOption("no");
+            const loan=partner.locator("fieldset").first();
+            await loan.locator("select").first().selectOption("member");
+            await loan.locator("select").last().selectOption("guarantee");
+            await loan.locator("input").first().fill("Note A");
+            await loan.locator("input").last().fill("480");
+            await review.click();
+            assert.match(await error.innerText(),/Confirm the federal payment/);
+            await field("verifyObligations").check();
+            await review.click();
+            assert.equal(await error.innerText(),"");
+            assert.match(await saveForm(page,"K1-01"),/X\*/);
+            assert.doesNotMatch(await saveForm(page,"K1-02"),/X\*/);
+            assert.match(await saveForm(page,"CAK1-01"),/1045B CB/);
+            assert.doesNotMatch(await saveForm(page,"CAK1-02"),/1045B CB/);
+            assert(!/item K3/.test(await field("paperReview").innerText()));
+            const item=await download(page,copies.first(),"2025-member-01-review.zip");
+            assert(item.includes("Federal/ObligationX-01-review.pdf"));
+            assert(!item.includes(Buffer.from("north@example.org").toString("hex")));
+            assert(!item.includes("ObligationX-02"));
+            await verifyPaperK1(page);
+            await verifyPrepared(page,true);
+            await sheets.locator("summary").click();
+            const target=sheets.locator("select"), approve=sheets.locator("input"), final=sheets.locator("button");
+            assert.equal(await target.inputValue(),"");
+            await target.selectOption("1065");
+            assert(!(await approve.first().isDisabled()),await field("paperReview").innerText());
+            await approve.first().check();
+            assert(await final.isDisabled());
+            await approve.last().check();
+            await target.selectOption("K1-01");
+            assert(await final.isDisabled() && !(await approve.first().isChecked()));
+            await approve.first().check();
+            await approve.last().check();
+            const attachments=await download(page,final,"2025-K1-01-statements.zip");
+            assert(attachments.includes("Federal/StatementA-01.pdf") && attachments.includes("California/CAReceipts-01.pdf"));
+            assert(!attachments.includes("-review.pdf") && !attachments.includes("-02.pdf"));
+            assert(!attachments.includes(Buffer.from("234567890").toString("hex")));
+            assert(await final.isDisabled());
+            await partner.getByText("Add obligation",{exact:true}).click();
+            assert.equal(await sheets.count(),0);
+            assert.equal(await field("preparedReturns").count(),0);
+            assert(await output.isHidden());
+            assert(!await field("verifyObligations").isChecked());
+            await partner.getByText("Remove obligation",{exact:true}).last().click();
+            await field("reviewObligations").uncheck();
+            assert.equal(await partner.locator("fieldset").count(),0);
+            await review.click();
+            assert.equal(await error.innerText(),"");
+            assert.doesNotMatch(await saveForm(page,"K1-01"),/X\*/);
             await field("receiptMode").selectOption("entered");
             assert(await output.isHidden());
             assert(!(await field("receiptVerified").isChecked()));
@@ -998,6 +1702,23 @@ async function verify(page, sample) {
             assert.doesNotMatch(await saveForm(page,"B1"),/Partner Two/);
             await page.locator("#llcApplied").fill("25");
             assert(!(await page.locator("#llcConfirmed").isChecked()));
+            assert(await output.isHidden());
+        }
+        if(electing) {
+            await page.locator("#llcApplied").fill("");
+            const date=page.locator("#llcFilingDate");
+            await date.fill("2026-09-15");
+            assert.equal(await page.locator("#b4").inputValue(),"");
+            assert.equal(await page.locator("#b33").inputValue(),"");
+            assert.match(await page.locator("#llcDeadlines").innerText(),/Do not elect/);
+            await page.locator("#llcExtended").check();
+            assert.match(await page.locator("#llcDeadlines").innerText(),/delivery by 2026-09-15/);
+            await date.fill("2026-09-16");
+            await page.locator("#b4").selectOption("no");
+            await page.locator("#b33").selectOption("yes");
+            for(const field of await page.locator("#electOut select").all()) await field.selectOption("verified");
+            await review.click();
+            assert.match(await error.innerText(),/Schedule B-2 needs a timely return/);
             assert(await output.isHidden());
         }
         await page.locator("#b33").selectOption(electing?"no":"yes");
@@ -1034,12 +1755,40 @@ async function verify(page, sample) {
         const identity=["Test","García","123456789","1980-03-10","A","Writing",
             "Demo","Sample","234567890","1985-04-07","","Sales",
             "77 Example <A>","","Sacramento","95814",
-            "1 Test Street, Fresno CA 93701","1","2 Test Street, Fresno CA 93701","2",
-            "Example LLC","123456780","Other LLC","123456781"];
+            "1 Test Street, Fresno CA 93701","1","","2 Test Street, Fresno CA 93701","2","",
+            "Example LLC","123456780","","Other LLC","123456781","Private South"];
         assert.equal(fields.length,identity.length);
         for (const [i,input] of fields.entries()) await input.fill(identity[i]);
+        const filings=page.locator("#memberFiling select");
+        assert.equal(await filings.count(),2);
+        for(const choice of await filings.all()) await choice.selectOption("filed");
+        const names=page.getByLabel("Short activity name if needed");
+        assert.equal(await names.count(),4);
+        await names.last().fill("123-45-6789");
+        await review.click();
+        assert.match(await error.innerText(),/short activity name/);
+        assert(await output.isHidden());
+        await names.last().fill("Example LLC");
+        await review.click();
+        assert.match(await error.innerText(),/distinct short/);
+        await names.last().fill("Private South");
         await review.click();
         assert.equal(await error.innerText(),"");
+        for(const form of ["8582","CA3801"]) {
+            const namesData=await saveForm(page,form);
+            assert.match(namesData,/Private South/);
+            assert.match(namesData,/1 Test Street/);
+            assert.doesNotMatch(namesData,/Other LLC|123456781/);
+            const pdf=await saveForm(page,form,true);
+            assert(pdf.includes("/V <"+Buffer.from("Private South").toString("hex")+">"));
+        }
+        const lossSave=page.getByRole("button",{name:"Save loss records (.csv)"});
+        const privateRecords=await download(page,lossSave,"2025-loss-records.csv");
+        assert.doesNotMatch(privateRecords.toString("utf8"),/Other LLC|Private South|Test Street|Example LLC|12345678/);
+        assert.match(privateRecords.toString("utf8"),/Partnership,south,spouse,US,12000/);
+        const fullSchedule=await saveForm(page,"E");
+        assert.match(fullSchedule,/Other LLC/);
+        assert.doesNotMatch(fullSchedule,/Private South/);
         const primary=await saveForm(page,"1040",true);
         assert(primary.includes("/V <"+sampleId+">"));
         assert(primary.includes("/V <feff004700610072006300ed0061>"));
@@ -1047,18 +1796,38 @@ async function verify(page, sample) {
         assert(primary.includes("77 Example &#60;A&#62;"));
         const joint=await saveBundle(page,false);
         assert(joint.includes("/V <"+sampleId+">"));
+        await names.last().fill("Private West");
+        assert(await output.isHidden());
+        assert.equal(await page.locator("#downloads button").count(),0);
+        await page.locator("#personal").uncheck();
+        await review.click();
+        assert.equal(await error.innerText(),"");
+        for(const form of ["8582","CA3801"]) {
+            const redacted=await saveForm(page,form);
+            assert.match(redacted,/Sch E 28B/);
+            assert.doesNotMatch(redacted,/Private South|Private West|Test Street|Example LLC/);
+        }
+        assert.deepEqual(await download(page,lossSave,"2025-loss-records.csv"),privateRecords);
+        await page.locator("#personal").check();
+        assert(await filings.evaluateAll(items=>items.every(x=>!x.value)));
         await fields[1].fill("Sample");
         assert(await output.isHidden());
         assert.equal(await page.locator("#downloads button").count(),0);
     }
     await page.locator("#clear").click();
     assert(await output.isHidden());
+    assert(await page.locator("#signer input,#obligations input:not([type=checkbox])").evaluateAll(items=>items.every(x=>!x.value)));
+    assert.equal(await page.locator("#originals").textContent(), "");
     assert.equal(await page.locator("#printSets").textContent(), "");
     assert.equal(await page.locator("#documents").textContent(), "");
     assert.equal(await page.locator("#downloads").textContent(), "");
     assert.equal(await page.locator("#pdfError").textContent(), "");
     assert.equal(await choice.inputValue(), "");
     if (business) {
+        assert(!(await page.locator("#zero704").isChecked()));
+        assert.equal(await page.locator("#activityMode").inputValue(),"separate");
+        assert.equal(await page.locator("#activityGross0").inputValue(),"");
+        assert(!(await page.locator("#activityVerified").isChecked()));
         assert.equal(await page.locator("#receiptMode").inputValue(),"separate");
         assert.equal(await page.locator("#receiptShare0").inputValue(),"");
         assert.equal(await page.locator("#scheduleBMode").inputValue(),"manual");
@@ -1255,6 +2024,44 @@ async function verifyRefund(page,identity) {
     assert.equal(await state.inputValue(),"");
     assert(!(await saveBundle(page,false)).includes(Buffer.from("00CA-004").toString("hex")));
     assert(!(await savePrint(page,"CA",12)).includes(Buffer.from("00CA-004").toString("hex")));
+    // A second export must require fresh bank details, copy authorization
+    // and independent permission for the editable files.
+    const editable=box.locator("input[type=checkbox]").nth(2);
+    const filled=box.getByRole("button",{name:"Save both filled returns with direct deposit (.zip)"});
+    await federal.selectOption("2");
+    await state.selectOption("1");
+    await account(0,"00AAA-019");
+    await account(1,"00941");
+    await account(2,"00CA-004");
+    await amount.fill("100");
+    await confirm.check();
+    await filled.click();
+    assert.match(await problem.innerText(),/editable agency/);
+    await editable.check();
+    await filled.click();
+    assert.match(await problem.innerText(),/California attachment/);
+    await consent.check();
+    assert(!(await editable.isChecked()));
+    await editable.check();
+    await amount.fill("125");
+    for(const item of [editable,confirm,consent]) assert(!(await item.isChecked()));
+    await consent.check();
+    await confirm.check();
+    await editable.check();
+    const packet=await download(page,filled,"2025-private-filled.zip");
+    assert(packet.includes("Federal/001-1040.pdf") && packet.includes("California/001-CA540.pdf") &&
+        packet.includes("Federal-Copy/001-1040.pdf") && packet.includes("-8888.pdf"));
+    for(const token of ["00AAA-019","00941","00CA-004"])
+        assert(packet.includes(Buffer.from(token).toString("hex")));
+    assert(!packet.includes(".xfdf") && !packet.includes("Start.html"));
+    assert.equal(await box.locator("input[type=password]").count(),0);
+    for(const item of [editable,confirm,consent]) assert(!(await item.isChecked()));
+    const clean=page.locator("#preparedReturns");
+    for(const control of await clean.locator("input[type=checkbox]").all()) await control.check();
+    const ordinary=await download(page,clean.locator("button"),"2025-personal-filled.zip");
+    assert(!ordinary.includes("-8888.pdf"));
+    for(const token of ["00AAA-019","00941","00CA-004"])
+        assert(!ordinary.includes(Buffer.from(token).toString("hex")));
     await federal.selectOption("1");
     await account(0,"Z000-129");
     await box.getByRole("button",{name:"Clear deposit details"}).click();
@@ -1267,16 +2074,287 @@ async function verifyRefund(page,identity) {
     assert.equal(await box.locator("details").count(),0);
 }
 
-async function verifyServices(page,business,annual=false) {
+async function verifyGrossComparison(page) {
+    const field=id=>page.locator("#"+id);
+    for(const box of await page.locator("#checks input").all()) await box.check();
+    await page.locator("#activity select").selectOption("yes");
+    await field("activityMode").selectOption("direct");
+    assert(await field("grossComparison").isVisible());
+    for(const [i,detail] of ["Box 14C $21,000.00 differs from code AJ gross $18,000.00",
+                           "Box 14C $9,000.00 differs from code AJ gross $12,000.00"].entries()) {
+        const row=page.locator("#businessActivity .allocation").nth(i);
+        assert.equal(await row.locator("input").getAttribute("aria-describedby"),"activitySummary"+i);
+        assert.equal(await row.locator("strong").innerText(),detail);
+    }
+    const desktop=page.viewportSize();
+    await page.setViewportSize({width:390,height:844});
+    assert(await field("businessActivity").evaluate(el=>el.scrollWidth<=el.clientWidth));
+    await page.setViewportSize(desktop);
+    await field("activityVerified").check();
+    await field("review").click();
+    assert.match(await field("error").innerText(),/box 14C/);
+    assert(await field("result").isHidden());
+    await field("grossVerified").check();
+    await field("review").click();
+    assert.equal(await field("error").innerText(),"");
+    const k1=await saveForm(page,"K1-01");
+    assert(k1.includes(">21000<") && k1.includes(">AJ*<"));
+    await field("activityMode").selectOption("entered");
+    assert(await field("result").isHidden());
+    assert(!(await field("grossVerified").isChecked()));
+    await field("activityGross0").fill("18000");
+    await field("activityGross1").fill("12000");
+    await field("grossVerified").check();
+    await field("activityGross0").fill("17999");
+    assert(!(await field("grossVerified").isChecked()));
+    assert(await field("activityVerified").isDisabled());
+    await field("clear").click();
+    assert(await field("grossComparison").isHidden());
+    assert.equal(await page.locator("#downloads button").count(),0);
+}
+
+async function verifyRentalQbi(page,sample) {
+    const allocated=sample==="rental-allocate25", loss=sample==="rental-qbi-loss25";
+    const text=await page.locator("#activity").innerText();
+    assert(text.includes(allocated?"Rental A · birch · Excluded from QBI":
+        loss?"Rental A · birch · Row 1 · Section 162":"Rental A · birch · Row 3 · Section 162"));
+    if(!loss) assert(text.includes("Rental B · loft · Row "+(allocated?3:4)+" · Section 162"));
+    const identity=page.locator("#identity");
+    assert.equal(await identity.getByText(/Form 8995 · row/).count(),loss || allocated?1:2);
+    assert.equal(await identity.getByText(/Form 8995 · row .*Rental birch/).count(),allocated?0:1);
+    await page.locator("#activity select").first().selectOption("none");
+    const checks=page.locator("#checks");
+    for(const item of await checks.locator("input").all()) await item.check();
+    const decision=checks.locator("label").filter({hasText:"section 162 business"}).locator("input");
+    await decision.uncheck();
+    await page.locator("#review").click();
+    assert(await page.locator("#result").isHidden());
+    await decision.check();
+    await page.locator("#review").click();
+    assert.equal(await page.locator("#error").innerText(),"");
+    const form=await saveForm(page,"8995");
+    assert(form.includes(">"+(loss?"-15000":allocated?"6890":sample==="ordinary25"?"9461":"9390")+"<"));
+    const bundle=await saveBundle(page,false);
+    assert(bundle.includes("Federal/8995-review.pdf"));
+    assert.equal(bundle.includes("Federal/8582-review.pdf"),loss);
+    await savePrint(page,"US");
+    await savePrint(page,"CA");
+    assert.equal(await page.locator("#preparedReturns").count(),0);
+    if(sample==="rental-qbi25" || sample==="ordinary25") {
+        await verifyMatchedBusinesses(page,sample);
+    }
+    await decision.uncheck();
+    assert.equal(await page.locator("#preparedReturns").count(),0);
+    assert(await page.locator("#result").isHidden());
+    await page.locator("#clear").click();
+    assert(!(await decision.isChecked()));
+}
+
+async function verifyMatchedBusinesses(page,sample) {
+    const identity=page.locator("#identity");
+    await page.locator("#personal").check();
+    await page.locator("#residenceMode").selectOption("same");
+    await page.locator("#filingCounty").fill("Sacramento");
+    const fields=await identity.locator("input").all();
+    const values=["Test","O'Neil","123456789","1985-03-16","A","Writing & Editing",
+        "Other","Example","234567890","1986-08-23","","Clerk",
+        "77 Example <A>","","Sacramento","95814","Test","Child","345678901","2012-01-07","Child",
+        "Test","Child","456789012","2013-01-07","Child",
+        "1 Test St, Fresno, CA 93701","1","2 Test St, Fresno, CA 93701","2",
+        "","","","",
+        ...(sample==="annual-household25"?[]:["Birch Rentals","primary","Loft Rentals","spouse"])];
+    assert.equal(fields.length,values.length);
+    for(const [i,input] of fields.entries()) await input.fill(values[i]);
+    const rows=page.locator("#matchMembers fieldset");
+    assert.equal(await rows.count(),2);
+    const packet=(alias,num="01")=>require("node:path").join(require("node:path").dirname(process.argv[2]),
+        "review.zip.linked-"+alias+".filled-K1-"+num);
+    async function upload(i,alias,pattern,num) {
+        const row=rows.nth(i);
+        await row.locator("input[type=file]").setInputFiles(packet(alias,num));
+        await row.getByRole("status").filter({hasText:pattern}).waitFor();
+        assert.equal(await row.locator("input[type=file]").inputValue(),"");
+    }
+    if(sample==="rental-qbi25") {
+        const row=rows.first();
+        const incomplete=packet("north").replace(/\.filled-K1-01$/,".missing-activity");
+        await row.locator("input[type=file]").setInputFiles(incomplete);
+        await row.getByRole("status").filter({hasText:/ActivityAJ statement/}).waitFor();
+        assert.equal(await fields[30].inputValue(),"");
+        assert.equal(await fields[31].inputValue(),"");
+        await page.locator("#review").click();
+        assert.match(await page.locator("#error").innerText(),/north/);
+    }
+    if(sample==="annual-household25") {
+        const row=rows.first();
+        const missing=packet("north").replace(/\.filled-K1-01$/,".no-statement-a");
+        await row.locator("input[type=file]").setInputFiles(missing);
+        await row.getByRole("status").filter({hasText:/entries differ/}).waitFor();
+        assert.equal(await fields[30].inputValue(),"");
+    }
+    await upload(0,"south",/recipient/);
+    await page.locator("#review").click();
+    assert.match(await page.locator("#error").innerText(),/north/);
+    for(const [i,alias] of ["north","south"].entries()) {
+        await upload(i,alias,/EIN ending/);
+        const status=await rows.nth(i).getByRole("status").innerText();
+        assert.match(status,/California gross receipts \$18,000/);
+        assert.match(status,/Code AJ gross income \$18,000/);
+        assert.match(status,/Code X ending obligations \$480/);
+        assert.equal(await fields[30+i*2].inputValue(),"Example LLC "+(i+1));
+        assert.equal(await fields[31+i*2].inputValue(),"12345678"+i);
+        await page.locator("#review").click();
+        assert.match(await page.locator("#error").innerText(),new RegExp(alias));
+        const row=rows.nth(i),accept=row.getByRole("checkbox"),timing=row.locator("select");
+        assert(await accept.isDisabled());
+        assert.match(await row.innerText(),/debt reduction D \$120.00 · total \$3,720.00/);
+        await timing.selectOption("stop");
+        assert(await accept.isDisabled());
+        await timing.selectOption("closing");
+        const us=row.getByLabel("Federal opening basis"),ca=row.getByLabel("California opening basis");
+        assert.equal(await us.inputValue(),"");
+        await us.fill(i?"6700":"6600");
+        await ca.fill("-1");
+        assert(await accept.isDisabled());
+        await ca.fill(i?"6400":"6500");
+        assert.match(await row.innerText(),i?/Federal closing basis \$16,180/:/Federal closing basis \$16,080/);
+        assert.match(await row.innerText(),i?/California closing basis \$15,880/:/California closing basis \$15,980/);
+        await accept.check();
+    }
+    const field=id=>page.locator("#"+id);
+    await field("amtTrade").selectOption("activities");
+    const viewport=page.viewportSize();
+    await page.setViewportSize({width:390,height:925});
+    for(const key of ["amtRental0","amtRental1"]) {
+        const rect=await field(key).boundingBox();
+        assert(rect && rect.width>=220 && rect.x>=0 && rect.x+rect.width<=390);
+    }
+    await page.setViewportSize(viewport);
+    assert(await field("amtVerified").isDisabled());
+    await field("amtRental0").selectOption("yes");
+    assert(await field("amtVerified").isDisabled());
+    await field("amtRental1").selectOption("no");
+    const mixed=sample==="ordinary25"?"$35,764.00":"$40,411.00";
+    const both=sample==="ordinary25"?"$48,264.00":"$52,911.00";
+    assert((await field("minimumTax").innerText()).includes("Household receipts $60,000.00 · Taxable business income "+mixed));
+    await field("amtVerified").check();
+    await field("acceptMinimum").check();
+    await field("amtRental1").selectOption("yes");
+    assert(!await field("acceptMinimum").isChecked());
+    assert(!await field("amtVerified").isChecked());
+    assert((await field("minimumTax").innerText()).includes("Household receipts $84,000.00 · Taxable business income "+both));
+    await field("amtVerified").check();
+    assert((await field("minimumTax").innerText()).includes("California business exclusion "+both));
+    await rows.nth(1).getByRole("checkbox").uncheck();
+    assert(await field("amtVerified").isDisabled());
+    assert(!await field("amtVerified").isChecked());
+    await rows.nth(1).getByRole("checkbox").check();
+    await field("amtVerified").check();
+    for(const id of ["acceptMinimum","acceptCare"]) await field(id).check();
+    const filing=page.locator("#memberFiling select");
+    assert.equal(await filing.count(),2);
+    for(const i of [0,1]) assert.equal(await filing.nth(i).inputValue(),"");
+    await filing.first().selectOption("filed");
+    if(sample==="annual-household25") {
+        for(const [status,expected] of [["",/south.*Confirm/],["federal",/south.*8082/],["different",/south.*missing/i]]) {
+            await filing.last().selectOption(status);
+            await page.locator("#review").click();
+            assert.match(await field("error").innerText(),expected);
+            assert(await field("result").isHidden());
+        }
+        await filing.last().selectOption("pending568");
+        await page.locator("#review").click();
+        assert.equal(await field("error").innerText(),"");
+        assert.equal(await page.locator("#printSets li").filter({hasText:"CA540-568-02"}).count(),1);
+        const unfiled=require("node:path").join(require("node:path").dirname(process.argv[2]),"review.zip.unfiled");
+        await verifyPrepared(page,false,require("node:fs").readFileSync(unfiled));
+    }
+    await filing.last().selectOption("filed");
+    assert(await field("result").isHidden());
+    assert.equal(await page.locator("#preparedReturns").count(),0);
+    await page.locator("#review").click();
+    assert.equal(await page.locator("#error").innerText(),"");
+    assert.equal(await page.locator("#printSets li").filter({hasText:"CA540-568"}).count(),0);
+    const reference=require("node:path").join(require("node:path").dirname(process.argv[2]),"review.zip.filled-personal");
+    await verifyPrepared(page,false,require("node:fs").readFileSync(reference));
+    // Use each recipient's line 20c amount once, including after switching
+    // from a combined amount to the private itemized receipts review.
+    await field("amtTrade").selectOption("owned");
+    assert(!await field("amtVerified").isChecked());
+    assert.equal(await field("amtRental0").inputValue(),"");
+    await field("amtItemize").check();
+    for(const i of [0,1]) {
+        assert.equal(await field("amtSource"+i).inputValue(),"18000.00");
+        assert(!await field("amtSource"+i).isEditable());
+    }
+    for(const i of [2,3,4]) await field("amtSource"+i).fill(i===4?"0":"24000");
+    assert.equal(await field("amtReceipts").inputValue(),"84000.00");
+    await rows.nth(1).getByLabel("Federal opening basis").fill("6750");
+    assert(!await rows.nth(1).getByRole("checkbox").isChecked());
+    assert(await rows.nth(0).getByRole("checkbox").isChecked());
+    assert.match(await rows.nth(1).innerText(),/Federal closing basis \$16,230/);
+    assert.equal(await field("amtSource1").inputValue(),"");
+    assert.equal(await field("amtReceipts").inputValue(),"");
+    await field("amtSource1").fill("17999");
+    await rows.nth(1).getByRole("checkbox").check();
+    assert.equal(await field("amtSource1").inputValue(),"17999");
+    assert.match(await field("minimumTax").innerText(),/differs from the matched member statement/);
+    await field("amtSource1").fill("");
+    assert.equal(await field("amtReceipts").inputValue(),"84000.00");
+    await upload(1,"south",/recipient/,"02");
+    assert.equal(await rows.nth(1).getByLabel("Federal opening basis").count(),0);
+    assert.equal(await field("amtSource1").inputValue(),"");
+    assert.equal(await field("amtReceipts").inputValue(),"");
+    assert.equal(await field("amtSource0").inputValue(),"18000.00");
+    await field("amtTrade").selectOption("none");
+    for(const id of ["acceptMinimum","acceptCare"]) {
+        assert(!await field(id).isChecked());
+        await field(id).check();
+    }
+    assert(await page.locator("#result").isHidden());
+    assert.equal(await fields[32].inputValue(),"");
+    assert.equal(await fields[33].inputValue(),"");
+    await rows.nth(1).getByRole("button",{name:"Clear match and enter manually"}).click();
+    await fields[32].fill("Example LLC 2");
+    await fields[33].fill("123456780");
+    assert.equal(await filing.last().inputValue(),"");
+    assert.equal(await filing.first().inputValue(),"filed");
+    await filing.last().selectOption("filed");
+    await page.locator("#review").click();
+    assert.match(await page.locator("#error").innerText(),/distinct partnership/);
+    assert(await page.locator("#result").isHidden());
+    await fields[33].fill("123456781");
+    assert.equal(await filing.last().inputValue(),"");
+    await filing.last().selectOption("filed");
+    await page.locator("#review").click();
+    assert.equal(await page.locator("#error").innerText(),"");
+    await fields[2].fill("123456788");
+    assert.equal(await filing.first().inputValue(),"");
+    assert(await page.locator("#result").isHidden());
+    assert.equal(await fields[30].inputValue(),"");
+    assert.equal(await fields[31].inputValue(),"");
+    assert(!await rows.first().locator("input[type=checkbox]").isChecked());
+}
+
+async function verifyServices(page,business,annual=false,loss=false,allocated=false) {
     const activity=page.locator("#activity");
     const detail=await activity.innerText();
-    if(business) {
+    if(loss) {
+        assert(/box 14 · A net earnings or loss .*8,000.00/.test(detail));
+        assert(detail.includes("Line 18c nondeductible expense $480.00"));
+        assert(detail.includes("Line 18c nondeductible expense $320.00"));
+    } else if(business) {
         assert(detail.includes("Form 1065 line 10 $3,000.00"));
         assert(detail.includes("California M-2 uses book income of $20,000.00"));
     } else {
         assert(detail.includes("$3,000.00") && detail.includes("$2,000.00"));
     }
-    if(annual) {
+    if(allocated) {
+        assert(detail.includes("Gross $18,000.00 · Qualified income $11,054.00"));
+        assert(detail.includes("Gross $21,000.00 · Qualified income $10,897.00"));
+        assert.equal(await page.locator("#identity").getByText(/Form 8995 · row/).count(),0);
+    }
+    if(annual && !loss) {
         assert(detail.includes(business?"California income $12,480.00":"California AGI $172,911.00"));
         assert(detail.includes(business?"Line 18c nondeductible expense $480.00":"Form 540 line 16 · $960.00"));
     }
@@ -1290,14 +2368,99 @@ async function verifyServices(page,business,annual=false) {
     await page.locator("#review").click();
     assert.equal(await page.locator("#documents details").count(),0);
     await confirmation.check();
+    const cash=page.locator("#cashMethod select");
+    assert.equal(await cash.count(),loss?3:0);
+    if(loss) {
+        const rejected=async pattern=>{
+            await page.locator("#review").click();
+            assert.match(await page.locator("#error").innerText(),pattern);
+            assert(await page.locator("#result").isHidden());
+            assert.equal(await page.locator("#downloads button").count(),0);
+        };
+        await rejected(/section 448/);
+        await cash.nth(0).selectOption("current");
+        await cash.nth(1).selectOption("other");
+        await rejected(/member 2/);
+        await cash.nth(2).selectOption("limited");
+        await rejected(/40% of losses exceeds 35%/);
+        await cash.nth(2).selectOption("exception");
+        assert.match(await page.locator("#cashMethod [role=status]").innerText(),/0% counted/);
+    }
     await page.locator("#review").click();
     assert.equal(await page.locator("#error").innerText(),"");
+    if(business) {
+        const center=page.locator("#centerQuestion select");
+        assert.equal(await page.locator("#paperReview select").count(),0);
+        assert.match(await page.locator("#paperReview").innerText(),/step 3/);
+        assert.equal(await center.inputValue(),"");
+        assert.match(await page.locator("#missing").innerText(),/Complete item C manually/);
+        assert(!(await saveForm(page,"K1-01")).includes('name="f1_8[0]"'));
+        for(const [method,value] of [["electronic","e-file"],["paper","Ogden, UT"],["",""]]) {
+            await center.selectOption(method);
+            if(method==="paper") {
+                await federalPaperCounts(page,8);
+                await page.locator("#paperVerified").check();
+            }
+            assert(await page.locator("#result").isHidden());
+            await page.locator("#review").click();
+            assert.equal(await page.locator("#error").innerText(),"");
+            for(const id of ["K1-01","K1-02"]) {
+                const xfdf=await saveForm(page,id);
+                assert.equal(xfdf.includes('name="f1_8[0]"'),!!value);
+                if(value) {
+                    assert(xfdf.includes(">"+value+"<"));
+                    const pdf=await saveForm(page,id,true);
+                    assert(pdf.includes("/V <"+Buffer.from(value).toString("hex")+">"));
+                }
+            }
+        }
+    }
     const zip=await saveBundle(page,business,annual?2:0);
     if(annual) assert(zip.includes(business?"California/CAReceipts-01-review.pdf":"California/CAAdj-review.pdf"));
-    for(const key of business?["1065","K1-01","K1-02"]:["E","SE-primary","SE-spouse","8995"])
+    if(!business) assert.equal(zip.includes("Federal/SE-spouse-review.pdf"),!allocated);
+    for(const key of business?["1065","K1-01","K1-02"]:["E","SE-primary","8995"])
         assert(zip.includes("Federal/"+key+"-review.pdf"));
+    if(allocated) await verifyOriginals(page,false,false);
     await savePrint(page,"US",undefined,business);
     await savePrint(page,"CA",undefined,business);
+    if(annual && business && !loss) {
+        // Older combined payments need explicit allocation before offering a penalty-only payment.
+        const date=page.locator("#llcFilingDate"), charges=page.locator("#llcCharges");
+        const card=page.locator('#payments [data-form="CA568"]');
+        const reviewed=page.locator("#llcChargesVerified"), paid=page.locator("#llcAnnualVerified");
+        await date.fill("2026-12-15");
+        await charges.fill("33");
+        await reviewed.check();
+        await page.locator("#review").click();
+        await card.locator("summary").click();
+        assert.match(await card.innerText(),/allocation/);
+        assert.equal(await card.locator("select").count(),0);
+        await paid.check();
+        assert(await page.locator("#result").isHidden());
+        await page.locator("#review").click();
+        await card.locator("summary").click();
+        assert.match(await card.innerText(),/Line 21 · \$33\.00 due/);
+        assert.equal(await card.locator("select").count(),1);
+        await charges.fill("0");
+        assert(!(await paid.isChecked()) && !(await reviewed.isChecked()));
+        await reviewed.check();
+        await page.locator("#review").click();
+        assert.equal(await page.locator("#error").innerText(),"");
+        assert.equal(await card.count(),0);
+        assert.doesNotMatch(await page.locator("#paperReview").innerText(),/line 20 penalties/);
+    }
+    if(loss) {
+        await cash.nth(1).selectOption("limited");
+        assert(await page.locator("#result").isHidden());
+        await page.locator("#clear").click();
+        for(const c of await cash.all()) assert.equal(await c.inputValue(),"");
+    }
+    if(!business && annual && !allocated) {
+        assert(detail.includes("Row 1 · north · primary · Qualified income $10,940.00"));
+        assert(detail.includes("Row 2 · south · spouse · Qualified income $11,011.00"));
+        assert.equal(await page.locator("#identity").getByText(/Form 8995 · row/).count(),0);
+        await verifyMatchedBusinesses(page,"annual-household25");
+    }
     await confirmation.uncheck();
     assert(await page.locator("#result").isHidden());
 }
@@ -1324,7 +2487,7 @@ async function verifyOperatingCosts(page) {
 
 async function main() {
     const [, , file, sample] = process.argv;
-    assert(["annual-north25","annual-household25","service-north25","service-household25","surtaxes25","withheld25","operating25","payroll-credit25","payroll-extension25","payroll-household25","family25","ocr-family25","installments25","wages25","annual-due25","fee-due25","single25","care25","workpay25","bank25","ca-only25","both-itemized25","ocr-itemized25","estimates25", "books25", "election25", "improvements25", "prior25", "basis25"].includes(sample));
+    assert(["ordinary25","rental-qbi25","rental-allocate25","rental-qbi-loss25","allocate25","allocate-south25","direct-loss25","direct-split25","direct-cancel25","expense-llc25","expense-family25","expense-full25","expense-excess25","expense-zero25","expense-turn25","expense-profit25","four-loss25","five-loss25","ca-five-loss25","covered-loss25","split-mixed25","split-state25","split-us25","split-higher25","split-closing25","state-prior25","federal-prior25","only-ca25","only-us25","combined25","mixed25","offset25","annual-north25","annual-household25","service-north25","service-household25","surtaxes25","withheld25","operating25","payroll-credit25","payroll-extension25","payroll-household25","family25","ocr-family25","installments25","wages25","annual-due25","fee-due25","single25","care25","workpay25","bank25","ca-only25","both-itemized25","ocr-itemized25","estimates25", "books25", "election25", "improvements25", "prior25", "basis25"].includes(sample));
     const browser = await chromium.launch({executablePath:process.env.CSWEET_TEST_CHROMIUM || undefined});
     try {
         const page = await browser.newPage({offline:true, serviceWorkers:"block"});
@@ -1334,8 +2497,13 @@ async function main() {
         page.on("request", request => {
             if (!/^(file|blob):/.test(request.url())) errors.push("Unexpected network request");
         });
+        // Timely controls, independent of the machine clock. Exercise later dates below.
+        if(["books25","election25","annual-due25","fee-due25","annual-north25","service-north25","expense-llc25"].includes(sample))
+            await page.clock.setFixedTime(new Date("2026-03-15T12:00:00Z"));
         await page.goto(pathToFileURL(file).href);
-        if(sample==="annual-north25") await verifyServices(page,true,true);
+        if(sample==="allocate-south25") await verifyGrossComparison(page);
+        else if(sample==="expense-llc25") await verifyServices(page,true,true,true);
+        else if(sample==="annual-north25") await verifyServices(page,true,true);
         else if(sample==="service-north25") await verifyServices(page,true);
         else if(sample==="operating25") await verifyOperatingCosts(page);
         else await verify(page, sample);

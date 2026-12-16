@@ -169,7 +169,7 @@
                             {
                                 <div class="notice">
                                     <strong>Start your 2025 return</strong>
-                                    <p>Attach one redacted W-2 below. Compare boxes 1, 2 and 15–17 with the photo before confirming.
+                                    <p>Start the interview to enter W-2 boxes or attach a redacted W-2. Compare boxes 1, 2 and 15–17 with the original before confirming.
                                         Add each job separately. Complete the interview and review the downloadable forms offline.</p>
                                     <button @onclick='() => Suggest("questions")'>Show missing information</button>
                                     <button @onclick='() => Suggest("resident")'>Check California resident options</button>
@@ -326,7 +326,9 @@
                                     FinanceTaxInterview.ReadField(CaseTitle, answer) is { } field)
                                 {
                                     <FinanceTaxInterview @key="(OrganizationId, CaseTitle, _recipient, answer)" Year="_year"
-                                        Personal="_personal" Field="@field" Stage="text => Suggest(text)" />
+                                        Personal="_personal" Field="@field" Withholding="@FinanceTaxInterview.ReadWithholding(field, answer)"
+                                        SocialJobs="@FinanceTaxInterview.ReadSocialJobs(field, answer)"
+                                        AgreementRows="@FinanceTaxInterview.ReadAgreementRows(answer)" RentalAliases="@FinanceTaxInterview.RentalOptions(answer)" Stage="text => Suggest(text)" />
                                 }
                                 @if (_tab == "tax" && answer.Split('\n', 2)[0].TrimEnd('\r') == $"# Filing review · {CaseTitle}")
                                 {

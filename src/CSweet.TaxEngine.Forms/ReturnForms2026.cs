@@ -100,6 +100,11 @@ public static partial class ReturnForms2026
         var income = Find("S1");
         var rentals = sheets.Where(x => x.Kind == "E").ToArray();
         var jobs = sheets.Where(x => x.Kind is "SE-primary" or "SE-spouse").ToArray();
+        // A regular-method Schedule SE that stops at 4c contributes earned income
+        // but has no liability, deductible half or Medicare tax base.
+        var taxableJobs = jobs.Where(j => year != 2025 || j.HasAny("12", "13")).ToArray();
+        foreach (var job in jobs.Except(taxableJobs))
+            Exact(job, ShortSchedule(job.Get("2")));
         if (sheets.Any(x => x.Kind is not ("1040" or "8812" or "S1" or "S2" or "S3" or "E" or "SE-primary" or "SE-spouse" or "8959" or "8960" or "S1A" or "8995")) ||
             year != 2025 && (Find("8995") != null || Find("S3") != null || main.HasAny("31")) ||
             main.Get("status") is not (1 or 2 or 4 or 5) || main.Get("status") != 2 && Find("SE-spouse") != null ||
@@ -111,10 +116,10 @@ public static partial class ReturnForms2026
             main.Get("19") != (family?.Get("14") ?? 0) || main.Get("28") != (family?.OrZero("27") ?? 0) ||
             family != null && family.Get("1") != main.Get("11b") ||
             main.Get("10") != (income?.Get("26") ?? 0) ||
-            jobs.Sum(x => x.Get("13")) != (income?.Get("15") ?? 0) ||
+            taxableJobs.Sum(x => x.Get("13")) != (income?.Get("15") ?? 0) ||
             (Find("S2")?.Get("21") ?? 0) != main.Get("23") ||
-            (Find("S2")?.Get("4") ?? 0) != jobs.Sum(x => x.Get("12"))) throw Invalid();
-        ReconcileAdditional(main, income, Find("S2"), Find("S1A"), Find("8959"), Find("8960"), jobs, year);
+            (Find("S2")?.Get("4") ?? 0) != taxableJobs.Sum(x => x.Get("12"))) throw Invalid();
+        ReconcileAdditional(main, income, Find("S2"), Find("S1A"), Find("8959"), Find("8960"), taxableJobs, year);
         if (year == 2026 && main.HasAny("25b", "25c", "25d", "26"))
         {
             decimal payments = main.Cost("25d") + main.Cost("26");
