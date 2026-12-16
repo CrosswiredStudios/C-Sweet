@@ -7,6 +7,7 @@ References and what requires separate review are in finance-annual-rules.md.
 """
 from decimal import Decimal as D, ROUND_HALF_UP
 import io
+from pathlib import Path
 import re
 import zipfile
 
@@ -310,6 +311,51 @@ def check_fields(fields, expected, label, reference=None):
     return len(actual)
 
 
+def delivery_files(who, allocated, names):
+    """Numbered originals and statements for the benchmark facts, independent of the kit manifest."""
+    if who == "home":
+        us = ["1040", "S1", "S2", "E", "SE-primary"]
+        if not allocated:
+            us.append("SE-spouse")
+        us += ["8812", "8995", "4562-A", "4562-B"]
+        state = ["CA540", "CAAdj"]
+    else:
+        us = ["1065", "K1-01", "StatementA-01", "ActivityAJ-01", "ObligationX-01",
+              "K1-02", "StatementA-02", "ActivityAJ-02", "ObligationX-02",
+              "B1", "ScheduleK-20c", "ScheduleK-AJ"]
+        state = ["CA568", "CAK1-01", "CAReceipts-01", "CAK1-02", "CAReceipts-02", "CA568-B21"]
+    result = {doc: f"{scope}/{i:03}-{doc}.pdf"
+              for scope, items in (("Federal", us), ("California", state))
+              for i, doc in enumerate(items, 1)}
+    required = list(result.values())
+    if who == "home":
+        required.extend(result[doc].replace("Federal/", "Federal-Copy/") for doc in us)
+    if names != required + ["START.txt"]:
+        raise ValueError(f"{who} incomplete or unexpected saved return set")
+    return result
+
+
+def example(target, guides):
+    """Preserve only the synthetic two-earner walkthrough, never the working directory."""
+    index = (Path(__file__).parent / "return-forms/examples/2025.html").read_text(encoding="utf-8")
+    output = io.BytesIO()
+    with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("index.html", index)
+        for key in ("home", "north", "south"):
+            prefix = str(target) + ("" if key == "home" else ".linked-" + key)
+            archive.writestr(key + "-guide.html", guides[key])
+            archive.write(prefix + (".filled-personal" if key == "home" else ".filled-LLC"), key + "-filled.zip")
+            if key != "home":
+                archive.write(prefix + ".filled-K1-01", key + "-member.zip")
+            for scope, region in (("US", "Federal"), ("CA", "California")):
+                archive.write(prefix + "." + scope + ".pdf", "review/" + key + "-" + region + ".pdf")
+    with zipfile.ZipFile(output) as saved:
+        links = {path.split("#")[0] for path in re.findall(r'href="([^"]+)"', index)}
+        if set(saved.namelist()) != links | {"index.html"} or saved.testzip() is not None:
+            raise ValueError("Wrong synthetic example contents")
+    return output.getvalue()
+
+
 def verify(target, allocated=False, reference=None, rental_count=0, *, ordinary=False, withholding=(16500, 1800)):
     expected = expectation(allocated, rental_count, ordinary, withholding=withholding)
     filing_entries(expected, allocated)
@@ -320,12 +366,12 @@ def verify(target, allocated=False, reference=None, rental_count=0, *, ordinary=
     checked = 0
     for who, forms in expected.items():
         path = target if who == "home" else str(target) + ".linked-" + who
-        with zipfile.ZipFile(path) as pdfs:
-            if allocated and who == "home" and "Federal/SE-spouse-review.pdf" in pdfs.namelist():
-                raise ValueError("Unexpected second Schedule SE")
+        # Compare the actual downloads a filer keeps, including every numbered
+        # agency PDF. Print and working copies are checked in verify_print_sets.
+        with zipfile.ZipFile(str(path) + (".filled-personal" if who == "home" else ".filled-LLC")) as pdfs:
+            files = delivery_files(who, allocated, pdfs.namelist())
             for name, fields in forms.items():
-                folder = "California" if name.startswith("CA") else "Federal"
-                raw = pdfs.read(f"{folder}/{name}-review.pdf")
+                raw = pdfs.read(files[name])
                 external = reference.get(name) if reference is not None and who == "home" else None
                 count += check_fields(PdfReader(io.BytesIO(raw), strict=True).get_fields(), fields, f"{who} {name}", external)
                 checked += len(external or {})

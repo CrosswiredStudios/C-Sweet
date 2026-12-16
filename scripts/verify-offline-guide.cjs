@@ -38,8 +38,8 @@ async function saveForm(page,id,pdf=false) {
     return bytes.toString("utf8");
 }
 
-async function verifyPrepared(page,business) {
-    const box=page.locator("#preparedReturns"), approve=box.locator("input"), save=box.locator("button");
+async function verifyPrepared(page,business,reference=null) {
+    const box=page.locator("#preparedReturns"), approve=box.locator("input[type=checkbox]"), save=box.locator("button");
     const confirm=async dest=>{
         assert(await save.isDisabled());
         await approve.first().check();
@@ -50,7 +50,28 @@ async function verifyPrepared(page,business) {
         assert(await save.isDisabled() && !(await approve.first().isChecked()));
         return file;
     };
+    const check=box.locator("#compareFilled"), input=check.locator("input"), status=check.locator("[aria-live]");
+    async function compare(buffer,pattern) {
+        assert(await input.isDisabled());
+        await approve.first().check();
+        assert(await input.isDisabled());
+        await approve.last().check();
+        await input.setInputFiles({name:"PRIVATE.zip",mimeType:"application/zip",buffer});
+        await status.filter({hasText:pattern}).waitFor();
+        assert(!/PRIVATE|123456789|123-45-6789/.test(await status.innerText()));
+        assert.equal(await input.inputValue(),"");
+        assert(await save.isDisabled() && await input.isDisabled());
+        assert(!(await approve.first().isChecked()) && !(await approve.last().isChecked()));
+    }
     const file=await confirm(business?"LLC":"personal");
+    await check.locator("summary").click();
+    const damaged=Buffer.from(file);
+    damaged[damaged.indexOf("START.txt")+10]^=1;
+    await compare(damaged,/Saved set differs/);
+    await compare(file,/Saved set matches this review/);
+    // Reconcile the scripted browser interview with the numbered PDFs
+    // independently checked by verify_household_2025, not just its own save.
+    if(reference) await compare(reference,/Saved set matches this review/);
     assert(file.includes(business?"Federal/001-1065.pdf":"Federal/001-1040.pdf"));
     assert(file.includes(business?"California/001-CA568.pdf":"California/001-CA540.pdf"));
     if(!business) {
@@ -68,12 +89,17 @@ async function verifyPrepared(page,business) {
     await box.locator("select").selectOption("K1-01");
     assert(!(await approve.first().isChecked()));
     const member=await confirm("K1-01");
+    await compare(file,/Saved set differs/);
+    await compare(member,/Saved set matches/);
     for(const key of ["K1-01","CAK1-01","StatementA-01","ObligationX-01","CAReceipts-01"]) assert(member.includes("-"+key+".pdf"));
     for(const key of ["-02.pdf","-1065.pdf","-CA568.pdf","ScheduleK-","north@example.org"]) assert(!member.includes(key));
     for(const key of ["K1Guide","CAK1Guide","K3Notice"]) assert(member.includes("Member/"+key+"-01.pdf"));
     assert(member.includes("Deliver the enclosed Schedule K-3 notice"));
     await box.locator("select").selectOption("K1-02");
+    assert.equal(await status.innerText(),"");
+    await compare(member,/Saved set differs/);
     const second=await confirm("K1-02");
+    await compare(second,/Saved set matches/);
     for(const key of ["K1Guide","CAK1Guide"]) assert(second.includes("Member/"+key+"-02.pdf"));
     assert(!second.includes("-01.pdf") && !second.includes("K3Notice"));
     assert(second.includes("Schedule K-3 notice previously received"));
@@ -95,7 +121,7 @@ async function verifyOriginals(page,business,identified) {
     const doc=business?"K1-01":"4562-A";
     const data=await saveForm(page,doc);
     await panel.locator("#compareSaved summary").click();
-    const select=panel.locator("#compareSaved select"), file=panel.locator("input[type=file]");
+    const select=panel.locator("#compareSaved select"), file=panel.locator("#compareSaved input[type=file]");
     await select.selectOption(doc);
     const status=panel.getByRole("status");
     async function compare(xml,pattern) {
@@ -1827,7 +1853,7 @@ async function verifyRefund(page,identity) {
     assert.equal(await box.locator("input[type=password]").count(),0);
     for(const item of [editable,confirm,consent]) assert(!(await item.isChecked()));
     const clean=page.locator("#preparedReturns");
-    for(const control of await clean.locator("input").all()) await control.check();
+    for(const control of await clean.locator("input[type=checkbox]").all()) await control.check();
     const ordinary=await download(page,clean.locator("button"),"2025-personal-filled.zip");
     assert(!ordinary.includes("-8888.pdf"));
     for(const token of ["00AAA-019","00941","00CA-004"])
@@ -1915,10 +1941,10 @@ async function verifyRentalQbi(page,sample) {
         await page.locator("#residenceMode").selectOption("same");
         await page.locator("#filingCounty").fill("Sacramento");
         const fields=await identity.locator("input").all();
-        const values=["Test","O'Neil","123456789","1985-03-16","A","Writer",
+        const values=["Test","O'Neil","123456789","1985-03-16","A","Writing & Editing",
             "Other","Example","234567890","1986-08-23","","Clerk",
-            "77 Example","","Sacramento","95814","Test","Child","345678901","2012-01-07","Child",
-            "Other","Child","456789012","2013-01-07","Child",
+            "77 Example <A>","","Sacramento","95814","Test","Child","345678901","2012-01-07","Child",
+            "Test","Child","456789012","2013-01-07","Child",
             "1 Test St, Fresno, CA 93701","1","2 Test St, Fresno, CA 93701","2",
             "","","","",
             "Birch Rentals","primary","Loft Rentals","spouse"];
@@ -1962,7 +1988,8 @@ async function verifyRentalQbi(page,sample) {
         }
         await page.locator("#review").click();
         assert.equal(await page.locator("#error").innerText(),"");
-        await verifyPrepared(page,false);
+        const reference=require("node:path").join(require("node:path").dirname(process.argv[2]),"review.zip.filled-personal");
+        await verifyPrepared(page,false,require("node:fs").readFileSync(reference));
         // Use each recipient's line 20c amount once, including after switching
         // from a combined amount to the private itemized receipts review.
         const field=id=>page.locator("#"+id);

@@ -260,7 +260,7 @@ const TaxPdf = (() => {
       append(path,bytes);
     }));
   }
-  function zip(compose) {
+  function zip(compose,recordEntry) {
     const files=[], directory=[];
     let offset=0, length=0;
     const word=v=>[v&255,(v>>>8)&255], long=v=>[...word(v),...word(v>>>16)];
@@ -275,6 +275,7 @@ const TaxPdf = (() => {
       const meta=[...word(20),0,0,0,0,0,0,...word(33),...long(~crc),...long(bytes.length),...long(bytes.length),...word(name.length),0,0];
       const local=new Uint8Array([80,75,3,4,...meta,...name]);
       const central=new Uint8Array([80,75,1,2,20,0,...meta,0,0,0,0,0,0,0,0,0,0,...long(offset),...name]);
+      recordEntry?.(path,bytes,offset+local.length);
       files.push(local,bytes);
       directory.push(central);
       offset+=local.length+bytes.length;
@@ -349,7 +350,7 @@ const TaxPdf = (() => {
 
   // Fill the agency fields directly, with the original file as the first
   // revision. Never use reconstructed print pages for these packages.
-  function prepared(data,docs,retain,attachments,request,notice) {
+  function prepared(data,docs,retain,attachments,request,notice,recordEntry) {
     const {assembly,business}=data, policy=assembly.prepared;
     if(policy?.method!=="filled-agency-v1" || request?.compared!==true || request?.authorized!==true)
       throw Error("Check the edition, entries and destination before saving.");
@@ -444,7 +445,40 @@ const TaxPdf = (() => {
         }
       }
       append("START.txt",new TextEncoder().encode(notes.join("\r\n")+"\r\n"));
-    });
+    },recordEntry);
+  }
+
+  // Recreate a consented export using only trusted offsets from our own writer.
+  // Never parse, decompress, render or follow anything from the selected file.
+  async function comparePrepared(file,data,docs,retain,attachments,request,notice) {
+    if(data.assembly.prepared.savedCheck!=="stored-zip-v1" || request?.destination==="private-refund")
+      throw Error("Select a standard filled set from this guide.");
+    const entries=[];
+    const expected=prepared(data,docs,retain,attachments,request,notice,
+      (path,bytes,start)=>entries.push({path,bytes,start}));
+    if(!file || file.size!==expected.size) return {matches:false};
+    const actual=new Uint8Array(await file.arrayBuffer());
+    if(actual.length!==expected.size) return {matches:false};
+    const restored=new Set();
+    for(const {bytes,start} of entries) {
+      // Only the second ID in the incremental trailer is random. Restore
+      // it once per original. Federal-Copy reuses the very same byte array.
+      if(restored.has(bytes)) continue;
+      restored.add(bytes);
+      const tail=String.fromCharCode(...bytes.subarray(-192));
+      const id=/\/ID \[<[0-9a-fA-F]+> <([0-9a-f]{32})>\] >>\nstartxref\n\d+\n%%EOF\n$/.exec(tail);
+      if(!id) continue;
+      const offset=bytes.length-tail.length+id.index+id[0].indexOf("> <")+3;
+      const saved=actual.subarray(start+offset,start+offset+32);
+      if(!/^[0-9a-f]{32}$/.test(String.fromCharCode(...saved))) return {matches:false};
+      bytes.set(saved,offset);
+    }
+    // Compare every byte, including the directory, CRCs, instructions and
+    // repeated federal copies. Nothing from the selection is exported.
+    const replay=zip(add=>entries.forEach(({path,bytes})=>add(path,bytes)));
+    const canonical=new Uint8Array(await replay.arrayBuffer());
+    if(!canonical.every((v,i)=>v===actual[i])) return {matches:false};
+    return {matches:true,pdfs:entries.filter(({path})=>path.endsWith(".pdf")).length};
   }
 
   // Reuse the checked page selection, but never modify the agency PDFs.
@@ -726,5 +760,5 @@ const TaxPdf = (() => {
     const page=PartnerNotice.election(data,docs,i,request);
     return new Blob([statement(page,"member")],{type:"application/pdf"});
   }
-  return {fill,zip,statement,bundle,originals,prepared,electionNotice,supporting,privateBundle,printSets,printCopy,optionalLossForms,noticePdf};
+  return {fill,zip,statement,bundle,originals,prepared,comparePrepared,electionNotice,supporting,privateBundle,printSets,printCopy,optionalLossForms,noticePdf};
 })();

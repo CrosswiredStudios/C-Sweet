@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'">
+<title>C-Sweet · 2025 California return walkthrough</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;background:#f6f6ef;color:#173e39;font:17px/1.45 system-ui,sans-serif;padding:clamp(18px,4vw,55px);max-width:1180px}
+.top{letter-spacing:.09em;font-weight:700;text-transform:uppercase;font-size:13px;color:#406661}
+h1{font-size:clamp(32px,4.5vw,53px);letter-spacing:-.045em;line-height:1.02;margin:16px 0}h2{font-size:22px;margin:0 0 .65rem;letter-spacing:-.024em}h3{margin:0;font-size:18px}
+a{color:#006351;text-decoration-thickness:1px;text-underline-offset:4px;font-weight:600}a:hover{color:#843f09}p{max-width:80ch}
+main{margin:1.5rem 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(17rem,100%),1fr));gap:1rem}
+article,section{min-width:0;padding:1.35rem;border-radius:15px;background:white;border:1px solid #d5dfd8}
+article{border-top:5px solid #4b7973}article:first-child{border-top-color:#008567}
+article div{display:flex;gap:12px;justify-content:space-between;padding:.8rem 0;border-bottom:1px solid #dbe3e1}
+article> a{display:block;margin-top:.8rem;font-size:15px}small{display:block;color:#536d69}
+aside{padding:.65rem 1rem;border-left:.24rem solid #ab601a;background:#ffedd4;color:#61360e}ol{padding-left:1.25rem}li{margin:.55rem 0}
+table{border-collapse:collapse;width:100%;font-size:16px;font-variant-numeric:tabular-nums}td,th{text-align:left;white-space:nowrap;padding:.75rem .8rem}th{background:#edf2ec}td{border-bottom:1px solid #e6eae7}
+section div{overflow:auto}.tip{font-size:15px;color:#4a6762;margin-bottom:0}code{font-size:.9em}
+</style></head><body>
+<header class="top">C-Sweet Finance &nbsp; / &nbsp; Tax year 2025 &nbsp; / &nbsp; California</header>
+<h1>One household, two LLCs</h1>
+<p>Walk through a joint return with two children, two W-2s, two direct rentals and one partnership interest per spouse. Open a review PDF to inspect the assembled pages. For editable originals, extract the filled ZIP into its own folder and follow START.txt.</p>
+<aside><b>Synthetic test only.</b> These unsigned copies are for review. Do not file, distribute or pay from these examples. Use only the fictional details below.</aside>
+<main><article><h2>Household</h2>
+<div><a href="review/home-Federal.pdf">Federal 1040</a><small>21 pages</small></div>
+<div><a href="review/home-California.pdf">California 540</a><small>33 pages</small></div>
+<a download href="home-filled.zip">Download filled ZIP</a>
+<a target="_blank" rel="noopener" href="home-guide.html">Open the household guide →</a></article>
+<article><h2>North LLC</h2>
+<div><a href="review/north-Federal.pdf">Federal 1065</a><small>17 pages</small></div>
+<div><a href="review/north-California.pdf">California 568</a><small>18 pages</small></div>
+<a download href="north-filled.zip">Download filled ZIP</a>
+<a target="_blank" rel="noopener" href="north-guide.html">Open the North LLC guide →</a></article>
+<article><h2>South LLC</h2>
+<div><a href="review/south-Federal.pdf">Federal 1065</a><small>17 pages</small></div>
+<div><a href="review/south-California.pdf">California 568</a><small>18 pages</small></div>
+<a download href="south-filled.zip">Download filled ZIP</a>
+<a target="_blank" rel="noopener" href="south-guide.html">Open the South LLC guide →</a></article></main>
+<section><h2>Try the K-1 check offline</h2>
+<ol>
+<li>Open <a target="_blank" rel="noopener" href="home-guide.html#profile">step 3 in the household guide</a> in Chrome or Edge. Choose to include identity for this offline test on a private device.</li>
+<li>Enter just the two example SSNs below. Leave both partnership names and EINs empty.</li>
+<li>Under <b>Match LLC member copies</b>, select the corresponding ZIP in this folder for each member. Keep the files zipped. Choose the year-end calculation and enter both opening amounts.</li>
+</ol>
+<div><table><thead><tr><th>Member ZIP</th><th>Filer · test SSN</th><th>Opening US / CA</th><th>Expected closing US / CA</th></tr></thead><tbody>
+<tr><td><a download href="north-member.zip">north-member.zip</a></td><td>Primary · 123456789</td><td>$6,600 / $6,500</td><td>$16,080 / $15,980</td></tr>
+<tr><td><a download href="south-member.zip">south-member.zip</a></td><td>Spouse · 234567890</td><td>$6,700 / $6,400</td><td>$16,180 / $15,880</td></tr>
+</tbody></table></div>
+<p>Each member has $3,600 in cash and a $120 reduction in their share of debt. Compare the two closing amounts before confirming each member. Change the spouse’s federal opening amount to $6,750. Only the spouse’s confirmation should clear, and the new federal result should be $16,230.</p>
+<p class="tip">The guides start before the private data entry step. To compare an unchanged filled ZIP, first complete the same interview and private entries. In <b>Save filled forms</b>, choose the matching destination, confirm both boxes and open <b>Check a saved filled ZIP</b>.</p>
+<p class="tip">Use <b>Clear private fields</b> when finished. This exercise checks the member step only. The assembled PDFs above come from the full scripted interview. Changing a value in this exercise leaves the originals intact.</p></section>
+</body></html>

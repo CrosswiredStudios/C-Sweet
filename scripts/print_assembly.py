@@ -269,6 +269,7 @@ def validate(profile, business=False):
         }, "Check the member match against Schedule E, both K-1s and each member attachment")
     prepared = rules.get("prepared", {})
     require(prepared.get("method") == "filled-agency-v1", "Unknown filled form workflow")
+    require(prepared.get("savedCheck") == "stored-zip-v1", "Unknown saved return comparison")
     for scope, rows in (("federal", us), ("california", state)):
         sign = prepared.get(scope, {})
         page = sign.get("signaturePage")

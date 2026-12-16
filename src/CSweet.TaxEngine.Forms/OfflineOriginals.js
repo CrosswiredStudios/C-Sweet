@@ -89,7 +89,18 @@ const OriginalForms=(()=>{
     const save=put(panel,"button","");
     const outstanding=()=>!selected() || Object.entries(pending).some(([id,items])=>
       (!sheetsOnly || id===selected() || selected().startsWith("K1-")) && items.length>0);
-    const refresh=()=>save.disabled=outstanding() || !compared.checked || !authorized.checked;
+    let revision=0,input,status;
+    function invalidate(){
+      revision++;
+      if(!input) return;
+      input.value="";
+      status.textContent="";
+    }
+    const refresh=()=>{
+      invalidate();
+      save.disabled=outstanding() || !compared.checked || !authorized.checked;
+      if(input) input.disabled=save.disabled;
+    };
     function reset(){
       const member=selected().startsWith("K1-");
       save.textContent=sheetsOnly?"Save supporting statements":member?"Save this member’s K-1s and statements":"Save both filled returns";
@@ -102,6 +113,34 @@ const OriginalForms=(()=>{
         "Schedule K-3 notice marked received. Keep proof of delivery.")+" Saving does not send these files."):
         "Includes private information for all members. Keep this set with the LLC return.";
       refresh();
+    }
+    if(!sheetsOnly && data.assembly.prepared.savedCheck==="stored-zip-v1") {
+      const check=put(panel,"details","");
+      check.id="compareFilled";
+      put(check,"summary","Check a saved filled ZIP");
+      put(check,"p","To check an earlier download, confirm the two boxes above again, then select the unopened filled ZIP for this destination. The comparison runs on this device and includes instructions and attachments. It cannot check extracted PDFs, direct deposit sets, edits or signatures.");
+      input=put(put(check,"label","Saved filled ZIP"),"input","");
+      input.type="file";input.accept=".zip";input.autocomplete="off";
+      status=put(check,"p","");
+      status.setAttribute("aria-live","polite");
+      input.onchange=async()=>{
+        const file=input.files[0];
+        if(!file || input.disabled || !box.contains(panel)) return;
+        const request={destination:selected(),compared:compared.checked,authorized:authorized.checked};
+        reset();
+        const version=revision;
+        status.textContent="Checking the saved set…";
+        let text;
+        try {
+          const result=await TaxPdf.comparePrepared(file,data,docs,retain,attachments,request,notice);
+          text=result.matches
+            ? "Saved set matches this review · "+result.pdfs+" PDF files and START.txt. Check the final pages, signatures and filing method separately."
+            : "Saved set differs. Check the case, destination and latest entries. Save a new set before using it.";
+        } catch {
+          text="Could not compare this file. Check the original ZIP and current review.";
+        }
+        if(version===revision && box.contains(panel)) status.textContent=text;
+      };
     }
     if(choice) choice.onchange=reset;
     compared.onchange=authorized.onchange=refresh;

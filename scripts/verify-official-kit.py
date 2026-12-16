@@ -831,7 +831,7 @@ def verify_originals(packet, forms, order, pages, transfers, filled, instruction
         check(z.namelist() == expected + ["START.txt"], "wrong order, duplicate or unexpected data")
 
 
-def verify_prepared(target, data, federal, california, transfers, filled, pages):
+def verify_prepared(target, data, federal, california, transfers, filled, pages, jar):
     """The only allowed agency-PDF difference from the inspected fill is its fresh revision ID."""
     destinations = ["LLC", "K1-01", "K1-02"] if data["business"] else ["personal"]
     trailer = rb"/ID \[<[0-9a-fA-F]+> <([0-9a-f]{32})>\] >>\nstartxref\n\d+\n%%EOF\n\Z"
@@ -864,6 +864,12 @@ def verify_prepared(target, data, federal, california, transfers, filled, pages)
                         one, two = re.search(trailer, original), re.search(trailer, raw)
                         check(one and two and one[1] != two[1], "missing incremental PDF " + doc)
                         check(raw[:two.start(1)] + one[1] + raw[two.end(1):] == original, "changed filled PDF " + doc)
+                        if jar and not single:
+                            # Read the final agency files themselves. The separate
+                            # XFDF round trip exercises the blank-form fallback.
+                            expected_fields = dict(unpack(et.fromstring(transfers[doc]).find(NS+"fields")))
+                            reexport(jar, raw, expected_fields, PdfReader(io.BytesIO(raw), strict=True).get_fields(), doc)
+                            print("PDFBox verified saved original", doc, len(expected_fields), flush=True)
                     else:
                         with zipfile.ZipFile(str(target) + ".sheets-" + (dest if single else keys[0])) as sheets:
                             check(sheets.read(folder + "/" + doc + ".pdf") == raw, "wrong identified statement " + doc)
@@ -883,7 +889,7 @@ def verify_prepared(target, data, federal, california, transfers, filled, pages)
     print("Checked filled PDFs, page selection and recipients for", ", ".join(destinations), flush=True)
 
 
-def verify_print_sets(target, sample, data, transfers, filled, render, forms=None):
+def verify_print_sets(target, sample, data, transfers, filled, render, forms=None, saved_jar=None):
     """Check complete paper order against independent expected sequences.
     Compare artwork and every painted value to the original editable forms.
     """
@@ -951,7 +957,7 @@ def verify_print_sets(target, sample, data, transfers, filled, render, forms=Non
                 yield key, i, page
 
     if forms is not None and (not data["business"] or sample.startswith("linked-")):
-        verify_prepared(target, data, federal, california, transfers, filled, pages)
+        verify_prepared(target, data, federal, california, transfers, filled, pages, saved_jar)
 
     for region, order in [("US", federal), ("CA", california)]:
         raw = Path(str(target)+"."+region+".pdf").read_bytes()
@@ -1372,7 +1378,7 @@ def verify_delivery(packet, data, render, entity, allocated):
                 check(not any("K3Notice" in name for name in member.namelist()), "duplicate notice")
 
 
-def verify_linked_returns(target, forms, render, allocated=False, jar=None):
+def verify_linked_returns(target, forms, render, allocated=False, jar=None, saved_jar=None):
     """Reopen both matching LLC exports, including all four private supplements."""
     for entity, alias in enumerate(("north", "south")):
         data = json.loads(Path(str(target) + "." + alias).read_text(encoding="utf-8"))
@@ -1425,7 +1431,7 @@ def verify_linked_returns(target, forms, render, allocated=False, jar=None):
                     check("Federal/ScheduleK-AJ-review.pdf" not in single.namelist(), "entity totals in member ZIP")
                     check(not any(f"-{2-i:02}-review.pdf" in name for name in single.namelist()),
                           "another member in a private copy")
-        verify_print_sets(packet, "linked-" + alias, data, transfers, filled, render, forms)
+        verify_print_sets(packet, "linked-" + alias, data, transfers, filled, render, forms, saved_jar)
     print("Two LLCs, four private member supplements and the joint return reconciled", flush=True)
 
 
@@ -1661,6 +1667,8 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False, referen
             import verify_installments
             verify_installments.verify_2025(data["assembly"]["installments"])
         label = sample
+        keep_example = sample == "ordinary25" and browser and print_check
+        guides = {"home": page} if keep_example else None
         # Same two LLCs and household. Only the confirmed W-2 withholding changed.
         corrected = sample == "ordinary-corrected25"
         if corrected:
@@ -1685,6 +1693,10 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False, referen
                     with zipfile.ZipFile(folder / f"official-{prefix}{peer}25.zip") as source:
                         page_text = source.read("Start.html").decode()
                         payload = re.search(r'<script type="application/json" id="source">([^<]+)</script>', page_text).group(1)
+                        if keep_example:
+                            check(page_text == template.replace("__SCRIPT_HASH__", sha).replace("__TRANSFER__", payload),
+                                  "example LLC guide or CSP differs")
+                            guides[peer] = page_text
                         Path(str(target) + "." + peer).write_text(payload, encoding="utf-8")
             result = subprocess.run(["node", str(runner), str(target), label], input=raw, text=True, encoding="utf-8",
                                     capture_output=True, timeout=30)
@@ -1696,11 +1708,12 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False, referen
                 filled = {k: archive.read(("California" if k.startswith("CA") or (k == "A" and data["stateOnlyScheduleA"]) else "Federal") + "/" +
                                           k + "-review.pdf") for k in transfers}
             statements = check_archive(target, data, filled, print_check, sample in ("books25","members25")) if data["business"] else {}
-            verify_print_sets(target, sample, data, transfers, filled | statements, print_check, forms)
+            saved_jar = jar if label == "ordinary25" else None
+            verify_print_sets(target, sample, data, transfers, filled | statements, print_check, forms, saved_jar)
             verify_payments(target, forms, sample, data, print_check)
             if sample in ("annual-household25", "allocate25", "rental-qbi25", "rental-allocate25", "ordinary25"):
                 allocated = sample in ("allocate25", "rental-allocate25")
-                verify_linked_returns(target, forms, print_check, allocated, jar)
+                verify_linked_returns(target, forms, print_check, allocated, jar, saved_jar)
                 import verify_household_2025
                 rentals = {"ordinary25": 2, "rental-qbi25": 2, "rental-allocate25": 1}.get(sample, 0)
                 verify_household_2025.verify(target, allocated, reference, rentals, ordinary=sample=="ordinary25",
@@ -1721,6 +1734,8 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False, referen
                 guide.write_bytes(page.encode("utf-8"))
                 test = Path(__file__).with_name("verify-offline-guide.cjs")
                 subprocess.run(["node", str(test), str(guide), sample], check=True, timeout=60)
+            if keep_example:
+                example = verify_household_2025.example(target, guides)
         check(sorted(z.namelist()) == sorted(["Start.html"] + [key + ".pdf" for key in set(transfers)|optional]), "extra files")
         if optional:
             check(z.read("B2.pdf") == (forms/"f1065sb2.pdf").read_bytes(), "B-2 original")
@@ -2498,6 +2513,9 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False, referen
                 if sample in ("annual-household25", "allocate25"):
                     reexport(jar, imported, values, fields, key)
             print(label, key, len(pairs), "original and field data verified", "with PDFBox" if jar else "", flush=True)
+        if keep_example:
+            (folder / "2025-six-returns.zip").write_bytes(example)
+            print("Saved synthetic walkthrough in 2025-six-returns.zip", flush=True)
 
 
 def verify_case(args):

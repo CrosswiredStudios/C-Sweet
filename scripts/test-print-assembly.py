@@ -21,6 +21,21 @@ class HouseholdComparison(unittest.TestCase):
             with self.subTest(changed=changed), self.assertRaisesRegex(ValueError, "OpenTaxSolver"):
                 self.check(self.fields, self.expected, "sample", changed)
 
+    def test_six_return_comparison_needs_the_complete_numbered_originals(self):
+        from verify_household_2025 import delivery_files
+        children = ["1040", "S1", "S2", "E", "SE-primary", "SE-spouse", "8812", "8995", "4562-A", "4562-B"]
+        us = [f"Federal/{i:03}-{name}.pdf" for i, name in enumerate(children, 1)]
+        state = ["California/001-CA540.pdf", "California/002-CAAdj.pdf"]
+        copies = [item.replace("Federal/", "Federal-Copy/") for item in us]
+        full = us + state + copies + ["START.txt"]
+        self.assertEqual("Federal/006-SE-spouse.pdf", delivery_files("home", False, full)["SE-spouse"])
+        for wrong in [full[:-1], full[:-2]+["START.txt"], us+state+["START.txt"], full+[full[0]], full[1:]]:
+            with self.assertRaisesRegex(ValueError, "saved return set"):
+                delivery_files("home", False, wrong)
+        for who, allocated in [("north", False), ("home", True)]:
+            with self.assertRaisesRegex(ValueError, "saved return set"):
+                delivery_files(who, allocated, full)
+
     def test_reference_rejects_unpinned_input_before_compilation(self):
         from household_reference_2025 import prepare
         with self.assertRaisesRegex(ValueError, "pinned"):
@@ -344,6 +359,14 @@ class AnnualPrintOrder(unittest.TestCase):
         draft["BusinessAssembly"]["annualTax"]["memberExpense"] = "18cc"
         with self.assertRaisesRegex(ValueError, "member match"):
             validate(draft, False)
+
+    def test_saved_sets_require_reviewed_comparison_for_each_edition(self):
+        for business, section in [(False, "PersonalAssembly"), (True, "BusinessAssembly")]:
+            for method in (None, "filename"):
+                draft = json.loads(json.dumps(self.profile))
+                draft[section]["prepared"]["savedCheck"] = method
+                with self.assertRaisesRegex(ValueError, "saved return comparison"):
+                    validate(draft, business)
 
     def test_filled_packages_select_a_signature_page_on_the_right_main_form(self):
         for group in ("BusinessAssembly", "PersonalAssembly"):

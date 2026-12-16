@@ -1,9 +1,9 @@
 {
   "Year": 2025,
   "Schema": 1,
-  "Revision": 44,
+  "Revision": 45,
   "PersonalAssembly": {
-    "year": 2025, "revision": 21,
+    "year": 2025, "revision": 22,
     "memberMatch": {
       "method": "positive-ordinary-statements-v4",
       "federal": "K1", "california": "CAK1",
@@ -20,7 +20,7 @@
       }
     },
     "prepared": {
-      "method":"filled-agency-v1",
+      "method":"filled-agency-v1", "savedCheck":"stored-zip-v1",
       "federalCopyFolder":"Federal-Copy",
       "federal":{"form":"1040","signaturePage":2},
       "california":{"form":"CA540","signaturePage":6}
@@ -187,9 +187,9 @@
     "federalCopyExceptions":["A","B"]
   },
   "BusinessAssembly": {
-    "year": 2025, "revision": 19,
+    "year": 2025, "revision": 20,
     "prepared": {
-      "method":"filled-agency-v1",
+      "method":"filled-agency-v1", "savedCheck":"stored-zip-v1",
       "federal":{"form":"1065","signaturePage":1},
       "california":{"form":"CA568","signaturePage":3}
     },

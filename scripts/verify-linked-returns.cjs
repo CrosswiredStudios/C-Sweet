@@ -24,6 +24,7 @@ async function checkLinkedReturns(home,docs,person,save) {
   };
   const entry=(doc,key)=>field(docs,doc,key);
   const seen=new Set();
+  let lastCompany, lastMember;
   let caAddition=0,partnerships=0;
   for(const [index,pair] of home.owners.entries()) {
     const [alias,recipient]=pair.split(":");
@@ -236,6 +237,28 @@ async function checkLinkedReturns(home,docs,person,save) {
     assert.throws(()=>pack("LLC",anonymous,attachmentPages(data,null)));
     assert.throws(()=>pack("LLC",forms,pages.slice(1)));
     const packet=pack("K1-01"), second=pack("K1-02"), company=pack("LLC");
+    // The two LLCs use identical default filenames. Never treat one export
+    // or another partner's schedules as the current recipient's packet.
+    const compare=(file,destination,options={})=>TaxPdf.comparePrepared(file,data,forms,{},pages,
+      {...release,destination,...options},notice);
+    assert.deepEqual(await compare(company,"LLC"),{matches:true,pdfs:18});
+    assert.deepEqual(await compare(packet,"K1-01"),{matches:true,pdfs:9});
+    assert.deepEqual(await compare(second,"K1-02"),{matches:true,pdfs:8});
+    await assert.rejects(compare(company,"LLC",{authorized:false}));
+    await assert.rejects(compare(company,"LLC",{compared:false}));
+    assert(!(await compare(second,"K1-01")).matches);
+    if(index) {
+      assert(!(await compare(lastCompany,"LLC")).matches);
+      assert(!(await compare(lastMember,"K1-01")).matches);
+    }
+    lastCompany=company; lastMember=packet;
+    // Same file length, valid ZIP directory and PDF appearances. Only
+    // one amount changes. Never accept stale entries from a prior save.
+    const earlier=structuredClone(forms);
+    earlier[state].find(row=>row.key==="19dCA").value="3721";
+    const stale=pack("LLC",earlier);
+    assert.equal(stale.size,company.size);
+    assert.deepEqual(await compare(stale,"LLC"),{matches:false});
     for(const [key,file] of [["LLC",company],["K1-01",packet],["K1-02",second]])
       await save(suffix+".filled-"+key,file);
     // Pass the actual member-only download to the household, including the case
