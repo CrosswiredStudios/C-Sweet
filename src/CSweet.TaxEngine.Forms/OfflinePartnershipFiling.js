@@ -74,6 +74,121 @@ const PartnershipTiming=(()=>{
 
 // Plan delivery against the current company copies. This module never accepts
 // personal identifiers, persists acknowledgments or initiates a filing.
+// 26 CFR 301.6011-3(d)(5). Count federal returns required during the
+// calendar year, independently of the K-1 roster and current-year 1099 answers.
+const PartnershipPaper=(()=>{
+  function assess(policy,members,counts) {
+    const {count,requiredReturns,maxPaperPartners}=policy;
+    if(count?.method!=="federal-required-calendar-v1" ||
+       count.categories?.join(",")!=="income,information,employment,excise,other" ||
+       !Number.isSafeInteger(requiredReturns) || requiredReturns<1 ||
+       !Number.isSafeInteger(maxPaperPartners) || maxPaperPartners<1 ||
+       !Number.isSafeInteger(members) || members<2)
+      throw Error("Check the federal partnership filing rules for this edition.");
+    if(!counts || Object.keys(counts).length!==count.categories.length ||
+       !count.categories.every(k=>Object.hasOwn(counts,k) && Number.isSafeInteger(counts[k]) &&
+         counts[k]>=0 && counts[k]<=999999))
+      throw Error("Enter all required return counts as whole numbers, including zeros.");
+    const total=count.categories.reduce((sum,k)=>sum+counts[k],0);
+    return {total,required:total>=requiredReturns || members>maxPaperPartners};
+  }
+
+  function check(data) {
+    const {assembly,members,paperBasis}=data;
+    if(!paperBasis || paperBasis.verified!==true || paperBasis.year!==assembly.year ||
+       paperBasis.members!==members.length || paperBasis.members>assembly.partnershipFiling.maxPaperPartners)
+      throw Error("Verify the California principal office, full-year roster and federal paper filing basis in step 2.");
+    if(paperBasis.kind==="waiver" && paperBasis.counts===undefined)
+      return {plan:"waiver",note:"Paper selected under a confirmed IRS waiver. Keep the waiver with the LLC’s records."};
+    if(paperBasis.kind!=="below") throw Error("Verify the Form 1065 paper filing basis.");
+    const result=assess(assembly.partnershipFiling,members.length,paperBasis.counts);
+    if(result.required) throw Error("The federal count requires e-filing. Choose electronic filing, verify a granted IRS waiver or leave item C for separate review.");
+    return {plan:"below",note:"Federal paper review · "+result.total+" required returns during "+assembly.year+
+      " · "+members.length+" direct partners · below both federal thresholds. Confirm actual mailing eligibility."};
+  }
+
+  function printNotice(policy) {
+    return "Before mailing, use "+policy.k1Print+" for computer entries on each federal K-1. "+
+      "This download uses standard Helvetica and may reduce the size to fit. Prepare compliant K-1s before mailing and match them to the member copies.";
+  }
+  function mount(panel,data,choice,put) {
+    const {year,partnershipFiling:policy}=data.assembly;
+    const box=put(panel,"fieldset","");
+    box.id="federalPaperBasis";
+    put(box,"legend","Check whether this LLC can mail Form 1065");
+    put(box,"p","Count this LLC’s federal returns required during "+year+", even if filed late. Exclude California returns, other businesses, personal returns and attached schedules such as K-1s.");
+    const link=put(box,"a","Federal count rules and examples ↗");
+    link.href=policy.count.regulation;link.target="_blank";link.rel="noreferrer noopener";
+    put(box,"p",printNotice(policy));
+    const printLink=put(box,"a","IRS Schedule K-1 print instructions ↗");
+    printLink.href=data.assembly.filingCenter.instructions;printLink.target="_blank";printLink.rel="noreferrer noopener";
+    function checkbox(id,label) {
+      const input=put(put(box,"label",label),"input","");
+      input.type="checkbox";input.id=id;input.autocomplete="off";
+      return input;
+    }
+    const waiver=checkbox("irsWaiver","I verified an IRS waiver granted for this LLC and period. A pending application or a California waiver does not count.");
+    const fields=put(box,"div","");
+    put(fields,"p","For a continuing LLC, include the "+(year-1)+" Form 1065 if due in "+year+
+      ". Exclude this "+year+" Form 1065 due in "+(year+1)+". Count each required return once. Enter 0 where none were due.");
+    const labels={income:"Income tax returns, including any prior-year Form 1065 due",
+      information:"Information returns, including each W-2 and 1099",employment:"Employment tax returns",
+      excise:"Excise tax returns",other:"Other required federal returns"};
+    const inputs=policy.count.categories.map(key=>{
+      const field=put(put(fields,"label",labels[key]),"input","");
+      field.type="text";field.inputMode="numeric";field.autocomplete="off";field.maxLength=6;
+      field.id="required-"+key;
+      return [key,field];
+    });
+    const summary=put(box,"p","");
+    summary.setAttribute("role","status");
+    const confirm=checkbox("paperVerified","I verified the California principal office, all "+data.members.length+
+      " direct partners over the year, and eligibility for this paper route.");
+    function read() {
+      const review={year,members:data.members.length,kind:waiver.checked?"waiver":"below",verified:confirm.checked};
+      if(!waiver.checked) review.counts=Object.fromEntries(inputs.map(([k,input])=>
+        [k,/^[0-9]{1,6}$/.test(input.value.trim())?Number(input.value.trim()):NaN]));
+      return review;
+    }
+    function update() {
+      confirm.checked=false;
+      confirm.disabled=true;
+      box.hidden=choice.value!=="paper";
+      fields.hidden=waiver.checked;
+      summary.textContent="";
+      if(box.hidden) return;
+      try {
+        const review=read();
+        if(waiver.checked) summary.textContent="Follow the IRS waiver terms. California requires its own decision.";
+        else {
+          const {total,required}=assess(policy,data.members.length,review.counts);
+          summary.textContent=total+" required returns during "+year+" · "+data.members.length+
+            " direct partners. "+(required?"E-filing required under the regular rule. Change the filing method or check for an applicable IRS waiver.":
+            "Below both thresholds. Verify eligibility before choosing mail.");
+          if(required) return;
+        }
+        confirm.disabled=data.members.length>policy.maxPaperPartners;
+      } catch(error) {summary.textContent=error.message;}
+    }
+    function reset() {
+      for(const [,field] of inputs) field.value="";
+      waiver.checked=false;
+      update();
+    }
+    for(const [,field] of inputs) field.oninput=update;
+    waiver.onchange=update;
+    choice.onchange=reset;
+    reset();
+    return {reset,read:()=>{
+      if(choice.value!=="paper") return undefined;
+      const paperBasis=read();
+      check({...data,paperBasis});
+      return paperBasis;
+    }};
+  }
+  return {assess,check,printNotice,mount};
+})();
+
 const PartnershipFiling=(()=>{
   function openItems(data,docs,identified) {
     const {assembly,partnershipReview}=data;
@@ -134,8 +249,11 @@ const PartnershipFiling=(()=>{
       if(data.members.length>policy.maxPaperPartners)
         return {stop:"This roster exceeds the paper limit. Review the IRS electronic filing requirement separately."};
       if(!["below","waiver"].includes(plan)) return {stop:"Check the IRS requirement before mailing. A pending waiver request does not establish permission."};
+      const basis=PartnershipPaper.check(data);
+      if(plan!==basis.plan) return {stop:"The filing method changed. Review the paper basis again in step 2."};
       steps.push(plan==="below"?"I confirmed the required return count, the California principal office and eligibility to file by mail.":
         "I verified the IRS waiver for this partnership and period and confirmed the California principal office and mailing instructions.");
+      steps.push("I checked that all computer entries on the final federal K-1s use "+policy.k1Print+".");
       steps.push("I checked all "+data.members.length+" K-1s and the supporting statements against the originals."+
         (docs.B1?" I included Schedule B-1.":"")+
         (docs.B2?" I verified the timely election, attached Schedule B-2 and scheduled partner notices.":""));
@@ -190,8 +308,12 @@ const PartnershipFiling=(()=>{
       const choices=[["","Choose…"],["sent","Already sent"]];
       if(!federal || data.centerChoice==="electronic") choices.push(["electronic","File electronically"]);
       if(!federal) choices.push(["waiver","Paper · FTB waiver confirmed"]);
-      else if(data.centerChoice==="paper") choices.push(["below","Fewer than "+policy.requiredReturns+" returns · eligible for mail"],
-        ["waiver","Paper · IRS waiver confirmed"],["required","E-file required or eligibility unresolved"]);
+      else if(data.centerChoice==="paper") {
+        const basis=PartnershipPaper.check(data);
+        put(card,"p",basis.note);
+        choices.push(basis.plan==="below"?["below","Paper · count reviewed"]:["waiver","Paper · IRS waiver confirmed"],
+          ["required","E-file required or eligibility unresolved"]);
+      }
       const method=federal?null:payments.querySelector('[data-form="CA568"] select');
       const select=put(put(card,"label","Filing plan"),"select","");
       select.autocomplete="off";

@@ -1,7 +1,7 @@
 {
   "Year": 2025,
   "Schema": 1,
-  "Revision": 47,
+  "Revision": 48,
   "PersonalAssembly": {
     "year": 2025, "revision": 23,
     "memberMatch": {
@@ -187,7 +187,7 @@
     "federalCopyExceptions":["A","B"]
   },
   "BusinessAssembly": {
-    "year": 2025, "revision": 21,
+    "year": 2025, "revision": 22,
     "prepared": {
       "method":"filled-agency-v1", "savedCheck":"stored-zip-v1",
       "federal":{"form":"1065","signaturePage":1},
@@ -222,6 +222,12 @@
         "california": "https://www.ftb.ca.gov/file/when-to-file/due-dates-business.html"
       },
       "requiredReturns": 10, "maxPaperPartners": 100,
+      "k1Print": "10-point Helvetica Light Standard",
+      "count": {
+        "method": "federal-required-calendar-v1",
+        "regulation": "https://www.govinfo.gov/content/pkg/CFR-2025-title26-vol20/pdf/CFR-2025-title26-vol20-sec301-6011-3.pdf",
+        "categories": ["income", "information", "employment", "excise", "other"]
+      },
       "instructions": "https://www.irs.gov/pub/irs-prior/i1065--2025.pdf#page=5",
       "waiver": "https://www.ftb.ca.gov/tax-pros/efile/business-eFile-waiver-request.asp",
       "federal": ["Department of the Treasury", "Internal Revenue Service", "Ogden, UT 84201-0011"],

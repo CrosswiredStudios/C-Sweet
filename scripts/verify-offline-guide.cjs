@@ -187,6 +187,10 @@ async function savePrint(page,region,count,business=false) {
     return bytes;
 }
 
+async function federalPaperCounts(page,information) {
+    for(const [key,count] of Object.entries({income:1,information,employment:0,excise:0,other:0}))
+        await page.locator("#required-"+key).fill(String(count));
+}
 async function verifyLlcPayment(page,sample) {
     const annual=sample==="annual-due25", kind=annual?"CA3522":"CA3588";
     const card=page.locator('#payments [data-form="CA568"]');
@@ -251,17 +255,48 @@ async function verifyLlcPayment(page,sample) {
     const center=page.locator("#centerQuestion select");
     await center.selectOption("paper");
     assert.equal(await us.count(),0);
+    assert.match(await page.locator("#federalPaperBasis").innerText(),/10-point Helvetica Light Standard/);
+    const status=page.locator("#federalPaperBasis [role=status]");
+    const verifiedOffice=page.locator("#paperVerified"), waiver=page.locator("#irsWaiver");
+    assert(await verifiedOffice.isDisabled());
+    await federalPaperCounts(page,9);
+    assert.match(await status.innerText(),/10 required returns during 2025 .*E-filing required/);
+    assert(await verifiedOffice.isDisabled());
     await page.locator("#review").click();
+    assert(await page.locator("#result").isHidden());
+    assert.equal(await us.count(),0);
+    await page.locator("#required-information").fill("8");
+    assert.match(await status.innerText(),/9 required returns during 2025 .*Below both/);
+    await verifiedOffice.check();
+    await page.locator("#review").click();
+    assert.equal(await page.locator("#error").innerText(),"");
     const federal=us.locator("select");
     assert.equal(await statePlan.inputValue(),"");
     await federal.selectOption("required");
     assert.doesNotMatch(await us.innerText(),/84201-/);
     await federal.selectOption("below");
+    assert.match(await us.innerText(),/10-point Helvetica Light Standard/);
     await verifyMailChecks(us,"84201-0011");
+    assert.equal(await federal.locator('option[value="waiver"]').count(),0);
+    await page.locator("#required-employment").fill("1");
+    assert(await page.locator("#result").isHidden());
+    assert(!await verifiedOffice.isChecked());
+    assert(await verifiedOffice.isDisabled());
+    assert.equal(await us.count(),0);
+    await waiver.check();
+    assert(!await verifiedOffice.isChecked());
+    await verifiedOffice.check();
+    await page.locator("#review").click();
+    assert.equal(await page.locator("#error").innerText(),"");
+    assert.equal(await federal.locator('option[value="below"]').count(),0);
     await federal.selectOption("waiver");
     assert.doesNotMatch(await us.innerText(),/84201-/);
+    assert.match(await us.innerText(),/10-point Helvetica Light Standard/);
     await verifyMailChecks(us,"84201-0011");
     await center.selectOption("electronic");
+    assert(!await waiver.isChecked());
+    assert(!await verifiedOffice.isChecked());
+    assert.equal(await page.locator("#required-income").inputValue(),"");
     assert.equal(await us.count(),0);
     await page.locator("#review").click();
     await federal.selectOption("electronic");
@@ -2195,6 +2230,10 @@ async function verifyServices(page,business,annual=false,loss=false,allocated=fa
         assert(!(await saveForm(page,"K1-01")).includes('name="f1_8[0]"'));
         for(const [method,value] of [["electronic","e-file"],["paper","Ogden, UT"],["",""]]) {
             await center.selectOption(method);
+            if(method==="paper") {
+                await federalPaperCounts(page,8);
+                await page.locator("#paperVerified").check();
+            }
             assert(await page.locator("#result").isHidden());
             await page.locator("#review").click();
             assert.equal(await page.locator("#error").innerText(),"");

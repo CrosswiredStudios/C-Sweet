@@ -136,7 +136,13 @@ try {
     if ($LASTEXITCODE) { throw 'Draft verification failed' }
     if ($Year -eq 2025) {
         $options = @()
-        if ($WindowsOcr) { $options += '--windows-ocr' }
+        if ($WindowsOcr) {
+            $options += '--windows-ocr'
+            if ($Browser -and $PrintCheck) {
+                $fixture = Join-Path $source 'tests/CSweet.Agent.Finance.TaxPrep.Tests/synthetic-wages-linked-2025.png'
+                $options += @('--linked-w2', $fixture)
+            }
+        }
         if ($Browser) { $options += '--browser' }
         if ($PrintCheck) { $options += '--print-check' }
         if ($PdfBoxJar) { $options += @('--pdfbox', $PdfBoxJar) }

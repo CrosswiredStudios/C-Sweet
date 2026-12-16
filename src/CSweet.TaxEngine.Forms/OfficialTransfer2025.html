@@ -322,6 +322,7 @@ function filingCenter(data) {
   if(rules.method!=="partnership-item-c-v1" || rules.state!=="CA") throw Error("Check the filing center edition.");
   if(data.centerChoice===undefined || data.centerChoice==="") return "";
   if(!["electronic","paper"].includes(data.centerChoice)) throw Error("Check the Form 1065 filing method.");
+  if(data.centerChoice==="paper") PartnershipPaper.check(data);
   return rules[data.centerChoice];
 }
 function checkCenter(data,rows) {
@@ -1538,7 +1539,7 @@ function start() {
       checks.push("I verified the qualified business income decision and any carryover, all required statements, Medicare wages, investment income tax, capital gains and other filing obligations. No additional taxes or schedules are missing.");
     }
   }
-  let paymentReporting, otherLabel, centerChoice;
+  let paymentReporting, otherLabel, centerChoice, paperReview;
   if(data.business) {
     const rules=data.assembly.filingCenter;
     const panel=put(el("centerQuestion"),"fieldset","");
@@ -1547,8 +1548,9 @@ function start() {
     centerChoice=put(put(panel,"label","How will the partnership file?"),"select","");
     centerChoice.autocomplete="off";
     for(const [key,label] of [["","Leave blank for manual completion"],["electronic","Electronically · "+rules.electronic],
-        ["paper","Paper · "+rules.paper+" · verified California principal office and paper eligibility"]])
+        ["paper","Paper · "+rules.paper+" · check federal eligibility"]])
       put(centerChoice,"option",label).value=key;
+    paperReview=PartnershipPaper.mount(panel,data,centerChoice,put);
     put(panel,"p","Check federal electronic filing requirements and any waiver first. If the filing destination differs, leave item C blank here and finish each original separately. California filing requirements are separate.");
     for(const [title,url] of [["IRS instructions for item C",rules.instructions],["IRS filing locations",rules.directory]]) {
       const link=put(put(panel,"div",""),"a",title+" ↗");
@@ -2104,6 +2106,7 @@ function start() {
     receiptReview?.reset();
     if(receiptReview) data=base;
     if(centerChoice) centerChoice.value="";
+    paperReview?.reset();
     if(paymentReporting) paymentReporting.value="";
     if(otherLabel) otherLabel.value="";el("identity").hidden=true;
     for (const c of document.querySelectorAll("input[type=checkbox]")) c.checked=false;
@@ -2115,7 +2118,7 @@ function start() {
     hide();
     try {
       if(receiptReview) data=obligationReview.read(activityReview.read(receiptReview.read()));
-      if(data.business) data={...data,zero704:el("zero704").checked,centerChoice:centerChoice.value,cashReview:cashMethod?.read()};
+      if(data.business) data={...data,zero704:el("zero704").checked,centerChoice:centerChoice.value,paperBasis:paperReview.read(),cashReview:cashMethod?.read()};
       if(minimum) {
         const current=minimum.read();
         const household=care ? care.read(current) : current.data;

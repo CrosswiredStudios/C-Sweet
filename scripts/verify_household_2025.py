@@ -6,7 +6,10 @@ items and an explicit count of qualifying rentals in addition to the two LLCs.
 References and what requires separate review are in finance-annual-rules.md.
 """
 from decimal import Decimal as D, ROUND_HALF_UP
+import hashlib
 import io
+import json
+from string import Template
 from pathlib import Path
 import re
 import zipfile
@@ -335,6 +338,72 @@ def delivery_files(who, allocated, names):
     return result
 
 
+def photo_example(target, folder, fixture):
+    """Export only the known synthetic wage image and its verified six-return case."""
+    image = fixture.read_bytes()
+    digest = hashlib.sha256(image).hexdigest().upper()
+    if digest != "3A72F313DA46B5121A359C7523743731CDE3B7E59CA69382FC6FEFC8360F5A13":
+        raise ValueError("Expected the repository's linked 2025 synthetic W-2")
+    home = expectation()["home"]
+    us, ca, e = home["1040"], home["CA540"], home["E"]
+    wages = us["f1_47"]
+    proposal = {"form": "W-2", "taxYear": 2025, "wages": wages, "withheld": us["f2_17"],
+                "states": [{"code": "CA", "wages": wages, "withheld": ca[3011]}], "unclear": False}
+    if json.loads((folder / "linked-ocr.json").read_text(encoding="utf-8")) != {"digest": digest, "proposal": proposal}:
+        raise ValueError("OCR results do not match the verified household")
+    for case in ("household", "north", "south"):
+        name = f"annual-{case}25.txt"
+        reply = (folder / ("forms-ocr-" + name)).read_bytes()
+        if not reply or reply != (folder / ("forms-" + name)).read_bytes():
+            raise ValueError(f"Wrong agent reply for linked {case}")
+
+    # The same benchmark values have just been compared to the saved agency entries.
+    values = dict(wages=wages, federal=us["f2_17"], state=ca[3011], rent=e["f1_84"], business=e["f2_47"],
+                  north=e["f2_19"], south=e["f2_24"], extra=e["f2_78"], adjustment=us["f1_74"],
+                  agi=us["f1_75"], addition=ca[2022], california=ca[2023], us_tax=us["f2_16"],
+                  ca_tax=ca[3010], us_due=us["f2_35"], ca_due=ca[5006])
+    template = Path(__file__).parent / "return-forms/examples/2025-w2.html"
+    index = Template(template.read_text(encoding="utf-8")).substitute({k: f"${v:,}" for k, v in values.items()})
+    output = io.BytesIO()
+    with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("index.html", index)
+        archive.writestr("synthetic-w2.png", image)
+        for key in ("home", "north", "south"):
+            prefix = str(target) + ("" if key == "home" else ".linked-" + key)
+            for scope in ("US", "CA"):
+                archive.write(prefix + "." + scope + ".pdf", key + "-" + scope + ".pdf")
+        if set(archive.namelist()) != set(re.findall(r'href="([^"]+)"', index)) | {"index.html"}:
+            raise ValueError("Check the W-2 example links")
+    return output.getvalue()
+
+
+def verify_signatures(saved):
+    """Match the paper instructions to the actual signer fields in each example."""
+    import pypdfium2 as pdfium
+
+    household = [("1040", 2, "Both spouses", ("Your signature Date", "Spouse’s signature")),
+                 ("CA540", 6, "Both spouses", ("Your signature Date", "Spouse’s/RDP’s signature"))]
+    company = [("1065", 1, "Partner or LLC member", ("Signature of partner or limited liability company member Date",)),
+               ("CA568", 3, "Authorized member or manager", ("Signature of authorized member or manager Date",))]
+    for who in ("home", "north", "south"):
+        for variant in ("filled", "late"):
+            name = f"{who}-{variant}.zip"
+            with zipfile.ZipFile(io.BytesIO(saved.read(name))) as pdfs:
+                files = delivery_files(who, False, pdfs.namelist())
+                notes = pdfs.read("START.txt").decode("utf-8").splitlines()
+                instructions = [line for line in notes if "sign and date" in line]
+                targets = household if who == "home" else company
+                if instructions != [f"{signer} · sign and date {form} on PDF page {number} if filing on paper."
+                                    for form, number, signer, _ in targets]:
+                    raise ValueError(f"{name} has incorrect signer or signature page guidance")
+                for form, number, _, labels in targets:
+                    with pdfium.PdfDocument(pdfs.read(files[form])) as pdf:
+                        page = pdf[number-1]
+                        text = " ".join(page.get_textpage().get_text_bounded().split())
+                        if any(label not in text for label in labels):
+                            raise ValueError(f"{name} missing {form} signer on page {number}")
+
+
 def example(target, guides):
     """Preserve only the synthetic two-earner walkthrough, never the working directory."""
     index = (Path(__file__).parent / "return-forms/examples/2025.html").read_text(encoding="utf-8")
@@ -356,6 +425,7 @@ def example(target, guides):
         links = {path.split("#")[0] for path in re.findall(r'href="([^"]+)"', index)}
         if set(saved.namelist()) != links | {"index.html"} or saved.testzip() is not None:
             raise ValueError("Wrong synthetic example contents")
+        verify_signatures(saved)
     return output.getvalue()
 
 
@@ -392,8 +462,16 @@ def verify_late_household(target, second_reader=None):
         del forms["1065"]["c2_6"]
         forms["1065"]["c2_6[1]"] = "/2"
         forms["CA568"].update({2005: charge, 2006: charge})
+        if who == "north":
+            for member in ("K1-01", "K1-02"):
+                forms[member]["f1_8"] = "Ogden, UT"
         prefix = str(target) + ".linked-" + who
         with zipfile.ZipFile(prefix + ".late-LLC") as pdfs:
+            notes = pdfs.read("START.txt").decode("utf-8")
+            if ("9 required returns during 2025" in notes) != (who == "north"):
+                raise ValueError(f"Wrong paper filing basis for {who}")
+            if ("10-point Helvetica Light Standard" in notes) != (who == "north"):
+                raise ValueError(f"Wrong federal paper print guidance for {who}")
             files = delivery_files(who, False, pdfs.namelist())
             for doc, fields in forms.items():
                 count += check_record(pdfs.read(files[doc]), fields, f"late {who} {doc}")

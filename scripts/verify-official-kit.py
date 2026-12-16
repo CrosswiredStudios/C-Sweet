@@ -285,7 +285,29 @@ if(data.business && data.lines["1065"]["23"]<0) {
     data.cashReview=review;
 }
 if(process.argv[3]==="expense-llc25") data.centerChoice="electronic";
-if(process.argv[3]==="annual-north25") data.centerChoice="paper";
+if(process.argv[3]==="annual-north25") {
+    const policy=data.assembly.partnershipFiling;
+    const counts={income:1,information:8,employment:0,excise:0,other:0};
+    const assess=(members,changes={})=>PartnershipPaper.assess(policy,members,{...counts,...changes});
+    // 26 CFR 301.6011-3(e), examples 3 and 4. Schedules are not separate returns.
+    assert.deepEqual(assess(100),{total:9,required:false});
+    assert.deepEqual(assess(100,{information:9}),{total:10,required:true});
+    assert(assess(101).required);
+    assert(assess(2,{employment:1}).required);
+    assert(assess(2,{excise:1}).required);
+    assert(assess(2,{other:1}).required);
+    assert(!PartnershipPaper.assess({...policy,requiredReturns:11},2,{...counts,information:9}).required);
+    for(const bad of [{income:-1},{income:0.5},{income:null},{income:"1"},{k1s:2}])
+        assert.throws(()=>assess(2,bad),/counts/);
+    data.centerChoice="paper";
+    assert.throws(()=>filingCenter(data),/office/);
+    const evidence={kind:"below",counts,year:2025,members:2,verified:true};
+    for(const bad of [{year:2024},{members:3},{verified:false},{kind:"waiver"},{counts:{...counts,information:9}}])
+        assert.throws(()=>filingCenter({...data,paperBasis:{...evidence,...bad}}));
+    data.paperBasis=evidence;
+    assert.equal(filingCenter(data),"Ogden, UT");
+    assert.equal(PartnershipFiling.route(data,{},"1065","waiver","").address,undefined);
+}
 const reporting=data.business ? (data.statements.length?"yes":data.lines.B1?"no":"none") :
     needsDescription(data) ? (data.jobs[0][0]===60000?"no":"yes") : "none";
 const reviewed=(input,profile)=>prepare(input,profile,{reporting,other:"Association dues"});
@@ -1638,7 +1660,7 @@ def verify_payments(target, forms, sample, data, print_check):
         print(sample, kind, "separate payment voucher verified")
 
 
-def verify(folder, forms, sample, jar, browser=False, print_check=False, reference=None):
+def verify(folder, forms, sample, jar, browser=False, print_check=False, reference=None, linked_w2=None):
     # Only execute the repository's own pure functions. Never run code from an archive.
     template = SOURCE.read_text(encoding="utf-8").replace(
         "__OFFLINE_OBLIGATIONS__", SOURCE.with_name("OfflinePartnerObligations.js").read_text(encoding="utf-8")).replace(
@@ -1772,6 +1794,9 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False, referen
                 subprocess.run(["node", str(test), str(guide), sample], check=True, timeout=60)
             if keep_example:
                 example = verify_household_2025.example(target, guides)
+            if linked_w2 is not None:
+                check(label == "annual-household25" and browser and print_check, "Wrong linked photo case")
+                photo = verify_household_2025.photo_example(target, folder, linked_w2)
         check(sorted(z.namelist()) == sorted(["Start.html"] + [key + ".pdf" for key in set(transfers)|optional]), "extra files")
         if optional:
             check(z.read("B2.pdf") == (forms/"f1065sb2.pdf").read_bytes(), "B-2 original")
@@ -2549,6 +2574,9 @@ def verify(folder, forms, sample, jar, browser=False, print_check=False, referen
                 if sample in ("annual-household25", "allocate25"):
                     reexport(jar, imported, values, fields, key)
             print(label, key, len(pairs), "original and field data verified", "with PDFBox" if jar else "", flush=True)
+        if linked_w2 is not None:
+            (folder / "2025-w2-to-returns.zip").write_bytes(photo)
+            print("Saved verified photo journey in 2025-w2-to-returns.zip", flush=True)
         if keep_example:
             (folder / "2025-six-returns.zip").write_bytes(example)
             print("Saved synthetic walkthrough in 2025-six-returns.zip", flush=True)
@@ -2575,6 +2603,7 @@ if __name__ == "__main__":
     cli.add_argument("folder", type=Path)
     cli.add_argument("forms", type=Path)
     cli.add_argument("--windows-ocr", action="store_true")
+    cli.add_argument("--linked-w2", type=Path, help="Include the pinned 2025 synthetic W-2 and six review PDFs")
     cli.add_argument("--workers", type=int, choices=range(1, 5), default=1,
                      help="Isolate up to four synthetic kits in separate verification processes")
     cli.add_argument("--print-check", action="store_true", help="Compare printed widgets with originals using pypdfium2 and Pillow")
@@ -2583,6 +2612,8 @@ if __name__ == "__main__":
     cli.add_argument("--open-tax-solver-archive", type=Path,
                      help="Build the pinned 2025 OpenTaxSolver sources and compare synthetic household PDFs")
     opts = cli.parse_args()
+    if opts.linked_w2 and not (opts.windows_ocr and opts.print_check and opts.browser):
+        cli.error("--linked-w2 requires --windows-ocr, --browser and --print-check")
     if opts.print_check:
         import pypdfium2 as pdfium
         if "XFA" not in pdfium.PDFIUM_INFO.flags:
@@ -2604,8 +2635,8 @@ if __name__ == "__main__":
         references = household_reference_2025.prepare(opts.open_tax_solver_archive)
         check(set(references) == {"annual-household25", "allocate25", "rental-qbi25", "rental-allocate25", "ordinary25"} and
               set(references).issubset(samples), "Expected all five household reference cases")
-    cases = [(opts.folder, opts.forms, sample, opts.pdfbox, opts.browser, opts.print_check, references.get(sample))
-             for sample in samples]
+    cases = [(opts.folder, opts.forms, sample, opts.pdfbox, opts.browser, opts.print_check, references.get(sample),
+              opts.linked_w2 if sample == "annual-household25" else None) for sample in samples]
     if opts.workers == 1:
         for case in cases:
             verify_case(case)

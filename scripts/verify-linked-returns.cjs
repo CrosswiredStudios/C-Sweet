@@ -250,7 +250,30 @@ async function checkLinkedReturns(home,docs,person,save) {
       assert.throws(()=>voucher(settled,zero),/latest calculation/);
       assert.throws(()=>voucher({...settled,checkLlcCharges:true}),/unpaid balance/);
       await save(suffix+".late-payment",voucher(settled));
-      await save(suffix+".late-LLC",TaxPdf.prepared(settled,rows,{},pages,{...release,destination:"LLC"},domestic));
+      // North qualifies to mail its federal original. South reaches the threshold.
+      // California remains electronic for both, independent of the federal route.
+      const counts={income:1,information:index===0?8:9,employment:0,excise:0,other:0};
+      const paperBasis={year:2025,kind:"below",counts,members:2,verified:true};
+      const candidate={...data,centerChoice:"paper",paperBasis};
+      let finalData=settled, finalRows=rows;
+      const printed=()=>prepare(candidate,identity,{reporting:"yes"},undefined,late,state,undefined,domestic);
+      if(alias==="north") {
+        finalRows=printed();
+        finalData=californiaPaymentReview(candidate,{...state,annualVerified:true},timing);
+        assert.deepEqual(PartnershipFiling.openItems(finalData,finalRows,true),{"1065":[],CA568:[]});
+        assert.equal(PartnershipFiling.route(finalData,finalRows,"1065","below","").address.at(-1),"Ogden, UT 84201-0011");
+        assert.equal(PartnershipFiling.route(finalData,finalRows,"CA568","below","").address,undefined);
+        for(const code of ["K1-01","K1-02"]) {
+          assert.equal(field(finalRows,code,"center"),"Ogden, UT");
+          assert.deepEqual(finalRows[code].filter(r=>r.key!=="center"),rows[code].filter(r=>r.key!=="center"));
+        }
+        for(const code of ["1065","CA568","CAK1-01","CAK1-02"]) assert.deepEqual(finalRows[code],rows[code]);
+        assert.throws(()=>TaxPdf.prepared(finalData,rows,{},pages,{...release,destination:"LLC"},domestic),/item C/);
+      } else {
+        assert.throws(printed,/requires e-filing/);
+        assert.equal(PartnershipFiling.route(finalData,finalRows,"1065","below","").address,undefined);
+      }
+      await save(suffix+".late-LLC",TaxPdf.prepared(finalData,finalRows,{},pages,{...release,destination:"LLC"},domestic));
       // Charges belong only to the filing LLC. K-1 income, basis and household amounts cannot change.
       for(const code of ["K1-01","K1-02","CAK1-01","CAK1-02"]) assert.deepEqual(rows[code],forms[code]);
       assert(!data.lines.CA568["20"] && !data.lines.CA568["21"]);

@@ -214,9 +214,22 @@ class AnnualPrintOrder(unittest.TestCase):
         self.assertNotIn("federalCopyExceptions", rules)
         delivery = rules["partnershipFiling"]
         self.assertEqual((delivery["requiredReturns"], delivery["maxPaperPartners"]), (10, 100))
+        self.assertEqual(delivery["k1Print"], "10-point Helvetica Light Standard")
         self.assertEqual(delivery["federal"][-1], "Ogden, UT 84201-0011")
         self.assertEqual(delivery["withPayment"][-1], "Sacramento, CA 94257-0501")
         self.assertEqual(delivery["withoutPayment"][-1], "Sacramento, CA 94257-0500")
+
+    def test_partnership_count_requires_each_federal_category_once_and_current_authority(self):
+        from copy import deepcopy
+        rule = self.profile["BusinessAssembly"]["partnershipFiling"]["count"]
+        for key, bad in (("method", "guess"), ("categories", rule["categories"][:-1]),
+                         ("categories", rule["categories"] + ["information"]),
+                         ("regulation", rule["regulation"].replace("2025", "2024"))):
+            with self.subTest(key=key):
+                draft = deepcopy(self.profile)
+                draft["BusinessAssembly"]["partnershipFiling"]["count"][key] = bad
+                with self.assertRaisesRegex(ValueError, "federal return count"):
+                    validate(draft, True)
 
     def test_original_partnership_calendar_and_charge_line(self):
         from copy import deepcopy
@@ -240,6 +253,7 @@ class AnnualPrintOrder(unittest.TestCase):
         from copy import deepcopy
         for key, bad in (("instructions", "https://www.irs.gov/pub/irs-prior/i1065--2024.pdf#page=5"),
                          ("waiver", "https://example.com"), ("maxPaperPartners", 0), ("requiredReturns", True),
+                         ("k1Print", " "),
                          ("withPayment", self.profile["BusinessAssembly"]["partnershipFiling"]["withoutPayment"])):
             with self.subTest(key=key):
                 draft = deepcopy(self.profile)

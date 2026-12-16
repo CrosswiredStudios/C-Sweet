@@ -70,6 +70,14 @@ public sealed partial class BankAccountsRenderingTests
             """);
         var kit = ServiceKit(title, sample, reply);
         CheckFilledSet(kit, "1065", 1, "CA568", 3);
+        var route = kit.GetProperty("assembly").GetProperty("partnershipFiling");
+        Assert.Equal(10, route.GetProperty("requiredReturns").GetInt32());
+        Assert.Equal("10-point Helvetica Light Standard", route.GetProperty("k1Print").GetString());
+        Assert.Equal(100, route.GetProperty("maxPaperPartners").GetInt32());
+        var countRule = route.GetProperty("count");
+        Assert.Equal("federal-required-calendar-v1", countRule.GetProperty("method").GetString());
+        Assert.EndsWith("/CFR-2025-title26-vol20-sec301-6011-3.pdf", countRule.GetProperty("regulation").GetString());
+        Assert.False(kit.TryGetProperty("paperBasis", out _));
         var delivery = kit.GetProperty("assembly").GetProperty("memberDelivery");
         Assert.Equal("individual-k1-delivery-v1", delivery.GetProperty("method").GetString());
         Assert.Equal(30, delivery.GetProperty("notifyDays").GetInt32());

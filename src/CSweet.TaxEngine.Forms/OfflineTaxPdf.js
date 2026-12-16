@@ -429,6 +429,8 @@ const TaxPdf = (() => {
           if(!us && sets.copy) notes.push("Federal copy required. Put "+copyFolder+" behind California using the Federal page list above.",
             "This copy reflects the federal files as downloaded. If anything changes, replace it with a copy of the final federal return, including all schedules.");
         } else if(us) {
+          if(data.centerChoice==="paper") notes.push(PartnershipPaper.check(data).note,assembly.partnershipFiling.count.regulation,
+            PartnershipPaper.printNotice(assembly.partnershipFiling),assembly.filingCenter.instructions);
           notes.push("Recheck electronic filing requirements and item C on each K-1 before choosing a route.",
             assembly.partnershipFiling.instructions);
         } else notes.push("Use an authorized electronic filing channel unless an applicable waiver is confirmed.",

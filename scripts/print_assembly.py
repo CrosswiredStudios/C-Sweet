@@ -54,8 +54,14 @@ def validate_partnership_filing(profile, rules):
     require(policy["method"] == "original-ca-partnership-usps-v1" and payments["year"] == year
             and policy["instructions"] == f"https://www.irs.gov/pub/irs-prior/i1065--{year}.pdf#page=5"
             and policy["waiver"] == "https://www.ftb.ca.gov/tax-pros/efile/business-eFile-waiver-request.asp"
+            and isinstance(policy.get("k1Print"), str) and policy["k1Print"].strip()
             and all(type(policy[k]) is int and policy[k] > 0 for k in ("requiredReturns", "maxPaperPartners")),
             "Check the partnership filing edition")
+    count = policy.get("count")
+    require(isinstance(count, dict) and count.get("method") == "federal-required-calendar-v1" and
+            count.get("categories") == ["income", "information", "employment", "excise", "other"] and
+            count.get("regulation") == f"https://www.govinfo.gov/content/pkg/CFR-{year}-title26-vol20/pdf/CFR-{year}-title26-vol20-sec301-6011-3.pdf",
+            "Check the calendar-year federal return count and regulation")
     calendar = policy["calendar"]
     dates = [calendar[k] for k in ("regular", "federalExtended", "californiaExtended")]
     require(calendar["method"] == "domestic-original-v1" and
