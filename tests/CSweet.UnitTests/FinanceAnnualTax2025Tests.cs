@@ -235,13 +235,14 @@ public sealed partial class BankAccountsRenderingTests
         var source = allocated ? AllocatedHome() : AnnualHome;
         var choices = allocated ? "birch:no,loft:162" : "birch:162,loft:162";
         var tail = "|qbiRent=" + choices;
-        string fallback = source.Replace("|2|build=", (allocated ? "|3" : "|4") + "|build=")
+        string fallback = source.ReplaceLineEndings("\n").Replace("|2|build=", (allocated ? "|3" : "|4") + "|build=")
             .Replace("\nCA-E/1", tail + "\nCA-E/1")
             .Replace(" 2=21951", (allocated ? " B3=12500" : " B3=12500 B4=12500") + " 2=21951")
             .Replace("21951", allocated ? "34451" : "46951").Replace("4390", allocated ? "6890" : "9390")
             .Replace("35890", allocated ? "38390" : "40890").Replace("136061", allocated ? "133561" : "131061")
             .Replace("19761.42", allocated ? "19211.42" : "18661.42").Replace("15361.42", allocated ? "14811.42" : "14261.42")
             .Replace("19459.42", allocated ? "18909.42" : "18359.42").Replace("2959.42", allocated ? "2409.42" : "1859.42");
+        Assert.Contains(tail + "\nCA-E/1", fallback);
         var reply = FormReply(sample, fallback);
         var kit = ServiceKit("personal 2025", sample, reply);
         CheckFilledSet(kit, "1040", 2, "CA540", 6);
