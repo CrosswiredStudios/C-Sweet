@@ -11,6 +11,17 @@ public partial class FinanceTaxInterview
     [Parameter] public int Year { get; set; }
     [Parameter] public EventCallback<string> Stage { get; set; }
 
+    [Parameter] public int AgreementRows { get; set; }
+    private const string SplitAction = @"\Aallocation confirm [a-p]{16}\z";
+
+    // Older agents support only individual member entry.
+    internal static int ReadAgreementRows(string answer)
+    {
+        if (!answer.Contains("allocation preview fullse qualified ", StringComparison.Ordinal)) return 0;
+        var count = Regex.Match(answer, @"(?m)^Members 0/([2-9]|[12][0-9]|3[0-2]) · ");
+        return count.Success ? int.Parse(count.Groups[1].Value, CultureInfo.InvariantCulture) : 0;
+    }
+
     [Parameter] public string[] RentalAliases { get; set; } = [];
     private readonly string[] _rentalDecisions = ["", "", ""];
     private const string WagePattern = @"\Aconfirm (?:distinct )?w2 [a-p]{16}\z";
@@ -51,6 +62,27 @@ public partial class FinanceTaxInterview
             return lines.Count(l => l.StartsWith("Proposal only. ", StringComparison.Ordinal)) == 1 &&
                 lines.Any(l => l.Contains($"{year} W-2 · box 1 ", StringComparison.Ordinal)) &&
                 lines.Count(l => l.Contains($"Use “{field}” to accept.", StringComparison.Ordinal)) == 1 ? field : null;
+        }
+        if (field.StartsWith("allocation ", StringComparison.Ordinal))
+        {
+            if (!Regex.IsMatch(title, @"\Abusiness 2025(?: [a-z][a-z-]{0,19})?\z")) return null;
+            if (field == "allocation cancel") return field;
+            if (!Regex.IsMatch(field, SplitAction) ||
+                lines[^3] != $"After checking the agreement and books, use “{field}” or “allocation cancel”.") return null;
+            var members = Regex.Match(lines[2], @"\AMembers 0/([2-9]|[12][0-9]|3[0-2]) · ");
+            if (!members.Success) return null;
+            var count = int.Parse(members.Groups[1].Value, CultureInfo.InvariantCulture);
+            if (lines.Length != 9 + 2 * count ||
+                !lines[4].StartsWith($"Fixed agreement preview · {count} members · Form 1065 line 23 ", StringComparison.Ordinal) ||
+                !lines[5].StartsWith("Line 10 services ", StringComparison.Ordinal)) return null;
+            var aliases = new HashSet<string>();
+            for (int i = 0; i < count; i++)
+            {
+                var row = Regex.Match(lines[6 + 2 * i], @"\A- ([a-z][a-z-]{0,19}) · [0-9.]+% · box 1 .+ · services 4a/4c .+ · 14A .+ · 14C .+\z");
+                if (!row.Success || !aliases.Add(row.Groups[1].Value) ||
+                    !lines[7 + 2 * i].StartsWith("  Capital ", StringComparison.Ordinal)) return null;
+            }
+            return field;
         }
         if (field == "w2 replace")
             return title is "personal 2025" or "personal 2026" && lines[2] == "### Confirmed wage statements" &&

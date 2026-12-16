@@ -1,0 +1,8 @@
+.agreement, .entries, label { display: grid; gap: .5rem; }
+.agreement { gap: .85rem; }
+.entries { grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); }
+fieldset { min-width: 0; border: 1px solid color-mix(in srgb, currentColor 25%, transparent); border-radius: .5rem; padding: .75rem; }
+legend { padding: 0 .25rem; font-weight: 600; }
+input { min-width: 0; }
+.condition { grid-template-columns: auto 1fr; align-items: start; }
+.condition input { margin-top: .2rem; }

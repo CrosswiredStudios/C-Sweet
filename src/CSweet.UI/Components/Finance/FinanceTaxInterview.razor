@@ -58,6 +58,23 @@
         <button @onclick="() => Stage.InvokeAsync(Field)">Review updated K-1</button>
         <button @onclick='() => Stage.InvokeAsync("k1 cancel")'>Discard any pending preview</button>
     }
+    else if (!Personal && Year == 2025 && (Field == "allocation cancel" || System.Text.RegularExpressions.Regex.IsMatch(Field, SplitAction)))
+    {
+        @if (Field != "allocation cancel")
+        {
+            <strong>Check each share against the agreement and each capital account against the books.</strong>
+            <button @onclick="() => Stage.InvokeAsync(Field)">Accept reviewed member shares</button>
+        }
+        <button @onclick='() => Stage.InvokeAsync("allocation cancel")'>Discard allocation preview</button>
+    }
+    else if (!Personal && Year == 2025 && Field == "add partner" && AgreementRows > 1)
+    {
+        <FinanceAgreementSplit Members="AgreementRows" Stage="Stage" />
+        <details>
+            <summary>Enter previously calculated allocations individually</summary>
+            <FinanceTaxOrganizer Year="Year" Personal="false" Stage="Stage" Focus="partner" />
+        </details>
+    }
     else if (Worksheet is { } sheet)
     {
         <FinanceTaxOrganizer Year="Year" Personal="Personal" Stage="Stage" Focus="@sheet" />

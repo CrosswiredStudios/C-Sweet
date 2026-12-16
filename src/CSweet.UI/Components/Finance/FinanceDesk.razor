@@ -326,7 +326,7 @@
                                     FinanceTaxInterview.ReadField(CaseTitle, answer) is { } field)
                                 {
                                     <FinanceTaxInterview @key="(OrganizationId, CaseTitle, _recipient, answer)" Year="_year"
-                                        Personal="_personal" Field="@field" RentalAliases="@FinanceTaxInterview.RentalOptions(answer)" Stage="text => Suggest(text)" />
+                                        Personal="_personal" Field="@field" AgreementRows="@FinanceTaxInterview.ReadAgreementRows(answer)" RentalAliases="@FinanceTaxInterview.RentalOptions(answer)" Stage="text => Suggest(text)" />
                                 }
                                 @if (_tab == "tax" && answer.Split('\n', 2)[0].TrimEnd('\r') == $"# Filing review · {CaseTitle}")
                                 {

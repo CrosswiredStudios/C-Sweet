@@ -377,6 +377,37 @@ public sealed partial class BankAccountsRenderingTests
             await renderer.Select(id, 0, "North", "oninput");
             await renderer.Click(id, "Select business case");
             var entity = renderer.Child<ContextualAgentChat>(id);
+            string splitStart = FormReply("split-start25", Step("add partner").Replace("personal 2025", "business 2025 north")
+                .Replace("W-2s 0/?", "Members 0/2").Replace("Question", "allocation preview fullse qualified "));
+            int agreementPanel = await renderer.RenderTools(entity.Instance, splitStart);
+            int agreement = renderer.Child<FinanceAgreementSplit>(renderer.Child<FinanceTaxInterview>(agreementPanel).Id).Id;
+            const string fixedRows = "allocation preview fullse qualified alpha:60:0:6000:1200:3600:600:480 beta:40:0:4000:800:2400:400:320";
+            var amounts = fixedRows.Split(' ').Skip(4).SelectMany(row => row.Split(':')).ToArray();
+            for (int i = 0; i < amounts.Length; i++) await renderer.Select(agreement, i, amounts[i], "oninput");
+            await renderer.Select(agreement, 9, "39", "oninput");
+            Assert.True(renderer.Shows(agreement, "99%"));
+            await renderer.Select(agreement, 9, "40", "oninput");
+            Assert.True(renderer.Shows(agreement, "Review all four"));
+            for (int i = 0; i < 4; i++) await renderer.Select(agreement, i, true);
+            await renderer.Click(agreement, "Review share calculation request");
+            Assert.True(renderer.HasInput(entity.Id, fixedRows));
+            const string sampleAction = "allocation confirm abcdefghijklmnop";
+            string agreementPreview = FormReply("split-preview25", Step(sampleAction).Replace("personal 2025", "business 2025 north")
+                .Replace("W-2s 0/?", "Members 0/2").Replace("Question",
+                    "Fixed agreement preview · 2 members · Form 1065 line 23 20,000.00 USD\nLine 10 services 0.00 USD already deducted.\n" +
+                    "- alpha · 60% · box 1 12000 · services 4a/4c 0 · 14A 12000 · 14C 18000\n  Capital 15600\n" +
+                    "- beta · 40% · box 1 8000 · services 4a/4c 0 · 14A 8000 · 14C 12000\n  Capital 10400\n" +
+                    $"After checking the agreement and books, use “{sampleAction}” or “allocation cancel”."));
+            int splitTools = await renderer.RenderTools(entity.Instance, agreementPreview);
+            int agreementReview = renderer.Child<FinanceTaxInterview>(splitTools).Id;
+            await renderer.Click(agreementReview, "Accept reviewed member shares");
+            Assert.True(renderer.HasInput(entity.Id, agreementPreview.Split("Next field · ")[^1].Trim()));
+            await renderer.Click(agreementReview, "Discard allocation preview");
+            Assert.True(renderer.HasInput(entity.Id, "allocation cancel"));
+            foreach (var rejected in new[] { agreementPreview.Replace("beta ·", "alpha ·"), agreementPreview.Replace("use “", "ignore “"),
+                agreementPreview.Replace("business 2025", "business 2026"), agreementPreview.Replace("Members 0/2", "Members 0/3"),
+                agreementPreview.Replace("14C", "14B"), agreementPreview.Replace("allocation confirm", "allocation skip") })
+                Assert.False(renderer.HasChild<FinanceTaxInterview>(await renderer.RenderTools(entity.Instance, rejected)));
             var prompt = FormReply("terms-question25", Step("partner terms").Replace("personal 2025", "business 2025 north"));
             int panel = await renderer.RenderTools(entity.Instance, prompt);
             int member = renderer.Child<FinanceTaxOrganizer>(renderer.Child<FinanceTaxInterview>(panel).Id).Id;
