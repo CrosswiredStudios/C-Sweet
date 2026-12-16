@@ -9,7 +9,7 @@ namespace CSweet.TaxEngine.Forms;
 
 public static partial class ReturnForms2026
 {
-    private const string OfficialPin = "8B17E9934BC13AED6AC6ABD5F2AE80DCC08070EF7AF28B5BBC10EFDC28AE1DDE";
+    private const string OfficialPin = "1904BEA9A24B709946C4DAA9E96BC96CFB0B92CCEC32F371CD841C655FDD0EE1";
     private const string Witness = "CA-W2/1 ", WagePayments = "CA-W2/2 ", SchedulePayments = "CA-E/2 ";
 
     private const string ScheduleWitness = "CA-E/1 ", Roster = "CA-ROWS/1 ", EntityWitness = "CA-LLC/1 ";
@@ -388,7 +388,8 @@ public static partial class ReturnForms2026
         var assembly = assemblies.GetProperty(business ? "business" : "personal");
         // The household can check a private member set against the same pinned
         // originals. These blank forms never enter the household print order.
-        var memberTemplates = order?.Services.Any(share => share is { Ordinary: > 0, Payment: > 0 }) == true
+        var memberEarnings = order?.Earnings.Select(SignedWhole).ToArray() ?? [];
+        var memberTemplates = memberEarnings.Any(net => net > 0)
             ? new
             {
                 originals = new[] { "federal", "california" }.Select(scope =>
@@ -438,7 +439,7 @@ public static partial class ReturnForms2026
             differingPrior = order != null && !order.Prior.SequenceEqual(order.StatePrior),
             differingBasis = order != null && order.Basis.Any(b => b != null && b.Opening != b.StateOpening),
             rentalQbi = order?.RentalQbi ?? [],
-            memberTemplates, memberEarnings = order?.Earnings.Select(SignedWhole).ToArray() ?? [],
+            memberTemplates, memberEarnings,
             memberGross = order?.QbiGross.Select(row => Whole(row.Split(':')[2])).ToArray() ?? [],
             qualified = order?.Qualified ?? 0, joint = !business && sheets.Single(x => x.Kind == "1040").Get("status") == 2,
             interestPayers = bank?.Payers ?? [],

@@ -324,7 +324,7 @@ class AnnualPrintOrder(unittest.TestCase):
 
     def test_member_match_cannot_swap_earnings_or_the_california_adjustment(self):
         for key, wrong in (("method", "unknown"), ("earnings", "14c"), ("adjustment", "1d"), ("scheduleE", "h"),
-                           ("statement", "ActivityAJ"), ("receipts", "StatementA")):
+                           ("capital", "4a"), ("statement", "ActivityAJ"), ("receipts", "StatementA")):
             draft = json.loads(json.dumps(self.profile))
             draft["PersonalAssembly"]["memberMatch"][key] = wrong
             with self.assertRaisesRegex(ValueError, "member match"):

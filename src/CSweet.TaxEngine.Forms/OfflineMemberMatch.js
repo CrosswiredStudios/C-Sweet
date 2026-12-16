@@ -129,9 +129,9 @@ const MemberMatch=(()=>{
     return cents;
   }
   function eligible(data,i) {
-    const rules=data.assembly.memberMatch, share=data.serviceShares[i];
-    return rules?.method==="positive-service-statements-v2" && !!data.memberTemplates &&
-      share?.Ordinary>0 && share.Payment>0 && data.memberEarnings[i]>0;
+    const rules=data.assembly.memberMatch;
+    return rules?.method==="positive-ordinary-statements-v3" && !!data.memberTemplates &&
+      data.memberEarnings[i]>0 && data.lines.E["P"+"ABCD"[i]+rules.scheduleE]>0;
   }
   async function compare(data,i,ssn,file) {
     const rules=data.assembly.memberMatch;
@@ -143,16 +143,20 @@ const MemberMatch=(()=>{
     if(!ca.name || us.company?.split("\n")[0]!==ca.name || us.ein!==displayEin(ca.ein) ||
         us.member?.split("\n")[0]!==ca.member)
       throw new MemberError("Check the LLC and member identities on the two K-1s.");
-    const {Ordinary,Payment}=data.serviceShares[i], total=Ordinary+Payment;
+    // Without a reviewed service split the whole nonpassive amount must
+    // be box 1. Box 14A is separate evidence, never another income item.
+    const scheduled=data.lines.E["P"+"ABCD"[i]+rules.scheduleE];
+    const {Ordinary,Payment}=data.serviceShares[i]??{Ordinary:scheduled,Payment:0};
+    const total=Ordinary+Payment;
     const addition=data.annualShares[i]??0, gross=data.memberGross[i];
     const matches=(row,key,n)=>row[key]===String(n) || (n===0 && row[key]===undefined);
     if(!matches(us,rules.ordinary,Ordinary) || !matches(us,rules.services,Payment) ||
-       !matches(us,"4b",0) || !matches(us,rules.total,Payment) || !matches(us,rules.earnings,data.memberEarnings[i]) ||
+       !matches(us,rules.capital,0) || !matches(us,rules.total,Payment) || !matches(us,rules.earnings,data.memberEarnings[i]) ||
        us.codeA!=="A" || (gross!==undefined && (us.codeC!=="C" || !matches(us,rules.gross,gross))) ||
        !matches(ca,"1b",Ordinary) || !matches(ca,rules.adjustment,addition) ||
        !matches(ca,rules.stateIncome,Ordinary+addition) || !matches(ca,"18cc",addition) ||
        !matches(ca,rules.stateExpense,addition) || !["4ab","4ad","4cb","4cd"].every(k=>matches(ca,k,Payment)) ||
-       data.lines.E["P"+"ABCD"[i]+rules.scheduleE]!==total ||
+       scheduled!==total || total!==data.memberEarnings[i] ||
        ((data.rentalQbi.length || data.memberGross.length) && (us.codeZ!=="Z*" || us.statement!=="STMT")))
       throw new MemberError("The K-1 entries differ. Recheck the final LLC records, repeat the member import and download a new household kit.");
     return {name:ca.name,ein:ca.ein,receipts:statements(data,packet,us,ca,Ordinary,addition)};

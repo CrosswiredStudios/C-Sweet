@@ -1,8 +1,8 @@
 """Independent 2025 six-return benchmark. Read PDF values, never TaxPrep lines or field maps.
 
-Use only with annual-household25 or allocate25 and their linked LLCs. All facts below are synthetic.
+Use with the linked household and operating LLC scenarios for this edition. All facts below are synthetic.
 The exercise assumes current-year payments, two eligible children, no other
-items, and only the two operating businesses qualifying for simplified QBI.
+items and an explicit count of qualifying rentals in addition to the two LLCs.
 References and what requires separate review are in finance-annual-rules.md.
 """
 from decimal import Decimal as D, ROUND_HALF_UP
@@ -17,12 +17,14 @@ def dollars(amount):
     return int(D(amount).quantize(D(1), rounding=ROUND_HALF_UP))
 
 
-def expectation(allocated=False, rental_count=0):
+def expectation(allocated=False, rental_count=0, ordinary=False):
     # North and South are two independent cash businesses. No inventory.
     # In the allocated case the first member is the same adult in both LLCs.
     result = {}
     carry = []
     for side, rent, guaranteed in (("north", 6000, 3000), ("south", 7000, 2000)):
+        if ordinary:
+            rent, guaranteed = 9000, 0
         sales, licenses, annual = 30000, 200, 800
         federal = sales - rent - guaranteed - licenses - annual
         california = sales - rent - guaranteed - licenses
@@ -38,14 +40,14 @@ def expectation(allocated=False, rental_count=0):
                   f5_29=federal+guaranteed, f5_31=sales, f5_50=withdrawn+1000-debt,
                   f6_01=federal+guaranteed, f6_89=assets, f6_121=ending, f6_125=assets,
                   f6_141=federal+guaranteed, f6_145=federal+guaranteed,
-                  f6_149=withdrawn, f6_153=guaranteed, f6_155=ending)
+                  f6_149=withdrawn, f6_153=guaranteed or None, f6_155=ending)
         # 568 sides 1–2, B, K, L, M-1, M-2 and IW. The 3522 credit is a
         # separate fact from the tax included in the federal deductions.
         ca.update({1019: assets, 1027: sales, 1028: 0, 1029: annual, 1032: annual,
                    1033: 800, 1036: 800, 1040: 0, 1041: 0, 2010: 2,
                    4017: sales, 4032: guaranteed, 4041: rent+licenses, 4042: sales-california,
                    4043: california, 5001: federal, 5002: annual, 5003: california,
-                   5024: guaranteed, 5106: annual, 5109: withdrawn+1000-debt,
+                   5024: guaranteed or None, 5106: annual, 5109: withdrawn+1000-debt,
                    5121: federal+guaranteed, 5123: california+guaranteed,
                    6046: assets, 6062: ending, 6064: assets, 6070: annual,
                    6081: california+guaranteed, 6092: ending, 7001: sales, 7025: sales})
@@ -235,8 +237,8 @@ def filing_entries(result, allocated):
         # for the guaranteed payment on M-2. Both LLC members use analysis row 2b.
         us.update(f6_09=12000+service, f6_10=8000, f6_15=11000, f6_17=us["f1_16"],
                   f6_87=11000, f6_95=400, f6_97=300, f6_111=600, f6_113=500, f6_119=10000,
-                  f6_123=11000, f6_126=20000, f6_129=service, f6_133=20000+service, f6_140=0,
-                  f6_142=10000, f6_143=2000, f6_148=32000+service, f6_152="Guaranteed payments",
+                  f6_123=11000, f6_126=20000, f6_129=service or None, f6_133=20000+service, f6_140=0,
+                  f6_142=10000, f6_143=2000, f6_148=32000+service, f6_152="Guaranteed payments" if service else None,
                   f6_154=6000+service)
         state.update({1003: firm, 1004: sos, 1006: ein, 1007: office, 1009: town, 1010: "CA",
                       1011: postal, "1015 RB": "/0", 1018: "04/07/2021", 1038: 800,
@@ -247,10 +249,10 @@ def filing_entries(result, allocated):
         state.update({f"{j} RB": "/1" for j in (2011,2012,*range(2015,2023),*range(2026,2032),3003,3010,3014,3017)})
         state.update({f"{j} RB": "/0" for j in (2013,2014,2025,3012,3013,3015)})
         state.update({4018: 0, 4019: 30000, 4021: 30000, 4030: 30000, 4031: 0, 4033: 0, 4034: 0,
-                      4038: 0, 4039: 0, 4040: 0, 5016: service, 5018: service, 5022: service, 5105: 800,
+                      4038: 0, 4039: 0, 4040: 0, 5016: service or None, 5018: service or None, 5022: service or None, 5105: 800,
                       5107: 6200, 5122: 800, 5125: 12480+service, 5126: 8320, 6001: 11000,
                       6002: state[1019], 6045: 11000, 6049: 400, 6050: 300, 6057: 600, 6058: 500,
-                      6061: 10000, 6063: 11000, 6065: 20000, 6067: service, 6072: 800, 6073: 20800+service,
+                      6061: 10000, 6063: 11000, 6065: 20000, 6067: service or None, 6072: 800, 6073: 20800+service,
                       6080: 0, 6082: 10000, 6083: 2000, 6085: 20000, 6087: 32000, 6088: 6000, 6091: 6000, 7011: 30000})
         for i, pct in enumerate([60,40]):
             partner, number, address, place, code = ((owner,tax_id.replace("-", ""),street,city,zip_code)
@@ -262,7 +264,7 @@ def filing_entries(result, allocated):
                       c1_5="/1", f1_13="INDIVIDUAL", f1_20=0, f1_21=0, f1_22=0, f1_23=0,
                       f1_24=pct*10, f1_25=pct*8, c1_10="/1", f1_26=pct*100, f1_27=pct*20,
                       f1_29=0, f1_30=pct*60, f1_38=0, Line14="A", f1_61="C",
-                      Line19="A" if i else "F", f1_89=pct*60, f1_90="D", f1_91=pct*2,
+                      Line19="A" if i or not service else "F", f1_89=pct*60, f1_90="D", f1_91=pct*2,
                       f1_95="X*", f1_96="STMT")
             k1["c1_4[1]" if i else "c1_4"] = "/2" if i else "/1"
             k1["c1_11[1]"] = "/2"
@@ -276,7 +278,9 @@ def filing_entries(result, allocated):
                        3075: pct*62, 3089: "See attached", 3090: "See attached"})
             ck.update({j: "0000" if j%2 else pct for j in range(1028,1040)})
             if not i:
-                ck.update({"1045B CB": "/Yes", 2024: service, 2026: service, 2032: service})
+                ck["1045B CB"] = "/Yes"
+                if service:
+                    ck.update({2024: service, 2026: service, 2032: service})
 
 
 def check_fields(fields, expected, label, reference=None):
@@ -305,8 +309,8 @@ def check_fields(fields, expected, label, reference=None):
     return len(actual)
 
 
-def verify(target, allocated=False, reference=None, rental_count=0):
-    expected = expectation(allocated, rental_count)
+def verify(target, allocated=False, reference=None, rental_count=0, *, ordinary=False):
+    expected = expectation(allocated, rental_count, ordinary)
     filing_entries(expected, allocated)
     for i in range(rental_count):
         name, owner = [("Birch Rentals", "123-45-6789"), ("Loft Rentals", "234-56-7890")][2-rental_count+i]
@@ -327,7 +331,7 @@ def verify(target, allocated=False, reference=None, rental_count=0):
     if reference is not None:
         if checked != (94 if allocated else 106) + rental_count or checked != sum(map(len, reference.values())):
             raise ValueError("Incomplete 2025 household comparison")
-        if not allocated:
+        if not allocated and not ordinary:
             print("Schedule SE primary line 12 · OTS cents 2119.43, whole-dollar lines 1718 + 402 = 2120. "
                   "Both joint totals agree.", flush=True)
         print(f"OpenTaxSolver 23.07 · {checked} household PDF entries reconciled", flush=True)

@@ -19,9 +19,9 @@ python scripts/tax-rollover.py 2025 2026 --tax-prep-root $agent --check
 - [x] Verify the federal wage draft’s payment section. With the synthetic photo, check $6,721 of withholding, $1,096 of estimates and prior payments, $5,299 in tax, a $1,618 refund and $900 applied to 2027. Verify an undecided allocation, full refund, full application, exact payment, amount owed and rejection of excessive allocations. These checks cover only the restricted wage draft.
 - [ ] Verify the 2026 photo handoff with a synthetic image through the selected vision provider. The deterministic annual check disables live inference. See [live handoff](finance-filing.md#reproducing-the-review).
 
-Evidence for the checked items was collected December 14, 2026 using a freshly built Finance client and `-SkipClientBuild`. Repeat the command above with a full build for release. Keep `agent.trx`, `client.trx`, draft archives and `wage-drafts/` under the same `artifacts/tax-editions/2026/<run>/`.
+The checked items were reverified December 15, 2026 with TaxPrep 0.45.1 using a freshly built Finance client and `-SkipClientBuild`. Repeat the command above with a full build for release. Keep `agent.trx`, `client.trx`, draft archives and `wage-drafts/` under the same `artifacts/tax-editions/2026/<run>/`.
 
-- [ ] Check the new [cash accounting loss test](finance-filing.md#cash-accounting-for-a-2025-llc-with-a-loss), member definitions, exceptions and election rules for 2026. Repeat the [linked six-return test](finance-annual-rules.md#2025-household-and-two-llcs) with the new forms, including the combined California supplement for each member.
+- [ ] Check the new [cash accounting loss test](finance-filing.md#cash-accounting-for-a-2025-llc-with-a-loss), member definitions, exceptions and election rules for 2026. Repeat the [linked six-return test](finance-annual-rules.md#2025-household-and-two-llcs) with the new forms, including the combined California supplement for each member. Repeat `ordinary25` without guaranteed payments and check boxes 1, 4a–4c and 14A separately against both filers’ Schedules E and SE.
 - [ ] Recheck annual tax on both fixed profit and fixed loss shares. Confirm the new year’s California treatment of a line 18c expense before enabling the [basis and passive sequence](finance-annual-rules.md#annual-tax-on-a-partnership-loss). Run the expense, excess, zero-basis and sign-change scenarios with the new forms.
 
 ## 2. Review changes before copying any 2025 behavior
@@ -124,7 +124,7 @@ The configuration table also compares individual workflows inside the two assemb
 | Inventory | 2025 | 2026 |
 | --- | --- | --- |
 | TaxPrep rule revision | 7 | 1 |
-| Forms revision | 42 | 3 |
+| Forms revision | 43 | 3 |
 | Pinned public sources | 37 | 13 |
 | Partnership interview | reviewed r5 | absent |
 | Official transfer bundle | present | absent |
@@ -164,7 +164,7 @@ The configuration table also compares individual workflows inside the two assemb
 | Household · `deposit` | present | absent | Review for 2026 |
 | Household · `federal` | 19 entries | absent | Review for 2026 |
 | Household · `installments` | `regular-calendar-v1` | absent | Review for 2026 |
-| Household · `memberMatch` | `positive-service-statements-v2` | absent | Review for 2026 |
+| Household · `memberMatch` | `positive-ordinary-statements-v3` | absent | Review for 2026 |
 | Household · `minimumTax` | `ordinary-income-v1` | absent | Review for 2026 |
 | Household · `originals` | `paired-xfdf-v1` | absent | Review for 2026 |
 | Household · `partnershipLoss` | `cash-outside-basis-v3` | absent | Review for 2026 |

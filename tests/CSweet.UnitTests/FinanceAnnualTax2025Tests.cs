@@ -228,7 +228,7 @@ public sealed partial class BankAccountsRenderingTests
         Assert.Equal(new[] { "K1", "CAK1" }, kit.GetProperty("memberTemplates").GetProperty("originals").EnumerateObject().Select(v => v.Name));
         Assert.False(kit.GetProperty("originals").TryGetProperty("K1", out _));
         var match = kit.GetProperty("assembly").GetProperty("memberMatch");
-        Assert.Equal("positive-service-statements-v2", match.GetProperty("method").GetString());
+        Assert.Equal("positive-ordinary-statements-v3", match.GetProperty("method").GetString());
         Assert.Equal("StatementA", match.GetProperty("statement").GetString());
         Assert.Equal("CAReceipts", match.GetProperty("receipts").GetString());
         Assert.Equal(10, kit.GetProperty("memberTemplates").GetProperty("qbiRows").GetArrayLength());

@@ -3,7 +3,8 @@
 async function checkLinkedReturns(home,docs,person,save) {
   const sample=process.argv[3];
   const allocated=["allocate25","rental-allocate25"].includes(sample);
-  if(!allocated && !["annual-household25","rental-qbi25"].includes(sample)) return;
+  const ordinary=sample==="ordinary25";
+  if(!ordinary && !allocated && !["annual-household25","rental-qbi25"].includes(sample)) return;
   const fs=require("node:fs");
   assert.deepEqual(home.owners,["north:primary",allocated?"south:primary":"south:spouse"]);
   if(allocated) {
@@ -122,6 +123,11 @@ async function checkLinkedReturns(home,docs,person,save) {
     assert.equal(+value("1065","23"),+value(member,"1") + +value("K1-02","1"));
     assert.equal(+value("CA568","B23"),+value(state,"1d") + +value("CAK1-02","1d"));
     const amount=+value(member,"1") + +value(member,"4c");
+    if(ordinary) {
+      assert.deepEqual(home.serviceShares,[]);
+      assert.equal(amount,12000);
+      assert.equal(value(member,"4c"),"0");
+    }
     assert.equal(+entry("E",row+"k"),amount);
     assert.equal(entry("8995","name"+index),identity.company.name);
     if(allocated) {
@@ -141,7 +147,7 @@ async function checkLinkedReturns(home,docs,person,save) {
     assert.equal(aj.length,2);
     assert.equal(value(member,"codeAJ"),"AJ*");
     assert.equal(value(member,"statementAJ"),"STMT");
-    assert.deepEqual(aj[0].rows.map(r=>r[1]),[18000,6000,12000,index?2000:3000]);
+    assert.deepEqual(aj[0].rows.map(r=>r[1]),ordinary?[18000,6000,12000]:[18000,6000,12000,index?2000:3000]);
     assert.deepEqual(aj[1].rows.map(r=>r[1]),[12000,4000,8000]);
     const unconfirmed=prepare(reviewed,identity,{reporting:"yes"},undefined,federal,{answers:ca,applied:0},undefined,notice);
     assert.match(PartnershipFiling.openItems(reviewed,unconfirmed,true)["1065"].join(),/code AJ/);
@@ -262,8 +268,12 @@ async function checkLinkedReturns(home,docs,person,save) {
       await assert.rejects(read(packet,owner.ssn,{...home,[key]:entries}),/entries differ/);
     }
     const staleShares=structuredClone(home.serviceShares);
-    staleShares[index].Ordinary++;
-    staleShares[index].Payment--;
+    // Keep net income constant while changing just the box 1 / 4a split.
+    if(ordinary) staleShares[index]={Ordinary:11999,Payment:1};
+    else {
+      staleShares[index].Ordinary++;
+      staleShares[index].Payment--;
+    }
     await assert.rejects(read(packet,owner.ssn,{...home,serviceShares:staleShares}),/entries differ/);
     const damaged=new Uint8Array(await packet.arrayBuffer());
     damaged[64]^=1;
@@ -324,10 +334,10 @@ async function checkLinkedReturns(home,docs,person,save) {
   assert.equal(partnerships + +entry("E","26"),+entry("1040","8"));
   assert.equal(caAddition,+entry("CAAdj","I5C"));
   assert.equal(+entry("1040","11b")+caAddition,+entry("CA540","17"));
-  assert.deepEqual([+entry("1040","37"),+entry("CA540","114")],[sample==="rental-qbi25"?1859:sample==="rental-allocate25"?2409:2959,4841]);
-  if(sample.startsWith("rental-")) {
+  assert.deepEqual([+entry("1040","37"),+entry("CA540","114")],ordinary?[113,4409]:[sample==="rental-qbi25"?1859:sample==="rental-allocate25"?2409:2959,4841]);
+  if(ordinary || sample.startsWith("rental-")) {
     assert.deepEqual(home.rentalQbi,[!allocated,true]);
-    assert.equal(+entry("1040","13a"),allocated?6890:9390);
+    assert.equal(+entry("1040","13a"),ordinary?9461:allocated?6890:9390);
     assert.equal(+entry("8995","B3"),+entry("E",allocated?"B21":"A21"));
     if(!allocated) assert.equal(+entry("8995","B4"),+entry("E","B21"));
   }

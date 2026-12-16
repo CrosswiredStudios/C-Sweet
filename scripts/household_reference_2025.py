@@ -107,19 +107,30 @@ def schedule_se(returns, combined):
     return taxes, deductions
 
 
-def reference(work, combined, rental_count=0):
+def reference(work, combined, rental_count=0, *, ordinary_only=False):
     # These are reconstructed input facts, never amounts read from the agent.
     # Both rentals have five full months and a half month of service in 2025.
     depreciation = whole(Decimal(330000) * Decimal("5.5") / 330)
     rents = 2 * (24000 - 600 - 3000 - 1000 - 1200 - 200 - depreciation)
-    services = (3000, 2000)
+    services = (0, 0) if ordinary_only else (3000, 2000)
+    office_rents = (9000, 9000) if ordinary_only else (6000, 7000)
     ordinary = [whole((30000 - rent - fee - 200 - 800) * Decimal(".60"))
-                for rent, fee in zip((6000, 7000), services)]
+                for rent, fee in zip(office_rents, services)]
     earnings = [share + fee for share, fee in zip(ordinary, services)]
     incomes = [sum(earnings)] if combined else earnings
     se = [solve(work, "US_1040_Sched_SE", f"earner{i}", L2=amt, L8a=120000 if i == 0 else 0)
           for i, amt in enumerate(incomes)]
-    taxes, deductions = schedule_se(se, combined)
+    if ordinary_only:
+        # OTS retains cents. In this fixture the components printed as 1,374
+        # and 321 total 1,695 per filer. Check both raw amounts before summing.
+        for record in se:
+            if tuple(record[k] for k in ("L10", "L11", "L12", "L13")) != (
+                    Decimal("1374.17"), Decimal("321.38"), Decimal("1695.55"), Decimal("847.77")):
+                raise ValueError("Review the ordinary-income Schedule SE rounding difference")
+        taxes = [whole(r["L10"]) + whole(r["L11"]) for r in se]
+        deductions = [whole(r["L13"]) for r in se]
+    else:
+        taxes, deductions = schedule_se(se, combined)
     if combined:
         # Test-only reviewed gross allocations. OTS does not verify these shares.
         north = whole(Decimal(deductions[0]) * 18000 / (18000 + 21000))
@@ -182,4 +193,5 @@ def prepare(path):
         sources(path, root)
         compile_tools(root)
         return {"annual-household25": reference(root, False), "allocate25": reference(root, True),
-                "rental-qbi25": reference(root, False, 2), "rental-allocate25": reference(root, True, 1)}
+                "rental-qbi25": reference(root, False, 2), "rental-allocate25": reference(root, True, 1),
+                "ordinary25": reference(root, False, 2, ordinary_only=True)}
