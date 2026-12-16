@@ -348,6 +348,11 @@ public sealed partial class BankAccountsRenderingTests
     {
         const string sample = "annual-household25";
         var reply = AnnualHouseholdReply(sample, AnnualHome);
+        // The extra dollar leaves both SE tax computations unchanged. A single
+        // W-2 still cannot supply wages to both spouses.
+        var duplicate = reply.Replace("8d=0 9=176100", "8d=1 9=176099");
+        Assert.NotEqual(reply, duplicate);
+        Assert.Throws<InvalidDataException>(() => ReturnForms2026.CreateOfficialTransfer("personal 2025", duplicate));
         var kit = ServiceKit("personal 2025", sample, reply);
         var lines = kit.GetProperty("lines");
         void Amount(string form, string line, decimal expected) =>

@@ -364,7 +364,15 @@ def photo_example(target, folder, fixture, *, live_vision=False):
                   agi=us["f1_75"], addition=ca[2022], california=ca[2023], us_tax=us["f2_16"],
                   ca_tax=ca[3010], us_due=us["f2_35"], ca_due=ca[5006])
     template = Path(__file__).parent / "return-forms/examples/2025-w2.html"
-    method = ("A local vision model read this image using the TaxPrep prompt and extraction schema."
+    if live_vision:
+        question = (folder / "forms-social-live25.txt").read_text(encoding="utf-8")
+        assignment = [line for line in question.splitlines() if line.startswith("Schedule SE jobs · ")]
+        if len(assignment) != 1 or not re.fullmatch(
+                r"Schedule SE jobs · joint [0-9a-f]{16} 120000\.00,120000\.00,0\.00", assignment[0]):
+            raise ValueError("Expected the actual Schedule SE question for the linked W-2")
+        if home["SE-primary"]["f1_14"] != 120000 or home["SE-spouse"]["f1_14"] != 0:
+            raise ValueError("The two Schedule SE wage totals must agree with the selected recipient")
+    method = ("A local vision model read the W-2. The first spouse received this job. Box 3 and the blank tips box give $120,000 on that spouse’s Schedule SE, line 8a. The other spouse has zero."
               if live_vision else "Windows OCR read five fields at fixed positions on this test image.")
     index = Template(template.read_text(encoding="utf-8")).substitute(
         method=method, **{k: f"${v:,}" for k, v in values.items()})

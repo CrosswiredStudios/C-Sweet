@@ -4,7 +4,7 @@ Reviewed December 13, 2026 for US calendar-year income tax returns. Tax year 202
 
 ## 2025 California household and two LLCs
 
-Use TaxPrep 0.49.0 and Finance forms revision 48. For this example, three downloads cover six returns. Each ZIP contains editable agency forms with the reviewed entries filled in. Signing, submission, payment, official acceptance and issuing K-1s remain separate. Use fictional records when testing.
+Use TaxPrep 0.50.0 and Finance forms revision 48. For this example, three downloads cover six returns. Each ZIP contains editable agency forms with the reviewed entries filled in. Signing, submission, payment, official acceptance and issuing K-1s remain separate. Use fictional records when testing.
 
 For a fictional walkthrough, follow [one W-2 through six returns](finance-annual-rules.md#trace-one-w-2-through-the-six-returns). The sample shows the image, the interview inputs and the resulting balances.
 
@@ -33,7 +33,7 @@ Treasury [announced the suspension of IRS Direct File](https://home.treasury.gov
 
 `FilingSites.Individual` lists 23 jurisdiction programs that describe a no-fee individual option. Each listing links to the source for review. Examples include [California CalFile](https://www.ftb.ca.gov/file/ways-to-file/online/calfile/), [Pennsylvania myPATH](https://www.pa.gov/services/revenue/file-a-pennsylvania-income-tax-return) and [Direct File Oregon](https://www.oregon.gov/dor/programs/individuals/pages/direct_file_or.aspx). Government pages may use contractors. The directory records neither backend ownership nor eligibility. All other regional routes use the [IRS state directory](https://www.irs.gov/businesses/small-businesses-self-employed/state-government-websites) or a territory authority. Recheck links and costs before each filing season.
 
-TaxPrep 0.49.0 answers `filing options` or `filing options PA` using the selected case. Run `check return` to look for missing information. Retrieve official forms separately, reconcile every amount, review the final return in the chosen channel and keep its receipt. Never submit a C-Sweet JSON review file as a return. The [owner log](finance-books.md#filing-options-and-personal-records) records external events only. For a missing acknowledgement, check the original channel before sending again. Follow a rejection notice promptly.
+TaxPrep 0.50.0 answers `filing options` or `filing options PA` using the selected case. Run `check return` to look for missing information. Retrieve official forms separately, reconcile every amount, review the final return in the chosen channel and keep its receipt. Never submit a C-Sweet JSON review file as a return. The [owner log](finance-books.md#filing-options-and-personal-records) records external events only. For a missing acknowledgement, check the original channel before sending again. Follow a rejection notice promptly.
 
 ## Find earlier documents and filing events
 
@@ -45,7 +45,7 @@ The list comes from retained messages in your existing direct chat. It does not 
 
 ## Guided interview and worksheets
 
-In **Finance → Tax prep**, select the year and the personal case or a business alias, choose **Start or resume interview**, then send the prepared message. TaxPrep 0.49.0 supports this flow for 2025 and 2026. The agent asks for the next missing item. Finance offers a small form when it recognizes the question. Check the text in the chat composer and press **Send** to save the answer. Only sent answers are saved. Other questions stay in chat. Use **Review checklist** to see open items, including any checks reopened by a correction.
+In **Finance → Tax prep**, select the year and the personal case or a business alias, choose **Start or resume interview**, then send the prepared message. TaxPrep 0.50.0 supports this flow for 2025 and 2026. The agent asks for the next missing item. Finance offers a small form when it recognizes the question. Check the text in the chat composer and press **Send** to save the answer. Only sent answers are saved. Other questions stay in chat. Use **Review checklist** to see open items, including any checks reopened by a correction.
 
 Use **Switch to chat** to leave the guided view and keep the checklist. Enter `interview` to resume. Use the manual worksheets for corrections, or adjust the expected totals with `jobs` (W-2 statements), `properties` (direct rentals), `k1s` (one per entity and recipient) and `members` (one per partnership member). Each needs a whole number. Lowering a count cannot erase a saved entry. Select each LLC separately and use the final K-1 for the owner in the personal case. Separate returns, passive losses and other special circumstances may need additional preparation.
 
@@ -62,11 +62,17 @@ In a 2025 or 2026 personal interview, count one statement per job. At the upload
 
 ## 2025 photo and review drafts
 
-Use TaxPrep 0.49.0 with Finance for 2025. In a private `personal 2025` interview, ask for `w2`, redact identifiers on a copy and submit one image with `read w2`. The attachment is stored by the platform and sent to the configured vision provider. Check the year and every proposed box against the original before `confirm w2`. Use `questions` to complete the household, income, payment, rental, K-1 and state interviews. Use a separate business case per entity.
+Use TaxPrep 0.50.0 with Finance for 2025. In a private `personal 2025` interview, ask for `w2`, redact identifiers on a copy and submit one image with `read w2`. The attachment is stored by the platform and sent to the configured vision provider. Check the year and every proposed box against the original before `confirm w2`. Use `questions` to complete the household, income, payment, rental, K-1 and state interviews. Use a separate business case per entity.
 
 For a 2025 rental, trade or K-1, the guided interview asks about [Form 8995](https://www.irs.gov/pub/irs-prior/f8995--2025.pdf). Use reviewed Section 199A amounts in line 1 order. The simplified worksheet supports one to five signed business amounts and a prior business loss. It excludes cooperative patrons, aggregation, REIT and PTP items, qualified dividends and capital gains. Check [eligibility and line instructions](https://www.irs.gov/pub/irs-prior/i8995--2025.pdf) before confirming. Unsupported situations need separate calculation. The 2025 client verifies the calculation and Form 1040 line 13a before generating review PDFs. After a rules upgrade, recheck the case and request fresh forms.
 
 Review the agent's `docs/coverage-2025.md` for eligibility and exclusions. After `records checked`, request `form drafts` and download the ZIP from the same year and case. The supported paths include federal and selected California review forms. Other jurisdictions need separate state preparation. Downloaded copies are unencrypted and incomplete. Do not file them. [Annual forms and tables](finance-annual-rules.md) explains the packaged data and verification commands.
+
+### Assign W-2s to each filer for Schedule SE
+
+In the 2025 personal interview, confirm all jobs and the partnership interests first. At **Check Social Security wages for Schedule SE**, match each job to the original W-2. Box 1 identifies the wage amount used for income tax. Separately verify the amounts in boxes 3 and 7. On a joint return, select **You** or **Spouse** for every job. These selections stay in the form until you choose **Review Schedule SE wages**, check the message and send it. No name, SSN or account number is needed.
+
+Check each person's total against their own [Schedule SE, line 8a](https://www.irs.gov/pub/irs-prior/f1040sse--2025.pdf#page=1). Finance shows the sum of boxes 3 and 7 rounded once per recipient. If the image omitted a box or a reading is wrong, use the separate amounts below the review. Supply the verified whole-dollar total for each filer when asked, including zero where appropriate. Check the job count and get a fresh question after correcting any statement. Use separate preparation for railroad compensation or Forms 4137 or 8919.
 
 ### Review withholding from confirmed jobs
 
@@ -76,7 +82,7 @@ For other withholding, estimates, an applied overpayment or an extension payment
 
 ### Calculate fixed member shares
 
-In a 2025 partnership interview with TaxPrep 0.49.0, enter the member count and operating totals first. Itemize expenses, including the California annual tax if deducted. Enter guaranteed service payments once in the total expenses and identify the portion on line 10. Exclude those payments from the other deduction lines.
+In a 2025 partnership interview with TaxPrep 0.50.0, enter the member count and operating totals first. Itemize expenses, including the California annual tax if deducted. Enter guaranteed service payments once in the total expenses and identify the portion on line 10. Exclude those payments from the other deduction lines.
 
 1. With no members recorded, open **Calculate K-1s from your agreement**. Enter aliases, percentages, service payments, beginning tax capital, cash contributions and withdrawals and each member’s two debt balances. Use whole dollars and explicit zeros.
 2. Review all four conditions. The calculation is for one domestic qualified business with cash as the only asset, no debt except third-party recourse notes and identical fixed percentages for profit, loss, capital and gross income throughout the year. Check the agreement and the [2025 Form 1065 instructions](https://www.irs.gov/pub/irs-prior/i1065--2025.pdf#page=44). Verify full ordinary shares and service payments in each member’s nonfarm self-employment earnings and only ordinary income or loss on Statement A, with zero wages and qualified property. For different facts, use individual entries and check the limits of the transfer.
@@ -108,7 +114,7 @@ Review the totals by filer, then check each row before sending the matching conf
 
 ### Include qualifying rentals with the LLCs
 
-Request an updated interview using TaxPrep 0.49.0 with Finance forms revision 48. In the personal case, confirm the W-2, both property worksheets and each final K-1 before deciding which income qualifies. At **Qualified business income**, choose **Review rentals with any imported Statements A**. Use the prior qualified business loss as a positive whole amount, or zero if none. Review all properties in the displayed order.
+Request an updated interview using TaxPrep 0.50.0 with Finance forms revision 48. In the personal case, confirm the W-2, both property worksheets and each final K-1 before deciding which income qualifies. At **Qualified business income**, choose **Review rentals with any imported Statements A**. Use the prior qualified business loss as a positive whole amount, or zero if none. Review all properties in the displayed order.
 
 The 2025 [Form 8995 instructions](https://www.irs.gov/pub/irs-prior/i8995--2025.pdf) distinguish rental ownership from a qualifying trade or business. Include a direct rental only after establishing a separate section 162 business with regular and continuous activity for profit. Use the exclusion option only for a verified exclusion. If unsure, resolve eligibility before continuing. Aggregation, common control, the [rental safe harbor and its statement](https://www.irs.gov/pub/irs-drop/rp-19-38.pdf), prior passive suspensions and additional adjustments require separate review.
 
@@ -140,7 +146,7 @@ Use the [2025 IRS partner worksheet](https://www.irs.gov/pub/irs-prior/i1065sk1-
 
 ### Complete the original 2025 PDFs
 
-Use Finance forms revision 48 with TaxPrep 0.49.0. Request `official forms` again in each case to get the new guide. Older downloads remain unchanged.
+Use Finance forms revision 48 with TaxPrep 0.50.0. Request `official forms` again in each case to get the new guide. Older downloads remain unchanged.
 
 1. **Review one case.** Extract the kit privately and open **Start.html**. Verify the evidence and elections. Enter the identities locally in step 3, choose **Show form entries** and compare the forms with your records. For an LLC, resolve the outstanding items under **Finish this LLC’s returns** for both jurisdictions.
 2. **Save both filled returns.** In step 4 confirm the entries and destination, then choose **Save both filled returns**. If including bank details, use the [private direct deposit download](#optional-direct-deposit-for-a-2025-personal-refund) instead. Extract the ZIP in a private folder dedicated to this household or LLC. The two LLC downloads have the same default name. Keep them separate. The files are unencrypted.
@@ -160,7 +166,7 @@ Use the all-member package only for the LLC. Prepare the final statements and is
 
 ### Prepare LLC supporting statements
 
-Use 2025 Finance forms revision 48 with TaxPrep 0.49.0. Request a fresh kit for each LLC. Retain the prior version with its history. Complete the private LLC and member details in step 3. In step 4, open **Prepare supporting statements** if there are attachments. Keep all downloads in a private folder because the PDFs contain unencrypted identifiers.
+Use 2025 Finance forms revision 48 with TaxPrep 0.50.0. Request a fresh kit for each LLC. Retain the prior version with its history. Complete the private LLC and member details in step 3. In step 4, open **Prepare supporting statements** if there are attachments. Keep all downloads in a private folder because the PDFs contain unencrypted identifiers.
 
 | Selection | Who may need this set | What to compare |
 | --- | --- | --- |
@@ -276,7 +282,7 @@ Downloads can reveal student and disability status and qualifying months even wi
 
 ### Child care expenses for 2025
 
-TaxPrep 0.49.0 flags care expenses and W-2 box 10 in a family interview. Open the official kit from the matching Finance client and check **Child care while working** in step 2. These adjustments stay on this device. The estimate in the conversation and earlier downloads stay unchanged. Recheck the revised refund or balance before choosing how to apply it.
+TaxPrep 0.50.0 flags care expenses and W-2 box 10 in a family interview. Open the official kit from the matching Finance client and check **Child care while working** in step 2. These adjustments stay on this device. The estimate in the conversation and earlier downloads stay unchanged. Recheck the revised refund or balance before choosing how to apply it.
 
 1. Check each W-2 recipient and all excluded box 10 benefits against the originals. Enter the plan limit when benefits apply. For supported self-employment, each owner's earnings include their Schedule SE line 3 less line 13. Check the calculation against [Form 2441 lines 4 and 5](https://www.irs.gov/pub/irs-prior/i2441--2025.pdf).
 2. Select every qualifying child under 13 at the time of care. Include a qualifying child with zero expenses. Assign the full expenses and covered portion to each child and reconcile the gross total with payments to the centers. Use verified whole dollars. Only count care provided and paid for during 2025 while the filers worked or looked for work. Verify receipts, custody and provider eligibility.
@@ -435,7 +441,7 @@ Use **Member review copies** for a separate archive for one member. Never give a
 
 #### Review business activity and prior property balances
 
-Use TaxPrep 0.49.0 and Finance forms revision 48. Older 2025 kits left the code AJ statements and section 704(c) balances for separate completion. After updating, request `official forms` again for each LLC. Use the newly extracted kit and check the regenerated member copies. If a return or member copy has already gone out, check the applicable correction process before taking further action.
+Use TaxPrep 0.50.0 and Finance forms revision 48. Older 2025 kits left the code AJ statements and section 704(c) balances for separate completion. After updating, request `official forms` again for each LLC. Use the newly extracted kit and check the regenerated member copies. If a return or member copy has already gone out, check the applicable correction process before taking further action.
 
 1. In step 2, compare the opening and closing section 704(c) balances with prior schedules and the ledger. Review property contributions and revaluations from earlier years. Use the zero confirmation only when every member has zero net unrecognized gain or loss at both dates for both agencies and no section 704(c) allocations this year. Otherwise complete [federal item N](https://www.irs.gov/pub/irs-prior/i1065--2025.pdf#page=35) and [California item J](https://www.ftb.ca.gov/forms/2025/2025-568-booklet.html) separately. Check [federal code AA](https://www.irs.gov/pub/irs-prior/i1065--2025.pdf#page=59) as applicable.
 2. Under **Federal K-1 · Box 20 code AJ**, check Form 1065 lines 8 and 22. For a single ordinary trade, use the proposed split when fixed profit and loss shares match, the division is exact and the books agree. Otherwise enter the verified gross share of each member in whole dollars. Review each deduction, calculated as the gross share less signed box 1. Service payments are shown separately for reference. Use separate preparation for special allocations, additional activities, separately stated expenses or other items that change these amounts.
@@ -488,7 +494,7 @@ The [IRS instructions for partnerships](https://www.irs.gov/pub/irs-prior/i1065-
 
 ### California annual LLC tax
 
-Use 2025 forms revision 48 with TaxPrep 0.49.0. Review one LLC at a time. The interview records the payment and the deduction separately. A Form 3522 payment alone never creates an adjustment.
+Use 2025 forms revision 48 with TaxPrep 0.50.0. Review one LLC at a time. The interview records the payment and the deduction separately. A Form 3522 payment alone never creates an adjustment.
 
 1. Check the ledger against [Form 1065 line 14](https://www.irs.gov/pub/irs-prior/i1065--2025.pdf). When line 14 is positive, enter `state CA annualtax 800` only if that deduction includes the full annual tax for this LLC. Enter `state CA annualtax 0` if it includes none. Review partial deductions, prior years, fees, estimates, penalties and different allocations separately. Verify the cash books, the nonzero federal ordinary profit or loss and the fixed interests. Use the fixed loss shares when the federal result is a loss. If the addback creates California profit and the two percentages differ, review the allocation separately. Run `records checked` again.
 2. For $1,000 of federal taxes including that $800, verify $200 of taxes on the [Form 568](https://www.ftb.ca.gov/forms/2025/2025-568-booklet.html) Schedule B expense statement. Check the $800 increase to California ordinary income and the M-1 reconciliation. Book profit and ending capital stay unchanged. With a 60/40 profit split, check $480 and $320 on the respective California K-1s and member statements. Verify line 1 columns (b), (c) and (d), line 18c and the resident answer to question H. Column (e) stays blank for the supported resident individuals.
@@ -572,7 +578,7 @@ See the [2026 rollout checklist](finance-2026-rollover.md) for the current scope
 Open **Finance → Personal → Tax prep**, choose **2026** and expand **2026 wage draft · Form 1040**. The manual path needs no agent, bank connection or filing provider.
 
 1. Select Single or Married filing jointly. Enter boxes 1 and 2 in dollars and cents for each distinct W-2. Include both spouses on a joint worksheet. Verify zero withholding explicitly.
-2. Alternatively, complete the private personal 2026 interview with TaxPrep 0.49.0, confirm each redacted W-2 and request `1040 worksheet`. Copy just the block starting with `W2-2026` and choose **Replace rows from worksheet**. Confirm the row count, status and amounts against the originals. The block is an editable snapshot. Request a fresh one after a correction.
+2. Alternatively, complete the private personal 2026 interview with TaxPrep 0.50.0, confirm each redacted W-2 and request `1040 worksheet`. Copy just the block starting with `W2-2026` and choose **Replace rows from worksheet**. Confirm the row count, status and amounts against the originals. The block is an editable snapshot. Request a fresh one after a correction.
 3. If you made federal individual estimated payments for 2026 or applied a 2025 federal overpayment, open **Federal estimated payments and prior overpayment**. Verify both filers’ amounts against IRS records. Enter each amount once and leave absent amounts blank. Exclude W-2 withholding, state and business payments, extension payments and fees. The agent’s block carries wages and withholding only. Importing a new block clears local payment entries. Use the full review if the agent already includes other payments, a former spouse shares estimates, or a penalty or another form may apply.
 4. Review the deduction and tax. Check duplicates, then compare [2026 Form 1040 page 2](https://www.irs.gov/pub/irs-pdf/f1040.pdf#page=2) lines 25d, 26 and 33 with your records. Line 33 includes both withholding and the rounded total of estimates and prior overpayment. Compare it with line 24c.
 5. With an overpayment, leave the new field blank to defer the choice. Enter **0** for a full refund in the draft or enter the whole-dollar amount you want applied to 2027. Check that the refund on line 35a plus the amount applied on line 36 matches line 34. For example, an overpayment of $2,518 with $900 applied leaves a $1,618 refund. No payment, request or election is submitted.
@@ -592,7 +598,7 @@ The agent accepts up to 16 W-2 images. Finance supports 1–20 manually entered 
 
 ## Family and business filing review
 
-Open **Finance → Tax prep** and select 2026 with TaxPrep 0.49.0. Each worksheet prepares a message to review before sending. Use aliases, verified counts and redacted totals only. Chat history retains your entries.
+Open **Finance → Tax prep** and select 2026 with TaxPrep 0.50.0. Each worksheet prepares a message to review before sending. Use aliases, verified counts and redacted totals only. Chat history retains your entries.
 
 1. **Choose Business for each entity.** Select a separate alias per LLC and confirm the actual classification, states and applicable filing obligations. Reconcile [Form 1065](https://www.irs.gov/pub/irs-pdf/f1065.pdf) lines 10 and 23 to every partner's reviewed allocations. Include guaranteed payments in expenses once. Verify other schedules, capital, liabilities, basis, state returns and each [K-1](https://www.irs.gov/pub/irs-pdf/f1065sk1.pdf). For a California LLC check the [FTB requirements](https://www.ftb.ca.gov/file/business/types/limited-liability-company/index.html).
 2. **Choose Personal for the owner return.** Confirm filing status and all jurisdictions. Enter each spouse's W-2s and each final K-1 separately by entity and recipient. Verify adjusted box 14 code A contributions and each [Schedule SE](https://www.irs.gov/pub/irs-pdf/f1040sse.pdf) wage base. Keep rental amounts on a K-1 separate from directly held property. Use one rental worksheet per direct property. Verify [Schedule E](https://www.irs.gov/instructions/i1040se) ownership share, use, services, depreciation, capital work and loss limitations.

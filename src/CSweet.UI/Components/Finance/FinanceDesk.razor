@@ -327,6 +327,7 @@
                                 {
                                     <FinanceTaxInterview @key="(OrganizationId, CaseTitle, _recipient, answer)" Year="_year"
                                         Personal="_personal" Field="@field" Withholding="@FinanceTaxInterview.ReadWithholding(field, answer)"
+                                        SocialJobs="@FinanceTaxInterview.ReadSocialJobs(field, answer)"
                                         AgreementRows="@FinanceTaxInterview.ReadAgreementRows(answer)" RentalAliases="@FinanceTaxInterview.RentalOptions(answer)" Stage="text => Suggest(text)" />
                                 }
                                 @if (_tab == "tax" && answer.Split('\n', 2)[0].TrimEnd('\r') == $"# Filing review · {CaseTitle}")

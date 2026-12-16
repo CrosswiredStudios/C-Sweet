@@ -147,6 +147,10 @@ public static partial class ReturnForms2026
         bank?.AddSchedule(extra);
         if (order != null) PassiveForms(wage + interest, order, extra["E"], extra);
         var jobs = extra.Where(p => p.Key is "SE-primary" or "SE-spouse").Select(p => p.Value).ToArray();
+        // The supported SE transfer has no railroad compensation or wages from
+        // Forms 4137/8919. Each W-2 belongs to one filer and has its own ceiling.
+        decimal minStatements = jobs.Sum(j => decimal.Ceiling(j.GetValueOrDefault("8a") / Limits.SeWageCap));
+        if (minStatements > evidence.Jobs.Length) throw Invalid();
         decimal se = jobs.Sum(j => j.GetValueOrDefault("12"));
         int half = (int)jobs.Sum(j => j.GetValueOrDefault("13"));
         decimal earnedIncome = wage + jobs.Sum(j => j["2"]) - half;

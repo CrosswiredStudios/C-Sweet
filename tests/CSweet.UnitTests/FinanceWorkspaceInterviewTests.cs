@@ -67,6 +67,33 @@ public sealed partial class BankAccountsRenderingTests
                 Assert.Null(renderer.Child<FinanceTaxInterview>(frame).Instance.Withholding);
             }
 
+            async Task CheckJobs(string answer, string assignment)
+            {
+                int fragment = await renderer.RenderTools(chat.Instance, answer);
+                var form = renderer.Child<FinanceTaxInterview>(fragment);
+                var jobReview = form.Instance.SocialJobs;
+                Assert.NotNull(jobReview);
+                Assert.Equal(assignment.Length, jobReview.Jobs.Count);
+                string command = $"se wages 2025 {jobReview.Key} {assignment}";
+                for (int i = 0; i < assignment.Length; i++)
+                    await renderer.Select(form.Id, i, assignment[i].ToString());
+                Assert.False(renderer.HasInput(chat.Id, command));
+                await renderer.Click(form.Id, "Review Schedule SE wages");
+                Assert.True(renderer.HasInput(chat.Id, command));
+            }
+
+            var social = FormReply("social-assignment25", Step("sswages").Replace("W-2s 0/?", "W-2s 3/3")
+                .Replace("Question", "Schedule SE jobs · joint 1122334455667788 30000.00,31900.20,100.00 40000.00,41000.00,0.00 50000.00,48990.30,10.00"));
+            await CheckJobs(social, "psp");
+            foreach (string badAnswer in new[] { social.Replace("3/3", "3/4"), social.Replace("30000.00,", "-30000.00,"),
+                    social.Replace("· joint ", "· joint extra "), social.Replace("Schedule SE jobs · ", "Schedule SE jobs · x\nSchedule SE jobs · ") })
+            {
+                int fragment = await renderer.RenderTools(chat.Instance, badAnswer);
+                Assert.Null(renderer.Child<FinanceTaxInterview>(fragment).Instance.SocialJobs);
+            }
+            if (Environment.GetEnvironmentVariable("CSWEET_TAX_LIVE_HANDOFF_2025") == "1")
+                await CheckJobs(FormReply("social-live25", ""), "p");
+
             string first = FormReply("guide25", Step("jobs"));
             int jobs = await Render(first);
             await renderer.Select(jobs, 0, "1", "oninput");

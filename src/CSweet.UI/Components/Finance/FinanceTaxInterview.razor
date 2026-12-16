@@ -6,6 +6,43 @@
         <button @onclick="() => Stage.InvokeAsync(WithholdingAnswer(total))">Review W-2 withholding only</button>
         <small>For other payments, complete the worksheet below.</small>
     }
+    @if (Personal && Year == 2025 && (Field is "sswages" or "spousewages") && SocialJobs is { } review)
+    {
+        <strong>Check Social Security wages for Schedule SE</strong>
+        <small>Compare boxes 3 and 7 with each original. Use this option only if these W-2s cover all Social Security wages and tips.</small>
+        @for (int i = 0; i < review.Jobs.Count; i++)
+        {
+            int index = i;
+            var job = review.Jobs[i];
+            <fieldset>
+                <legend>W-2 @(index + 1) · Box 1 @Pay(job.Box1)</legend>
+                <span>Box 3 @Pay(job.Box3)</span>
+                <span>Box 7 @Pay(job.Box7)</span>
+                @if (review.Joint)
+                {
+                    <label>Recipient
+                        <select @bind="_owners[index]">
+                            <option value="">Choose…</option>
+                            <option value="p">You</option>
+                            <option value="s">Spouse</option>
+                        </select>
+                    </label>
+                }
+            </fieldset>
+        }
+        @if (WageAssignment(review) is { } owners)
+        {
+            <div aria-live="polite">
+                <div>Your covered pay · @AssignedTotal(review, owners, 'p')</div>
+                @if (review.Joint)
+                {
+                    <div>Spouse’s covered pay · @AssignedTotal(review, owners, 's')</div>
+                }
+            </div>
+        }
+        <button disabled="@(WageAssignment(review) is null)" @onclick="StageWages">Review Schedule SE wages</button>
+        <small>To correct a reading, enter a separate reviewed total below instead.</small>
+    }
     @if (Field == "complete")
     {
         <strong>Review your return</strong>
