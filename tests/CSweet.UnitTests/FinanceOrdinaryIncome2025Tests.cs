@@ -13,7 +13,7 @@ public sealed partial class BankAccountsRenderingTests
         const string company = """
             # 2025 form drafts · business 2025 north
             Tax rules · 2025 revision 7 · 16AEDFE852D4298E8286B253EF3738E0B515DCEDDF8F72C7731D7D9CD5DCC31B
-            CA-LLC/1 alpha,beta|60,60,60,0,0,0,0,600,480|40,40,40,0,0,0,0,400,320|se=12000:18000,8000:12000|qbi=12000:0:0,8000:0:0|close=a:3600:120:active,a:2400:80:passive|books=11000:26800:20000:400:300:600:500|annual=480,320
+            CA-LLC/1 alpha,beta|60,60,60,0,0,0,0,600,480|40,40,40,0,0,0,0,400,320|se=12000:18000,8000:12000|qbi=12000:0:0,8000:0:0|close=f:3600:120:active,a:2400:80:passive|books=11000:26800:20000:400:300:600:500|annual=480,320
             ```text
             CSWEET-2025/1
             1065 1a=30000 1b=0 1c=30000 2=0 3=30000 7=0 8=30000 10=0 16c=0 22=10000 23=20000 K1=20000 K4c=0 9=0 11=0 12=0 13=9000 14=1000 15=0 17=0 18=0 19=0 20=0 21=0 K4a=0 K4b=0
@@ -33,6 +33,9 @@ public sealed partial class BankAccountsRenderingTests
             var member = kit.GetProperty("lines").GetProperty("K1-01");
             Assert.Equal(12000, member.GetProperty("1").GetInt32());
             Assert.Equal(12000, member.GetProperty("14a").GetInt32());
+            Assert.Equal(3600, member.GetProperty("19F").GetInt32());
+            Assert.False(member.TryGetProperty("19A", out _));
+            Assert.Equal(2400, kit.GetProperty("lines").GetProperty("K1-02").GetProperty("19A").GetInt32());
             Assert.False(member.TryGetProperty("4c", out var payment) && payment.GetInt32() != 0);
         }
         var reply = FormReply("ordinary25", """

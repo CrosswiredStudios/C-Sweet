@@ -1,7 +1,7 @@
 {
   "Year": 2025,
   "Schema": 1,
-  "Revision": 53,
+  "Revision": 54,
   "PersonalAssembly": {
     "year": 2025, "revision": 27,
     "memberFiling": {
@@ -198,7 +198,7 @@
     "federalCopyExceptions":["A","B"]
   },
   "BusinessAssembly": {
-    "year": 2025, "revision": 23,
+    "year": 2025, "revision": 24,
     "prepared": {
       "method":"filled-agency-v1", "savedCheck":"stored-zip-v1",
       "federal":{"form":"1065","signaturePage":1},
@@ -282,7 +282,7 @@
           ["services", "Boxes 4a to 4c · Guaranteed payments", "Report the service payment in Schedule E line 28, column (k). Box 4c totals the payments. Do not add box 4a a second time. Exclude guaranteed payments from qualified business income."],
           ["earnings", "Box 14 · Self-employment", "Check code A against the Schedule SE line 2 instructions for this partner. Adjust for eligible deductions first. Code C is gross nonfarm income for the optional method. Neither amount is a second receipt."],
           ["cash", "Box 19 · Code A", "Include cash in the distribution test against outside basis immediately before distribution. Reduce basis by the covered amount. Excess cash generally creates taxable gain. Check Form 8949 and Schedule D."],
-          ["serviceCash", "Box 19 · Code F", "This cash was distributed for services in your partner capacity. Apply the distribution test to outside basis and check for gain on any excess. Keep it separate from guaranteed payments."],
+          ["serviceCash", "Box 19 · Code F", "You performed services and received a cash distribution. Check outside basis for any gain. Keep the distribution separate from guaranteed payments, even when box 4a is zero."],
           ["debt", "Box 19 · Code D", "A fall in your share of liabilities counts as a money distribution. Include it in the basis and gain test only once. Do not record another cash withdrawal."],
           ["qualified", "Box 20 · Code Z", "Use Statement A to evaluate each trade for the section 199A deduction on Form 8995 or 8995-A. Check carryovers, loss limits and partner expenses before using the amounts."],
           ["activity", "Box 20 · Code AJ", "Use your statement of business income and deductions with your other activities to check the excess business loss limit on Form 461. Do not add these amounts to box 1."],

@@ -1,5 +1,7 @@
 # 2026 tax return rollout checklist
 
+See the [January MVP checklist and future goals](finance-tax-mvp.md) for release scope and priorities.
+
 **Current scope** · TaxPrep and Finance can prepare selected 2026 worksheets and PDF drafts. The 2025 offline companion has no 2026 equivalent yet. Keep the 2026 filing action unavailable until the relevant return and submission checks below pass.
 
 Start in the C-Sweet repository with a matching TaxPrep checkout. Set `$agent` to its path. Use synthetic cases only. For dependencies, project ownership and how to rebuild resources, see [annual rules](finance-annual-rules.md). For the interview and limitations, see [filing guide](finance-filing.md#private-federal-wage-draft-for-2026) and TaxPrep `docs/coverage-2026.md`.
@@ -137,7 +139,7 @@ The configuration table also compares individual workflows inside the two assemb
 | Inventory | 2025 | 2026 |
 | --- | --- | --- |
 | TaxPrep rule revision | 7 | 1 |
-| Forms revision | 53 | 3 |
+| Forms revision | 54 | 3 |
 | Pinned public sources | 37 | 13 |
 | Partnership interview | reviewed r5 | absent |
 | Official transfer bundle | present | absent |
@@ -193,6 +195,7 @@ The configuration table also compares individual workflows inside the two assemb
 | Payment · `personal` | 2 entries | absent | Review for 2026 |
 | Standalone · `WageDraft` | absent | `wages-only-v1` | Check new flow |
 | TaxPrep · `Form 8995 from Statements A` | `gross-income-by-filer` | absent | Review for 2026 |
+| TaxPrep · `K-1 box 19 cash` | `partner-services-v1` | absent | Review for 2026 |
 | TaxPrep · `K-1 import` | `ca-ordinary-1065` | absent | Review for 2026 |
 | TaxPrep · `Schedule E to Form 8995` | `direct-162-current-year` | absent | Review for 2026 |
 <!-- tax-rollover:end -->

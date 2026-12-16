@@ -1,5 +1,7 @@
 # Annual tax rules and form checks
 
+See the [January MVP checklist and future goals](finance-tax-mvp.md) for release scope and priorities.
+
 The agent owns calculations and evidence. Finance owns the private preview, checks on the reply and local downloads. Each release pairs a reviewed edition with a compatible client. The [filing guide](finance-filing.md) covers the interview and limitations.
 
 Use the [2026 rollout checklist](finance-2026-rollover.md) for the current edition. Run `scripts/tax-rollover.py` against both checkouts to compare logical sources, form configuration, rule sections and packaged resources. Use `--check` to detect a stale inventory and `--refresh` to update just that section. Review legal applicability and completion manually.
@@ -37,7 +39,7 @@ The release case checks one California household and two California partnerships
 
 `checkLinkedReturns` in `scripts/verify-linked-returns.cjs` supplies matching fictional private identities and explicit decisions to the three offline kits. It checks ownership, distinct EINs, income, service payments, self-employment, QBI, California additions, rental depreciation and balances. `verify_linked_returns` in `scripts/verify-official-kit.py` reopens the additional LLC files, checks the visible fields against the originals, compares each recipient's combined supplement with its entity copy and inspects both print sets. The annual verifier runs both `annual-household25` and `allocate25`. Previously the attachment limit rejected eight detail lines when an annual tax adjustment and member receipts appeared together. `statementInk` allows the combined layout with four amounts and checks the footer boundary. Regenerate older affected kits from reviewed records.
 
-Run the full photo case on Windows with PowerShell 7, the prerequisites below and TaxPrep 0.51.0.
+Run the full photo case on Windows with PowerShell 7, the prerequisites below and TaxPrep 0.52.0.
 
 ```powershell
 ./scripts/Test-TaxEdition.ps1 -Year 2025 -TaxPrepRoot ../CSweet.Agent.Finance.TaxPrep -DownloadPublicForms -WindowsOcr -Browser -PrintCheck
@@ -115,7 +117,7 @@ Reconcile federal boxes 1, 4 and 14, plus the statement marker for linked Form 8
 
 In the paired `ordinary25` and `rental-qbi25` checks the first partner opens at $6,600 federal and $6,500 California. Compare $1,200 contributed, $12,000 ordinary income, a $480 state adjustment, $3,600 cash and $120 debt relief. The [basis review](finance-filing.md#check-distributions-for-each-member) should give $16,080 federal and $15,980 California. `scripts/verify-linked-returns.cjs` also checks a debt-only distribution, a debt increase, exact coverage, a one-dollar excess and changed PDFs. In `scripts/verify-offline-guide.cjs` editing one interest invalidates its confirmation without disturbing the other member.
 
-The 2025 forms profile uses revision 52 with personal assembly revision 26 and business assembly revision 23. The `prepared` policy selects the main form and paper signature page for each jurisdiction. The household and partnership checklists use the same configuration as the ZIP. Check the page numbers against the actual [1040](https://www.irs.gov/pub/irs-prior/f1040--2025.pdf#page=2), [540](https://www.ftb.ca.gov/forms/2025/2025-540.pdf#page=6), [1065](https://www.irs.gov/pub/irs-prior/f1065--2025.pdf#page=1) and [568](https://www.ftb.ca.gov/forms/2025/2025-568.pdf#page=3).
+The 2025 forms profile uses revision 54 with personal assembly revision 27 and business assembly revision 24. The `prepared` policy selects the main form and paper signature page for each jurisdiction. The household and partnership checklists use the same configuration as the ZIP. Check the page numbers against the actual [1040](https://www.irs.gov/pub/irs-prior/f1040--2025.pdf#page=2), [540](https://www.ftb.ca.gov/forms/2025/2025-540.pdf#page=6), [1065](https://www.irs.gov/pub/irs-prior/f1065--2025.pdf#page=1) and [568](https://www.ftb.ca.gov/forms/2025/2025-568.pdf#page=3).
 
 `TaxPdf.prepared` fills the agency files using incremental saves. It uses `printSets` for page selection, checks identifiers across returns and reuses `verifyBusiness` to require reconciled LLC records and regenerate the statements. Only the intended member’s two K-1s and supplements enter a recipient set. `verify_prepared` compares each file with the independently checked agency PDF, allowing a fresh revision ID, or with the matching identified statement. It also verifies archive order, pages and exclusions. `verifyPrepared` exercises the actual household and LLC downloads in Chromium.
 

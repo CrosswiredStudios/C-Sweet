@@ -78,6 +78,8 @@ def member_workflows(path, year, revision):
     summary = {f"TaxPrep · `{label}`": {"method": row[key]}
             for key, label in [("Projection", "K-1 import"), ("Qbi", "Form 8995 from Statements A")]
             if row[key] is not None}
+    if cash := row.get("CashDistributions"):
+        summary["TaxPrep · `K-1 box 19 cash`"] = {"method": cash["Method"]}
     if rental := row.get("RentalQbi"):
         summary["TaxPrep · `Schedule E to Form 8995`"] = {"method": rental["Method"]}
     return summary

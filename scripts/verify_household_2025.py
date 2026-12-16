@@ -271,7 +271,7 @@ def filing_entries(result, allocated):
                       c1_5="/1", f1_13="INDIVIDUAL", f1_20=0, f1_21=0, f1_22=0, f1_23=0,
                       f1_24=pct*10, f1_25=pct*8, c1_10="/1", f1_26=pct*100, f1_27=pct*20,
                       f1_29=0, f1_30=pct*60, f1_38=0, Line14="A", f1_61="C",
-                      Line19="A" if i or not service else "F", f1_89=pct*60, f1_90="D", f1_91=pct*2,
+                      Line19="A" if i else "F", f1_89=pct*60, f1_90="D", f1_91=pct*2,
                       f1_95="X*", f1_96="STMT")
             k1["c1_4[1]" if i else "c1_4"] = "/2" if i else "/1"
             k1["c1_11[1]"] = "/2"

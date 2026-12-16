@@ -377,7 +377,7 @@ async function checkLinkedReturns(home,docs,person,save) {
     // Pass the actual member-only download to the household, including the case
     // where two different K-1s refer to the same adult and use one Schedule SE.
     const read=(file,adult=owner.ssn,kit=home)=>MemberMatch.compare(kit,index,adult,file);
-    const distribution={ordinary:12000,addition:480,contributed:1200,increase:0,cash:3600,code:ordinary?"A":"F",deemed:120};
+    const distribution={ordinary:12000,addition:480,contributed:1200,increase:0,cash:3600,code:"F",deemed:120};
     const compared=await read(packet);
     receipts.set(index,compared.receipts);
     assert.deepEqual(compared,{name:identity.company.name,ein:identity.company.ein,receipts:1800000,gross:18000,obligations:480,distribution});
