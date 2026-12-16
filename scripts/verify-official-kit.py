@@ -254,7 +254,7 @@ const person = data.business ? {
     shares:data.owners.map((alias,i)=>({name:"Example LLC "+(i+1),ein:"12345678"+i})),
     activities:data.rentalQbi?.length ? data.properties.flatMap((alias,i)=>data.rentalQbi[i]?
       [{name:i?"Loft Rentals":"Birch Rentals",taxId:i?"spouse":"primary"}]:[]) :
-      Array.from({length:data.memberGross?.length ? 0 : data.qualified},(_,i)=>({name:"Example LLC "+(i+1),taxId:"12345678"+i})),
+      Array.from({length:data.linkedQbi ? 0 : data.qualified},(_,i)=>({name:"Example LLC "+(i+1),taxId:"12345678"+i})),
     primary:{first:"Test",middle:"A",last:"O'Neil",occupation:"Writing & Editing",ssn:"123456789",dob:"1985-03-16"},
     spouse:data.joint ? {first:"Other",middle:"",last:"Example",occupation:"Clerk",ssn:"234567890",dob:"1986-08-23"} : null,
     children:["345678901","456789012"].slice(0,data.kids).map((ssn,i)=>({first:"Test",last:"Child",ssn,dob:"201"+(i+2)+"-01-07",relation:"Child"})),

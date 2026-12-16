@@ -18,7 +18,7 @@ public static partial class ReturnForms2026
     }
 
     private sealed record ActivityOrder(string[] Properties, string[] Owners, int Qualified, bool WithLosses,
-        string[] Buildings, string[] Earnings, ServiceShare?[] Services, int[] Annual, int[] Prior, int[] StatePrior, string[] StateAllocation, PartnerBasis?[] Basis, string[] QbiGross, bool[] RentalQbi)
+        string[] Buildings, string[] Earnings, ServiceShare?[] Services, int[] Annual, int[] Prior, int[] StatePrior, string[] StateAllocation, PartnerBasis?[] Basis, string[] QbiGross, bool[] RentalQbi, bool LinkedQbi)
     {
         internal List<RentalAsset> Assets { get; } = [];
         internal List<LossRecord> LossRecords { get; } = [];
@@ -27,6 +27,7 @@ public static partial class ReturnForms2026
 
         internal static ActivityOrder Read(string line)
         {
+            var direct = ScheduleRows(ref line, "qbiMembers");
             var decisions = ScheduleRows(ref line, "qbiRent");
             var gross = ScheduleRows(ref line, "qbiGross");
             var annual = ScheduleRows(ref line, "annual");
@@ -52,8 +53,13 @@ public static partial class ReturnForms2026
                     row == properties[i] + ":no" ? false : throw Invalid()).ToArray();
                 if (!qualifiedRentals.Contains(true)) throw Invalid();
             }
+            // The direct marker is emitted only for a confirmed Statement A
+            // review. Do not infer a link from the number or sum of rows.
+            if (direct.Length != 0 && (!direct.SequenceEqual(owners) || decisions.Length != 0 ||
+                gross.Length != 0 || basis.Length != 0 || balances.Length != 0)) throw Invalid();
+            bool linkedQbi = gross.Length != 0 || decisions.Length != 0 || direct.Length != 0;
             if (gross.Length != 0 && gross.Length != owners.Length ||
-                (gross.Length != 0 || decisions.Length != 0) &&
+                linkedQbi &&
                 (owners.Length + qualifiedRentals.Count(v => v) != count[0] - '0' ||
                  owners.Select(x => x.Split(':')[0]).Distinct().Count() != owners.Length)) throw Invalid();
             var names = properties.Concat(owners).ToArray();
@@ -77,7 +83,7 @@ public static partial class ReturnForms2026
             bool separate = !prior.SequenceEqual(statePrior) || limits.Any(b => b is { Separate: true });
             if ((separate && losses) != (allocation.Length > 0)) throw Invalid();
             return new(properties, owners, count[0] - '0', losses, buildings, earnings, ServiceShare.Read(services, owners),
-                sharesByMember, prior, statePrior, allocation, limits, gross, qualifiedRentals);
+                sharesByMember, prior, statePrior, allocation, limits, gross, qualifiedRentals, linkedQbi);
         }
     }
 
@@ -180,7 +186,7 @@ public static partial class ReturnForms2026
                 q.Values.Keys.Any(k => !Regex.IsMatch(k, @"\A(B[1-5]|[2-9]|1[0-7])\z")) ||
                 q.Values.Any(p => p.Value != decimal.Truncate(p.Value))) throw Invalid();
             if (order.QbiGross.Length != 0) VerifyQbiAllocation(order, q, result);
-            if (order.RentalQbi.Length > 0) VerifyRentalQbi(order, q, values, result);
+            if (order.LinkedQbi) VerifyLinkedQbi(order, q, values, result);
             deduction = q.Cost("15");
             result["8995"] = q.Values;
         }
@@ -191,7 +197,7 @@ public static partial class ReturnForms2026
     // Imported trades precede the chosen properties in Form 8995 line 1 order.
     // With no prior suspensions the only current rental loss that may enter QBI
     // is the amount Schedule E actually allows this year.
-    private static void VerifyRentalQbi(ActivityOrder order, Sheet q, Dictionary<string, decimal> e,
+    private static void VerifyLinkedQbi(ActivityOrder order, Sheet q, Dictionary<string, decimal> e,
         Dictionary<string, Dictionary<string, decimal>> forms)
     {
         var filers = new HashSet<string>();

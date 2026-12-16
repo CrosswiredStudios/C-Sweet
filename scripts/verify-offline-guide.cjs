@@ -2137,124 +2137,140 @@ async function verifyRentalQbi(page,sample) {
     await savePrint(page,"CA");
     assert.equal(await page.locator("#preparedReturns").count(),0);
     if(sample==="rental-qbi25" || sample==="ordinary25") {
-        await page.locator("#personal").check();
-        await page.locator("#residenceMode").selectOption("same");
-        await page.locator("#filingCounty").fill("Sacramento");
-        const fields=await identity.locator("input").all();
-        const values=["Test","O'Neil","123456789","1985-03-16","A","Writing & Editing",
-            "Other","Example","234567890","1986-08-23","","Clerk",
-            "77 Example <A>","","Sacramento","95814","Test","Child","345678901","2012-01-07","Child",
-            "Test","Child","456789012","2013-01-07","Child",
-            "1 Test St, Fresno, CA 93701","1","2 Test St, Fresno, CA 93701","2",
-            "","","","",
-            "Birch Rentals","primary","Loft Rentals","spouse"];
-        assert.equal(fields.length,values.length);
-        for(const [i,input] of fields.entries()) await input.fill(values[i]);
-        const rows=page.locator("#matchMembers fieldset");
-        assert.equal(await rows.count(),2);
-        const packet=(alias,num="01")=>require("node:path").join(require("node:path").dirname(process.argv[2]),
-            "review.zip.linked-"+alias+".filled-K1-"+num);
-        async function upload(i,alias,pattern,num) {
-            const row=rows.nth(i);
-            await row.locator("input[type=file]").setInputFiles(packet(alias,num));
-            await row.getByRole("status").filter({hasText:pattern}).waitFor();
-            assert.equal(await row.locator("input[type=file]").inputValue(),"");
-        }
-        if(sample==="rental-qbi25") {
-            const row=rows.first();
-            const incomplete=packet("north").replace(/\.filled-K1-01$/,".missing-activity");
-            await row.locator("input[type=file]").setInputFiles(incomplete);
-            await row.getByRole("status").filter({hasText:/ActivityAJ statement/}).waitFor();
-            assert.equal(await fields[30].inputValue(),"");
-            assert.equal(await fields[31].inputValue(),"");
-            await page.locator("#review").click();
-            assert.match(await page.locator("#error").innerText(),/north/);
-        }
-        await upload(0,"south",/recipient/);
-        await page.locator("#review").click();
-        assert.match(await page.locator("#error").innerText(),/north/);
-        for(const [i,alias] of ["north","south"].entries()) {
-            await upload(i,alias,/EIN ending/);
-            const status=await rows.nth(i).getByRole("status").innerText();
-            assert.match(status,/California gross receipts \$18,000/);
-            assert.match(status,/Code AJ gross income \$18,000/);
-            assert.match(status,/Code X ending obligations \$480/);
-            assert.equal(await fields[30+i*2].inputValue(),"Example LLC "+(i+1));
-            assert.equal(await fields[31+i*2].inputValue(),"12345678"+i);
-            await page.locator("#review").click();
-            assert.match(await page.locator("#error").innerText(),new RegExp(alias));
-            const row=rows.nth(i),accept=row.getByRole("checkbox"),timing=row.locator("select");
-            assert(await accept.isDisabled());
-            assert.match(await row.innerText(),/debt reduction D \$120.00 · total \$3,720.00/);
-            await timing.selectOption("stop");
-            assert(await accept.isDisabled());
-            await timing.selectOption("closing");
-            const us=row.getByLabel("Federal opening basis"),ca=row.getByLabel("California opening basis");
-            assert.equal(await us.inputValue(),"");
-            await us.fill(i?"6700":"6600");
-            await ca.fill("-1");
-            assert(await accept.isDisabled());
-            await ca.fill(i?"6400":"6500");
-            assert.match(await row.innerText(),i?/Federal closing basis \$16,180/:/Federal closing basis \$16,080/);
-            assert.match(await row.innerText(),i?/California closing basis \$15,880/:/California closing basis \$15,980/);
-            await accept.check();
-        }
-        await page.locator("#review").click();
-        assert.equal(await page.locator("#error").innerText(),"");
-        const reference=require("node:path").join(require("node:path").dirname(process.argv[2]),"review.zip.filled-personal");
-        await verifyPrepared(page,false,require("node:fs").readFileSync(reference));
-        // Use each recipient's line 20c amount once, including after switching
-        // from a combined amount to the private itemized receipts review.
-        const field=id=>page.locator("#"+id);
-        await field("amtTrade").selectOption("owned");
-        await field("amtItemize").check();
-        for(const i of [0,1]) {
-            assert.equal(await field("amtSource"+i).inputValue(),"18000.00");
-            assert(!await field("amtSource"+i).isEditable());
-        }
-        for(const i of [2,3,4]) await field("amtSource"+i).fill(i===4?"0":"24000");
-        assert.equal(await field("amtReceipts").inputValue(),"84000.00");
-        await rows.nth(1).getByLabel("Federal opening basis").fill("6750");
-        assert(!await rows.nth(1).getByRole("checkbox").isChecked());
-        assert(await rows.nth(0).getByRole("checkbox").isChecked());
-        assert.match(await rows.nth(1).innerText(),/Federal closing basis \$16,230/);
-        assert.equal(await field("amtSource1").inputValue(),"");
-        assert.equal(await field("amtReceipts").inputValue(),"");
-        await field("amtSource1").fill("17999");
-        await rows.nth(1).getByRole("checkbox").check();
-        assert.equal(await field("amtSource1").inputValue(),"17999");
-        assert.match(await field("minimumTax").innerText(),/differs from the matched member statement/);
-        await field("amtSource1").fill("");
-        assert.equal(await field("amtReceipts").inputValue(),"84000.00");
-        await upload(1,"south",/recipient/,"02");
-        assert.equal(await rows.nth(1).getByLabel("Federal opening basis").count(),0);
-        assert.equal(await field("amtSource1").inputValue(),"");
-        assert.equal(await field("amtReceipts").inputValue(),"");
-        assert.equal(await field("amtSource0").inputValue(),"18000.00");
-        await field("amtTrade").selectOption("none");
-        for(const id of ["acceptMinimum","acceptCare"]) {
-            assert(!await field(id).isChecked());
-            await field(id).check();
-        }
-        assert(await page.locator("#result").isHidden());
-        assert.equal(await fields[32].inputValue(),"");
-        assert.equal(await fields[33].inputValue(),"");
-        await rows.nth(1).getByRole("button",{name:"Clear match and enter manually"}).click();
-        await fields[32].fill("Example LLC 2");
-        await fields[33].fill("123456781");
-        await page.locator("#review").click();
-        assert.equal(await page.locator("#error").innerText(),"");
-        await fields[2].fill("123456788");
-        assert(await page.locator("#result").isHidden());
-        assert.equal(await fields[30].inputValue(),"");
-        assert.equal(await fields[31].inputValue(),"");
-        assert(!await rows.first().locator("input[type=checkbox]").isChecked());
+        await verifyMatchedBusinesses(page,sample);
     }
     await decision.uncheck();
     assert.equal(await page.locator("#preparedReturns").count(),0);
     assert(await page.locator("#result").isHidden());
     await page.locator("#clear").click();
     assert(!(await decision.isChecked()));
+}
+
+async function verifyMatchedBusinesses(page,sample) {
+    const identity=page.locator("#identity");
+    await page.locator("#personal").check();
+    await page.locator("#residenceMode").selectOption("same");
+    await page.locator("#filingCounty").fill("Sacramento");
+    const fields=await identity.locator("input").all();
+    const values=["Test","O'Neil","123456789","1985-03-16","A","Writing & Editing",
+        "Other","Example","234567890","1986-08-23","","Clerk",
+        "77 Example <A>","","Sacramento","95814","Test","Child","345678901","2012-01-07","Child",
+        "Test","Child","456789012","2013-01-07","Child",
+        "1 Test St, Fresno, CA 93701","1","2 Test St, Fresno, CA 93701","2",
+        "","","","",
+        ...(sample==="annual-household25"?[]:["Birch Rentals","primary","Loft Rentals","spouse"])];
+    assert.equal(fields.length,values.length);
+    for(const [i,input] of fields.entries()) await input.fill(values[i]);
+    const rows=page.locator("#matchMembers fieldset");
+    assert.equal(await rows.count(),2);
+    const packet=(alias,num="01")=>require("node:path").join(require("node:path").dirname(process.argv[2]),
+        "review.zip.linked-"+alias+".filled-K1-"+num);
+    async function upload(i,alias,pattern,num) {
+        const row=rows.nth(i);
+        await row.locator("input[type=file]").setInputFiles(packet(alias,num));
+        await row.getByRole("status").filter({hasText:pattern}).waitFor();
+        assert.equal(await row.locator("input[type=file]").inputValue(),"");
+    }
+    if(sample==="rental-qbi25") {
+        const row=rows.first();
+        const incomplete=packet("north").replace(/\.filled-K1-01$/,".missing-activity");
+        await row.locator("input[type=file]").setInputFiles(incomplete);
+        await row.getByRole("status").filter({hasText:/ActivityAJ statement/}).waitFor();
+        assert.equal(await fields[30].inputValue(),"");
+        assert.equal(await fields[31].inputValue(),"");
+        await page.locator("#review").click();
+        assert.match(await page.locator("#error").innerText(),/north/);
+    }
+    if(sample==="annual-household25") {
+        const row=rows.first();
+        const missing=packet("north").replace(/\.filled-K1-01$/,".no-statement-a");
+        await row.locator("input[type=file]").setInputFiles(missing);
+        await row.getByRole("status").filter({hasText:/entries differ/}).waitFor();
+        assert.equal(await fields[30].inputValue(),"");
+    }
+    await upload(0,"south",/recipient/);
+    await page.locator("#review").click();
+    assert.match(await page.locator("#error").innerText(),/north/);
+    for(const [i,alias] of ["north","south"].entries()) {
+        await upload(i,alias,/EIN ending/);
+        const status=await rows.nth(i).getByRole("status").innerText();
+        assert.match(status,/California gross receipts \$18,000/);
+        assert.match(status,/Code AJ gross income \$18,000/);
+        assert.match(status,/Code X ending obligations \$480/);
+        assert.equal(await fields[30+i*2].inputValue(),"Example LLC "+(i+1));
+        assert.equal(await fields[31+i*2].inputValue(),"12345678"+i);
+        await page.locator("#review").click();
+        assert.match(await page.locator("#error").innerText(),new RegExp(alias));
+        const row=rows.nth(i),accept=row.getByRole("checkbox"),timing=row.locator("select");
+        assert(await accept.isDisabled());
+        assert.match(await row.innerText(),/debt reduction D \$120.00 · total \$3,720.00/);
+        await timing.selectOption("stop");
+        assert(await accept.isDisabled());
+        await timing.selectOption("closing");
+        const us=row.getByLabel("Federal opening basis"),ca=row.getByLabel("California opening basis");
+        assert.equal(await us.inputValue(),"");
+        await us.fill(i?"6700":"6600");
+        await ca.fill("-1");
+        assert(await accept.isDisabled());
+        await ca.fill(i?"6400":"6500");
+        assert.match(await row.innerText(),i?/Federal closing basis \$16,180/:/Federal closing basis \$16,080/);
+        assert.match(await row.innerText(),i?/California closing basis \$15,880/:/California closing basis \$15,980/);
+        await accept.check();
+    }
+    await page.locator("#review").click();
+    assert.equal(await page.locator("#error").innerText(),"");
+    const reference=require("node:path").join(require("node:path").dirname(process.argv[2]),"review.zip.filled-personal");
+    await verifyPrepared(page,false,require("node:fs").readFileSync(reference));
+    // Use each recipient's line 20c amount once, including after switching
+    // from a combined amount to the private itemized receipts review.
+    const field=id=>page.locator("#"+id);
+    await field("amtTrade").selectOption("owned");
+    await field("amtItemize").check();
+    for(const i of [0,1]) {
+        assert.equal(await field("amtSource"+i).inputValue(),"18000.00");
+        assert(!await field("amtSource"+i).isEditable());
+    }
+    for(const i of [2,3,4]) await field("amtSource"+i).fill(i===4?"0":"24000");
+    assert.equal(await field("amtReceipts").inputValue(),"84000.00");
+    await rows.nth(1).getByLabel("Federal opening basis").fill("6750");
+    assert(!await rows.nth(1).getByRole("checkbox").isChecked());
+    assert(await rows.nth(0).getByRole("checkbox").isChecked());
+    assert.match(await rows.nth(1).innerText(),/Federal closing basis \$16,230/);
+    assert.equal(await field("amtSource1").inputValue(),"");
+    assert.equal(await field("amtReceipts").inputValue(),"");
+    await field("amtSource1").fill("17999");
+    await rows.nth(1).getByRole("checkbox").check();
+    assert.equal(await field("amtSource1").inputValue(),"17999");
+    assert.match(await field("minimumTax").innerText(),/differs from the matched member statement/);
+    await field("amtSource1").fill("");
+    assert.equal(await field("amtReceipts").inputValue(),"84000.00");
+    await upload(1,"south",/recipient/,"02");
+    assert.equal(await rows.nth(1).getByLabel("Federal opening basis").count(),0);
+    assert.equal(await field("amtSource1").inputValue(),"");
+    assert.equal(await field("amtReceipts").inputValue(),"");
+    assert.equal(await field("amtSource0").inputValue(),"18000.00");
+    await field("amtTrade").selectOption("none");
+    for(const id of ["acceptMinimum","acceptCare"]) {
+        assert(!await field(id).isChecked());
+        await field(id).check();
+    }
+    assert(await page.locator("#result").isHidden());
+    assert.equal(await fields[32].inputValue(),"");
+    assert.equal(await fields[33].inputValue(),"");
+    await rows.nth(1).getByRole("button",{name:"Clear match and enter manually"}).click();
+    await fields[32].fill("Example LLC 2");
+    await fields[33].fill("123456780");
+    await page.locator("#review").click();
+    assert.match(await page.locator("#error").innerText(),/distinct partnership/);
+    assert(await page.locator("#result").isHidden());
+    await fields[33].fill("123456781");
+    await page.locator("#review").click();
+    assert.equal(await page.locator("#error").innerText(),"");
+    await fields[2].fill("123456788");
+    assert(await page.locator("#result").isHidden());
+    assert.equal(await fields[30].inputValue(),"");
+    assert.equal(await fields[31].inputValue(),"");
+    assert(!await rows.first().locator("input[type=checkbox]").isChecked());
 }
 
 async function verifyServices(page,business,annual=false,loss=false,allocated=false) {
@@ -2375,6 +2391,12 @@ async function verifyServices(page,business,annual=false,loss=false,allocated=fa
         assert(await page.locator("#result").isHidden());
         await page.locator("#clear").click();
         for(const c of await cash.all()) assert.equal(await c.inputValue(),"");
+    }
+    if(!business && annual && !allocated) {
+        assert(detail.includes("Row 1 · north · primary · Qualified income $10,940.00"));
+        assert(detail.includes("Row 2 · south · spouse · Qualified income $11,011.00"));
+        assert.equal(await page.locator("#identity").getByText(/Form 8995 · row/).count(),0);
+        await verifyMatchedBusinesses(page,"annual-household25");
     }
     await confirmation.uncheck();
     assert(await page.locator("#result").isHidden());

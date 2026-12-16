@@ -196,7 +196,7 @@ const MemberMatch=(()=>{
        !matches(ca,rules.stateIncome,Ordinary+addition) || !matches(ca,"18cc",addition) ||
        !matches(ca,rules.stateExpense,addition) || !["4ab","4ad","4cb","4cd"].every(k=>matches(ca,k,Payment)) ||
        scheduled!==total || total!==data.memberEarnings[i] ||
-       ((data.rentalQbi.length || data.memberGross.length) && (us.codeZ!=="Z*" || us.statement!=="STMT")))
+       (data.linkedQbi && (us.codeZ!=="Z*" || us.statement!=="STMT")))
       throw new MemberError("The K-1 entries differ. Recheck the final LLC records, repeat the member import and download a new household kit.");
     let distribution;
     try {

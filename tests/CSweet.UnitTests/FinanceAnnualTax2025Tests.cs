@@ -350,13 +350,31 @@ public sealed partial class BankAccountsRenderingTests
     public void Finance2025AnnualTaxAddsOnlyTheConfirmedCaliforniaK1Shares()
     {
         const string sample = "annual-household25";
-        var reply = AnnualHouseholdReply(sample, AnnualHome);
+        const string linked = "|qbiMembers=north:primary,south:spouse";
+        var reply = AnnualHouseholdReply(sample, AnnualHome.Replace("|annual=480,480", "|annual=480,480" + linked));
+        Assert.Contains(linked, reply);
+        // Reversing the two qualified amounts changes neither the deduction
+        // nor the tax. Each must match its own member and deductible SE tax.
+        foreach (var broken in new[] {
+            reply.Replace("B1=10940 B2=11011", "B1=11011 B2=10940"),
+            reply.Replace("B1=10940 B2=11011", "B1=10939 B2=11012"),
+            reply.Replace(linked, "|qbiMembers=south:spouse,north:primary"),
+            reply.Replace(linked, "|qbiMembers=north:primary"),
+            reply.Replace(linked, "|qbiMembers=north:primary,south:primary"),
+            reply.Replace(linked, linked + linked),
+            reply.Replace(linked, "|qbiGross=north:primary:18000,south:spouse:18000" + linked)
+        })
+        {
+            Assert.NotEqual(reply, broken);
+            Assert.Throws<InvalidDataException>(() => ReturnForms2026.CreateOfficialTransfer("personal 2025", broken));
+        }
         // The extra dollar leaves both SE tax computations unchanged. A single
         // W-2 still cannot supply wages to both spouses.
         var duplicate = reply.Replace("8d=0 9=176100", "8d=1 9=176099");
         Assert.NotEqual(reply, duplicate);
         Assert.Throws<InvalidDataException>(() => ReturnForms2026.CreateOfficialTransfer("personal 2025", duplicate));
         var kit = ServiceKit("personal 2025", sample, reply);
+        Assert.True(kit.GetProperty("linkedQbi").GetBoolean());
         var lines = kit.GetProperty("lines");
         void Amount(string form, string line, decimal expected) =>
             Assert.Equal(expected, lines.GetProperty(form).GetProperty(line).GetDecimal());

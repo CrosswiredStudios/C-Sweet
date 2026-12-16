@@ -1,9 +1,9 @@
 {
   "Year": 2025,
   "Schema": 1,
-  "Revision": 50,
+  "Revision": 51,
   "PersonalAssembly": {
-    "year": 2025, "revision": 24,
+    "year": 2025, "revision": 25,
     "memberMatch": {
       "method": "positive-ordinary-statements-v5",
       "federal": "K1", "california": "CAK1",

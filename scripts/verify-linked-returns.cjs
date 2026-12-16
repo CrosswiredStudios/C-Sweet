@@ -8,12 +8,21 @@ async function checkLinkedReturns(home,docs,person,save) {
   if(!ordinary && !allocated && !["annual-household25","rental-qbi25"].includes(sample)) return;
   const fs=require("node:fs");
   assert.deepEqual(home.owners,["north:primary",allocated?"south:primary":"south:spouse"]);
+  assert.equal(home.linkedQbi,true);
+  const duplicate=structuredClone(person);
+  duplicate.shares[1].ein=duplicate.shares[0].ein;
+  assert.throws(()=>schedule(home,duplicate,()=>{},"",""),/distinct partnership/);
+  // Schedule E must catch duplicates even outside the linked 8995 flow.
+  const manualHome={...home,linkedQbi:false,qualified:0,rentalQbi:[],memberGross:[]};
+  duplicate.activities=[];
+  assert.throws(()=>schedule(manualHome,duplicate,()=>{},"",""),/distinct partnership/);
+  const sameCompany={...manualHome,owners:["north:primary","north:spouse"]};
+  assert.throws(()=>schedule(sameCompany,duplicate,()=>{},"",""),/both recipients/);
+  duplicate.shares[1].name=duplicate.shares[0].name;
+  schedule(sameCompany,duplicate,()=>{},"","");
   if(allocated) {
     assert.deepEqual(home.memberGross,[18000,21000]);
     assert.equal(docs["SE-spouse"],undefined);
-    const duplicate=structuredClone(person);
-    duplicate.shares[1].ein=duplicate.shares[0].ein;
-    assert.throws(()=>schedule(home,duplicate,()=>{},"",""),/distinct partnership/);
   }
   assert.deepEqual(home.properties,["birch","loft"]);
   assert.equal(home.kids,2);
@@ -411,7 +420,11 @@ async function checkLinkedReturns(home,docs,person,save) {
       // A member without a QBI statement has AJ first, X second.
       const shifted=TaxPdf.prepared(singleCode,plain,{},attachmentPages(singleCode,identity),
         {...release,destination:member},notice);
-      const result=await read(shifted);
+      // A manual worksheet makes no claim to use that member's Statement A.
+      // A confirmed link must fail even when the rest of both K-1s matches.
+      await assert.rejects(read(shifted),/entries differ/);
+      const result=await read(shifted,owner.ssn,manualHome);
+      await save(suffix+".no-statement-a",shifted);
       assert.equal(result.gross,18000);
       assert.equal(result.obligations,480);
     }
