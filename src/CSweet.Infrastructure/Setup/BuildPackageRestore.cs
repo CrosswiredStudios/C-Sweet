@@ -15,22 +15,44 @@ namespace CSweet.Infrastructure.Setup;
 internal sealed class BuildPackageRestore(Guid buildId, Func<ComputeNodePackage, CancellationToken, Task<bool>> authorized,
     VerifiedPackageService packages)
 {
+    internal sealed class AuthorizationInterruptedException : Exception;
     private ComputeNodeDependencies? manifest;
     private IReadOnlyDictionary<string, ComputeNodePackage>? requests;
     private readonly Dictionary<string, byte[]> received = [];
     private long total;
     private readonly SemaphoreSlim gate = new(1,1);
 
+    internal static string Inventory(byte[] archive)
+    {
+        using var zip = new ZipArchive(new MemoryStream(archive, false), ZipArchiveMode.Read);
+        var pins = new HashSet<ComputeNodePackage>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var entry in zip.Entries.Where(e => e.FullName == "package-lock.json" ||
+            e.FullName.EndsWith("/package-lock.json", StringComparison.Ordinal)))
+        {
+            if (!seen.Add(entry.FullName) || seen.Count > 32) throw new InvalidDataException("Invalid lockfile set.");
+            var packages = ReadPins(entry).Packages;
+            pins.UnionWith(packages);
+            if (pins.Count > ComputeNodeDependencies.MaximumPackages) throw new InvalidDataException("Too many packages.");
+        }
+        return JsonSerializer.Serialize(pins.OrderBy(p => p.Url, StringComparer.Ordinal)
+            .ThenBy(p => p.Integrity, StringComparer.Ordinal), ComputeProtocol.Json);
+    }
+
     internal static ComputeNodeDependencies ReadLock(byte[] archive)
     {
         using var zip = new ZipArchive(new MemoryStream(archive, false), ZipArchiveMode.Read);
-        var entry = zip.Entries.Single(e => e.FullName == "package-lock.json");
+        return ReadPins(zip.Entries.Single(e => e.FullName == "package-lock.json")).Validate();
+    }
+
+    private static ComputeNodeDependencies ReadPins(ZipArchiveEntry entry)
+    {
         if (entry.Length is <= 0 or > 4194304) throw new InvalidDataException("A lockfile up to 4 MiB is required.");
         using var file = entry.Open();
         var bytes = new byte[checked((int)entry.Length)];
         file.ReadExactly(bytes);
         if (file.ReadByte() != -1) throw new InvalidDataException("Unexpected lockfile length.");
-        using var doc = JsonDocument.Parse(bytes);
+        using var doc = JsonDocument.Parse(bytes, new JsonDocumentOptions { AllowDuplicateProperties = false });
         var packages = new HashSet<ComputeNodePackage>();
         foreach (var item in doc.RootElement.GetProperty("packages").EnumerateObject())
         {
@@ -44,9 +66,9 @@ internal sealed class BuildPackageRestore(Guid buildId, Func<ComputeNodePackage,
             packages.Add(new(url, integrity));
             if (packages.Count > ComputeNodeDependencies.MaximumPackages) throw new InvalidDataException("Too many packages.");
         }
-        if (packages.Count == 0) throw new InvalidDataException("No pinned dependencies found.");
-        return new ComputeNodeDependencies(Convert.ToHexStringLower(SHA256.HashData(bytes)),
-            packages.OrderBy(p => p.Url,StringComparer.Ordinal).ToArray()).Validate();
+        var manifest = new ComputeNodeDependencies(Convert.ToHexStringLower(SHA256.HashData(bytes)),
+            packages.OrderBy(p => p.Url,StringComparer.Ordinal).ToArray());
+        return packages.Count == 0 ? manifest : manifest.Validate();
     }
 
     internal static string Key(Guid build, string digest, ComputeNodePackage pin) =>
@@ -77,12 +99,32 @@ internal sealed class BuildPackageRestore(Guid buildId, Func<ComputeNodePackage,
     internal static async Task<bool> AuthorizedAsync(CSweetDbContext db, DeliveryBuildRecord build,
         Guid runtime, string image, ComputeNodePackage pin, CancellationToken ct)
     {
+        // Only a missing pin on an otherwise valid build can request owner approval.
+        if (!await HasBuildAccessAsync(db, build, runtime, image, ct))
+            throw new AuthorizationInterruptedException();
+        var artifact = await db.ExecutionWorkloadAssignments.AsNoTracking()
+            .Where(x => x.AgentRuntimeInstanceId == runtime && x.DeliveryBuildId == build.Id &&
+                x.Status == Domain.Setup.ExecutionAssignmentStatus.Running && x.GuestImageDigest == image)
+            .Select(x => x.ArtifactDigest).SingleOrDefaultAsync(ct);
+        if (artifact == null) throw new AuthorizationInterruptedException();
+        if (await Compute.ComputeSoftware.LegacyAsync(db, build, image, artifact, DateTimeOffset.UtcNow, true, ct,
+            [Compute.ComputeSoftware.Package(pin)]) != null)
+        {
+            await db.SaveChangesAsync(ct);
+            return false;
+        }
+        var grants = await db.ComputeProjectPackages.AsNoTracking()
+            .Where(p => p.OrganizationId == build.OrganizationId && p.WorkstreamId == build.WorkstreamId)
+            .Select(p => p.PinsJson).SingleOrDefaultAsync(ct);
+        return grants != null && JsonSerializer.Deserialize<ComputeNodePackage[]>(grants, ComputeProtocol.Json)!.Contains(pin);
+    }
+
+    private static async Task<bool> HasBuildAccessAsync(CSweetDbContext db, DeliveryBuildRecord build,
+        Guid runtime, string image, CancellationToken ct)
+    {
         var org = build.OrganizationId;
         var project = build.WorkstreamId;
         var now = DateTimeOffset.UtcNow;
-        var grants = await db.ComputeProjectPackages.AsNoTracking()
-            .Where(p => p.OrganizationId == org && p.WorkstreamId == project).Select(p => p.PinsJson).SingleOrDefaultAsync(ct);
-        if (grants == null || !JsonSerializer.Deserialize<ComputeNodePackage[]>(grants, ComputeProtocol.Json)!.Contains(pin)) return false;
         if (!await db.DeliveryBuilds.AnyAsync(b => b.Id == build.Id && b.OrganizationId == org && b.WorkstreamId == project &&
             b.SourceRevision == build.SourceRevision && b.RepositoryId == build.RepositoryId &&
             b.ProviderInstallationId == build.ProviderInstallationId && b.ToolchainDefinitionId == build.ToolchainDefinitionId &&

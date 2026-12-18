@@ -17,10 +17,24 @@ public sealed partial class ComputeBroker(CSweetDbContext db, IComputeTemplateCa
 {
     internal static readonly JsonSerializerOptions Json = ComputeProtocol.Json;
 
-    public async Task<ComputeEnvironmentView> RequestAsync(Guid organizationId, Guid installationId,
-        RequestComputeEnvironment request, CancellationToken token)
+    public Task<ComputeEnvironmentView> RequestAsync(Guid organizationId, Guid installationId,
+        RequestComputeEnvironment request, CancellationToken token) =>
+        RequestAuditedAsync(organizationId, installationId, request, false, token);
+
+    internal Task<ComputeEnvironmentView> RequestProjectGuestAsync(Guid org, Guid installation,
+        RequestComputeEnvironment request, CancellationToken token) =>
+        RequestAuditedAsync(org, installation, request, true, token);
+
+    private async Task<ComputeEnvironmentView> RequestAuditedAsync(Guid organizationId, Guid installationId,
+        RequestComputeEnvironment request, bool projectGuest, CancellationToken token)
     {
-        try { return await RequestCoreAsync(organizationId, installationId, request, token); }
+        try
+        {
+            if (projectGuest != (request.DesiredEnvironmentKey?.StartsWith(RepositoryGuest.Prefix, StringComparison.Ordinal) == true) ||
+                projectGuest != (request.IdempotencyKey?.StartsWith(RepositoryGuest.Prefix, StringComparison.Ordinal) == true))
+                throw new UnauthorizedAccessException("Reserved project guest key.");
+            return await RequestCoreAsync(organizationId, installationId, request, token);
+        }
         catch (Exception error) when (error is UnauthorizedAccessException or ArgumentException or InvalidOperationException)
         {
             // RequestCore disposes its transaction before recording the rejected attempt.
@@ -128,15 +142,18 @@ public sealed partial class ComputeBroker(CSweetDbContext db, IComputeTemplateCa
             db.ComputeEnvironments.Add(environment);
             await OfficeComputePlacement.ClearDemandAsync(db, installationId, request.WorkstreamId, token);
             await EnsureLocalLinksAsync(environment, token);
-            db.ComputeOperations.Add(new()
+            var provision = new ComputeOperation
             {
                 Id = Guid.NewGuid(), OrganizationId = organizationId, InstallationId = installationId,
                 EnvironmentId = environment.Id, Generation = environment.Generation, Action = InfrastructureActions.Provision,
                 AuthorityJson = JsonSerializer.Serialize(authority, Json), TemplateJson = JsonSerializer.Serialize(registered.Template, Json),
                 CreatedAt = now, NextAttemptAt = now
-            });
+            };
+            db.ComputeOperations.Add(provision);
+            if (!environment.DesiredEnvironmentKey.StartsWith(RepositoryGuest.Prefix, StringComparison.Ordinal))
+                await ComputeSoftware.HoldAsync(db, environment, provision, now, token);
             AddReceipt(environment, request.IdempotencyKey, digest);
-            QueueAudit(environment, "Accepted", authority);
+            QueueAudit(environment, provision.Status == "Blocked" ? "Blocked" : "Accepted", authority);
             // SaveChanges captures the semantic wake in this same transaction.
             await db.SaveChangesAsync(token);
             if (transaction is not null) await transaction.CommitAsync(token);

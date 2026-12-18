@@ -33,8 +33,16 @@ public sealed partial class ComputeBroker
         return grantExpiry >= requiredUntil;
     }
 
-    public async Task<ComputeOperationView> SubmitWorkloadAsync(Guid organizationId, Guid installationId,
-        RequestComputeWorkload request, CancellationToken token)
+    public Task<ComputeOperationView> SubmitWorkloadAsync(Guid organizationId, Guid installationId,
+        RequestComputeWorkload request, CancellationToken token) =>
+        SubmitCoreAsync(organizationId, installationId, request, false, token);
+
+    internal Task<ComputeOperationView> SubmitProjectJobAsync(Guid organizationId, Guid installationId,
+        RequestComputeWorkload request, CancellationToken token) =>
+        SubmitCoreAsync(organizationId, installationId, request, true, token);
+
+    private async Task<ComputeOperationView> SubmitCoreAsync(Guid organizationId, Guid installationId,
+        RequestComputeWorkload request, bool projectJob, CancellationToken token)
     {
         try
         {
@@ -47,6 +55,10 @@ public sealed partial class ComputeBroker
                 ?? throw new UnauthorizedAccessException("Environment unavailable.");
             var spec = JsonSerializer.Deserialize<ComputeSpecification>(environment.SpecificationJson, Json)!;
             var workload = request.Workload.Validate(spec.OperatingSystem);
+            if (projectJob != request.IdempotencyKey.StartsWith(RepositoryGuest.Prefix, StringComparison.Ordinal))
+                throw new UnauthorizedAccessException("Reserved project job key.");
+            if (!projectJob && await RepositoryGuest.ReservedAsync(db, environment, token))
+                throw new UnauthorizedAccessException("Repository build guests accept approved project operations only.");
             var digest = Digest(JsonSerializer.Serialize(new { request.EnvironmentId, request.ExpectedGeneration, workload }, Json));
             var prior = await db.ComputeOperations.SingleOrDefaultAsync(x => x.OrganizationId == organizationId &&
                 x.InstallationId == installationId && x.IdempotencyKey == request.IdempotencyKey, token);
@@ -144,12 +156,14 @@ public sealed partial class ComputeBroker
                     prior.Status = "Pending"; prior.FailureCode = null; prior.Revision++; prior.NextAttemptAt = now;
                     prior.AuthorityJson = JsonSerializer.Serialize(authority, Json);
                     environment.LastFailureCode = null; environment.UpdatedAt = now;
+                    if (!projectJob) await ComputeSoftware.HoldAsync(db, environment, prior, now, token);
                     var wake = await db.ComputeProviderWakes.SingleAsync(x => x.Id == prior.Id, token);
                     wake.PublishedAt = null; wake.NextAttemptAt = now; wake.Revision++;
                     QueueAudit(environment, "ReconsideredUndispatched", authority, action);
                     await db.SaveChangesAsync(token);
                     if (transaction is not null) await transaction.CommitAsync(token);
                 }
+                if (prior.ResultJson != null) await RequireResultAccessAsync(prior, token);
                 return OperationView(prior);
             }
             if (environment.Generation != request.ExpectedGeneration || environment.State != ComputeLifecycleState.Ready ||
@@ -170,7 +184,14 @@ public sealed partial class ComputeBroker
                 operation.FailureCode = "dispatch-authority-denied";
             }
             db.ComputeOperations.Add(operation);
-            QueueAudit(environment, needsRestoreApproval ? "Blocked" : "Accepted", authority, action);
+            if (!projectJob)
+            {
+                if (needsRestoreApproval)
+                    await ComputeSoftware.CheckAsync(db, environment, operation, now, true, token);
+                else
+                    await ComputeSoftware.HoldAsync(db, environment, operation, now, token);
+            }
+            QueueAudit(environment, operation.Status == "Blocked" ? "Blocked" : "Accepted", authority, action);
             await db.SaveChangesAsync(token);
             if (transaction is not null) await transaction.CommitAsync(token);
             // The SDK retains the original request on denial. Returning an operation
@@ -203,7 +224,16 @@ public sealed partial class ComputeBroker
             x.OrganizationId == organizationId && x.InstallationId == installationId, token)
             ?? throw new UnauthorizedAccessException("Operation unavailable.");
         await ReadAsync(organizationId, installationId, operation.EnvironmentId, token);
+        if (operation.WorkloadJson != null && operation.ResultJson != null)
+            await RequireResultAccessAsync(operation, token);
         return OperationView(operation);
+    }
+
+    private async Task RequireResultAccessAsync(ComputeOperation operation, CancellationToken token)
+    {
+        var env = await db.ComputeEnvironments.AsNoTracking().SingleAsync(x => x.Id == operation.EnvironmentId, token);
+        if (await ComputeSoftware.CheckAsync(db, env, operation, clock.GetUtcNow(), false, token) != null)
+            throw new UnauthorizedAccessException("Software approval for this result changed.");
     }
 
     private static readonly Microsoft.Extensions.Caching.Memory.MemoryCache EvidenceCache = new(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions { SizeLimit = 16 * 1024 * 1024 });
@@ -215,10 +245,14 @@ public sealed partial class ComputeBroker
         // Reauthorize every page, including cache hits. Do not fetch the multi-MiB JSON for every page.
         var operation = await db.ComputeOperations.AsNoTracking().Where(x => x.Id == artifactId &&
             x.OrganizationId == organizationId && x.InstallationId == installationId)
-            .Select(x => new { x.EnvironmentId, x.Status }).SingleOrDefaultAsync(token)
+            .Select(x => new ComputeOperation { Id = x.Id, OrganizationId = x.OrganizationId,
+                InstallationId = x.InstallationId, EnvironmentId = x.EnvironmentId, Generation = x.Generation,
+                Status = x.Status, WorkloadJson = x.WorkloadJson, IdempotencyKey = x.IdempotencyKey, Action = x.Action })
+            .SingleOrDefaultAsync(token)
             ?? throw new UnauthorizedAccessException("Evidence unavailable.");
         await ReadAsync(organizationId, installationId, operation.EnvironmentId, token);
         if (operation.Status != "Completed") throw new InvalidOperationException("Evidence archive is not retained.");
+        await RequireResultAccessAsync(operation, token);
         if (!EvidenceCache.TryGetValue(artifactId, out var cached))
         {
             var json = await db.ComputeOperations.AsNoTracking().Where(x => x.Id == artifactId &&

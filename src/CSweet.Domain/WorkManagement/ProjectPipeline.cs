@@ -10,6 +10,7 @@ public sealed class ProjectPipeline
     public Guid InstallationId { get; set; }
     public Guid ActorId { get; set; }
     public long Revision { get; set; }
+    public string Engine { get; set; } = "Recipe";
     public string Specification { get; set; } = "";
     public string? WebRoot { get; set; }
     public string Status { get; set; } = "Proposed";

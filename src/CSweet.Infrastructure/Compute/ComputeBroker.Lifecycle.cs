@@ -91,7 +91,9 @@ public sealed partial class ComputeBroker
             }
             var pending = await db.ComputeOperations.Where(x => x.EnvironmentId == environment.Id &&
                 (x.Status == "Pending" || x.Status == "Dispatching" || x.Status == "Reconciling" || x.Status == "Blocked")).ToListAsync(token);
-            if (request.Action != InfrastructureActions.Destroy && pending.Count != 0)
+            if (request.Action != InfrastructureActions.Destroy && pending.Any(x =>
+                    request.Action != InfrastructureActions.Stop || x.Status != "Blocked" || x.Attempts != 0 ||
+                    x.FailureCode is not (ComputeSoftware.Pending or ComputeSoftware.Missing)))
                 throw new InvalidOperationException("A lifecycle operation is still in progress.");
             if (request.Action == InfrastructureActions.Start && environment.State != ComputeLifecycleState.Stopped ||
                 request.Action is InfrastructureActions.Stop or InfrastructureActions.Restart && environment.State is not (ComputeLifecycleState.Ready or ComputeLifecycleState.Busy))
@@ -120,14 +122,17 @@ public sealed partial class ComputeBroker
             };
             // A pending start reserves running capacity immediately. A stop releases it after provider confirmation.
             environment.UpdatedAt = now; environment.NextAttemptAt = now;
-            db.ComputeOperations.Add(new()
+            var operation = new ComputeOperation
             {
                 Id = Guid.NewGuid(), OrganizationId = organizationId, InstallationId = installationId,
                 EnvironmentId = environment.Id, Generation = environment.Generation, Action = request.Action,
                 IdempotencyKey = request.IdempotencyKey, RequestDigest = digest,
                 AuthorityJson = JsonSerializer.Serialize(authority, Json), CreatedAt = now, NextAttemptAt = now
-            });
-            QueueAudit(environment, "Accepted", authority, request.Action, businessDeletion: deletionAuthority is not null);
+            };
+            db.ComputeOperations.Add(operation);
+            if (energizing)
+                await ComputeSoftware.HoldAsync(db, environment, operation, now, token);
+            QueueAudit(environment, operation.Status == "Blocked" ? "Blocked" : "Accepted", authority, request.Action, businessDeletion: deletionAuthority is not null);
             await db.SaveChangesAsync(token);
             if (transaction is not null) await transaction.CommitAsync(token);
             return View(environment);

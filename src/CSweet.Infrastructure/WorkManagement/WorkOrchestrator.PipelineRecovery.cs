@@ -30,14 +30,31 @@ public sealed partial class WorkOrchestrator
             p.Id == run.PipelineId && p.RepositoryId == run.RepositoryId && p.WorkstreamId == project &&
             p.OrganizationId == org && p.Status == "Active" && p.WebRoot != null, ct);
         if (pipeline == null) return (reason, null);
-        var spec = ProjectPipelines.Definition(pipeline).Build;
-        var build = await db.DeliveryBuilds.AsNoTracking().SingleOrDefaultAsync(b => b.Id == buildId &&
-            b.OrganizationId == org && b.WorkstreamId == project && b.RepositoryId == run.RepositoryId &&
-            b.SourceRevision == run.CommitSha && b.Status == "Failed" && b.CancelRequestedAt == null &&
-            b.ToolchainDefinitionId == spec.ToolchainDefinitionId && b.ProviderInstallationId == spec.ProviderInstallationId &&
-            b.RecipeKey == spec.RecipeKey && b.TargetKey == spec.TargetKey, ct);
-        if (build?.FailureCode == null || await PipelinePackageReview.Missing(db, org).AnyAsync(b => b.Id == buildId, ct))
-            return (reason, null);
+        string binding, code, detail;
+        if (pipeline.Engine == ProjectPipelines.RepositoryEngine)
+        {
+            var attempt = await db.Set<ProjectBuildAttempt>().AsNoTracking().SingleOrDefaultAsync(a =>
+                a.Id == buildId && a.RunId == run.Id && a.Retry == run.Retry &&
+                a.Status == "Failed" && a.CompletedAt != null, ct);
+            if (attempt == null || pipeline.ApprovedBy == null) return (reason, null);
+            binding = ProjectPipelines.Definition(pipeline).Execution!.Path;
+            code = "repository-build-failed";
+            detail = attempt.Diagnostic ?? run.Diagnostic ?? "";
+        }
+        else
+        {
+            var spec = ProjectPipelines.Recipe(pipeline);
+            var build = await db.DeliveryBuilds.AsNoTracking().SingleOrDefaultAsync(b => b.Id == buildId &&
+                b.OrganizationId == org && b.WorkstreamId == project && b.RepositoryId == run.RepositoryId &&
+                b.SourceRevision == run.CommitSha && b.Status == "Failed" && b.CancelRequestedAt == null &&
+                b.ToolchainDefinitionId == spec.ToolchainDefinitionId && b.ProviderInstallationId == spec.ProviderInstallationId &&
+                b.RecipeKey == spec.RecipeKey && b.TargetKey == spec.TargetKey, ct);
+            if (build?.FailureCode == null || await PipelinePackageReview.Missing(db, org).AnyAsync(b => b.Id == buildId, ct))
+                return (reason, null);
+            binding = spec.RecipeKey;
+            code = build.FailureCode;
+            detail = build.FailureSummary ?? run.Diagnostic ?? "";
+        }
 
         var authority = await db.WorkstreamAuthorityEnvelopes.AsNoTracking().SingleOrDefaultAsync(a =>
             a.OrganizationId == org && a.WorkstreamId == project, ct);
@@ -50,8 +67,8 @@ public sealed partial class WorkOrchestrator
             !await ProjectPipelines.RepositoryAllowedAsync(db, org, project, run.RepositoryId, ct) ||
             !await ProjectPipelines.GrantedAsync(db, builder, org, Shared.DeliveryEvidenceCapabilityNames.BuildRequestV2, ct) ||
             !await ProjectPipelines.GrantedAsync(db, builder, org, Shared.ProjectPipelineCapabilities.Propose, ct) ||
-            !await db.Workstreams.AnyAsync(w => w.Id == project && w.OrganizationId == org &&
-                w.AccountableManagerOrganizationUserId == manager && w.Status == WorkstreamStatus.Active, ct))
+            !await PipelineAuthority.RecoveryBoards(db, org, project, run.Id, run.CommitSha, item.ItemIdentifier, stage.Id)
+                .AnyAsync(b => b.Id == board.Id && b.ManagerOrganizationUserId == manager, ct))
             return (review, null);
 
         var diagnose = Shared.ProjectPipelineCapabilities.Diagnose;
@@ -60,9 +77,8 @@ public sealed partial class WorkOrchestrator
             await ResponderAsync(org, manager, coordinate, ct) is not Guid coordinator || builder == coordinator)
             return (review, null);
 
-        var detail = build.FailureSummary ?? run.Diagnostic ?? "";
         var failure = new Shared.PipelineFailure(project, board.Id, run.RepositoryId, run.Id, buildId, run.CommitSha,
-            spec.RecipeKey, item.ItemIdentifier, build.FailureCode, detail[..Math.Min(512, detail.Length)], run.Retry);
+            binding, item.ItemIdentifier, code, detail[..Math.Min(512, detail.Length)], run.Retry);
         async Task<(string? Action, Guid? Wake)> Request(Guid installation, string capability, object payload)
         {
             var key = $"build-recovery:{stage.Id:N}:{run.Id:N}:{buildId:N}:{builder:N}:{capability}";

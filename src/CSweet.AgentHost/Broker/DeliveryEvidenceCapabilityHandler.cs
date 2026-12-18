@@ -8,6 +8,7 @@ using CSweet.Application.Setup;
 using CSweet.Domain.Core;
 using CSweet.Domain.Setup;
 using CSweet.Infrastructure.Persistence;
+using CSweet.Infrastructure.WorkManagement;
 using CSweet.Office.Contracts.Workloads;
 using Microsoft.EntityFrameworkCore;
 using W = CSweet.WorkManagement.Contracts;
@@ -43,7 +44,7 @@ public sealed partial class DeliveryEvidenceCapabilityHandler : IPlatformCapabil
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private static readonly IReadOnlySet<string> Capabilities = new HashSet<string>(StringComparer.Ordinal)
     {
-        W.ProjectPipelineCapabilities.Read, W.ProjectPipelineCapabilities.Propose, W.ProjectPipelineCapabilities.QaArtifact,
+        W.ProjectPipelineCapabilities.Software, W.ProjectPipelineCapabilities.Read, W.ProjectPipelineCapabilities.Propose, W.ProjectPipelineCapabilities.QaArtifact,
         W.DeliveryEvidenceCapabilityNames.ToolchainCatalogReadV2,
         W.DeliveryEvidenceCapabilityNames.BuildRequestV2,
         W.DeliveryEvidenceCapabilityNames.BuildReadV2,
@@ -84,6 +85,7 @@ public sealed partial class DeliveryEvidenceCapabilityHandler : IPlatformCapabil
                 ? await HandleManagedProviderAsync(session, organizationId, installationId, request, token)
                 : request.Capability switch
             {
+                W.ProjectPipelineCapabilities.Software => await SoftwareAsync(organizationId, actor.Id, installationId, Read<W.SoftwareRequest>(request), token),
                 W.ProjectPipelineCapabilities.Read => await PipelineAsync(organizationId, actor.Id, Read<W.ReadProjectPipeline>(request), token),
                 W.ProjectPipelineCapabilities.Propose => await ProposeAsync(organizationId, actor.Id, installationId, Read<W.ProposeProjectPipeline>(request), token),
                 W.ProjectPipelineCapabilities.QaArtifact => await QaPageAsync(organizationId, actor.Id, installationId, Read<W.ReadQaArtifact>(request), token),
@@ -314,6 +316,11 @@ public sealed partial class DeliveryEvidenceCapabilityHandler : IPlatformCapabil
         if (!assignment.ExecutionNodeId.HasValue)
             throw new InvalidOperationException("The managed Office workload has no execution node binding.");
         var now = clock.GetUtcNow();
+        if (await CSweet.Infrastructure.Compute.ComputeSoftware.LegacyAsync(db, build, assignment.GuestImageDigest,
+            assignment.ArtifactDigest, now, false, token) != null)
+            throw new UnauthorizedAccessException("Build software permission changed.");
+        if (!await PipelineBuildDispatch.CanStartAsync(db, build, now, token))
+            throw new UnauthorizedAccessException("The build is no longer bound to an active, authorized pipeline run.");
         if (build.Status == W.DeliveryBuildStatuses.Claimed && build.LeaseExpiresAt > now)
             throw new InvalidOperationException("The build already has an active lease.");
         if (build.Attempt >= build.MaximumAttempts)
@@ -541,6 +548,9 @@ public sealed partial class DeliveryEvidenceCapabilityHandler : IPlatformCapabil
             x.DeliveryBuildId == build.Id && x.WorkloadKind == ExecutionWorkloadKind.ToolchainBuild &&
             x.ResultArtifactDigest != null, token)
             ?? throw new InvalidOperationException("A successful build requires its bounded output bundle to be ingested first.");
+        if (await CSweet.Infrastructure.Compute.ComputeSoftware.LegacyAsync(db, build, assignment.GuestImageDigest,
+            assignment.ArtifactDigest, clock.GetUtcNow(), false, token) != null)
+            throw new UnauthorizedAccessException("Software approval changed before the build completed.");
         if (artifactStore is null)
             throw new InvalidOperationException("The immutable build output store is unavailable.");
         await using var bundle = await artifactStore.OpenReadAsync(assignment.ResultArtifactDigest!, token);
@@ -774,7 +784,11 @@ public sealed partial class DeliveryEvidenceCapabilityHandler : IPlatformCapabil
             recipe.GetProperty("requiredEnvironmentProfileKeys").EnumerateArray().Select(v => v.GetString()!).ToList(),
             recipe.GetProperty("certificationFixtures").EnumerateArray().Select(fixture => new W.ToolchainCertificationFixture(
                 fixture.GetProperty("key").GetString()!, fixture.GetProperty("resource").GetString()!,
-                fixture.GetProperty("expectedCheckKeys").EnumerateArray().Select(v => v.GetString()!).ToList())).ToList())).ToList();
+                fixture.GetProperty("expectedCheckKeys").EnumerateArray().Select(v => v.GetString()!).ToList())).ToList())
+            {
+                ProjectRequirements = recipe.TryGetProperty("projectRequirements", out var requirements)
+                    ? requirements.EnumerateArray().Select(v => v.GetString()!).ToArray() : []
+            }).ToList();
         return new W.ToolchainAdapterDefinition(x.Id, x.Key, x.Version, x.DisplayName, x.ProviderPackageId,
             x.ProviderPackageVersion, x.DefinitionDigest, recipes, root.GetProperty("requiredExecutableVersions").Clone(),
             root.GetProperty("outputPolicy").Clone(), root.GetProperty("supportedContentTypes").EnumerateArray().Select(v => v.GetString()!).ToList(),

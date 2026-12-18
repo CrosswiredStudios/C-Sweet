@@ -82,18 +82,15 @@ public sealed class ProjectWorkPolicy(CSweetDbContext db, TimeProvider clock)
         if (!await WorkManagement.ProjectPipelines.GrantedAsync(db, installation, org, Shared.ProjectPipelineCapabilities.Read, ct) ||
             !await WorkManagement.ProjectPipelines.RepositoryAllowedAsync(db, org, project, failure.RepositoryId, ct))
             return false;
+        var boards = WorkManagement.PipelineAuthority.RecoveryBoards(db, org, project, failure.RunId,
+            failure.CommitSha, failure.Ticket);
         var request = await (from r in db.Set<PipelineRun>()
             join p in db.Set<ProjectPipeline>() on r.PipelineId equals p.Id
-            join w in db.Workstreams on p.WorkstreamId equals w.Id
-            join b in db.WorkBoards on w.Id equals b.WorkstreamId
+            join b in boards on p.WorkstreamId equals b.WorkstreamId
             where r.Id == failure.RunId && r.BuildId == failure.BuildId && r.Status == "Failed" &&
                 r.CommitSha == failure.CommitSha && r.RepositoryId == failure.RepositoryId && r.WorkstreamId == project &&
                 p.OrganizationId == org && p.Status == "Active" && p.RepositoryId == r.RepositoryId && p.ApprovedBy != null &&
-                w.OrganizationId == org && w.Id == project && w.Status == WorkstreamStatus.Active &&
-                b.Id == failure.BoardId && b.OrganizationId == org && b.ArchivedAt == null &&
-                w.AccountableManagerOrganizationUserId == b.ManagerOrganizationUserId &&
-                db.Set<QualityReservation>().Any(q => q.RunId == r.Id && q.WorkstreamId == project &&
-                    q.Status == "Queued" && q.Digest == r.CommitSha)
+                b.Id == failure.BoardId
             select new { p.ActorId, p.InstallationId, b.ManagerOrganizationUserId }).SingleOrDefaultAsync(ct);
         if (request == null || builder && request.InstallationId != installation) return false;
         var actor = builder ? request.ActorId : request.ManagerOrganizationUserId;

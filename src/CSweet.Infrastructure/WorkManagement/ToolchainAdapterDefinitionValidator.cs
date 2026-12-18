@@ -38,6 +38,16 @@ public static class ToolchainAdapterDefinitionValidator
             if (recipe.ValueKind != JsonValueKind.Object || !recipeKeys.Add(Required(recipe, "key", 200)))
                 throw new ArgumentException("Recipe keys must be unique.");
             RequireStringArray(recipe, "operations", 16); RequireStringArray(recipe, "targetKeys", 32);
+            if (recipe.TryGetProperty("projectRequirements", out var requirements))
+            {
+                if (requirements.ValueKind != JsonValueKind.Array || requirements.GetArrayLength() > 16)
+                    throw new ArgumentException("projectRequirements must be an array of up to 16 deliverables.");
+                var seen = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var item in requirements.EnumerateArray())
+                    if (item.ValueKind != JsonValueKind.String || item.GetString() is not { Length: > 0 and <= 256 } text ||
+                        text.Trim() != text || text.Any(char.IsControl) || !seen.Add(text))
+                        throw new ArgumentException("projectRequirements must contain unique, trimmed, single-line deliverables of 1 to 256 characters.");
+            }
             RequireStringArray(recipe, "requiredEnvironmentProfileKeys", 16); RequireObject(recipe, "configurationSchema");
             if (!recipe.TryGetProperty("certificationFixtures", out var fixtures) || fixtures.ValueKind != JsonValueKind.Array || fixtures.GetArrayLength() is 0 or > 16)
                 throw new ArgumentException("Every recipe requires one to 16 certification fixtures.");

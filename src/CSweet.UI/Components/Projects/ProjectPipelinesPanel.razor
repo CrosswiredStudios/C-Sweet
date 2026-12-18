@@ -1,121 +1,162 @@
-@using System.Net.Http.Json
 @using CSweet.WorkManagement.Contracts
 @inject HttpClient Http
 
-<section class="project-releases" aria-label="Project pipelines">
-    <div class="panel-heading">
+<section class="pipelines" aria-label="Project pipelines" aria-busy="@(_busy ? "true" : "false")">
+    <header>
         <h2>Pipelines and environments</h2>
-        <MudButton Disabled="_busy" OnClick="LoadAsync">Refresh</MudButton>
-    </div>
+        <MudButton Disabled="_busy" OnClick="LoadAsync" Variant="Variant.Outlined" Color="Color.Primary"
+                   StartIcon="@Icons.Material.Outlined.Refresh">@(_busy ? "Refreshing…" : "Refresh")</MudButton>
+    </header>
     @if (_problem != null) { <p role="alert">@_problem</p> }
     @if (_snapshot is { } data)
     {
-        @if (data.Readiness is { } readiness)
+        @if (Owner)
         {
-            <p><strong>@readiness.Status</strong> · @readiness.Action</p>
-            <p>Responsible employee @readiness.ResolverId</p>
-            @if (Owner)
+            <SoftwareReviewPanel @key="(Api, _request)" Api="@Api" />
+        }
+        @if (Owner && _packages is { } packages)
+        {
+            <aside class="panel">
+                <h3><MudIcon Icon="@Icons.Material.Outlined.Inventory2" Size="Size.Small" /> Build dependencies</h3>
+                <PipelinePackageDecision @key="packages" OrganizationId="OrganizationId" ProjectId="ProjectId"
+                                         Review="packages" Disabled="_busy" RefreshRequested="LoadAsync" />
+            </aside>
+        }
+        <div class="panel">
+            @if (data.Readiness is { } readiness)
             {
-                @if (readiness.Status != "SourceOnly")
+                <h3>Build setup <span class="state" data-state="@readiness.Status">@readiness.Status</span></h3>
+                <p>@readiness.Action</p>
+                @if (readiness.ResolverId.HasValue)
                 {
-                    <MudButton Disabled="_busy" OnClick='@(() => ControlAsync(readiness.Revision, "source-only"))'>Use independent source QA</MudButton>
+                    <details><summary>Responsible employee</summary><code>@readiness.ResolverId</code></details>
                 }
-                @if (readiness.Status is "NeedsOwner" or "SourceOnly")
-                {
-                    <MudButton Disabled="_busy" OnClick='@(() => ControlAsync(readiness.Revision, "reassess"))'>Reassess pipeline</MudButton>
-                }
-            }
-        }
-        else if (data.Definitions.Count == 0)
-        {
-            <p>No pipeline configured. The assigned builder can activate a certified pipeline within project policy.</p>
-        }
-        @foreach (var definition in data.Definitions)
-        {
-            <details open="@(Owner && definition.Status == "Proposed")">
-                <summary>@definition.Build.RecipeKey · @definition.Build.TargetKey · revision @definition.Revision · @definition.Status</summary>
-                <p>Repository @definition.RepositoryId · site directory @(definition.WebRoot ?? "package only")</p>
-                <p>Toolchain @definition.Build.ToolchainDefinitionId · provider @definition.Build.ProviderInstallationId</p>
-                <pre>@definition.Build.Configuration.GetRawText()</pre>
                 @if (Owner)
                 {
-                    <p>Activation requests certified builds on integration and reserves QA for eligible web reviews.</p>
-                    var action = definition.Status == "Active" ? "pause" : "activate";
-                    <MudButton Disabled="_busy" OnClick="@(() => ControlAsync(definition.Revision, action))">@action</MudButton>
+                    <div class="controls">
+                        @if (readiness.Status != "SourceOnly")
+                        {
+                            <MudButton Variant="Variant.Outlined" Disabled="_busy" OnClick='@(() => ControlAsync(readiness.Revision, "source-only"))'>Use independent source QA</MudButton>
+                        }
+                        @if (readiness.Status is "NeedsOwner" or "SourceOnly")
+                        {
+                            <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="_busy" OnClick='@(() => ControlAsync(readiness.Revision, "reassess"))'>Reassess pipeline</MudButton>
+                        }
+                    </div>
                 }
-            </details>
-        }
-        @if (data.Definitions.Count > 0)
-        {
-            @if (Owner && _packages is { } packages)
-            {
-                <section aria-label="Review build dependencies">
-                    <h3>Review build dependencies</h3>
-                    <p>@packages.Commits.Length QA builds need an offline restore. Approval allows these exact URLs and SHA-512 hashes for this project's builds and Compute workspaces. Revoke them in Compute.</p>
-                    <details>
-                        <summary>@packages.Packages.Length new packages · @string.Join(", ", packages.Commits.Select(c => c[..Math.Min(8, c.Length)]))</summary>
-                        @foreach (var pin in packages.Packages)
-                        {
-                            <p style="overflow-wrap:anywhere">@pin.Url<br /><code>@pin.Integrity</code></p>
-                        }
-                    </details>
-                    @if (packages.Hold != null)
-                    {
-                        <p role="status">@packages.Hold <a href="/settings/toolchains">Toolchains</a></p>
-                    }
-                    else
-                    {
-                        @if (packages.ChangeProvider)
-                        {
-                            <p>This also activates a new pipeline revision using certified provider @packages.ProviderVersion (installation @packages.ProviderInstallation) with the same repository, recipe and target.</p>
-                        }
-                        <MudButton Disabled="_busy" Color="Color.Primary" Variant="Variant.Filled"
-                            OnClick="@(() => RefreshAsync($"packages?digest={packages.Digest}"))">Approve and resume builds</MudButton>
-                    }
-                </section>
             }
-            <p>Development · <a href="@DevelopmentUrl">Latest healthy build</a> · @(data.Development?.CommitSha ?? "Awaiting first deployment")</p>
-            <p>QA · @(data.ReviewingStageId.HasValue ? "Reserved" : "Available") · @data.QueueLength waiting</p>
-            @if (data.Quality is { } qa) { <p><a href="@qa.AccessReference">QA build @qa.CommitSha</a> · generation @qa.Generation</p> }
-            <table>
-                <thead><tr><th>Trigger</th><th>Commit</th><th>Run</th><th>Details</th></tr></thead>
-                <tbody>
-                @foreach (var run in data.Runs)
-                {
-                    <tr><td>@run.Trigger</td><td><code>@run.CommitSha[..Math.Min(12, run.CommitSha.Length)]</code></td>
-                    <td>@run.Status</td><td>@run.Diagnostic
-                    @if (Owner && run.Status is "Blocked" or "Failed" && data.Definitions.FirstOrDefault(x => x.Status == "Active") is { } active)
+            else if (data.Definitions.Count == 0)
+            {
+                <h3>No pipeline configured</h3>
+                <p>The team can propose a repository pipeline without installing a toolchain.</p>
+            }
+            @foreach (var definition in data.Definitions)
+            {
+                <details class="configuration" @key="definition.Revision" open="@(Owner && definition.Status == "Proposed")">
+                    <summary>
+                        <strong>@(definition.Build?.RecipeKey ?? "Repository pipeline")</strong>
+                        <span class="meta">@(definition.Build?.TargetKey ?? definition.Execution?.Path) · Revision @definition.Revision</span>
+                        <span class="state" data-state="@definition.Status">@definition.Status</span>
+                    </summary>
+                    <dl>
+                        <div><dt>Repository</dt><dd>@definition.RepositoryId</dd></div>
+                        <div><dt>Site directory</dt><dd>@(definition.WebRoot ?? "Package only")</dd></div>
+                        @if (definition.Build != null)
+                        {
+                        <div><dt>Toolchain</dt><dd>@definition.Build.ToolchainDefinitionId</dd></div>
+                        <div><dt>Provider</dt><dd>@definition.Build.ProviderInstallationId</dd></div>
+                        }
+                    </dl>
+                    <pre>@(System.Text.Json.JsonSerializer.Serialize<object?>(definition.Execution ?? (object?)definition.Build?.Configuration, Indented))</pre>
+                    @if (Owner)
                     {
-                        <MudButton Disabled="_busy" OnClick="@(() => RetryAsync(active.Revision, run.Id))">Retry</MudButton>
+                        var active = definition.Status == "Active";
+                        var action = active ? "pause" : "activate";
+                        <div class="controls">
+                            <p>@(active ? "Pausing releases queued QA reservations." : "Activation enables builds on integration. Software use requires separate approval.")</p>
+                            <MudButton Color="Color.Primary" Variant="Variant.Outlined" Disabled="_busy"
+                                       OnClick="@(() => ControlAsync(definition.Revision, action))">@(active ? "Pause pipeline" : "Activate pipeline")</MudButton>
+                        </div>
                     }
-                    </td></tr>
-                }
-                </tbody>
-            </table>
-        }
+                </details>
+            }
+            @if (data.Definitions.Count > 0)
+            {
+                <div class="environments">
+                    <section>
+                        <h3><MudIcon Icon="@Icons.Material.Outlined.Computer" Size="Size.Small" /> Development</h3>
+                        @if (data.Development is { } dev)
+                        {
+                            <a href="@DevelopmentUrl">Latest healthy build <code title="@dev.CommitSha">@Short(dev.CommitSha)</code></a>
+                        }
+                        else { <p>Awaiting first deployment</p> }
+                    </section>
+                    <section>
+                        <h3><MudIcon Icon="@Icons.Material.Outlined.FactCheck" Size="Size.Small" /> Quality assurance</h3>
+                        <p>@(data.ReviewingStageId.HasValue ? "Reserved" : "Available") · @data.QueueLength waiting</p>
+                        @if (data.Quality is { } qa)
+                        {
+                            <a href="@qa.AccessReference">QA build <code title="@qa.CommitSha">@Short(qa.CommitSha)</code> · Generation @qa.Generation</a>
+                        }
+                    </section>
+                </div>
+                <h3>Recent builds</h3>
+                @if (data.Runs.Count == 0) { <p>No builds yet.</p> }
+                <ol class="runs">
+                    @foreach (var run in data.Runs)
+                    {
+                        var inReview = _packages?.RunIds.Contains(run.Id) == true;
+                        <li @key="run.Id">
+                            <span class="state" data-state="@run.Status">@run.Status</span>
+                            <span>@run.Trigger</span>
+                            @if (run.Status == "Succeeded" && run.BuildId is Guid id && data.Definitions.Any(x => x.Execution != null))
+                            {
+                                <a href="@($"api/core/organizations/{OrganizationId}/workstreams/{ProjectId}/demos/{id}/package?outputs=true")">Download outputs</a>
+                            }
+                            <code title="@run.CommitSha">@Short(run.CommitSha)</code>
+                            @if (inReview)
+                            {
+                                <details class="diagnostic">
+                                    <summary>Build dependencies · Last attempt</summary>
+                                    <p>@(run.Diagnostic ?? "See build dependencies above.")</p>
+                                </details>
+                            }
+                            else if (run.Diagnostic != null)
+                            {
+                                <span class="diagnostic">@run.Diagnostic</span>
+                            }
+                            @if (!inReview && Owner && run.Status is "Blocked" or "Failed" && data.Definitions.FirstOrDefault(x => x.Status == "Active") is { } current)
+                            {
+                                <MudButton Color="Color.Primary" Variant="Variant.Outlined" Disabled="_busy" OnClick="@(() => RetryAsync(current.Revision, run.Id))">Retry build</MudButton>
+                            }
+                        </li>
+                    }
+                </ol>
+            }
+        </div>
     }
 </section>
 
 @code {
+    private static readonly System.Text.Json.JsonSerializerOptions Indented = new() { WriteIndented = true };
+    private static string Short(string sha) => sha[..Math.Min(12, sha.Length)];
+    [Parameter] public int RefreshVersion { get; set; }
     [Parameter] public Guid OrganizationId { get; set; }
     [Parameter] public Guid ProjectId { get; set; }
     [Parameter] public bool Owner { get; set; }
     private ProjectPipelineSnapshot? _snapshot;
-    private sealed record Pin(string Url, string Integrity);
-    private sealed record PackageReview(string Digest, string[] Commits, Pin[] Packages, string? ProviderVersion,
-        Guid? ProviderInstallation, bool ChangeProvider, string? Hold);
-    private PackageReview? _packages;
+    private PipelinePackageRequest? _packages;
     private string? _problem;
     private bool _busy;
     private string Api => $"api/core/organizations/{OrganizationId}/workstreams/{ProjectId}/pipeline";
     private string DevelopmentUrl => $"/organizations/{OrganizationId}/projects/{ProjectId}/development";
-    private (string Api, bool Owner)? _loaded;
+    private (string Api, bool Owner, int Version)? _loaded;
     private long _request;
     protected override async Task OnParametersSetAsync()
     {
         // ProjectReleases resolves ownership after the first render.
-        if (_loaded == (Api, Owner)) return;
-        _loaded = (Api, Owner);
+        if (_loaded == (Api, Owner, RefreshVersion)) return;
+        _loaded = (Api, Owner, RefreshVersion);
         _snapshot = null;
         _packages = null;
         await LoadAsync();
@@ -140,15 +181,10 @@
             if (request != _request) return;
             _snapshot = data;
             _packages = null;
-            if (Owner && data?.Runs.Any(r => r.Status == "Failed") == true)
+            if (Owner && (data?.QueueLength > 0 || data?.Runs.Any(r => r.Status is "Failed" or "Blocked") == true))
             {
-                using var response = await Http.GetAsync($"{api}/packages");
-                response.EnsureSuccessStatusCode();
-                if (response.StatusCode != System.Net.HttpStatusCode.NoContent)
-                {
-                    var review = await response.Content.ReadFromJsonAsync<PackageReview>();
-                    if (request == _request) _packages = review;
-                }
+                var review = await PipelinePackageRequest.ReadAsync(Http, api);
+                if (request == _request) _packages = review;
             }
         }
         catch (Exception e) when (e is HttpRequestException or System.Text.Json.JsonException or TaskCanceledException)

@@ -1,4 +1,5 @@
 using CSweet.Application.Setup;
+using CSweet.Application.SourceControl;
 using CSweet.Domain.Setup;
 using CSweet.Domain.WorkManagement;
 using CSweet.Infrastructure.Setup;
@@ -78,24 +79,30 @@ public sealed class ProjectPipelineWorker(IServiceScopeFactory scopes, TimeProvi
             q.Status = "Released";
         }
         if (stale.Count > 0) await db.SaveChangesAsync(ct);
-        var due = await db.Set<PipelineRun>().Where(r => (r.Status == "Queued" || r.Status == "Building") && r.DueAt <= now)
+        var due = await PipelineBuildDispatch.Due(db, now)
             .OrderBy(r => r.DueAt).ThenBy(r => r.Id).Take(16).Select(r => r.Id).ToArrayAsync(ct);
         foreach (var id in due)
         {
             await using var job = scopes.CreateAsyncScope();
-            try { await job.ServiceProvider.GetRequiredService<DeliveryEvidenceCapabilityHandler>().AdvancePipelineAsync(id, ct); }
+            try
+            {
+                await job.ServiceProvider.GetRequiredService<DeliveryEvidenceCapabilityHandler>()
+                    .AdvancePipelineAsync(id, ct, job.ServiceProvider.GetService<ITrustedSourceControlHostClient>(),
+                        job.ServiceProvider.GetService<CSweet.Infrastructure.Compute.ComputeBroker>());
+            }
             catch (DbUpdateConcurrencyException) { /* Another dispatcher won. */ }
             catch (Exception e) when (!ct.IsCancellationRequested)
             {
                 log.LogError(e, "Pipeline {RunId} dispatch interrupted", id);
                 var run = await db.Set<PipelineRun>().AsTracking().SingleAsync(r => r.Id == id, ct);
-                if (run.Status is not ("Queued" or "Building")) continue;
+                if (run.Status is not ("Queued" or "Building") &&
+                    !(run.Status == "Blocked" && run.Diagnostic == PipelineAuthority.LegacyCapacityGap)) continue;
                 run.DueAt = now.AddMinutes(1);
                 run.Revision++;
                 if (++run.Failures >= 3)
                 {
                     run.Status = "Blocked";
-                    run.Diagnostic = "Dispatch interrupted three times. Inspect the build provider before resuming.";
+                    run.Diagnostic = "Dispatch interrupted three times. Inspect the execution environment before resuming.";
                 }
                 await db.SaveChangesAsync(ct);
             }

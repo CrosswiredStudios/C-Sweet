@@ -1,5 +1,9 @@
 # Project pipelines and QA deployments
 
+This guide describes the current provider-based implementation. See the
+[agent-managed build plan](agent-managed-builds/README.md) for the proposed replacement,
+including how existing pipelines and QA reservations migrate.
+
 ## Set up a project
 
 Use the project's Delivery view and expand **Pipelines and environments**. Check the repository, certified provider,
@@ -20,6 +24,28 @@ Activation applies to future managed integrations. It does not replay old merges
   containing files intended for reviewers. A null root runs package-only CI with no static deployment.
   The site must include an HTML `index.html` and fit 4,096 files, 64 MiB expanded and 16 MiB compressed.
   `WebPreviewBundle.ReadAsync` verifies the source manifest before `ProjectPipelines.Package` creates the ZIP.
+
+## Project requirements and provider certification
+
+Node TypeScript 1.3.0 restores approved packages from the lockfile, runs `npm run build`
+and packages `dist/index.html` and its assets. Teams choose the build command implementation,
+test tools and checks. A failed build command still fails the build. Certification exercises
+the provider's own test projects separately. A packaging success does not certify gameplay.
+
+For each recipe, a provider can declare an optional `projectRequirements` array of short,
+unique deliverables, for example `["Include a web app manifest in the published site."]`.
+Omission or `[]` means no additional project work. All three Node recipes declare `[]`.
+Use at most 16 entries of 256 characters each. These are planning data. They cannot grant
+permissions, run commands, or select a provider. Keep `certificationFixtures` independent.
+
+With Work Management Contracts 5.21.0, `ProjectPipelines.ReadAsync` exposes `PlannedBuild`
+before activation when exactly one current decision selects a valid build. An active definition
+takes precedence. The Technical Director's `ReadProjectRequirementsAsync` matches provider,
+definition, recipe and target in the eligible catalog. On a new runnable Story draft,
+`GenerateProgressivePlanningAsync` offers outstanding checks to the planner. `BindStoryTasks`
+attaches each to one accountable task. The Producer publishes the reviewed work through the
+usual board flow. Existing tickets and retained drafts keep their scope. A later change to
+an existing plan needs a normal planning revision.
 
 ## Adoption and owner review
 
@@ -52,6 +78,14 @@ stay with the owner. Delegated authority is checked again before dispatch.
 proposal also appears. Review the proposed revision on the Delivery tab. The card clears when the underlying
 decision is resolved. A failed build holding a QA reservation also offers a link to diagnostics.
 
+For a package failure, `IssueAttentionCard` and `ProjectPipelinesPanel` use the same
+`PipelinePackageDecision`. The Overview build ID identifies when a new review is needed.
+Only `PipelinePackageReview.ReviewAsync` determines the current permission changes. It reads the
+exact commits again on submission and compares the reviewed digest. A stale decision requires
+a fresh review. Both Failed and Blocked runs qualify when their linked build has a terminal
+package failure and QA is still queued. When every package is already authorized and the
+provider is unchanged, **Retry build** requeues the original run without extending access.
+
 `WorkOrchestrationService.PreflightCoreAsync` checks managed browser QA before starting a sprint. Source review
 and work without a pipeline dependency can proceed independently. Producer 6.28.6 records a project wait when
 preflight reports `item.pipeline_readiness`. A pipeline change and the manager wake commit together. Delivery
@@ -72,6 +106,26 @@ See the [Prism Breaker run review](run-reviews/prism-breaker-pipeline-2026-12-15
 record a run alongside the accepted merge receipt. `ProjectPipelineWorker` reconciles durable runs on startup and during
 operation. Dispatch rechecks project scope, repository policy, installation grants and provider eligibility.
 Build completion wakes pending runs. The provider idempotency key binds the pipeline revision, commit and retry number.
+
+`PipelineAuthority.ProviderGapAsync` checks certification, installation and recipe eligibility
+separately from the live Office heartbeat. During a capacity wait, `AdvancePipelineAsync`
+retains the queued or building run, its build identity and its retry budget. The next
+scheduled check can proceed after reconnect. Build submission commits the assignment,
+pipeline binding and request outbox in one transaction. `PipelineBuildDispatch.CanStartAsync`
+checks that binding again at assignment and claim.
+
+`PipelineBuildDispatch.Due` also discovers old runs blocked with the combined capacity
+diagnostic. After authority and capacity return, `RecoverLegacyAsync` retains nonterminal
+builds and reconciles saved receipts. A failed npm restore can get a fresh submission key
+only within the retry budget, with an exact queued QA reservation and every lockfile pin
+already authorized. Recovery reads the original private source through GitHost. It preserves
+the previous build receipt and changes no package grants. The broker rechecks authorization
+even on a cache hit.
+
+The package broker marks a missing pin with HTTP 403 and `X-CSweet-Package-Approval: required`.
+Interrupted build authorization returns HTTP 409. The installed 1.2.0 provider handles 409
+as a general toolchain failure. Node TypeScript 1.2.1 reports `build-authorization-interrupted`
+for conflicts and unmarked denials. Upgrade Headquarters before selecting the newer provider.
 
 Only governed merges and integrations into the configured release source or target can advance development.
 Other integrated branches and unmerged QA candidates can build without moving development. A failed, blocked,

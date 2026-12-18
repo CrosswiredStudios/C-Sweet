@@ -12,6 +12,7 @@ internal static class ProjectPipelineEndpoints
 {
     internal static void Map(RouteGroupBuilder group)
     {
+        SoftwareEndpoints.Map(group);
         group.MapGet("/{workstreamId:guid}/pipeline", ReadAsync);
         group.MapGet("/{workstreamId:guid}/pipeline/packages", PackagesAsync);
         group.MapPost("/{workstreamId:guid}/pipeline/packages", PackagesAsync);
@@ -66,7 +67,7 @@ internal static class ProjectPipelineEndpoints
     {
         if (http.User.GetApplicationUserId() is not { } user) return Results.Forbid();
         var owner = await db.CoreOrganizationUsers.SingleOrDefaultAsync(x => x.OrganizationId == organizationId &&
-            x.ApplicationUserId == user && x.IsActive && x.PermissionLevel == OrganizationPermissionLevel.Owner, ct);
+            x.ApplicationUserId == user && x.IsActive && x.EmployeeType == EmployeeType.Human && x.ArchivedAt == null && x.PermissionLevel == OrganizationPermissionLevel.Owner, ct);
         if (owner == null) return Results.Forbid();
         if (action is "source-only" or "reassess")
         {
@@ -115,6 +116,12 @@ internal static class ProjectPipelineEndpoints
             run.Status = "Queued"; run.Diagnostic = null; run.Failures = 0; run.Revision++;
             run.DueAt = DateTimeOffset.UtcNow;
             // Replay an interrupted submission with its original key. Only terminal builds need a fresh key.
+            if (p.Engine == ProjectPipelines.RepositoryEngine && run.BuildId != null &&
+                await db.Set<ProjectBuildAttempt>().AnyAsync(x => x.Id == run.BuildId && x.RunId == run.Id && x.CompletedAt != null, ct))
+            {
+                run.Retry++;
+                run.BuildId = null;
+            }
             if (run.BuildId != null && await db.DeliveryBuilds.AnyAsync(b => b.Id == run.BuildId &&
                 b.Status != "Queued" && b.Status != "Claimed" && b.Status != "Running", ct))
             {

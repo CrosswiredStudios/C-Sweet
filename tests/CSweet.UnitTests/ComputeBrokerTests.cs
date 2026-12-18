@@ -4,6 +4,9 @@ using CSweet.Application.Compute;
 using CSweet.Application.Setup;
 using CSweet.Domain.Compute;
 using CSweet.Domain.Core;
+using CSweet.Domain.WorkManagement;
+using CSweet.Infrastructure.WorkManagement;
+using CSweet.WorkManagement.Contracts;
 using CSweet.Domain.Security;
 using CSweet.Domain.Setup;
 using CSweet.Infrastructure.Compute;
@@ -92,8 +95,24 @@ public sealed class ComputeBrokerTests
             Options = options ?? new DbContextOptionsBuilder<CSweetDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
             Db = new(Options); Broker = new(Db, Templates, new Clock(), Ledger);
         }
-        public async Task SeedAsync()
+        public async Task SeedAsync(bool softwareApproved = true)
         {
+            if (softwareApproved)
+            {
+                // Existing infrastructure scenarios model a previously reviewed immutable test image.
+                const string imageName = "ubuntu-clean";
+                var digest = "sha256:" + new string('a', 64);
+                var tools = new[] { "/bin/echo", "/bin/sh", "/bin/true", "/bin/test", "/usr/bin/test",
+                    "/usr/bin/python3", "/usr/bin/docker", "/usr/bin/touch" }.Select(path =>
+                    new SoftwareItem("tool", path, "1", "guest:" + path, new string('b',64), "Test command")).ToArray();
+                Db.Add(new ComputeImageInventory { OrganizationId = Organization, ImageDigest = digest,
+                    ItemsJson = JsonSerializer.Serialize(tools, ComputeProtocol.Json) });
+                foreach (var item in tools.Append(ComputeSoftware.Image(imageName, digest))
+                    .Append(ComputeSoftware.Package(ComputeNodeDependencyTests.Dependencies().Packages.Single())))
+                    Db.Add(new ProjectSoftware { Id = Guid.NewGuid(), OrganizationId = Organization,
+                        WorkstreamId = Workstream, State = "Approved", ItemJson = JsonSerializer.Serialize(item),
+                        Identity = SoftwareReviews.Identity(item), UpdatedAt = Now });
+            }
             var actorId = Guid.NewGuid();
             Db.CoreOrganizations.Add(new() { Id = Organization, Name = "Compute tests" });
             Db.AgentInstallations.Add(new()

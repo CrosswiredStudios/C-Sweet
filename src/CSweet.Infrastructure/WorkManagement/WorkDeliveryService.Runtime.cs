@@ -151,7 +151,32 @@ public sealed partial class WorkDeliveryService
                 if (current.LastOutcomeCode != "approved") throw new InvalidOperationException("A failed review cannot authorize promotion; obtain fresh validation.");
                 await AdvanceDeliveryAsync(plan, execution, scope, current, ct);
             }
-            else await DispatchDeliveryAsync(plan, execution, scope, current, runtimeHints, ct);
+            else
+            {
+                if (Handler(scope, current.StageKey) == "build-readiness" && Branches(plan).Any(b =>
+                    b.Scope == execution.Scope && b.ItemId == execution.WorkItemId && b.ReadinessMode == "repository-build"))
+                {
+                    var repository = Candidate(execution)!.Repositories.Single();
+                    var pipeline = await db.Set<ProjectPipeline>().AsNoTracking().SingleOrDefaultAsync(p =>
+                        p.OrganizationId == plan.OrganizationId && p.WorkstreamId == plan.WorkstreamId &&
+                        p.RepositoryId == repository.RepositoryId && p.Status == "Active" && p.ApprovedBy != null &&
+                        p.Engine == ProjectPipelines.RepositoryEngine, ct);
+                    if (pipeline == null) return;
+                    var existing = await db.Set<PipelineRun>().AsNoTracking().SingleOrDefaultAsync(r =>
+                        r.PipelineId == pipeline.Id && r.TriggerId == execution.Id && r.Trigger == "Release" &&
+                        r.CommitSha == repository.CandidateCommitSha, ct);
+                    if (existing == null)
+                    {
+                        await ProjectPipelines.QueueMergeAsync(db, plan, repository.RepositoryId, repository.CandidateCommitSha,
+                            execution.Id, "Release", false, clock.GetUtcNow(), ct);
+                        return;
+                    }
+                    if (existing.Status is "Failed" or "Blocked")
+                        throw new InvalidOperationException(existing.Diagnostic ?? "Review the candidate build.");
+                    if (existing.Status != "Succeeded") return;
+                }
+                await DispatchDeliveryAsync(plan, execution, scope, current, runtimeHints, ct);
+            }
         }
         if (execution.Status == "Running" && inbox is not null)
         {

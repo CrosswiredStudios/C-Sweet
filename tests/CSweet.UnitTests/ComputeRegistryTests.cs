@@ -90,7 +90,7 @@ public sealed class ComputeRegistryTests
         await using var app = builder.Build();
         app.MapComputeAdministrationEndpoints();
         var endpoints = ((IEndpointRouteBuilder)app).DataSources.SelectMany(x => x.Endpoints).ToArray();
-        Assert.Equal(9, endpoints.Length);
+        Assert.Equal(10, endpoints.Length);
         Assert.All(endpoints, endpoint => Assert.Contains(endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>(), x => x.Policy == "HostAdministration"));
     }
 }

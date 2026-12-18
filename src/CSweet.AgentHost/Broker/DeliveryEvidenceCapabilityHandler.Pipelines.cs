@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using CSweet.Agent.SDK;
+using CSweet.Application.SourceControl;
 using CSweet.Domain.Core;
 using CSweet.Domain.WorkManagement;
 using CSweet.Domain.Setup;
@@ -15,7 +16,30 @@ public sealed partial class DeliveryEvidenceCapabilityHandler
     private async Task<W.ProjectPipelineSnapshot> PipelineAsync(Guid org, Guid actor, W.ReadProjectPipeline request, CancellationToken ct)
     {
         await RequireWorkstreamAsync(org, actor, request.WorkstreamId, ct);
-        return await ProjectPipelines.ReadAsync(db, org, request.WorkstreamId, ct);
+        var snapshot = await ProjectPipelines.ReadAsync(db, org, request.WorkstreamId, ct);
+        return request.ReleaseExecutionId is Guid execution
+            ? snapshot with { ReleaseBuild = await RepositoryBuild.ReleaseAsync(db, org, request.WorkstreamId, execution, ct) }
+            : snapshot;
+    }
+
+    private async Task<W.SoftwarePage> SoftwareAsync(Guid org, Guid actor, Guid installation, W.SoftwareRequest input, CancellationToken ct)
+    {
+        await using var tx = db.Database.IsRelational()
+            ? await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, ct) : null;
+        await RequireWorkstreamAsync(org, actor, input.WorkstreamId, ct);
+        if (!await ProjectPipelines.GrantedAsync(db, installation, org, W.ProjectPipelineCapabilities.Software, ct))
+            throw new UnauthorizedAccessException("Software access was revoked.");
+        var reviews = new SoftwareReviews(db, org, input.WorkstreamId, clock.GetUtcNow());
+        if (input.Propose != null && input.Decide != null) throw new ArgumentException("Choose one action.");
+        if (input.Propose != null)
+        {
+            await reviews.RequireAsync(installation, null, input.Propose, ct);
+            await db.SaveChangesAsync(ct);
+        }
+        if (input.Decide != null) await reviews.DecideAsync(actor, installation, input.Decide, ct);
+        var result = await reviews.ReadAsync(input.After, ct, input.ItemId);
+        if (tx != null) await tx.CommitAsync(ct);
+        return result.Reviews;
     }
 
     private async Task<W.PipelineDefinition> ProposeAsync(Guid org, Guid actor, Guid installation, W.ProposeProjectPipeline request, CancellationToken ct)
@@ -26,20 +50,28 @@ public sealed partial class DeliveryEvidenceCapabilityHandler
             throw new UnauthorizedAccessException("An approved builder and project repository are required.");
         if (request.WebRoot is not (null or ".") && !WebPreviewBundle.ValidPath(request.WebRoot))
             throw new ArgumentException("Invalid site root.");
-        var adapter = (await ReadToolchainsAsync(org, new(RequiredOperations: ["build"]), ct))
-            .FirstOrDefault(a => a.Definition.Id == request.Build.ToolchainDefinitionId &&
-                a.Eligibility.ProviderInstallationId == request.Build.ProviderInstallationId)
-            ?? throw new ArgumentException("Select a currently certified build provider.");
-        var recipe = adapter.Definition.Recipes.SingleOrDefault(r => r.Key == request.Build.RecipeKey &&
-            r.Operations.Contains("build") && r.TargetKeys.Contains(request.Build.TargetKey)) ?? throw new ArgumentException("Select a supported recipe and target.");
-        JsonSchemaValidator.ValidateSchema(recipe.ConfigurationSchema);
-        JsonSchemaValidator.Validate(request.Build.Configuration, recipe.ConfigurationSchema);
-        if (request.WebRoot != null && !adapter.Definition.PreviewModes.Any(mode => mode is "web-static" or "live-web"))
-            throw new ArgumentException("This provider does not support static site previews.");
+        if ((request.Build == null) == (request.Execution == null))
+            throw new ArgumentException("Choose exactly one pipeline binding.");
+        if (request.Execution != null) RepositoryBuild.ValidateBinding(request.Execution);
+        else if (request.Build != null)
+        {
+            var adapter = (await ReadToolchainsAsync(org, new(RequiredOperations: ["build"]), ct))
+                .FirstOrDefault(a => a.Definition.Id == request.Build.ToolchainDefinitionId &&
+                    a.Eligibility.ProviderInstallationId == request.Build.ProviderInstallationId)
+                ?? throw new ArgumentException("Select a currently certified build provider.");
+            var recipe = adapter.Definition.Recipes.SingleOrDefault(r => r.Key == request.Build.RecipeKey &&
+                r.Operations.Contains("build") && r.TargetKeys.Contains(request.Build.TargetKey)) ?? throw new ArgumentException("Select a supported recipe and target.");
+            JsonSchemaValidator.ValidateSchema(recipe.ConfigurationSchema);
+            JsonSchemaValidator.Validate(request.Build.Configuration, recipe.ConfigurationSchema);
+            if (request.WebRoot != null && !adapter.Definition.PreviewModes.Any(mode => mode is "web-static" or "live-web"))
+                throw new ArgumentException("This provider does not support static site previews.");
+        }
         var latest = await db.Set<ProjectPipeline>().Where(p => p.WorkstreamId == project.Id).OrderByDescending(p => p.Revision).FirstOrDefaultAsync(ct);
-        var specification = JsonSerializer.Serialize(request.Build, JsonOptions);
+        var engine = request.Execution != null ? ProjectPipelines.RepositoryEngine : "Recipe";
+        var specification = request.Execution != null ? JsonSerializer.Serialize(request.Execution, JsonOptions)
+            : JsonSerializer.Serialize(request.Build, JsonOptions);
         if (latest != null && latest.InstallationId == installation && latest.RepositoryId == request.RepositoryId &&
-            latest.Specification == specification && latest.WebRoot == request.WebRoot && latest.Status is "Proposed" or "Active")
+            latest.Engine == engine && latest.Specification == specification && latest.WebRoot == request.WebRoot && latest.Status is "Proposed" or "Active")
             return ProjectPipelines.Definition(latest);
         var env = await db.Set<ProjectEnvironments>().AsTracking().SingleOrDefaultAsync(e =>
             e.WorkstreamId == project.Id && e.OrganizationId == org, ct);
@@ -55,7 +87,7 @@ public sealed partial class DeliveryEvidenceCapabilityHandler
         if (latest?.Status == "Proposed") { latest.Status = "Superseded"; db.Update(latest); }
         var p = new ProjectPipeline { Id = Guid.NewGuid(), OrganizationId = org, WorkstreamId = project.Id,
             RepositoryId = request.RepositoryId, InstallationId = installation, ActorId = actor, WebRoot = request.WebRoot,
-            Specification = specification, Revision = request.ExpectedRevision + 1, CreatedAt = clock.GetUtcNow() };
+            Engine = engine, Specification = specification, Revision = request.ExpectedRevision + 1, CreatedAt = clock.GetUtcNow() };
         if (env == null)
         {
             env = new ProjectEnvironments { OrganizationId = org, WorkstreamId = project.Id };
@@ -87,7 +119,10 @@ public sealed partial class DeliveryEvidenceCapabilityHandler
             where db.Set<ProjectPipeline>().Any(p => p.Id == r.PipelineId && p.Status == "Active") &&
                 env.OrganizationId == org && env.WorkstreamId == q.WorkstreamId && env.ReservationId == q.Id &&
                 env.QualityGeneration == q.Generation && r.Id == q.RunId
-            select new { site.Content, r.RepositoryId }).SingleAsync(ct);
+            select new { site.Content, r.RepositoryId, site.BuildId, r.PipelineId }).SingleAsync(ct);
+        if (await db.Set<ProjectPipeline>().AnyAsync(x => x.Id == payload.PipelineId && x.Engine == ProjectPipelines.RepositoryEngine, ct) &&
+            !await RepositoryBuild.CanAccessAsync(db, org, q.WorkstreamId, payload.BuildId, ct))
+            throw new UnauthorizedAccessException("Software access was revoked.");
         if (!await ProjectPipelines.RepositoryAllowedAsync(db, org, q.WorkstreamId, payload.RepositoryId, ct))
             throw new UnauthorizedAccessException("Project repository access was revoked.");
         if (request.Offset < 0 || request.Offset >= payload.Content.Length || request.Offset % 65536 != 0)
@@ -109,11 +144,12 @@ public sealed partial class DeliveryEvidenceCapabilityHandler
         return new(request.Offset, page);
     }
 
-    internal async Task AdvancePipelineAsync(Guid id, CancellationToken ct)
+    internal async Task AdvancePipelineAsync(Guid id, CancellationToken ct, ITrustedSourceControlHostClient? host = null,
+        CSweet.Infrastructure.Compute.ComputeBroker? compute = null)
     {
-        var run = await db.Set<PipelineRun>().AsTracking().SingleAsync(r => r.Id == id, ct);
         var now = clock.GetUtcNow();
-        if (run.Status is not ("Queued" or "Building") || run.DueAt > now) return;
+        var run = await PipelineBuildDispatch.Due(db, now).AsTracking().SingleOrDefaultAsync(r => r.Id == id, ct);
+        if (run == null) return;
         var p = await db.Set<ProjectPipeline>().AsNoTracking().SingleAsync(x => x.Id == run.PipelineId, ct);
         var project = await db.Workstreams.AsNoTracking().SingleAsync(x => x.Id == p.WorkstreamId && x.OrganizationId == p.OrganizationId, ct);
         run.Revision++;
@@ -128,10 +164,48 @@ public sealed partial class DeliveryEvidenceCapabilityHandler
                 !await ProjectPipelines.RepositoryAllowedAsync(db, p.OrganizationId, p.WorkstreamId, p.RepositoryId, ct) ||
                 !await db.CoreOrganizationUsers.AnyAsync(x => x.Id == p.ActorId && x.AgentInstallationId == p.InstallationId && x.IsActive && x.OrganizationId == p.OrganizationId, ct))
                 throw new UnauthorizedAccessException("Pipeline authority changed. Review the project, repository and installation grants.");
-            if (await PipelineAuthority.ActiveGapAsync(db, p, now, ct) is { } gap)
-                throw new UnauthorizedAccessException(gap);
-            var spec = ProjectPipelines.Definition(p).Build;
             await RequireWorkstreamAsync(p.OrganizationId, p.ActorId, p.WorkstreamId, ct);
+            var gap = await PipelineAuthority.ActiveGapAsync(db, p, now, ct);
+            if (p.Engine == ProjectPipelines.RepositoryEngine)
+            {
+                if (gap != null) throw new UnauthorizedAccessException(gap);
+                await RepositoryBuild.AdvanceAsync(db, host ?? throw new InvalidOperationException("Trusted source unavailable."),
+                    p, run, now, ct, compute);
+                await FinishPipelineAsync(project, p, run, now, ct);
+                return;
+            }
+            var spec = ProjectPipelines.Recipe(p);
+            var key = PipelineBuildDispatch.Key(run);
+            // Owner-approved pipelines have no delegated assessment. Existing terminal
+            // receipts can still be read when Office is offline.
+            if (gap == null && p.ApprovedBy != p.ActorId && (run.Status == "Blocked" ||
+                !await db.DeliveryBuilds.AnyAsync(b => b.OrganizationId == p.OrganizationId &&
+                    b.RequestedByInstallationId == p.InstallationId && b.IdempotencyKey == key &&
+                    (b.Status == "Succeeded" || b.Status == "Failed"), ct)))
+                gap = await PipelineAuthority.ProviderGapAsync(db, p.OrganizationId, spec, now, ct, p.WebRoot != null);
+            if (gap == PipelineAuthority.WaitingForOffice)
+            {
+                // A restart can precede the first Office heartbeat. Keep the binding and
+                // retry budget intact. The persisted DueAt already schedules another check.
+                if (run.Status != "Blocked" && run.Diagnostic != gap)
+                {
+                    run.Diagnostic = gap;
+                    run.Revision++;
+                    await PipelineAssessment.InvalidateAsync(db, p.OrganizationId, p.WorkstreamId, null,
+                        new { projectId = p.WorkstreamId, change = "pipeline.run" }, now, ct);
+                    await db.SaveChangesAsync(ct);
+                }
+                return;
+            }
+            if (gap != null) throw new UnauthorizedAccessException(gap);
+            if (run.Status == "Blocked")
+            {
+                await PipelineBuildDispatch.RecoverLegacyAsync(db, host ?? throw new InvalidOperationException(
+                    "The trusted source service is unavailable."), p, run, now, ct);
+                return;
+            }
+            var wasWaiting = run.Diagnostic == PipelineAuthority.WaitingForOffice;
+            run.Diagnostic = null;
             // A previous release review can already have produced this exact certified candidate.
             var reusable = run.Retry != 0 || run.BuildId != null ? null : (await db.DeliveryBuilds.AsNoTracking()
                 .Where(b => b.WorkstreamId == p.WorkstreamId && b.OrganizationId == p.OrganizationId &&
@@ -143,14 +217,47 @@ public sealed partial class DeliveryEvidenceCapabilityHandler
                         e.RevokedAt == null && e.ExpiresAt > now))
                 .OrderByDescending(b => b.CreatedAt).Take(10).ToListAsync(ct))
                 .FirstOrDefault(b => JsonElement.DeepEquals(JsonSerializer.Deserialize<JsonElement>(b.ConfigurationJson), spec.Configuration));
-            var build = reusable == null ? await RequestBuildAsync(p.OrganizationId, p.InstallationId, p.ActorId, new(p.WorkstreamId, null,
-                spec.ToolchainDefinitionId, spec.ProviderInstallationId, p.RepositoryId, run.CommitSha, spec.RecipeKey,
-                spec.TargetKey, spec.Configuration, 3, $"pipeline:{p.Id:N}:{run.CommitSha}:{run.Retry}"), ct) : MapBuild(reusable);
-            run.BuildId = build.Id;
-            if (build.Status is "Queued" or "Claimed" or "Running") { run.Status = "Building"; run.DueAt = now.AddSeconds(10); }
-            else if (build.Status != "Succeeded" || build.Provenance?.SourceRevision != run.CommitSha ||
+            // Publish the build, workload, outbox and runnable pipeline binding together.
+            W.DeliveryBuildV2 build;
+            await using (var submission = reusable == null && db.Database.IsRelational() && db.Database.CurrentTransaction == null
+                ? await db.Database.BeginTransactionAsync(ct) : null)
+            {
+                build = reusable == null ? await RequestBuildAsync(p.OrganizationId, p.InstallationId, p.ActorId, new(p.WorkstreamId, null,
+                    spec.ToolchainDefinitionId, spec.ProviderInstallationId, p.RepositoryId, run.CommitSha, spec.RecipeKey,
+                    spec.TargetKey, spec.Configuration, 3, key), ct) : MapBuild(reusable);
+                run.BuildId = build.Id;
+                if (build.Status is "Queued" or "Claimed" or "Running")
+                {
+                    run.Status = "Building";
+                    run.Diagnostic = build.FailureCode switch
+                    {
+                        "software-inventory-required" => "Waiting for the host to register the build image inventory.",
+                        "software-approval-required" => "Waiting for project tool and library approval.",
+                        _ => null
+                    };
+                    run.DueAt = now.AddSeconds(10);
+                    run.Revision++;
+                    if (wasWaiting)
+                        await PipelineAssessment.InvalidateAsync(db, p.OrganizationId, p.WorkstreamId, null,
+                            new { projectId = p.WorkstreamId, change = "pipeline.run" }, now, ct);
+                    await db.SaveChangesAsync(ct);
+                    if (submission != null) await submission.CommitAsync(ct);
+                    return;
+                }
+                if (submission != null) await submission.CommitAsync(ct);
+            }
+            if (build.Status != "Succeeded" || build.Provenance?.SourceRevision != run.CommitSha ||
                 await db.DeliveryValidations.AnyAsync(v => v.BuildId == build.Id && v.Status != "Passed", ct))
-            { run.Status = "Failed"; run.Diagnostic = $"Build {build.Id} ended with {build.Status}. Review its validations and diagnostics."; }
+            {
+                run.Status = "Failed";
+                run.Diagnostic = build.FailureCode switch
+                {
+                    "software-source-unavailable" => "Check repository access and the pinned dependency lockfiles before retrying.",
+                    "npm-approval-required" => "Review the locked npm packages to resume this build.",
+                    "build-authorization-interrupted" => "Build authorization was interrupted. Check pipeline access and retry the build.",
+                    _ => $"Build {build.Id} ended with {build.Status}. Review its validations and diagnostics."
+                };
+            }
             else
             {
                 if (p.WebRoot != null)
@@ -185,12 +292,20 @@ public sealed partial class DeliveryEvidenceCapabilityHandler
         }
         catch (Exception e) when (e is InvalidDataException or ArgumentException or UnauthorizedAccessException or InvalidOperationException or JsonException)
         {
+            if (p.Engine == ProjectPipelines.RepositoryEngine && run.BuildId is Guid build &&
+                !await db.Set<ProjectBuildAttempt>().AnyAsync(x => x.Id == build && x.RunId == run.Id, ct))
+                run.BuildId = null;
             db.ChangeTracker.Clear();
             db.Attach(run);
             db.Entry(run).Property(r => r.BuildId).IsModified = true;
             run.Status = "Blocked";
             run.Diagnostic = e.Message[..Math.Min(e.Message.Length, 512)];
         }
+        await FinishPipelineAsync(project, p, run, now, ct);
+    }
+
+    private async Task FinishPipelineAsync(Workstream project, ProjectPipeline p, PipelineRun run, DateTimeOffset now, CancellationToken ct)
+    {
         run.Revision++;
         if (run.Status != "Building")
         {

@@ -10,6 +10,8 @@ using CSweet.Domain.Core;
 using CSweet.Domain.Setup;
 using CSweet.Infrastructure.Compute;
 using CSweet.Infrastructure.Persistence;
+using CSweet.Infrastructure.WorkManagement;
+using CSweet.WorkManagement.Contracts;
 using CSweet.Infrastructure.Setup;
 using Microsoft.EntityFrameworkCore;
 
@@ -121,11 +123,32 @@ public sealed partial class AgentRuntimeManagerTests
     public Task Mac_office_claims_an_arm64_workspace_after_replayed_availability()
         => VerifyHiredOfficePlacementAsync(new ComputeBrokerTests.Fixture(), architecture: "arm64");
 
+    private static async Task<Guid> RegisterWorkspaceImageAsync(ComputeBrokerTests.Fixture fixture)
+    {
+        var owner = await ComputeSoftwareTests.AddOwnerAsync(fixture);
+        await new ComputeRegistry(fixture.Db, TimeProvider.System, new AuditExecutionContextAccessor())
+            .PutInventoryAsync(fixture.Organization, "sha256:" + new string('a', 64),
+                [new SoftwareItem("tool", "docker", "1", "guest:/usr/bin/docker", new string('d', 64), "Workspace")], default);
+        return owner;
+    }
+
+    private static async Task ApproveWorkspaceAsync(CSweetDbContext db, ComputeBrokerTests.Fixture fixture, Guid owner)
+    {
+        var reviews = new SoftwareReviews(db, fixture.Organization, fixture.Workstream, DateTimeOffset.UtcNow);
+        var queue = (await reviews.ReadAsync(null, default)).Reviews.Items;
+        Assert.Equal(2, queue.Length);
+        Assert.All(queue, item => { Assert.Equal("Pending", item.State); Assert.Null(item.Reviewer); });
+        Assert.Contains(queue, item => item.Item.Source == "guest:/usr/bin/docker");
+        await reviews.DecideAsync(owner, null, new(queue.Select(item => new SoftwareChoice(item.Id, item.Revision)).ToArray(),
+            "Approved", "Approve the exact workspace image and tool for this project"), default);
+    }
+
     internal static async Task<Guid?> VerifyHiredOfficePlacementAsync(ComputeBrokerTests.Fixture storage,
         Func<ICSweetAgent>? createEmployee = null, Action<AgentTestRuntime>? configurePlatform = null, string architecture = "x64")
     {
         await using var fixture = storage;
-        await fixture.SeedAsync();
+        await fixture.SeedAsync(false);
+        var reviewer = await RegisterWorkspaceImageAsync(fixture);
         using var nodeKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         var clock = TimeProvider.System;
         var now = clock.GetUtcNow();
@@ -224,6 +247,12 @@ public sealed partial class AgentRuntimeManagerTests
             var authorizer = new ComputeDispatchAuthorizer(restarted, broker, signer, clock);
             Assert.Null(await authorizer.ClaimAsync(op.Id, default));
             Assert.Null(await authorizer.ClaimOfficeWorkAsync(Guid.NewGuid(), signer, default));
+            if (delivery == 0)
+            {
+                Assert.Equal(ComputeSoftware.Pending, op.FailureCode);
+                Assert.Null(await authorizer.ClaimOfficeWorkAsync(office.Id, signer, default));
+                await ApproveWorkspaceAsync(restarted, fixture, reviewer);
+            }
             var packet = await authorizer.ClaimOfficeWorkAsync(office.Id, signer, default);
             Assert.Equal(delivery == 0, packet is not null);
             var claim = Assert.Single(signer.Claims);
@@ -291,8 +320,12 @@ public sealed partial class AgentRuntimeManagerTests
     {
         await using var first = new ComputeBrokerTests.Fixture();
         await using var second = new ComputeBrokerTests.Fixture(first.Options);
-        await first.SeedAsync();
-        await second.SeedAsync();
+        await first.SeedAsync(false);
+        await second.SeedAsync(false);
+        var reviewers = new Dictionary<Guid, Guid> {
+            [first.Organization] = await RegisterWorkspaceImageAsync(first),
+            [second.Organization] = await RegisterWorkspaceImageAsync(second)
+        };
         var db = first.Db;
         var now = DateTimeOffset.UtcNow;
         using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
@@ -369,8 +402,13 @@ public sealed partial class AgentRuntimeManagerTests
                 var host = new AgentTestHost(worker, platform, businessId: session.BusinessId, installationId: session.InstallationId);
                 var result = await host.DeliverEventAsync("com.csweet.compute.available.v1", new { workstreamId = owner.Workstream }, eventId);
                 Assert.True(result.Succeeded, result.Error);
-                var packet = await new ComputeDispatchAuthorizer(restarted, broker, signer, TimeProvider.System)
-                    .ClaimOfficeWorkAsync(office.Id, signer, default);
+                var authorizer = new ComputeDispatchAuthorizer(restarted, broker, signer, TimeProvider.System);
+                if (pass == 0)
+                {
+                    Assert.Null(await authorizer.ClaimOfficeWorkAsync(office.Id, signer, default));
+                    await ApproveWorkspaceAsync(restarted, owner, reviewers[owner.Organization]);
+                }
+                var packet = await authorizer.ClaimOfficeWorkAsync(office.Id, signer, default);
                 Assert.Equal(pass == 0, packet != null);
                 if (packet is not null)
                 {

@@ -425,6 +425,7 @@ public sealed partial class ExecutionWorkloadOrchestratorTests
         node.Providers.Single().SupportsToolchainBuildWorkloads = false;
         var runtimeId = Guid.NewGuid();
         var deliveryBuildId = Guid.NewGuid();
+        await SeedSoftwareAsync(db, deliveryBuildId);
         db.AddRange(pool, node, new AgentRuntimeInstance
         {
             Id = runtimeId,
@@ -452,6 +453,47 @@ public sealed partial class ExecutionWorkloadOrchestratorTests
         Assert.Equal(runtimeId, assignment.AgentRuntimeInstanceId);
         Assert.Equal(deliveryBuildId, assignment.DeliveryBuildId);
         Assert.Equal(node.Id, assignment.ExecutionNodeId);
+        Assert.Single(await scheduler.GetNodeAssignmentsAsync(node.Id, node.SessionEpoch));
+        Assert.True(await scheduler.RenewLeaseAsync(node.Id, assignment.Id, assignment.FencingEpoch));
+        var grant = await scheduler.IssueArtifactReadGrantAsync(node.Id, assignment.Id, assignment.FencingEpoch);
+        Assert.NotNull(grant);
+        (await db.Set<CSweet.Domain.WorkManagement.ProjectSoftware>().FirstAsync()).State = "Revoked";
+        await db.SaveChangesAsync();
+        Assert.Empty(await scheduler.GetNodeAssignmentsAsync(node.Id, node.SessionEpoch));
+        Assert.False(await scheduler.RenewLeaseAsync(node.Id, assignment.Id, assignment.FencingEpoch));
+        Assert.Null(await scheduler.IssueArtifactReadGrantAsync(node.Id, assignment.Id, assignment.FencingEpoch));
+        Assert.False(await new ExecutionArtifactGrantLeaseService(db, new MutableTimeProvider(Now))
+            .ClaimAsync(node.Id, assignment.Id, assignment.FencingEpoch, Evidence, assignment.AssignmentTokenHash,
+                new string('d', 64), default));
+    }
+
+    [Fact]
+    public async Task BlockedPipelineCannotTakeAnOfficeSlotFromAnEligibleBuild()
+    {
+        await using var db = CreateDb();
+        var pool = Pool();
+        var node = Node(pool, Guid.NewGuid());
+        node.MaximumConcurrentWorkloads = 1;
+        db.AddRange(pool, node);
+        var scheduler = new ExecutionWorkloadOrchestrator(db, new MutableTimeProvider(Now));
+        var blocked = Guid.NewGuid();
+        var eligible = Guid.NewGuid();
+        foreach (var id in new[] { blocked, eligible })
+        {
+            if (id == eligible) await SeedSoftwareAsync(db, id);
+            else db.Add(new DeliveryBuildRecord { Id = id, IdempotencyKey = "pipeline:old" });
+            if (id == blocked) db.Add(new CSweet.Domain.WorkManagement.PipelineRun
+                { Id = Guid.NewGuid(), BuildId = blocked, Status = "Blocked" });
+            await db.SaveChangesAsync();
+            await scheduler.SubmitAsync(new ExecutionWorkloadRequest(
+                ExecutionWorkloadKind.ToolchainBuild, null, Guid.NewGuid(), pool.Id, "business-a", null,
+                Digest, Evidence, 2, 2048, 4096, "{\"kind\":\"toolchainBuild\"}", DeliveryBuildId: id));
+        }
+        Assert.Equal(1, await scheduler.AssignPendingAsync());
+        Assert.Equal(eligible, (await db.ExecutionWorkloadAssignments.SingleAsync(a =>
+            a.Status == ExecutionAssignmentStatus.Assigned)).DeliveryBuildId);
+        Assert.Equal(blocked, (await db.ExecutionWorkloadAssignments.SingleAsync(a =>
+            a.Status == ExecutionAssignmentStatus.Pending)).DeliveryBuildId);
     }
 
     [Fact]
@@ -574,6 +616,19 @@ public sealed partial class ExecutionWorkloadOrchestratorTests
     private static ExecutionWorkloadRequest Request(Guid buildId, Guid poolId) => new(
         ExecutionWorkloadKind.Builder, buildId, null, poolId, null, null, Digest, null,
         1, 512, 1024, "{\"kind\":\"builder\"}");
+
+    private static async Task SeedSoftwareAsync(CSweetDbContext db, Guid id)
+    {
+        var build = new DeliveryBuildRecord { Id = id, OrganizationId = Guid.NewGuid(), WorkstreamId = Guid.NewGuid(),
+            ProviderInstallationId = Guid.NewGuid(), RecipeKey = "build", IdempotencyKey = "standalone" };
+        var tool = new W.SoftwareItem("tool", "compiler", "1", "guest:/bin/cc", new string('c', 64), "Compile");
+        db.AddRange(build, new CSweet.Domain.Compute.ComputeImageInventory { OrganizationId = build.OrganizationId,
+            ImageDigest = Digest, ItemsJson = System.Text.Json.JsonSerializer.Serialize(new[] { tool }, CSweet.Compute.Contracts.ComputeProtocol.Json) });
+        await db.SaveChangesAsync();
+        await Infrastructure.Compute.ComputeSoftware.LegacyAsync(db, build, Digest, Evidence, Now, true, default);
+        foreach (var entry in db.Set<CSweet.Domain.WorkManagement.ProjectSoftware>().Local) entry.State = "Approved";
+        await db.SaveChangesAsync();
+    }
 
     private const string Digest = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     private const string Evidence = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";

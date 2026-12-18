@@ -10,7 +10,7 @@
 @inject IAppLocalizer L
 @inject UserTime Time
 
-<ProjectPipelinesPanel OrganizationId="OrganizationId" ProjectId="ProjectId" Owner="_isOwner" />
+<ProjectPipelinesPanel OrganizationId="OrganizationId" ProjectId="ProjectId" Owner="_isOwner" RefreshVersion="_pipelineRefresh" />
 <section class="project-releases" aria-label="@L["ProjectReleases.AriaLabel"]">
     <div class="panel-heading"><div><h2>@L["ProjectReleases.Title"]</h2><p>@L["ProjectReleases.Lead"]</p></div></div>
     @if (_error is not null) { <p role="alert" class="project-note">@_error <button type="button" disabled="@_busy" @onclick="LoadAsync">@L["Common.Retry"]</button></p> }
@@ -214,8 +214,9 @@
     private string ItemTitle(Guid? id, string fallback) => WorkResources.FirstOrDefault(x => x.Id == id)?.Title ?? fallback;
     private string PersonName(Guid? id) => _people.FirstOrDefault(x => x.Id == id)?.Name ?? (id.HasValue ? L["ProjectReleases.Owner.AssignedEmployee"] : L["ProjectReleases.Owner.Unassigned"]);
     protected override void OnInitialized() { Realtime.EventReceived += OnRealtime; Realtime.Reconnected += OnReconnect; }
-    private void OnRealtime(AppRealtimeEventEnvelope e) { if(e.OrganizationId == OrganizationId && e.EventType == AppRealtimeEvents.WorkDeliveryChanged) _ = InvokeAsync(async () => { await LoadAsync(); StateHasChanged(); }); }
-    private void OnReconnect() => _ = InvokeAsync(async () => { await LoadAsync(); StateHasChanged(); });
+    private int _pipelineRefresh;
+    private void OnRealtime(AppRealtimeEventEnvelope e) { if(e.OrganizationId == OrganizationId && e.EventType == AppRealtimeEvents.WorkDeliveryChanged) OnReconnect(); }
+    private void OnReconnect() => _ = InvokeAsync(async () => { await LoadAsync(); _pipelineRefresh++; StateHasChanged(); });
     public void Dispose() { Realtime.EventReceived -= OnRealtime; Realtime.Reconnected -= OnReconnect; }
     protected override async Task OnParametersSetAsync() { if (_loadedScope != (OrganizationId, ProjectId)) { _loadedScope = (OrganizationId, ProjectId); await LoadAsync(); } }
     private async Task LoadAsync()

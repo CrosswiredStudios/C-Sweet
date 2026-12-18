@@ -49,9 +49,9 @@ public sealed class ComputeDispatchTests
             var registry = new ComputeRegistry(db, Time, new AuditExecutionContextAccessor());
             return new(db, new ComputeBroker(db, registry, Time, Broker.Ledger), Signing, Time);
         }
-        public async Task InitializeAsync()
+        public async Task InitializeAsync(bool softwareApproved = true)
         {
-            await Broker.SeedAsync(); await Broker.Send();
+            await Broker.SeedAsync(softwareApproved); await Broker.Send();
             var environment = await Broker.Db.ComputeEnvironments.SingleAsync();
             var registry = new ComputeRegistry(Broker.Db, Time, new AuditExecutionContextAccessor());
             await registry.PutNodeAsync(Broker.Organization, environment.ProviderNodeId!.Value, 0, "Test node", environment.ProviderId!, "test-key",

@@ -10,6 +10,16 @@ public sealed partial class WorkDeliveryService
         IReadOnlyList<Guid> ids, bool complete, CancellationToken ct)
     {
         var candidate = Candidate(execution)!;
+        var branches = Branches(plan).Where(x => x.Scope == execution.Scope && x.ItemId == execution.WorkItemId).ToArray();
+        if (branches.Any(x => x.ReadinessMode == "repository-build"))
+        {
+            if (branches is not [{ Build: null }] || candidate.Repositories.Count != 1 || ids.Count != 1 ||
+                await RepositoryBuild.ReleaseAsync(db, plan.OrganizationId, plan.WorkstreamId, execution.Id, ct) is not { } receipt ||
+                ids[0] != receipt.BuildId || receipt.RepositoryId != branches[0].RepositoryId ||
+                receipt.RepositoryId != candidate.Repositories[0].RepositoryId || receipt.Commit != candidate.Repositories[0].CandidateCommitSha)
+                throw new InvalidOperationException("The active repository pipeline must cover the exact candidate and all outputs.");
+            return;
+        }
         var builds = await db.DeliveryBuilds.AsNoTracking().Where(x => x.OrganizationId == plan.OrganizationId &&
             x.WorkstreamId == plan.WorkstreamId && ids.Contains(x.Id)).ToListAsync(ct);
         if (ids.Count != candidate.Repositories.Count || builds.Count != ids.Count || ids.Distinct().Count() != ids.Count)

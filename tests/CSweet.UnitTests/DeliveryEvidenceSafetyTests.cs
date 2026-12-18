@@ -75,26 +75,43 @@ public sealed class DeliveryEvidenceSafetyTests
             handler.RequireActiveClaim(build, providerId, claimId, 4));
     }
 
-    [Fact]
-    public void AdapterOutputPolicyMustBeBoundedAndDenyEscapes()
-    {
-        const string definition = """
+    private const string AdapterDefinition = """
         {
           "key":"example.v1","version":1,"displayName":"Example",
           "requiredExecutableVersions":{"tool":"1.0"},
-          "outputPolicy":{"maximumFileCount":2,"maximumFileBytes":100,"maximumTotalBytes":150,"denySymlinks":false,"denyAbsolutePaths":true},
+          "outputPolicy":{"maximumFileCount":2,"maximumFileBytes":100,"maximumTotalBytes":150,"denySymlinks":true,"denyAbsolutePaths":true},
           "supportedContentTypes":["text/plain"],"previewModes":["download"],
           "recipes":[{"key":"example.recipe.v1","operations":["build"],"targetKeys":["test"],"configurationSchema":{"type":"object"},"requiredEnvironmentProfileKeys":["office.test.v1"],"certificationFixtures":[{"key":"fixture","resource":"fixtures/test","expectedCheckKeys":["build"]}]}]
         }
         """;
 
-        var error = Assert.Throws<ArgumentException>(() => ToolchainAdapterDefinitionValidator.Validate(
-            new PluginToolchainAdapterContribution
-            {
-                Key = "example.v1", Version = 1, DefinitionResource = "toolchains/example.v1.json"
-            }, Encoding.UTF8.GetBytes(definition)));
+    private static void ValidateAdapter(string definition) => ToolchainAdapterDefinitionValidator.Validate(
+        new PluginToolchainAdapterContribution
+            { Key = "example.v1", Version = 1, DefinitionResource = "toolchains/example.v1.json" },
+        Encoding.UTF8.GetBytes(definition));
 
+    [Fact]
+    public void AdapterOutputPolicyMustBeBoundedAndDenyEscapes()
+    {
+        var error = Assert.Throws<ArgumentException>(() =>
+            ValidateAdapter(AdapterDefinition.Replace("\"denySymlinks\":true", "\"denySymlinks\":false")));
         Assert.Contains("deny symlinks", error.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("[]", true)]
+    [InlineData("[\"Include a site manifest.\"]", true)]
+    [InlineData("null", false)]
+    [InlineData("[0]", false)]
+    [InlineData("[\" \"]", false)]
+    [InlineData("[\"x\",\"x\"]", false)]
+    public void RecipeRequirementsAreOptionalUniqueDeliverables(string? list, bool valid)
+    {
+        var json = list == null ? AdapterDefinition :
+            AdapterDefinition.Replace("\"operations\"", $"\"projectRequirements\":{list},\"operations\"");
+        if (valid) ValidateAdapter(json);
+        else Assert.Throws<ArgumentException>(() => ValidateAdapter(json));
     }
 
     [Fact]

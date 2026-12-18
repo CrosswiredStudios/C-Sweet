@@ -59,6 +59,7 @@ internal static class ComputeDispatchFence
             if (constraints?.Allows(spec, 0) != true || value!.ExpiresAt <= now ||
                 constraints.EnvironmentId is { } target && target != environment.Id) throw Denied();
         }
+        if (await ComputeSoftware.CheckAsync(db, environment, operation, now, false, token) != null) throw Denied();
         return new(proof, operation, environment, workload, dispatch, offset);
     }
 

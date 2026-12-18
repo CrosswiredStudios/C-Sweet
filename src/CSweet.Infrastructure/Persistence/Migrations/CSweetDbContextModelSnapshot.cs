@@ -1508,6 +1508,27 @@ namespace CSweet.Infrastructure.Persistence.Migrations
                     b.ToTable("ComputeEvidenceParts", (string)null);
                 });
 
+            modelBuilder.Entity("CSweet.Domain.Compute.ComputeImageInventory", b =>
+                {
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ImageDigest")
+                        .HasMaxLength(71)
+                        .HasColumnType("character varying(71)");
+
+                    b.Property<string>("ItemsJson")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset>("RegisteredAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("OrganizationId", "ImageDigest");
+
+                    b.ToTable("ComputeImageInventory");
+                });
+
             modelBuilder.Entity("CSweet.Domain.Compute.ComputeLocalSetup", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1605,18 +1626,6 @@ namespace CSweet.Infrastructure.Persistence.Migrations
                     b.HasIndex("OrganizationId");
 
                     b.ToTable("ComputeNodes", (string)null);
-                });
-
-            modelBuilder.Entity("CSweet.Domain.Compute.ComputeProjectPackages", b =>
-                {
-                    b.Property<Guid>("WorkstreamId").ValueGeneratedOnAdd().HasColumnType("uuid");
-                    b.Property<Guid>("OrganizationId").HasColumnType("uuid");
-                    b.Property<Guid>("ApprovedBy").HasColumnType("uuid");
-                    b.Property<DateTimeOffset>("UpdatedAt").HasColumnType("timestamp with time zone");
-                    b.Property<string>("PinsJson").IsRequired().HasColumnType("text");
-                    b.Property<long>("Revision").IsConcurrencyToken().HasColumnType("bigint");
-                    b.HasKey("WorkstreamId");
-                    b.ToTable("ComputeProjectPackages", (string)null);
                 });
 
             modelBuilder.Entity("CSweet.Domain.Compute.ComputeOperation", b =>
@@ -1721,6 +1730,34 @@ namespace CSweet.Infrastructure.Persistence.Migrations
                         .IsUnique();
 
                     b.ToTable("ComputeOperations", (string)null);
+                });
+
+            modelBuilder.Entity("CSweet.Domain.Compute.ComputeProjectPackages", b =>
+                {
+                    b.Property<Guid>("WorkstreamId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ApprovedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("PinsJson")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<long>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("WorkstreamId");
+
+                    b.ToTable("ComputeProjectPackages");
                 });
 
             modelBuilder.Entity("CSweet.Domain.Compute.ComputeProviderWake", b =>
@@ -4629,6 +4666,9 @@ namespace CSweet.Infrastructure.Persistence.Migrations
                     b.Property<long>("Revision")
                         .IsConcurrencyToken()
                         .HasColumnType("bigint");
+
+                    b.Property<string>("SoftwareInventoryJson")
+                        .HasColumnType("text");
 
                     b.Property<string>("SourceRevision")
                         .IsRequired()
@@ -16369,6 +16409,55 @@ namespace CSweet.Infrastructure.Persistence.Migrations
                     b.ToTable("PipelineSite");
                 });
 
+            modelBuilder.Entity("CSweet.Domain.WorkManagement.ProjectBuildAttempt", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("CompletedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Declaration")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Diagnostic")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Receipts")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<int>("Retry")
+                        .HasColumnType("integer");
+
+                    b.Property<long>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("RunId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("SourceDigest")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RunId", "Retry")
+                        .IsUnique();
+
+                    b.ToTable("ProjectBuildAttempt");
+                });
+
             modelBuilder.Entity("CSweet.Domain.WorkManagement.ProjectEnvironments", b =>
                 {
                     b.Property<Guid>("WorkstreamId")
@@ -16444,6 +16533,12 @@ namespace CSweet.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("Engine")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("text")
+                        .HasDefaultValue("Recipe");
+
                     b.Property<Guid>("InstallationId")
                         .HasColumnType("uuid");
 
@@ -16481,6 +16576,99 @@ namespace CSweet.Infrastructure.Persistence.Migrations
                         .IsUnique();
 
                     b.ToTable("ProjectPipeline");
+                });
+
+            modelBuilder.Entity("CSweet.Domain.WorkManagement.ProjectSoftware", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("DecidedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Identity")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("ItemJson")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid?>("OperationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("PolicyRevision")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Reason")
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("Requester")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("Reviewer")
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("WorkstreamId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("WorkstreamId", "Identity")
+                        .IsUnique()
+                        .HasFilter("\"State\" = 'Pending'");
+
+                    b.HasIndex("OrganizationId", "State", "WorkstreamId");
+
+                    b.ToTable("ProjectSoftware");
+                });
+
+            modelBuilder.Entity("CSweet.Domain.WorkManagement.ProjectSoftwarePolicy", b =>
+                {
+                    b.Property<Guid>("WorkstreamId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("InstallationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("Libraries")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("OwnRequests")
+                        .HasColumnType("boolean");
+
+                    b.Property<long>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("Tools")
+                        .HasColumnType("boolean");
+
+                    b.HasKey("WorkstreamId");
+
+                    b.ToTable("ProjectSoftwarePolicy");
                 });
 
             modelBuilder.Entity("CSweet.Domain.WorkManagement.QualityReservation", b =>
@@ -16535,6 +16723,42 @@ namespace CSweet.Infrastructure.Persistence.Migrations
                     b.HasIndex("WorkstreamId", "Status", "CreatedAt");
 
                     b.ToTable("QualityReservation");
+                });
+
+            modelBuilder.Entity("CSweet.Domain.WorkManagement.SoftwareAudit", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ActorId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("At")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("Revision")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Snapshot")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("SubjectId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("WorkstreamId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SubjectId", "Revision")
+                        .IsUnique();
+
+                    b.ToTable("SoftwareAudit");
                 });
 
             modelBuilder.Entity("CSweet.Domain.WorkManagement.TrackedDelegation", b =>

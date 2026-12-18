@@ -1,0 +1,132 @@
+@using CSweet.WorkManagement.Contracts
+@inject HttpClient Http
+
+<section aria-label="Tool and library approvals" class="panel" style="overflow-wrap:anywhere">
+    <h3>Tools and libraries</h3>
+    @if (_error != null) { <p role="alert">@_error</p> }
+    <MudButton Disabled="_busy" OnClick="Reload">Refresh decisions</MudButton>
+    @if (_queue is { } queue)
+    {
+        var policy = queue.Policy;
+        var active = queue.Candidates.FirstOrDefault(x => x.InstallationId == policy.InstallationId);
+        @if (active == null || policy.ExpiresAt <= DateTimeOffset.UtcNow)
+        {
+            <p><strong>Ask me</strong> · You review new tools and libraries requested across this project’s compute environments.</p>
+        }
+        else
+        {
+            <p>@active.Name may decide on @(policy.Tools ? "tools" : "") @(policy.Libraries ? "libraries" : "")
+                until @policy.ExpiresAt?.ToLocalTime(). Self-approval @(policy.OwnRequests ? "allowed" : "off").</p>
+        }
+        <details>
+            <summary>Change who decides for this project</summary>
+            <label>Let an agent decide
+                <select @bind="_agent">
+                    <option value="">Ask me</option>
+                    @foreach (var person in queue.Candidates)
+                    {
+                        <option value="@person.InstallationId">@person.Name</option>
+                    }
+                </select>
+            </label>
+            @if (_agent != null)
+            {
+                <label><input type="checkbox" @bind="_tools" /> Tools</label>
+                <label><input type="checkbox" @bind="_libraries" /> Libraries</label>
+                <label><input type="checkbox" @bind="_own" /> Include this agent’s own requests</label>
+                <p>Applies to future requests from all sources for 30 days. You can revoke it at any time.</p>
+            }
+            <p>Existing decisions remain in effect until revoked.</p>
+            <MudButton Disabled="@(_busy || (_agent != null && !_tools && !_libraries))" OnClick="Save">
+                @(_agent == null ? "Confirm Ask me" : "Confirm delegation for 30 days")
+            </MudButton>
+        </details>
+        <p>@queue.Reviews.Items.Count(x => x.State == "Pending") pending on this page. Project approvals cover these exact versions and uses.</p>
+        @foreach (var item in queue.Reviews.Items)
+        {
+            <details @key="item.Id" open="@(item.State == "Pending")">
+                <summary>@item.Item.Name @item.Item.Version · @item.Item.Kind · @item.State</summary>
+                <p>@item.Item.Purpose · Requested by @(queue.Candidates.FirstOrDefault(x => x.InstallationId == item.Requester)?.Name ?? item.Requester.ToString())</p>
+                @if (item.Item.DependencyPath != null) { <p>@item.Item.DependencyPath</p> }
+                <p>@item.Item.Source <code>@item.Item.Integrity</code></p>
+                @if (item.Reviewer != null) { <p>Delegated to @(active?.Name ?? item.Reviewer.ToString()). You can decide now.</p> }
+                @if (item.DecidedBy != null) { <p>@item.DecidedBy · @item.UpdatedAt.ToLocalTime() · @item.Reason</p> }
+                @if (item.State == "Pending")
+                {
+                    <label><input type="checkbox" checked="@_selected.Contains(item.Id)" @onchange="e => Select(item.Id, e.Value is true)" /> Include in decision</label>
+                    @if (item.OperationId != null) { <p>Operation @item.OperationId</p> }
+                }
+                else if (item.State is "Approved" or "Once")
+                {
+                    <MudButton Disabled="_busy" OnClick='() => Decide("Revoked", item)'>Revoke use</MudButton>
+                }
+                else
+                {
+                    <MudButton Disabled="_busy" OnClick='() => Decide("Reopen", item)'>Reopen for my review</MudButton>
+                }
+            </details>
+        }
+        <label>Decision note <input maxlength="512" @bind="_reason" /></label>
+        @if (queue.Reviews.Items.Any(x => x.State == "Pending"))
+        {
+            <MudButton Disabled="_busy" OnClick="SelectPage">Select pending on this page</MudButton>
+            <MudButton Disabled="@(_busy || _selected.Count == 0)" OnClick='() => Decide("Approved")'>Approve @_selected.Count for project</MudButton>
+            <MudButton Disabled="@(_busy || _selected.Count == 0 || queue.Reviews.Items.Any(x => _selected.Contains(x.Id) && x.OperationId == null))"
+                OnClick='() => Decide("Once")'>Approve once</MudButton>
+            <MudButton Disabled="@(_busy || _selected.Count == 0)" OnClick='() => Decide("Declined")'>Decline</MudButton>
+            <MudButton Disabled="@(_busy || _selected.Count == 0)" OnClick='() => Decide("Alternatives")'>Request alternatives</MudButton>
+        }
+        @if (queue.Reviews.Next != null)
+        {
+            <MudButton Disabled="_busy" OnClick="Next">Next page</MudButton>
+        }
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public string Api { get; set; } = "";
+    private SoftwareQueue? _queue;
+    private readonly HashSet<Guid> _selected = [];
+    private Guid? _agent;
+    private string _reason = "";
+    private string? _error;
+    private bool _busy, _tools, _libraries, _own;
+    protected override Task OnInitializedAsync() => Reload();
+    private Task Reload() => Load();
+    private Task Next() => Load(_queue?.Reviews.Next);
+    private void Select(Guid id, bool value) { if (value) _selected.Add(id); else _selected.Remove(id); }
+    private void SelectPage() { foreach (var row in _queue!.Reviews.Items.Where(x => x.State == "Pending")) _selected.Add(row.Id); }
+    private Task Save() => Load(action: "policy", body: new SoftwareDelegation(_queue!.Policy.Revision, _agent,
+        _tools, _libraries, _own, _agent.HasValue ? DateTimeOffset.UtcNow.AddDays(30) : null));
+    private Task Decide(string action, SoftwareReview? single = null)
+    {
+        var choices = _queue!.Reviews.Items.Where(x => single == null ? _selected.Contains(x.Id) : single.Id == x.Id)
+            .Select(x => new SoftwareChoice(x.Id, x.Revision)).ToArray();
+        return Load(action: "decide", body: new SoftwareDecision(choices, action,
+            string.IsNullOrWhiteSpace(_reason) ? action : _reason));
+    }
+    private async Task Load(Guid? cursor = null, string? action = null, object? body = null)
+    {
+        if (_busy) return;
+        _busy = true;
+        _error = null;
+        _selected.Clear();
+        try
+        {
+            if (action != null)
+            {
+                using var response = await Http.PostAsJsonAsync($"{Api}/software/{action}", body);
+                response.EnsureSuccessStatusCode();
+            }
+            _queue = await Http.GetFromJsonAsync<SoftwareQueue>(cursor == null ? $"{Api}/software" : $"{Api}/software?after={cursor}");
+            _agent = _queue?.Policy.InstallationId;
+            _tools = _queue?.Policy.Tools == true;
+            _libraries = _queue?.Policy.Libraries == true;
+            _own = _queue?.Policy.OwnRequests == true;
+            _reason = "";
+        }
+        catch (Exception e) when (e is HttpRequestException or System.Text.Json.JsonException or TaskCanceledException)
+        { _error = "Could not confirm current software decisions. Refresh before trying again."; }
+        finally { _busy = false; }
+    }
+}
