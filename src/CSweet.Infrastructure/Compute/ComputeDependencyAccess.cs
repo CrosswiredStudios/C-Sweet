@@ -98,6 +98,8 @@ public sealed class ComputeDependencyAccess(CSweetDbContext db, ComputeProviderW
             var specification = JsonSerializer.Deserialize<ComputeSpecification>(environment.SpecificationJson, ComputeProtocol.Json)!;
             var workload = JsonSerializer.Deserialize<ComputeWorkload>(operation.WorkloadJson!, ComputeProtocol.Json)!.Validate(specification.OperatingSystem);
             if (workload.NodeDependencies is null) return new(id, false);
+            if (await ComputeSoftware.CheckAsync(db, environment, operation, clock.GetUtcNow(), false, token) != null)
+                return new(id, false);
             var evidence = JsonSerializer.Deserialize<ComputeActionAuthorization[]>(operation.AuthorityJson, ComputeProtocol.Json)!;
             if (evidence.Length != 2 || !evidence.Select(x => x.Action).ToHashSet().SetEquals(workload.RequiredActions)) return new(id, false);
             var current = await broker.GrantsAsync(environment.OrganizationId, environment.InstallationId, environment.WorkstreamId, token);

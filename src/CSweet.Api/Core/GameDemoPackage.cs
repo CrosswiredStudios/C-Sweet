@@ -32,7 +32,48 @@ internal static class GameDemoPackage
             return Results.Forbid();
         var build = await db.DeliveryBuilds.AsNoTracking().SingleOrDefaultAsync(x => x.OrganizationId == organizationId &&
             x.WorkstreamId == workstreamId && x.Id == buildId && x.Status == DeliveryBuildStatuses.Succeeded, token);
-        if (build is null) return Results.NotFound();
+        if (build is null)
+        {
+            var record = await (from attempt in db.Set<CSweet.Domain.WorkManagement.ProjectBuildAttempt>()
+                join run in db.Set<CSweet.Domain.WorkManagement.PipelineRun>() on attempt.RunId equals run.Id
+                join p in db.Set<CSweet.Domain.WorkManagement.ProjectPipeline>() on run.PipelineId equals p.Id
+                where attempt.Id == buildId && attempt.Status == "Succeeded" && run.BuildId == buildId &&
+                    run.Status == "Succeeded" && run.WorkstreamId == workstreamId && p.OrganizationId == organizationId &&
+                    p.WorkstreamId == workstreamId && p.Engine == ProjectPipelines.RepositoryEngine
+                select new { p.RepositoryId, attempt.Receipts }).SingleOrDefaultAsync(token);
+            if (record == null || !await RepositoryBuild.CanAccessAsync(db, organizationId, workstreamId, buildId, token) ||
+                !await ProjectPipelines.RepositoryAllowedAsync(db, organizationId, workstreamId, record.RepositoryId, token))
+                return Results.NotFound();
+            http.Response.Headers.CacheControl = "private, no-store";
+            if (http.Request.Query["outputs"] == "true")
+            {
+                using var receipt = JsonDocument.Parse(record.Receipts);
+                var files = receipt.RootElement.GetProperty("downloads");
+                if (files.GetArrayLength() != 0)
+                {
+                    using var buffer = new MemoryStream();
+                    using (var zip = new ZipArchive(buffer, ZipArchiveMode.Create, true))
+                    foreach (var file in files.EnumerateArray())
+                    {
+                        var key = file.GetProperty("key").GetGuid();
+                        var data = await db.Set<CSweet.Domain.WorkManagement.PipelineSite>().AsNoTracking()
+                            .SingleAsync(x => x.BuildId == key, token);
+                        if (Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(data.Content)) !=
+                            file.GetProperty("sha").GetString()) return Results.Conflict();
+                        await using var entry = zip.CreateEntry(file.GetProperty("id").GetString()!).Open();
+                        await entry.WriteAsync(data.Content, token);
+                    }
+                    return Results.File(buffer.ToArray(), "application/zip", $"outputs-{buildId:N}.zip");
+                }
+            }
+            var package = await db.Set<CSweet.Domain.WorkManagement.PipelineSite>().AsNoTracking()
+                .SingleOrDefaultAsync(x => x.BuildId == buildId, token);
+            if (package == null) return Results.NotFound();
+            if (Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(package.Content)) != package.Sha256)
+                return Results.Conflict();
+            http.Response.Headers.ETag = $"\"{package.Sha256}\"";
+            return Results.File(package.Content, "application/zip", $"demo-{buildId:N}.zip");
+        }
         var site = await db.Set<CSweet.Domain.WorkManagement.PipelineSite>().AsNoTracking()
             .SingleOrDefaultAsync(x => x.BuildId == build.Id, token);
         if (site != null)

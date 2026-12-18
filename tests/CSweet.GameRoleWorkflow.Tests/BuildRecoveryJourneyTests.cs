@@ -14,6 +14,8 @@ public sealed class BuildRecoveryJourneyTests
 {
     [Theory, Trait("Category", "AgentHarness")]
     [InlineData("repair")]
+    [InlineData("repository")]
+    [InlineData("approved-task")]
     [InlineData("retry")]
     public Task FailedCandidateReachesAssignedResponderOnce(string scenario) =>
         WorkDispatchRecoveryTests.ExerciseBuildRecovery(scenario, async (name, payload, snapshot) =>

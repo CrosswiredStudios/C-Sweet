@@ -56,7 +56,8 @@ public static class PipelineAssessment
         var repo = env.AssessmentRepositoryId!.Value;
         var builder = await FindBuilderAsync(db, org, project, ct);
         var allowed = await ProjectPipelines.RepositoryAllowedAsync(db, org, project, repo, ct);
-        var catalog = await db.ToolchainInstallationEligibilities.Where(e => e.OrganizationId == org &&
+        var decisions = await CurrentDecisionsAsync(db, org, project, ct);
+        var catalog = decisions.Length == 0 ? [] : await db.ToolchainInstallationEligibilities.Where(e => e.OrganizationId == org &&
             e.RevokedAt == null && e.ExpiresAt > now && db.AgentInstallations.Any(a => a.Id == e.ProviderInstallationId &&
                 a.IsEnabled && a.SetupState == PluginSetupState.Ready && a.RevisionStatus == PluginRevisionStatus.Active))
             .OrderBy(e => e.ProviderInstallationId).ThenBy(e => e.ToolchainDefinitionId).ThenBy(e => e.CertificationRunId)
@@ -65,7 +66,6 @@ public static class PipelineAssessment
                     n.GuestImageDigest == e.EnvironmentImageDigest && n.ExecutionNode != null &&
                     n.ExecutionNode.Status == ExecutionNodeStatus.Ready && n.ExecutionNode.LastHeartbeatAt >= now.AddMinutes(-2)) })
             .ToArrayAsync(ct);
-        var decisions = await CurrentDecisionsAsync(db, org, project, ct);
         var selection = decisions.Length == 1 ? SelectedPipeline(decisions[0]) : null;
         var fingerprint = WorkDeliveryService.Digest(new { plan.Id, plan.ScopeRevision, repo, allowed,
             builder.Actor, builder.Installation, builder.Package, catalog, selection, decisions = decisions.Select(d => new { d.Id, d.Revision }) });
@@ -80,15 +80,15 @@ public static class PipelineAssessment
             env.ReadinessStatus = "NeedsOwner";
             if (!allowed) env.ReadinessAction = "Project owner must authorize the repository for the assigned team.";
             else if (builder.Installation == null)
-                env.ReadinessAction = "Project owner must assign a builder with pipeline assessment, proposal, catalog and build grants.";
-            else if (catalog.Length == 0)
+                env.ReadinessAction = "Project owner must assign a builder with pipeline assessment, proposal and build grants.";
+            else if (decisions.Length != 0 && catalog.Length == 0)
                 env.ReadinessAction = "Build owner must certify a compatible provider with available compute.";
             else
             {
                 env.ReadinessStatus = "Assessing";
                 env.ResolverId = builder.Actor;
-                env.ReadinessAction = "Assigned builder is checking certified recipes against project policy.";
-                var request = new AssessProjectPipeline(project, repo, env.AssessmentId.Value) { Selection = selection };
+                env.ReadinessAction = decisions.Length == 0 ? "Assigned builder is preparing a repository pipeline." : "Assigned builder is checking the approved recipe.";
+                var request = new AssessProjectPipeline(project, repo, env.AssessmentId.Value) { Selection = selection, Execution = decisions.Length == 0 ? new() : null };
                 // Project policy verifies the durable assessment on both enqueue and lease.
                 // The outer transaction commits the environment and the work together.
                 await db.SaveChangesAsync(ct);
@@ -217,7 +217,6 @@ public static class PipelineAssessment
                 provides.EnumerateArray().Any(p => p.TryGetProperty("name", out var name) &&
                     name.GetString() == ProjectPipelineCapabilities.Assess) &&
                 grants.Contains(ProjectPipelineCapabilities.Read) && grants.Contains(ProjectPipelineCapabilities.Propose) &&
-                grants.Contains(DeliveryEvidenceCapabilityNames.ToolchainCatalogReadV2) &&
                 grants.Contains(DeliveryEvidenceCapabilityNames.BuildRequestV2)) return (candidate.Actor, candidate.Installation, candidate.PackageVersionId);
         }
         return default;

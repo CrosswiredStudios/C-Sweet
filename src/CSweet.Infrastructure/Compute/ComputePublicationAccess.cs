@@ -26,6 +26,8 @@ public sealed class ComputePublicationAccess(CSweetDbContext db, ComputeProvider
             environment.State is not (ComputeLifecycleState.Ready or ComputeLifecycleState.Busy) || environment.TeardownConfirmedAt is not null) return new(id, false);
         try
         {
+            if (await ComputeSoftware.CheckAsync(db, environment, operation, clock.GetUtcNow(), false, token) != null)
+                return new(id, false);
             var evidence = JsonSerializer.Deserialize<ComputeActionAuthorization[]>(operation.AuthorityJson, ComputeProtocol.Json);
             var specification = JsonSerializer.Deserialize<ComputeSpecification>(environment.SpecificationJson, ComputeProtocol.Json)!;
             var required = new[] { InfrastructureActions.Inbound, InfrastructureActions.PublishPort }

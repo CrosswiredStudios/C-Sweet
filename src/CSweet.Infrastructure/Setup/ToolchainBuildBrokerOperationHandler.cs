@@ -45,8 +45,18 @@ internal sealed class ToolchainBuildBrokerOperationHandler(
                 fetch.MaximumBytes is < 1 or > MaximumFetchBytes ||
                 !workload.AllowedDependencyRegistryHosts.Contains("registry.npmjs.org", StringComparer.Ordinal))
                 throw new UnauthorizedAccessException("This workload cannot restore packages.");
-            var bytes = await packages.GetAsync(fetch.Url, trustedSource.Archive, cancellationToken);
-            if (bytes == null) return Result(403, ReadOnlyMemory<byte>.Empty, true, null);
+            byte[]? bytes;
+            try { bytes = await packages.GetAsync(fetch.Url, trustedSource.Archive, cancellationToken); }
+            catch (BuildPackageRestore.AuthorizationInterruptedException)
+            {
+                return Result(409, ReadOnlyMemory<byte>.Empty, true, null);
+            }
+            if (bytes == null)
+                return new BrokerOperationResult(403, new Dictionary<string, string>
+                {
+                    ["X-CSweet-Complete"] = "true",
+                    ["X-CSweet-Package-Approval"] = "required"
+                }, ReadOnlyMemory<byte>.Empty);
             if (fetch.Offset >= bytes.Length) throw new InvalidDataException("Invalid npm transfer offset.");
             var size = Math.Min(bytes.Length - (int)fetch.Offset, fetch.MaximumBytes);
             return Result(200, bytes.AsMemory((int)fetch.Offset, size), fetch.Offset + size == bytes.Length, "application/octet-stream");

@@ -1,0 +1,131 @@
+@inject HttpClient Http
+
+<section class="package-review" aria-label="Build package access" aria-busy="@(_busy ? "true" : "false")">
+    @if (_saved)
+    {
+        <p role="status">Builds requeued. QA will resume when the builds pass.</p>
+    }
+    else if (_problem != null)
+    {
+        <p role="alert">@_problem</p>
+        <MudButton OnClick="ReloadAsync" Disabled="_busy" Color="Color.Primary" Variant="Variant.Outlined">Refresh review</MudButton>
+    }
+    else if (_review is { } review)
+    {
+        var count = review.Packages.Length;
+        var builds = review.Commits.Length;
+        <div class="package-heading">
+            <strong>@(count == 0 ? "All locked packages are approved" : count == 1 ? "1 new npm package" : $"{count} new npm packages")</strong>
+            <span>@builds QA @(builds == 1 ? "build" : "builds") waiting</span>
+        </div>
+        <div class="metadata">
+            @if (review.LockedPackageCount > 0) { <span>@review.LockedPackageCount locked in total</span> }
+            @if (review.ProviderVersion != null) { <span>Node provider @review.ProviderVersion</span> }
+            @foreach (var commit in review.Commits.Distinct())
+            {
+                <code title="@commit">@commit[..Math.Min(12, commit.Length)]</code>
+            }
+        </div>
+        @if (count > 0)
+        {
+            <p>Allow this project’s builds and Compute workspaces to download only the listed files from npm. Each file must match its SHA-512 hash. You can revoke access in <a href="@($"/organizations/{OrganizationId}/compute")">Compute</a>.</p>
+            <details>
+                <summary>View @count @(count == 1 ? "package" : "packages") and SHA-512 hashes</summary>
+                <ul tabindex="0" aria-label="Exact packages">
+                    @foreach (var pin in review.Packages)
+                    {
+                        <li><strong>@pin.Url</strong><code>@pin.Integrity</code></li>
+                    }
+                </ul>
+            </details>
+        }
+        else
+        {
+            <p>Retry the original QA @(builds == 1 ? "build" : "builds") using existing package permissions.</p>
+        }
+        @if (review.ChangeProvider)
+        {
+            <p class="notice"><strong>Provider change</strong> This activates a new pipeline revision with certified Node provider @review.ProviderVersion (installation @review.ProviderInstallation). The repository, recipe and target stay the same.</p>
+        }
+        @if (review.Hold != null)
+        {
+            <p class="notice" role="status">@review.Hold</p>
+        }
+        <div class="actions">
+            @if (review.Hold == null)
+            {
+                <MudButton Disabled="@(_busy || Disabled)" Variant="Variant.Filled" Color="Color.Primary" OnClick="@(() => SubmitAsync(review))">
+                    @(_busy ? "Submitting…" : review.ChangeProvider ? count > 0 ? "Approve packages and switch provider" : "Switch provider and retry" :
+                        count > 0 ? "Approve and resume builds" : builds == 1 ? "Retry build" : "Retry builds")
+                </MudButton>
+            }
+            else
+            {
+                <MudButton Disabled="@(_busy || Disabled)" OnClick="ReloadAsync" Variant="Variant.Outlined" Color="Color.Primary">Check again</MudButton>
+                <a href="/settings/toolchains">Toolchains</a>
+            }
+            @if (Review == null) { <a href="@DeliveryUrl">View delivery</a> }
+        </div>
+    }
+    else if (_busy) { <p role="status">Checking the project lockfile…</p> }
+    else { <p role="status">There’s no pending package request. Refresh to see the latest build status.</p> }
+    @if (Review == null && _review == null)
+    {
+        <a class="delivery-link" href="@DeliveryUrl">View delivery</a>
+    }
+</section>
+
+@code {
+    [Parameter] public Guid OrganizationId { get; set; }
+    [Parameter] public Guid ProjectId { get; set; }
+    [Parameter] public PipelinePackageRequest? Review { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public EventCallback RefreshRequested { get; set; }
+
+    private string Api => $"api/core/organizations/{OrganizationId}/workstreams/{ProjectId}/pipeline";
+    private string DeliveryUrl => $"/organizations/{OrganizationId}/projects/{ProjectId}?tab=delivery";
+    private PipelinePackageRequest? _review;
+    private bool _busy, _saved;
+    private string? _problem;
+
+    // Both parents key the component by scope and request. Delivery already has
+    // the review so it can suppress duplicate retry controls on the affected runs.
+    protected override Task OnInitializedAsync()
+    {
+        _review = Review;
+        return Review == null ? ReloadAsync() : Task.CompletedTask;
+    }
+
+    private async Task ReloadAsync()
+    {
+        if (_busy) return;
+        if (Review != null) { await RefreshRequested.InvokeAsync(); return; }
+        _busy = true;
+        _problem = null;
+        try { _review = await PipelinePackageRequest.ReadAsync(Http, Api); }
+        catch (Exception e) when (e is HttpRequestException or System.Text.Json.JsonException or TaskCanceledException)
+        { _problem = "Couldn’t load the current package request. Check project access and refresh."; }
+        finally { _busy = false; }
+    }
+
+    private async Task SubmitAsync(PipelinePackageRequest reviewed)
+    {
+        if (_busy || _saved || Disabled || reviewed.Hold != null || reviewed != _review) return;
+        _busy = true;
+        try
+        {
+            using var response = await Http.PostAsync($"{Api}/packages?digest={Uri.EscapeDataString(reviewed.Digest)}", null);
+            if (response.StatusCode == System.Net.HttpStatusCode.Conflict)
+                _problem = "The request changed. Refresh and review it again before approving.";
+            else
+            {
+                response.EnsureSuccessStatusCode();
+                _saved = true;
+            }
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
+        { _problem = "Couldn’t confirm the change. Check project access and refresh before trying again."; }
+        finally { _review = null; _busy = false; }
+        if (_saved) await RefreshRequested.InvokeAsync();
+    }
+}

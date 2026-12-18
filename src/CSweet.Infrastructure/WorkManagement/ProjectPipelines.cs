@@ -22,8 +22,23 @@ public static class ProjectPipelines
         WorkItemVerifications.BrowserInteraction(planning) != null ||
         planning?.Verifications?.Any(v => v.RequiredSurfaces?.Contains("packaged-site") == true) == true;
 
-    public static PipelineDefinition Definition(ProjectPipeline p) => new(p.RepositoryId, p.Revision, p.Status,
-        JsonSerializer.Deserialize<WorkDeliveryBuildSpecification>(p.Specification, JsonSerializerOptions.Web)!, p.WebRoot);
+    public const string RepositoryEngine = "RepositoryV1";
+
+    public static PipelineDefinition Definition(ProjectPipeline p) => p.Engine switch
+    {
+        "Recipe" => new(p.RepositoryId, p.Revision, p.Status,
+            JsonSerializer.Deserialize<WorkDeliveryBuildSpecification>(p.Specification, JsonSerializerOptions.Web)
+                ?? throw new InvalidDataException("Missing recipe binding."), p.WebRoot),
+        RepositoryEngine => new(p.RepositoryId, p.Revision, p.Status, null, p.WebRoot)
+        {
+            Execution = JsonSerializer.Deserialize<RepositoryExecution>(p.Specification, JsonSerializerOptions.Web)
+                ?? throw new InvalidDataException("Missing project binding.")
+        },
+        _ => throw new InvalidDataException("Unknown pipeline engine.")
+    };
+
+    public static WorkDeliveryBuildSpecification Recipe(ProjectPipeline p) =>
+        Definition(p).Build ?? throw new InvalidOperationException("This pipeline uses a repository declaration.");
 
     // The run is also the transactional dispatch outbox. Never submit an Office job inside a Git transaction.
     public static Task QueueMergeAsync(CSweetDbContext db, WorkDeliveryPlan plan, Guid repo, string commit,
@@ -58,7 +73,14 @@ public static class ProjectPipelines
             p.WorkstreamId == project && (p.Status == "Active" || p.Status == "Proposed" || p.Status == "Paused")).OrderByDescending(p => p.Revision).ToListAsync(ct);
         var env = await db.Set<ProjectEnvironments>().AsNoTracking().SingleOrDefaultAsync(e =>
             e.WorkstreamId == project && e.OrganizationId == org, ct);
-        if (env is null) return new(project, definitions.Select(Definition).ToArray(), [], null, null, null, 0);
+        WorkDeliveryBuildSpecification? planned = null;
+        if (definitions.Count == 0)
+        {
+            var decisions = await PipelineAssessment.CurrentDecisionsAsync(db, org, project, ct);
+            if (decisions.Length == 1) planned = PipelineAssessment.SelectedPipeline(decisions[0])?.Build;
+        }
+        if (env is null) return new(project, definitions.Select(Definition).ToArray(), [], null, null, null, 0)
+            { PlannedBuild = planned };
         var runs = await db.Set<PipelineRun>().AsNoTracking().Where(r => r.WorkstreamId == project)
             .OrderByDescending(r => r.CreatedAt).ThenByDescending(r => r.Id).Take(40)
             .Select(r => new PipelineRunSummary(r.Id,r.RepositoryId,r.CommitSha,r.Trigger,r.Status,r.BuildId,r.Diagnostic,r.CreatedAt)).ToListAsync(ct);
@@ -69,6 +91,7 @@ public static class ProjectPipelines
             await queue.Where(q => q.Id == env.ReservationId).Select(q => (Guid?)q.StageId).SingleOrDefaultAsync(ct),
             await queue.CountAsync(q => q.Status == "Queued", ct))
         {
+            PlannedBuild = planned,
             Readiness = definitions.Count == 0 && env.AssessmentRepositoryId is Guid repo && env.ReadinessStatus is string status
                 ? new(repo, status, env.ReadinessAction ?? "", env.ResolverId, env.AssessmentId, env.Revision) : null
         };
@@ -168,6 +191,10 @@ public static class ProjectPipelines
             return (null, "Requeued the exact QA build after correcting Office submission or private source delivery.");
         }
         if (candidate.Status != "Succeeded") return (null, candidate.Diagnostic ?? "Waiting for the exact QA build.");
+        if (pipeline.Engine == RepositoryEngine && (candidate.BuildId is not Guid ready ||
+            !await db.Set<PipelineSite>().AnyAsync(s => s.BuildId == ready, ct) ||
+            !await RepositoryBuild.CanAccessAsync(db, org, project, ready, ct)))
+            return (null, "Review the exact site output and its current software permissions.");
         if (env.ReservationId != q.Id)
         {
             if (env.ReservationId.HasValue || await reservations.Where(x => x.Status == "Queued" &&
@@ -253,7 +280,9 @@ public static class ProjectPipelines
         if (reservation.Digest != digest || reservation.DownloadedByAttempt != attempt) return false;
         var run = await (from r in db.Set<PipelineRun>() join p in db.Set<ProjectPipeline>() on r.PipelineId equals p.Id
                          where r.Id == reservation.RunId && r.Status == "Succeeded" && p.Status == "Active"
-                         select new { p.OrganizationId, p.RepositoryId }).SingleOrDefaultAsync(ct);
+                         select new { p.OrganizationId, p.RepositoryId, p.Engine, r.BuildId }).SingleOrDefaultAsync(ct);
+        if (run?.Engine == RepositoryEngine && (run.BuildId is not Guid build ||
+            !await RepositoryBuild.CanAccessAsync(db, run.OrganizationId, reservation.WorkstreamId, build, ct))) return false;
         return run != null && await GrantedAsync(db, reservation.InstallationId, run.OrganizationId, ProjectPipelineCapabilities.QaArtifact, ct) &&
             await RepositoryAllowedAsync(db, run.OrganizationId, reservation.WorkstreamId, run.RepositoryId, ct) &&
             await db.Set<ProjectEnvironments>().AnyAsync(e => e.WorkstreamId == reservation.WorkstreamId &&

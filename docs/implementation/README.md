@@ -22,6 +22,12 @@ The first production goal is not the marketplace. The first production goal is a
 
 [Project pipelines and QA deployments](./project-pipelines.md) covers setup, merge triggers, reservations, demo access, and recovery.
 
+[Agent-managed environments and build pipelines](agent-managed-builds/README.md) plans removal
+of the toolchain plugin requirement. It covers project-owned setup, generic compute jobs,
+exact-candidate review, staged migration and retirement of certified recipe dispatch.
+The [tool and library approval policy](agent-managed-builds/approvals.md) specifies
+human review by default and explicit, scoped delegation.
+
 [Autonomous company runs](autonomous-company-runs.md) explains how to resume an existing run,
 investigate stalls, verify recovery after an upgrade and assess delivery against the owner's brief.
 
@@ -132,7 +138,9 @@ cash monitoring to reconciliation and bookkeeping.
 [Books and planning](features/finance-books.md) describes the Finance workspace, specialist
 catalog, synthetic walkthrough, reporting boundaries and recovery tests.
 
-[Build provider setup](toolchain-build-setup.md) maps business-scoped toolchain installation, the administrator certification screen, exact provider/image selection and real fixture validation.
+[Build provider setup](toolchain-build-setup.md) maps the current business-scoped toolchain
+installation and certification flow. The [migration plan](agent-managed-builds/verification.md)
+describes how to preserve existing builds and reviews during its retirement.
 
 [Game studio startup recovery](game-studio-startup-recovery.md) maps Producer ownership, metadata validation, revised proposal recovery and platform token-budget configuration boundaries.
 

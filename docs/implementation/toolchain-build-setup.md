@@ -1,5 +1,9 @@
 # Build provider setup
 
+For the planned retirement of mandatory toolchain providers, see
+[agent-managed environments and build pipelines](agent-managed-builds/README.md).
+The setup steps below still apply to the current provider-based implementation.
+
 Supported Node/Phaser/Babylon requests now also use [durable resource fulfillment](resource-fulfillment.md).
 Managers approve an exact platform-prepared plan; the platform installs the published provider,
 runs certification and wakes the waiting project. `ToolchainCertificationScheduler` is shared

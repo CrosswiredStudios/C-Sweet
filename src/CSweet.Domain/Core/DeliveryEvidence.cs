@@ -62,6 +62,8 @@ public sealed class DeliveryBuildRecord
     public int? CertificationPass { get; set; }
     public string? CertificationFixtureKey { get; set; }
     public string? CertificationFixtureResource { get; set; }
+    // Exact registry dependencies resolved by Headquarters from the immutable source.
+    public string? SoftwareInventoryJson { get; set; }
     public string SourceRevision { get; set; } = string.Empty;
     public string RecipeKey { get; set; } = string.Empty;
     public string TargetKey { get; set; } = string.Empty;

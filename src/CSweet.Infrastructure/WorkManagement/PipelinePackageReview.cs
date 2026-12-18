@@ -14,6 +14,9 @@ namespace CSweet.Infrastructure.WorkManagement;
 public sealed record PipelinePackageReview(string Digest, string[] Commits, ComputeNodePackage[] Packages,
     string? ProviderVersion, Guid? ProviderInstallation, bool ChangeProvider, string? Hold)
 {
+    public int LockedPackageCount { get; init; }
+    public Guid[] RunIds { get; init; } = [];
+
     internal static IQueryable<DeliveryBuildRecord> Missing(CSweetDbContext db, Guid org) =>
         db.DeliveryBuilds.Where(b => b.OrganizationId == org && b.Status == "Failed" &&
             (b.FailureCode == "npm-approval-required" ||
@@ -30,11 +33,14 @@ public sealed record PipelinePackageReview(string Digest, string[] Commits, Comp
             ?? throw new UnauthorizedAccessException();
         var pipeline = await db.Set<ProjectPipeline>().AsTracking().SingleOrDefaultAsync(p => p.OrganizationId == org &&
             p.WorkstreamId == project && p.Status == "Active" && p.ApprovedBy != null, ct);
-        if (pipeline == null) return null;
-        var spec = ProjectPipelines.Definition(pipeline).Build;
+        if (pipeline?.Engine != "Recipe") return null;
+        var spec = ProjectPipelines.Recipe(pipeline);
         var rows = await (from run in db.Set<PipelineRun>().AsTracking()
             join build in Missing(db, org) on run.BuildId equals build.Id
-            where run.WorkstreamId == project && run.PipelineId == pipeline.Id && run.Status == "Failed" &&
+            // A provider interruption can block dispatch even when the linked build
+            // independently finishes with a terminal package failure.
+            where run.WorkstreamId == project && run.PipelineId == pipeline.Id &&
+                (run.Status == "Failed" || run.Status == "Blocked") &&
                 build.WorkstreamId == project && run.RepositoryId == pipeline.RepositoryId && build.RepositoryId == run.RepositoryId &&
                 build.SourceRevision == run.CommitSha && build.ProviderInstallationId == spec.ProviderInstallationId &&
                 build.ToolchainDefinitionId == spec.ToolchainDefinitionId && build.CertificationRunId == null &&
@@ -69,6 +75,7 @@ public sealed record PipelinePackageReview(string Digest, string[] Commits, Comp
             select new { Definition = d, e.ProviderInstallationId }).Take(16).ToListAsync(ct);
         WorkDeliveryBuildSpecification? selected = null;
         string? version = null;
+        string? providerGap = null;
         foreach (var option in options)
         {
             var def = option.Definition;
@@ -77,15 +84,21 @@ public sealed record PipelinePackageReview(string Digest, string[] Commits, Comp
                 !manifest.RootElement.GetProperty("allowedDependencyRegistryHosts").EnumerateArray()
                     .Any(h => h.GetString() == ComputeNodeDependencies.Registry)) continue;
             var next = spec with { ToolchainDefinitionId = def.Id, ProviderInstallationId = option.ProviderInstallationId };
-            if (await PipelineAuthority.ProviderGapAsync(db, org, next, now, ct, pipeline.WebRoot != null) != null) continue;
+            if (await PipelineAuthority.ProviderGapAsync(db, org, next, now, ct, pipeline.WebRoot != null) is { } gap)
+            {
+                providerGap ??= gap;
+                continue;
+            }
             version = def.ProviderPackageVersion;
             selected = next;
             break;
         }
         var change = selected != null && (selected.ToolchainDefinitionId != spec.ToolchainDefinitionId ||
             selected.ProviderInstallationId != spec.ProviderInstallationId);
-        var hold = selected == null ? "Install and certify a compatible Node provider with approved package restore." :
+        var hold = selected == null ? providerGap ?? "Install and certify a compatible Node provider with approved package restore." :
             prior.Length + additions.Length > 2048 ? "Review the project package limit in Compute." : null;
+        if (!change && hold == null)
+            hold = await PipelineAuthority.ActiveGapAsync(db, pipeline, now, ct);
         if (change && (await db.Set<QualityReservation>().AnyAsync(q => q.WorkstreamId == project && q.Status == "Reviewing", ct) ||
             await db.Set<PipelineRun>().AnyAsync(r => r.PipelineId == pipeline.Id && (r.Status == "Building" || r.Status == "Queued"), ct) ||
             await db.Set<QualityReservation>().CountAsync(q => q.WorkstreamId == project && q.Status == "Queued", ct) != rows.Count))
@@ -96,7 +109,11 @@ public sealed record PipelinePackageReview(string Digest, string[] Commits, Comp
             additions, runs = rows.Select(x => new { x.Run.Id, x.Run.Revision, x.Run.BuildId, x.Run.CommitSha })
         })));
         var review = new PipelinePackageReview(digest, rows.Select(x => x.Run.CommitSha).ToArray(), additions,
-            version, selected?.ProviderInstallationId, change, hold);
+            version, selected?.ProviderInstallationId, change, hold)
+        {
+            LockedPackageCount = pins.Count,
+            RunIds = rows.Select(x => x.Run.Id).ToArray()
+        };
         if (accept == null) return review;
         if (accept != digest || hold != null || selected == null) throw new InvalidOperationException("Refresh package review.");
 

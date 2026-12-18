@@ -927,8 +927,31 @@ public sealed partial class CSweetDbContext : IdentityDbContext<ApplicationUser,
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
+        modelBuilder.Entity<CSweet.Domain.Compute.ComputeImageInventory>(b =>
+        {
+            b.HasKey(x => new { x.OrganizationId, x.ImageDigest });
+            b.Property(x => x.ImageDigest).HasMaxLength(71);
+        });
+        modelBuilder.Entity<ProjectSoftwarePolicy>(b =>
+        {
+            b.HasKey(x => x.WorkstreamId);
+            b.Property(x => x.Revision).IsConcurrencyToken();
+        });
+        modelBuilder.Entity<ProjectSoftware>(b =>
+        {
+            b.HasIndex(x => new { x.WorkstreamId, x.Identity }).IsUnique().HasFilter("\"State\" = 'Pending'");
+            b.HasIndex(x => new { x.OrganizationId, x.State, x.WorkstreamId });
+            b.Property(x => x.Revision).IsConcurrencyToken();
+        });
+        modelBuilder.Entity<SoftwareAudit>().HasIndex(x => new { x.SubjectId, x.Revision }).IsUnique();
+        modelBuilder.Entity<ProjectBuildAttempt>(b =>
+        {
+            b.HasIndex(x => new { x.RunId, x.Retry }).IsUnique();
+            b.Property(x => x.Revision).IsConcurrencyToken();
+        });
         modelBuilder.Entity<ProjectPipeline>(b =>
         {
+            b.Property(x => x.Engine).HasDefaultValue("Recipe");
             b.HasIndex(x => new { x.WorkstreamId, x.Revision }).IsUnique();
             b.HasIndex(x => x.WorkstreamId).IsUnique().HasFilter("\"Status\" = 'Active'");
             b.Property(x => x.Status).IsConcurrencyToken();

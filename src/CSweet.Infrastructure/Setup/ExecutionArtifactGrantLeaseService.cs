@@ -30,12 +30,14 @@ public sealed class ExecutionArtifactGrantLeaseService(
                 .SingleOrDefaultAsync(cancellationToken)
             : await db.ExecutionWorkloadAssignments.SingleOrDefaultAsync(x => x.Id == assignmentId, cancellationToken);
         var now = timeProvider.GetUtcNow();
-        var authorized = assignment is not null && assignment.ExecutionNodeId == nodeId &&
+        var authorized = assignment is not null &&
+            assignment.ExecutionNodeId == nodeId &&
             assignment.FencingEpoch == fencingEpoch && assignment.LeaseExpiresAt > now &&
             assignment.ArtifactDigest == artifactDigest && assignment.AssignmentTokenHash == tokenHash &&
             assignment.ArtifactGrantConsumedAt is null &&
             (assignment.ArtifactGrantTransferHash is null || assignment.ArtifactGrantTransferHash == transferHash) &&
             assignment.ArtifactGrantInUseUntil.GetValueOrDefault() <= now &&
+            await Compute.ComputeSoftware.LeaseAllowedAsync(db, assignment, now, cancellationToken) &&
             assignment.Status is ExecutionAssignmentStatus.Assigned or
                 ExecutionAssignmentStatus.Starting or ExecutionAssignmentStatus.Running;
         if (!authorized)

@@ -13,6 +13,17 @@ public sealed partial class FreshTeamSprintJourneyTests
     [Fact, Trait("Category", "AgentHarness")]
     public Task Victor_narrows_overlapping_setup_before_Gabriels_first_admission() => FirstSubmissionAsync(false);
 
+    [Theory, Trait("Category", "AgentHarness")]
+    [InlineData("planned")]
+    [InlineData("active")]
+    [InlineData("empty")]
+    [InlineData("different-provider")]
+    public Task Selected_recipe_deliverable_reaches_one_published_ticket(string selection) =>
+        FirstSubmissionAsync(false, recipe: selection);
+
+    [NeonCascadeLiveFact, Trait("Category", "LiveModel")]
+    public Task Live_recipe_deliverable_reaches_one_published_ticket() => FirstSubmissionAsync(true, recipe: "planned");
+
     [Fact, Trait("Category", "AgentHarness")]
     public Task Reopened_review_with_a_lost_session_link_publishes_the_original_return_once() =>
         FirstSubmissionAsync(false, lostReviewLink: true);
@@ -51,7 +62,7 @@ public sealed partial class FreshTeamSprintJourneyTests
     public Task Missing_verification_input_returns_only_the_consumer_then_publishes_its_dependency() =>
         FirstSubmissionAsync(false, focusedFirst: true, missingInput: true);
 
-    private static async Task FirstSubmissionAsync(bool live, bool replayRunnerSplit = false, bool retireDuplicate = false, bool liveRetirement = false, bool focusedFirst = false, bool retainBeforeReview = false, bool laterInput = false, bool liveRouting = false, bool lostReviewLink = false, bool missingInput = false)
+    private static async Task FirstSubmissionAsync(bool live, bool replayRunnerSplit = false, bool retireDuplicate = false, bool liveRetirement = false, bool focusedFirst = false, bool retainBeforeReview = false, bool laterInput = false, bool liveRouting = false, bool lostReviewLink = false, bool missingInput = false, string? recipe = null)
     {
         string[] criteria = ["A clean checkout opens the static canvas shell in desktop Chromium.",
             "A user press produces one code-generated Web Audio tone.",
@@ -65,6 +76,9 @@ public sealed partial class FreshTeamSprintJourneyTests
         };
         await using var platform = new FreshTeamSprintPlatform();
         await platform.OpenAsync(model.Pitch);
+        const string requirement = "The static shell includes a web app manifest with a nonempty name.";
+        var expected = recipe is "planned" or "active";
+        if (recipe != null) platform.SetRecipe(recipe, requirement);
         var team = new PlanningTeam(platform, model);
         const string prefix = "CSWEET_NEON_CHECKPOINT";
         var victor = live || liveRetirement || liveRouting ? await CheckpointModelEndpoint.OpenAsync(platform.Db, platform.Victor, platform.Organization, team.ProviderId, prefix) : null;
@@ -89,7 +103,7 @@ public sealed partial class FreshTeamSprintJourneyTests
             additionalCriteria = i == 5 ? new[] { extraAudioCheck } : i == 2 ? new[] { "A controlled hit draws a visible flash." } : Array.Empty<string>(),
             browserVerification = i is 2 or 3 ? "canvas" : "page",
             interactionCriteria = i is 1 or 2 or 3 ? new[] { 0 } : Array.Empty<int>(), earlierTaskIndexes = inputs,
-            priorTaskIndexes = Array.Empty<int>(), planningCheckIndexes = Array.Empty<int>(), technicalConstraintIndexes = Array.Empty<int>()
+            priorTaskIndexes = Array.Empty<int>(), planningCheckIndexes = expected && i == 0 ? new[] { 0 } : Array.Empty<int>(), technicalConstraintIndexes = Array.Empty<int>()
         };
         static string Reply(object value) => JsonSerializer.Serialize(value, JsonSerializerOptions.Web);
         var results = live || liveRetirement ? Environment.GetEnvironmentVariable(prefix + "_RESULTS") : null;
@@ -121,6 +135,8 @@ public sealed partial class FreshTeamSprintJourneyTests
             else if (phase.StartsWith("Plan the requested Story"))
             {
                 initialDrafts++;
+                Assert.Equal(expected, messages.Any(m => m.GetProperty("text").GetString()!.Contains(requirement)));
+                Assert.DoesNotContain(messages, m => m.GetProperty("text").GetString()!.Contains("fixture-only-check"));
                 if (recorded != null) return new { text = recorded.RootElement.GetProperty("draft").GetRawText() };
                 if (live) return await Generate(victor!, "draft", request, token);
                 var tasks = new List<object> { Draft(0, []), Draft(1, [0]), Draft(2, [0]), Draft(3, [2]), Draft(4, missingInput ? [0, 3] : [0, 1, 3]) };
@@ -138,7 +154,7 @@ public sealed partial class FreshTeamSprintJourneyTests
                 if (retireDuplicate) groups = [.. groups, []];
                 answer = new { groups };
             }
-            else if (liveRetirement && phase.StartsWith("Revise only the returned tickets"))
+            else if ((liveRetirement || live && recipe != null) && phase.StartsWith("Revise only the returned tickets"))
                 return await Generate(victor!, "targeted", request, token);
             else if (focusedFirst && phase.StartsWith("Revise only the returned tickets"))
             {
@@ -191,6 +207,8 @@ public sealed partial class FreshTeamSprintJourneyTests
             if (input.TryGetProperty("provisional", out var tasks) && tasks.ValueKind == JsonValueKind.Array)
             {
                 submissions.Add(team.StoryAnswer.SessionId);
+                if (expected)
+                    Assert.Contains("[Selected build recipe sample for web] " + requirement, tasks.GetRawText());
                 if (gabriel != null && (!liveRetirement || submissions.Count == 1)) return await Generate(gabriel, "admission", request, token);
                 if (missingInput)
                 {
@@ -263,6 +281,7 @@ public sealed partial class FreshTeamSprintJourneyTests
                     payload.TryGetProperty("progressivePlanning", out var scope) &&
                     scope.TryGetProperty("previousDraft", out var previous) && previous.ValueKind == JsonValueKind.String)
                 {
+                    if (live && recipe != null) return true;
                     if (missingInput)
                     {
                         Assert.Equal(team.StoryAnswer.SessionId, previous.GetGuid());
@@ -298,7 +317,17 @@ public sealed partial class FreshTeamSprintJourneyTests
         Assert.Null(revision);
         if (laterInput && !liveRouting) Assert.Equal(2, correctedRoutes);
         Assert.True(published.Count > 0, team.BlockedCoordination ?? "No tickets published on the first submission.");
-        Assert.Equal(missingInput ? 2 : focusedFirst ? 3 : retireDuplicate ? 2 : 1, submissions.Count);
+        if (recipe != null)
+        {
+            var acceptance = published.SelectMany(task => JsonSerializer.Deserialize<WorkItemPlanningSpecification>(
+                task.PlanningSpecificationJson!, JsonSerializerOptions.Web)!.AcceptanceCriteria).ToList();
+            Assert.Equal(expected ? 1 : 0, acceptance.Count(check => check.Contains(requirement, StringComparison.Ordinal)));
+            if (expected) Assert.Contains("[Selected build recipe sample for web] " + requirement, acceptance);
+            Assert.DoesNotContain("fixture-only-check", acceptance);
+            Assert.DoesNotContain("Unselected recipe requirement", acceptance);
+        }
+        if (live && recipe != null) Assert.InRange(submissions.Count, 1, 6);
+        else Assert.Equal(missingInput ? 2 : focusedFirst ? 3 : retireDuplicate ? 2 : 1, submissions.Count);
         if (!live)
         {
             Assert.Equal(1, initialDrafts);

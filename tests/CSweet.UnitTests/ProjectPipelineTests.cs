@@ -3,6 +3,9 @@ using CSweet.Application.SourceControl;
 using CSweet.Contracts.SourceControl;
 using CSweet.Agent.SDK;
 using CSweet.Infrastructure.Setup;
+using CSweet.Infrastructure.Compute;
+using CSweet.Compute.Contracts;
+using CSweet.Domain.Compute;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using CSweet.AgentHost.Broker;
@@ -19,7 +22,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace CSweet.UnitTests;
 
-public sealed class ProjectPipelineTests
+public sealed partial class ProjectPipelineTests
 {
     private sealed class Builder : CSweetAgentBase
     {
@@ -60,6 +63,8 @@ public sealed class ProjectPipelineTests
     [InlineData("Draft")]
     [InlineData("Active")]
     [InlineData("Active", "delegated")]
+    [InlineData("Active", "delegated", "approved")]
+    [InlineData("Active", "delegated", "revoked")]
     [InlineData("Active", "reserved")]
     [InlineData("Active", "owner-stack")]
     [InlineData("Active", "expired")]
@@ -67,7 +72,8 @@ public sealed class ProjectPipelineTests
     [InlineData("Active", "changed-recipe")]
     [InlineData("Active", "changed-root")]
     [InlineData("Active", "unapproved-project")]
-    public async Task ComputePlanAdoptsOnceWithoutReplayingCompletedWork(string status, string policy = "none")
+    public async Task ComputePlanAdoptsOnceWithoutReplayingCompletedWork(string status, string policy = "none",
+        string? startup = null)
     {
         var options = new DbContextOptionsBuilder<CSweetDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString())
             .ConfigureWarnings(w => w.Ignore(InMemoryEventId.TransactionIgnoredWarning)).Options;
@@ -99,7 +105,9 @@ public sealed class ProjectPipelineTests
                             ProjectPipelineCapabilities.Read, DeliveryEvidenceCapabilityNames.ToolchainCatalogReadV2,
                             DeliveryEvidenceCapabilityNames.BuildRequestV2 }) } },
                 new AgentInstallation { Id = provider, BusinessId = org.ToString(), IsEnabled = true, SetupState = PluginSetupState.Ready, ExecutionPoolId = Guid.NewGuid(),
+                    Scope = PluginInstallationScope.Organization,
                     PackageVersion = new AgentPackageVersion { Id = Guid.NewGuid(), AgentId = "test.adapter", Version = "1.0.0",
+                        PluginKind = PluginKind.Service, Status = AgentPackageVersionStatus.Built,
                         ArtifactSignature = "test", PackageDigest = new string('a', 64), ProjectPath = "Toolchain.csproj" } },
                 new SourceControlRepository { Id = repo, OrganizationId = org, Status = SourceControlRepositoryStatus.Ready,
                     Connection = new SourceControlConnection { Id = Guid.NewGuid(), OrganizationId = org, Status = SourceControlConnectionStatus.Connected,
@@ -140,12 +148,18 @@ public sealed class ProjectPipelineTests
                     ProviderPackageVersion = "1.0.0", DefinitionJson = """
                     {"allowedDependencyRegistryHosts":["registry.npmjs.org"],"recipes":[{"key":"team.custom.v1","operations":["build"],"targetKeys":["web"],
                       "configurationSchema":{"type":"object","additionalProperties":false,"properties":{}},
+                      "projectRequirements":["Include a site manifest."],
                       "requiredEnvironmentProfileKeys":[],"certificationFixtures":[]}],"requiredExecutableVersions":{},
                       "outputPolicy":{"maximumTotalBytes":1024},"supportedContentTypes":["text/html"],"previewModes":["live-web"]}
                     """ },
                 new ToolchainInstallationEligibilityRecord { Id = Guid.NewGuid(), OrganizationId = org,
                     ProviderInstallationId = provider, ToolchainDefinitionId = definition, ExpiresAt = now.AddDays(1),
                     EnvironmentProfileKey = "linux-x64", EnvironmentImageDigest = digest });
+            if (startup != null)
+            {
+                var adapter = db.ToolchainAdapterDefinitions.Local.Single();
+                adapter.DefinitionJson = adapter.DefinitionJson.Insert(1, "\"dependencyRestore\":\"npm-pinned-v1\",");
+            }
             await db.SaveChangesAsync();
         }
         for (var i = 0; i < 2; i++)
@@ -160,6 +174,8 @@ public sealed class ProjectPipelineTests
             await worker.ReconcileAsync(default);
             var snapshot = await ProjectPipelines.ReadAsync(db, org, project, default);
             Assert.Equal("Assessing", snapshot.Readiness?.Status);
+            Assert.Equal(definition, snapshot.PlannedBuild?.ToolchainDefinitionId);
+            Assert.Equal(provider, snapshot.PlannedBuild?.ProviderInstallationId);
             Assert.Empty(snapshot.Runs);
             Assert.Empty(snapshot.Definitions);
             Assert.Equal(9, (await db.WorkDeliveryPlans.SingleAsync()).Revision);
@@ -220,6 +236,9 @@ public sealed class ProjectPipelineTests
             }
             throw new InvalidOperationException("Missing broker reply.");
         }
+        var eligible = await Invoke<IReadOnlyList<EligibleToolchainAdapter>>(DeliveryEvidenceCapabilityNames.ToolchainCatalogReadV2,
+            new ReadToolchainCatalogV2Request(RecipeKey: "team.custom.v1"));
+        Assert.Equal("Include a site manifest.", Assert.Single(Assert.Single(Assert.Single(eligible).Definition.Recipes).ProjectRequirements));
         for (var replay = 0; replay < 2; replay++)
         {
             var platform = new AgentTestRuntime()
@@ -279,6 +298,11 @@ public sealed class ProjectPipelineTests
             Assert.Equal($"https://internal-git.csweet.invalid/{repo:N}.git", workload.SourceRepository.RepositoryUrl);
             Assert.Equal(commit, workload.SourceRepository.CommitSha);
             Assert.Equal((await restarted.DeliveryBuilds.SingleAsync()).Id, workload.DeliveryBuildId);
+            if (startup != null)
+            {
+                await StartupRecoveryAsync(options, org, project, ownerId, startup == "revoked");
+                return;
+            }
             var envelope = await restarted.WorkstreamAuthorityEnvelopes.AsTracking().SingleAsync();
             envelope.HumanRequiredActionKeysJson = """["preview"]""";
             await restarted.SaveChangesAsync();
@@ -293,6 +317,24 @@ public sealed class ProjectPipelineTests
         Assert.Single(await restarted.AgentPlatformEventOutbox.Where(e => e.EventType == ProjectPipelineCapabilities.Changed).ToListAsync());
         if (policy == "delegated")
             await ReviewPinnedBuildAsync(options, ownerId, org, project, definition, provider);
+    }
+
+    private static async Task ApproveRetainedBuildAsync(CSweetDbContext db, Guid owner, DeliveryBuildRecord build,
+        ExecutionWorkloadAssignment assignment, ComputeNodePackage pin)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var tool = new SoftwareItem("tool", "node", "22", "guest:/usr/bin/node", new string('d', 64), "Build");
+        db.Add(new ComputeImageInventory { OrganizationId = build.OrganizationId, ImageDigest = assignment.GuestImageDigest,
+            ItemsJson = JsonSerializer.Serialize(new[] { tool }, ComputeProtocol.Json) });
+        await db.SaveChangesAsync();
+        Assert.Equal(ComputeSoftware.Pending, await ComputeSoftware.LegacyAsync(db, build, assignment.GuestImageDigest,
+            assignment.ArtifactDigest, now, true, default, [ComputeSoftware.Package(pin)]));
+        await db.SaveChangesAsync();
+        var reviews = new SoftwareReviews(db, build.OrganizationId, build.WorkstreamId, now);
+        var items = (await reviews.ReadAsync(null, default)).Reviews.Items.Where(x => x.State == "Pending").ToArray();
+        Assert.Equal(4, items.Length);
+        await reviews.DecideAsync(owner, null, new(items.Select(x => new SoftwareChoice(x.Id, x.Revision)).ToArray(),
+            "Approved", "Reviewed build tools and packages"), default);
     }
 
     private static async Task ReviewPinnedBuildAsync(DbContextOptions<CSweetDbContext> options, Guid ownerId, Guid org,
@@ -311,6 +353,7 @@ public sealed class ProjectPipelineTests
         await db.SaveChangesAsync();
         var card = Assert.Single(await OverviewIssueReader.PipelineAttentionAsync(db, org, ownerId, default));
         Assert.Equal("Review packages", Assert.Single(card.Actions).Label);
+        Assert.Equal(build.Id, card.PackageReviewBuildId);
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => PipelinePackageReview.ReviewAsync(db, host, org, project, Guid.NewGuid(), null, default));
         var pending = await PipelinePackageReview.ReviewAsync(db, host, org, project, user, null, default);
         Assert.NotNull(pending!.Hold);
@@ -344,9 +387,41 @@ public sealed class ProjectPipelineTests
         var resumed = await replay.DeliveryBuilds.AsTracking().SingleAsync(b => b.ToolchainDefinitionId == next);
         var assignment = await replay.ExecutionWorkloadAssignments.AsTracking().SingleAsync(a => a.DeliveryBuildId == resumed.Id);
         var pin = ready.Packages.Single();
+        var scheduler = new ExecutionWorkloadOrchestrator(replay, TimeProvider.System, host);
+        Assert.Equal(0, await scheduler.AssignPendingAsync());
+        Assert.Equal(ComputeSoftware.Pending, resumed.FailureCode);
+        Assert.Equal(ExecutionAssignmentStatus.Pending, assignment.Status);
+        Assert.Equal(0, resumed.Attempt);
+        Assert.Equal(pin, Assert.Single(JsonSerializer.Deserialize<ComputeNodePackage[]>(resumed.SoftwareInventoryJson!, ComputeProtocol.Json)!));
         Task<bool> Allowed() => BuildPackageRestore.AuthorizedAsync(replay, resumed, assignment.AgentRuntimeInstanceId!.Value,
             "sha256:" + new string('a',64), pin, default);
-        Assert.False(await Allowed());
+        await Assert.ThrowsAsync<BuildPackageRestore.AuthorizationInterruptedException>(Allowed);
+        await ApproveRetainedBuildAsync(replay, ownerId, resumed, assignment, pin);
+        Assert.Null(resumed.FailureCode);
+        var pool = new ExecutionPool { Id = assignment.ExecutionPoolId, IsEnabled = true, MaximumActiveWorkloads = 4 };
+        replay.Add(pool);
+        var providerNode = await replay.ExecutionNodeProviders.Include(x => x.ExecutionNode).AsTracking().SingleAsync();
+        var node = providerNode.ExecutionNode!;
+        node.ExecutionPool = pool;
+        node.ExecutionPoolId = pool.Id;
+        node.ApprovedAt = node.LastHeartbeatAt = DateTimeOffset.UtcNow;
+        node.CertificateExpiresAt = DateTimeOffset.UtcNow.AddDays(1);
+        node.ProtocolVersion = "1.0";
+        node.NodeVersion = "0.1.0";
+        node.AllocatableCpuCount = 8;
+        node.AllocatableMemoryMb = 16384;
+        node.AllocatableDiskMb = 65536;
+        node.MaximumConcurrentWorkloads = 4;
+        providerNode.ProviderId = "firecracker-kvm";
+        providerNode.ProviderVersion = "1.0.0";
+        providerNode.BrokerProtocolVersion = "1.0";
+        providerNode.CertifiedAt = DateTimeOffset.UtcNow.AddMinutes(-1);
+        providerNode.CertificationEvidenceDigest = "sha256:" + new string('b', 64);
+        providerNode.CertificationSuiteVersion = "production-v1";
+        await replay.SaveChangesAsync();
+        Assert.Equal(1, await scheduler.AssignPendingAsync());
+        var dispatched = JsonSerializer.Deserialize<CSweet.Office.Contracts.Workloads.ToolchainBuildWorkloadSpecification>(assignment.SpecificationJson)!;
+        Assert.Equal(resumed.Revision, dispatched.ExpectedBuildRevision);
         assignment.Status = ExecutionAssignmentStatus.Running;
         resumed.Status = "Claimed";
         resumed.LeaseExpiresAt = DateTimeOffset.UtcNow.AddMinutes(5);
@@ -367,11 +442,55 @@ public sealed class ProjectPipelineTests
         Assert.NotNull(await service.FetchAsync(pins, pin, 100, _ => Task.FromResult(true), default));
         var restore = new BuildPackageRestore(resumed.Id, (_, _) => Allowed(), service);
         Assert.Equal("package"u8.ToArray(), await restore.GetAsync(key, archive, default));
-        replay.ComputeProjectPackages.Remove(await replay.ComputeProjectPackages.SingleAsync());
+        var grant = await replay.ComputeProjectPackages.SingleAsync();
+        replay.ComputeProjectPackages.Remove(grant);
         await replay.SaveChangesAsync();
         Assert.False(await Allowed());
         Assert.Null(await restore.GetAsync(key, archive, default));
         Assert.Equal(1, downloads);
+        replay.ComputeProjectPackages.Add(grant);
+        await replay.SaveChangesAsync();
+        Assert.True(await Allowed());
+
+        // Office lost capacity mid-restore. Dispatch blocked before the build reported
+        // the failed fetch. The original QA reservation now targets this revision.
+        var reservation = await replay.Set<QualityReservation>().AsTracking().SingleAsync();
+        reservation.RunId = queued.Id;
+        queued.Status = "Blocked";
+        queued.Diagnostic = "A certified provider and existing Office build capacity are required.";
+        resumed.Status = "Failed";
+        resumed.FailureCode = "npm-approval-required";
+        var revision = (await replay.ComputeProjectPackages.SingleAsync()).Revision;
+        await replay.SaveChangesAsync();
+        await using (var fresh = new CSweetDbContext(options))
+        {
+            var retryCard = Assert.Single(await OverviewIssueReader.PipelineAttentionAsync(fresh, org, ownerId, default));
+            Assert.Equal(resumed.Id, retryCard.PackageReviewBuildId);
+            var office = await fresh.ExecutionNodeProviders.AsTracking().SingleAsync(n => n.SupportsToolchainBuildWorkloads);
+            office.IsAvailable = false;
+            await fresh.SaveChangesAsync();
+            var held = await PipelinePackageReview.ReviewAsync(fresh, host, org, project, user, null, default);
+            Assert.Contains("Office build capacity", held!.Hold);
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                PipelinePackageReview.ReviewAsync(fresh, host, org, project, user, held.Digest, default));
+            office.IsAvailable = true;
+            await fresh.SaveChangesAsync();
+            var retry = await PipelinePackageReview.ReviewAsync(fresh, host, org, project, user, null, default);
+            Assert.NotNull(retry);
+            Assert.Null(retry.Hold);
+            Assert.Empty(retry.Packages);
+            Assert.Equal(1, retry.LockedPackageCount);
+            Assert.Equal(queued.Id, Assert.Single(retry.RunIds));
+            await PipelinePackageReview.ReviewAsync(fresh, host, org, project, user, retry.Digest, default);
+            await using var redelivered = new CSweetDbContext(options);
+            Assert.Null(await PipelinePackageReview.ReviewAsync(redelivered, host, org, project, user, retry.Digest, default));
+            Assert.Equal(revision, (await redelivered.ComputeProjectPackages.SingleAsync()).Revision);
+            var requeued = await redelivered.Set<PipelineRun>().SingleAsync(r => r.Status == "Queued");
+            Assert.Equal(queued.Id, requeued.Id);
+            Assert.Equal(1, requeued.Retry);
+            Assert.Equal(requeued.Id, (await redelivered.Set<QualityReservation>().SingleAsync()).RunId);
+            Assert.Empty(await OverviewIssueReader.PipelineAttentionAsync(redelivered, org, ownerId, default));
+        }
     }
 
     private sealed class LockHost : ITrustedSourceControlHostClient

@@ -56,6 +56,16 @@ public sealed class ComputePostgresTests
             new(stored.Id, stored.Generation, InfrastructureActions.Destroy, "release"), default);
         Assert.Equal(CSweet.Domain.Compute.ComputeDesiredState.Destroyed, released.DesiredState);
     }
+    [PostgresTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task InventoryAndApprovalWakeSurviveDatabaseReconnect(bool useMigrations)
+    {
+        await using var database = new Database();
+        await database.CreateAsync(useMigrations);
+        await ComputeSoftwareTests.VerifyRecoveryAsync(database.Options());
+    }
+
     private sealed class PostgresTheoryAttribute : TheoryAttribute
     {
         public PostgresTheoryAttribute()
@@ -72,14 +82,15 @@ public sealed class ComputePostgresTests
         public DbContextOptions<CSweetDbContext> Options(params IInterceptor[] interceptors) =>
             new DbContextOptionsBuilder<CSweetDbContext>().UseNpgsql(connection.ConnectionString).AddInterceptors(interceptors).Options;
 
-        public async Task CreateAsync()
+        public async Task CreateAsync(bool useMigrations = false)
         {
             if (connection.Host is not ("127.0.0.1" or "localhost" or "::1"))
                 throw new InvalidOperationException("Compute tests require a disposable loopback PostgreSQL server.");
             connection.Database = name;
             connection.Pooling = false;
             await using var db = new CSweetDbContext(Options());
-            await db.Database.EnsureCreatedAsync();
+            if (useMigrations) await db.Database.MigrateAsync();
+            else await db.Database.EnsureCreatedAsync();
         }
 
         public async ValueTask DisposeAsync()

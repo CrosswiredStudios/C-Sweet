@@ -6,15 +6,19 @@ using CSweet.Application.Setup;
 using CSweet.Office.Contracts.Security;
 using CSweet.Office.Contracts.Workloads;
 using CSweet.Domain.Setup;
+using CSweet.Domain.WorkManagement;
 using CSweet.Infrastructure.Persistence;
+using CSweet.Infrastructure.WorkManagement;
 using Microsoft.EntityFrameworkCore;
 using W = CSweet.WorkManagement.Contracts;
+using CSweet.Infrastructure.Compute;
 
 namespace CSweet.Infrastructure.Setup;
 
 public sealed partial class ExecutionWorkloadOrchestrator(
     CSweetDbContext dbContext,
-    TimeProvider timeProvider) : IExecutionWorkloadOrchestrator
+    TimeProvider timeProvider,
+    Application.SourceControl.ITrustedSourceControlHostClient? sourceControl = null) : IExecutionWorkloadOrchestrator
 {
     private static readonly TimeSpan AssignmentLease = TimeSpan.FromSeconds(60);
     private const int MaximumAssignmentAttempts = 3;
@@ -145,6 +149,13 @@ public sealed partial class ExecutionWorkloadOrchestrator(
         var now = timeProvider.GetUtcNow();
         var pending = await dbContext.ExecutionWorkloadAssignments.AsNoTracking()
             .Where(x => x.Status == ExecutionAssignmentStatus.Pending)
+            // Park disconnected pipeline assignments before applying the page limit.
+            // Recheck live authority after locking the assignment below.
+            .Where(x => x.DeliveryBuildId == null || dbContext.DeliveryBuilds.Any(b =>
+                b.Id == x.DeliveryBuildId && b.FailureCode != ComputeSoftware.Pending &&
+                b.FailureCode != ComputeSoftware.Missing && (!b.IdempotencyKey.StartsWith("pipeline:") ||
+                    b.Status == "Queued" && b.CancelRequestedAt == null &&
+                    dbContext.Set<PipelineRun>().Any(r => r.BuildId == b.Id && r.Status == "Building"))))
             .OrderBy(x => x.QueuedAt)
             .Take(1000)
             .Select(x => new { x.Id, x.DeliveryBuildId, x.QueuedAt })
@@ -170,6 +181,7 @@ public sealed partial class ExecutionWorkloadOrchestrator(
                 if (pendingIds.Count == 100) break;
             }
         }
+        var pendingById = pending.ToDictionary(x => x.Id);
         var assigned = 0;
         var postgres = string.Equals(
             dbContext.Database.ProviderName,
@@ -177,6 +189,10 @@ public sealed partial class ExecutionWorkloadOrchestrator(
             StringComparison.Ordinal);
         foreach (var assignmentId in pendingIds)
         {
+            // Resolve private registry inputs outside the assignment lock. No source bytes reach an Office here.
+            if (pendingById[assignmentId].DeliveryBuildId is Guid pendingBuild &&
+                !await PrepareInventoryAsync(assignmentId, pendingBuild, now, cancellationToken)) continue;
+            now = timeProvider.GetUtcNow();
             await using var transaction = postgres
                 ? await dbContext.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken)
                 : null;
@@ -192,6 +208,31 @@ public sealed partial class ExecutionWorkloadOrchestrator(
                 {
                     if (transaction is not null) await transaction.CommitAsync(cancellationToken);
                     continue;
+                }
+                if (assignment.DeliveryBuildId is Guid buildId &&
+                    (await dbContext.DeliveryBuilds.AsNoTracking().SingleOrDefaultAsync(b => b.Id == buildId, cancellationToken) is not { } build ||
+                     !await PipelineBuildDispatch.CanStartAsync(dbContext, build, now, cancellationToken)))
+                {
+                    if (transaction is not null) await transaction.CommitAsync(cancellationToken);
+                    continue;
+                }
+                if (assignment.DeliveryBuildId is Guid deliveryId)
+                {
+                    var queued = await dbContext.DeliveryBuilds.AsTracking().SingleAsync(x => x.Id == deliveryId, cancellationToken);
+                    if (await ComputeSoftware.LegacyAsync(dbContext, queued, assignment.GuestImageDigest,
+                        assignment.ArtifactDigest, now, true, cancellationToken) is string hold)
+                    {
+                        queued.FailureCode = hold;
+                        queued.FailureSummary = hold == ComputeSoftware.Missing
+                            ? "Register the immutable build image inventory in host administration."
+                            : "Review project tools and libraries before assigning the build.";
+                        queued.Revision++;
+                        await dbContext.SaveChangesAsync(cancellationToken);
+                        if (transaction is not null) await transaction.CommitAsync(cancellationToken);
+                        continue;
+                    }
+                    // Software holds advance the build revision without consuming an execution attempt.
+                    RefreshBuildRevision(assignment, queued);
                 }
                 if (postgres)
                     _ = await dbContext.ExecutionPools
@@ -244,6 +285,48 @@ public sealed partial class ExecutionWorkloadOrchestrator(
         return assigned;
     }
 
+    private async Task<bool> PrepareInventoryAsync(Guid assignmentId, Guid buildId, DateTimeOffset now, CancellationToken ct)
+    {
+        var build = await dbContext.DeliveryBuilds.AsTracking().SingleOrDefaultAsync(x => x.Id == buildId, ct);
+        if (build == null || !await PipelineBuildDispatch.CanStartAsync(dbContext, build, now, ct)) return false;
+        if (build.SoftwareInventoryJson != null || build.CertificationRunId.HasValue ||
+            build.RepositoryId == Guid.Empty) return true;
+        var repository = await dbContext.SourceControlRepositories.AsNoTracking().Include(x => x.Connection)
+            .SingleOrDefaultAsync(x => x.Id == build.RepositoryId && x.OrganizationId == build.OrganizationId, ct);
+        if (repository?.IsPrivate == false) return true; // Public source has no managed registry restore.
+        try
+        {
+            if (sourceControl == null || repository == null) throw new InvalidOperationException("Build source unavailable.");
+            var snapshot = await ToolchainTrustedSource.PrepareAsync(sourceControl, repository, build, 512L * 1024 * 1024, ct);
+            build.SoftwareInventoryJson = BuildPackageRestore.Inventory(snapshot.Archive);
+            build.Revision++;
+            await dbContext.SaveChangesAsync(ct);
+            return true;
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            dbContext.ChangeTracker.Clear();
+            return false;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or InvalidDataException or ArgumentException
+            or KeyNotFoundException or JsonException or HttpRequestException or IOException)
+        {
+            // Never assign an unresolved lockfile or prevent unrelated queues from making progress.
+            var job = await dbContext.ExecutionWorkloadAssignments.AsTracking().SingleOrDefaultAsync(x =>
+                x.Id == assignmentId && x.DeliveryBuildId == buildId && x.Status == ExecutionAssignmentStatus.Pending, ct);
+            if (job == null) return false;
+            job.Status = ExecutionAssignmentStatus.Failed;
+            job.FailureCode = build.FailureCode = "software-source-unavailable";
+            job.SanitizedFailure = build.FailureSummary = "Cannot verify the pinned source and its package lock. Check repository access and exact registry pins.";
+            job.CompletedAt = build.UpdatedAt = now;
+            build.Status = W.DeliveryBuildStatuses.Failed;
+            build.Revision++;
+            try { await dbContext.SaveChangesAsync(ct); }
+            catch (DbUpdateConcurrencyException) { dbContext.ChangeTracker.Clear(); }
+            return false;
+        }
+    }
+
     public async Task<IReadOnlyList<ExecutionAssignmentLease>> GetNodeAssignmentsAsync(
         Guid nodeId,
         long sessionEpoch,
@@ -260,7 +343,11 @@ public sealed partial class ExecutionWorkloadOrchestrator(
             .Where(x => x.ExecutionNodeId == nodeId && ActiveStatuses.Contains(x.Status) && x.LeaseExpiresAt > now)
             .OrderBy(x => x.AssignedAt)
             .ToListAsync(cancellationToken);
-        return assignments.Select(x => new ExecutionAssignmentLease(
+        var allowed = new List<ExecutionWorkloadAssignment>();
+        foreach (var assignment in assignments)
+            if (await ComputeSoftware.LeaseAllowedAsync(dbContext, assignment, now, cancellationToken))
+                allowed.Add(assignment);
+        return allowed.Select(x => new ExecutionAssignmentLease(
                 x.Id, nodeId, x.FencingEpoch, x.WorkloadKind, x.ProviderId,
                 x.GuestImageDigest, x.ArtifactDigest, x.SpecificationJson,
                 AssignmentEnvelope.Digest(x.SpecificationJson), x.LeaseExpiresAt!.Value))
@@ -279,7 +366,8 @@ public sealed partial class ExecutionWorkloadOrchestrator(
             x.FencingEpoch == fencingEpoch && x.ArtifactDigest != null &&
             ActiveStatuses.Contains(x.Status) && x.LeaseExpiresAt > now,
             cancellationToken);
-        if (assignment is null) return null;
+        if (assignment is null || !await ComputeSoftware.LeaseAllowedAsync(dbContext, assignment, now, cancellationToken))
+            return null;
         var token = Base64Url(RandomNumberGenerator.GetBytes(32));
         assignment.AssignmentTokenHash = Hash(token);
         assignment.ArtifactGrantTransferHash = null;
@@ -316,7 +404,8 @@ public sealed partial class ExecutionWorkloadOrchestrator(
                 assignment.ExecutionNode.RevokedAt is not null ||
                 assignment.ExecutionNode.LastHeartbeatAt < now.Subtract(HeartbeatFreshness))
                 return false;
-            if (!await RuntimeInternetGrant.IsCurrentAsync(dbContext, assignment.SpecificationJson, cancellationToken)) return false;
+            if (!await ComputeSoftware.LeaseAllowedAsync(dbContext, assignment, now, cancellationToken) ||
+                !await RuntimeInternetGrant.IsCurrentAsync(dbContext, assignment.SpecificationJson, cancellationToken)) return false;
             assignment.LeaseExpiresAt = now.Add(AssignmentLease);
             try
             {
@@ -351,6 +440,8 @@ public sealed partial class ExecutionWorkloadOrchestrator(
                 assignment.LeaseExpiresAt <= timeProvider.GetUtcNow() || !CanTransition(assignment.Status, status))
                 return false;
             var now = timeProvider.GetUtcNow();
+            if (status == ExecutionAssignmentStatus.Running &&
+                !await ComputeSoftware.LeaseAllowedAsync(dbContext, assignment, now, cancellationToken)) return false;
             assignment.Status = status;
             if (status == ExecutionAssignmentStatus.Running) assignment.StartedAt ??= now;
             if (status is ExecutionAssignmentStatus.Completed or ExecutionAssignmentStatus.Failed or ExecutionAssignmentStatus.Cancelled)

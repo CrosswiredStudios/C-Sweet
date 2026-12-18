@@ -85,6 +85,8 @@ public sealed class ComputeDispatchAuthorizer(CSweetDbContext db, ComputeBroker 
                     if (workloadAction) {
                         if (environment.LeaseExpiresAt <= now.AddSeconds(45) || operation.WorkloadJson is null || environment.ProviderResourceId is null) throw new UnauthorizedAccessException();
                         workload = JsonSerializer.Deserialize<ComputeWorkload>(operation.WorkloadJson, ComputeBroker.Json)?.Validate(spec.OperatingSystem) ?? throw new UnauthorizedAccessException();
+                        if (!await RepositoryGuest.AuthorizedAsync(db, environment, operation, now, token))
+                            throw new UnauthorizedAccessException();
                         if ((workload.EffectiveCommand is not null || workload.EvidenceArchive is not null || workload.BuildArchive is not null) != (operation.Action == InfrastructureActions.Execute)) throw new UnauthorizedAccessException();
                     }
                     var energizing = operation.Action is InfrastructureActions.Provision or InfrastructureActions.Start or InfrastructureActions.Restart;
@@ -136,6 +138,9 @@ public sealed class ComputeDispatchAuthorizer(CSweetDbContext db, ComputeBroker 
                             authority.Add(evidence);
                         }
                     }
+                    if (await ComputeSoftware.CheckAsync(db, environment, operation, now,
+                        mode == ComputeDispatchMode.Execute, token) is string reason)
+                        return await BlockAsync(reason);
                     if (energizing)
                     {
                         if (environment.LeaseExpiresAt < expires) expires = environment.LeaseExpiresAt;

@@ -1,0 +1,279 @@
+# Using a repository build
+
+[Plan](README.md) · [Approval requirements](approvals.md) · [Verification matrix](verification.md)
+
+## What is available in source
+
+A project without a retained provider selection can use a repository pipeline with an
+empty toolchain catalog. The project team owns the declaration, commands, checks,
+software list and outputs. An owner activates the binding in **Project Delivery**.
+Activation enables the configured triggers. Software decisions and infrastructure
+permissions are independent.
+
+1. An installation with assessment, read, proposal and build capabilities can handle
+   `AssessProjectPipeline`. The SDK proposes `.csweet/pipeline.json` for a new
+   assessment. For a custom path, use `ProjectPipelineClient.ProposeAsync` with
+   `ProposeProjectPipeline.Execution` set to a `RepositoryExecution`, a null
+   `Build` and the current revision. Set the web root to the site directory,
+   use `.` to let the declaration specify it, or use null for a file-only pipeline.
+2. Commit the declaration and implementation through the normal work and review
+   process. Include setup, validation and build commands in execution order.
+   A project that already contains its deliverable can omit commands.
+3. Review the repository and binding in **Project Delivery** and select
+   **Activate pipeline**. An integration or release trigger captures an exact
+   commit. The worker validates the private source archive and declaration, checks
+   software decisions, then prepares compute if needed. It never runs project
+   commands on Headquarters.
+4. Review new items from **Overview**, **Compute** or **Project Delivery → Tools
+   and libraries**. A pending decision leaves the run waiting. An accepted decision
+   wakes the run for another permission check. Declined items stay on hold with the
+   reason. An owner can reopen them, or the team can propose an alternative.
+5. Use the run diagnostic, build ID and exact commit when investigating failures.
+   A successful static site may advance Development. QA reserves an exact candidate.
+   File outputs have authenticated download routes. Release readiness for a
+   `repository-build` branch checks the release execution and verifies the stored
+   output digests. A passing build alone cannot accept QA or publish a release.
+
+When a repository build fails before a queued QA review, `RecoverBuildAsync`
+can send the exact failure to an authorized builder. The assigned manager checks
+the recommendation against the active binding and failed commit. If authority
+and repair limits allow, the assigned author receives the original ticket with
+the diagnostic. A software approval hold never authorizes a repair or QA verdict.
+
+### A site that needs no command
+
+```json
+{
+  "version": 1,
+  "steps": [],
+  "outputs": [{"id": "demo", "kind": "static-site", "path": "public"}]
+}
+```
+
+The site directory must contain the entry point. Declare any third-party software
+even when no installation command is necessary.
+
+### A command on an isolated guest
+
+This example illustrates the shape of the declaration. Replace the example image,
+resource values and digest with those for an available image and actual executable.
+It assumes a self-contained executable in the repository.
+
+```json
+{
+  "version": 1,
+  "environment": {
+    "os": "linux",
+    "architecture": "x64",
+    "templateId": "build-linux",
+    "lifetimeSeconds": 600,
+    "resources": {"cpuCount": 2, "memoryMiB": 4096, "diskMiB": 20480}
+  },
+  "software": [{
+    "kind": "tool",
+    "name": "pack",
+    "version": "1.0.0",
+    "source": "repo:tools/pack",
+    "integrity": "<lowercase SHA-256 of tools/pack>",
+    "purpose": "Package the reviewed source"
+  }],
+  "steps": [{"id": "build", "argv": ["pack", "src", "output.zip"], "timeoutSeconds": 20}],
+  "outputs": [{"id": "package", "kind": "file", "path": "output.zip"}]
+}
+```
+
+With no bound environment, `RepositoryGuest.ExecuteAsync` asks `ComputeBroker`
+for an ephemeral, offline guest keyed to that attempt. Image placement, quotas,
+expiry and grants still apply. The building installation needs provision and
+execute capabilities and separate scoped compute grants. Existing, clean, dedicated
+guests can be bound with both `RepositoryExecution.EnvironmentId` and `Generation`.
+The generation advances with each compute operation. An expired guest needs a
+new attempt or a replacement binding. Compute reclaims guests at lease expiry.
+
+The guest must provide Python 3.11 or later at `/usr/bin/python3`, bubblewrap at
+`/usr/bin/bwrap` and working isolation namespaces. The supervisor mounts exact
+files from `repo:` or `guest:/` after digest verification. Include the loader
+and shared libraries for dynamically linked programs. No host shell or network
+download is available. The declaration allows 32 ordered steps and 16 outputs,
+including at most one site. Compute currently limits each command to 30 seconds,
+with up to 27 seconds for a project process, and 8 KiB combined captured output.
+Compressed input and output transfers are limited to 16 MiB each and consume
+multiple operations. Check lease duration for larger projects.
+
+## Software decisions
+
+* `ProjectPipelineClient.SoftwareAsync` lets an authorized installation propose
+  items before a build, read current requests in pages, or submit a delegated
+  decision. An event is a wake hint. The reviewer reads the item again.
+* **Ask me** applies to a missing policy. Only an active human owner can change
+  policy. The project control grants a named eligible installation 30 days for
+  tools, libraries or both. Its own requests require a separate checkbox.
+  This covers all sources in the selected categories. Owner-held requests stay
+  with the owner. Loss of eligibility, expiry or 24 hours without a response
+  returns a pending decision to the owner. Owners can intervene at any time.
+* Decisions bind the project, kind, name, version, source, integrity and purpose.
+  **Approve once** covers one attempt and its outputs. **Approve for project**
+  permits repeated matching uses. Ending delegation leaves existing approvals in
+  effect. Revoke individual decisions to withdraw further access. History and the
+  decision audit remain available in storage.
+* `RepositoryBuild.Inventory` includes transitive entries from npm lockfiles
+  with a packages map and exact versions, sources and integrity. It verifies
+  repository inputs before dispatch. Other software must be explicitly declared.
+  A review of a registry item does not download it or grant network access.
+
+## Compute authorization
+
+`ComputeSoftware.CheckAsync` checks the original provision receipt for a project
+environment on any provider. A renamed template cannot change the approved
+image. Provision, start, restart, direct commands, browser checks, package
+restores, build input, evidence and preview operations require current project
+decisions covering the image and every exposed item. Headquarters checks again
+at signed dispatch, on package cache hits, during mediated transfers and before
+returning results. A command must name an inventoried executable. Changed
+contents require a new image digest. Prior restore attempts count on retained
+guests because even a failed installation can leave files behind. Stop and
+destroy still require infrastructure authority and remain available during review.
+
+A host administrator registers the complete inventory with
+`PUT /api/compute/administration/{organizationId}/inventories/{digest}`, using a
+lowercase `sha256:` image digest and the following body shape. Replace the example
+with actual metadata and include all project-accessible files, including indirect
+dependencies. One inventory can contain up to 1,024 items.
+
+```json
+{
+  "enforcesImmutableInventory": true,
+  "items": [
+    {
+      "kind": "tool",
+      "name": "example",
+      "version": "1.0.0",
+      "source": "guest:/usr/bin/example",
+      "integrity": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "purpose": "Build and test project files"
+    }
+  ]
+}
+```
+
+Only attest when the trusted image and every provider serving it enforce the
+immutable set and prevent unapproved loads through writable paths, network
+downloads, installers or mounts. The registration is scoped to the organization
+and image digest. It is an operator assertion. Headquarters cannot independently
+inspect arbitrary guest files. Do not register a general-purpose image with
+unrestricted installation access. Unregistered images are held. Registration
+queues a fresh authorization check and grants no project permission.
+
+Dedicated repository guests have a narrower boundary. Only the signed supervisor
+can use their platform image. It exposes the exact declared files to project
+steps in offline namespaces and verifies their hashes. Explicitly bound existing
+guests also retain their image checks. General-purpose network, package ingress
+and execution grants remain independent of software decisions. A one-use
+decision binds to one compute operation or build attempt. Choose project approval
+to reuse the same software across multiple commands.
+
+Retained provider builds need decisions for the provider artifact, guest image
+and contents. `ExecutionWorkloadOrchestrator` reads private source lockfiles
+before assignment. It holds unapproved work without consuming a build attempt.
+Approval wakes the original assignment and the scheduler refreshes its build
+revision. Office lease delivery, renewal, artifact transfer, build claim and
+managed package fetch recheck current authority. A prior project registry grant
+alone cannot authorize execution. Certification fixtures run without project
+source. Software revocation fences subsequent operations and renewals. It cannot
+undo a command that already ran or instantly terminate a disconnected guest.
+
+## Rollout and boundaries
+
+Apply migrations `20261218191404_ProjectSoftwareAndBuilds` and
+`20261218201410_ComputeImageInventories` through the normal
+release process. Release WorkManagement.Contracts 5.22.0 before Agent.SDK and
+Agent.Testing 5.63.0. Publish Director 0.18.0, Technical Director 6.21.0,
+Build Release Engineer 3.4.0 and Producer 6.30.0. Use **Installed Agents** to
+review their capabilities and install them. Local packages are verification only.
+
+Existing provider selections, pending package decisions and historical runs stay
+on their original path. For a project such as Brickwave, finish or cancel any
+current QA review, review outstanding work and retain the original evidence.
+Have a qualified builder propose the repository binding and commit the project
+declaration. Pause the prior pipeline before activating the new revision. Pausing
+releases queued QA reservations. Recheck the release plan for explicit legacy
+recipes. A new integration needs its own verified build. No stored grant, decision,
+failed run or installed agent is rewritten during this change.
+
+Review deployment images before enabling interactive workloads or retained
+providers. For `software-inventory-required`, check the registered image digest
+and the command path. For `software-approval-required`, review exact items in
+Project Delivery. For `software-source-unavailable`, check source access and
+the pinned lockfiles before retrying. Arbitrary third-party code vendored as
+ordinary source cannot be reliably identified. Managed acquisition for other
+registries and automatic conversion of retained pipelines remain outside this
+implementation.
+
+## Reproducing the isolated build
+
+The opt-in `TechnicalDirectorBuildsAndRunsAnExecutableWithoutToolchainPlugins`
+AgentHarness case uses a disposable Linux VM in an unprivileged, offline
+container. Build the test image with Docker using the local
+`csweet-alpine-boot-diagnostics:local` base with QEMU, Linux kernel, Python,
+cpio and apt available. The image build needs package access. The test itself
+uses no network. Run from the Headquarters checkout with the normal test
+project references configured.
+
+```powershell
+Get-Content scripts/project-guest-test/Dockerfile -Raw | docker build -t csweet/project-guest-verification:local -
+$env:CSWEET_TEST_PROJECT_VM = '1'
+dotnet test tests/CSweet.GameRoleWorkflow.Tests --filter FullyQualifiedName~RepositoryGuestJourneyTests
+```
+
+The production Technical Director assessment callback proposes a repository
+pipeline with an empty toolchain catalog. A test owner activates it and approves
+the exact inventory once. The fixture uses an in-memory database, test GitHost
+and test provider transport. Headquarters signs and verifies real requests and
+receipts. The production guest supervisor runs the assembler and linker under
+bubblewrap. The test checks the returned ELF digest and executes the returned
+bytes in a new sandbox. It verifies duplicate result delivery has no effect.
+This test exercises deterministic agent behavior without model inference.
+
+## Verification on December 18, 2026
+
+Local checks used the edited sibling sources. The following scenarios exercised
+production callbacks with deterministic platform state.
+
+| AgentHarness scenario | Cases | Observed result |
+|---|---:|---|
+| `Hired_employee_replays_office_availability_and_only_the_assigned_office_claims_the_vm` | 1 | The x64 Office received one dispatch after the owner approved its image and tool. |
+| `Mac_office_claims_an_arm64_workspace_after_replayed_availability` | 1 | The Arm64 placement followed the same approval and replay rules. |
+| `Hired_employee_replays_office_placement_with_relational_capacity_and_scope_filters` | 2 | Both architectures held the dispatch through review and replayed once on PostgreSQL. |
+| `Two_businesses_lease_separate_workspaces_on_one_Office_and_share_the_disk_limit` | 2 | Separate approvals were required for each business on a shared Office in both installation modes. |
+| `Hired_developer_receives_replayed_Office_capacity_without_allocating_a_VM` | 2 | Both developer roles ignored unsolicited capacity after replay. |
+| `Victor_retries_a_pinned_restore_with_the_owners_grant_on_an_indefinite_workspace` | 4 | The Technical Director recovered the held restore under current grants. A changed package digest required a fresh decision. |
+| `QaComputeWaitShowsOneNamedOwnerCardUntilBrowserWorkspaceIsReady` | 3 | The QA workflow preserved a single actionable owner card and respected business deletion. |
+| `TechnicalDirectorBuildsAndRunsAnExecutableWithoutToolchainPlugins` | 1 | The Technical Director proposed the pipeline with an empty catalog. Owner approval released six signed commands and the returned executable ran successfully. |
+| `EmptyCatalogAssessmentWaitsForApprovalAndReplaysOneDeployment` | 1 | Builder leased the assessment, waited for owner review and deployed one site after restart and redelivery. A release on the same commit needed separate permission. Revocation removed access to that release. |
+| `RepositoryAssessmentProposesWithoutCatalogOrImplicitApproval` | 1 | The SDK proposed a declaration in the absence of providers. |
+| `NewProjectTracksRepositoryPipelineWithoutProviderSelection` | 1 | The Director retained pipeline readiness as project work. |
+| `ReplayedSoftwareWakeRechecksAuthorityAndRefersOnceWithoutModel` | 2 | Technical Director and Build Release Engineer each referred once after replay without model configuration. |
+| `DelegatedSoftwareDecisionBindsTheReadRevisionAndFailsClosed` | 4 | Scripted replies through the production prompt produced one approval, one decline and two referrals. |
+| `CoordinateRepositoryRepairOnlyForCurrentDeclaration` | 2 | Producer accepted the current path and referred a changed one. |
+| `FailedCandidateReachesAssignedResponderOnce` | 4 | The real Technical Director recommendation reached the Producer. The new repository case returned the failed ticket to the assigned author's lease. Existing retry and repair scenarios passed. |
+
+The initial focused Headquarters run passed 154 tests, the workflow suite passed the
+four listed recovery cases, and the contracts, SDK and sample suites passed 92,
+1,049 and 2 tests respectively. Four agent suites passed 1,477 tests with 14
+skipped. Three offline Linux supervisor checks passed. The model check found
+no pending EF changes. All seven NuGet packages were checked for version and
+dependency metadata and four Linux agent bundles passed verification.
+
+The final compute selection passed 1,132 Headquarters tests with PostgreSQL
+enabled and no skips, plus seven game workflow and seven delivery workflow
+cases. The Headquarters rerun disabled .NET tiered compilation after a native
+test host crash. The delivery test build temporarily selected WorkManagement.Contracts
+5.18.0 for the QA project because its SDK requires that minimum and the source
+pins 5.17.0. The QA repository was unchanged.
+
+The VM run verified 10 exact one-use decisions and six signed commands. The
+returned executable printed `Hello C-Sweet`. `InventoryAndApprovalWakeSurviveDatabaseReconnect`
+passed with both a fresh schema and a migrated disposable PostgreSQL database.
+Each case held provisioning through partial approval, reconnected and produced
+one signed dispatch. No live model, deployed Office, installed package update
+or change to a user database was involved.

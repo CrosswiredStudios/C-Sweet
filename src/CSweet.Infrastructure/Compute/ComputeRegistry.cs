@@ -88,6 +88,44 @@ public sealed class ComputeRegistry(CSweetDbContext db, TimeProvider clock, IAud
         return node;
     }
 
+    // Publication attests to the image contents only. Approval is project-specific.
+    public async Task PutInventoryAsync(Guid organizationId, string digest,
+        CSweet.WorkManagement.Contracts.SoftwareItem[] items, CancellationToken token)
+    {
+        await RequireOrganizationAsync(organizationId, token);
+        if (!ComputeSoftware.ValidDigest(digest) || items is not { Length: > 0 and <= 1024 })
+            throw new ArgumentException("Provide an immutable image and a complete inventory of up to 1024 items.");
+        static bool ValidFile(string path)
+        {
+            var windows = path.Length >= 4 && char.IsAsciiLetter(path[0]) && path[1] == ':' && path[2] == '\\';
+            if (!windows && (path[0] != '/' || path.Contains('\\'))) return false;
+            return !path[(windows ? 3 : 1)..].Split('/', '\\').Any(part => part is "" or "." or ".." || part.Contains(':'));
+        }
+        var paths = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var item in items)
+        {
+            WorkManagement.SoftwareReviews.Identity(item);
+            if (!item.Source.StartsWith("guest:", StringComparison.Ordinal) || !paths.Add(item.Source) ||
+                item.Source.Length < 8 || item.Integrity.Length != 64 ||
+                !ValidFile(item.Source[6..]))
+                throw new ArgumentException("Use unique guest file paths and SHA-256 for image contents.");
+        }
+        var json = JsonSerializer.Serialize(items.OrderBy(x => x.Source, StringComparer.Ordinal), ComputeBroker.Json);
+        var prior = await db.Set<ComputeImageInventory>().SingleOrDefaultAsync(x =>
+            x.OrganizationId == organizationId && x.ImageDigest == digest, token);
+        if (prior != null)
+        {
+            if (prior.ItemsJson != json) throw new InvalidOperationException("Changed contents require a new image digest.");
+            return;
+        }
+        db.Add(new ComputeImageInventory { OrganizationId = organizationId, ImageDigest = digest,
+            ItemsJson = json, RegisteredAt = clock.GetUtcNow() });
+        QueueAudit(organizationId, Guid.NewGuid(), "compute.inventory.registered.v1", 1, true,
+            new { imageDigest = digest, count = items.Length });
+        await ComputeSoftware.WakeAsync(db, organizationId, null, clock.GetUtcNow(), token);
+        await db.SaveChangesAsync(token);
+    }
+
     public async Task<ComputeTemplateRegistration> PutTemplateAsync(Guid organizationId, ComputeTemplate definition,
         long expectedRevision, CancellationToken token)
     {

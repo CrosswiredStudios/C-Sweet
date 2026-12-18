@@ -9,6 +9,7 @@
   <ItemGroup>
   </ItemGroup>
   <ItemGroup>
+    <EmbeddedResource Include="Compute/project_job.py" LogicalName="CSweet.ProjectJob" />
     <InternalsVisibleTo Include="CSweet.UnitTests" />
     <InternalsVisibleTo Include="CSweet.GameRoleWorkflow.Tests" />
     <InternalsVisibleTo Include="CSweet.DeliveryWorkflow.Tests" />

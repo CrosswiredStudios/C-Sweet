@@ -36,6 +36,13 @@
     }
     @if (_dashboard is { } dashboard)
     {
+        @foreach (var item in _softwareProjects)
+        {
+            <MudAlert Severity="Severity.Warning" Class="mb-3">
+                @item.Name has pending tool or library decisions.
+                <a href="@($"/organizations/{OrganizationId}/projects/{item.Id}?tab=delivery")">Review software</a>
+            </MudAlert>
+        }
         @foreach (var resource in CSweet.UI.Services.OverviewAttentionItems.ComputeRequests(dashboard)
             .Where(CSweet.UI.Services.OverviewAttentionItems.NeedsPackageRestore))
         {
@@ -199,7 +206,7 @@
                     <MudTd DataLabel="Agent / project"><strong>@context.Agent</strong><br />@context.Project</MudTd>
                     <MudTd DataLabel="State">
                         <MudChip T="string" Color="@StateColor(context.State)" Size="Size.Small">@context.State</MudChip>
-                        @if (context.FailureCode is not null) { <div class="compute-failure">@context.FailureCode</div> }
+                        @if (context.FailureCode is not null) { <div class="compute-failure">@FailureMessage(context.FailureCode)</div> }
                         @if (context.LatestOperation is { } operation)
                         {
                             <details class="compute-operation">
@@ -209,7 +216,7 @@
                                 <div>@operation.UpdatedAt.ToLocalTime().ToString("g")</div>
                                 @if (operation.FailureCode is { } code && code != context.FailureCode)
                                 {
-                                    <code class="compute-failure">@(code)</code>
+                                    <div class="compute-failure">@FailureMessage(code)</div>
                                 }
                                 @if (operation.CanRecheck)
                                 {
@@ -564,6 +571,7 @@
         if (_loadedOrganization == OrganizationId) return;
         _loadedOrganization = OrganizationId;
         _dashboard = null;
+        _softwareProjects = [];
         _error = null;
         _showCreate = false;
         _creating = false;
@@ -576,6 +584,8 @@
         _createGeneration++;
         await LoadAsync();
     }
+    private sealed record PendingSoftware(Guid Id, string Name);
+    private PendingSoftware[] _softwareProjects = [];
     private async Task LoadAsync()
     {
         if (_loading || _stop.IsCancellationRequested) return;
@@ -587,6 +597,17 @@
             if (organization != OrganizationId) return;
             _dashboard = result;
             _error = null;
+            try
+            {
+                using var pending = await Http.GetAsync($"api/core/organizations/{organization}/workstreams/software", _stop.Token);
+                var list = pending.IsSuccessStatusCode ? await pending.Content.ReadFromJsonAsync<PendingSoftware[]>(_stop.Token) : null;
+                if (organization != OrganizationId) return;
+                _softwareProjects = list ?? [];
+            }
+            catch (Exception e) when (e is HttpRequestException or System.Text.Json.JsonException)
+            {
+                if (organization == OrganizationId) _error = "Software requests could not refresh. Check Project Delivery.";
+            }
         }
         catch (OperationCanceledException) when (_stop.IsCancellationRequested) { }
         catch (Exception) { if (organization == OrganizationId) _error = L["Compute.CouldNotRefreshComputeDisplayed"]; }
@@ -632,6 +653,13 @@
         catch (HttpRequestException) { if (OrganizationId == organization) _actionNotice = "The compute action could not be delivered."; }
     }
     private static string Quantity(double? free, double total) => free is double n ? $"{n:0.#} / {total:0.#}" : $"— / {total:0.#}";
+    private static string FailureMessage(string code) => code switch
+    {
+        "software-inventory-required" => "Ask the host administrator for an image with a verified inventory that includes the requested tool.",
+        "software-approval-required" => "Review the project’s tool and library decisions under Delivery. Approved requests resume automatically.",
+        _ => code
+    };
+
     private static string OperationName(string action) => action.Replace("infrastructure.", "").Replace(".v1", "");
     private async Task RefreshLoopAsync()
     {

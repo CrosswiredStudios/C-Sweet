@@ -11,6 +11,7 @@ public static class ComputeAdministrationEndpoints
 {
     public sealed record NodeRequest(long ExpectedRevision, string Name, string ProviderId, string KeyId, string PublicKey, bool Enabled);
     public sealed record TemplateRequest(long ExpectedRevision, ComputeTemplate Template);
+    public sealed record InventoryRequest(CSweet.WorkManagement.Contracts.SoftwareItem[] Items, bool EnforcesImmutableInventory);
     public sealed record PlacementRequest(long ExpectedRevision, bool Enabled);
 
     public static IEndpointRouteBuilder MapComputeAdministrationEndpoints(this IEndpointRouteBuilder endpoints)
@@ -26,6 +27,14 @@ public static class ComputeAdministrationEndpoints
         group.MapPut("/nodes/{nodeId:guid}", async (Guid organizationId, Guid nodeId, NodeRequest request, ComputeRegistry registry, CancellationToken token) =>
             Results.Ok(await registry.PutNodeAsync(organizationId, nodeId, request.ExpectedRevision, request.Name, request.ProviderId,
                 request.KeyId, request.PublicKey, request.Enabled, token)));
+        group.MapPut("/inventories/{digest}", async (Guid organizationId, string digest,
+            InventoryRequest request, ComputeRegistry registry, CancellationToken token) =>
+        {
+            if (!request.EnforcesImmutableInventory)
+                return Results.BadRequest("The host must enforce the listed immutable software and prevent unapproved loads, including from network and writable paths.");
+            await registry.PutInventoryAsync(organizationId, digest, request.Items, token);
+            return Results.NoContent();
+        });
         group.MapPut("/templates", async (Guid organizationId, TemplateRequest request, ComputeRegistry registry, CancellationToken token) =>
             Results.Ok(await registry.PutTemplateAsync(organizationId, request.Template, request.ExpectedRevision, token)));
         group.MapPut("/templates/{templateId:guid}/nodes/{nodeId:guid}", async (Guid organizationId, Guid templateId, Guid nodeId,

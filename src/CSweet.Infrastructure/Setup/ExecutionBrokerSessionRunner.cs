@@ -383,6 +383,9 @@ public sealed class ExecutionBrokerSessionRunner(
         if (runtime.DeliveryBuildId != deliveryBuild.Id || runtime.AgentInstallationId != deliveryBuild.ProviderInstallationId)
             throw new UnauthorizedAccessException("The runtime must be bound to this provider's exact managed build.");
         var certification = await ValidateCertificationFixtureAsync(dbContext, deliveryBuild, workload, cancellationToken);
+        if (!certification && await Compute.ComputeSoftware.LegacyAsync(dbContext, deliveryBuild,
+            workload.GuestImage.Digest, workload.AdapterArtifact.Digest, timeProvider.GetUtcNow(), false, cancellationToken) != null)
+            throw new UnauthorizedAccessException("Build software permission changed before execution.");
         var sourceRepository = certification ? null : await dbContext.SourceControlRepositories.AsNoTracking()
             .Include(x => x.Connection)
             .SingleAsync(x => x.Id == deliveryBuild.RepositoryId && x.OrganizationId == deliveryBuild.OrganizationId, cancellationToken);
@@ -571,6 +574,12 @@ public sealed class ExecutionBrokerSessionRunner(
             throw new InvalidDataException("The workload no longer matches its exact persisted source revision.");
         var current = await dbContext.SourceControlRepositories.AsNoTracking().Include(x => x.Connection)
             .SingleAsync(x => x.Id == repository.Id && x.OrganizationId == build.OrganizationId, cancellationToken);
-        return await ToolchainTrustedSource.PrepareAsync(sourceControlHost, current, build, workload.MaximumSourceBytes, cancellationToken);
+        var source = await ToolchainTrustedSource.PrepareAsync(sourceControlHost, current, build, workload.MaximumSourceBytes, cancellationToken);
+        var pins = BuildPackageRestore.Inventory(source.Archive);
+        if (pins != build.SoftwareInventoryJson ||
+            await Compute.ComputeSoftware.LegacyAsync(dbContext, build, workload.GuestImage.Digest,
+                workload.AdapterArtifact.Digest, timeProvider.GetUtcNow(), false, cancellationToken) != null)
+            throw new UnauthorizedAccessException("The build software changed before source transfer.");
+        return source;
     }
 }

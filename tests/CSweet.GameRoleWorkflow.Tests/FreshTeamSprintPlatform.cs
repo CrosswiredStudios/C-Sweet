@@ -252,6 +252,8 @@ internal sealed class FreshTeamSprintPlatform(bool useSoftwareDeveloper = false,
         return new(director.Id, director.AgentInstallationId.Value, director.DisplayName, "video-game-director");
     }
 
+    private W.EligibleToolchainAdapter? reviewedWebAdapter;
+
     // Browser delivery journeys start with a previously approved project pipeline.
     // Keep proposal and authorization coverage separate from the sprint fixture.
     public async Task SeedReviewedWebPipelineAsync()
@@ -281,10 +283,52 @@ internal sealed class FreshTeamSprintPlatform(bool useSoftwareDeveloper = false,
         else env.ReadinessStatus = "Active";
         await Db.SaveChangesAsync();
         Assert.Null(await PipelineAuthority.SprintGapAsync(Db, Organization, Project, Repository, DateTimeOffset.UtcNow, default));
+        var config = JsonSerializer.SerializeToElement(new { });
+        reviewedWebAdapter = new(new(definition, "test.web", 1, "Web", "test.web", "1.0.0", "digest",
+            [new("vite.static.v1", ["build"], ["web"], config, [], [])],
+            config, config, [], ["live-web"], clock.GetUtcNow()), new(definition, provider,
+            Guid.NewGuid(), "test", "digest", clock.GetUtcNow(), clock.GetUtcNow().AddDays(1), true));
+    }
+
+    private Action<AgentTestRuntime>? connectRecipe;
+
+    public void SetRecipe(string mode, string requirement)
+    {
+        var id = Guid.NewGuid();
+        var provider = Guid.NewGuid();
+        var config = JsonSerializer.SerializeToElement(new { });
+        var spec = new W.WorkDeliveryBuildSpecification(id, provider, "sample", "web", config);
+        var snapshot = new W.ProjectPipelineSnapshot(Project,
+            mode == "active" ? [new(Repository, 1, "Active", spec, "dist")] : [], [], null, null, null, 0)
+            { PlannedBuild = mode == "active" ? null : spec };
+        var recipe = new W.ToolchainRecipeDefinition("sample", ["build"], ["web"], config, ["test"],
+            [new("fixture", "fixtures/sample", ["fixture-only-check"])])
+            { ProjectRequirements = mode == "empty" ? [] : [requirement] };
+        var catalog = new W.EligibleToolchainAdapter(new(id, "adapter", 1, "Example", "sample", "1.0", "digest",
+            [recipe with { Key = "other", ProjectRequirements = ["Unselected recipe requirement"] }, recipe],
+            config, config, [], [], clock.GetUtcNow()), new(id, mode == "different-provider" ? Guid.NewGuid() : provider,
+            Guid.NewGuid(), "test", "digest", clock.GetUtcNow(), clock.GetUtcNow().AddDays(1), true));
+        connectRecipe = runtime => runtime
+            .RegisterCapability<W.ReadProjectPipeline, W.ProjectPipelineSnapshot>(W.ProjectPipelineCapabilities.Read,
+                (r, _) => { Assert.Equal(Project, r.WorkstreamId); return Task.FromResult(snapshot); })
+            .RegisterCapability<W.ReadToolchainCatalogV2Request, IReadOnlyList<W.EligibleToolchainAdapter>>(
+                W.DeliveryEvidenceCapabilityNames.ToolchainCatalogReadV2, (r, _) =>
+                { Assert.Equal("sample", r.RecipeKey); return Task.FromResult<IReadOnlyList<W.EligibleToolchainAdapter>>([catalog]); });
     }
 
     public void Connect(AgentTestRuntime runtime, AgentCoordinationParticipant actor)
     {
+        if (actor == Victor && connectRecipe != null) connectRecipe(runtime);
+        else if (actor == Victor || actor == Gabriel)
+        {
+            runtime.RegisterCapability<W.ReadProjectPipeline, W.ProjectPipelineSnapshot>(W.ProjectPipelineCapabilities.Read,
+                (r, ct) => ProjectPipelines.ReadAsync(Db, Organization, r.WorkstreamId, ct));
+            if (actor == Victor)
+                runtime.RegisterCapability<W.ReadToolchainCatalogV2Request, IReadOnlyList<W.EligibleToolchainAdapter>>(
+                    W.DeliveryEvidenceCapabilityNames.ToolchainCatalogReadV2, (r, _) =>
+                        Task.FromResult<IReadOnlyList<W.EligibleToolchainAdapter>>(
+                            reviewedWebAdapter is { } adapter && r.RecipeKey == "vite.static.v1" ? [adapter] : []));
+        }
         foreach (var action in new[] { PlatformCapabilities.ArtifactRead, PlatformCapabilities.ArtifactPackageRead })
             runtime.RegisterCapability<JsonElement, JsonElement>(action, (input, _) => InvokeAsync(actor, action, input));
         foreach (var action in actor == Gabriel ? BoardActions : ParticipantActions)
@@ -293,8 +337,6 @@ internal sealed class FreshTeamSprintPlatform(bool useSoftwareDeveloper = false,
             (r, ct) => studio.Service.ReadAsync(Organization, actor.OrganizationUserId, r, ct));
         if (actor == Gabriel)
         {
-            runtime.RegisterCapability<W.ReadProjectPipeline, W.ProjectPipelineSnapshot>(W.ProjectPipelineCapabilities.Read,
-                (r, ct) => ProjectPipelines.ReadAsync(Db, Organization, r.WorkstreamId, ct));
             runtime.RegisterCapability<JsonElement, JsonElement>(PlatformCapabilities.ArtifactCreate, (input, _) => InvokeAsync(actor, PlatformCapabilities.ArtifactCreate, input));
             var issues = new WorkIssueService(Db, new ScopedActionAuthorizationService(Db), clock);
             runtime.RegisterCapability<W.ReadWorkIssuesRequest, W.WorkIssueDirectory>(W.WorkIssueCapabilities.Read,

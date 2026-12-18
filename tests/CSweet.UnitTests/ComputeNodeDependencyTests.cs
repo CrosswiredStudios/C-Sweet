@@ -83,6 +83,11 @@ public sealed class ComputeNodeDependencyTests
         Assert.Equal(new byte[] { 1,2,3 }, await Fetch(claim, key));
         Assert.Null(await Fetch(claim, key, false));
         Assert.NotNull(await Fetch(claim, key));
+        var library = await db.Set<CSweet.Domain.WorkManagement.ProjectSoftware>().SingleAsync(x =>
+            x.Identity == CSweet.Infrastructure.WorkManagement.SoftwareReviews.Identity(ComputeSoftware.Package(pins.Packages.Single())));
+        library.State = "Revoked";
+        await db.SaveChangesAsync();
+        Assert.Null(await Fetch(claim, key));
         Assert.Equal(1, calls);
         Assert.Throws<UnauthorizedAccessException>(()=>verifier.Verify(packet with { Workload=workload with {NodeDependencies=Dependencies([4])}}));
         var constraints=JsonSerializer.Deserialize<ComputeGrantConstraints>((await db.ScopedActionGrants.SingleAsync(x=>x.Action==InfrastructureActions.Outbound)).ConstraintsJson,ComputeProtocol.Json)!;

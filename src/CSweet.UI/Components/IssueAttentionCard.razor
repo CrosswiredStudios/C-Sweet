@@ -1,7 +1,18 @@
 @using CSweet.Contracts.Core
+@using CSweet.UI.Components.Projects
 @inject IAppLocalizer L
 
-@if (Item.IssueId is null && Item.Work.Count == 0 && Item.AffectedWork.Count == 0 && Item.Incidents.Count == 0 && Item.Actions.Count == 0 && Item.Questions.Count == 1)
+@if (Item.RequiresUserAction && Item.Status == "Open" && Item.PackageReviewBuildId is Guid build && Item.WorkstreamId is Guid project)
+{
+    <AttentionRequestCard Kind="AttentionKind.Approval" Compact="InActivity" Name="@Item.ProjectName"
+                          Context="Project delivery" Prompt="@Item.Title">
+        <BodyContent>
+            <PipelinePackageDecision @key="(OrganizationId, project, build)" OrganizationId="OrganizationId"
+                ProjectId="project" RefreshRequested="RefreshRequested" />
+        </BodyContent>
+    </AttentionRequestCard>
+}
+else if (Item.IssueId is null && Item.Work.Count == 0 && Item.AffectedWork.Count == 0 && Item.Incidents.Count == 0 && Item.Actions.Count == 0 && Item.Questions.Count == 1)
 {
     <AgentQuestionCard OrganizationId="OrganizationId" Question="Item.Questions[0]" Overview="true" Answered="AnsweredAsync" />
 }

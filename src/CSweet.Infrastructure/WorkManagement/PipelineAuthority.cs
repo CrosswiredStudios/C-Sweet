@@ -11,13 +11,45 @@ namespace CSweet.Infrastructure.WorkManagement;
 
 public static class PipelineAuthority
 {
+    // The previous dispatcher persisted this combined diagnostic for both conditions.
+    public const string LegacyCapacityGap = "A certified provider and existing Office build capacity are required.";
+    public const string WaitingForOffice = "Waiting for Office build capacity. The pipeline will resume automatically.";
     internal const string Selection = "routine-certified-toolchain-selection";
     private static readonly string[] Required = ["build", "validation", "preview"];
+
+    // Dispatch, inbox enqueue and lease must authorize the same retained QA reservation.
+    // An approved project can already be executing a sprint without changing project status.
+    internal static IQueryable<WorkBoard> RecoveryBoards(CSweetDbContext db, Guid org, Guid project,
+        Guid runId, string commit, string ticket, Guid? stageId = null)
+    {
+        var activeReviews =
+            from stage in db.WorkStageExecutions
+            join item in db.WorkItemExecutions on stage.ItemExecutionId equals item.Id
+            join execution in db.WorkSprintExecutions on item.SprintExecutionId equals execution.Id
+            join sprint in db.WorkSprints on execution.SprintId equals sprint.Id
+            where execution.OrganizationId == org && execution.Status == WorkSprintExecutionStatus.Active &&
+                sprint.OrganizationId == org && sprint.BoardId == execution.BoardId && sprint.Status == WorkSprintStatus.Active &&
+                item.ItemIdentifier == ticket && item.Status == WorkItemExecutionStatus.Pending && item.CurrentStageKey == "quality" &&
+                stage.StageKey == item.CurrentStageKey && stage.Traversal == item.Traversal && stage.Status == WorkStageExecutionStatus.Pending
+            select new { execution.BoardId, stage.Id, stage.AgentInstallationId };
+
+        return from b in db.WorkBoards
+            join w in db.Workstreams on b.WorkstreamId equals w.Id
+            where b.OrganizationId == org && b.ArchivedAt == null && w.Id == project && w.OrganizationId == org &&
+                w.AccountableManagerOrganizationUserId == b.ManagerOrganizationUserId &&
+                db.Set<QualityReservation>().Any(q => q.WorkstreamId == project && q.RunId == runId &&
+                    q.Status == "Queued" && q.Digest == commit && (stageId == null || q.StageId == stageId) &&
+                    (w.Status == WorkstreamStatus.Active || w.Status == WorkstreamStatus.Approved &&
+                        activeReviews.Any(s => s.BoardId == b.Id && s.Id == q.StageId && s.AgentInstallationId == q.InstallationId)))
+            select b;
+    }
 
     public static async Task EvaluateAsync(CSweetDbContext db, ProjectPipeline pipeline, ProjectEnvironments env,
         WorkDeliveryPlan? plan, DateTimeOffset now, CancellationToken ct)
     {
-        var gap = plan == null ? "Review this pipeline outside the assigned assessment." :
+        var gap = pipeline.Engine == ProjectPipelines.RepositoryEngine
+            ? "Review the repository declaration, guest and outputs. Software use is approved separately."
+            : plan == null ? "Review this pipeline outside the assigned assessment." :
             await DelegationGapAsync(db, pipeline, env, plan, now, ct);
         if (gap == null)
         {
@@ -64,8 +96,8 @@ public static class PipelineAuthority
         }
         if (pipeline.WebRoot == null) return "The pipeline does not provide a QA site.";
         if (await ActiveGapAsync(db, pipeline, now, ct) is { } reason) return reason;
-        if (pipeline.ApprovedBy != pipeline.ActorId &&
-            await ProviderGapAsync(db, org, ProjectPipelines.Definition(pipeline).Build, now, ct) is { } provider)
+        if (pipeline.Engine == "Recipe" && pipeline.ApprovedBy != pipeline.ActorId &&
+            await ProviderGapAsync(db, org, ProjectPipelines.Recipe(pipeline), now, ct) is { } provider)
             return provider;
         if (!await ProjectPipelines.GrantedAsync(db, pipeline.InstallationId, org, DeliveryEvidenceCapabilityNames.BuildRequestV2, ct) ||
             !await ProjectPipelines.GrantedAsync(db, pipeline.InstallationId, org, ProjectPipelineCapabilities.Propose, ct) ||
@@ -100,7 +132,8 @@ public static class PipelineAuthority
             reserved.Contains("pipeline-activation") || reserved.Contains(Selection))
             return "Build, validation and preview must be delegated without a human approval requirement.";
 
-        var spec = ProjectPipelines.Definition(p).Build;
+        if (p.Engine != "Recipe") return "Review repository pipeline activation.";
+        var spec = ProjectPipelines.Recipe(p);
         var branches = WorkDeliveryService.Branches(plan).Where(b => b.Scope == WorkExecutionScopes.Release).ToArray();
         if (branches.Length != 1 || branches[0].RepositoryId != p.RepositoryId ||
             !await ProjectPipelines.RepositoryAllowedAsync(db, org, project, p.RepositoryId, ct) ||
@@ -148,7 +181,7 @@ public static class PipelineAuthority
         return await ProviderGapAsync(db, org, spec, now, ct, p.WebRoot != null);
     }
 
-    internal static async Task<string?> ProviderGapAsync(CSweetDbContext db, Guid org, WorkDeliveryBuildSpecification spec,
+    public static async Task<string?> ProviderGapAsync(CSweetDbContext db, Guid org, WorkDeliveryBuildSpecification spec,
         DateTimeOffset now, CancellationToken ct, bool requiresWeb = false)
     {
         var certified = await (from e in db.ToolchainInstallationEligibilities
@@ -159,13 +192,14 @@ public static class PipelineAuthority
                 i.BusinessId == org.ToString() && i.IsEnabled && i.RevisionStatus == PluginRevisionStatus.Active &&
                 i.SetupState == PluginSetupState.Ready && i.PackageVersion != null &&
                 i.PackageVersion.AgentId == d.ProviderPackageId && i.PackageVersion.Version == d.ProviderPackageVersion &&
-                i.PackageVersion.ArtifactSignature != null && i.PackageVersion.PackageDigest != null &&
-                db.ExecutionNodeProviders.Any(n => n.IsAvailable && n.SupportsToolchainBuildWorkloads &&
+                i.PackageVersion.ArtifactSignature != null && i.PackageVersion.PackageDigest != null
+            select new { d.DefinitionJson,
+                Available = db.ExecutionNodeProviders.Any(n => n.IsAvailable && n.SupportsToolchainBuildWorkloads &&
                     n.GuestImageDigest == e.EnvironmentImageDigest && n.ExecutionNode != null &&
                     n.ExecutionNode.Status == ExecutionNodeStatus.Ready && n.ExecutionNode.LastHeartbeatAt >= now.AddMinutes(-2))
-            select d.DefinitionJson).FirstOrDefaultAsync(ct);
-        if (certified == null) return "A certified provider and existing Office build capacity are required.";
-        using var manifest = JsonDocument.Parse(certified);
+            }).FirstOrDefaultAsync(ct);
+        if (certified == null) return "An active, certified build provider is required.";
+        using var manifest = JsonDocument.Parse(certified.DefinitionJson);
         if (requiresWeb && (!manifest.RootElement.TryGetProperty("previewModes", out var modes) ||
             !modes.EnumerateArray().Any(m => m.GetString() is "live-web" or "web-static")))
             return "The selected provider must support web preview.";
@@ -174,7 +208,7 @@ public static class PipelineAuthority
                 r.GetProperty("targetKeys").EnumerateArray().Any(t => t.GetString() == spec.TargetKey) &&
                 r.GetProperty("operations").EnumerateArray().Any(o => o.GetString() == "build")))
             return "The selected recipe and target are not certified for builds.";
-        return null;
+        return certified.Available ? null : WaitingForOffice;
     }
 
     public static async Task NotifyOwnersAsync(CSweetDbContext db, Guid org, Guid project, string key,
