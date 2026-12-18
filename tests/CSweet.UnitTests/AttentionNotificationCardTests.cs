@@ -173,6 +173,8 @@ public sealed class AttentionNotificationCardTests
         var project = Guid.NewGuid();
         await using var fixture = new Fixture(new Packages(project, "approve"));
         var html = await fixture.DeliveryAsync(project);
+        Assert.Contains("Tools and libraries", html);
+        Assert.Contains("Ask me", html);
         Assert.Contains("Approve and resume builds", html);
         Assert.Contains("Awaiting first deployment", html);
         Assert.Contains("1 waiting", html);
@@ -212,6 +214,9 @@ public sealed class AttentionNotificationCardTests
                         [new(run, repo, sha, "Task", "Blocked", Guid.NewGuid(), "Provider unavailable", DateTimeOffset.UtcNow)],
                         null, null, null, 1)) });
             }
+            if (request.RequestUri.AbsolutePath == $"{api}/software")
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(
+                    new SoftwareQueue(new(0, null, false, false, false, null), [], new([], null))) });
             Assert.Equal($"{api}/packages", request.RequestUri.AbsolutePath);
             if (scenario == "gone") return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NoContent));
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(

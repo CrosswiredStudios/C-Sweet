@@ -252,6 +252,8 @@ internal sealed class FreshTeamSprintPlatform(bool useSoftwareDeveloper = false,
         return new(director.Id, director.AgentInstallationId.Value, director.DisplayName, "video-game-director");
     }
 
+    private W.EligibleToolchainAdapter? reviewedWebAdapter;
+
     // Browser delivery journeys start with a previously approved project pipeline.
     // Keep proposal and authorization coverage separate from the sprint fixture.
     public async Task SeedReviewedWebPipelineAsync()
@@ -281,6 +283,11 @@ internal sealed class FreshTeamSprintPlatform(bool useSoftwareDeveloper = false,
         else env.ReadinessStatus = "Active";
         await Db.SaveChangesAsync();
         Assert.Null(await PipelineAuthority.SprintGapAsync(Db, Organization, Project, Repository, DateTimeOffset.UtcNow, default));
+        var config = JsonSerializer.SerializeToElement(new { });
+        reviewedWebAdapter = new(new(definition, "test.web", 1, "Web", "test.web", "1.0.0", "digest",
+            [new("vite.static.v1", ["build"], ["web"], config, [], [])],
+            config, config, [], ["live-web"], clock.GetUtcNow()), new(definition, provider,
+            Guid.NewGuid(), "test", "digest", clock.GetUtcNow(), clock.GetUtcNow().AddDays(1), true));
     }
 
     private Action<AgentTestRuntime>? connectRecipe;
@@ -313,8 +320,15 @@ internal sealed class FreshTeamSprintPlatform(bool useSoftwareDeveloper = false,
     {
         if (actor == Victor && connectRecipe != null) connectRecipe(runtime);
         else if (actor == Victor || actor == Gabriel)
+        {
             runtime.RegisterCapability<W.ReadProjectPipeline, W.ProjectPipelineSnapshot>(W.ProjectPipelineCapabilities.Read,
                 (r, ct) => ProjectPipelines.ReadAsync(Db, Organization, r.WorkstreamId, ct));
+            if (actor == Victor)
+                runtime.RegisterCapability<W.ReadToolchainCatalogV2Request, IReadOnlyList<W.EligibleToolchainAdapter>>(
+                    W.DeliveryEvidenceCapabilityNames.ToolchainCatalogReadV2, (r, _) =>
+                        Task.FromResult<IReadOnlyList<W.EligibleToolchainAdapter>>(
+                            reviewedWebAdapter is { } adapter && r.RecipeKey == "vite.static.v1" ? [adapter] : []));
+        }
         foreach (var action in new[] { PlatformCapabilities.ArtifactRead, PlatformCapabilities.ArtifactPackageRead })
             runtime.RegisterCapability<JsonElement, JsonElement>(action, (input, _) => InvokeAsync(actor, action, input));
         foreach (var action in actor == Gabriel ? BoardActions : ParticipantActions)
