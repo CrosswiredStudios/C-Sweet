@@ -32,10 +32,11 @@ public sealed partial class WorkItemMutationEngine
         if (dependency.Kind == Wire.ProjectPipelineCapabilities.Changed)
         {
             var projectId = dependency.ResourceId;
-            if (context?.WorkstreamId != projectId || !await db.WorkDeliveryPlans.AnyAsync(p =>
-                p.OrganizationId == item.OrganizationId && p.WorkstreamId == projectId &&
-                p.ManagerOrganizationUserId == item.AssignedEmployeeId && (p.Status == "Draft" || p.Status == "Active"), token))
-                throw new UnauthorizedAccessException("The waiting employee must manage this project's delivery plan.");
+            if (context?.WorkstreamId != projectId || item.AssignedEmployeeId is not Guid employee ||
+                !await db.CoreOrganizationUsers.AnyAsync(u => u.OrganizationId == item.OrganizationId && u.Id == employee &&
+                    u.AgentInstallationId == item.AssignedAgentInstallationId, token) ||
+                !await ProjectPipelines.CanReadAsync(db, item.OrganizationId, projectId, employee, token))
+                throw new UnauthorizedAccessException("The pipeline is outside the waiting employee's project scope.");
             var latest = await db.Set<CSweet.Domain.WorkManagement.ProjectPipeline>().AsNoTracking()
                 .Where(p => p.OrganizationId == item.OrganizationId && p.WorkstreamId == projectId &&
                     (p.Status == "Active" || p.Status == "Proposed" || p.Status == "Paused"))

@@ -93,6 +93,7 @@ public sealed partial class WorkItemMutationEngine(CSweetDbContext db, TimeProvi
         await RecoverAgentUpdatedBlockedWorkAsync(now, cancellationToken);
         await RecoverProviderBlockedWorkAsync(now, cancellationToken);
         await RecoverAgentFailureWithBackoffAsync(now, cancellationToken);
+        await RecoverRejectedPipelineWaitsAsync(now, cancellationToken);
         await RecoverCoordinationWaitsAsync(cancellationToken);
         await RecoverDependencyWaitsAsync(cancellationToken);
         var dueReviews = await db.CoreWorkTasks
@@ -1008,6 +1009,9 @@ public sealed partial class WorkItemMutationEngine(CSweetDbContext db, TimeProvi
         var item = await LoadPersonalItemAsync(organizationId, request.ItemId, actor, cancellationToken);
         await RequireGrantAsync(organizationId, item.BoardId!.Value,
             actor, PersonalTodoActions.Defer, cancellationToken);
+        if (request.Dependency?.Kind == Wire.ProjectPipelineCapabilities.Changed &&
+            (item.AssignedEmployeeId != actor.OrganizationUserId || item.AssignedAgentInstallationId != actor.AgentInstallationId))
+            throw new UnauthorizedAccessException("Only the assigned employee may subscribe this task to a pipeline.");
         if (item.Status != WorkTaskStatus.Running || item.ClaimEventId != request.EventId)
             throw new InvalidOperationException("The personal work item is not claimed by this event.");
         RequireRevision(item, request.ExpectedRevision);

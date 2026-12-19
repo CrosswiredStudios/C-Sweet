@@ -36,6 +36,8 @@ public sealed partial class FreshTeamSprintJourneyTests
             shellCriterion += " QA's required output: Record the date, acceptance Chromium channel and exact major version.";
         var model = new FirstSprintModel(true) {
             SetupTitle = ShellTitle, StoryCriteria = [shellCriterion], Outcome = ReportCriterion,
+            // The inherited report consumes evidence. The separate shell task and its QA stage supply the observation.
+            RunnableCriterionIndexes = [],
             Stack = new("PixiJS v8", "TypeScript", ["pixi.js"], "Render on WebGL 2.", "Restore the candidate and build the shell.", "package-lock.json")
         };
         await platform.OpenAsync(model.Pitch);

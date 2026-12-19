@@ -9,7 +9,9 @@ using CSweet.Memory;
 using Microsoft.AspNetCore.RateLimiting;
 using CSweet.TrustedServices;
 
-var builder = WebApplication.CreateBuilder(args);
+var reconcileWaits = args.FirstOrDefault() == "--reconcile-pipeline-waits";
+var reconcileEvidence = args.FirstOrDefault() == "--reconcile-deferred-evidence";
+var builder = WebApplication.CreateBuilder(reconcileWaits || reconcileEvidence ? [] : args);
 
 builder.Configuration.AddJsonFile(
     Path.Combine(AppContext.BaseDirectory, "first-party-agents.json"),
@@ -154,6 +156,27 @@ builder.Services.AddRateLimiter(options =>
 });
 
 var app = builder.Build();
+
+if (reconcileEvidence)
+{
+    if (args.Length is not (7 or 8) || args.Length == 8 && args[7] != "--preview")
+        throw new ArgumentException("Usage: --reconcile-deferred-evidence <organization> <project> <plan> <revision> <correction> <successor> [--preview]");
+    await using var scope = app.Services.CreateAsyncScope();
+    var delivery = (CSweet.Infrastructure.WorkManagement.WorkDeliveryService)scope.ServiceProvider
+        .GetRequiredService<CSweet.Application.WorkManagement.IWorkDeliveryService>();
+    var preview = args.Length == 8;
+    var changed = await delivery.ReconcileDeferredEvidenceAsync(Guid.Parse(args[1]), Guid.Parse(args[2]),
+        Guid.Parse(args[3]), long.Parse(args[4], System.Globalization.CultureInfo.InvariantCulture),
+        Guid.Parse(args[5]), Guid.Parse(args[6]), preview, CancellationToken.None);
+    Console.WriteLine($"Evidence transfers {(preview ? "eligible" : "applied")}: {(changed ? 1 : 0)}");
+    return;
+}
+
+if (reconcileWaits)
+{
+    await using (app) await PipelineWaitReconciliation.RunAsync(app.Services, args);
+    return;
+}
 
 app.UseMiddleware<CSweet.ServiceDefaults.RequestAbortedMiddleware>();
 app.Use(async (context, next) =>

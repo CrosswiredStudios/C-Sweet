@@ -1,0 +1,476 @@
+{
+  "organization": "4d1369ab-4897-4190-9cdd-efde881d4539",
+  "project": "8e5932a7-21cb-4c86-b73c-231485500560",
+  "events": [
+    {
+      "id": "business",
+      "observedAt": "2026-12-18T22:37:15.817975Z",
+      "from": "Owner",
+      "to": "Headquarters",
+      "purpose": "Start the studio",
+      "result": "Mistral Games created",
+      "nextOwner": "Owner",
+      "source": "CoreOrganizations 4d1369ab-4897-4190-9cdd-efde881d4539"
+    },
+    {
+      "id": "hiring",
+      "observedAt": "2026-12-18T22:39:51.100646Z",
+      "from": "Owner",
+      "to": "Evelyn Brooks",
+      "purpose": "Set hiring authority",
+      "result": "Broad hiring delegation selected",
+      "nextOwner": "Evelyn Brooks",
+      "source": "CoreConversationMessages 04c9402d-6011-4c9f-b642-ff3c912a7bc1"
+    },
+    {
+      "id": "direction",
+      "observedAt": "2026-12-18T22:41:55.415943Z",
+      "from": "Owner",
+      "to": "Marcus Vale",
+      "purpose": "Set game direction",
+      "result": "Desktop web proof of concept with code-generated art and audio",
+      "nextOwner": "Marcus Vale",
+      "source": "CoreConversationMessages 17ca6da3-2314-4920-a0a9-ff1f69356414"
+    },
+    {
+      "id": "pitch",
+      "observedAt": "2026-12-18T22:43:30.774985Z",
+      "from": "Studio",
+      "to": "Headquarters",
+      "purpose": "Record official pitch approval",
+      "result": "Revision approved",
+      "nextOwner": "Marcus Vale",
+      "source": "CoreApprovals.ArtifactRevisionId 3b83c32b-a53d-4c0e-8308-f940b500b25a"
+    },
+    {
+      "id": "project",
+      "observedAt": "2026-12-18T22:45:42.776447Z",
+      "from": "Studio",
+      "to": "Headquarters",
+      "purpose": "Open game project",
+      "result": "Neon Breakout: Overdrive approved",
+      "nextOwner": "Studio",
+      "source": "Workstreams 8e5932a7-21cb-4c86-b73c-231485500560"
+    },
+    {
+      "id": "design",
+      "observedAt": "2026-12-18T22:46:53.232932Z",
+      "from": "Studio",
+      "to": "Headquarters",
+      "purpose": "Record game design approval",
+      "result": "Revision approved",
+      "nextOwner": "Marcus Vale",
+      "source": "CoreApprovals.ArtifactRevisionId 58f5e89f-9b22-4341-a33d-fd1c91f53076"
+    },
+    {
+      "id": "defer-1",
+      "observedAt": "2026-12-18T22:46:58.682690Z",
+      "from": "Marcus Vale",
+      "to": "Headquarters",
+      "purpose": "Wait on the missing pipeline",
+      "result": "Denied by the delivery manager check",
+      "nextOwner": "Headquarters",
+      "source": "AuditEvents 49f55f8e-4697-4827-8415-84bb012b98b9"
+    },
+    {
+      "id": "alert-1",
+      "observedAt": "2026-12-18T22:46:58.708168Z",
+      "from": "Marcus Vale",
+      "to": "Owner",
+      "purpose": "Escalate the first denial",
+      "result": "Block reported",
+      "nextOwner": "Headquarters",
+      "source": "CoreConversationMessages 597468c9-bac4-4f2f-827b-b3817820f899"
+    },
+    {
+      "id": "brief",
+      "observedAt": "2026-12-18T22:51:12.908329Z",
+      "from": "Studio",
+      "to": "Headquarters",
+      "purpose": "Record production brief approval",
+      "result": "Revision approved",
+      "nextOwner": "Gabriel Reyes",
+      "source": "CoreApprovals.ArtifactRevisionId f38e3140-9b00-495b-8820-760b46128672"
+    },
+    {
+      "id": "engineer-request",
+      "observedAt": "2026-12-18T22:51:44.725172Z",
+      "from": "Gabriel Reyes",
+      "to": "Marcus Vale",
+      "purpose": "Request a Technical Director and engineer",
+      "result": "Requested engineering capacity alongside technical investigation",
+      "nextOwner": "Marcus Vale",
+      "source": "ResourceChangeRequests 31750d79-f256-4ced-a7b0-0075628baa8d"
+    },
+    {
+      "id": "defer-2",
+      "observedAt": "2026-12-18T22:52:27.288722Z",
+      "from": "Marcus Vale",
+      "to": "Headquarters",
+      "purpose": "Request the project change and four-hour review again",
+      "result": "Same denial for revision 4",
+      "nextOwner": "Headquarters",
+      "source": "AuditEvents 84d29baf-b13f-4982-8f11-6d60008f5b53"
+    },
+    {
+      "id": "stop",
+      "observedAt": "2026-12-18T22:52:27.303752Z",
+      "from": "Headquarters",
+      "to": "Owner",
+      "purpose": "Stop repeated failure",
+      "result": "Revision 5 blocked and manager alerted",
+      "nextOwner": "Headquarters",
+      "source": "WorkItemActivities 0e33e8a5-1ad1-4063-ba61-e8a340979760, CoreConversationMessages 54d1bd81-2341-46e8-8d10-2e8e812ee9ea"
+    },
+    {
+      "id": "first-board-item",
+      "observedAt": "2026-12-18T22:59:00.484619Z",
+      "from": "Studio",
+      "to": "Project board",
+      "purpose": "Publish the first epic",
+      "result": "Playable desktop Chromium Breakout PoC",
+      "nextOwner": "Delivery team",
+      "source": "CoreWorkTasks e0b8d40a-ffbb-45d5-97ef-d5c0f8e48360"
+    },
+    {
+      "id": "initial-story-guidance",
+      "observedAt": "2026-12-18T22:59:54.597159Z",
+      "from": "Gabriel Reyes",
+      "to": "Victor Lin",
+      "purpose": "Plan feasibility before the first runnable story",
+      "result": "Engineer requested but absent from the roster at the time",
+      "nextOwner": "Victor Lin",
+      "source": "CoreArtifacts 62b942de-c953-4482-8e15-f342283cbdca"
+    },
+    {
+      "id": "engineer-hire",
+      "observedAt": "2026-12-18T23:01:01.012132Z",
+      "from": "Hiring workflow",
+      "to": "Adrian Silva",
+      "purpose": "Fill game engineering role",
+      "result": "Hiring fulfilled and project membership active",
+      "nextOwner": "Gabriel Reyes",
+      "source": "HiringRecommendationFulfillments 82ad7147-b185-48aa-8a28-2ccac483c957"
+    },
+    {
+      "id": "story-split",
+      "observedAt": "2026-12-18T23:02:11.913426Z",
+      "from": "Victor Lin",
+      "to": "Project planning",
+      "purpose": "Divide the first epic into four stories",
+      "result": "Story 1 marked research only but assigned epic criterion 0, which also requires a playable build",
+      "nextOwner": "Victor Lin",
+      "source": "PluginOperationalStates 4096c173-d413-44e7-bd53-b8187408775e, AgentRunLogs 6f0fe48a-640b-4950-b874-0acb1f154684"
+    },
+    {
+      "id": "staffing-revision",
+      "observedAt": "2026-12-18T23:07:29.509821Z",
+      "from": "Gabriel Reyes",
+      "to": "Victor Lin",
+      "purpose": "Reconcile the changed roster",
+      "result": "Recognized Adrian and requested a capacity check in place of another hire",
+      "nextOwner": "Victor Lin",
+      "source": "CoreArtifacts 0fdbd815-6b99-42cf-97a3-71a07ae1932c"
+    },
+    {
+      "id": "first-executable",
+      "observedAt": "2026-12-18T23:09:45.788681Z",
+      "from": "Studio",
+      "to": "Project board",
+      "purpose": "Record Chromium feasibility",
+      "result": "Executable task created",
+      "nextOwner": "Delivery team",
+      "source": "CoreWorkTasks 8e075e4c-7124-40c2-a9b1-31548599092b"
+    },
+    {
+      "id": "qa-request",
+      "observedAt": "2026-12-18T23:10:26.165442Z",
+      "from": "Gabriel Reyes",
+      "to": "Marcus Vale",
+      "purpose": "Staff the quality stage of ticket 10",
+      "result": "Requested independent QA for the staffing proposal",
+      "nextOwner": "Marcus Vale",
+      "source": "ResourceChangeRequests 05448163-4a46-4872-8208-ff2b40ccadef"
+    },
+    {
+      "id": "qa-hire",
+      "observedAt": "2026-12-18T23:13:02.971311Z",
+      "from": "Hiring workflow",
+      "to": "Rohan Desai",
+      "purpose": "Fill QA role",
+      "result": "Hiring fulfilled and project membership active",
+      "nextOwner": "Gabriel Reyes",
+      "source": "HiringRecommendationFulfillments 9218459f-663f-46f5-998e-a972abadab3a"
+    },
+    {
+      "id": "plan",
+      "observedAt": "2026-12-18T23:15:50.315728Z",
+      "from": "Gabriel Reyes",
+      "to": "Headquarters",
+      "purpose": "Create delivery plan",
+      "result": "Active plan with Gabriel as manager",
+      "nextOwner": "Gabriel Reyes",
+      "source": "WorkDeliveryPlans 599afa4a-822f-4d57-9fcc-f2827693ee2f"
+    },
+    {
+      "id": "start",
+      "observedAt": "2026-12-18T23:15:53.088380Z",
+      "from": "Studio",
+      "to": "Delivery team",
+      "purpose": "Start Production Sprint 1",
+      "result": "Started with ten points of capacity",
+      "nextOwner": "Delivery team",
+      "source": "WorkSprints 3ad62a49-08bf-4e5c-aaa9-47e8b0c0a7de"
+    },
+    {
+      "id": "research-review",
+      "observedAt": "2026-12-18T23:18:14.461842Z",
+      "from": "Gabriel Reyes",
+      "to": "Project board",
+      "purpose": "Review feasibility task 7",
+      "result": "Accepted the documentation and interpreted runnable proof as a future obligation",
+      "nextOwner": "Delivery team",
+      "source": "WorkStageExecutions fd8db96a-1c42-421d-9f67-f5968e819de0"
+    },
+    {
+      "id": "finish",
+      "observedAt": "2026-12-18T23:21:07.917421Z",
+      "from": "Delivery team",
+      "to": "Studio",
+      "purpose": "Finish Production Sprint 1",
+      "result": "Sprint recorded as completed",
+      "nextOwner": "Gabriel Reyes",
+      "source": "WorkSprints 3ad62a49-08bf-4e5c-aaa9-47e8b0c0a7de"
+    },
+    {
+      "id": "qa-review",
+      "observedAt": "2026-12-18T23:21:07.917421Z",
+      "from": "Rohan Desai",
+      "to": "Project board",
+      "purpose": "Check the staffing proposal on task 10",
+      "result": "Passed both proposal criteria. No playable build was tested.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "WorkStageExecutions 2b9b3042-8e87-4d28-8d0d-77d353c0ddf9"
+    },
+    {
+      "id": "sprint-2",
+      "observedAt": "2026-12-18T23:23:18.267163Z",
+      "from": "Studio",
+      "to": "Delivery team",
+      "purpose": "Start Production Sprint 2",
+      "result": "Sprint active independently of the stopped tracker",
+      "nextOwner": "Delivery team",
+      "source": "WorkSprints b1d95490-3af1-419b-a982-5df3c1452d7d"
+    },
+    {
+      "id": "recovery",
+      "observedAt": "2026-12-18T23:25:54.681904Z",
+      "from": "Headquarters upgrade reconciliation",
+      "to": "Marcus Vale",
+      "purpose": "Restore the verified subscription on the original task",
+      "result": "Revision 6 waiting for project change or review at 2026-12-19T02:52:27.232841Z. Both obsolete alerts dismissed.",
+      "nextOwner": "Studio",
+      "source": "WorkItemActivities e4c918f9-9e76-4c49-813a-589319a4d1c3"
+    },
+    {
+      "id": "replay",
+      "observedAt": "2026-12-18T23:26:01.491421Z",
+      "from": "Run reviewer",
+      "to": "Headquarters",
+      "purpose": "Check duplicate effects",
+      "result": "One tracker, one restoration, zero early dependency wakes",
+      "nextOwner": "Studio",
+      "source": "CoreWorkTasks 6a458d4f-28a8-43ee-9bde-4a252dcfd205 and AgentPlatformEventOutbox"
+    },
+    {
+      "id": "sprint-2-complete",
+      "observedAt": "2026-12-18T23:27:27.295689Z",
+      "from": "Delivery team",
+      "to": "Studio",
+      "purpose": "Finish Production Sprint 2",
+      "result": "Sprint recorded as completed",
+      "nextOwner": "Gabriel Reyes",
+      "source": "WorkSprints b1d95490-3af1-419b-a982-5df3c1452d7d"
+    },
+    {
+      "id": "release-review",
+      "observedAt": "2026-12-18T23:28:32.145834Z",
+      "from": "Victor Lin",
+      "to": "Gabriel Reyes",
+      "purpose": "Review the playable increment",
+      "result": "Requested source, build and desktop Chromium execution evidence. The supplied candidate contained planning artifacts.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "WorkDeliveryExecutions 26999645-49af-4b13-a718-c1214e295427"
+    },
+    {
+      "id": "planning",
+      "observedAt": "2026-12-18T23:28:59.951717Z",
+      "from": "Gabriel Reyes",
+      "to": "Headquarters",
+      "purpose": "Record a corrective planning requirement",
+      "result": "NeedsPlanning with no source, remediation task or follow-up plan",
+      "nextOwner": "Gabriel Reyes",
+      "source": "WorkDeliveryPlans 599afa4a-822f-4d57-9fcc-f2827693ee2f, correction e967f771-100f-48e6-b199-e9cbb60e4dae"
+    },
+    {
+      "id": "engineering-guidance",
+      "observedAt": "2026-12-18T23:30:28.397533Z",
+      "from": "Gabriel Reyes",
+      "to": "Victor Lin",
+      "purpose": "Plan Story 2 for Adrian",
+      "result": "Requested a playable vertical slice based on the completed feasibility and capacity work",
+      "nextOwner": "Victor Lin",
+      "source": "CoreArtifacts 4816a035-d739-47c0-b46f-54ab4a2c89f7"
+    },
+    {
+      "id": "refinement",
+      "observedAt": "2026-12-18T23:30:54.310818Z",
+      "from": "Gabriel Reyes",
+      "to": "Marcus Vale",
+      "purpose": "Refine the retained correction",
+      "result": "Repeated the saved judgment and stopped with no new implementation task",
+      "nextOwner": "Gabriel Reyes",
+      "source": "CoreWorkTasks b3f9a10b-1cfe-4cfb-b876-06941c763c71"
+    },
+    {
+      "id": "management",
+      "observedAt": "2026-12-18T23:31:32.598762Z",
+      "from": "Marcus Vale",
+      "to": "Management",
+      "purpose": "Review the stopped refinement",
+      "result": "Escalated beyond the Director’s authority. No retry justified.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "CoreWorkTasks 77f4f57d-f7b3-4c13-bdae-c8319c5420a0"
+    },
+    {
+      "id": "session",
+      "observedAt": "2026-12-18T23:33:41.234161Z",
+      "from": "Headquarters upgrade reconciliation",
+      "to": "Project tracker",
+      "purpose": "Check for a change while the original host remains active",
+      "result": "No change or duplicate work across multiple checks",
+      "nextOwner": "Studio",
+      "source": "PipelineWaitReconciliation session log and CoreWorkTasks 6a458d4f-28a8-43ee-9bde-4a252dcfd205"
+    },
+    {
+      "id": "status",
+      "observedAt": "2026-12-18T23:33:59.735397Z",
+      "from": "Run reviewer",
+      "to": "Studio",
+      "purpose": "Check delivery and pipeline state separately",
+      "result": "Tracker waiting at revision 6. Sprint 3 planned. Zero pipeline definitions, builds or software records. Correction still needs planning.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "WorkSprints 5da34f56-73c0-4e4a-aa81-dcb53877dd2f, WorkDeliveryPlans 599afa4a-822f-4d57-9fcc-f2827693ee2f, ProjectPipeline, PipelineRun, ProjectSoftware"
+    },
+    {
+      "id": "engineering-draft",
+      "observedAt": "2026-12-18T23:37:46.948320Z",
+      "from": "Victor Lin",
+      "to": "Project planning",
+      "purpose": "Draft the first playable increment",
+      "result": "Saved eight game-engineer task drafts. No board assignment observed at this point.",
+      "nextOwner": "Victor Lin",
+      "source": "PluginOperationalStates 622ca57d-37d7-4bd0-b613-a5b0135ca959"
+    },
+    {
+      "id": "hiring-check",
+      "observedAt": "2026-12-18T23:41:20.597591Z",
+      "from": "Run reviewer",
+      "to": "Studio",
+      "purpose": "Check handoff to engineering",
+      "result": "Victor held the active planning lease. No executable Story 2 child or Adrian stage assignment. The separate correction still needed planning.",
+      "nextOwner": "Victor Lin",
+      "source": "AgentCoordinationSessions ba3db3fc-dbe6-4b86-8186-a17584dc33bf, AgentWorkItems 77870d5d-7977-47fa-be2f-1baebb2cbd8f, WorkItemStageAssignments"
+    },
+    {
+      "id": "story-two-proposal",
+      "observedAt": "2026-12-18T23:42:48.487264Z",
+      "from": "Victor Lin",
+      "to": "Gabriel Reyes",
+      "purpose": "Return the implementation draft",
+      "result": "Eight proposed tasks received for review. No execution authority was granted.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "AgentCoordinationSessions ba3db3fc-dbe6-4b86-8186-a17584dc33bf"
+    },
+    {
+      "id": "operator-deferral",
+      "observedAt": "2026-12-18T23:54:49.877818Z",
+      "from": "Run reviewer",
+      "to": "Headquarters",
+      "purpose": "Reconcile the duplicated execution requirement",
+      "result": "One validated scope change left the same criterion on the dependent story and required fresh review.",
+      "nextOwner": "Victor Lin",
+      "source": "WorkItemActivities da2f812e-32de-4f04-a098-99e2614c8fda"
+    },
+    {
+      "id": "technical-recheck",
+      "observedAt": "2026-12-18T23:55:58.590314Z",
+      "from": "Victor Lin",
+      "to": "Rohan Desai",
+      "purpose": "Review the research evidence",
+      "result": "Approved the current document candidate.",
+      "nextOwner": "Rohan Desai",
+      "source": "WorkExecutionAttempts 0c614128-d0d6-43f6-a731-e4252a01ca2e"
+    },
+    {
+      "id": "quality-recheck",
+      "observedAt": "2026-12-18T23:57:23.378174Z",
+      "from": "Rohan Desai",
+      "to": "Gabriel Reyes",
+      "purpose": "Check research against four criteria",
+      "result": "Quality approved the document evidence.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "WorkExecutionAttempts 4a828c10-5c1d-4281-81c0-a9e7088e78b6"
+    },
+    {
+      "id": "accepted-research",
+      "observedAt": "2026-12-18T23:58:37.262299Z",
+      "from": "Gabriel Reyes",
+      "to": "Headquarters",
+      "purpose": "Decide the research increment",
+      "result": "Research completed on scope revision 2. No build acceptance.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "WorkDeliveryPlans 599afa4a-822f-4d57-9fcc-f2827693ee2f revision 14"
+    },
+    {
+      "id": "story-two-revision",
+      "observedAt": "2026-12-19T00:05:02.809924Z",
+      "from": "Gabriel Reyes",
+      "to": "Victor Lin",
+      "purpose": "Reconcile the proposed implementation with the approved story",
+      "result": "The new request references the original draft, preserves the planned scope and asks for corrections within the selected slice.",
+      "nextOwner": "Victor Lin",
+      "source": "AgentCoordinationSessions 25ce2fe8-5ad3-455c-852e-3f40b8bc2f7e, ArtifactRevisions b4908c5a-c6ef-400a-9b16-b70f3dcfa288"
+    },
+    {
+      "id": "story-two-revised-draft",
+      "observedAt": "2026-12-19T00:21:05.529194Z",
+      "from": "Victor Lin",
+      "to": "Gabriel Reyes",
+      "purpose": "Return the reviewed implementation proposal",
+      "result": "The revised proposal has 22 engineering children of the same story. No assignments were created by returning the proposal.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "AgentCoordinationSessions 25ce2fe8-5ad3-455c-852e-3f40b8bc2f7e turn 1"
+    },
+    {
+      "id": "story-two-focused-review",
+      "observedAt": "2026-12-19T00:24:56.371322Z",
+      "from": "Gabriel Reyes",
+      "to": "Victor Lin",
+      "purpose": "Reconcile the provisional slice with the complete game",
+      "result": "The follow-up identifies tasks 5, 8 and 18. Full game criteria remain duplicated between the provisional slice and the later story.",
+      "nextOwner": "Victor Lin",
+      "source": "AgentCoordinationSessions 82b29cb4-fd45-436d-8c3a-29becd88d39c"
+    },
+    {
+      "id": "story-two-lease",
+      "observedAt": "2026-12-19T00:26:51.013353Z",
+      "from": "Headquarters",
+      "to": "Victor Lin",
+      "purpose": "Verify pickup and duplicate effects",
+      "result": "Victor holds one planning lease. Adrian and Rohan are both active and Ready. The board has no executable child for the implementation story yet.",
+      "nextOwner": "Victor Lin",
+      "source": "AgentWorkItems c3109537-c626-4c29-a1c1-f81ef2adb26e, CoreWorkTasks, CoreOrganizationUsers, AgentInstallations"
+    }
+  ]
+}

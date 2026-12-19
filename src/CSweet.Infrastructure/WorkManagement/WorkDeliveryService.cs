@@ -90,6 +90,8 @@ public sealed partial class WorkDeliveryService(CSweetDbContext db, IScopedActio
             case "pause" when plan.Status is "Active" or "Promoting": plan.Status = "Paused"; break;
             case "reconcile-planning" when plan.Status == "Paused":
                 await ReconcileCurrentPlanningAsync(plan, ct); break;
+            case "defer-evidence" when plan.Status == "Active":
+                await DeferEvidenceAsync(plan, null, null, false, ct); break;
             case "reconcile-inputs" when plan.Status is "Active" or "Paused":
                 await ReconcileCurrentPlanningAsync(plan, ct, request.PlanningChanges ?? [],request.PreservedTaskAssignments,request.PreservedInputs); break;
             case "resume" when plan.Status == "Paused": await ValidateCurrentScopeAsync(plan, ct); plan.Status = "Active"; break;

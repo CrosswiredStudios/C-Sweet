@@ -88,8 +88,36 @@ provider is unchanged, **Retry build** requeues the original run without extendi
 
 `WorkOrchestrationService.PreflightCoreAsync` checks managed browser QA before starting a sprint. Source review
 and work without a pipeline dependency can proceed independently. Producer 6.28.6 records a project wait when
-preflight reports `item.pipeline_readiness`. A pipeline change and the manager wake commit together. Delivery
+preflight reports `item.pipeline_readiness`. A pipeline change and the subscriber wake commit together. Delivery
 or reconnect triggers a fresh preflight. No extra SDK grants are required.
+
+### Waiting before a delivery plan exists
+
+`DeliveryEvidenceCapabilityHandler.PipelineAsync` and `WorkItemMutationEngine.ReadDependencyVersionAsync`
+share `ProjectPipelines.CanReadAsync`. An active employee with the pipeline read capability may follow
+a project as its accountable manager, current supervisor, explicit participant or member of an assigned
+team. The personal task must belong to the caller and identify the same project. A reader can wait on
+`missing` before the first pipeline or delivery plan exists. Each wake checks current read access.
+Build configuration, activation and software approvals keep their separate authorization checks.
+
+`PersonalTodoReconciliationWorker` runs at startup and every 30 seconds. For a personal task stopped
+by the former manager-only check, `RecoverRejectedPipelineWaitsAsync` matches the verified rejection to
+the claim, installation, task, revision and failure. It rechecks grants and project scope. A matching
+wait keeps its original deadline. If that deadline passed or the observed version changed, the same
+task becomes ready with one availability event. The restoration activity prevents another recovery
+of the same failure. A later claim can restore a fresh future wait without granting another immediate
+retry. Missing evidence, changed revisions and unrelated stops remain untouched.
+
+During an upgrade, an operator can use the new AgentHost binary against its configured Headquarters
+database without starting another server. Run
+`dotnet CSweet.AgentHost.dll --reconcile-pipeline-waits <organization-id> <project-id> --preview`
+to count eligible restorations and missed wakes. Omitting `--preview` runs that reconciliation in one
+transaction for the project. For a server still running the old guard, `--follow-host <pid>` rechecks
+the selected project every 30 seconds until that AgentHost exits. It starts no HTTP listener or
+agent consumers. The normal background worker needs no operator action.
+
+See [Mistral Games](run-reviews/mistral-games-neon-breakout-4d1369ab-2026-12-18.md) and
+`PipelineWaitJourneyTests` for the incident and restart coverage.
 
 See the [Prism Breaker run review](run-reviews/prism-breaker-pipeline-2026-12-15.md) for recovery of rejected QA builds.
 

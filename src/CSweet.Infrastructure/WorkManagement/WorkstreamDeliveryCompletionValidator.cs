@@ -20,6 +20,7 @@ public static class WorkstreamDeliveryCompletionValidator
             scopes.Any(s=>!plan.Executions.Any(e=>e.ScopeRevision==plan.ScopeRevision&&e.Scope==s.Scope&&e.WorkItemId==s.ItemId&&e.Status=="Completed")))
             throw new InvalidOperationException("Completion must use an explicitly declared final product bound to the approved source.");
         await RequireCurrentSourceAsync(db,project.OrganizationId,project.Id,proof.ApprovedSource,ct);
+        await WorkDeliveryService.RequireDeferredEvidenceAsync(db, project.OrganizationId, project.Id, ct);
         if (await db.CoreWorkTasks.AnyAsync(t=>t.Board!=null&&t.Board.WorkstreamId==project.Id&&t.ArchivedAt==null&&
             t.Status!=WorkTaskStatus.Completed&&t.Status!=WorkTaskStatus.Cancelled,ct))
             throw new InvalidOperationException("Complete or explicitly dispose the remaining project work before closure.");

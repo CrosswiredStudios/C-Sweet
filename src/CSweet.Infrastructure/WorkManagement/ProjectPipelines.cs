@@ -10,6 +10,20 @@ namespace CSweet.Infrastructure.WorkManagement;
 
 public static class ProjectPipelines
 {
+    // Subscribing to a change is a read. Neither operation requires a plan or delegates delivery authority.
+    public static Task<bool> CanReadAsync(CSweetDbContext db, Guid org, Guid project, Guid employee, CancellationToken ct) =>
+        db.Workstreams.AnyAsync(w => w.OrganizationId == org && w.Id == project &&
+            db.CoreOrganizationUsers.Any(u => u.OrganizationId == org && u.Id == employee && u.IsActive && u.ArchivedAt == null) &&
+            (w.AccountableManagerOrganizationUserId == employee ||
+             db.WorkstreamSupervisionAssignments.Any(s => s.OrganizationId == org && s.WorkstreamId == project &&
+                 s.SupervisorOrganizationUserId == employee && s.EndsAt == null) ||
+             db.ProjectParticipants.Any(p => p.OrganizationId == org && p.WorkstreamId == project &&
+                 p.OrganizationUserId == employee && p.RemovedAt == null) ||
+             db.WorkstreamTeamAssignments.Any(a => a.OrganizationId == org && a.WorkstreamId == project && a.EndsAt == null &&
+                 db.OrganizationTeams.Any(t => t.OrganizationId == org && t.Id == a.TeamId && t.ArchivedAt == null) &&
+                 db.TeamMemberships.Any(m => m.OrganizationId == org && m.TeamId == a.TeamId &&
+                     m.OrganizationUserId == employee && m.EndedAt == null))), ct);
+
     public static bool RequiresSource(IReadOnlyList<string>? constraints) =>
         constraints?.Contains("QA requires source inspection.", StringComparer.Ordinal) == true;
 

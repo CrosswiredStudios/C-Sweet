@@ -25,6 +25,7 @@ internal sealed class FirstSprintModel(bool dependencies)
     public string[] StoryCriteria { get; init; } = [];
     public string? EpicTitle { get; init; }
     public string? EpicOutcome { get; init; }
+    public int[] RunnableCriterionIndexes { get; init; } = [0];
     public string? AdditionalApprovedSource { get; init; }
     public StartupReviewIncident? Startup { get; init; }
     public string? SupersededCriterion { get; init; }
@@ -220,7 +221,7 @@ internal sealed class FirstSprintModel(bool dependencies)
                 sourceIndexes = Enumerable.Range(0, Startup?.Goals.Length ?? 1).ToArray(), prerequisiteIndexes = Array.Empty<int>() } }, feasibilityFindings = none,
                 technicalConstraints = Startup is null ? none : [.. Startup.Constraints[..6], Startup.Goals[2]],
                 openFeasibilityDecisions = PlanningCheck is null ? none : ["Would an observed limitation require a scope amendment?"] },
-            4 => new { stories = new[] { new { title = SplitDelivery ? SetupTitle : "Playable opening scene", outcome = Outcome, acceptanceCriteria = StoryCriteria, epicCriterionIndexes = new[] { 0 }, prerequisiteIndexes = Array.Empty<int>() } } },
+            4 => new { runnableCriterionIndexes = RunnableCriterionIndexes, stories = new[] { new { title = SplitDelivery ? SetupTitle : "Playable opening scene", outcome = Outcome, acceptanceCriteria = StoryCriteria, epicCriterionIndexes = new[] { 0 }, prerequisiteIndexes = Array.Empty<int>(), deliversRunnableBuild = true } } },
             5 when SplitDelivery && RevisionRequests > 0 => SplitTasks(messages),
             6 when SplitDelivery && RevisionRequests > 0 => new { items = new[] { 1, 2, 3 }.Select(i => new {
                 proposalKey = $"roadmap-epic-1.story-1.task-{i}", description = Brief }) },
