@@ -133,6 +133,106 @@
       "source": "ProjectIncidentDeliveries 863c9b05-4f91-413e-b211-4c5058361fad revision 13"
     },
     {
+      "id": "17-original",
+      "observedAt": "2026-12-19T18:33:19.732779Z",
+      "from": "Engineer",
+      "to": "Technical reviewer",
+      "purpose": "Publish the first life-loss candidate",
+      "result": "Published 48a9ab69",
+      "nextOwner": "Technical reviewer",
+      "source": "WorkExecutionAttempts f34c41f5-3030-4efd-81dc-09c9ce26b0d0"
+    },
+    {
+      "id": "17-review",
+      "observedAt": "2026-12-19T18:39:10.788500Z",
+      "from": "Technical reviewer",
+      "to": "Headquarters",
+      "purpose": "Review the first candidate",
+      "result": "Approved for integration",
+      "nextOwner": "Headquarters",
+      "source": "WorkExecutionAttempts e51bb826-e058-46b5-b588-dee1548ca65e"
+    },
+    {
+      "id": "17-integration",
+      "observedAt": "2026-12-19T18:39:11.626947Z",
+      "from": "Headquarters",
+      "to": "QA",
+      "purpose": "Integrate the reviewed task",
+      "result": "Integrated 9b2d5a39",
+      "nextOwner": "QA",
+      "source": "WorkExecutionAttempts a0d311f9-a0e1-43d5-b94a-71a85acd18dc"
+    },
+    {
+      "id": "17-qa",
+      "observedAt": "2026-12-19T18:43:07.864345Z",
+      "from": "QA",
+      "to": "Engineer",
+      "purpose": "Validate the integrated candidate",
+      "result": "Life loss observed. Earlier scenario record stale.",
+      "nextOwner": "Engineer",
+      "source": "WorkExecutionAttempts 74e754df-b76e-4cca-b84c-53e6b7b53945"
+    },
+    {
+      "id": "17-repair",
+      "observedAt": "2026-12-19T18:50:28.147259Z",
+      "from": "Engineer",
+      "to": "Technical reviewer",
+      "purpose": "Refresh generated observation evidence",
+      "result": "Published 97a2f82b",
+      "nextOwner": "Technical reviewer",
+      "source": "WorkExecutionAttempts 3be501cb-b9de-4e2f-b91d-47c8fbf5a953"
+    },
+    {
+      "id": "17-request",
+      "observedAt": "2026-12-19T18:54:55.038857Z",
+      "from": "Technical reviewer",
+      "to": "Headquarters",
+      "purpose": "Request independent boundary and rendering evidence",
+      "result": "Blocked before integration. No measurement assignment.",
+      "nextOwner": "Technical reviewer",
+      "source": "WorkExecutionAttempts 9b18f496-2701-47d0-8f0d-93cef92f9ed4"
+    },
+    {
+      "id": "17-upgrades",
+      "observedAt": "2026-12-19T22:49:23.885300Z",
+      "from": "Operator",
+      "to": "Installed Agents",
+      "purpose": "Apply the published updates",
+      "result": "QA 5.12.0, Engineer 4.11.1 and Technical Director 6.25.0 selected on the existing installations. Owner approved the reviewer subscription prompt.",
+      "nextOwner": "Headquarters",
+      "source": "AgentInstallations and AgentPackageVersions"
+    },
+    {
+      "id": "17-dispatch",
+      "observedAt": "2026-12-19T22:51:29.126275Z",
+      "from": "Headquarters",
+      "to": "Rohan Desai",
+      "purpose": "Verify the retained technical review question",
+      "result": "One measurement requested against 97a2f82b and the original publication.",
+      "nextOwner": "Rohan Desai",
+      "source": "WorkOrchestrationEvents 18a41777-6d90-48fa-814c-6b2e97b1bcc4 and WorkExecutionAttempts 5811fa62-5ecf-4ccc-8eb1-68d7a581af25"
+    },
+    {
+      "id": "17-measured",
+      "observedAt": "2026-12-19T23:03:12.510250Z",
+      "from": "Rohan Desai",
+      "to": "Victor Lin",
+      "purpose": "Return the independent measurement on 97a2f82b",
+      "result": "Boundary and decrement observed. Rendered visibility remained inconclusive. Headquarters dispatched review attempt 2.",
+      "nextOwner": "Victor Lin",
+      "source": "WorkOrchestrationEvents 32a49dc9-ee1f-49d4-8f7c-1008a6aef595"
+    },
+    {
+      "id": "17-schema",
+      "observedAt": "2026-12-19T23:03:44.235497Z",
+      "from": "Victor Lin",
+      "to": "Headquarters",
+      "purpose": "Review saved evidence with unchanged source",
+      "result": "The gateway rejected includeSourceContext before the review could invoke Git. No additional QA or promotion.",
+      "nextOwner": "Headquarters maintainer",
+      "source": "WorkExecutionAttempts a11da9b6-0e2c-4e5f-9986-5928b19e2d8d"
+    },
+    {
       "id": "19-interruption",
       "observedAt": "2026-12-20T02:48:48.235421Z",
       "from": "Adrian Silva",
