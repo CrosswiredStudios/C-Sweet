@@ -50,34 +50,7 @@ public static class RepositoryBuild
             throw new ArgumentException("Provide a version 1 declaration path and, for commands, the exact guest and generation.");
     }
 
-    internal static ProjectDeclaration Parse(byte[] json)
-    {
-        if (json.Length is 0 or > 262144) throw new InvalidDataException("Pipeline declaration exceeds 256 KiB or is empty.");
-        var plan = JsonSerializer.Deserialize<ProjectDeclaration>(json, Schema);
-        if (plan is not { Version: 1, Steps.Length: <= 32, Outputs.Length: <= 16, Software.Length: <= 2048 } ||
-            plan.Steps.Length + plan.Outputs.Length == 0)
-            throw new InvalidDataException("Expected pipeline version 1 with steps and outputs arrays.");
-        if (plan.Environment is { } env && (string.IsNullOrWhiteSpace(env.Os) || string.IsNullOrWhiteSpace(env.Architecture)
-            || env.LifetimeSeconds is <= 0 or > 86400 || env.TemplateId != null && !CSweet.Domain.Compute.ComputeSpecification.Identifier(env.TemplateId)
-            || env.Resources is not { CpuCount: > 0 and <= 256, MemoryMiB: > 0 and <= 1048576, DiskMiB: > 0 and <= 4194304 }))
-            throw new InvalidDataException("Invalid environment description.");
-        var ids = new HashSet<string>(StringComparer.Ordinal);
-        bool ValidId(string? id) => id is { Length: > 0 and <= 64 } &&
-            id.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_') && ids.Add(id);
-        foreach (var step in plan.Steps)
-            if (step == null || !ValidId(step.Id) || step.Argv is not { Length: > 0 and <= 64 } ||
-                step.Argv.Any(a => a == null || a.Length > 4096 || a.Contains((char)0)) ||
-                string.IsNullOrWhiteSpace(step.Argv[0]) || step.TimeoutSeconds is <= 0 or > 30)
-                throw new InvalidDataException("Invalid step id, argv or timeout.");
-        foreach (var output in plan.Outputs)
-            if (output == null || !ValidId(output.Id) || output.Kind is not ("static-site" or "file") ||
-                !WebPreviewBundle.ValidPath(output.Path) && !(output.Kind == "static-site" && output.Path == "."))
-                throw new InvalidDataException("Invalid output id, kind or path.");
-        if (plan.Outputs.Count(o => o.Kind == "static-site") > 1)
-            throw new InvalidDataException("Choose a single QA site.");
-        foreach (var item in plan.Software) SoftwareReviews.Identity(item);
-        return plan;
-    }
+    internal static ProjectDeclaration Parse(byte[] json) => RepositoryPipelineRules.Parse(json);
 
     internal static Dictionary<string, WebPreviewFile> Files(byte[] archive)
     {
@@ -133,44 +106,8 @@ public static class RepositoryBuild
         return buffer.ToArray();
     }
 
-    internal static SoftwareItem[] Inventory(ProjectDeclaration plan, Dictionary<string, WebPreviewFile> files)
-    {
-        var inventory = plan.Software.ToList();
-        foreach (var item in plan.Software)
-        {
-            if (!item.Source.StartsWith("repo:", StringComparison.Ordinal)) continue;
-            var path = item.Source[5..];
-            if (!files.TryGetValue(path, out var input) ||
-                !string.Equals(Convert.ToHexStringLower(SHA256.HashData(input.Content)), item.Integrity, StringComparison.Ordinal))
-                throw new InvalidDataException("Repository software input missing or changed. Review " + path);
-        }
-        foreach (var step in plan.Steps)
-        {
-            var name = step.Argv[0];
-            if (!plan.Software.Any(x => x.Kind == "tool" && (x.Name == name || x.Source == "guest:" + name)))
-                throw new InvalidDataException($"Declare {name} with its exact software identity before running {step.Id}.");
-        }
-        foreach (var (path, file) in files.Where(x => x.Key == "package-lock.json" || x.Key.EndsWith("/package-lock.json", StringComparison.Ordinal)))
-        {
-            if (file.Content.Length > 4194304) throw new InvalidDataException("Lockfile exceeds 4 MiB.");
-            using var doc = JsonDocument.Parse(file.Content, new JsonDocumentOptions { AllowDuplicateProperties = false });
-            if (!doc.RootElement.TryGetProperty("packages", out var packages) || packages.ValueKind != JsonValueKind.Object)
-                throw new InvalidDataException("Resolve package versions and integrity before approval.");
-            foreach (var entry in packages.EnumerateObject())
-            {
-                if (entry.Name == "" || !entry.Name.Contains("node_modules/", StringComparison.Ordinal)) continue;
-                var package = entry.Value;
-                if (!package.TryGetProperty("version", out var version) || !package.TryGetProperty("resolved", out var source)
-                    || !package.TryGetProperty("integrity", out var integrity))
-                    throw new InvalidDataException("Unresolved dependency in " + path);
-                var name = entry.Name[(entry.Name.LastIndexOf("node_modules/", StringComparison.Ordinal) + 13)..];
-                inventory.Add(new("library", name, version.GetString()!, source.GetString()!, integrity.GetString()!,
-                    "Project build", path + " / " + entry.Name));
-                if (inventory.Count > 2048) throw new InvalidDataException("Software inventory exceeds 2048 items.");
-            }
-        }
-        return inventory.DistinctBy(SoftwareReviews.Identity).ToArray();
-    }
+    internal static SoftwareItem[] Inventory(ProjectDeclaration plan, Dictionary<string, WebPreviewFile> files) =>
+        RepositoryPipelineRules.Inventory(plan, files.Keys, path => files.GetValueOrDefault(path)?.Content);
 
     public static async Task<bool> CanAccessAsync(CSweetDbContext db, Guid org, Guid project, Guid build, CancellationToken ct)
     {

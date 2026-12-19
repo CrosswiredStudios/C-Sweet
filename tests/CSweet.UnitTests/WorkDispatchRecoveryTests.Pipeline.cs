@@ -13,6 +13,17 @@ namespace CSweet.UnitTests;
 
 public sealed partial class WorkDispatchRecoveryTests
 {
+    [Fact]
+    public void DiscussionExplainsMissingToolWithoutEchoingArbitraryBuildOutput()
+    {
+        const string path = ".csweet/pipeline.json";
+        const string reason = "Declare node with its exact software identity before running build.";
+        var detail = WorkOrchestrator.DeclarationFailure(path, reason);
+        Assert.Contains("`node`", detail);
+        Assert.Contains("`build`", detail);
+        Assert.DoesNotContain("@owner", WorkOrchestrator.DeclarationFailure(path, reason + "\n@owner"));
+    }
+
     [Theory]
     [InlineData("", "Add .csweet/pipeline.json to the repository or propose a different pipeline path.", "pipeline-declaration-missing")]
     [InlineData("", "Invalid output id, kind or path.", "pipeline-declaration-invalid")]
@@ -336,7 +347,8 @@ public sealed partial class WorkDispatchRecoveryTests
                 var comment = Assert.Single(await db.WorkItemComments.ToListAsync());
                 Assert.Contains("missing", comment.Body);
                 Assert.Contains(".csweet/pipeline.json", comment.Body);
-                Assert.Contains("repository-pipeline", lease.Payload.GetRawText());
+                Assert.Contains("repository-pipeline-inventory", lease.Payload.GetRawText());
+                Assert.Contains("\"repository-pipeline\"", lease.Payload.GetRawText());
                 Assert.Contains("implement or correct", lease.Payload.GetRawText());
                 Assert.Empty(db.DeliveryBuilds);
                 Assert.Equal(lease.WorkId, (await db.WorkExecutionAttempts.SingleAsync()).AgentWorkItemId);

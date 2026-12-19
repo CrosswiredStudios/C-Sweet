@@ -828,8 +828,13 @@ public sealed partial class WorkOrchestrator(
                 p.Status == "Active" && p.ApprovedBy != null && p.WebRoot != null, cancellationToken);
             if (binding != null && await PipelineAuthority.SprintGapAsync(db, execution.OrganizationId, project,
                     deliverySpecification.RepositoryId, now, cancellationToken) == null)
+            {
+                var guests = await RepositoryPipelineReview.GuestsAsync(db, binding, cancellationToken);
                 evidence = [.. evidence, new Shared.WorkExecutionEvidence("repository-pipeline",
-                    ProjectPipelines.Definition(binding).Execution!.Path, binding.WebRoot!)];
+                    ProjectPipelines.Definition(binding).Execution!.Path, binding.WebRoot!),
+                    new Shared.WorkExecutionEvidence(CSweet.Agent.SDK.RepositoryPipelinePreflight.InventoryEvidence,
+                        "Verified guest options", JsonSerializer.Serialize(guests, JsonOptions))];
+            }
         }
         if (await TimeoutEvidenceAsync(stage, execution.OrganizationId, item.Id, item.AssignmentRevision, installationId, cancellationToken) is { } timeout)
             evidence = [.. evidence, timeout];

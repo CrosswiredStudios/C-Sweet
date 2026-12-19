@@ -54,8 +54,5 @@ public sealed record WebPreviewBundle(IReadOnlyDictionary<string, WebPreviewFile
         return new(files);
     }
 
-    public static bool ValidPath(string path) => !string.IsNullOrWhiteSpace(path) && path.Length <= 1024 &&
-        !path.Any(char.IsControl) && !path.Contains('\\') && !path.Contains(':') && !path.Contains('%') &&
-        !path.Contains('?') && !path.Contains('#') &&
-        path.Split('/').All(part => part.Length > 0 && part is not "." and not "..");
+    public static bool ValidPath(string path) => RepositoryPipelineRules.ValidPath(path);
 }

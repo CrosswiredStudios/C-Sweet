@@ -29,6 +29,17 @@ public sealed partial class WorkOrchestrator
                 "The build recovery workflow returned this ticket to its author before testing could start.", now, ct);
     }
 
+    internal static string DeclarationFailure(string path, string? diagnostic)
+    {
+        // Match only the fixed inventory error, never quote arbitrary command text or log output.
+        var missing = System.Text.RegularExpressions.Regex.Match(diagnostic ?? "",
+            @"\ADeclare ([a-zA-Z0-9._-]{1,64}) with its exact software identity before running ([a-zA-Z0-9_-]{1,64})\.\z");
+        if (missing.Success)
+            return $"Step `{missing.Groups[2].Value}` in `{path}` calls `{missing.Groups[1].Value}` without a declared tool identity. " +
+                "Use verified software for required commands or publish the runnable source directly when no build is needed.";
+        return $"Check the declaration and outputs for `{path}` in Project Delivery.";
+    }
+
     private async Task BuildCommentAsync(WorkSprintExecution execution, WorkStageExecution stage, PipelineRun run,
         ProjectPipeline pipeline, string action, string next, DateTimeOffset now, CancellationToken ct)
     {
@@ -45,7 +56,7 @@ public sealed partial class WorkOrchestrator
                     ? $"The site declared in `{binding.Path}` has no usable index.html."
                     : run.Diagnostic?.StartsWith(RepositoryBuild.FailedCommand, StringComparison.Ordinal) == true
                         ? $"A command in `{binding.Path}` exited unsuccessfully. Review its exit code in Project Delivery."
-                        : $"Check the declaration and outputs for `{binding.Path}` in Project Delivery.")
+                        : DeclarationFailure(binding.Path, run.Diagnostic))
             : "Check the selected recipe and failure details in Project Delivery.";
         await PublishDiscussionAsync(execution, new WorkItemComment
         {

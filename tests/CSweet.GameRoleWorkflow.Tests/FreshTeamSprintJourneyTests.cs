@@ -20,8 +20,10 @@ namespace CSweet.GameRoleWorkflow.Tests;
 
 public sealed partial class FreshTeamSprintJourneyTests(Xunit.Abstractions.ITestOutputHelper output)
 {
-    [Fact, Trait("Category", "AgentHarness")]
-    public async Task Prism_15_blocked_proof_returns_to_the_same_worker_once_after_executor_update()
+    [Theory, Trait("Category", "AgentHarness")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Blocked_proof_or_legacy_pipeline_returns_to_the_same_worker_once_after_executor_update(bool pipeline)
     {
         var model = new FirstSprintModel(false);
         await using var platform = new FreshTeamSprintPlatform();
@@ -31,7 +33,9 @@ public sealed partial class FreshTeamSprintJourneyTests(Xunit.Abstractions.ITest
         await team.PlanAsync();
         var lease = Assert.IsType<CSweet.Infrastructure.Setup.ClaimedAgentWork>(await platform.ClaimAsync());
         var assignment = lease.Payload.Deserialize<WorkExecutionAssignment>(JsonSerializerOptions.Web)!;
-        const string summary = "A required check failed, so I couldn't verify that this work is ready.  Please review the failing checks in the technical details and correct the cause. Then retry the ticket so I can run the checks again.  ### Technical details  - [application-validation-failed] regression R1.2 exited -1: The negative control must fail with the named behavioral assertion. A green control or an unrelated exit is insufficient.";
+        var summary = pipeline
+            ? "A required check failed, so I couldn't verify that this work is ready.  Please review the failing checks in the technical details and correct the cause. Then retry the ticket so I can run the checks again.  ### Technical details  - [application-validation-failed] repository pipeline exited -1: Correct the version 1 repository pipeline JSON before submitting."
+            : "A required check failed, so I couldn't verify that this work is ready.  Please review the failing checks in the technical details and correct the cause. Then retry the ticket so I can run the checks again.  ### Technical details  - [application-validation-failed] regression R1.2 exited -1: The negative control must fail with the named behavioral assertion. A green control or an unrelated exit is insufficient.";
         await platform.ReportExecutionAsync(lease, AgentWorkResult.Success(new WorkExecutionOutcomeV1(
             assignment.StageExecutionId, assignment.AttemptId, WorkExecutionDispositions.Blocked, "blocked",
             summary, JsonSerializer.SerializeToElement(new { }), [], [summary])));

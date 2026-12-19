@@ -29,6 +29,12 @@ public sealed partial class WorkOrchestrator
             if (stage.StageKey == "quality") return result.StageExecutionId == stage.Id && result.AttemptId == last.Id &&
                 IsBusyQaInspection(stage, result, legacy: true);
             if (result.Summary == "The MCP service rejected the request: Internal Server Error") return true;
+            // Only the old, undifferentiated declaration error qualifies. A new diagnostic, a second
+            // failed check, or a finding must stay with its owner. The package and retry gates below apply.
+            if (result.StageExecutionId == stage.Id && result.AttemptId == last.Id && result.OutcomeCode == "blocked" &&
+                result.Diagnostics is [var message] && message == result.Summary && result.Evidence is [] &&
+                message.EndsWith(" - [application-validation-failed] repository pipeline exited -1: Correct the version 1 repository pipeline JSON before submitting.", StringComparison.Ordinal) &&
+                message.Count(c => c == '[') == 1) return true;
             // Legacy developer executors reported a proof mismatch as one unstructured diagnostic.
             // A newer executor can recheck the retained work and report the actual failing assertion.
             return result.OutcomeCode == "blocked" && result.Diagnostics is [var diagnostic] && diagnostic == result.Summary &&

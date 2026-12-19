@@ -16,19 +16,7 @@ public sealed class SoftwareReviews(CSweetDbContext db, Guid org, Guid project, 
     private IQueryable<ProjectSoftwarePolicy> Policies => db.Set<ProjectSoftwarePolicy>().AsTracking()
         .Where(p => p.OrganizationId == org && p.WorkstreamId == project);
 
-    public static string Identity(SoftwareItem item)
-    {
-        if (item == null || item.Kind is not ("tool" or "library") ||
-            new[] { item.Name, item.Version, item.Source, item.Integrity, item.Purpose }.Any(s =>
-                string.IsNullOrWhiteSpace(s) || s.Length > 512 || s.Any(char.IsControl)) ||
-            item.DependencyPath?.Length > 1024 || item.Version.IndexOfAny(['*', '<', '>', '^', '~', '|', ',', ' ']) >= 0 ||
-            item.Version.Equals("latest", StringComparison.OrdinalIgnoreCase) ||
-            !(item.Integrity.Length == 64 && item.Integrity.All(Uri.IsHexDigit) ||
-              item.Integrity.StartsWith("sha512-", StringComparison.Ordinal) && item.Integrity.Length == 95 &&
-              Convert.TryFromBase64String(item.Integrity[7..], new byte[64], out var n) && n == 64))
-            throw new ArgumentException("Specify the kind, name, exact version, source, integrity and purpose of each item.");
-        return Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(item with { DependencyPath = null })));
-    }
+    public static string Identity(SoftwareItem item) => RepositoryPipelineRules.Identity(item);
 
     private static SoftwareItem Item(ProjectSoftware x) => JsonSerializer.Deserialize<SoftwareItem>(x.ItemJson)!;
     private static SoftwareDelegation Policy(ProjectSoftwarePolicy? p) => p == null

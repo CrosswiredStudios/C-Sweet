@@ -40,3 +40,11 @@ The Producer and Director suites passed 688 and 476 cases respectively with six 
 GitHub published [Director 0.18.1](https://github.com/CrosswiredStudios/CSweet.Agent.Director.VideoGame/releases/tag/v0.18.1) at 21:12 Pacific from `4ae8476` and [Producer 6.31.1](https://github.com/CrosswiredStudios/CSweet.Agent.Producer.VideoGame/releases/tag/v6.31.1) at 21:13 from `7dd2958`. Both release workflows and main branch checks passed. The downloaded Linux bundles matched their published SHA-256 files, embedded identities and versions. The release tags matched the merged commits.
 
 Publication made no changes to the company. Install the Director first and the Producer second through Installed Agents. Live recovery of the original sprint remains unverified.
+
+## December 19 follow-up on task 11
+
+**Observed company activity.** Production Sprint 1 progressed to the first runnable checkout. Technical review approved task 11. The build failed before QA because the copy script invoked Node without an exact software identity. The returned checkpoint added unsupported software and step properties. The developer then blocked with the legacy generic JSON diagnostic. The ticket requires a static checkout with no install or build step. At inspection, the same assigned developer was still on version 4.10.0.
+
+**Engineering intervention.** Shared source checks, guest evidence, independent review and precise feedback now cover fresh and retained declarations. Updated executor recovery recognizes the single legacy failure, checks the original stage, attempt and newer installed package, and preserves the assignment and checkpoint. No ticket, repository, decision or retry was edited manually.
+
+**Verification boundary.** The [agent harness](../agent-managed-builds/pipeline-authoring-trial.md) checked publication and packaging in isolated repositories. The upgrade case observed one new worker lease and one recovery event after host recreation. These outcomes do not represent a new live commit or QA verdict. After Headquarters reloads the changes, verify the same ticket's next attempt, publication, build and QA independently.

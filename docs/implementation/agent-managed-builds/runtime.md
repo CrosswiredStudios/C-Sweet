@@ -71,6 +71,12 @@ the diagnostic. A software approval hold never authorizes a repair or QA verdict
 
 ### First runnable task and recovery
 
+The developer chooses the site layout from the project and the ticket. A ready-to-serve checkout can use an empty steps array. A generated site needs reproducible steps and verified tool identities. A root site includes all files under that root, so select a narrower directory when the ticket requires isolated contents.
+
+`WorkOrchestrator` supplies the active declaration path, web root and registered guest options. `RepositoryPipelineReview.GuestsAsync` bounds discovery to the bound image or up to eight enabled templates and 32 guest records per image. When a needed tool is absent, ask the build owner to check the image and inventory. A listed tool still requires software authorization.
+
+`RepositoryPipelinePreflight.Check` applies the shared `RepositoryPipelineRules` on pickup and before submission. A failed check goes back to the developer within the existing correction budget. `RepositoryPipelineReview.CheckAsync` independently reopens the publication for initial and final technical review. A failed receipt blocks approval. A passing receipt covers source checks only. Build execution, artifact verification and QA remain separate. See the [authoring trial](pipeline-authoring-trial.md) for the scenarios and limitations.
+
 An approved binding grants permission to use a path. `ProjectPipelines.RepositoryReadinessAsync`
 reports whether a run has actually produced the site. **Awaiting implementation**
 covers a new binding and a missing declaration. A successful baseline still

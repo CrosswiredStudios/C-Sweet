@@ -231,6 +231,22 @@ public sealed partial class ProjectPipelineTests
                 }
                 Assert.Equal(owner, saved.ApprovedBy);
             }
+            if (scenario == "approve" && vm == null)
+            {
+                var planning = new WorkItemPlanningSpecification(["Serve site"], ["Display the site"], [])
+                    { Verifications = [new(WorkItemVerificationKinds.BrowserSmoke)] };
+                Task<GitValidationResult?> Check(RepositorySource candidate, WorkItemPlanningSpecification spec) =>
+                    RepositoryPipelineReview.CheckAsync(db, candidate, org, project, repo, Guid.NewGuid(),
+                        new string('a', 40), JsonSerializer.Serialize(spec, JsonSerializerOptions.Web), default);
+                Assert.True((await Check(source, planning))!.Succeeded);
+                var invalid = new RepositorySource(null) { UndeclaredTool = true };
+                var rejected = await Check(invalid, planning);
+                Assert.Equal(RepositoryPipelinePreflight.Receipt, rejected!.Command);
+                Assert.False(rejected.Succeeded);
+                Assert.Contains("Declare node", rejected.DiagnosticExcerpt);
+                Assert.Null(await Check(invalid, planning with { Verifications = [] }));
+                Assert.Empty(db.Set<PipelineRun>());
+            }
             var receipt = Guid.NewGuid();
             for (int n = 0; n < 2; ++n)
                 await ProjectPipelines.QueueMergeAsync(db, plan, repo, new string('a', 40), receipt, "Task", true, now, default);
@@ -309,6 +325,7 @@ public sealed partial class ProjectPipelineTests
     private sealed class RepositorySource(SoftwareItem[]? inventory) : ITrustedSourceControlHostClient
     {
         public bool Changed { get; set; }
+        public bool UndeclaredTool { get; init; }
         public async Task<InternalGitRepositoryInspection> ExecuteInternalAsync(InternalGitRepositoryRequest request,
             CancellationToken cancellationToken = default)
         {
@@ -333,7 +350,12 @@ public sealed partial class ProjectPipelineTests
                     using var stream = zip.CreateEntry(path).Open();
                     stream.Write(System.Text.Encoding.UTF8.GetBytes(content));
                 }
-                if (inventory != null)
+                if (UndeclaredTool)
+                {
+                    Add(".csweet/pipeline.json", """{"version":1,"steps":[{"id":"build","argv":["node","build.mjs"]}],"outputs":[{"id":"site","kind":"static-site","path":"public"}]}""");
+                    Add("public/index.html", "demo");
+                }
+                else if (inventory != null)
                 {
                     Add(".csweet/pipeline.json", JsonSerializer.Serialize(new ProjectDeclaration(1,
                         [new("assemble", ["as", "hello.s", "-o", "hello.o"]), new("link", ["ld", "hello.o", "-o", "hello"])],

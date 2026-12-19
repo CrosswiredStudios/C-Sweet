@@ -738,6 +738,7 @@ public sealed partial class GitWorkspaceCapabilityHandler(
             input.AssignmentRevision, GitMergeCapabilities.Review, cancellationToken);
         var publication = await LatestPublicationAsync(
             organizationId, input.WorkItemId, input.AssignmentRevision, cancellationToken);
+        GitValidationResult? preflight = null;
         string? targetCommit = null;
         var reviewedItem = await db.CoreWorkTasks.AsNoTracking().SingleAsync(x => x.Id == input.WorkItemId && x.OrganizationId == organizationId, cancellationToken);
         var delivery = JsonSerializer.Deserialize<WorkItemDeliverySpecification>(reviewedItem.DeliverySpecificationJson ?? "null", JsonOptions);
@@ -752,6 +753,10 @@ public sealed partial class GitWorkspaceCapabilityHandler(
                 "inspect", "technical-review:" + publication.Id.ToString("N")), cancellationToken);
             if (refs.SourceCommitSha != publication.CommitSha) throw new InvalidOperationException("The task branch changed; publish and review its current commit.");
             targetCommit = refs.TargetCommitSha;
+            if (input.DiffRead == null)
+                preflight = await CSweet.Infrastructure.WorkManagement.RepositoryPipelineReview.CheckAsync(
+                    db, deliveryHost, organizationId, plan.WorkstreamId, publication.RepositoryId,
+                    publication.Id, publication.CommitSha, reviewedItem.PlanningSpecificationJson, cancellationToken);
         }
         var evidenceJson = await db.SourceControlValidations.AsNoTracking()
             .Where(x => x.OrganizationId == organizationId &&
@@ -781,7 +786,9 @@ public sealed partial class GitWorkspaceCapabilityHandler(
             Uri.TryCreate(publication.PullRequestUrl, UriKind.Absolute, out var pr) ? pr : null,
             input.IncludePatch && input.DiffRead is null ? patch : "",
             evidence, ["Passing QA for the exact candidate SHA"], publication.Status.ToString())
-        { ImplementationEvidence = JsonSerializer.Deserialize<GitValidationResult[]>(publication.ValidationResultsJson, JsonOptions) ?? [],
+        { ImplementationEvidence = (JsonSerializer.Deserialize<GitValidationResult[]>(publication.ValidationResultsJson, JsonOptions) ?? [])
+              .Where(result => result.Command != CSweet.Agent.SDK.RepositoryPipelinePreflight.Receipt)
+              .Concat(preflight == null ? [] : new[] { preflight }).ToArray(),
           TargetCommitSha = targetCommit, TargetBranch = publication.TargetBranch, SourceBranch = publication.TicketBranch,
           ChangedFiles = files, PatchDigest = digest, DiffPage = page,
           RemovedFiles = files.Where(path => patch.Contains("\n--- a/" + path + "\n+++ /dev/null", StringComparison.Ordinal)).ToArray() };
