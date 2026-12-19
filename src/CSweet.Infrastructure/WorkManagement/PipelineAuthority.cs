@@ -4,6 +4,7 @@ using CSweet.Domain.Core;
 using CSweet.Domain.Setup;
 using CSweet.Domain.WorkManagement;
 using CSweet.Infrastructure.Persistence;
+using CSweet.Infrastructure.Setup;
 using CSweet.WorkManagement.Contracts;
 using Microsoft.EntityFrameworkCore;
 
@@ -47,9 +48,7 @@ public static class PipelineAuthority
     public static async Task EvaluateAsync(CSweetDbContext db, ProjectPipeline pipeline, ProjectEnvironments env,
         WorkDeliveryPlan? plan, DateTimeOffset now, CancellationToken ct)
     {
-        var gap = pipeline.Engine == ProjectPipelines.RepositoryEngine
-            ? "Review the repository declaration, guest and outputs. Software use is approved separately."
-            : plan == null ? "Review this pipeline outside the assigned assessment." :
+        var gap = plan == null ? "This proposal is outside the assigned assessment and needs owner review." :
             await DelegationGapAsync(db, pipeline, env, plan, now, ct);
         if (gap == null)
         {
@@ -60,9 +59,50 @@ public static class PipelineAuthority
             await NotifyOwnersAsync(db, pipeline.OrganizationId, pipeline.WorkstreamId,
                 $"proposal:{pipeline.Revision}", gap, now, ct);
         env.ReadinessStatus = pipeline.Status;
-        env.ReadinessAction = gap ?? "The assigned builder activated the certified pipeline under project authority.";
+        env.ReadinessAction = gap ?? "The assigned builder activated the pipeline under project authority.";
         env.Revision++;
         await PipelineAssessment.NotifyManagerAsync(db, env, now, ct);
+    }
+
+    // Discovery also covers pending first assessments after an upgrade or policy change.
+    // A discretionary proposal must never inherit a nearby assessment's authority.
+    internal static async Task RevisitAsync(CSweetDbContext db, AgentWorkInbox inbox, WorkDeliveryPlan plan,
+        DateTimeOffset now, CancellationToken ct)
+    {
+        var env = await db.Set<ProjectEnvironments>().AsTracking().SingleOrDefaultAsync(e =>
+            e.OrganizationId == plan.OrganizationId && e.WorkstreamId == plan.WorkstreamId &&
+            e.AssessmentPlanId == plan.Id && e.ReadinessStatus == "Proposed", ct);
+        if (env?.AssessmentId == null) return;
+        var p = await db.Set<ProjectPipeline>().AsTracking().SingleOrDefaultAsync(x =>
+            x.OrganizationId == plan.OrganizationId && x.WorkstreamId == plan.WorkstreamId &&
+            x.Status == "Proposed" && x.Revision == 1 && x.Engine == ProjectPipelines.RepositoryEngine, ct);
+        if (p == null || p.ApprovedBy != null || p.ReviewedBy != null) return;
+        if (p.AssessmentId == null)
+        {
+            // Older versions only retained the assignment and its protected result.
+            if (env.ReadinessAction != "Review the repository declaration, guest and outputs. Software use is approved separately." ||
+                env.AssessmentWorkId is not Guid work || !await db.AgentWorkItems.AnyAsync(w =>
+                w.Id == work && w.OrganizationId == p.OrganizationId.ToString() &&
+                w.Name == ProjectPipelineCapabilities.Assess && w.AgentInstallationId == p.InstallationId &&
+                w.Status == AgentWorkStatus.Completed && w.IdempotencyKey == $"pipeline-assess:{env.AssessmentId:N}", ct))
+                return;
+            var state = await inbox.ReadStateAsync(work, ct);
+            if (state.Completion is not { Succeeded: true, Value: { ValueKind: JsonValueKind.Object } value } ||
+                value.Deserialize<PipelineDefinition>(JsonSerializerOptions.Web) != ProjectPipelines.Definition(p)) return;
+            p.AssessmentId = env.AssessmentId;
+        }
+        var gap = await DelegationGapAsync(db, p, env, plan, now, ct);
+        if (gap == null)
+        {
+            p.Status = env.ReadinessStatus = "Active";
+            p.ApprovedBy = p.ActorId;
+            env.ReadinessAction = "The assigned builder activated the pipeline under project authority.";
+        }
+        else if (env.ReadinessAction != gap) env.ReadinessAction = gap;
+        else return;
+        env.Revision++;
+        await PipelineAssessment.NotifyManagerAsync(db, env, now, ct);
+        await db.SaveChangesAsync(ct);
     }
 
     public static async Task<string?> ActiveGapAsync(CSweetDbContext db, ProjectPipeline p,
@@ -91,6 +131,7 @@ public static class PipelineAuthority
             var status = await db.Set<ProjectPipeline>().Where(p => p.WorkstreamId == project &&
                 p.OrganizationId == org && p.RepositoryId == repository)
                 .OrderByDescending(p => p.Revision).Select(p => p.Status).FirstOrDefaultAsync(ct);
+            if (status is "Rejected" or "ChangesRequested") return env?.ReadinessAction ?? "The team must revise the pipeline.";
             return status == null ? env?.ReadinessAction ?? "Awaiting an approved web pipeline." :
                 $"The {status} pipeline needs owner review in Project Delivery.";
         }
@@ -117,7 +158,8 @@ public static class PipelineAuthority
     {
         var org = p.OrganizationId;
         var project = p.WorkstreamId;
-        if (p.Revision != 1 || p.Status is not ("Proposed" or "Active") ||
+        if (p.Revision != 1) return "Replacement pipelines need owner review.";
+        if (p.Status is not ("Proposed" or "Active") ||
             env.OrganizationId != org || env.WorkstreamId != project || env.ReadinessStatus == "SourceOnly" ||
             plan.WorkstreamId != project || plan.OrganizationId != org || plan.Status is not ("Active" or "Draft") ||
             !await db.Workstreams.AnyAsync(w => w.Id == project && w.OrganizationId == org &&
@@ -128,12 +170,11 @@ public static class PipelineAuthority
         if (authority == null || authority.ExpiresAt <= now) return "Project delegation is missing or expired.";
         var allowed = JsonSerializer.Deserialize<string[]>(authority.AgentAuthorizedActionKeysJson) ?? [];
         var reserved = JsonSerializer.Deserialize<string[]>(authority.HumanRequiredActionKeysJson) ?? [];
-        if (Required.Except(allowed).Any() || Required.Intersect(reserved).Any() ||
-            reserved.Contains("pipeline-activation") || reserved.Contains(Selection))
+        if (reserved.Contains("pipeline-activation") || reserved.Contains(Selection))
+            return "Project policy reserves pipeline activation or toolchain selection for human review.";
+        if (Required.Except(allowed).Any() || Required.Intersect(reserved).Any())
             return "Build, validation and preview must be delegated without a human approval requirement.";
 
-        if (p.Engine != "Recipe") return "Review repository pipeline activation.";
-        var spec = ProjectPipelines.Recipe(p);
         var branches = WorkDeliveryService.Branches(plan).Where(b => b.Scope == WorkExecutionScopes.Release).ToArray();
         if (branches.Length != 1 || branches[0].RepositoryId != p.RepositoryId ||
             !await ProjectPipelines.RepositoryAllowedAsync(db, org, project, p.RepositoryId, ct) ||
@@ -141,6 +182,35 @@ public static class PipelineAuthority
                 r.ArchivedAt == null && r.Status == SourceControlRepositoryStatus.Ready && r.Connection != null &&
                 r.Connection.Status == SourceControlConnectionStatus.Connected, ct))
             return "The approved project repository must be connected and available.";
+        if (!await db.CoreOrganizationUsers.AnyAsync(u => u.OrganizationId == org && u.Id == p.ActorId &&
+                u.AgentInstallationId == p.InstallationId && u.IsActive && u.ArchivedAt == null &&
+                (db.Workstreams.Any(w => w.Id == project && w.AccountableManagerOrganizationUserId == u.Id) ||
+                 db.WorkstreamSupervisionAssignments.Any(s => s.WorkstreamId == project &&
+                     s.SupervisorOrganizationUserId == u.Id && s.EndsAt == null) ||
+                 db.TeamMemberships.Any(m => m.OrganizationId == org && m.OrganizationUserId == u.Id && m.EndedAt == null &&
+                     db.WorkstreamTeamAssignments.Any(t => t.WorkstreamId == project && t.TeamId == m.TeamId && t.EndsAt == null))), ct) ||
+            !await ProjectPipelines.GrantedAsync(db, p.InstallationId, org, ProjectPipelineCapabilities.Propose, ct) ||
+            !await ProjectPipelines.GrantedAsync(db, p.InstallationId, org, DeliveryEvidenceCapabilityNames.BuildRequestV2, ct))
+            return "The project builder needs current proposal and build access.";
+
+        var choices = await PipelineAssessment.CurrentDecisionsAsync(db, org, project, ct);
+        if (p.Engine == ProjectPipelines.RepositoryEngine)
+        {
+            // Permission to select a certified toolchain does not authorize repository code.
+            if (!allowed.Contains("pipeline-activation"))
+                return "The project has not delegated repository pipeline activation.";
+            if (p.AssessmentId == null || env.AssessmentId != p.AssessmentId || env.AssessmentPlanId != plan.Id ||
+                env.AssessmentRepositoryId != p.RepositoryId || env.AssessmentInstallationId != p.InstallationId ||
+                p.Status == "Proposed" && env.ResolverId != p.ActorId || branches[0].Build != null || choices.Length != 0 ||
+                p.WebRoot != "." || ProjectPipelines.Definition(p).Execution != new RepositoryExecution() ||
+                !await ProjectPipelines.GrantedAsync(db, p.InstallationId, org, ProjectPipelineCapabilities.Read, ct) ||
+                !await db.SourceControlRepositories.AnyAsync(r => r.Id == p.RepositoryId && r.OrganizationId == org &&
+                    r.IsPrivate && r.Connection!.OrganizationId == org, ct))
+                return "Only the assigned builder’s standard repository assessment can activate automatically.";
+            return null;
+        }
+        if (p.Engine != "Recipe") return "Review the pipeline type.";
+        var spec = ProjectPipelines.Recipe(p);
         if (branches[0].Build is { } approved)
         {
             if (!PipelineAssessment.SameBuild(approved, spec))
@@ -151,7 +221,6 @@ public static class PipelineAuthority
             !allowed.Contains(Selection))
             return "Only the assigned builder can activate a delegated assessment.";
 
-        var choices = await PipelineAssessment.CurrentDecisionsAsync(db, org, project, ct);
         if (choices.Length > 1 || choices.Length == 0 && branches[0].Build == null)
             return "A single current project decision must identify the build.";
         if (choices is [var decision])
@@ -168,16 +237,6 @@ public static class PipelineAuthority
             }
         }
 
-        if (!await db.CoreOrganizationUsers.AnyAsync(u => u.OrganizationId == org && u.Id == p.ActorId &&
-                u.AgentInstallationId == p.InstallationId && u.IsActive && u.ArchivedAt == null &&
-                (db.Workstreams.Any(w => w.Id == project && w.AccountableManagerOrganizationUserId == u.Id) ||
-                 db.WorkstreamSupervisionAssignments.Any(s => s.WorkstreamId == project &&
-                     s.SupervisorOrganizationUserId == u.Id && s.EndsAt == null) ||
-                 db.TeamMemberships.Any(m => m.OrganizationId == org && m.OrganizationUserId == u.Id && m.EndedAt == null &&
-                     db.WorkstreamTeamAssignments.Any(t => t.WorkstreamId == project && t.TeamId == m.TeamId && t.EndsAt == null))), ct) ||
-            !await ProjectPipelines.GrantedAsync(db, p.InstallationId, org, ProjectPipelineCapabilities.Propose, ct) ||
-            !await ProjectPipelines.GrantedAsync(db, p.InstallationId, org, DeliveryEvidenceCapabilityNames.BuildRequestV2, ct))
-            return "The project builder needs current proposal and build access.";
         return await ProviderGapAsync(db, org, spec, now, ct, p.WebRoot != null);
     }
 

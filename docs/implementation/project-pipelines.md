@@ -74,9 +74,11 @@ wants to control the stack. A plan with a pinned build
 must match its specification. Explicit human reservations, expired policy, discretionary proposals and replacements
 stay with the owner. Delegated authority is checked again before dispatch.
 
-`OverviewIssueReader.PipelineAttentionAsync` groups exceptions by project for active human owners. An existing
-proposal also appears. Review the proposed revision on the Delivery tab. The card clears when the underlying
-decision is resolved. A failed build holding a QA reservation also offers a link to diagnostics.
+`OverviewIssueReader.PipelineAttentionAsync` groups exceptions by project for active human owners.
+`PipelineReviewDecisionCard` offers **Approve**, **Request changes** and **Reject** on both Overview and
+Delivery. The card clears when the underlying decision is resolved. See
+[repository pipeline review and delegation](agent-managed-builds/runtime.md#pipeline-review-and-delegation)
+for the scope of each decision. A failed build holding a QA reservation also offers a link to diagnostics.
 
 For a package failure, `IssueAttentionCard` and `ProjectPipelinesPanel` use the same
 `PipelinePackageDecision`. The Overview build ID identifies when a new review is needed.

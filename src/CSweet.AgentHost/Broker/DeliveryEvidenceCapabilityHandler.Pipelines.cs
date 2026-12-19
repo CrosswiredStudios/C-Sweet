@@ -85,10 +85,14 @@ public sealed partial class DeliveryEvidenceCapabilityHandler
                 (p.Status == "Active" || p.Status == "Draft"), ct)))
             throw new InvalidOperationException("This pipeline assessment is no longer current.");
         if ((latest?.Revision ?? 0) != request.ExpectedRevision) throw new InvalidOperationException("Refresh the pipeline revision.");
+        if (latest?.Status == "Rejected" && latest.RepositoryId == request.RepositoryId &&
+            latest.Engine == engine && latest.Specification == specification && latest.WebRoot == request.WebRoot)
+            throw new InvalidOperationException("The owner rejected this configuration. Propose a different pipeline.");
         if (latest?.Status == "Proposed") { latest.Status = "Superseded"; db.Update(latest); }
         var p = new ProjectPipeline { Id = Guid.NewGuid(), OrganizationId = org, WorkstreamId = project.Id,
             RepositoryId = request.RepositoryId, InstallationId = installation, ActorId = actor, WebRoot = request.WebRoot,
-            Engine = engine, Specification = specification, Revision = request.ExpectedRevision + 1, CreatedAt = clock.GetUtcNow() };
+            Engine = engine, Specification = specification, AssessmentId = request.AssessmentId,
+            Revision = request.ExpectedRevision + 1, CreatedAt = clock.GetUtcNow() };
         if (env == null)
         {
             env = new ProjectEnvironments { OrganizationId = org, WorkstreamId = project.Id };

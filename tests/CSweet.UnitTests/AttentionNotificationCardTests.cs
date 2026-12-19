@@ -189,6 +189,99 @@ public sealed class AttentionNotificationCardTests
         }
     }
 
+    [Theory]
+    [InlineData("approve")]
+    [InlineData("reject")]
+    [InlineData("request-changes")]
+    [InlineData("conflict")]
+    [InlineData("missing")]
+    public async Task PipelineCardReviewsAndSubmitsOnlyTheDisplayedRevision(string scenario)
+    {
+        var project = Guid.NewGuid();
+        var handler = new Proposal(project, scenario);
+        await using var fixture = new Fixture(handler);
+        var html = await fixture.RenderAsync(Group() with { Key = $"pipeline:{project:N}", IssueId = null,
+            WorkstreamId = project, Title = "Review build pipeline revision 3", PipelineReviewRevision = 3 });
+        foreach (var text in new[] { "Assigned builder", "games/demo", ".csweet/pipeline.json", "Approve",
+            "Request changes", "Reject", "Software and compute permissions stay separate" })
+            Assert.Contains(text, html);
+        Assert.Empty(handler.Posts);
+        if (scenario == "missing")
+        {
+            Assert.Contains("No declaration", html);
+            Assert.DoesNotContain("No build commands declared", html);
+            return;
+        }
+        Assert.Contains("npm run build", html);
+        Assert.Contains("QA site", html);
+        Assert.Contains("2048 MiB RAM", html);
+        Assert.Contains("dist", html);
+        var after = await fixture.DecidePipelineAsync(scenario);
+        var sent = Assert.Single(handler.Posts);
+        Assert.Equal("displayed", sent.Digest);
+        Assert.Equal(scenario == "conflict" ? "approve" : scenario, sent.Action);
+        if (scenario == "request-changes") Assert.Equal("Update the build steps", sent.Note);
+        Assert.Equal(scenario == "conflict" ? 0 : 1, fixture.Refreshes);
+        Assert.Contains(scenario == "conflict" ? "Refresh the review" : "Decision saved", after);
+    }
+
+    [Theory]
+    [InlineData("Proposed")]
+    [InlineData("ChangesRequested")]
+    [InlineData("Rejected")]
+    public async Task DeliveryOffersTheSameReviewOnlyWhileProposed(string status)
+    {
+        var project = Guid.NewGuid();
+        var handler = new Proposal(project, status);
+        await using var fixture = new Fixture(handler);
+        var html = await fixture.DeliveryAsync(project);
+        Assert.DoesNotContain("Activate pipeline", html);
+        Assert.DoesNotContain("Use independent source QA", html);
+        if (status == "Proposed")
+        {
+            Assert.Contains("Review build pipeline revision 3", html);
+            Assert.Contains("npm run build", html);
+            Assert.Contains("Approve", html);
+            Assert.Contains("Request changes", html);
+            Assert.Contains("Reject", html);
+        }
+        else
+        {
+            Assert.DoesNotContain("Request changes", html);
+            Assert.Contains("Owner feedback", html);
+        }
+        Assert.Empty(handler.Posts);
+    }
+
+    private sealed class Proposal(Guid project, string scenario) : HttpMessageHandler
+    {
+        private readonly Guid repo = Guid.NewGuid();
+        public List<PipelineReviewDecision> Posts { get; } = [];
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            var api = $"/api/core/organizations/{Organization}/workstreams/{project}/pipeline";
+            if (request.RequestUri!.AbsolutePath == api)
+                return new(HttpStatusCode.OK) { Content = JsonContent.Create(new ProjectPipelineSnapshot(project,
+                    [new(repo, 3, scenario, null, ".") { Execution = new() }], [], null, null, null, 0)
+                    { Readiness = scenario == "Proposed" ? null : new(repo, scenario, "Owner feedback", null, null) }) };
+            if (request.RequestUri.AbsolutePath == $"{api}/software")
+                return new(HttpStatusCode.OK) { Content = JsonContent.Create(
+                    new SoftwareQueue(new(0, null, false, false, false, null), [], new([], null))) };
+            Assert.Equal($"{api}/3/review", request.RequestUri.AbsolutePath);
+            if (request.Method == HttpMethod.Post)
+            {
+                Posts.Add((await request.Content!.ReadFromJsonAsync<PipelineReviewDecision>(token))!);
+                return new(scenario == "conflict" ? HttpStatusCode.Conflict : HttpStatusCode.NoContent);
+            }
+            return new(HttpStatusCode.OK) { Content = JsonContent.Create(new PipelineReview("displayed",
+                new(repo, 3, "Proposed", null, ".") { Execution = new() },
+                "Assigned builder", "games/demo", "main", "Owner review required.", null, new string('a', 40),
+                scenario == "missing" ? null : new ProjectDeclaration(1, [new("build", ["npm","run","build"])],
+                    [new("web", "static-site", "dist")]) { Environment = new("linux", "x64", new(2,2048,512)) },
+                scenario == "missing" ? "No declaration" : null)) };
+        }
+    }
+
     private sealed class Packages(Guid project, string scenario) : HttpMessageHandler
     {
         private readonly Guid run = Guid.NewGuid();
@@ -272,6 +365,26 @@ public sealed class AttentionNotificationCardTests
         public Task<string> DeliveryAsync(Guid project) => renderer.Dispatcher.InvokeAsync(async () =>
             (await renderer.RenderComponentAsync<ProjectPipelinesPanel>(ParameterView.FromDictionary(new Dictionary<string, object?> {
                 ["OrganizationId"] = Organization, ["ProjectId"] = project, ["Owner"] = true }))).ToHtmlString());
+        public Task<string> DecidePipelineAsync(string scenario) => renderer.Dispatcher.InvokeAsync(async () =>
+        {
+            Assert.Equal(3, components.Buttons.Count);
+            var submit = components.Buttons[0].OnClick;
+            if (scenario is "reject" or "request-changes")
+            {
+                await components.Buttons[scenario == "reject" ? 2 : 1].OnClick.InvokeAsync(new MouseEventArgs());
+                var confirm = components.Buttons[^2];
+                if (scenario == "request-changes")
+                {
+                    Assert.True(confirm.Disabled);
+                    typeof(PipelineReviewDecisionCard).GetField("_note", System.Reflection.BindingFlags.Instance |
+                        System.Reflection.BindingFlags.NonPublic)!.SetValue(components.Pipeline, "Update the build steps");
+                }
+                submit = confirm.OnClick;
+            }
+            await submit.InvokeAsync(new MouseEventArgs());
+            await submit.InvokeAsync(new MouseEventArgs());
+            return root.ToHtmlString();
+        });
         public Task<string> SubmitTwiceAsync() => renderer.Dispatcher.InvokeAsync(async () =>
         {
             var submit = Assert.Single(components.Buttons).OnClick;
@@ -295,12 +408,14 @@ public sealed class AttentionNotificationCardTests
     {
         public AttentionNotificationCard? Router;
         public AgentQuestionCard? Question;
+        public PipelineReviewDecisionCard? Pipeline;
         public List<MudBlazor.MudButton> Buttons { get; } = [];
         public IComponent CreateInstance(Type type)
         {
             var component = (IComponent)Activator.CreateInstance(type)!;
             if (component is AttentionNotificationCard router) Router ??= router;
             if (component is AgentQuestionCard question) Question = question;
+            if (component is PipelineReviewDecisionCard pipeline) Pipeline = pipeline;
             if (component is MudBlazor.MudButton button) Buttons.Add(button);
             return component;
         }

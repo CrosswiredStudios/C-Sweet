@@ -5,6 +5,8 @@ using CSweet.Agent.SDK;
 using CSweet.Infrastructure.Setup;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using CSweet.AgentHost.Broker;
 using CSweet.Domain.Core;
 using System.Text.Json;
@@ -21,11 +23,40 @@ namespace CSweet.UnitTests;
 
 public sealed partial class ProjectPipelineTests
 {
+    [Fact]
+    public void PipelineReviewMigrationPreservesExistingProposals()
+    {
+        using var db = new CSweetDbContext(new DbContextOptionsBuilder<CSweetDbContext>()
+            .UseNpgsql("Host=localhost;Database=offline_script_only").Options);
+        Assert.False(db.Database.HasPendingModelChanges());
+        var migrations = db.GetService<IMigrationsAssembly>();
+        var migration = migrations.CreateMigration(migrations.Migrations["20261219053500_ProjectPipelineReview"], db.Database.ProviderName!);
+        var sql = string.Join("\n", db.GetService<IMigrationsSqlGenerator>().Generate(migration.UpOperations).Select(c => c.CommandText));
+        foreach (var property in new[] { "AssessmentId", "ReviewedBy", "ReviewedAt", "ReviewNote" })
+            Assert.Contains($"ALTER TABLE \"ProjectPipeline\" ADD \"{property}\"", sql);
+        Assert.DoesNotContain("NOT NULL", sql);
+        Assert.DoesNotContain("DROP", sql);
+    }
+
     [Fact, Trait("Category", "AgentHarness")]
     public Task EmptyCatalogAssessmentWaitsForApprovalAndReplaysOneDeployment() =>
         ExerciseRepositoryAsync(() => new Builder(), null);
 
-    internal static async Task ExerciseRepositoryAsync(Func<ICSweetAgent> builderFactory, string? guestScript)
+    [Theory, Trait("Category", "AgentHarness")]
+    [InlineData("delegated")]
+    [InlineData("retained")]
+    [InlineData("reserved")]
+    [InlineData("expired")]
+    [InlineData("certified-only")]
+    [InlineData("discretionary")]
+    [InlineData("changed-declaration")]
+    [InlineData("reject")]
+    [InlineData("request-changes")]
+    public Task RepositoryAssessmentRespectsAuthorityAndOwnerReviewAcrossRestart(string scenario) =>
+        ExerciseRepositoryAsync(() => new Builder(), null, scenario);
+
+    internal static async Task ExerciseRepositoryAsync(Func<ICSweetAgent> builderFactory, string? guestScript,
+        string scenario = "approve")
     {
         var options = new DbContextOptionsBuilder<CSweetDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString())
             .ConfigureWarnings(w => w.Ignore(InMemoryEventId.TransactionIgnoredWarning)).Options;
@@ -38,29 +69,41 @@ public sealed partial class ProjectPipelineTests
                 "release", "main") { ReadinessMode = "compute-test" } }) };
         var runtime = new AgentRuntimeInstance { Id = Guid.NewGuid(), AgentInstallationId = builder, TickId = Guid.NewGuid() };
         AssessProjectPipeline request;
+        var user = Guid.NewGuid();
+        var protection = new EphemeralDataProtectionProvider();
+        var worker = new McpAgentSession { Id = Guid.NewGuid(), RuntimeInstanceId = runtime.Id,
+            TickId = runtime.TickId, OrganizationId = org.ToString(), AgentInstallationId = builder };
+        ClaimedAgentWork? lease;
+        var policy = new WorkstreamAuthorityEnvelopeRecord { Id = Guid.NewGuid(), OrganizationId = org, WorkstreamId = project,
+            AgentAuthorizedActionKeysJson = scenario == "certified-only"
+                ? """["build","validation","preview","routine-certified-toolchain-selection"]"""
+                : """["build","validation","preview","pipeline-activation"]""",
+            HumanRequiredActionKeysJson = scenario == "reserved" ? """["pipeline-activation"]""" : "[]",
+            ExpiresAt = scenario == "expired" ? now.AddDays(-1) : now.AddDays(1) };
         await using (var db = new CSweetDbContext(options))
         {
+            if (scenario is "delegated" or "expired" or "reserved" or "certified-only" or "discretionary") db.Add(policy);
             db.AddRange(plan, runtime,
                 new Workstream { Id = project, OrganizationId = org, AccountableManagerOrganizationUserId = actor, Status = WorkstreamStatus.Active },
-                new OrganizationUser { Id = actor, OrganizationId = org, AgentInstallationId = builder, EmployeeType = EmployeeType.Agent },
+                new OrganizationUser { Id = actor, OrganizationId = org, AgentInstallationId = builder, EmployeeType = EmployeeType.Agent,
+                    DisplayName = "Assigned builder" },
                 new AgentInstallation { Id = builder, BusinessId = org.ToString(), IsEnabled = true, SetupState = PluginSetupState.Ready,
                     PackageVersion = new AgentPackageVersion { Id = Guid.NewGuid(), ManifestJson = JsonSerializer.Serialize(
                         new { provides = new[] { new { name = ProjectPipelineCapabilities.Assess } } }) },
                     Grant = new AgentInstallationGrant { Id = Guid.NewGuid(), AgentInstallationId = builder,
                         RequiredCapabilitiesJson = JsonSerializer.Serialize(new[] { ProjectPipelineCapabilities.Propose,
                             ProjectPipelineCapabilities.Read, ProjectPipelineCapabilities.Software, DeliveryEvidenceCapabilityNames.BuildRequestV2 }) } },
-                new SourceControlRepository { Id = repo, OrganizationId = org, Status = SourceControlRepositoryStatus.Ready, IsPrivate = true,
+                new SourceControlRepository { Id = repo, OrganizationId = org, Status = SourceControlRepositoryStatus.Ready, IsPrivate = true, Name = "demo",
                     Connection = new SourceControlConnection { Id = Guid.NewGuid(), OrganizationId = org, Status = SourceControlConnectionStatus.Connected,
                         Provider = SourceControlProvider.InternalGit } },
-                new OrganizationUser { Id = owner, OrganizationId = org, ApplicationUserId = Guid.NewGuid(),
+                new OrganizationUser { Id = owner, OrganizationId = org, ApplicationUserId = user, EmployeeType = EmployeeType.Human,
                     IsActive = true, PermissionLevel = OrganizationPermissionLevel.Owner },
                 new TeamRepositoryPolicy { Id = Guid.NewGuid(), OrganizationId = org, TeamId = team, RepositoryId = repo },
                 new WorkstreamTeamAssignmentRecord { Id = Guid.NewGuid(), OrganizationId = org, TeamId = team, WorkstreamId = project });
             await db.SaveChangesAsync();
-            var inbox = new AgentWorkInbox(db, new EphemeralDataProtectionProvider(), TimeProvider.System);
+            var inbox = new AgentWorkInbox(db, protection, TimeProvider.System);
             await PipelineAssessment.ReconcileAsync(db, inbox, plan.Id, now, default);
-            var lease = await inbox.ClaimAsync(new McpAgentSession { Id = Guid.NewGuid(), RuntimeInstanceId = runtime.Id,
-                TickId = runtime.TickId, OrganizationId = org.ToString(), AgentInstallationId = builder }, default);
+            lease = await inbox.ClaimAsync(worker, default);
             Assert.NotNull(lease);
             Assert.Equal(ProjectPipelineCapabilities.Assess, lease.Name);
             request = lease.Payload.Deserialize<AssessProjectPipeline>(JsonSerializerOptions.Web)!;
@@ -92,10 +135,26 @@ public sealed partial class ProjectPipelineTests
                 .RegisterCapability<ReadProjectPipeline, ProjectPipelineSnapshot>(ProjectPipelineCapabilities.Read,
                     (input, _) => Invoke<ProjectPipelineSnapshot>(ProjectPipelineCapabilities.Read, input))
                 .RegisterCapability<ProposeProjectPipeline, PipelineDefinition>(ProjectPipelineCapabilities.Propose,
-                    (input, _) => Invoke<PipelineDefinition>(ProjectPipelineCapabilities.Propose, input));
+                    (input, _) => Invoke<PipelineDefinition>(ProjectPipelineCapabilities.Propose,
+                        scenario == "discretionary" ? input with { AssessmentId = null } : input));
             var host = new CSweet.Agent.Testing.AgentTestHost(builderFactory(), platform, businessId: org.ToString(), installationId: builder.ToString());
             var result = await host.ExecuteCapabilityAsync(ProjectPipelineCapabilities.Assess, request);
             Assert.True(result.Succeeded, result.Error);
+            if (scenario == "retained" && replay == 0)
+            {
+                await using var old = new CSweetDbContext(options);
+                var inbox = new AgentWorkInbox(old, protection, TimeProvider.System);
+                await inbox.CompleteAsync(worker, lease.WorkId, lease.Attempt, lease.LeaseToken, new(true, result.Value, null), default);
+                var original = await old.Set<ProjectPipeline>().AsTracking().SingleAsync();
+                Assert.Equal("Proposed", original.Status);
+                original.AssessmentId = null; // Upgrade fixture predates the proposal's assessment column.
+                (await old.Set<ProjectEnvironments>().AsTracking().SingleAsync()).ReadinessAction =
+                    "Review the repository declaration, guest and outputs. Software use is approved separately.";
+                old.Add(policy);
+                await old.SaveChangesAsync();
+            }
+            await using var restarted = new CSweetDbContext(options);
+            await PipelineAssessment.ReconcileAsync(restarted, new(restarted, protection, TimeProvider.System), plan.Id, now, default);
         }
         await using var vm = guestScript == null ? null : new BuildVm(guestScript);
         var source = new RepositorySource(vm == null ? null : await vm.ReadInventoryAsync());
@@ -103,11 +162,75 @@ public sealed partial class ProjectPipelineTests
         await using (var db = new CSweetDbContext(options))
         {
             var binding = await db.Set<ProjectPipeline>().AsTracking().SingleAsync();
-            Assert.Equal("Proposed", binding.Status);
             Assert.Equal(ProjectPipelines.RepositoryEngine, binding.Engine);
-            binding.ApprovedBy = owner;
-            binding.Status = "Active";
-            await db.SaveChangesAsync();
+            var attention = await OverviewIssueReader.PipelineAttentionAsync(db, org, owner, default);
+            if (scenario is "delegated" or "retained")
+            {
+                Assert.Equal("Active", binding.Status);
+                Assert.Equal(actor, binding.ApprovedBy);
+                Assert.Equal(request.AssessmentId, binding.AssessmentId);
+                Assert.Empty(attention);
+                Assert.Equal(scenario == "retained" ? 1 : 0, await db.UserNotifications.CountAsync(n => n.Category == "PipelineReview"));
+                Assert.Null(await PipelineAuthority.ActiveGapAsync(db, binding, now, default));
+                Assert.NotNull(await PipelineAuthority.ActiveGapAsync(db, binding, now.AddDays(2), default));
+            }
+            else
+            {
+                Assert.Equal("Proposed", binding.Status);
+                Assert.Equal(1L, Assert.Single(attention).PipelineReviewRevision);
+                Assert.Empty(await OverviewIssueReader.PipelineAttentionAsync(db, org, actor, default));
+                await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+                    PipelineReviews.ReviewAsync(db, source, org, project, 1, Guid.NewGuid(), null, default));
+                var review = await PipelineReviews.ReviewAsync(db, source, org, project, 1, user, null, default);
+                Assert.NotNull(review);
+                Assert.Equal("Assigned builder", review.Proposer);
+                Assert.Equal("demo", review.Repository);
+                Assert.Null(review.ApprovalHold);
+                Assert.Equal(".csweet/pipeline.json", review.Definition.Execution!.Path);
+                Assert.NotNull(review.Declaration);
+                Assert.Equal(vm == null ? "public" : "hello", Assert.Single(review.Declaration.Outputs).Path);
+                Assert.Null(await PipelineReviews.ReviewAsync(db, source, org, project, 1, user, new("approve", "stale", null), default));
+                await Assert.ThrowsAsync<ArgumentException>(() => PipelineReviews.ReviewAsync(db, source, org, project,
+                    1, user, new("request-changes", review.Digest, "  "), default));
+                Assert.Null(binding.ApprovedBy);
+                if (scenario is "reserved" or "expired" or "certified-only" or "discretionary") return;
+                if (scenario == "changed-declaration")
+                {
+                    source.Changed = true;
+                    Assert.Null(await PipelineReviews.ReviewAsync(db, source, org, project, 1, user,
+                        new("approve", review.Digest, null), default));
+                    Assert.Equal("Proposed", binding.Status);
+                    Assert.Null(binding.ApprovedBy);
+                    Assert.Null(binding.ReviewedBy);
+                    return;
+                }
+                var decision = new CSweet.Contracts.Core.PipelineReviewDecision(scenario, review.Digest, "Use the reviewed site root.");
+                Assert.NotNull(await PipelineReviews.ReviewAsync(db, source, org, project, 1, user, decision, default));
+                await using var replay = new CSweetDbContext(options);
+                Assert.Null(await PipelineReviews.ReviewAsync(replay, source, org, project, 1, user, decision, default));
+                var saved = await replay.Set<ProjectPipeline>().SingleAsync();
+                Assert.Equal(owner, saved.ReviewedBy);
+                Assert.Equal(decision.Note, saved.ReviewNote);
+                Assert.Empty(await OverviewIssueReader.PipelineAttentionAsync(replay, org, owner, default));
+                Assert.Single(replay.AgentPlatformEventOutbox.Where(x => x.IdempotencyKey == $"pipeline-review:{saved.Id:N}" &&
+                    x.TargetInstallationId == builder && x.EventType == ProjectPipelineCapabilities.Changed));
+                if (scenario != "approve")
+                {
+                    var snapshot = await Invoke<ProjectPipelineSnapshot>(ProjectPipelineCapabilities.Read, new ReadProjectPipeline(project));
+                    Assert.Equal(scenario == "reject" ? "Rejected" : "ChangesRequested", Assert.Single(snapshot.Definitions).Status);
+                    Assert.Equal(decision.Note, snapshot.Readiness!.Action);
+                    Assert.Null(saved.ApprovedBy);
+                    await ProjectPipelines.QueueMergeAsync(replay, plan, repo, new string('a', 40), Guid.NewGuid(), "Task", true, now, default);
+                    Assert.Empty(replay.Set<PipelineRun>().Local);
+                    var revised = await Invoke<PipelineDefinition>(ProjectPipelineCapabilities.Propose,
+                        new ProposeProjectPipeline(project, repo, null, "public", 1) { Execution = new() });
+                    Assert.Equal(2, revised.Revision);
+                    Assert.Equal("Proposed", revised.Status);
+                    Assert.Equal(2L, Assert.Single(await OverviewIssueReader.PipelineAttentionAsync(replay, org, owner, default)).PipelineReviewRevision);
+                    return;
+                }
+                Assert.Equal(owner, saved.ApprovedBy);
+            }
             var receipt = Guid.NewGuid();
             for (int n = 0; n < 2; ++n)
                 await ProjectPipelines.QueueMergeAsync(db, plan, repo, new string('a', 40), receipt, "Task", true, now, default);
@@ -185,6 +308,21 @@ public sealed partial class ProjectPipelineTests
 
     private sealed class RepositorySource(SoftwareItem[]? inventory) : ITrustedSourceControlHostClient
     {
+        public bool Changed { get; set; }
+        public async Task<InternalGitRepositoryInspection> ExecuteInternalAsync(InternalGitRepositoryRequest request,
+            CancellationToken cancellationToken = default)
+        {
+            Assert.Equal("inspect", request.Operation);
+            var sha = new string(Changed ? 'b' : 'a', 40);
+            Assert.Equal(request.Path == null ? "refs/heads/main" : sha, request.Ref);
+            var snapshot = await PrepareInternalWorkspaceAsync(new(request.OrganizationId, request.RepositoryId,
+                Guid.NewGuid(), "main", "main", sha, "preview"), cancellationToken);
+            var files = RepositoryBuild.Files(snapshot.Archive);
+            return new("main", [], [new(sha, "team", "demo")], files.Keys.ToArray(),
+                request.Path == null ? null : System.Text.Encoding.UTF8.GetString(files[request.Path].Content)
+                    .Replace("public", Changed ? "other" : "public", StringComparison.Ordinal));
+        }
+
         public Task<TrustedWorkspaceSnapshot> PrepareInternalWorkspaceAsync(InternalGitWorkspaceRequest request, CancellationToken cancellationToken = default)
         {
             using var buffer = new MemoryStream();

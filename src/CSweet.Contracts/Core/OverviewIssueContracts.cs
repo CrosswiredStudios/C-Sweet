@@ -13,6 +13,7 @@ public sealed record OverviewIssueCard(string Key, Guid? IssueId, Guid? Workstre
     public Guid? OwnerOrganizationUserId { get; init; }
     public bool IsComputeBlocker { get; init; }
     public Guid? PackageReviewBuildId { get; init; }
+    public long? PipelineReviewRevision { get; init; }
     public bool IsReviewReassignment { get; init; }
     public bool IsCollaborationFailure { get; init; }
     public string? Impact { get; init; }

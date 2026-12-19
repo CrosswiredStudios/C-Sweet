@@ -90,6 +90,7 @@ public sealed partial class WorkOrchestrator(
         }
 
         await RecoverReviewReadsAsync(execution, policy, now, cancellationToken);
+        await RestoreBuildDiscussionAsync(execution, now, cancellationToken);
         await RecoverUpdatedExecutorsAsync(execution, policy, now, cancellationToken);
 
         // Accepting a result appends its successor stage; reconcile a stable set of attempts.
@@ -483,13 +484,20 @@ public sealed partial class WorkOrchestrator(
             AuthorSubjectId = author, AuthorDisplayName = integrationRework ? "C-Sweet integration" : await db.CoreOrganizationUsers.Where(u => u.AgentInstallationId == author &&
                 u.OrganizationId == execution.OrganizationId).Select(u => u.DisplayName).FirstOrDefaultAsync(token) ?? "Reviewer",
             Body = body, Kind = "review.result", CausationId = attempt.Id.ToString("D"), IdempotencyKey = key, CreatedAt = now };
+        await PublishDiscussionAsync(execution, comment, attempt.Id, token);
+    }
+
+    private async Task PublishDiscussionAsync(WorkSprintExecution execution, WorkItemComment comment,
+        Guid? attemptId, CancellationToken token)
+    {
+        var now = comment.CreatedAt;
         db.WorkItemComments.Add(comment);
         db.WorkItemActivities.Add(new WorkItemActivity
         {
             Id = Guid.NewGuid(), OrganizationId = execution.OrganizationId, BoardId = execution.BoardId,
             WorkItemId = comment.WorkItemId, EventType = "comment.created", Action = WorkItemActions.Comment,
-            ActorKind = comment.AuthorKind, ActorSubjectId = author, ActorDisplayName = comment.AuthorDisplayName,
-            IdempotencyKey = key, DataJson = JsonSerializer.Serialize(new { commentId = comment.Id, attemptId = attempt.Id }, JsonOptions),
+            ActorKind = comment.AuthorKind, ActorSubjectId = comment.AuthorSubjectId, ActorDisplayName = comment.AuthorDisplayName,
+            IdempotencyKey = comment.IdempotencyKey, DataJson = JsonSerializer.Serialize(new { commentId = comment.Id, attemptId }, JsonOptions),
             OccurredAt = now
         });
         var readers = await db.ScopedActionGrants.Where(g => g.OrganizationId == execution.OrganizationId &&
@@ -808,6 +816,21 @@ public sealed partial class WorkOrchestrator(
             return;
         }
         evidence = [.. evidence, .. await ManagerDirectionsAsync(stage.Id, board.ManagerOrganizationUserId, cancellationToken)];
+        if (stage.StageKey is "specialist-execution" or "development" or "technical-review" &&
+            board.WorkstreamId is Guid project && deliverySpecification is { DeliveryKind: "Code", DeliveryPlanId: not null } &&
+            ProjectPipelines.BrowserReview(planning) && !ProjectPipelines.IndependentTask(planning) &&
+            Shared.WorkItemVerifications.VerificationGap(planning) == null)
+        {
+            // Re-read for retained plans too. Evidence conveys an output requirement, never execution authority.
+            var binding = await db.Set<ProjectPipeline>().AsNoTracking().SingleOrDefaultAsync(p =>
+                p.OrganizationId == execution.OrganizationId && p.WorkstreamId == project &&
+                p.RepositoryId == deliverySpecification.RepositoryId && p.Engine == ProjectPipelines.RepositoryEngine &&
+                p.Status == "Active" && p.ApprovedBy != null && p.WebRoot != null, cancellationToken);
+            if (binding != null && await PipelineAuthority.SprintGapAsync(db, execution.OrganizationId, project,
+                    deliverySpecification.RepositoryId, now, cancellationToken) == null)
+                evidence = [.. evidence, new Shared.WorkExecutionEvidence("repository-pipeline",
+                    ProjectPipelines.Definition(binding).Execution!.Path, binding.WebRoot!)];
+        }
         if (await TimeoutEvidenceAsync(stage, execution.OrganizationId, item.Id, item.AssignmentRevision, installationId, cancellationToken) is { } timeout)
             evidence = [.. evidence, timeout];
         var assignmentSnapshot = JsonSerializer.Deserialize<List<AssignmentSnapshot>>(
@@ -877,7 +900,10 @@ public sealed partial class WorkOrchestrator(
             (Shared.QaDeployment? Deployment, string? Wait) reservation = default;
             if (Shared.WorkItemVerifications.VerificationGap(planning) is string gap)
                 reservation = (null, gap);
-            else if (!ProjectPipelines.SourceReview(planning))
+            else if (ProjectPipelines.IndependentTask(planning) &&
+                !await db.Set<QualityReservation>().AnyAsync(q => q.StageId == stage.Id && q.Status == "Reviewing", cancellationToken))
+                await RestoreIndependentQaAsync(execution, stage, assignment.WorkstreamId, installationId, sha, now, cancellationToken);
+            else
                 reservation = await ProjectPipelines.ReserveAsync(db, execution.OrganizationId, assignment.WorkstreamId,
                     deliverySpecification.RepositoryId, sha, sha, stage, installationId, now, cancellationToken,
                     ProjectPipelines.BrowserReview(planning));

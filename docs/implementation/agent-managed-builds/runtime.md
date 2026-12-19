@@ -6,7 +6,9 @@
 
 A project without a retained provider selection can use a repository pipeline with an
 empty toolchain catalog. The project team owns the declaration, commands, checks,
-software list and outputs. An owner activates the binding in **Project Delivery**.
+software list and outputs. The assigned builder can activate the first standard
+repository pipeline under explicit project authority. Otherwise an owner reviews
+the proposal in **Overview** or **Project Delivery**.
 Activation enables the configured triggers. Software decisions and infrastructure
 permissions are independent.
 
@@ -19,8 +21,9 @@ permissions are independent.
 2. Commit the declaration and implementation through the normal work and review
    process. Include setup, validation and build commands in execution order.
    A project that already contains its deliverable can omit commands.
-3. Review the repository and binding in **Project Delivery** and select
-   **Activate pipeline**. An integration or release trigger captures an exact
+3. If owner review is needed, check the repository, proposed settings and current
+   branch preview, then select **Approve**, **Request changes** or **Reject**.
+   An integration or release trigger captures an exact
    commit. The worker validates the private source archive and declaration, checks
    software decisions, then prepares compute if needed. It never runs project
    commands on Headquarters.
@@ -34,11 +37,66 @@ permissions are independent.
    `repository-build` branch checks the release execution and verifies the stored
    output digests. A passing build alone cannot accept QA or publish a release.
 
+### Pipeline review and delegation
+
+`PipelineAuthority.DelegationGapAsync` requires the project's current
+`pipeline-activation`, `build`, `validation` and `preview` grants for an automatic
+repository activation. Human reservations take precedence. Permission to select a
+certified toolchain alone covers only that provider workflow. The assigned builder
+must propose the standard declaration for the assessed private release repository,
+without a pinned provider, conflicting selection or dedicated guest. Custom proposals
+and replacements need owner review. The platform rechecks delegation at dispatch.
+Software and infrastructure still have their own authorization checks.
+
+`ProjectPipelineWorker.DiscoverAsync` revisits pending first assessments in bounded
+batches. `PipelineAuthority.RevisitAsync` verifies the original assignment and
+protected result for older proposals that lack an assessment ID. Ambiguous cases
+stay pending. Activation never replays prior integrations.
+
+`PipelineReviewDecisionCard` uses the owner-only `PipelineReviews.ReviewAsync`
+read and decision path on both surfaces. A default-branch preview is informational.
+The scope of approval includes future commits using the reviewed declaration path.
+If the file is missing or unreadable the card says so. A changed review requires
+a fresh read. A change request needs a note. Rejection rules out resubmitting
+the identical configuration. Both leave the revision inactive, preserve the
+owner decision and wake the builder and the assigned plan manager. Use
+`ProjectPipelines.ReadAsync` for the latest revision and `Readiness.Action` for
+feedback before submitting a revised proposal with that expected revision.
+
 When a repository build fails before a queued QA review, `RecoverBuildAsync`
 can send the exact failure to an authorized builder. The assigned manager checks
 the recommendation against the active binding and failed commit. If authority
 and repair limits allow, the assigned author receives the original ticket with
 the diagnostic. A software approval hold never authorizes a repair or QA verdict.
+
+### First runnable task and recovery
+
+An approved binding grants permission to use a path. `ProjectPipelines.RepositoryReadinessAsync`
+reports whether a run has actually produced the site. **Awaiting implementation**
+covers a new binding and a missing declaration. A successful baseline still
+requires QA to verify each new candidate.
+
+For new plans, `BindRepositorySetupAsync` assigns setup to the first runnable
+implementation. The Producer uses `repositorySetupTaskKey` to add dependencies
+for new site consumers in that Story. For retained plans, dispatch reads the
+current authorized binding and supplies the declaration path and web root to
+the assigned developer. The developer checks the declaration before submission.
+The SDK includes the root `.csweet/pipeline.json` in source synchronization and
+checkpoints while excluding private runtime files.
+
+Tasks with explicitly empty verification requirements or an explicit source
+review go to independent QA on the integrated commit. The sprint reconciler
+releases only a matching queued reservation. It leaves running reviews alone.
+Legacy unspecified verification, Story and release rules retain their gates.
+
+For runnable work, `RecoverBuildAsync` requires the assigned builder and manager
+to agree on the current failure. A recognized transient failure can retry once.
+An actionable setup or code problem can return once to the assigned author.
+Authority, software and infrastructure issues stay with their respective owners.
+The build service explains pre-QA returns in Discussion with the original commit,
+build identity and next action. `RestoreBuildDiscussionAsync` uses retained failed
+runs and released reservations to fill missing explanations in active sprints.
+Existing QA verdicts and historical runs are preserved.
 
 ### A site that needs no command
 
@@ -185,10 +243,12 @@ undo a command that already ran or instantly terminate a disconnected guest.
 ## Rollout and boundaries
 
 Apply migrations `20261218191404_ProjectSoftwareAndBuilds` and
-`20261218201410_ComputeImageInventories` through the normal
+`20261218201410_ComputeImageInventories`, followed by
+`20261219053500_ProjectPipelineReview`, through the normal
 release process. Release WorkManagement.Contracts 5.22.0 before Agent.SDK and
-Agent.Testing 5.63.0. Publish Director 0.18.0, Technical Director 6.21.0,
-Build Release Engineer 3.4.0 and Producer 6.30.0. Use **Installed Agents** to
+Agent.Testing 5.63.1. Publish Technical Director 6.23.0, Build Release Engineer
+3.5.0, Producer 6.32.0, Video Game Engineer 4.10.0, Software Developer 2.9.0
+and Video Game QA 5.11.2. Use **Installed Agents** to
 review their capabilities and install them. Local packages are verification only.
 
 Existing provider selections, pending package decisions and historical runs stay

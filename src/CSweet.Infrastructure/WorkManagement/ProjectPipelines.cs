@@ -27,6 +27,11 @@ public static class ProjectPipelines
     public static bool RequiresSource(IReadOnlyList<string>? constraints) =>
         constraints?.Contains("QA requires source inspection.", StringComparer.Ordinal) == true;
 
+    // Only the task can opt out this way. Story/release gates have a separate delivery contract.
+    // Null is a legacy plan with unknown requirements and keeps the existing build policy.
+    public static bool IndependentTask(WorkItemPlanningSpecification? planning) =>
+        planning?.Verifications is { Count: 0 } || SourceReview(planning);
+
     public static bool SourceReview(WorkItemPlanningSpecification? planning) =>
         RequiresSource(planning?.Constraints) || planning?.Verifications?.Any(v =>
             v.RequiredSurfaces?.Contains("source") == true) == true;
@@ -83,8 +88,10 @@ public static class ProjectPipelines
 
     public static async Task<ProjectPipelineSnapshot> ReadAsync(CSweetDbContext db, Guid org, Guid project, CancellationToken ct)
     {
-        var definitions = await db.Set<ProjectPipeline>().AsNoTracking().Where(p => p.OrganizationId == org &&
-            p.WorkstreamId == project && (p.Status == "Active" || p.Status == "Proposed" || p.Status == "Paused")).OrderByDescending(p => p.Revision).ToListAsync(ct);
+        var scoped = db.Set<ProjectPipeline>().AsNoTracking().Where(p => p.OrganizationId == org && p.WorkstreamId == project);
+        var definitions = await scoped.Where(p => p.Status == "Active" || p.Status == "Proposed" || p.Status == "Paused" ||
+            (p.Status == "Rejected" || p.Status == "ChangesRequested") && !scoped.Any(x => x.Revision > p.Revision))
+            .OrderByDescending(p => p.Revision).ToListAsync(ct);
         var env = await db.Set<ProjectEnvironments>().AsNoTracking().SingleOrDefaultAsync(e =>
             e.WorkstreamId == project && e.OrganizationId == org, ct);
         WorkDeliveryBuildSpecification? planned = null;
@@ -99,6 +106,7 @@ public static class ProjectPipelines
             .OrderByDescending(r => r.CreatedAt).ThenByDescending(r => r.Id).Take(40)
             .Select(r => new PipelineRunSummary(r.Id,r.RepositoryId,r.CommitSha,r.Trigger,r.Status,r.BuildId,r.Diagnostic,r.CreatedAt)).ToListAsync(ct);
         var queue = db.Set<QualityReservation>().Where(q => q.WorkstreamId == project);
+        var setup = definitions.FirstOrDefault(d => d.Status == "Active" && d.Engine == RepositoryEngine);
         return new(project, definitions.Select(Definition).ToArray(), runs,
             await DeploymentAsync(db, env, env.DevelopmentRunId, env.DevelopmentGeneration, ct),
             await DeploymentAsync(db, env, env.QualityRunId, env.QualityGeneration, ct),
@@ -106,9 +114,37 @@ public static class ProjectPipelines
             await queue.CountAsync(q => q.Status == "Queued", ct))
         {
             PlannedBuild = planned,
-            Readiness = definitions.Count == 0 && env.AssessmentRepositoryId is Guid repo && env.ReadinessStatus is string status
-                ? new(repo, status, env.ReadinessAction ?? "", env.ResolverId, env.AssessmentId, env.Revision) : null
+            Readiness = definitions.FirstOrDefault() is { Status: "Rejected" or "ChangesRequested" } returned
+                ? new(returned.RepositoryId, returned.Status, returned.ReviewNote ?? "", returned.ReviewedBy, null, env.Revision)
+                : definitions.Count == 0 && env.AssessmentRepositoryId is Guid repo && env.ReadinessStatus is string status
+                ? new(repo, status, env.ReadinessAction ?? "", env.ResolverId, env.AssessmentId, env.Revision)
+                : setup == null ? null : await RepositoryReadinessAsync(db, setup, env.Revision, ct)
         };
+    }
+
+    // Approval applies to a path. Only a completed run of this revision proves a baseline.
+    private static async Task<PipelineReadiness> RepositoryReadinessAsync(CSweetDbContext db, ProjectPipeline pipeline,
+        long revision, CancellationToken ct)
+    {
+        var path = Definition(pipeline).Execution!.Path;
+        var run = await db.Set<PipelineRun>().AsNoTracking()
+            .Where(r => r.PipelineId == pipeline.Id && r.WorkstreamId == pipeline.WorkstreamId &&
+                r.RepositoryId == pipeline.RepositoryId)
+            .OrderByDescending(r => r.CreatedAt).ThenByDescending(r => r.Id).FirstOrDefaultAsync(ct);
+        var (state, action) = run switch
+        {
+            null => ("AwaitingImplementation", $"Approved path {path}. Verify or implement the declaration with the first runnable change and validate a baseline build."),
+            { Status: "Succeeded", BuildId: Guid id } when pipeline.WebRoot == null ||
+                await db.Set<PipelineSite>().AnyAsync(s => s.BuildId == id, ct)
+                => ("Ready", $"Baseline build succeeded at {run.CommitSha}. QA still verifies each candidate independently."),
+            { Status: "Succeeded" } => ("NeedsRepair", $"The build did not produce the required site. Check {path}."),
+            { Status: "Failed" } when run.Diagnostic == RepositoryBuild.MissingDeclaration(path)
+                => ("AwaitingImplementation", $"The build at {run.CommitSha} is missing {path}. The builder must coordinate setup with the first runnable change."),
+            { Status: "Failed" or "Blocked" } => ("NeedsRepair", run.Diagnostic ?? $"The builder must check {path}."),
+            { Status: "WaitingApproval" } => ("WaitingApproval", run.Diagnostic ?? "Waiting for software approval."),
+            _ => ("Validating", $"Validating {path} at {run.CommitSha}.")
+        };
+        return new(pipeline.RepositoryId, state, action, state == "Ready" ? null : pipeline.ActorId, null, revision);
     }
 
     private static Task<EnvironmentDeployment?> DeploymentAsync(CSweetDbContext db, ProjectEnvironments env,

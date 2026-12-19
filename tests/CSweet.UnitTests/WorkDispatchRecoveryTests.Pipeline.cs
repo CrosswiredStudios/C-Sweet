@@ -13,9 +13,23 @@ namespace CSweet.UnitTests;
 
 public sealed partial class WorkDispatchRecoveryTests
 {
+    [Theory]
+    [InlineData("", "Add .csweet/pipeline.json to the repository or propose a different pipeline path.", "pipeline-declaration-missing")]
+    [InlineData("", "Invalid output id, kind or path.", "pipeline-declaration-invalid")]
+    [InlineData("{}", "The selected site directory has no HTML entry point.", "repository-output-failed")]
+    [InlineData("{}", "Repository command exited unsuccessfully. Step build, exit 1.", "build-command-failed")]
+    [InlineData("{}", "guest transfer failed. Operation abc", "repository-build-failed")]
+    [InlineData("{}", "Add .csweet/pipeline.json to the repository or propose a different pipeline path.", "repository-build-failed")]
+    public void RepositoryRepairRequiresEvidenceOfARepositoryProblem(string declaration, string diagnostic, string expected) =>
+        Assert.Equal(expected, RepositoryBuild.FailureCode(new ProjectBuildAttempt
+            { Declaration = declaration, Diagnostic = diagnostic }, ".csweet/pipeline.json"));
+
     [Theory, Trait("Category", "AgentHarness")]
     [InlineData("repair")]
     [InlineData("repository")]
+    [InlineData("independent")]
+    [InlineData("retained-standalone")]
+    [InlineData("legacy-return")]
     [InlineData("retry")]
     [InlineData("reserved")]
     [InlineData("revoked")]
@@ -82,6 +96,11 @@ public sealed partial class WorkDispatchRecoveryTests
             or "paused-before-claim" or "paused-before-repair" or "released-before-claim";
         if (scenario == "cancelled-execution") state.Execution.Status = WorkSprintExecutionStatus.Cancelled;
         ticket.MergeCommitSha = new string('b', 40);
+        var standalone = scenario is "independent" or "retained-standalone" or "legacy-return";
+        if (standalone || scenario == "repository")
+            ticket.PlanningSpecificationJson = JsonSerializer.Serialize(new Shared.WorkItemPlanningSpecification(
+                ["Provide a shared scenario verifier"], ["Run node scripts/verify-harness.mjs"], [])
+                { Verifications = standalone ? [] : [new(Shared.WorkItemVerificationKinds.BrowserSmoke)] });
         ticket.SprintId = state.Execution.SprintId;
         item.ItemIdentifier = ticket.Identifier!;
         const string target = "specialist-execution";
@@ -123,12 +142,34 @@ public sealed partial class WorkDispatchRecoveryTests
         var sprint = new WorkSprint { Id = state.Execution.SprintId, OrganizationId = org,
             BoardId = scenario == "wrong-board" ? Guid.NewGuid() : board.Id,
             Status = scenario == "paused" ? WorkSprintStatus.Paused : WorkSprintStatus.Active };
-        if (scenario == "repository")
+        if (scenario == "repository" || standalone)
         {
             pipeline.Engine = ProjectPipelines.RepositoryEngine;
             pipeline.Specification = JsonSerializer.Serialize(new Shared.RepositoryExecution());
+            run.Diagnostic = "Add .csweet/pipeline.json to the repository or propose a different pipeline path.";
             db.Add(new ProjectBuildAttempt { Id = build.Id, RunId = run.Id, CompletedAt = now, Status = "Failed",
-                Diagnostic = "Add .csweet/pipeline.json to the repository." });
+                Diagnostic = run.Diagnostic });
+            if (scenario == "retained-standalone")
+            {
+                state.Stage.LastOutcomeCode = "prerequisite-unavailable";
+                state.Stage.LastSummary = ticket.WaitingReason = "Build recovery needs project owner review in Project Delivery.";
+                db.Add(new QualityReservation { Id = Guid.NewGuid(), RunId = run.Id, StageId = state.Stage.Id,
+                    InstallationId = state.Installation.Id, WorkstreamId = project, Digest = ticket.MergeCommitSha, CreatedAt = now });
+            }
+            if (scenario == "legacy-return")
+            {
+                // An earlier traversal returned to development before the upgrade. The original
+                // candidate and released reservation survive alongside the new QA assignment.
+                var prior = new WorkStageExecution { Id = Guid.NewGuid(), ItemExecutionId = item.Id,
+                    StageKey = "quality", StageType = WorkOrchestrationStageType.AgentExecution,
+                    AgentInstallationId = state.Installation.Id, CompletedAt = now,
+                    Status = WorkStageExecutionStatus.Cancelled, LastOutcomeCode = "build-repair" };
+                item.Traversal = state.Stage.Traversal = 1;
+                run.CommitSha = new string('a', 40);
+                db.AddRange(prior, new QualityReservation { Id = Guid.NewGuid(), RunId = run.Id, StageId = prior.Id,
+                    InstallationId = state.Installation.Id, WorkstreamId = project, Digest = run.CommitSha,
+                    CreatedAt = now, Status = "Released" });
+            }
         }
         else db.Add(build);
         db.AddRange(plan, pipeline, run, authority, membership, sprint,
@@ -163,6 +204,36 @@ public sealed partial class WorkDispatchRecoveryTests
             return claim;
         }
         await Dispatch(Restart(), state); // Reservation.
+        if (standalone)
+        {
+            var qa = new OrganizationUser { AgentInstallationId = state.Installation.Id };
+            var lease = await Claim(qa, Shared.WorkManagementCapabilityNames.ExecutionRun);
+            Assert.Equal(ticket.Id, lease.Payload.GetProperty("itemId").GetGuid());
+            Assert.Null(lease.Payload.Deserialize<Shared.WorkExecutionAssignment>(JsonOptions)!.QualityDeployment);
+            Assert.Null(ticket.WaitingReason);
+            Assert.True(await ProjectPipelines.ValidReceiptAsync(db, state.Stage.Id,
+                (await db.WorkExecutionAttempts.SingleAsync()).Id, ticket.MergeCommitSha, default));
+            Assert.Empty(await db.Set<QualityReservation>().Where(q => q.Status != "Released").ToListAsync());
+            Assert.Equal("Failed", (await db.Set<PipelineRun>().SingleAsync()).Status);
+            Assert.Equal("AwaitingImplementation", (await ProjectPipelines.ReadAsync(db, org, project, default)).Readiness?.Status);
+            db.ChangeTracker.Clear();
+            await Restart().PulseAsync();
+            Assert.Single(await db.AgentWorkItems.ToListAsync());
+            db.ChangeTracker.Clear();
+            await Restart().PulseAsync();
+            Assert.Equal(scenario == "independent" ? 0 : 1, await db.WorkItemComments.CountAsync());
+            if (scenario == "legacy-return")
+            {
+                var comment = await db.WorkItemComments.SingleAsync();
+                Assert.Contains("QA did not issue a verdict", comment.Body);
+                Assert.Contains(run.CommitSha, comment.Body);
+                Assert.Contains(".csweet/pipeline.json", comment.Body);
+                Assert.Equal(run.Id.ToString("D"), comment.CausationId);
+                Assert.Single(await db.WorkItemActivities.Where(a => a.EventType == "comment.created").ToListAsync());
+                Assert.Single(await db.AgentWorkItems.ToListAsync());
+            }
+            return;
+        }
         if (scenario == "approved-task")
         {
             // Retain the hold left by the previous version across ordinary scheduler pulses.
@@ -207,6 +278,11 @@ public sealed partial class WorkDispatchRecoveryTests
             Assert.Equal(1, await db.WorkOrchestrationEvents.CountAsync(e => e.EventType == "stage.build.repair"));
             Assert.Equal("Released", (await db.Set<QualityReservation>().SingleAsync()).Status);
             Assert.Equal("build-repair", (await db.WorkStageExecutions.SingleAsync(s => s.Id == state.Stage.Id)).LastOutcomeCode);
+            var explanation = Assert.Single(await db.WorkItemComments.ToListAsync());
+            Assert.Equal("C-Sweet build service", explanation.AuthorDisplayName);
+            Assert.Contains("Build failed before QA", explanation.Body);
+            Assert.Equal(run.Id.ToString("D"), explanation.CausationId);
+            Assert.Single(await db.WorkItemActivities.Where(a => a.EventType == "comment.created").ToListAsync());
             var retained = await db.Set<PipelineRun>().SingleAsync();
             Assert.Equal(build.Id, retained.BuildId);
             Assert.Equal("Failed", retained.Status);
@@ -257,6 +333,11 @@ public sealed partial class WorkDispatchRecoveryTests
             Assert.Equal(1, await db.WorkExecutionAttempts.CountAsync());
             if (scenario == "repository")
             {
+                var comment = Assert.Single(await db.WorkItemComments.ToListAsync());
+                Assert.Contains("missing", comment.Body);
+                Assert.Contains(".csweet/pipeline.json", comment.Body);
+                Assert.Contains("repository-pipeline", lease.Payload.GetRawText());
+                Assert.Contains("implement or correct", lease.Payload.GetRawText());
                 Assert.Empty(db.DeliveryBuilds);
                 Assert.Equal(lease.WorkId, (await db.WorkExecutionAttempts.SingleAsync()).AgentWorkItemId);
                 Assert.Equal(build.Id, (await db.Set<ProjectBuildAttempt>().SingleAsync()).Id);

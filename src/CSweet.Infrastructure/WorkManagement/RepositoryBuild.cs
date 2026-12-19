@@ -14,6 +14,27 @@ namespace CSweet.Infrastructure.WorkManagement;
 
 public static class RepositoryBuild
 {
+    internal static string MissingDeclaration(string path) =>
+        $"Add {path} to the repository or propose a different pipeline path.";
+
+    internal const string FailedCommand = "Repository command exited unsuccessfully. ";
+
+    internal static string FailureCode(ProjectBuildAttempt attempt, string path)
+    {
+        // Only diagnostics emitted by the build service select a repair. Never inspect command output.
+        if (string.IsNullOrEmpty(attempt.Declaration))
+            return attempt.Diagnostic == MissingDeclaration(path) ? "pipeline-declaration-missing" : "pipeline-declaration-invalid";
+        return attempt.Diagnostic switch
+        {
+            "The selected site directory has no HTML entry point." or
+            "The site directory differs from the reviewed binding." or
+            "Review the pipeline binding for web output." => "repository-output-failed",
+            string detail when detail.StartsWith("Missing output ", StringComparison.Ordinal) => "repository-output-failed",
+            string detail when detail.StartsWith(FailedCommand, StringComparison.Ordinal) => "build-command-failed",
+            _ => "repository-build-failed"
+        };
+    }
+
     private static readonly JsonSerializerOptions Schema = new(JsonSerializerDefaults.Web)
     {
         MaxDepth = 12, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
@@ -176,9 +197,10 @@ public static class RepositoryBuild
                 run.RepositoryId == pipeline.RepositoryId && run.Trigger == "Release" && run.TriggerId == execution &&
                 run.BuildId == attempt.Id && run.Status == "Succeeded" && attempt.Status == "Succeeded" &&
                 attempt.CompletedAt != null && attempt.Retry == run.Retry
-            select new { attempt.Id, pipeline.RepositoryId, run.CommitSha, pipeline.Revision, attempt.SourceDigest,
+            select new { Pipeline = pipeline, attempt.Id, pipeline.RepositoryId, run.CommitSha, pipeline.Revision, attempt.SourceDigest,
                 attempt.Receipts, attempt.Declaration }).SingleOrDefaultAsync(ct);
-        if (record == null || !await ProjectPipelines.RepositoryAllowedAsync(db, org, project, record.RepositoryId, ct))
+        if (record == null || await PipelineAuthority.ActiveGapAsync(db, record.Pipeline, DateTimeOffset.UtcNow, ct) != null ||
+            !await ProjectPipelines.RepositoryAllowedAsync(db, org, project, record.RepositoryId, ct))
             return null;
         var declaration = JsonSerializer.Deserialize<ProjectDeclaration>(record.Declaration, Schema)!;
         if (!await new SoftwareReviews(db, org, project, DateTimeOffset.UtcNow).CoveredAsync(record.Id, declaration.Software, ct))
@@ -224,7 +246,7 @@ public static class RepositoryBuild
         try
         {
             if (!files.TryGetValue(binding.Path, out var declaration))
-                throw new InvalidDataException($"Add {binding.Path} to the repository or propose a different pipeline path.");
+                throw new InvalidDataException(MissingDeclaration(binding.Path));
             var plan = Parse(declaration.Content);
             var inventory = Inventory(plan, files);
             attempt.Declaration = JsonSerializer.Serialize(plan with { Software = inventory }, Schema);
@@ -251,7 +273,8 @@ public static class RepositoryBuild
                 throw new InvalidDataException("Review the pipeline binding for web output.");
             if (site != null && p.WebRoot != "." && p.WebRoot != site.Path)
                 throw new InvalidDataException("The site directory differs from the reviewed binding.");
-            if (!await db.Set<ProjectPipeline>().AnyAsync(x => x.Id == p.Id && x.Status == "Active" && x.ApprovedBy == p.ApprovedBy, ct))
+            if (await PipelineAuthority.ActiveGapAsync(db, p, DateTimeOffset.UtcNow, ct) != null ||
+                !await db.Set<ProjectPipeline>().AnyAsync(x => x.Id == p.Id && x.Status == "Active" && x.ApprovedBy == p.ApprovedBy, ct))
                 throw new UnauthorizedAccessException("The pipeline is no longer active.");
             var downloads = new List<object>();
             long downloadSize = 0;

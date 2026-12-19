@@ -25,13 +25,20 @@
         <div class="panel">
             @if (data.Readiness is { } readiness)
             {
-                <h3>Build setup <span class="state" data-state="@readiness.Status">@readiness.Status</span></h3>
+                <h3>Build setup <span class="state" data-state="@readiness.Status">@(readiness.Status switch
+                    {
+                        "ChangesRequested" => "Changes requested",
+                        "AwaitingImplementation" => "Awaiting implementation",
+                        "WaitingApproval" => "Waiting for approval",
+                        "NeedsRepair" => "Needs repair",
+                        _ => readiness.Status
+                    })</span></h3>
                 <p>@readiness.Action</p>
                 @if (readiness.ResolverId.HasValue)
                 {
                     <details><summary>Responsible employee</summary><code>@readiness.ResolverId</code></details>
                 }
-                @if (Owner)
+                @if (Owner && data.Definitions.Count == 0)
                 {
                     <div class="controls">
                         @if (readiness.Status != "SourceOnly")
@@ -52,11 +59,18 @@
             }
             @foreach (var definition in data.Definitions)
             {
-                <details class="configuration" @key="definition.Revision" open="@(Owner && definition.Status == "Proposed")">
+                @if (Owner && definition.Status == "Proposed")
+                {
+                    <h3>Review build pipeline revision @definition.Revision</h3>
+                    <PipelineReviewDecisionCard @key="(Api, definition.Revision, _request)" OrganizationId="OrganizationId"
+                        ProjectId="ProjectId" Revision="definition.Revision" InDelivery="true" RefreshRequested="LoadAsync" />
+                    continue;
+                }
+                <details class="configuration" @key="definition.Revision">
                     <summary>
                         <strong>@(definition.Build?.RecipeKey ?? "Repository pipeline")</strong>
                         <span class="meta">@(definition.Build?.TargetKey ?? definition.Execution?.Path) · Revision @definition.Revision</span>
-                        <span class="state" data-state="@definition.Status">@definition.Status</span>
+                        <span class="state" data-state="@definition.Status">@(definition.Status == "ChangesRequested" ? "Changes requested" : definition.Status)</span>
                     </summary>
                     <dl>
                         <div><dt>Repository</dt><dd>@definition.RepositoryId</dd></div>
@@ -68,7 +82,7 @@
                         }
                     </dl>
                     <pre>@(System.Text.Json.JsonSerializer.Serialize<object?>(definition.Execution ?? (object?)definition.Build?.Configuration, Indented))</pre>
-                    @if (Owner)
+                    @if (Owner && definition.Status is "Active" or "Paused")
                     {
                         var active = definition.Status == "Active";
                         var action = active ? "pause" : "activate";

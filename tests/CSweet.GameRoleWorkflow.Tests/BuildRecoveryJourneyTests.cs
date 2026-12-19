@@ -15,6 +15,8 @@ public sealed class BuildRecoveryJourneyTests
     [Theory, Trait("Category", "AgentHarness")]
     [InlineData("repair")]
     [InlineData("repository")]
+    [InlineData("retained-standalone")]
+    [InlineData("legacy-return")]
     [InlineData("approved-task")]
     [InlineData("retry")]
     public Task FailedCandidateReachesAssignedResponderOnce(string scenario) =>

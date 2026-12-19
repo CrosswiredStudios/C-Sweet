@@ -52,7 +52,7 @@ public sealed partial class OverviewIssueReader
                 ? ("Review tools and libraries", $"{row.Software} software items are awaiting a decision.",
                     "Review exact versions and delegated decisions before use.", "Review software")
                 : row.Proposal is long revision
-                ? ($"Approve build pipeline revision {revision}", row.Reason ?? "This build pipeline needs your approval.",
+                ? ($"Review build pipeline revision {revision}", row.Reason ?? "This build pipeline needs your approval.",
                     "Review the pipeline and repository before enabling builds.", "Review pipeline")
                 : row.PackageBuild.HasValue
                     ? ("Review build dependencies", "QA is waiting for an offline build from the project’s npm lockfile.",
@@ -66,6 +66,7 @@ public sealed partial class OverviewIssueReader
                 action, true, false, [], [], [], "")
             {
                 PackageReviewBuildId = row.Software == 0 && row.Proposal == null ? row.PackageBuild : null,
+                PipelineReviewRevision = row.Software == 0 ? row.Proposal : null,
                 Actions = [new(row.Id, label, $"/organizations/{org:D}/projects/{row.Id:D}?tab=delivery")]
             };
         }).ToArray();

@@ -1,5 +1,6 @@
 using CSweet.Api.Auth;
 using CSweet.Application.SourceControl;
+using CSweet.Contracts.Core;
 using CSweet.Domain.Core;
 using CSweet.Domain.WorkManagement;
 using CSweet.Infrastructure.Persistence;
@@ -14,9 +15,34 @@ internal static class ProjectPipelineEndpoints
     {
         SoftwareEndpoints.Map(group);
         group.MapGet("/{workstreamId:guid}/pipeline", ReadAsync);
+        group.MapGet("/{workstreamId:guid}/pipeline/{revision:long}/review", ReviewAsync);
+        group.MapPost("/{workstreamId:guid}/pipeline/{revision:long}/review", ReviewAsync);
         group.MapGet("/{workstreamId:guid}/pipeline/packages", PackagesAsync);
         group.MapPost("/{workstreamId:guid}/pipeline/packages", PackagesAsync);
         group.MapPost("/{workstreamId:guid}/pipeline/{revision:long}/{action}", ControlAsync);
+    }
+
+    private static async Task<IResult> ReviewAsync(Guid organizationId, Guid workstreamId, long revision,
+        HttpContext http, CSweetDbContext db, ITrustedSourceControlHostClient host, CancellationToken ct)
+    {
+        if (http.User.GetApplicationUserId() is not { } user) return Results.Forbid();
+        http.Response.Headers.CacheControl = "private, no-store";
+        var post = HttpMethods.IsPost(http.Request.Method);
+        try
+        {
+            if (post && !http.Request.HasJsonContentType()) return Results.BadRequest();
+            var decision = post ? await http.Request.ReadFromJsonAsync<PipelineReviewDecision>(ct) : null;
+            if (post && decision == null) return Results.BadRequest();
+            await using var tx = post && db.Database.IsRelational()
+                ? await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, ct) : null;
+            var review = await PipelineReviews.ReviewAsync(db, host, organizationId, workstreamId, revision, user, decision, ct);
+            if (review == null) return Results.Conflict();
+            if (tx != null) await tx.CommitAsync(ct);
+            return post ? Results.NoContent() : Results.Ok(review);
+        }
+        catch (UnauthorizedAccessException) { return Results.Forbid(); }
+        catch (Exception e) when (e is ArgumentException or System.Text.Json.JsonException) { return Results.BadRequest(); }
+        catch (Exception e) when (e is DbUpdateException or System.Data.Common.DbException) { return Results.Conflict(); }
     }
 
     private static async Task<IResult> PackagesAsync(Guid organizationId, Guid workstreamId,
@@ -93,7 +119,7 @@ internal static class ProjectPipelineEndpoints
         var p = await db.Set<ProjectPipeline>().AsTracking().SingleOrDefaultAsync(x =>
             x.WorkstreamId == workstreamId && x.OrganizationId == organizationId && x.Revision == revision, ct);
         if (p == null) return Results.NotFound();
-        if (action == "activate" && p.Status is "Proposed" or "Paused")
+        if (action == "activate" && p.Status == "Paused")
         {
             if (!await ProjectPipelines.RepositoryAllowedAsync(db, organizationId, workstreamId, p.RepositoryId, ct) ||
                 await db.Set<ProjectPipeline>().AnyAsync(x => x.WorkstreamId == workstreamId && x.Status == "Active", ct))

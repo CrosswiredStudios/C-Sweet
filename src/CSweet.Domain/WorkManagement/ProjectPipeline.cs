@@ -16,6 +16,10 @@ public sealed class ProjectPipeline
     public string Status { get; set; } = "Proposed";
     public DateTimeOffset CreatedAt { get; set; }
     public Guid? ApprovedBy { get; set; }
+    public Guid? AssessmentId { get; set; }
+    public Guid? ReviewedBy { get; set; }
+    public DateTimeOffset? ReviewedAt { get; set; }
+    public string? ReviewNote { get; set; }
 }
 
 public sealed class PipelineRun

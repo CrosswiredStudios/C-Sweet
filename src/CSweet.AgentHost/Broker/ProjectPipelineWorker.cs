@@ -19,7 +19,10 @@ public sealed class ProjectPipelineWorker(IServiceScopeFactory scopes, TimeProvi
     {
         if (now < _nextDiscovery) return;
         var query = db.WorkDeliveryPlans.Where(p => (p.Status == "Active" || p.Status == "Draft") &&
-            !db.Set<ProjectPipeline>().Any(d => d.WorkstreamId == p.WorkstreamId) &&
+            (!db.Set<ProjectPipeline>().Any(d => d.WorkstreamId == p.WorkstreamId) ||
+             db.Set<ProjectEnvironments>().Any(e => e.AssessmentPlanId == p.Id && e.ReadinessStatus == "Proposed" &&
+                db.Set<ProjectPipeline>().Any(d => d.WorkstreamId == p.WorkstreamId && d.Status == "Proposed" &&
+                    d.Engine == ProjectPipelines.RepositoryEngine && d.Revision == 1))) &&
             !db.Set<ProjectEnvironments>().Any(e => e.WorkstreamId == p.WorkstreamId && e.ReadinessStatus == "SourceOnly"));
         if (_after is Guid cursor) query = query.Where(p => p.Id.CompareTo(cursor) > 0);
         var plans = await query.OrderBy(p => p.Id).Take(16).Select(p => p.Id).ToArrayAsync(ct);

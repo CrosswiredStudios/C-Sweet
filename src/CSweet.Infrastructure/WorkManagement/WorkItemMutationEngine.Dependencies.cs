@@ -39,7 +39,8 @@ public sealed partial class WorkItemMutationEngine
                 throw new UnauthorizedAccessException("The pipeline is outside the waiting employee's project scope.");
             var latest = await db.Set<CSweet.Domain.WorkManagement.ProjectPipeline>().AsNoTracking()
                 .Where(p => p.OrganizationId == item.OrganizationId && p.WorkstreamId == projectId &&
-                    (p.Status == "Active" || p.Status == "Proposed" || p.Status == "Paused"))
+                    (p.Status == "Active" || p.Status == "Proposed" || p.Status == "Paused" ||
+                     p.Status == "Rejected" || p.Status == "ChangesRequested"))
                 .OrderByDescending(p => p.Revision).FirstOrDefaultAsync(token);
             if (latest != null) return $"{latest.Revision}:{latest.Status}";
             return await db.Set<CSweet.Domain.WorkManagement.ProjectEnvironments>().AnyAsync(e =>

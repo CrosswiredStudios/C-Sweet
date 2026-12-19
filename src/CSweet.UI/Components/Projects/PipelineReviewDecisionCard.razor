@@ -1,0 +1,177 @@
+@using CSweet.Contracts.Core
+@using System.Text.Json
+@inject HttpClient Http
+
+<section class="pipeline-review" aria-label="Pipeline approval" aria-busy="@(_busy ? "true" : "false")">
+    @if (_saved)
+    {
+        <p role="status">Decision saved.</p>
+    }
+    else if (_review is { } review)
+    {
+        var definition = review.Definition;
+        <p><strong>@review.Proposer</strong> proposed automatic builds for <strong>@review.Repository</strong>.</p>
+        <p>@review.Reason</p>
+        <div class="facts">
+            @if (definition.Execution is { } execution)
+            {
+                <div><span>Declaration</span><code>@execution.Path</code></div>
+                <div><span>Compute</span>
+                    @if (execution.EnvironmentId is Guid guest)
+                    {
+                        <span>Dedicated guest @guest · generation @execution.Generation</span>
+                    }
+                    else if (review.Declaration?.Steps.Length == 0)
+                    {
+                        <span>No commands in this snapshot</span>
+                    }
+                    else if (review.Declaration?.Environment is { } env)
+                    {
+                        <span>@env.Os · @env.Architecture · @env.Resources.CpuCount CPU · @env.Resources.MemoryMiB MiB RAM · @env.Resources.DiskMiB MiB disk · @env.LifetimeSeconds s</span>
+                    }
+                    else { <span>Commands require an isolated guest with an approved image</span> }
+                </div>
+            }
+            else if (definition.Build is { } recipe)
+            {
+                <div><span>Recipe</span><strong>@recipe.RecipeKey</strong></div>
+                <div><span>Target</span><code>@recipe.TargetKey</code></div>
+            }
+            <div><span>Site directory</span><span>@Site(definition.WebRoot, definition.Execution != null)</span></div>
+        </div>
+        @if (review.PreviewWarning != null) { <p class="notice">@review.PreviewWarning</p> }
+        @if (review.Declaration is { } declaration)
+        {
+            <div class="preview">
+                <strong>Current preview</strong> · @review.Branch · <code title="@review.Commit">@review.Commit?[..Math.Min(12, review.Commit.Length)]</code>
+                @if (declaration.Steps.Length > 0)
+                {
+                    <ol aria-label="Build commands">
+                        @foreach (var step in declaration.Steps)
+                        {
+                            <li><code>@string.Join(" ", step.Argv.Select(Argument))</code> · @step.TimeoutSeconds s</li>
+                        }
+                    </ol>
+                }
+                else { <p>No build commands declared.</p> }
+                @foreach (var output in declaration.Outputs)
+                {
+                    <p>@(output.Kind == "static-site" ? "QA site" : "File") · <code>@output.Path</code></p>
+                }
+                @if (declaration.Outputs.Length == 0) { <p>No outputs declared.</p> }
+            </div>
+        }
+        <p>Approval enables builds on future integrations and for QA and release checks. @if (definition.Execution != null)
+            { <span>Each build uses the declaration in that commit. Commands and outputs can change.</span> }
+            Software and compute permissions stay separate. This does not publish a release.</p>
+        <details>
+            <summary>Technical details</summary>
+            <p>Repository <code>@definition.RepositoryId</code> · @review.Branch</p>
+            @if (review.Commit != null) { <p>Preview commit <code>@review.Commit</code></p> }
+            <pre tabindex="0">@(JsonSerializer.Serialize<object?>(definition.Execution ?? (object?)definition.Build, Indented))</pre>
+            @if (review.Declaration != null)
+            {
+                <pre tabindex="0">@JsonSerializer.Serialize(review.Declaration, Indented)</pre>
+            }
+        </details>
+        @if (review.ApprovalHold != null) { <p class="notice" role="status">@review.ApprovalHold</p> }
+        @if (_action == null)
+        {
+            <div class="actions">
+                <MudButton Disabled="@(_busy || review.ApprovalHold != null)" Variant="Variant.Filled" Color="Color.Primary"
+                    OnClick='@(() => SubmitAsync("approve"))'>Approve</MudButton>
+                <MudButton Disabled="_busy" Variant="Variant.Outlined" Color="Color.Primary"
+                    OnClick='@(() => _action = "request-changes")'>Request changes</MudButton>
+                <MudButton Disabled="_busy" Color="Color.Error" OnClick='@(() => _action = "reject")'>Reject</MudButton>
+            </div>
+        }
+        else
+        {
+            var changes = _action == "request-changes";
+            <label>
+                <strong>@(changes ? "What should the team change?" : "Reject this revision? The team will need a different configuration.")</strong>
+                <textarea @bind="_note" @bind:event="oninput" rows="3" maxlength="1000" disabled="@_busy"
+                          placeholder="@(changes ? "Describe the changes required" : "Reason for rejection (optional)")"></textarea>
+            </label>
+            <div class="actions">
+                <MudButton Disabled="@(_busy || changes && string.IsNullOrWhiteSpace(_note))" Variant="Variant.Filled"
+                    Color="@(changes ? Color.Primary : Color.Error)" OnClick="@(() => SubmitAsync(_action))">
+                    @(changes ? "Send change request" : "Confirm rejection")
+                </MudButton>
+                <MudButton Disabled="_busy" OnClick="@Cancel">Cancel</MudButton>
+            </div>
+        }
+    }
+    else if (_busy) { <p role="status">Reading the proposed pipeline…</p> }
+    @if (_problem != null) { <p role="alert">@_problem</p> }
+    @if (!_saved)
+    {
+        <div class="links">
+            <button type="button" disabled="@_busy" @onclick="ReloadAsync">Refresh review</button>
+            @if (!InDelivery) { <a href="@($"/organizations/{OrganizationId}/projects/{ProjectId}?tab=delivery")">View delivery</a> }
+        </div>
+    }
+</section>
+
+@code {
+    [Parameter] public Guid OrganizationId { get; set; }
+    [Parameter] public Guid ProjectId { get; set; }
+    [Parameter] public long Revision { get; set; }
+    [Parameter] public bool InDelivery { get; set; }
+    [Parameter] public EventCallback RefreshRequested { get; set; }
+
+    private static readonly JsonSerializerOptions Indented = new(JsonSerializerDefaults.Web) { WriteIndented = true };
+    private string Api => $"api/core/organizations/{OrganizationId}/workstreams/{ProjectId}/pipeline/{Revision}/review";
+    private PipelineReview? _review;
+    private bool _busy, _saved;
+    private string? _action, _problem, _note;
+    private static string Site(string? path, bool repository) => path == null ? "Package only" :
+        path == "." && repository ? "Set by the declaration" : path;
+    private static string Argument(string arg) => arg.Length > 0 && arg.All(c => char.IsAsciiLetterOrDigit(c) || "-_/.".Contains(c))
+        ? arg : JsonSerializer.Serialize(arg);
+    private void Cancel() { _action = _note = null; }
+    protected override Task OnInitializedAsync() => ReloadAsync();
+
+    private async Task ReloadAsync()
+    {
+        if (_busy || _saved) return;
+        _busy = true;
+        _problem = null;
+        _review = null;
+        Cancel();
+        try
+        {
+            using var response = await Http.GetAsync(Api);
+            response.EnsureSuccessStatusCode();
+            _review = await response.Content.ReadFromJsonAsync<PipelineReview>();
+            if (_review?.Definition.Revision != Revision || _review.Definition.Status != "Proposed")
+                throw new JsonException();
+        }
+        catch (Exception e) when (e is HttpRequestException or JsonException or TaskCanceledException)
+        {
+            _review = null;
+            _problem = "This proposal is unavailable or has changed. Refresh the project to check the latest decision.";
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task SubmitAsync(string? action)
+    {
+        if (_busy || _saved || _review == null || action == null ||
+            action == "approve" && _review.ApprovalHold != null ||
+            action == "request-changes" && string.IsNullOrWhiteSpace(_note)) return;
+        _busy = true;
+        try
+        {
+            using var result = await Http.PostAsJsonAsync(Api, new PipelineReviewDecision(action, _review.Digest, _note));
+            result.EnsureSuccessStatusCode();
+            _saved = true;
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
+        {
+            _problem = "Couldn’t confirm this decision. Refresh the review before trying again.";
+        }
+        finally { _busy = false; _review = null; }
+        if (_saved) await RefreshRequested.InvokeAsync();
+    }
+}

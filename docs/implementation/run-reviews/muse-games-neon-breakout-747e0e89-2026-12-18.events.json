@@ -1,0 +1,136 @@
+{
+  "organization": "747e0e89-0f5e-4ecd-ae3c-dcbcce685502",
+  "project": "e70ce76a-5909-4261-bd89-234e32d8fccf",
+  "events": [
+    {
+      "id": "company",
+      "observedAt": "2026-12-19T01:36:06.467601Z",
+      "from": "Owner",
+      "to": "Headquarters",
+      "purpose": "Start Muse Games",
+      "result": "Company created",
+      "nextOwner": "Owner",
+      "source": "CoreOrganizations 747e0e89-0f5e-4ecd-ae3c-dcbcce685502"
+    },
+    {
+      "id": "brief",
+      "observedAt": "2026-12-19T01:44:42.820738Z",
+      "from": "Owner",
+      "to": "Director",
+      "purpose": "Set the desktop web game brief",
+      "result": "Direction recorded with procedural graphics and music",
+      "nextOwner": "Director",
+      "source": "ExecutiveDecisions efefa908-d284-495a-a461-7c1c90a96199"
+    },
+    {
+      "id": "draft",
+      "observedAt": "2026-12-19T01:59:34.589143Z",
+      "from": "Producer",
+      "to": "Headquarters",
+      "purpose": "Open Production Sprint 1",
+      "result": "Planned, no start recorded",
+      "nextOwner": "Producer",
+      "source": "WorkSprints 44bc59c8-7922-447a-a69e-344c2e057529"
+    },
+    {
+      "id": "first-task",
+      "observedAt": "2026-12-19T02:37:39.515587Z",
+      "from": "Producer",
+      "to": "Headquarters",
+      "purpose": "Publish technical feasibility task",
+      "result": "Ticket 8 created under Story 7",
+      "nextOwner": "Producer",
+      "source": "CoreWorkTasks 1feecc9f-ad04-4716-895b-c09a6ac213ce"
+    },
+    {
+      "id": "qa",
+      "observedAt": "2026-12-19T02:39:52.440755Z",
+      "from": "Producer",
+      "to": "Director",
+      "purpose": "Request one independent verifier",
+      "result": "Role purpose named ten tickets and repeated seven",
+      "nextOwner": "Director",
+      "source": "ResourceChangeRequests c02c3fbe-903c-499a-a817-bd6e5fea85ab"
+    },
+    {
+      "id": "return",
+      "observedAt": "2026-12-19T02:41:15.252515Z",
+      "from": "Director",
+      "to": "Producer",
+      "purpose": "Limit staffing to the seven declared QA stages",
+      "result": "RevisionRequested",
+      "nextOwner": "Producer",
+      "source": "ResourceChangeRequests c02c3fbe-903c-499a-a817-bd6e5fea85ab DecisionComment"
+    },
+    {
+      "id": "technical-estimate",
+      "observedAt": "2026-12-19T02:44:31.805717Z",
+      "from": "Technical Director",
+      "to": "Producer",
+      "purpose": "Estimate technical work",
+      "result": "Coordination completed",
+      "nextOwner": "Producer",
+      "source": "AgentCoordinationSessions a1d79b99-e50b-473e-9d0d-8507de0c7380"
+    },
+    {
+      "id": "implementation-estimate",
+      "observedAt": "2026-12-19T02:44:32.170490Z",
+      "from": "Engineer",
+      "to": "Producer",
+      "purpose": "Estimate implementation work",
+      "result": "Coordination completed",
+      "nextOwner": "Producer",
+      "source": "AgentCoordinationSessions 6a8da69b-fd75-4cd4-a972-96bc11904ba4"
+    },
+    {
+      "id": "revision-stop",
+      "observedAt": "2026-12-19T02:45:07.381147Z",
+      "from": "Producer",
+      "to": "Headquarters",
+      "purpose": "Reassess revised role",
+      "result": "Three out-of-sprint tickets remained in the proposed coverage",
+      "nextOwner": "Producer",
+      "source": "WorkItemActivities 50b47022-b3f5-48b2-8af9-c8c3d720912c"
+    },
+    {
+      "id": "repeat",
+      "observedAt": "2026-12-19T02:45:19.699707Z",
+      "from": "Headquarters",
+      "to": "Director",
+      "purpose": "Stop repeated failure",
+      "result": "Estimation blocked at revision 22 with no failed capability",
+      "nextOwner": "Director",
+      "source": "WorkItemActivities aefd6a79-2195-4ef0-9eb2-677a92fa9f34"
+    },
+    {
+      "id": "manager-stop",
+      "observedAt": "2026-12-19T02:47:22.434681Z",
+      "from": "Director",
+      "to": "Headquarters",
+      "purpose": "Review blocked estimation",
+      "result": "Recovery blocked at revision 3",
+      "nextOwner": "Director",
+      "source": "WorkItemActivities d63658d6-594a-4f40-bc87-1ee30afaa701"
+    },
+    {
+      "id": "owner-report",
+      "observedAt": "2026-12-19T03:01:46.336826Z",
+      "from": "Headquarters",
+      "to": "Owner",
+      "purpose": "Forward staffing incident",
+      "result": "Status report delivered",
+      "nextOwner": "Director",
+      "source": "ProjectIncidentDeliveries 66a63889-5d3a-474f-b1ba-e732cd50214b revision 8"
+    },
+    {
+      "id": "owner-review-report",
+      "observedAt": "2026-12-19T03:18:01.338141Z",
+      "from": "Headquarters",
+      "to": "Owner",
+      "purpose": "Forward recovery incident",
+      "result": "Status report delivered",
+      "nextOwner": "Director",
+      "source": "ProjectIncidentDeliveries 863c9b05-4f91-413e-b211-4c5058361fad revision 13"
+    }
+  ]
+}

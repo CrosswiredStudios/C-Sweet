@@ -50,7 +50,13 @@ public static class PipelineAssessment
         var plan = await db.WorkDeliveryPlans.AsNoTracking().SingleOrDefaultAsync(p => p.Id == planId &&
             (p.Status == "Active" || p.Status == "Draft") && db.Workstreams.Any(w => w.Id == p.WorkstreamId &&
                 w.OrganizationId == p.OrganizationId && (w.Status == WorkstreamStatus.Active || w.Status == WorkstreamStatus.Approved)), ct);
-        if (plan == null || await PlanAsync(db, plan, ct) is not { } env) return;
+        if (plan == null) return;
+        if (await PlanAsync(db, plan, ct) is not { } env)
+        {
+            await PipelineAuthority.RevisitAsync(db, inbox, plan, now, ct);
+            if (tx != null) await tx.CommitAsync(ct);
+            return;
+        }
         var org = plan.OrganizationId;
         var project = plan.WorkstreamId;
         var repo = env.AssessmentRepositoryId!.Value;

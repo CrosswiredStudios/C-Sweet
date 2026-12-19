@@ -68,7 +68,7 @@ internal static class RepositoryGuest
                   db.Workstreams.Any(w => w.Id == p.WorkstreamId && w.OrganizationId == p.OrganizationId &&
                      (w.Status == Domain.Core.WorkstreamStatus.Active || w.Status == Domain.Core.WorkstreamStatus.Approved))
             select new { Pipeline = p, attempt.Declaration }).SingleOrDefaultAsync(ct);
-        if (current == null) return false;
+        if (current == null || await PipelineAuthority.ActiveGapAsync(db, current.Pipeline, now, ct) != null) return false;
         var binding = ProjectPipelines.Definition(current.Pipeline).Execution;
         if (binding == null || (binding.EnvironmentId.HasValue
                 ? binding.EnvironmentId != env.Id
@@ -154,6 +154,9 @@ internal static class RepositoryGuest
             }
             var result = op.ResultJson == null ? null : JsonSerializer.Deserialize<ComputeWorkloadResult>(op.ResultJson, ComputeProtocol.Json)?.Command;
             var label = index >= firstStep && index < export ? plan.Steps[index - firstStep].Id : "guest transfer";
+            if (index >= firstStep && index < export && op.Status == "Completed" && op.FailureCode == null &&
+                result is { TimedOut: false, ExitCode: > 0, ErrorCode: null })
+                throw new InvalidDataException(RepositoryBuild.FailedCommand + $"Step {label}, operation {op.Id}, exit {result.ExitCode}.");
             if (op.Status != "Completed" || result is not { TimedOut: false, ExitCode: 0, ErrorCode: null })
                 throw new InvalidDataException($"{label} failed. Operation {op.Id}, exit {result?.ExitCode}, {op.FailureCode ?? result?.ErrorCode}.");
             if (index >= export && result.Truncated) throw new InvalidDataException("Truncated guest output.");

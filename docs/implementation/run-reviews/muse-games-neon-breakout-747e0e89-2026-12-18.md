@@ -1,0 +1,42 @@
+# Muse Games and Neon Breakout
+
+Organization `747e0e89-0f5e-4ecd-ae3c-dcbcce685502`, project `e70ce76a-5909-4261-bd89-234e32d8fccf`.
+The [event ledger](muse-games-neon-breakout-747e0e89-2026-12-18.events.json) uses UTC. Times here are Pacific on December 18, 2026.
+
+## Observation through 20:59
+
+The owner requested a desktop web brick-breaking proof of concept with code-generated graphics, effects and chiptune music. The brief excludes profiling and stress testing. Creative direction uses milestone review. See `ExecutiveDecisions` entry `efefa908-d284-495a-a461-7c1c90a96199`.
+
+Installed versions were Gabriel Reyes 6.31.0, Marcus Vale 0.18.0, Victor Lin 6.22.0, Adrian Silva 4.9.1, Evelyn Brooks 2.21.0 and Naomi Chen 4.3.0. The staffing revision ran on Muse Glimmer 1.5 30B. This targeted review covers sprint staffing and recovery. It does not measure total inference cost.
+
+The company opened at 17:36:06. Gabriel created the draft at 17:59:34 and published ticket 8 at 18:37:39. Sprint 1 held eight tickets under Story 7. Seven carried estimates totaling 22 points. Ticket 18 depended on unscheduled ticket 17. The draft sorted by the number of prerequisites, so 18 could precede 17. Sprint execution and the first worker lease had not occurred.
+
+At 18:39:52 Gabriel proposed a single QA verifier. The role listed tickets 10 through 19, then listed 10 through 15 and 18 again. The Producer assessed every sibling in the Story but recorded quality delegations only on the sprint. At 18:41:15 Marcus required the seven declared checks once each. Gabriel's model correctly found 16, 17 and 19 still present in the reconstructed role. It could decline the package but could not edit the code-owned ticket list.
+
+Two failures with the same fingerprint stopped estimation at 18:45:19. The failure record had no capability or error code. Marcus escalated the unknown operation at 18:47:22. Two reports went to the owner. No owner decision or retry was pending. Attention reviews continued while both obligations stayed blocked.
+
+## Prevention and retained recovery
+
+Producer 6.31.1 uses `SpecialistAgent.DraftScope` to admit prerequisites first. `ReconcileEstimatesAndQaReadinessAsync` checks selected siblings once per Story. `WaitForSprintStaffingAsync` and `RecordSprintQualityStagesAsync` merge inferred and recorded obligations by ticket and stage, with the persisted delegation taking precedence. The full delivery plan still checks its own requirements.
+
+After publication, update **Director 0.18.1 first, then Producer 6.31.1** through Installed Agents. The Producer update changes the recovery basis. On the next wake or attention review, `ManagerWorkRecovery.DiscoverAsync` should revisit manager review `0dadb847-f768-4234-b9b3-da143c199608`. The Director's `AssessWorkRecoveryAsync` checks ownership, the latest returned request and open draft quality work. The SDK records the manager's retry before requeuing estimation `e2a26db8-dc00-4cd6-826f-8db2920c0f4f`. The owner agent cannot clear its own repeated stop.
+
+Look for exactly one request revising `c02c3fbe-903c-499a-a817-bd6e5fea85ab`. Check its seven stages, independent decision and subsequent roster change. Then verify that unready work remains in the backlog and preflight runs on the original sprint `44bc59c8-7922-447a-a69e-344c2e057529`. Confirm the first assigned worker lease separately. No company records were changed by the investigation. The releases are locally verified. Installation and live recovery remain unobserved.
+
+## Isolated verification
+
+| Scenario | Executed | Result |
+|---|---:|---|
+| `Muse_returned_sprint_recovers_once_after_upgrade_and_redelivery` | 1 | Scripted review, one retry, one linked proposal and one decision across fresh hosts. A simulated QA hire produced one preflight task for seven tickets and deferred 18 once. |
+| `Live_Muse_revises_only_the_seven_delegated_checks` | 1 | Local Muse Glimmer judged both production prompts on synthetic data. The Director approved Gabriel's submitted proposal. Staffing arrival and specialist estimates were simulated. |
+| `Muse_changed_facts_do_not_authorize_the_retained_retry` | 4 | Active sprint, superseded return, existing QA coverage and denial produced no automatic retry. Generic fallback judgment was scripted to escalate. |
+| `Draft_limit_keeps_prerequisites_before_consumers_and_skips_unresolvable_inputs` | 1 | Draft prefixes respected dependencies, including at the eight-ticket limit. |
+| `Recovered_story_admission_wakes_the_same_task_and_leases_once_after_restart` and `Indivisible_story_with_a_reviewed_reason_reaches_one_worker_lease` | 3 | Separate scripted first-sprint journeys verified worker pickup. |
+
+The Producer and Director suites passed 688 and 476 cases respectively with six opt-in cases skipped. Seven platform manager recovery cases passed. Published-dependency builds, published self-tests, Linux bundles and NuGet versions were checked locally.
+
+## Publication on December 18
+
+GitHub published [Director 0.18.1](https://github.com/CrosswiredStudios/CSweet.Agent.Director.VideoGame/releases/tag/v0.18.1) at 21:12 Pacific from `4ae8476` and [Producer 6.31.1](https://github.com/CrosswiredStudios/CSweet.Agent.Producer.VideoGame/releases/tag/v6.31.1) at 21:13 from `7dd2958`. Both release workflows and main branch checks passed. The downloaded Linux bundles matched their published SHA-256 files, embedded identities and versions. The release tags matched the merged commits.
+
+Publication made no changes to the company. Install the Director first and the Producer second through Installed Agents. Live recovery of the original sprint remains unverified.
