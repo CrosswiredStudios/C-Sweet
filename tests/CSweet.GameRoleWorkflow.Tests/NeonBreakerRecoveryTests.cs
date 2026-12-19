@@ -78,7 +78,7 @@ public sealed partial class FreshTeamSprintJourneyTests
             var phase = messages.LastOrDefault(m => string.Equals(m.GetProperty("role").GetString(),"system",StringComparison.OrdinalIgnoreCase));
             var prompt = phase.ValueKind == JsonValueKind.Object ? phase.GetProperty("text").GetString()! : "";
             object value;
-            if (prompt.StartsWith("Split ONLY this approaching Epic")) value = new { stories = new[] { new { title = story.GetProperty("Title"), outcome = model.Pitch,
+            if (prompt.StartsWith("Split ONLY this approaching Epic")) value = new { runnableCriterionIndexes = new[] { 0 }, stories = new[] { new { title = story.GetProperty("Title"), outcome = model.Pitch,
                 acceptanceCriteria = criteria, epicCriterionIndexes = new[] {0}, prerequisiteIndexes = Array.Empty<int>(), deliversRunnableBuild = true } } };
             else if (prompt.StartsWith("Plan the requested Story")) value = new {setupTaskIndex = 0, tasks = tickets.Select(t => {
                 var ac = t.GetProperty("AcceptanceCriteria").Deserialize<string[]>()!;

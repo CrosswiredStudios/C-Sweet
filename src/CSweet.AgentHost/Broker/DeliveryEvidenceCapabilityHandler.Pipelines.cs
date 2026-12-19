@@ -15,7 +15,8 @@ public sealed partial class DeliveryEvidenceCapabilityHandler
 {
     private async Task<W.ProjectPipelineSnapshot> PipelineAsync(Guid org, Guid actor, W.ReadProjectPipeline request, CancellationToken ct)
     {
-        await RequireWorkstreamAsync(org, actor, request.WorkstreamId, ct);
+        if (!await ProjectPipelines.CanReadAsync(db, org, request.WorkstreamId, actor, ct))
+            throw new UnauthorizedAccessException("The pipeline is outside this employee's project scope.");
         var snapshot = await ProjectPipelines.ReadAsync(db, org, request.WorkstreamId, ct);
         return request.ReleaseExecutionId is Guid execution
             ? snapshot with { ReleaseBuild = await RepositoryBuild.ReleaseAsync(db, org, request.WorkstreamId, execution, ct) }

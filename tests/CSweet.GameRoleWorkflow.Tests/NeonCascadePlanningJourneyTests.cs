@@ -522,8 +522,9 @@ public sealed partial class FreshTeamSprintJourneyTests
                     sourceIndexes = new[] { 0 }, prerequisiteIndexes = Array.Empty<int>() } }, feasibilityFindings = Array.Empty<string>(),
                     technicalConstraints = fixture.GetProperty("technicalConstraints"), openFeasibilityDecisions = Array.Empty<string>() };
             if (phase.StartsWith("Split ONLY this approaching Epic"))
-                return new { stories = new[] { new { title = fixture.GetProperty("story"), outcome = model.Pitch,
-                    acceptanceCriteria = criteria, epicCriterionIndexes = new[] { 0 }, prerequisiteIndexes = Array.Empty<int>() } } };
+                // The inherited check records the stack decision. The executable checks are local to this Story.
+                return new { runnableCriterionIndexes = Array.Empty<int>(), stories = new[] { new { title = fixture.GetProperty("story"), outcome = model.Pitch,
+                    acceptanceCriteria = criteria, epicCriterionIndexes = new[] { 0 }, prerequisiteIndexes = Array.Empty<int>(), deliversRunnableBuild = true } } };
             if (phase.StartsWith("Plan the requested Story")) return seed;
             if (phase.StartsWith("Review the provisional task graph") || phase.StartsWith("Revise only the returned tickets"))
             {

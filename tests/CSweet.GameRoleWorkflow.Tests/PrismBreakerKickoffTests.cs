@@ -17,6 +17,7 @@ public sealed partial class FreshTeamSprintJourneyTests
     private static async Task RunPrismKickoffAsync(bool reviewIsPrerequisite, bool recover, bool reopened = false, bool supersededAttempt = false)
     {
         const string review = "Publish the revised brief for Naomi's independent creative review.";
+        const string runtimeProof = "The Technical Director records the engine, language and library selection, and the desktop Chromium build uses that selected stack in a browser-playable fixed 2D arcade view.";
         var model = new FirstSprintModel(true) {
             Pitch = "Build Prism Breaker in Chromium. Validate the WebGL2 pipeline and publish a revised creative brief.",
             Outcome = "Launch the technical proof from a clean checkout in desktop Chromium.",
@@ -85,7 +86,7 @@ public sealed partial class FreshTeamSprintJourneyTests
                 var document = epics[0]!.DeepClone();
                 document["title"] = "Creative Direction and Brief Review Alignment";
                 document["outcome"] = review;
-                document["acceptanceCriteria"] = new JsonArray(review);
+                document["acceptanceCriteria"] = reviewIsPrerequisite ? new JsonArray(review, runtimeProof) : new JsonArray(review);
                 epics.Add(document);
                 if (reviewIsPrerequisite) epics[0]!["prerequisiteIndexes"] = new JsonArray(1);
             }
@@ -96,6 +97,16 @@ public sealed partial class FreshTeamSprintJourneyTests
                 {
                     stories[0]!["title"] = "Creative review";
                     stories[0]!["outcome"] = review;
+                    answer["runnableCriterionIndexes"] = new JsonArray(1);
+                    stories[0]!["epicCriterionIndexes"] = new JsonArray(0, 1);
+                    var implementation = stories[0]!.DeepClone();
+                    implementation["title"] = "Demonstrate the playable loop";
+                    implementation["outcome"] = "Implement and run the approved stack";
+                    implementation["deliversRunnableBuild"] = true;
+                    implementation["epicCriterionIndexes"] = new JsonArray(1);
+                    implementation["prerequisiteIndexes"] = new JsonArray(0);
+                    implementation["acceptanceCriteria"] = new JsonArray();
+                    stories.Add(implementation);
                 }
                 if (answer["tasks"] is JsonArray tasks)
                 {
@@ -136,6 +147,12 @@ public sealed partial class FreshTeamSprintJourneyTests
         var proposal = team.StoryAnswer.Artifact!.Payload.GetRawText();
         if (reviewIsPrerequisite)
         {
+            var delivery = team.StoryAnswer.Artifact!.Payload.GetProperty("DeliveryItems").EnumerateArray().ToArray();
+            string[] Checks(string key) => delivery.Single(i => i.GetProperty("ProposalKey").GetString() == key)
+                .GetProperty("AcceptanceCriteria").EnumerateArray().Select(c => c.GetString()!).ToArray();
+            Assert.DoesNotContain(runtimeProof, Checks("roadmap-epic-2.story-1"));
+            Assert.DoesNotContain(runtimeProof, Checks("roadmap-epic-2.story-1.task-1"));
+            Assert.Contains(runtimeProof, Checks("roadmap-epic-2.story-2"));
             Assert.Contains("roadmap-epic-2.story-1.task-1", proposal);
             Assert.DoesNotContain("From a clean checkout, launch the approved Story", proposal);
             Assert.Empty(hiring);

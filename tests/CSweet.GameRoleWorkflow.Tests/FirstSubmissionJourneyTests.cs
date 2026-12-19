@@ -130,8 +130,8 @@ public sealed partial class FreshTeamSprintJourneyTests
                     sourceIndexes = new[] { 0 }, prerequisiteIndexes = Array.Empty<int>() } }, feasibilityFindings = Array.Empty<string>(),
                     technicalConstraints = Array.Empty<string>(), openFeasibilityDecisions = Array.Empty<string>() };
             else if (phase.StartsWith("Split ONLY this approaching Epic"))
-                answer = new { stories = new[] { new { title = "Bounded runtime spike", outcome = model.Pitch, acceptanceCriteria = criteria,
-                    epicCriterionIndexes = new[] { 0 }, prerequisiteIndexes = Array.Empty<int>() } } };
+                answer = new { runnableCriterionIndexes = new[] { 0 }, stories = new[] { new { title = "Bounded runtime spike", outcome = model.Pitch, acceptanceCriteria = criteria,
+                    epicCriterionIndexes = new[] { 0 }, prerequisiteIndexes = Array.Empty<int>(), deliversRunnableBuild = true } } };
             else if (phase.StartsWith("Plan the requested Story"))
             {
                 initialDrafts++;

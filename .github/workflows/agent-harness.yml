@@ -15,7 +15,7 @@ on:
       filter:
         description: 'dotnet test filter'
         required: false
-        default: 'FullyQualifiedName~FreshTeamSprintJourneyTests'
+        default: 'FullyQualifiedName~FreshTeamSprintJourneyTests|FullyQualifiedName~PipelineWaitJourneyTests'
 
 permissions:
   contents: read
@@ -56,7 +56,7 @@ jobs:
         working-directory: csweet
         run: >
           dotnet test tests/CSweet.GameRoleWorkflow.Tests -m:1
-          --filter '${{ inputs.filter || 'FullyQualifiedName~FreshTeamSprintJourneyTests' }}'
+          --filter '${{ inputs.filter || 'FullyQualifiedName~FreshTeamSprintJourneyTests|FullyQualifiedName~PipelineWaitJourneyTests' }}'
           --logger 'console;verbosity=normal' --logger trx --results-directory ../harness-results
       - uses: actions/upload-artifact@v4
         if: always()

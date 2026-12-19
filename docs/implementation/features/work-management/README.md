@@ -1,5 +1,7 @@
 # Universal work management
 
+See [increment evidence and missing work](increment-evidence.md) for research acceptance, deferred findings, and corrective planning against the approved brief.
+
 See [workflow coordination](workflow-coordination.md) for prerequisite checks, parallel dispatch, owner alerts and shared project history.
 
 See [document evidence and owned rework recovery](document-evidence-recovery.md) for shared exact sources, inferred dependency decisions, retained artifact revisions, authorized stagnation recovery and bounded coordination.
